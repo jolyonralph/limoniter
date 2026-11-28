@@ -486,6 +486,19 @@ fn run(spec: Spec, polling: bool, quiet: Duration, poll: Duration, send: std::sy
     }
     *problem.lock().unwrap() = failed;
 
+    // macOS's FSEvents says a file was created when it was only written to, or saved by renaming a new copy into
+    // place, and can pass on what happened just before the watch began. So there, the files already in the
+    // folders are noted, a file that was there is never New, and what was last written before the watch began
+    // is let go. (A file copied in later with an old date kept is let go too: the price of the rest.)
+    let fsevents = cfg!(target_os = "macos") && !polling;
+    let began = SystemTime::now();
+    let mut known: HashSet<PathBuf> = HashSet::new();
+    if fsevents {
+        for folder in &watched {
+            known.extend(std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| key(&entry.path())).filter(|path| path.is_file()));
+        }
+    }
+
     let mut coalescer = Coalescer::new(quiet);
     while !stop.load(Ordering::Relaxed) {
         let step = if coalescer.is_empty() { Duration::from_millis(200) } else { Duration::from_millis(40) };
@@ -513,7 +526,8 @@ fn run(spec: Spec, polling: bool, quiet: Duration, poll: Duration, send: std::sy
                         }
                         continue;
                     }
-                    if !left_out(root.as_deref(), &spec.hidden, &mut ignores, &path) {
+                    let from_before = fsevents && matches!(raw, Raw::Created | Raw::Modified) && std::fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|written| written < began);
+                    if !from_before && !left_out(root.as_deref(), &spec.hidden, &mut ignores, &path) {
                         coalescer.push(path, raw, now);
                     }
                 }
@@ -524,7 +538,17 @@ fn run(spec: Spec, polling: bool, quiet: Duration, poll: Duration, send: std::sy
         let ready = coalescer.due(Instant::now(), |p| p.exists());
         if !ready.is_empty() {
             let when = SystemTime::now();
-            for (path, what) in ready {
+            for (path, mut what) in ready {
+                if fsevents {
+                    if what == What::New && known.contains(&path) {
+                        what = What::Changed;
+                    }
+                    if matches!(what, What::Deleted | What::MovedAway) {
+                        known.remove(&path);
+                    } else {
+                        known.insert(path.clone());
+                    }
+                }
                 let who = if what == What::MovedAway { Who::Elsewhere } else { who_changed(&path) };
                 if send.send(Change { path, what, when, who }).is_err() {
                     return;
@@ -954,7 +978,13 @@ mod tests {
         wait_for(&watcher, &mut found, |c| c.path == path).expect("seen");
         std::thread::sleep(Duration::from_millis(800));
         found.extend(watcher.take());
-        assert_eq!(found.iter().filter(|c| c.path == path).count(), 1, "{found:?}");
+        // One row in the panel, saying it's new. (macOS can tell of the writes in two bursts, which the list
+        // merges into the one row.)
+        let mut rows = Vec::new();
+        for change in found.iter().filter(|c| c.path == path) {
+            merge(&mut rows, change.clone());
+        }
+        assert_eq!(rows.iter().map(|c| c.what).collect::<Vec<_>>(), [What::New], "{found:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

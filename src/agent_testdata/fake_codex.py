@@ -47,7 +47,13 @@ def result(id, body):
     out({"id": id, "result": body})
 
 
+# Messages read while a slow turn waited for an interrupt, for the main loop to take in turn.
+pending = []
+
+
 def read():
+    if pending:
+        return pending.pop(0)
     line = sys.stdin.readline()
     if not line:
         sys.exit(0)
@@ -188,11 +194,23 @@ def run_turn(turn, text):
         usage(turn)
     elif first == "slow":
         text_message(turn, "m5", ["working"])
-        for _ in range(200):
-            if state["interrupted"]:
-                break
-            time.sleep(0.05)
-            # Only the interrupt matters; anything else waits.
+        # Up to ten seconds, by the clock (sleeps run long on a busy Mac), watching for an interrupt where the
+        # system can say whether a message is waiting (not on Windows, whose pipes select can't watch).
+        deadline = time.time() + 10
+        while time.time() < deadline and not state["interrupted"]:
+            if os.name == "nt":
+                time.sleep(0.05)
+                continue
+            import select
+            ready, _, _ = select.select([sys.stdin], [], [], 0.05)
+            if ready:
+                message = read()
+                if message.get("method") == "turn/interrupt":
+                    state["interrupted"] = True
+                    result(message["id"], {})
+                else:
+                    # Only the interrupt matters now; anything else waits its turn.
+                    pending.append(message)
     elif first == "bad":
         sys.stdout.write("this is not json\n")
         sys.stdout.flush()
