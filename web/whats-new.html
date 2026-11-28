@@ -51,6 +51,7 @@
       </div>
       <nav class="contents" aria-label="Releases">
         <ul>
+<li><a href="#v0-18-1">0.18.1</a></li>
 <li><a href="#v0-18-0">0.18.0</a></li>
 <li><a href="#v0-17-1">0.17.1</a></li>
 <li><a href="#v0-17-0">0.17.0</a></li>
@@ -77,6 +78,11 @@
 <li><a href="#v0-5-0">0.5.0</a></li>
         </ul>
       </nav>
+<h2 id="v0-18-1">0.18.1</h2>
+<p class="released">Released 28 November 2026.</p>
+<p>Limoniter 0.18.1 fixes the Files changing panel on macOS.</p>
+<h3>Files changing</h3>
+<ul><li><strong>On a Mac</strong>, a file that's saved is marked as changed, not as new, and a file written and deleted at once shows as deleted. Changes made before the panel opened no longer appear in it.</li></ul>
 <h2 id="v0-18-0">0.18.0</h2>
 <p class="released">Released 28 November 2026.</p>
 <p>Limoniter 0.18.0 makes Limoniter the place where Claude Code and Codex work. Both run in a panel beside your files, and both work with <code>claude</code> and <code>codex</code> in the terminal. Each edit is a diff to accept or change. Both can work on one project at once, with Limoniter as referee. 0.18.0 also adds tools for writers: rhymes, a thesaurus, metre, and song lyrics for Suno. Colour tags can now be named, a colour picker writes colours the way an Amiga, a Spectrum or a web page expects them, and a Greaseweazle reads and writes real floppy disks.</p>
@@ -130,10 +136,7 @@
 <h2 id="v0-16-3">0.16.3</h2>
 <p class="released">Released 22 November 2026.</p>
 <p>Limoniter 0.16.3 installs packages into a notebook's kernel from the notebook itself, makes installing a Python kernel work on Windows, and tidies two menus.</p>
-<h3>Notebooks</h3>
-<ul><li><strong>Install packages into this kernel</strong> (the Kernel menu): type the names, such as <code>matplotlib</code> or <code>pandas==2.2</code>, and they're installed into the kernel's own Python (with <code>%pip install</code>) or R, with the output shown as it comes and a Stop button.</li><li><strong>Install x</strong> under a "No module named 'x'" error installs the package it needs (<code>cv2</code> is opencv-python, <code>PIL</code> is pillow, <code>sklearn</code> is scikit-learn and so on), then offers to run the cell again.</li><li><strong>Install a kernel</strong> now works on Windows, where the commands failed in PowerShell. The kernel is registered so Jupyter finds it too, and the notebook picks it up by itself when it's ready.</li><li><strong>Interrupt</strong> stops a running cell on Windows, where ipykernel ignores the interrupt message Limoniter sent.</li></ul>
-<h3>Menus</h3>
-<ul><li><strong>File, New as</strong> starts with the three kinds you chose last.</li><li><strong>Spectrum GRAPH mode</strong> and <strong>UDG pictures</strong> are in Tools, ZX Spectrum and Next, not Format, Tokenised BASIC.</li></ul>
+<p><a href="https://github.com/jolyonralph/limoniter/releases/tag/v0.16.3">All that was new in 0.16.3</a></p>
 <h2 id="v0-16-2">0.16.2</h2>
 <p class="released">Released 22 November 2026.</p>
 <p>Limoniter 0.16.2 makes the Explorer's recency slider quick on big projects, opens links again, puts the licences behind a button in the About box, and adds example notebooks.</p>

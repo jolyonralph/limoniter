@@ -2,6 +2,15 @@
 
 Every release since 0.5.0, newest first. The latest five are described in full; older ones in short, each with a link to its full notes.
 
+## 0.18.1
+
+Released 28 November 2026.
+
+Limoniter 0.18.1 fixes the Files changing panel on macOS.
+
+**Files changing**
+- **On a Mac**, a file that's saved is marked as changed, not as new, and a file written and deleted at once shows as deleted. Changes made before the panel opened no longer appear in it.
+
 ## 0.18.0
 
 Released 28 November 2026.
