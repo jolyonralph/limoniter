@@ -526,6 +526,9 @@ fn run(spec: Spec, polling: bool, quiet: Duration, poll: Duration, send: std::sy
                         }
                         continue;
                     }
+                    // A file that was there can't be created: macOS says so of a file written to and deleted
+                    // too, which would otherwise look like a temporary file made and gone.
+                    let raw = if fsevents && raw == Raw::Created && known.contains(&path) { Raw::Modified } else { raw };
                     let from_before = fsevents && matches!(raw, Raw::Created | Raw::Modified) && std::fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|written| written < began);
                     if !from_before && !left_out(root.as_deref(), &spec.hidden, &mut ignores, &path) {
                         coalescer.push(path, raw, now);
