@@ -11962,3 +11962,21 @@ Show the file as the formatted page it makes	Afficher le fichier comme la page m
 The text and the formatted page side by side	Le texte et la page mise en forme côte à côte
 Any machine	Toute machine
 C	C
+{program} is installed but didn't start: {why}	{program} est installé mais n'a pas démarré : {why}
+{program} is installed but didn't start.	{program} est installé mais n'a pas démarré.
+{program} is installed but stopped: {why}	{program} est installé mais s'est arrêté : {why}
+{program} is installed but stopped.	{program} est installé mais s'est arrêté.
+Show the output	Afficher la sortie
+It's a zip archive too large to be a ROM set.	C'est une archive zip trop grande pour être un jeu de ROM.
+It's a zip archive, and there's no Kickstart in it.	C'est une archive zip, et elle ne contient aucun Kickstart.
+{file}: {}	{file} : {}
+{} (joined from two chips, from {file})	{} (assemblé à partir de deux puces, de {file})
+{}, {from}. Copied as {}: the original isn't moved or changed.	{}, {from}. Copié sous le nom {} : l'original n'est ni déplacé ni modifié.
+Darken	Obscurcir
+Difference	Différence
+Lighten	Éclaircir
+Move layer	Déplacer le calque
+Multiply	Produit
+New layer	Nouveau calque
+Normal	Normal
+Overlay	Incrustation

@@ -152,16 +152,10 @@ pub fn server_installed(command: &str) -> bool {
     true
 }
 
-/// Whether a program can be found on the PATH, as a server's command would be.
+/// Whether a program can be found, as a server's command would be: on the PATH, or where the PATH has since been
+/// changed to, or in the usual places programs are installed to.
 pub fn on_path(program: &str) -> bool {
-    if program.is_empty() {
-        return false;
-    }
-    if Path::new(program).is_file() {
-        return true;
-    }
-    let endings: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ".bat", ""] } else { &[""] };
-    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| endings.iter().any(|e| dir.join(format!("{program}{e}")).is_file())))
+    crate::program_search::find(program).is_some()
 }
 
 /// A file's address as the protocol names it.
@@ -246,7 +240,9 @@ impl Server {
     pub fn start(command: &str, root: &Path) -> Result<Server, String> {
         let parts = crate::emulators::split_options(command);
         let (program, args) = parts.split_first().ok_or(crate::i18n::tr("No command for the language server."))?;
-        let mut child = crate::platform::command(program)
+        // Started by its whole path when it's found outside the PATH Limoniter has.
+        let whole = crate::program_search::find(program).map_or_else(|| program.clone(), |p| p.to_string_lossy().into_owned());
+        let mut child = crate::platform::command(whole)
             .args(args)
             .current_dir(root)
             .stdin(std::process::Stdio::piped())

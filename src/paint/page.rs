@@ -1,0 +1,1276 @@
+//! A picture: its size, the pixel's shape, its palette and a stack of layers, with the painting that goes through
+//! each layer's locks and the format's limits, and undo that keeps only the rectangles that changed.
+//!
+//! A picture is flattened (see `flatten`) to what is seen. Painting happens on the current layer. A stroke is
+//! begun, painted and ended; ending it applies the format's cell rules to what is seen and records the change.
+//! Everything that changes the picture (strokes, layer operations, palette edits) is one undoable step.
+
+use super::flatten::{self, Flat, Slot};
+use super::format::{self, Format};
+use super::palette::{Matcher, Palette, Rgb};
+use super::raster::{self, Pt, Shape, Style};
+
+/// A pixel's colour, as the page is painted with it: a palette index, or a colour of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ink {
+    Index(u8),
+    Rgb(Rgb),
+}
+
+/// How a layer combines with what lies under it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Blend {
+    #[default]
+    Normal,
+    Multiply,
+    Screen,
+    Overlay,
+    Darken,
+    Lighten,
+    Add,
+    Difference,
+}
+
+impl Blend {
+    pub const ALL: [Blend; 8] = [Blend::Normal, Blend::Multiply, Blend::Screen, Blend::Overlay, Blend::Darken, Blend::Lighten, Blend::Add, Blend::Difference];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Blend::Normal => "Normal",
+            Blend::Multiply => "Multiply",
+            Blend::Screen => "Screen",
+            Blend::Overlay => "Overlay",
+            Blend::Darken => "Darken",
+            Blend::Lighten => "Lighten",
+            Blend::Add => "Add",
+            Blend::Difference => "Difference",
+        }
+    }
+}
+
+/// A rectangle of pixels, from its first corner up to but not including its last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub x0: i32,
+    pub y0: i32,
+    pub x1: i32,
+    pub y1: i32,
+}
+
+impl Rect {
+    pub fn new(x0: i32, y0: i32, x1: i32, y1: i32) -> Rect {
+        Rect { x0, y0, x1, y1 }
+    }
+
+    pub fn empty() -> Rect {
+        Rect { x0: 0, y0: 0, x1: 0, y1: 0 }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.x1 <= self.x0 || self.y1 <= self.y0
+    }
+
+    pub fn width(&self) -> i32 {
+        (self.x1 - self.x0).max(0)
+    }
+
+    pub fn height(&self) -> i32 {
+        (self.y1 - self.y0).max(0)
+    }
+
+    pub fn union(self, o: Rect) -> Rect {
+        if self.is_empty() {
+            return o;
+        }
+        if o.is_empty() {
+            return self;
+        }
+        Rect { x0: self.x0.min(o.x0), y0: self.y0.min(o.y0), x1: self.x1.max(o.x1), y1: self.y1.max(o.y1) }
+    }
+
+    pub fn intersect(self, o: Rect) -> Rect {
+        let r = Rect { x0: self.x0.max(o.x0), y0: self.y0.max(o.y0), x1: self.x1.min(o.x1), y1: self.y1.min(o.y1) };
+        if r.is_empty() { Rect::empty() } else { r }
+    }
+
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        x >= self.x0 && x < self.x1 && y >= self.y0 && y < self.y1
+    }
+
+    fn with_point(self, x: i32, y: i32) -> Rect {
+        self.union(Rect::new(x, y, x + 1, y + 1))
+    }
+
+    fn shifted(self, dx: i32, dy: i32) -> Rect {
+        Rect::new(self.x0 + dx, self.y0 + dy, self.x1 + dx, self.y1 + dy)
+    }
+}
+
+/// A layer's pixels: palette indexes, or colours (for HAM and true colour).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Surface {
+    Indexed(Vec<u8>),
+    Rgb(Vec<Rgb>),
+}
+
+fn crop_vec<T: Copy>(src: &[T], src_rect: Rect, r: Rect) -> Vec<T> {
+    let sw = src_rect.width() as usize;
+    let mut out = Vec::with_capacity((r.width() * r.height()) as usize);
+    for y in r.y0..r.y1 {
+        let start = (y - src_rect.y0) as usize * sw + (r.x0 - src_rect.x0) as usize;
+        out.extend_from_slice(&src[start..start + r.width() as usize]);
+    }
+    out
+}
+
+fn put_vec<T: Copy>(dst: &mut [T], dst_width: usize, r: Rect, src: &[T]) {
+    let w = r.width() as usize;
+    for (k, y) in (r.y0..r.y1).enumerate() {
+        let at = y as usize * dst_width + r.x0 as usize;
+        dst[at..at + w].copy_from_slice(&src[k * w..(k + 1) * w]);
+    }
+}
+
+/// A rectangle of a layer, kept for undo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    pub rect: Rect,
+    pub surface: Surface,
+    pub mask: Vec<u8>,
+}
+
+impl Block {
+    fn crop(&self, r: Rect) -> Block {
+        let surface = match &self.surface {
+            Surface::Indexed(v) => Surface::Indexed(crop_vec(v, self.rect, r)),
+            Surface::Rgb(v) => Surface::Rgb(crop_vec(v, self.rect, r)),
+        };
+        Block { rect: r, surface, mask: crop_vec(&self.mask, self.rect, r) }
+    }
+
+    fn bytes(&self) -> usize {
+        self.mask.len()
+            + match &self.surface {
+                Surface::Indexed(v) => v.len(),
+                Surface::Rgb(v) => v.len() * 3,
+            }
+    }
+}
+
+/// What a layer is, apart from its pixels.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Props {
+    pub name: String,
+    pub visible: bool,
+    pub locked: bool,
+    /// Paint only where the layer already has pixels.
+    pub lock_transparency: bool,
+    /// 0 to 100.
+    pub opacity: u8,
+    pub blend: Blend,
+    /// Where the layer's top left corner sits on the page.
+    pub offset: (i32, i32),
+}
+
+impl Props {
+    pub fn named(name: &str) -> Props {
+        Props { name: name.to_string(), visible: true, locked: false, lock_transparency: false, opacity: 100, blend: Blend::Normal, offset: (0, 0) }
+    }
+}
+
+/// One layer. Its size is the page's; which of its pixels have anything on them is its mask (0 nothing, 255 solid),
+/// so every colour of the palette stays paintable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Layer {
+    pub width: usize,
+    pub height: usize,
+    pub surface: Surface,
+    pub mask: Vec<u8>,
+    pub props: Props,
+}
+
+impl Layer {
+    /// A layer with nothing on it.
+    pub fn transparent(width: usize, height: usize, indexed: bool, name: &str) -> Layer {
+        let n = width * height;
+        let surface = if indexed { Surface::Indexed(vec![0; n]) } else { Surface::Rgb(vec![[0, 0, 0]; n]) };
+        Layer { width, height, surface, mask: vec![0; n], props: Props::named(name) }
+    }
+
+    /// The layer's own place for a page pixel, if it has one.
+    fn local(&self, x: i32, y: i32) -> Option<usize> {
+        let (lx, ly) = (x - self.props.offset.0, y - self.props.offset.1);
+        if lx < 0 || ly < 0 || lx >= self.width as i32 || ly >= self.height as i32 {
+            None
+        } else {
+            Some(ly as usize * self.width + lx as usize)
+        }
+    }
+
+    /// How much is on the layer at a page pixel, 0 to 255.
+    pub fn alpha_at(&self, x: i32, y: i32) -> u8 {
+        self.local(x, y).map_or(0, |i| self.mask[i])
+    }
+
+    /// What is on the layer at a page pixel, if anything.
+    pub fn ink_at(&self, x: i32, y: i32) -> Option<Ink> {
+        let i = self.local(x, y)?;
+        if self.mask[i] == 0 {
+            return None;
+        }
+        Some(match &self.surface {
+            Surface::Indexed(v) => Ink::Index(v[i]),
+            Surface::Rgb(v) => Ink::Rgb(v[i]),
+        })
+    }
+
+    fn put(&mut self, i: usize, ink: Ink) {
+        match (&mut self.surface, ink) {
+            (Surface::Indexed(v), Ink::Index(c)) => v[i] = c,
+            (Surface::Rgb(v), Ink::Rgb(c)) => v[i] = c,
+            _ => return,
+        }
+        self.mask[i] = 255;
+    }
+
+    fn full(&self) -> Rect {
+        Rect::new(0, 0, self.width as i32, self.height as i32)
+    }
+
+    fn copy_block(&self, rect: Rect) -> Block {
+        let r = rect.intersect(self.full());
+        let surface = match &self.surface {
+            Surface::Indexed(v) => Surface::Indexed(crop_vec(v, self.full(), r)),
+            Surface::Rgb(v) => Surface::Rgb(crop_vec(v, self.full(), r)),
+        };
+        Block { rect: r, surface, mask: crop_vec(&self.mask, self.full(), r) }
+    }
+
+    fn put_block(&mut self, b: &Block) {
+        if b.rect.is_empty() {
+            return;
+        }
+        match (&mut self.surface, &b.surface) {
+            (Surface::Indexed(d), Surface::Indexed(s)) => put_vec(d, self.width, b.rect, s),
+            (Surface::Rgb(d), Surface::Rgb(s)) => put_vec(d, self.width, b.rect, s),
+            _ => {}
+        }
+        put_vec(&mut self.mask, self.width, b.rect, &b.mask);
+    }
+
+    fn bytes(&self) -> usize {
+        self.mask.len()
+            + match &self.surface {
+                Surface::Indexed(v) => v.len(),
+                Surface::Rgb(v) => v.len() * 3,
+            }
+    }
+}
+
+/// One thing that changed, with what it was and what it became.
+#[derive(Clone, Debug)]
+enum Edit {
+    Pixels { layer: usize, before: Block, after: Block },
+    Props { layer: usize, before: Props, after: Props },
+    /// A layer put in at this place (undone by taking it out).
+    Insert { at: usize, layer: Box<Layer> },
+    /// A layer taken out of this place.
+    Remove { at: usize, layer: Box<Layer> },
+    Move { from: usize, to: usize },
+    Palette { before: Box<Palette>, after: Box<Palette> },
+    Flash { before: Vec<bool>, after: Vec<bool> },
+}
+
+impl Edit {
+    fn bytes(&self) -> usize {
+        match self {
+            Edit::Pixels { before, after, .. } => before.bytes() + after.bytes() + 64,
+            Edit::Insert { layer, .. } | Edit::Remove { layer, .. } => layer.bytes() + 128,
+            Edit::Flash { before, after } => before.len() + after.len() + 32,
+            _ => 512,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Step {
+    name: String,
+    edits: Vec<Edit>,
+    /// The current layer before and after.
+    current: (usize, usize),
+}
+
+/// The steps that can be undone, and those undone that can be done again, bounded by memory.
+#[derive(Clone, Debug)]
+struct History {
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+    budget: usize,
+}
+
+impl History {
+    fn bytes(&self) -> usize {
+        self.undo.iter().chain(&self.redo).map(|s| s.edits.iter().map(Edit::bytes).sum::<usize>()).sum()
+    }
+
+    fn push(&mut self, step: Step) {
+        self.redo.clear();
+        self.undo.push(step);
+        while self.undo.len() > 1 && self.bytes() > self.budget {
+            self.undo.remove(0);
+        }
+    }
+}
+
+/// Which pixels a fill takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FillBy {
+    /// Those of the same colour (or the same nothing) on the current layer.
+    Layer,
+    /// Those that look the same, from all the layers.
+    Seen,
+    /// All joined to the start, up to pixels seen as this colour.
+    Border(u8),
+}
+
+#[derive(Clone, Debug)]
+struct Stroke {
+    name: String,
+    layer: usize,
+    before: Block,
+    /// What was seen before, for the format's cell rules.
+    before_seen: Option<Vec<u8>>,
+    /// What has changed, in the layer's own places.
+    dirty: Rect,
+}
+
+#[derive(Clone, Debug)]
+pub struct Page {
+    pub format: Format,
+    pub palette: Palette,
+    pub width: usize,
+    pub height: usize,
+    /// A pixel's width for its height.
+    pub aspect: f32,
+    pub layers: Vec<Layer>,
+    pub current: usize,
+    /// The background colour of C64 multicolour cells, which every cell has.
+    pub background: u8,
+    /// FLASH for each cell of a format with cells, row by row.
+    pub flash: Vec<bool>,
+    history: History,
+    stroke: Option<Stroke>,
+}
+
+/// How much memory undo may use by default.
+pub const UNDO_BUDGET: usize = 128 << 20;
+
+impl Page {
+    /// A new picture of this format, with one layer solid in colour 0 (as a paint program's page starts).
+    pub fn new(format: Format) -> Page {
+        let palette = format.new_palette();
+        let (width, height) = (format.width, format.height);
+        let indexed = format.kind.uses_palette();
+        let mut base = Layer::transparent(width, height, indexed, "Background");
+        base.mask.fill(255);
+        let flash = match format.cells {
+            Some(rule) => vec![false; format::cell_count(&rule, width, height)],
+            None => Vec::new(),
+        };
+        Page {
+            aspect: format.aspect,
+            format,
+            palette,
+            width,
+            height,
+            layers: vec![base],
+            current: 0,
+            background: 0,
+            flash,
+            history: History { undo: Vec::new(), redo: Vec::new(), budget: UNDO_BUDGET },
+            stroke: None,
+        }
+    }
+
+    pub fn is_indexed(&self) -> bool {
+        self.format.kind.uses_palette()
+    }
+
+    pub fn rect(&self) -> Rect {
+        Rect::new(0, 0, self.width as i32, self.height as i32)
+    }
+
+    pub fn set_undo_budget(&mut self, bytes: usize) {
+        self.history.budget = bytes;
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.history.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.history.redo.is_empty()
+    }
+
+    /// The names of the steps that can be undone, oldest first.
+    pub fn undo_names(&self) -> Vec<&str> {
+        self.history.undo.iter().map(|s| s.name.as_str()).collect()
+    }
+
+    /// The ink as this page's layers keep it: an index on an indexed page (the nearest, for a colour), a colour on
+    /// the others. None when the index isn't in the palette.
+    pub fn resolve(&self, ink: Ink) -> Option<Ink> {
+        match (self.is_indexed(), ink) {
+            (true, Ink::Index(i)) => (usize::from(i) < self.palette.len()).then_some(ink),
+            (true, Ink::Rgb(c)) => Some(Ink::Index(self.palette.nearest(c))),
+            (false, Ink::Rgb(_)) => Some(ink),
+            (false, Ink::Index(i)) => (usize::from(i) < self.palette.len()).then(|| Ink::Rgb(self.palette.get(i))),
+        }
+    }
+
+    // Painting.
+
+    /// Starts a stroke on the current layer. Nothing can be painted until it is.
+    pub fn begin_stroke(&mut self, name: &str) {
+        if self.stroke.is_some() {
+            self.end_stroke();
+        }
+        let layer = self.current;
+        let before = self.layers[layer].copy_block(self.layers[layer].full());
+        let before_seen = self.format.cells.map(|_| flatten::flatten(self).index);
+        self.stroke = Some(Stroke { name: name.to_string(), layer, before, before_seen, dirty: Rect::empty() });
+    }
+
+    /// Paints one pixel of the current layer, if the layer, the picture and the format let it. Returns whether it did.
+    pub fn plot(&mut self, x: i32, y: i32, ink: Ink) -> bool {
+        match self.resolve(ink) {
+            Some(ink) => self.plot_resolved(x, y, ink),
+            None => false,
+        }
+    }
+
+    fn plot_resolved(&mut self, x: i32, y: i32, ink: Ink) -> bool {
+        let Some(stroke) = &self.stroke else { return false };
+        let layer = &mut self.layers[stroke.layer];
+        if layer.props.locked {
+            return false;
+        }
+        let Some(i) = layer.local(x, y) else { return false };
+        if layer.props.lock_transparency && layer.mask[i] == 0 {
+            return false;
+        }
+        layer.put(i, ink);
+        let (lx, ly) = (x - layer.props.offset.0, y - layer.props.offset.1);
+        if let Some(s) = &mut self.stroke {
+            s.dirty = s.dirty.with_point(lx, ly);
+        }
+        true
+    }
+
+    /// Paints every point. Returns how many it painted.
+    pub fn plot_all(&mut self, points: &[Pt], ink: Ink) -> usize {
+        let Some(ink) = self.resolve(ink) else { return 0 };
+        points.iter().filter(|&&(x, y)| self.plot_resolved(x, y, ink)).count()
+    }
+
+    /// Paints a shape: the fill in `fg` and, for `Both`, the outline over it in `bg`.
+    pub fn plot_shape(&mut self, shape: &Shape, style: Style, fg: Ink, bg: Ink) {
+        for (k, part) in shape.layers(style).into_iter().enumerate() {
+            self.plot_all(part, if k == 0 { fg } else { bg });
+        }
+    }
+
+    /// Takes the paint off a pixel of the current layer (leaving it clear), if the layer lets it.
+    pub fn erase(&mut self, x: i32, y: i32) -> bool {
+        let Some(stroke) = &self.stroke else { return false };
+        let layer = &mut self.layers[stroke.layer];
+        if layer.props.locked || layer.props.lock_transparency {
+            return false;
+        }
+        let Some(i) = layer.local(x, y) else { return false };
+        layer.mask[i] = 0;
+        let (lx, ly) = (x - layer.props.offset.0, y - layer.props.offset.1);
+        if let Some(s) = &mut self.stroke {
+            s.dirty = s.dirty.with_point(lx, ly);
+        }
+        true
+    }
+
+    /// Ends the stroke: the format's cell rules are applied to what is seen, and what changed becomes one undo step.
+    /// Gives the rectangle (of the page) to draw again, or none if nothing changed.
+    pub fn end_stroke(&mut self) -> Option<Rect> {
+        let mut stroke = self.stroke.take()?;
+        if let (Some(rule), Some(before)) = (self.format.cells, stroke.before_seen.take()) {
+            let mut after = flatten::flatten(self).index;
+            let page_dirty = stroke.dirty.shifted(self.layers[stroke.layer].props.offset.0, self.layers[stroke.layer].props.offset.1);
+            let changes = format::enforce(&rule, self.format.clash, &self.palette, self.background, (self.width, self.height), &before, &mut after, page_dirty);
+            let layer = &mut self.layers[stroke.layer];
+            for (x, y, c) in changes {
+                if let Some(i) = layer.local(x, y) {
+                    layer.put(i, Ink::Index(c));
+                    let (lx, ly) = (x - layer.props.offset.0, y - layer.props.offset.1);
+                    stroke.dirty = stroke.dirty.with_point(lx, ly);
+                }
+            }
+        }
+        if stroke.dirty.is_empty() {
+            return None;
+        }
+        let layer = &self.layers[stroke.layer];
+        let edit = Edit::Pixels { layer: stroke.layer, before: stroke.before.crop(stroke.dirty), after: layer.copy_block(stroke.dirty) };
+        let offset = layer.props.offset;
+        self.history.push(Step { name: stroke.name, edits: vec![edit], current: (stroke.layer, stroke.layer) });
+        Some(stroke.dirty.shifted(offset.0, offset.1).intersect(self.rect()))
+    }
+
+    /// Gives the stroke up, putting the layer back as it was.
+    pub fn cancel_stroke(&mut self) {
+        if let Some(s) = self.stroke.take() {
+            self.layers[s.layer].put_block(&s.before);
+        }
+    }
+
+    /// A whole stroke: begun, painted by `f`, ended.
+    pub fn stroke<R>(&mut self, name: &str, f: impl FnOnce(&mut Page) -> R) -> (R, Option<Rect>) {
+        self.begin_stroke(name);
+        let r = f(self);
+        (r, self.end_stroke())
+    }
+
+    /// The pixels a fill from here would take.
+    pub fn fill_region(&self, x: i32, y: i32, by: FillBy) -> Vec<Pt> {
+        let (w, h) = (self.width as i32, self.height as i32);
+        match by {
+            FillBy::Layer => {
+                let layer = &self.layers[self.current];
+                let at = |x: i32, y: i32| (layer.alpha_at(x, y) > 0).then(|| layer.ink_at(x, y)).flatten();
+                let start = at(x, y);
+                raster::flood(w, h, (x, y), |px, py| at(px, py) == start)
+            }
+            FillBy::Seen => {
+                let flat = flatten::flatten(self);
+                let key = |px: i32, py: i32| {
+                    let i = py as usize * self.width + px as usize;
+                    (flat.alpha[i], if flat.index.is_empty() { None } else { Some(flat.index[i]) }, flat.rgb[i])
+                };
+                let start = if x >= 0 && y >= 0 && x < w && y < h { key(x, y) } else { return Vec::new() };
+                raster::flood(w, h, (x, y), |px, py| key(px, py) == start)
+            }
+            FillBy::Border(edge) => {
+                let flat = flatten::flatten(self);
+                let edge_rgb = self.palette.get(edge);
+                let is_edge = |px: i32, py: i32| {
+                    let i = py as usize * self.width + px as usize;
+                    if flat.index.is_empty() { flat.rgb[i] == edge_rgb } else { flat.index[i] == edge }
+                };
+                raster::flood(w, h, (x, y), |px, py| !is_edge(px, py))
+            }
+        }
+    }
+
+    /// Fills from a pixel, as one stroke. Gives the rectangle to draw again.
+    pub fn fill(&mut self, x: i32, y: i32, by: FillBy, ink: Ink) -> Option<Rect> {
+        let region = self.fill_region(x, y, by);
+        self.stroke("Fill", |p| p.plot_all(&region, ink)).1
+    }
+
+    /// Makes the current layer solid in `ink` or clear (CLR), as one step.
+    pub fn clear_layer(&mut self, ink: Option<Ink>) -> bool {
+        let at = self.current;
+        let l = &self.layers[at];
+        if l.props.locked {
+            return false;
+        }
+        let ink = match ink {
+            Some(i) => match self.resolve(i) {
+                Some(r) => Some(r),
+                None => return false,
+            },
+            None => None,
+        };
+        let edit = self.rewrite(at, |l| {
+            match (ink, &mut l.surface) {
+                (Some(Ink::Index(c)), Surface::Indexed(v)) => v.fill(c),
+                (Some(Ink::Rgb(c)), Surface::Rgb(v)) => v.fill(c),
+                _ => {}
+            }
+            l.mask.fill(if ink.is_some() { 255 } else { 0 });
+        });
+        self.commit("Clear", vec![edit], at);
+        true
+    }
+
+    // The history.
+
+    /// An edit that changes the whole of a layer's pixels as `f` does (not yet made).
+    fn rewrite(&self, at: usize, f: impl FnOnce(&mut Layer)) -> Edit {
+        let mut copy = self.layers[at].clone();
+        f(&mut copy);
+        let full = copy.full();
+        Edit::Pixels { layer: at, before: self.layers[at].copy_block(full), after: copy.copy_block(full) }
+    }
+
+    fn apply(&mut self, edit: &Edit, forward: bool) {
+        match edit {
+            Edit::Pixels { layer, before, after } => self.layers[*layer].put_block(if forward { after } else { before }),
+            Edit::Props { layer, before, after } => self.layers[*layer].props = if forward { after.clone() } else { before.clone() },
+            Edit::Insert { at, layer } | Edit::Remove { at, layer } => {
+                let insert = matches!(edit, Edit::Insert { .. }) == forward;
+                if insert {
+                    self.layers.insert(*at, (**layer).clone());
+                } else {
+                    self.layers.remove(*at);
+                }
+            }
+            Edit::Move { from, to } => {
+                let (a, b) = if forward { (*from, *to) } else { (*to, *from) };
+                let l = self.layers.remove(a);
+                self.layers.insert(b, l);
+            }
+            Edit::Palette { before, after } => self.palette = (**if forward { after } else { before }).clone(),
+            Edit::Flash { before, after } => self.flash = if forward { after.clone() } else { before.clone() },
+        }
+    }
+
+    /// Does the edits, and keeps them as one step named `name`, leaving `current` as the current layer.
+    fn commit(&mut self, name: &str, edits: Vec<Edit>, current: usize) {
+        let before = self.current;
+        for e in &edits {
+            self.apply(e, true);
+        }
+        self.current = current.min(self.layers.len() - 1);
+        self.history.push(Step { name: name.to_string(), edits, current: (before, self.current) });
+    }
+
+    /// The rectangle of the page an edit changes.
+    fn touched(&self, edit: &Edit) -> Rect {
+        match edit {
+            Edit::Pixels { layer, before, .. } => {
+                let o = self.layers.get(*layer).map_or((0, 0), |l| l.props.offset);
+                before.rect.shifted(o.0, o.1).intersect(self.rect())
+            }
+            _ => self.rect(),
+        }
+    }
+
+    /// Takes back the last step. Gives the rectangle of the page that changed (all of it for layer and palette
+    /// changes), or none when there was nothing to undo.
+    pub fn undo(&mut self) -> Option<Rect> {
+        self.stroke = None;
+        let step = self.history.undo.pop()?;
+        let mut dirty = Rect::empty();
+        for e in step.edits.iter().rev() {
+            dirty = dirty.union(self.touched(e));
+            self.apply(e, false);
+        }
+        self.current = step.current.0.min(self.layers.len() - 1);
+        self.history.redo.push(step);
+        Some(dirty)
+    }
+
+    pub fn redo(&mut self) -> Option<Rect> {
+        self.stroke = None;
+        let step = self.history.redo.pop()?;
+        let mut dirty = Rect::empty();
+        for e in &step.edits {
+            self.apply(e, true);
+            dirty = dirty.union(self.touched(e));
+        }
+        self.current = step.current.1.min(self.layers.len() - 1);
+        self.history.undo.push(step);
+        Some(dirty)
+    }
+
+    // Layers.
+
+    pub fn select_layer(&mut self, at: usize) {
+        if at < self.layers.len() {
+            self.current = at;
+        }
+    }
+
+    fn new_layer_like(&self, name: &str) -> Layer {
+        Layer::transparent(self.width, self.height, self.is_indexed(), name)
+    }
+
+    /// A new, clear layer above the current one, which becomes the current layer.
+    pub fn add_layer(&mut self, name: &str) -> usize {
+        let at = self.current + 1;
+        let layer = Box::new(self.new_layer_like(name));
+        self.commit("New layer", vec![Edit::Insert { at, layer }], at);
+        at
+    }
+
+    /// A copy of the current layer above it.
+    pub fn duplicate_layer(&mut self) -> usize {
+        let at = self.current + 1;
+        let mut copy = self.layers[self.current].clone();
+        copy.props.name = format!("{} copy", copy.props.name);
+        self.commit("Duplicate layer", vec![Edit::Insert { at, layer: Box::new(copy) }], at);
+        at
+    }
+
+    /// Deletes a layer. There is always one left, so the last can't be deleted (false).
+    pub fn delete_layer(&mut self, at: usize) -> bool {
+        if self.layers.len() < 2 || at >= self.layers.len() {
+            return false;
+        }
+        let layer = Box::new(self.layers[at].clone());
+        self.commit("Delete layer", vec![Edit::Remove { at, layer }], at.saturating_sub(1));
+        true
+    }
+
+    /// Moves a layer from one place in the stack to another (0 is the bottom).
+    pub fn move_layer(&mut self, from: usize, to: usize) -> bool {
+        if from >= self.layers.len() || to >= self.layers.len() || from == to {
+            return false;
+        }
+        self.commit("Move layer", vec![Edit::Move { from, to }], if self.current == from { to } else { self.current });
+        true
+    }
+
+    pub fn raise_layer(&mut self, at: usize) -> bool {
+        self.move_layer(at, at + 1)
+    }
+
+    pub fn lower_layer(&mut self, at: usize) -> bool {
+        at > 0 && self.move_layer(at, at - 1)
+    }
+
+    /// Changes a layer's name, visibility, locks, opacity, mode or offset: one step.
+    pub fn set_props(&mut self, at: usize, props: Props) -> bool {
+        if at >= self.layers.len() || self.layers[at].props == props {
+            return false;
+        }
+        let mut props = props;
+        props.opacity = props.opacity.min(100);
+        let edit = Edit::Props { layer: at, before: self.layers[at].props.clone(), after: props };
+        self.commit("Layer properties", vec![edit], self.current);
+        true
+    }
+
+    /// Hides every layer but one.
+    pub fn hide_others(&mut self, keep: usize) {
+        let edits = self
+            .layers
+            .iter()
+            .enumerate()
+            .filter(|&(i, l)| i != keep && l.props.visible)
+            .map(|(i, l)| Edit::Props { layer: i, before: l.props.clone(), after: Props { visible: false, ..l.props.clone() } })
+            .collect::<Vec<_>>();
+        if !edits.is_empty() {
+            self.commit("Hide other layers", edits, self.current);
+        }
+    }
+
+    pub fn show_all(&mut self) {
+        let edits = self
+            .layers
+            .iter()
+            .enumerate()
+            .filter(|&(_, l)| !l.props.visible)
+            .map(|(i, l)| Edit::Props { layer: i, before: l.props.clone(), after: Props { visible: true, ..l.props.clone() } })
+            .collect::<Vec<_>>();
+        if !edits.is_empty() {
+            self.commit("Show all layers", edits, self.current);
+        }
+    }
+
+    /// The layers at these places put together as one picture (the lowest first) in the lowest one's pixels. The
+    /// lowest counts as solid, as at 100% and Normal.
+    fn merged(&self, places: &[usize]) -> Edit {
+        let target = places[0];
+        let mut slots: Vec<Slot> = places.iter().map(|&i| Slot { layer: &self.layers[i], opacity: self.layers[i].props.opacity, blend: self.layers[i].props.blend }).collect();
+        slots[0].opacity = 100;
+        slots[0].blend = Blend::Normal;
+        let mut matcher = Matcher::new(&self.palette);
+        let indexed = self.is_indexed();
+        self.rewrite(target, |l| {
+            for y in 0..self.height as i32 {
+                for x in 0..self.width as i32 {
+                    let Some(i) = l.local(x, y) else { continue };
+                    match flatten::composite(&slots, &self.palette, x, y) {
+                        Some(px) => {
+                            let ink = if indexed { Ink::Index(px.index.unwrap_or_else(|| matcher.index(px.rgb))) } else { Ink::Rgb(px.rgb) };
+                            l.put(i, ink);
+                            l.mask[i] = if indexed { 255 } else { (px.alpha * 255.0).round() as u8 };
+                        }
+                        None => l.mask[i] = 0,
+                    }
+                }
+            }
+        })
+    }
+
+    /// The layer joined into the one below it (which keeps its own name and settings): one step. A hidden layer is
+    /// simply dropped.
+    pub fn merge_down(&mut self, at: usize) -> bool {
+        if at == 0 || at >= self.layers.len() {
+            return false;
+        }
+        let mut edits = Vec::new();
+        if self.layers[at].props.visible {
+            edits.push(self.merged(&[at - 1, at]));
+        }
+        edits.push(Edit::Remove { at, layer: Box::new(self.layers[at].clone()) });
+        self.commit("Merge down", edits, at - 1);
+        true
+    }
+
+    /// All the visible layers joined into the lowest of them. Hidden layers stay.
+    pub fn merge_visible(&mut self) -> bool {
+        let seen: Vec<usize> = (0..self.layers.len()).filter(|&i| self.layers[i].props.visible).collect();
+        if seen.len() < 2 {
+            return false;
+        }
+        let mut edits = vec![self.merged(&seen)];
+        for &i in seen[1..].iter().rev() {
+            edits.push(Edit::Remove { at: i, layer: Box::new(self.layers[i].clone()) });
+        }
+        self.commit("Merge visible", edits, seen[0]);
+        true
+    }
+
+    /// Everything seen made into one layer, the hidden layers dropped.
+    pub fn flatten_image(&mut self) -> bool {
+        if self.layers.len() < 2 {
+            return false;
+        }
+        let seen: Vec<usize> = (0..self.layers.len()).filter(|&i| self.layers[i].props.visible).collect();
+        let mut edits = Vec::new();
+        let keep = if seen.is_empty() { 0 } else { seen[0] };
+        if seen.len() >= 2 {
+            edits.push(self.merged(&seen));
+        }
+        for i in (0..self.layers.len()).rev() {
+            if i != keep {
+                edits.push(Edit::Remove { at: i, layer: Box::new(self.layers[i].clone()) });
+            }
+        }
+        // The one left is whole and plain, whatever it was.
+        let plain = Props { visible: true, opacity: 100, blend: Blend::Normal, ..self.layers[keep].props.clone() };
+        if plain != self.layers[keep].props {
+            edits.push(Edit::Props { layer: keep, before: self.layers[keep].props.clone(), after: plain });
+        }
+        self.commit("Flatten image", edits, 0);
+        true
+    }
+
+    // The palette and cells.
+
+    /// Changes the palette by `f`, as one step (if it changed anything).
+    pub fn edit_palette(&mut self, name: &str, f: impl FnOnce(&mut Palette)) -> bool {
+        let mut after = self.palette.clone();
+        f(&mut after);
+        if after == self.palette {
+            return false;
+        }
+        self.commit(name, vec![Edit::Palette { before: Box::new(self.palette.clone()), after: Box::new(after) }], self.current);
+        true
+    }
+
+    /// Swaps two colours of the palette and, to keep the picture as it looks, the pixels that use them.
+    pub fn exchange_colours(&mut self, a: u8, b: u8) -> bool {
+        let mut after = self.palette.clone();
+        if !after.exchange(a, b) {
+            return false;
+        }
+        let mut edits = vec![];
+        edits.push(Edit::Palette { before: Box::new(self.palette.clone()), after: Box::new(after) });
+        if self.is_indexed() {
+            for i in 0..self.layers.len() {
+                edits.push(self.rewrite(i, |l| {
+                    if let Surface::Indexed(v) = &mut l.surface {
+                        for p in v {
+                            if *p == a {
+                                *p = b;
+                            } else if *p == b {
+                                *p = a;
+                            }
+                        }
+                    }
+                }));
+            }
+        }
+        self.commit("Exchange colours", edits, self.current);
+        true
+    }
+
+    /// Sets a cell's FLASH (for the formats that have it).
+    pub fn set_flash(&mut self, cell: usize, on: bool) -> bool {
+        if cell >= self.flash.len() || self.flash[cell] == on {
+            return false;
+        }
+        let before = self.flash.clone();
+        let mut after = before.clone();
+        after[cell] = on;
+        self.commit("Flash", vec![Edit::Flash { before, after }], self.current);
+        true
+    }
+
+    /// What is seen, as a whole.
+    pub fn flatten(&self) -> Flat {
+        flatten::flatten(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paint::format::Format;
+
+    fn small() -> Page {
+        Page::new(Format::custom(16, 12, 8))
+    }
+
+    fn seen(p: &Page, x: i32, y: i32) -> u8 {
+        p.flatten().index[y as usize * p.width + x as usize]
+    }
+
+    #[test]
+    fn a_new_page_has_one_solid_layer() {
+        let p = small();
+        assert_eq!(p.layers.len(), 1);
+        assert!(p.layers[0].mask.iter().all(|&m| m == 255));
+        assert_eq!(seen(&p, 3, 3), 0);
+        assert_eq!(p.aspect, p.format.aspect);
+    }
+
+    #[test]
+    fn painting_goes_on_the_current_layer_only() {
+        let mut p = small();
+        p.add_layer("top");
+        let (n, rect) = p.stroke("Dots", |p| p.plot_all(&[(1, 1), (2, 1)], Ink::Index(3)));
+        assert_eq!(n, 2);
+        assert_eq!(rect, Some(Rect::new(1, 1, 3, 2)));
+        assert_eq!(p.layers[0].ink_at(1, 1), Some(Ink::Index(0)));
+        assert_eq!(p.layers[1].ink_at(1, 1), Some(Ink::Index(3)));
+        assert_eq!(p.layers[1].ink_at(0, 0), None);
+        assert_eq!(seen(&p, 1, 1), 3);
+    }
+
+    #[test]
+    fn nothing_paints_outside_a_stroke_or_the_page_or_the_palette() {
+        let mut p = small();
+        assert!(!p.plot(1, 1, Ink::Index(1)));
+        p.begin_stroke("x");
+        assert!(!p.plot(-1, 0, Ink::Index(1)));
+        assert!(!p.plot(16, 0, Ink::Index(1)));
+        assert!(!p.plot(0, 12, Ink::Index(1)));
+        assert!(!p.plot(0, 0, Ink::Index(8)));
+        assert!(p.plot(0, 0, Ink::Index(7)));
+        // A colour on an indexed page is the nearest in the palette.
+        let nearest = p.palette.nearest([255, 255, 255]);
+        assert!(p.plot(1, 0, Ink::Rgb([255, 255, 255])));
+        p.end_stroke();
+        assert_eq!(seen(&p, 1, 0), nearest);
+    }
+
+    #[test]
+    fn a_locked_layer_refuses_paint() {
+        let mut p = small();
+        let mut props = p.layers[0].props.clone();
+        props.locked = true;
+        assert!(p.set_props(0, props));
+        let (n, rect) = p.stroke("x", |p| p.plot_all(&[(1, 1)], Ink::Index(2)));
+        assert_eq!((n, rect), (0, None));
+        assert!(!p.clear_layer(None));
+        assert_eq!(seen(&p, 1, 1), 0);
+    }
+
+    #[test]
+    fn locked_transparency_paints_only_where_there_are_pixels() {
+        let mut p = small();
+        p.add_layer("top");
+        p.stroke("a", |p| p.plot_all(&[(2, 2)], Ink::Index(1)));
+        let mut props = p.layers[1].props.clone();
+        props.lock_transparency = true;
+        p.set_props(1, props);
+        let (n, _) = p.stroke("b", |p| p.plot_all(&[(2, 2), (3, 3)], Ink::Index(5)));
+        assert_eq!(n, 1);
+        assert_eq!(p.layers[1].ink_at(2, 2), Some(Ink::Index(5)));
+        assert_eq!(p.layers[1].ink_at(3, 3), None);
+        // Nor can it be erased.
+        p.begin_stroke("c");
+        assert!(!p.erase(2, 2));
+        p.end_stroke();
+    }
+
+    #[test]
+    fn erasing_clears_the_mask_not_a_colour() {
+        let mut p = small();
+        p.add_layer("top");
+        p.stroke("a", |p| p.plot_all(&[(2, 2)], Ink::Index(0)));
+        assert_eq!(p.layers[1].ink_at(2, 2), Some(Ink::Index(0)));
+        p.stroke("e", |p| p.erase(2, 2));
+        assert_eq!(p.layers[1].ink_at(2, 2), None);
+        p.undo();
+        assert_eq!(p.layers[1].ink_at(2, 2), Some(Ink::Index(0)));
+    }
+
+    #[test]
+    fn undo_and_redo_restore_pixels_exactly() {
+        let mut p = small();
+        let start = p.layers.clone();
+        p.stroke("one", |p| p.plot_all(&raster::line((0, 0), (10, 5)), Ink::Index(2)));
+        let one = p.layers.clone();
+        p.stroke("two", |p| p.plot_shape(&raster::circle((8, 6), 4), Style::Both, Ink::Index(3), Ink::Index(4)));
+        let two = p.layers.clone();
+        assert_eq!(p.undo_names(), vec!["one", "two"]);
+        let r = p.undo().unwrap();
+        assert!(r.width() <= 9 && r.height() <= 9);
+        assert_eq!(p.layers, one);
+        assert!(p.undo().is_some());
+        assert_eq!(p.layers, start);
+        assert!(p.undo().is_none());
+        assert!(p.redo().is_some());
+        assert_eq!(p.layers, one);
+        assert!(p.redo().is_some());
+        assert_eq!(p.layers, two);
+        assert!(p.redo().is_none());
+        // A new stroke drops what could be redone.
+        p.undo();
+        p.stroke("three", |p| p.plot_all(&[(0, 0)], Ink::Index(6)));
+        assert!(!p.can_redo());
+    }
+
+    #[test]
+    fn a_stroke_keeps_only_the_rectangle_that_changed() {
+        let mut p = Page::new(Format::custom(320, 256, 16));
+        p.stroke("dot", |p| p.plot_all(&[(100, 100), (101, 101)], Ink::Index(1)));
+        let bytes = p.history.bytes();
+        assert!(bytes < 4000, "{bytes}");
+    }
+
+    #[test]
+    fn undo_is_bounded_by_memory() {
+        let mut p = Page::new(Format::custom(64, 64, 8));
+        p.set_undo_budget(20_000);
+        for k in 0..200 {
+            p.stroke("s", |p| p.plot_all(&raster::rectangle((0, 0), (40, 40)).fill, Ink::Index(1 + (k % 6) as u8)));
+        }
+        assert!(p.undo_names().len() < 200);
+        assert!(!p.undo_names().is_empty());
+        assert!(p.history.bytes() <= 20_000 + 16_000);
+    }
+
+    #[test]
+    fn layer_operations_undo_and_redo() {
+        let mut p = small();
+        p.stroke("a", |p| p.plot_all(&[(1, 1)], Ink::Index(1)));
+        let l0 = p.layers.clone();
+        p.add_layer("two");
+        p.stroke("b", |p| p.plot_all(&[(2, 2)], Ink::Index(2)));
+        p.duplicate_layer();
+        assert_eq!(p.layers.len(), 3);
+        assert_eq!(p.current, 2);
+        let three = p.layers.clone();
+        assert!(p.move_layer(2, 0));
+        assert_eq!(p.layers[0].props.name, "two copy");
+        let moved = p.layers.clone();
+        let mut props = p.layers[1].props.clone();
+        props.opacity = 40;
+        props.blend = Blend::Multiply;
+        props.name = "renamed".into();
+        p.set_props(1, props);
+        assert!(p.merge_down(1));
+        assert_eq!(p.layers.len(), 2);
+        assert!(p.delete_layer(1));
+        assert_eq!(p.layers.len(), 1);
+        assert!(!p.delete_layer(0));
+        p.undo();
+        p.undo();
+        assert_eq!(p.layers.len(), 3);
+        assert_eq!(p.layers[1].props.opacity, 40);
+        p.undo();
+        assert_eq!(p.layers, moved);
+        p.undo();
+        assert_eq!(p.layers, three);
+        p.undo();
+        p.undo();
+        p.undo();
+        assert_eq!(p.layers, l0);
+        assert_eq!(p.current, 0);
+        for _ in 0..7 {
+            assert!(p.redo().is_some());
+        }
+        assert_eq!(p.layers.len(), 1);
+        assert_eq!(p.layers[0].props.name, "two copy");
+    }
+
+    #[test]
+    fn merging_down_puts_the_upper_on_the_lower() {
+        let mut p = small();
+        p.add_layer("top");
+        p.stroke("a", |p| p.plot_all(&[(2, 2), (3, 2)], Ink::Index(5)));
+        assert!(p.merge_down(1));
+        assert_eq!(p.layers.len(), 1);
+        assert_eq!(p.layers[0].ink_at(2, 2), Some(Ink::Index(5)));
+        assert_eq!(p.layers[0].ink_at(4, 2), Some(Ink::Index(0)));
+        assert_eq!(p.layers[0].props.name, "Background");
+        p.undo();
+        assert_eq!(p.layers.len(), 2);
+        assert_eq!(p.layers[0].ink_at(2, 2), Some(Ink::Index(0)));
+        assert_eq!(p.current, 1);
+    }
+
+    #[test]
+    fn merge_visible_and_flatten_image() {
+        let mut p = small();
+        p.add_layer("b");
+        p.stroke("x", |p| p.plot_all(&[(1, 1)], Ink::Index(2)));
+        p.add_layer("c");
+        p.stroke("y", |p| p.plot_all(&[(2, 1)], Ink::Index(3)));
+        p.add_layer("hidden");
+        p.stroke("z", |p| p.plot_all(&[(3, 1)], Ink::Index(4)));
+        let mut props = p.layers[3].props.clone();
+        props.visible = false;
+        p.set_props(3, props);
+        assert!(p.merge_visible());
+        assert_eq!(p.layers.len(), 2);
+        assert_eq!((seen(&p, 1, 1), seen(&p, 2, 1), seen(&p, 3, 1)), (2, 3, 0));
+        assert!(p.flatten_image());
+        assert_eq!(p.layers.len(), 1);
+        assert!(p.layers[0].props.visible);
+        p.undo();
+        assert_eq!(p.layers.len(), 2);
+        p.undo();
+        assert_eq!(p.layers.len(), 4);
+        assert!(!p.layers[3].props.visible);
+    }
+
+    #[test]
+    fn hide_others_and_show_all() {
+        let mut p = small();
+        p.add_layer("b");
+        p.add_layer("c");
+        p.hide_others(1);
+        assert_eq!(p.layers.iter().map(|l| l.props.visible).collect::<Vec<_>>(), vec![false, true, false]);
+        p.show_all();
+        assert!(p.layers.iter().all(|l| l.props.visible));
+        p.undo();
+        assert!(!p.layers[0].props.visible);
+    }
+
+    #[test]
+    fn fill_stops_at_edges_by_layer_and_by_what_is_seen() {
+        let mut p = small();
+        // A wall on the bottom layer down column 8.
+        p.stroke("wall", |p| p.plot_all(&raster::line((8, 0), (8, 11)), Ink::Index(1)));
+        p.add_layer("top");
+        // On the empty top layer, a fill by layer takes the whole layer, wall or not.
+        assert_eq!(p.fill_region(2, 2, FillBy::Layer).len(), 16 * 12);
+        // By what's seen it stops at the wall.
+        let left = p.fill_region(2, 2, FillBy::Seen);
+        assert_eq!(left.len(), 8 * 12);
+        assert!(left.iter().all(|&(x, _)| x < 8));
+        // Border: the same, stopping at the colour of the wall.
+        assert_eq!(p.fill_region(2, 2, FillBy::Border(1)).len(), 8 * 12);
+        assert!(p.fill_region(8, 2, FillBy::Border(1)).is_empty());
+        // Painting the fill puts it on the current layer only.
+        p.fill(2, 2, FillBy::Seen, Ink::Index(4));
+        assert_eq!(p.layers[1].ink_at(2, 2), Some(Ink::Index(4)));
+        assert_eq!(p.layers[1].ink_at(12, 2), None);
+        assert_eq!(p.layers[0].ink_at(2, 2), Some(Ink::Index(0)));
+        // And on the top layer now, a fill by layer stops at the edge of what's painted there.
+        assert_eq!(p.fill_region(12, 2, FillBy::Layer).len(), 16 * 12 - 8 * 12);
+    }
+
+    #[test]
+    fn palette_edits_and_exchange_are_undoable() {
+        let mut p = small();
+        p.stroke("a", |p| p.plot_all(&[(1, 1)], Ink::Index(1)));
+        let (c1, c2) = (p.palette.get(1), p.palette.get(2));
+        assert!(p.edit_palette("Palette", |pal| {
+            pal.set(3, [1, 2, 3]);
+        }));
+        assert!(!p.edit_palette("Palette", |_| {}));
+        assert!(p.exchange_colours(1, 2));
+        assert_eq!((p.palette.get(1), p.palette.get(2)), (c2, c1));
+        // The pixel still looks the same: it now uses the other index.
+        assert_eq!(seen(&p, 1, 1), 2);
+        assert_eq!(p.flatten().rgb[16 + 1], c1);
+        p.undo();
+        assert_eq!(seen(&p, 1, 1), 1);
+        assert_eq!(p.palette.get(1), c1);
+        p.undo();
+        assert_ne!(p.palette.get(3), [1, 2, 3]);
+    }
+
+    #[test]
+    fn cancelling_a_stroke_puts_the_layer_back() {
+        let mut p = small();
+        let before = p.layers.clone();
+        p.begin_stroke("x");
+        p.plot_all(&[(1, 1), (2, 2)], Ink::Index(3));
+        p.cancel_stroke();
+        assert_eq!(p.layers, before);
+        assert!(!p.can_undo());
+    }
+
+    #[test]
+    fn offset_layers_paint_and_undo_in_their_own_places() {
+        let mut p = small();
+        p.add_layer("moved");
+        let mut props = p.layers[1].props.clone();
+        props.offset = (4, 2);
+        p.set_props(1, props);
+        let (_, rect) = p.stroke("x", |p| p.plot_all(&[(5, 3), (0, 0)], Ink::Index(2)));
+        // (0, 0) of the page is outside the moved layer, so it isn't painted.
+        assert_eq!(rect, Some(Rect::new(5, 3, 6, 4)));
+        assert_eq!(p.layers[1].ink_at(5, 3), Some(Ink::Index(2)));
+        assert_eq!(seen(&p, 5, 3), 2);
+        p.undo();
+        assert_eq!(seen(&p, 5, 3), 0);
+    }
+
+    #[test]
+    fn rgb_pages_paint_colours() {
+        let mut f = Format::custom(8, 8, 8);
+        f.kind = format::Kind::TrueColour;
+        let mut p = Page::new(f);
+        assert!(p.plot_in_stroke(1, 1, Ink::Rgb([10, 20, 30])));
+        assert_eq!(p.layers[0].ink_at(1, 1), Some(Ink::Rgb([10, 20, 30])));
+        p.stroke("i", |p| p.plot(2, 2, Ink::Index(1)));
+        assert_eq!(p.layers[0].ink_at(2, 2), Some(Ink::Rgb(p.palette.get(1))));
+    }
+
+    impl Page {
+        fn plot_in_stroke(&mut self, x: i32, y: i32, ink: Ink) -> bool {
+            self.stroke("t", |p| p.plot(x, y, ink)).0
+        }
+    }
+
+    #[test]
+    fn flash_is_kept_and_undone() {
+        let mut p = Page::new(format::preset("zx-spectrum").unwrap());
+        assert_eq!(p.flash.len(), 768);
+        assert!(p.set_flash(5, true));
+        assert!(p.flash[5]);
+        assert!(!p.set_flash(5, true));
+        p.undo();
+        assert!(!p.flash[5]);
+    }
+
+    #[test]
+    fn the_spectrum_clash_rule_applies_to_what_is_seen_on_a_stroke() {
+        let mut p = Page::new(format::preset("zx-spectrum").unwrap());
+        // Paper white (7 is white in the palette), ink black in a cell, then a stroke across the cell in red.
+        p.stroke("fill", |p| p.plot_all(&raster::rectangle((0, 0), (7, 7)).fill, Ink::Index(7)));
+        p.stroke("a", |p| p.plot_all(&raster::line((0, 0), (7, 0)), Ink::Index(0)));
+        // A third colour in the same cell: red (2). The cell takes it, the less used colour gives way.
+        p.stroke("b", |p| p.plot_all(&raster::line((0, 3), (7, 3)), Ink::Index(2)));
+        let f = p.flatten();
+        let mut colours: Vec<u8> = (0..8).flat_map(|y| (0..8).map(move |x| (x, y))).map(|(x, y)| f.index[y * 256 + x]).collect();
+        colours.sort();
+        colours.dedup();
+        assert_eq!(colours.len(), 2, "{colours:?}");
+        assert!(colours.contains(&2));
+        // The next cell is untouched.
+        assert_eq!(f.index[8], 0);
+        p.undo();
+        let f = p.flatten();
+        assert_eq!(f.index[3 * 256], 7);
+        assert_eq!(f.index[0], 0);
+    }
+}

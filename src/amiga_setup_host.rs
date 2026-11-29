@@ -67,6 +67,8 @@ pub(super) struct SetupBox {
 struct Plan {
     missing: Option<retro::Missing>,
     copies: Vec<PathBuf>,
+    /// Kickstarts already read, from inside zips or joined from chips: what they came from, and the ROMs.
+    held: Vec<(String, setup::Rom)>,
     key_folders: Vec<PathBuf>,
     system: Option<PathBuf>,
 }
@@ -85,6 +87,13 @@ fn setup_job(plan: Plan, helper: impl FnOnce() -> Result<PathBuf, String>, core:
         let system = plan.system.as_deref().ok_or_else(|| crate::i18n::tr("There's nowhere to keep it: Limoniter's settings folder couldn't be found."))?;
         let rom = setup::read_rom(path, &plan.key_folders).map_err(|why| format!("{shown}: {why}"))?;
         setup::write_rom(&rom, system).map_err(|why| format!("{shown}: {why}"))?;
+        names.push(rom.known.name.to_string());
+    }
+    for (from, rom) in &plan.held {
+        let shown = from;
+        say(crate::i18n::tf!("Copying {shown}\u{2026}"));
+        let system = plan.system.as_deref().ok_or_else(|| crate::i18n::tr("There's nowhere to keep it: Limoniter's settings folder couldn't be found."))?;
+        setup::write_rom(rom, system).map_err(|why| format!("{from}: {why}"))?;
         names.push(rom.known.name.to_string());
     }
     Ok(names)
@@ -184,14 +193,23 @@ impl Limoniter {
                     }
                     for one in found.iter_mut() {
                         let Ok(known) = &one.what else { continue };
-                        let mut words = crate::i18n::tf!("{} (from {})", known.name, one.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()));
+                        let file = one.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                        let mut words = match &one.inside {
+                            // From a zip, or joined from two chips: where it was in the zip.
+                            Some(_) if one.zipped => crate::i18n::tf!("{file}: {}", known.name),
+                            Some(_) => crate::i18n::tf!("{} (joined from two chips, from {file})", known.name),
+                            None => crate::i18n::tf!("{} (from {})", known.name, file),
+                        };
                         if one.decrypted {
                             words.push_str(crate::i18n::tr(", decrypted"));
                         }
                         if one.doubled {
                             words.push_str(crate::i18n::tr(", stored twice, written once"));
                         }
-                        ui.add_enabled(!busy, egui::Checkbox::new(&mut one.ticked, words)).on_hover_text(crate::i18n::tf!("{}. Copied as {}: the original isn't moved or changed.", one.path.display(), known.file));
+                        ui.add_enabled(!busy, egui::Checkbox::new(&mut one.ticked, words)).on_hover_text(match &one.inside {
+                            Some((from, _)) => crate::i18n::tf!("{}, {from}. Copied as {}: the original isn't moved or changed.", one.path.display(), known.file),
+                            None => crate::i18n::tf!("{}. Copied as {}: the original isn't moved or changed.", one.path.display(), known.file),
+                        });
                     }
                     for one in found.iter() {
                         if let Err(why) = &one.what {
@@ -246,12 +264,14 @@ impl Limoniter {
                 if state.found.iter().any(|f| f.path == path) {
                     continue;
                 }
-                state.found.push(Found::read(&path, &state.key_folders));
+                state.found.extend(Found::read_all(&path, &state.key_folders));
             }
         }
         if start {
-            let copies: Vec<PathBuf> = state.found.iter().filter(|f| f.ticked && f.what.is_ok()).map(|f| f.path.clone()).collect();
-            let plan = Plan { missing: missing_downloads(), copies, key_folders: state.key_folders.clone(), system: retro::system_folder() };
+            let ticked = || state.found.iter().filter(|f| f.ticked && f.what.is_ok());
+            let copies: Vec<PathBuf> = ticked().filter(|f| f.inside.is_none()).map(|f| f.path.clone()).collect();
+            let held: Vec<(String, setup::Rom)> = ticked().filter_map(|f| f.inside.clone().map(|(from, rom)| (format!("{}: {from}", f.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())), rom))).collect();
+            let plan = Plan { missing: missing_downloads(), copies, held, key_folders: state.key_folders.clone(), system: retro::system_folder() };
             let said = Arc::new(Mutex::new(String::new()));
             let (send, receive) = channel();
             let (heard, ctx2) = (said.clone(), ctx.clone());
@@ -319,7 +339,7 @@ mod tests {
         std::fs::write(folder.join("3.1.rom"), rom(SIZE_512, 40, 68)).unwrap();
         let said = RefCell::new(Vec::new());
         let asked = RefCell::new(Vec::new());
-        let plan = Plan { missing: here(false, false), copies: vec![folder.join("1.3.rom"), folder.join("3.1.rom")], key_folders: Vec::new(), system: Some(system.clone()) };
+        let plan = Plan { missing: here(false, false), copies: vec![folder.join("1.3.rom"), folder.join("3.1.rom")], held: Vec::new(), key_folders: Vec::new(), system: Some(system.clone()) };
         let names = setup_job(
             plan,
             || {
@@ -343,13 +363,13 @@ mod tests {
     #[test]
     fn steps_already_done_are_skipped() {
         let folder = scratch("skip");
-        let plan = Plan { missing: here(true, true), copies: Vec::new(), key_folders: Vec::new(), system: Some(folder.join("system")) };
+        let plan = Plan { missing: here(true, true), copies: Vec::new(), held: Vec::new(), key_folders: Vec::new(), system: Some(folder.join("system")) };
         assert!(plan.missing.is_none());
         let names = setup_job(plan, || panic!("the helper is here"), |_| panic!("the core is here"), &|_| {}).unwrap();
         assert!(names.is_empty());
         // Only the core missing means only the core is fetched.
         let asked = RefCell::new(Vec::new());
-        let plan = Plan { missing: here(true, false), copies: Vec::new(), key_folders: Vec::new(), system: None };
+        let plan = Plan { missing: here(true, false), copies: Vec::new(), held: Vec::new(), key_folders: Vec::new(), system: None };
         setup_job(plan, || panic!("the helper is here"), |core| {
             asked.borrow_mut().push(core.to_string());
             Ok(PathBuf::new())
@@ -362,11 +382,11 @@ mod tests {
     #[test]
     fn a_failed_download_or_a_bad_rom_stops_with_a_plain_reason() {
         let folder = scratch("fail");
-        let plan = Plan { missing: here(false, true), copies: Vec::new(), key_folders: Vec::new(), system: None };
+        let plan = Plan { missing: here(false, true), copies: Vec::new(), held: Vec::new(), key_folders: Vec::new(), system: None };
         let why = setup_job(plan, || Err("No network.".to_string()), |_| Ok(PathBuf::new()), &|_| {}).unwrap_err();
         assert_eq!(why, "No network.");
         std::fs::write(folder.join("notes.txt"), vec![0u8; SIZE_256]).unwrap();
-        let plan = Plan { missing: None, copies: vec![folder.join("notes.txt")], key_folders: Vec::new(), system: Some(folder.join("system")) };
+        let plan = Plan { missing: None, copies: vec![folder.join("notes.txt")], held: Vec::new(), key_folders: Vec::new(), system: Some(folder.join("system")) };
         let why = setup_job(plan, || Ok(PathBuf::new()), |_| Ok(PathBuf::new()), &|_| {}).unwrap_err();
         assert!(why.starts_with("notes.txt: It isn't a Kickstart"), "{why}");
         assert!(!folder.join("system").exists());

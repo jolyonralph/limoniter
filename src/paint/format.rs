@@ -1,0 +1,839 @@
+//! The machines' formats as data: what size a picture is, the shape of its pixel, its palette (fixed, or chosen from
+//! a depth or a pool) and the limits the machine puts on it. For the machines that keep colours in cells (the
+//! Spectrum's INK and PAPER per 8x8, the C64's two or three per cell, the MSX's per 8x1) there are the cell rules
+//! and what to do when a stroke breaks them.
+
+use super::page::Rect;
+use super::palette::{Palette, Rgb, starting_colours};
+
+/// What a picture's pixels are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// An index into the palette.
+    Indexed,
+    /// Amiga Extra Halfbrite: indexes into 32 colours and their halves.
+    HalfBright,
+    /// Amiga HAM6 and HAM8: colours, shown as the Amiga's hold-and-modify makes them (a later step).
+    Ham6,
+    Ham8,
+    TrueColour,
+}
+
+impl Kind {
+    /// Whether the pixels are palette indexes (the others keep colours).
+    pub fn uses_palette(self) -> bool {
+        matches!(self, Kind::Indexed | Kind::HalfBright)
+    }
+}
+
+/// What happens when a stroke asks for more colours in a cell than the machine allows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Clash {
+    /// The stroke wins: the cell's less used colour gives way to the new one, and its pixels are repainted.
+    #[default]
+    Recolour,
+    /// The cell's colours are left; a pixel is painted only if its colour is one of them (or there's room).
+    Lock,
+    /// A colour the cell can't have is painted as the nearest of those it can.
+    Nearest,
+}
+
+/// A limit on the colours in each cell of the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellRule {
+    pub width: usize,
+    pub height: usize,
+    /// How many colours a cell may have (not counting the background, if there is one).
+    pub max: usize,
+    /// The colours of the Spectrum's kind: the palette's first eight and then the same eight bright, a cell's
+    /// colours must all be bright or all not (black is both).
+    pub shared_bright: bool,
+    /// Every cell may also have the picture's background colour (the C64's multicolour).
+    pub background: bool,
+}
+
+/// How many cells there are.
+pub fn cell_count(rule: &CellRule, width: usize, height: usize) -> usize {
+    width.div_ceil(rule.width) * height.div_ceil(rule.height)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Format {
+    /// Never changes: what a setting or a file can call it by.
+    pub id: &'static str,
+    /// The machine, as the New picture box lists it.
+    pub group: &'static str,
+    pub name: &'static str,
+    pub width: usize,
+    pub height: usize,
+    /// A pixel's width for its height.
+    pub aspect: f32,
+    pub kind: Kind,
+    /// Bits a machine keeps for each of red, green and blue.
+    pub depth: u8,
+    /// The palette to start with.
+    pub palette: Vec<Rgb>,
+    /// Whether the machine fixes its colours (the Spectrum's and C64's), so they can't be changed.
+    pub fixed: bool,
+    /// The places of a fixed palette that can still be chosen (CGA's background).
+    pub free: Vec<u8>,
+    /// The colours that can be chosen from, if the machine has a list.
+    pub pool: Vec<Rgb>,
+    /// The index that is clear, for sprites.
+    pub transparent: Option<u8>,
+    pub cells: Option<CellRule>,
+    pub clash: Clash,
+    /// Whether the hardware fixes the size (a Spectrum screen); false for sheets and maps.
+    pub size_fixed: bool,
+}
+
+/// How wide a pixel is for its height when a picture of this size fills a 4:3 screen.
+fn four_three(w: usize, h: usize) -> f32 {
+    4.0 * h as f32 / (3.0 * w as f32)
+}
+
+fn base(id: &'static str, group: &'static str, name: &'static str, width: usize, height: usize, colours: usize, depth: u8) -> Format {
+    Format {
+        id,
+        group,
+        name,
+        width,
+        height,
+        aspect: 1.0,
+        kind: Kind::Indexed,
+        depth,
+        palette: starting_colours(colours),
+        fixed: false,
+        free: Vec::new(),
+        pool: Vec::new(),
+        transparent: None,
+        cells: None,
+        clash: Clash::Recolour,
+        size_fixed: true,
+    }
+}
+
+impl Format {
+    /// A picture of any size and number of colours (2 to 256), for no machine in particular.
+    pub fn custom(width: usize, height: usize, colours: usize) -> Format {
+        let mut f = base("custom", "Custom", "Custom", width.max(1), height.max(1), colours.clamp(2, 256), 8);
+        f.size_fixed = false;
+        f
+    }
+
+    pub fn colours(&self) -> usize {
+        self.palette.len() * if self.kind == Kind::HalfBright { 2 } else { 1 }
+    }
+
+    /// Two colours or fewer, in a palette mode: no monochrome machines are offered.
+    pub fn is_monochrome(&self) -> bool {
+        self.kind.uses_palette() && self.colours() <= 2
+    }
+
+    /// The same format at another size, where the hardware lets it.
+    pub fn with_size(&self, width: usize, height: usize) -> Format {
+        if self.size_fixed {
+            return self.clone();
+        }
+        Format { width: width.max(1), height: height.max(1), ..self.clone() }
+    }
+
+    /// The palette a new picture starts with.
+    pub fn new_palette(&self) -> Palette {
+        let mut p = if self.kind == Kind::HalfBright {
+            Palette::extra_halfbrite(self.palette.clone(), self.depth)
+        } else if self.fixed {
+            let mut p = Palette::fixed(self.palette.clone());
+            p.depth = self.depth;
+            for &i in &self.free {
+                if let Some(l) = p.locked.get_mut(usize::from(i)) {
+                    *l = false;
+                }
+            }
+            p
+        } else {
+            Palette::new(self.palette.clone(), self.depth)
+        };
+        p.pool = self.pool.clone();
+        if !p.pool.is_empty() && !self.fixed {
+            let snapped: Vec<Rgb> = p.colours.iter().map(|&c| p.snapped(c)).collect();
+            p.colours = snapped;
+        }
+        p.transparent = self.transparent;
+        p
+    }
+
+    /// Every format Paint offers, machine by machine, in the order the New picture box lists them.
+    pub fn presets() -> Vec<Format> {
+        let mut all = Vec::new();
+        all.extend(amiga());
+        all.extend(pc());
+        all.extend(arcade());
+        all.extend(c64());
+        all.extend(spectrum());
+        all.extend(next());
+        all.extend(atari_st());
+        all.extend(cpc());
+        all.extend(msx_bbc_atari8());
+        all
+    }
+
+    /// The machines' names in order, each once.
+    pub fn groups() -> Vec<&'static str> {
+        let mut out: Vec<&'static str> = Vec::new();
+        for f in Format::presets() {
+            if !out.contains(&f.group) {
+                out.push(f.group);
+            }
+        }
+        out
+    }
+}
+
+pub fn preset(id: &str) -> Option<Format> {
+    Format::presets().into_iter().find(|f| f.id == id)
+}
+
+fn amiga() -> Vec<Format> {
+    use crate::amiga_planar::Resolution;
+    let lo = Resolution::Lores.aspect(false);
+    let hi = Resolution::Hires.aspect(false);
+    let hi_i = Resolution::Hires.aspect(true);
+    let mut v = Vec::new();
+    let mut add = |mut f: Format, kind: Kind, aspect: f32| {
+        f.group = "Amiga";
+        f.kind = kind;
+        f.aspect = aspect;
+        v.push(f);
+    };
+    add(base("amiga-lores-pal", "", "Lo-Res 320x256, 32 colours (PAL)", 320, 256, 32, 4), Kind::Indexed, lo);
+    add(base("amiga-lores-ntsc", "", "Lo-Res 320x200, 32 colours (NTSC)", 320, 200, 32, 4), Kind::Indexed, lo);
+    add(base("amiga-ehb", "", "Extra Halfbrite 320x256, 64 colours", 320, 256, 32, 4), Kind::HalfBright, lo);
+    add(base("amiga-ham6", "", "HAM6 320x256, 4096 colours", 320, 256, 16, 4), Kind::Ham6, lo);
+    add(base("amiga-hires", "", "Hi-Res 640x256, 16 colours", 640, 256, 16, 4), Kind::Indexed, hi);
+    add(base("amiga-hires-interlace", "", "Hi-Res interlace 640x512, 16 colours", 640, 512, 16, 4), Kind::Indexed, hi_i);
+    add(base("amiga-aga-lores", "", "AGA Lo-Res 320x256, 256 colours", 320, 256, 256, 8), Kind::Indexed, lo);
+    add(base("amiga-aga-hires", "", "AGA Hi-Res 640x256, 256 colours", 640, 256, 256, 8), Kind::Indexed, hi);
+    add(base("amiga-aga-interlace", "", "AGA 640x512 interlace, 256 colours", 640, 512, 256, 8), Kind::Indexed, hi_i);
+    add(base("amiga-ham8", "", "HAM8 (AGA) 320x256, 262,144 colours", 320, 256, 64, 8), Kind::Ham8, lo);
+    for f in &mut v {
+        f.size_fixed = false;
+    }
+    v
+}
+
+fn ega_pool() -> Vec<Rgb> {
+    (0..64u8)
+        .map(|i| {
+            let level = |hi: u8, lo: u8| (hi * 2 + lo) * 85;
+            [level(i >> 2 & 1, i >> 5 & 1), level(i >> 1 & 1, i >> 4 & 1), level(i & 1, i >> 3 & 1)]
+        })
+        .collect()
+}
+
+fn pc() -> Vec<Format> {
+    let cga = |id, name, colours: [Rgb; 3]| {
+        let mut f = base(id, "PC", name, 320, 200, 4, 8);
+        f.palette = vec![[0, 0, 0], colours[0], colours[1], colours[2]];
+        f.fixed = true;
+        f.free = vec![0];
+        f.aspect = four_three(320, 200);
+        f
+    };
+    let mut v = vec![
+        cga("pc-cga-0-low", "CGA 320x200, 4 colours (palette 0, low intensity)", [[0, 170, 0], [170, 0, 0], [170, 85, 0]]),
+        cga("pc-cga-0-high", "CGA 320x200, 4 colours (palette 0, high intensity)", [[85, 255, 85], [255, 85, 85], [255, 255, 85]]),
+        cga("pc-cga-1-low", "CGA 320x200, 4 colours (palette 1, low intensity)", [[0, 170, 170], [170, 0, 170], [170, 170, 170]]),
+        cga("pc-cga-1-high", "CGA 320x200, 4 colours (palette 1, high intensity)", [[85, 255, 255], [255, 85, 255], [255, 255, 255]]),
+    ];
+    // The sixteen colours EGA starts with, out of its 64.
+    let ega16: Vec<Rgb> = [0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63]
+        .iter()
+        .map(|&i| ega_pool()[i])
+        .collect();
+    for (id, name, w, h) in [("pc-ega-320", "EGA 320x200, 16 of 64 colours", 320, 200), ("pc-ega-640", "EGA 640x350, 16 of 64 colours", 640, 350)] {
+        let mut f = base(id, "PC", name, w, h, 16, 2);
+        f.palette = ega16.clone();
+        f.pool = ega_pool();
+        f.aspect = four_three(w, h);
+        v.push(f);
+    }
+    let mut vga = base("pc-vga-13h", "PC", "VGA mode 13h 320x200, 256 colours", 320, 200, 256, 6);
+    vga.aspect = four_three(320, 200);
+    v.push(vga);
+    v.push(base("pc-vga-modex", "PC", "VGA mode X 320x240, 256 colours", 320, 240, 256, 6));
+    v.push(base("pc-svga", "PC", "SVGA 640x480, 256 colours", 640, 480, 256, 6));
+    v
+}
+
+/// The 256 colours of eight-bit colour with three bits of red and green and two of blue.
+fn rgb332() -> Vec<Rgb> {
+    (0..=255u16).map(|i| [((i >> 5 & 7) * 255 / 7) as u8, ((i >> 2 & 7) * 255 / 7) as u8, ((i & 3) * 255 / 3) as u8]).collect()
+}
+
+fn arcade() -> Vec<Format> {
+    let make = |id, name, w, h, size_fixed| {
+        let mut f = base(id, "Arcade", name, w, h, 256, 8);
+        f.palette = rgb332();
+        f.fixed = true;
+        // Colour 0 is the one that shows nothing, for sprites; it can be changed to another.
+        f.transparent = Some(0);
+        f.size_fixed = size_fixed;
+        f
+    };
+    vec![
+        make("arcade-256x224", "Screen 256x224, 8-bit colour", 256, 224, true),
+        make("arcade-320x240", "Screen 320x240, 8-bit colour", 320, 240, true),
+        make("arcade-sprites-16", "Sprite sheet, 16x16 frames, 8-bit colour", 256, 256, false),
+        make("arcade-sprites-32", "Sprite sheet, 32x32 frames, 8-bit colour", 256, 256, false),
+    ]
+}
+
+fn c64() -> Vec<Format> {
+    use crate::c64_gfx::{PIXEL_ASPECT, Palette as C64Palette};
+    let pepto = C64Palette::Pepto.colours().to_vec();
+    let make = |id, name, w, h, aspect, rule: CellRule, size_fixed| {
+        let mut f = base(id, "Commodore 64", name, w, h, 16, 8);
+        f.palette = pepto.clone();
+        f.fixed = true;
+        f.aspect = aspect;
+        f.cells = Some(rule);
+        f.size_fixed = size_fixed;
+        f
+    };
+    let hires = CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false };
+    let multi = CellRule { width: 4, height: 8, max: 3, shared_bright: false, background: true };
+    let sprite = CellRule { width: 12, height: 21, max: 3, shared_bright: false, background: true };
+    vec![
+        make("c64-hires", "Hires 320x200, 2 colours per 8x8", 320, 200, PIXEL_ASPECT, hires, true),
+        make("c64-multicolour", "Multicolour 160x200, 3 colours and a background per 4x8", 160, 200, PIXEL_ASPECT * 2.0, multi, true),
+        make("c64-sprite-multicolour", "Multicolour sprite 12x21", 12, 21, PIXEL_ASPECT * 2.0, sprite, true),
+    ]
+}
+
+fn spectrum() -> Vec<Format> {
+    let cells = |height| CellRule { width: 8, height, max: 2, shared_bright: true, background: false };
+    let make = |id, name, rule: CellRule| {
+        let mut f = base(id, "ZX Spectrum", name, 256, 192, 16, 8);
+        f.palette = crate::retro_convert::SPECTRUM.to_vec();
+        f.fixed = true;
+        f.cells = Some(rule);
+        f
+    };
+    vec![make("zx-spectrum", "Screen 256x192, INK and PAPER per 8x8", cells(8)), make("zx-timex-hicolour", "Timex hi-colour 256x192, INK and PAPER per 8x1", cells(1))]
+}
+
+fn next() -> Vec<Format> {
+    use crate::next_screen::{NextMode, rgb};
+    // The colours the Next starts with: eight bits as red, green and blue, with the ninth (blue's lowest) made of the
+    // two bits of blue.
+    let colour = |i: u16| {
+        let blue = (i & 3) << 1 | ((i >> 1 & 1) | (i & 1));
+        rgb((i >> 5 & 7) << 6 | (i >> 2 & 7) << 3 | blue)
+    };
+    let ids = ["next-layer2-256", "next-layer2-320", "next-layer2-640", "next-lores"];
+    let mut v: Vec<Format> = NextMode::ALL
+        .iter()
+        .zip(ids)
+        .map(|(&mode, id)| {
+            let (w, h) = mode.size();
+            let mut f = base(id, "ZX Spectrum Next", mode.name(), w, h, mode.colours(), 3);
+            f.palette = (0..mode.colours() as u16).map(colour).collect();
+            f.aspect = mode.aspect();
+            f
+        })
+        .collect();
+    let mut sprite = base("next-sprite", "ZX Spectrum Next", "Sprite 16x16, 256 colours", 16, 16, 256, 3);
+    sprite.palette = (0..256u16).map(colour).collect();
+    sprite.transparent = Some(0xE3);
+    sprite.size_fixed = false;
+    v.push(sprite);
+    v
+}
+
+fn atari_st() -> Vec<Format> {
+    let mut low = base("st-low", "Atari ST", "ST low 320x200, 16 of 512 colours", 320, 200, 16, 3);
+    low.aspect = four_three(320, 200);
+    let mut ste = base("ste-low", "Atari ST", "STE low 320x200, 16 of 4096 colours", 320, 200, 16, 4);
+    ste.aspect = four_three(320, 200);
+    let mut medium = base("st-medium", "Atari ST", "ST medium 640x200, 4 of 512 colours", 640, 200, 4, 3);
+    medium.aspect = four_three(640, 200);
+    let falcon = base("falcon-256", "Atari ST", "Falcon 320x240, 256 colours", 320, 240, 256, 6);
+    vec![low, ste, medium, falcon]
+}
+
+fn cpc() -> Vec<Format> {
+    let mut mode0 = base("cpc-mode0", "Amstrad CPC", "Mode 0 160x200, 16 of 27 colours", 160, 200, 16, 8);
+    mode0.aspect = four_three(160, 200);
+    let mut mode1 = base("cpc-mode1", "Amstrad CPC", "Mode 1 320x200, 4 of 27 colours", 320, 200, 4, 8);
+    mode1.aspect = four_three(320, 200);
+    for f in [&mut mode0, &mut mode1] {
+        f.pool = crate::retro_convert::CPC.to_vec();
+    }
+    vec![mode0, mode1]
+}
+
+fn msx_bbc_atari8() -> Vec<Format> {
+    let mut msx = base("msx-screen2", "MSX, BBC Micro, Atari 8-bit", "MSX screen 2 256x192, 2 colours per 8x1", 256, 192, 16, 8);
+    msx.palette = crate::retro_convert::TMS9918.to_vec();
+    msx.fixed = true;
+    msx.cells = Some(CellRule { width: 8, height: 1, max: 2, shared_bright: false, background: false });
+    let bbc = |id, name, w, colours| {
+        let mut f = base(id, "MSX, BBC Micro, Atari 8-bit", name, w, 256, colours, 8);
+        f.pool = crate::retro_convert::BBC.to_vec();
+        f.aspect = four_three(w, 256);
+        f
+    };
+    let atari_pool: Vec<Rgb> = (0..128u8).map(|i| crate::pictures::atari8::colour((i >> 3) << 4 | (i & 7) << 1)).collect();
+    let atari = |id, name, h| {
+        let mut f = base(id, "MSX, BBC Micro, Atari 8-bit", name, 160, h, 4, 8);
+        f.pool = atari_pool.clone();
+        f.aspect = four_three(160, h);
+        f
+    };
+    vec![
+        msx,
+        bbc("bbc-mode1", "BBC mode 1 320x256, 4 of 8 colours", 320, 4),
+        bbc("bbc-mode2", "BBC mode 2 160x256, 8 colours", 160, 8),
+        bbc("bbc-mode5", "BBC mode 5 160x256, 4 of 8 colours", 160, 4),
+        atari("atari8-gr7", "Atari 8-bit graphics 7, 160x96, 4 of 128 colours", 96),
+        atari("atari8-gr15", "Atari 8-bit graphics 15, 160x192, 4 of 128 colours", 192),
+    ]
+}
+
+// The cell rules.
+
+struct Ctx<'a> {
+    rule: &'a CellRule,
+    palette: &'a Palette,
+    /// The colour every cell may have besides its own, if the format has one.
+    background: Option<u8>,
+}
+
+impl Ctx<'_> {
+    fn is_bg(&self, c: u8) -> bool {
+        self.background == Some(c)
+    }
+
+    /// What makes two colours one in a cell: for the Spectrum's kind, normal and bright black are the same.
+    fn key(&self, c: u8) -> u8 {
+        if self.rule.shared_bright { c & 7 } else { c }
+    }
+
+    fn bright_ok(&self, set: &[u8], c: u8) -> bool {
+        if !self.rule.shared_bright || c & 7 == 0 {
+            return true;
+        }
+        set.iter().all(|&m| m & 7 == 0 || m >> 3 == c >> 3)
+    }
+
+    /// Whether the cell, having these colours, can also have `c`.
+    fn accepts(&self, set: &[u8], c: u8) -> bool {
+        if self.is_bg(c) {
+            return true;
+        }
+        if !self.bright_ok(set, c) {
+            return false;
+        }
+        set.iter().any(|&m| self.key(m) == self.key(c)) || set.len() < self.rule.max
+    }
+
+    fn add(&self, set: &mut Vec<u8>, c: u8) -> bool {
+        if !self.accepts(set, c) {
+            return false;
+        }
+        if !self.is_bg(c) && !set.iter().any(|&m| self.key(m) == self.key(c)) {
+            set.push(c);
+        }
+        true
+    }
+
+    /// Adds a colour, or, where the cell has gone bright or normal and the colour is the other, its twin in the
+    /// cell's brightness.
+    fn add_or_counterpart(&self, set: &mut Vec<u8>, c: u8) {
+        if !self.add(set, c)
+            && self.rule.shared_bright
+            && let Some(flag) = set.iter().find(|&&m| m & 7 != 0).map(|m| m >> 3)
+        {
+            self.add(set, (c & 7) | (flag << 3));
+        }
+    }
+
+    fn valid(&self, cell: &[u8]) -> bool {
+        let mut set = Vec::new();
+        usage(cell).into_iter().all(|(c, _)| self.add(&mut set, c))
+    }
+
+    fn nearest(&self, c: u8, among: &[u8]) -> u8 {
+        let mut all = among.to_vec();
+        all.extend(self.background);
+        if all.is_empty() { c } else { self.palette.nearest_of(self.palette.get(c), &all) }
+    }
+
+    /// A cell's pixels made legal: `before` is how it was, `after` how the stroke left it.
+    fn fix(&self, clash: Clash, before: &[u8], after: &[u8]) -> Vec<u8> {
+        if self.valid(after) {
+            return after.to_vec();
+        }
+        let mut out = after.to_vec();
+        match clash {
+            Clash::Lock | Clash::Nearest => {
+                // What the cell had, as far as its rule allows.
+                let mut set = Vec::new();
+                for (c, _) in usage(before) {
+                    self.add(&mut set, c);
+                }
+                for i in 0..out.len() {
+                    if after[i] == before[i] {
+                        continue;
+                    }
+                    if self.add(&mut set, after[i]) {
+                        continue;
+                    }
+                    out[i] = if clash == Clash::Lock { before[i] } else { self.nearest(after[i], &set) };
+                }
+            }
+            Clash::Recolour => {
+                // The stroke wins: its most used colour first, then what the cell had (the most used first), then
+                // the stroke's other colours, as far as the rule allows. What is left over becomes the stroke's.
+                let changed: Vec<u8> = (0..after.len()).filter(|&i| after[i] != before[i]).map(|i| after[i]).collect();
+                let strokes = usage(&changed);
+                let mut keep = Vec::new();
+                let lead = strokes.iter().map(|&(c, _)| c).find(|&c| !self.is_bg(c));
+                if let Some(c) = lead {
+                    self.add(&mut keep, c);
+                }
+                for (c, _) in usage(before) {
+                    self.add_or_counterpart(&mut keep, c);
+                }
+                for &(c, _) in &strokes {
+                    self.add(&mut keep, c);
+                }
+                for p in &mut out {
+                    if self.is_bg(*p) || keep.contains(p) {
+                        continue;
+                    }
+                    *p = match keep.iter().find(|&&m| self.key(m) == self.key(*p)) {
+                        Some(&m) => m,
+                        None => lead.unwrap_or_else(|| self.nearest(*p, &keep)),
+                    };
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The colours of a run of pixels with how many each has, the most first, then by colour.
+fn usage(pixels: &[u8]) -> Vec<(u8, usize)> {
+    let mut count = [0usize; 256];
+    for &p in pixels {
+        count[usize::from(p)] += 1;
+    }
+    let mut v: Vec<(u8, usize)> = (0..=255u8).filter(|&c| count[usize::from(c)] > 0).map(|c| (c, count[usize::from(c)])).collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    v
+}
+
+/// Makes every cell the stroke touched legal. `before` and `after` are the seen indexes of the whole picture before
+/// and after the stroke; `after` is changed to the legal picture, and what was changed is returned as (x, y, index).
+pub fn enforce(rule: &CellRule, clash: Clash, palette: &Palette, background: u8, (w, h): (usize, usize), before: &[u8], after: &mut [u8], dirty: Rect) -> Vec<(i32, i32, u8)> {
+    let dirty = dirty.intersect(Rect::new(0, 0, w as i32, h as i32));
+    if dirty.is_empty() {
+        return Vec::new();
+    }
+    let ctx = Ctx { rule, palette, background: rule.background.then_some(background) };
+    let (cw, ch) = (rule.width as i32, rule.height as i32);
+    let mut out = Vec::new();
+    for cy in dirty.y0 / ch..=(dirty.y1 - 1) / ch {
+        for cx in dirty.x0 / cw..=(dirty.x1 - 1) / cw {
+            let (x0, y0) = (cx * cw, cy * ch);
+            let (x1, y1) = ((x0 + cw).min(w as i32), (y0 + ch).min(h as i32));
+            let places: Vec<usize> = (y0..y1).flat_map(|y| (x0..x1).map(move |x| y as usize * w + x as usize)).collect();
+            let b: Vec<u8> = places.iter().map(|&i| before[i]).collect();
+            let a: Vec<u8> = places.iter().map(|&i| after[i]).collect();
+            if a == b {
+                continue;
+            }
+            let fixed = ctx.fix(clash, &b, &a);
+            for (k, &i) in places.iter().enumerate() {
+                if fixed[k] != a[k] {
+                    after[i] = fixed[k];
+                    out.push(((i % w) as i32, (i / w) as i32, fixed[k]));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(id: &str) -> (Format, Palette, Vec<u8>) {
+        let f = preset(id).unwrap();
+        let p = f.new_palette();
+        let n = f.width * f.height;
+        (f, p, vec![0; n])
+    }
+
+    /// What `enforce` makes of a stroke that sets these pixels, on a picture that starts as `start`.
+    fn stroke(id: &str, clash: Clash, start: &[u8], paint: &[((usize, usize), u8)], background: u8) -> Vec<u8> {
+        let (f, p, mut before) = picture(id);
+        before.copy_from_slice(start);
+        let mut after = before.clone();
+        for &((x, y), c) in paint {
+            after[y * f.width + x] = c;
+        }
+        let rule = f.cells.unwrap();
+        enforce(&rule, clash, &p, background, (f.width, f.height), &before, &mut after, Rect::new(0, 0, f.width as i32, f.height as i32));
+        after
+    }
+
+    #[test]
+    fn each_preset_has_the_size_aspect_and_palette_expected() {
+        let spectrum = preset("zx-spectrum").unwrap();
+        assert_eq!((spectrum.width, spectrum.height, spectrum.colours()), (256, 192, 16));
+        let p = spectrum.new_palette();
+        assert_eq!(p.get(2), [0xD7, 0, 0]);
+        assert_eq!(p.get(10), [0xFF, 0, 0]);
+        assert!(p.is_locked(5));
+        let c64 = preset("c64-multicolour").unwrap();
+        assert_eq!((c64.width, c64.height), (160, 200));
+        assert!((c64.aspect - 0.9365 * 2.0).abs() < 1e-4);
+        assert_eq!(c64.new_palette().get(0), [0, 0, 0]);
+        let hires = preset("c64-hires").unwrap();
+        assert_eq!(hires.cells.unwrap().width, 8);
+        let ehb = preset("amiga-ehb").unwrap();
+        assert_eq!((ehb.colours(), ehb.new_palette().len()), (64, 64));
+        assert_eq!(ehb.kind, Kind::HalfBright);
+        let ham = preset("amiga-ham6").unwrap();
+        assert_eq!((ham.kind, ham.new_palette().len(), ham.depth), (Kind::Ham6, 16, 4));
+        let aga = preset("amiga-aga-lores").unwrap();
+        assert_eq!((aga.new_palette().len(), aga.depth), (256, 8));
+        let ntsc = preset("amiga-lores-ntsc").unwrap();
+        assert_eq!((ntsc.width, ntsc.height), (320, 200));
+        let hi = preset("amiga-hires").unwrap();
+        assert_eq!(hi.aspect, 0.5);
+        let il = preset("amiga-aga-interlace").unwrap();
+        assert_eq!((il.width, il.height, il.aspect), (640, 512, 1.0));
+        let st = preset("st-low").unwrap();
+        assert_eq!((st.depth, st.new_palette().len()), (3, 16));
+        assert!(preset("ste-low").unwrap().depth == 4);
+        let cpc = preset("cpc-mode0").unwrap();
+        assert_eq!((cpc.new_palette().len(), cpc.pool.len()), (16, 27));
+        // Colours chosen for a machine with a list are from the list.
+        assert!(cpc.new_palette().colours.iter().all(|c| cpc.pool.contains(c)));
+        let msx = preset("msx-screen2").unwrap();
+        assert_eq!((msx.cells.unwrap().height, msx.cells.unwrap().max), (1, 2));
+        assert_eq!(preset("zx-timex-hicolour").unwrap().cells.unwrap().height, 1);
+    }
+
+    #[test]
+    fn pc_and_arcade_presets() {
+        let cga = preset("pc-cga-0-low").unwrap();
+        assert_eq!((cga.width, cga.height, cga.colours()), (320, 200, 4));
+        let p = cga.new_palette();
+        assert_eq!(p.colours[1..], [[0, 170, 0], [170, 0, 0], [170, 85, 0]]);
+        assert!(!p.is_locked(0) && p.is_locked(1));
+        assert_eq!(preset("pc-cga-1-high").unwrap().palette[3], [255, 255, 255]);
+        let ega = preset("pc-ega-320").unwrap();
+        assert_eq!((ega.pool.len(), ega.new_palette().len(), ega.depth), (64, 16, 2));
+        assert_eq!(ega.palette[6], [170, 85, 0]);
+        assert_eq!(ega.palette[8], [85, 85, 85]);
+        assert_eq!(preset("pc-ega-640").unwrap().height, 350);
+        let vga = preset("pc-vga-13h").unwrap();
+        assert_eq!((vga.new_palette().len(), vga.depth), (256, 6));
+        assert_eq!((preset("pc-vga-modex").unwrap().height, preset("pc-svga").unwrap().width), (240, 640));
+        let arcade = preset("arcade-256x224").unwrap();
+        let p = arcade.new_palette();
+        assert_eq!((p.len(), p.transparent, p.get(255), p.get(0b11100000)), (256, Some(0), [255, 255, 255], [255, 0, 0]));
+        assert_eq!(p.get(0b00000011), [0, 0, 255]);
+        assert_eq!((preset("arcade-sprites-32").unwrap().width, preset("arcade-320x240").unwrap().height), (256, 240));
+        let sprite = preset("next-sprite").unwrap();
+        assert_eq!((sprite.width, sprite.height, sprite.new_palette().transparent), (16, 16, Some(0xE3)));
+        let l2 = preset("next-layer2-320").unwrap();
+        assert_eq!((l2.width, l2.height), (320, 256));
+        assert_eq!(l2.new_palette().get(0b11100000), [255, 0, 0]);
+        assert_eq!(preset("next-layer2-640").unwrap().colours(), 16);
+        assert_eq!(preset("next-lores").unwrap().width, 128);
+    }
+
+    #[test]
+    fn no_preset_is_monochrome_and_ids_are_unique() {
+        let all = Format::presets();
+        assert!(all.len() >= 40);
+        let mut ids: Vec<&str> = all.iter().map(|f| f.id).collect();
+        for f in &all {
+            assert!(!f.is_monochrome(), "{}", f.id);
+            assert!(f.colours() >= 3, "{}", f.id);
+            assert!(f.width > 0 && f.height > 0 && f.aspect > 0.0);
+            assert_eq!(f.new_palette().len(), f.colours(), "{}", f.id);
+            assert!(!f.group.is_empty() && !f.name.is_empty());
+        }
+        ids.sort();
+        let n = ids.len();
+        ids.dedup();
+        assert_eq!(ids.len(), n);
+        let groups = Format::groups();
+        for g in ["Amiga", "PC", "Arcade", "Commodore 64", "ZX Spectrum", "ZX Spectrum Next", "Atari ST", "Amstrad CPC"] {
+            assert!(groups.contains(&g), "{g}");
+        }
+    }
+
+    #[test]
+    fn hardware_fixes_a_spectrums_size_but_not_a_sheets() {
+        let spec = preset("zx-spectrum").unwrap();
+        assert_eq!(spec.with_size(10, 10).width, 256);
+        assert_eq!(Format::custom(8, 8, 4).with_size(30, 40).height, 40);
+        assert_eq!(preset("arcade-sprites-16").unwrap().with_size(64, 32).width, 64);
+    }
+
+    #[test]
+    fn spectrum_stroke_across_a_cell_recolours_it() {
+        // A cell of white paper (7) with black ink (0) pixels, and a stroke of red (2) across the middle.
+        let mut start = vec![7u8; 256 * 192];
+        start[..8].fill(0);
+        let red: Vec<((usize, usize), u8)> = (0..8).map(|x| ((x, 4), 2)).collect();
+        let out = stroke("zx-spectrum", Clash::Recolour, &start, &red, 0);
+        let cell: Vec<u8> = (0..8).flat_map(|y| (0..8).map(move |x| (x, y))).map(|(x, y)| out[y * 256 + x]).collect();
+        let mut colours = cell.clone();
+        colours.sort();
+        colours.dedup();
+        // Red and white; the black ink (the less used) is now red too.
+        assert_eq!(colours, vec![2, 7]);
+        assert!(out[..8].iter().all(|&c| c == 2));
+        assert!(out[4 * 256..4 * 256 + 8].iter().all(|&c| c == 2));
+        // The cell beside it is as it was.
+        assert_eq!(out[8], 7);
+    }
+
+    #[test]
+    fn a_stroke_inside_the_limit_changes_nothing_extra() {
+        let start = vec![7u8; 256 * 192];
+        let out = stroke("zx-spectrum", Clash::Recolour, &start, &[((1, 1), 0), ((2, 1), 0)], 0);
+        assert_eq!(out[256 + 1], 0);
+        assert_eq!(out[256 + 2], 0);
+        assert_eq!(out[0], 7);
+    }
+
+    #[test]
+    fn spectrum_bright_is_shared_by_a_cell() {
+        // Paper white (7) with one normal red (2) pixel; then bright blue (9) arrives: the cell goes bright.
+        let mut start = vec![7u8; 256 * 192];
+        start[0] = 2;
+        let out = stroke("zx-spectrum", Clash::Recolour, &start, &[((3, 3), 9)], 0);
+        let cell: Vec<u8> = (0..8).flat_map(|y| { let out = &out; (0..8).map(move |x| out[y * 256 + x]) }).collect();
+        assert!(cell.iter().all(|&c| c == 9 || c == 15), "{cell:?}");
+        assert_eq!(out[3 * 256 + 3], 9);
+        assert_eq!(out[1], 15);
+        // Black may be either: a cell of white with a black pixel, and bright red arrives.
+        let mut start = vec![7u8; 256 * 192];
+        start[0] = 0;
+        let out = stroke("zx-spectrum", Clash::Recolour, &start, &[((3, 3), 10)], 0);
+        let cell: Vec<u8> = (0..8).flat_map(|y| { let out = &out; (0..8).map(move |x| out[y * 256 + x]) }).collect();
+        assert!(cell.iter().all(|&c| c == 10 || c == 15), "{cell:?}");
+        // A stroke that keeps to one brightness is left alone.
+        let mut start = vec![15u8; 256 * 192];
+        start[0] = 0;
+        let out = stroke("zx-spectrum", Clash::Recolour, &start, &[((3, 3), 8)], 0);
+        assert_eq!(out[3 * 256 + 3], 8);
+    }
+
+    #[test]
+    fn lock_refuses_a_third_colour_and_nearest_paints_the_nearest() {
+        let mut start = vec![7u8; 256 * 192];
+        start[..8].fill(0);
+        // Dark red (2 is red) is a third colour in a cell of white and black.
+        let paint = [((3, 5), 2u8)];
+        let locked = stroke("zx-spectrum", Clash::Lock, &start, &paint, 0);
+        assert_eq!(locked[5 * 256 + 3], 7);
+        let nearest = stroke("zx-spectrum", Clash::Nearest, &start, &paint, 0);
+        let got = nearest[5 * 256 + 3];
+        assert!(got == 7 || got == 0);
+        // Red is nearer black than white in Oklab? Whichever it is, it is one of the cell's own.
+        let p = preset("zx-spectrum").unwrap().new_palette();
+        assert_eq!(got, p.nearest_of(p.get(2), &[0, 7]));
+        // With room, Lock lets a new colour in: a cell of white alone takes red.
+        let plain = vec![7u8; 256 * 192];
+        assert_eq!(stroke("zx-spectrum", Clash::Lock, &plain, &paint, 0)[5 * 256 + 3], 2);
+    }
+
+    #[test]
+    fn c64_hires_allows_two_colours_per_cell() {
+        let start = vec![0u8; 320 * 200];
+        let out = stroke("c64-hires", Clash::Recolour, &start, &[((0, 0), 1), ((1, 0), 2), ((2, 0), 2)], 0);
+        let mut colours: Vec<u8> = (0..8).flat_map(|y| { let out = &out; (0..8).map(move |x| out[y * 320 + x]) }).collect();
+        colours.sort();
+        colours.dedup();
+        assert_eq!(colours.len(), 2);
+        // The stroke's more used colour (2) is kept, and with the cell's old colour (0)...
+        assert!(colours.contains(&2));
+        // ...and the white (1) stroked once became the lead colour's.
+        assert_eq!(out[0], 2);
+        // The cell across the line (x = 8) is untouched.
+        assert_eq!(out[8], 0);
+    }
+
+    #[test]
+    fn c64_multicolour_allows_three_and_the_background() {
+        let start = vec![0u8; 160 * 200];
+        let paint = [((0, 0), 1u8), ((1, 0), 2), ((2, 0), 3)];
+        let out = stroke("c64-multicolour", Clash::Recolour, &start, &paint, 0);
+        // Background 0, plus three: all fit in a 4x8 cell.
+        assert_eq!((out[0], out[1], out[2]), (1, 2, 3));
+        // A fourth colour is too many: one of them gives way.
+        let out = stroke("c64-multicolour", Clash::Recolour, &start, &[((0, 0), 1), ((1, 0), 2), ((2, 0), 3), ((3, 0), 4)], 0);
+        let mut colours: Vec<u8> = (0..8).flat_map(|y| { let out = &out; (0..4).map(move |x| out[y * 160 + x]) }).collect();
+        colours.sort();
+        colours.dedup();
+        assert_eq!(colours.len(), 4);
+        assert!(colours.contains(&0));
+        // The cell next door is separate (cells are 4 wide).
+        let out = stroke("c64-multicolour", Clash::Recolour, &start, &[((3, 0), 1), ((4, 0), 2), ((5, 0), 3), ((6, 0), 4)], 0);
+        assert_eq!((out[3], out[4], out[5], out[6]), (1, 2, 3, 4));
+        // A different background colour is free in every cell.
+        let mut s = vec![5u8; 160 * 200];
+        s[0] = 1;
+        let out = stroke("c64-multicolour", Clash::Lock, &s, &[((1, 0), 2), ((2, 0), 3), ((3, 0), 4)], 5);
+        assert_eq!((out[1], out[2]), (2, 3));
+        // The fourth non-background colour is refused: the pixel stays as it was.
+        assert_eq!(out[3], 5);
+    }
+
+    #[test]
+    fn msx_cells_are_eight_by_one() {
+        let start = vec![1u8; 256 * 192];
+        let out = stroke("msx-screen2", Clash::Recolour, &start, &[((0, 0), 4), ((1, 0), 5)], 0);
+        // Row 0's first cell: 1, 4 and 5 is three colours, so two remain; the row below is untouched.
+        let mut row: Vec<u8> = out[..8].to_vec();
+        row.sort();
+        row.dedup();
+        assert_eq!(row.len(), 2);
+        assert!(out[256..264].iter().all(|&c| c == 1));
+        // Timex hi-colour is the same on the Spectrum's colours.
+        let start = vec![7u8; 256 * 192];
+        let out = stroke("zx-timex-hicolour", Clash::Recolour, &start, &[((0, 0), 0), ((1, 0), 2), ((2, 0), 4)], 0);
+        let mut row: Vec<u8> = out[..8].to_vec();
+        row.sort();
+        row.dedup();
+        assert_eq!(row.len(), 2);
+        assert!(out[256..264].iter().all(|&c| c == 7));
+    }
+
+    #[test]
+    fn enforcing_only_touches_cells_in_the_dirty_rectangle() {
+        let (f, p, before) = picture("zx-spectrum");
+        let mut after = before.clone();
+        // Two cells each broken, but only the first is in the rectangle.
+        for (x, c) in [(0usize, 1u8), (1, 2), (2, 3), (16, 1), (17, 2), (18, 3)] {
+            after[x] = c;
+        }
+        let rule = f.cells.unwrap();
+        let changes = enforce(&rule, Clash::Recolour, &p, 0, (256, 192), &before, &mut after, Rect::new(0, 0, 8, 8));
+        assert!(!changes.is_empty());
+        assert_eq!((after[16], after[17], after[18]), (1, 2, 3));
+        assert!(changes.iter().all(|&(x, y, _)| x < 8 && y < 8));
+    }
+}

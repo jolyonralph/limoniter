@@ -181,6 +181,10 @@ M medium, L large. **From** says where the idea came from.
 
 | Idea | Version |
 |---|---|
+| Limonite Paint core (layers, flatten, machine formats and cell rules, palette, raster, undo; no screen yet) | 0.19 P1 |
+| A language server found outside the PATH, and the bar says why one failed | 0.19 |
+| The update check at each start and every six hours | 0.19 |
+| Kickstarts from MAME zips and split chips | 0.19 |
 | Set up the Amiga (File, Run on): installs limoniter-retro and PUAE, recognises and installs Kickstarts (Amiga Forever's decrypted) or uses PUAE's built-in AROS, and sets F9 | 0.18.0 |
 | Amiga programs (not only .adf disks) run in PUAE in Limoniter's window, from the hard-drive folder and Startup-Sequence WinUAE and FS-UAE get; one Kickstart identifier for every emulator | 0.18.0 |
 | Trainer (Run on, Trainer…): snapshot, narrow by changed/up/down/equals, freeze and block writes, kept per program, on the built-in machines and embedded cores (brought forward from 0.19) | 0.18.0 |

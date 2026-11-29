@@ -160,7 +160,7 @@ impl Default for Painter {
 }
 
 /// The points along a filled ellipse's rows: each row's y and its first and last x.
-fn ellipse_rows((cx, cy): (i32, i32), rx: i32, ry: i32) -> Vec<(i32, i32, i32)> {
+pub(crate) fn ellipse_rows((cx, cy): (i32, i32), rx: i32, ry: i32) -> Vec<(i32, i32, i32)> {
     if ry == 0 {
         return vec![(cy, cx - rx, cx + rx)];
     }

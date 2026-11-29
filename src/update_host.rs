@@ -110,7 +110,18 @@ impl Limoniter {
             self.after_update();
             if self.prefs.update_checks && self.screenshot.is_none() && self.script.is_none() && !cfg!(test) && UpdatedBy::this_copy() == UpdatedBy::DownloadPage {
                 self.start_update_check(false);
+                self.update_next_check = Some(std::time::Instant::now() + update_check::WHILE_OPEN);
             }
+        }
+        // Left open for hours, it looks again now and then.
+        if let Some(next) = self.update_next_check {
+            if std::time::Instant::now() >= next {
+                if self.prefs.update_checks {
+                    self.start_update_check(false);
+                }
+                self.update_next_check = Some(std::time::Instant::now() + update_check::WHILE_OPEN);
+            }
+            ctx.request_repaint_after(next.saturating_duration_since(std::time::Instant::now()).max(std::time::Duration::from_secs(60)));
         }
         if matches!(self.dialog, Dialog::None)
             && let Some(offer) = self.update_waiting.take()

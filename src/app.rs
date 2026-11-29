@@ -1764,6 +1764,8 @@ pub struct Limoniter {
     opticos_check: Option<opticos_host::OpticosCheck>,
     update_check: Option<update_host::UpdateCheck>,
     update_started: bool,
+    /// When Limoniter next looks for a newer version by itself, while it stays open.
+    update_next_check: Option<std::time::Instant>,
     /// Window, Layouts: named arrangements of the panels.
     layouts: Vec<crate::layouts::Layout>,
     /// When open files were last looked at for changes by other programs.
@@ -2364,6 +2366,7 @@ impl Limoniter {
             opticos_check: None,
             update_check: None,
             update_started: false,
+            update_next_check: None,
             layouts: crate::layouts::from_settings(&settings),
             last_watch: None,
             claude_ide: claude_ide_host::State::default(),

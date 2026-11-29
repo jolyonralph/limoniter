@@ -2387,6 +2387,7 @@ DPC (Pitfall II)
 DRAW
 DRAW dx, dy: draws a line from the last point plotted.
 DR{n} isn't a register
+Darken
 Data
 Data (ASCII)
 Data and configuration
@@ -2469,6 +2470,7 @@ Devices you set up are listed here. Manage devices adds one: a card, a folder, a
 Devpac/vasm syntax. To make a program TOS runs:
 Devpac/vasm syntax. To make a program the Amiga runs:
 Diff and merge tool
+Difference
 Different
 Different values
 Different, left newer
@@ -3650,6 +3652,8 @@ It's a CharPad file of version {version}: Limoniter reads versions 5 to 9.
 It's a Kickstart, version {version}.{revision}, but not one PUAE looks for (it takes 1.1 to 3.1 for the A500, A600, A1200 and CD32).
 It's a change to a binary file, which a patch doesn't hold, so it's left as it is
 It's a file on one side and a folder on the other, so it's left for you to sort out.
+It's a zip archive too large to be a ROM set.
+It's a zip archive, and there's no Kickstart in it.
 It's an encrypted Amiga Forever ROM, and its rom.key isn't beside it or in Amiga Forever's Shared/rom folder. Copy rom.key next to it and try again.
 It's an encrypted Amiga Forever ROM, and the rom.key found for it doesn't open it.
 It's been damaged.
@@ -3963,6 +3967,7 @@ Library version
 Licence information…
 Light
 LightSpeedPlayer_Micro.asm (and convert with LSPConvert -micro)
+Lighten
 Like the ST one, it goes into supervisor mode, keeps what it changes and gives the machine back as it found it,
 Limerick
 Limits
@@ -4375,6 +4380,7 @@ More…
 Move
 Move down
 Move down a pixel
+Move layer
 Move left a pixel
 Move right a pixel
 Move the file earlier on the tape
@@ -4400,6 +4406,7 @@ Multicolour (12×21)
 Multicolour bitmap (160×200)
 Multicolour characters
 Multiplication (n × factor)
+Multiply
 Music
 Music ({})
 Music for a replayer
@@ -4485,6 +4492,7 @@ New from a template…
 New from template
 New from the selection
 New kind
+New layer
 New lines use
 New name, in the same folder:
 New name:
@@ -4659,6 +4667,7 @@ None: sign in with a password
 None: the emulator's own
 None: the file has the bitmap alone, shown as black on white
 None: the text colour for everything
+Normal
 Not a .prg, so it's packed as data.
 Not a number
 Not assembled yet.
@@ -5030,6 +5039,7 @@ Output: {lines} line{}
 Over this frame
 Over {}
 Overlap crunched and decrunched data, to save memory (-o)
+Overlay
 Overwriting
 Own characters
 P61Con (The Player 6.1)
@@ -6253,6 +6263,7 @@ Show the file as the formatted page it makes
 Show the first {} rows
 Show the image in hex
 Show the keys for commands chosen from a menu
+Show the output
 Show the review
 Show the selected lines
 Show the start page
@@ -11086,6 +11097,10 @@ zx_notation
 {problem}. It's in Settings, Editing, Language servers.
 {program} couldn't be started: {e}
 {program} failed:\n{tail}
+{program} is installed but didn't start.
+{program} is installed but didn't start: {why}
+{program} is installed but stopped.
+{program} is installed but stopped: {why}
 {program} is installed, and looks after {language} files now.
 {program}, a language server for {language}, is installed. Use it?
 {purged} purged file(s) are in the directory but not listed; their records may since have been reused.
@@ -11310,6 +11325,7 @@ zx_notation
 {} (deleted in the copy)
 {} (from {})
 {} (in use)
+{} (joined from two chips, from {file})
 {} (line {}): {why}
 {} (no longer set up)
 {} (no longer there)
@@ -11672,6 +11688,7 @@ zx_notation
 {}, runs from line {}
 {}, starting with song {}
 {}, {columns} columns, scrolled right {}
+{}, {from}. Copied as {}: the original isn't moved or changed.
 {}, {on}, {rows} rows, scrolled down {}, raster bit 8 = {}
 {}, {} bytes, ${:04X}-${:04X}, at offset {}
 {}. Click to show the rows in order of this column; again for the other way; a third time as in the table.

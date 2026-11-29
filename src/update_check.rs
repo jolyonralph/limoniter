@@ -1,4 +1,5 @@
-//! Help, Check for a newer Limoniter, and the same once a day by itself while the setting's on: asks GitHub for
+//! Help, Check for a newer Limoniter, and the same by itself while the setting's on (at each start unless the last
+//! check was under an hour ago, and every six hours while Limoniter stays open): asks GitHub for
 //! Limoniter's latest release and says if it's newer than this one. What's then done about it (the download page, or
 //! Limoniter updating itself) is in update_host.rs and self_update.rs.
 //!
@@ -11,8 +12,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const LATEST: &str = "https://api.github.com/repos/jolyonralph/limoniter/releases/latest";
 /// The page a newer version is downloaded from.
 pub const DOWNLOAD_PAGE: &str = "https://github.com/jolyonralph/limoniter/releases/latest";
-/// How often to ask, at most, unless asked to.
-const EVERY: Duration = Duration::from_secs(20 * 60 * 60);
+/// At start-up, how soon after the last check another may be made, unless asked to. Short, so that a release made
+/// the same day as another is still told of.
+const SOON: Duration = Duration::from_secs(60 * 60);
+/// How often to look again while Limoniter stays open.
+pub const WHILE_OPEN: Duration = Duration::from_secs(6 * 60 * 60);
 /// The most of a release's notes shown.
 const MOST_NOTES: usize = 900;
 
@@ -117,15 +121,25 @@ pub fn judge(latest: &str, notes: String, asked: bool, told: &str) -> Outcome {
     Outcome::Newer { version: latest.to_string(), notes }
 }
 
-/// Asks GitHub for the latest Limoniter. Unless `asked`, it doesn't ask again within a day.
+/// Whether a check made at `last` (seconds since 1970, 0 for never) is old enough to be made again at `now`.
+pub fn due(last: u64, now: u64) -> bool {
+    now.saturating_sub(last) >= SOON.as_secs()
+}
+
+/// Asks GitHub for the latest Limoniter. Unless `asked`, it doesn't ask again within an hour of the last time.
 pub fn check(asked: bool) -> Result<Outcome, String> {
+    check_at(asked, now())
+}
+
+/// As `check`, with the time (seconds since 1970) given rather than read.
+fn check_at(asked: bool, now: u64) -> Result<Outcome, String> {
     let folder = folder();
     let stamp = folder.as_ref().map(|f| f.join("update-check.txt"));
     let kept = stamp.as_ref().and_then(|s| std::fs::read_to_string(s).ok()).unwrap_or_default();
     let mut kept = kept.lines();
     let last = kept.next().and_then(|t| t.trim().parse::<u64>().ok()).unwrap_or(0);
     let told = kept.next().unwrap_or("").trim().to_string();
-    if !asked && now().saturating_sub(last) < EVERY.as_secs() {
+    if !asked && !due(last, now) {
         return Ok(Outcome::NotDue);
     }
     let (version, notes) = latest()?;
@@ -133,7 +147,7 @@ pub fn check(asked: bool) -> Result<Outcome, String> {
     let now_told = if let Outcome::Newer { version, .. } = &outcome { version.clone() } else { told };
     if let (Some(folder), Some(stamp)) = (folder, stamp) {
         let _ = std::fs::create_dir_all(folder);
-        let _ = std::fs::write(stamp, format!("{}\n{now_told}\n", now()));
+        let _ = std::fs::write(stamp, format!("{now}\n{now_told}\n"));
     }
     Ok(outcome)
 }
@@ -170,6 +184,19 @@ mod tests {
         assert_eq!(newer, Outcome::Newer { version: "999.0".into(), notes: "notes".into() });
         assert_eq!(judge("999.0", String::new(), false, "999.0"), Outcome::NotDue);
         assert!(matches!(judge("999.0", String::new(), true, "999.0"), Outcome::Newer { .. }));
+    }
+
+    /// A check at start-up is made unless the last was under an hour ago; one while open, six hours after the last.
+    #[test]
+    fn checks_are_made_at_start_unless_very_recent() {
+        let hour = 60 * 60;
+        assert!(due(0, 1_000_000), "never checked");
+        assert!(!due(1_000_000, 1_000_000), "just now");
+        assert!(!due(1_000_000, 1_000_000 + hour - 1));
+        assert!(due(1_000_000, 1_000_000 + hour));
+        assert!(due(1_000_000, 1_000_000 + 2 * hour), "a second release on the same day");
+        assert!(!due(2_000_000, 1_000_000), "a clock set back isn't due");
+        assert_eq!(WHILE_OPEN, Duration::from_secs(6 * hour));
     }
 
     /// Asks GitHub for real: cargo test -- --ignored update_check::tests::asks_github

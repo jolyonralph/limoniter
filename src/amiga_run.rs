@@ -405,7 +405,7 @@ pub fn key_folders(places: &[(PathBuf, usize)]) -> Vec<PathBuf> {
     places.iter().map(|(p, _)| p.clone()).chain(places.iter().map(|(p, _)| p.join("Shared").join("rom"))).collect()
 }
 
-fn files_in(folder: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+fn files_in(folder: &Path, depth: usize, wanted: &dyn Fn(&Path, u64) -> bool, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(folder) else { return };
     let mut entries: Vec<std::fs::DirEntry> = entries.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
@@ -414,10 +414,10 @@ fn files_in(folder: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let Ok(kind) = entry.file_type() else { continue };
         if kind.is_dir() {
             if depth > 1 {
-                files_in(&path, depth - 1, out);
+                files_in(&path, depth - 1, wanted, out);
             }
         } else if kind.is_file()
-            && entry.metadata().is_ok_and(|meta| rom_sized(meta.len()))
+            && entry.metadata().is_ok_and(|meta| wanted(&path, meta.len()))
             && !out.contains(&path)
         {
             out.push(path);
@@ -428,9 +428,18 @@ fn files_in(folder: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 /// The files in some places that are a Kickstart's size, plain or encrypted, each once. Depth 1 is the files in a
 /// place; 2 those in its folders too.
 pub fn rom_files_in(places: &[(PathBuf, usize)]) -> Vec<PathBuf> {
+    files_where(places, &|_, length| rom_sized(length))
+}
+
+/// The zip files in some places, as MAME's ROM sets come, each once. Those over 32 MB are not looked in.
+pub fn zip_files_in(places: &[(PathBuf, usize)]) -> Vec<PathBuf> {
+    files_where(places, &|path, length| length <= (32 << 20) && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")))
+}
+
+fn files_where(places: &[(PathBuf, usize)], wanted: &dyn Fn(&Path, u64) -> bool) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for (folder, depth) in places {
-        files_in(folder, *depth, &mut files);
+        files_in(folder, *depth, wanted, &mut files);
     }
     files
 }

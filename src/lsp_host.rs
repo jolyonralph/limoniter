@@ -42,6 +42,9 @@ pub(super) struct LspState {
     last_hover: Option<(u64, usize, usize)>,
     /// Languages whose server couldn't be started, not tried again this session.
     failed: BTreeSet<String>,
+    /// Why each failed language's server failed, for the bar to say: whether it had started and then stopped, and what
+    /// it or the start said.
+    failed_why: HashMap<String, (bool, String)>,
     /// When each document last changed and to what version, to tell the server a moment after.
     changed: HashMap<u64, (u64, std::time::Instant)>,
     /// Files formatted by their server as they're saved.
@@ -77,6 +80,8 @@ pub(super) struct Offer {
     pub program: String,
     /// The command that installs it, if it's missing (or didn't start); None if it's there to be used.
     pub install: Option<String>,
+    /// When the program is there but its server failed: whether it stopped (rather than never starting), and why.
+    pub trouble: Option<(bool, String)>,
 }
 
 impl LspState {
@@ -192,16 +197,19 @@ impl Limoniter {
         let program = crate::emulators::split_options(&setting.command).into_iter().next().unwrap_or_default();
         let there = lsp::server_installed(&setting.command);
         let failed = self.lsp.failed.contains(&language);
-        self.lsp.offer = if there && !failed {
+        self.lsp.offer = if there && failed {
+            let trouble = self.lsp.failed_why.get(&language).cloned().unwrap_or_default();
+            Some(Offer { language, program, install: None, trouble: Some(trouble) })
+        } else if there {
             // A server written in JavaScript is shown by its own name, not Node.js's.
             let words = crate::emulators::split_options(&setting.command);
             let program = match words.get(1).filter(|_| program == "node") {
                 Some(script) => format!("{} (Node.js)", Path::new(script).file_name().map_or_else(|| script.clone(), |n| n.to_string_lossy().into_owned())),
                 None => program,
             };
-            (!self.lsp.on).then_some(Offer { language, program, install: None })
+            (!self.lsp.on).then_some(Offer { language, program, install: None, trouble: None })
         } else {
-            lsp::install_command(&program).map(|(command, _)| Offer { language, program, install: Some(command) })
+            lsp::install_command(&program).map(|(command, _)| Offer { language, program, install: Some(command), trouble: None })
         };
     }
 
@@ -234,17 +242,28 @@ impl Limoniter {
             return;
         }
         let Some(offer) = self.lsp.offer.clone() else { return };
-        let (mut yes, mut later, mut never) = (false, false, false);
+        let (mut yes, mut later, mut never, mut show) = (false, false, false, false);
         Panel::top("lsp-offer").frame(egui::Frame::new().fill(theme::selected()).inner_margin(egui::Margin::symmetric(8, 4))).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 let (language, program) = (&offer.language, &offer.program);
                 let help = crate::i18n::tr("A language server knows the language: it marks mistakes as you type, finishes words, says what things are, goes to where they're defined, renames them everywhere, and lays out and fixes code.");
-                match &offer.install {
-                    None => {
+                match (&offer.install, &offer.trouble) {
+                    (_, Some((stopped, why))) => {
+                        let text = match (stopped, why.is_empty()) {
+                            (false, false) => crate::i18n::tf!("{program} is installed but didn't start: {why}"),
+                            (false, true) => crate::i18n::tf!("{program} is installed but didn't start."),
+                            (true, false) => crate::i18n::tf!("{program} is installed but stopped: {why}"),
+                            (true, true) => crate::i18n::tf!("{program} is installed but stopped."),
+                        };
+                        ui.label(RichText::new(text).strong()).on_hover_text(help);
+                        yes = ui.button(crate::i18n::tr("Try again")).clicked();
+                        show = ui.button(crate::i18n::tr("Show the output")).clicked();
+                    }
+                    (None, None) => {
                         ui.label(RichText::new(crate::i18n::tf!("{program}, a language server for {language}, is installed. Use it?")).strong()).on_hover_text(help);
                         yes = ui.button(crate::i18n::tr("Use it")).clicked();
                     }
-                    Some(command) => {
+                    (Some(command), None) => {
                         ui.label(RichText::new(crate::i18n::tf!("{language} files can have a language server, {program}, which isn't installed. Install it?")).strong()).on_hover_text(help);
                         yes = ui.button(crate::i18n::tr("Install it in a terminal")).on_hover_text(command.as_str()).clicked();
                     }
@@ -253,6 +272,18 @@ impl Limoniter {
                 never = ui.button(crate::i18n::tf!("Never for {}", offer.language)).clicked();
             });
         });
+        if show {
+            self.show_results = true;
+        }
+        if yes && offer.trouble.is_some() {
+            // Tried again from the start, and offered once more if it fails again.
+            self.lsp.failed_why.remove(&offer.language);
+            self.lsp.offered.remove(&offer.language);
+            self.lsp.offer = None;
+            self.lsp.considered = None;
+            self.lsp_start_again(&offer.language);
+            return;
+        }
         if yes || later || never {
             self.lsp.offered.insert(offer.language.clone());
             self.lsp.offer = None;
@@ -326,6 +357,9 @@ impl Limoniter {
                 continue;
             }
             let languages: Vec<String> = self.lsp.opened.values().filter(|(s, ..)| *s == index).filter_map(|(_, _, p)| self.docs.iter().find(|d| d.path.as_deref() == Some(p.as_path())).map(|d| d.language_name())).collect();
+            for language in &languages {
+                self.lsp.failed_why.insert(language.clone(), (true, why.clone()));
+            }
             self.lsp.failed.extend(languages);
             self.lsp.considered = None;
             self.script_print(if why.is_empty() { crate::i18n::tf!("The language server {name} has stopped.") } else { crate::i18n::tf!("The language server {name} has stopped: {why}") }, true);
@@ -387,6 +421,7 @@ impl Limoniter {
                 }
                 Err(problem) => {
                     self.lsp.failed.insert(language.clone());
+                    self.lsp.failed_why.insert(language.clone(), (false, problem.clone()));
                     self.script_print(crate::i18n::tf!("{problem}. It's in Settings, Editing, Language servers."), false);
                     return;
                 }
@@ -1234,7 +1269,7 @@ mod tests {
         app.doc().update_syntax();
         app.lsp.on = false;
         let _ = ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui));
-        assert_eq!(app.lsp.offer, Some(Offer { language: "Python".into(), program: "pylsp".into(), install: None }));
+        assert_eq!(app.lsp.offer, Some(Offer { language: "Python".into(), program: "pylsp".into(), install: None, trouble: None }));
         app.lsp.never.insert("Python".into());
         assert!(LspState::from_settings(&app.lsp.to_settings()).never.contains("Python"));
         // Once it's failed to start: offered to install, unless never.
@@ -1242,7 +1277,44 @@ mod tests {
         app.lsp.failed.insert("Python".into());
         app.lsp.considered = None;
         let _ = ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui));
-        assert!(app.lsp.offer.as_ref().is_some_and(|o| o.install.as_deref().is_some_and(|c| c.contains("python-lsp-server"))), "{:?}", app.lsp.offer);
+        assert!(app.lsp.offer.as_ref().is_some_and(|o| o.trouble.is_some()), "{:?}", app.lsp.offer);
+        let _ = std::fs::remove_file(file);
+    }
+
+    /// The bar's three cases for a Python file: the server isn't installed, it's installed and servers are off, and
+    /// it's installed but failed (with what it said). Each says its own thing, with its own buttons.
+    #[test]
+    fn the_offer_bar_says_what_happened() {
+        crate::highlight::load_now();
+        let (mut app, ctx) = app_with("");
+        let file = std::env::temp_dir().join(format!("limoniter-offer-three-{}.py", std::process::id()));
+        std::fs::write(&file, "print(1)\n").unwrap();
+        assert!(app.open_path(&file));
+        app.doc().update_syntax();
+        app.lsp.on = false;
+        let here = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        // Not installed (where pylsp really isn't, and there's a Python to install it with).
+        if !lsp::on_path("pylsp") && lsp::install_command("pylsp").is_some() {
+            app.lsp.settings = vec![ServerSetting { language: "Python".into(), command: "pylsp".into() }];
+            app.lsp.considered = None;
+            let _ = ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui));
+            let offer = app.lsp.offer.clone().expect("offered to install");
+            assert!(offer.install.is_some() && offer.trouble.is_none());
+        }
+        // Installed, and off.
+        app.lsp.settings = vec![ServerSetting { language: "Python".into(), command: here.clone() }];
+        app.lsp.considered = None;
+        let _ = ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui));
+        let offer = app.lsp.offer.clone().expect("offered to use");
+        assert!(offer.install.is_none() && offer.trouble.is_none());
+        // Installed, and failed: it says why, and Try again starts it afresh.
+        app.lsp.failed.insert("Python".into());
+        app.lsp.failed_why.insert("Python".into(), (false, "no module named pylsp".into()));
+        app.lsp.considered = None;
+        let _ = ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui));
+        let offer = app.lsp.offer.clone().expect("offered to try again");
+        assert_eq!(offer.trouble, Some((false, "no module named pylsp".to_string())));
+        assert!(offer.install.is_none());
         let _ = std::fs::remove_file(file);
     }
 

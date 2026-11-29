@@ -56,7 +56,7 @@ pub const KNOWN: &[Known] = &[
 ];
 
 /// A Kickstart that was recognised, with the bytes to write for it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Rom {
     pub known: &'static Known,
     /// The ROM as it's to be written: decrypted, and a doubled 256 KB image cut back to one copy.
@@ -176,27 +176,78 @@ pub struct Found {
     pub decrypted: bool,
     pub doubled: bool,
     pub ticked: bool,
+    /// For one found inside a zip, or joined from two chips: what it was read from (the member's name, or both
+    /// chips'), and the ROM itself, since the file alone can't be read back as one.
+    pub inside: Option<(String, Rom)>,
+    /// Whether `path` is a zip it was found in (rather than the first of two loose chips).
+    pub zipped: bool,
 }
 
 impl Found {
+    fn refused(path: &Path, why: String) -> Found {
+        Found { path: path.to_path_buf(), what: Err(why), decrypted: false, doubled: false, ticked: false, inside: None, zipped: false }
+    }
+
     pub fn read(path: &Path, more_keys: &[PathBuf]) -> Found {
         match read_rom(path, more_keys) {
-            Ok(rom) => Found { path: path.to_path_buf(), what: Ok(rom.known), decrypted: rom.decrypted, doubled: rom.doubled, ticked: true },
-            Err(why) => Found { path: path.to_path_buf(), what: Err(why), decrypted: false, doubled: false, ticked: false },
+            Ok(rom) => Found { path: path.to_path_buf(), what: Ok(rom.known), decrypted: rom.decrypted, doubled: rom.doubled, ticked: true, inside: None, zipped: false },
+            Err(why) => Found::refused(path, why),
+        }
+    }
+
+    /// What a file chosen or found holds: one Kickstart, or for a zip each Kickstart in it (whole, or joined from
+    /// MAME's two chips), or one refusal saying why it holds none.
+    pub fn read_all(path: &Path, more_keys: &[PathBuf]) -> Vec<Found> {
+        if !crate::amiga_chips::file_is_zip(path) {
+            return vec![Found::read(path, more_keys)];
+        }
+        if std::fs::metadata(path).is_ok_and(|m| m.len() > (32 << 20)) {
+            return vec![Found::refused(path, crate::i18n::tr("It's a zip archive too large to be a ROM set.").into())];
+        }
+        let Ok(bytes) = std::fs::read(path) else { return vec![Found::refused(path, crate::i18n::tr("It couldn't be read.").into())] };
+        let keys: Vec<Vec<u8>> = key_files(path, more_keys);
+        let roms = crate::amiga_chips::from_zip(bytes, &keys);
+        if roms.is_empty() {
+            return vec![Found::refused(path, crate::i18n::tr("It's a zip archive, and there's no Kickstart in it.").into())];
+        }
+        roms.into_iter().map(|(member, rom)| Found::from_member(path, true, member, rom)).collect()
+    }
+
+    /// One Kickstart found inside a zip or joined from chips: recognised, or refused if PUAE doesn't look for it.
+    fn from_member(path: &Path, zipped: bool, member: String, rom: crate::amiga_run::OpenedRom) -> Found {
+        match known_for(rom) {
+            Ok(rom) => Found { path: path.to_path_buf(), what: Ok(rom.known), decrypted: rom.decrypted, doubled: rom.doubled, ticked: true, inside: Some((member, rom)), zipped },
+            Err(why) => Found::refused(path, format!("{member}: {why}")),
         }
     }
 }
 
+/// The contents of the rom.key files that may belong to a file.
+fn key_files(path: &Path, more_keys: &[PathBuf]) -> Vec<Vec<u8>> {
+    crate::amiga_run::key_files_for(path, more_keys).iter().filter_map(|f| std::fs::read(f).ok()).collect()
+}
+
 /// The Kickstarts in the given places that aren't already in the system folder, each once, the best liked first.
-/// Files that aren't Kickstarts are passed over without a word.
+/// Files that aren't Kickstarts are passed over without a word: so are zips with none in them. A zip's are listed
+/// as it holds them, and loose chips that join are taken together.
 pub fn scan(places: &[(PathBuf, usize)], system: Option<&Path>) -> Vec<Found> {
     let key_folders = crate::amiga_run::key_folders(places);
+    let mut candidates: Vec<Found> = Vec::new();
+    let files = crate::amiga_run::rom_files_in(places);
+    let outside = |file: &PathBuf| !system.is_some_and(|s| file.starts_with(s));
+    for file in files.iter().filter(|f| outside(f)) {
+        candidates.push(Found::read(file, &key_folders));
+    }
+    // Chips lying loose, in the same folder, are joined.
+    let loose: Vec<(String, Vec<u8>)> = files.iter().filter(|f| outside(f)).filter(|f| f.file_name().is_some_and(|n| crate::amiga_chips::is_chip_name(&n.to_string_lossy()))).filter_map(|f| Some((f.to_string_lossy().into_owned(), std::fs::read(f).ok()?))).collect();
+    for (first, member, rom) in crate::amiga_chips::pairs_in(&loose) {
+        candidates.push(Found::from_member(Path::new(&first), false, member, rom));
+    }
+    for file in crate::amiga_run::zip_files_in(places).into_iter().filter(|f| outside(f)) {
+        candidates.extend(Found::read_all(&file, &key_folders).into_iter().filter(|f| f.what.is_ok()));
+    }
     let mut found: Vec<Found> = Vec::new();
-    for file in crate::amiga_run::rom_files_in(places) {
-        if system.is_some_and(|s| file.starts_with(s)) {
-            continue;
-        }
-        let one = Found::read(&file, &key_folders);
+    for one in candidates {
         let Ok(known) = one.what else { continue };
         let there = system.is_some_and(|s| s.join(known.file).exists());
         if !there && !found.iter().any(|f| f.what.as_ref().is_ok_and(|k| k.file == known.file)) {
@@ -356,5 +407,124 @@ mod tests {
         apply(&mut prefs, &choose(&[], true).unwrap());
         assert!(kickstart_ready(Some(&system), &prefs));
         let _ = std::fs::remove_dir_all(system);
+    }
+
+    /// A ZIP archive of files stored as they are.
+    fn stored_zip(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let (mut out, mut directory) = (Vec::new(), Vec::new());
+        for (name, bytes) in files {
+            let at = out.len() as u32;
+            let sizes = [(bytes.len() as u32).to_le_bytes(), (bytes.len() as u32).to_le_bytes()].concat();
+            out.extend(b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0");
+            out.extend(&sizes);
+            out.extend((name.len() as u16).to_le_bytes());
+            out.extend([0, 0]);
+            out.extend(name.as_bytes());
+            out.extend(bytes);
+            directory.extend(b"PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\0\0\0\0");
+            directory.extend(&sizes);
+            directory.extend((name.len() as u16).to_le_bytes());
+            directory.extend([0u8; 12]);
+            directory.extend(at.to_le_bytes());
+            directory.extend(name.as_bytes());
+        }
+        let start = out.len() as u32;
+        out.extend(&directory);
+        out.extend(b"PK\x05\x06\0\0\0\0");
+        out.extend((files.len() as u16).to_le_bytes());
+        out.extend((files.len() as u16).to_le_bytes());
+        out.extend((directory.len() as u32).to_le_bytes());
+        out.extend(start.to_le_bytes());
+        out.extend([0, 0]);
+        out
+    }
+
+    /// A made-up ROM with the checksum a real one has, for joining chips.
+    fn sound_rom(size: usize, version: u16, revision: u16) -> Vec<u8> {
+        let mut rom = made_up(size, version, revision);
+        let at = size - 0x18;
+        rom[at..at + 4].fill(0);
+        let sum = rom.as_chunks::<4>().0.iter().fold(0u32, |sum, w| {
+            let (next, carry) = sum.overflowing_add(u32::from_be_bytes(*w));
+            next.wrapping_add(u32::from(carry))
+        });
+        rom[at..at + 4].copy_from_slice(&(!sum).to_be_bytes());
+        rom
+    }
+
+    /// The two chips of a ROM: the high words, and the low.
+    fn two_chips(rom: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        let (mut high, mut low) = (Vec::new(), Vec::new());
+        for long in rom.as_chunks::<4>().0 {
+            high.extend(&long[..2]);
+            low.extend(&long[2..]);
+        }
+        (high, low)
+    }
+
+    #[test]
+    fn a_zip_holding_a_whole_rom_gives_it_and_one_holding_nothing_says_so() {
+        let folder = scratch("zip-whole");
+        let one_three = made_up(SIZE_256, 34, 5);
+        std::fs::write(folder.join("a500.zip"), stored_zip(&[("readme.txt", b"hi".to_vec()), ("kick13.rom", one_three.clone())])).unwrap();
+        let found = Found::read_all(&folder.join("a500.zip"), &[]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].what.as_ref().unwrap().file, "kick34005.A500");
+        assert!(found[0].ticked && found[0].zipped);
+        assert_eq!(found[0].inside.as_ref().unwrap().1.bytes, one_three);
+        std::fs::write(folder.join("empty.zip"), stored_zip(&[("readme.txt", b"hi".to_vec()), ("data.bin", vec![1u8; 1000])])).unwrap();
+        let found = Found::read_all(&folder.join("empty.zip"), &[]);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].what.as_ref().is_err_and(|why| why.contains("no Kickstart")), "{:?}", found[0].what);
+        assert!(!found[0].ticked);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn a_zip_holding_split_chips_gives_the_joined_rom_whichever_chip_is_which() {
+        let folder = scratch("zip-split");
+        let rom = sound_rom(SIZE_512, 40, 68);
+        let (high, low) = two_chips(&rom);
+        for (n, (a, b)) in [(&high, &low), (&low, &high)].into_iter().enumerate() {
+            let zip = stored_zip(&[("391773-01.u6a", a.clone()), ("391774-01.u6b", b.clone()), ("readme.txt", b"hi".to_vec())]);
+            let path = folder.join(format!("a1200-{n}.zip"));
+            std::fs::write(&path, zip).unwrap();
+            let found = Found::read_all(&path, &[]);
+            assert_eq!(found.len(), 1, "{n}");
+            assert_eq!(found[0].what.as_ref().unwrap().file, "kick40068.A1200");
+            assert_eq!(found[0].inside.as_ref().unwrap().1.bytes, rom);
+            assert_eq!(found[0].inside.as_ref().unwrap().0, "391773-01.u6a + 391774-01.u6b");
+        }
+        // Two sets in one zip, in folders, are both found, and written under PUAE's names.
+        let three = sound_rom(SIZE_512, 39, 106);
+        let (h3, l3) = two_chips(&three);
+        let zip = stored_zip(&[("one/x.u6a", high), ("one/x.u6b", low), ("two/y.u6a", h3), ("two/y.u6b", l3)]);
+        std::fs::write(folder.join("both.zip"), zip).unwrap();
+        let found = Found::read_all(&folder.join("both.zip"), &[]);
+        let files: Vec<&str> = found.iter().map(|f| f.what.as_ref().unwrap().file).collect();
+        assert_eq!(files, ["kick40068.A1200", "kick39106.A1200"]);
+        let system = folder.join("system");
+        assert!(write_rom(&found[1].inside.as_ref().unwrap().1, &system).unwrap());
+        assert_eq!(std::fs::read(system.join("kick39106.A1200")).unwrap(), three);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn zips_and_loose_chips_are_found_in_the_usual_places() {
+        let home = scratch("home-zip");
+        std::fs::create_dir_all(home.join("Downloads")).unwrap();
+        let (a1200, a4000) = (sound_rom(SIZE_512, 40, 68), sound_rom(SIZE_512, 39, 106));
+        let (high, low) = two_chips(&a1200);
+        std::fs::write(home.join("Downloads/a1200.zip"), stored_zip(&[("c.u6a", high), ("c.u6b", low)])).unwrap();
+        let (h4, l4) = two_chips(&a4000);
+        std::fs::write(home.join("Downloads/chip_hi"), h4).unwrap();
+        std::fs::write(home.join("Downloads/chip_lo"), l4).unwrap();
+        let places = crate::amiga_run::places(Some(&home), None);
+        let found = scan(&places, None);
+        let files: Vec<&str> = found.iter().map(|f| f.what.as_ref().unwrap().file).collect();
+        assert_eq!(files, ["kick40068.A1200", "kick39106.A1200"]);
+        assert!(found[0].zipped && !found[1].zipped);
+        assert_eq!(found[1].inside.as_ref().unwrap().1.bytes, a4000);
+        let _ = std::fs::remove_dir_all(home);
     }
 }
