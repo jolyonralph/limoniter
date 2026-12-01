@@ -85,7 +85,7 @@ fn the_themes_box_draws_every_page_and_every_theme() {
     app.prefs.window_follows_document = false;
     app.prefs.fade_window_theme = false;
     app.doc().text.type_text("some text\nmore");
-    for page in [ThemePage::Documents, ThemePage::Window, ThemePage::Rules] {
+    for page in [ThemePage::Documents, ThemePage::Window, ThemePage::Rules, ThemePage::Audioscapes] {
         app.open_theme_box(page);
         draw(&mut app, &ctx, Vec::new());
         assert!(matches!(app.dialog, Dialog::Themes(_)));

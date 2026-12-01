@@ -321,6 +321,7 @@ ${} is too large a number
 1 problem.
 1 second
 1 syllable
+1 track
 1 word ({pixels} pixels)
 1 year
 10 FOR I=1 TO 10\n20 PRINT "HELLO FROM LIMONITER ";I\n30 NEXT I
@@ -720,7 +721,7 @@ A file on disk...
 A file the language server says has errors in it is left for you to save, so half-written code isn't saved over working code
 A file this large can only be converted in place to UTF-8 or a one-byte character set, since it's read from disk a part at a time.\n\nFile, Save a copy can write it in {name}: the copy is written straight to disk.
 A file this large can only be shown as text in UTF-8 or a byte set, not {name}. Choose one with Reopen with encoding.
-A file with unsaved changes is saved once it has had them for the time below. Untitled and read-only files, files open from a disk image, archive or server, and files of 64 MB and more are left for you to save
+A file with unsaved changes is saved once you've stopped changing it for the time below, as VS Code's autosave does. Untitled and read-only files, files open from a disk image, archive or server, and files of 64 MB and more are left for you to save
 A file's attribute is cut short, so the disk is damaged.
 A file's attribute is larger than the 1 GB that can be opened.
 A file's catalog record is too short, so the volume is damaged.
@@ -757,6 +758,7 @@ A full IDE for today's code and yesterday's computers. Write, build and debug in
 A function code is 0 to {most} here, and {v} isn't
 A function code is SFC, DFC, a data register or a number (#5), and {text} isn't one
 A function that returns the cheapest item
+A gentle roll-off of the highest treble for MOD files, whose 8-bit samples carry hiss and edge
 A haiku has {wanted} lines, and this has {found}.
 A headerless block has no name to change.
 A helper you've built or downloaded yourself
@@ -841,6 +843,7 @@ A project here has one folder, so only {} was opened, with the workspace's setti
 A project keeps tasks of its own: open or make one (File, Project). Without one, the tasks a folder's own files say (Cargo, Make, npm, Go, pytest, CMake) are still listed.
 A pull is partway through: some of your commits clash with ones from online. Settle each conflict below, press + beside it, then Carry on.
 A quarter turn clockwise
+A quiet reverb around the sound, so dry samples don't sit in a vacuum
 A quote here is never closed.
 A read runs past the end of its fork, so the disk is damaged.
 A read-only copy, to look at or copy from
@@ -871,6 +874,7 @@ A shell on the server, starting in this folder
 A shift
 A shifted {}, channels {}, minterm ${lf:02X}{what}
 A side of the disk can't be changed, only the files on it.
+A small room
 A smaller file
 A snippet
 A spare word a row, for shifting
@@ -913,6 +917,7 @@ A whole number from 0 to 255, in one byte: the fastest type.
 A whole number from 0 to 4294967295, in four bytes.
 A whole number from 0 to 65535, in two bytes.
 A whole program that shows them, in a new tab: F9 runs it in Stella or MAME
+A window theme in the same colours, linked to the document theme, so the window changes to it whenever that theme is in front
 A word a plane, beside the planes
 A {bits}-bit Linux program or library (ELF), 1 executable segment, entered at {entry:#X}
 A {bits}-bit Linux program or library (ELF), {count} executable segments, entered at {entry:#X}
@@ -1006,7 +1011,7 @@ Acorn tape (UEF {}) · {} file(s)
 Across
 Across ($D01D)
 Across the top of each page
-Actual size, in the middle
+Actual size
 Add
 Add 20 to Cl  not yet: back to line 6 (CI + -3)
 Add a bar
@@ -1113,6 +1118,7 @@ Also in Settings, Appearance. When it's off, the window is left empty.
 Also in Settings, Files. The project that was open when Limoniter last closed opens again, with its files.
 Also in Settings, under Files
 Also look for text with a zero byte after each character, as Windows keeps it
+Also make a window theme
 Also write a WAV of how LSP will sound on the Amiga
 Alt
 Alt+F12
@@ -1182,6 +1188,7 @@ An AYFX bank (.afb), as AYFX Editor saves it
 An AYFX bank holds at most 255 effects.
 An American 7800's BIOS runs only cartridges signed with Atari's key: A7800, which needs no BIOS, runs it
 An Amiga boot block: its code from offset 12 (it's loaded wherever there's room)
+An Amiga module's channels, panned hard left and right, are moved towards the middle, keeping some width; other modules' stereo is narrowed a little
 An Amiga program: Limoniter can find it for you to copy to an Amiga, but can't run it here.
 An Amiga program: {} ({})
 An Amstrad CPC program. F9 puts it on a disk (AMSDOS's data format) as a binary file, which RUN" and its name
@@ -1197,6 +1204,7 @@ An Atari ST program: text {} bytes, data {}, BSS {}{}
 An Atari binary load file, {} segments from ${low:04X} to ${high:04X}, run at ${run:04X}
 An Atari binary load file, {} segments from ${low:04X} to ${high:04X}, with no run address
 An Atari {} screen is {needed} bytes; this file has {}.
+An Audioscape needs a name.
 An Emmet abbreviation (ul>li* makes a list item of each line):
 An Emmet abbreviation…
 An HTML page or plain text, by the ending you give the name
@@ -1431,6 +1439,7 @@ Audioscape crossfade
 Audioscape settings…
 Audioscape volume
 Audioscape:
+Audioscapes
 AutoDoc reader
 AutoTransp: a brush's see-through colour is its corners' colour
 Automatic, by the file's ending and contents
@@ -2285,6 +2294,8 @@ Convert a number
 Convert all line endings to
 Convert fixed width to CSV
 Convert it into the picture
+Convert to
+Convert to another format
 Convert to encoding
 Convert to encoding...
 Convert to fixed width
@@ -2292,6 +2303,7 @@ Convert to…
 Convert with LSPConvert
 Converted document
 Converting {name} with LSPConvert
+Convert…
 Cookie-cut (D = AB + aC)
 Coords
 Copied 1 file
@@ -2374,6 +2386,7 @@ Copy, Cut and Paste use this clipboard, one of Limoniter's own. Ctrl+0 goes back
 Copy:
 Copying the files failed unexpectedly.
 Copying {shown}…
+Copy…
 Cosine
 Couldn't ask the system to open it.\n\n{e}
 Couldn't be read
@@ -2639,6 +2652,7 @@ Delete it
 Delete layer
 Delete row
 Delete the Audioscape {name}? The music files stay where they are.
+Delete the Audioscape {name}? These themes will have no Audioscape: {themes}. The music files stay where they are.
 Delete the bookmarked lines
 Delete the folder {path} on the server? It has to be empty.
 Delete the frame
@@ -3109,10 +3123,13 @@ Favourites
 Fetch
 Fetch the server's changes
 Fetched {}
+Fetches it and plays it here
 Fetches newer images for the services: docker compose pull
+Fetches the archive's list again
 Fetching the list of tracks…
 Fetching {path} from {host}
 Fetching: {:.0}%
+Fetching: {}
 Fetching…
 Fewer
 Fewer {what}
@@ -3151,6 +3168,7 @@ Files changing
 Files changing lists what changes in the copy, instead of in the project.
 Files edited lately stand out:
 Files ending .csv, .tsv, .tab or .psv go straight into table view
+Files from outside the folder open as a project (and every file, when no folder is open) are left for you to save
 Files in a folder
 Files marked "password" are protected on CP/M 3, but their contents aren't hidden, so they read as any other.
 Files on this computer
@@ -3210,6 +3228,8 @@ Find emulators
 Find in Files
 Find in Files starts in this file's folder
 Find in files…
+Find modules online
+Find modules online…
 Find next
 Find on Open VSX, or type publisher.name
 Find previous
@@ -3425,10 +3445,12 @@ Genre, mood, instruments, voice: what the song should sound like
 Geometric Shapes
 Get Limoniter's ambient tracks…
 Get an emulator…
+Get the list
 GetKey: waits for a key and gives its code.
 GetKeyScanCode: the code of the key held down, for MultiKeys.
 Gets the screen and copper list ready before the display starts.
 Getting started
+Getting the list: {}
 Git
 Git can use Limoniter for git difftool and git mergetool: Git, Use Limoniter for Git diff and merge.
 Git couldn't be started: {e}
@@ -3456,6 +3478,7 @@ GitHub's answer wasn't what was expected.
 Give a web address starting with http:// or https://.
 Give it a name to keep it. Without one it stays until you record another or close Limoniter.
 Give it a name.
+Give it to these document themes:
 Give the connection a name.
 Give the crunched file a name of its own.
 Give the file a name.
@@ -3647,6 +3670,7 @@ How quickly voice {v} rises when gated, and falls to its sustain level.
 How see-through
 How templates are written
 How the brush is put along a line, a curve and the outline of a shape.
+How the module is played: as the original hardware did, or smoother and easier on headphones
 How the pattern is written: Perl's (as here), UltraEdit's (% $ ? * ^p [~ ]) or Unix's (\\( \\) \\{ \\})
 How the text is read on screen. The bytes don't change.
 How they were before is kept in a backup ending in before-restore.
@@ -3910,6 +3934,7 @@ It has no {MANIFEST}, so what it holds isn't described.
 It has only {total} page, so those pages don't exist.
 It has only {total} pages, so those pages don't exist.
 It has over 4,096 chips, so the rest weren't read.
+It has {other} now; ticking this gives it this one instead.
 It has {} commands; an add-on can have up to {MOST_COMMANDS}.
 It holds a number too large.
 It holds an unknown line ending.
@@ -4113,6 +4138,7 @@ Keep the history of “{name}” with Git?
 Keep the indent on new lines
 Keep the module's own sample layout
 Keep the other side's version instead
+Keep the picture's palette
 Keep the writing readable
 Keep theirs
 Keep undo history after a file is closed
@@ -4622,6 +4648,7 @@ Make a light theme
 Make a new environment (.venv)
 Make a patch from the file in front (the original) to a changed copy of it:
 Make an Audioscape of each style
+Make an Audioscape with New…, or get Limoniter's ambient tracks, and give it to themes here.
 Make it
 Make it again
 Make it from a shape
@@ -4643,12 +4670,16 @@ Make this cell Markdown
 Make this cell code
 Make this cell raw text
 Makefiles
+Makes a copy of this Audioscape for this theme, asking its name
 Makes a copy of this theme with a picture quietly behind the text
+Makes a copy with the same music and settings, given to no theme
 Makes a dark and a light theme from a picture's colours, and can put the picture behind the text
 Makes an Audioscape for each style among the ticked tracks that are downloaded, named after the style. They aren't linked to any theme.
+Makes an empty Audioscape, asking its name
 Makes the icon files for a web site or an app from this picture. Draw it at 512 pixels across or more, and the other sizes are made from it.
 Making a Python environment in {}…
 Making the catalogs for {}…
+Manage Audioscapes…
 Manage add-ons…
 Manage devices…
 Manchester Baby (SSEM)
@@ -4744,6 +4775,8 @@ Model
 Model:
 Modern Windows
 Modern macOS
+Module playback
+Modules are the work of their authors, shared by {}.
 Monitor:
 Monochrome (SM124)
 More
@@ -4816,6 +4849,8 @@ NOT x: true when x is false.
 NTSC
 NTSC (6567R8)
 Name
+Name for the copy:
+Name for the new Audioscape:
 Name for the task:
 Name of the list
 Name on the tape
@@ -4898,6 +4933,7 @@ New window
 New...
 NewIcons
 Newest
+New…
 Next
 Next Layer 2 painter
 Next change
@@ -4919,6 +4955,7 @@ Next →
 Next, {folder} (by .sync)
 Next: line {next}, {}   {}
 No
+No Audioscapes yet.
 No C compiler for the {} was found on this computer. Install one of {}: Limoniter looks on the PATH{also} and where each usually goes, or in a folder named for it in Program Files, Downloads or on the Desktop.
 No CP/M directory was found on this disk in any format Limoniter knows.
 No Greaseweazle found
@@ -5114,6 +5151,7 @@ Nothing called {name} has been read yet.
 Nothing counted for these days yet.
 Nothing found
 Nothing found for this word.
+Nothing found.
 Nothing has been changed yet. Each change will be listed here, and undoing one and typing something else starts a new branch, with nothing lost.
 Nothing has been changed.
 Nothing has changed yet. Files changed by Limoniter, an agent or another program appear here as it happens.
@@ -5246,6 +5284,7 @@ Only a script of a package.json can be debugged from here.
 Only a struct has fields, so .{name} can't be read here.
 Only disks of 512-byte sectors throughout are changed here; this one has copy protection or an odd format.
 Only files and folders are taken off here, not links.
+Only files in the open folder
 Only files matching these, separated by ; (* is any characters, ** any folders)
 Only for the project {name}, kept in its file
 Only new files have changed: press + beside each to put it in the commit.
@@ -5397,6 +5436,7 @@ Open the last project when Limoniter starts
 Open the left one
 Open the list's file in a tab, to add to it
 Open the listing as text
+Open the picture
 Open the program or data to pack (it can be in hex), or choose it in a disk image's browser, then come back here.
 Open the right one
 Open the source to put it in, with the cursor where it goes.
@@ -5416,7 +5456,9 @@ Opening
 Opening Find puts one selected line in the find box
 Opens a shell inside the service, in the terminal
 Opens it to edit; a built-in one is copied to your templates folder first
+Opens the list of every Audioscape, to make, copy, rename and give to themes
 Opens the machine's memory, as it is now, at this address
+Opens the picture Limoniter keeps for this in a tab, as a file
 Open…
 Opposites:
 OpticBASIC program (OpticOS)
@@ -5732,6 +5774,7 @@ Playfield
 Playing
 Plays at 50 Hz whatever the BPM, with no CIA timer
 Plays it here, downloading it first if it isn't here yet
+Plays this Audioscape from its first track, as it's set here, even when Audioscapes are off
 Please enter whole numbers.
 Please review the changes below, which another AI assistant made. Look for mistakes, missed cases and anything unclear. Don't change any files. Write each comment on a line of its own, as path:line: what you found, and finish with one short sentence on whether the changes are ready.
 Please start on task {id} from the task board: {title}. Claim it with claim_task, claim the files you will change with claim_paths, and finish it with finish_task when it's done.
@@ -6540,6 +6583,7 @@ Saved {}, from {}.{lost}
 Saved {}.
 Saved {}: the program is AUTO\\{} on it, so TOS runs it as the floppy boots.{booting}
 Saved.
+Saves it in Limoniter's modules folder and puts it in the Audioscape
 Saves the assembled program as a BIN paper tape, for other PDP-8s and simulators
 Saves the program the ZX80's SAVE saved, as a .o file
 Saves the rows shown, in the order shown
@@ -6593,6 +6637,7 @@ Scroll the tabs right
 Scroll together
 Scroll up {}
 Search
+Search an archive of tracker modules, hear one, and add it
 Search encodings
 Search every file in the folder as you type.
 Search in folder
@@ -6600,11 +6645,13 @@ Search panel
 Search panel (in the folder's files)
 Search string '{pattern}' not found.
 Search the presets…
+Search:
 Search: name, address or words
 Search: name, number or words
 Searched for {}
 Searched the web for {}
 Searching
+Searching needs the archive's list of modules, about 6 MB, which Limoniter keeps afterwards. Nothing is fetched until you ask.
 Second SID
 Sections you tag with a colour will be listed here.
 Sector {sector} (cylinder {cylinder}, side {side}, sector {s}): {whose}
@@ -6869,6 +6916,7 @@ Smaller text
 Smaller, more restricted decrunch header (-m)
 Smallest
 Smoothed into the palette
+Smoother samples
 Smoothstep
 Snap points to the grid
 Snippets
@@ -6879,6 +6927,7 @@ Snippets you make will be listed here.
 Snippets: {problem}
 So overwriting can't be switched on by accident
 Soft link
+Soften 8-bit hiss
 Some cells flash; they're shown as they look before swapping ink and paper
 Some characters in {} can't be saved in {}. Open this side in a tab of its own to choose what to do with them.
 Some files continue from other volumes of a set; only this volume's part of them is here.
@@ -7034,6 +7083,7 @@ Step back
 Step over
 Stepped out of the program
 Stepped {steps} instructions without reaching another line
+Stereo brought in
 Sticky scroll
 StoneCracker 2.9
 StoneCracker 3.00
@@ -7339,6 +7389,7 @@ Text size
 Text to put on every line, starting at this line and column:
 Text to try it on:
 Text while loading (-t):
+That Audioscape has gone.
 That address wasn't found.
 That assembler isn't known.
 That card isn't plugged in.
@@ -7436,6 +7487,7 @@ That would leave the file in one piece, so nothing was written.
 That would make {} files. The most is {MOST_PARTS}.
 That's a folder.
 That's a {} theme, not a {} theme.
+That's bigger than Limoniter will fetch.
 That's far too large for a Spectrum Next.
 That's more than the eight sprites there are: the rest would have to be reused further down the screen.
 That's the same file on both sides.
@@ -7718,6 +7770,7 @@ The colour picked
 The colours (Pepto's, then Colodore's): click one to use it.
 The colours a new picture starts with
 The colours swapped and the pixels inverted: it looks the same, kept the other way
+The colours the format starts with
 The colours: 00BBGGRR, 16 for the tiles and 16 for the sprites.
 The colours: two bytes each, GGGGRRRR then 0000BBBB, 32 of them.
 The column name starting here never ends: it needs a closing quote
@@ -7914,6 +7967,7 @@ The file is written, but the card couldn't be ejected: {problem}
 The file is {have} bytes, but the chip holds only {room}.
 The file is {} bytes shorter than its patterns and samples need: it may have been cut short.
 The file isn't the one this patch was made for (its CRC-32 is different).
+The file isn't there any more.
 The file itself stays
 The file on disk already holds exactly this.
 The file on disk has changed since these edits. Saving them would replace that version.
@@ -7952,6 +8006,7 @@ The first rule that fits a document chooses its theme. Endings, languages and ch
 The first time a file is saved in a session, the file as it was is kept beside it, with .bak added to its name
 The first words of a command, one to a line. A command that starts with one waits for the others.
 The first {MOST_LISTED} are listed: narrow them down to see more.
+The first {} are shown. Add a word to narrow it down.
 The first {} of {} rows
 The first {} of {} rows. The rest were left out.
 The first {} rows of {table}.
@@ -8108,8 +8163,12 @@ The lines above the =======
 The lines as they were before either side changed them
 The lines coming in, below it
 The linker couldn't make the program: {}
+The list couldn't be fetched.
 The list doesn't end, so the copper would run on into what follows it.
+The list from the archive has no modules in it.
+The list from the archive isn't what was expected.
 The list is empty. Add a kind, or put back the usual list.
+The list kept from before couldn't be read.
 The list of everything Limoniter can do, as a page of its own
 The list of tracks couldn't be fetched.
 The list of tracks couldn't be read: {e}
@@ -8144,6 +8203,7 @@ The memory it says is free for a player (${:04X}-${:04X}) overlaps the tune's ow
 The memory management unit Limoniter's own assembler takes a 68020 to have beside it, for PMOVE, PFLUSH, PTEST and the rest: the 68851, as on an A2620. The 68030, 68040 and 68060 have their own, so need none here. MACHINE 68851 (or PMMU, OPT P=68020/68851) in the source chooses it for that file
 The metre has {expected}
 The module's order is cut short.
+The modules folder couldn't be made: {e}
 The most alike are made one until there are no more than this
 The most characters Suno's boxes take. These change with its models, so they can be changed here.
 The music that plays while this theme is in front. Several themes can share one Audioscape.
@@ -8229,8 +8289,11 @@ The picture is held back to {used}% so that the writing stays readable (the red 
 The picture is on the clipboard.
 The picture is smaller than 512 pixels, so the largest icons are enlarged and will look soft.
 The picture is too big.
+The picture isn't in the themes folder any more.
 The picture isn't square, so it is put in the middle of a clear square.
+The picture will be converted to {format}: {w} by {h} pixels.
 The picture's colours. Click one to give it a part.
+The picture's own colours, as this machine keeps them
 The picture: columns of colours 1 to 15, 16 pixels wide, in a band across the middle, 640 pixels wide. In low
 The picture: columns of colours 1 to 15, 16 pixels wide, in a band across the middle. In low resolution each
 The pixel data ends early; the rest is shown black
@@ -8336,6 +8399,7 @@ The row of details along the bottom
 The row of open files above the text
 The run couldn't be made ready.\n\n{e}
 The run has no folder.
+The same choices are used by Audioscapes, and are in Settings, Appearance
 The same colours as VsetRGB takes them: $00RRGGBB.
 The same everywhere
 The same kind of patterns, for files that stay in the Explorer but are left out of Go to file and searching, such as generated or minified files.
@@ -8465,6 +8529,7 @@ The text starting here never ends: it needs a closing '
 The theme for documents no rule picks another for
 The theme has no name.
 The theme {}: {problem}
+The themes that use it follow the new name
 The third SID's address byte is ${byte:02X}, which isn't one the format allows (even, $42-$7E or $E0-$FE), so it's taken as no third SID.
 The title's colours go round, a step every 4 frames.
 The title's colours, going round.
@@ -8684,6 +8749,7 @@ These many of its first colours are kept as they are; the rest are found from th
 These tables at the document's cursor
 These terminals open again with the project, in their folders and with their shells. What was on their screens isn't kept. A start command that isn't ticked to run is typed at the prompt, so Enter runs it. Keep a terminal from its tab's right-click menu.
 They match.
+They're added to the Audioscape {}.
 Things that change as it runs.
 Thinking
 Third SID
@@ -9068,6 +9134,7 @@ This operation doesn't read the source, so the skew and FXSR and NFSR don't matt
 This partition holds another partition map, so the disk is damaged.
 This partition is larger than the 1 GB that can be opened.
 This partition's geometry runs past the end of the image.
+This picture comes with Limoniter and isn't a file.
 This picture has nothing in it to use as a brush.
 This picture has {planes} bit planes, which isn't a kind Limoniter can show.
 This picture is 0 pixels across or down.
@@ -9224,6 +9291,7 @@ Track {} side {} has more flux than any disk holds, so the image is damaged.
 Track {} side {}'s flux runs past the end of the image, so it's damaged.
 Track {} side {}'s header is missing, so the image is damaged.
 Track {} side {}: {trouble}.
+Tracker modules (MOD, S3M, XM, IT), in an Audioscape and in the module player, have their samples read with a curve rather than a straight line, so high notes from small samples ring less. With all four of these off, modules play exactly as the tracker played them
 Tracks
 Tracks in the image
 Trailing spaces are trimmed on the lines changed since the file was opened, so the rest of its history isn't touched
@@ -9280,6 +9348,7 @@ Type a number, such as 3 or $FF.
 Type a password.
 Type a tag's name
 Type a tag's name, such as p or div class="note".
+Type a title, an author or a tracker's name to search.
 Type a word, or put the cursor in one in the text.
 Type an address in hex and a value, such as 5C00 and 3.
 Type an address in hex, such as 4000 or $C000.
@@ -9372,6 +9441,7 @@ Update all outdated {} packages
 Update as files change
 Update the conda environment from environment.yml
 Update the firmware
+Update the list
 Update {} ({})
 Updated the to-do list
 Upper case and graphics
@@ -9405,7 +9475,9 @@ Use this database for the SQL run
 Use this function above
 Use those in Settings
 Use {}
+Used by no theme
 Used by {used} themes
+Used by {}
 User
 User:
 Using {}
@@ -9601,6 +9673,8 @@ Which machine is it for?
 Which machine is this 6502 program for? Its code doesn't say.
 Which machine is this C for? Put a line such as // machine: c64 near its top (c64, c128, vic20, plus4, pet, spectrum, sms, gamegear, coleco, megadrive, amiga or atari2600), or include the machine's own header, and F9 compiles it with the compiler installed for it.
 Which of this CIA's interrupts reach the processor's {irq} (written), and which have happened (read; reading clears them, so an interrupt routine reads it to say it's been seen).
+Which part of the picture the page shows, from left to right
+Which part of the picture the page shows, from top to bottom
 Which:
 Which…
 While loading (-d):
@@ -9904,6 +9978,7 @@ a sync mark names a channel that isn't one
 a tab's letter puts letters on its buttons, and a button's letter does it. Escape goes back.
 a terminal
 a test copy stops by itself
+a title, an author or a tracker
 a value
 a value is missing
 a whole character: move the row along one
@@ -10009,6 +10084,7 @@ attr.bas
 auto_indent
 automatic
 autosave
+autosave_folder_only
 autosave_seconds
 autosave_skip_errors
 autosave_when
@@ -10707,6 +10783,7 @@ no run address
 no scrolling
 no sprite
 no tag: take them away
+no tracks
 no window
 no, addresses go up
 no: go round again (to line 1)
@@ -11291,7 +11368,7 @@ them
 them never takes a cycle more.
 theme
 theme-music-cover
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}
+theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}
 then back to no scroll, and the frame's work
 then echo "Code memory section is blank." >&2; else
 then echo "No programmer found." >&2; exit 1; fi
@@ -11378,6 +11455,7 @@ txt
 type
 uncomment
 undo
+unknown author
 unlisted format worked out as {size}-byte sectors, {per_track} a track, 1 system track, {block_size}-byte blocks, {entries} directory entries, skew {skew}
 unlisted format worked out as {size}-byte sectors, {per_track} a track, {boot} system tracks, {block_size}-byte blocks, {entries} directory entries, skew {skew}
 until space is let go of
@@ -11689,6 +11767,7 @@ zx_notation
 {name}  —  {w}×{h}, true colour
 {name}  —  {w}×{h}, {n} colours
 {name} (nearest)
+{name} (this theme)
 {name} = {value} (${value:X}). Click to change it.
 {name} = {value}: a bit's number; its mask is {mask}
 {name} at the last commit, cell by cell
@@ -11697,6 +11776,7 @@ zx_notation
 {name} can't hold #{v} (&{v32:X}): an instruction holds 8 bits rotated by an even amount
 {name} can't reach {address}: it's {offset} bytes away, more than 4095
 {name} can't take those operands
+{name} copy
 {name} couldn't be made: {e}
 {name} couldn't be opened: {why}
 {name} couldn't be read as a disk image or archive: {e}
@@ -11854,6 +11934,7 @@ zx_notation
 {n} matches:
 {n} of these files are in the folder already and will be replaced.
 {n} syllables
+{n} tracks
 {operands} is too far away for a branch
 {operands} is too far away for {bare}.W: {bare}.L reaches it
 {operands} is {offset} bytes away, out of a short branch's reach; use L{upper}
@@ -11968,6 +12049,7 @@ zx_notation
 {term}: a register is scaled by 1, 2, 4 or 8
 {text}\n\nTrust it, and send?
 {text}\n\nYour changes are saved on this computer. File, Save to a server can send them once it can connect.
+{text}  (this picture)
 {text} cycles
 {text} cycles in native mode
 {text} cycles on the 68008
@@ -12184,6 +12266,7 @@ zx_notation
 {} bytes shown
 {} bytes to {} ({percent:.1}% of it, {} saved)
 {} bytes; say where they load
+{} came back empty.
 {} can't be read
 {} can't be read: {e}
 {} can't be read: {problem}
@@ -12344,6 +12427,7 @@ zx_notation
 {} isn't a folder this disk has.
 {} isn't a folder.
 {} isn't a font Paint can use.
+{} isn't a kind of module Limoniter plays.
 {} isn't a name Limoniter will save a track under.
 {} isn't a register (R0 to R15)
 {} isn't a text file, so a change to it can't be reviewed as text.
@@ -12384,6 +12468,7 @@ zx_notation
 {} makes no bytes.
 {} matches
 {} min ago
+{} modules
 {} more
 {} ms
 {} names no folder that exists, so there's nothing to open.

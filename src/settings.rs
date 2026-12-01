@@ -125,6 +125,8 @@ pub struct Prefs {
     pub autosave_when: AutosaveWhen,
     /// Files the language server reports errors in are left unsaved by autosave.
     pub autosave_skip_errors: bool,
+    /// Only files inside the open folder are saved by autosave, as VS Code's `files.autoSaveWorkspaceFilesOnly`.
+    pub autosave_folder_only: bool,
     /// Quitting with unsaved or never-saved files doesn't ask: they come back as they were next time.
     pub hot_exit: bool,
     /// The project open when Limoniter last closed opens again when it starts.
@@ -229,7 +231,7 @@ impl AutosaveWhen {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { light: true, edit: EditPrefs::default(), find_from_selection: true, find_in_file_folder: false, watch_files: true, watch_often: false, reload_quietly: false, hex_row: 16, print_header: true, print_line_numbers: false, paragraph: ParagraphSetup::default(), markdown_view: PreviewView::Text, keep_undo_history: true, new_window_per_file: false, spelling: false, code_spelling: crate::code_spelling::CodeSpelling::Comments, open_tables: false, autosave: false, autosave_seconds: 60, autosave_when: AutosaveWhen::AfterDelay, autosave_skip_errors: false, hot_exit: true, reopen_project: false, close_project_ask: true, close_project_tabs: true, reopen_project_tabs: true, keep_new_terminals: false, backup_on_save: false, zx_notation: crate::zx_graphics::Notation::Limoniter, m68k_processor: crate::asm::m68k::Processor::M68000, m68k_fpu: crate::asm::m68k::Fpu::None, m68k_mmu: crate::asm::m68k::Mmu::None, opticos_updates: true, update_checks: true, update_download: false, claude_ide: true, claude_limits: false, window_follows_document: true, fade_window_theme: true, tabs_scroll: true, theme_music: crate::theme_music::MusicPrefs::default(), language: "en" }
+        Self { light: true, edit: EditPrefs::default(), find_from_selection: true, find_in_file_folder: false, watch_files: true, watch_often: false, reload_quietly: false, hex_row: 16, print_header: true, print_line_numbers: false, paragraph: ParagraphSetup::default(), markdown_view: PreviewView::Text, keep_undo_history: true, new_window_per_file: false, spelling: false, code_spelling: crate::code_spelling::CodeSpelling::Comments, open_tables: false, autosave: false, autosave_seconds: 1, autosave_when: AutosaveWhen::AfterDelay, autosave_skip_errors: false, autosave_folder_only: false, hot_exit: true, reopen_project: false, close_project_ask: true, close_project_tabs: true, reopen_project_tabs: true, keep_new_terminals: false, backup_on_save: false, zx_notation: crate::zx_graphics::Notation::Limoniter, m68k_processor: crate::asm::m68k::Processor::M68000, m68k_fpu: crate::asm::m68k::Fpu::None, m68k_mmu: crate::asm::m68k::Mmu::None, opticos_updates: true, update_checks: true, update_download: false, claude_ide: true, claude_limits: false, window_follows_document: true, fade_window_theme: true, tabs_scroll: true, theme_music: crate::theme_music::MusicPrefs::default(), language: "en" }
     }
 }
 
@@ -237,7 +239,7 @@ impl Prefs {
     /// One "name=value" per line, for the settings file.
     pub fn to_settings(self) -> String {
         format!(
-            "theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}",
+            "theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}",
             if self.light { "light" } else { "dark" },
             self.edit.spaces_for_tab,
             self.edit.auto_indent,
@@ -276,6 +278,7 @@ impl Prefs {
             self.language,
             self.autosave_when.id(),
             self.autosave_skip_errors,
+            self.autosave_folder_only,
             self.hot_exit,
             self.code_spelling.id(),
             self.reopen_project,
@@ -394,6 +397,7 @@ impl Prefs {
                 "open_tables" => &mut prefs.open_tables,
                 "autosave" => &mut prefs.autosave,
                 "autosave_skip_errors" => &mut prefs.autosave_skip_errors,
+                "autosave_folder_only" => &mut prefs.autosave_folder_only,
                 "hot_exit" => &mut prefs.hot_exit,
                 "reopen_project" => &mut prefs.reopen_project,
                 "close_project_ask" => &mut prefs.close_project_ask,
@@ -636,6 +640,11 @@ const SECTIONS: [(&str, &[Row]); 6] = [
             Row::Special("Audioscape crossfade", Special::ThemeMusicFade),
             Row::Flag("Quieter while other sound plays", "The Audioscape drops to a fifth of its volume while Limoniter's own music player, tracker or emulators are making sound", |t| &mut t.prefs.theme_music.duck),
             Row::Flag("Pause when Limoniter isn't in front", "The Audioscape waits, fading out, while another program's window is in front, and fades back in when you return", |t| &mut t.prefs.theme_music.pause_behind),
+            Row::Heading("Module playback"),
+            Row::Flag("Smoother samples", "Tracker modules (MOD, S3M, XM, IT), in an Audioscape and in the module player, have their samples read with a curve rather than a straight line, so high notes from small samples ring less. With all four of these off, modules play exactly as the tracker played them", |t| &mut t.prefs.theme_music.modules.smooth),
+            Row::Flag("Stereo brought in", "An Amiga module's channels, panned hard left and right, are moved towards the middle, keeping some width; other modules' stereo is narrowed a little", |t| &mut t.prefs.theme_music.modules.narrow),
+            Row::Flag("Soften 8-bit hiss", "A gentle roll-off of the highest treble for MOD files, whose 8-bit samples carry hiss and edge", |t| &mut t.prefs.theme_music.modules.soften),
+            Row::Flag("A small room", "A quiet reverb around the sound, so dry samples don't sit in a vacuum", |t| &mut t.prefs.theme_music.modules.room),
         ],
     ),
     (
@@ -689,10 +698,11 @@ const SECTIONS: [(&str, &[Row]); 6] = [
             Row::Flag("Check every few seconds too", "For files that change while you watch, such as logs: every two seconds, as well as when the window comes back into focus", |t| &mut t.prefs.watch_often),
             Row::Flag("Reload changed files without asking", "When a file has no unsaved changes of yours. If you were at its end, you stay at the end, to follow a log as it grows", |t| &mut t.prefs.reload_quietly),
             Row::Heading("Saving"),
-            Row::Flag("Save files by themselves", "A file with unsaved changes is saved once it has had them for the time below. Untitled and read-only files, files open from a disk image, archive or server, and files of 64 MB and more are left for you to save", |t| &mut t.prefs.autosave),
+            Row::Flag("Save files by themselves", "A file with unsaved changes is saved once you've stopped changing it for the time below, as VS Code's autosave does. Untitled and read-only files, files open from a disk image, archive or server, and files of 64 MB and more are left for you to save", |t| &mut t.prefs.autosave),
             Row::Special("Save when", Special::AutosaveWhen),
             Row::Special("Save after", Special::AutosaveTime),
             Row::Flag("Not while the language server reports errors", "A file the language server says has errors in it is left for you to save, so half-written code isn't saved over working code", |t| &mut t.prefs.autosave_skip_errors),
+            Row::Flag("Only files in the open folder", "Files from outside the folder open as a project (and every file, when no folder is open) are left for you to save", |t| &mut t.prefs.autosave_folder_only),
             Row::Flag("Keep unsaved files when quitting", "Quitting with unsaved or never-saved files doesn't ask: they come back as they were the next time Limoniter starts. Turn this off to be asked about each one", |t| &mut t.prefs.hot_exit),
             Row::Flag("Keep a backup when saving", "The first time a file is saved in a session, the file as it was is kept beside it, with .bak added to its name", |t| &mut t.prefs.backup_on_save),
             Row::Heading("Opening"),
@@ -1156,6 +1166,7 @@ mod tests {
             autosave_seconds: 300,
             autosave_when: AutosaveWhen::OnWindowChange,
             autosave_skip_errors: true,
+            autosave_folder_only: true,
             hot_exit: false,
             reopen_project: true,
             backup_on_save: true,
@@ -1175,7 +1186,7 @@ mod tests {
             window_follows_document: false,
             fade_window_theme: false,
             tabs_scroll: false,
-            theme_music: crate::theme_music::MusicPrefs { on: true, volume: 25, fade_tenths: 45, duck: false, pause_behind: false, paused: true },
+            theme_music: crate::theme_music::MusicPrefs { on: true, volume: 25, fade_tenths: 45, duck: false, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: false, narrow: true, soften: false, room: true } },
             language: "fr",
         };
         assert_eq!(Prefs::from_settings(&prefs.to_settings()), prefs);

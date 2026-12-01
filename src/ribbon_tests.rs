@@ -338,3 +338,40 @@ fn alt_tab_to_another_window_and_back_shows_no_letters() {
     frame(&mut app, &ctx, egui::Modifiers::NONE, vec![egui::Event::WindowFocused(true)]);
     assert_eq!(app.ribbon.tips, Tips::Off);
 }
+
+/// With nothing open, the Retro menu's tools and the boxes that choose their own files are there to use. Only what
+/// works on a file (a catalog, an ST program, a Spectrum listing, an icon) or needs Greaseweazle's gw stays grey.
+#[test]
+fn tools_that_need_no_file_are_there_with_nothing_open() {
+    use crate::app::menus::{Entry, RETRO};
+    let (mut app, _ctx) = app_with("");
+    while !app.no_file() {
+        app.remove_tab(app.active);
+    }
+    let needs_file = [
+        Command::AmigaIcon,
+        Command::CatalogCheck,
+        Command::CatalogMake,
+        Command::CatalogFlexCat,
+        Command::CatalogTranslation,
+        Command::HatariProfile,
+        Command::StFloppy,
+        Command::GraphMode,
+        Command::UdgPictures,
+    ];
+    fn walk(app: &Limoniter, path: &str, entries: &[Entry], needs_file: &[Command], grey: &mut Vec<String>) {
+        for e in entries {
+            match e {
+                Entry::Item(label, c) | Entry::Keyed(label, c, _) if !app.can(*c) && !c.needs_gw() && !needs_file.contains(c) => grey.push(format!("{path} > {label}")),
+                Entry::Sub(label, sub) => walk(app, &format!("{path} > {label}"), sub, needs_file, grey),
+                _ => {}
+            }
+        }
+    }
+    let mut grey = Vec::new();
+    walk(&app, "Retro", RETRO, &needs_file, &mut grey);
+    assert!(grey.is_empty(), "greyed with nothing open: {grey:?}");
+    for c in [Command::CompareFiles, Command::CompareFolders, Command::ApplyPatch, Command::Merge, Command::ChooseAssembler, Command::Compilers, Command::GitWizard, Command::EditTags] {
+        assert!(app.can(c), "a box that needs no file is greyed with nothing open");
+    }
+}

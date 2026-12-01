@@ -46,6 +46,12 @@ pub struct Read {
     pub prefs: Prefs,
     pub autosave: Option<AutosaveChoice>,
     pub autosave_seconds: Option<u32>,
+    /// `files.autoSaveWhenNoErrors`: files with errors left unsaved by autosave.
+    pub autosave_no_errors: Option<bool>,
+    /// `files.autoSaveWorkspaceFilesOnly`: only files in the folder are saved by autosave.
+    pub autosave_folder_only: Option<bool>,
+    /// `files.hotExit`: whether unsaved files are kept when quitting (anything but "off").
+    pub hot_exit: Option<bool>,
     /// `cSpell.words`: the project's word list.
     pub words: Vec<String>,
     pub tasks: Vec<Task>,
@@ -348,6 +354,18 @@ fn read_settings(json: &Value, folder: &Path, read: &mut Read) {
     }
     if let Some(ms) = json.get("files.autoSaveDelay").and_then(Value::as_u64) {
         read.autosave_seconds = Some(ms.div_ceil(1000).clamp(1, 3600) as u32);
+    }
+    if let Some(on) = json.get("files.autoSaveWhenNoErrors").and_then(Value::as_bool) {
+        read.autosave_no_errors = Some(on);
+        shown("Autosave only without errors", on.to_string());
+    }
+    if let Some(on) = json.get("files.autoSaveWorkspaceFilesOnly").and_then(Value::as_bool) {
+        read.autosave_folder_only = Some(on);
+        shown("Autosave only the folder's files", on.to_string());
+    }
+    if let Some(mode) = text(json, "files.hotExit") {
+        read.hot_exit = Some(mode != "off");
+        shown("Keep unsaved files when quitting", mode.to_string());
     }
     if let Some(path) = text(json, "python.defaultInterpreterPath").filter(|p| !p.trim().is_empty()) {
         let path = expand(path, folder, Files::Now(None));
@@ -711,6 +729,9 @@ mod tests {
     "files.insertFinalNewline": true,
     "files.autoSave": "onFocusChange",
     "files.autoSaveDelay": 1500,
+    "files.autoSaveWhenNoErrors": true,
+    "files.autoSaveWorkspaceFilesOnly": true,
+    "files.hotExit": "off",
     "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
     "python.envFile": "${workspaceFolder}/.env.dev",
     "eslint.enable": false,
@@ -743,6 +764,7 @@ mod tests {
         assert_eq!(p.formatters.get("Markdown").map(String::as_str), Some("none"));
         assert_eq!(read.autosave, Some(AutosaveChoice::When(AutosaveWhen::OnFocusChange)));
         assert_eq!(read.autosave_seconds, Some(2));
+        assert_eq!((read.autosave_no_errors, read.autosave_folder_only, read.hot_exit), (Some(true), Some(true), Some(false)));
         assert_eq!(p.python.as_deref(), Some(format!("{}/.venv/bin/python", dir.display()).as_str()));
         assert_eq!(p.env_file.as_deref(), Some(".env.dev"));
         assert_eq!(p.eslint, Some(false));

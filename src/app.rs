@@ -644,6 +644,7 @@ impl Command {
                 | Command::AssembleBinary
                 | Command::NewAs(_)
                 | Command::NewFromTemplate(_)
+                | Command::NewUsual(_)
                 | Command::PixelEditor
                 | Command::TileMapEditor
                 | Command::ScreenDesigner
@@ -1020,8 +1021,10 @@ struct Document {
     load_address: Option<u16>,
     /// Following a running machine: its memory or its screen, looked at again every second.
     live: Option<Box<live_host::LiveView>>,
-    /// When autosave first saw it with unsaved changes.
+    /// When autosave last saw it changed while unsaved: the delay counts from there, so it saves once you stop.
     unsaved_since: Option<std::time::Instant>,
+    /// The edit autosave last saw, to tell when it has been changed again.
+    unsaved_mark: u64,
     /// Why autosave is leaving it for the person to save, if it is.
     autosave_skipped: Option<&'static str>,
     /// The file a backup was kept of this session, so it's only kept the first time.
@@ -1146,6 +1149,7 @@ impl Document {
             load_address: None,
             live: None,
             unsaved_since: None,
+            unsaved_mark: 0,
             autosave_skipped: None,
             backed_up: None,
             password: None,
@@ -2645,7 +2649,7 @@ impl Limoniter {
     fn keep_for_next_start(&mut self, index: usize) -> bool {
         let doc = &self.docs[index];
         // An encrypted file's plain text is never kept in a recovery copy, so it's asked about instead.
-        if !self.prefs.hot_exit || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.saving.is_some() || doc.password.is_some() {
+        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.saving.is_some() || doc.password.is_some() {
             return false;
         }
         let kept = self.recovery.as_mut().is_some_and(|session| session.write_now(&doc.snapshot()).is_ok());
@@ -2892,6 +2896,15 @@ impl Limoniter {
             return Some(preview::Kind::Sound);
         }
         preview::kind_for_file(Some(&doc.path_or_name()), &doc.language_name(), &doc.text.format)
+    }
+
+    /// Opens a file Limoniter keeps for a theme (its picture, or a track of its Audioscape) as File, Open would, in a tab of
+    /// its own: a picture isn't offered to Paint's open picture.
+    pub(super) fn open_kept_file(&mut self, path: &Path) -> bool {
+        let was = std::mem::replace(&mut self.paint_import_skip, true);
+        let opened = self.open_path(path);
+        self.paint_import_skip = was;
+        opened
     }
 
     fn open_path(&mut self, path: &Path) -> bool {
@@ -3278,13 +3291,16 @@ impl Limoniter {
 
     /// Saves a file with unsaved changes by itself, unless that would need a question answered, would mean saving
     /// over something else, or (if asked) the language server says it has errors. Says whether it was saved.
-    fn autosave_now(&mut self, index: usize) -> bool {
-        let skip_errors = self.prefs.autosave_skip_errors;
+    /// `leaving` is a save on choosing another tab or leaving the window, which formats on save as VS Code does;
+    /// a save after the delay doesn't, so the text doesn't move under the cursor while you work.
+    fn autosave_now(&mut self, index: usize, leaving: bool) -> bool {
+        let skip_errors = self.autosave_skip_errors_now();
+        let folder = self.autosave_folder();
         let doc = &mut self.docs[index];
         if !doc.is_modified() || doc.is_busy() {
             return false;
         }
-        if let Some(never) = autosave_never(doc) {
+        if let Some(never) = autosave_never(doc).or_else(|| outside_folder(doc, folder.as_ref())) {
             doc.autosave_skipped = Some(never);
             return false;
         }
@@ -3293,11 +3309,35 @@ impl Limoniter {
             return false;
         }
         let path = doc.path.clone().expect("checked above");
+        if leaving && self.format_on_save_now() {
+            self.lsp_format(index, true);
+        }
         if self.write_to(index, &path) {
             self.print_status = crate::i18n::tf!("Saved {} by itself", self.docs[index].name());
+            // Pages served by the live server reload, as after any save.
+            if let Some(server) = &self.live_server {
+                server.saved();
+            }
             return true;
         }
         false
+    }
+
+    /// Whether autosave leaves files with errors alone: the project's `.vscode` says, or else the settings.
+    fn autosave_skip_errors_now(&self) -> bool {
+        self.project.as_ref().and_then(|p| p.vscode.autosave_no_errors).unwrap_or(self.prefs.autosave_skip_errors)
+    }
+
+    /// The folder autosave keeps to, when it keeps to one: Some(None) when it should but no folder is open, so
+    /// nothing is saved.
+    fn autosave_folder(&self) -> Option<Option<PathBuf>> {
+        let only = self.project.as_ref().and_then(|p| p.vscode.autosave_folder_only).unwrap_or(self.prefs.autosave_folder_only);
+        only.then(|| self.project.as_ref().map(|p| p.folder()))
+    }
+
+    /// Whether files are kept when quitting: the project's `.vscode` (`files.hotExit`) says, or else the settings.
+    fn hot_exit_now(&self) -> bool {
+        self.project.as_ref().and_then(|p| p.vscode.hot_exit).unwrap_or(self.prefs.hot_exit)
     }
 
     /// Saves files by themselves as the mode asks: after the delay a file has had unsaved changes for, when another
@@ -3348,14 +3388,21 @@ impl Limoniter {
                 }
             }
             for index in leaving {
-                self.autosave_now(index);
+                self.autosave_now(index, true);
             }
             return;
         }
         let wait = std::time::Duration::from_secs(u64::from(self.autosave_seconds_now()));
         let now = std::time::Instant::now();
+        let skip_errors = self.autosave_skip_errors_now();
+        let folder = self.autosave_folder();
         for index in 0..self.docs.len() {
             let doc = &mut self.docs[index];
+            if let Some(outside) = outside_folder(doc, folder.as_ref()) {
+                doc.autosave_skipped = Some(outside);
+                doc.unsaved_since = None;
+                continue;
+            }
             if !doc.is_modified() || doc.is_busy() {
                 doc.unsaved_since = None;
                 if !doc.is_modified() {
@@ -3368,20 +3415,26 @@ impl Limoniter {
                 doc.unsaved_since = None;
                 continue;
             }
-            let since = *doc.unsaved_since.get_or_insert(now);
+            // Each change starts the wait again, as VS Code's does: it saves once the typing stops.
+            let mark = edit_mark(doc);
+            if doc.unsaved_since.is_none() || mark != doc.unsaved_mark {
+                doc.unsaved_since = Some(now);
+                doc.unsaved_mark = mark;
+            }
+            let since = doc.unsaved_since.unwrap_or(now);
             let left = wait.saturating_sub(now.duration_since(since));
             if !left.is_zero() {
                 ctx.request_repaint_after(left);
                 continue;
             }
             // Something that would need asking is looked at again after another wait.
-            doc.autosave_skipped = autosave_not_now(doc, self.prefs.autosave_skip_errors);
+            doc.autosave_skipped = autosave_not_now(doc, skip_errors);
             doc.unsaved_since = doc.autosave_skipped.map(|_| now);
             if doc.autosave_skipped.is_some() {
                 ctx.request_repaint_after(wait);
                 continue;
             }
-            self.autosave_now(index);
+            self.autosave_now(index, false);
         }
     }
 
@@ -7234,8 +7287,14 @@ impl Limoniter {
             }
             Dialog::ProjectSettings(draft) => {
                 let base = self.project.as_ref().map(|p| p.folder()).unwrap_or_default();
-                match project_settings_host::window(ctx, draft, &base) {
-                    project_settings_host::Result::Open => {}
+                let result = project_settings_host::window(ctx, draft, &base);
+                let kept_picture = draft.picture_state.open.take();
+                match result {
+                    project_settings_host::Result::Open => {
+                        if let Some(path) = kept_picture {
+                            self.open_kept_file(&path);
+                        }
+                    }
                     project_settings_host::Result::Cancel => self.close_dialog(),
                     project_settings_host::Result::Ok => {
                         if let Dialog::ProjectSettings(draft) = std::mem::replace(&mut self.dialog, Dialog::None) {
@@ -9587,6 +9646,7 @@ impl Limoniter {
                     }
                 }
                 "extensions" => self.extensions_screenshot_step("extensions", ""),
+                "audioscapes" => self.open_theme_box(theme_host::ThemePage::Audioscapes),
                 "themes-window" => self.open_theme_box(theme_host::ThemePage::Window),
                 "themes-rules" => self.open_theme_box(theme_host::ThemePage::Rules),
                 "basic-listing" => self.open_basic_listing(),
@@ -10477,6 +10537,21 @@ fn finish_hex_save(doc: &mut Document, path: PathBuf) {
 /// After a save: a remote file saved into its own copy is to be sent back; saved anywhere else, it's now a file
 /// of this computer's own.
 /// Why a file with unsaved changes is never saved by autosave, if it isn't: quick to check, so checked every frame.
+/// What tells autosave a file has been changed again: its text's or its bytes' edit count.
+fn edit_mark(doc: &Document) -> u64 {
+    doc.text.version().wrapping_add(doc.hex.version().rotate_left(32))
+}
+
+/// Why autosave leaves a file alone for being outside the folder it keeps to, when it keeps to one.
+fn outside_folder(doc: &Document, folder: Option<&Option<PathBuf>>) -> Option<&'static str> {
+    let folder = folder?;
+    let inside = match (folder, doc.path.as_deref()) {
+        (Some(folder), Some(path)) => path.starts_with(folder),
+        _ => false,
+    };
+    (!inside).then_some("it's outside the open folder")
+}
+
 fn autosave_never(doc: &Document) -> Option<&'static str> {
     if doc.path.is_none() {
         return Some("it hasn't been saved before");
@@ -11098,6 +11173,10 @@ mod music_host;
 mod theme_music_host;
 #[path = "ambient_host.rs"]
 mod ambient_host;
+#[path = "audioscape_page_host.rs"]
+mod audioscape_page_host;
+#[path = "module_archive_host.rs"]
+mod module_archive_host;
 #[path = "st_tools_host.rs"]
 mod st_tools_host;
 #[path = "c64_music_host.rs"]

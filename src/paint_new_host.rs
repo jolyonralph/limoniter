@@ -29,6 +29,17 @@ pub(super) struct NewBox {
     colours: String,
     /// The search box asks for the keyboard until it has it (its box may not be up on the first frame).
     focus: bool,
+    /// Set when the box is asking what to convert the picture in front into: that picture's id and its own preset.
+    pub(super) convert: Option<Converting>,
+}
+
+/// The picture being converted to another format.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Converting {
+    /// The picture's tab, by its document's number.
+    pub(super) doc: u64,
+    /// The preset the picture is in now.
+    pub(super) from: &'static str,
 }
 
 pub(super) enum Outcome {
@@ -77,8 +88,27 @@ impl NewBox {
         machines.push(Machine::Custom);
         // The first machine, and in it the first preset that can be used.
         let machine = machines.first().copied().unwrap_or(Machine::Custom);
-        let mut b = NewBox { search: String::new(), machine, machines, presets, recent: recent.to_vec(), chosen: None, custom_choice: false, planes: None, width: "320".into(), height: "256".into(), colours: "32".into(), focus: true };
+        let mut b = NewBox { search: String::new(), machine, machines, presets, recent: recent.to_vec(), chosen: None, custom_choice: false, planes: None, width: "320".into(), height: "256".into(), colours: "32".into(), focus: true, convert: None };
         b.pick_first();
+        b
+    }
+
+    /// The box as Convert to opens it: the picture's own preset is the one marked, in its own machine.
+    pub(super) fn for_convert(recent: &[String], doc: u64, from: &str) -> NewBox {
+        let mut b = NewBox::new(recent);
+        if let Some(f) = b.presets.iter().find(|f| f.id == from) {
+            let (id, group, ok) = (f.id, f.group, usable(f));
+            b.convert = Some(Converting { doc, from: id });
+            if b.machines.contains(&Machine::Group(group)) {
+                b.machine = Machine::Group(group);
+                b.pick_first();
+                if ok {
+                    b.choose(id);
+                }
+            }
+        } else {
+            b.convert = Some(Converting { doc, from: "" });
+        }
         b
     }
 
@@ -291,7 +321,15 @@ impl NewBox {
                             ui.end_row();
                         });
                     } else {
-                        let rows: Vec<(&'static str, String, bool)> = self.listed().into_iter().map(|f| (f.id, Self::describe(f), usable(f))).collect();
+                        let from = self.convert.map(|c| c.from);
+                        let rows: Vec<(&'static str, String, bool)> = self
+                            .listed()
+                            .into_iter()
+                            .map(|f| {
+                                let text = Self::describe(f);
+                                (f.id, if from == Some(f.id) { crate::i18n::tf!("{text}  (this picture)") } else { text }, usable(f))
+                            })
+                            .collect();
                         egui::ScrollArea::vertical().id_salt("paint-presets").max_height(height).show(ui, |ui| {
                             if rows.is_empty() {
                                 ui.label(RichText::new(crate::i18n::tr("Nothing here yet.")).color(ui.visuals().weak_text_color()));
@@ -338,7 +376,7 @@ impl NewBox {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let format = self.format();
                 let ok = format.as_ref().is_some_and(|f| usable(f) || self.custom_choice);
-                if ui.add_enabled(ok, egui::Button::new(crate::i18n::tr("Create"))).clicked()
+                if ui.add_enabled(ok, egui::Button::new(if self.convert.is_some() { crate::i18n::tr("Convert\u{2026}") } else { crate::i18n::tr("Create") })).clicked()
                     && let Some(f) = format
                 {
                     out = Outcome::Create(Box::new(f));
@@ -357,12 +395,15 @@ impl Limoniter {
         let Some(mut b) = self.paint_new.take() else { return };
         let mut open = true;
         let mut outcome = Outcome::Open;
-        crate::fit::Dialog::new(crate::i18n::tr("New picture")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        crate::fit::Dialog::new(if b.convert.is_some() { crate::i18n::tr("Convert to") } else { crate::i18n::tr("New picture") }).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             outcome = b.draw(ui);
         });
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         match outcome {
-            Outcome::Create(f) => self.open_paint_new(*f),
+            Outcome::Create(f) => match b.convert {
+                Some(c) => self.start_convert_to(c.doc, *f),
+                None => self.open_paint_new(*f),
+            },
             Outcome::Cancel => {}
             Outcome::Open if open && !escape => self.paint_new = Some(b),
             Outcome::Open => {}

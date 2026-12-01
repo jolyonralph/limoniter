@@ -36,7 +36,19 @@ struct Shown {
     texture: Option<egui::TextureHandle>,
 }
 
+/// Where the picture being converted comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Source {
+    /// A picture file, going into the Paint picture in front.
+    File,
+    /// The Paint picture in front itself, going into a new picture of another format.
+    Picture,
+}
+
 pub(super) struct ImportBox {
+    pub(super) source: Source,
+    /// For a picture being converted: the page of the new format that it goes onto.
+    pub(super) target: Option<Page>,
     path: PathBuf,
     name: String,
     /// The Paint tab the picture goes into, by its document's number.
@@ -52,7 +64,14 @@ pub(super) struct ImportBox {
 impl ImportBox {
     fn new(path: PathBuf, doc: u64, page: &Page) -> ImportBox {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        ImportBox { path, name, doc, stage: Stage::Ask, dont_ask: false, image: None, options: Options::for_page(page), shown: None }
+        ImportBox { source: Source::File, target: None, path, name, doc, stage: Stage::Ask, dont_ask: false, image: None, options: Options::for_page(page), shown: None }
+    }
+}
+
+impl ImportBox {
+    /// The convert stage for Convert to: the picture in front, flattened, going onto a new page of another format.
+    pub(super) fn for_picture(doc: u64, name: String, image: Image, target: Page, options: Options) -> ImportBox {
+        ImportBox { source: Source::Picture, target: Some(target), path: PathBuf::new(), name, doc, stage: Stage::Convert, dont_ask: false, image: Some(image), options, shown: None }
     }
 }
 
@@ -115,6 +134,13 @@ impl Limoniter {
                 self.open_path(&b.path);
                 self.paint_import_skip = false;
             }
+            Reply::Apply if b.source == Source::Picture => {
+                let (Some(mut page), Some(image)) = (b.target.take(), b.image.as_ref()) else { return };
+                let made = paint_import::convert(&page, image, &b.name, &b.options);
+                page.import_layer(made.layer, made.palette, true);
+                self.open_paint_page(page, None);
+                self.docs[self.active].untitled = b.name.clone();
+            }
             Reply::Apply => {
                 let Some(at) = self.docs.iter().position(|d| d.id == b.doc && d.paint.is_some()) else { return };
                 let Some(image) = b.image.as_ref() else { return };
@@ -130,20 +156,23 @@ impl Limoniter {
     pub(super) fn paint_import_window(&mut self, ctx: &egui::Context) {
         let Some(mut b) = self.paint_import.take() else { return };
         let Some(at) = self.docs.iter().position(|d| d.id == b.doc && d.paint.is_some()) else { return };
-        let title = match b.stage {
-            Stage::Ask => tr("Open a picture"),
-            Stage::Convert => tr("Load a picture into this one"),
+        let title = match (b.source, b.stage) {
+            (Source::Picture, _) => tr("Convert to another format"),
+            (_, Stage::Ask) => tr("Open a picture"),
+            (_, Stage::Convert) => tr("Load a picture into this one"),
         };
         let mut open = true;
         let mut reply = Reply::Stay;
+        let target = b.target.take();
         let Some(tab) = self.docs[at].paint.as_deref() else { return };
-        let page = &tab.editor.page;
+        let page = target.as_ref().unwrap_or(&tab.editor.page);
         crate::fit::Dialog::new(title).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             reply = match b.stage {
                 Stage::Ask => ask_ui(ui, &mut b),
                 Stage::Convert => convert_ui(ui, &mut b, page),
             };
         });
+        b.target = target;
         if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             reply = Reply::Cancel;
         }
@@ -178,7 +207,13 @@ fn convert_ui(ui: &mut egui::Ui, b: &mut ImportBox, page: &Page) -> Reply {
     let mut reply = Reply::Stay;
     let indexed = page.is_indexed();
     let o = &mut b.options;
-    ui.label(tf!("{} will be converted to this picture's {} by {} pixels.", b.name, page.width, page.height));
+    let picture = b.source == Source::Picture;
+    if picture {
+        let (format, w, h) = (page.format.name, page.width, page.height);
+        ui.label(tf!("The picture will be converted to {format}: {w} by {h} pixels."));
+    } else {
+        ui.label(tf!("{} will be converted to this picture's {} by {} pixels.", b.name, page.width, page.height));
+    }
     ui.add_space(4.0);
     egui::Grid::new("paint-import-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
         ui.label(tr("Fit"));
@@ -202,7 +237,13 @@ fn convert_ui(ui: &mut egui::Ui, b: &mut ImportBox, page: &Page) -> Reply {
             ui.label(tr("Palette"));
             ui.vertical(|ui| {
                 let note = tr("A new palette changes the colours of the whole picture, every layer, because the picture is made of palette colours.");
-                ui.radio_value(&mut o.colours, Colours::Keep, tr("Keep the current palette")).on_hover_text(tr("The palette is left alone and the picture's colours are mapped onto it"));
+                let from_source = paint_import::source_palette_fits(page, o);
+                if from_source {
+                    ui.radio_value(&mut o.colours, Colours::Source, tr("Keep the picture's palette")).on_hover_text(tr("The picture's own colours, as this machine keeps them"));
+                } else if o.colours == Colours::Source {
+                    o.colours = Colours::Keep;
+                }
+                ui.radio_value(&mut o.colours, Colours::Keep, if picture { tr("The colours the format starts with") } else { tr("Keep the current palette") }).on_hover_text(tr("The palette is left alone and the picture's colours are mapped onto it"));
                 if page.format.fixed {
                     o.colours = Colours::Keep;
                     ui.add_enabled(false, egui::RadioButton::new(false, tr("Best palette for this picture"))).on_disabled_hover_text(tr("This machine's colours are fixed, so they can't be chosen"));
@@ -220,6 +261,7 @@ fn convert_ui(ui: &mut egui::Ui, b: &mut ImportBox, page: &Page) -> Reply {
             border_picker(ui, &mut o.border, page, b_palette(b_shown_palette(&b.shown), page));
             ui.end_row();
         }
+        if !picture {
         ui.label(tr("Put it in"));
         ui.vertical(|ui| {
             ui.radio_value(&mut o.replace, false, tr("A new layer"));
@@ -230,12 +272,13 @@ fn convert_ui(ui: &mut egui::Ui, b: &mut ImportBox, page: &Page) -> Reply {
             ui.add_enabled_ui(!locked, |ui| ui.radio_value(&mut o.replace, true, tr("Replace the current layer")));
         });
         ui.end_row();
+        }
     });
     ui.add_space(6.0);
     preview(ui, b, page);
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        if ui.button(tr("OK")).clicked() {
+        if ui.button(if picture { tr("Convert") } else { tr("OK") }).clicked() {
             reply = Reply::Apply;
         }
         if ui.button(tr("Cancel")).clicked() {
@@ -292,7 +335,75 @@ fn preview(ui: &mut egui::Ui, b: &mut ImportBox, page: &Page) {
         let k = (PREVIEW.x / natural.x).min(PREVIEW.y / natural.y);
         // Whole-number steps where it can be, so that the pixels stay even.
         let k = if k >= 1.0 { k.floor() } else { k };
-        let shown = ui.add(egui::Image::new((texture.id(), natural * k)).sense(egui::Sense::hover()));
-        crate::loupe::over(ui, &shown, texture.id(), [page.width, page.height], shown.rect);
+        let size = natural * k;
+        // Where the picture is bigger than the page, scroll bars down the left and along the bottom choose which
+        // part of it the page shows, and the preview can be dragged the same way.
+        let more = paint_import::overflow(page, image, &b.options);
+        let scroll = paint_import::scrollable(page, image, &b.options);
+        let bar = ui.spacing().interact_size.y;
+        let mut anchor = b.options.anchor;
+        let mut dragged = egui::Vec2::ZERO;
+        ui.horizontal(|ui| {
+            if scroll[1] {
+                ui.spacing_mut().slider_width = size.y;
+                // A vertical slider's top is its largest value; the top of the bar is the top of the picture.
+                let mut up = 1.0 - anchor[1];
+                if ui.add(egui::Slider::new(&mut up, 0.0..=1.0).vertical().show_value(false)).on_hover_text(tr("Which part of the picture the page shows, from top to bottom")).changed() {
+                    anchor[1] = 1.0 - up;
+                }
+            }
+            let sense = if scroll[0] || scroll[1] { egui::Sense::click_and_drag() } else { egui::Sense::hover() };
+            let shown = ui.add(egui::Image::new((texture.id(), size)).sense(sense));
+            if shown.dragged() {
+                dragged = shown.drag_delta();
+            }
+            crate::loupe::over(ui, &shown, texture.id(), [page.width, page.height], shown.rect);
+        });
+        if scroll[0] {
+            ui.horizontal(|ui| {
+                if scroll[1] {
+                    ui.add_space(bar + ui.spacing().item_spacing.x);
+                }
+                ui.spacing_mut().slider_width = size.x;
+                ui.add(egui::Slider::new(&mut anchor[0], 0.0..=1.0).show_value(false)).on_hover_text(tr("Which part of the picture the page shows, from left to right"));
+            });
+        }
+        // Dragging the picture moves it under the page: to the right shows more of its left.
+        for axis in 0..2 {
+            if scroll[axis] && dragged[axis] != 0.0 {
+                anchor[axis] = (anchor[axis] - dragged[axis] / (more[axis] * k)).clamp(0.0, 1.0);
+            }
+        }
+        b.options.anchor = anchor;
+    }
+}
+
+impl Limoniter {
+    /// Convert to, once a format is chosen: the picture in front, flattened, goes on to the convert box with a new page
+    /// of that format for its target. Nothing is opened until the box says OK.
+    pub(super) fn start_convert_to(&mut self, doc: u64, format: crate::paint::format::Format) {
+        let Some(at) = self.docs.iter().position(|d| d.id == doc && d.paint.is_some()) else { return };
+        let Some(tab) = self.docs[at].paint.as_deref() else { return };
+        let source = &tab.editor.page;
+        let flat = source.flatten();
+        let rgba = flat.rgb.iter().zip(&flat.alpha).flat_map(|(c, &a)| [c[0], c[1], c[2], a]).collect();
+        let image = Image { width: flat.width, height: flat.height, rgba };
+        let stem = self.docs[at].path.as_deref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| self.docs[at].untitled.clone());
+        let name = tf!("{stem} ({})", format.name);
+        let target = crate::paint::editor::new_page(format);
+        let mut options = Options::for_page(&target);
+        // The picture is fitted as it looks, so its pixel shape and its palette come with it.
+        options.source_aspect = source.aspect;
+        if source.is_indexed() {
+            options.source_palette = Some(source.palette.colours.clone());
+        }
+        options.colours = if paint_import::source_palette_fits(&target, &options) {
+            Colours::Source
+        } else if target.is_indexed() && !target.format.fixed {
+            Colours::Best
+        } else {
+            Colours::Keep
+        };
+        self.paint_import = Some(Box::new(ImportBox::for_picture(doc, name, image, target, options)));
     }
 }

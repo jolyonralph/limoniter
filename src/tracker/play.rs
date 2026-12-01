@@ -25,6 +25,18 @@ fn wave(kind: u8, position: u8) -> i32 {
     }
 }
 
+/// The Amiga's PAL clock, at which ProTracker modules were written and played: a sample at period P plays at
+/// `PAL_CLOCK / P` samples a second. Kept in quarter periods here, as the other formats' periods are.
+const PAL_CLOCK_4: f64 = 3_546_895.0 * 4.0;
+
+/// ProTracker's periods with no finetune, C-1 to B-3, as its own table has them (each a whole number, so not quite
+/// equal temperament: computing them gives 763 for 762, 641 for 640 and so on, a few cents out).
+const PROTRACKER_PERIODS: [u16; 36] = [
+    856, 808, 762, 720, 678, 640, 604, 570, 538, 508, 480, 453, //
+    428, 404, 381, 360, 339, 320, 302, 285, 269, 254, 240, 226, //
+    214, 202, 190, 180, 170, 160, 151, 143, 135, 127, 120, 113,
+];
+
 /// Leaves quiet sound alone and rounds off the loudest, so it never goes past full scale with a hard click.
 fn limit(x: f32) -> f32 {
     const KNEE: f32 = 0.8;
@@ -168,6 +180,23 @@ pub struct Player {
     pub time: f64,
     /// Channels switched off by whoever's listening.
     pub silenced: Vec<bool>,
+    /// Enhanced playback (see `enhance`): smoother samples, stereo brought in, a small room. None plays the song
+    /// as the tracker did.
+    enhance: Option<Box<super::enhance::Enhance>>,
+}
+
+/// A ProTracker note's period: its place from C-4 here (ProTracker's C-2, period 428) and finetune in 128ths of a
+/// semitone, from ProTracker's table, with a finetune bending it as ProTracker's tables do, to a whole period. None
+/// outside the table's three octaves.
+fn protracker_period(from_c4: i32, finetune: i16) -> Option<f64> {
+    let at = usize::try_from(from_c4 + 12).ok().filter(|&i| i < PROTRACKER_PERIODS.len())?;
+    let period = f64::from(PROTRACKER_PERIODS[at]);
+    Some(if finetune == 0 { period } else { (period * 2f64.powf(-f64::from(finetune) / 128.0 / 12.0)).round() })
+}
+
+#[cfg(test)]
+pub fn protracker_period_for_test(from_c4: i32, finetune: i16) -> Option<f64> {
+    protracker_period(from_c4, finetune)
 }
 
 impl Player {
@@ -195,11 +224,20 @@ impl Player {
             looping: false,
             time: 0.0,
             silenced: vec![false; song.channels],
+            enhance: None,
             song,
         };
         player.skip_markers();
         player.mark_visited();
         player
+    }
+
+    /// Chooses which enhancements are on; it takes effect from the next sound mixed.
+    pub fn set_enhancements(&mut self, options: super::enhance::Options) {
+        let now = self.enhance.as_ref().map_or(super::enhance::Options::NONE, |e| e.options);
+        if options != now {
+            self.enhance = options.any().then(|| Box::new(super::enhance::Enhance::for_song(self.song.format, self.song.channels, self.rate, options)));
+        }
     }
 
     pub fn place(&self) -> Place {
@@ -282,6 +320,7 @@ impl Player {
         // Each voice at the same level however many channels there are, as libopenmpt mixes them; a busy song
         // is kept from clipping by the limiter below rather than turned down.
         let gain = if song.format == Format::Mod && song.channels == 4 { 0.34 } else { 0.28 };
+        let smooth = self.enhance.as_ref().is_some_and(|e| e.options.smooth);
         for voice in self.voices.iter_mut().filter(|v| v.on) {
             let Some(sample) = song.samples.get(voice.sample) else {
                 voice.on = false;
@@ -315,7 +354,20 @@ impl Player {
                     at
                 };
                 let b = f32::from(data[next.min(data.len() - 1)]);
-                let value = (a + (b - a) * along) / 32768.0;
+                let value = if smooth {
+                    // The samples either side as well, following the loop round where there is one.
+                    let before = if at > 0 { at - 1 } else { at };
+                    let after = if next + 1 < length {
+                        next + 1
+                    } else if looping && loop_kind == Loop::Forward {
+                        start + (next + 1 - length).min(end - start - 1)
+                    } else {
+                        next
+                    };
+                    super::enhance::cubic(f32::from(data[before.min(data.len() - 1)]), a, b, f32::from(data[after.min(data.len() - 1)]), along) / 32768.0
+                } else {
+                    (a + (b - a) * along) / 32768.0
+                };
                 if voice.ramp > 0 {
                     voice.left += (voice.target_left - voice.left) / voice.ramp as f32;
                     voice.right += (voice.target_right - voice.right) / voice.ramp as f32;
@@ -345,6 +397,9 @@ impl Player {
             if voice.vanishing && voice.ramp == 0 {
                 voice.on = false;
             }
+        }
+        if let Some(enhance) = &mut self.enhance {
+            enhance.process(out);
         }
         for sample in out.iter_mut() {
             *sample = limit(*sample);
@@ -476,6 +531,10 @@ impl Player {
         let semitones = f64::from(i32::from(note) - 1 + relative - i32::from(song.middle)) + f64::from(finetune) / 128.0;
         if song.linear {
             -semitones * 64.0
+        } else if song.format == Format::Mod
+            && let Some(period) = protracker_period(i32::from(note) - 1 + relative - i32::from(song.middle), finetune)
+        {
+            period * 4.0
         } else {
             let base = s.map_or(8363.0, |s| f64::from(s.base_rate)).max(1.0);
             let period = 14_317_056.0 / (base * 2f64.powf(semitones / 12.0));
@@ -490,6 +549,8 @@ impl Player {
             base * 2f64.powf(-period / 768.0)
         } else if period <= 0.0 {
             0.0
+        } else if song.format == Format::Mod {
+            PAL_CLOCK_4 / period
         } else {
             14_317_056.0 / period
         }

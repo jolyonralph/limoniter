@@ -21,7 +21,11 @@ enum Source {
 impl Source {
     fn render(&mut self, out: &mut [f32]) {
         match self {
-            Source::Tracker(player) => player.render(out),
+            Source::Tracker(player) => {
+                // Enhanced as chosen in the settings (shared with the Audioscape), read as each piece is mixed.
+                player.set_enhancements(crate::tracker::enhance::chosen());
+                player.render(out);
+            }
             Source::Sound(player) => player.render(out),
         }
     }
@@ -184,6 +188,7 @@ impl Limoniter {
         let bytes = std::fs::read(path).map_err(|e| crate::i18n::tf!("The file couldn't be read ({e})."))?;
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         self.music = None;
+        self.theme_music.preview = None;
         self.music = Some(Music::start(PREVIEW, bytes, &name)?);
         Ok(())
     }
@@ -324,6 +329,8 @@ impl Limoniter {
             (shared.paused, shared.looping, shared.source.time(), shared.source.ended())
         };
         let mut stop = false;
+        let mut enhancements_changed = false;
+        let is_module = matches!(lock(&music.shared).source, Source::Tracker(_));
         ui.horizontal(|ui| {
             let (label, hint) = if paused || ended { ("\u{25B6} Play", "Carry on playing") } else { ("\u{23F8} Pause", "Pause, to carry on from here") };
             if ui.button(crate::i18n::tr(label)).on_hover_text(crate::i18n::tr(hint)).clicked() {
@@ -344,10 +351,29 @@ impl Limoniter {
                     player.looping = looped;
                 }
             }
+            if is_module {
+                let modules = &mut self.prefs.theme_music.modules;
+                crate::fit::menu_button_kept_open(ui, crate::i18n::tr("Sound"), |ui| {
+                    for (on, label) in [(&mut modules.smooth, "Smoother samples"), (&mut modules.narrow, "Stereo brought in"), (&mut modules.soften, "Soften 8-bit hiss"), (&mut modules.room, "A small room")] {
+                        enhancements_changed |= ui.checkbox(on, crate::i18n::tr(label)).changed();
+                    }
+                    ui.separator();
+                    let all = modules.any();
+                    if ui.button(crate::i18n::tr(if all { "As the tracker played it" } else { "All four on" })).on_hover_text(crate::i18n::tr("The same choices are used by Audioscapes, and are in Settings, Appearance")).clicked() {
+                        *modules = if all { crate::tracker::enhance::Options::NONE } else { crate::tracker::enhance::Options::ALL };
+                        enhancements_changed = true;
+                    }
+                }).response.on_hover_text(crate::i18n::tr("How the module is played: as the original hardware did, or smoother and easier on headphones"));
+            }
             let shown = music.dragging.unwrap_or(time);
             let total = music.length.map_or_else(|| "?".to_string(), clock);
             ui.label(RichText::new(crate::i18n::tf!("{} / {total}", clock(shown))).monospace());
         });
+        if enhancements_changed {
+            crate::tracker::enhance::choose(self.prefs.theme_music.modules);
+            self.save_settings_if_changed();
+        }
+        let Some(music) = &mut self.music else { return };
         let silenced = music.silenced.clone();
         ui.horizontal(|ui| {
             self.music_save_buttons(ui, silenced);

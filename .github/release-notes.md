@@ -1,52 +1,31 @@
-## What's new in 0.19.0
+## What's new in 0.19.1
 
-Limoniter 0.19.0 brings **Limonite Paint**, a pixel editor in the style of Deluxe Paint, with modern layers. It paints for each retro machine within that machine's limits: Amiga, PC, arcade, C64, Spectrum and Next. It opens and saves IFF, OpenRaster and the usual picture files, and makes icons and favicons too. Themes can now have a picture behind the text and music of their own, called an Audioscape, which fades as you change tabs. Every picture converter has seven more dithers. The editor adds word highlighting and completion, a proper sort, tag lists, file encryption and two more regular expression syntaxes.
+Limoniter 0.19.1 makes MOD files play in tune, adds a page for managing Audioscapes with tracker modules to find online and hear first, plays modules smoother if you like, and makes autosave work as VS Code's does. Limonite Paint can convert a picture to another machine's format.
 
-**Limonite Paint**
-- **A New picture box** (Tools, Limonite Paint, or File, New as, Picture) with presets for each machine: **Amiga OCS/ECS** and **Amiga AGA** (lo-res, hi-res, interlace, Super-Hires, Productivity, Extra Half-Brite, HAM), PC **CGA, EGA and VGA**, **Arcade**, **C64**, **Spectrum** and the **Next**, and a **Modern** machine for icons. Each preset shows its size, colours and pixel shape, and a **Depth** box sets the bitplanes an Amiga picture uses. A note says how the mode builds its picture: planar, chunky, or cells with attributes.
-- **Layers**, with opacity, blend modes, hide, lock and merge, in an **OpenRaster** (`.ora`) file. A History panel with undo and redo.
-- **Tools**: brushes you pick up from the picture (and stretch, turn, flip and keep), continuous and dotted freehand, lines, curves, and rectangles, circles, ellipses and polygons that cycle between outline, filled and both, fill, airbrush, text with a font box, and the brush selector.
-- **Aids**: symmetry, a magnifier, and a grid with snap and an **isometric** option. Keys are the single letters Deluxe Paint users know.
-- **Palette editing** with a colour picker held to the machine: only the levels the machine has, and its own colour list where it has one.
-- **Each bitplane as its own layer**: draw on one plane, show one alone, and clear, invert, copy or swap planes.
-- **Load a picture into the open picture**: open a picture while Paint is in front and choose how to fit it to the page (with a border, filled or stretched), the dither, and the palette, with a live preview. **Picture, Reduce colours** cuts a picture to a number of colours or bitplanes, and **Increase colours** adds palette places without changing how it looks. Previews have a magnifying glass.
-- **Files**: IFF ILBM and PBM (keeping colour cycling, masks and other chunks), PNG, JPEG, BMP, **WebP**, ICO and OpenRaster, and a raw export for programmers (interleaved or chunky, with the palette and as assembler source).
-- **Icons and favicons**: **File, Export, Icon set** makes a favicon set (a multi-size `.ico`, the PNGs, `apple-touch-icon.png`, `site.webmanifest` and the `<link>` lines to paste), a Windows `.ico` and a macOS `.icns`. Layers named for a size ("32") are used as that size.
-
-**Dithers**
-- Every picture converter (Amiga, Atari ST, C64, Retro, Next tiles and sprites, the bitplane tool and Paint) offers **blue noise**, **void-and-cluster**, **Atkinson**, **Stucki**, **Jarvis–Judice–Ninke**, **Sierra** and **Ostromoukhov** besides ordered and Floyd–Steinberg, each with a hover note.
+**Music**
+- **MOD files in tune**: ProTracker modules played about a sixth of a semitone sharp. They now play at the PAL Amiga's clock with ProTracker's own period table, as an Amiga (and libopenmpt) plays them.
+- **Module playback** (Settings, Appearance, and a **Sound** menu in the module player): **smoother samples**, **stereo brought in** from an Amiga module's hard left and right, **8-bit hiss softened**, and **a small room** around the sound. Each can be turned on or off; with all four off a module plays exactly as the tracker played it.
 
 **Audioscapes**
-- **Music for a theme**: an Audioscape is a named list of music (MP3, Ogg, FLAC, WAV, AIFF and tracker modules) that any document theme can be linked to, built-in themes too. It plays while that theme is in front, **fades between themes**, and fades out for a theme with none. Turn it on in Settings, Appearance.
-- **A player in the status bar**: the track's cover art, title, artist, the time and a bar to seek, **previous, pause and next**, repeat (none, all or one), shuffle, and **Pause when Limoniter isn't in front** for this session. The media keys work it, and a pause is remembered between runs.
-- **Ambient tracks** can be downloaded (checked on the way) and heard first, and made into an Audioscape each. Their music is credited as "Made with Suno".
+- **An Audioscapes page** in the Themes box: every Audioscape with its tracks and the themes using it. Make a new one with a name, copy, rename (the themes follow) and delete (it says which themes lose it), and give one to several themes at once. It opens at the selected theme's Audioscape.
+- **Find modules online**: search Modland's archive by title, author or tracker, hear a module first, and add it to the Audioscape. Modules are the work of their authors.
+- **Preview** an Audioscape, or one track, while editing it. Hearing a track or module first pauses the Audioscape that's playing, which carries on after; a preview stops when its box closes.
+- **Open a theme's files**: a theme's picture, and each track (right-click), open in a tab as any file does, or show in the file manager.
+
+**Limonite Paint**
+- **File, Convert to…**: the picture in front converted to another machine's format (an Amiga picture to the Next, say) as a new, untitled picture, with the fit, dither, palette (including the picture's own) and a preview. Pixels keep the shape they had on screen.
+- **Choose the part that shows**: when a picture is bigger than the page (Fill, or Actual size), scroll bars beside the preview, or dragging it, choose which part.
 
 **Themes**
-- **A picture behind the text** (backdrop) for any document theme, with strength, brightness, contrast, saturation, blur, tint and position, as Fill or Fit. **Keep the writing readable** holds it back until the text reads on every part. Five example themes with free pictures are built in.
-- **Themes made from a picture**: View, Theme, New theme from a picture finds its main colours and makes a dark and a light theme, with readable text. Swap the background and accent, or shuffle.
-- **Built-in themes are locked.** Right-click one for Edit, Use for documents and **Make a copy to change**. Backdrops survive an older Limoniter rewriting the settings.
-- **A window theme to go with a document theme**: the window fades over a third of a second as you change tabs.
-- **Look for a project**: a document theme of its own, and pictures behind the Project and Functions panels. A single file can have its own theme from its tab's menu.
-- **One colour box** everywhere in Limoniter: a square and sliders, hex typed in any form, copy as `#hex`, `rgb()`, `$0RGB` and more, and the last colours chosen.
+- **New theme from a picture** makes document themes; tick **Also make a window theme** for one that goes with each, linked to it.
 
-**Window**
-- **File tabs on one row that scrolls**, with ‹ › buttons and a list of every open file; switch it off in View or Settings to wrap the tabs again.
-- **Terminals kept with a project** open again with it, with their start command. Closing a project asks what to do with its tabs.
-- Dialog title bars now fit their boxes.
-
-**Editing**
-- **Every copy of the word at the cursor** is marked in the view and the document map. **Word completion** from the file and the other open files (Ctrl+Space, or as you type).
-- **Sort lines** by a column range or a delimited field, with more keys, as numbers or by length, plus Remove duplicate lines, Delete blank lines, Reverse and Shuffle.
-- **Tag lists** (View, Panels): lists of things to insert with a double-click, such as HTML tags, entities and keywords. A list is a plain file, and a project can have its own.
-- **Encrypt with a password** (File, This file): AES-256-GCM, with the key from Argon2id. The password is asked for when the file opens and is never kept.
-- **Regular expression syntaxes**: Find and Replace can read Perl (as before), **UltraEdit** (`%`, `^p`) or **Unix** patterns.
-- **Comparing**: folder comparisons can **ignore changes older than** a time, **update as files change**, and **choose what the AI changed** since the last copy.
+**Autosave as VS Code has it**
+- **After a delay** now counts from the last change, so a file saves once you stop typing, and the delay starts at a second.
+- **Only files in the open folder**, a new choice, and a project's `.vscode` settings for saving with errors, the folder's files only, and keeping unsaved files when quitting.
+- Saving on changing tab or leaving the window formats the file first if Format on save is on, and pages from the live server reload after an autosave.
 
 **Fixes**
-- **Language servers found outside the PATH**, such as an npm install, so Intelephense is no longer reported as missing when it's there. When a server is installed but fails, the bar says why.
-- **The update check** runs at each start, and every six hours while Limoniter is open.
-- **Kickstarts** are read from MAME zips, including ROMs split into chips.
-- The cursor no longer vanishes in dialogs over Paint.
+- **The Retro menu's tools** (the converters, sprite, tile and screen editors, sound effects, Ripper, the hardware guides, the early computers' programs) work with no file open, as do Compare, Merge, Assemblers, Compilers, the Git wizard and the colour tags.
 
 ## Downloads
 

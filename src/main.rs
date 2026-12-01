@@ -138,6 +138,7 @@ mod sound;
 mod theme_music;
 mod theme_audio;
 mod ambient;
+mod module_archive;
 mod speaker;
 mod asm;
 mod assemblers;

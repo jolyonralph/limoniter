@@ -1,7 +1,7 @@
 //! Loading a picture into the open Paint picture: the question, the conversion, and undo.
 
 use super::paint_import::{self, Colours, Options, Placing};
-use super::paint_import_host::{Reply, Stage};
+use super::paint_import_host::{self as paint_import_host, Reply, Stage};
 use super::*;
 use crate::paint::page::Surface;
 use crate::quantise::{Dither, Image};
@@ -281,4 +281,163 @@ fn increasing_colours_adds_places_and_leaves_the_picture_alone() {
     assert_eq!(p.flatten().rgb, before.rgb, "the picture looks the same");
     assert!(p.undo().is_some());
     assert_eq!(p.palette.len(), 4);
+}
+
+// ---- File, Convert to ----
+
+fn convert_to(app: &mut Limoniter, id: &str) {
+    let doc = app.docs[app.active].id;
+    app.paint_act(paint_host::PaintAct::ConvertTo);
+    let b = app.paint_new.take().expect("the New picture box opens in convert mode");
+    assert_eq!(b.convert.map(|c| c.doc), Some(doc));
+    app.start_convert_to(doc, crate::paint::format::preset(id).unwrap());
+}
+
+fn painted_amiga() -> Limoniter {
+    let mut app = app_on("amiga-lores-pal");
+    let p = page(&mut app);
+    let n = p.palette.len().min(32);
+    for (i, c) in (0..n).zip([[255u8, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]].iter().cycle()) {
+        p.palette.set(i as u8, *c);
+    }
+    app
+}
+
+#[test]
+fn convert_to_makes_a_new_tab_in_the_chosen_format_and_leaves_the_source_alone() {
+    let mut app = painted_amiga();
+    let (tabs, source) = (app.docs.len(), app.active);
+    let before = (page(&mut app).flatten().rgb, page(&mut app).palette.clone(), page(&mut app).layers.len());
+    convert_to(&mut app, "next-layer2-256");
+    assert_eq!(app.docs.len(), tabs, "nothing is opened until OK");
+    let b = app.paint_import.take().unwrap();
+    assert_eq!(b.source, paint_import_host::Source::Picture);
+    app.paint_import_reply(b, Reply::Apply);
+    assert_eq!(app.docs.len(), tabs + 1);
+    assert_ne!(app.active, source);
+    let next = crate::paint::format::preset("next-layer2-256").unwrap();
+    let new = page(&mut app).clone();
+    assert_eq!((new.width, new.height), (next.width, next.height));
+    assert_eq!(new.format.id, "next-layer2-256");
+    assert!(new.palette.colours.iter().all(|c| new.palette.snapped(*c) == *c), "the Next's levels only");
+    assert!(app.docs[app.active].path.is_none());
+    assert!(app.docs[app.active].untitled.contains(&next.name.to_string()), "named for its format: {}", app.docs[app.active].untitled);
+    let now = &app.docs[source].paint.as_deref().unwrap().editor.page;
+    assert!((now.flatten().rgb, now.palette.clone(), now.layers.len()) == before, "the source is untouched");
+}
+
+#[test]
+fn convert_to_keeps_the_sources_palette_and_its_pixel_shape() {
+    let mut app = painted_amiga();
+    let aspect = page(&mut app).aspect;
+    convert_to(&mut app, "next-layer2-256");
+    let b = app.paint_import.as_ref().unwrap();
+    assert_eq!(b.options.source_aspect, aspect);
+    assert_eq!(b.options.colours, Colours::Source);
+    let b = app.paint_import.take().unwrap();
+    app.paint_import_reply(b, Reply::Apply);
+    let p = page(&mut app);
+    assert_eq!(p.palette.get(0), p.palette.snapped([255, 0, 0]));
+}
+
+#[test]
+fn cancelling_convert_to_leaves_no_tab_behind() {
+    let mut app = painted_amiga();
+    let tabs = app.docs.len();
+    app.paint_act(paint_host::PaintAct::ConvertTo);
+    assert!(app.paint_new.is_some());
+    app.paint_new = None;
+    assert_eq!(app.docs.len(), tabs);
+    convert_to(&mut app, "next-layer2-256");
+    let b = app.paint_import.take().unwrap();
+    app.paint_import_reply(b, Reply::Cancel);
+    assert_eq!(app.docs.len(), tabs);
+}
+
+#[test]
+fn a_picture_opened_from_a_jpeg_converts_to_a_tab_with_no_file() {
+    let dir = std::env::temp_dir().join(format!("limoniter-convert-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let jpg = dir.join("photo.jpg");
+    let image = gradient(64, 48);
+    let rgb: Vec<u8> = image.rgba.chunks(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let mut bytes = Vec::new();
+    jpeg_encoder::Encoder::new(&mut bytes, 90).encode(&rgb, 64, 48, jpeg_encoder::ColorType::Rgb).unwrap();
+    std::fs::write(&jpg, bytes).unwrap();
+    let mut app = Limoniter::build(String::new(), None, Some(PathBuf::from("never-written.png")));
+    app.new_document();
+    assert!(app.open_paint_file(&jpg));
+    let source = app.active;
+    let full = app.docs[source].path.clone();
+    assert!(full.is_some());
+    convert_to(&mut app, "next-layer2-256");
+    let b = app.paint_import.take().unwrap();
+    app.paint_import_reply(b, Reply::Apply);
+    assert_ne!(app.active, source);
+    assert!(app.docs[app.active].path.is_none(), "the converted picture has no file behind it");
+    assert_eq!(app.docs[source].path, full, "the jpeg's tab keeps its own path");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A picture of one colour above another, `top` rows of the first.
+fn halves(w: usize, h: usize, top: usize, a: [u8; 3], b: [u8; 3]) -> Image {
+    let rgba = (0..w * h).flat_map(|i| { let c = if i / w < top { a } else { b }; [c[0], c[1], c[2], 255] }).collect();
+    Image { width: w, height: h, rgba }
+}
+
+#[test]
+fn filling_shows_the_part_of_the_picture_scrolled_to() {
+    let app = &mut app_on("modern-icon-512");
+    let p = page(app);
+    let mut o = Options::for_page(p);
+    o.placing = Placing::Fill;
+    // Tall and narrow on a square page: its top and bottom are what's cut, so it scrolls up and down only.
+    let tall = halves(64, 256, 128, [255, 0, 0], [0, 0, 255]);
+    assert_eq!(paint_import::scrollable(p, &tall, &o), [false, true]);
+    for (down, colour) in [(0.0, [255, 0, 0]), (1.0, [0, 0, 255])] {
+        o.anchor = [0.5, down];
+        let made = paint_import::convert(p, &tall, "x", &o);
+        let Surface::Rgb(v) = &made.layer.surface else { panic!() };
+        assert_eq!(v[0], colour, "the top left");
+        assert_eq!(v[v.len() - 1], colour, "and the bottom right: only that end of the picture is shown");
+    }
+    // Wide and short: it scrolls across instead.
+    assert_eq!(paint_import::scrollable(p, &halves(256, 64, 32, [0; 3], [0; 3]), &o), [true, false]);
+    // Stretching and fitting inside show all of it, so there's nothing to scroll.
+    o.placing = Placing::Stretch;
+    assert_eq!(paint_import::scrollable(p, &tall, &o), [false, false]);
+}
+
+#[test]
+fn at_actual_size_a_bigger_picture_scrolls_and_a_smaller_one_sits_in_the_middle() {
+    let app = &mut app_on("modern-icon-512");
+    let p = page(app);
+    let mut o = Options::for_page(p);
+    o.placing = Placing::Actual;
+    assert_eq!(paint_import::scrollable(p, &halves(100, 100, 100, [0; 3], [0; 3]), &o), [false, false], "a small picture has nothing to scroll");
+    // Taller and wider than the page, red along its top fifty rows.
+    let big = halves(600, 600, 50, [255, 0, 0], [0, 0, 255]);
+    assert_eq!(paint_import::scrollable(p, &big, &o), [true, true]);
+    o.anchor = [0.0, 0.0];
+    let made = paint_import::convert(p, &big, "x", &o);
+    let Surface::Rgb(v) = &made.layer.surface else { panic!() };
+    assert_eq!(v[0], [255, 0, 0], "scrolled to the top, the red shows");
+    o.anchor = [1.0, 1.0];
+    let made = paint_import::convert(p, &big, "x", &o);
+    let Surface::Rgb(v) = &made.layer.surface else { panic!() };
+    assert_eq!(v[0], [0, 0, 255], "scrolled to the bottom, it doesn't");
+    assert_eq!(Options::for_page(p).anchor, [0.5, 0.5], "the middle unless moved");
+}
+
+#[test]
+fn a_kept_picture_opens_as_its_own_document_and_isnt_offered_to_paint() {
+    let mut app = app_on("amiga-lores-pal");
+    let path = png_file("kept");
+    let tabs = app.docs.len();
+    assert!(app.open_kept_file(&path));
+    assert!(app.paint_import.is_none(), "no box asking to load it into the open picture");
+    assert!(!app.paint_import_skip, "the offer is back for the next file");
+    assert_eq!(app.docs.len(), tabs + 1);
+    assert!(app.docs[app.active].path.as_deref().is_some_and(|p| p.ends_with("pic.png")));
+    assert!(app.docs[app.active].paint.is_none(), "an ordinary tab, in front of Paint's picture");
 }

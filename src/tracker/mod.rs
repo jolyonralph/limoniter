@@ -5,6 +5,7 @@
 //! What a ProTracker module says about itself is still shown by `protracker`; the PC formats' own details come
 //! from here.
 
+pub mod enhance;
 mod load_it;
 mod load_mod;
 mod load_s3m;

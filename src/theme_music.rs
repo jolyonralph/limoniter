@@ -237,6 +237,17 @@ impl Audioscapes {
         self.links.retain(|(_, a)| a != name);
     }
 
+    /// The themes linked to an Audioscape, in the order they were linked.
+    pub fn themes_using(&self, name: &str) -> Vec<String> {
+        self.links.iter().filter(|(_, a)| a == name).map(|(t, _)| t.clone()).collect()
+    }
+
+    /// A name for the next new Audioscape: "Audioscape 2", "Audioscape 3"...
+    pub fn suggested_name(&self) -> String {
+        let base = crate::i18n::tr("Audioscape").to_string();
+        (self.list.len() + 1..).map(|n| format!("{base} {n}")).find(|n| self.get(n).is_none()).unwrap_or(base)
+    }
+
     /// A theme has been renamed: its link goes with it.
     pub fn rename_theme(&mut self, old: &str, new: &str) {
         for (t, _) in &mut self.links {
@@ -424,19 +435,22 @@ pub struct MusicPrefs {
     pub pause_behind: bool,
     /// Paused by the person, which lasts until they play it again, closing Limoniter in between.
     pub paused: bool,
+    /// How tracker modules are played, here and in the module player (see `tracker::enhance`): each enhancement
+    /// on unless turned off.
+    pub modules: crate::tracker::enhance::Options,
 }
 
 pub const MOST_FADE_TENTHS: u8 = 100;
 
 impl Default for MusicPrefs {
     fn default() -> Self {
-        MusicPrefs { on: false, volume: 60, fade_tenths: 20, duck: true, pause_behind: true, paused: false }
+        MusicPrefs { on: false, volume: 60, fade_tenths: 20, duck: true, pause_behind: true, paused: false, modules: crate::tracker::enhance::Options::ALL }
     }
 }
 
 impl MusicPrefs {
     pub fn to_settings(self) -> String {
-        format!("theme_music={}\ntheme_music_volume={}\ntheme_music_fade={}\ntheme_music_duck={}\ntheme_music_pause_behind={}\ntheme_music_paused={}\n", self.on, self.volume, self.fade_tenths, self.duck, self.pause_behind, self.paused)
+        format!("theme_music={}\ntheme_music_volume={}\ntheme_music_fade={}\ntheme_music_duck={}\ntheme_music_pause_behind={}\ntheme_music_paused={}\n{}", self.on, self.volume, self.fade_tenths, self.duck, self.pause_behind, self.paused, self.modules.to_settings())
     }
 
     /// Takes in one line of the settings if it's one of these; false if it isn't.
@@ -448,7 +462,7 @@ impl MusicPrefs {
             "theme_music_duck" => self.duck = value.parse().unwrap_or(self.duck),
             "theme_music_pause_behind" => self.pause_behind = value.parse().unwrap_or(self.pause_behind),
             "theme_music_paused" => self.paused = value.parse().unwrap_or(self.paused),
-            _ => return false,
+            _ => return self.modules.read(name, value),
         }
         true
     }
@@ -549,7 +563,7 @@ mod tests {
     #[test]
     fn the_prefs_are_kept_and_off_by_default() {
         assert!(!MusicPrefs::default().on, "sound starting by itself must be chosen");
-        let prefs = MusicPrefs { on: true, volume: 30, fade_tenths: 45, duck: false, pause_behind: false, paused: true };
+        let prefs = MusicPrefs { on: true, volume: 30, fade_tenths: 45, duck: false, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: true, narrow: false, soften: true, room: false } };
         let mut back = MusicPrefs::default();
         for line in prefs.to_settings().lines() {
             let (name, value) = line.split_once('=').unwrap();
@@ -624,5 +638,21 @@ mod tests {
         assert_eq!(all.moved_places, [("Rainy".to_string(), "Rainy (2)".to_string())]);
         all.migrate("Rainy", Music { files: vec!["b.mp3".into()], ..Music::default() });
         assert_eq!(all.list.len(), 2, "doing it again makes no second copy");
+    }
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::*;
+
+    #[test]
+    fn listing_users_and_suggesting_names() {
+        let mut all = Audioscapes::default();
+        all.add("Rain", Music { volume: 30, ..Music::default() });
+        all.link("Nord", "Rain");
+        assert_eq!(all.themes_using("Rain"), ["Nord"]);
+        assert_eq!(all.suggested_name(), "Audioscape 2");
+        all.add("Audioscape 2", Music::default());
+        assert_eq!(all.suggested_name(), "Audioscape 3");
     }
 }

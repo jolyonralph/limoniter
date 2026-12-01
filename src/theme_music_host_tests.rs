@@ -499,3 +499,118 @@ fn pausing_is_kept_until_played_again() {
     draw(&mut again, &ctx, Vec::new());
     assert!(!again.prefs.theme_music.paused, "played again, it stays playing");
 }
+
+/// An Audioscape "Calm" holding one tone, shown in the Themes box for a theme linked to it.
+fn editing_box(app: &mut Limoniter, files: Vec<String>) {
+    theme_with(app, "Calm", Some(Music { files, ..Music::default() }));
+    app.open_theme_box(theme_host::ThemePage::Documents);
+    if let Dialog::Themes(state) = &mut app.dialog {
+        state.document = "Calm".into();
+    }
+}
+
+fn box_state(app: &mut Limoniter) -> &mut theme_host::ThemeBox {
+    match &mut app.dialog {
+        Dialog::Themes(state) => state,
+        _ => panic!("the Themes box closed"),
+    }
+}
+
+#[test]
+fn a_tracks_open_asks_open_path_for_the_kept_file_and_a_missing_one_is_greyed() {
+    let (mut app, ctx) = quiet_app();
+    let real = tone("kept.wav", 300.0);
+    editing_box(&mut app, vec![real.clone(), "/no/such/track.mp3".into()]);
+    draw(&mut app, &ctx, Vec::new());
+    let tabs = app.docs.len();
+    box_state(&mut app).music.want_open = Some(PathBuf::from(&real));
+    draw(&mut app, &ctx, Vec::new());
+    assert!(box_state(&mut app).music.want_open.is_none(), "done");
+    assert!(app.docs.iter().any(|d| d.path.as_deref().is_some_and(|p| p.ends_with(std::path::Path::new(&real).file_name().unwrap()))));
+    assert!(app.docs.len() > tabs || app.docs.len() == 1);
+    // The menu of a missing track is greyed: nothing it could ask for is asked for.
+    let mut state = MusicEditor::default();
+    let mut ran = false;
+    let _ = ctx.run_ui(Default::default(), |ui| {
+        track_menu(ui, "/no/such/track.mp3", false, &mut state);
+        ran = true;
+    });
+    assert!(ran && state.want_open.is_none() && state.want_show.is_none());
+}
+
+#[test]
+fn previewing_an_audioscape_plays_it_even_when_off_and_stops_on_stop_and_when_the_box_closes() {
+    let (mut app, ctx) = quiet_app();
+    assert!(!app.prefs.theme_music.on);
+    editing_box(&mut app, vec![tone("one.wav", 300.0), tone("two.wav", 500.0)]);
+    draw(&mut app, &ctx, Vec::new());
+    box_state(&mut app).music.want_preview = Some(None);
+    draw(&mut app, &ctx, Vec::new());
+    draw(&mut app, &ctx, Vec::new());
+    assert!(app.theme_music.preview.as_ref().is_some_and(|p| p.audioscape == "Calm" && p.track.is_none()));
+    assert!(app.theme_music.engine.is_open());
+    assert!(heard(&app) > 0.01, "sound even with Audioscapes off");
+    assert_eq!(box_state(&mut app).music.previewing, Some(("Calm".to_string(), None)), "the button says Stop");
+    // Stop.
+    box_state(&mut app).music.want_stop_preview = true;
+    draw(&mut app, &ctx, Vec::new());
+    assert!(app.theme_music.preview.is_none());
+    // One track, then another preview replaces it; closing the box stops it.
+    box_state(&mut app).music.want_preview = Some(Some(1));
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(app.theme_music.preview.as_ref().map(|p| (p.track, p.music.files.len())), Some((Some(1), 1)));
+    box_state(&mut app).music.want_preview = Some(None);
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(app.theme_music.preview.as_ref().map(|p| p.track), Some(None));
+    app.close_dialog();
+    draw(&mut app, &ctx, Vec::new());
+    assert!(app.theme_music.preview.is_none(), "closing the box stops it");
+}
+
+#[test]
+fn a_preview_pauses_the_themes_own_audioscape_which_carries_on_after() {
+    let (mut app, ctx) = quiet_app();
+    app.prefs.theme_music.on = true;
+    app.prefs.theme_music.fade_tenths = 1;
+    editing_box(&mut app, vec![tone("calm.wav", 300.0)]);
+    app.themes.audioscapes.add("Other", Music { files: vec![tone("other.wav", 700.0)], ..Music::default() });
+    app.doc().theme_override = Some("Calm".into());
+    draw(&mut app, &ctx, Vec::new());
+    assert!(heard(&app) > 0.01);
+    box_state(&mut app).music.current = "Other".into();
+    box_state(&mut app).music.want_preview = Some(None);
+    draw(&mut app, &ctx, Vec::new());
+    draw(&mut app, &ctx, Vec::new());
+    assert!(lock(&app.theme_music.engine.mixer).is_playing(PREVIEW_LANE));
+    // The preview's place isn't kept as a theme's.
+    app.theme_music_save_places();
+    box_state(&mut app).music.want_stop_preview = true;
+    draw(&mut app, &ctx, Vec::new());
+    draw(&mut app, &ctx, Vec::new());
+    assert!(!lock(&app.theme_music.engine.mixer).is_playing(PREVIEW_LANE));
+    assert!(lock(&app.theme_music.engine.mixer).is_playing("Calm"), "the theme's Audioscape carries on");
+}
+
+#[test]
+fn a_preview_from_the_boxes_pauses_the_audioscape() {
+    use super::held;
+    assert!(held(true, false, false), "a module or ambient track being heard first pauses it");
+    assert!(held(true, true, false), "even an Audioscape preview gives way to it");
+    assert!(!held(false, false, false), "and with nothing else playing, it plays");
+    assert!(held(false, false, true), "paused by the person, it stays paused");
+    assert!(!held(false, true, true), "but an Audioscape's own preview is heard regardless");
+}
+
+#[test]
+fn a_preview_stops_when_its_box_goes() {
+    use super::preview_box_open;
+    let (mut app, ctx) = app_with("");
+    assert!(!preview_box_open(&app.dialog));
+    app.open_theme_box(super::super::theme_host::ThemePage::Audioscapes);
+    let Dialog::Themes(state) = &mut app.dialog else { panic!("the Themes box") };
+    state.music.want_modules = true;
+    draw(&mut app, &ctx, Vec::new());
+    assert!(preview_box_open(&app.dialog), "the modules box is open");
+    app.close_dialog();
+    assert!(!preview_box_open(&app.dialog), "closing the Themes box closes the box that plays previews, so the tick stops them");
+}

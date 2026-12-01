@@ -139,6 +139,9 @@ fn picture_row(ui: &mut Ui, label: &str, picture: &mut Option<crate::panel_pictu
                 None => *picture = Some(crate::panel_pictures::Picture::new(&file)),
             }
         }
+        if let Some(p) = picture.as_ref() {
+            super::picture_theme_host::open_picture_button(ui, state, &p.file, folder);
+        }
         if picture.is_some() && ui.button(crate::i18n::tr("Remove the picture")).clicked() {
             *picture = None;
         }

@@ -1,0 +1,87 @@
+use super::*;
+use crate::module_archive::parse_index;
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("limoniter-modules-host-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_box_with_no_kept_list_asks_nothing_of_the_web_until_told() {
+    let dir = temp("none");
+    let found = ModuleBox::new("Mine".into(), Some(dir), Some("file:///nowhere/allmods.zip".into()));
+    assert!(matches!(found.index, Index::NotAsked));
+    assert!(!found.busy());
+}
+
+#[test]
+fn a_kept_list_is_read_without_the_web_and_searched() {
+    let dir = temp("kept");
+    std::fs::write(dir.join("modland-index.txt"), "5\tProtracker/Jester/elysium.mod\n6\tFasttracker 2/Skaven/strange plans.xm\n").unwrap();
+    let mut found = ModuleBox::new("Mine".into(), Some(dir), None);
+    for _ in 0..200 {
+        found.poll();
+        if matches!(found.index, Index::Ready(_)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    found.query = "skaven".into();
+    found.search();
+    assert_eq!(found.results, [1]);
+}
+
+fn wait(found: &mut ModuleBox) {
+    for _ in 0..500 {
+        found.poll();
+        if !found.busy() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the fetch didn't finish");
+}
+
+#[test]
+fn adding_a_module_keeps_it_in_the_modules_folder_and_hands_it_over() {
+    let dir = temp("add");
+    std::fs::write(dir.join("src.mod"), b"M.K. pretend").unwrap();
+    let source = format!("file://{}", dir.join("src.mod").display().to_string().replace('\\', "/"));
+    let mut found = ModuleBox::with_entries(parse_index("12\tProtracker/Je:ster/elysium.mod\n"), Some(dir.join("modules")));
+    found.url = Arc::new(move |_| source.clone());
+    found.get(0, false);
+    assert!(found.busy());
+    wait(&mut found);
+    let added = found.take_added();
+    assert_eq!(added, [dir.join("modules").join("Je_ster - elysium.mod")]);
+    assert_eq!(std::fs::read(&added[0]).unwrap(), b"M.K. pretend");
+    assert!(found.take_added().is_empty());
+}
+
+#[test]
+fn a_failed_fetch_is_a_problem_shown_and_adds_nothing() {
+    let dir = temp("fail");
+    let mut found = ModuleBox::with_entries(parse_index("12\tProtracker/A/b.mod\n"), Some(dir.join("modules")));
+    found.url = Arc::new(|_| "file:///nowhere/at/all.mod".to_string());
+    found.get(0, false);
+    wait(&mut found);
+    assert!(found.take_added().is_empty());
+    assert!(found.problems.contains_key(&0));
+}
+
+#[test]
+fn a_preview_is_kept_out_of_the_modules_folder_and_left_to_be_played() {
+    let dir = temp("preview");
+    std::fs::write(dir.join("src.mod"), b"M.K. pretend").unwrap();
+    let source = format!("file://{}", dir.join("src.mod").display().to_string().replace('\\', "/"));
+    let mut found = ModuleBox::with_entries(parse_index("12\tProtracker/A/b.mod\n"), Some(dir.join("modules")));
+    found.url = Arc::new(move |_| source.clone());
+    found.get(0, true);
+    wait(&mut found);
+    let path = found.open.take().expect("left to be played");
+    assert!(path.starts_with(std::env::temp_dir()) && !path.starts_with(dir.join("modules")));
+    assert!(found.take_added().is_empty() && !dir.join("modules").exists());
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}

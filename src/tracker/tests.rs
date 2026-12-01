@@ -33,18 +33,31 @@ fn rises(out: &[f32]) -> usize {
 }
 
 #[test]
+fn protracker_notes_have_protrackers_own_periods() {
+    // Its table, not equal temperament worked out: C#-1 is 808, D-1 762 (not 763), B-3 113.
+    assert_eq!(super::play::protracker_period_for_test(-11, 0), Some(808.0));
+    assert_eq!(super::play::protracker_period_for_test(-10, 0), Some(762.0));
+    assert_eq!(super::play::protracker_period_for_test(23, 0), Some(113.0));
+    // Outside its three octaves there's no table period.
+    assert_eq!(super::play::protracker_period_for_test(24, 0), None);
+    // A finetune of +1 (an eighth of a semitone) lowers C-2's period a little, as ProTracker's table does: 428 to 425.
+    assert_eq!(super::play::protracker_period_for_test(0, 16), Some(425.0));
+}
+
+#[test]
 fn a_note_plays_at_its_pitch() {
-    // ProTracker's C-2, period 428, plays 8363 samples a second: a 64-sample square is 130.7 Hz.
+    // ProTracker's C-2, period 428, plays at the PAL Amiga's clock over the period, 3546895 / 428 = 8287 samples a
+    // second (as an Amiga did, and libopenmpt does): a 64-sample square is 129.5 Hz.
     let song = load(&module(&[0], &[(0, 0, 0, 428, 1, 0, 0)]), "x.mod").unwrap();
     assert_eq!(song.cell(&song.patterns[0], 0, 0).note, 49);
     let out = render(song, 1.0);
-    assert!((129..=132).contains(&rises(&out)), "{}", rises(&out));
+    assert!((129..=130).contains(&rises(&out)), "{}", rises(&out));
     // The first channel is on the left.
     let (left, right): (f32, f32) = out.as_chunks::<2>().0.iter().fold((0.0, 0.0), |(l, r), f| (l + f[0].abs(), r + f[1].abs()));
     assert!(left > right * 1.5);
     // An octave up is twice as fast.
     let out = render(load(&module(&[0], &[(0, 0, 0, 214, 1, 0, 0)]), "x.mod").unwrap(), 1.0);
-    assert!((259..=264).contains(&rises(&out)), "{}", rises(&out));
+    assert!((258..=260).contains(&rises(&out)), "{}", rises(&out));
 }
 
 #[test]

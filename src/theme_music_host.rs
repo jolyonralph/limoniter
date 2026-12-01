@@ -1,6 +1,7 @@
 //! Theme music in the window: playing the music of the document theme in front (see `theme_audio`), the note in the
 //! status bar, the commands, and the Audioscape section of the Themes box.
 
+use super::audioscape_page_host::{self, NameAsk};
 use super::{Dialog, Limoniter, theme_host};
 use crate::theme::{self, DocumentTheme};
 use crate::theme_audio::{Engine, Settings, lock};
@@ -56,6 +57,19 @@ pub(super) struct Runtime {
     was_on: bool,
     /// What the Output panel has been told about the speakers.
     said: bool,
+    /// An Audioscape being previewed from the Themes box.
+    pub preview: Option<PreviewNow>,
+}
+
+/// The lane an Audioscape's preview plays in: no theme has this name, so it's never kept as a place.
+pub(super) const PREVIEW_LANE: &str = "\u{1}audioscape-preview";
+
+/// An Audioscape being heard from its editor: which, and the track if just that one, and what is played.
+#[derive(Clone, Debug)]
+pub struct PreviewNow {
+    pub audioscape: String,
+    pub track: Option<usize>,
+    pub music: Music,
 }
 
 impl Runtime {
@@ -73,6 +87,7 @@ impl Limoniter {
         if !self.theme_music.loaded {
             self.theme_music.paused = self.prefs.theme_music.paused;
         }
+        crate::tracker::enhance::choose(self.prefs.theme_music.modules);
         if let Some(act) = ctx.data_mut(|d| d.remove_temp::<Act>(egui::Id::unique(ACT_KEY))) {
             self.theme_music_run(act);
         }
@@ -113,10 +128,26 @@ impl Limoniter {
             self.theme_music.engine.failed = false;
             self.theme_music.said = false;
         }
+        // A track or module heard first from the ambient tracks or modules box stops when that box goes, however
+        // it goes: closed, or with the Themes box.
+        if !preview_box_open(&self.dialog) {
+            self.stop_preview();
+        }
+        // A preview lasts as long as the Themes box is open, and as long as it has something to play.
+        if self.theme_music.preview.is_some() && (!matches!(self.dialog, Dialog::Themes(_)) || self.theme_music.engine.failed) {
+            self.theme_music.preview = None;
+        }
+        let preview = self.theme_music.preview.clone();
         let theme: Rc<DocumentTheme> = self.document_theme_of(self.active);
         // The music is found through the theme's link, and kept by the Audioscape's name: two themes linked to one
         // Audioscape then share it, and it carries on playing as one gives way to the other.
         let wanted = self.themes.audioscapes.for_theme(&theme.name).filter(|(_, m)| m.files.iter().any(|f| !f.is_empty())).filter(|_| prefs.on && (self.screenshot.is_none() || cfg!(test)));
+        // A preview is heard even with Audioscapes off, and the theme's own Audioscape gives way to it, fading, and
+        // carries on from where it was after.
+        let wanted: Option<(&str, &Music)> = match &preview {
+            Some(p) => Some((PREVIEW_LANE, &p.music)),
+            None => wanted,
+        };
         if wanted.is_some()
             && !self.theme_music.engine.is_open()
             && !self.theme_music.engine.failed
@@ -132,14 +163,24 @@ impl Limoniter {
         let playing = wanted.is_some() && self.theme_music.engine.is_open();
         let ducked = prefs.duck && playing && (crate::speaker::recently_played() || self.music.as_ref().is_some_and(|m| m.is_sounding()));
         let behind = self.theme_music.pause_behind_now.unwrap_or(prefs.pause_behind) && !ctx.input(|i| i.focused);
+        // Another sound being heard first (an ambient track or a module from the boxes) has the Audioscape pause,
+        // fading, and carry on from where it was once the preview stops or ends.
+        let other_preview = self.previewing();
         let idle = {
             let mut mixer = lock(&self.theme_music.engine.mixer);
-            mixer.configure(Settings { volume: f32::from(prefs.volume) / 100.0, fade: prefs.fade_seconds(), ducked, paused: self.theme_music.paused || behind });
+            mixer.configure(Settings { volume: f32::from(prefs.volume) / 100.0, fade: prefs.fade_seconds(), ducked, paused: held(other_preview, preview.is_some(), self.theme_music.paused || behind) });
             match (wanted, playing) {
                 (Some((name, music)), true) => mixer.set_front(Some((name, music))),
                 _ => mixer.set_front(None),
             }
-            mixer.is_idle()
+            // A preview that's played through (or couldn't be played) is over.
+            if preview.is_some() && !mixer.is_playing(PREVIEW_LANE) {
+                drop(mixer);
+                self.theme_music.preview = None;
+                lock(&self.theme_music.engine.mixer).is_idle()
+            } else {
+                mixer.is_idle()
+            }
         };
         if !playing && idle {
             if self.theme_music.engine.is_open() {
@@ -161,7 +202,9 @@ impl Limoniter {
             return;
         }
         let Some(file) = crate::theme_music::places_file() else { return };
-        let text = crate::theme_music::places_to_text(&lock(&self.theme_music.engine.mixer).places());
+        let mut places = lock(&self.theme_music.engine.mixer).places();
+        places.remove(PREVIEW_LANE);
+        let text = crate::theme_music::places_to_text(&places);
         if text != self.theme_music.saved_text {
             if let Some(dir) = file.parent() {
                 let _ = std::fs::create_dir_all(dir);
@@ -170,6 +213,29 @@ impl Limoniter {
             let _ = std::fs::write(file, &text);
             self.theme_music.saved_text = text;
         }
+    }
+
+    /// Hears an Audioscape from its editor: all of it from the first track, or just the track at `track`. Anything
+    /// previewed before stops, and so does the sound of a preview from the ambient tracks and modules boxes.
+    pub(super) fn start_audioscape_preview(&mut self, name: &str, track: Option<usize>) {
+        let Some(mut music) = self.themes.audioscapes.get(name).cloned() else { return };
+        if let Some(i) = track {
+            let Some(file) = music.files.get(i).cloned() else { return };
+            music.files = vec![file];
+        }
+        if !music.files.iter().any(|f| !f.is_empty()) {
+            return;
+        }
+        self.stop_preview();
+        crate::tracker::enhance::choose(self.prefs.theme_music.modules);
+        self.theme_music.engine.failed = false;
+        lock(&self.theme_music.engine.mixer).forget_place(PREVIEW_LANE);
+        self.theme_music.preview = Some(PreviewNow { audioscape: name.to_string(), track, music });
+    }
+
+    /// Stops the Audioscape being previewed, if one is.
+    pub(super) fn stop_audioscape_preview(&mut self) {
+        self.theme_music.preview = None;
     }
 
     pub(super) fn theme_music_run(&mut self, act: Act) {
@@ -241,14 +307,15 @@ impl Limoniter {
     /// Music files, or a folder of them, dropped on the Audioscape section of the Themes box go into its Audioscape.
     pub(super) fn drop_on_theme_music(&mut self, ctx: &Context, paths: &[PathBuf]) -> bool {
         let Dialog::Themes(state) = &mut self.dialog else { return false };
-        if state.page != theme_host::ThemePage::Documents || paths.is_empty() {
+        if !matches!(state.page, theme_host::ThemePage::Documents | theme_host::ThemePage::Audioscapes) || paths.is_empty() {
             return false;
         }
         let over = state.music.rect.zip(ctx.input(|i| i.pointer.hover_pos())).is_some_and(|(rect, at)| rect.contains(at));
         if !over {
             return false;
         }
-        let Some(name) = self.themes.audioscapes.linked(&state.document).map(str::to_string) else { return false };
+        let name = if state.page == theme_host::ThemePage::Audioscapes { Some(state.audioscape.chosen.clone()).filter(|n| !n.is_empty()) } else { self.themes.audioscapes.linked(&state.document).map(str::to_string) };
+        let Some(name) = name else { return false };
         let added = self.themes.audioscapes.get_mut(&name).map_or(0, |m| m.add_all(paths));
         state.music.note = if added == 0 { crate::i18n::tr("None of those is music Limoniter can play.").to_string() } else { String::new() };
         self.save_settings_if_changed();
@@ -268,11 +335,28 @@ pub(super) struct MusicEditor {
     dragging: Option<usize>,
     /// The Get Limoniter's ambient tracks box asked for.
     pub want_ambient: bool,
+    /// The Find modules online box asked for.
+    pub want_modules: bool,
+    /// The Audioscape being edited, and the one the ambient tracks and modules are added to when a box asks.
+    pub current: String,
+    pub target: String,
+    /// A name being asked for in the theme's section.
+    pub ask: Option<NameAsk>,
+    /// The Manage Audioscapes button was pressed: the Audioscape to show on its page.
+    pub manage: Option<String>,
     /// A name being typed over the Audioscape's: the name when typing began, and the text so far. Like a theme's, it's
     /// only made the name when the box is left, so each key doesn't rename it.
     naming: Option<(String, String)>,
     /// The Audioscape waiting for Delete to be confirmed.
     deleting: Option<String>,
+    /// What the list asked for this frame, done by the window once it's drawn: preview all (None) or one track, stop
+    /// the preview, open a kept file in a tab, show it in the file manager.
+    pub want_preview: Option<Option<usize>>,
+    pub want_stop_preview: bool,
+    pub want_open: Option<PathBuf>,
+    pub want_show: Option<PathBuf>,
+    /// The Audioscape being previewed and the track of it, if just one, for the buttons to say Stop.
+    pub previewing: Option<(String, Option<usize>)>,
     /// Which files exist, looked at now and then rather than every frame.
     seen: Option<(f64, std::collections::HashMap<String, bool>)>,
 }
@@ -283,6 +367,18 @@ fn file_name(path: &str) -> String {
 
 /// The Audioscape part of the Themes box's document page: which Audioscape the theme is linked to, and, when one is,
 /// its name and its list to edit. True if anything changed.
+/// Whether a box that plays previews (the ambient tracks or the modules box) is open.
+pub(super) fn preview_box_open(dialog: &Dialog) -> bool {
+    matches!(dialog, Dialog::Themes(state) if state.ambient.is_some() || state.modules.is_some())
+}
+
+/// Whether the Audioscape is held (paused, fading): while another sound is previewed from the ambient tracks or
+/// modules boxes, always; otherwise when it's been paused or Limoniter is behind, unless an Audioscape is being
+/// previewed, which is heard regardless.
+pub(super) fn held(other_preview: bool, audioscape_preview: bool, paused: bool) -> bool {
+    other_preview || (!audioscape_preview && paused)
+}
+
 pub(super) fn audioscape_section(ui: &mut Ui, all: &mut Audioscapes, theme: &str, state: &mut MusicEditor) -> bool {
     let mut changed = false;
     let linked = all.linked(theme).map(str::to_string);
@@ -301,12 +397,14 @@ pub(super) fn audioscape_section(ui: &mut Ui, all: &mut Audioscapes, theme: &str
                 }
             }
             if ui.selectable_label(false, crate::i18n::tr("New Audioscape\u{2026}")).clicked() {
-                let name = all.add(theme, Music::default());
-                all.link(theme, &name);
-                changed = true;
+                state.ask = Some(NameAsk::new_one(all));
             }
         }).response.on_hover_text(crate::i18n::tr("The music that plays while this theme is in front. Several themes can share one Audioscape."));
     });
+    if audioscape_page_host::ask_row(ui, all, &mut state.ask, Some(theme)).is_some() {
+        state.note.clear();
+        changed = true;
+    }
     let Some(name) = all.linked(theme).map(str::to_string) else {
         state.rect = None;
         return changed;
@@ -333,15 +431,21 @@ pub(super) fn audioscape_section(ui: &mut Ui, all: &mut Audioscapes, theme: &str
         } else if field.has_focus() || field.changed() {
             state.naming = Some((name.clone(), typed));
         }
+        if ui.button(crate::i18n::tr("Copy\u{2026}")).on_hover_text(crate::i18n::tr("Makes a copy of this Audioscape for this theme, asking its name")).clicked() {
+            state.ask = Some(NameAsk::copy_of(all, &name));
+        }
         if ui.button(crate::i18n::tr("Delete\u{2026}")).clicked() {
             state.deleting = Some(name.clone());
+        }
+        if ui.button(crate::i18n::tr("Manage Audioscapes\u{2026}")).on_hover_text(crate::i18n::tr("Opens the list of every Audioscape, to make, copy, rename and give to themes")).clicked() {
+            state.manage = Some(name.clone());
         }
     });
     if state.deleting.as_deref() == Some(name.as_str()) {
         let mut answer = None;
         egui::Frame::new().fill(theme::selected()).inner_margin(egui::Margin::symmetric(6, 2)).corner_radius(4.0).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(crate::i18n::tf!("Delete the Audioscape {name}? The music files stay where they are."));
+                ui.label(audioscape_page_host::delete_words(all, &name));
                 if ui.button(crate::i18n::tr("Delete it")).clicked() {
                     answer = Some(true);
                 }
@@ -364,6 +468,7 @@ pub(super) fn audioscape_section(ui: &mut Ui, all: &mut Audioscapes, theme: &str
     if used > 1 {
         ui.label(RichText::new(crate::i18n::tf!("Used by {used} themes")).color(theme::text_faint()).small());
     }
+    state.current.clone_from(&name);
     if let Some(music) = all.get_mut(&name) {
         changed |= music_list(ui, music, state);
     }
@@ -371,8 +476,23 @@ pub(super) fn audioscape_section(ui: &mut Ui, all: &mut Audioscapes, theme: &str
     changed
 }
 
+/// What right-clicking a track offers: opening the file in a tab as File, Open would, and showing it in the file manager.
+fn track_menu(ui: &mut Ui, file: &str, exists: bool, state: &mut MusicEditor) {
+    let missing = crate::i18n::tr("The file isn't there any more.");
+    let open = ui.add_enabled(exists, egui::Button::new(crate::i18n::tr("Open")));
+    if (if exists { open } else { open.on_disabled_hover_text(missing) }).clicked() {
+        state.want_open = Some(PathBuf::from(file));
+        ui.close();
+    }
+    let show = ui.add_enabled(exists, egui::Button::new(crate::i18n::tr(crate::platform::SHOW_IN_FILE_MANAGER)));
+    if (if exists { show } else { show.on_disabled_hover_text(missing) }).clicked() {
+        state.want_show = Some(PathBuf::from(file));
+        ui.close();
+    }
+}
+
 /// The Audioscape's list, with adding, and the settings. True if it changed.
-fn music_list(ui: &mut Ui, music: &mut Music, state: &mut MusicEditor) -> bool {
+pub(super) fn music_list(ui: &mut Ui, music: &mut Music, state: &mut MusicEditor) -> bool {
     let mut changed = false;
     {
         let now = ui.input(|i| i.time);
@@ -397,8 +517,21 @@ fn music_list(ui: &mut Ui, music: &mut Music, state: &mut MusicEditor) -> bool {
                 if ui.add_enabled(i + 1 < count, egui::Button::new("\u{25BC}").small().frame(false)).on_hover_text(crate::i18n::tr("Move down")).clicked() {
                     swap = Some((i, i + 1));
                 }
+                let here = state.previewing.as_ref().is_some_and(|(of, t)| *of == state.current && *t == Some(i));
+                let play = ui.add_enabled(exists, egui::Button::new(if here { "\u{25A0}" } else { "\u{25B6}" }).small().frame(false));
+                let play = if exists { play.on_hover_text(crate::i18n::tr(if here { "Stops the preview" } else { "Hear this track" })) } else { play.on_disabled_hover_text(crate::i18n::tr("The file isn't there any more.")) };
+                if play.clicked() {
+                    if here {
+                        state.want_stop_preview = true;
+                    } else {
+                        state.want_preview = Some(Some(i));
+                    }
+                }
                 let name = RichText::new(file_name(file));
-                ui.label(if exists { name } else { name.color(theme::rainbow_mistake()).strikethrough() }).on_hover_text(file.as_str());
+                let label = ui.add(egui::Label::new(if exists { name } else { name.color(theme::rainbow_mistake()).strikethrough() }).sense(egui::Sense::click())).on_hover_text(file.as_str());
+                crate::fit::context_menu(&label, |ui| {
+                    track_menu(ui, file, exists, state);
+                });
                 if !exists || state.skipped.contains(file) {
                     ui.label(RichText::new(crate::i18n::tr("missing, so it's skipped")).color(theme::rainbow_mistake()).small());
                 }
@@ -447,8 +580,21 @@ fn music_list(ui: &mut Ui, music: &mut Music, state: &mut MusicEditor) -> bool {
             }
             if ui.button(crate::i18n::tr("Get Limoniter's ambient tracks\u{2026}")).on_hover_text(crate::i18n::tr("Calm tracks made for Limoniter, free to use, downloaded when you ask")).clicked() {
                 state.want_ambient = true;
+                state.target.clone_from(&state.current);
+            }
+            if ui.button(crate::i18n::tr("Find modules online\u{2026}")).on_hover_text(crate::i18n::tr("Search an archive of tracker modules, hear one, and add it")).clicked() {
+                state.want_modules = true;
+                state.target.clone_from(&state.current);
             }
         });
+        let previewing = state.previewing.as_ref().is_some_and(|(of, t)| *of == state.current && t.is_none());
+        if previewing {
+            if ui.button(crate::i18n::tr("\u{25A0} Stop")).on_hover_text(crate::i18n::tr("Stops the preview")).clicked() {
+                state.want_stop_preview = true;
+            }
+        } else if ui.add_enabled(!music.files.is_empty(), egui::Button::new(crate::i18n::tr("\u{25B6} Preview"))).on_hover_text(crate::i18n::tr("Plays this Audioscape from its first track, as it's set here, even when Audioscapes are off")).clicked() {
+            state.want_preview = Some(None);
+        }
         changed |= ui.checkbox(&mut music.shuffle, crate::i18n::tr("Shuffle")).on_hover_text(crate::i18n::tr("The next track is picked at random, every one before any again")).changed();
         ui.horizontal(|ui| {
             ui.label(crate::i18n::tr("Repeat:"));

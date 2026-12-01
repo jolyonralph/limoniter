@@ -70,6 +70,8 @@ pub(super) enum PaintAct {
     Plane(PlaneAct),
     /// The New picture box.
     New,
+    /// File, Convert to: the New picture box, then the convert box, making a new picture of the format chosen from this one.
+    ConvertTo,
     /// File, Export, Raw image data: the box that makes bit planes or chunky pixels of the picture.
     ExportRaw,
     /// File, Export, Icon set: the favicon files, a Windows icon and a macOS icon made from the picture.
@@ -583,6 +585,12 @@ impl Limoniter {
     pub(super) fn paint_act(&mut self, act: PaintAct) {
         match act {
             PaintAct::New => self.paint_new = Some(Box::new(paint_new_host::NewBox::new(&self.paint_recent))),
+            PaintAct::ConvertTo => {
+                let doc = &self.docs[self.active];
+                if let Some(tab) = doc.paint.as_deref() {
+                    self.paint_new = Some(Box::new(paint_new_host::NewBox::for_convert(&self.paint_recent, doc.id, tab.editor.page.format.id)));
+                }
+            }
             PaintAct::ExportRaw => {
                 let active = self.active;
                 if let Some(tab) = self.paint_tab() {

@@ -527,6 +527,12 @@ pub fn as_f32(c: [u8; 3]) -> [f32; 3] {
 /// The picture scaled to a screen `tw` by `th` whose pixels are `aspect` as wide as they're tall, as sRGB levels,
 /// its see-through parts on black.
 pub fn scale(image: &Image, tw: usize, th: usize, aspect: f32, fit: Fit, filter: Filter) -> Vec<[f32; 3]> {
+    scale_at(image, tw, th, aspect, fit, filter, [0.5, 0.5])
+}
+
+/// As `scale`, with the part of the picture kept when filling chosen: `at` is how far across and down the cut
+/// falls, from 0 (keep the left or top) to 1 (keep the right or bottom).
+pub fn scale_at(image: &Image, tw: usize, th: usize, aspect: f32, fit: Fit, filter: Filter, at: [f32; 2]) -> Vec<[f32; 3]> {
     let mut out = vec![[0.0f32; 3]; tw * th];
     if image.width == 0 || image.height == 0 {
         return out;
@@ -545,7 +551,7 @@ pub fn scale(image: &Image, tw: usize, th: usize, aspect: f32, fit: Fit, filter:
         Fit::Fill => {
             let k = (shown_w / sw).max(shown_h / sh);
             let (w, h) = (shown_w / k, shown_h / k);
-            src = [(sw - w) / 2.0, (sh - h) / 2.0, w, h];
+            src = [(sw - w) * at[0], (sh - h) * at[1], w, h];
         }
     }
     // In linear light, so that averaging light and dark doesn't come out too dark.

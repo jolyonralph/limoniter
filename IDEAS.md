@@ -175,6 +175,11 @@ M medium, L large. **From** says where the idea came from.
 
 | Idea | Version |
 |---|---|
+| MOD files in tune (PAL clock, ProTracker's period table); module playback enhancements (smoother samples, stereo brought in, 8-bit hiss softened, a small room) | 0.19.1 |
+| Audioscapes page (new, copy, rename, delete, give to themes), modules from Modland searched, heard first and added, Audioscape preview, a theme's files opened as files | 0.19.1 |
+| Paint: File, Convert to…; scroll bars to choose the part of a bigger picture that shows | 0.19.1 |
+| Autosave as VS Code: delay from the last change, folder's files only, `.vscode` autosave and hot-exit settings, format on save on focus change | 0.19.1 |
+| New theme from a picture: document themes, with a window theme only when asked; Retro tools usable with no file open | 0.19.1 |
 | Limonite Paint: a pixel editor in the style of Deluxe Paint with layers (OpenRaster), machine presets in New picture (Amiga OCS/ECS and AGA with Depth, PC CGA/EGA/VGA, Arcade, C64, Spectrum, Next), brushes, freehand, shapes, fill, airbrush, text, symmetry, square and isometric grid, palette editing held to the machine, IFF, PNG, JPEG, BMP, WebP and ICO files, a raw export | 0.19.0 |
 | Paint: each bitplane edited as its own layer; how each mode builds its picture described | 0.19.0 |
 | Paint: load a picture into the open one with conversion (fit, dither, palette, border), Reduce colours, Increase colours, magnifying glass over previews | 0.19.0 |

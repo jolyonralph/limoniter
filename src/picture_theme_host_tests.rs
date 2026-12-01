@@ -37,6 +37,8 @@ fn making_themes_from_a_picture_keeps_both_and_the_picture() {
     assert_eq!(state.name, "Sunny hill", "named after the file");
     assert!(state.swatches.len() >= 3);
     state.name = "Sunny".into();
+    assert!(!state.window, "only document themes, unless a window theme is asked for");
+    state.window = true;
     draw(&mut app, &ctx, Vec::new());
     draw(&mut app, &ctx, Vec::new());
     assert!(app.theme_preview.is_some(), "the editor behind shows the theme being made");
@@ -46,6 +48,8 @@ fn making_themes_from_a_picture_keeps_both_and_the_picture() {
     let light = app.themes.document_named("Sunny Light").expect("the light theme");
     assert!(!dark.light && light.light);
     assert!(app.themes.windows.iter().any(|t| t.name == "Sunny Dark") && app.themes.windows.iter().any(|t| t.name == "Sunny Light"));
+    assert_eq!(dark.window_theme.as_deref(), Some("Sunny Dark"), "each window theme is linked to its document theme");
+    assert_eq!(light.window_theme.as_deref(), Some("Sunny Light"));
     let backdrop = dark.backdrop.clone().expect("a backdrop");
     assert!(folder.join(&backdrop.file).is_file(), "the picture is copied into the themes folder");
     assert!(matches!(&app.dialog, Dialog::Themes(state) if state.document == "Sunny Dark"), "the Themes box shows what was made");
@@ -73,8 +77,11 @@ fn only_the_theme_asked_for_is_made_and_names_never_clash() {
     state.name = "Nord".into();
     state.dark = false;
     state.backdrop = None;
+    let windows = app.themes.windows.len();
     app.make_picture_themes(&[]);
     assert!(app.themes.document_named("Nord 2").is_some_and(|t| t.light && t.backdrop.is_none()), "a name in use gets a number");
+    assert_eq!(app.themes.windows.len(), windows, "no window theme unless asked for");
+    assert!(app.themes.document_named("Nord 2").is_some_and(|t| t.window_theme.is_none()), "and none linked");
     assert!(!folder.exists(), "no backdrop, no copy of the picture");
 }
 
@@ -264,4 +271,30 @@ fn the_explorer_menu_and_the_tab_menu_offer_the_themes_with_a_tick_and_the_rules
     let loose = app.themes.loose.files.iter().filter(|(_, look)| look.theme.is_some()).count();
     assert_eq!(loose, 1);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_open_picture_button_asks_for_the_kept_file_and_is_greyed_when_it_is_gone() {
+    let (_app, ctx) = app_with("");
+    let folder = folder("open");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("picture-1.png"), b"x").unwrap();
+    let mut state = BackdropEditor::default();
+    let mut click_at = None;
+    for (file, expect) in [("picture-1.png", true), ("picture-2.png", false), ("builtin:sunset", false)] {
+        state.open = None;
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            open_picture_button(ui, &mut state, file, Some(&folder));
+            click_at = Some(ui.min_rect().center());
+        });
+        let at = click_at.unwrap();
+        let click = |pressed| eframe::egui::Event::PointerButton { pos: at, button: eframe::egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let events = vec![eframe::egui::Event::PointerMoved(at), click(true), click(false)];
+        let _ = ctx.run_ui(eframe::egui::RawInput { events, ..Default::default() }, |ui| open_picture_button(ui, &mut state, file, Some(&folder)));
+        assert_eq!(state.open.is_some(), expect, "{file}");
+        if expect {
+            assert_eq!(state.open.as_deref(), Some(folder.join(file).as_path()));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
 }

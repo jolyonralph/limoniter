@@ -64,7 +64,7 @@ impl Placing {
             Placing::Inside => "Fit inside, with a border",
             Placing::Fill => "Fill, cutting the edges off",
             Placing::Stretch => "Stretch to fit",
-            Placing::Actual => "Actual size, in the middle",
+            Placing::Actual => "Actual size",
         }
     }
 
@@ -81,6 +81,8 @@ pub(super) enum Colours {
     Keep,
     /// A palette found from the picture, as many colours as the machine allows.
     Best,
+    /// A picture converted from another picture: its own palette, as the target keeps colours.
+    Source,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -96,13 +98,20 @@ pub(super) struct Options {
     pub(super) keep_others: bool,
     /// The current layer is replaced, rather than a new one made.
     pub(super) replace: bool,
+    /// How wide a pixel of the picture is, for a picture that came from a machine with pixels that aren't square.
+    pub(super) source_aspect: f32,
+    /// The picture's own palette, when it came from a picture that has one.
+    pub(super) source_palette: Option<Vec<Rgb>>,
+    /// Which part of the picture the page shows when the picture is bigger than it (Fill, Actual size), across and
+    /// down: 0 its left or top, 0.5 its middle, 1 its right or bottom. Moved with the preview's scroll bars.
+    pub(super) anchor: [f32; 2],
 }
 
 impl Options {
     /// The choices to start with for this picture.
     pub(super) fn for_page(page: &Page) -> Options {
         let border = if usize::from(page.background) < page.palette.len() { page.background } else { 0 };
-        Options { placing: Placing::Inside, dither: Dither::FloydSteinberg, strength: 0.8, colours: Colours::Keep, border, keep_others: page.layers.len() > 1, replace: false }
+        Options { placing: Placing::Inside, dither: Dither::FloydSteinberg, strength: 0.8, colours: Colours::Keep, border, keep_others: page.layers.len() > 1, replace: false, source_aspect: 1.0, source_palette: None, anchor: [0.5, 0.5] }
     }
 }
 
@@ -156,9 +165,11 @@ fn whole_rect(sw: f32, sh: f32, tw: usize, th: usize, aspect: f32) -> [usize; 4]
 }
 
 /// The picture at its own size in the middle of a page `tw` by `th`, cut off where it is bigger, and where it lies.
-fn actual_size(image: &Image, tw: usize, th: usize) -> (Vec<[f32; 3]>, [usize; 4]) {
+fn actual_size(image: &Image, tw: usize, th: usize, anchor: [f32; 2]) -> (Vec<[f32; 3]>, [usize; 4]) {
     let mut out = vec![[0.0f32; 3]; tw * th];
-    let (ox, oy) = ((tw as i64 - image.width as i64).div_euclid(2), (th as i64 - image.height as i64).div_euclid(2));
+    // That share of the difference before it: none at the left or top, all of it at the right or bottom.
+    let offset = |page: usize, picture: usize, at: f32| ((page as f32 - picture as f32) * at.clamp(0.0, 1.0)).floor() as i64;
+    let (ox, oy) = (offset(tw, image.width, anchor[0]), offset(th, image.height, anchor[1]));
     for y in 0..th {
         for x in 0..tw {
             let (sx, sy) = (x as i64 - ox, y as i64 - oy);
@@ -223,14 +234,70 @@ fn best_palette(page: &Page, pixels: &[[f32; 3]], o: &Options) -> Palette {
     out
 }
 
+/// Whether the source's own palette fits the page's palette places and the machine lets them be chosen.
+pub(super) fn source_palette_fits(page: &Page, o: &Options) -> bool {
+    let base = if page.palette.half_bright { page.palette.len() / 2 } else { page.palette.len() };
+    page.is_indexed() && !page.format.fixed && o.source_palette.as_ref().is_some_and(|p| !p.is_empty() && p.len() <= base)
+}
+
+/// How much more of the picture there is than the page shows, across and down, in square units of the page (a
+/// page pixel is `page.aspect` wide and 1 tall): where Fill cuts it, or where at its actual size it's bigger than the
+/// page. Nothing for the other ways of fitting, which show all of it.
+pub(super) fn overflow(page: &Page, image: &Image, o: &Options) -> [f32; 2] {
+    let (sw, sh) = ((image.width as f32 * o.source_aspect).round().max(1.0), image.height.max(1) as f32);
+    let (pw, ph) = (page.width as f32 * page.aspect, page.height as f32);
+    match o.placing {
+        Placing::Fill => {
+            let k = (pw / sw).max(ph / sh);
+            [(sw * k - pw).max(0.0), (sh * k - ph).max(0.0)]
+        }
+        Placing::Actual => [(sw - page.width as f32).max(0.0) * page.aspect, (sh - ph).max(0.0)],
+        _ => [0.0, 0.0],
+    }
+}
+
+/// Which ways the page can be moved over the picture: where there's at least a pixel more of it than shows.
+pub(super) fn scrollable(page: &Page, image: &Image, o: &Options) -> [bool; 2] {
+    overflow(page, image, o).map(|more| more >= 0.5)
+}
+
+/// The picture with its pixels made square, by how wide they were meant to look.
+fn squared(image: &Image, aspect: f32) -> Image {
+    if (aspect - 1.0).abs() < 0.005 || image.width == 0 || image.height == 0 {
+        return image.clone();
+    }
+    let w = ((image.width as f32 * aspect).round() as usize).max(1);
+    let rgb = quantise::scale(image, w, image.height, 1.0, quantise::Fit::Stretch, Filter::Lanczos);
+    let mut rgba = Vec::with_capacity(w * image.height * 4);
+    for y in 0..image.height {
+        for x in 0..w {
+            let sx = (x * image.width / w).min(image.width - 1);
+            let alpha = image.rgba[(y * image.width + sx) * 4 + 3];
+            let c = rgb[y * w + x];
+            let a = f32::from(alpha) / 255.0;
+            // `scale` leaves the colours weighted by their alpha, so they are undone for the new pixels.
+            let back = |v: f32| if a > 0.0 { (v / a).round().clamp(0.0, 255.0) as u8 } else { 0 };
+            rgba.extend_from_slice(&[back(c[0]), back(c[1]), back(c[2]), alpha]);
+        }
+    }
+    Image { width: w, height: image.height, rgba }
+}
+
 /// The picture made into a layer of the page's size.
 pub(super) fn convert(page: &Page, image: &Image, name: &str, o: &Options) -> Converted {
+    let squared_image;
+    let image = if (o.source_aspect - 1.0).abs() < 0.005 {
+        image
+    } else {
+        squared_image = squared(image, o.source_aspect);
+        &squared_image
+    };
     let (w, h) = (page.width, page.height);
     let (mut pixels, rect) = match o.placing {
         Placing::Inside => (quantise::scale(image, w, h, page.aspect, quantise::Fit::Whole, Filter::Lanczos), whole_rect(image.width as f32, image.height as f32, w, h, page.aspect)),
-        Placing::Fill => (quantise::scale(image, w, h, page.aspect, quantise::Fit::Fill, Filter::Lanczos), [0, 0, w, h]),
+        Placing::Fill => (quantise::scale_at(image, w, h, page.aspect, quantise::Fit::Fill, Filter::Lanczos, o.anchor.map(|a| a.clamp(0.0, 1.0))), [0, 0, w, h]),
         Placing::Stretch => (quantise::scale(image, w, h, page.aspect, quantise::Fit::Stretch, Filter::Lanczos), [0, 0, w, h]),
-        Placing::Actual => actual_size(image, w, h),
+        Placing::Actual => actual_size(image, w, h, o.anchor),
     };
     let covered = |i: usize| {
         let (x, y) = (i % w, i / w);
@@ -250,6 +317,13 @@ pub(super) fn convert(page: &Page, image: &Image, name: &str, o: &Options) -> Co
         Colours::Best if !page.format.fixed => {
             let inside: Vec<[f32; 3]> = (0..w * h).filter(|&i| covered(i)).map(|i| pixels[i]).collect();
             Some(best_palette(page, &inside, o))
+        }
+        Colours::Source if source_palette_fits(page, o) => {
+            let mut p = page.palette.clone();
+            for (i, c) in o.source_palette.iter().flatten().enumerate() {
+                p.set(i as u8, p.snapped(*c));
+            }
+            Some(p)
         }
         _ => None,
     };

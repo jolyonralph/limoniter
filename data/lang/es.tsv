@@ -166,7 +166,7 @@ A file of a kind ProDOS 8 doesn't have is in the way, so it can't be changed saf
 A file on disk...	Un archivo en disco...
 A file this large can only be converted in place to UTF-8 or a one-byte character set, since it's read from disk a part at a time.\n\nFile, Save a copy can write it in {name}: the copy is written straight to disk.	Un archivo tan grande solo se puede convertir en el sitio a UTF-8 o a un juego de caracteres de un byte, ya que se lee del disco por partes.\n\nArchivo, Guardar una copia puede escribirlo en {name}: la copia se escribe directamente en el disco.
 A file this large can only be shown as text in UTF-8 or a byte set, not {name}. Choose one with Reopen with encoding.	Un archivo tan grande solo se puede mostrar como texto en UTF-8 o en un juego de bytes, no en {name}. Elija uno con Volver a abrir con codificación.
-A file with unsaved changes is saved once it has had them for the time below. Untitled and read-only files, files open from a disk image, archive or server, and files of 64 MB and more are left for you to save	Un archivo con cambios sin guardar se guarda cuando lleva con ellos el tiempo indicado abajo. Los archivos sin título y de solo lectura, los abiertos desde una imagen de disco, un archivo comprimido o un servidor, y los de 64 MB o más se dejan para que usted los guarde
+A file with unsaved changes is saved once you've stopped changing it for the time below, as VS Code's autosave does. Untitled and read-only files, files open from a disk image, archive or server, and files of 64 MB and more are left for you to save	Un archivo con cambios sin guardar se guarda cuando dejas de cambiarlo durante el tiempo indicado abajo, como hace el guardado automático de VS Code. Los archivos sin título y de solo lectura, los abiertos desde una imagen de disco, un archivo comprimido o un servidor, y los de 64 MB o más se dejan para que usted los guarde
 A file's attribute is larger than the 1 GB that can be opened.	Un atributo de archivo supera el máximo de 1 GB que se puede abrir.
 A file's catalog record is too short, so the volume is damaged.	El registro de catálogo de un archivo es demasiado corto, así que el volumen está dañado.
 A file's index points off the disk, so it can't be changed safely.	El índice de un archivo apunta fuera del disco, así que no se puede modificar con seguridad.
@@ -3787,7 +3787,6 @@ the volume	el volumen
 the word it starts in,	la palabra en la que empieza,
 them never takes a cycle more.	-los nunca cuesta un ciclo más.
 theme	theme
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nopticos_updates={}\nupdate_checks={}\nlanguage={}\n	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nopticos_updates={}\nupdate_checks={}\nlanguage={}\n
 then back to no scroll, and the frame's work	luego de vuelta a sin desplazamiento, y el trabajo del fotograma
 then the lowest blue bit	luego el bit de azul más bajo
 there yourself with $01 at $34, or load the program with a loader that does.	ahí usted mismo con $01 en $34, o cargue el programa con un cargador que lo haga.
@@ -9428,7 +9427,6 @@ m68k_processor	m68k_processor
 ori	ori
 the displacement {v} doesn't fit in 16 bits	el desplazamiento {v} no cabe en 16 bits
 the offset from PC {offset} doesn't fit in 16 bits (-32768 to 32767)	el desplazamiento desde PC {offset} no cabe en 16 bits (-32768 a 32767)
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nopticos_updates={}\nupdate_checks={}\nlanguage={}\n	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nopticos_updates={}\nupdate_checks={}\nlanguage={}\n
 {operands} is {offset} bytes away, out of a short branch's reach; use {bare}.W	{operands} está a {offset} bytes, fuera del alcance de un salto corto; usa {bare}.W
 {text} cycles on the 68008	{text} ciclos en el 68008
 {text} isn't an address the 680x0 has	{text} no es una dirección que tenga el 680x0
@@ -9522,7 +9520,6 @@ The maths coprocessor Limoniter's own assembler takes 68000 source to have besid
 The {cpu_name}'s own FPU is always number 1	La FPU propia del {cpu_name} es siempre la número 1
 With the maths coprocessor (FPU)	Con el coprocesador matemático (FPU)
 m68k_fpu	m68k_fpu
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nopticos_updates={}\nupdate_checks={}\nlanguage={}\n	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nopticos_updates={}\nupdate_checks={}\nlanguage={}\n
 this isn't a floating-point expression Limoniter can work out (it takes numbers, labels, + - * / and brackets)	esto no es una expresión de coma flotante que Limoniter pueda calcular (admite números, etiquetas, + - * / y paréntesis)
 {bare} between FP registers	{bare} entre registros FP
 {bare} can't use {}	{bare} no puede usar {}
@@ -9565,7 +9562,6 @@ The memory management unit Limoniter's own assembler takes a 68020 to have besid
 With the memory management unit (MMU)	Con la unidad de gestión de memoria (MMU)
 about-demo-scroller	about-demo-scroller
 m68k_mmu	m68k_mmu
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nlanguage={}\n	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nlanguage={}\n
 {bare} at level 0 searches only the address translation cache, so it can't give a descriptor's address in {a}	{bare} en el nivel 0 busca solo en la caché de traducción de direcciones, así que no puede dar la dirección de un descriptor en {a}
 {bare} can't use {text}	{bare} no puede usar {text}
 {bare} can't write to {text}	{bare} no puede escribir en {text}
@@ -9956,7 +9952,6 @@ the comments give each one's location.	los comentarios dan la ubicación de cada
 the jump back from line 19	el salto de vuelta desde la línea 19
 the jump back from line 8	el salto de vuelta desde la línea 8
 the offset {v} is signed, so it's taken as {}, before the address register rather than after it	el desplazamiento {v} tiene signo, así que se toma como {}, antes del registro de dirección y no después
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\n	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\n
 then stops. Step through it with Step to see each instruction work.	luego se detiene. Recórralo con Step para ver cada instrucción en acción.
 update_download	update_download
 warning: {}	advertencia: {}
@@ -10671,7 +10666,6 @@ pip	pip
 pnpm	pnpm
 pnpm-lock.yaml	pnpm-lock.yaml
 testthat	testthat
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\n	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\n
 uv	uv
 venv	venv
 yarn	yarn
@@ -10985,7 +10979,6 @@ spaces	espacios
 tabs	tabulaciones
 templates beside the project	plantillas junto al proyecto
 the end of the query	el final de la consulta
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\n	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\n
 waits for the browser	espera al navegador
 {colours} colours, {} planes	{colours} colores, {} planos
 {message} (character {column})	{message} (carácter {column})
@@ -11183,7 +11176,6 @@ just now	justo ahora
 new, {when}	nuevo, {when}
 on {date}	el {date}
 renamed, {when}	renombrado, {when}
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\n	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\n
 yesterday	ayer
 {minutes} minutes ago	hace {minutes} minutos
 {seconds} seconds ago	hace {seconds} segundos
@@ -11669,7 +11661,6 @@ claude-haiku-4-5	claude-haiku-4-5
 claude-opus-5-5	claude-opus-5-5
 claude_limits	claude_limits
 gpt-5.5	gpt-5.5
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\n	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\n
 Read only	Solo lectura
 Ask before changes (untrusted)	Preguntar antes de los cambios (no confiable)
 Workspace write	Escritura en el espacio de trabajo
@@ -12249,7 +12240,6 @@ close_project_tabs	close_project_tabs
 fade_window_theme	fade_window_theme
 keep_new_terminals	keep_new_terminals
 reopen_project_tabs	reopen_project_tabs
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\n	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\n
 window_follows_document	window_follows_document
 {wanted} isn't on this computer, so {name} opened with the usual shell.	{wanted} no está en este ordenador, así que {name} se abrió con el shell habitual.
 00-FF	00-FF
@@ -12338,7 +12328,6 @@ downloaded	descargado
 fail	no cumple
 missing, so it's skipped	falta, así que se omite
 pass	cumple
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\n{}	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\n{}
 {address} couldn't be read: {e}	No se pudo leer {address}: {e}
 {file} is missing.	Falta {file}.
 {} isn't a name Limoniter will save a track under.	{} no es un nombre con el que Limoniter guarde una pista.
@@ -12797,7 +12786,6 @@ Scroll the tabs left	Desplazar las pestañas a la izquierda
 Scroll the tabs right	Desplazar las pestañas a la derecha
 Every open file, to go to one	Todos los archivos abiertos, para ir a uno
 tabs_scroll	tabs_scroll
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}
 paint-reduce-preview	paint-reduce-preview
 A new layer	Una capa nueva
 A new palette changes the colours of the whole picture, every layer, because the picture is made of palette colours.	Una paleta nueva cambia los colores de toda la imagen, de todas las capas, porque la imagen está hecha con los colores de la paleta.
@@ -12853,3 +12841,93 @@ New colours	Colores nuevos
 The colours a new picture starts with	Los colores con los que empieza una imagen nueva
 The picture has {had} colours, and this screen mode can show up to {most}.	La imagen tiene {had} colores y este modo de pantalla puede mostrar hasta {most}.
 {had} colours become {n}. The picture looks the same.	{had} colores pasan a ser {n}. La imagen se ve igual.
+Also make a window theme	Crear también un tema de ventana
+A window theme in the same colours, linked to the document theme, so the window changes to it whenever that theme is in front	Un tema de ventana con los mismos colores, enlazado al tema de documento, para que la ventana cambie a él siempre que ese tema esté delante
+Convert to	Convertir a
+Convert to another format	Convertir a otro formato
+Convert…	Convertir…
+Keep the picture's palette	Conservar la paleta de la imagen
+The colours the format starts with	Los colores con los que empieza el formato
+The picture will be converted to {format}: {w} by {h} pixels.	La imagen se convertirá a {format}: {w} por {h} píxeles.
+The picture's own colours, as this machine keeps them	Los colores de la imagen, tal como los guarda esta máquina
+{text}  (this picture)	{text}  (esta imagen)
+Module playback	Reproducción de módulos
+Smoother samples	Muestras más suaves
+Tracker modules (MOD, S3M, XM, IT), in an Audioscape and in the module player, have their samples read with a curve rather than a straight line, so high notes from small samples ring less. With all four of these off, modules play exactly as the tracker played them	En los módulos de tracker (MOD, S3M, XM, IT), en un Audioscape y en el reproductor de módulos, las muestras se leen con una curva en lugar de una línea recta, para que las notas agudas de muestras pequeñas suenen menos ásperas. Con las cuatro desactivadas, los módulos suenan exactamente como los tocaba el tracker
+Stereo brought in	Estéreo hacia el centro
+An Amiga module's channels, panned hard left and right, are moved towards the middle, keeping some width; other modules' stereo is narrowed a little	Los canales de un módulo de Amiga, a la izquierda y a la derecha del todo, se acercan al centro conservando algo de amplitud; el estéreo de otros módulos se estrecha un poco
+Soften 8-bit hiss	Suavizar el siseo de 8 bits
+A gentle roll-off of the highest treble for MOD files, whose 8-bit samples carry hiss and edge	Una atenuación suave de los agudos más altos en los archivos MOD, cuyas muestras de 8 bits traen siseo y aspereza
+A small room	Una pequeña sala
+A quiet reverb around the sound, so dry samples don't sit in a vacuum	Una reverberación discreta alrededor del sonido, para que las muestras secas no suenen en el vacío
+As the tracker played it	Como lo tocaba el tracker
+All four on	Las cuatro activadas
+The same choices are used by Audioscapes, and are in Settings, Appearance	Las mismas opciones sirven para los Audioscapes y están en Configuración, Apariencia
+How the module is played: as the original hardware did, or smoother and easier on headphones	Cómo se reproduce el módulo: como en el hardware original, o más suave y agradable con auriculares
+1 track	1 pista
+An Audioscape needs a name.	Una Audioscape necesita un nombre.
+Audioscapes	Audioscapes
+Copy…	Copiar…
+Delete the Audioscape {name}? These themes will have no Audioscape: {themes}. The music files stay where they are.	¿Eliminar la Audioscape {name}? Estos temas se quedarán sin Audioscape: {themes}. Los archivos de música se quedan donde están.
+Fetches it and plays it here	Lo descarga y lo reproduce aquí
+Fetches the archive's list again	Vuelve a descargar la lista del archivo
+Fetching: {}	Descargando: {}
+Find modules online	Buscar módulos en línea
+Find modules online…	Buscar módulos en línea…
+Get the list	Obtener la lista
+Getting the list: {}	Descargando la lista: {}
+Give it to these document themes:	Dar a estos temas de documentos:
+It has {other} now; ticking this gives it this one instead.	Ahora tiene {other}; al marcar esta casilla tendrá esta en su lugar.
+Make an Audioscape with New…, or get Limoniter's ambient tracks, and give it to themes here.	Cree una Audioscape con «Nueva…» u obtenga las pistas ambientales de Limoniter y désela aquí a los temas.
+Makes a copy of this Audioscape for this theme, asking its name	Crea una copia de esta Audioscape para este tema, preguntando su nombre
+Makes a copy with the same music and settings, given to no theme	Crea una copia con la misma música y ajustes, sin ningún tema
+Makes an empty Audioscape, asking its name	Crea una Audioscape vacía, preguntando su nombre
+Manage Audioscapes…	Administrar Audioscapes…
+Modules are the work of their authors, shared by {}.	Los módulos son obra de sus autores, compartidos por {}.
+Name for the copy:	Nombre de la copia:
+Name for the new Audioscape:	Nombre de la nueva Audioscape:
+New…	Nueva…
+No Audioscapes yet.	Todavía no hay Audioscapes.
+Nothing found.	No se encontró nada.
+Opens the list of every Audioscape, to make, copy, rename and give to themes	Abre la lista de todas las Audioscapes para crearlas, copiarlas, cambiarles el nombre y darlas a temas
+Saves it in Limoniter's modules folder and puts it in the Audioscape	Lo guarda en la carpeta de módulos de Limoniter y lo pone en la Audioscape
+Search an archive of tracker modules, hear one, and add it	Busca en un archivo de módulos tracker, escucha uno y añádelo
+Search:	Buscar:
+Searching needs the archive's list of modules, about 6 MB, which Limoniter keeps afterwards. Nothing is fetched until you ask.	La búsqueda necesita la lista de módulos del archivo, unos 6 MB, que Limoniter conserva después. No se descarga nada hasta que usted lo pida.
+That Audioscape has gone.	Esa Audioscape ya no existe.
+That's bigger than Limoniter will fetch.	Es más grande de lo que Limoniter descarga.
+The first {} are shown. Add a word to narrow it down.	Se muestran los primeros {}. Añada una palabra para acotar.
+The list couldn't be fetched.	No se pudo descargar la lista.
+The list from the archive has no modules in it.	La lista del archivo no contiene módulos.
+The list from the archive isn't what was expected.	La lista del archivo no es lo esperado.
+The list kept from before couldn't be read.	No se pudo leer la lista guardada antes.
+The modules folder couldn't be made: {e}	No se pudo crear la carpeta de módulos: {e}
+The themes that use it follow the new name	Los temas que la usan siguen el nuevo nombre
+They're added to the Audioscape {}.	Se añaden a la Audioscape {}.
+Type a title, an author or a tracker's name to search.	Escriba un título, un autor o el nombre de un tracker para buscar.
+Update the list	Actualizar la lista
+Used by no theme	No la usa ningún tema
+Used by {}	Usada por {}
+a title, an author or a tracker	un título, un autor o un tracker
+no tracks	ninguna pista
+unknown author	autor desconocido
+{n} tracks	{n} pistas
+{} came back empty.	{} llegó vacío.
+{} isn't a kind of module Limoniter plays.	{} no es un tipo de módulo que Limoniter reproduzca.
+{} modules	{} módulos
+{name} copy	{name} copia
+Actual size	Tamaño real
+Which part of the picture the page shows, from top to bottom	Qué parte de la imagen muestra la página, de arriba abajo
+Which part of the picture the page shows, from left to right	Qué parte de la imagen muestra la página, de izquierda a derecha
+{name} (this theme)	{name} (este tema)
+Hear this track	Escuchar esta pista
+The file isn't there any more.	El archivo ya no está.
+Plays this Audioscape from its first track, as it's set here, even when Audioscapes are off	Reproduce este Audioscape desde su primera pista, tal como está ajustado aquí, incluso con los Audioscapes desactivados
+Open the picture	Abrir la imagen
+Opens the picture Limoniter keeps for this in a tab, as a file	Abre en una pestaña, como archivo, la imagen que Limoniter guarda para esto
+This picture comes with Limoniter and isn't a file.	Esta imagen viene con Limoniter y no es un archivo.
+The picture isn't in the themes folder any more.	La imagen ya no está en la carpeta de temas.
+Only files in the open folder	Solo archivos de la carpeta abierta
+Files from outside the folder open as a project (and every file, when no folder is open) are left for you to save	Los archivos fuera de la carpeta abierta como proyecto (y todos, cuando no hay ninguna carpeta abierta) se te dejan para guardar
+theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}
+autosave_folder_only	autosave_folder_only

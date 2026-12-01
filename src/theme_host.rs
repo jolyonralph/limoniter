@@ -289,6 +289,8 @@ pub(super) enum ThemePage {
     Documents,
     Window,
     Rules,
+    /// Every Audioscape: made, copied, named, deleted and given to themes.
+    Audioscapes,
 }
 
 /// The themes box.
@@ -307,6 +309,9 @@ pub(super) struct ThemeBox {
     /// What the Music section keeps, and the box for the ambient tracks when it's open.
     pub music: super::theme_music_host::MusicEditor,
     pub ambient: Option<super::ambient_host::AmbientBox>,
+    /// The Audioscapes page, and the box for finding modules online when it's open.
+    pub audioscape: super::audioscape_page_host::AudioscapePage,
+    pub modules: Option<super::module_archive_host::ModuleBox>,
     /// A name being typed over a theme's: the theme's name when typing began, and the text so far. It's only made
     /// the theme's name when the box is left or Enter pressed, so each key doesn't rename the theme.
     pub naming: Option<(String, String)>,
@@ -378,6 +383,7 @@ impl Limoniter {
         }
         let in_front = self.document_theme_of(self.active).name.clone();
         let skipped = self.theme_music.skipped();
+        let preview_now = self.theme_music.preview.as_ref().map(|p| (p.audioscape.clone(), p.track));
         // Files with a theme of their own, by their place in the project, and those outside any project, by their paths.
         let of_files = |colours: &crate::file_colours::Colours, in_project: bool| -> Vec<(bool, String, String)> { colours.files.iter().filter_map(|(key, look)| look.theme.clone().map(|t| (in_project, key.clone(), t))).collect() };
         let mut file_themes = self.project.as_ref().map(|p| of_files(&p.colours, true)).unwrap_or_default();
@@ -392,11 +398,13 @@ impl Limoniter {
         let mut changed = false;
         let mut new_from_picture = false;
         state.music.skipped = skipped;
+        state.music.previewing = preview_now;
         let themes = &mut self.themes;
         let most = (ctx.content_rect().height() - 80.0).max(300.0);
         crate::fit::Dialog::new(crate::i18n::tr("Themes")).collapsible(false).resizable(true).default_width(860.0).max_height(most).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut state.page, ThemePage::Documents, crate::i18n::tr("Document themes"));
+                ui.selectable_value(&mut state.page, ThemePage::Audioscapes, crate::i18n::tr("Audioscapes"));
                 ui.selectable_value(&mut state.page, ThemePage::Window, crate::i18n::tr("Window themes"));
                 ui.selectable_value(&mut state.page, ThemePage::Rules, crate::i18n::tr("Which documents get which theme"));
             });
@@ -405,6 +413,7 @@ impl Limoniter {
                 ThemePage::Documents => changed |= document_page(ui, themes, state, &in_front),
                 ThemePage::Window => changed |= window_page(ui, themes, state),
                 ThemePage::Rules => changed |= rules_page(ui, themes, &file_themes, &mut unassign),
+                ThemePage::Audioscapes => changed |= super::audioscape_page_host::audioscapes_page(ui, themes, state),
             });
             ui.separator();
             ui.horizontal(|ui| {
@@ -419,21 +428,63 @@ impl Limoniter {
                 }
             });
         });
+        // The Manage Audioscapes button of a theme's section opens the page at that Audioscape.
+        if let Some(name) = state.music.manage.take() {
+            state.audioscape.chosen = name;
+            state.audioscape.shown = true;
+            state.page = ThemePage::Audioscapes;
+        }
+        if state.page != ThemePage::Audioscapes {
+            state.audioscape.shown = false;
+        }
         // The ambient tracks box, over the Themes box.
         let mut open_tab = None;
+        let mut from_modules = false;
         let mut stop_preview = false;
+        let target = state.music.target.clone();
+        let has_target = themes.audioscapes.get(&target).is_some();
+        if state.music.want_modules {
+            state.music.want_modules = false;
+            state.modules = Some(super::module_archive_host::ModuleBox::new(target.clone(), crate::module_archive::folder(), std::env::var("LIMONITER_MODULES_INDEX").ok()));
+        }
+        if let Some(modules) = state.modules.as_mut() {
+            let outcome = super::module_archive_host::show(ctx, modules);
+            if let Some(path) = modules.open.take() {
+                open_tab = Some(path);
+                from_modules = true;
+            }
+            if has_target && !outcome.add.is_empty() {
+                changed |= themes.audioscapes.get_mut(&target).is_some_and(|m| m.add_all(&outcome.add) > 0);
+            }
+            if outcome.stop_preview {
+                modules.playing = None;
+                stop_preview = true;
+            }
+            if outcome.close && !modules.busy() {
+                state.modules = None;
+                stop_preview = true;
+            } else if outcome.close {
+                modules.stop();
+            }
+        }
         if state.music.want_ambient {
             state.music.want_ambient = false;
             let address = super::ambient_host::list_address_from(crate::ambient::LIST_URL, std::env::var("LIMONITER_SOUNDS_LIST").ok());
             state.ambient = Some(super::ambient_host::AmbientBox::new(address, crate::ambient::folder()));
         }
         if let Some(ambient) = state.ambient.as_mut() {
-            let has_theme = themes.documents.iter().any(|t| t.name == state.document);
+            let has_theme = has_target || themes.documents.iter().any(|t| t.name == state.document);
             let outcome = super::ambient_host::show(ctx, ambient, has_theme);
-            open_tab = ambient.open.take();
+            if let Some(path) = ambient.open.take() {
+                open_tab = Some(path);
+            }
             if has_theme && !outcome.add.is_empty() {
-                themes.audioscapes.add_files_for(&state.document, &outcome.add);
-                changed = true;
+                if has_target {
+                    changed |= themes.audioscapes.get_mut(&target).is_some_and(|m| m.add_all(&outcome.add) > 0);
+                } else {
+                    themes.audioscapes.add_files_for(&state.document, &outcome.add);
+                    changed = true;
+                }
             }
             if !outcome.add_by_style.is_empty() {
                 changed |= themes.audioscapes.add_by_style(&outcome.add_by_style) > 0;
@@ -453,32 +504,61 @@ impl Limoniter {
         if (changed && !crate::colour_edit::adjusting(ctx)) || crate::colour_edit::just_closed(ctx) {
             self.save_settings_if_changed();
         }
+        // What the Audioscape's list and the picture sections asked for: files opened in a tab, shown in the file
+        // manager, and the Audioscape heard.
+        let (mut open_files, mut show_file, mut hear, mut hush) = (Vec::new(), None, None, false);
+        if let Dialog::Themes(state) = &mut self.dialog {
+            open_files.extend(state.music.want_open.take());
+            open_files.extend(state.backdrop.open.take());
+            show_file = state.music.want_show.take();
+            hush = std::mem::take(&mut state.music.want_stop_preview);
+            hear = state.music.want_preview.take().map(|track| (state.music.current.clone(), track));
+        }
+        for path in open_files {
+            self.open_kept_file(&path);
+        }
+        if let Some(path) = show_file
+            && let Err(problem) = crate::platform::reveal(&path)
+        {
+            self.message(crate::platform::SHOW_IN_FILE_MANAGER, problem);
+        }
+        if hush {
+            self.stop_audioscape_preview();
+        }
+        if let Some((name, track)) = hear {
+            self.start_audioscape_preview(&name, track);
+        }
         // A preview plays here, over the boxes, rather than in a tab behind them.
         if stop_preview {
             self.stop_preview();
         }
         if let Some(path) = open_tab {
             let played = self.preview_sound(&path);
-            if let Dialog::Themes(state) = &mut self.dialog
-                && let Some(ambient) = state.ambient.as_mut()
-            {
-                match played {
-                    Ok(()) => ambient.playing = Some(path),
-                    Err(why) => {
-                        ambient.playing = None;
-                        state.problem = why;
-                    }
+            if let Dialog::Themes(state) = &mut self.dialog {
+                let ok = played.is_ok();
+                if let Err(why) = played {
+                    state.problem = why;
+                }
+                let (here, other) = (ok.then(|| path.clone()), None::<std::path::PathBuf>);
+                if let Some(ambient) = state.ambient.as_mut() {
+                    ambient.playing = if from_modules { other.clone() } else { here.clone() };
+                }
+                if let Some(modules) = state.modules.as_mut() {
+                    modules.playing = if from_modules { here } else { other };
                 }
             }
         }
         // A preview that's come to its end lets its button say Preview again.
         let previewing = self.previewing();
         if let Dialog::Themes(state) = &mut self.dialog
-            && let Some(ambient) = state.ambient.as_mut()
-            && ambient.playing.is_some()
             && !previewing
         {
-            ambient.playing = None;
+            if let Some(ambient) = state.ambient.as_mut() {
+                ambient.playing = None;
+            }
+            if let Some(modules) = state.modules.as_mut() {
+                modules.playing = None;
+            }
         }
         if let Some((in_project, key)) = unassign {
             if in_project {

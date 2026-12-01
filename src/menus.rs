@@ -822,6 +822,7 @@ pub(super) const EXPORT: &[Entry] = &[
 /// each holding only what a picture can use. (Brush, Mode, Colour and Effect join when their steps are built.)
 pub(super) const PAINT_FILE: &[Entry] = &[
     Keyed("New picture\u{2026}", Command::Paint(PaintAct::New), "Ctrl+N"),
+    Item("Convert to\u{2026}", Command::Paint(PaintAct::ConvertTo)),
     Keyed("Open\u{2026}", Command::Open, "Ctrl+O"),
     Entry::Live("Open recent", Live::RecentFiles),
     Line,
@@ -1844,6 +1845,49 @@ impl Limoniter {
             | Command::Disassemble
             | Command::SaveDecrunched
             | Command::RasterDesigner
+            // The Retro menu's tools and converters: each opens its own box, taking the file in front if it suits.
+            | Command::PixelEditor
+            | Command::TileMapEditor
+            | Command::RetroPictures
+            | Command::SoundEffects
+            | Command::Ripper
+            | Command::TableGenerator
+            | Command::AmigaHardware
+            | Command::AmigaBitplanes
+            | Command::BlitterMinterms
+            | Command::AmigaNdk
+            | Command::AmigaTools
+            | Command::Atari2600Graphics
+            | Command::CartView
+            | Command::AtariHardware
+            | Command::StPictures
+            | Command::AtariBlitter
+            | Command::AtariTimers
+            | Command::StTools
+            | Command::C64Hardware
+            | Command::C64Pictures
+            | Command::C64RasterLines
+            | Command::C64RasterIrqs
+            | Command::C64Tools
+            | Command::ScreenDesigner
+            | Command::NextPainter
+            // The early computers' first programs, each a new file.
+            | Command::NewUsual(_)
+            // Boxes that choose their own files, or set things up, so want nothing open.
+            | Command::CompareFiles
+            | Command::CompareFolders
+            | Command::CompareSessions
+            | Command::ApplyPatch
+            | Command::Merge
+            | Command::ChooseAssembler
+            | Command::Compilers
+            | Command::SourceControl
+            | Command::GitWizard
+            | Command::GitUseTools
+            | Command::GitStopTools
+            | Command::NewTag
+            | Command::EditTags
+            | Command::CheckOpticos
             | Command::Toggle(_) => true,
             Command::Php(action) => self.php_can(action),
             Command::PyR(action) => self.python_can(action),

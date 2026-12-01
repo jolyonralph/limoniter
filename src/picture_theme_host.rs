@@ -128,6 +128,8 @@ pub(super) struct PictureBox {
     pub light: bool,
     /// Whether it's shown in the editor as the dark theme or the light one.
     pub preview_light: bool,
+    /// Whether a window theme is made too, named as the document theme and linked to it. Off unless asked for.
+    pub window: bool,
     pub backdrop: Option<Backdrop>,
     pub preview: Preview,
     thumb: Option<egui::TextureHandle>,
@@ -150,6 +152,7 @@ impl Default for PictureBox {
             dark: true,
             light: true,
             preview_light: false,
+            window: false,
             backdrop: None,
             preview: Preview::default(),
             thumb: None,
@@ -334,6 +337,7 @@ impl Limoniter {
                 ui.horizontal(|ui| {
                     ui.checkbox(&mut state.dark, crate::i18n::tr("Make a dark theme"));
                     ui.checkbox(&mut state.light, crate::i18n::tr("Make a light theme"));
+                    ui.checkbox(&mut state.window, crate::i18n::tr("Also make a window theme")).on_hover_text(crate::i18n::tr("A window theme in the same colours, linked to the document theme, so the window changes to it whenever that theme is in front"));
                     ui.label(RichText::new(crate::i18n::tr("Click a sample to see it in the editor behind this box.")).color(theme::text_faint()).small());
                 });
                 ui.columns(2, |columns| {
@@ -416,7 +420,13 @@ impl Limoniter {
             document.name.clone_from(&name);
             document.backdrop = backdrop.clone();
             first.get_or_insert(name.clone());
-            self.themes.windows.push(Rc::new(window));
+            // The window theme, when one is asked for, goes with this document theme; otherwise there's none.
+            if state.window {
+                document.window_theme = Some(name.clone());
+                self.themes.windows.push(Rc::new(window));
+            } else {
+                document.window_theme = None;
+            }
             self.themes.documents.push(Rc::new(document));
         }
         self.finish_picture_theme();
@@ -468,6 +478,7 @@ pub(super) fn backdrop_section(ui: &mut Ui, theme: &mut DocumentTheme, state: &m
                 if ui.button(crate::i18n::tr("Choose another picture\u{2026}")).clicked() {
                     other = pick_backdrop_picture(state, folder);
                 }
+                open_picture_button(ui, state, &b.file, folder);
                 if ui.button(crate::i18n::tr("Remove the backdrop")).clicked() {
                     remove = true;
                 }
@@ -491,6 +502,26 @@ pub(super) struct BackdropEditor {
     pub preview: Preview,
     pub source: Option<(String, Arc<Image>)>,
     pub problem: String,
+    /// A kept picture asked to be opened in a tab, left for the window to do.
+    pub open: Option<std::path::PathBuf>,
+}
+
+/// The "Open the picture" button for a kept picture (`file`, in the themes folder): it opens in a tab like any file.
+/// Greyed, with the reason, for a picture that comes with Limoniter or has gone from the folder.
+pub(super) fn open_picture_button(ui: &mut Ui, state: &mut BackdropEditor, file: &str, folder: Option<&std::path::Path>) {
+    let path = folder.filter(|_| !file.starts_with("builtin:")).map(|f| f.join(file));
+    let there = path.as_ref().is_some_and(|p| p.is_file());
+    let button = ui.add_enabled(there, egui::Button::new(crate::i18n::tr("Open the picture")));
+    let button = if there {
+        button.on_hover_text(crate::i18n::tr("Opens the picture Limoniter keeps for this in a tab, as a file"))
+    } else if file.starts_with("builtin:") {
+        button.on_disabled_hover_text(crate::i18n::tr("This picture comes with Limoniter and isn't a file."))
+    } else {
+        button.on_disabled_hover_text(crate::i18n::tr("The picture isn't in the themes folder any more."))
+    };
+    if button.clicked() {
+        state.open = path;
+    }
 }
 
 /// Asks for a picture and keeps it with the themes; its file name.

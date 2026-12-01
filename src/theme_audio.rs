@@ -114,6 +114,8 @@ struct ModuleSource {
 
 impl Source for ModuleSource {
     fn render(&mut self, out: &mut [f32]) {
+        // As chosen in the settings, read as each piece is mixed, so a change is heard at once.
+        self.player.set_enhancements(crate::tracker::enhance::chosen());
         self.player.render(out);
     }
 
@@ -585,6 +587,16 @@ impl Mixer {
 
     pub fn is_idle(&self) -> bool {
         self.lanes.is_empty()
+    }
+
+    /// Whether the music made for `name` is still sounding or about to: not run out, not on its way out.
+    pub fn is_playing(&self, name: &str) -> bool {
+        self.lanes.iter().any(|l| l.name == name && !l.quick && l.target > 0.0 && { let ring = lock(&l.ring); !(ring.finished && ring.frames.is_empty()) })
+    }
+
+    /// Lets go of where `name`'s music was left, so that it starts from its first track next time.
+    pub fn forget_place(&mut self, name: &str) {
+        self.places.remove(name);
     }
 
     /// Where every theme's music is: those not playing, and those that are, as far as they've been heard.

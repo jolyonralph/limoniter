@@ -348,3 +348,40 @@ fn the_focus_going_to_a_panel_saves_the_file_in_the_focus_mode() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn each_change_starts_the_wait_again_so_it_saves_once_the_typing_stops() {
+    let dir = folder("debounce");
+    let path = dir.join("notes.txt");
+    std::fs::write(&path, "text").unwrap();
+    let (mut app, ctx) = app_with("autosave=true\nautosave_seconds=60\n");
+    assert!(app.open_path(&path));
+    draw(&mut app, &ctx, Vec::new());
+    app.doc().text.type_text("new ");
+    draw(&mut app, &ctx, Vec::new());
+    // Nearly time, and then another change: the wait starts again, as VS Code's does.
+    app.doc().unsaved_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(59));
+    app.doc().text.type_text("more ");
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "text", "not saved while the typing goes on");
+    assert!(app.docs[app.active].unsaved_since.is_some_and(|since| since.elapsed() < std::time::Duration::from_secs(5)), "the wait started again");
+    long_ago(&mut app);
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new more text", "and saved once it stopped");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn only_the_open_folders_files_when_asked_and_a_second_by_default() {
+    assert_eq!(crate::settings::Prefs::default().autosave_seconds, 1, "VS Code's autosave delay is a second");
+    let dir = folder("folder-only");
+    let path = dir.join("notes.txt");
+    std::fs::write(&path, "text").unwrap();
+    let (mut app, ctx) = app_with("autosave=true\nautosave_folder_only=true\n");
+    assert!(app.prefs.autosave_folder_only, "read from the settings");
+    edited(&mut app, &ctx, &path);
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "text", "with no folder open, nothing is saved by itself");
+    assert_eq!(app.docs[app.active].autosave_skipped, Some("it's outside the open folder"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
