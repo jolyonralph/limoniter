@@ -101,7 +101,8 @@ impl Limoniter {
             let Some(path) = doc.path.clone() else {
                 continue;
             };
-            if doc.placeholder || doc.is_modified() || doc.is_busy() || doc.hex_mode || doc.narrow.is_some() {
+            // Kept tags hold the text of their lines, which an encrypted file mustn't leave on the disk.
+            if doc.placeholder || doc.is_modified() || doc.is_busy() || doc.hex_mode || doc.narrow.is_some() || doc.password.is_some() {
                 continue;
             }
             let now = doc.text.tags();

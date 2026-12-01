@@ -7,7 +7,7 @@ use crate::retro_converter::{Asked, Converter};
 const TITLE: &str = "Picture converter: Spectrum, Next, CPC, MSX and BBC";
 
 /// What the open dialogs offer as pictures.
-pub(super) const PICTURES: &[&str] = &["png", "jpg", "jpeg", "bmp", "iff", "ilbm", "lbm", "pcx", "gif", "koa", "kla", "art", "ocp", "fli", "afl", "neo", "pi1", "pc1", "scr", "sl2", "nxi", "hgr"];
+pub(super) const PICTURES: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "iff", "ilbm", "lbm", "pcx", "gif", "koa", "kla", "art", "ocp", "fli", "afl", "neo", "pi1", "pc1", "scr", "sl2", "nxi", "hgr"];
 
 impl Limoniter {
     /// Opens the converter, with the picture in front brought in if it is one.

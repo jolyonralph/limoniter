@@ -52,3 +52,69 @@ pub fn file_tab(ui: &mut Ui, title: &str, file_name: &str, modified: bool, selec
     let _ = Align2::CENTER_CENTER;
     (response.clicked() && !closing, closing, response)
 }
+
+/// What the scrolling row of tabs knew at its last drawing: how far it's scrolled, how wide the part in view is, and
+/// how wide all the tabs are together. The buttons at its end and the tests read it.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct RowState {
+    pub offset: f32,
+    pub visible: f32,
+    pub content: f32,
+}
+
+impl RowState {
+    /// The furthest the row can scroll.
+    pub fn most(self) -> f32 {
+        (self.content - self.visible).max(0.0)
+    }
+
+    pub fn at_start(self) -> bool {
+        self.offset <= 0.5
+    }
+
+    pub fn at_end(self) -> bool {
+        self.offset >= self.most() - 0.5
+    }
+}
+
+pub fn row_id() -> egui::Id {
+    egui::Id::NULL.with("scrolling-tab-row")
+}
+
+/// The room the buttons at the row's end take, with the gap before them.
+pub const ROW_BUTTONS_WIDTH: f32 = 3.0 * 24.0 + 6.0;
+
+/// A small button for the end of the scrolling row: a chevron pointing left, right or down. It's drawn dimmed, and
+/// does nothing, when `enabled` is false.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Chevron {
+    Left,
+    Right,
+    Down,
+}
+
+pub fn chevron_button(ui: &mut Ui, which: Chevron, enabled: bool, name: &str, tip: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(22.0, 30.0), if enabled { Sense::click() } else { Sense::hover() });
+    let box_rect = egui::Rect::from_center_size(rect.center(), vec2(22.0, 22.0));
+    if enabled && response.hovered() {
+        ui.painter().rect_filled(box_rect, 5.0, theme::hover());
+    }
+    let colour = if !enabled {
+        theme::text_faint().gamma_multiply(0.5)
+    } else if response.hovered() {
+        theme::text()
+    } else {
+        theme::text_dim()
+    };
+    let c = rect.center();
+    let points = match which {
+        Chevron::Left => [vec2(2.0, -4.5), vec2(-2.0, 0.0), vec2(2.0, 4.5)],
+        Chevron::Right => [vec2(-2.0, -4.5), vec2(2.0, 0.0), vec2(-2.0, 4.5)],
+        Chevron::Down => [vec2(-4.5, -2.0), vec2(0.0, 2.0), vec2(4.5, -2.0)],
+    };
+    let stroke = Stroke::new(1.6, colour);
+    ui.painter().line_segment([c + points[0], c + points[1]], stroke);
+    ui.painter().line_segment([c + points[1], c + points[2]], stroke);
+    crate::access::button(&response, name);
+    response.on_hover_text(tip)
+}

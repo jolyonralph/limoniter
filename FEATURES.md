@@ -99,6 +99,12 @@ Codex
 - Column mode (**Alt+C**), or **Alt**+drag for a block selection; typing then works on every selected line.
 - Columns: insert or fill, cut, delete, justify left/centre/right, number them, and add up the numbers.
 - Lines: move up and down, join, sort A to Z or Z to A, indent, outdent, trim leading or trailing spaces.
+- **Sort lines and tidy lines** (Edit, Lines): sort by the whole line, a column range or a delimited field (tab, comma, semicolon, space, bar or your own) with up to two further keys, as text or numbers, by length, in either direction, keeping only the first of duplicates if asked. Remove duplicate lines (all, or only those next to each other), Delete blank lines, Reverse lines and Shuffle lines. Each works on the selected lines or the whole file and is one undo step.
+- **Every copy of the word at the cursor** (View, and Settings): with nothing selected, once the cursor has rested in a word for a moment, every other copy of that whole word in view is marked, and the document map gets a small mark at each line that has one.
+- **Word completion from the file** (Ctrl+Space in any file, or as you type if switched on in Settings): the words of this file and the other open files, nearest first, when no language server has anything to offer.
+- **Tag lists** (View, Panels): a panel of lists of things to insert with a double-click or Enter, such as HTML tags and entities, special characters, Markdown marks, and the keywords of the file's language. A `|` in an item wraps the selection. A list is a plain text file, so people can add their own, kept in the settings folder or with a project.
+- **Encrypt with a password** (File, This file, Encrypt with a password, and Remove the password): AES-256-GCM with a key from Argon2id, in a small header Limoniter recognises when the file opens. It asks for the password then; the password is never kept, and hot exit, recovery copies and undo history files are not written for an encrypted tab. The status bar shows a lock.
+- **Regular expression syntaxes**: Find, Replace and Find in files take Perl-style patterns as before, or **UltraEdit's** (`%`, `^p`, `[~...]`) or **Unix's** (`\(` groups), each turned into the one engine, with the replacement's `^1` or `\1` and `&` too. A mistake says where it is.
 - Change case: UPPER CASE, lower case, Sentence case, Title Case.
 - Text objects: select, replace or delete inside or around quotes, brackets, tags, a word, a line or a paragraph.
 - Select every copy of the selection, or to the matching bracket.
@@ -256,7 +262,7 @@ Shown beside the text or filling the window (**View, Preview**). Nothing in a pr
 
 Shown at the machine's own pixel shape, with details from the file, and saved as PNG pixel for pixel.
 
-- PNG and JPEG pictures open as pictures, beside their bytes, as the older machines' formats do.
+- PNG, JPEG and WebP pictures open as pictures, beside their bytes, as the older machines' formats do. WebP (lossy or lossless, with its transparency) is read wherever a picture is taken in: themes' backdrop pictures, the panels' pictures, the picture converters and Limonite Paint.
 
 - Amiga IFF ILBM and PBM, including HAM, HAM8, Extra Half-Brite and deep pictures; colour cycling (Deluxe Paint and Graphicraft) can be played.
 - Atari ST Degas, Degas Elite (packed or not) and NEOchrome, with playable colour cycling; and Spectrum 512 (`.spu`, packed `.spc` and smooshed `.sps`, STE Spectrum 4096 too), its 48 colours a line placed as the display routine changes them.
@@ -270,6 +276,17 @@ Shown at the machine's own pixel shape, with details from the file, and saved as
 - ZSoft PCX (monochrome, EGA, 256-colour and 24-bit) and GEM bit images (`.img`, with XIMG palettes).
 - Apple II hi-res screens, in the colours an NTSC monitor gave them.
 - Atari 8-bit screens: Graphics 8 (`.gr8`), Graphics 15 and MicroPainter (`.mic`, and MicroPainter `.pic` and `.kmp`, with the colours saved with them), Graphics 9 (`.gr9`) and Graphics 7 (`.gr7`), Koala MicroIllustrator's packed `.pic` pictures (Graphics 15 and 9, with their saved colours) and HIP pictures (`.hip`, a Graphics 9 and a Graphics 10 screen mixed, as the eye mixes them on screen), in the Atari's NTSC colours.
+
+### Limonite Paint
+
+- **Limonite Paint** (Tools, Limonite Paint, or File, New as, Picture): a pixel editor in the style of Deluxe Paint, with layers. Its New picture box has presets for each machine, keeping to its screen limits: Amiga OCS/ECS and AGA (with a **Depth** choice in bitplanes), PC CGA, EGA and VGA, Arcade, C64, Spectrum, the Next, and a Modern machine for icons. Each preset shows its size, colours and pixel shape, and says how the mode builds its picture (planar, chunky, or cells with attributes).
+- **Layers** with opacity, eight blend modes, hide, lock and merge, saved in OpenRaster (`.ora`) files, and a History panel.
+- **Tools**: brushes picked up from the picture (stretched, turned, flipped and kept), continuous and dotted freehand, lines, curves, rectangles, circles, ellipses and polygons (cycling outline, filled, and both), fill, airbrush, text with a font box, and symmetry. A grid with snap, square or **isometric**, and a magnifier. Deluxe Paint's single-key shortcuts.
+- **Palette editing**, with a colour picker held to the machine's levels and colour list, and **each bitplane edited as its own layer**: draw on one plane, view one alone, clear, invert, copy and swap planes.
+- **Load a picture into the open picture** (open a picture while Paint is in front): fit it (inside with a border, filled, stretched or actual size), dither it, and give it the picture's palette or a best one, with a live preview. **Picture, Reduce colours** and Increase colours change the palette's size, by colours or bitplanes. Previews have a magnifying glass.
+- **Files**: IFF ILBM and PBM (keeping palette indexes, colour ranges, display mode, brush handles, masks and unknown chunks), PNG, JPEG, BMP, WebP, ICO and OpenRaster, and a raw export for programmers: interleaved, consecutive or chunky planes, padding, mask plane, palette as `$0RGB`, AGA or RGB bytes, as binary or assembler source.
+- **Icons and favicons** (File, Export, Icon set): a favicon set in one go (a multi-size `.ico`, the PNGs, `apple-touch-icon.png`, `site.webmanifest` and the HTML `<link>` lines to copy), a Windows `.ico` and a macOS `.icns`. A layer named for a size ("32") is used as that size.
+- **More dithers** in every picture converter and in Paint: blue noise, void-and-cluster, Atkinson, Stucki, Jarvis–Judice–Ninke, Sierra and Ostromoukhov, besides ordered and Floyd–Steinberg, each with a hover note.
 
 ## Disk, tape and archive browser
 
@@ -394,6 +411,7 @@ The images below can have files added (**Add files…**, or drop them on the tab
 - **Rules for comparing files** (Settings › Files, or **Rules…** in a comparison for its own) say how files are compared by name: as text leaving out spaces, case, line endings or lines matching a pattern such as a timestamp; byte by byte; as pictures (the same pixels are the same); by size and time only; or always left out. The usual rules leave out `*.o`, `*.obj`, `target/`, `.git/` and the like. They apply when folders are compared and when a pair is opened.
 - **Save a report** saves the comparison as an HTML page or plain text, the counts only (for the whole and each folder at the top), or a CSV file for a spreadsheet; **Save as a patch** saves every difference in the text files as one unified diff.
 - **Apply a patch** (Tools, or in a folder comparison for either side) checks a unified diff against a folder or one file, showing for each change whether it fits, fits a few lines away, or can't be found. A file any of whose changes can't be found is left as it is; each file written is backed up first, and line endings are kept.
+- **Folder comparisons keep up and can pick the AI's changes**: **Ignore changes older than** a week, month or year dims them and leaves them out of copies, syncs and counts; **Update as files change** (on by default) re-reads only the paths that changed; **AI changes** chooses every file an agent changed since the last copy, by session if several worked, or as they come in.
 - In the Project panel, a file's menu has **Compare with…** and a folder's has **Compare folders…**; both have **Compare with the last commit**. Saved comparisons are listed under **Comparisons**.
 
 ## Panels
@@ -416,6 +434,8 @@ Switched on under **View, Panels**:
 
 - **Panels that hide themselves** (View): the side panels come out when the pointer reaches the window's edge and go again when it leaves them; a thin strip at the edge shows where they are.
 - **The status bar's items** (a right-click on it): where the cursor is, the language, encoding, line endings, display profile, size and the lock, each shown or hidden and put in the order wished.
+- **Tabs on one row that scrolls** (View, or Settings, Appearance): with many files open the tabs stay on one row, with buttons to scroll left and right and a list of every open file; the wheel scrolls the row and the tab in front is kept in view. Turn it off to wrap onto rows.
+- **Terminals kept with a project**: right-click a terminal's tab, Keep with this project, with a name, a start command and its environment; they open again with the project. Closing a project asks what to do with its tabs.
 ## Tools
 
 - **Colour picker** (Tools, Ctrl+Alt+K, or More... on the swatch beside a colour): hue, saturation and value, with the colour in hex, rgb(), hsl(), oklch() and its nearest CSS name, each editable; written over the colour at the cursor in the form it already has, or in one chosen. In Amiga, Spectrum, Next, C64, CPC, Atari ST/STE, BBC, MSX, Atari 8-bit, 2600 and NES files it shows the nearest colour the machine can show and writes it as that machine's code wants (the Amiga's `$0RGB` for COLORxx and copper lists, AGA's high and low halves, INK and BRIGHT, CPC firmware and hardware numbers, and so on), with the machine's palette as a grid. A WCAG 2 contrast checker (AA and AAA, normal and large text), and an eyedropper that picks from anywhere on the screen.
@@ -782,3 +802,12 @@ Switched on under **View, Panels**:
 - 18 document themes, from Limoniter's own and Solarized, Nord, Gruvbox, Dracula and Monokai to Commodore 64, Atari 8-bit, ZX Spectrum, Amiga Workbench, teletext, DOS and green and amber screens, each with one of 29 sets of syntax colours. 8 window themes.
 - **View, Theme, Themes and rules** makes your own: copy a theme and change any colour, or make a whole theme from three colours; see it on a sample as you go. Themes can be saved to a file and opened, to share them.
 - Files opened from Explorer join the open window as tabs, or can each have a window of their own.
+- **Audioscapes**: music linked to a document theme. An Audioscape is a named list of MP3, Ogg, FLAC, WAV, AIFF and tracker module files, any document theme (built-in ones too) can use one, and several themes can share it. It plays while that theme is in front, fades between themes, and fades out for a theme with none; each remembers its place. Settings, Appearance has the on switch, volume, crossfade, quieter while other sound plays, and Pause when Limoniter isn't in front.
+- **The Audioscape player** in the status bar shows the track's cover art, title, artist and the time, with a bar to seek, previous, pause and next, repeat (none, all or one) and shuffle. The media keys work it, and a pause is remembered between runs.
+- **Ambient tracks** (in the Themes box): Limoniter's list of free tracks, downloaded with a SHA-256 check, heard first, and added to an Audioscape or made into one for each style. Their music is credited as "Made with Suno".
+- **Themes from a picture**: View, Theme, New theme from a picture finds its main colours and makes a dark and a light window theme and document theme, with text at 7 to 1 contrast and syntax colours kept apart in hue; swap which colour is the background or accent, or shuffle.
+- **A picture behind the text** (backdrop) for any document theme, with strength, brightness, contrast, saturation, blur, tint, Fill or Fit, fixed or scrolling, and **Keep the writing readable**. Five example themes from free pictures are built in, under From pictures. Backdrops survive an older Limoniter rewriting the settings.
+- **Built-in themes are locked**: right-click one for Edit, Use for documents and Make a copy to change.
+- **A window theme to go with a document theme**: the window fades over a third of a second as tabs change (Settings, Appearance turns it off).
+- **A project's own look** (Project settings, Look): a document theme for the project and pictures behind the Project and Functions panels. A file can have a theme of its own from its tab's menu.
+- **One colour box** for every colour in Limoniter: saturation square, hue and alpha sliders, hex typed in any form, 0–255, 0–1 or 00–FF, Copy as `#hex`, `rgb()`, `0x`, `$0RGB` or Rust, and the last colours chosen.

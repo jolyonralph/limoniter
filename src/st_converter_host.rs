@@ -90,7 +90,7 @@ impl Limoniter {
         };
         match asked {
             Asked::OpenPicture => {
-                if let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Open a picture to convert")).add_filter(crate::i18n::tr("Pictures"), &["png", "jpg", "jpeg", "iff", "ilbm", "lbm", "pcx", "neo", "pi1", "pi2", "pi3", "pc1", "pc2", "pc3", "spu", "spc"]).add_filter(crate::i18n::tr("Any file"), &["*"]).pick_file() {
+                if let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Open a picture to convert")).add_filter(crate::i18n::tr("Pictures"), &["png", "jpg", "jpeg", "webp", "iff", "ilbm", "lbm", "pcx", "neo", "pi1", "pi2", "pi3", "pc1", "pc2", "pc3", "spu", "spc"]).add_filter(crate::i18n::tr("Any file"), &["*"]).pick_file() {
                     let image = crate::quantise::read_picture(&file_name(&path), &read(&path)?).map_err(|e| crate::i18n::tf!("Couldn't open {}.\n\n{e}", path.display()))?;
                     c.set_picture(&file_name(&path), image);
                 }

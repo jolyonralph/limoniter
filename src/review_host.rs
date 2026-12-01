@@ -36,7 +36,7 @@ impl Limoniter {
         right.load_bytes(proposed.as_bytes().to_vec(), &path, Some(crate::codec::TextFormat::default()), None);
         let (review, decisions) = Review::new(label);
         let names = [path.display().to_string(), crate::i18n::tf!("{} (proposed)", path.display())];
-        let mut files = FileCompare { sources: [Source2::Own(Box::new(left)), Source2::Own(Box::new(right))], names, diff: DiffView::new(), review: Some(review) };
+        let mut files = FileCompare { sources: [Source2::Own(Box::new(left)), Source2::Own(Box::new(right))], names, diff: DiffView::new(), review: Some(review), disk: DiskWatch::default() };
         if let Some(pair) = two_docs(&mut self.docs, &mut files.sources) {
             files.diff.refresh([&*pair[0], &*pair[1]]);
             if files.diff.difference_count() > 0 {

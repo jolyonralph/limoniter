@@ -34,6 +34,8 @@ fn limit(x: f32) -> f32 {
 
 /// How long a song can run, in seconds, before it's taken to go on forever.
 const LONGEST_SONG: f64 = 60.0 * 60.0;
+/// The most ticks a search for a place in the song goes through before giving up.
+const MOST_SEEK_TICKS: u32 = 2_000_000;
 /// How many notes left behind can sound at once before the quietest are let go.
 const MOST_VOICES: usize = 96;
 /// Samples over which a change of volume is spread, so it doesn't click.
@@ -212,6 +214,26 @@ impl Player {
     /// Plays on without mixing until `seconds` in, as when the slider is moved. Returns false if the song ends first.
     pub fn seek(&mut self, seconds: f64) -> bool {
         while self.time < seconds && !self.ended {
+            self.process_tick();
+            self.time += 2.5 / f64::from(self.tempo);
+        }
+        for voice in &mut self.voices {
+            voice.ramp = 0;
+            voice.left = voice.target_left;
+            voice.right = voice.target_right;
+        }
+        !self.ended
+    }
+
+    /// Plays on without mixing until the song is at a place in its order and a row, as when theme music carries on
+    /// where it was left. Returns false if the song ends first or has no such place; it's then at its end.
+    pub fn seek_place(&mut self, position: usize, row: usize) -> bool {
+        let mut ticks = 0u32;
+        while (self.position, self.row) != (position, row) && !self.ended {
+            if ticks >= MOST_SEEK_TICKS {
+                return false;
+            }
+            ticks += 1;
             self.process_tick();
             self.time += 2.5 / f64::from(self.tempo);
         }

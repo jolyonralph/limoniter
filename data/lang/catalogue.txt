@@ -119,6 +119,10 @@
 "{}" isn't an address in hex, such as $0810.
 "{}" wasn't understood
 # Files Git leaves out. Lines can be added here at any time.
+# Lines that start with # are notes, and are not shown.
+# One item to a line: what to put in, or a label, a tab and then what to put in.
+# Put a | where the selected text (or the cursor) should go, as in <b>|</b>.
+# Write \\n for a new line, \\t for a tab, \\| for a real bar and \\\\ for a backslash.
 # limoniter-end
 #pragma {what} is SAS/C's own, and is left out here.
 #pragma {what} is SAS/C's way of calling a library: include the library's <proto/...> header instead, which {} understands.
@@ -132,6 +136,7 @@
 #{} is {v}, which doesn't fit in a byte
 $$ is the page being assembled into, which needs a DEVICE
 $0RGB
+$0RGB words (4 bits a level)
 $1000: start song A
 $1003: once a frame
 $40: to write video memory
@@ -203,6 +208,7 @@ ${} is too large a number
 ({} chars)
 * can't be mixed with aggregates: name the columns
 * can't be used when grouping: name the columns
+* needs something before it to repeat
 ******** Source:
 *.exe; *.dll; *.so; *.dylib; *.bin; *.rom; *.zip; *.7z; *.gz; *.tap; *.tzx; *.d64; *.adf; *.prg
 *.log; build/; docs/*.txt
@@ -211,6 +217,7 @@ ${} is too large a number
 *.rs; *.toml
 *.txt
 *.txt; *.log
++ needs something before it to repeat
 +3DOS
 +8 play. Its code is position independent, so it runs where it's included, at an even address.
 +{added} −{removed} lines · {}
@@ -283,12 +290,16 @@ ${} is too large a number
 // {}, disassembled by Limoniter as {}, for reading.\n
 /Usb0/games
 /dot, or /games/mine
+0 (clear)
 0 for no jump
 0 once it's the 68000's
+0-{most}: the machine keeps {bits} bits a channel
+00-FF
 0: Graphics I
 0: mode 4, the Master System's own
 0: no horizontal interrupt
 0: the tune sets up its own interrupt
+1 (set)
 1 bit a pixel
 1 bit a pixel, in rows
 1 byte differs
@@ -311,6 +322,7 @@ ${} is too large a number
 1 second
 1 syllable
 1 word ({pixels} pixels)
+1 year
 10 FOR I=1 TO 10\n20 PRINT "HELLO FROM LIMONITER ";I\n30 NEXT I
 10 PRINT "HELLO FROM LIMONITER"
 10 PRINT "Hello from Limoniter"
@@ -325,6 +337,7 @@ ${} is too large a number
 1571, 2 sides of 35 tracks, 17 to 21 × 256-byte sectors
 15: each write moves on 2 bytes
 16 bits
+16 bits (a word)
 16 colours (or an ST mode)
 16 copies, pre-shifted
 16 pixels (any chipset)
@@ -348,6 +361,7 @@ ${} is too large a number
 2 bits a pixel, Game Boy (planes row by row)
 2 bits a pixel, NES (one plane, then the other)
 2 bits a pixel, chunky
+2 colours (1 bitplane)
 2 for a two-line kernel
 2 in each 8×1, from the C64's 16
 2 in each 8×8 cell, from the C64's 16
@@ -371,6 +385,7 @@ ${} is too large a number
 3 more for each byte moved; W says how many
 3, which isn't a resolution
 30 days
+32 bits (AGA fetch)
 32 pixels (AGA FMODE 1 or 2)
 32 pixels (AGA, FMODE $4)
 32-bit
@@ -394,6 +409,7 @@ ${} is too large a number
 4 bits a pixel, Master System and Game Gear (planes row by row)
 4 bits a pixel, chunky (Mega Drive, MSX2, Next tiles)
 4 in each 4×8 cell, from the C64's 16
+4 weeks
 40 columns
 40 columns, no scroll
 40 tracks, one side (180K)
@@ -417,7 +433,9 @@ ${} is too large a number
 5: the sprites' table at $F000
 6 after a FIRQ; 15 after the others, which stack every register
 6 after a FIRQ; 17 after the others, which stack every register
+6 months
 60 Hz
+64 bits (AGA fetch)
 64 bytes each
 64 colours, extra half-brite
 64 pixels (AGA FMODE 3)
@@ -441,6 +459,7 @@ ${} is too large a number
 6809: fcb, fdb
 6: the sprites' patterns at $3800
 6: the sprites' tiles from $0000
+7 days
 7800 mode, locked, the BIOS switched out
 7800, which checks no signature.
 7: a dark blue backdrop
@@ -451,6 +470,7 @@ ${} is too large a number
 8 bytes a word of four planes
 8 bytes for each 16 pixels
 8 times round: 39
+8 weeks
 80 tracks, 2 sides, {per_track} × 512-byte sectors
 80 tracks, one side (360K)
 80 tracks, two sides (720K)
@@ -458,6 +478,7 @@ ${} is too large a number
 8×8 cells, some BRIGHT
 8×8 characters (UDGs, fonts)
 8×8 characters (fonts, UDGs)
+90 degrees
 : HELLO\n  ." HELLO FROM LIMONITER" CR ;\nHELLO
 : colour {colour}, low bits of red {r}, green {g}, blue {b}
 : colour {colour}, red {r}, green {g}, blue {b}
@@ -576,6 +597,8 @@ A Game Boy cartridge holds at most 8M, and this reaches ${high:X}.
 A Game Boy cartridge starts at address 0.
 A Game Boy cartridge, “{}” ({kind}, {size}K){more}
 A Game Boy program, in RGBDS's syntax. F9 makes the cartridge (its header, logo and
+A JPEG can't be see-through: the see-through parts will take the background colour.
+A JPEG is smaller the lower its quality, but loses fine detail.
 A JPEG, PNG or any picture Limoniter reads, made into a Spectrum screen in the picture converter
 A JPEG, PNG or any picture, made into this mode in the picture converter
 A JPEG, PNG or any picture, made into this playfield's rows
@@ -627,6 +650,7 @@ A ZIP's address, or a Git repository's (GitHub, GitLab, Codeberg or any other):
 A ZX80 program (.o)
 A ZX81 program (.p)
 A backup or restore is still running.
+A binary file
 A blank character at the end
 A blank disk instead
 A blank image, formatted as its machine would format it, to add files to.
@@ -640,8 +664,13 @@ A box of character 1 in the name table (at $1800, 32 a row): 8 rows of 16.
 A box of tile 1 in the name table (at $3800, 32 tiles a row, two bytes each): 8 rows of 16.
 A box of tile 1 on plane A (at $C000, 64 tiles a row): 8 rows of 20, in the middle of the screen.
 A box of tile 1: 6 rows of 12, inside the Game Gear's screen.
+A built-in brush; right-click, then drag on the page to set its size (- and = change it)
 A byte a pixel (Next)
 A byte for each line of the picture, the last line first, as Y counts down; a page each, so that reading
+A byte holds the bits of four pixels shuffled together, and the screen mode says how many pixels a byte holds. A pixel's number picks a logical colour, set to one of the BBC's 8.
+A byte holds the bits of four pixels shuffled together, and the screen mode says how many pixels a byte holds. A pixel's number picks a pen, and each pen is set to one of 27 colours.
+A byte holds the bits of two pixels shuffled together, and the screen mode says how many pixels a byte holds. A pixel's number picks a logical colour, set to one of the BBC's 8.
+A byte holds the bits of two pixels shuffled together, and the screen mode says how many pixels a byte holds. A pixel's number picks a pen, and each pen is set to one of 27 colours.
 A byte…
 A call's parameters, as a language server gives them, shown under the line being typed rather than over it
 A cartridge is made from an 8K or 16K binary, or from a program that loads at $8000 (with the CBM80 signature at its start).
@@ -651,7 +680,10 @@ A change to look over: {}
 A chequerboard of 16 by 16 squares: rows of $FFFF0000, turned over every 16 rows.
 A chunk of type &{id:04X}, which isn't played, was left out.
 A code file from a tape, loading at ${at:04X}
+A colour chosen lately
 A colour name
+A colour of the theme
+A colour of the {name}
 A command is still running. Stop it first, in the Output panel.
 A command is written as “command: Its title = function”, not “{value}”.
 A command, run as in {}, in this file's folder:
@@ -671,8 +703,10 @@ A directory's chain of blocks is broken, so the disk can't be changed safely.
 A directory's length doesn't make sense, so the disk is damaged.
 A disk image or archive to compare
 A disk image was made
+A document theme can have an Audioscape, music of its own (under Themes, Document themes, Audioscape). It plays while the theme is in front, carries on from where it was when you come back, and fades into the next theme's. Off until you choose it, so nothing makes a sound by itself
 A faint line down each level of indentation
 A few letters of the file's name; @ for this file's functions and labels, # for the folder's
+A field
 A field's name
 A field's type, or a word such as if or let
 A field's type, or a word such as struct or if
@@ -734,6 +768,7 @@ A is 0: the picture on, and this line black
 A is the mode: 0, 1 or 2
 A job can be loaded anywhere, so the code only uses addresses relative to the PC (lea name(pc),a1).
 A k-factor is -64 to 63, and {v} isn't
+A kept terminal opens again with the project, with this name, shell and folder. What is on its screen isn't kept.
 A kernel is being installed in the terminal. It's picked up here as soon as it's ready.
 A key to play it with
 A label is letters, digits and _, and doesn't start with a digit.
@@ -741,6 +776,7 @@ A language server for {languages}, run with Node.js
 A language server for {languages}, which it carries
 A language server for {languages}: {}
 A language server knows the language: it marks mistakes as you type, finishes words, says what things are, goes to where they're defined, renames them everywhere, and lays out and fixes code.
+A layer in this picture has no file.
 A limerick has {wanted} lines, and this has {found}.
 A line (ends with CR or LF)
 A line at byte {at} is cut short, so the listing stops there.
@@ -750,6 +786,7 @@ A line says it's empty, so the rest can't be read.
 A line starting at byte {} doesn't end, so the listing stops there.
 A line to run from is a number from 0 to 9999.
 A listing for
+A macOS icon holds pictures of 16, 32, 64, 128, 256, 512 and 1024 pixels.
 A machine-code block can't be 64K or more.
 A mask plane, not used here
 A merge is partway through. Settle each conflict below, press + beside it, then Commit.
@@ -761,6 +798,8 @@ A name for the panels open now, such as Writing or Debugging:
 A new disk
 A new effect, from the shape
 A new file: a whole Amiga program showing the list, to run with F9
+A new layer
+A new palette changes the colours of the whole picture, every layer, because the picture is made of palette colours.
 A new part at each line containing
 A new part every so many lines
 A new task
@@ -786,6 +825,10 @@ A partition's table of runs isn't one a disk image has, so the image is damaged.
 A patch can only be applied to a folder on this computer, and {} isn't one.
 A patch to apply
 A pattern, such as (\\w+)@(\\w+)\\.com
+A picture of any size, with a palette of its own.
+A picture quietly behind the panel at the side, held back where it would make the panel's text hard to read. They show only while this project is open.
+A picture taller than the editor shows its top at the top of the file and its bottom at the end
+A picture to paint in Limonite Paint
 A problem here
 A program file starts with where it loads, and this one is too short to have one.
 A program that decrunches itself as it starts
@@ -802,10 +845,12 @@ A quote here is never closed.
 A read runs past the end of its fork, so the disk is damaged.
 A read-only copy, to look at or copy from
 A rebase: your commits are made again on top of the ones from online, so there's no merge. If they clash, it stops for you to settle
+A rectangle
 A regular expression, such as one for a line with a date or time in it. Leave empty for none
 A relative (REL) file's side sectors aren't followed here, so it isn't scratched.
 A relocation comes before its hunk.
 A remote file is written sftp://user@host/path, or ftp://user@host/path.
+A replacement can't hold a line break, because Replace works a line at a time.
 A repository is cloned with Git; without Git, one on GitHub, GitLab or Codeberg is downloaded as a ZIP instead.
 A request is still being sent. Wait for its answer first.
 A resource fork is named after its file: rename the file, and its resource fork goes with it.
@@ -830,6 +875,7 @@ A smaller file
 A snippet
 A spare word a row, for shifting
 A split is already being written.
+A sprite is 16×16 pixels, a byte each, and one palette number is clear so the screen shows through.
 A sprite pointer:
 A stable interrupt's first half comes {} lines before line {}, which is too near line 0 or 256 for it; pick another line.
 A starting point for an Amiga demo, for any Amiga from the A500 on (OCS, ECS or AGA, Kickstart 1.3 or later).
@@ -851,6 +897,7 @@ A template can't have '{c}' here.
 A template needs a name: a line such as name "IFF picture" at the top.
 A terminal couldn't be made: {e}
 A terminal in the window, in the file's folder.
+A terminal opened while a project is open is recorded in the project (in .limoniter/project.json for a folder, so Git has it) and opens again with it. A terminal's right-click menu can still stop keeping it
 A third picture: the left one in grey, with every pixel that differs in magenta
 A tile map (.ltm) or a CharPad project (.ctm, versions 5 to 9)
 A tile that's another turned or mirrored is kept once, the place's attribute saying how it's shown
@@ -878,6 +925,7 @@ A1200 (AGA, 68020, 2 MB, Kickstart 3.1)
 A500 (OCS, 1 MB, Kickstart 1.3)
 A500+ (ECS, 1 MB chip, Kickstart 2.04)
 A501 (512 KB more)
+AARRGGBB
 AB + aC
 ABS
 ABS(x): x without its sign.
@@ -894,6 +942,7 @@ AES call (trap #2 with d0 = 200, $C8): d1 holds the address of the AES parameter
 AFLI (hires, colours each line)
 AFLI editor
 AGA
+AGA 24-bit (two words a colour)
 AGA 24-bit colour
 AGA extras
 AGA high nibbles $0RGB
@@ -901,6 +950,7 @@ AGA low nibbles $0rgb
 AGA: plain fetches (older chips ignore it)
 AGA: plain fetches, as OCS and ECS have (they ignore these two)
 AI agents
+AI changes ({any_agent}) ▾
 AMOS
 AMOS programs can be saved (Format, Tokenised BASIC, Save as an AMOS program) and loaded in AMOS, but Limoniter can't run them in an emulator yet.
 AND
@@ -956,11 +1006,13 @@ Acorn tape (UEF {}) · {} file(s)
 Across
 Across ($D01D)
 Across the top of each page
+Actual size, in the middle
 Add
 Add 20 to Cl  not yet: back to line 6 (CI + -3)
 Add a bar
 Add a cell above
 Add a cell below
+Add a clear layer above this one
 Add a colour
 Add a connection…
 Add a database connection
@@ -970,6 +1022,7 @@ Add a file…
 Add a folder to the project
 Add a folder…
 Add a frame
+Add a further key
 Add a layer
 Add a line
 Add a line to interrupt at.
@@ -986,6 +1039,7 @@ Add files to the image
 Add files to the project
 Add files...
 Add files…
+Add one
 Add packages such as matplotlib to the kernel's own environment
 Add the file in front
 Add the program in front
@@ -995,6 +1049,7 @@ Add to .gitignore
 Add to dictionary
 Add to project
 Add to the last commit
+Add to this Audioscape
 Add up the numbers
 Add “{word}” to the project's words
 Add-ons
@@ -1010,7 +1065,9 @@ Addresses left: {count}
 Adds a copy of this one after it
 Adds a status line command to Claude Code's user settings file, .claude/settings.json in your home folder (or in the folder CLAUDE_CONFIG_DIR names; on Windows also in the home folder of each WSL distribution where Claude Code is). Claude Code passes it the session's model, context and plan limits, and Limoniter's Usage window then shows the five-hour and weekly limits for claude run in a terminal. A status line you already have keeps working, and turning this off puts the file back as it was
 Adds the emulators installed on this computer that aren't listed yet
+Adds the music files in it, sorted by name
 Adds this file's name to the .gitignore in its folder, which is made if there isn't one.
+Adjust
 Advanced Art Studio…
 After F9 builds a C64 program, pack a copy with:
 After F9 builds an Amiga program, crunch a copy with:
@@ -1023,6 +1080,10 @@ After {} seconds
 Afterwards take {} bytes off the stack{}
 Agent:
 Agon Light
+Airbrush
+Airbrush size and flow…
+Airbrush: sprays the brush; right-click for its size and flow
+Airbrush: this many sprays at each pixel
 Align left
 Align right
 Alignment:
@@ -1031,6 +1092,7 @@ All
 All 16K of video memory cleared.
 All eight sprites at an empty sprite.
 All files
+All of it
 All of video memory cleared, then the colours, and the vertical scroll.
 All the conflicts here are settled.
 All the disk has, such as c=0-79:h=0-1
@@ -1045,6 +1107,8 @@ Allowed
 Allowed for this session
 Along the file, each {block} bytes:
 Already active
+Also close its tab (a file in the project, a comparison, a terminal)
+Also close its {} tabs (files in the project, its comparisons, its terminals)
 Also in Settings, Appearance. When it's off, the window is left empty.
 Also in Settings, Files. The project that was open when Limoniter last closed opens again, with its files.
 Also in Settings, under Files
@@ -1064,6 +1128,7 @@ Always run {} programs there (F9)
 Always show
 Always shown
 Amber
+Ambient
 Amiga
 Amiga (AGA)
 Amiga (OCS and ECS, 4096 colours)
@@ -1173,6 +1238,8 @@ An entry's value must be a number.
 An enum or flags type is stored as a whole number, such as u8 or u16be, not {base_name}.
 An expectation failed here ({outcome}).
 An expression to work out, while paused
+An icon needs at least one picture.
+An icon's pictures can be at most 256 pixels across.
 An image or archive is only read here, so nothing is saved over it. Save a copy takes a file out of it.
 An image or archive is only read here. Save a copy, in the browser, takes a file out of it.
 An image or archive is only read here. Take a file out of it with Save a copy, open that, and send it.
@@ -1184,6 +1251,7 @@ And {more} more: type more of the name.
 And {others} from Kickstart or other programs.
 And {} more.
 Another Limoniter is using it.
+Another arrangement of the syntax colours
 Another file beside this one
 Another file is playing; this stops it.
 Another file…
@@ -1196,6 +1264,7 @@ Answer telnet's questions and keep them out of what's shown: for telnet servers 
 Answered by {}
 Any BASIC (numbered, decimal)
 Any Workbench icon of yours: its pictures and tool types are used
+Any angle, shear and skew
 Any file
 Any other speed, in bits a second
 Appearance
@@ -1219,6 +1288,7 @@ Apply a patch to the file in front…
 Apply a patch ▾
 Apply a patch…
 Apply it to
+Apply to
 Apply to {ready} file
 Apply to {ready} files
 Arabic
@@ -1242,6 +1312,7 @@ As in Settings ({})
 As in the file
 As it is in the file
 As long as its header says
+As numbers
 As psql's sslmode=require does: the connection is private, but the certificate isn't checked against the authorities, which a server's own (self-signed) certificate wouldn't pass
 As terminal programs on a 16-colour screen drew bold text. Without it, bold text keeps its pen, as the Amiga's console has it.
 As text
@@ -1249,10 +1320,11 @@ As the Next has it at reset: nothing to set up, and the sprite editor draws in i
 As the TV shows it ({})
 As the file asks ({} at {} Hz)
 As the file is saved, as .editorconfig's trim_trailing_whitespace does
+As the palette needs ({n})
 As the picture is
-As the rules say
 As wide as the panel
 Ask
+Ask about closing a project's tabs
 Ask about it…
 Ask before edits
 Ask for some rows and columns in SQL's words, such as SELECT a, b WHERE c > 10 ORDER BY d
@@ -1277,6 +1349,7 @@ Assemble and save as binary…
 Assemble the source first: press F9 in it.
 Assembler (dc.w)…
 Assembler source
+Assembler source (dc.b and dc.w)
 Assembler source is assembled to its address; any other file goes on the disk as it is
 Assembler: the sizes, a copper list and INCBIN of the planes
 Assembler: the sizes, a routine showing it, the palette and INCBIN of the screen
@@ -1289,6 +1362,7 @@ Assembly 6502
 Assembly 6809
 Assembly tests
 Assembly tests are for Z80 and 6502 source: open the source with the tests in its comments.
+Assign theme for this file
 Assistant
 Assistant panel
 At
@@ -1339,9 +1413,11 @@ Atari ST hardware
 Atari ST music and packers
 Atari ST picture
 Atari ST picture converter
+Atari ST word-interleaved planes
 Atari STE
 Atari STE (4096 colours)
 Atari:
+Atkinson
 Atomik 3.5
 Attribute, {whose}
 Audio
@@ -1350,7 +1426,13 @@ Audio channel {n}'s period: how fast it plays
 Audio channel {n}'s sample
 Audio channel {n}'s sample length in words
 Audio channel {n}'s volume
+Audioscape
+Audioscape crossfade
+Audioscape settings…
+Audioscape volume
+Audioscape:
 AutoDoc reader
+AutoTransp: a brush's see-through colour is its corners' colour
 Automatic, by the file's ending and contents
 Automatic: none fits
 Automatic: {}
@@ -1422,11 +1504,18 @@ Back
 Back a byte
 Back a row
 Back a screenful
+Back to colours
 Back to the list
 Back to the usual buttons
 Back up
+Back: to the start of the track, or near its start the track before
+Backdrop picture
+Backdrop picture…
+Backdrop picture… (in a copy)
 Background
+Background colour
 Background this colour
+Background to foreground
 Backspace
 Backup project
 Backwards
@@ -1440,12 +1529,25 @@ Bank {} (${:04X})
 Base64 decode
 Base64 encode
 Basic Latin
+Be Square
 Beam at {}, {}
 Bebbo's amiga-gcc builds the program with this: make -f Makefile.gcc
 Before
+Before: click to go back to this colour
+Behind both
+Behind panels too
+Behind the Functions panel
+Behind the Project panel
+Bend
+Bend by…
+Bend sideways
+Bend the brush
+Bend up and down
 Beside the text
 Beside this source. Unpacked to the buffer below, which must hold the whole file.
 Best (--best: slower, smaller)
+Best palette for the fewer colours
+Best palette for this picture
 Big-endian
 Bilinear
 Binary
@@ -1457,13 +1559,19 @@ Binary files…
 Binary tools
 Bit cell
 Bit planes
+Bit planes and chunky pixels need a picture with a palette; HAM and true colour pictures don't have one.
 Bit rate
 Bit {bit} of LF
 Bitmap picture
 Bitplane {n}'s data
 Bitplane {n}'s next word, written by DMA (writing plane 1 shows them all)
+Bitplane {p}
+Bitplane {p} (alone)
+Bitplane {value}
 Bitplane, sprite and bob converter
 Bitplanes
+Bits a pixel
+Black
 Black and white
 Black, one for the cell and 2 more in each 4×1, from the C64's 16
 Blank check
@@ -1480,9 +1588,11 @@ Block {next} should be a file or folder's header, and isn't.
 Block {} (track {track} side {side} sector {sector})
 Block {}'s data doesn't match its CRC, so it was read wrongly from the tape.
 Blue
+Blue noise
 Blue's lowest bit is the ninth, which only some colours need
 Bob
 Body
+Bold
 Bold picks pens 8–15
 Bold: the theme in use.
 Bold: the usual theme, and the one the file in front is shown in.
@@ -1499,6 +1609,7 @@ Boot it on the Amiga emulator in File, Devices
 Boot sector code
 Boot sector:
 Border
+Border colour
 Border while loading
 Boriel's ZX Basic
 Boriel's ZX Basic and C for the older machines are compiled when they're run (F9), with the first compiler installed for their machine, and the program made is run there. C says its machine with a line such as // machine: c64 near its top (or by the machine's own header), and may ask for a compiler with // compiler: llvm-mos.
@@ -1511,7 +1622,9 @@ Both are {} bytes
 Both players play 4-channel modules only.
 Both sides, how they're compared, the filters and rules, and the sync, kept by name to open again.
 Both ways, in hex with times
+Bottom left corner
 Bottom line first
+Bottom right corner
 Bounce, out
 Box
 Box (averaging)
@@ -1536,6 +1649,10 @@ Brought back the files you hadn't saved
 Brought up to date with the files in {}: {}.
 Browse…
 Browsing only
+Brush
+Brush selector (b): drag to pick up a brush, left button copies and right cuts; click again for the polygon; right-click for the selection tools
+Brush to spare
+Brushes and pictures
 Build
 Building {} didn't work:\n{}
 Building {} needs a C compiler (cc, gcc or clang), and none was found. {}
@@ -1549,8 +1666,10 @@ Buttons, in order
 Buzz
 By day
 By file
+By how many pixels
 By kind
 By language
+By length
 By machine
 By name: text leaving out spaces, case, line endings or lines such as timestamps; bytes; pictures; size and time only; or files always left out, such as *.o and target/. Each folder comparison starts with these, and can have its own
 By project
@@ -1661,12 +1780,14 @@ Call stack
 Call stack ({})
 Callers above the routines they call
 Callers to the left of the routines they call
+Calm tracks made for Limoniter, free to use, downloaded when you ask
 Cambridge Z88 application card, {}K
 Cambridge Z88 file card, {}K, {} files
 Can't be stored
 Can't convert: {} character(s) won't fit in {}
 Can't save: {} character(s) won't fit in {}
 Cancel
+Capitals and small letters are different
 Caps Shift: click, then a key, to press them together. With Symbol Shift, Extended mode.
 Caps Shift: click, then a key, to press them together: a capital, or the word on a number key. With Symbol Shift, Extended mode.
 Card ID {:02X} {:02X} {:02X} {:02X}; {}K free.
@@ -1684,12 +1805,16 @@ Cconis: is a key waiting?
 Cconws equ 9 and the rest, to push the numbers by name
 Cconws: say why
 Cell grid
+Cell height
+Cell width
 Center
 Centre
+Centre at {x}, {y}
 Change
 Change a colour
 Change a register
 Change case
+Change colour
 Change files
 Change it…
 Change the colour picked to the one the machine shows
@@ -1697,6 +1822,7 @@ Change the icon
 Change the icon's tool types…
 Change the list…
 Change the names
+Change the window theme to go with the document's
 Change this colour
 Change this list…
 Change this template…
@@ -1723,6 +1849,7 @@ Changed {}, now {}
 Changes
 Changes ({})
 Changes apply straight away.
+Changes are only seen while “Update as files change” is on.
 Changes made in the session: {}
 Changes made since, here or anywhere else, stay as they are
 Changes save at once
@@ -1782,11 +1909,18 @@ Choose a folder for LSPConvert's files first.
 Choose a folder for the cartridge first.
 Choose a folder for the crunched file first.
 Choose a folder for the packed file first.
+Choose a folder of music
 Choose a folder to put it in.
 Choose a folder to search first.
 Choose a folder…
 Choose a font
+Choose a font file
+Choose a font file…
 Choose a function.
+Choose a picture
+Choose a picture and Limoniter makes a dark and a light theme from its colours, and can put the picture behind the text as a quiet backdrop.
+Choose a picture…
+Choose a preset to see what it is.
 Choose a register.
 Choose a schema first.
 Choose a serial port first.
@@ -1794,8 +1928,15 @@ Choose a template first.
 Choose a {} to change it.
 Choose an encoding that can hold everything
 Choose another file
+Choose another picture…
+Choose every file an agent changed on either side since the last copy, or since this comparison was opened
+Choose every file changed since the last copy, whoever changed it
+Choose folder…
+Choose font
+Choose font…
 Choose gw…
 Choose helper…
+Choose music
 Choose or make one…
 Choose some columns after SELECT, or * for all of them
 Choose the BIOS file…
@@ -1811,6 +1952,8 @@ Choose the helper, limoniter-retro
 Choose the kind of disk to write: a sector image doesn't say how the disk is laid out.
 Choose the machine and starting character set in the Character table.
 Choose the schema…
+Choose them as they come
+Choose what changed since the last copy
 Choose what to compare on both sides.
 Choose what to copy first.
 Choose what to do with the changes not yet committed.
@@ -1824,6 +1967,11 @@ Choose...
 Choose…
 Chosen
 Chunks of the program that wrote it ({}) aren't carried over.
+Chunky pixels
+Chunky pixels can be 8, 4, 2 or 1 bits.
+Circle
+Circle (c)
+Circle: outline (c), filled (C); Alt for filled and outlined
 Claim
 Claim a file or folder for a session
 Claim for
@@ -1855,14 +2003,20 @@ Clear
 Clear (D = 0)
 Clear C where A is set (D = aC)
 Clear all outputs
+Clear bitplane
 Clear cookies ({cookies})
 Clear every bookmark
 Clear list
 Clear output
 Clear plots
+Clear selection
 Clear the HTTP cookies
 Clear the console
+Clear the layer
+Clear the layer to the background colour (K)
 Clear the list
+Clear the selection
+Clear this bitplane
 Clear this cell's output
 Clear what's shown; the variables stay
 Clears the accumulator, the link and the flags, and runs from the program counter
@@ -1873,6 +2027,7 @@ Click a comment to go to its line.
 Click a control's key, then press the key it's to be on. Esc leaves it as it was.
 Click a dot to set or clear that bit, as the Baby's typewriter buttons did.
 Click a file to see its changes beside the project's file.
+Click a sample to see it in the editor behind this box.
 Click a state to go to it. Right-click to compare it. Where you are now stays in the list.
 Click beside a line's number for a breakpoint.
 Click beside a line's number for a breakpoint; it stops there.
@@ -1882,6 +2037,8 @@ Click the screen to give the machine the keyboard.
 Click the screen to play with the keyboard.
 Click the screen to type on the Spectrum.
 Click the screen to type on the {name}.
+Click to change this colour
+Click to draw on this bitplane; Alt-click to see it alone
 Click to go to the line
 Click to lock this file against changes, or unlock it
 Click to show the rows in order of this column; again for the other way; a third time as in the file.
@@ -1909,13 +2066,18 @@ Cloned from {url} with Git.
 Close
 Close (Esc)
 Close (it has unsaved changes)
+Close a kept terminal
 Close all
 Close every panel
 Close it, ending the shell
 Close project
 Close the guide (Ctrl+W)
 Close the others
+Close the project "{}"?
 Close this session
+Closing a project (or opening another in its place) asks whether to close the tabs that belong to it and whether to open them again next time. Off, what you chose last is done without asking
+Closing a project closes its tabs
+Closing it for now doesn't forget it: kept, it opens again with the project.
 Cnecin: wait for a key
 Code
 Code as a picture
@@ -1934,7 +2096,9 @@ Codex stopped ({}). {}
 Codex tried to ask a question with choices, which this panel can't show yet.
 ColecoVision
 Collapse every folder
+Collating symbols and equivalence classes can't be used
 Colodore
+Color
 Color Computer / Dragon disk, 156K, Disk BASIC (.dsk)
 Color Computer RS-DOS disk{within}
 Color Computer or Dragon cassette (CAS) · {} file(s)
@@ -1963,7 +2127,10 @@ Colour this file
 Colour this folder's files
 Colour {index}
 Colour {index}: {:03b} {:03b} {:03b} (${:03X}); {} pixels
+Colour {i}
 Colour {i}: #{:02X}{:02X}{:02X} ({word})
+Colour {i}: every pixel of this colour changes with it.
+Colour {i}: left-click for the foreground, right-click for the background, double-click to change it
 Colour {i}: {:03b} {:03b} {:03b} (red, green, blue)
 Colour {n} = ${word:03X}
 Colour {n}. ST: three bits of red, green and blue (512 colours). STE: a fourth bit each, the lowest, kept above the other three (4096 colours)
@@ -1976,12 +2143,15 @@ Colouring for {name}
 Colours
 Colours and planes from the screen picture, for a bob drawn on it
 Colours are 0000 BBB0 GGG0 RRR0.
+Colours are found from the picture, in the levels the machine has
 Colours for files:
 Colours from the screen picture, for a sprite drawn on it
 Colours given
 Colours of
 Colours shown where they're written
 Colours, top to bottom
+Colours: true colour, with transparency
+Colours: {n}
 Colour…
 Column marker columns
 Column markers
@@ -1990,11 +2160,13 @@ Column mode  (Alt+C)
 Column mode can't be used with Word wrap on.
 Column summary
 Columns
+Columns are counted from 1.
 Columns are named by their headings (in backticks if they have spaces), or a1, a2 and so on.
 Columns depend on every character being the same width, so only fonts like that can be used.
 Columns from one tab stop to the next, for all open files
 Columns start at (change these if a value got split):
 Columns: {list}{more}
+Comma
 Comma-separated to fixed columns…
 Command
 Command Prompt
@@ -2038,6 +2210,7 @@ Common
 Commonest values
 Compact Pro archive · {} file(s)
 Compare
+Compare again just the files that change, on any side that's a folder on this computer
 Compare by
 Compare files: the first, on the left
 Compare files: the second, on the right
@@ -2070,6 +2243,7 @@ Comparisons
 Compilers
 Compilers…
 Compiling {name} with {} ({}) for the {}…
+Complete words as you type
 Complete. Invalid bytes are kept exactly and shown as tokens.
 Completion, hover, go to definition, uses, renaming and problems for C, C++, Rust, Python, JavaScript, Go and others, from the server for the file's language (rust-analyzer, clangd, pylsp...), started in the project's folder. They're programs of their own, installed separately; Limoniter only starts those listed
 Composer
@@ -2086,6 +2260,7 @@ Connecting to {}
 Connecting to {}…
 Connecting…
 Connects this to a repository on GitHub or elsewhere
+Consecutive bit planes
 Console
 Containers
 Containers and the cloud
@@ -2093,8 +2268,11 @@ Containing…
 Contents
 Context {}%
 Continue
+Continuous
+Continuous freehand (d), filled freehand shape (D)
 Contrast
 Contrast (WCAG 2)
+Contrast with the background {shown}:1
 Control
 Control characters as names
 Controls of the {}
@@ -2106,6 +2284,7 @@ Convert a document
 Convert a number
 Convert all line endings to
 Convert fixed width to CSV
+Convert it into the picture
 Convert to encoding
 Convert to encoding...
 Convert to fixed width
@@ -2114,6 +2293,7 @@ Convert with LSPConvert
 Converted document
 Converting {name} with LSPConvert
 Cookie-cut (D = AB + aC)
+Coords
 Copied 1 file
 Copied in. Press OK to keep them as the project's own.
 Copied the lyrics ({count} characters), which is {extra} more than Suno's lyrics box takes.
@@ -2129,6 +2309,7 @@ Copied, and left as PAPER in the colours above
 Copied, and left in the right colour
 Copied, and tile 0 left in its place
 Copies a curl command that sends this request
+Copies of the picture's colours
 Copies these settings and tasks into the project, where they stay as they are now. The .vscode folder's settings and tasks are no longer read for it afterwards.
 Copper
 Copper list
@@ -2150,6 +2331,7 @@ Copy as an EQU
 Copy as curl
 Copy as source
 Copy before paste
+Copy bitplane
 Copy body
 Copy every call as EQUs
 Copy everything shown, as text
@@ -2181,15 +2363,15 @@ Copy the style for Suno
 Copy the style for Suno's style box
 Copy the text
 Copy the words alone (no tags)
-Copy to the left…
-Copy to the right ▶
-Copy to the right ▶…
-Copy to the right…
+Copy this bitplane to…
+Copy to the right →
+Copy to the right →…
 Copy what's chosen from the left over to the right. You'll see what will happen first
 Copy what's chosen from the right over to the left. You'll see what will happen first
 Copy {count} file
 Copy {count} files
 Copy, Cut and Paste use this clipboard, one of Limoniter's own. Ctrl+0 goes back to the computer's
+Copy:
 Copying the files failed unexpectedly.
 Copying {shown}…
 Cosine
@@ -2199,24 +2381,29 @@ Couldn't connect to {host} on port {port}: {e}
 Couldn't connect to {host}.\n\n{e}
 Couldn't copy {} into the new copy: {e}
 Couldn't delete {}: {e}
+Couldn't encrypt the file.
 Couldn't find {host}.
 Couldn't find {host}.\n\n{e}
 Couldn't find {host}: {e}
 Couldn't find {}: {e}
 Couldn't finish reading {}.\n\n{problem}\n\nOnly the part read so far is shown. Saving is not safe until the file is reopened.
 Couldn't finish the backup.\n\n{e}
+Couldn't get random numbers to encrypt with.\n\n{e}
 Couldn't keep Git's settings as they were: {e}
 Couldn't keep a backup of {} before saving, so it hasn't been saved.\n\n{e}
 Couldn't keep a backup of {} before saving.\n\n{e}\n\nIt will still be saved.
 Couldn't listen for the Next on port {port}. Is NextSync's own server running?\n\n{e}
+Couldn't load {}.\n\n{e}
 Couldn't make a folder for its files at {}.\n\n{e}
 Couldn't make the copy for the command line.\n\n{e}
 Couldn't make the copy to run.\n\n{e}
 Couldn't make the copy to send.\n\n{e}
+Couldn't make the folder for lists: {e}
 Couldn't make the folder {part}.\n\n{text}
 Couldn't make the folder {} for the copy: {e}
 Couldn't make the folder {}.\n\n{e}
 Couldn't make the folder {}: {e}
+Couldn't make the themes folder: {e}
 Couldn't make {}.\n\n{e}
 Couldn't make {}.\n\n{problem}
 Couldn't move it to the Trash: {e}
@@ -2228,11 +2415,13 @@ Couldn't open {FILE_MANAGER}.\n\n{e}
 Couldn't open {}.
 Couldn't open {}.\n\n{e}
 Couldn't open {}.\n\n{problem}
+Couldn't reach the kernel: {e}
 Couldn't reach {host} on port {port}: {e}
 Couldn't reach {} on port {}: {e}
 Couldn't read it: {e}
 Couldn't read the clipboard.\n\n{e}
 Couldn't read the file: {e}
+Couldn't read the picture {file}: {e}
 Couldn't read {name}.\n\n{e}
 Couldn't read {}.
 Couldn't read {}.\n\n{e}
@@ -2242,8 +2431,10 @@ Couldn't rename it.\n\n{e}
 Couldn't rename {}.\n\n{e}
 Couldn't run it.\n\n{e}
 Couldn't save it: {e}
+Couldn't save the picture: {e}
 Couldn't save the project.\n\n{e}
 Couldn't save {file}: {e}
+Couldn't save {}.\n\n{err}
 Couldn't save {}.\n\n{e}
 Couldn't save {}.\n\n{problem}
 Couldn't save {}.\n\n{problem}\n\nThe original file has not been changed.
@@ -2261,6 +2452,7 @@ Couldn't wait for it to finish: {e}
 Couldn't wait for it: {e}
 Couldn't work it out.
 Couldn't write .gitignore: {e}
+Couldn't write the list: {e}
 Couldn't write to {}: {e}
 Couldn't write your changes to {}: {}
 Couldn't write {}.\n\n{e}
@@ -2276,6 +2468,7 @@ Created
 Created by
 Creates and starts every service: docker compose up -d
 Creative Voice File (VOC)
+Crisp
 Crunch a program
 Crunch raw data, to decrunch with ShrinklerDecompress.S in your own code
 Crunch with {}
@@ -2345,8 +2538,11 @@ Cursor to start of line, down {}
 Cursor to start of line, up {}
 Cursor up {}
 Curve
+Curve (q)
+Custom
 Custom chips
 Cut
+Cut brush
 Cut columns…
 Cut from line {}
 Cut the bookmarked lines
@@ -2355,6 +2551,7 @@ Cycle {}: {what}
 Cycle-exact
 Cycles
 Cycles: {}
+Cyclic
 Cyrillic
 DASM source with .byte tables, as these are saved
 DATA
@@ -2434,16 +2631,22 @@ Degas low
 Degas…
 Delete
 Delete a layout
+Delete blank lines
 Delete column
 Delete columns…
 Delete folder
+Delete it
+Delete layer
 Delete row
+Delete the Audioscape {name}? The music files stay where they are.
 Delete the bookmarked lines
 Delete the folder {path} on the server? It has to be empty.
 Delete the frame
 Delete the lines that aren't bookmarked
 Delete the tag
+Delete the theme {name}? It can't be undone.
 Delete this cell
+Delete this layer
 Delete {deletions} and sync
 Delete {name}
 Delete {name}? This can't be undone.
@@ -2460,7 +2663,9 @@ Deletes the downloaded EmuTOS
 Delete…
 Delimiter:
 Deposit
+Depth
 Descending
+Deselect
 Destination line bytes
 Destination x
 Dev server
@@ -2469,8 +2674,10 @@ Devices and emulators…
 Devices you set up are listed here. Manage devices adds one: a card, a folder, a server, a Spectrum Next or an Ultimate 64.
 Devpac/vasm syntax. To make a program TOS runs:
 Devpac/vasm syntax. To make a program the Amiga runs:
+Diamond width
 Diff and merge tool
 Difference
+Differences in files last changed longer ago than this are shown dimmed, left out of the counts, and not copied, synced or listed in reports
 Different
 Different values
 Different, left newer
@@ -2499,6 +2706,7 @@ Display window and beam position
 Disposing of the application disposes of its windows and everything in them.
 Disposing of the window object closes the window and disposes of everything in it.
 Distinct from Windows-1252.
+Dither
 Dithering
 Divider
 Division (number ÷ n)
@@ -2508,21 +2716,28 @@ Doc comment for this function
 Docs
 Document
 Document map
+Document theme for this project
 Document themes
-Documents
 Documents and markup
 Documents no rule fits use:
 Does every step that isn't ticked yet
 Does one instruction
 Don't ask again
+Don't ask again (Settings, Projects)
 Don't check code
 Don't erase first
+Don't repeat
 Don't save
 Don't send this
 Done
 Done.
 Done: {}.
+Dotted freehand
+Dotted freehand (s); double-click for joined-up freehand
+Double
 Double density, 880K
+Double horizontally
+Double vertically
 Double-click or type to change a cell; Enter keeps it, Esc doesn't. Shift and the arrow keys, or dragging, select a block to copy, paste over or clear.
 Double-click to open it in the data viewer
 Double-click to see the first {} rows
@@ -2550,6 +2765,7 @@ Downloading the PHP debug adapter (VS Code's PHP Debug, from open-vsx.org)…
 Downloading what F9 needs…
 Downloading {id} from Open VSX…
 Downloading {what}…
+Downloading {}: {}
 Downloading {}…
 Downloading…
 Downloads it, as Get an emulator does, under Devices and emulators
@@ -2562,6 +2778,8 @@ Drag from one end to the other
 Drag from one end to the other: the left button in INK, the right in PAPER
 Drag from the centre; hold Shift for a circle
 Drag to change the width; double-click to fit what's in it
+Drag to go to another place in the track
+Drag to move it in the list
 Drag, type, or turn the mouse wheel over it
 Dragon 32
 Dragon 64
@@ -2575,6 +2793,7 @@ Dragon, Color Computer and Vectrex
 Draw
 Draw the note above and the volume below; click a frame for its values.
 Draw with
+Draw with symmetry
 Drawing
 Drawing colours the cells
 Drawing with colour {} (${:02X}){}; the right button rubs out to ${TRANSPARENT:02X}, transparent.
@@ -2588,8 +2807,10 @@ Drive
 Drive DF{unit}:
 Drive info
 Drop DTR for a moment, which resets an Arduino
+Drop music files, or a folder of them, here. They stay where they are: they aren't copied.
 Drop to open
 Duplicate
+Duplicate layer
 E0 (8K, Parker Brothers)
 E7 (16K, M Network)
 EBCDIC (NL, 0x15)
@@ -2619,10 +2840,16 @@ EXIT FOR, WHILE, DO, SUB or FUNCTION: leaves it straight away.
 EXP
 EXP(x): e to the power x.
 Each a pixel further right, and a word wider, so it's drawn at any pixel without shifting
+Each bitplane holds one bit of every pixel's colour number, and the four planes share the same addresses, which the card switches between. The 16 colours are each picked from 64.
+Each bitplane holds one bit of every pixel's colour number.
+Each byte holds four 2-bit pixels, and a pixel's number picks one of four colour registers, each set from 128 colours.
+Each byte holds four 2-bit pixels, with the even and odd lines in separate halves of memory. The palette is one of the card's fixed sets, with a free background.
 Each cell as suits it
 Each character its own
+Each document theme can name a window theme to go with it (under Themes, Document themes). When the document in front changes, the window changes to that theme, and back to the one chosen under View, Theme if the document's has none
 Each effect: each frame what it is (0 quiet, $10 a note, $20 noise), the high half's wait and the low half's, in
 Each effect: its attack and decay, sustain and release, then each frame a byte saying what follows (bit 0 the
+Each file an agent changes is chosen as soon as the comparison shows it, so after its turn you only press Copy
 Each file deleted or replaced is kept first in {}.
 Each file is kept as it was first, in the compare backups folder.
 Each file replaced or deleted is kept first in {}.
@@ -2631,10 +2858,12 @@ Each frame two sprites: the multicolour one and a hires one on it, in one more c
 Each frame's AUDC and AUDV.
 Each frame's AUDF.
 Each is looked for on the PATH, in the folder its own variable names (CC65_HOME, Z88DK, GDK, VBCC), where its installer puts it, and in a folder named for it in Program Files, Downloads or on the Desktop.
+Each its own
 Each kind is a file ending, an encoding, line endings, colouring, and text to start with
 Each language, as the highlighter names it (Format, Colour as), and the command that starts its server. A server is started for a file in that language, in its project's folder.
 Each level of the guides in its own colour, as the rainbow brackets are
 Each line calls its routine (ending with RTS). A stable one starts in cycle 4 of its line, the same every frame: for raster bars, splits and opening the borders.
+Each line is 3 bytes of 2-bit pixels, drawn double width. Three values pick colours (two shared by every sprite, one of its own), and the fourth shows what is behind.
 Each line is one word, where NFSR misbehaves: the blitter reads one source word more than the pixels need, past their right.
 Each line of the bar is a wait (line, $07) then a colour; one more wait puts the background back.
 Each line sets the high bits, then the low bits with BPLCON3's LOCT
@@ -2647,6 +2876,12 @@ Each of your commits keeps its own message
 Each one is got the simplest way there is on this computer. Anything run in the Terminal panel can be seen there first.
 Each one on disk has a .bak copy of how it was.
 Each part as a file of its own, into a folder
+Each pixel has its own red, green and blue, and an alpha that says how solid it is, as in a PNG. Save it as a PNG, or use Export icon set.
+Each pixel is a pair of bits that picks the background, one of two colours from the cell's screen RAM byte, or one from colour RAM. Pixels are twice as wide, so a cell is 4 across.
+Each pixel is one byte of 8-bit colour: 3 bits of red, 3 of green and 2 of blue. Colour 0 is clear, for sprites.
+Each pixel is one byte of memory, its palette number.
+Each pixel picks one of 16 colours, or holds the colour to its left and changes only its red, green or blue to a new 4-bit value.
+Each pixel picks one of 64 colours, or holds the colour to its left and changes only its red, green or blue to a new 6-bit value.
 Each place shows its tile in one of these, of 15 colours (the 16th see-through)
 Each row's background (COLUBK)
 Each row's colour (COLUPF)
@@ -2666,8 +2901,12 @@ Early computing
 Easing curve
 East Asian (multi-byte)
 Eat the keys pressed meanwhile, so the space doesn't reach the desktop.
+Edge
+Edges are blended with what is under them, using the palette's nearest colours.
 Edit
+Edit as bitplanes
 Edit history
+Edit in Limonite Paint
 Edit in the Layer 2 painter
 Edit in the screen designer
 Edit in the sprite editor
@@ -2675,6 +2914,7 @@ Edit tags
 Edit tags…
 Edit tasks…
 Edit the project's tasks…
+Edit this list
 Edit {}
 Editable
 Editable or read-only
@@ -2691,6 +2931,8 @@ Eight rows of eight pixels, each 0 to 3.
 Either comes off again with Undo.
 Eject the card once the file is on it
 Ellipse
+Ellipse (e)
+Ellipse: outline (e), filled (E); Alt for filled and outlined
 Elsewhere
 Emoticons
 Empties the list; it fills again as files change
@@ -2708,6 +2950,10 @@ Emulator:
 Encoding
 Encoding it gives
 Encoding preview
+Encrypt
+Encrypt with a password
+Encrypt with a password…
+Encrypted
 End
 End of line is byte 0x9B. CR and LF bytes are ordinary data here.
 End with a line ending
@@ -2727,6 +2973,7 @@ Entry type {}
 Entry {i}: {}
 Envelope
 Envelope periods (buzzer)
+Environment added (one NAME=value to a line):
 Environment: {name}
 Equals
 Erase
@@ -2741,12 +2988,15 @@ Errors: {errors}. Warnings: {warnings}. Translations checked: {}.
 Escape
 Even
 Event count mode counts the display's lines (its display-enable signal), so it only counts where the picture is; the first interrupt comes that many lines into the picture. Reload the count in the VBL handler each frame.
+Every Nth dot: a brush every this many pixels
 Every PHP file in {name}
 Every background this colour
 Every chipset
 Every colour as the Next has it at reset
+Every colour chosen goes to the nearest one the machine can show
 Every conflict is settled.
 Every copy of the selection
+Every copy of the word at the cursor
 Every entry…
 Every file
 Every file is UTF-8 already (or plain ASCII).
@@ -2758,10 +3008,13 @@ Every interrupt and every kind of DMA off: the machine is ours.
 Every kind
 Every kind of new file
 Every kind…
+Every layer is reduced, and the palette is cut to the colours kept
 Every line this colour
 Every machine
 Every one, into a folder
+Every open file, to go to one
 Every pin is making contact.
+Every pixel is the colour or nothing, as pixel art wants.
 Every pixel of the left colour made the right one
 Every recent file, folder and remote file
 Every register of {} as NAME = $D020 lines
@@ -2772,6 +3025,7 @@ Every sprite at an empty one, so none shows.
 Every tag of your own needs a name.
 Everything asked of Claude Code or Codex is kept here: what was asked, what came back, and what was done with it.
 Everything back as it was.
+Everything changed ({everything})
 Everything chosen is already the same on the other side.
 Everything else
 Everything here, the header and the table included, has to fit in 1024 bytes: Limoniter says if it doesn't.
@@ -2783,6 +3037,7 @@ Everything on the disk in drive {drive} will be replaced by this image. It can't
 Exact prefetch
 Exactly this byte. It may mean something else in this document's encoding
 Examine
+Exchange colours
 Exclusive
 Execute
 Exited
@@ -2795,6 +3050,8 @@ Explain
 Explain…
 Explosion
 Export
+Export icon set
+Export raw image data
 Extended background colour (64 characters)
 Extended mode, then Symbol Shift: {}
 Extended mode: {}
@@ -2837,6 +3094,7 @@ FTST of an FP register
 FUNCTION
 FUNCTION name(parameters) AS type ... END FUNCTION: a routine that gives back a value.
 FXSR: an extra read before each line
+Fade between them
 Falcon
 Falcon (68030, 16 MHz, DSP)
 Falcon DSP host port
@@ -2845,17 +3103,21 @@ Falcon colour {}: {} red {r}, green {g}, blue {b}
 Fast boot
 Fast: crunches less (-1)
 FastTracker 2 module
+Favicon set: favicon.ico, the PNG files, apple-touch-icon.png and site.webmanifest
 Favorite files
 Favourites
 Fetch
 Fetch the server's changes
 Fetched {}
 Fetches newer images for the services: docker compose pull
+Fetching the list of tracks…
 Fetching {path} from {host}
 Fetching: {:.0}%
 Fetching…
 Fewer
 Fewer {what}
+Field number
+Fields are counted from 1.
 File
 File and folder
 File ending
@@ -2901,16 +3163,27 @@ Files to put on the disk
 Files to search, and to leave out
 Files to search, such as *.rs;*.s
 Files to send
+Files with a theme of their own, which come before every rule:
 Files you open will be listed here.
 Files, folders and patterns the slider never hides, one to a line, written as in a .gitignore file: README.md, src/main.rs, docs/, *.toml. They're shown, and counted as shown, without taking a place among the newest. A right-click on a file or folder in the Explorer or the Project panel, Always show, adds it or takes it off.
 Files, folders and projects you open will be listed here, each a click away.
 Files, most recently used first
 File…
 Fill
+Fill (f); right-click for its Fill Type
 Fill new bytes with this value, in hex:
 Fill, cutting the edges off
+Filled and outlined circle
+Filled and outlined ellipse
+Filled and outlined freehand shape
+Filled and outlined polygon
+Filled and outlined rectangle
 Filled box
+Filled circle
 Filled ellipse
+Filled freehand shape
+Filled polygon
+Filled rectangle
 Fills in the encoding, line endings and display together
 Fills the cells joined to the one clicked that hold its tile
 Fills the pixels joined to the one clicked that are as it is
@@ -2955,7 +3228,10 @@ First row is headings
 First sector
 First sprite at
 Fit
+Fit inside
 Fit inside, black round it
+Fit inside, with a border
+Fit:
 Fits none of the choices it should fit one of (anyOf).
 Fits what it mustn't (not).
 Fits {fitting} of the choices, and should fit exactly one (oneOf).
@@ -2976,9 +3252,11 @@ Fix…
 Flags
 Flash
 Flash a register while decrunching (-f):
+Flatten image
 FlexCat stopped with an error.
 FlexCat wasn't found on this computer. Get it from github.com/adtools/flexcat (or Aminet's dev/misc), and put it on the PATH. Limoniter can make the catalogs itself without it.
 FlexCat: the catalogs
+Flip
 Flip it top to bottom
 Flip left to right
 Flip the character chosen left to right
@@ -2986,6 +3264,7 @@ Flip top to bottom
 Flip ↔
 Flip ↕
 Floppies, in the order they go in: {}.
+Flow
 Flow control
 Floyd–Steinberg
 Flux image
@@ -2996,6 +3275,7 @@ Fold the ribbon to its tabs
 Folder
 Folder (hard link)
 Folder alias.rsrc
+Folder for the icon files
 Folder on a server
 Folder on it:
 Folder on the Next:
@@ -3012,6 +3292,7 @@ Follow this document
 Following the {} as it runs
 Follows what the service prints, in a panel along the bottom
 Font
+Font files
 Fonts
 Fonts ({}) and sizes aren't carried over, beyond larger text taken for headings.
 Font…
@@ -3022,11 +3303,13 @@ For a chip whose ID doesn't match, such as another maker's copy
 For a machine that doesn't echo what's typed to it
 For depackers older than ZX0 version 2
 For documents no rule picks a theme for. Themes and rules sets the rules.
+For every 16 pixels the screen holds one word for each plane in turn, and a pixel's colour number is gathered from the same bit of each of those words.
 For files that change while you watch, such as logs: every two seconds, as well as when the window comes back into focus
 For kernels that count Y down to 0
 For the SID and the TIA
 For the menus, panels, boxes and the status bar. The text's own font and size are under View, Font, and Ctrl and + or -.
 For very old modules: Fxx above $20 isn't a tempo
+Foreground (left button) and background (right button) colours; click, then click the page to pick one (,). A middle-button click on the page picks the foreground at once, with Ctrl the background, with Shift from what is seen
 Forget
 Forget MUI's
 Forget it
@@ -3069,6 +3352,10 @@ Frame {} of {frames}
 Frames
 Frames: the slide starts again, for arpeggios and sirens
 Free for a player
+Free transform
+Freehand
+Freehand (d)
+Freehand shape
 Freeze
 Freeze at
 Freezing writes the value back every frame. Block writes stops the machine writing to the address at all.
@@ -3080,10 +3367,12 @@ From SCOPTIONS: {}
 From VS Code
 From a Dragon DOS disk
 From a cartridge…
+From column
 From github.com/{}
 From its .vscode/extensions.json. Limoniter has language servers for some, and can install themes, grammars and snippets from Open VSX.
 From line
 From offset {from} on, {} pulses aren't in the KERNAL's format: most likely a turbo loader's, which isn't decoded (its commonest pulses are {} long, in units of 8 cycles).
+From pictures
 From the Explorer, Go to file and searching; taken back in the project's settings
 From the extension {from}. In VS Code it's typed as {}.
 From the file
@@ -3134,6 +3423,7 @@ General Punctuation
 Generic ASCII
 Genre, mood, instruments, voice: what the song should sound like
 Geometric Shapes
+Get Limoniter's ambient tracks…
 Get an emulator…
 GetKey: waits for a key and gives its code.
 GetKeyScanCode: the code of the key held down, for MultiKeys.
@@ -3170,6 +3460,7 @@ Give the connection a name.
 Give the crunched file a name of its own.
 Give the file a name.
 Give the file a new name (F2)
+Give the list a name.
 Give the packed file a name of its own.
 Give the program a name.
 Give the template a name without slashes, and not starting with a dot.
@@ -3215,6 +3506,8 @@ Greaseweazle's gw program isn't installed. Set up Greaseweazle installs it.
 Greek and Coptic
 Green
 Grid
+Grid (g); right-click for its size and offset
+Grid settings…
 Guessed, as not in the dictionary: {list}
 Guide
 HAM6 (hold and modify)
@@ -3245,7 +3538,9 @@ Half-brite as
 Halfwidth and Fullwidth Forms
 Halt
 Halted (HLT). Continue carries on after it.
+Halve
 Halves
+Handle
 Handler
 Hands the changes in the project to the other tool to review.
 Hard drive
@@ -3275,6 +3570,7 @@ Headers ({})
 Hear the effect
 Hear the effect again whenever it's changed
 Hebrew
+Height
 Height (lines)
 Hello 
 Hello, %s, from @NAME@!\\n
@@ -3299,6 +3595,7 @@ Hide .{end} files
 Hide comments
 Hide lines
 Hide or show this cell's output
+Hide other layers
 Hide the build and dependency folders ({})?
 Hide the cursor
 Hide the selected lines
@@ -3308,6 +3605,7 @@ Hide what's the same
 High density, 1760K
 High-bit ASCII as DOS 3.3 keeps text, with CR line endings. ProDOS text is usually plain ASCII.
 Highlight all copies of the selection
+Highlight all copies of the word at the cursor
 Highlight the active column
 Highlight the active line
 Highlight the columns first, or enter how many to take.
@@ -3320,14 +3618,20 @@ History
 History of this file…
 History of this part
 History of {}
+History panel
 History…
 Hit
 Hog mode
+Hold to the machine's colours
+Hold-and-modify: {planes} bitplanes (HAM6)
+Hold-and-modify: {planes} bitplanes (HAM8)
 Holds files edited lately. {}
+Holds the picture back until the text has at least 4.5 to 1 contrast against every part of it
 Holds this address at the value, written back every frame
 Holds this address while it's ticked
 Home
 Home always goes to the start of the line
+Horizontally
 How To Code
 How To Code: the ZX Spectrum
 How To Code: writing Amiga demos
@@ -3338,8 +3642,12 @@ How files are compared, by name. The first rule that matches a file decides; one
 How many are the same and how many differ, for the whole and each folder at the top
 How many of each byte, $00 to $FF:
 How many of the palette's 256 places the picture takes; the rest are left as the Next has them at reset, for sprites and the other layers
+How pale and how bright
 How quickly voice {v} rises when gated, and falls to its sustain level.
+How see-through
 How templates are written
+How the brush is put along a line, a curve and the outline of a shape.
+How the pattern is written: Perl's (as here), UltraEdit's (% $ ? * ^p [~ ]) or Unix's (\\( \\) \\{ \\})
 How the text is read on screen. The bytes don't change.
 How they were before is kept in a backup ending in before-restore.
 How things work
@@ -3347,6 +3655,7 @@ How wide the high half of each wave is: 15 is square, the loudest; less is thinn
 How {} is debugged, with {}:
 HuC6280
 HuC6280 (PC Engine)
+Hue
 HxC (HFE) bit cells
 HxC image (.hfe)
 Hz
@@ -3364,7 +3673,9 @@ IF condition THEN ... END IF: does it only if the condition is true.
 IF condition THEN: what follows is done when the condition is true.
 IFF FTXT
 IFF ILBM picture
+IFF ILBM picture (Amiga)
 IFF ILBM…
+IFF brush
 IM takes 0, 1 or 2
 IMUL takes one, two or three operands
 IMUL with more than one operand puts its product in a register
@@ -3396,15 +3707,18 @@ ISZ
 ITALIC
 ITALIC 1: prints slanted (ITALIC 0 to stop).
 Icon
+Icon set…
 Idle
 If one is needed
 Ignore case
+Ignore changes older than
 Ignore everywhere
 Ignore line endings
 Ignore spaces
 Ignore spaces and tabs
 Ignore the Insert key
 Ignore the chip's ID
+Ignored, changed more than {} ago
 Image to write
 Imago Orpheus
 Imploder
@@ -3447,6 +3761,9 @@ In use: {} functions and {} autodoc pages, from {}.
 In:
 Include subfolders
 Inclusive
+Increase colours
+Increase colours…
+Increase to
 Indent
 Indentation guides
 Indentation guides coloured by depth
@@ -3523,6 +3840,7 @@ Interface mode
 Interlaced
 Interlaced: the other field starts a row further on; a second copper list, or a change to the
 Interleaved
+Interleaved bit planes
 International MSX. Regional sets can be chosen under Reopen. Never treated as CP437.
 Interrupt the console
 Interrupt the install
@@ -3543,6 +3861,10 @@ Inverse letters and signs on the screen are shown plain.
 Invert
 Invert A (D = a)
 Invert C (D = c)
+Invert bitplane
+Invert the selection
+Invert this bitplane
+Isometric
 It also plays a second SID at ${second:04X}{}: a stock C64 has only the one at $D400.
 It can't be recovered. {problem} It stays in place until you discard it.
 It changed on the server.
@@ -3600,7 +3922,7 @@ It isn't a Kickstart: those are 256 KB or 512 KB, and this is {} bytes.
 It isn't a Limoniter tile map: those start "limoniter-tilemap".
 It isn't a Spectrum screen: those are 6912 bytes (or 6144 without colours).
 It isn't a VS Code extension: there's no extension folder in it.
-It isn't a picture Limoniter knows: PNG, JPEG, IFF and older machines' pictures can be brought in.
+It isn't a picture Limoniter knows: PNG, JPEG, WebP, IFF and older machines' pictures can be brought in.
 It isn't a program, so it can only be crunched as data (-d).
 It isn't a program, so it's packed as data for your own code to unpack.
 It isn't a recovery copy this version can read.
@@ -3674,6 +3996,7 @@ It's still running.
 It's too short to be a recovery copy.
 It's yours to change, apart from the lines Limoniter keeps up to date.
 It's {} bytes, not the 16384 of a Spectrum ROM.
+Italic
 Item {i} is the same as one before it; each should be different.
 Its 1 change can't be found, so it will be left as it is
 Its OpticBASIC keywords aren't the ones this Limoniter knows, so it waits for a Limoniter that does.
@@ -3687,6 +4010,7 @@ Its data is Compute!'s Sidplayer MUS data, which needs that player merged with i
 Its debugger
 Its file has changed since it was turned on, so it's off until you turn it on again.
 Its files are fetched into a folder on this computer, and each save is sent back
+Its files, comparisons, Paint pictures and terminals. Other tabs stay. Anything unsaved is asked about first
 Its functions call each other too deeply{place}
 Its header doesn't add up.
 Its header doesn't say how long it is: this runs to the next find or the file's end
@@ -3698,6 +4022,7 @@ Its last unstressed syllable is missing (catalectic).
 Its latest nightly build, from {address}
 Its latest release, from github.com/{}
 Its latest release, from {}, unpacked beside Limoniter's settings
+Its limits are kept in a later version, so it can't be chosen yet.
 Its manifest can't be read: {problem}
 Its manifest can't be unpacked: {problem}
 Its memory
@@ -3729,6 +4054,7 @@ JSON error ({}, {}): {reason}
 JSON or YAML against a schema
 JSON to XML
 JSR
+Jarvis–Judice–Ninke
 Java and Android
 Java array
 Java wasn't found on this computer; KickAssembler needs it to run.
@@ -3741,6 +4067,7 @@ Jest
 Join
 Join each paragraph into one line
 Join this cell with the next
+Join this layer into the one below
 Jolyon Ralph
 Joysticks, mice, pots and serial
 Jump
@@ -3773,17 +4100,24 @@ Keep count of the time spent working
 Keep going until the end of the file
 Keep it
 Keep it in the project {project}
+Keep it with this project
 Keep mine
+Keep only the first of lines with the same key
 Keep the OpticOS ROM up to date
 Keep the background and border black
+Keep the colours the other layers use
+Keep the current palette
+Keep the first colours of the palette
 Keep the first column in view
 Keep the history of “{name}” with Git?
 Keep the indent on new lines
 Keep the module's own sample layout
 Keep the other side's version instead
+Keep the writing readable
 Keep theirs
 Keep undo history after a file is closed
 Keep unsaved files when quitting
+Keep with this project
 Keeps the addresses that hold this number now (decimal, or hex with $ before it)
 Keeps the addresses whose value is bigger than in the last snapshot
 Keeps the addresses whose value is different from the last snapshot
@@ -3905,6 +4239,7 @@ Latin Extended-B
 Latin-1 Supplement
 Lay out code
 Layer
+Layer 2 in this mode keeps two pixels in each byte, a 4-bit palette number each, in rows from top to bottom.
 Layer 2 shown
 Layer 2's clip window, from its first value:
 Layer 2's first palette to be written
@@ -3915,8 +4250,12 @@ Layer 2, 640×256, 16 colours
 Layer 2: 256×192, 256 colours
 Layer 2: 320×256, 256 colours
 Layer 2: 640×256, 16 colours
+Layer properties
 Layer {n}
 Layer {}
+Layers
+Layers panel
+Layout
 Layouts
 Layouts you save will be listed here.
 Learn
@@ -3931,6 +4270,7 @@ Leave out
 Leave out sample data that's never played
 Leave out what .gitignore does
 Leave out what .gitignore leaves out
+Leave the bitplane and paint with the palette again
 Leave the file as it is (Alt+R)
 Leave this file out of the results, and of Replace all
 Leave this one, and go on to the next
@@ -3946,6 +4286,8 @@ Left for right
 Left margin:
 Left out of searching
 Left out:
+Left, top, width, height
+Left-click for the foreground, right-click for the background
 Left:  {}\nRight: {}\n
 Left:  {}\nRight: {}\nCompared by {by}\n{}\n\n
 Left: {}\nRight: {}
@@ -3970,7 +4312,10 @@ LightSpeedPlayer_Micro.asm (and convert with LSPConvert -micro)
 Lighten
 Like the ST one, it goes into supervisor mode, keeps what it changes and gives the machine back as it found it,
 Limerick
+Limit: {m} colours in each {cw} × {ch} cell
 Limits
+Limonite Paint
+Limonite Paint…
 Limoniter
 Limoniter Light
 Limoniter can now open 1 type. To finish, choose Limoniter for it on the Windows page that just opened.
@@ -3988,6 +4333,8 @@ Limoniter doesn't know that program, so it can't read what it prints or the prog
 Limoniter downloads its latest ready-made build from boriel.com, its author's site, and keeps it in a folder beside its own settings. Nothing else on the computer is changed.
 Limoniter downloads the latest release from github.com/microsoft/vscode-js-debug, where its authors put it, and keeps it in a folder beside its own settings. It runs on the Node.js you already have. Nothing else on the computer is changed.
 Limoniter gave an answer it shouldn't have: {other:?}
+Limoniter has no folder for sounds.
+Limoniter has no folder for themes' pictures.
 Limoniter hasn't connected to {} before. Connect to it once with File, Open a remote file, to check its key and trust it, and keep its password if it needs one.
 Limoniter is back to {to}. Help, Go back to the previous version returns to {from}.
 Limoniter is free software under the Apache License 2.0.
@@ -4012,6 +4359,8 @@ Limoniter {version} couldn't be installed: {problem}
 Limoniter {version} has been downloaded and checked, and is ready to restart into.
 Limoniter {version} is out. This is {}.
 Limoniter {} is the latest.
+Limoniter's ambient tracks
+Limoniter's ambient tracks aren't published yet.
 Limoniter's example: it loads each piece the table lists and jumps to the one that starts.
 Limoniter's own
 Limoniter's own assembler (nothing to install)
@@ -4112,11 +4461,16 @@ LoRes's pixels: the top half at $4000, the bottom at $6000.
 LoRes, 128×96, 256 colours
 LoRes: 128×96, 256 colours
 Load
+Load a picture into this one
 Load address
+Load brush
+Load brush…
+Load into this picture…
 Load macro
 Load script
 Load state
 Load {:06X} · Exec {:06X}{}
+Load {} into the picture you are painting, converting it to its size and colours, or open it as a picture of its own?
 Load {} · Exec {}
 Load {} · Exec {} · {} block(s){}
 Load...
@@ -4127,6 +4481,7 @@ Loading bar
 Loads at
 Loads the program again and starts it from the beginning
 Load…
+Lock this layer so nothing can be painted on it
 Log to a file
 Log to a file…
 Logical AND: true when both sides are.
@@ -4252,15 +4607,21 @@ Made by Limoniter's Atari 2600 graphics editor. F9 builds the 4K cartridge and r
 Made from:
 Made the Workbench icon {}.
 Made with
+Made {count} files in {folder}.
 Made {} ({} bytes) for the {}.
 Made {} in {}: {}.
+Magnify (m)
 Mainframes and minicomputers
 Make a Python environment (.venv)
 Make a bootable ST floppy
 Make a bootable ST floppy…
+Make a copy of this layer
 Make a copy to change
+Make a dark theme
+Make a light theme
 Make a new environment (.venv)
 Make a patch from the file in front (the original) to a changed copy of it:
+Make an Audioscape of each style
 Make it
 Make it again
 Make it from a shape
@@ -4269,16 +4630,23 @@ Make its tape sound (WAV)
 Make one side exactly like the other, which deletes what the other hasn't got
 Make selections
 Make the .crt
+Make the background see-through
 Make the catalogs
 Make the catalogs and the strings' header
 Make the catalogs with FlexCat
+Make the list
 Make the project
 Make the rest from these
+Make the theme
 Make these changes
 Make this cell Markdown
 Make this cell code
 Make this cell raw text
 Makefiles
+Makes a copy of this theme with a picture quietly behind the text
+Makes a dark and a light theme from a picture's colours, and can put the picture behind the text
+Makes an Audioscape for each style among the ticked tracks that are downloaded, named after the style. They aren't linked to any theme.
+Makes the icon files for a web site or an app from this picture. Draw it at 512 pixels across or more, and the other sizes are made from it.
 Making a Python environment in {}…
 Making the catalogs for {}…
 Manage add-ons…
@@ -4286,6 +4654,7 @@ Manage devices…
 Manchester Baby (SSEM)
 Manchester Baby (SSEM, 1948): Kilburn's first program
 Manchester Baby (SSEM, 1948): a first program
+Many open files stay on one row, with buttons to scroll it and list them all, rather than wrapping onto more rows
 Map
 Map as characters
 Map's colours
@@ -4308,11 +4677,13 @@ Marks the column the cursor is in
 Marks the row the cursor is on
 Mask
 Mask bits set
+Mask plane
 Match case
 Matches in the code alone count
 Materials
 Mathematical Operators
 Maths coprocessor
+Matte
 Me
 Mean
 Measure the drive's speed
@@ -4338,10 +4709,12 @@ Memory:
 Memory: {} bytes of the program, {} bytes still free{gap}.
 Mention in Claude Code
 Merge
+Merge down
 Merge hunks (-m; Cranker calls it dangerous)
 Merge hunks of the same memory type (-h)
 Merge into the project
 Merge three files…
+Merge visible
 Merge: save the result as
 Mermaid's “{kind}” diagrams aren't drawn here yet, so here is its text.
 Metre
@@ -4362,9 +4735,11 @@ Miscellaneous Technical
 Mixed line endings
 Mode
 Mode 0: 160×200, 16 colours
+Mode 13h is one byte of memory for each pixel, a palette number, from left to right and top to bottom. It's the simplest way a PC can show 256 colours.
 Mode 1: 320×200, 4 colours
 Mode 2: 640×200, 2 colours
 Mode 7 is a separate display profile.
+Mode X keeps VGA's byte-a-pixel colour but deals the pixels out to four planes, each holding every fourth pixel along a line. That fits more than 64 KB and copies fast.
 Model
 Model:
 Modern Windows
@@ -4389,6 +4764,8 @@ Move the folder {name}, and everything in it, to the Recycle Bin, and delete it 
 Move the folder {name}, and everything in it, to the Recycle Bin?
 Move this cell down
 Move this cell up
+Move this layer down
+Move this layer up
 Move to the Recycle Bin
 Move to {}
 Move up
@@ -4398,6 +4775,7 @@ Move {name} to the Recycle Bin?
 Move {name} to {}, and close it?{unsaved}
 Move {} to {}
 Moved from line {}
+Moves through the picture as you move through the file
 Moving it to the Recycle Bin was stopped.
 Multi-byte control sequences, in their own panel
 Multi-line: ^ and $ match at the start and end of every line, not only of the whole text
@@ -4417,6 +4795,7 @@ My add-on
 My script
 MyDOS
 MySQL / MariaDB
+N Total: this many brushes along it
 NDIF compression {code:#X}
 NDK
 NDK (code hints)…
@@ -4438,6 +4817,7 @@ NTSC
 NTSC (6567R8)
 Name
 Name for the task:
+Name of the list
 Name on the tape
 Name:
 Narrow
@@ -4470,11 +4850,13 @@ New AI agent session
 New AI agent session…
 New Amiga C project
 New Amiga C project…
+New Audioscape…
 New add-on…
 New as
 New as:
 New branch
 New code after line {}
+New colours
 New connection
 New disk
 New disk or tape image
@@ -4488,14 +4870,18 @@ New folder    {folder}/
 New folder called
 New folder:
 New folder…
+New from a picture…
 New from a template…
 New from template
 New from the selection
 New kind
 New layer
 New lines use
+New list…
 New name, in the same folder:
 New name:
+New picture
+New picture…
 New project
 New project…
 New script…
@@ -4503,6 +4889,9 @@ New session
 New tag
 New tag…
 New template of your own
+New terminals in a project are kept with it
+New theme from a picture
+New theme from a picture…
 New translation
 New translation, or fill one in…
 New window
@@ -4525,6 +4914,7 @@ Next sprites (16×16, 256 colours)
 Next statement
 Next tab
 Next time, the encoding is worked out from the file again
+Next track
 Next →
 Next, {folder} (by .sync)
 Next: line {next}, {}   {}
@@ -4594,10 +4984,12 @@ No matches.
 No more were found.
 No multi-byte sequences are defined for this profile.
 No music found: no tracker modules (ProTracker and its kin, Scream Tracker 3, FastTracker 2, Impulse Tracker), SID, SNDH, YM, PT3 or AY files.
+No music yet.
 No notes between the agents yet.
 No one metre fits these lines well, so each is shown with the one it fits best.
 No other task runs from here on.
 No package.json, requirements.txt, pyproject.toml, composer.json or R package was found in the project's folder.
+No palette
 No palette was found in {}.
 No parity context, for byte-oriented data (-b)
 No part is being followed.
@@ -4638,6 +5030,7 @@ No tasks here: none of Cargo.toml, a Makefile, package.json, go.mod or CMakeList
 No tasks yet. Write one below, or ask a session to plan.
 No template fits this file. Choose one above, or write your own.
 No template is being used.
+No terminals are kept with this project.
 No test results were found in what it printed: see the Output panel.
 No thanks
 No time was spent on the program's own source lines.
@@ -4650,6 +5043,8 @@ Node.js isn't installed, or isn't where Limoniter can find it. It's at nodejs.or
 Noise
 Noise only
 None
+None (to a byte)
+None (use the rules)
 None chosen and none found: Hatari uses the TOS its own settings name. EmuTOS, below, is a free one.
 None chosen: Copperline uses its own AROS, a free stand-in for Kickstart that runs system-friendly programs, though not every demo.
 None chosen: FS-UAE uses one from its Kickstarts folder, or its own AROS, a free stand-in for Kickstart that runs system-friendly programs, though not every demo.
@@ -4657,6 +5052,7 @@ None chosen: WinUAE uses its own AROS, a free stand-in for Kickstart that runs s
 None chosen: {} is used.
 None from the program.
 None installed
+None of those is music Limoniter can play.
 None saved; the Atari ST desktop's colours are used
 None yet
 None yet.
@@ -4695,6 +5091,7 @@ Not installed
 Not now
 Not recognised: {parameters}{last} is kept as it is
 Not registered with Windows yet.
+Not repeating. Click to repeat the list
 Not said (version 1)
 Not said: a player works out what's free
 Not saved by itself
@@ -4720,7 +5117,9 @@ Nothing found for this word.
 Nothing has been changed yet. Each change will be listed here, and undoing one and typing something else starts a new branch, with nothing lost.
 Nothing has been changed.
 Nothing has changed yet. Files changed by Limoniter, an agent or another program appear here as it happens.
+Nothing here yet.
 Nothing in it
+Nothing in this list matches.
 Nothing is allowed here.
 Nothing is asked: it may change or delete anything here.
 Nothing is building. A build or test one session asks for waits here while another's runs.
@@ -4752,12 +5151,15 @@ Now
 Now and then, a note of the shortcut for a command just chosen from a menu or the command box, to learn the keys by
 Nowhere
 Number of Words: {}\nNumber of Unwrapped Lines: {}\nNumber of characters (non-space): {}
+Number of bitplanes
 Number of bytes (use 0x for hex):
+Number of colours
 Number of columns to {} on every line, starting at this line and column.
 NumberFormatter, from the intl extension
 Numbers
 Numbers are written from their stored values, without a ! or # to say their precision.
 Numbers are written from their stored values; a double-precision one has a # after it.
+Numbers at the start are compared as numbers, and what follows as text.
 Numbers down the left of the text
 Numbers from 1 to 9999, up to eight
 OCS
@@ -4780,8 +5182,12 @@ Off
 Off the beat at: {list}
 Off, at any pixel
 Off, drawing changes only pixels, and each cell keeps the colours it has
+Offers words already in this file and the other open files once three letters are typed, without waiting for Ctrl+Space
 Offset (decimal, or 0x for hex):
+Offset across
+Offset down
 Offset {at} (0x{at:X}) is past the end of the file.
+Ok
 Old Latin-1 and Windows-1252 files made UTF-8…
 Old NTSC (6567R56A)
 Old files made UTF-8
@@ -4813,10 +5219,13 @@ One after another
 One background for every row
 One file was
 One move.l, to BLTCON0 and BLTCON1 together
+One of Limoniter's own themes: make a copy to change it
+One of the colours this screen mode can show
 One of the file's data blocks isn't a data block, so the disk is damaged.
 One of the files has been closed.
 One or several at once, such as Amiga Forever's ROMs. Their names don't matter: what's in them is looked at
 One pattern to a line, written as in a .gitignore file: *.log, build/, docs/**/*.tmp. They're hidden from the Explorer, Go to file and searching.
+One picture over both
 One place in your open files has the tag “{}”.
 One plane, after the picture
 One to a line, such as DONOTWAIT or PUBSCREEN=Workbench
@@ -4858,6 +5267,7 @@ Only the first {} are drawn.
 Only these can be seen or changed. The rest of the file is safe, and saving saves all of it.
 Only {} of this file's {} bytes could be found on the disk.
 Only {}'s header is in the KERNAL's format: its data is in a turbo loader's, which isn't decoded.
+Opacity
 Open
 Open 6502 source to insert them into it.
 Open 68000 source to insert it there.
@@ -4905,15 +5315,18 @@ Open a folder, or save the page, first: the folder it's in is what's served.
 Open a folder…
 Open a notebook, in front, to see its variables.
 Open a palette
+Open a picture
 Open a picture to convert
 Open a picture to convert it.
 Open a picture to make them from it.
 Open a picture…
 Open a plan…
 Open a project first.
+Open a project first. A project keeps its terminals and opens them again with it.
 Open a project from Tools, Project first
 Open a project from a web address
 Open a project from a web address (a ZIP or Git)…
+Open a project's tabs again next time
 Open a remote file (SFTP or FTP)…
 Open a remote file or folder…
 Open a remote folder
@@ -4934,6 +5347,7 @@ Open as C64 sprites
 Open as Next sprites
 Open as Spectrum UDGs or a font
 Open as a C64 charset
+Open as a new picture
 Open as it was
 Open as text
 Open characters or sprites
@@ -4950,6 +5364,7 @@ Open in its usual program
 Open in the data viewer
 Open in the screen designer
 Open it
+Open it as a new picture
 Open it in a tab to change it
 Open its code as a program
 Open its download page
@@ -4980,6 +5395,7 @@ Open the folder
 Open the image file itself, read only, as bytes
 Open the last project when Limoniter starts
 Open the left one
+Open the list's file in a tab, to add to it
 Open the listing as text
 Open the program or data to pack (it can be in hex), or choose it in a disk image's browser, then come back here.
 Open the right one
@@ -4987,10 +5403,14 @@ Open the source to put it in, with the cursor where it goes.
 Open the source to put the line in, with the cursor on the line it goes after.
 Open the source to put them in, with the cursor where they go.
 Open the {} chosen
+Open this picture in Limonite Paint, to paint on it
 Open this side in a tab of its own too
+Open this theme's Audioscape
+Open with Limonite Paint
 Open your templates folder
 Open {address} in the browser
 Open {folder} as a project
+OpenRaster picture (keeps layers)
 Opened {}.
 Opening
 Opening Find puts one selected line in the find box
@@ -5017,10 +5437,13 @@ Order: {} at {at}   A = {}   orders done: {}   time: {:.1} s
 Ordered (Bayer)
 Oric disk (Sedoric){label} · {} file(s)
 Oric tape (TAP) · {} file(s)
+Origin at the upper left
+Original
 Original (from the markers)
 Original (planar)
 Original (planar, Workbench 1.x colours)
 Original: {}
+Ostromoukhov
 Other
 Other Mac encodings can be chosen under Reopen.
 Other Windows code pages can be chosen under Reopen.
@@ -5031,6 +5454,7 @@ Out
 Outdated packages
 Outdated packages…
 Outdent
+Outline
 Output
 Output panel
 Output window: results from Find in Files appear here.
@@ -5144,6 +5568,7 @@ Packed in {:.1} s: {}.
 Packed with {}: it holds {} bytes.
 Packing after building is on, but {} wasn't found, so the program wasn't packed (Tools, Commodore 64, SID music and packers).
 Packing {name} with {}
+Pad each row to
 Page break
 Page layout, rulers and fonts aren't carried over.
 Page settings (margins, page length, line spacing) aren't carried over.
@@ -5153,10 +5578,12 @@ Page {} of {total}
 PageDown
 PageUp
 Paint
+Paint text 0123
 Palette
 Palette at
 Palette file…
 Palettes
+Panel pictures
 Panels
 Panels hide themselves
 Paper
@@ -5166,6 +5593,7 @@ Parameter hints below the line
 Parity
 Part of it loads under the I/O at $D000-$DFFF, where LOAD (with the I/O in) can't put it: copy that part
 Part of the directory can't be read, so files may be missing: {problem}.
+Part of the picture
 Part {}: {:.2} bits a byte
 Parts
 Pascal and Delphi array
@@ -5175,12 +5603,16 @@ Passes a parameter by value, a copy (the usual way).
 Passphrase for {}:
 Passphrase:
 Password
+Password again:
 Password for {}@{}:
 Password:
 Past sessions
 Paste
+Paste a picture
+Paste as a brush
 Paste leaves the right colour see-through
 Paste this
+Pasted picture
 Pasting over selected text swaps them: what was selected goes on the clipboard, ready to paste somewhere else
 Patch
 Patched, and checked: the file was the one the patch was made for, and the result is what it should be.
@@ -5189,6 +5621,8 @@ Patches
 Pattern and schema tester
 Paula has stopped the old samples by then. Keep that copper move in every copper list you use.
 Pause
+Pause or resume
+Pause when Limoniter isn't in front
 Pause, to carry on from here
 Paused
 Paused at {at} ({})
@@ -5206,25 +5640,37 @@ Per line
 Perfect
 Period
 Period:
+Perl
 Permanently discard 1 recovery copy?
 Permanently discard {count} recovery copies?
 Perspective (scale ÷ z)
 PhotoYCC, shown as RGB
 Pick
+Pick a colour
+Pick a colour from anywhere in Limoniter's window: click it, or press Esc to stop
 Pick a colour from the screen
 Pick from the screen…
+Pick up a brush
+Pick up a brush by its outline
+Pick up a brush: polygon
+Pick up a brush: rectangle
 Picker
 Pickup
+Pick…
 Picture
 Picture converter
 Picture converter: Spectrum, Next, CPC, MSX and BBC
 Picture converter: Spectrum, Next, CPC, MSX, BBC
+Picture {n}
 Picture, sprite and charset converter
 Picture, sprite and font converter
+Picture: {}
 Pictures
+Picture…
 Pieces
 Pin contact check
 PipeDream
+Pixel shape: {}
 Pixels
 Pixels across
 Pixels across: the planes' rows are rounded up to 16
@@ -5232,6 +5678,22 @@ Pixels alone…
 Pixels and colours together
 Pixels down
 Pixels their true shape
+Pixels: 2 bits each, 4 per byte, plus colour RAM
+Pixels: 2 per byte (4-bit chunky)
+Pixels: 2 per byte (4-bit)
+Pixels: 32 bits each (red, green, blue, alpha)
+Pixels: 4 per byte (2-bit chunky)
+Pixels: 4 per byte (2-bit)
+Pixels: a byte each, spread over 4 planes
+Pixels: chunky, a byte each
+Pixels: interleaved bitplanes, {words} words per 16 pixels (Atari ST)
+Pixels: one bitplane plus a colour table
+Pixels: one bitplane plus attributes
+Pixels: one bitplane plus screen RAM colours
+Pixels: planar, 1 bitplane
+Pixels: planar, 4 bitplanes (EGA)
+Pixels: planar, {planes} bitplanes
+Pixels: planar, {planes} bitplanes (Extra Halfbrite)
 Place
 Place characters
 Place:
@@ -5250,6 +5712,7 @@ PlatformIO: serial monitor
 PlatformIO: test
 PlatformIO: upload to the board
 Play
+Play Audioscapes
 Play a saved macro
 Play each change
 Play in VICE (vsid)
@@ -5268,6 +5731,7 @@ Player:
 Playfield
 Playing
 Plays at 50 Hz whatever the BPM, with no CIA timer
+Plays it here, downloading it first if it isn't here yet
 Please enter whole numbers.
 Please review the changes below, which another AI assistant made. Look for mistakes, missed cases and anything unclear. Don't change any files. Write each comment on a line of its own, as path:line: what you found, and finish with one short sentence on whether the changes are ready.
 Please start on task {id} from the task board: {title}. Claim it with claim_task, claim the files you will change with claim_paths, and finish it with finish_task when it's done.
@@ -5278,23 +5742,28 @@ Please wait until the file has finished loading or saving.
 Plot {} of {}
 Plugged in now
 Poetry
+Point
 Point Limoniter at it on the Tools page.
 Point Limoniter at it, or fetch it, on the Tools page.
 Point Limoniter at the program
 Point the bitplanes elsewhere
 Point to an assembler…
 Points the copper list's plane pointers at the planes. Call it before starting the copper list.
+Polygon
+Polygon: outline, filled; click corners, Enter or the first corner finishes
 Port
 Port {p} on this computer{side} goes to port {target} in the container ({protocol})
 Port {target} in the container, with a port on this computer chosen when it starts ({protocol})
 Port:
 Portable: everything is kept in {}
 Position {} of {playing} · pattern {} · row {}
+Position:
 PostgreSQL
 Power-up
 PowerPacker
 PowerPacker, encrypted
 PowerShell script
+Prefs
 Press Ctrl+Enter in a {} file to send the line or selection here, or type below.
 Press Ctrl+F2 on a line, or click beside its number.
 Press Esc to go back to one selection first.
@@ -5382,6 +5851,7 @@ Put in as
 Put in here, after being cut
 Put in the source
 Put into {name}, at the cursor.
+Put it back
 Put it in
 Put it in after the cursor's line
 Put it in the next commit
@@ -5410,16 +5880,19 @@ Put the setup in at the cursor
 Put the usual commands back
 Put them back as they were
 Put them in
+Put these lines in the <head> of your pages:
 Put this change in the next commit
 Put this in the text in place of the word
 Put this listing into it
 Put this part back as it was before it
+Puts a picture quietly behind the text of this theme
 Puts the changes into the file, to be saved as any change is; nothing else in it changes
 Puts the changes into your files, merging with anything you changed since. Nothing is committed.
 Puts the machine back as Save state kept it
 Puts the pictures'
 Puts the pictures' addresses into the list's bitplane pointers: call it once, from your code section,
 Puts the rows of the file itself in order. Clicking a heading only changes how they're shown.
+Puts the ticked tracks that are downloaded into this theme's Audioscape, making one if it has none
 Puts these changes, and the message, into the last commit instead of a new one. Best only before pushing it
 Puts this file, and the lines selected, into Claude Code's prompt
 Python
@@ -5436,6 +5909,7 @@ Python list
 Python, JavaScript, C, C++ and Rust files can be debugged here, with debugpy, js-debug, gdb or lldb-dap.
 Q-emuLator or MAME's QL. It opens a console window, writes a message in it, waits for a key and removes itself.
 QBasic and QuickBASIC
+Quality
 Query on {name}
 Query the rows
 Query the rows…
@@ -5445,6 +5919,7 @@ Quick fix…
 Quick, packing less well (-q)
 Quick. Where a side keeps no times, as a Git revision doesn't, files of the same size are compared by contents
 Quiet
+Quieter while other sound plays
 Quit
 Quitting with unsaved or never-saved files doesn't ask: they come back as they were the next time Limoniter starts. Turn this off to be asked about each one
 Quotes
@@ -5476,6 +5951,7 @@ ROR #0 isn't a shift: RRX is the one-bit rotate through carry
 ROT13
 ROT26
 RRB
+RRGGBB
 RSF
 RSID version {} (needs a real C64's environment)
 RST $08 to $30
@@ -5504,6 +5980,7 @@ Rather than to the first text, and then the start
 Raw
 Raw data…
 Raw flux (.scp)
+Raw image data…
 Raw planes
 Raw planes to picture
 Raw rows of 40 cells with no line endings, English national set. Choose the national set in the Character table.
@@ -5566,10 +6043,17 @@ Recover selected
 Recover unsaved edits
 Recover unsaved edits…
 Recovering opens them as unsaved changes. The files on disk aren't touched until you save.
+Rectangle
+Rectangle (r)
+Rectangle: outline (r), filled (R); Alt for filled and outlined
 Red
+Red, green and blue bytes
 Red, green, blue bytes…
 Redirected ({}): {} → {}
 Redo
+Reduce by
+Reduce colours
+Reduce colours…
 Reformat
 Refresh
 Refuse
@@ -5592,14 +6076,21 @@ Reindent goes by brackets, which doesn't suit {language}. Its indents could mean
 Reject
 Reload changed files without asking
 Relocations
+Remap to the palette
 Remember it
 Remote
 Remove
+Remove duplicate lines
+Remove duplicate lines next to each other
 Remove from Windows
 Remove from favourites
 Remove it
+Remove the backdrop
 Remove the copy and its branch now? Its session is closed with it.
 Remove the copy's folder now? The branch stays, with the commit on it.
+Remove the password
+Remove the password…
+Remove the picture
 Remove the tag
 Remove this task
 Rename
@@ -5614,11 +6105,17 @@ Renamed {written} to {new} in {changed} place.
 Renamed {written} to {new} in {changed} places.
 Rename…
 Reopen
+Reopen these tabs next time the project is opened
 Reopen using encoding
 Reopen with another encoding…
 Reopen with…
+Repeat one track
+Repeat the list
+Repeat:
 Repeated
 Repeated to fill the chip
+Repeating the list. Click to repeat just this track
+Repeating this track. Click to stop repeating
 Replace
 Replace "{}" with "{}"?
 Replace All
@@ -5627,6 +6124,7 @@ Replace in Files
 Replace in this file; asks first
 Replace inside
 Replace it
+Replace the current layer
 Replace these...
 Replace with
 Replace with ?
@@ -5657,6 +6155,8 @@ Restore settings from a file…
 Result, to edit: {path}
 Retro
 Returns to ${:04X}; the address is on the stack at ${:04X}
+Reverse lines
+Reversed
 Review and merge
 Review by {name}
 Revolutions
@@ -5673,6 +6173,7 @@ Right difficulty
 Ripper
 Ripper: music and graphics in any file
 Rose
+Rotate
 Rounded to the nearest whole number, halves away from zero.
 Routine
 Row {} and {} other row(s) aren't the width this format needs, which would shift everything after them.\n\nSave anyway?
@@ -5701,6 +6202,7 @@ Run cell and stay
 Run it
 Run it from line (leave this empty for a program that doesn't start by itself):
 Run it from:
+Run it when the project opens
 Run on
 Run on machine
 Run only this
@@ -5779,6 +6281,7 @@ SID music and packers…
 SID tune
 SIN
 SIN(x): the sine of x, in radians.
+SIZE
 SKIP the next instruction if past line {line_text}, x ${x:02X}
 SKP
 SLOT is a slot's number, 0 to {}, or the address it starts at
@@ -5864,6 +6367,7 @@ Save as CSV
 Save as CSV…
 Save as IFF ILBM
 Save as Intel HEX…
+Save as JPEG
 Save as Markdown…
 Save as PDF
 Save as PNG
@@ -5872,6 +6376,7 @@ Save as RTF…
 Save as S-records…
 Save as WAV
 Save as WAV…
+Save as WebP
 Save as a BASIC program
 Save as a BBC BASIC (Z80) program, for the Z88 or NC100…
 Save as a BBC BASIC program…
@@ -5895,6 +6400,9 @@ Save as:
 Save as…
 Save bank…
 Save body…
+Save brush
+Save brush as PNG…
+Save brush…
 Save bytes…
 Save cartridge…
 Save changes to {}?
@@ -5914,6 +6422,8 @@ Save or close these first: {}
 Save or close {} first: Limoniter restarts to go back, and nothing unsaved is ever lost to it.
 Save or close {} first: Limoniter restarts to update, and nothing unsaved is ever lost to it.
 Save out…
+Save picture
+Save raw image data
 Save settings
 Save settings to a file
 Save settings to a file…
@@ -5991,6 +6501,7 @@ Save this file first. The parts are written beside it.
 Save this file first: the merge starts again from Git's copies of each side.
 Save this layout
 Save this layout…
+Save this server first (File, Open a terminal on a server) so the project can name it
 Save this {} as a PNG, pixel for pixel
 Save to
 Save to a file…
@@ -6032,6 +6543,7 @@ Saved.
 Saves the assembled program as a BIN paper tape, for other PDP-8s and simulators
 Saves the program the ZX80's SAVE saved, as a .o file
 Saves the rows shown, in the order shown
+Saves the ticked tracks in Limoniter's sounds folder, checking each one
 Save…
 Saving
 Saving a file
@@ -6076,6 +6588,8 @@ Scripts
 Scripts panel
 Scroll
 Scroll down {}
+Scroll the tabs left
+Scroll the tabs right
 Scroll together
 Scroll up {}
 Search
@@ -6085,6 +6599,7 @@ Search in folder
 Search panel
 Search panel (in the folder's files)
 Search string '{pattern}' not found.
+Search the presets…
 Search: name, address or words
 Search: name, number or words
 Searched for {}
@@ -6116,8 +6631,10 @@ Select
 Select All
 Select DB lines (DB, DEFB, !byte or FCB) whose numbers are the pictures.
 Select a column first: turn on Column Mode (Alt+C), or hold Alt and drag.
+Select a rectangle
 Select a whole number first, such as 255, 0xFF or 0b1010.
 Select all
+Select an ellipse
 Select none
 Select some lines of verse, or put the cursor in a verse.
 Select some text on one line first. Every copy of it will be selected too.
@@ -6129,11 +6646,18 @@ Select the lines of the poem, or put the cursor in it.
 Select the program to run in the list first.
 Select the text to wrap first.
 Select two or more lines first. The first of them stays showing, and stands for the rest.
+Select with the lasso
+Select with the wand
+Select: ellipse
+Select: lasso
+Select: magic wand
+Select: rectangle
 Selected: 1 instruction, {} cycles
 Selected: 1 instruction, {} cycles in native mode
 Selected: {count} instructions, {} cycles
 Selected: {count} instructions, {} cycles in native mode
 Self-modifying code
+Semicolon
 Semitones a frame: up when more than 0
 Semitones either way
 Semitones, once
@@ -6171,6 +6695,7 @@ Separate copy on {}
 Separate from Atari 8-bit.
 Separated by
 Separated by ; or commas. One ending / is for folders only; one with a / inside is matched against the path from the top
+Separator
 Sequences
 Sequential file
 Serial port
@@ -6221,6 +6746,7 @@ Shift+F12
 Shift+F2
 Shift+F3
 Shift+F4
+Short name
 Short pulse
 Short tags made long
 Short tags made long…
@@ -6241,19 +6767,25 @@ Should match the pattern {pattern}.
 Show
 Show Claude's limits for terminal sessions too
 Show again
+Show all layers
 Show as hex
 Show as text
 Show as:
+Show colours
 Show control characters as tokens
 Show everything the image says about itself, and about the chosen file, in File properties
 Show hidden items
+Show in a new tab
 Show in the file manager
 Show it as a table
 Show it as text
 Show it in Files changing
 Show line endings
 Show me how…
+Show or hide this bitplane, for looking only: the picture isn't changed
+Show or hide this layer
 Show or hide what this cell printed and drew (O)
+Show page
 Show rows containing…
 Show spaces and tabs
 Show the change
@@ -6261,6 +6793,7 @@ Show the cursor
 Show the file as plain text, to edit it
 Show the file as the formatted page it makes
 Show the first {} rows
+Show the grid
 Show the image in hex
 Show the keys for commands chosen from a menu
 Show the output
@@ -6269,7 +6802,9 @@ Show the selected lines
 Show the start page
 Show the types and parameters' names a server gives, at the ends of lines
 Show the whole file
+Show this layer's bitplanes, to edit them one at a time
 Show this page when every tab is closed
+Show this plane alone
 Show what's sent
 Show where they differ
 Show who changed each line
@@ -6288,16 +6823,22 @@ Shows the picture; call it from user mode. The screen's address goes to the shif
 Shows the word at the program counter, which then moves on
 Shows them by name, rather than as one small cell
 Shows these values' fields below
+Shows through the line number margin as well
 Shrinkler
 Shrinkler (data)
 Shrinkler and Cranker for programs (and crunching what F9 builds), LSPConvert and P61Con for music modules: where they are, and their options
 Shrinkler by Aske Simon Christensen (Blueberry), from {address}\n{}\n
 Shrinkler packs smallest of all, but unpacks slowly: best for an intro's data, unpacked once.
+Shuffle
+Shuffle is off. Click to play in a random order
+Shuffle is on. Click to play in the list's order
+Shuffle lines
 Side by side
 Side tabs on the right
 Side {} has no DFS catalogue that can be read.
 Side {} has no DFS catalogue.
 Side {} is blank.
+Sierra
 Signed
 Signum!
 Signum!'s own bitmap fonts ({}) can't be kept; the text is in plain characters.
@@ -6311,19 +6852,25 @@ Sine, in
 Sine, in and out
 Sine, out
 Siren
+Site name
 Size
 Size and time only
+Size of the spray
 Size, largest first
+Size: {w} × {h}
 Sizes and dates
 Sizes are CP/M's, in 128-byte records; a +3DOS or AMSDOS file opened has its exact length, header included.
 Sizes are CP/M's, in 128-byte records; a text file ends at its first Ctrl+Z when opened.
 Sizes are the directory's, in 254-byte blocks; a file opened has its exact length.
+Sizes drawn by hand: {list}
 Skip
 Smaller
 Smaller text
 Smaller, more restricted decrunch header (-m)
 Smallest
+Smoothed into the palette
 Smoothstep
+Snap points to the grid
 Snippets
 Snippets go into text. Press Ctrl+H to go back to it first.
 Snippets put in the text you type again and again.
@@ -6350,9 +6897,13 @@ Song length
 Song lyrics
 Song order
 Song:
+Sort
 Sort A to Z
 Sort Z to A
+Sort by
 Sort by, sizes and dates, what's hidden, and files edited lately
+Sort lines
+Sort lines…
 Sort the file by this column
 Sort the file by this column does. Rows with the wrong number of fields are marked by their number.
 Sound
@@ -6371,11 +6922,15 @@ Source line bytes
 Source x
 SourceForge couldn't be reached: {e}
 Source…
+Space
 Space; with Caps Shift, Break.
 Spaces
 Spaces and tabs
 Spaces to tabs, in the indent
 Spaces up to the next tab stop, instead of a tab character
+Spacing
+Spacing…
+Spare brush
 Spectrum +3 disk, 173K (.dsk)
 Spectrum BASIC
 Spectrum BASIC listings write graphics as
@@ -6417,6 +6972,8 @@ Sprite {n}'s second plane of data
 Sprite {n}'s start line and left edge
 Sprite {n}'s stop line, attachment and position's other bits
 Sprite {}
+Sprite: 12 pixels wide, 3 colours + transparent
+Sprite: 16 pixels wide, 256 colours + transparent
 SpritePad (.spd)…
 Sprites
 Sprites 0 to 2 are read at the end of the line before the one they show on, 3 to 7 at the start of it; the count is for a line among a sprite's rows.
@@ -6437,8 +6994,10 @@ Stack:
 Start
 Start a new script, with notes on what scripts can do
 Start a search with the selected text
+Start again
 Start again from three colours:
 Start again from where the song loops back to, or from the start, when it ends
+Start command:
 Start from an .adf and put the pieces on it: what's already in its other sectors is kept
 Start from the last commit
 Start from:
@@ -6469,6 +7028,7 @@ Starts with
 State loaded.
 State saved.
 Status bar
+Stays put when the text scrolls
 Step
 Step back
 Step over
@@ -6489,6 +7049,8 @@ Stop at the next statement
 Stop bits
 Stop following this service's logs
 Stop it
+Stop keeping "{name}" with the project?
+Stop keeping it
 Stop logging
 Stop playing
 Stop recording
@@ -6538,20 +7100,29 @@ Stops it where it is
 Stops it where it is (Esc). One Undo takes back what it had done
 Stops reading MUI's autodocs (the folder is left alone)
 Stops the machine's own writes to this address, rather than putting the value back each frame
+Stops the preview
 Stops the program running, closing the emulator
 Stops the query running on this connection
 Stops this service: docker compose stop
 Stops using it, and deletes the downloaded copy (a folder you chose is left alone)
 Stored on line {} to:\n{}{}
+Straight line (v)
 Straight ramp
 Strength
+Strength:
+Strength: fair. A few more characters would help.
+Strength: good.
+Strength: strong.
+Strength: weak. Longer is better, with a mix of letters, numbers and marks.
 Stress and metre of the selected lines
+Stretch
 Stretch to fit
 Strict 7-bit: bytes above 0x7F are flagged and kept. Line ending is yours to choose.
 String explorer
 Structs go more than {MOST_DEPTH} deep here; a struct may be inside itself for ever.
 Structure
 Structure templates
+Stucki
 Style
 Sub
 Sub 21        b - 1
@@ -6569,12 +7140,18 @@ Supervisor mode: the hardware's registers can only be reached from it.
 Surround with
 Surround with a tag
 Surrounding works on text selected in the ordinary way, not in hex or Column Mode.
+Swap
 Swap INK and PAPER
+Swap background and foreground
+Swap bitplanes
+Swap bitplanes…
 Swap bookmarked and not
+Swap brush and spare
 Swap the two sides
 Swap with clipboard
 Swaps its set and clear pixels
 Swaps set and clear pixels (the colour's opposite for sprites)
+Swaps the two bitplanes in every layer, and the palette's colours with them so that the picture looks the same. If a colour is locked, only the pixels move.
 Swift array
 Switch it off
 Switch register
@@ -6583,6 +7160,7 @@ Switch this channel off
 Switch to hex (Ctrl+H) to see the bytes at the cursor read as numbers.
 Switch to text mode to preview encodings.
 Switch to text mode to preview this file.
+Switch to text mode to put these in.
 Switch to text mode to read this file here.
 Switch to {branch}
 Syllable counts beside the lines of this file
@@ -6591,6 +7169,9 @@ Symbol Shift: click, then a key, for the red symbol on it. With Caps Shift, Exte
 Symbol Shift: click, then a key, for the red symbol or word on it. With Caps Shift, Extended mode.
 Symbol Shift: {}
 Symbols for Legacy Computing
+Symmetry
+Symmetry (/); right-click for its settings
+Symmetry settings…
 Sync
 Sync with the server
 Sync with the server…
@@ -6678,9 +7259,11 @@ Table view shows text. Switch the file to text first.
 Tabs and spaces
 Tabs down the side
 Tabs of large buttons with pictures in place of the menus, as Word and UltraEdit have. Ctrl+F1 folds it to its tabs
+Tabs on one row that scrolls
 Tabs to spaces
 Tabs to spaces, in the indent only
 Tag
+Tag lists
 Tag this commit
 Tag {}
 Tagged this commit {name}
@@ -6693,8 +7276,10 @@ Take both (mine first)
 Take both (theirs first)
 Take files that are no longer there off the list
 Take it off the disk
+Take it out of the list
 Take its BASIC program
 Take mine
+Take off the last key
 Take off the list
 Take off the project
 Take over the interrupts: none at all while they're changed.
@@ -6717,6 +7302,7 @@ Takes back this change and every later one to this part, and nothing outside it
 Takes effect when saved, and can be undone
 Takes out characters no tile uses, and makes those just like another one
 Takes the key off this control
+Takes the picture on the clipboard
 Taking a picture of the screen…
 Tandy Color Computer
 Tape sound
@@ -6730,6 +7316,9 @@ Telnet
 Template
 Template name
 Terminal
+Terminal settings
+Terminal settings…
+Terminals
 Test
 Test          gone negative?
 Test          remainder above 0?
@@ -6739,6 +7328,7 @@ Test the connection
 TestDisc
 Tests
 Text
+Text (t); right-click for its font (T)
 Text after
 Text and hex editing, from today's code to yesterday's computers. Version {}.
 Text before
@@ -6800,12 +7390,14 @@ That isn't hex: pairs of digits 0 to 9 and A to F, such as 1B 5B 41.
 That isn't in the snapshot.
 That isn't on this disk.
 That isn't the Jupiter Ace ROM Limoniter knows (its CRC-32 is {crc:08X}).
+That isn't the right password, or the file has been changed.
 That isn't valid hex: use pairs of digits, like 4A 6F.
 That isn't well-formed XML, so it hasn't been changed.
 That isn't well-formed XML, so it hasn't been changed.\n\n{problem}
 That looks like a ZX80 ROM, but not one Limoniter knows (its CRC-32 is {crc:08X}), so it may be changed or damaged.
 That looks like a ZX81 ROM, but not one Limoniter knows (its CRC-32 is {crc:08X}), so it may be changed or damaged.
 That looks like a binary file rather than text, so it hasn't been inserted.
+That module is too big to play.
 That needs {wanted} sectors; the disc has {total} free.
 That needs {} more sectors, and the cartridge has {} free.
 That number is too big for one of the Baby's 32-bit words.
@@ -6874,6 +7466,8 @@ The Amiga's debugger watches writes only
 The Amiga's drive couldn't be made.\n\n{e}
 The Amiga's drive has no program to start.
 The Atari ST program couldn't be made.
+The Audioscape drops to a fifth of its volume while Limoniter's own music player, tracker or emulators are making sound
+The Audioscape waits, fading out, while another program's window is in front, and fades back in when you return
 The Autodocs folder of the MUI SDK, from muidev or an MUI release: MUI's developer files aren't Limoniter's to include, so they're read from where you keep them
 The BASIC line: 10 SYS 2061, then the end of the program.
 The BASIC line: 10 SYS 2061.
@@ -6907,6 +7501,7 @@ The HFS wrapper doesn't say sensibly where its HFS+ volume is, so the disk is da
 The HFS+ volume inside the HFS wrapper runs past the end of the image.
 The ImageDisk file ends partway through a track.
 The Italian translation: each string's name, then its translation, then the English as a comment.
+The JPEG couldn't be made: {e}
 The JPEG couldn't be read: {e:?}
 The JPEG ended early.
 The JPEG has no size.
@@ -6938,6 +7533,7 @@ The Next sent a message of {length} bytes, which isn't right.
 The Next stopped answering. Is dezogif running (press its NMI button), and the cable at 921600 baud?
 The Next stopped partway through a message.
 The Next's
+The Next's 8-bit chunky Layer 2 keeps one byte for each pixel, its palette number, so there are no planes or cells to clash.
 The Next's at reset
 The Next's fetch stopped part way; run .sync again
 The Next's palette
@@ -6982,6 +7578,7 @@ The VOC file has no sound in a form Limoniter plays.
 The Vectrex BIOS
 The Vectrex BIOS's routines this calls, as VECTREX.I names them.
 The WHATWG Encoding Standard's tables, through the encoding_rs crate
+The WebP picture couldn't be made: {e}
 The YM file is too short.
 The YM file stops in the middle of its header.
 The YM file's header is damaged: there's no LeOnArD! after its mark.
@@ -7025,6 +7622,8 @@ The beeper's player didn't assemble: {}
 The beeper's player didn't finish.
 The beeper's player has no SfxPlay.
 The beeper's player isn't at $8000.
+The bitmap says foreground or background for each pixel, and each 8×8 cell takes its two colours from one byte of screen RAM.
+The bitmap says ink or paper for each pixel, and each {w}×{h} cell has an attribute byte with its ink, paper, BRIGHT and FLASH.
 The bitmap, screen RAM and colour RAM, each a file
 The bitplane's address into the copper list, high word then low word.
 The blit
@@ -7041,6 +7640,7 @@ The boot block, line {}: {}
 The boot sector code is {} bytes: it has to be a whole boot sector (512 bytes) or code of at most 480.
 The boot sector code {} couldn't be read.\n\n{e}
 The boot sector is {} bytes: it has 512, the last two 55 AA (end it with TIMES 510-($-$$) DB 0 and DW 0AA55h).
+The brush
 The buildbot answered {code} for {address}.
 The built-in Atari 2600 {why}
 The built-in EDSAC runs its own tapes (.edsac).
@@ -7094,7 +7694,9 @@ The chip is different from the file at ${address:04X}: the file has ${file:02X},
 The chip isn't blank: ${address:04X} holds ${chip:02X}.
 The chip's details are below.
 The choice couldn't be saved: {e}
+The choice you make is kept. It can be changed under Prefs, When a picture is opened here
 The chosen effect, made from this shape
+The clipboard has no picture on it.
 The close gadget and Quit end the program; Hello comes back to the loop as its own number.
 The close gadget, or Escape.
 The code at ${address:X} goes outside the Atari's 64K.
@@ -7114,6 +7716,7 @@ The code starts at {low} (${low:04X}), below {LOWEST_FOR_TAPE}, where the BASIC 
 The colour of this tag
 The colour picked
 The colours (Pepto's, then Colodore's): click one to use it.
+The colours a new picture starts with
 The colours swapped and the pixels inverted: it looks the same, kept the other way
 The colours: 00BBGGRR, 16 for the tiles and 16 for the sprites.
 The colours: two bytes each, GGGGRRRR then 0000BBBB, 32 of them.
@@ -7151,6 +7754,7 @@ The copy, crunched with the options on the Crunch page, goes beside the source a
 The core's own options, kept for next time
 The core's system RAM: {size} bytes, numbered from 0 as the core keeps it, which may not be the machine's own addresses.
 The counts only…
+The current layer only
 The cursor isn't in a change since the last commit.
 The cursor isn't in a change that isn't in the next commit already.
 The custom chips
@@ -7271,6 +7875,7 @@ The file ({})
 The file as it's saved
 The file at byte {marker} has no end to its name.
 The file clears the screen {clears} times; this is the picture after the last clear.
+The file couldn't be read ({e}).
 The file couldn't be saved, so it wasn't assembled.
 The file couldn't be saved, so it wasn't compiled.
 The file couldn't be saved, so nothing was run.
@@ -7298,6 +7903,8 @@ The file is in hex mode, or busy. Try again in a moment.
 The file is larger than an HFS volume can hold.
 The file is no longer there. Saving will create it again.
 The file is read-only now.
+The file is saved encrypted from now on, with AES-256. The password is kept only while the tab is open, and if it's lost, so is the file.
+The file is saved encrypted now, and on every save until the password is removed.
 The file is still loading or saving. This will be available when it finishes.
 The file is too short to be a module.
 The file is too short to be a program.
@@ -7320,6 +7927,7 @@ The file unpacked, but its CRC doesn't match, so it's damaged: {e}
 The file was read into more than {MOST_NODES} fields, so only the first are shown.
 The file was saved, but couldn't be opened again: {e}
 The file wasn't saved, so the whole of it is showing again. Nothing has been lost.
+The file will be saved as plain text, which anyone can read. Remove the password?
 The file {} has changed since these edits were made, so only the edited lines could be kept.
 The file's chain of blocks breaks off or loops, so the disk is damaged.
 The file's chain of blocks ends before the file does, so the disk is damaged.
@@ -7330,12 +7938,16 @@ The file's list of blocks loops, so the disk is damaged.
 The file's name can't be handed to macOS.
 The file's own
 The file's web address (http or https):
+The files of this project are drawn in this theme. A theme given to a file of its own (Assign theme for this file) is used instead, and files outside the project keep the usual rules.
 The files stop making sense at byte &{at:X}, so the list stops there.
 The files you have open come back after it restarts. The version you have now is kept, so you can go back to it from the Help menu.
+The files, in the order they are in, with the cursor and scroll of each and the one in front. Kept in your own project file, not in the folder.
 The fill value has to be one byte in hex, such as 00 or 20.
 The firmware was updated.
 The first character's code: 32 is the space
 The first colour kept black, for the border and what's cleared
+The first column can't come after the last.
+The first five planes pick one of 32 colours, and the sixth, where it is set, halves that colour's brightness.
 The first rule that fits a document chooses its theme. Endings, languages and character sets can be listed with commas; a character set matches by the start of its name, so “teletext” matches every teletext set.
 The first time a file is saved in a session, the file as it was is kept beside it, with .bak added to its name
 The first words of a command, one to a line. A command that starts with one waits for the others.
@@ -7360,7 +7972,9 @@ The folder to make the project in
 The folder {folder}
 The folder {} can't be read: {problem}.
 The folder {} isn't on the disk.
+The folder {} isn't there, so {name} opened in the project's folder.
 The folder's hash chain loops.
+The folder's name
 The folder's symbols are still being found.
 The fonts it names ({}) aren't carried over.
 The frame interrupt: reading the VDP's status says it's been seen.
@@ -7445,9 +8059,13 @@ The job's header: a jump to its start, $4AFB six bytes in, and its name (Technic
 The kernel couldn't be started.
 The kernel couldn't run it.
 The kernel didn't answer in the way expected.
+The kernel has been shut down.
 The kernel has stopped.
 The kernel holds no variables yet.
 The kernel is installed. Run a cell to start it.
+The kernel started but didn't answer.
+The kernel stopped ({how}).
+The kernel stopped answering.
 The kernel was restarted.
 The kernel was stopped.
 The kernel's answer was cut short.
@@ -7469,6 +8087,7 @@ The language server {program} couldn't be started: {e}
 The latest release ({tag}) has no download for Windows that Limoniter knows.
 The latest release ({tag}) has no js-debug download that Limoniter knows.
 The latest release of {} has no download for Linux that Limoniter knows.
+The layer file {src} is missing from this picture.
 The left button draws in INK, the right in PAPER
 The left button draws in the colour chosen, the right rubs out
 The left button draws in the left colour, the right in the right; the brush's size below
@@ -7492,13 +8111,22 @@ The linker couldn't make the program: {}
 The list doesn't end, so the copper would run on into what follows it.
 The list is empty. Add a kind, or put back the usual list.
 The list of everything Limoniter can do, as a page of its own
+The list of tracks couldn't be fetched.
+The list of tracks couldn't be read: {e}
+The list of tracks is empty.
+The list of tracks is from a newer Limoniter than this one.
+The list of tracks isn't what was expected.
 The listing couldn't be tokenised, so nothing was changed.\n\n{problem}
 The lo-res pixel of its left: $81 is the left of the usual display
 The load address a .prg is saved with
 The logs have ended: the service has stopped, or Compose could not be reached.
 The low byte of voice {v}'s pitch.
 The low byte of voice {v}'s pulse width, for the pulse wave.
+The machine fixes its colours.
+The machine fixes the size.
+The machine fixes this colour, so it can't be changed.
 The machine has stopped, so this is as it was last.
+The machine keeps it as {hex}
 The machine switched itself off.
 The machine's memory is only {size:X} (hex) bytes long.
 The machine's memory, as it runs
@@ -7518,6 +8146,7 @@ The metre has {expected}
 The module's order is cut short.
 The most alike are made one until there are no more than this
 The most characters Suno's boxes take. These change with its models, so they can be changed here.
+The music that plays while this theme is in front. Several themes can share one Audioscape.
 The music. A stand-in that plays nothing, at the addresses a tune made for $1000 has. To play a tune, take
 The music: a SID tune made for $1000 starts (init) at $1000 and is played once a frame at $1003. A stand-in
 The name can be no more than 20 characters, so that its files' names fit the Amiga's 30.
@@ -7530,6 +8159,7 @@ The nearest the machine can show
 The new Limoniter couldn't be started: {e}
 The newest version is {latest}.
 The next tank
+The next track is picked at random, every one before any again
 The number grew too large.
 The number of bytes has to be a whole number above 0. Use 0x for hex.
 The number of revolutions must be 1 or more, or empty to let gw choose.
@@ -7539,6 +8169,7 @@ The only row of {table}.
 The open image would be offered here.
 The other counts would need the whole file to be read.
 The other end closed the connection.
+The other layers are left alone, so the palette keeps its length, but its first colours change for them too
 The other side cancelled the transfer.
 The other side never began. Start the transfer there too (or first, if it's sending).
 The other side sent blocks out of order, so the transfer was given up.
@@ -7558,12 +8189,17 @@ The page before (Alt+Left)
 The page ends early; the rest is shown white
 The palette alone (.nxp)
 The palette file's
+The palette is left alone and the picture's colours are mapped onto it
+The palette keeps its first colours as they are, and the rest go
+The palette's colours move with them, so that the picture looks the same. If a colour is locked, only the pixels move.
 The palette, at $3F00 in the picture chip's memory: four colours for each of eight palettes.
 The palette, then the pixels as the Next keeps them
+The palette: {} bytes
 The pane under the pointer takes the keyboard without a click: either half of a split file, or either of two files side by side
 The part wasn't in the file before this.
 The part, and up to {CONTEXT_LINES} lines either side, go to {} (and so to {}), which can read this folder's files but not change them. Code that comes back is shown before anything changes.
 The partition map's first entry isn't where the disk says, so it can't be read.
+The password is removed. The file is saved as plain text now.
 The patch changed 1 file
 The patch changed {} files
 The patch changes {} files, so choose the folder it's to be applied to, rather than one file.
@@ -7579,6 +8215,7 @@ The patch: {}
 The patched file isn't what the patch says it makes (its CRC-32 is different).
 The patched file opens in a new tab, for you to check and save
 The pattern goes in the Find box, as a regular expression
+The pattern says foreground or background for each pixel, and a colour table byte gives each 8×1 strip of eight pixels its two colours.
 The pause button.
 The person closed the review without accepting the change.
 The person refused this change.
@@ -7587,8 +8224,13 @@ The person rejected this change in the editor.
 The picture chip needs two vertical blanks to warm up after the NES is switched on.
 The picture chip's registers, and two of the sound chip's.
 The picture data ends early; the rest is shown in colour 0
+The picture has {had} colours, and this screen mode can show up to {most}.
+The picture is held back to {used}% so that the writing stays readable (the red mark).
 The picture is on the clipboard.
+The picture is smaller than 512 pixels, so the largest icons are enlarged and will look soft.
 The picture is too big.
+The picture isn't square, so it is put in the middle of a clear square.
+The picture's colours. Click one to give it a part.
 The picture: columns of colours 1 to 15, 16 pixels wide, in a band across the middle, 640 pixels wide. In low
 The picture: columns of colours 1 to 15, 16 pixels wide, in a band across the middle. In low resolution each
 The pixel data ends early; the rest is shown black
@@ -7659,6 +8301,8 @@ The project has {n} changes that aren't committed yet. What should the copy star
 The project is for the {system}, and Limoniter only runs TRSE's programs for the Commodore 64, 128, VIC-20, Plus/4 and PET, the Atari 2600, the Vectrex, the NES and the Game Boy. Build it in TRSE itself.
 The project open isn't a folder on a server. Open one with File, Open a remote folder.
 The project recommends: {}
+The project remembers its open files, where the cursor and scroll were, and the one in front. Kept in your own project file, never in the folder
+The project remembers this terminal (its shell, folder, name and start command) and opens it again when the project is opened
 The project that was open when Limoniter last closed opens again, with its files. Not when Limoniter is started to open a file. Also on the start page
 The project's configuration couldn't be read, so its files are read instead: {problem}
 The project's folder
@@ -7671,6 +8315,7 @@ The raster interrupts: the first at line BARS_IRQ.
 The raster interrupts: the first at line FRAME_IRQ.
 The raw sprites and their source
 The recovery writer failed.
+The rectangle needs its left, top, width and height as whole numbers, the width and height more than 0.
 The register holding $DFF000
 The registers should take {} bytes for {} frames, but {} are there.
 The registers take {body} bytes, which isn't a whole number of 14-register frames.
@@ -7717,11 +8362,13 @@ The scroller's words, ending with 0 to start again.
 The second SID's address byte is ${byte:02X}, which isn't one the format allows (even, $42-$7E or $E0-$FE), so it's taken as no second SID.
 The second interrupt comes during these, a cycle late at most.
 The sectors that could be read
+The selected lines
 The selected lines, or the function the cursor is in
 The selected text
 The selection
 The selection has 
 The serial port {port} couldn't be opened: {e}
+The server "{saved}" isn't saved on this computer, so {name} wasn't opened.
 The server asks for a kind of login Limoniter doesn't know (number {other}).
 The server asks for a login Limoniter doesn't know: {other}.
 The server asks for a login Limoniter doesn't know: {}.
@@ -7760,8 +8407,11 @@ The sound device can't be used ({e}).
 The sound device wants samples as {other}, which Limoniter doesn't make.
 The sound device wouldn't play ({e}).
 The sound device wouldn't start ({e}).
+The sound file couldn't be opened ({e}).
+The sound file couldn't be read ({e}).
 The sound of {name}'s tape, for the {}: {} long. Play it, or save it as a WAV.
 The sound's track has gone.
+The sounds folder couldn't be made: {e}
 The source couldn't be read again to make the program movable.
 The source has no {top} folder.
 The source writes an iNES header, but the ROMs it says there are aren't all there after it.
@@ -7834,6 +8484,7 @@ The tune's code
 The tunes' lengths run past the header.
 The turn failed.
 The two are the same, so there's nothing to put in a patch.
+The two passwords aren't the same.
 The two sides are already in step, so there's nothing to sync.
 The type it's stored as, such as u8
 The type's name
@@ -7860,16 +8511,23 @@ The viewer didn't assemble: {}
 The viewer made no .nex.
 The volume directory is full: it holds 51 files. Put the file in a folder.
 The volume's journal holds changes that were never written back, so the newest of its files may be missing or out of date.
+The wand takes only joined pixels
 The web
+The whole file
+The whole line
+The whole picture
 The whole screen
 The whole screen in the right colour
 The whole screen's size
 The width and height must be at least 1.
+The window's colours change gradually, over about a third of a second, rather than all at once
 The window's messages, or Ctrl-C from a Shell it was started from.
 The word couldn't be kept with the project.\n\n{problem}
 The word has moved or changed since it was looked up. Choose it again in the text.
 The word in the text has gone, so clicking a word here won't change anything.
 The words, as screen codes.
+The writing is readable at any strength.
+The writing stays readable up to {limit}%, marked in red.
 The {cpu_name}'s own FPU is always number 1
 The {name}'s screen: typing goes to the {name} while it has the keyboard
 The {op} sum
@@ -7888,13 +8546,17 @@ The {} tree {what}, so the volume is damaged; let the Mac check it first.
 Theirs (the copy): {}
 Theirs, then mine
 Theme
-Theme for this file
+Theme Audioscape
+Theme colour
 Themes
 Themes and rules…
 Themes that come with Limoniter can't be changed. Make a copy to change it.
 Themes…
+Then by
+Then click the page where the centre goes.
 Then click where its top left cell goes
 Then click where its top left goes
+Then drag out one cell on the page: where you start is a corner of the grid.
 There are no WSL distributions on this computer.
 There are no add-ons yet. New add-on makes one to start from.
 There are no autodocs in that folder: no .doc files with pages such as Area.mui/MUIA_Background. Choose the MUI SDK's Autodocs folder.
@@ -7918,7 +8580,10 @@ There are too many copies. It can select up to {MOST_SPOTS}.
 There are {total} sectors free, but not {wanted} in one piece: the disc needs compacting, as *COMPACT would.
 There are {} more bytes after the samples than the module says it has.
 There aren't sound effects here that Limoniter can read: it reads back the source its sound effects designer writes.
+There is no brush to save: pick one up first.
+There is nothing in that rectangle to export.
 There is nothing in this table.
+There is nothing to make an icon from.
 There's a ) where a source should be.
 There's a ) without its (.
 There's a connection with that name already.
@@ -7935,6 +8600,7 @@ There's already a type called {name}.
 There's already a {name} on {}, not one sent from here.\n\nReplace it?
 There's already a {new_name}.{new_ending} on the disk.
 There's already a {} called {name}.
+There's already an Audioscape called {name}.
 There's already an add-on called {name}.
 There's already one called {name}.
 There's already something called {} there.
@@ -7954,6 +8620,7 @@ There's no SQL at the cursor to run.
 There's no ZX81 program on this tape.
 There's no branch to push: switch to one first.
 There's no build task here: no Cargo.toml, Makefile, package.json, go.mod or CMakeLists.txt above the file, and the project has none of its own (Tools, Tasks, Edit the project's tasks).
+There's no built-in picture called {name}.
 There's no column called {name}. The columns are {list}{more}
 There's no column {column}. Columns are counted from 1.
 There's no command called {wanted}.
@@ -7982,6 +8649,7 @@ There's no request in this file. A request is a line such as GET https://example
 There's no requirements.txt, pyproject.toml or environment.yml in the project's folder to install from.
 There's no room for another tag.
 There's no settings folder to keep Git's settings in as they were.
+There's no sound device to play theme music through.
 There's no sound device to play through.
 There's no sound in the file that Limoniter can play.
 There's no tag here to take away. Put the cursor in a tagged section first.
@@ -8001,17 +8669,20 @@ There's nowhere to keep a downloaded ROM.
 There's nowhere to keep it, because the settings folder couldn't be found.
 There's nowhere to keep it.
 There's nowhere to keep it: Limoniter's settings folder couldn't be found.
+There's nowhere to keep lists of your own.
 There's nowhere to keep the folder's project: Limoniter's settings folder couldn't be found.
 There's nowhere to keep them
 Thesaurus
 Thesaurus for the word at the cursor
 These are this project's own. Where they say "As in Settings", your own settings stand. A file's .editorconfig still has the last word for the files it covers.
+These are used when the terminal is kept with the project (right-click its tab). What is on its screen is never kept.
 These aren't text, so they're compared byte by byte, offset for offset. Differences are marked ≠.
 These colours for every frame
 These don't work in column mode. Turn it off with Alt+C first.
 These files are too large to edit here, so they're only read. Line endings aren't compared.
 These many of its first colours are kept as they are; the rest are found from the picture
 These tables at the document's cursor
+These terminals open again with the project, in their folders and with their shells. What was on their screens isn't kept. A start command that isn't ticked to run is typed at the prompt, so Enter runs it. Keep a terminal from its tab's right-click menu.
 They match.
 Things that change as it runs.
 Thinking
@@ -8090,6 +8761,8 @@ This Oric disk isn't a Sedoric disk ({why}), and other Oric DOSes, such as OricD
 This PBM picture has {planes} bits a pixel; PBM pictures have 8.
 This PDP-8 has one field of 4K words: only FIELD 0 can be used.
 This PNG isn't an OS 4 icon: it has no icOn chunk.
+This PNG picture has no palette.
+This PNG picture is too big.
 This ProDOS volume's header doesn't fit the image, so it can't be changed safely.
 This SCL archive has been cut short in its list of files.
 This SCL file doesn't start with SINCLAIR.
@@ -8115,12 +8788,14 @@ This Teledisk file uses the compression of versions before 2.0, which Limoniter 
 This UPS patch is cut short or damaged.
 This WOZ image is missing its INFO, TMAP or TRKS chunk, so its tracks can't be found.
 This WOZ image says it's a disk of type {}, which is neither 5.25-inch nor 3.5-inch.
+This WebP picture is too big.
 This WordPerfect document is locked with a password.
 This X12 file's ISA segment is too short to read.
 This Z80 snapshot is cut short.
 This Z80 snapshot is too short.
 This ZIP archive has no central directory at its end.
 This ZIP archive isn't an Excel workbook: it has no xl/workbook.xml.
+This ZIP archive isn't an OpenRaster picture: it has no stack.xml.
 This ZIP archive's directory isn't where it says it is.
 This build of Limoniter has no key to check updates with yet, so it doesn't update itself: download the new version from the page.
 This card has no ZCN drive on it. Cards the NC's own software keeps files on aren't read yet.
@@ -8166,7 +8841,6 @@ This disk's format isn't one Limoniter knows by name, so its layout was worked o
 This disk's partition map has no Mac volume in it.
 This divides by zero
 This document hasn't been saved, so there are no bytes to read again. Convert to encoding keeps the text and changes how it's stored.
-This document only
 This document's theme
 This doesn't have TR-DOS's disk information sector.
 This doesn't have an Atari BASIC program's header.
@@ -8176,9 +8850,12 @@ This emulator's debugger can't judge the value
 This emulator's debugger can't watch reads
 This file
 This file ({name})
+This file asks for more memory than it's safe to give to its password.
 This file can't be changed here: open it from a folder, in hex, to change its icon.
+This file can't be encrypted here: it's read-only, only part of it is showing, or it's too large to be held in memory whole.
 This file has no colour tags yet. Select some lines, or put the cursor in a function or paragraph, and choose a colour from View, Colour tag, or by right-clicking.
 This file has no cookies kept.
+This file has no layers.
 This file has no lines with JSON in them.
 This file has no name yet. Use save_as to give it one.
 This file has {count} conflict(s) marked in it.
@@ -8186,6 +8863,7 @@ This file hasn't been committed yet.
 This file hasn't been saved yet, so there's nothing for %FILE%, %NAME%, %DIR% or %STEM% to stand for.
 This file hasn't been saved yet.
 This file hasn't been sent anywhere yet. Choose a device under File, Send to device, and after that Send again (Ctrl+Alt+S) sends it there in one go.
+This file is
 This file is compressed by HFS+ compression using {} (method {other}), which Limoniter can't read yet.
 This file is encrypted with a password, which Limoniter can't open.
 This file is encrypted, and Limoniter doesn't take passwords.
@@ -8197,6 +8875,8 @@ This file is marked as compressed but has no compression attribute, so the disk 
 This file is packed with StuffIt's method {} ({}), which Limoniter can't unpack.
 This file is packed with method {other}; Limoniter reads stored and deflated files.
 This file is packed with {}, which Limoniter can't unpack.
+This file is protected by a password. Open it from File, Open to be asked for it.
+This file is saved encrypted, under a password kept only while it's open.
 This file is set to read-only. Turn off Read-only on the Edit menu, or click Read-only in the status bar, to change it.
 This file is showing in hex mode. A script needs it in text mode for this.
 This file is so large that it's read from the disk as it's shown, so it can't be moved while it's open. Close it first, then move it from the file manager.
@@ -8224,6 +8904,7 @@ This file is too large to send from memory. Save it first, and it's sent from di
 This file is too large to trace its history by part. Edit, Edit history still shows every state.
 This file isn't a notebook Limoniter can read: {why}
 This file isn't in a Git repository.
+This file isn't saved under a password.
 This file starts as a Koala picture does, but its header isn't one.
 This file unpacked, but its CRC doesn't match, so it's damaged.
 This file unpacks to {} bytes where its header says {size}, so it's damaged.
@@ -8231,6 +8912,7 @@ This file usually holds secrets, and git isn't ignoring it, so it could be commi
 This file was crunched with PowerPacker and encrypted with a password, which Limoniter doesn't decrypt.
 This file was crunched with {name}
 This file was crunched with {name}, but it doesn't decrunch: it may be damaged or cut short.
+This file was encrypted by a newer Limoniter, which this one can't open.
 This file wasn't in that commit.
 This file's Arsenic data doesn't start as Arsenic does, so it's damaged.
 This file's Arsenic data is damaged.
@@ -8300,6 +8982,7 @@ This isn't a HIP picture: it isn't two screens of 40-byte rows, with or without 
 This isn't a LIF volume: record 0 has no LIF mark and directory.
 This isn't a Mac HFS disk Limoniter can change.
 This isn't a PCX picture of a kind Limoniter knows.
+This isn't a PNG picture Limoniter can read: {e}
 This isn't a Photo CD image pack.
 This isn't a ProTracker module.
 This isn't a ProTracker module: there's no tag such as M.K. at byte 1080, and it isn't laid out as an older 15-sample Soundtracker module either.
@@ -8317,12 +9000,14 @@ This isn't a TZX tape.
 This isn't a UDIF disk image: it has no trailer.
 This isn't a UEF tape image: it doesn't start with "UEF File!".
 This isn't a WOZ disk image: it doesn't start with "WOZ1" or "WOZ2".
+This isn't a WebP picture Limoniter can read: {e}
 This isn't a Workbench icon.
 This isn't a YM file Limoniter can read.
 This isn't a YM file: it doesn't start with YM2!, YM3!, YM3b, YM5! or YM6!.
 This isn't a Z88 card: there's no oz or OZ at its very top.
 This isn't a document Limoniter can convert any more.
 This isn't a document Limoniter can convert.
+This isn't a file Limoniter encrypted, or it has been cut short.
 This isn't a file of Limoniter's settings: they start with “# Limoniter settings”.
 This isn't a floppy image.
 This isn't a folder comparison.
@@ -8331,6 +9016,7 @@ This isn't a picture Limoniter can read.
 This isn't a picture Limoniter can read. Amiga IFF, Atari ST (Degas, NEOchrome), Commodore 64 (Koala, Art Studio, Doodle!), MacPaint, RISC OS sprite, PCX, GEM IMG, Kodak Photo CD and ZX Spectrum screen pictures can be saved as PNG.
 This isn't a picture Limoniter can show any more.
 This isn't a program Limoniter knows how to run. Run it as a listing for:
+This isn't a readable icon file.
 This isn't a sound file Limoniter can play ({e}).
 This isn't a tokenised BASIC program. Commodore .prg and .p00 files, Spectrum .tap and .tzx tapes, +3DOS and Spectrum Next .bas files, ZX80 .o and ZX81 .p files, Oric .tap tapes, AMOS .AMOS files, and BBC, MSX, Atari, TRS-80, SAM and STOS BASIC programs can be listed.
 This isn't a tokenised BBC BASIC program, so it can't be saved as a BBC tape.
@@ -8352,6 +9038,7 @@ This isn't an IFF ILBM picture.
 This isn't an Impulse Tracker module: it doesn't start IMPM.
 This isn't an MFS disk.
 This isn't an NDIF disk image in a MacBinary file.
+This isn't an OpenRaster picture: it isn't a ZIP archive.
 This isn't an Oric disk image: it hasn't the MFM_DISK header.
 This isn't an image Limoniter can change.
 This isn't an image or archive Limoniter can read yet.
@@ -8360,6 +9047,7 @@ This isn't quite a haiku:
 This isn't quite a limerick:
 This isn't the size or shape of a SAM Coupé disk.
 This isn't valid XML: {e}
+This kind of file holds one flat picture, so the layers were joined in the file. Layers are kept only in an OpenRaster (.ora) file: choose Save As and the OpenRaster type to keep them.
 This kind of image has no folders.
 This line: not committed yet
 This listing couldn't be tokenised, so it can't be run.\n\n{problem}
@@ -8369,6 +9057,7 @@ This listing is for another kind of machine than {target}.
 This looks like a Jupiter Ace tape, whose sound Limoniter doesn't make yet.
 This looks like {name}-separated data.
 This machine runs in a core, which can only have the value written back each frame: its writes can't be blocked.
+This machine's colours are fixed, so they can't be chosen
 This microdrive image has no sector 0, where the cartridge's map is.
 This needs the whole file. Press Show the whole file first.
 This needs {} sectors; the disk has {} free.
@@ -8379,11 +9068,17 @@ This operation doesn't read the source, so the skew and FXSR and NFSR don't matt
 This partition holds another partition map, so the disk is damaged.
 This partition is larger than the 1 GB that can be opened.
 This partition's geometry runs past the end of the image.
+This picture has nothing in it to use as a brush.
 This picture has {planes} bit planes, which isn't a kind Limoniter can show.
 This picture is 0 pixels across or down.
 This picture is packed in a way (compression {other}) Limoniter doesn't know.
 This picture is packed with the Atari ST's vertical RLE (VDAT), which Limoniter doesn't unpack yet.
+This picture is too big for a JPEG file.
 This picture says it's {}×{}, larger than any real one.
+This picture's size isn't one Paint can use.
+This picture's stack.xml can't be read: {e}
+This picture's stack.xml doesn't say how high it is.
+This picture's stack.xml doesn't say how wide it is.
 This program was crunched with {name}
 This program was crunched with {name}, but it doesn't decrunch: it may be damaged, or crunched in a way Limoniter doesn't know.
 This program was saved protected (SAVE "name",P), so it's scrambled and can't be listed.
@@ -8398,6 +9093,7 @@ This project's {} source is built with {name}, which wasn't found on this comput
 This raw CD image's first sector is mode {mode}, which isn't a data sector.
 This replaces the files on disk. A backup of how they are now is taken first.
 This row has {} fields; the headings have {}.
+This screen mode can show {} colours:
 This session has no separate copy.
 This setup debugs the file in front, so save it first, or open one.
 This shape, changed a little
@@ -8409,6 +9105,7 @@ This tab isn't a file that can be compared. Compare folders and Compare files ar
 This tape starts with a Color Computer or Dragon leader, but no file in their standard format follows it: it may load with a loader of its own.
 This template has a mistake in it
 This text has no closing quote.
+This theme's Audioscape…
 This volume has run out of file numbers.
 This volume is locked, so it's left as it is.
 This volume uses {} rather than AmigaDOS's own file system, which Limoniter doesn't read yet.
@@ -8427,6 +9124,7 @@ This {name} file says it's {packed} bytes packed, but the file is {} bytes: it m
 This {} has no GDB server, {NO_SERVER}
 Those have to be whole numbers, and lines have to end by column {} or more.
 Those numbers get too large to count.
+Those palette places stay as they are, so the other layers look the same. The picture has fewer colours of its own
 Three hex digits, such as f8f
 Throw away
 Throw away its changes, back to the last commit
@@ -8434,18 +9132,23 @@ Throw away the changes to {path} since the last commit?\n\nThis can't be undone.
 Thumb (ARMv7)
 Tick all
 Tick at least one type first.
+Tick the ones to keep, then Download. They're saved in Limoniter's sounds folder, and play without the internet once they're there.
+Ticked, the command runs by itself when the project opens this terminal. Not ticked, it is typed at the prompt but not run, so press Enter to run it.
 Tidy
 Tidy a line
+Tile
 Tile 0 blank and tile 1 the smiley, into the RAM for tiles at $0000.
 Tile 0 in the block selected
 Tile 1 (at $8010) is the smiley below; tile 0 is left blank.
 Tile 1, at $0020.
 Tile 1, at $0020: a square with a border.
 Tile 1, at $0020: four bytes a row, one from each bit plane.
+Tile height
 Tile map
 Tile map and level editor
 Tile maps and CharPad projects
 Tile set: {} tiles
+Tile width
 Tile {t}
 Tile {}
 Tilemap: 40×32 tiles of 8×8, 16 colours each
@@ -8477,6 +9180,7 @@ Timing resolution
 Tip
 Title Case
 To
+To draw a small size by hand instead, name a layer for it ("16", "32" or "16x16"): the top left corner of that layer, of that size, is used as it is.
 To draw on it, and change its palette
 To draw on it, cell by cell
 To play it on an Ultimate 64 or 1541 Ultimate, add one under File, Send to device, Manage devices.
@@ -8500,12 +9204,15 @@ Tool types:
 Toolbar
 Toolbar buttons
 Toolbar buttons…
+Toolbox and title bar
 Tools
 Tools > Commodore 64 has a raster line calculator and makes raster interrupt code like this; the cycle
 Tools › Add-ons › {} › {}
 Tools, Commodore 64, SID music and packers opens its code as a C64 program to disassemble, and writes the calls that play it into 6502 source.
 Top for bottom
+Top left corner
 Top line first
+Top right corner
 Track {cylinder} has a sector record of a kind ({kind}) ImageDisk doesn't write.
 Track {cylinder} has a sector size code ({size_code}) ImageDisk doesn't use.
 Track {cylinder} has a sector stored a way ({method}) Teledisk doesn't use.
@@ -8526,6 +9233,7 @@ Trainer…
 Transliterate
 Tri
 Triangle
+Trim
 Trim leading spaces
 Trim spaces at the ends of lines
 Trim spaces at the starts of lines
@@ -8540,7 +9248,9 @@ Try connecting
 Try it
 Tune:
 Turn a quarter clockwise
+Turn ellipses by moving the mouse
 Turn it a quarter clockwise
+Turn off Audioscapes
 Turn off Column Mode first, then try again.
 Turn off Word wrap
 Turn the copy
@@ -8567,6 +9277,7 @@ Type a line to send
 Type a name for it.
 Type a number of times, from 1 up.
 Type a number, such as 3 or $FF.
+Type a password.
 Type a tag's name
 Type a tag's name, such as p or div class="note".
 Type a word, or put the cursor in one in the text.
@@ -8577,6 +9288,7 @@ Type code, then Enter. Shift+Enter for another line; up and down for what was ty
 Type each as $hex, %binary or decimal, up to $FFFF.
 Type how many lines go in each part, as a whole number.
 Type its new name, then press Enter
+Type or paste a colour: RRGGBB, AARRGGBB, RGB or ARGB, with # or $ or 0x or &H in front, or h after
 Type part of its name: 27C256, AT28C64
 Type part of its name: amiga, ibm, 1541
 Type something to find first.
@@ -8586,10 +9298,12 @@ Type the question.
 Type to find a command
 Type to find a language, such as 6502 or rust
 Type to search {name}.
+Type what separates the fields.
 Type what the lines that start each part contain.
 Type what you want to do, such as “sort” or “wrap”
 Type {kind}, which Limoniter doesn't know
 TypeScript
+Typed
 Types, properties and required fields, items, enums, limits on numbers and lengths, patterns, allOf, anyOf, oneOf, not, and $ref within the schema are checked.
 Typing the program in…
 U+{:04X}  In this file: {bytes}
@@ -8621,13 +9335,17 @@ UTF-8 with no BOM, CRLF. UTF-8 with a BOM is under the encoding menu.
 UTF-8 with no BOM, LF.
 Ultimate 64…
 Ultimate at {host}
+UltraEdit
 Uncomment
+Underline
 Underline mistakes
 Undo
+Undo (u, Ctrl+Z)
 Undo the change at the cursor
 Undo the changes
 Undo this change
 Unfold everything
+Unix
 Unix (LF)
 Unix and Linux
 Unknown
@@ -8651,6 +9369,7 @@ Up, starting
 Up, unhealthy
 Update
 Update all outdated {} packages
+Update as files change
 Update the conda environment from environment.yml
 Update the firmware
 Update {} ({})
@@ -8667,6 +9386,8 @@ Use Limoniter's example
 Use Limoniter's own
 Use a folder…
 Use a source of your own…
+Use as the accent
+Use as the background
 Use as this listing's UDGs
 Use for documents
 Use for new files, and leave this document alone
@@ -8674,14 +9395,17 @@ Use for the window
 Use in Find
 Use it
 Use the open file: {name}
+Use the picture as a backdrop behind the text
 Use the text on the right, as it is now (Alt+A)
 Use the usual list
+Use the usual theme
 Use the usual words
 Use them
 Use this database for the SQL run
 Use this function above
 Use those in Settings
 Use {}
+Used by {used} themes
 User
 User:
 Using {}
@@ -8724,6 +9448,7 @@ Version 44 is ReAction as AmigaOS 3.5 brought it; 3.2's are newer still.
 Version 5 has no tile tags or names: they were left out.
 Version {}
 Vertical scroll
+Vertically
 Video (Shifter, GLUE and MMU)
 Video memory is written from where d1 says: the VDP takes the address in two halves, the top two bits last.
 View
@@ -8739,7 +9464,9 @@ Voice {v} pulse width, high
 Voice {v} pulse width, low
 Voice {v} sustain and release
 Voice {v}'s waveform, its gate and how it's tied to the voice before.
+Void-and-cluster
 Volume
+Volume for this Audioscape
 Volume label:
 Vsync: wait for it to happen
 W can be indexed from as ,W  n,W  ,W++ or ,--W
@@ -8781,6 +9508,9 @@ Wave
 Web colours only
 Web page
 Web servers and browsers
+WebP picture
+WebP picture (lossless)
+WebP pictures are saved lossless: every pixel comes back exactly, and the file is bigger than a lossy one. Transparency is kept.
 Week
 Went down
 Went up
@@ -8794,12 +9524,14 @@ What came in, as it came
 What counts as a build or test
 What follows byte {at} doesn't look like a BASIC line, so it isn't listed.
 What follows byte {} doesn't look like BASIC lines, so it isn't listed.
+What happens when a track ends: the list starts again from the top, or the same track plays again
 What it is
 What it is (optional)
 What it is asked:
 What it may do without asking:
 What it said
 What it suggested, against what was there
+What the AI changed ({any_agent})
 What the chosen cell is
 What the {} has
 What they are (optional)
@@ -8821,12 +9553,15 @@ Whatever matches {pattern}
 When Underline mistakes is on
 When a file has no unsaved changes of yours. If you were at its end, you stay at the end, to follow a log as it grows
 When a file is opened from Explorer. When off, it opens as a tab in the Limoniter window already open
+When a picture is opened here:
 When another tab or panel is chosen
 When off, they open as text
 When the daily check finds one, it's downloaded in the background and checked against its signature, and Limoniter says when it's ready to restart into. Off, it asks first. Nothing is installed without asking, and never while anything is unsaved
 When the server offers it
 When the table is scrolled sideways
 When the window loses the focus
+When they're stacked:
+When this is the document theme in front, the window changes to this theme (if that's switched on under Settings, Appearance). None leaves the window theme as you chose it.
 When you run claude in Limoniter's terminal, it shows its proposed changes here to accept, reject or edit, sees what you've selected and the problems the language servers found, and can be told about a file with Mention in Claude Code. Codex sessions in the AI agents panel are offered the same through a small tool server. Limoniter listens only on this computer, and only for a program that has the key it keeps for it
 Where 16 palette words are: 2 in a Degas picture, 4 in NEOchrome
 Where F9 runs programs
@@ -8881,6 +9616,7 @@ Window
 Window and document themes, and which documents get which. Also under View, Theme.
 Window font and size
 Window font and size…
+Window theme to go with it:
 Window themes
 Windows batch file
 Windows couldn't make a font for printing.
@@ -8888,6 +9624,8 @@ Windows couldn't move it to the Recycle Bin (error {result}).
 Windows couldn't show the print window (error {code:#x}). Is a printer installed?
 Windows has no program set to open this kind of file. One can be chosen in Explorer, with Open with.
 Windows has no spelling dictionary for its language. One can be added in Windows Settings, under Time and language.
+Windows icon
+Windows icon (.ico): 16, 24, 32, 48, 64 and 256
 Windows keeps that name for itself, so choose another.
 Windows only lets you change a default yourself. Choose types here, then pick Limoniter for each one on the Windows page that opens.
 Windows wouldn't let this create {path} (error {code}).
@@ -8898,6 +9636,7 @@ Windows wouldn't open its settings. Look for Default apps in Windows Settings.
 Windows' own dictionary, so other programs know it too
 Windows' spell checker isn't available: {e}
 With Hyperion's Native Developer Kit for AmigaOS 3.2, resting the pointer on a system function in 68000 or C source shows its prototype, library, offset (_LVO), the registers its arguments go in, and its autodoc; typing _LVO offers the functions. Its headers' structure fields and flags (LN_NAME, MEMF_CHIP) are shown and offered too, and Limoniter's own 68000 assembler finds its headers and _LVO offsets.
+With nothing selected, marks every other copy of the word the cursor rests in, once it has stayed there a moment
 With the maths coprocessor (FPU)
 With the memory management unit (MMU)
 With the note
@@ -9041,6 +9780,7 @@ ZX Spectrum Next (9-bit)
 ZX Spectrum Next BASIC (NextBASIC)
 ZX Spectrum Next program (NEX {}) · starts at ${start:04X}
 ZX Spectrum Next screen
+ZX Spectrum ROM (bitmap)
 ZX Spectrum TR-DOS archive (.scl)
 ZX Spectrum TR-DOS disk, 640K (.trd)
 ZX Spectrum and Next
@@ -9065,12 +9805,28 @@ ZX81 program
 Zero page this uses (the BASIC's floating point work area, which it doesn't need while this runs).
 Zone {zone} of the map is past the end of the image.
 Zoom
+Zoom: click for more (>), right-click for less (<)
 [ and ]
+[ in a set isn't closed
+[ is never closed by ]
+[:{name}:] isn't a class of characters; the classes are alnum, alpha, blank, cntrl, digit, graph, lower, print, punct, space, upper and xdigit
+\\ needs a character after it
+\\( is never closed by \\)
+\\) closes a group that isn't open
 \\:' and \\a (zmakebas)
 \\x needs a hexadecimal number after it, such as \\x9B.
 \\x needs two hex digits after it.
+\\{d} can only be used in the replacement, not in what's searched for
+\\{next} needs something before it to repeat
 \\{value:o} is more than a byte can hold.
+\\{{{count}\\}} isn't a count; it should be like \\{{3\\}}, \\{{2,\\}} or \\{{2,5\\}}
+\\} ends a count that isn't open
 ^ and $ at each line
+^ needs a character after it
+^( is never closed by ^)
+^) closes a group that isn't open
+^{d} can only be used in the replacement, not in what's searched for
+^} ends a choice that isn't open
 __emit puts words into the code only SAS/C understands: write it as inline assembler.
 __oslibversion sets the version of the libraries SAS/C's start-up opens; check which version the libraries are opened at here.
 ` and `
@@ -9146,6 +9902,7 @@ a string can be 255 characters
 a string isn't closed with "
 a sync mark names a channel that isn't one
 a tab's letter puts letters on its buttons, and a button's letter does it. Escape goes back.
+a terminal
 a test copy stops by itself
 a value
 a value is missing
@@ -9162,11 +9919,13 @@ adjective
 admin/ or *.inc
 adverb
 after line {} of {}
+after the planes
 after this
 again. Its words in 1948 are in the comments.
 align( ) needs a size above 0.
 all
 all bits clear
+all but the transparent colour
 all went well
 already the same in the project
 already used on the disk written over
@@ -9260,6 +10019,7 @@ bOR: bitwise OR of two integers.
 bXOR: bitwise exclusive OR of two integers.
 back to BASIC
 back to the desktop
+backdrop-preview
 backup_on_save
 banks 48 to 111 are stored, which need the 2MB Next: say so with SAVENEX CFG's fourth value
 bars on lines 20 to 47, in the top border
@@ -9335,6 +10095,7 @@ change {number} fits {lines} lines further down
 change {number} fits {lines} lines further up
 change {} can't be found
 changed
+changed more than {} ago
 changed {when}
 changes. All the video chip's work after the start is done in the frame interrupt: the chip has one address for
 changing the background colour line by line (no bitplanes at all), waits for the left mouse button, and gives
@@ -9364,6 +10125,8 @@ cleared
 cli
 clock divided by {divide}, {format}, {tx}, receive interrupt {}
 close_file
+close_project_ask
+close_project_tabs
 clts
 cmake --build build
 cmake -S . -B build
@@ -9487,6 +10250,7 @@ done: clear Timer B's in-service bit
 dos-us
 dos-western
 down
+downloaded
 dr
 dragon_start={}\n
 duplicate_line
@@ -9537,6 +10301,8 @@ explode() for plain text, or preg_split() for a pattern
 extents
 extents tree
 extra-half-brite (unless BPLCON2 KILLEHB)
+fade_window_theme
+fail
 falls
 few lines. Press space to leave.
 fewer when the quotient doesn't fit
@@ -9546,6 +10312,8 @@ file="$1"; mode=read ;;
 file="$1"; mode=verify ;;
 file="$1"; mode=write ;;
 files
+filled
+filled and outlined
 filled in by setup
 filter_selection
 find_from_selection
@@ -9753,6 +10521,7 @@ jump at frame
 just now
 justify
 keep -count
+keep_new_terminals
 keep_undo_history
 kept by python_host, above
 kept when the bit was set
@@ -9837,6 +10606,7 @@ m68k_mmu
 m68k_processor
 mac-roman
 macOS couldn't move it to the Trash.
+macOS icon (.icns): 16, 32, 64, 128, 256, 512 and 1024
 macOS's file manager couldn't be reached.
 machine: 7800
 machine: NES
@@ -9878,6 +10648,7 @@ minipro's list of chips isn't here: is a programmer plugged in?
 minipro: {}
 mirrored
 mirroring: horizontal
+missing, so it's skipped
 modern-mac
 modern-windows
 money_format
@@ -9945,6 +10716,7 @@ noise pitch
 noise slide
 noise's $20 to $10
 none
+none chosen
 none named
 nop
 nor CIA 2's NMIs
@@ -10000,6 +10772,7 @@ open_tables
 opticos_updates
 or 1
 or click beside a line's number for a breakpoint
+or drop a picture on this box
 ori
 out of reset, or the bus is never handed over
 outdent
@@ -10010,6 +10783,7 @@ outsw
 overflow
 package-lock.json
 page {page} isn't one of the device's 0 to {}
+paint-reduce-preview
 panels
 paragraph_align
 paragraph_left
@@ -10018,6 +10792,7 @@ paragraph_width
 parity
 part of it can't be read: {problem}.
 pasmo found a problem here
+pass
 past the end of the disk
 past the end of the image
 past the end of the partition
@@ -10129,6 +10904,7 @@ remove_tag
 rename_file_box
 renamed, {when}
 reopen_project
+reopen_project_tabs
 repeat every
 repeated
 reset it, so it starts from 0
@@ -10144,6 +10920,7 @@ right volume {} dB
 ripper-view
 rises
 routine is called with JSR and ends with RTS. Stable ones start in cycle 4 of their line: keep
+row by row, as a blitter object
 rows
 run it as you would the original. Its unpacking needs a little more memory than the program did.
 run_command_box
@@ -10270,9 +11047,18 @@ style {code} (not recognised, kept as it is)
 such as a heading
 sustain and release
 sustain at {}/15, release {}
+svg:darken
+svg:difference
+svg:lighten
+svg:multiply
+svg:overlay
+svg:plus
+svg:screen
+svg:src-over
 swap_with_clipboard
 switch the same bits on again.
 tabs
+tabs_scroll
 tabs_to_spaces
 tap
 target; *.log
@@ -10437,6 +11223,7 @@ the offset {d} doesn't fit in 8 bits (-128 to 127)
 the offset {value} is out of reach (-128 to 127)
 the offset {v} is signed, so it's taken as {}, before the address register rather than after it
 the other file
+the outline
 the overscan but its last line, which Frame ends
 the packed data runs out too soon
 the palette is outside the Next's memory
@@ -10503,7 +11290,8 @@ their
 them
 them never takes a cycle more.
 theme
-theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\n
+theme-music-cover
+theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}
 then back to no scroll, and the frame's work
 then echo "Code memory section is blank." >&2; else
 then echo "No programmer found." >&2; exit 1; fi
@@ -10538,6 +11326,7 @@ times
 title_case
 to
 to bits 0 and 3
+to column
 to do by hand
 to stay below $1000, where the tune goes.
 to the piece that starts, with A6 still ExecBase.
@@ -10662,6 +11451,7 @@ where its lines are
 where its lines are: all this in the overscan's first line
 where the ROM starts and ends
 where the display list list is
+where the layers are solid
 where the piece is on the disk, in bytes: 0 ends the table
 which P61Con (an Amiga program) saves. P61Con shows a USE code for the module, and keeps it in
 which the operating system has open as channel 0, with CIO, the OS's way into every device.
@@ -10670,9 +11460,12 @@ whole sectors
 whole_line_copy
 widen
 will be downloaded
+window_follows_document
 windows-1252
+with
 with LHA ({method}), {} bytes unpacked
 with a directory cache
+with a mask plane of {} bytes
 with long names
 with raster bars from Timer B behind a picture. The STE's own: it checks it's running on one (the _MCH cookie),
 with {}: {} bytes, {} unpacked
@@ -10721,10 +11514,12 @@ zx_notation
 {across} by {h} lines
 {added} strings added to {} to translate.
 {address} couldn't be reached: {e}
+{address} couldn't be read: {e}
 {address} is {offset} bytes away, out of a branch's reach (-128 to 127); branch round a JMP
 {address} is {v}, which doesn't fit in 16 bits
 {address} isn't closed with ]
 {address} reads the memory of a DEVICE, and there's none
+{all} bytes of picture: {row} bytes a row, {plane} bytes a plane
 {amount} isn't a number of {unit}.
 {arg} isn't NAME=VALUE.
 {at_cursor}: end of line
@@ -10772,6 +11567,7 @@ zx_notation
 {chip}: {size} bytes
 {chip}: {size} bytes, going by its name
 {clock} MHz
+{colours} bytes of palette
 {colours} colours, 1 bit plane
 {colours} colours, {planes} bit planes
 {colours} colours, {} planes
@@ -10807,6 +11603,7 @@ zx_notation
 {e} A truecolour picture can be brought in through the picture converter.
 {failed} of {} changes can't be found, so it will be left as it is
 {file_name} is already there. Replace it?
+{file} is missing.
 {file}, line {line}: {message}
 {file}, line {}: {}
 {file}, line {}: {} (and {more} more problems)
@@ -10823,6 +11620,7 @@ zx_notation
 {from} isn't there.
 {from}'s answer wasn't text.
 {gone} characters taken out.
+{had} colours become {n}. The picture looks the same.
 {had} cookies cleared.
 {hint} Click the text to type there again.
 {hint} Click the text to type there again. On the keyboard below, click Caps Shift or Symbol Shift and then a key to press them together; both shifts is Extended mode.
@@ -10862,6 +11660,7 @@ zx_notation
 {marked} problem marked in the files open.
 {marked} problems marked in the files open.
 {markers} place and block marker(s) were left out.
+{mask} bytes of them are the mask plane
 {matches} in 1 file
 {matches} in {} files
 {matches} match in {} file.
@@ -10887,6 +11686,8 @@ zx_notation
 {named}{}{mirror}\n(The value written isn't known here.)
 {name}\nPinned to the exact image {digest}
 {name}\nTag {tag}
+{name}  —  {w}×{h}, true colour
+{name}  —  {w}×{h}, {n} colours
 {name} (nearest)
 {name} = {value} (${value:X}). Click to change it.
 {name} = {value}: a bit's number; its mask is {mask}
@@ -11019,6 +11820,7 @@ zx_notation
 {name}, {} bytes
 {name}.{ending} doesn't fit: there isn't room left on the disk.
 {name}.{ending} isn't on the disk.
+{name}: click again for {next}
 {name}: click to bring it to the front
 {name}: click to change it
 {name}: no syntax errors now.
@@ -11043,12 +11845,14 @@ zx_notation
 {number} isn't a number AMOS can read
 {n} (0x{unsigned:X}), not one listed
 {n} bytes
+{n} colours ({planes} bitplanes)
 {n} entries
 {n} found, but none for these machines.
 {n} found, but none for these models.
 {n} is too many to reserve
 {n} isn't a place in the file.
 {n} matches:
+{n} of these files are in the folder already and will be replaced.
 {n} syllables
 {operands} is too far away for a branch
 {operands} is too far away for {bare}.W: {bare}.L reaches it
@@ -11104,6 +11908,7 @@ zx_notation
 {program} is installed, and looks after {language} files now.
 {program}, a language server for {language}, is installed. Use it?
 {purged} purged file(s) are in the directory but not listed; their records may since have been reused.
+{p} bitplanes (fixed by the mode)
 {range_chunks} range(s), all off
 {rate:.3} Hz
 {reference}\nNo tag, so the tag latest is used
@@ -11248,6 +12053,7 @@ zx_notation
 {variable} isn't in the project's .env file.
 {v} doesn't fit in .{letter}
 {waiting} files to sync with {host}
+{wanted} isn't on this computer, so {name} opened with the usual shell.
 {wanted} isn't one of the picture's files
 {what} Then try again, or follow {HOME}/wiki/Software-Installation.
 {what} first: a file this large switches between text and hex by reading it again from disk.
@@ -11290,7 +12096,10 @@ zx_notation
 {word}: {} places
 {written} isn't a number
 {wrong} of the image's {} sectors have checksums that don't match, as some tools that made Oric disk images left them; their bytes are read as they are.
+{w} by {h} pixels in {planes} planes
+{w} by {h} pixels of {planes} bits each
 {w} words ({pixels} pixels)
+{w} × {h}  ·  {n} colours  ·  zoom {zoom}×  ·  layer: {layer}
 {w}×{h}, {what}, average difference {error:.3} (Oklab){}
 {w}×{h}, {} values used, average difference {:.3} (Oklab){}
 {x}, {y} in its window
@@ -11320,6 +12129,7 @@ zx_notation
 {} (PUAE's {} model)
 {} (as it is now)
 {} (as it is)
+{} (at character {})
 {} (copy)
 {} (decimal {byte}, hex {byte:02X})\nUnicode: {}\nType: {}\nIn {}
 {} (deleted in the copy)
@@ -11348,6 +12158,7 @@ zx_notation
 {} as it was
 {} at ${:04X}, line {} of {place}. Called from {callers} routines; calls {callees}.
 {} at the last commit
+{} bits a pixel
 {} bits a pixel, {} in its palette
 {} byte(s) after the program aren't listed.
 {} byte(s) after the program, usually machine code, aren't listed.
@@ -11464,6 +12275,7 @@ zx_notation
 {} has {} formatting commands, but the original has {}.
 {} have unsaved edits, which won't be in the commit.\n\nCommit anyway?
 {} hunks
+{} ignored, changed long ago
 {} in {}
 {} in, {} out
 {} is a YM-Tracker song for {voices} voices: its patterns are played by ST-Sound's tracker, not kept as registers.
@@ -11474,6 +12286,7 @@ zx_notation
 {} is already keeping its history with Git. ✔
 {} is already used for something else. Choose another key for {}.
 {} is empty.
+{} is encrypted. Type its password:
 {} is for linking, and Limoniter's x86 assembler makes plain binaries: .COM programs and boot sectors
 {} is given to two tags. Each needs a key of its own.
 {} is history kept by Git, so files can't be copied into it. Compare with the folder itself to change it.
@@ -11530,6 +12343,8 @@ zx_notation
 {} isn't a file.
 {} isn't a folder this disk has.
 {} isn't a folder.
+{} isn't a font Paint can use.
+{} isn't a name Limoniter will save a track under.
 {} isn't a register (R0 to R15)
 {} isn't a text file, so a change to it can't be reviewed as text.
 {} isn't a whole tape: {problem}
@@ -11638,6 +12453,7 @@ zx_notation
 {} took too long, and was stopped.
 {} was assembled by SAS/C's asm, and isn't built here: assemble it with vasm (-Fhunk) and link it in, or rewrite it as C.
 {} was installed, but doesn't run:\n{said}
+{} was refused: what came isn't the file the list describes (its checksum differs).
 {} was unpacked into {}, but its program wasn't found in it.
 {} wasn't found in WSL: {}
 {} wasn't found on this computer. Get it from {}, or take out the // compiler: line to use another.
@@ -11645,6 +12461,7 @@ zx_notation
 {} wasn't found. It's at {}
 {} wasn't found. {}
 {} wasn't in the last commit.
+{} will be converted to this picture's {} by {} pixels.
 {} will be given the changes and asked to review them. It won't be asked to change anything.
 {} without its start
 {} words a row, {} bytes a copy, {} in all
@@ -11659,12 +12476,14 @@ zx_notation
 {} writes text as {}, which has no way to write {} character(s) here.\n\n{}\n\nChange them, or send to a device that takes the file as it is.
 {} writes text in another encoding on the way, and this file is too large to convert in memory. Send it to a device that takes it as it is.
 {} wrote the message: read it over, then Commit
+{} x {} pixels, {} planes, {}, rows of {} bytes
 {} {} didn't work.
 {} {} isn't a Z80 instruction
 {} {}%, resets {}
 {} × {} on the left, {} × {} on the right
 {} × {}, true colour
 {} × {}, {} colours
+{}% of the picture. B is the background and A the accent.
 {}'s certificate isn't vouched for by an authority this computer trusts, as is usual for a server at home that made its own. Its fingerprint is\n\n{print}\n\nIf that's what the server's owner says it should be, trust it and connect.
 {}'s chain of sectors comes back on itself.
 {}'s data is {} bytes, where its header says {expected}.
@@ -11741,6 +12560,8 @@ zx_notation
 ‹ Back
 ℹ Info
 ← Back
+← Copy to the left
+← Copy to the left…
 ↑ To the server
 ↑ Up
 ↑ frame
@@ -11757,12 +12578,12 @@ zx_notation
 ▶ Cycle colours
 ▶ Debug
 ▶ Play
+▶ Preview
 ▶ Run cell
 ▶ Send request
 ▼ Next
-◀ Copy to the left
-◀ Copy to the left…
 ● Recording a macro
+♪ {title} (paused)
 ✔ AROS (free, built in)
 ➕ Add files…
 ⟳ Compare again

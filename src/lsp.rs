@@ -82,6 +82,22 @@ pub fn eslint_configured(path: &Path) -> bool {
     false
 }
 
+/// The line of what a program said on its way out that says why it stopped. A Node.js program that crashes ends
+/// with the error's own line ("TypeError: …"), the stack under it ("    at …") and then only "Node.js v19.8.1":
+/// the error line is the one wanted, not the last.
+pub fn why_from(lines: &[String]) -> String {
+    let said: Vec<&str> = lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    let noise = |l: &str| l.starts_with("at ") || l.starts_with("Node.js v") || l == "^" || l.chars().all(|c| c == '^' || c == ' ');
+    let error = |l: &str| {
+        let head = l.split(':').next().unwrap_or("");
+        l.starts_with("FATAL ERROR") || l.starts_with("Uncaught ") || (!head.contains(' ') && (head.ends_with("Error") || head.ends_with("Exception")))
+    };
+    if let Some(line) = said.iter().rev().find(|l| error(l)) {
+        return (*line).to_string();
+    }
+    said.iter().rev().find(|l| !noise(l)).or(said.last()).map(|l| (*l).to_string()).unwrap_or_default()
+}
+
 /// The settings ESLint's server asks for (`workspace/configuration`), as VS Code's ESLint extension would give them.
 pub fn eslint_settings(root: &Path) -> Value {
     let name = root.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -162,13 +178,29 @@ pub fn on_path(program: &str) -> bool {
 pub fn uri(path: &Path) -> String {
     let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let text = full.to_string_lossy().replace('\\', "/");
+    // Windows' long forms, as canonicalize gives them: \\?\C:\x is C:\x, and \\?\UNC\server\share is \\server\share.
+    // Left in, `file:////?/C:/x` is an address no server can read (Intelephense fails to start on it).
+    let text = if let Some(rest) = text.strip_prefix("//?/UNC/") {
+        format!("//{rest}")
+    } else if let Some(rest) = text.strip_prefix("//?/") {
+        rest.to_string()
+    } else {
+        text
+    };
     let encoded: String = text.chars().map(|c| match c {
         ' ' => "%20".to_string(),
         '#' => "%23".to_string(),
         '%' => "%25".to_string(),
         c => c.to_string(),
     }).collect();
-    if encoded.starts_with('/') { format!("file://{encoded}") } else { format!("file:///{encoded}") }
+    // A share on another machine names it as the address's host: file://server/share.
+    if encoded.starts_with("//") {
+        format!("file:{encoded}")
+    } else if encoded.starts_with('/') {
+        format!("file://{encoded}")
+    } else {
+        format!("file:///{encoded}")
+    }
 }
 
 /// A file's path from its address.
@@ -185,6 +217,10 @@ pub fn path_of(uri: &str) -> Option<PathBuf> {
             decoded.push(char::from(bytes[i]));
             i += 1;
         }
+    }
+    // file://server/share is the share \\server\share.
+    if !decoded.is_empty() && !decoded.starts_with('/') && !decoded.as_bytes().get(1).is_some_and(|b| *b == b':') {
+        decoded.insert_str(0, "//");
     }
     // file:///C:/x is C:\x on Windows.
     if decoded.len() > 3 && decoded.as_bytes()[0] == b'/' && decoded.as_bytes()[2] == b':' {
@@ -331,6 +367,17 @@ impl Server {
     /// are answered with nothing. False if it's dealt with.
     fn handle_own(&mut self, message: &Value) -> bool {
         if message.get("id").and_then(Value::as_i64) == Some(self.initialize_id) && message.get("method").is_none() {
+            // It couldn't start: saying `initialized` to it now would only make it crash. What it said is why.
+            if let Some(error) = message.get("error") {
+                let why = error.get("message").and_then(Value::as_str).unwrap_or("it refused to start").to_string();
+                if let Ok(mut kept) = self.complaints.lock() {
+                    kept.push(why);
+                }
+                if let Some(child) = self.child.as_mut() {
+                    let _ = child.kill();
+                }
+                return false;
+            }
             self.capabilities = Some(message.pointer("/result/capabilities").cloned().unwrap_or(Value::Null));
             self.notify("initialized", json!({}));
             if !self.settings.is_null() {
@@ -379,7 +426,12 @@ impl Server {
         child.try_wait().ok().flatten()?;
         // A moment for what it last said to be read.
         std::thread::sleep(Duration::from_millis(50));
-        Some(self.complaints.lock().ok().and_then(|k| k.iter().rev().find(|l| !l.trim().is_empty()).cloned()).unwrap_or_default())
+        Some(self.complaints.lock().map(|k| why_from(&k)).unwrap_or_default())
+    }
+
+    /// The last things the program said on its error output (up to 20 lines), for the Output panel.
+    pub fn last_words(&self) -> Vec<String> {
+        self.complaints.lock().map(|k| k.clone()).unwrap_or_default()
     }
 
     /// Answers a request the server made.
@@ -716,6 +768,12 @@ pub mod tests {
     #[test]
     fn php_has_two_servers_and_each_has_an_install_command() {
         assert!(usual_servers().iter().any(|s| s.language == "PHP" && s.command == "intelephense --stdio"));
+        // A Node.js crash is told by its error line, not the version line Node ends with.
+        let crash: Vec<String> = ["C:\\npm\\intelephense\\lib\\intelephense.js:2", "x=1", "  ^", "", "TypeError: Cannot read properties of undefined (reading 'uri')", "    at Object.go (intelephense.js:2:100)", "    at process.tick (node:internal:1:1)", "", "Node.js v19.8.1"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(why_from(&crash), "TypeError: Cannot read properties of undefined (reading 'uri')");
+        assert_eq!(why_from(&["not installed for this toolchain".to_string()]), "not installed for this toolchain");
+        assert_eq!(why_from(&["something went wrong".to_string(), "    at x".to_string(), "Node.js v20.1.0".to_string()]), "something went wrong");
+        assert_eq!(why_from(&[]), "");
         assert_eq!(alternative("intelephense --stdio"), Some("phpactor language-server"));
         assert_eq!(alternative("pylsp"), None);
         // The commands are given only where what installs them is there; npm and composer may not be.
@@ -818,6 +876,45 @@ pub mod tests {
         assert_eq!(answer["result"][0]["pythonPath"], "/w/.venv/bin/python");
         assert_eq!(answer["result"][1]["typeCheckingMode"], "basic");
         assert_eq!(answer["result"][2], Value::Null, "a section it hasn't been given");
+    }
+
+    /// A server that answers hello with an error isn't told `initialized` (which made Intelephense crash), and
+    /// what it said is kept as why.
+    #[test]
+    fn a_server_that_refuses_to_start_is_not_told_it_has() {
+        let (to_server_read, to_server_write) = std::io::pipe().unwrap();
+        let (from_server_read, mut from_server_write) = std::io::pipe().unwrap();
+        let (send, heard) = channel();
+        std::thread::spawn(move || read_messages(to_server_read, &send));
+        let mut server = Server::over("fake".into(), std::env::temp_dir(), Box::new(to_server_write), from_server_read);
+        let initialize = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+        let body = json!({ "jsonrpc": "2.0", "id": initialize["id"], "error": { "code": -32603, "message": "Request initialize failed: bad root" } }).to_string();
+        from_server_write.write_all(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
+        let began = Instant::now();
+        while began.elapsed() < Duration::from_millis(500) {
+            server.poll();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!server.ready());
+        let said: Vec<Value> = heard.try_iter().collect();
+        assert!(!said.iter().any(|m| m["method"] == "initialized"), "{said:?}");
+        assert_eq!(why_from(&server.last_words()), "Request initialize failed: bad root");
+    }
+
+    /// Windows' long path forms make addresses a server can read: `\\?\C:\x` is `file:///C:/x`.
+    #[cfg(windows)]
+    #[test]
+    fn windows_long_paths_make_plain_addresses() {
+        assert_eq!(uri(Path::new(r"\\?\C:\Users\me\site")), "file:///C:/Users/me/site");
+        assert_eq!(uri(Path::new(r"\\?\UNC\server\share\site")), "file://server/share/site");
+        assert_eq!(uri(Path::new(r"\\server\share\site")), "file://server/share/site");
+        assert_eq!(path_of("file://server/share/site"), Some(PathBuf::from(r"\\server\share\site")));
+    }
+
+    #[test]
+    fn a_share_s_address_names_its_machine() {
+        assert_eq!(path_of("file://server/share/x.php"), Some(PathBuf::from(if cfg!(windows) { r"\\server\share\x.php" } else { "//server/share/x.php" })));
+        assert_eq!(path_of("file:///home/me/x.php"), Some(PathBuf::from(if cfg!(windows) { r"\home\me\x.php" } else { "/home/me/x.php" })));
     }
 
     #[test]

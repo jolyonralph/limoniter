@@ -22,9 +22,14 @@ pub(super) fn server_path(project_folder: &str, inside: Option<&str>) -> String 
 
 impl Limoniter {
     /// A session on a server, as the SFTP box would sign in to it: the password or passphrase typed this session
-    /// or kept by the system, the key file, or the agent; and the keys already trusted.
-    fn ssh_terminal(&self, site: &Site, folder: Option<String>) -> Terminal {
-        Terminal::start_ssh(site.clone(), self.secret_for(site), self.known_hosts.clone(), folder, 12, 80)
+    /// or kept by the system, the key file, or the agent; and the keys already trusted. With the name and start
+    /// command a project (or the person) gave it, which is typed once there's a shell, so it is never taken for a
+    /// password.
+    pub(super) fn ssh_terminal_with(&self, site: &Site, folder: Option<String>, extras: &crate::terminal_kept::Extras) -> Terminal {
+        let then = crate::terminal_kept::start_bytes(&extras.start, extras.run).unwrap_or_default();
+        let mut terminal = Terminal::start_ssh_then(site.clone(), self.secret_for(site), self.known_hosts.clone(), folder, then, 12, 80);
+        terminal.extras = extras.clone();
+        terminal
     }
 
     /// The box for choosing a server (and a folder on it) to open a terminal on: the SFTP box, which signs in,
@@ -41,7 +46,12 @@ impl Limoniter {
 
     /// Opens a terminal on a server, in a folder there if one is given.
     pub(super) fn open_ssh_terminal(&mut self, site: &Site, folder: Option<String>) {
-        let terminal = self.ssh_terminal(site, folder);
+        self.open_ssh_terminal_with(site, folder, &Default::default());
+    }
+
+    /// The same, with the name and start command it is to have.
+    pub(super) fn open_ssh_terminal_with(&mut self, site: &Site, folder: Option<String>, extras: &crate::terminal_kept::Extras) {
+        let terminal = self.ssh_terminal_with(site, folder, &crate::terminal_kept::Extras { kept: None, ..extras.clone() });
         self.show_terminal(terminal);
     }
 
@@ -79,14 +89,15 @@ impl Limoniter {
             self.known_hosts.trust(&site, &print);
             self.save_settings_if_changed();
             let folder = self.terminal_by_number(number).and_then(|t| t.ssh.as_ref().and_then(|(_, folder)| folder.clone()));
-            let fresh = self.ssh_terminal(&site, folder);
+            let extras = self.terminal_by_number(number).map(|t| t.extras.clone()).unwrap_or_default();
+            let fresh = self.ssh_terminal_with(&site, folder, &extras);
             if let Some(slot) = self.terminal_slot(number) {
                 **slot = fresh;
             }
         }
     }
 
-    fn terminal_by_number(&self, number: u32) -> Option<&Terminal> {
+    pub(super) fn terminal_by_number(&self, number: u32) -> Option<&Terminal> {
         if number == self.terminal_number { self.terminal.as_deref() } else { self.terminals_behind.iter().find(|(n, _)| *n == number).map(|(_, t)| &**t) }
     }
 

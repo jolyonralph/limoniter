@@ -157,6 +157,16 @@ impl Block {
     }
 }
 
+/// How the bitplanes of an indexed picture are shown. This is for looking only: it is never saved, never undone,
+/// and never changes a pixel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlaneView {
+    /// The planes shown as if their bit were 0 (bit n of this is plane n).
+    pub hidden: u8,
+    /// Show only this plane, as white (set) and black (clear).
+    pub alone: Option<u8>,
+}
+
 /// What a layer is, apart from its pixels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Props {
@@ -231,6 +241,15 @@ impl Layer {
             _ => return,
         }
         self.mask[i] = 255;
+    }
+
+    /// Sets or clears one bit of a pixel's palette index, leaving the other bits alone.
+    fn put_bit(&mut self, i: usize, plane: u8, set: bool) {
+        if let Surface::Indexed(v) = &mut self.surface {
+            let bit = 1u8.checked_shl(u32::from(plane)).unwrap_or(0);
+            v[i] = if set { v[i] | bit } else { v[i] & !bit };
+            self.mask[i] = 255;
+        }
     }
 
     fn full(&self) -> Rect {
@@ -358,6 +377,11 @@ pub struct Page {
     pub background: u8,
     /// FLASH for each cell of a format with cells, row by row.
     pub flash: Vec<bool>,
+    /// The bitplane being drawn on, when the current layer is edited one plane at a time. Painting then sets or clears
+    /// that bit of the pixels and leaves the other bits as they are. Not saved, and not part of undo.
+    pub plane: Option<u8>,
+    /// Which bitplanes are shown (for looking only).
+    pub plane_view: PlaneView,
     history: History,
     stroke: Option<Stroke>,
 }
@@ -372,7 +396,11 @@ impl Page {
         let (width, height) = (format.width, format.height);
         let indexed = format.kind.uses_palette();
         let mut base = Layer::transparent(width, height, indexed, "Background");
-        base.mask.fill(255);
+        // An icon starts clear, so that it can have a see-through background; other pictures start solid, as a paint
+        // program's page does.
+        if !format.starts_clear {
+            base.mask.fill(255);
+        }
         let flash = match format.cells {
             Some(rule) => vec![false; format::cell_count(&rule, width, height)],
             None => Vec::new(),
@@ -387,6 +415,8 @@ impl Page {
             current: 0,
             background: 0,
             flash,
+            plane: None,
+            plane_view: PlaneView::default(),
             history: History { undo: Vec::new(), redo: Vec::new(), budget: UNDO_BUDGET },
             stroke: None,
         }
@@ -394,6 +424,24 @@ impl Page {
 
     pub fn is_indexed(&self) -> bool {
         self.format.kind.uses_palette()
+    }
+
+    /// How many bitplanes the picture's pixels have: the bits of a palette index. Nought when the picture isn't
+    /// indexed, or is one of the cell machines (which have no planes).
+    pub fn plane_count(&self) -> u8 {
+        if !self.is_indexed() || self.format.cells.is_some() {
+            return 0;
+        }
+        if self.format.kind == format::Kind::HalfBright {
+            return 6;
+        }
+        let n = self.palette.len().max(1);
+        ((usize::BITS - (n - 1).leading_zeros()) as u8).clamp(1, 8)
+    }
+
+    /// The bit of plane `plane` in an index, as an index of its own (0 or 1).
+    fn plane_bit(plane: u8, index: u8) -> u8 {
+        (index >> plane) & 1
     }
 
     pub fn rect(&self) -> Rect {
@@ -417,9 +465,21 @@ impl Page {
         self.history.undo.iter().map(|s| s.name.as_str()).collect()
     }
 
+    /// The names of the steps that were undone, in the order they would be done again.
+    pub fn redo_names(&self) -> Vec<&str> {
+        self.history.redo.iter().rev().map(|s| s.name.as_str()).collect()
+    }
+
     /// The ink as this page's layers keep it: an index on an indexed page (the nearest, for a colour), a colour on
     /// the others. None when the index isn't in the palette.
     pub fn resolve(&self, ink: Ink) -> Option<Ink> {
+        // On a bitplane the only inks are 1 (set) and 0 (clear); a colour counts as set when it is light.
+        if self.plane.is_some() && self.is_indexed() {
+            return Some(Ink::Index(match ink {
+                Ink::Index(i) => i & 1,
+                Ink::Rgb(c) => u8::from(u32::from(c[0]) * 3 + u32::from(c[1]) * 6 + u32::from(c[2]) >= 1275),
+            }));
+        }
         match (self.is_indexed(), ink) {
             (true, Ink::Index(i)) => (usize::from(i) < self.palette.len()).then_some(ink),
             (true, Ink::Rgb(c)) => Some(Ink::Index(self.palette.nearest(c))),
@@ -450,6 +510,7 @@ impl Page {
     }
 
     fn plot_resolved(&mut self, x: i32, y: i32, ink: Ink) -> bool {
+        let plane = self.plane;
         let Some(stroke) = &self.stroke else { return false };
         let layer = &mut self.layers[stroke.layer];
         if layer.props.locked {
@@ -459,7 +520,10 @@ impl Page {
         if layer.props.lock_transparency && layer.mask[i] == 0 {
             return false;
         }
-        layer.put(i, ink);
+        match (plane, ink) {
+            (Some(p), Ink::Index(b)) => layer.put_bit(i, p, b & 1 == 1),
+            _ => layer.put(i, ink),
+        }
         let (lx, ly) = (x - layer.props.offset.0, y - layer.props.offset.1);
         if let Some(s) = &mut self.stroke {
             s.dirty = s.dirty.with_point(lx, ly);
@@ -543,15 +607,26 @@ impl Page {
         match by {
             FillBy::Layer => {
                 let layer = &self.layers[self.current];
-                let at = |x: i32, y: i32| (layer.alpha_at(x, y) > 0).then(|| layer.ink_at(x, y)).flatten();
+                let plane = self.plane.filter(|_| self.is_indexed());
+                // On a bitplane, pixels are the same when that plane's bit is.
+                let at = |x: i32, y: i32| {
+                    let ink = (layer.alpha_at(x, y) > 0).then(|| layer.ink_at(x, y)).flatten();
+                    match (plane, ink) {
+                        (Some(p), Some(Ink::Index(v))) => Some(Ink::Index(Self::plane_bit(p, v))),
+                        _ => ink,
+                    }
+                };
                 let start = at(x, y);
                 raster::flood(w, h, (x, y), |px, py| at(px, py) == start)
             }
             FillBy::Seen => {
                 let flat = flatten::flatten(self);
+                let plane = self.plane.filter(|_| self.is_indexed());
                 let key = |px: i32, py: i32| {
                     let i = py as usize * self.width + px as usize;
-                    (flat.alpha[i], if flat.index.is_empty() { None } else { Some(flat.index[i]) }, flat.rgb[i])
+                    let index = if flat.index.is_empty() { None } else { Some(plane.map_or(flat.index[i], |p| Self::plane_bit(p, flat.index[i]))) };
+                    // The colour only tells pixels apart when the whole index counts.
+                    (flat.alpha[i], index, if plane.is_some() { [0, 0, 0] } else { flat.rgb[i] })
                 };
                 let start = if x >= 0 && y >= 0 && x < w && y < h { key(x, y) } else { return Vec::new() };
                 raster::flood(w, h, (x, y), |px, py| key(px, py) == start)
@@ -559,9 +634,14 @@ impl Page {
             FillBy::Border(edge) => {
                 let flat = flatten::flatten(self);
                 let edge_rgb = self.palette.get(edge);
+                let plane = self.plane.filter(|_| self.is_indexed());
                 let is_edge = |px: i32, py: i32| {
                     let i = py as usize * self.width + px as usize;
-                    if flat.index.is_empty() { flat.rgb[i] == edge_rgb } else { flat.index[i] == edge }
+                    match plane {
+                        Some(p) => Self::plane_bit(p, flat.index[i]) == edge & 1,
+                        None if flat.index.is_empty() => flat.rgb[i] == edge_rgb,
+                        None => flat.index[i] == edge,
+                    }
                 };
                 raster::flood(w, h, (x, y), |px, py| !is_edge(px, py))
             }
@@ -708,6 +788,39 @@ impl Page {
         copy.props.name = format!("{} copy", copy.props.name);
         self.commit("Duplicate layer", vec![Edit::Insert { at, layer: Box::new(copy) }], at);
         at
+    }
+
+    /// Puts a converted picture in as one step: a new layer above the current one, or in place of the current layer
+    /// (which keeps its name and settings), and a new palette with it if one is given. One undo takes it all back.
+    pub fn import_layer(&mut self, mut layer: Layer, palette: Option<Palette>, replace: bool) -> usize {
+        let mut edits = Vec::new();
+        if let Some(after) = palette.filter(|p| *p != self.palette) {
+            edits.push(Edit::Palette { before: Box::new(self.palette.clone()), after: Box::new(after) });
+        }
+        let at;
+        if replace {
+            at = self.current;
+            let old = self.layers[at].clone();
+            layer.props = Props { offset: (0, 0), ..old.props.clone() };
+            edits.push(Edit::Remove { at, layer: Box::new(old) });
+        } else {
+            at = self.current + 1;
+        }
+        edits.push(Edit::Insert { at, layer: Box::new(layer) });
+        self.commit("Import picture", edits, at);
+        at
+    }
+
+    /// Sets a new palette and new pixels for some layers (by place), as one step. Each layer keeps its mask and settings.
+    pub fn reduce_to(&mut self, name: &str, palette: Palette, surfaces: Vec<(usize, Surface)>) {
+        let mut edits = Vec::new();
+        if palette != self.palette {
+            edits.push(Edit::Palette { before: Box::new(self.palette.clone()), after: Box::new(palette) });
+        }
+        for (at, surface) in surfaces {
+            edits.push(self.rewrite(at, |l| l.surface = surface));
+        }
+        self.commit(name, edits, self.current);
     }
 
     /// Deletes a layer. There is always one left, so the last can't be deleted (false).
@@ -894,6 +1007,87 @@ impl Page {
         }
         self.commit("Exchange colours", edits, self.current);
         true
+    }
+
+    // The bitplanes.
+
+    /// Changes the index of every pixel of the current layer that has paint on it, by `f`, as one step. False when
+    /// the layer is locked, isn't indexed, or nothing would change.
+    fn change_indexes(&mut self, name: &str, f: impl Fn(u8) -> u8) -> bool {
+        let at = self.current;
+        let layer = &self.layers[at];
+        if layer.props.locked {
+            return false;
+        }
+        let Surface::Indexed(old) = &layer.surface else { return false };
+        if !old.iter().zip(&layer.mask).any(|(&v, &m)| m > 0 && f(v) != v) {
+            return false;
+        }
+        let edit = self.rewrite(at, |l| {
+            if let Surface::Indexed(v) = &mut l.surface {
+                for (p, &m) in v.iter_mut().zip(&l.mask) {
+                    if m > 0 {
+                        *p = f(*p);
+                    }
+                }
+            }
+        });
+        self.commit(name, vec![edit], at);
+        true
+    }
+
+    fn plane_ok(&self, plane: u8) -> bool {
+        plane < self.plane_count()
+    }
+
+    /// Clears one bitplane of the current layer: that bit becomes 0 in every pixel.
+    pub fn clear_plane(&mut self, plane: u8) -> bool {
+        self.plane_ok(plane) && self.change_indexes("Clear bitplane", |v| v & !(1 << plane))
+    }
+
+    /// Inverts one bitplane of the current layer.
+    pub fn invert_plane(&mut self, plane: u8) -> bool {
+        self.plane_ok(plane) && self.change_indexes("Invert bitplane", |v| v ^ (1 << plane))
+    }
+
+    /// Copies one bitplane of the current layer over another.
+    pub fn copy_plane(&mut self, from: u8, to: u8) -> bool {
+        self.plane_ok(from) && self.plane_ok(to) && from != to && self.change_indexes("Copy bitplane", |v| (v & !(1 << to)) | (Self::plane_bit(from, v) << to))
+    }
+
+    /// The index with the bits `a` and `b` changed over.
+    fn swap_bits(v: u8, a: u8, b: u8) -> u8 {
+        let (x, y) = (Self::plane_bit(a, v), Self::plane_bit(b, v));
+        (v & !(1 << a) & !(1 << b)) | (x << b) | (y << a)
+    }
+
+    /// Swaps two bitplanes of every layer. The palette's colours move with them, so that the picture looks the same,
+    /// unless a colour is locked or the palette isn't a whole number of planes long; then only the pixels move. Gives
+    /// whether the palette moved too, or None if nothing was done.
+    pub fn swap_planes(&mut self, a: u8, b: u8) -> Option<bool> {
+        if !self.plane_ok(a) || !self.plane_ok(b) || a == b {
+            return None;
+        }
+        let mut edits = Vec::new();
+        let mut after = self.palette.clone();
+        let whole = self.palette.len() == 1usize << self.plane_count();
+        let moved = whole && (0..self.palette.len()).all(|i| after.set(Self::swap_bits(i as u8, a, b), self.palette.get(i as u8)));
+        if moved {
+            edits.push(Edit::Palette { before: Box::new(self.palette.clone()), after: Box::new(after) });
+        }
+        for i in 0..self.layers.len() {
+            if matches!(self.layers[i].surface, Surface::Indexed(_)) {
+                edits.push(self.rewrite(i, |l| {
+                    if let Surface::Indexed(v) = &mut l.surface {
+                        for p in v {
+                            *p = Self::swap_bits(*p, a, b);
+                        }
+                    }
+                }));
+            }
+        }
+        self.commit("Swap bitplanes", edits, self.current);
+        Some(moved)
     }
 
     /// Sets a cell's FLASH (for the formats that have it).

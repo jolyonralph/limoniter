@@ -11980,3 +11980,876 @@ Multiply	Produit
 New layer	Nouveau calque
 Normal	Normal
 Overlay	Incrustation
+16 bits (a word)	16 bits (un mot)
+32 bits (AGA fetch)	32 bits (lecture AGA)
+64 bits (AGA fetch)	64 bits (lecture AGA)
+A PNG holds one flat picture, so the layers were joined in the file. Layers are kept only in an OpenRaster (.ora) file: choose Save As and the OpenRaster type to keep them.	Un PNG ne contient qu'une image à plat : les calques ont donc été fusionnés dans le fichier. Les calques ne sont conservés que dans un fichier OpenRaster (.ora) : choisis Enregistrer sous et le type OpenRaster pour les garder.
+A picture of any size, with a palette of its own.	Une image de n'importe quelle taille, avec sa propre palette.
+A picture to paint in Limonite Paint	Une image à peindre dans Limonite Paint
+Airbrush: comes in a later version	Aérographe : arrive dans une prochaine version
+Atari ST word-interleaved planes	Plans Atari ST entrelacés par mots
+Be Square	Carré
+Bit planes and chunky pixels need a picture with a palette; HAM and true colour pictures don't have one.	Les plans de bits et les pixels chunky demandent une image avec palette ; les images HAM et en couleurs vraies n'en ont pas.
+Brush selector: comes in a later version	Sélecteur de pinceau : arrive dans une prochaine version
+Choose a preset to see what it is.	Choisis un préréglage pour voir de quoi il s'agit.
+Chunky pixels	Pixels chunky
+Chunky pixels can be 8, 4, 2 or 1 bits.	Les pixels chunky peuvent faire 8, 4, 2 ou 1 bits.
+Circle: outline (c), filled (C); Alt for filled and outlined	Cercle : contour (c), plein (C) ; Alt pour plein avec contour
+Clear the layer	Effacer le calque
+Clear the layer to the background colour (K)	Effacer le calque avec la couleur de fond (K)
+Colour {i}: left-click for the foreground, right-click for the background	Couleur {i} : clic gauche pour le premier plan, clic droit pour l'arrière-plan
+Colours: {n}	Couleurs : {n}
+Consecutive bit planes	Plans de bits consécutifs
+Continuous freehand (d), filled freehand shape (D)	Main levée continue (d), forme pleine à main levée (D)
+Coords	Coordonnées
+Curve (q)	Courbe (q)
+Custom	Personnalisé
+Delete layer	Supprimer le calque
+Dotted freehand (s)	Main levée en pointillés (s)
+Duplicate layer	Dupliquer le calque
+Edit in Limonite Paint	Modifier dans Limonite Paint
+Ellipse: outline (e), filled (E); Alt for filled and outlined	Ellipse : contour (e), pleine (E) ; Alt pour pleine avec contour
+Fill (f); right-click for its Fill Type	Remplir (f) ; clic droit pour son type de remplissage
+Flatten image	Aplatir l'image
+Grid: comes in a later version	Grille : arrive dans une prochaine version
+Height	Hauteur
+Hide other layers	Masquer les autres calques
+History panel	Panneau Historique
+Interleaved bit planes	Plans de bits entrelacés
+Its limits are kept in a later version, so it can't be chosen yet.	Ses limites seront gérées dans une prochaine version, on ne peut donc pas encore le choisir.
+Layers	Calques
+Layers panel	Panneau Calques
+Limit: {m} colours in each {cw} × {ch} cell	Limite : {m} couleurs dans chaque cellule de {cw} × {ch}
+Limonite Paint	Limonite Paint
+Limonite Paint…	Limonite Paint…
+Magnify (m)	Loupe (m)
+Merge down	Fusionner vers le bas
+Merge visible	Fusionner les visibles
+New picture	Nouvelle image
+None (to a byte)	Aucun (vers un octet)
+Nothing here yet.	Rien ici pour l'instant.
+Open this picture in Limonite Paint, to paint on it	Ouvrir cette image dans Limonite Paint, pour peindre dessus
+Open with Limonite Paint	Ouvrir avec Limonite Paint
+OpenRaster picture (keeps layers)	Image OpenRaster (conserve les calques)
+Origin at the upper left	Origine en haut à gauche
+Picture {n}	Image {n}
+Picture…	Image…
+Pixel shape: {}	Forme du pixel : {}
+Polygon: outline, filled; click corners, Enter or the first corner finishes	Polygone : contour, plein ; clique les coins, Entrée ou le premier coin le termine
+Prefs	Préférences
+Rectangle: outline (r), filled (R); Alt for filled and outlined	Rectangle : contour (r), plein (R) ; Alt pour plein avec contour
+Save picture	Enregistrer l'image
+Search the presets…	Rechercher dans les préréglages…
+Show all layers	Afficher tous les calques
+Show page	Afficher la page
+Size: {w} × {h}	Taille : {w} × {h}
+Straight line (v)	Ligne droite (v)
+Symmetry: comes in a later version	Symétrie : arrive dans une prochaine version
+Text: comes in a later version	Texte : arrive dans une prochaine version
+The machine fixes its colours.	La machine impose ses couleurs.
+The machine fixes the size.	La machine impose la taille.
+The palette: {} bytes	La palette : {} octets
+There is nothing in that rectangle to export.	Il n'y a rien à exporter dans ce rectangle.
+Toolbox and title bar	Boîte à outils et barre de titre
+Undo (u, Ctrl+Z)	Annuler (u, Ctrl+Z)
+Zoom: click for more (>), right-click for less (<)	Zoom : clic pour agrandir (>), clic droit pour réduire (<)
+svg:darken	svg:darken
+svg:difference	svg:difference
+svg:lighten	svg:lighten
+svg:multiply	svg:multiply
+svg:overlay	svg:overlay
+svg:plus	svg:plus
+svg:screen	svg:screen
+svg:src-over	svg:src-over
+with a mask plane of {} bytes	avec un plan de masque de {} octets
+{name}  —  {w}×{h}, {n} colours	{name}  —  {w}×{h}, {n} couleurs
+{w} × {h}  ·  {n} colours  ·  zoom {zoom}×  ·  layer: {layer}	{w} × {h}  ·  {n} couleurs  ·  zoom {zoom}×  ·  calque : {layer}
+{} bits a pixel	{} bits par pixel
+{} x {} pixels, {} planes, {}, rows of {} bytes	{} x {} pixels, {} plans, {}, lignes de {} octets
+New picture…	Nouvelle image…
+Raw image data…	Données d'image brutes…
+This kind of file holds one flat picture, so the layers were joined in the file. Layers are kept only in an OpenRaster (.ora) file: choose Save As and the OpenRaster type to keep them.	Ce type de fichier ne contient qu'une image à plat : les calques ont donc été fusionnés dans le fichier. Les calques ne sont conservés que dans un fichier OpenRaster (.ora) : choisis Enregistrer sous et le type OpenRaster pour les garder.
+Copy to the right →	Copier vers la droite →
+← Copy to the left	← Copier à gauche
+Copy to the right →…	Copier vers la droite →…
+← Copy to the left…	← Copier à gauche…
+1 year	1 an
+4 weeks	4 semaines
+6 months	6 mois
+7 days	7 jours
+8 weeks	8 semaines
+Another arrangement of the syntax colours	Une autre disposition des couleurs de syntaxe
+Assign theme for this file	Attribuer un thème à ce fichier
+Backdrop picture	Image d'arrière-plan
+Backdrop picture…	Image d'arrière-plan…
+Backdrop picture… (in a copy)	Image d'arrière-plan… (dans une copie)
+Behind panels too	Aussi derrière les panneaux
+Choose a picture	Choisir une image
+Choose a picture and Limoniter makes a dark and a light theme from its colours, and can put the picture behind the text as a quiet backdrop.	Choisissez une image et Limoniter crée un thème sombre et un thème clair à partir de ses couleurs, et peut placer l'image derrière le texte comme discret arrière-plan.
+Choose a picture…	Choisir une image…
+Choose another picture…	Choisir une autre image…
+Click a sample to see it in the editor behind this box.	Cliquez sur un exemple pour le voir dans l'éditeur derrière cette boîte.
+Compare again just the files that change, on any side that's a folder on this computer	Comparer à nouveau seulement les fichiers qui changent, de tout côté qui est un dossier sur cet ordinateur
+Couldn't make the themes folder: {e}	Impossible de créer le dossier des thèmes : {e}
+Couldn't read the picture {file}: {e}	Impossible de lire l'image {file} : {e}
+Couldn't save the picture: {e}	Impossible d'enregistrer l'image : {e}
+Differences in files last changed longer ago than this are shown dimmed, left out of the counts, and not copied, synced or listed in reports	Les différences dans les fichiers modifiés il y a plus longtemps que cela sont affichées estompées, exclues des totaux, et ni copiées, ni synchronisées, ni listées dans les rapports
+Files with a theme of their own, which come before every rule:	Fichiers ayant leur propre thème, qui passent avant toutes les règles :
+Fit inside	Ajuster à l'intérieur
+Fit:	Ajustement :
+From pictures	À partir d'images
+Holds the picture back until the text has at least 4.5 to 1 contrast against every part of it	L'image est atténuée jusqu'à ce que le texte ait un contraste d'au moins 4,5 pour 1 avec chacune de ses parties
+Ignore changes older than	Ignorer les changements plus anciens que
+Ignored, changed more than {} ago	Ignoré, modifié il y a plus de {}
+Keep the writing readable	Garder le texte lisible
+Limoniter has no folder for themes' pictures.	Limoniter n'a pas de dossier pour les images des thèmes.
+Make a dark theme	Créer un thème sombre
+Make a light theme	Créer un thème clair
+Make the theme	Créer le thème
+Makes a copy of this theme with a picture quietly behind the text	Crée une copie de ce thème avec une image discrète derrière le texte
+Makes a dark and a light theme from a picture's colours, and can put the picture behind the text	Crée un thème sombre et un thème clair à partir des couleurs d'une image, et peut placer l'image derrière le texte
+New from a picture…	Nouveau à partir d'une image…
+New theme from a picture	Nouveau thème à partir d'une image
+New theme from a picture…	Nouveau thème à partir d'une image…
+Paste a picture	Coller une image
+Pasted picture	Image collée
+Picture: {}	Image : {}
+Position:	Position :
+Puts a picture quietly behind the text of this theme	Place discrètement une image derrière le texte de ce thème
+Remove the backdrop	Retirer l'arrière-plan
+Shows through the line number margin as well	Apparaît aussi dans la marge des numéros de ligne
+Shuffle	Mélanger
+Start again	Recommencer
+Stays put when the text scrolls	Reste en place quand le texte défile
+Takes the picture on the clipboard	Prend l'image du presse-papiers
+The clipboard has no picture on it.	Le presse-papiers ne contient pas d'image.
+The picture is held back to {used}% so that the writing stays readable (the red mark).	L'image est atténuée à {used} % pour que le texte reste lisible (le repère rouge).
+The picture's colours. Click one to give it a part.	Les couleurs de l'image. Cliquez sur l'une pour lui donner un rôle.
+The writing is readable at any strength.	Le texte est lisible à toute intensité.
+The writing stays readable up to {limit}%, marked in red.	Le texte reste lisible jusqu'à {limit} %, indiqué en rouge.
+There's no built-in picture called {name}.	Il n'y a pas d'image intégrée nommée {name}.
+This file is	Ce fichier est
+Tile	Mosaïque
+Update as files change	Mettre à jour quand les fichiers changent
+Use as the accent	Utiliser comme accentuation
+Use as the background	Utiliser comme arrière-plan
+Use the picture as a backdrop behind the text	Utiliser l'image comme arrière-plan derrière le texte
+Use the usual theme	Utiliser le thème habituel
+backdrop-preview	backdrop-preview
+changed more than {} ago	modifié il y a plus de {}
+or drop a picture on this box	ou déposez une image sur cette boîte
+theme-backdrop	theme-backdrop
+{} ignored, changed long ago	{} ignorés, modifiés il y a longtemps
+{}% of the picture. B is the background and A the accent.	{} % de l'image. B est l'arrière-plan et A l'accentuation.
+90 degrees	90 degrés
+A kept terminal opens again with the project, with this name, shell and folder. What is on its screen isn't kept.	Un terminal conservé se rouvre avec le projet, avec ce nom, ce shell et ce dossier. Ce qui est affiché sur son écran n'est pas conservé.
+A picture taller than the editor shows its top at the top of the file and its bottom at the end	Une image plus haute que l'éditeur montre son haut en haut du fichier et son bas à la fin
+A terminal opened while a project is open is recorded in the project (in .limoniter/project.json for a folder, so Git has it) and opens again with it. A terminal's right-click menu can still stop keeping it	Un terminal ouvert pendant qu'un projet est ouvert est enregistré dans le projet (dans .limoniter/project.json pour un dossier, afin que Git l'ait) et se rouvre avec lui. Le menu contextuel d'un terminal permet toujours d'arrêter de le conserver
+Airbrush size and flow…	Taille et débit de l'aérographe…
+Airbrush: sprays the brush; right-click for its size and flow	Aérographe : vaporise le pinceau ; clic droit pour sa taille et son débit
+Also close its tab (a file in the project, a comparison, a terminal)	Fermer aussi son onglet (un fichier du projet, une comparaison, un terminal)
+Also close its {} tabs (files in the project, its comparisons, its terminals)	Fermer aussi ses {} onglets (fichiers du projet, ses comparaisons, ses terminaux)
+Any angle, shear and skew	Angle quelconque, cisaillement et inclinaison
+Ask about closing a project's tabs	Demander avant de fermer les onglets d'un projet
+Background to foreground	De l'arrière-plan au premier plan
+Bend	Courber
+Bend by…	Courber de…
+Bend sideways	Courber latéralement
+Bend up and down	Courber vers le haut et vers le bas
+Bottom left corner	Coin inférieur gauche
+Bottom right corner	Coin inférieur droit
+Brush	Pinceau
+Brush selector (b): drag to pick up a brush, left button copies and right cuts; click again for the polygon; right-click for the selection tools	Sélecteur de pinceau (b) : faites glisser pour prélever un pinceau, le bouton gauche copie et le droit coupe ; cliquez encore pour le polygone ; clic droit pour les outils de sélection
+Brush to spare	Pinceau de rechange
+Change colour	Changer de couleur
+Change the window theme to go with the document's	Changer le thème de la fenêtre pour qu'il aille avec celui du document
+Choose font…	Choisir la police…
+Clear the selection	Effacer la sélection
+Close a kept terminal	Fermer un terminal conservé
+Close the project "{}"?	Fermer le projet « {} » ?
+Closing a project (or opening another in its place) asks whether to close the tabs that belong to it and whether to open them again next time. Off, what you chose last is done without asking	Fermer un projet (ou en ouvrir un autre à sa place) demande s'il faut fermer les onglets qui lui appartiennent et les rouvrir la prochaine fois. Désactivé, ce que vous avez choisi en dernier est appliqué sans demander
+Closing a project closes its tabs	La fermeture d'un projet ferme ses onglets
+Closing it for now doesn't forget it: kept, it opens again with the project.	Le fermer pour l'instant ne l'oublie pas : conservé, il se rouvre avec le projet.
+Color	Couleur
+Couldn't load {}.\n\n{e}	Impossible de charger {}.\n\n{e}
+Delete it	Le supprimer
+Delete the theme {name}? It can't be undone.	Supprimer le thème {name} ? Cette action est irréversible.
+Deselect	Désélectionner
+Don't ask again (Settings, Projects)	Ne plus demander (Réglages, Projets)
+Double	Double
+Double horizontally	Doubler horizontalement
+Double vertically	Doubler verticalement
+Each document theme can name a window theme to go with it (under Themes, Document themes). When the document in front changes, the window changes to that theme, and back to the one chosen under View, Theme if the document's has none	Chaque thème de document peut indiquer un thème de fenêtre qui l'accompagne (sous Thèmes, Thèmes de document). Quand le document au premier plan change, la fenêtre prend ce thème, puis revient à celui choisi sous Affichage, Thème si celui du document n'en a pas
+Edge	Bord
+Environment added (one NAME=value to a line):	Environnement ajouté (un NOM=valeur par ligne) :
+Fade between them	Fondu entre les deux
+Flip	Retourner
+Free transform	Transformation libre
+Grid (g); right-click for its size and offset	Grille (g) ; clic droit pour sa taille et son décalage
+Grid settings…	Réglages de la grille…
+Halve	Diviser par deux
+Handle	Poignée
+Horizontally	Horizontalement
+Invert the selection	Inverser la sélection
+Its files, comparisons, Paint pictures and terminals. Other tabs stay. Anything unsaved is asked about first	Ses fichiers, comparaisons, images Paint et terminaux. Les autres onglets restent. Ce qui n'est pas enregistré est demandé d'abord
+Keep with this project	Conserver avec ce projet
+Load brush…	Charger un pinceau…
+Make the background see-through	Rendre l'arrière-plan transparent
+Matte	Mat
+Moves through the picture as you move through the file	Se déplace dans l'image quand vous vous déplacez dans le fichier
+New terminals in a project are kept with it	Les nouveaux terminaux d'un projet sont conservés avec lui
+No terminals are kept with this project.	Aucun terminal n'est conservé avec ce projet.
+Open a project first. A project keeps its terminals and opens them again with it.	Ouvrez d'abord un projet. Un projet conserve ses terminaux et les rouvre avec lui.
+Open a project's tabs again next time	Rouvrir les onglets d'un projet la prochaine fois
+Outline	Contour
+Paste as a brush	Coller comme pinceau
+Remap to the palette	Remapper sur la palette
+Reopen these tabs next time the project is opened	Rouvrir ces onglets à la prochaine ouverture du projet
+Rotate	Pivoter
+Run it when the project opens	L'exécuter à l'ouverture du projet
+Save brush as PNG…	Enregistrer le pinceau en PNG…
+Save brush…	Enregistrer le pinceau…
+Save this server first (File, Open a terminal on a server) so the project can name it	Enregistrez d'abord ce serveur (Fichier, Ouvrir un terminal sur un serveur) pour que le projet puisse le nommer
+Spacing…	Espacement…
+Spare brush	Pinceau de rechange
+Start command:	Commande de démarrage :
+Stop keeping "{name}" with the project?	Ne plus conserver « {name} » avec le projet ?
+Stop keeping it	Ne plus le conserver
+Stretch	Étirer
+Swap background and foreground	Échanger arrière-plan et premier plan
+Swap brush and spare	Échanger le pinceau et le pinceau de rechange
+Symmetry	Symétrie
+Symmetry (/); right-click for its settings	Symétrie (/) ; clic droit pour ses réglages
+Symmetry settings…	Réglages de la symétrie…
+Terminal settings	Réglages du terminal
+Terminal settings…	Réglages du terminal…
+Terminals	Terminaux
+Text (t); right-click for its font (T)	Texte (t) ; clic droit pour sa police (T)
+The files, in the order they are in, with the cursor and scroll of each and the one in front. Kept in your own project file, not in the folder.	Les fichiers, dans leur ordre, avec le curseur et le défilement de chacun et celui au premier plan. Conservé dans votre propre fichier de projet, pas dans le dossier.
+The folder {} isn't there, so {name} opened in the project's folder.	Le dossier {} n'existe pas, donc {name} s'est ouvert dans le dossier du projet.
+The folder's name	Le nom du dossier
+The project remembers its open files, where the cursor and scroll were, and the one in front. Kept in your own project file, never in the folder	Le projet se souvient de ses fichiers ouverts, de l'endroit où se trouvaient le curseur et le défilement, et de celui au premier plan. Conservé dans votre propre fichier de projet, jamais dans le dossier
+The project remembers this terminal (its shell, folder, name and start command) and opens it again when the project is opened	Le projet se souvient de ce terminal (son shell, son dossier, son nom et sa commande de démarrage) et le rouvre à l'ouverture du projet
+The server "{saved}" isn't saved on this computer, so {name} wasn't opened.	Le serveur « {saved} » n'est pas enregistré sur cet ordinateur, donc {name} n'a pas été ouvert.
+The window's colours change gradually, over about a third of a second, rather than all at once	Les couleurs de la fenêtre changent progressivement, en un tiers de seconde environ, plutôt que d'un coup
+These are used when the terminal is kept with the project (right-click its tab). What is on its screen is never kept.	Ils servent quand le terminal est conservé avec le projet (clic droit sur son onglet). Ce qui est affiché sur son écran n'est jamais conservé.
+These terminals open again with the project, in their folders and with their shells. What was on their screens isn't kept. A start command that isn't ticked to run is typed at the prompt, so Enter runs it. Keep a terminal from its tab's right-click menu.	Ces terminaux se rouvrent avec le projet, dans leurs dossiers et avec leurs shells. Ce qui était affiché sur leurs écrans n'est pas conservé. Une commande de démarrage dont l'exécution n'est pas cochée est saisie à l'invite, et Entrée la lance. Conservez un terminal depuis le menu contextuel de son onglet.
+This picture has nothing in it to use as a brush.	Cette image ne contient rien qui puisse servir de pinceau.
+Ticked, the command runs by itself when the project opens this terminal. Not ticked, it is typed at the prompt but not run, so press Enter to run it.	Cochée, la commande s'exécute toute seule quand le projet ouvre ce terminal. Non cochée, elle est saisie à l'invite mais pas exécutée : appuyez sur Entrée pour la lancer.
+Top left corner	Coin supérieur gauche
+Top right corner	Coin supérieur droit
+Trim	Rogner
+Vertically	Verticalement
+When this is the document theme in front, the window changes to this theme (if that's switched on under Settings, Appearance). None leaves the window theme as you chose it.	Quand c'est le thème de document au premier plan, la fenêtre prend ce thème (si c'est activé sous Réglages, Apparence). Aucun laisse le thème de la fenêtre tel que vous l'avez choisi.
+Window theme to go with it:	Thème de fenêtre qui l'accompagne :
+ZX Spectrum ROM (bitmap)	ZX Spectrum ROM (bitmap)
+a terminal	un terminal
+close_project_ask	close_project_ask
+close_project_tabs	close_project_tabs
+fade_window_theme	fade_window_theme
+keep_new_terminals	keep_new_terminals
+reopen_project_tabs	reopen_project_tabs
+theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\n	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\n
+window_follows_document	window_follows_document
+{wanted} isn't on this computer, so {name} opened with the usual shell.	{wanted} n'est pas sur cet ordinateur, donc {name} s'est ouvert avec le shell habituel.
+00-FF	00-FF
+A colour chosen lately	Une couleur choisie récemment
+AARRGGBB	AARRGGBB
+AI changes ({any_agent}) ▾	Modifications de l'IA ({any_agent}) ▾
+Before: click to go back to this colour	Avant : cliquer pour revenir à cette couleur
+Changes are only seen while “Update as files change” is on.	Les modifications ne sont vues que tant que « Mettre à jour quand les fichiers changent » est activé.
+Choose every file an agent changed on either side since the last copy, or since this comparison was opened	Choisir chaque fichier qu'un agent a modifié d'un côté ou de l'autre depuis la dernière copie, ou depuis l'ouverture de cette comparaison
+Choose every file changed since the last copy, whoever changed it	Choisir chaque fichier modifié depuis la dernière copie, quel qu'en soit l'auteur
+Choose them as they come	Les choisir au fur et à mesure
+Choose what changed since the last copy	Choisir ce qui a changé depuis la dernière copie
+Click to change this colour	Cliquer pour changer cette couleur
+Copy:	Copier :
+Each file an agent changes is chosen as soon as the comparison shows it, so after its turn you only press Copy	Chaque fichier qu'un agent modifie est choisi dès que la comparaison le montre : après son tour, il ne reste qu'à appuyer sur Copier
+Everything changed ({everything})	Tout ce qui a changé ({everything})
+How pale and how bright	Pâleur et luminosité
+How see-through	Transparence
+Hue	Teinte
+RRGGBB	RRGGBB
+Type or paste a colour: RRGGBB, AARRGGBB, RGB or ARGB, with # or $ or 0x or &H in front, or h after	Saisir ou coller une couleur : RRGGBB, AARRGGBB, RGB ou ARGB, précédée de # ou $ ou 0x ou &H, ou suivie de h
+What the AI changed ({any_agent})	Ce que l'IA a modifié ({any_agent})
+A colour of the theme	Une couleur du thème
+A colour of the {name}	Une couleur de {name}
+A document theme can have music of its own (under Themes, Document themes, Music). It plays while the theme is in front, carries on from where it was when you come back, and fades into the next theme's. Off until you choose it, so nothing makes a sound by itself	Un thème de document peut avoir sa propre musique (dans Thèmes, Thèmes de document, Musique). Elle joue tant que le thème est au premier plan, reprend là où elle s'était arrêtée quand tu reviens, et fait un fondu enchaîné vers celle du thème suivant. Désactivée tant que tu ne l'actives pas, donc rien ne fait de bruit tout seul
+Add to this theme	Ajouter à ce thème
+Adds the music files in it, sorted by name	Ajoute les fichiers de musique qu'il contient, triés par nom
+Calm tracks made for Limoniter, free to use, downloaded when you ask	Des morceaux calmes faits pour Limoniter, libres d'utilisation, téléchargés à ta demande
+Choose a folder of music	Choisir un dossier de musique
+Choose music	Choisir de la musique
+Contrast with the background {shown}:1	Contraste avec l'arrière-plan {shown}:1
+Crossfade between themes	Fondu enchaîné entre les thèmes
+Downloading {}: {}	Téléchargement de {} : {}
+Drag to move it in the list	Glisse pour le déplacer dans la liste
+Drop music files, or a folder of them, here. They stay where they are: they aren't copied.	Dépose ici des fichiers de musique, ou un dossier. Ils restent où ils sont : ils ne sont pas copiés.
+Every colour chosen goes to the nearest one the machine can show	Chaque couleur choisie est ramenée à la plus proche que la machine peut afficher
+Fetching the list of tracks…	Récupération de la liste des morceaux…
+Get Limoniter's ambient tracks…	Obtenir les morceaux d'ambiance de Limoniter…
+Gives this theme music of its own, which plays while it's in front	Donne à ce thème sa propre musique, qui joue tant qu'il est au premier plan
+Hold to the machine's colours	Se limiter aux couleurs de la machine
+Limoniter has no folder for sounds.	Limoniter n'a pas de dossier pour les sons.
+Limoniter's ambient tracks	Morceaux d'ambiance de Limoniter
+Limoniter's ambient tracks aren't published yet.	Les morceaux d'ambiance de Limoniter ne sont pas encore publiés.
+Loop the list	Lire la liste en boucle
+Makes a copy of this theme with music of its own	Crée une copie de ce thème avec sa propre musique
+Music…	Musique…
+Music… (in a copy)	Musique… (dans une copie)
+Next track	Morceau suivant
+No music yet.	Pas encore de musique.
+None of those is music Limoniter can play.	Aucun de ces fichiers n'est de la musique que Limoniter sait lire.
+Open this theme's Music section	Ouvrir la section Musique de ce thème
+Pause when Limoniter isn't in front	Mettre en pause quand Limoniter n'est pas au premier plan
+Pick a colour from anywhere in Limoniter's window: click it, or press Esc to stop	Prends une couleur n'importe où dans la fenêtre de Limoniter : clique dessus, ou appuie sur Échap pour arrêter
+Pick…	Pipette…
+Play the music of document themes	Jouer la musique des thèmes de document
+Plays it in a tab once it's downloaded	La lit dans un onglet une fois téléchargé
+Puts the ticked tracks that are downloaded into this theme's music	Met dans la musique de ce thème les morceaux cochés qui sont téléchargés
+Quieter while other sound plays	Plus bas pendant que d'autres sons jouent
+Remove the music	Retirer la musique
+Saves the ticked tracks in Limoniter's sounds folder, checking each one	Enregistre les morceaux cochés dans le dossier de sons de Limoniter, en vérifiant chacun
+Starts again from the top when the list has been played through	Repart du début quand la liste a été entièrement jouée
+Take it out of the list	Retirer de la liste
+That module is too big to play.	Ce module est trop gros pour être lu.
+The file couldn't be read ({e}).	Le fichier n'a pas pu être lu ({e}).
+The list of tracks couldn't be fetched.	La liste des morceaux n'a pas pu être récupérée.
+The list of tracks couldn't be read: {e}	La liste des morceaux n'a pas pu être lue : {e}
+The list of tracks is empty.	La liste des morceaux est vide.
+The list of tracks is from a newer Limoniter than this one.	La liste des morceaux vient d'un Limoniter plus récent que celui-ci.
+The list of tracks isn't what was expected.	La liste des morceaux n'est pas celle qui était attendue.
+The next track is picked at random, every one before any again	Le morceau suivant est tiré au hasard, tous passent avant qu'un revienne
+The sound file couldn't be opened ({e}).	Le fichier son n'a pas pu être ouvert ({e}).
+The sound file couldn't be read ({e}).	Le fichier son n'a pas pu être lu ({e}).
+The sounds folder couldn't be made: {e}	Le dossier de sons n'a pas pu être créé : {e}
+Theme music	Musique de thème
+Theme music drops to a fifth of its volume while Limoniter's own music player, tracker or emulators are making sound	La musique de thème descend à un cinquième de son volume pendant que le lecteur de musique, le tracker ou les émulateurs de Limoniter font du son
+Theme music volume	Volume de la musique de thème
+Theme music waits, fading out, while another program's window is in front, and fades back in when you return	La musique de thème attend, en fondu sortant, tant que la fenêtre d'un autre programme est au premier plan, et revient en fondu quand tu reviens
+Theme music: Next track	Musique de thème : morceau suivant
+Theme music: Pause or resume	Musique de thème : pause ou reprise
+Theme music: Turn off	Musique de thème : désactiver
+There's no sound device to play theme music through.	Il n'y a pas de périphérique audio pour jouer la musique de thème.
+Tick the ones to keep, then Download. They're saved in Limoniter's sounds folder, and play without the internet once they're there.	Coche ceux à garder, puis Télécharger. Ils sont enregistrés dans le dossier de sons de Limoniter et se jouent sans internet une fois là.
+Turn off theme music	Désactiver la musique de thème
+Volume for this theme	Volume pour ce thème
+downloaded	téléchargé
+fail	non conforme
+missing, so it's skipped	manquant, donc ignoré
+pass	conforme
+theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\n{}	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\n{}
+{address} couldn't be read: {e}	{address} n'a pas pu être lu : {e}
+{file} is missing.	{file} est introuvable.
+{} isn't a name Limoniter will save a track under.	{} n'est pas un nom sous lequel Limoniter enregistrera un morceau.
+{} was refused: what came isn't the file the list describes (its checksum differs).	{} a été refusé : ce qui est arrivé n'est pas le fichier décrit par la liste (sa somme de contrôle diffère).
+♪ {title} (paused)	♪ {title} (en pause)
+Put it back	Annuler
+The machine keeps it as {hex}	La machine la garde en {hex}
+The machine fixes this colour, so it can't be changed.	La machine impose cette couleur : elle ne peut pas être changée.
+Colour {i}: every pixel of this colour changes with it.	Couleur {i} : chaque pixel de cette couleur change avec elle.
+Colour {i}: left-click for the foreground, right-click for the background, double-click to change it	Couleur {i} : clic gauche pour le premier plan, clic droit pour l'arrière-plan, double-clic pour la modifier
+Dotted freehand (s); double-click for joined-up freehand	Main levée en pointillés (s) ; double-clic pour la main levée continue
+A document theme can have an Audioscape, music of its own (under Themes, Document themes, Audioscape). It plays while the theme is in front, carries on from where it was when you come back, and fades into the next theme's. Off until you choose it, so nothing makes a sound by itself	Un thème de document peut avoir une Audioscape, une musique à lui (dans Thèmes, Thèmes de document, Audioscape). Elle joue tant que le thème est devant, reprend là où elle en était quand tu reviens, et se fond dans celle du thème suivant. Désactivé tant que tu ne le choisis pas, pour que rien ne fasse de bruit tout seul
+Audioscape	Audioscape
+Audioscape crossfade	Fondu enchaîné de l'Audioscape
+Audioscape settings…	Réglages de l'Audioscape…
+Audioscape volume	Volume de l'Audioscape
+Audioscape…	Audioscape…
+Audioscape… (in a copy)	Audioscape… (dans une copie)
+Gives this theme an Audioscape: music of its own, which plays while it's in front	Donne à ce thème une Audioscape : une musique à lui, qui joue tant qu'il est devant
+Makes a copy of this theme with an Audioscape of its own	Fait une copie de ce thème avec sa propre Audioscape
+Open this theme's Audioscape	Ouvrir l'Audioscape de ce thème
+Pause or resume	Pause ou reprise
+Play Audioscapes	Jouer les Audioscapes
+Puts the ticked tracks that are downloaded into this theme's Audioscape	Met les morceaux cochés déjà téléchargés dans l'Audioscape de ce thème
+Remove the Audioscape	Retirer l'Audioscape
+The Audioscape drops to a fifth of its volume while Limoniter's own music player, tracker or emulators are making sound	L'Audioscape descend au cinquième de son volume pendant que le lecteur de musique, le tracker ou les émulateurs de Limoniter font du son
+The Audioscape waits, fading out, while another program's window is in front, and fades back in when you return	L'Audioscape attend en s'estompant tant que la fenêtre d'un autre programme est devant, et revient en fondu quand tu reviens
+Theme Audioscape	Audioscape du thème
+This theme's Audioscape…	Audioscape de ce thème…
+Turn off Audioscapes	Désactiver les Audioscapes
+Add to this Audioscape	Ajouter à cette Audioscape
+Ambient	Ambient
+Audioscape:	Audioscape :
+Delete the Audioscape {name}? The music files stay where they are.	Supprimer l'Audioscape {name} ? Les fichiers de musique restent où ils sont.
+Make an Audioscape of each style	Faire une Audioscape de chaque style
+Makes an Audioscape for each style among the ticked tracks that are downloaded, named after the style. They aren't linked to any theme.	Crée une Audioscape pour chaque style parmi les morceaux cochés déjà téléchargés, nommée d'après le style. Elles ne sont liées à aucun thème.
+New Audioscape…	Nouvelle Audioscape…
+Puts the ticked tracks that are downloaded into this theme's Audioscape, making one if it has none	Met les morceaux cochés déjà téléchargés dans l'Audioscape de ce thème, en en créant une s'il n'en a pas
+The music that plays while this theme is in front. Several themes can share one Audioscape.	La musique qui joue tant que ce thème est devant. Plusieurs thèmes peuvent partager une Audioscape.
+There's already an Audioscape called {name}.	Il existe déjà une Audioscape nommée {name}.
+Used by {used} themes	Utilisée par {used} thèmes
+Volume for this Audioscape	Volume de cette Audioscape
+Back: to the start of the track, or near its start the track before	Retour : au début du morceau, ou, près du début, au morceau précédent
+Document theme for this project	Thème de document pour ce projet
+The files of this project are drawn in this theme. A theme given to a file of its own (Assign theme for this file) is used instead, and files outside the project keep the usual rules.	Les fichiers de ce projet sont affichés dans ce thème. Un thème donné à un fichier en particulier (Attribuer un thème à ce fichier) l'emporte, et les fichiers hors du projet suivent les règles habituelles.
+None (use the rules)	Aucun (suivre les règles)
+Panel pictures	Images des panneaux
+A picture quietly behind the panel at the side, held back where it would make the panel's text hard to read. They show only while this project is open.	Une image discrète derrière le panneau latéral, atténuée là où elle rendrait son texte difficile à lire. Elles ne s'affichent que tant que ce projet est ouvert.
+Behind the Project panel	Derrière le panneau Projet
+Behind the Functions panel	Derrière le panneau Fonctions
+Behind both	Derrière les deux
+When they're stacked:	Quand ils sont empilés :
+Each its own	Chacun la sienne
+One picture over both	Une image sur les deux
+Strength:	Intensité :
+Remove the picture	Retirer l'image
+$0RGB words (4 bits a level)	Mots $0RGB (4 bits par niveau)
+0 (clear)	0 (éteint)
+1 (set)	1 (allumé)
+2 colours (1 bitplane)	2 couleurs (1 bitplane)
+A JPEG can't be see-through: the see-through parts will take the background colour.	Un JPEG ne peut pas être transparent : les parties transparentes prendront la couleur d'arrière-plan.
+A JPEG is smaller the lower its quality, but loses fine detail.	Plus la qualité d'un JPEG est basse, plus il est petit, mais il perd des détails fins.
+A binary file	Un fichier binaire
+A built-in brush; right-click, then drag on the page to set its size (- and = change it)	Un pinceau intégré ; clic droit, puis faites glisser sur la page pour régler sa taille (- et = la changent)
+A byte holds the bits of four pixels shuffled together, and the screen mode says how many pixels a byte holds. A pixel's number picks a logical colour, set to one of the BBC's 8.	Un octet contient les bits de quatre pixels mélangés, et le mode d'écran indique combien de pixels contient un octet. Le numéro d'un pixel choisit une couleur logique, réglée sur l'une des 8 couleurs du BBC.
+A byte holds the bits of four pixels shuffled together, and the screen mode says how many pixels a byte holds. A pixel's number picks a pen, and each pen is set to one of 27 colours.	Un octet contient les bits de quatre pixels mélangés, et le mode d'écran indique combien de pixels contient un octet. Le numéro d'un pixel choisit un stylo, et chaque stylo est réglé sur l'une des 27 couleurs.
+A byte holds the bits of two pixels shuffled together, and the screen mode says how many pixels a byte holds. A pixel's number picks a logical colour, set to one of the BBC's 8.	Un octet contient les bits de deux pixels mélangés, et le mode d'écran indique combien de pixels contient un octet. Le numéro d'un pixel choisit une couleur logique, réglée sur l'une des 8 couleurs du BBC.
+A byte holds the bits of two pixels shuffled together, and the screen mode says how many pixels a byte holds. A pixel's number picks a pen, and each pen is set to one of 27 colours.	Un octet contient les bits de deux pixels mélangés, et le mode d'écran indique combien de pixels contient un octet. Le numéro d'un pixel choisit un stylo, et chaque stylo est réglé sur l'une des 27 couleurs.
+A layer in this picture has no file.	Un calque de cette image n'a pas de fichier.
+A rectangle	Un rectangle
+A sprite is 16×16 pixels, a byte each, and one palette number is clear so the screen shows through.	Un sprite fait 16×16 pixels, un octet chacun, et un numéro de palette est transparent pour que l'écran apparaisse au travers.
+AGA 24-bit (two words a colour)	AGA 24 bits (deux mots par couleur)
+Add a clear layer above this one	Ajouter un calque vide au-dessus de celui-ci
+Add one	En ajouter un
+Adjust	Ajuster
+Airbrush	Aérographe
+Airbrush: this many sprays at each pixel	Aérographe : ce nombre de pulvérisations à chaque pixel
+All of it	Tout
+As the palette needs ({n})	Selon les besoins de la palette ({n})
+Assembler source (dc.b and dc.w)	Source assembleur (dc.b et dc.w)
+AutoTransp: a brush's see-through colour is its corners' colour	AutoTransp : la couleur transparente d'un pinceau est celle de ses coins
+Back to colours	Retour aux couleurs
+Bend the brush	Courber le pinceau
+Bitplane {p}	Bitplane {p}
+Bitplane {p} (alone)	Bitplane {p} (seul)
+Bitplane {value}	Bitplane {value}
+Bits a pixel	Bits par pixel
+Bold	Gras
+Brushes and pictures	Pinceaux et images
+By how many pixels	De combien de pixels
+Cell height	Hauteur de cellule
+Cell width	Largeur de cellule
+Centre at {x}, {y}	Centre en {x}, {y}
+Choose a font file	Choisir un fichier de police
+Choose a font file…	Choisir un fichier de police…
+Choose font	Choisir la police
+Circle	Cercle
+Clear bitplane	Vider le bitplane
+Clear selection	Effacer la sélection
+Clear this bitplane	Vider ce bitplane
+Click to draw on this bitplane; Alt-click to see it alone	Cliquez pour dessiner sur ce bitplane ; Alt-clic pour le voir seul
+Continuous	Continu
+Copy bitplane	Copier le bitplane
+Copy this bitplane to…	Copier ce bitplane vers…
+Couldn't reach the kernel: {e}	Impossible de joindre le noyau : {e}
+Couldn't save {}.\n\n{err}	Impossible d'enregistrer {}.\n\n{err}
+Crisp	Net
+Cut brush	Couper le pinceau
+Cyclic	Cyclique
+Delete this layer	Supprimer ce calque
+Depth	Profondeur
+Dotted freehand	Main levée en pointillés
+Draw with symmetry	Dessiner avec symétrie
+Each bitplane holds one bit of every pixel's colour number, and the four planes share the same addresses, which the card switches between. The 16 colours are each picked from 64.	Chaque bitplane contient un bit du numéro de couleur de chaque pixel, et les quatre plans partagent les mêmes adresses, que la carte commute. Les 16 couleurs sont choisies chacune parmi 64.
+Each bitplane holds one bit of every pixel's colour number.	Chaque bitplane contient un bit du numéro de couleur de chaque pixel.
+Each byte holds four 2-bit pixels, and a pixel's number picks one of four colour registers, each set from 128 colours.	Chaque octet contient quatre pixels de 2 bits, et le numéro d'un pixel choisit l'un des quatre registres de couleur, réglé chacun parmi 128 couleurs.
+Each byte holds four 2-bit pixels, with the even and odd lines in separate halves of memory. The palette is one of the card's fixed sets, with a free background.	Chaque octet contient quatre pixels de 2 bits, avec les lignes paires et impaires dans deux moitiés distinctes de la mémoire. La palette est l'un des jeux fixes de la carte, avec un arrière-plan libre.
+Each line is 3 bytes of 2-bit pixels, drawn double width. Three values pick colours (two shared by every sprite, one of its own), and the fourth shows what is behind.	Chaque ligne fait 3 octets de pixels de 2 bits, dessinés en double largeur. Trois valeurs choisissent des couleurs (deux partagées par tous les sprites, une propre à chacun), et la quatrième montre ce qui est derrière.
+Each pixel is a pair of bits that picks the background, one of two colours from the cell's screen RAM byte, or one from colour RAM. Pixels are twice as wide, so a cell is 4 across.	Chaque pixel est une paire de bits qui choisit l'arrière-plan, l'une des deux couleurs de l'octet de RAM écran de la cellule, ou une couleur de la RAM couleur. Les pixels sont deux fois plus larges, donc une cellule fait 4 de large.
+Each pixel is one byte of 8-bit colour: 3 bits of red, 3 of green and 2 of blue. Colour 0 is clear, for sprites.	Chaque pixel est un octet de couleur sur 8 bits : 3 bits de rouge, 3 de vert et 2 de bleu. La couleur 0 est transparente, pour les sprites.
+Each pixel is one byte of memory, its palette number.	Chaque pixel est un octet de mémoire, son numéro de palette.
+Each pixel picks one of 16 colours, or holds the colour to its left and changes only its red, green or blue to a new 4-bit value.	Chaque pixel choisit l'une des 16 couleurs, ou garde la couleur à sa gauche et ne change que son rouge, son vert ou son bleu pour une nouvelle valeur de 4 bits.
+Each pixel picks one of 64 colours, or holds the colour to its left and changes only its red, green or blue to a new 6-bit value.	Chaque pixel choisit l'une des 64 couleurs, ou garde la couleur à sa gauche et ne change que son rouge, son vert ou son bleu pour une nouvelle valeur de 6 bits.
+Edges are blended with what is under them, using the palette's nearest colours.	Les bords sont fondus avec ce qui se trouve dessous, en utilisant les couleurs les plus proches de la palette.
+Edit as bitplanes	Modifier en bitplanes
+Every Nth dot: a brush every this many pixels	Un point sur N : un pinceau tous les tant de pixels
+Every pixel is the colour or nothing, as pixel art wants.	Chaque pixel est de la couleur ou rien, comme le veut le pixel art.
+Exchange colours	Échanger les couleurs
+Export raw image data	Exporter les données brutes de l'image
+Filled and outlined circle	Cercle plein et contouré
+Filled and outlined ellipse	Ellipse pleine et contourée
+Filled and outlined freehand shape	Forme à main levée pleine et contourée
+Filled and outlined polygon	Polygone plein et contouré
+Filled and outlined rectangle	Rectangle plein et contouré
+Filled circle	Cercle plein
+Filled freehand shape	Forme à main levée pleine
+Filled polygon	Polygone plein
+Filled rectangle	Rectangle plein
+Flow	Débit
+Font files	Fichiers de police
+For every 16 pixels the screen holds one word for each plane in turn, and a pixel's colour number is gathered from the same bit of each of those words.	Pour chaque groupe de 16 pixels, l'écran contient un mot par plan à tour de rôle, et le numéro de couleur d'un pixel est rassemblé à partir du même bit de chacun de ces mots.
+Foreground (left button) and background (right button) colours; click, then click the page to pick one (,). A middle-button click on the page picks the foreground at once, with Ctrl the background, with Shift from what is seen	Couleurs d'avant-plan (bouton gauche) et d'arrière-plan (bouton droit) ; cliquez, puis cliquez sur la page pour en choisir une (,). Un clic du bouton du milieu sur la page choisit aussitôt l'avant-plan, avec Ctrl l'arrière-plan, avec Maj d'après ce qui est visible
+Freehand	Main levée
+Freehand shape	Forme à main levée
+Hold-and-modify: {planes} bitplanes (HAM6)	Hold-and-modify : {planes} bitplanes (HAM6)
+Hold-and-modify: {planes} bitplanes (HAM8)	Hold-and-modify : {planes} bitplanes (HAM8)
+How the brush is put along a line, a curve and the outline of a shape.	Comment le pinceau est posé le long d'une ligne, d'une courbe et du contour d'une forme.
+IFF ILBM picture (Amiga)	Image IFF ILBM (Amiga)
+IFF brush	Pinceau IFF
+Invert bitplane	Inverser le bitplane
+Invert this bitplane	Inverser ce bitplane
+Italic	Italique
+Join this layer into the one below	Fusionner ce calque dans celui du dessous
+Layer 2 in this mode keeps two pixels in each byte, a 4-bit palette number each, in rows from top to bottom.	Dans ce mode, le Layer 2 garde deux pixels par octet, un numéro de palette de 4 bits chacun, en lignes de haut en bas.
+Layer properties	Propriétés du calque
+Layout	Disposition
+Leave the bitplane and paint with the palette again	Quitter le bitplane et peindre de nouveau avec la palette
+Left, top, width, height	Gauche, haut, largeur, hauteur
+Left-click for the foreground, right-click for the background	Clic gauche pour l'avant-plan, clic droit pour l'arrière-plan
+Load brush	Charger un pinceau
+Lock this layer so nothing can be painted on it	Verrouiller ce calque pour qu'on ne puisse rien y peindre
+Make a copy of this layer	Faire une copie de ce calque
+Mask plane	Plan de masque
+Mode 13h is one byte of memory for each pixel, a palette number, from left to right and top to bottom. It's the simplest way a PC can show 256 colours.	Le mode 13h est un octet de mémoire par pixel, un numéro de palette, de gauche à droite et de haut en bas. C'est la façon la plus simple pour un PC d'afficher 256 couleurs.
+Mode X keeps VGA's byte-a-pixel colour but deals the pixels out to four planes, each holding every fourth pixel along a line. That fits more than 64 KB and copies fast.	Le mode X garde la couleur d'un octet par pixel du VGA mais répartit les pixels sur quatre plans, chacun contenant un pixel sur quatre le long d'une ligne. Cela tient dans plus de 64 Ko et se copie vite.
+Move this layer down	Descendre ce calque
+Move this layer up	Monter ce calque
+N Total: this many brushes along it	N au total : ce nombre de pinceaux le long du tracé
+No palette	Pas de palette
+Offset across	Décalage horizontal
+Offset down	Décalage vertical
+Ok	OK
+One of Limoniter's own themes: make a copy to change it	L'un des thèmes propres à Limoniter : faites-en une copie pour le modifier
+Opacity	Opacité
+Original	Original
+Pad each row to	Compléter chaque ligne à
+Paint text 0123	Texte de peinture 0123
+Part of the picture	Une partie de l'image
+Pick a colour	Choisir une couleur
+Pick up a brush	Ramasser un pinceau
+Pick up a brush by its outline	Ramasser un pinceau par son contour
+Pick up a brush: polygon	Ramasser un pinceau : polygone
+Pick up a brush: rectangle	Ramasser un pinceau : rectangle
+Pixels: 2 bits each, 4 per byte, plus colour RAM	Pixels : 2 bits chacun, 4 par octet, plus RAM couleur
+Pixels: 2 per byte (4-bit chunky)	Pixels : 2 par octet (chunky 4 bits)
+Pixels: 2 per byte (4-bit)	Pixels : 2 par octet (4 bits)
+Pixels: 4 per byte (2-bit chunky)	Pixels : 4 par octet (chunky 2 bits)
+Pixels: 4 per byte (2-bit)	Pixels : 4 par octet (2 bits)
+Pixels: a byte each, spread over 4 planes	Pixels : un octet chacun, répartis sur 4 plans
+Pixels: chunky, a byte each	Pixels : chunky, un octet chacun
+Pixels: interleaved bitplanes, {words} words per 16 pixels (Atari ST)	Pixels : bitplanes entrelacés, {words} mots par 16 pixels (Atari ST)
+Pixels: one bitplane plus a colour table	Pixels : un bitplane plus une table de couleurs
+Pixels: one bitplane plus attributes	Pixels : un bitplane plus des attributs
+Pixels: one bitplane plus screen RAM colours	Pixels : un bitplane plus des couleurs de RAM écran
+Pixels: planar, 1 bitplane	Pixels : planaire, 1 bitplane
+Pixels: planar, 4 bitplanes (EGA)	Pixels : planaire, 4 bitplanes (EGA)
+Pixels: planar, {planes} bitplanes	Pixels : planaire, {planes} bitplanes
+Pixels: planar, {planes} bitplanes (Extra Halfbrite)	Pixels : planaire, {planes} bitplanes (Extra Halfbrite)
+Plays it here, downloading it first if it isn't here yet	La lit ici, en la téléchargeant d'abord si elle n'est pas encore là
+Point	Point
+Polygon	Polygone
+Quality	Qualité
+Rectangle	Rectangle
+Red, green and blue bytes	Octets de rouge, de vert et de bleu
+SIZE	TAILLE
+Save as JPEG	Enregistrer en JPEG
+Save as WebP	Enregistrer en WebP
+Save brush	Enregistrer le pinceau
+Save raw image data	Enregistrer les données brutes de l'image
+Select a rectangle	Sélectionner un rectangle
+Select an ellipse	Sélectionner une ellipse
+Select with the lasso	Sélectionner au lasso
+Select with the wand	Sélectionner à la baguette
+Select: ellipse	Sélection : ellipse
+Select: lasso	Sélection : lasso
+Select: magic wand	Sélection : baguette magique
+Select: rectangle	Sélection : rectangle
+Show colours	Afficher les couleurs
+Show in a new tab	Afficher dans un nouvel onglet
+Show or hide this bitplane, for looking only: the picture isn't changed	Afficher ou masquer ce bitplane, pour regarder seulement : l'image n'est pas modifiée
+Show or hide this layer	Afficher ou masquer ce calque
+Show this layer's bitplanes, to edit them one at a time	Afficher les bitplanes de ce calque, pour les modifier un par un
+Show this plane alone	Afficher ce plan seul
+Size of the spray	Taille du spray
+Smoothed into the palette	Lissé dans la palette
+Snap points to the grid	Aimanter les points sur la grille
+Spacing	Espacement
+Sprite: 12 pixels wide, 3 colours + transparent	Sprite : 12 pixels de large, 3 couleurs + transparent
+Sprite: 16 pixels wide, 256 colours + transparent	Sprite : 16 pixels de large, 256 couleurs + transparent
+Stops the preview	Arrête l'aperçu
+Swap	Échanger
+Swap bitplanes	Échanger les bitplanes
+Swap bitplanes…	Échanger les bitplanes…
+Swaps the two bitplanes in every layer, and the palette's colours with them so that the picture looks the same. If a colour is locked, only the pixels move.	Échange les deux bitplanes dans chaque calque, et les couleurs de la palette avec eux pour que l'image reste identique. Si une couleur est verrouillée, seuls les pixels bougent.
+The JPEG couldn't be made: {e}	Le JPEG n'a pas pu être créé : {e}
+The Next's 8-bit chunky Layer 2 keeps one byte for each pixel, its palette number, so there are no planes or cells to clash.	Le Layer 2 chunky 8 bits du Next garde un octet par pixel, son numéro de palette, donc il n'y a ni plans ni cellules en conflit.
+The WebP picture couldn't be made: {e}	L'image WebP n'a pas pu être créée : {e}
+The bitmap says foreground or background for each pixel, and each 8×8 cell takes its two colours from one byte of screen RAM.	Le bitmap indique avant-plan ou arrière-plan pour chaque pixel, et chaque cellule de 8×8 prend ses deux couleurs d'un octet de RAM écran.
+The bitmap says ink or paper for each pixel, and each {w}×{h} cell has an attribute byte with its ink, paper, BRIGHT and FLASH.	Le bitmap indique encre ou papier pour chaque pixel, et chaque cellule de {w}×{h} a un octet d'attribut avec son encre, son papier, BRIGHT et FLASH.
+The brush	Le pinceau
+The first five planes pick one of 32 colours, and the sixth, where it is set, halves that colour's brightness.	Les cinq premiers plans choisissent l'une des 32 couleurs, et le sixième, quand il est allumé, réduit de moitié la luminosité de cette couleur.
+The kernel has been shut down.	Le noyau a été arrêté.
+The kernel started but didn't answer.	Le noyau a démarré mais n'a pas répondu.
+The kernel stopped ({how}).	Le noyau s'est arrêté ({how}).
+The kernel stopped answering.	Le noyau a cessé de répondre.
+The layer file {src} is missing from this picture.	Le fichier de calque {src} est absent de cette image.
+The palette's colours move with them, so that the picture looks the same. If a colour is locked, only the pixels move.	Les couleurs de la palette suivent, pour que l'image reste identique. Si une couleur est verrouillée, seuls les pixels bougent.
+The pattern says foreground or background for each pixel, and a colour table byte gives each 8×1 strip of eight pixels its two colours.	Le motif indique avant-plan ou arrière-plan pour chaque pixel, et un octet de table de couleurs donne à chaque bande de huit pixels (8×1) ses deux couleurs.
+The rectangle needs its left, top, width and height as whole numbers, the width and height more than 0.	Le rectangle a besoin de ses valeurs gauche, haut, largeur et hauteur en nombres entiers, la largeur et la hauteur supérieures à 0.
+The wand takes only joined pixels	La baguette ne prend que les pixels contigus
+Then click the page where the centre goes.	Cliquez ensuite sur la page à l'endroit du centre.
+Then drag out one cell on the page: where you start is a corner of the grid.	Faites ensuite glisser pour tracer une cellule sur la page : le point de départ est un coin de la grille.
+There is no brush to save: pick one up first.	Il n'y a pas de pinceau à enregistrer : ramassez-en un d'abord.
+This PNG picture has no palette.	Cette image PNG n'a pas de palette.
+This PNG picture is too big.	Cette image PNG est trop grande.
+This WebP picture is too big.	Cette image WebP est trop grande.
+This ZIP archive isn't an OpenRaster picture: it has no stack.xml.	Cette archive ZIP n'est pas une image OpenRaster : elle n'a pas de stack.xml.
+This file has no layers.	Ce fichier n'a aucun calque.
+This isn't a PNG picture Limoniter can read: {e}	Ce n'est pas une image PNG que Limoniter peut lire : {e}
+This isn't a WebP picture Limoniter can read: {e}	Ce n'est pas une image WebP que Limoniter peut lire : {e}
+This isn't an OpenRaster picture: it isn't a ZIP archive.	Ce n'est pas une image OpenRaster : ce n'est pas une archive ZIP.
+This picture is too big for a JPEG file.	Cette image est trop grande pour un fichier JPEG.
+This picture's size isn't one Paint can use.	La taille de cette image n'est pas utilisable par Paint.
+This picture's stack.xml can't be read: {e}	Le stack.xml de cette image est illisible : {e}
+This picture's stack.xml doesn't say how high it is.	Le stack.xml de cette image n'indique pas sa hauteur.
+This picture's stack.xml doesn't say how wide it is.	Le stack.xml de cette image n'indique pas sa largeur.
+Tile height	Hauteur de tuile
+Tile width	Largeur de tuile
+Turn ellipses by moving the mouse	Tourner les ellipses en déplaçant la souris
+Underline	Souligné
+WebP picture (lossless)	Image WebP (sans perte)
+WebP pictures are saved lossless: every pixel comes back exactly, and the file is bigger than a lossy one. Transparency is kept.	Les images WebP sont enregistrées sans perte : chaque pixel est restitué exactement, et le fichier est plus gros qu'avec perte. La transparence est conservée.
+after the planes	après les plans
+all but the transparent colour	tout sauf la couleur transparente
+row by row, as a blitter object	ligne par ligne, comme un objet blitter
+where the layers are solid	là où les calques sont pleins
+with	avec
+{all} bytes of picture: {row} bytes a row, {plane} bytes a plane	{all} octets d'image : {row} octets par ligne, {plane} octets par plan
+{colours} bytes of palette	{colours} octets de palette
+{mask} bytes of them are the mask plane	{mask} octets en font le plan de masque
+{n} colours ({planes} bitplanes)	{n} couleurs ({planes} bitplanes)
+{p} bitplanes (fixed by the mode)	{p} bitplanes (fixés par le mode)
+{w} by {h} pixels in {planes} planes	{w} sur {h} pixels en {planes} plans
+{w} by {h} pixels of {planes} bits each	{w} sur {h} pixels de {planes} bits chacun
+{} isn't a font Paint can use.	{} n'est pas une police utilisable par Paint.
+▶ Preview	▶ Aperçu
+Drag to go to another place in the track	Fais glisser pour aller à un autre endroit du morceau
+theme-music-cover	theme-music-cover
+Circle (c)	Cercle (c)
+Diamond width	Largeur du losange
+Ellipse (e)	Ellipse (e)
+Freehand (d)	Main levée (d)
+Isometric	Isométrique
+Rectangle (r)	Rectangle (r)
+Show the grid	Afficher la grille
+filled	plein
+filled and outlined	plein avec contour
+the outline	le contour
+{name}: click again for {next}	{name} : clique encore pour {next}
+* needs something before it to repeat	* a besoin de quelque chose avant lui pour se répéter
++ needs something before it to repeat	+ a besoin de quelque chose avant lui pour se répéter
+A field	Un champ
+A macOS icon holds pictures of 16, 32, 64, 128, 256, 512 and 1024 pixels.	Une icône macOS contient des images de 16, 32, 64, 128, 256, 512 et 1024 pixels.
+A replacement can't hold a line break, because Replace works a line at a time.	Un remplacement ne peut pas contenir de saut de ligne, car Remplacer travaille ligne par ligne.
+Add a further key	Ajouter une clé de plus
+An icon needs at least one picture.	Une icône a besoin d'au moins une image.
+An icon's pictures can be at most 256 pixels across.	Les images d'une icône font au plus 256 pixels de large.
+As numbers	En nombres
+Background colour	Couleur de fond
+By length	Par longueur
+Capitals and small letters are different	Majuscules et minuscules sont différentes
+Choose folder…	Choisir un dossier…
+Collating symbols and equivalence classes can't be used	Les symboles de collation et les classes d'équivalence ne sont pas utilisables
+Colours: true colour, with transparency	Couleurs : vraies couleurs, avec transparence
+Columns are counted from 1.	Les colonnes sont comptées à partir de 1.
+Comma	Virgule
+Complete words as you type	Compléter les mots pendant la saisie
+Couldn't encrypt the file.	Impossible de chiffrer le fichier.
+Couldn't get random numbers to encrypt with.\n\n{e}	Impossible d'obtenir des nombres aléatoires pour chiffrer.\n\n{e}
+Couldn't make the folder for lists: {e}	Impossible de créer le dossier des listes : {e}
+Couldn't write the list: {e}	Impossible d'écrire la liste : {e}
+Delete blank lines	Supprimer les lignes vides
+Each pixel has its own red, green and blue, and an alpha that says how solid it is, as in a PNG. Save it as a PNG, or use Export icon set.	Chaque pixel a son propre rouge, vert et bleu, et un alpha qui dit son degré d'opacité, comme dans un PNG. Enregistre-le en PNG, ou utilise Exporter le jeu d'icônes.
+Edit this list	Modifier cette liste
+Encrypt	Chiffrer
+Encrypt with a password	Chiffrer avec un mot de passe
+Encrypt with a password…	Chiffrer avec un mot de passe…
+Encrypted	Chiffré
+Every copy of the word at the cursor	Chaque copie du mot sous le curseur
+Export icon set	Exporter le jeu d'icônes
+Favicon set: favicon.ico, the PNG files, apple-touch-icon.png and site.webmanifest	Jeu de favicons : favicon.ico, les fichiers PNG, apple-touch-icon.png et site.webmanifest
+Field number	Numéro de champ
+Fields are counted from 1.	Les champs sont comptés à partir de 1.
+Folder for the icon files	Dossier des fichiers d'icônes
+From column	De la colonne
+Give the list a name.	Donne un nom à la liste.
+Highlight all copies of the word at the cursor	Surligner toutes les copies du mot sous le curseur
+How the pattern is written: Perl's (as here), UltraEdit's (% $ ? * ^p [~ ]) or Unix's (\\( \\) \\{ \\})	Comment le motif s'écrit : celui de Perl (comme ici), celui d'UltraEdit (% $ ? * ^p [~ ]) ou celui d'Unix (\\( \\) \\{ \\})
+Icon set…	Jeu d'icônes…
+Keep it with this project	Garder avec ce projet
+Keep only the first of lines with the same key	Ne garder que la première des lignes ayant la même clé
+Made {count} files in {folder}.	{count} fichiers créés dans {folder}.
+Make the list	Créer la liste
+Makes the icon files for a web site or an app from this picture. Draw it at 512 pixels across or more, and the other sizes are made from it.	Crée les fichiers d'icônes pour un site web ou une appli à partir de cette image. Dessine-la en 512 pixels de large ou plus, et les autres tailles en seront tirées.
+Name of the list	Nom de la liste
+New list…	Nouvelle liste…
+Nothing in this list matches.	Rien dans cette liste ne correspond.
+Numbers at the start are compared as numbers, and what follows as text.	Les nombres au début sont comparés comme des nombres, et ce qui suit comme du texte.
+Offers words already in this file and the other open files once three letters are typed, without waiting for Ctrl+Space	Propose les mots déjà présents dans ce fichier et dans les autres fichiers ouverts dès que trois lettres sont tapées, sans attendre Ctrl+Espace
+Open the list's file in a tab, to add to it	Ouvrir le fichier de la liste dans un onglet, pour y ajouter des éléments
+Password again:	Mot de passe encore :
+Perl	Perl
+Pixels: 32 bits each (red, green, blue, alpha)	Pixels : 32 bits chacun (rouge, vert, bleu, alpha)
+Put these lines in the <head> of your pages:	Mets ces lignes dans le <head> de tes pages :
+Remove duplicate lines	Supprimer les lignes en double
+Remove duplicate lines next to each other	Supprimer les lignes en double qui se suivent
+Remove the password	Retirer le mot de passe
+Remove the password…	Retirer le mot de passe…
+Reverse lines	Inverser les lignes
+Reversed	Inversé
+Semicolon	Point-virgule
+Separator	Séparateur
+Short name	Nom court
+Shuffle lines	Mélanger les lignes
+Site name	Nom du site
+Sizes drawn by hand: {list}	Tailles dessinées à la main : {list}
+Sort	Trier
+Sort by	Trier par
+Sort lines	Trier les lignes
+Sort lines…	Trier les lignes…
+Space	Espace
+Strength: fair. A few more characters would help.	Robustesse : moyenne. Quelques caractères de plus aideraient.
+Strength: good.	Robustesse : bonne.
+Strength: strong.	Robustesse : forte.
+Strength: weak. Longer is better, with a mix of letters, numbers and marks.	Robustesse : faible. Plus long vaut mieux, avec un mélange de lettres, de chiffres et de signes.
+Switch to text mode to put these in.	Passe en mode texte pour les mettre.
+Tag lists	Listes de balises
+Take off the last key	Retirer la dernière clé
+That isn't the right password, or the file has been changed.	Ce n'est pas le bon mot de passe, ou le fichier a été modifié.
+The file is saved encrypted from now on, with AES-256. The password is kept only while the tab is open, and if it's lost, so is the file.	Le fichier est désormais enregistré chiffré, en AES-256. Le mot de passe n'est gardé que tant que l'onglet est ouvert, et s'il est perdu, le fichier l'est aussi.
+The file is saved encrypted now, and on every save until the password is removed.	Le fichier est maintenant enregistré chiffré, et à chaque enregistrement jusqu'à ce que le mot de passe soit retiré.
+The file will be saved as plain text, which anyone can read. Remove the password?	Le fichier sera enregistré en texte brut, que tout le monde peut lire. Retirer le mot de passe ?
+The first column can't come after the last.	La première colonne ne peut pas venir après la dernière.
+The password is removed. The file is saved as plain text now.	Le mot de passe est retiré. Le fichier est maintenant enregistré en texte brut.
+The picture is smaller than 512 pixels, so the largest icons are enlarged and will look soft.	L'image est plus petite que 512 pixels, donc les plus grandes icônes sont agrandies et seront floues.
+The picture isn't square, so it is put in the middle of a clear square.	L'image n'est pas carrée, elle est donc placée au milieu d'un carré transparent.
+The selected lines	Les lignes sélectionnées
+The two passwords aren't the same.	Les deux mots de passe ne sont pas identiques.
+The whole file	Tout le fichier
+The whole line	Toute la ligne
+Theme colour	Couleur du thème
+Then by	Puis par
+There is nothing to make an icon from.	Il n'y a rien à partir de quoi faire une icône.
+There's nowhere to keep lists of your own.	Il n'y a nulle part où garder tes propres listes.
+This file asks for more memory than it's safe to give to its password.	Ce fichier demande plus de mémoire qu'il n'est prudent d'en donner à son mot de passe.
+This file can't be encrypted here: it's read-only, only part of it is showing, or it's too large to be held in memory whole.	Ce fichier ne peut pas être chiffré ici : il est en lecture seule, n'est affiché qu'en partie, ou est trop gros pour tenir entier en mémoire.
+This file is protected by a password. Open it from File, Open to be asked for it.	Ce fichier est protégé par un mot de passe. Ouvre-le depuis Fichier, Ouvrir pour qu'il te soit demandé.
+This file is saved encrypted, under a password kept only while it's open.	Ce fichier est enregistré chiffré, sous un mot de passe gardé seulement tant qu'il est ouvert.
+This file isn't saved under a password.	Ce fichier n'est pas enregistré sous un mot de passe.
+This file was encrypted by a newer Limoniter, which this one can't open.	Ce fichier a été chiffré par une version plus récente de Limoniter, que celle-ci ne peut pas ouvrir.
+This isn't a file Limoniter encrypted, or it has been cut short.	Ce n'est pas un fichier chiffré par Limoniter, ou il a été tronqué.
+This isn't a readable icon file.	Ce n'est pas un fichier d'icône lisible.
+To draw a small size by hand instead, name a layer for it ("16", "32" or "16x16"): the top left corner of that layer, of that size, is used as it is.	Pour dessiner à la main une petite taille, nomme un calque pour elle (« 16 », « 32 » ou « 16x16 ») : le coin supérieur gauche de ce calque, à cette taille, est utilisé tel quel.
+Type a password.	Tape un mot de passe.
+Type what separates the fields.	Tape ce qui sépare les champs.
+Typed	Tapé
+UltraEdit	UltraEdit
+Unix	Unix
+Windows icon	Icône Windows
+Windows icon (.ico): 16, 24, 32, 48, 64 and 256	Icône Windows (.ico) : 16, 24, 32, 48, 64 et 256
+With nothing selected, marks every other copy of the word the cursor rests in, once it has stayed there a moment	Sans sélection, marque chaque autre copie du mot où repose le curseur, une fois qu'il y est resté un instant
+[ in a set isn't closed	[ dans un ensemble n'est pas fermé
+[ is never closed by ]	[ n'est jamais fermé par ]
+[:{name}:] isn't a class of characters; the classes are alnum, alpha, blank, cntrl, digit, graph, lower, print, punct, space, upper and xdigit	[:{name}:] n'est pas une classe de caractères ; les classes sont alnum, alpha, blank, cntrl, digit, graph, lower, print, punct, space, upper et xdigit
+\\ needs a character after it	\\ a besoin d'un caractère après lui
+\\( is never closed by \\)	\\( n'est jamais fermé par \\)
+\\) closes a group that isn't open	\\) ferme un groupe qui n'est pas ouvert
+\\{d} can only be used in the replacement, not in what's searched for	\\{d} ne peut être utilisé que dans le remplacement, pas dans ce qu'on cherche
+\\{next} needs something before it to repeat	\\{next} a besoin de quelque chose avant lui pour se répéter
+\\{{{count}\\}} isn't a count; it should be like \\{{3\\}}, \\{{2,\\}} or \\{{2,5\\}}	\\{{{count}\\}} n'est pas un nombre de répétitions ; il doit ressembler à \\{{3\\}}, \\{{2,\\}} ou \\{{2,5\\}}
+\\} ends a count that isn't open	\\} termine un nombre de répétitions qui n'est pas ouvert
+^ needs a character after it	^ a besoin d'un caractère après lui
+^( is never closed by ^)	^( n'est jamais fermé par ^)
+^) closes a group that isn't open	^) ferme un groupe qui n'est pas ouvert
+^{d} can only be used in the replacement, not in what's searched for	^{d} ne peut être utilisé que dans le remplacement, pas dans ce qu'on cherche
+^} ends a choice that isn't open	^} termine un choix qui n'est pas ouvert
+macOS icon (.icns): 16, 32, 64, 128, 256, 512 and 1024	Icône macOS (.icns) : 16, 32, 64, 128, 256, 512 et 1024
+none chosen	aucun choisi
+to column	à la colonne
+{name}  —  {w}×{h}, true colour	{name}  —  {w}×{h}, vraies couleurs
+{n} of these files are in the folder already and will be replaced.	{n} de ces fichiers sont déjà dans le dossier et seront remplacés.
+{} (at character {})	{} (au caractère {})
+{} is encrypted. Type its password:	{} est chiffré. Tape son mot de passe :
+# Lines that start with # are notes, and are not shown.	# Les lignes qui commencent par # sont des notes et ne sont pas affichées.
+# One item to a line: what to put in, or a label, a tab and then what to put in.	# Un élément par ligne : ce qu'il faut insérer, ou une étiquette, une tabulation puis ce qu'il faut insérer.
+# Put a | where the selected text (or the cursor) should go, as in <b>|</b>.	# Mets un | là où doit aller le texte sélectionné (ou le curseur), comme dans <b>|</b>.
+# Write \\n for a new line, \\t for a tab, \\| for a real bar and \\\\ for a backslash.	# Écris \\n pour un saut de ligne, \\t pour une tabulation, \\| pour une vraie barre et \\\\ pour une barre oblique inverse.
+0-{most}: the machine keeps {bits} bits a channel	0-{most} : la machine garde {bits} bits par canal
+It isn't a picture Limoniter knows: PNG, JPEG, WebP, IFF and older machines' pictures can be brought in.	Ce n'est pas une image que Limoniter connaît : on peut importer des images PNG, JPEG, WebP, IFF et celles des machines anciennes.
+One of the colours this screen mode can show	Une des couleurs que ce mode d'écran peut afficher
+This screen mode can show {} colours:	Ce mode d'écran peut afficher {} couleurs :
+WebP picture	Image WebP
+Not repeating. Click to repeat the list	Pas de répétition. Clique pour répéter la liste
+Repeating the list. Click to repeat just this track	La liste se répète. Clique pour ne répéter que ce morceau
+Repeating this track. Click to stop repeating	Ce morceau se répète. Clique pour arrêter de répéter
+Shuffle is on. Click to play in the list's order	La lecture aléatoire est activée. Clique pour jouer dans l'ordre de la liste
+Shuffle is off. Click to play in a random order	La lecture aléatoire est désactivée. Clique pour jouer dans un ordre aléatoire
+Repeat:	Répéter :
+Don't repeat	Ne pas répéter
+Repeat the list	Répéter la liste
+Repeat one track	Répéter un morceau
+What happens when a track ends: the list starts again from the top, or the same track plays again	Ce qui se passe à la fin d'un morceau : la liste reprend depuis le début, ou le même morceau rejoue
+Tabs on one row that scrolls	Onglets sur une seule ligne qui défile
+Many open files stay on one row, with buttons to scroll it and list them all, rather than wrapping onto more rows	Les nombreux fichiers ouverts restent sur une seule ligne, avec des boutons pour la faire défiler et tous les lister, au lieu de passer sur plusieurs lignes
+Scroll the tabs left	Faire défiler les onglets vers la gauche
+Scroll the tabs right	Faire défiler les onglets vers la droite
+Every open file, to go to one	Tous les fichiers ouverts, pour aller à l'un d'eux
+tabs_scroll	tabs_scroll
+theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}
+paint-reduce-preview	paint-reduce-preview
+A new layer	Un nouveau calque
+A new palette changes the colours of the whole picture, every layer, because the picture is made of palette colours.	Une nouvelle palette change les couleurs de toute l'image, tous les calques, car l'image est faite de couleurs de la palette.
+Actual size, in the middle	Taille réelle, au milieu
+Apply to	Appliquer à
+Atkinson	Atkinson
+Best palette for the fewer colours	Meilleure palette pour moins de couleurs
+Best palette for this picture	Meilleure palette pour cette image
+Blue noise	Bruit bleu
+Border colour	Couleur de bordure
+Colour {i}	Couleur {i}
+Colours are found from the picture, in the levels the machine has	Les couleurs sont tirées de l'image, selon les niveaux dont dispose la machine
+Convert it into the picture	Le convertir dans l'image
+Dither	Tramage
+Every layer is reduced, and the palette is cut to the colours kept	Tous les calques sont réduits, et la palette est coupée aux couleurs gardées
+Fit inside, with a border	Ajuster à l'intérieur, avec une bordure
+Jarvis–Judice–Ninke	Jarvis–Judice–Ninke
+Keep the colours the other layers use	Garder les couleurs utilisées par les autres calques
+Keep the current palette	Garder la palette actuelle
+Keep the first colours of the palette	Garder les premières couleurs de la palette
+Load a picture into this one	Charger une image dans celle-ci
+Load into this picture…	Charger dans cette image…
+Load {} into the picture you are painting, converting it to its size and colours, or open it as a picture of its own?	Charger {} dans l'image que vous peignez, en la convertissant à sa taille et à ses couleurs, ou l'ouvrir comme une image à part ?
+Number of bitplanes	Nombre de bitplanes
+Number of colours	Nombre de couleurs
+Open a picture	Ouvrir une image
+Open as a new picture	Ouvrir comme nouvelle image
+Open it as a new picture	L'ouvrir comme nouvelle image
+Ostromoukhov	Ostromoukhov
+Reduce by	Réduire de
+Reduce colours	Réduire les couleurs
+Reduce colours…	Réduire les couleurs…
+Replace the current layer	Remplacer le calque actuel
+Sierra	Sierra
+Stucki	Stucki
+The choice you make is kept. It can be changed under Prefs, When a picture is opened here	Votre choix est conservé. Vous pouvez le changer dans Préférences, Quand une image est ouverte ici
+The current layer only	Le calque actuel seulement
+The other layers are left alone, so the palette keeps its length, but its first colours change for them too	Les autres calques sont laissés tels quels, donc la palette garde sa longueur, mais ses premières couleurs changent aussi pour eux
+The palette is left alone and the picture's colours are mapped onto it	La palette est laissée telle quelle et les couleurs de l'image y sont associées
+The palette keeps its first colours as they are, and the rest go	La palette garde ses premières couleurs telles quelles, et le reste disparaît
+The whole picture	Toute l'image
+This machine's colours are fixed, so they can't be chosen	Les couleurs de cette machine sont fixes, vous ne pouvez donc pas les choisir
+Those palette places stay as they are, so the other layers look the same. The picture has fewer colours of its own	Ces emplacements de la palette restent tels quels, donc les autres calques ont le même aspect. L'image a moins de couleurs propres
+Void-and-cluster	Void-and-cluster
+When a picture is opened here:	Quand une image est ouverte ici :
+{} will be converted to this picture's {} by {} pixels.	{} sera converti à la taille de cette image, {} par {} pixels.
+Black	Noir
+Copies of the picture's colours	Des copies des couleurs de l'image
+Increase colours	Augmenter les couleurs
+Increase colours…	Augmenter les couleurs…
+Increase to	Augmenter à
+New colours	Nouvelles couleurs
+The colours a new picture starts with	Les couleurs avec lesquelles commence une nouvelle image
+The picture has {had} colours, and this screen mode can show up to {most}.	L'image a {had} couleurs, et ce mode d'écran peut en afficher jusqu'à {most}.
+{had} colours become {n}. The picture looks the same.	{had} couleurs deviennent {n}. L'image reste la même.

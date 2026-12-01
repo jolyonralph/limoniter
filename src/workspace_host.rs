@@ -160,7 +160,9 @@ impl Limoniter {
             return self.open_project(&kept);
         }
         let _ = std::fs::create_dir_all(kept.parent().unwrap_or(&root));
-        self.close_project();
+        if self.project.is_some() {
+            return self.close_project_then(super::project_close_host::After::Folder(root));
+        }
         self.note_recent_project(&kept);
         self.project = Some(Project::of_folder(&kept, &root));
         self.panels.project = true;
@@ -464,6 +466,10 @@ impl Limoniter {
             }
             Act::ColourFile { path, tint } => {
                 self.set_file_tint(&path, tint);
+                false
+            }
+            Act::ThemeFile { path, theme } => {
+                self.set_theme_of_path(&path, theme);
                 false
             }
             Act::ColourFolder { folder, tint } => {

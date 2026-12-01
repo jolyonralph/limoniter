@@ -488,6 +488,7 @@ impl Limoniter {
             match_case: search.match_case,
             whole_word: !by_bytes && search.whole_word,
             regex: !by_bytes && search.regex,
+            syntax: Default::default(),
             hex_bytes: false,
             backward: search.backward,
             code_only: None,

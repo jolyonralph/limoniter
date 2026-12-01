@@ -281,7 +281,7 @@ fn draw(ui: &mut egui::Ui, w: &mut PickerWindow, asked: &mut Option<Asked>, no_f
     let mut colour = Color32::from_rgba_unmultiplied(w.rgb[0], w.rgb[1], w.rgb[2], w.alpha);
     let with_alpha = matches!(w.notation(), Notation::Web(Form::Hex8 | Form::Rgba));
     let before = colour;
-    egui::color_picker::color_picker_color32(ui, &mut colour, if with_alpha { egui::color_picker::Alpha::OnlyBlend } else { egui::color_picker::Alpha::Opaque });
+    crate::colour_edit::colour_area(ui, &mut colour, if with_alpha { crate::colour_edit::Alpha::OnlyBlend } else { crate::colour_edit::Alpha::Opaque });
     if colour != before {
         let [r, g, b, a] = colour.to_srgba_unmultiplied();
         (w.rgb, w.alpha) = ([r, g, b], if with_alpha { a } else { w.alpha });

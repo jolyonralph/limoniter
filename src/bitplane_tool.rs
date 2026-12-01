@@ -262,7 +262,7 @@ impl Converter {
         let room = vec2(ui.available_width().max(200.0), 520.0);
         let fit = (room.x / shown.x).min(room.y / shown.y);
         let scale = if fit >= 1.0 { fit.floor().min(8.0) } else { fit };
-        let (rect, _) = ui.allocate_exact_size(shown * scale, egui::Sense::hover());
+        let (rect, glass) = ui.allocate_exact_size(shown * scale, egui::Sense::hover());
         // A chequer under see-through pixels.
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_gray(90));
@@ -276,6 +276,7 @@ impl Converter {
             }
         }
         painter.image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        crate::loupe::over(ui, &glass, texture.id(), [width, height], rect);
     }
 
     pub fn draw(&mut self, ui: &mut Ui) -> Option<Asked> {
@@ -371,7 +372,7 @@ impl Converter {
                 ui.selectable_value(&mut s.chipset, Chipset::Aga, crate::i18n::tr("24-bit (AGA)"));
             });
             ui.end_row();
-            combo(ui, "planar-dither", "Dithering", &mut s.dither, &Dither::ALL, |d| d.name().to_string());
+            crate::c64_converter::dither_combo(ui, "planar-dither", &mut s.dither);
             ui.label(crate::i18n::tr("Strength"));
             ui.add_enabled(s.dither != Dither::None, egui::Slider::new(&mut s.strength, 0.0..=1.0));
             ui.end_row();

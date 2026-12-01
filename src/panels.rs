@@ -278,6 +278,10 @@ pub struct Panels {
     pub xml_manager: bool,
     pub ascii_table: bool,
     pub clipboard_history: bool,
+    /// Lists of things to put in with a double-click, and the project folder whose own lists it reads.
+    pub tag_lists: bool,
+    pub tag_lists_root: Option<PathBuf>,
+    tag_lists_panel: crate::tag_lists::PanelState,
     pub encoding_preview: bool,
     pub file_explorer: bool,
     pub open_files: bool,
@@ -348,7 +352,7 @@ impl Panels {
         flags + tags.as_str() + self.project_panel.explorer.order.to_settings().as_str() + format!("functions_order={}\n", self.functions_panel.order.id()).as_str() + format!("stack_panels={}\nstack_share={}\n", self.stacked, self.stack_share()).as_str()
     }
 
-    fn flags(&self) -> [(&'static str, bool); 29] {
+    fn flags(&self) -> [(&'static str, bool); 30] {
         [
             ("file_properties", self.file_properties),
             ("json_manager", self.json_manager),
@@ -363,6 +367,7 @@ impl Panels {
             ("file_lists", self.file_lists),
             ("functions", self.functions),
             ("tags", self.tags),
+            ("tag_lists_panel", self.tag_lists),
             ("project_panel", self.project),
             ("macros_panel", self.macros),
             ("scripts_panel", self.scripts),
@@ -441,6 +446,7 @@ impl Panels {
                 "functions" => self.functions = flag,
                 "stack_panels" => self.stacked = flag,
                 "tags" => self.tags = flag,
+                "tag_lists_panel" => self.tag_lists = flag,
                 "project_panel" => self.project = flag,
                 "macros_panel" => self.macros = flag,
                 "scripts_panel" => self.scripts = flag,
@@ -465,6 +471,7 @@ impl Panels {
         self.file_lists = false;
         self.functions = false;
         self.tags = false;
+        self.tag_lists = false;
         self.project = false;
         self.macros = false;
         self.scripts = false;
@@ -484,7 +491,7 @@ impl Panels {
     }
 
     fn right_count(&self) -> usize {
-        [self.file_properties, self.json_manager, self.xml_manager, self.ascii_table, self.clipboard_history, self.encoding_preview, self.strings, self.inspector, self.structure, self.call_graph, self.instructions, self.variables]
+        [self.file_properties, self.json_manager, self.xml_manager, self.ascii_table, self.clipboard_history, self.tag_lists, self.encoding_preview, self.strings, self.inspector, self.structure, self.call_graph, self.instructions, self.variables]
             .iter()
             .filter(|on| **on)
             .count()
@@ -541,6 +548,13 @@ impl Panels {
     /// together here instead, in one strip, which is why this takes what the Functions panel needs too.
     pub fn show_project(&mut self, ui: &mut Ui, project: Option<&crate::project::Project>, active: Option<&Path>, doc: &DocView<'_>, functions_actions: &mut Vec<Action>) -> Vec<crate::project::PanelAction> {
         let mut actions = Vec::new();
+        let pictures = project.map(|p| p.panel_pictures.clone()).unwrap_or_default();
+        if pictures.any_shown(self.stacked) {
+            PICTURES.with(|p| *p.borrow_mut() = (pictures, self.stacked));
+        } else {
+            PICTURES.with(|p| *p.borrow_mut() = Default::default());
+            crate::backdrop::release_panels();
+        }
         if self.project && self.functions && self.stacked {
             self.show_stack(ui, project, active, doc, functions_actions, &mut actions);
         } else if self.project {
@@ -583,6 +597,14 @@ impl Panels {
                 let top_rect = egui::Rect::from_min_size(whole.min, vec2(whole.width(), top));
                 let divider = egui::Rect::from_min_size(egui::pos2(whole.min.x, top_rect.max.y), vec2(whole.width(), DIVIDER));
                 let bottom_rect = egui::Rect::from_min_size(egui::pos2(whole.min.x, divider.max.y), vec2(whole.width(), bottom));
+                // One picture over the whole strip, or one behind each panel.
+                let (pictures, _) = PICTURES.with(|p| p.borrow().clone());
+                if pictures.one_over_both {
+                    paint_picture(ui, whole.expand2(FRAME_MARGIN), pictures.both.as_ref());
+                } else {
+                    paint_picture(ui, top_rect.expand2(FRAME_MARGIN), pictures.project.as_ref());
+                    paint_picture(ui, bottom_rect.expand2(FRAME_MARGIN), pictures.functions.as_ref());
+                }
                 ui.scope_builder(egui::UiBuilder::new().max_rect(top_rect), |ui| {
                     ui.set_clip_rect(top_rect.intersect(ui.clip_rect()));
                     title_row(ui, "Project", &mut project_open, project.map(|_| &mut gear), Some(&mut *stacked));
@@ -676,6 +698,13 @@ impl Panels {
             let mut open = true;
             dock(ui, true, "encoding-panel", "Encoding Preview", plain_width, &mut open, |ui| encoding_panel(ui, doc));
             self.encoding_preview = open;
+        }
+        if self.tag_lists {
+            let mut open = true;
+            let state = &mut self.tag_lists_panel;
+            let root = self.tag_lists_root.as_deref();
+            dock(ui, true, "tag-lists-panel", "Tag lists", ascii_width.max(230.0), &mut open, |ui| crate::tag_lists::panel(ui, state, doc, root, actions));
+            self.tag_lists = open;
         }
         if self.clipboard_history {
             self.poll_clipboard(ui);
@@ -780,6 +809,8 @@ fn remember_clip(items: &mut Vec<String>, text: String) {
 }
 
 thread_local! {
+    /// The pictures the open project keeps behind its Project and Functions panels, and whether they're stacked.
+    static PICTURES: std::cell::RefCell<(crate::panel_pictures::PanelPictures, bool)> = std::cell::RefCell::new(Default::default());
     /// Panels that hide themselves: whether they do, whether each side's are showing now (left, right), and how far
     /// in each side's panels reached when they were last drawn.
     static HIDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -841,6 +872,16 @@ pub(crate) fn dock(ui: &mut Ui, right: bool, id: &'static str, title: &str, widt
     dock_with_gear(ui, right, id, title, width, open, None, None, content);
 }
 
+/// Paints a picture of the project's behind a panel's contents, over `rect` (the whole panel), if it has one.
+fn paint_picture(ui: &Ui, rect: Rect, picture: Option<&crate::panel_pictures::Picture>) {
+    if let Some(picture) = picture {
+        crate::backdrop::paint_panel(ui, rect, &picture.backdrop(), theme::window(), theme::text());
+    }
+}
+
+/// The room a panel's frame takes round what's inside it, which its picture covers too.
+const FRAME_MARGIN: egui::Vec2 = vec2(3.0, 2.0);
+
 /// A docked panel with a small gear button beside its close button, for the panel's settings: it sets `gear`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn dock_with_gear(ui: &mut Ui, right: bool, id: &'static str, title: &str, width: f32, open: &mut bool, gear: Option<&mut bool>, stack: Option<&mut bool>, content: impl FnOnce(&mut Ui)) {
@@ -858,6 +899,15 @@ pub(crate) fn dock_with_gear(ui: &mut Ui, right: bool, id: &'static str, title: 
         .resizable(true)
         .frame(egui::Frame::new().fill(theme::window()).inner_margin(egui::Margin::symmetric(3, 2)))
         .show(ui, |ui| {
+            let (project, functions) = PICTURES.with(|p| {
+                let p = p.borrow();
+                (p.0.project.clone(), p.0.functions.clone())
+            });
+            match id {
+                "project-panel" => paint_picture(ui, ui.max_rect().expand2(FRAME_MARGIN), project.as_ref()),
+                "functions-panel" => paint_picture(ui, ui.max_rect().expand2(FRAME_MARGIN), functions.as_ref()),
+                _ => {}
+            }
             title_row(ui, title, open, gear, stack);
             ui.add_space(2.0);
             content(ui);

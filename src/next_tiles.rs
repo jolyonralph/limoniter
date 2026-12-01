@@ -60,24 +60,24 @@ fn dither(pixels: &[[f32; 3]], width: usize, height: usize, bank_of: &dyn Fn(usi
     let spread = quantise::ordered_spread(banks.iter().map(Vec::len).max().unwrap_or(2), strength);
     let mut work = pixels.to_vec();
     for y in 0..height {
-        let backwards = how == Dither::FloydSteinberg && y % 2 == 1;
+        let backwards = how.is_diffusion() && y % 2 == 1;
         for i in 0..width {
             let x = if backwards { width - 1 - i } else { i };
             let Some(bank) = bank_of(x, y) else { continue };
-            let p = match how {
-                Dither::None => pixels[y * width + x],
-                Dither::Ordered => {
-                    let offset = ((quantise::bayer(x, y) + 0.5) / 64.0 - 0.5) * spread;
-                    pixels[y * width + x].map(|v| (v + offset).clamp(0.0, 255.0))
-                }
-                Dither::FloydSteinberg => work[y * width + x].map(|v| v.clamp(0.0, 255.0)),
+            let p = if let Some(threshold) = how.threshold(x, y) {
+                let offset = (threshold - 0.5) * spread;
+                pixels[y * width + x].map(|v| (v + offset).clamp(0.0, 255.0))
+            } else if how.is_diffusion() {
+                work[y * width + x].map(|v| v.clamp(0.0, 255.0))
+            } else {
+                pixels[y * width + x]
             };
             let chosen = quantise::nearest(&labs[bank], oklab(p)).0;
             values[y * width + x] = chosen as u8;
-            if how == Dither::FloydSteinberg {
+            if how.is_diffusion() {
                 let shown = banks[bank][chosen];
                 let error: [f32; 3] = std::array::from_fn(|c| (p[c] - f32::from(shown[c])) * strength);
-                quantise::diffuse(&mut work, width, height, x, y, backwards, error);
+                how.spread(&mut work, width, height, x, y, backwards, error, quantise::level_of(p));
             }
         }
     }

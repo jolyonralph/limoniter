@@ -260,7 +260,8 @@ impl Limoniter {
         let (Some(root), Some(path)) = (self.history_root.clone(), doc.path.clone()) else {
             return;
         };
-        if !self.prefs.keep_undo_history || doc.hex_mode {
+        // An encrypted file's undo history would hold its plain text, so none is kept.
+        if !self.prefs.keep_undo_history || doc.hex_mode || doc.password.is_some() {
             return;
         }
         let Some(image) = doc.text.history_image(history_file::hash_of(bytes)) else {

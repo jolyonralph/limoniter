@@ -570,6 +570,12 @@ impl Engine {
         if let Some(theme) = read.get(name) {
             return theme.clone();
         }
+        // The colours of a theme made from a picture are in its name.
+        if let Some(theme) = crate::picture_theme::scheme_from_name(name) {
+            let theme = std::sync::Arc::new(theme);
+            read.insert(name.to_string(), theme.clone());
+            return theme;
+        }
         let found = SCHEMES.iter().find(|s| s.as_name() == name).copied().unwrap_or(if crate::theme::document_is_light() { EmbeddedThemeName::OneHalfLight } else { EmbeddedThemeName::OneHalfDark });
         let theme = std::sync::Arc::new(self.schemes.get(found).clone());
         read.insert(name.to_string(), theme.clone());
@@ -764,6 +770,36 @@ impl Engine {
             }
         }
         found
+    }
+
+    /// The language's own words (its keywords, storage words and the like) that some lines use, each once and in
+    /// order, as their grammar sees them, for the Tag lists panel. Only the first lines are read.
+    pub fn keywords_used(&self, syntax: usize, lines: &[std::sync::Arc<str>]) -> Vec<String> {
+        let Some(reference) = self.syntaxes.syntaxes().get(syntax) else {
+            return Vec::new();
+        };
+        let mut state = ParseState::new(reference);
+        let mut path = syntect::parsing::ScopeStack::new();
+        let mut found = std::collections::BTreeSet::new();
+        for line in lines.iter().take(MAX_WALK_LINES) {
+            if line.len() > MAX_LINE_BYTES {
+                continue;
+            }
+            let text = format!("{line}\n");
+            let Ok(ops) = state.parse_line(&text, &self.syntaxes) else {
+                continue;
+            };
+            for (piece, op) in ScopeRegionIterator::new(&ops, &text) {
+                if path.apply(op).is_err() {
+                    break;
+                }
+                let word = piece.trim();
+                if !word.is_empty() && word.len() <= 32 && word.chars().all(|c| c.is_alphanumeric() || c == '_') && path.as_slice().iter().any(|scope| self.word_scopes.iter().any(|one| one.is_prefix_of(*scope))) {
+                    found.insert(word.to_string());
+                }
+            }
+        }
+        found.into_iter().collect()
     }
 
     /// The file's functions with the classes they're in, whether each is private and how its signature reads, for

@@ -227,9 +227,20 @@ pub fn catalogue() -> BTreeSet<String> {
         texts.push((name.clone(), text.to_string()));
         after(text, "i18n::tr(\"", &mut out);
         after(text, "i18n::tf!(\"", &mut out);
+        // And as `tr("…")` and `tf!("…")`, where they're imported by name: not part of a longer name (`attr(`).
+        let own_call = |at: usize| text[..at].chars().next_back().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+        for mark in ["tr(\"", "tf!(\""] {
+            for (at, _) in text.match_indices(mark) {
+                if own_call(at)
+                    && let Some((value, _)) = literal_at(text, at + mark.len())
+                {
+                    out.insert(value);
+                }
+            }
+        }
         // The words given to tf! as values, which it translates too.
-        for (at, _) in text.match_indices("i18n::tf!(") {
-            let start = at + "i18n::tf!(".len();
+        for (at, _) in text.match_indices("tf!(").filter(|(at, _)| own_call(*at)) {
+            let start = at + "tf!(".len();
             let mut depth = 1;
             let mut end = start;
             let mut in_string = false;

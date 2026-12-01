@@ -175,6 +175,10 @@ pub struct ViewOptions {
     pub word_wrap: bool,
     /// Marks every other copy of the selected text on screen.
     pub highlight_selected: bool,
+    /// With nothing selected, marks every other copy of the word at the cursor after a short pause.
+    pub highlight_word: bool,
+    /// Offers words already in the files as they're typed, rather than only when asked for with Ctrl+Space.
+    pub complete_words: bool,
     /// Shows markers beside the lines that can be folded.
     pub fold_lines: bool,
     /// Marks changed lines beside their numbers.
@@ -273,7 +277,7 @@ impl std::fmt::Display for MarkerColumns {
 
 impl Default for ViewOptions {
     fn default() -> Self {
-        Self { ruler: false, line_numbers: true, active_line: true, active_col: false, whitespace: false, line_endings: false, document_map: true, bookmark_gutter: true, rainbow_parentheses: false, source_view: true, word_wrap: false, highlight_selected: false, fold_lines: true, line_change: true, tab_size: DEFAULT_TAB_SIZE, font_size: 14.0, column_markers: false, marker_columns: MarkerColumns::default(), breadcrumbs: true, sticky_scroll: true, hints_below: false, focus_follows_mouse: false, indent_guides: true, indent_rainbow: false, rainbow_csv: true, problems_at_line_end: true, colour_swatches: true, comment_kinds: true, hide_comments: false, fold_closer: true, learn_keys: true, panels_hide: false, track_time: false, trim_on_save: false, trim_only_changed: true, line_spacing: 1.0, ribbon: false, ribbon_folded: false, start_page: true }
+        Self { ruler: false, line_numbers: true, active_line: true, active_col: false, whitespace: false, line_endings: false, document_map: true, bookmark_gutter: true, rainbow_parentheses: false, source_view: true, word_wrap: false, highlight_selected: false, highlight_word: true, complete_words: false, fold_lines: true, line_change: true, tab_size: DEFAULT_TAB_SIZE, font_size: 14.0, column_markers: false, marker_columns: MarkerColumns::default(), breadcrumbs: true, sticky_scroll: true, hints_below: false, focus_follows_mouse: false, indent_guides: true, indent_rainbow: false, rainbow_csv: true, problems_at_line_end: true, colour_swatches: true, comment_kinds: true, hide_comments: false, fold_closer: true, learn_keys: true, panels_hide: false, track_time: false, trim_on_save: false, trim_only_changed: true, line_spacing: 1.0, ribbon: false, ribbon_folded: false, start_page: true }
     }
 }
 
@@ -281,8 +285,8 @@ impl ViewOptions {
     /// One "name=value" per line, for the settings file.
     pub fn to_settings(self) -> String {
         format!(
-            "ruler={}\nline_numbers={}\nactive_line={}\nactive_col={}\nwhitespace={}\nline_endings={}\ndocument_map={}\nbookmark_gutter={}\nrainbow_parentheses={}\nsource_view={}\nword_wrap={}\nhighlight_selected={}\nfold_lines={}\nline_change={}\ntab_size={}\nfont_size={}\ncolumn_markers={}\nmarker_columns={}\nline_spacing={}\nbreadcrumbs={}\nsticky_scroll={}\nhints_below={}\nfocus_follows_mouse={}\nindent_guides={}\nindent_rainbow={}\nrainbow_csv={}\nproblems_at_line_end={}\ncolour_swatches={}\ncomment_kinds={}\nhide_comments={}\nfold_closer={}\nlearn_keys={}\npanels_hide={}\ntrack_time={}\ntrim_on_save={}\ntrim_only_changed={}\nribbon={}\nribbon_folded={}\nstart_page={}\n",
-            self.ruler, self.line_numbers, self.active_line, self.active_col, self.whitespace, self.line_endings, self.document_map, self.bookmark_gutter, self.rainbow_parentheses, self.source_view, self.word_wrap, self.highlight_selected, self.fold_lines, self.line_change, self.tab_size, self.font_size, self.column_markers, self.marker_columns, self.line_spacing, self.breadcrumbs, self.sticky_scroll, self.hints_below, self.focus_follows_mouse, self.indent_guides, self.indent_rainbow, self.rainbow_csv, self.problems_at_line_end, self.colour_swatches, self.comment_kinds, self.hide_comments, self.fold_closer, self.learn_keys, self.panels_hide, self.track_time, self.trim_on_save, self.trim_only_changed, self.ribbon, self.ribbon_folded, self.start_page
+            "ruler={}\nline_numbers={}\nactive_line={}\nactive_col={}\nwhitespace={}\nline_endings={}\ndocument_map={}\nbookmark_gutter={}\nrainbow_parentheses={}\nsource_view={}\nword_wrap={}\nhighlight_selected={}\nhighlight_word={}\ncomplete_words={}\nfold_lines={}\nline_change={}\ntab_size={}\nfont_size={}\ncolumn_markers={}\nmarker_columns={}\nline_spacing={}\nbreadcrumbs={}\nsticky_scroll={}\nhints_below={}\nfocus_follows_mouse={}\nindent_guides={}\nindent_rainbow={}\nrainbow_csv={}\nproblems_at_line_end={}\ncolour_swatches={}\ncomment_kinds={}\nhide_comments={}\nfold_closer={}\nlearn_keys={}\npanels_hide={}\ntrack_time={}\ntrim_on_save={}\ntrim_only_changed={}\nribbon={}\nribbon_folded={}\nstart_page={}\n",
+            self.ruler, self.line_numbers, self.active_line, self.active_col, self.whitespace, self.line_endings, self.document_map, self.bookmark_gutter, self.rainbow_parentheses, self.source_view, self.word_wrap, self.highlight_selected, self.highlight_word, self.complete_words, self.fold_lines, self.line_change, self.tab_size, self.font_size, self.column_markers, self.marker_columns, self.line_spacing, self.breadcrumbs, self.sticky_scroll, self.hints_below, self.focus_follows_mouse, self.indent_guides, self.indent_rainbow, self.rainbow_csv, self.problems_at_line_end, self.colour_swatches, self.comment_kinds, self.hide_comments, self.fold_closer, self.learn_keys, self.panels_hide, self.track_time, self.trim_on_save, self.trim_only_changed, self.ribbon, self.ribbon_folded, self.start_page
         )
     }
 
@@ -307,6 +311,8 @@ impl ViewOptions {
                 "source_view" => options.source_view = flag.unwrap_or(options.source_view),
                 "word_wrap" => options.word_wrap = flag.unwrap_or(options.word_wrap),
                 "highlight_selected" => options.highlight_selected = flag.unwrap_or(options.highlight_selected),
+                "highlight_word" => options.highlight_word = flag.unwrap_or(options.highlight_word),
+                "complete_words" => options.complete_words = flag.unwrap_or(options.complete_words),
                 "line_change" => options.line_change = flag.unwrap_or(options.line_change),
                 "fold_lines" => options.fold_lines = flag.unwrap_or(options.fold_lines),
                 "column_markers" => options.column_markers = flag.unwrap_or(options.column_markers),
@@ -436,6 +442,10 @@ pub struct ViewState {
     /// being typed (a line and column), for the window to ask about.
     pub hover_at: Option<(usize, usize)>,
     pub completion_wanted: Option<(usize, usize)>,
+    /// Whether words from the files are offered as they're typed, set from the view's options before keys are read.
+    pub complete_words: bool,
+    /// How long the cursor has rested in its word, for marking the word's other copies.
+    dwell: crate::same_word::Dwell,
     /// In a comparison: how each line differs from the other side's, drawn behind the text and in the margin.
     pub diff: Option<std::sync::Arc<crate::diff_engine::Marks>>,
     /// The Amiga function (or MUI attribute or method) right-clicked in C or 68000 source, when the autodocs
@@ -477,23 +487,64 @@ pub fn offer_completions(buffer: &TextBuffer, state: &mut ViewState, asked: bool
         });
         return;
     }
-    let Some(intel) = buffer.intel.as_ref().filter(|_| !buffer.has_selection() && !buffer.has_multi()) else {
+    if buffer.has_selection() || buffer.has_multi() {
         state.completion = None;
         return;
-    };
+    }
     let line = buffer.caret_line;
     let text = buffer.line(line);
     let col = buffer.caret_col;
-    let Some((start, prefix)) = crate::code_intel::prefix_at(&text, col) else {
-        state.completion = None;
-        return;
-    };
-    let long_enough = asked || prefix.chars().count() >= 2 || state.completion.is_some();
-    let items = if long_enough { intel.completions(line, &text, col) } else { Vec::new() };
-    state.completion = (!items.is_empty()).then(|| {
+    let mut found: Option<(usize, Vec<String>)> = None;
+    if let Some(intel) = buffer.intel.as_ref() {
+        let Some((start, prefix)) = crate::code_intel::prefix_at(&text, col) else {
+            state.completion = None;
+            return;
+        };
+        let long_enough = asked || prefix.chars().count() >= 2 || state.completion.is_some();
+        let items = if long_enough { intel.completions(line, &text, col) } else { Vec::new() };
+        if !items.is_empty() {
+            found = Some((start, items));
+        }
+    }
+    // When nothing else has words to offer (no language server, or it had none), the words already in this file
+    // and the other open files do, if they were asked for, or are offered as typed.
+    if found.is_none() && (asked || state.complete_words || state.completion.is_some()) {
+        found = crate::word_complete::suggestions(buffer, word_kind(state));
+    }
+    state.completion = found.map(|(start, items)| {
         let keep = state.completion.as_ref().and_then(|c| c.items.get(c.selected)).and_then(|was| items.iter().position(|i| i == was)).unwrap_or(0);
         Completion { line, start, items, selected: keep }
     });
+}
+
+/// What makes up a word in the language of the file being looked at.
+fn word_kind(state: &ViewState) -> crate::word_complete::Kind {
+    let name = state.colours.syntax().zip(highlight::engine()).map(|(syntax, engine)| engine.name_of(syntax));
+    crate::word_complete::Kind::for_language(name, state.colours.is_code())
+}
+
+/// What the view marks as copies: those of the selection, or, with nothing selected, those of the word the cursor
+/// has rested in for a moment. Asks for another frame when the wait isn't over.
+fn copies_marker(ui: &Ui, buffer: &TextBuffer, state: &mut ViewState, options: &ViewOptions) -> Option<crate::same_word::Marker> {
+    use crate::same_word::{Marker, Wait, word_to_mark};
+    if buffer.has_selection() {
+        state.dwell.watch(0.0, None);
+        return options.highlight_selected.then(|| highlight_needle(buffer)).flatten().map(Marker::Text);
+    }
+    if !options.highlight_word {
+        return None;
+    }
+    let kind = word_kind(state);
+    let keywords: &[(usize, usize)] = state.colours.line(buffer.caret_line).filter(|_| state.colours.is_active()).map_or(&[], |line| &line.keywords);
+    let word = word_to_mark(buffer, kind, keywords);
+    match state.dwell.watch(ui.input(|i| i.time), word) {
+        Wait::Ready(word) => Some(Marker::Word(word, kind)),
+        Wait::Pending(left) => {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left.max(0.01)));
+            None
+        }
+        Wait::Nothing => None,
+    }
 }
 
 /// Puts the chosen word in place of the one being typed.
@@ -672,7 +723,7 @@ fn scrollbar_with_thumb(ui: &Ui, rect: Rect, salt: &'static str, vertical: bool,
 
 /// The document map: a tiny picture of the text beside the scrollbar, with the visible part marked.
 /// On a huge file it shows the stretch around the view, so only those lines are read.
-fn document_map(ui: &Ui, rect: Rect, salt: &'static str, buffer: &TextBuffer, state: &mut ViewState, rows: usize, shown: Option<Shown<'_>>) {
+fn document_map(ui: &Ui, rect: Rect, salt: &'static str, buffer: &TextBuffer, state: &mut ViewState, rows: usize, shown: Option<Shown<'_>>, marker: Option<&crate::same_word::Marker>) {
     const LINE_H: f32 = 2.0;
     const CHAR_W: f32 = 1.0;
     let painter = ui.painter_at(rect);
@@ -746,6 +797,13 @@ fn document_map(ui: &Ui, rect: Rect, salt: &'static str, buffer: &TextBuffer, st
         }
     }
     painter.add(egui::Shape::mesh(mesh));
+    // Where the copies of the selection, or of the word at the cursor, are: a small mark at the right of each line.
+    if let Some(marker) = marker {
+        for i in crate::same_word::map_marks(marker, buffer, map_top, map_rows) {
+            let y = rect.min.y + i as f32 * LINE_H;
+            painter.rect_filled(Rect::from_min_max(pos2(rect.max.x - 6.0, y), pos2(rect.max.x - 1.0, y + LINE_H)), 0.0, theme::caret());
+        }
+    }
 }
 
 /// How wide a tagged section's block is, down the left of the editor.
@@ -787,6 +845,8 @@ struct TextLayout {
     /// How far down its row the text sits, half the room line spacing adds.
     pad: f32,
     options: ViewOptions,
+    /// The copies to mark: of the selection, or of the word at the cursor.
+    marker: Option<crate::same_word::Marker>,
     caret_on: bool,
     left: usize,
     cols: usize,
@@ -871,6 +931,7 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     let focused = input_on && pane.active && hold_focus(ui, id);
     if focused {
         let (before, version) = (buffer.caret_line, buffer.version());
+        state.complete_words = options.complete_words;
         handle_text_input(ui, buffer, state, clip);
         // After an edit the list is out of date until the next frame, and the cursor is where it should be.
         if let Some(lines) = pane.filter
@@ -911,9 +972,10 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
 
     let vbar = Rect::from_min_max(pos2(outer.max.x - BAR, outer.min.y), pos2(outer.max.x, view.max.y));
     let hbar = Rect::from_min_max(pos2(outer.min.x, view.max.y), pos2(outer.max.x - v_space, outer.max.y));
+    let marker = copies_marker(ui, buffer, state, &options);
     if map_width > 0.0 {
         let map = Rect::from_min_max(pos2(view.max.x, outer.min.y), pos2(outer.max.x - v_space, view.max.y));
-        document_map(ui, map, map_salt, buffer, state, rows, pane.filter);
+        document_map(ui, map, map_salt, buffer, state, rows, pane.filter, marker.as_ref());
     }
     if need_v && wrapping {
         // Dragging picks a line. The very end can be reached, since the rows may outnumber the lines.
@@ -1164,7 +1226,7 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
             });
         }
     }
-    let layout = TextLayout { font: font.clone(), cell, gutter, git_space, ruler_h, pad, options, caret_on, left, cols, rainbow, columns, slots, mark_width, fold_width, diff: state.diff.clone(), diff_space };
+    let layout = TextLayout { font: font.clone(), cell, gutter, git_space, ruler_h, pad, options, marker, caret_on, left, cols, rainbow, columns, slots, mark_width, fold_width, diff: state.diff.clone(), diff_space };
     paint_text(ui, buffer, view, &layout, &state.colours, start_state, &word_marks);
     paint_cell_links(ui, view, &cell_links, pointer);
     // Sticky scroll: the function or label scrolled past, kept along the top; a click goes to it.
@@ -1215,7 +1277,7 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
                 let mut changed = false;
                 egui::Area::new(id.with("colour-picker")).order(egui::Order::Foreground).fixed_pos(pos2(spot.x, spot.y + 18.0)).show(ui.ctx(), |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        changed = egui::color_picker::color_picker_color32(ui, &mut colour, egui::color_picker::Alpha::OnlyBlend);
+                        changed = crate::colour_edit::colour_picker(ui, &mut colour, crate::colour_edit::Alpha::OnlyBlend);
                         // The full picker: other forms, the machines' colours, contrast and the screen's.
                         if ui.small_button(crate::i18n::tr("More\u{2026}")).clicked() {
                             ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("limoniter-open-colour-picker"), true));
@@ -1539,7 +1601,6 @@ fn handle_text_input(ui: &Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
         }
         if let Event::Key { key: Key::Space, pressed: true, modifiers, .. } = &event
             && modifiers.command
-            && buffer.intel.is_some()
         {
             asked = true;
             continue;
@@ -2211,13 +2272,16 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
     let mut cell_state = start_state;
     let (f, cell, gutter, ruler_h) = (&l.font, l.cell, l.gutter, l.ruler_h);
     painter.rect_filled(view, 0.0, theme::editor_back());
+    // A backdrop picture, if the theme has one, behind the text; one that goes with the text moves with the lines.
+    let first = l.slots.first().map_or(0, |slot| slot.line);
+    let through = first as f32 / b.line_count().saturating_sub(l.slots.len()).max(1) as f32;
+    crate::backdrop::paint(ui, view, first as f32 * cell.y, through.min(1.0));
 
     let left = l.left;
     let col_count = l.cols + 2;
     let row_y = |index: usize| view.min.y + ruler_h + index as f32 * cell.y;
     let col_at = |row_start: usize, c: usize| view.min.x + gutter + (c as f64 - row_start as f64) as f32 * cell.x;
     let mut open_brackets = l.rainbow.clone();
-    let needle = if l.options.highlight_selected { highlight_needle(b) } else { None };
     // The indentation of the last line with any, for a blank line's guides.
     let mut last_indent: Option<usize> = None;
     // The guides' step: the file's own indent, as the smallest indent of the lines in view, else a tab's width.
@@ -2290,7 +2354,11 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
         if indent.is_some() {
             last_indent = indent;
         }
-        let copies = needle.as_deref().map_or_else(Vec::new, |text| matches_on_line(&raw, text));
+        let copies = match &l.marker {
+            Some(crate::same_word::Marker::Text(text)) => matches_on_line(&raw, text),
+            Some(marker) => char_spans_to_columns(&raw, &marker.on_line(&raw)),
+            None => Vec::new(),
+        };
         let mistakes = if crate::spelling::is_on() && raw.len() <= MOST_SPELLED { char_spans_to_columns(&raw, &spelling_marks(b, is_code, coloured, &raw, r)) } else { Vec::new() };
         let selected = b.selection_on_row(r);
         let spots = if b.has_multi() { b.multi_on_line(r) } else { Vec::new() };
@@ -2551,7 +2619,8 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
 
     // The line numbers and ruler stay put while the text scrolls under them.
     let gutter_rect = Rect::from_min_max(view.min, pos2(view.min.x + gutter, view.max.y));
-    painter.rect_filled(gutter_rect, 0.0, theme::gutter_back());
+    // With a backdrop picture that shows through the margins, the margin is part see-through.
+    painter.rect_filled(gutter_rect, 0.0, if theme::backdrop_behind_panels() { theme::gutter_back().gamma_multiply(0.6) } else { theme::gutter_back() });
     if let Some(marks) = &l.diff {
         paint_diff_gutter(&painter, marks, view, l, &row_y);
     }
@@ -3240,7 +3309,7 @@ mod tests {
 
     #[test]
     fn view_settings_are_remembered_and_bad_ones_are_ignored() {
-        let options = ViewOptions { whitespace: true, document_map: false, rainbow_parentheses: true, source_view: false, tab_size: 3, font_size: 18.0, column_markers: true, marker_columns: MarkerColumns::parse("7, 72").unwrap(), line_spacing: 1.5, hints_below: true, sticky_scroll: false, focus_follows_mouse: true, indent_guides: false, indent_rainbow: true, problems_at_line_end: false, colour_swatches: false, comment_kinds: false, hide_comments: true, fold_closer: false, learn_keys: false, panels_hide: true, track_time: true, trim_on_save: true, trim_only_changed: false, ribbon: true, ribbon_folded: true, start_page: false, ..ViewOptions::default() };
+        let options = ViewOptions { whitespace: true, document_map: false, rainbow_parentheses: true, source_view: false, tab_size: 3, font_size: 18.0, column_markers: true, marker_columns: MarkerColumns::parse("7, 72").unwrap(), line_spacing: 1.5, hints_below: true, sticky_scroll: false, focus_follows_mouse: true, indent_guides: false, indent_rainbow: true, problems_at_line_end: false, colour_swatches: false, comment_kinds: false, hide_comments: true, fold_closer: false, learn_keys: false, panels_hide: true, track_time: true, trim_on_save: true, trim_only_changed: false, ribbon: true, ribbon_folded: true, start_page: false, highlight_word: false, complete_words: true, ..ViewOptions::default() };
         assert_eq!(ViewOptions::from_settings(&options.to_settings()), options);
         let odd = ViewOptions::from_settings("ruler=maybe\nfont_size=900\ntab_size=0\nnonsense\nwhitespace=true\nmarker_columns=72,x\nline_spacing=7");
         assert_eq!(odd, ViewOptions { whitespace: true, ..ViewOptions::default() });
@@ -3644,6 +3713,76 @@ mod tests {
         assert_eq!(highlight_needle(&b.buffer).as_deref(), Some("cat"));
         b.buffer.move_caret(1, 1, true);
         assert_eq!(highlight_needle(&b.buffer), None, "not across lines");
+    }
+
+    fn bench_with_words(complete_words: bool) -> Bench {
+        let mut b = Bench::new(1);
+        b.buffer.set_content(vec!["alphabet soup".to_string(), String::new()]);
+        b.options.complete_words = complete_words;
+        b.settle();
+        b.buffer.move_caret(1, 0, false);
+        b
+    }
+
+    #[test]
+    fn words_from_the_file_are_offered_as_typed_only_when_the_setting_is_on() {
+        let mut on = bench_with_words(true);
+        on.frame(vec![Event::Text("a".into()), Event::Text("l".into())]);
+        assert!(on.state.completion.is_none(), "two letters are too few");
+        on.frame(vec![Event::Text("p".into())]);
+        assert_eq!(on.state.completion.as_ref().map(|c| c.items.clone()), Some(vec!["alphabet".to_string()]));
+        let mut off = bench_with_words(false);
+        off.frame(vec![Event::Text("a".into()), Event::Text("l".into()), Event::Text("p".into())]);
+        assert!(off.state.completion.is_none());
+    }
+
+    #[test]
+    fn ctrl_space_offers_words_from_the_file_and_enter_takes_one() {
+        let mut b = bench_with_words(false);
+        b.frame(vec![Event::Text("alp".into())]);
+        assert!(b.state.completion.is_none());
+        let ctrl_space = Event::Key { key: Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND };
+        b.frame(vec![ctrl_space]);
+        assert_eq!(b.state.completion.as_ref().map(|c| c.items.clone()), Some(vec!["alphabet".to_string()]));
+        b.frame(vec![key(Key::Enter)]);
+        assert_eq!(b.buffer.line(1).as_ref(), "alphabet");
+        assert!(b.state.completion.is_none());
+    }
+
+    #[test]
+    fn words_from_the_file_are_left_out_when_a_language_server_gave_some() {
+        let mut b = bench_with_words(true);
+        b.buffer.set_content(vec!["alphabet soup".to_string(), "alp".to_string()]);
+        b.buffer.move_caret(1, 3, false);
+        b.buffer.intel = Some(Box::new(crate::code_intel::CodeIntel { lsp: true, lsp_completion: Some((1, 0, vec!["alpaca".to_string()])), ..Default::default() }));
+        offer_completions(&b.buffer, &mut b.state, true);
+        assert_eq!(b.state.completion.as_ref().map(|c| c.items.clone()), Some(vec!["alpaca".to_string()]));
+        // With none from the server, the file's own words are there.
+        b.buffer.intel = Some(Box::new(crate::code_intel::CodeIntel { lsp: true, ..Default::default() }));
+        b.state.completion = None;
+        offer_completions(&b.buffer, &mut b.state, true);
+        assert_eq!(b.state.completion.as_ref().map(|c| c.items.clone()), Some(vec!["alphabet".to_string()]));
+    }
+
+    #[test]
+    fn the_word_at_the_cursor_is_marked_only_after_a_pause_and_a_selection_wins() {
+        use crate::same_word::{Wait, word_to_mark};
+        let mut b = Bench::new(1);
+        b.buffer.set_content(vec!["foo bar foo".to_string()]);
+        b.buffer.move_caret(0, 1, false);
+        b.frame(Vec::new());
+        let word = word_to_mark(&b.buffer, crate::word_complete::Kind::Prose, &[]);
+        assert!(word.is_some());
+        assert!(matches!(b.state.dwell.clone().watch(b.time, word.clone()), Wait::Pending(_)), "nothing is marked at once");
+        b.settle();
+        assert!(matches!(b.state.dwell.clone().watch(b.time, word), Wait::Ready(w) if w == "foo"));
+        // A selection takes over, and the wait starts again afterwards.
+        b.buffer.move_caret(0, 3, true);
+        b.frame(Vec::new());
+        assert_eq!(word_to_mark(&b.buffer, crate::word_complete::Kind::Prose, &[]), None);
+        b.options.highlight_selected = true;
+        let ui_marker = highlight_needle(&b.buffer);
+        assert_eq!(ui_marker.as_deref(), Some("oo"));
     }
 
     #[test]

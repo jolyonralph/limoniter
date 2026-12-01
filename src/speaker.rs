@@ -9,6 +9,26 @@ use std::sync::{Arc, Mutex};
 /// At most this much sound waits to be played, so it never falls behind the picture.
 const MOST_WAITING_SECONDS: f32 = 0.15;
 
+/// When something was last queued for a speaker, in milliseconds since the first, so that other sound can tell the
+/// emulators are making noise (theme music is quieter then).
+static LAST_PUSH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn clock() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 1
+}
+
+/// Notes that sound was queued just now.
+fn note_push() {
+    LAST_PUSH.store(clock(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether an emulator's sound was queued in the last moment.
+pub fn recently_played() -> bool {
+    let last = LAST_PUSH.load(std::sync::atomic::Ordering::Relaxed);
+    last != 0 && clock().saturating_sub(last) < 400
+}
+
 pub struct Speaker {
     _stream: cpal::Stream,
     /// Left and right samples, one after the other.
@@ -37,6 +57,7 @@ impl Speaker {
 
     /// Queues one stereo sample; the oldest go if too much is waiting.
     pub fn push(&self, left: f32, right: f32) {
+        note_push();
         let mut queue = self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let most = (self.rate as f32 * MOST_WAITING_SECONDS) as usize * 2;
         while queue.len() >= most {
@@ -70,4 +91,15 @@ fn play<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: &cpal::
             None,
         )
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sound_just_queued_is_noticed_and_then_forgotten() {
+        super::note_push();
+        assert!(super::recently_played());
+        std::thread::sleep(std::time::Duration::from_millis(450));
+        assert!(!super::recently_played());
+    }
 }

@@ -727,3 +727,66 @@ fn markdown_lists_carry_on_and_problems_are_marked() {
     let marked = app.doc().text.intel.as_ref().map(|i| i.diagnostics.clone()).unwrap_or_default();
     assert!(marked.iter().any(|(line, words)| *line == 3 && words.starts_with("MD018")), "{marked:?}");
 }
+
+fn rows_of(app: &mut Limoniter) -> Vec<String> {
+    app.doc().text.all_lines().iter().map(|line| line.to_string()).collect()
+}
+
+#[test]
+fn the_line_tidying_commands_are_in_the_lines_menu_and_found_by_the_command_finder() {
+    let found: Vec<String> = menus::every_command_in_english().into_iter().map(|f| f.path.to_string()).collect();
+    for label in ["Sort lines\u{2026}", "Remove duplicate lines", "Remove duplicate lines next to each other", "Delete blank lines", "Reverse lines", "Shuffle lines", "Sort A to Z", "Sort Z to A"] {
+        assert!(found.iter().any(|l| l.ends_with(label)), "{label} is missing from {found:?}");
+    }
+}
+
+#[test]
+fn each_tidy_command_works_on_the_selection_or_the_file_and_undoes() {
+    use crate::line_tools::Tidy;
+    let rows = ["b", "b", "a", "", "a"];
+    for how in [Tidy::Duplicates, Tidy::NextToEachOther, Tidy::BlankLines, Tidy::Reverse] {
+        let (mut app, ctx) = app_with_text(&rows);
+        super::tests::command(&mut app, &ctx, Command::TidyLines(how));
+        assert_ne!(rows_of(&mut app), rows, "{how:?} on the whole file");
+        app.doc().text.undo();
+        assert_eq!(rows_of(&mut app), rows, "{how:?} undone");
+        app.doc().text.set_selection((0, 0), (1, 1), false);
+        super::tests::command(&mut app, &ctx, Command::TidyLines(how));
+        let after = rows_of(&mut app);
+        assert_eq!(&after[after.len() - 3..], &rows[2..], "{how:?} leaves the lines outside the selection");
+    }
+}
+
+#[test]
+fn the_sort_box_sorts_by_a_field_and_changes_nothing_when_cancelled() {
+    let (mut app, ctx) = app_with_text(&["x,10", "y,9", "z,10"]);
+    super::tests::command(&mut app, &ctx, Command::SortLines);
+    let Dialog::SortLines(draft) = &mut app.dialog else { panic!("the box opens") };
+    assert!(draft.whole, "nothing selected, so the whole file");
+    draft.keys[0].kind = sort_host::Kind::Field;
+    draft.keys[0].delimiter = 1;
+    draft.keys[0].number = "2".into();
+    draft.compare = 1;
+    frame(&mut app, &ctx, Vec::new());
+    assert!(matches!(app.dialog, Dialog::SortLines(_)), "drawing the box doesn't close it");
+    let Dialog::SortLines(draft) = std::mem::replace(&mut app.dialog, Dialog::None) else { panic!() };
+    let spec = draft.spec().unwrap();
+    app.doc().text.sort_lines_by(draft.whole, &spec);
+    assert_eq!(rows_of(&mut app), ["y,9", "x,10", "z,10"]);
+    app.doc().text.undo();
+    assert_eq!(rows_of(&mut app), ["x,10", "y,9", "z,10"], "one step of undo");
+}
+
+#[test]
+fn the_tag_lists_panel_opens_remembers_and_puts_an_item_in() {
+    let (mut app, ctx) = app_with_text(&["word"]);
+    app.panels.tag_lists = true;
+    for _ in 0..3 {
+        frame(&mut app, &ctx, Vec::new());
+    }
+    assert!(app.current_settings().contains("tag_lists_panel=true"));
+    app.doc().text.select_all();
+    let mut output = ctx.run_ui(sized(Vec::new()), |ui| app.run_panel_action(crate::panels::Action::WrapTag("<b>".into(), "</b>".into()), ui));
+    output.textures_delta.clear();
+    assert_eq!(rows_of(&mut app), ["<b>word</b>"]);
+}

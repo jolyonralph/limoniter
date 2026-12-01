@@ -1018,6 +1018,9 @@ pub struct Row {
     pub right: Option<Meta>,
     pub status: Status,
     pub problem: Option<String>,
+    /// It differs, but was last changed before the cutoff for old changes (see `apply_ignore`), so it's left out of the
+    /// differences, of what's chosen and copied, and of reports.
+    pub ignored: bool,
     /// The folder it's in, by row.
     pub parent: Option<usize>,
     /// The row after its last one inside it: a file's is the row after it.
@@ -1049,6 +1052,8 @@ pub struct Counts {
     pub right_only: usize,
     pub type_differs: usize,
     pub unreadable: usize,
+    /// Files that differ but were changed too long ago to matter.
+    pub ignored: usize,
 }
 
 impl Counts {
@@ -1059,6 +1064,9 @@ impl Counts {
         }
         if self.unreadable > 0 {
             parts.push(crate::i18n::tf!("{} couldn't be read", self.unreadable));
+        }
+        if self.ignored > 0 {
+            parts.push(crate::i18n::tf!("{} ignored, changed long ago", self.ignored));
         }
         parts.join(" \u{B7} ")
     }
@@ -1087,12 +1095,13 @@ impl FolderResult {
     }
 }
 
-/// Lists a whole tree with the filters, as a path for every file and folder kept.
-pub fn walk(tree: &dyn Tree, filters: &Filters, progress: &Progress, cancel: &AtomicBool) -> Result<BTreeMap<String, Item>, String> {
+/// Everything in a folder and below it that the filters keep, as `walk` does for a whole side, given the rules from
+/// the `.gitignore` files above it.
+pub fn walk_below(tree: &dyn Tree, filters: &Filters, start: &str, rules_above: Vec<IgnoreRule>, progress: &Progress, cancel: &AtomicBool) -> Result<BTreeMap<String, Item>, String> {
     let include = patterns(&filters.include);
     let exclude = patterns(&filters.exclude);
     let mut found = BTreeMap::new();
-    let mut folders: Vec<(String, Vec<IgnoreRule>)> = vec![(String::new(), Vec::new())];
+    let mut folders: Vec<(String, Vec<IgnoreRule>)> = vec![(start.to_string(), rules_above)];
     while let Some((folder, inherited)) = folders.pop() {
         if cancel.load(Ordering::Relaxed) {
             return Err(crate::i18n::tr("It was stopped.").into());
@@ -1107,10 +1116,7 @@ pub fn walk(tree: &dyn Tree, filters: &Filters, progress: &Progress, cancel: &At
         }
         for item in items {
             let path = join(&folder, &item.name);
-            if matches_any(&exclude, &path, &item.name) || filters.rules.skips(&path, &item.name, item.is_dir) || (filters.gitignore && ((item.is_dir && item.name == ".git") || ignored(&rules, &path, item.is_dir))) {
-                continue;
-            }
-            if !item.is_dir && !include.is_empty() && !matches_any(&include, &path, &item.name) {
+            if !item_kept(filters, &include, &exclude, &rules, &path, &item) {
                 continue;
             }
             progress.done.fetch_add(1, Ordering::Relaxed);
@@ -1120,19 +1126,38 @@ pub fn walk(tree: &dyn Tree, filters: &Filters, progress: &Progress, cancel: &At
             found.insert(path, item);
         }
     }
-    // With only some files taken, a folder with none of them in it is left out too.
-    if !include.is_empty() {
-        let mut wanted = std::collections::HashSet::new();
-        for (path, item) in &found {
-            if !item.is_dir {
-                let mut at = path.as_str();
-                while let Some((parent, _)) = at.rsplit_once('/') {
-                    wanted.insert(parent.to_string());
-                    at = parent;
-                }
+    Ok(found)
+}
+
+/// With only some files taken, a folder with none of them in it is left out too.
+fn drop_empty_folders(found: &mut BTreeMap<String, Item>) {
+    let mut wanted = std::collections::HashSet::new();
+    for (path, item) in found.iter() {
+        if !item.is_dir {
+            let mut at = path.as_str();
+            while let Some((parent, _)) = at.rsplit_once('/') {
+                wanted.insert(parent.to_string());
+                at = parent;
             }
         }
-        found.retain(|path, item| !item.is_dir || wanted.contains(path));
+    }
+    found.retain(|path, item| !item.is_dir || wanted.contains(path));
+}
+
+/// Whether the filters keep an item, given the rules from the `.gitignore` files above it.
+fn item_kept(filters: &Filters, include: &[String], exclude: &[String], rules: &[IgnoreRule], path: &str, item: &Item) -> bool {
+    if matches_any(exclude, path, &item.name) || filters.rules.skips(path, &item.name, item.is_dir) || (filters.gitignore && ((item.is_dir && item.name == ".git") || ignored(rules, path, item.is_dir))) {
+        return false;
+    }
+    item.is_dir || include.is_empty() || matches_any(include, path, &item.name)
+}
+
+/// Lists a whole tree with the filters, as a path for every file and folder kept.
+pub fn walk(tree: &dyn Tree, filters: &Filters, progress: &Progress, cancel: &AtomicBool) -> Result<BTreeMap<String, Item>, String> {
+    let include = patterns(&filters.include);
+    let mut found = walk_below(tree, filters, "", Vec::new(), progress, cancel)?;
+    if !include.is_empty() {
+        drop_empty_folders(&mut found);
     }
     Ok(found)
 }
@@ -1165,7 +1190,7 @@ pub fn build_rows(left: &BTreeMap<String, Item>, right: &BTreeMap<String, Item>)
                 _ => Status::Same,
             };
             let at = rows.len();
-            rows.push(Row { path: path.clone(), name: path.rsplit('/').next().unwrap_or(path).to_string(), depth, left: l, right: r, status, problem: None, parent, end: at + 1 });
+            rows.push(Row { path: path.clone(), name: path.rsplit('/').next().unwrap_or(path).to_string(), depth, left: l, right: r, status, problem: None, ignored: false, parent, end: at + 1 });
             add(rows, children, path, Some(at), depth + 1, left, right, meta);
             rows[at].end = rows.len();
         }
@@ -1212,8 +1237,16 @@ fn quick_status(left: Meta, right: Meta, mode: Mode) -> Option<Status> {
 /// Works out how each pair of files compares, reading those the mode needs read, and then each folder from
 /// what's in it.
 pub fn compare_files(rows: &mut [Row], left: &dyn Tree, right: &dyn Tree, mode: Mode, rules: &crate::compare_rules::Rules, progress: &Progress, cancel: &AtomicBool) -> Result<(), String> {
-    use crate::compare_rules::{RuleKind, same_picture, same_text};
     let pairs: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].is_file_pair()).collect();
+    compare_pairs(rows, pairs, left, right, mode, rules, progress, cancel)?;
+    settle_folders(rows);
+    Ok(())
+}
+
+/// Works out how just these rows' pairs of files compare (the others keep their status).
+#[allow(clippy::too_many_arguments)]
+pub fn compare_pairs(rows: &mut [Row], pairs: Vec<usize>, left: &dyn Tree, right: &dyn Tree, mode: Mode, rules: &crate::compare_rules::Rules, progress: &Progress, cancel: &AtomicBool) -> Result<(), String> {
+    use crate::compare_rules::{RuleKind, same_picture, same_text};
     progress.done.store(0, Ordering::Relaxed);
     progress.total.store(pairs.len() as u64, Ordering::Relaxed);
     // Each rule's pattern for lines to leave out, made once.
@@ -1265,23 +1298,113 @@ pub fn compare_files(rows: &mut [Row], left: &dyn Tree, right: &dyn Tree, mode: 
         };
         progress.done.fetch_add(1, Ordering::Relaxed);
     }
-    settle_folders(rows);
     Ok(())
 }
 
-/// A folder on both sides is the same when everything in it is.
+/// A folder on both sides is the same when everything in it is, not counting what's ignored. A folder whose only
+/// differences are ignored ones is itself marked ignored.
 pub fn settle_folders(rows: &mut [Row]) {
-    let mut all_same = vec![true; rows.len()];
+    // Whether something directly inside is left that differs and isn't ignored, and whether anything inside is ignored.
+    let mut open = vec![false; rows.len()];
+    let mut some_ignored = vec![false; rows.len()];
     for i in (0..rows.len()).rev() {
-        if rows[i].is_dir() && rows[i].left.is_some() && rows[i].right.is_some() && rows[i].status != Status::TypeDiffers {
-            rows[i].status = if all_same[i] { Status::Same } else { Status::Different };
+        if rows[i].is_dir() {
+            if rows[i].left.is_some() && rows[i].right.is_some() && rows[i].status != Status::TypeDiffers {
+                rows[i].status = if open[i] { Status::Different } else { Status::Same };
+            }
+            rows[i].ignored = some_ignored[i] && !open[i];
         }
-        if rows[i].status != Status::Same
-            && let Some(parent) = rows[i].parent
-        {
-            all_same[parent] = false;
+        if let Some(parent) = rows[i].parent {
+            if rows[i].status != Status::Same && !rows[i].ignored {
+                open[parent] = true;
+            }
+            if rows[i].ignored || some_ignored[i] {
+                some_ignored[parent] = true;
+            }
         }
     }
+}
+
+/// How long ago a change has to be to be ignored in a folder comparison.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IgnoreOlder {
+    #[default]
+    Never,
+    Days7,
+    Weeks4,
+    Weeks8,
+    Months6,
+    Year1,
+}
+
+impl IgnoreOlder {
+    pub const ALL: [IgnoreOlder; 6] = [IgnoreOlder::Never, IgnoreOlder::Days7, IgnoreOlder::Weeks4, IgnoreOlder::Weeks8, IgnoreOlder::Months6, IgnoreOlder::Year1];
+
+    /// How it's kept in a saved comparison.
+    pub fn id(self) -> &'static str {
+        match self {
+            IgnoreOlder::Never => "none",
+            IgnoreOlder::Days7 => "7d",
+            IgnoreOlder::Weeks4 => "4w",
+            IgnoreOlder::Weeks8 => "8w",
+            IgnoreOlder::Months6 => "6m",
+            IgnoreOlder::Year1 => "1y",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Self {
+        Self::ALL.into_iter().find(|period| period.id() == id).unwrap_or_default()
+    }
+
+    /// What it's called in the drop-down, and in "changed more than ... ago".
+    pub fn words(self) -> &'static str {
+        match self {
+            IgnoreOlder::Never => "None",
+            IgnoreOlder::Days7 => "7 days",
+            IgnoreOlder::Weeks4 => "4 weeks",
+            IgnoreOlder::Weeks8 => "8 weeks",
+            IgnoreOlder::Months6 => "6 months",
+            IgnoreOlder::Year1 => "1 year",
+        }
+    }
+
+    pub fn seconds(self) -> Option<u64> {
+        const DAY: u64 = 24 * 60 * 60;
+        match self {
+            IgnoreOlder::Never => None,
+            IgnoreOlder::Days7 => Some(7 * DAY),
+            IgnoreOlder::Weeks4 => Some(28 * DAY),
+            IgnoreOlder::Weeks8 => Some(56 * DAY),
+            IgnoreOlder::Months6 => Some(182 * DAY),
+            IgnoreOlder::Year1 => Some(365 * DAY),
+        }
+    }
+
+    /// The time (seconds since 1970) before which a change is ignored, given the time now.
+    pub fn cutoff(self, now: u64) -> Option<u64> {
+        self.seconds().map(|period| now.saturating_sub(period))
+    }
+
+    /// The cutoff for now, by the clock.
+    pub fn cutoff_now(self) -> Option<u64> {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        self.cutoff(now)
+    }
+}
+
+/// When the newer side of a file was last changed. A side with no times (a Git revision) leaves it to the other; with
+/// no times at all there's no telling.
+fn changed_at(row: &Row) -> Option<u64> {
+    [row.left, row.right].into_iter().flatten().filter_map(|meta| meta.modified).max()
+}
+
+/// Marks the files that differ but were last changed before `cutoff` as ignored, and settles the folders from what's
+/// left. With no cutoff nothing is ignored. Rows are marked again each time, so the cutoff can be changed.
+pub fn apply_ignore(rows: &mut [Row], cutoff: Option<u64>) {
+    for row in rows.iter_mut() {
+        row.ignored = !row.is_dir() && row.status != Status::Same && row.status != Status::Unreadable && cutoff.is_some_and(|cut| changed_at(row).is_some_and(|time| time < cut));
+    }
+    settle_folders(rows);
 }
 
 /// Compares two sides: opens them, lists them with the filters, and compares what's on both.
@@ -1305,13 +1428,108 @@ pub fn compare_trees(left: Side, right: Side, left_tree: Arc<dyn Tree>, right_tr
     Ok(FolderResult { left, right, mode, filters: filters.clone(), rows, left_tree, right_tree })
 }
 
+/// What a tree has now at a path, with the folders above it, if the filters keep it; and, for a folder, all that's in it.
+fn fresh_items(tree: &dyn Tree, filters: &Filters, path: &str, lists: &mut HashMap<String, Vec<Item>>, progress: &Progress, cancel: &AtomicBool) -> Result<BTreeMap<String, Item>, String> {
+    let (include, exclude) = (patterns(&filters.include), patterns(&filters.exclude));
+    let mut out = BTreeMap::new();
+    let parts: Vec<&str> = path.split('/').collect();
+    let (mut folder, mut rules) = (String::new(), Vec::new());
+    for (n, part) in parts.iter().enumerate() {
+        if !lists.contains_key(&folder) {
+            match tree.list(&folder) {
+                Ok(items) => {
+                    lists.insert(folder.clone(), items);
+                }
+                // The top itself can't be listed: that's a real problem. Somewhere below, it's only gone.
+                Err(problem) if folder.is_empty() => return Err(problem),
+                Err(_) => return Ok(BTreeMap::new()),
+            }
+        }
+        let items = &lists[&folder];
+        if filters.gitignore
+            && items.iter().any(|item| !item.is_dir && item.name == ".gitignore")
+            && let Ok(bytes) = tree.read(&join(&folder, ".gitignore"))
+        {
+            rules.extend(parse_gitignore(&folder, &String::from_utf8_lossy(&bytes)));
+        }
+        let Some(item) = items.iter().find(|item| item.name == *part).cloned() else { return Ok(BTreeMap::new()) };
+        let at = join(&folder, part);
+        if !item_kept(filters, &include, &exclude, &rules, &at, &item) {
+            return Ok(BTreeMap::new());
+        }
+        if n + 1 == parts.len() && item.is_dir {
+            out.extend(walk_below(tree, filters, &at, rules.clone(), progress, cancel)?);
+        }
+        out.insert(at.clone(), item);
+        folder = at;
+    }
+    Ok(out)
+}
+
+/// The most paths changed that are worth reading one by one: past it, comparing everything again is as quick.
+const MOST_REFRESHED: usize = 400;
+
+/// A comparison's rows brought up to date after some paths (from the top, with forward slashes) changed on either
+/// side: only those paths, and what's inside any that are folders, are read and compared again. None if it's better
+/// to compare everything again (a `.gitignore` changed, which changes what its folder keeps, or a great many paths).
+pub fn refresh_paths(result: &FolderResult, changed: &[String], progress: &Progress, cancel: &AtomicBool) -> Result<Option<Vec<Row>>, String> {
+    let filters = &result.filters;
+    if changed.len() > MOST_REFRESHED || (filters.gitignore && changed.iter().any(|path| path.rsplit('/').next() == Some(".gitignore"))) {
+        return Ok(None);
+    }
+    let mut maps: Vec<BTreeMap<String, Item>> = [true, false]
+        .into_iter()
+        .map(|left| result.rows.iter().filter_map(|row| row.side(left).map(|m| (row.path.clone(), Item { name: row.name.clone(), is_dir: m.is_dir, size: m.size, modified: m.modified }))).collect())
+        .collect();
+    for (n, map) in maps.iter_mut().enumerate() {
+        let tree = result.tree(n == 0);
+        let mut lists = HashMap::new();
+        for path in changed {
+            let inside = format!("{path}/");
+            map.retain(|kept, _| kept != path && !kept.starts_with(&inside));
+            map.extend(fresh_items(&**tree, filters, path, &mut lists, progress, cancel)?);
+        }
+        if !patterns(&filters.include).is_empty() {
+            drop_empty_folders(map);
+        }
+    }
+    let mut rows = build_rows(&maps[0], &maps[1]);
+    let before: HashMap<&str, &Row> = result.rows.iter().map(|row| (row.path.as_str(), row)).collect();
+    let changed: std::collections::HashSet<&str> = changed.iter().map(String::as_str).collect();
+    let touched = |path: &str| {
+        let mut at = path;
+        loop {
+            if changed.contains(at) {
+                return true;
+            }
+            match at.rsplit_once('/') {
+                Some((parent, _)) => at = parent,
+                None => return false,
+            }
+        }
+    };
+    let mut to_compare = Vec::new();
+    for (i, row) in rows.iter_mut().enumerate().filter(|(_, row)| row.is_file_pair()) {
+        match before.get(row.path.as_str()) {
+            Some(old) if !touched(&row.path) && old.left == row.left && old.right == row.right => {
+                row.status = old.status;
+                row.problem.clone_from(&old.problem);
+            }
+            _ => to_compare.push(i),
+        }
+    }
+    compare_pairs(&mut rows, to_compare, &**result.tree(true), &**result.tree(false), result.mode, &filters.rules, progress, cancel)?;
+    settle_folders(&mut rows);
+    Ok(Some(rows))
+}
+
 /// Which rows show: those inside a collapsed folder don't, and with `hide_same` neither do rows that are the same.
 pub fn visible_rows(rows: &[Row], expanded: &std::collections::HashSet<String>, hide_same: bool) -> Vec<usize> {
     let mut shown = Vec::new();
     let mut i = 0;
     while i < rows.len() {
         let row = &rows[i];
-        if hide_same && row.status == Status::Same {
+        if hide_same && (row.status == Status::Same || row.ignored) {
             i = row.end;
             continue;
         }
@@ -1396,7 +1614,7 @@ pub fn plan_copy(result: &FolderResult, selected: &[usize], direction: Direction
     for i in wanted {
         let row = &result.rows[i];
         let (Some(source), there) = (row.side(from_left), row.side(!from_left)) else { continue };
-        if row.status == Status::Same {
+        if row.status == Status::Same || row.ignored {
             continue;
         }
         match (source.is_dir, there) {
@@ -1896,7 +2114,7 @@ pub fn folder_patch(result: &FolderResult, cancel: &AtomicBool) -> Result<String
         if cancel.load(Ordering::Relaxed) {
             return Err(crate::i18n::tr("It was stopped.").into());
         }
-        if row.is_dir() || row.status == Status::Same || row.status == Status::Unreadable {
+        if row.is_dir() || row.ignored || row.status == Status::Same || row.status == Status::Unreadable {
             continue;
         }
         let read = |left: bool| -> Result<Option<Vec<u8>>, String> { if row.side(left).is_some() { result.tree(left).read(&row.path).map(Some) } else { Ok(None) } };
@@ -1920,6 +2138,11 @@ fn time_words(time: Option<u64>) -> String {
     time.and_then(|secs| chrono::DateTime::from_timestamp(secs as i64, 0)).map_or_else(String::new, |when| when.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string())
 }
 
+/// A row's status in words for a report: an ignored one says so, whatever it was.
+fn row_words(row: &Row) -> &'static str {
+    if row.ignored { "Ignored (changed long ago)" } else { row.status.words() }
+}
+
 fn size_words(meta: Option<Meta>) -> String {
     match meta {
         Some(m) if m.is_dir => "folder".to_string(),
@@ -1930,7 +2153,7 @@ fn size_words(meta: Option<Meta>) -> String {
 
 /// The rows a report lists: every one, or only those that differ.
 fn report_rows(result: &FolderResult, hide_same: bool) -> impl Iterator<Item = &Row> {
-    result.rows.iter().filter(move |row| !(hide_same && row.status == Status::Same))
+    result.rows.iter().filter(move |row| !(hide_same && (row.status == Status::Same || row.ignored)))
 }
 
 /// A plain text report of a folder comparison, a line for each entry.
@@ -1954,7 +2177,7 @@ pub fn report_text(result: &FolderResult, hide_same: bool) -> String {
         let path = if row.is_dir() { format!("{}/", row.path) } else { row.path.clone() };
         out.push_str(&format!(
             "{:<24}  {:<width$}  {:>12}  {:<19}  {:>12}  {:<19}\n",
-            row.status.words(),
+            row_words(row),
             path,
             size_words(row.left),
             time_words(row.left.and_then(|m| m.modified)),
@@ -1971,7 +2194,8 @@ pub fn html_escape(text: &str) -> String {
 
 /// An HTML report of a folder comparison: a table, with each entry's status in words as well as colour.
 pub fn report_html(result: &FolderResult, hide_same: bool) -> String {
-    let class = |status: Status| match status {
+    let class = |row: &Row| match row.status {
+        _ if row.ignored => "same",
         Status::Same => "same",
         Status::Different | Status::NewerLeft | Status::NewerRight => "different",
         Status::LeftOnly => "left",
@@ -1988,8 +2212,8 @@ pub fn report_html(result: &FolderResult, hide_same: bool) -> String {
         let path = if row.is_dir() { format!("{}/", row.path) } else { row.path.clone() };
         out.push_str(&format!(
             "<tr class=\"{}\"><td class=\"s\">{}</td><td>{}</td><td class=\"n\">{}</td><td>{}</td><td class=\"n\">{}</td><td>{}</td></tr>\n",
-            class(row.status),
-            html_escape(row.status.words()),
+            class(row),
+            html_escape(row_words(row)),
             html_escape(&path),
             size_words(row.left),
             time_words(row.left.and_then(|m| m.modified)),
@@ -2006,6 +2230,10 @@ fn count_rows<'a>(rows: impl Iterator<Item = &'a Row>) -> Counts {
     let mut counts = Counts::default();
     for row in rows {
         if row.is_dir() && row.status != Status::TypeDiffers {
+            continue;
+        }
+        if row.ignored {
+            counts.ignored += 1;
             continue;
         }
         match row.status {
@@ -2039,7 +2267,7 @@ pub fn report_summary(result: &FolderResult, html: bool) -> String {
         out.push_str(&format!("<p>Left: {}<br>Right: {}<br>Compared by {by}</p>\n<p>{}</p>\n", html_escape(&result.left.describe()), html_escape(&result.right.describe()), html_escape(&result.counts().describe())));
         out.push_str("<table>\n<thead><tr><th>Folder</th><th>Same</th><th>Different</th><th>Only on the left</th><th>Only on the right</th><th>Other</th></tr></thead>\n<tbody>\n");
         for (name, c) in &folders {
-            out.push_str(&format!("<tr><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>\n", html_escape(name), c.same, c.different, c.left_only, c.right_only, c.type_differs + c.unreadable));
+            out.push_str(&format!("<tr><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>\n", html_escape(name), c.same, c.different, c.left_only, c.right_only, c.type_differs + c.unreadable + c.ignored));
         }
         out.push_str("</tbody>\n</table>\n</body>\n</html>\n");
         return out;
@@ -2049,7 +2277,7 @@ pub fn report_summary(result: &FolderResult, html: bool) -> String {
     let width = folders.iter().map(|(name, _)| name.chars().count()).max().unwrap_or(6).max(6);
     out.push_str(&format!("{:<width$}  {:>8}  {:>9}  {:>16}  {:>17}  {:>6}\n", "Folder", "Same", "Different", "Only on the left", "Only on the right", "Other"));
     for (name, c) in &folders {
-        out.push_str(&format!("{:<width$}  {:>8}  {:>9}  {:>16}  {:>17}  {:>6}\n", name, c.same, c.different, c.left_only, c.right_only, c.type_differs + c.unreadable));
+        out.push_str(&format!("{:<width$}  {:>8}  {:>9}  {:>16}  {:>17}  {:>6}\n", name, c.same, c.different, c.left_only, c.right_only, c.type_differs + c.unreadable + c.ignored));
     }
     out
 }
@@ -2065,7 +2293,7 @@ pub fn report_csv(result: &FolderResult, hide_same: bool) -> String {
     let mut out = String::from("Status,Path,Kind,Left size,Left modified,Right size,Right modified\r\n");
     let size = |meta: Option<Meta>| meta.filter(|m| !m.is_dir).map_or_else(String::new, |m| m.size.to_string());
     for row in report_rows(result, hide_same) {
-        let fields = [row.status.words().to_string(), row.path.clone(), if row.is_dir() { "Folder".into() } else { "File".into() }, size(row.left), time_words(row.left.and_then(|m| m.modified)), size(row.right), time_words(row.right.and_then(|m| m.modified))];
+        let fields = [row_words(row).to_string(), row.path.clone(), if row.is_dir() { "Folder".into() } else { "File".into() }, size(row.left), time_words(row.left.and_then(|m| m.modified)), size(row.right), time_words(row.right.and_then(|m| m.modified))];
         out.push_str(&fields.iter().map(|field| csv_field(field)).collect::<Vec<_>>().join(","));
         out.push_str("\r\n");
     }
@@ -2594,5 +2822,104 @@ mod tests {
         assert!(matches!(Side::from_path(Path::new("sftp://me@example.com/srv")), Side::Sftp { .. }));
         assert!(Side::Folder(PathBuf::from("x")).writable());
         assert!(!Side::Image { file: PathBuf::from("x.zip"), folder: String::new() }.writable());
+    }
+
+    const DAY: u64 = 24 * 60 * 60;
+    const NOW: u64 = 1_000 * DAY;
+
+    fn ignored_paths(result: &FolderResult) -> Vec<String> {
+        result.rows.iter().filter(|row| row.ignored).map(|row| row.path.clone()).collect()
+    }
+
+    /// Both sides' files differ in size, last changed so many days before `NOW`.
+    fn old_and_new() -> FolderResult {
+        let ago = |days: u64| Some(NOW - days * DAY);
+        let left = [("days3.txt", "a", ago(3)), ("days20.txt", "a", ago(20)), ("days60.txt", "a", ago(60)), ("days100.txt", "a", ago(100)), ("days300.txt", "a", ago(300)), ("sub/old.txt", "a", ago(100)), ("mixed/old.txt", "a", ago(100)), ("mixed/new.txt", "a", ago(1)), ("alone.txt", "a", ago(100)), ("from-git.txt", "a", None), ("no-times.txt", "a", None)];
+        let right = [("days3.txt", "bb", ago(3)), ("days20.txt", "bb", ago(20)), ("days60.txt", "bb", ago(60)), ("days100.txt", "bb", ago(100)), ("days300.txt", "bb", ago(300)), ("sub/old.txt", "bb", ago(100)), ("mixed/old.txt", "bb", ago(100)), ("mixed/new.txt", "bb", ago(1)), ("from-git.txt", "bb", ago(100)), ("no-times.txt", "bb", None)];
+        let side = || Side::Folder(PathBuf::from("memory"));
+        compare_trees(side(), side(), Arc::new(MemoryTree::writable_with(&left)), Arc::new(MemoryTree::writable_with(&right)), Mode::Quick, &Filters::default(), &Progress::default(), &AtomicBool::new(false)).unwrap()
+    }
+
+    #[test]
+    fn changes_older_than_the_period_are_ignored() {
+        let mut result = old_and_new();
+        assert!(ignored_paths(&result).is_empty(), "nothing is ignored until asked");
+        let expect: [(IgnoreOlder, &[&str]); 5] = [
+            (IgnoreOlder::Days7, &["days20.txt", "days60.txt", "days100.txt", "days300.txt"]),
+            (IgnoreOlder::Weeks4, &["days60.txt", "days100.txt", "days300.txt"]),
+            (IgnoreOlder::Weeks8, &["days60.txt", "days100.txt", "days300.txt"]),
+            (IgnoreOlder::Months6, &["days300.txt"]),
+            (IgnoreOlder::Year1, &[]),
+        ];
+        for (period, files) in expect {
+            apply_ignore(&mut result.rows, period.cutoff(NOW));
+            let mut found: Vec<String> = ignored_paths(&result).into_iter().filter(|path| path.starts_with("days")).collect();
+            found.sort();
+            let mut wanted: Vec<&str> = files.to_vec();
+            wanted.sort();
+            assert_eq!(found, wanted, "{}", period.words());
+        }
+        apply_ignore(&mut result.rows, IgnoreOlder::Weeks4.cutoff(NOW));
+        let ignored = ignored_paths(&result);
+        assert!(ignored.contains(&"from-git.txt".to_string()), "a side with no times uses the other's: {ignored:?}");
+        assert!(!ignored.contains(&"no-times.txt".to_string()), "with no times at all it isn't ignored");
+        assert!(ignored.contains(&"alone.txt".to_string()), "a file on one side only counts too");
+        // Folders roll up like other statuses: one with only old differences is ignored (and the same).
+        let status = |result: &FolderResult, path: &str| result.rows.iter().find(|row| row.path == path).map(|row| (row.status, row.ignored)).unwrap();
+        assert_eq!(status(&result, "sub"), (Status::Same, true));
+        assert_eq!(status(&result, "mixed"), (Status::Different, false), "a new difference inside keeps it a difference");
+        // The counts leave them out of the differences.
+        let counts = result.counts();
+        assert_eq!(counts.ignored, ignored.iter().filter(|path| !matches!(path.as_str(), "sub")).count());
+        assert_eq!(counts.different, 4, "days3, days20, mixed/new and no-times: {counts:?}");
+        assert!(counts.describe().contains("ignored"));
+        // Hiding what's the same hides them too.
+        let shown: Vec<&str> = visible_rows(&result.rows, &result.rows.iter().filter(|row| row.is_dir()).map(|row| row.path.clone()).collect(), true).into_iter().map(|i| result.rows[i].path.as_str()).collect();
+        assert!(!shown.contains(&"days100.txt") && !shown.contains(&"sub") && shown.contains(&"days3.txt"), "{shown:?}");
+        // The cutoff can be taken away again.
+        apply_ignore(&mut result.rows, None);
+        assert!(ignored_paths(&result).is_empty());
+        assert_eq!(status(&result, "sub"), (Status::Different, false));
+    }
+
+    #[test]
+    fn ignored_changes_are_not_copied_patched_or_listed_unless_the_report_says_so() {
+        let mut result = old_and_new();
+        apply_ignore(&mut result.rows, IgnoreOlder::Weeks4.cutoff(NOW));
+        let everything: Vec<usize> = (0..result.rows.len()).collect();
+        let plan = plan_copy(&result, &everything, Direction::LeftToRight).unwrap();
+        let copied: Vec<&str> = plan.files.iter().map(|item| item.path.as_str()).collect();
+        assert!(copied.contains(&"days3.txt") && copied.contains(&"mixed/new.txt"));
+        assert!(!copied.iter().any(|path| path.contains("100") || path.contains("300") || *path == "sub/old.txt" || *path == "alone.txt"), "{copied:?}");
+        assert!(!plan.folders.contains(&"sub".to_string()));
+        let text = report_text(&result, true);
+        assert!(!text.contains("days100.txt") && text.contains("days3.txt"), "hidden with the same");
+        let full = report_text(&result, false);
+        assert!(full.contains("days100.txt") && full.contains("Ignored (changed long ago)"), "the full report says which are ignored");
+        assert!(report_csv(&result, false).contains("Ignored (changed long ago)"));
+        assert!(report_html(&result, false).contains("Ignored (changed long ago)"));
+    }
+
+    #[test]
+    fn a_few_changed_paths_are_compared_again_and_the_rest_left_as_they_were() {
+        let before = [("a.txt", "1", Some(10)), ("b.txt", "1", Some(10)), ("d/c.txt", "1", Some(10))];
+        let left = Arc::new(MemoryTree::writable_with(&before));
+        let right = Arc::new(MemoryTree::writable_with(&before));
+        let side = || Side::Folder(PathBuf::from("memory"));
+        let compare = |left: &Arc<MemoryTree>, right: &Arc<MemoryTree>| compare_trees(side(), side(), left.clone(), right.clone(), Mode::Quick, &Filters::default(), &Progress::default(), &AtomicBool::new(false)).unwrap();
+        let result = compare(&left, &right);
+        assert!(result.rows.iter().all(|row| row.status == Status::Same));
+        // A file changed, one added, one taken away.
+        left.write("a.txt", b"22", Some(20)).unwrap();
+        right.write("new.txt", b"n", Some(20)).unwrap();
+        right.remove_file("b.txt").unwrap();
+        let changed: Vec<String> = ["a.txt", "new.txt", "b.txt"].iter().map(|s| s.to_string()).collect();
+        let rows = refresh_paths(&result, &changed, &Progress::default(), &AtomicBool::new(false)).unwrap().unwrap();
+        let fresh = compare(&left, &right);
+        assert_eq!(statuses(&FolderResult { rows, ..result.clone() }), statuses(&fresh), "the same as comparing everything again");
+        // A .gitignore changing is left to a whole comparison.
+        let mut with_ignores = result.clone();
+        with_ignores.filters.gitignore = true;
+        assert!(refresh_paths(&with_ignores, &[".gitignore".to_string()], &Progress::default(), &AtomicBool::new(false)).unwrap().is_none());
     }
 }

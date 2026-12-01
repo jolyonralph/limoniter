@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::compare_sync::{Snapshot, SyncKind, SyncPlan, SyncReport, SyncWay};
-use crate::diff_engine::{self as engine, Chunk, ChunkKind, Direction, FolderResult, Job, Mode, Side, Status, TextOptions};
+use crate::diff_engine::{self as engine, Chunk, ChunkKind, Direction, FolderResult, IgnoreOlder, Job, Mode, Side, Status, TextOptions};
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -77,6 +77,18 @@ pub(super) struct FileCompare {
     pub diff: DiffView,
     /// Set when this is a proposed change to a file, to be accepted or rejected (see review_host.rs).
     pub review: Option<crate::review::Review>,
+    /// What each side's file on disk was last seen to be, to compare again when it changes.
+    pub disk: DiskWatch,
+}
+
+/// How a file on disk was when last looked at: its size and when it was changed.
+type DiskStamp = (u64, Option<std::time::SystemTime>);
+
+/// Keeps an eye on the files of a file comparison.
+#[derive(Default)]
+pub(super) struct DiskWatch {
+    stamps: [Option<DiskStamp>; 2],
+    looked: Option<std::time::Instant>,
 }
 
 /// What a file comparison shows of its two sides, and how they differ.
@@ -312,10 +324,10 @@ fn draw_file_compare(ui: &mut Ui, fc: &mut FileCompare, docs: &mut [Document], c
                 step = Some(true);
             }
             ui.separator();
-            if ui.add_enabled(any && !locked[1], Button::new(crate::i18n::tr("Copy to the right \u{25B6}"))).on_hover_text(crate::i18n::tr("Copy the difference the cursor is in, or the one gone to last, over the right side's")).clicked() {
+            if ui.add_enabled(any && !locked[1], Button::new(crate::i18n::tr("Copy to the right \u{2192}"))).on_hover_text(crate::i18n::tr("Copy the difference the cursor is in, or the one gone to last, over the right side's")).clicked() {
                 copy = Some(Direction::LeftToRight);
             }
-            if ui.add_enabled(any && !locked[0], Button::new(crate::i18n::tr("\u{25C0} Copy to the left"))).on_hover_text(crate::i18n::tr("Copy the difference the cursor is in, or the one gone to last, over the left side's")).clicked() {
+            if ui.add_enabled(any && !locked[0], Button::new(crate::i18n::tr("\u{2190} Copy to the left"))).on_hover_text(crate::i18n::tr("Copy the difference the cursor is in, or the one gone to last, over the left side's")).clicked() {
                 copy = Some(Direction::RightToLeft);
             }
             ui.separator();
@@ -432,10 +444,11 @@ fn draw_file_compare(ui: &mut Ui, fc: &mut FileCompare, docs: &mut [Document], c
         let middle_left = ((l0 + l1.max(l0 + cell.y)) / 2.0).clamp(strip.min.y + 8.0, strip.max.y - 8.0);
         let middle_right = ((r0 + r1.max(r0 + cell.y)) / 2.0).clamp(strip.min.y + 8.0, strip.max.y - 8.0);
         let button = |ui: &mut Ui, centre: egui::Pos2, text: &str, tip: &str| ui.put(egui::Rect::from_center_size(centre, egui::vec2(16.0, 16.0)), Button::new(RichText::new(text).size(10.0)).small()).on_hover_text(crate::i18n::tr(tip)).clicked();
-        if input_on && !locked[1] && button(ui, egui::pos2(strip.min.x + 9.0, middle_left), "\u{25B6}", "Copy this difference to the right") {
+        let (to_left_at, to_right_at) = copy_button_places(strip, middle_left, middle_right);
+        if input_on && !locked[1] && button(ui, to_right_at, "\u{2192}", "Copy this difference to the right \u{2192}") {
             copy_at = Some((at, Direction::LeftToRight));
         }
-        if input_on && !locked[0] && button(ui, egui::pos2(strip.max.x - 9.0, middle_right), "\u{25C0}", "Copy this difference to the left") {
+        if input_on && !locked[0] && button(ui, to_left_at, "\u{2190}", "\u{2190} Copy this difference to the left") {
             copy_at = Some((at, Direction::RightToLeft));
         }
     }
@@ -445,6 +458,12 @@ fn draw_file_compare(ui: &mut Ui, fc: &mut FileCompare, docs: &mut [Document], c
         tell(problem);
     }
     acts
+}
+
+/// Where the two small copy buttons go in the strip between the sides, as (to the left, to the right): each at the
+/// end of the strip beside the side it copies to, and level with that side's part of the difference.
+fn copy_button_places(strip: egui::Rect, middle_left: f32, middle_right: f32) -> (egui::Pos2, egui::Pos2) {
+    (egui::pos2(strip.min.x + 9.0, middle_left), egui::pos2(strip.max.x - 9.0, middle_right))
 }
 
 // ---------- Bytes ----------
@@ -689,6 +708,16 @@ impl SidePicker {
     }
 }
 
+/// How long things have to be quiet before the paths that changed are compared again.
+const LIVE_QUIET: Duration = Duration::from_millis(500);
+
+/// What's watching the local sides of a folder comparison.
+struct LiveWatch {
+    /// The folders watched, as the watcher names paths.
+    roots: Vec<PathBuf>,
+    watchers: Vec<crate::files_changing::Watcher>,
+}
+
 /// A copy waiting to be confirmed, or under way.
 struct CopyPreview {
     plan: engine::CopyPlan,
@@ -701,6 +730,17 @@ pub(super) struct FolderCompare {
     pub mode: Mode,
     pub filters: engine::Filters,
     pub hide_same: bool,
+    /// Differences last changed longer ago than this are ignored.
+    pub ignore_older: IgnoreOlder,
+    /// The comparison follows the files as they change.
+    pub update_live: bool,
+    /// The document theme the comparison is drawn in, if it has one of its own.
+    pub theme: Option<String>,
+    /// What's watching the local sides, and what's changed that isn't compared again yet.
+    live: Option<LiveWatch>,
+    live_changed: HashSet<String>,
+    live_since: Option<std::time::Instant>,
+    live_job: Option<Job<Result<Option<Vec<engine::Row>>, String>>>,
     pub job: Option<Job<Result<FolderResult, String>>>,
     pub result: Option<FolderResult>,
     pub problem: Option<String>,
@@ -731,6 +771,8 @@ pub(super) struct FolderCompare {
     pub session: Option<(String, bool)>,
     /// What's remembered has changed since the saved comparison was last stored.
     pub session_dirty: bool,
+    /// What agents changed since the last copy, seen by the live watching.
+    pub ai: crate::compare_ai::AiState,
 }
 
 /// What the folder comparison asks the window to do.
@@ -765,6 +807,13 @@ impl FolderCompare {
             mode: Mode::Quick,
             filters: engine::Filters::default(),
             hide_same: false,
+            ignore_older: IgnoreOlder::Never,
+            update_live: true,
+            theme: None,
+            live: None,
+            live_changed: HashSet::new(),
+            live_since: None,
+            live_job: None,
             job: None,
             result: None,
             problem: None,
@@ -786,6 +835,7 @@ impl FolderCompare {
             snapshot_wanted: false,
             session: None,
             session_dirty: false,
+            ai: crate::compare_ai::AiState::default(),
         }
     }
 
@@ -823,13 +873,15 @@ impl FolderCompare {
         };
         self.job = None;
         match outcome {
-            Ok(result) => {
+            Ok(mut result) => {
+                engine::apply_ignore(&mut result.rows, self.ignore_older.cutoff_now());
                 if !self.opened_once {
                     self.opened_once = true;
-                    self.expanded = result.rows.iter().filter(|row| row.is_dir() && row.status != Status::Same).map(|row| row.path.clone()).collect();
+                    self.expanded = result.rows.iter().filter(|row| row.is_dir() && row.status != Status::Same && !row.ignored).map(|row| row.path.clone()).collect();
                 }
                 let paths: HashSet<&str> = result.rows.iter().map(|row| row.path.as_str()).collect();
                 self.selected.retain(|path| paths.contains(path.as_str()));
+                self.selected.extend(self.ai.take_to_choose(&result.rows));
                 self.result = Some(result);
             }
             Err(problem) => self.problem = Some(problem),
@@ -863,6 +915,8 @@ impl FolderCompare {
             return;
         };
         let from_left = preview.plan.direction.goes_right();
+        self.ai.copied(if from_left { crate::compare_ai::Way::ToRight } else { crate::compare_ai::Way::ToLeft });
+        self.session_dirty = self.session.is_some();
         let (source, target) = (result.tree(from_left).clone(), result.tree(!from_left).clone());
         self.copy_job = Some(Job::start(
             move |progress, cancel| engine::run_copy(&preview.plan, &*source, &*target, &preview.backups, progress, cancel),
@@ -874,10 +928,159 @@ impl FolderCompare {
         ));
     }
 
+    /// Marks again which differences are too old to count, after the period was changed or rows were read again.
+    pub fn reapply_ignore(&mut self) {
+        let cutoff = self.ignore_older.cutoff_now();
+        if let Some(result) = &mut self.result {
+            engine::apply_ignore(&mut result.rows, cutoff);
+        }
+    }
+
+    /// What the bar says of keeping up with the files: nothing where nothing is watched.
+    pub fn live_note(&self) -> Option<&'static str> {
+        if !self.update_live || self.live.as_ref().is_none_or(|live| live.watchers.is_empty()) {
+            return None;
+        }
+        Some(if self.live_job.is_some() || !self.live_changed.is_empty() { "Updating\u{2026}" } else { "Up to date" })
+    }
+
+    /// Follows the files on the local sides: watches them, and a moment after they change reads just the changed
+    /// paths again on both sides and updates their rows, keeping what's open, chosen and scrolled to.
+    pub fn follow_files(&mut self, ctx: &Context, known: crate::remote::KnownHosts, waker: Option<Context>) {
+        if !self.update_live || self.result.is_none() || self.job.is_some() {
+            self.live = None;
+            self.live_changed.clear();
+            self.live_since = None;
+            self.live_job = None;
+            return;
+        }
+        let Some(result) = &self.result else { return };
+        let mut roots: Vec<PathBuf> = Vec::new();
+        for left in [true, false] {
+            if let Some(root) = result.tree(left).local_path("").map(|root| crate::files_changing::key(&root))
+                && !roots.contains(&root)
+            {
+                roots.push(root);
+            }
+        }
+        if self.live.as_ref().is_none_or(|live| live.roots != roots) {
+            let watchers = roots.iter().map(|root| crate::files_changing::Watcher::start(crate::files_changing::Spec { root: Some(root.clone()), ..Default::default() }, Some(ctx.clone()))).collect();
+            self.live = Some(LiveWatch { roots: roots.clone(), watchers });
+            self.live_changed.clear();
+        }
+        if let Some(live) = &self.live {
+            for (root, watcher) in live.roots.iter().zip(&live.watchers) {
+                for change in watcher.take() {
+                    if let Ok(inside) = change.path.strip_prefix(root) {
+                        let path = inside.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+                        if !path.is_empty() {
+                            self.ai.note(&path, change.what, change.when, change.who.clone());
+                            self.live_changed.insert(path);
+                            self.live_since.get_or_insert_with(std::time::Instant::now);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(outcome) = self.live_job.as_ref().and_then(Job::take) {
+            self.live_job = None;
+            match outcome {
+                Ok(Some(rows)) => {
+                    let cutoff = self.ignore_older.cutoff_now();
+                    if let Some(result) = &mut self.result {
+                        result.rows = rows;
+                        engine::apply_ignore(&mut result.rows, cutoff);
+                        let paths: HashSet<&str> = result.rows.iter().map(|row| row.path.as_str()).collect();
+                        self.selected.retain(|path| paths.contains(path.as_str()));
+                        self.expanded.retain(|path| paths.contains(path.as_str()));
+                        self.selected.extend(self.ai.take_to_choose(&result.rows));
+                    }
+                }
+                // Too much changed, or the folders can't be read as they were: compare everything again.
+                Ok(None) | Err(_) => {
+                    self.live_changed.clear();
+                    self.live_since = None;
+                    self.start(known, waker);
+                    return;
+                }
+            }
+        }
+        // Bursts of changes are read together, once things have been quiet for half a second.
+        let quiet = self.live_since.is_some_and(|since| since.elapsed() >= LIVE_QUIET);
+        if self.live_job.is_none() && !self.busy() && !self.live_changed.is_empty() && quiet {
+            let mut paths: Vec<String> = self.live_changed.drain().collect();
+            paths.sort();
+            self.live_since = None;
+            if let Some(result) = self.result.clone() {
+                self.live_job = Some(Job::start(move |progress, cancel| engine::refresh_paths(&result, &paths, progress, cancel), move || {
+                    if let Some(ctx) = waker {
+                        ctx.request_repaint();
+                    }
+                }));
+            }
+        }
+        if self.live_job.is_some() || !self.live_changed.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
     fn toggle(&mut self, path: &str) {
         if !self.expanded.remove(path) {
             self.expanded.insert(path.to_string());
         }
+    }
+}
+
+/// The little tag at the end of a row's status that says an agent changed the file since the last copy: its first
+/// letter, in the colour the Files changing panel gives agents.
+fn draw_agent_mark(painter: &egui::Painter, status_rect: egui::Rect, agent: &str) {
+    let colour = theme::tag_colour(6);
+    let size = egui::vec2(16.0, 14.0);
+    let rect = egui::Rect::from_min_size(egui::pos2(status_rect.max.x - size.x - 4.0, status_rect.center().y - size.y / 2.0), size);
+    painter.rect_filled(rect, 4.0, theme::editor_back());
+    painter.rect_stroke(rect, 4.0, egui::Stroke::new(1.0, colour), egui::StrokeKind::Inside);
+    let initial = agent.chars().next().map_or_else(String::new, |c| c.to_uppercase().to_string());
+    painter.text(rect.center(), egui::Align2::CENTER_CENTER, initial, egui::FontId::proportional(11.0), colour);
+}
+
+/// The "AI changes" menu beside the copy buttons: choose the files agents changed since the last copy, all together
+/// or by session, or everything that changed; and choose them as they come in.
+fn ai_changes_menu(ui: &mut Ui, fc: &mut FolderCompare, enabled: bool) {
+    use crate::compare_ai::Pick;
+    let (by_agent, any_agent, everything) = fc.result.as_ref().map_or((Vec::new(), 0, 0), |result| fc.ai.counts(&result.rows));
+    let label = crate::i18n::tf!("AI changes ({any_agent}) \u{25BE}");
+    let mut pick: Option<Pick> = None;
+    ui.add_enabled_ui(enabled, |ui| {
+        crate::fit::menu_button(ui, label, |ui| {
+            ui.label(RichText::new(crate::i18n::tr("Choose what changed since the last copy")).color(theme::text_dim()).size(12.0));
+            if ui.add_enabled(any_agent > 0, Button::new(crate::i18n::tf!("What the AI changed ({any_agent})"))).on_hover_text(crate::i18n::tr("Choose every file an agent changed on either side since the last copy, or since this comparison was opened")).clicked() {
+                pick = Some(Pick::AnyAgent);
+                ui.close();
+            }
+            if by_agent.len() > 1 {
+                for (name, count) in &by_agent {
+                    if ui.button(format!("{name}: {count}")).clicked() {
+                        pick = Some(Pick::Agent(name.clone()));
+                        ui.close();
+                    }
+                }
+            }
+            if ui.add_enabled(everything > 0, Button::new(crate::i18n::tf!("Everything changed ({everything})"))).on_hover_text(crate::i18n::tr("Choose every file changed since the last copy, whoever changed it")).clicked() {
+                pick = Some(Pick::Everything);
+                ui.close();
+            }
+            ui.separator();
+            if ui.checkbox(&mut fc.ai.choose_as_they_come, crate::i18n::tr("Choose them as they come")).on_hover_text(crate::i18n::tr("Each file an agent changes is chosen as soon as the comparison shows it, so after its turn you only press Copy")).changed() {
+                fc.session_dirty = fc.session.is_some();
+            }
+            if !fc.update_live {
+                ui.label(RichText::new(crate::i18n::tr("Changes are only seen while \u{201C}Update as files change\u{201D} is on.")).color(theme::text_dim()).size(12.0));
+            }
+        });
+    });
+    if let (Some(pick), Some(result)) = (pick, &fc.result) {
+        fc.selected = fc.ai.matching(&result.rows, &pick).into_iter().collect();
+        fc.anchor = None;
     }
 }
 
@@ -977,6 +1180,25 @@ fn draw_folder_compare(ui: &mut Ui, fc: &mut FolderCompare, input_on: bool, site
         let chosen = !fc.selected.is_empty();
         ui.horizontal_wrapped(|ui| {
             ui.checkbox(&mut fc.hide_same, crate::i18n::tr("Hide what's the same"));
+            ui.label(crate::i18n::tr("Ignore changes older than"));
+            let before = fc.ignore_older;
+            egui::ComboBox::from_id_salt("ignore-older").width(90.0).selected_text(crate::i18n::tr(fc.ignore_older.words())).show_ui(ui, |ui| {
+                for period in IgnoreOlder::ALL {
+                    ui.selectable_value(&mut fc.ignore_older, period, crate::i18n::tr(period.words()));
+                }
+            })
+            .response
+            .on_hover_text(crate::i18n::tr("Differences in files last changed longer ago than this are shown dimmed, left out of the counts, and not copied, synced or listed in reports"));
+            if fc.ignore_older != before {
+                fc.reapply_ignore();
+                fc.session_dirty = fc.session.is_some();
+            }
+            if ui.checkbox(&mut fc.update_live, crate::i18n::tr("Update as files change")).on_hover_text(crate::i18n::tr("Compare again just the files that change, on any side that's a folder on this computer")).changed() {
+                fc.session_dirty = fc.session.is_some();
+            }
+            if let Some(note) = fc.live_note() {
+                ui.label(RichText::new(crate::i18n::tr(note)).color(theme::text_dim()).size(12.0));
+            }
             if ui.add_enabled(has_result, Button::new(crate::i18n::tr("Open all"))).clicked()
                 && let Some(result) = &fc.result
             {
@@ -986,12 +1208,14 @@ fn draw_folder_compare(ui: &mut Ui, fc: &mut FolderCompare, input_on: bool, site
                 fc.expanded.clear();
             }
             ui.separator();
-            if ui.add_enabled(has_result && chosen && !busy, Button::new(crate::i18n::tr("Copy to the right \u{25B6}\u{2026}"))).on_hover_text(crate::i18n::tr("Copy what's chosen from the left over to the right. You'll see what will happen first")).clicked() {
+            if ui.add_enabled(has_result && chosen && !busy, Button::new(crate::i18n::tr("Copy to the right \u{2192}\u{2026}"))).on_hover_text(crate::i18n::tr("Copy what's chosen from the left over to the right. You'll see what will happen first")).clicked() {
                 acts.push(FolderAct::OpenOne(usize::MAX, true));
             }
-            if ui.add_enabled(has_result && chosen && !busy, Button::new(crate::i18n::tr("\u{25C0} Copy to the left\u{2026}"))).on_hover_text(crate::i18n::tr("Copy what's chosen from the right over to the left. You'll see what will happen first")).clicked() {
+            if ui.add_enabled(has_result && chosen && !busy, Button::new(crate::i18n::tr("\u{2190} Copy to the left\u{2026}"))).on_hover_text(crate::i18n::tr("Copy what's chosen from the right over to the left. You'll see what will happen first")).clicked() {
                 acts.push(FolderAct::OpenOne(usize::MAX, false));
             }
+            ui.separator();
+            ai_changes_menu(ui, fc, has_result && !busy);
             ui.separator();
             ui.add_enabled_ui(has_result, |ui| {
                 crate::fit::menu_button(ui, crate::i18n::tr("Save a report \u{25BE}"), |ui| {
@@ -1139,6 +1363,7 @@ fn draw_folder_compare(ui: &mut Ui, fc: &mut FolderCompare, input_on: bool, site
         }
     }
     ui.spacing_mut().item_spacing.y = 0.0;
+    let ai_marks = fc.ai.marks();
     egui::ScrollArea::vertical().id_salt("folder-compare-rows").auto_shrink([false, false]).show_rows(ui, row_height, visible.len(), |ui, range| {
         for &i in &visible[range] {
             let row = &result.rows[i];
@@ -1148,8 +1373,16 @@ fn draw_folder_compare(ui: &mut Ui, fc: &mut FolderCompare, input_on: bool, site
             let back = if selected { theme::selection() } else { theme::editor_back() };
             painter.rect_filled(rect, 0.0, back);
             let status_rect = egui::Rect::from_min_size(rect.min, egui::vec2(status_width, row_height));
-            painter.rect_filled(status_rect.shrink2(egui::vec2(2.0, 1.0)), 2.0, status_colour(row.status));
-            painter.text(egui::pos2(status_rect.min.x + 6.0, rect.center().y), egui::Align2::LEFT_CENTER, format!("{}  {}", row.status.symbol(), row.status.words()), font.clone(), theme::editor_text());
+            let (status_back, status_words, text_colour) = if row.ignored {
+                (status_colour(row.status).lerp_to_gamma(theme::editor_back(), 0.7), crate::i18n::tf!("changed more than {} ago", crate::i18n::tr(fc.ignore_older.words())), theme::text_dim())
+            } else {
+                (status_colour(row.status), format!("{}  {}", row.status.symbol(), row.status.words()), theme::editor_text())
+            };
+            painter.rect_filled(status_rect.shrink2(egui::vec2(2.0, 1.0)), 2.0, status_back);
+            painter.text(egui::pos2(status_rect.min.x + 6.0, rect.center().y), egui::Align2::LEFT_CENTER, status_words, if row.ignored { egui::FontId::proportional(12.0) } else { font.clone() }, text_colour);
+            if let Some(agent) = ai_marks.get(row.path.as_str()) {
+                draw_agent_mark(&painter, status_rect, agent);
+            }
             let indent = row.depth as f32 * 14.0;
             for left in [true, false] {
                 let x0 = rect.min.x + status_width + if left { 0.0 } else { half + 8.0 };
@@ -1160,11 +1393,11 @@ fn draw_folder_compare(ui: &mut Ui, fc: &mut FolderCompare, input_on: bool, site
                 };
                 let toggle = if row.is_dir() { if fc.expanded.contains(&row.path) { "\u{25BE}" } else { "\u{25B8}" } } else { " " };
                 let name = if meta.is_dir { format!("{toggle} {}/", row.name) } else { format!("{toggle} {}", row.name) };
-                painter.text(egui::pos2(x0 + 4.0 + indent, rect.center().y), egui::Align2::LEFT_CENTER, name, font.clone(), theme::editor_text());
+                painter.text(egui::pos2(x0 + 4.0 + indent, rect.center().y), egui::Align2::LEFT_CENTER, name, font.clone(), text_colour);
                 let detail = if meta.is_dir { String::new() } else { format!("{}   {}", short_size(meta.size), short_time(meta.modified)) };
                 painter.text(egui::pos2(area.max.x - 6.0, rect.center().y), egui::Align2::RIGHT_CENTER, detail, egui::FontId::proportional(12.0), theme::text_dim());
             }
-            let spoken = format!("{}: {}{}", row.status.words(), row.path, row.problem.as_deref().map(|p| format!(" ({p})")).unwrap_or_default());
+            let spoken = format!("{}: {}{}", if row.ignored { crate::i18n::tf!("Ignored, changed more than {} ago", crate::i18n::tr(fc.ignore_older.words())) } else { row.status.words().to_string() }, row.path, row.problem.as_deref().map(|p| format!(" ({p})")).unwrap_or_default());
             // Only when the pointer is on it: a row chosen with the keys shouldn't show its words in a box.
             let response = if response.hovered() { response.on_hover_text(&spoken) } else { response };
             crate::access::chosen(&response, egui::Role::ListItem, selected, &spoken);
@@ -1205,11 +1438,11 @@ fn draw_folder_compare(ui: &mut Ui, fc: &mut FolderCompare, input_on: bool, site
                     ui.close();
                 }
                 ui.separator();
-                if ui.button(crate::i18n::tr("Copy to the right\u{2026}")).clicked() {
+                if ui.button(crate::i18n::tr("Copy to the right \u{2192}\u{2026}")).clicked() {
                     acts.push(FolderAct::OpenOne(usize::MAX, true));
                     ui.close();
                 }
-                if ui.button(crate::i18n::tr("Copy to the left\u{2026}")).clicked() {
+                if ui.button(crate::i18n::tr("\u{2190} Copy to the left\u{2026}")).clicked() {
                     acts.push(FolderAct::OpenOne(usize::MAX, false));
                     ui.close();
                 }
@@ -1257,7 +1490,7 @@ fn draw_folder_compare(ui: &mut Ui, fc: &mut FolderCompare, input_on: bool, site
 fn copy_preview_window(ctx: &Context, preview: &CopyPreview) -> Option<bool> {
     let plan = &preview.plan;
     let mut answer = ctx.input(|i| i.key_pressed(Key::Escape)).then_some(false);
-    let title = if plan.direction.goes_right() { "Copy to the right" } else { "Copy to the left" };
+    let title = if plan.direction.goes_right() { "Copy to the right \u{2192}" } else { "\u{2190} Copy to the left" };
     crate::fit::Dialog::new(title).collapsible(false).resizable(true).default_width(560.0).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
         ui.label(crate::i18n::tf!("Into {}:", plan.target));
         ui.add_space(4.0);
@@ -1349,6 +1582,10 @@ impl Limoniter {
     fn add_compare_tab(&mut self, name: String, tab: CompareTab) {
         let mut doc = Document::new(name);
         doc.set_read_only(true);
+        // A saved comparison comes back in the theme it was given.
+        if let CompareTab::Folders(folders) = &tab {
+            doc.theme_override.clone_from(&folders.theme);
+        }
         doc.compare = Some(Box::new(tab));
         if self.docs.len() == 1 && self.docs[0].is_blank() {
             self.docs.clear();
@@ -1356,6 +1593,22 @@ impl Limoniter {
         self.docs.push(doc);
         self.active = self.docs.len() - 1;
         self.pending_focus = true;
+    }
+
+    /// A comparison given a theme of its own keeps it: with its saved comparison, which is in the project if the
+    /// comparison belongs to one.
+    pub(super) fn keep_comparison_theme(&mut self, index: usize, theme: Option<String>) {
+        let Some(doc_id) = self.docs.get(index).map(|doc| doc.id) else { return };
+        let kept = self.with_compare_tab(doc_id, |_, tab| match tab {
+            CompareTab::Folders(folders) => {
+                folders.theme = theme;
+                folders.session.is_some()
+            }
+            _ => false,
+        });
+        if kept == Some(true) {
+            self.store_compare_session(doc_id);
+        }
     }
 
     /// The bytes of a side, for telling a picture, without reading a file that's too large.
@@ -1474,7 +1727,7 @@ impl Limoniter {
             let pair = [bytes(self, &a), bytes(self, &b)];
             return Ok(Some((title, CompareTab::Bytes(Box::new(ByteCompare::new(names, pair))))));
         }
-        let mut files = FileCompare { sources: [a, b], names: [a_name, b_name], diff: DiffView::new(), review: None };
+        let mut files = FileCompare { sources: [a, b], names: [a_name, b_name], diff: DiffView::new(), review: None, disk: DiskWatch::default() };
         if let Some(pair) = two_docs(&mut self.docs, &mut files.sources) {
             files.diff.refresh([&*pair[0], &*pair[1]]);
             if files.diff.difference_count() > 0 {
@@ -1536,10 +1789,12 @@ impl Limoniter {
         match &mut *tab {
             CompareTab::Files(files) => {
                 self.reopen_closed_sides(files);
+                self.follow_disk(files, ui.ctx());
                 file_acts = draw_file_compare(ui, files, &mut self.docs, &mut self.clip, self.view, input_on);
             }
             CompareTab::Folders(folders) => {
                 folders.poll();
+                folders.follow_files(ui.ctx(), self.known_hosts.clone(), self.waker.clone());
                 folders.poll_sync(self.known_hosts.clone(), self.waker.clone());
                 if let Some(report) = folders.copy_job.as_ref().and_then(Job::take) {
                     folders.copy_job = None;
@@ -1592,6 +1847,44 @@ impl Limoniter {
         }
         for act in folder_acts {
             self.folder_compare_act(doc_id, act);
+        }
+    }
+
+    /// A file of the comparison that's changed on disk (and has no edits here) is read again, and the two are compared
+    /// again, with each side left scrolled where it was. Looked at twice a second, which costs next to nothing.
+    pub(super) fn follow_disk(&mut self, files: &mut FileCompare, ctx: &Context) {
+        if files.review.is_some() {
+            return;
+        }
+        let watched = files.sources.iter().any(|source| matches!(source, Source2::Own(doc) if doc.path.is_some()));
+        if !watched {
+            return;
+        }
+        ctx.request_repaint_after(Duration::from_millis(500));
+        if files.disk.looked.is_some_and(|at| at.elapsed() < Duration::from_millis(500)) {
+            return;
+        }
+        files.disk.looked = Some(std::time::Instant::now());
+        for n in 0..2 {
+            let Source2::Own(doc) = &files.sources[n] else { continue };
+            let Some(path) = doc.path.clone() else { continue };
+            let stamp = std::fs::metadata(&path).ok().map(|meta| (meta.len(), meta.modified().ok()));
+            let before = std::mem::replace(&mut files.disk.stamps[n], stamp);
+            if before.is_none() || before == stamp || stamp.is_none() || doc.is_modified() {
+                continue;
+            }
+            // Our own save leaves the file as the text already is.
+            let as_text = doc.text.encode(&doc.text.format, Lossy::Replace).ok();
+            if as_text.is_some() && as_text == std::fs::read(&path).ok() {
+                continue;
+            }
+            if let Ok(mut fresh) = Document::open(&path, self.encoding_prefs.get(&path)) {
+                if std::fs::metadata(&path).is_ok_and(|meta| meta.permissions().readonly()) {
+                    fresh.set_read_only(true);
+                }
+                files.sources[n] = Source2::Own(Box::new(fresh));
+                files.diff.worked_out = None;
+            }
         }
     }
 

@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.19.0" date="2026-12-01">
+      <description>
+        <p>Adds Limonite Paint, a pixel editor with layers for the retro machines, music for themes (Audioscapes), pictures behind the text, seven more dithers, and editing tools: word completion, sort, tag lists, file encryption and regex syntaxes.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.19.0</url>
+    </release>
     <release version="0.18.1" date="2026-11-28">
       <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.18.1</url>
     </release>

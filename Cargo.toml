@@ -1,6 +1,6 @@
 [package]
 name = "limoniter"
-version = "0.18.1"
+version = "0.19.0"
 edition = "2024"
 description = "A text and hex editor"
 license = "Apache-2.0"
@@ -26,6 +26,9 @@ xdms = "0.2"
 png = "0.18"
 # JPEG pictures, brought into the Amiga bitplane converter.
 zune-jpeg = "0.5"
+# Paint saves JPEG (this encoder, no C library) and WebP (image-webp, lossless only), and opens WebP.
+jpeg-encoder = { version = "0.7", default-features = false }
+image-webp = { version = "0.2", default-features = false }
 pulldown-cmark = { version = "0.13", default-features = false }
 raw-window-handle = "0.6"
 regex = "1.13.1"
@@ -76,6 +79,10 @@ yaxpeax-arm = { version = "0.5.0", default-features = false, features = ["std", 
 yaxpeax-arch = { version = "0.3.3", default-features = false, features = ["std"] }
 tungstenite = "0.30.0"
 notify = "9.0.0"
+# Encrypting a file with a password: AES-256-GCM, a key from Argon2id, and random salts. All pure Rust.
+aes-gcm = "0.10.3"
+argon2 = "0.5.3"
+getrandom = "0.3"
 
 [profile.dev.package."*"]
 opt-level = 2

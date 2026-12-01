@@ -85,6 +85,17 @@ pub struct Format {
     pub clash: Clash,
     /// Whether the hardware fixes the size (a Spectrum screen); false for sheets and maps.
     pub size_fixed: bool,
+    /// How many bitplanes the machine keeps the picture in (0 where it isn't kept in planes).
+    pub planes: u8,
+    /// The most bitplanes this mode allows, where the picture's depth can be chosen (the Amiga's plain modes);
+    /// 0 where the depth is fixed.
+    pub max_planes: u8,
+    /// A size is a multiple of this (the Amiga's pictures are made of 16-pixel words).
+    pub step: usize,
+    /// The largest width and height a picture of this machine may have.
+    pub max_size: (usize, usize),
+    /// Whether a new picture's first layer is clear (see-through) rather than solid: icons start that way.
+    pub starts_clear: bool,
 }
 
 /// How wide a pixel is for its height when a picture of this size fills a 4:3 screen.
@@ -110,6 +121,11 @@ fn base(id: &'static str, group: &'static str, name: &'static str, width: usize,
         cells: None,
         clash: Clash::Recolour,
         size_fixed: true,
+        planes: 0,
+        max_planes: 0,
+        step: 1,
+        max_size: (4096, 4096),
+        starts_clear: false,
     }
 }
 
@@ -135,7 +151,25 @@ impl Format {
         if self.size_fixed {
             return self.clone();
         }
-        Format { width: width.max(1), height: height.max(1), ..self.clone() }
+        let fit = |v: usize, most: usize| {
+            let step = self.step.max(1);
+            (v.max(1).div_ceil(step) * step).min(most / step * step).max(step)
+        };
+        Format { width: fit(width, self.max_size.0), height: fit(height, self.max_size.1), ..self.clone() }
+    }
+
+    /// Whether the picture's depth (its bitplanes) can be chosen.
+    pub fn depth_choosable(&self) -> bool {
+        self.max_planes > 0 && self.kind == Kind::Indexed
+    }
+
+    /// The same format with this many bitplanes, so 2 to the power of them colours, as far as the mode allows.
+    pub fn with_planes(&self, planes: u8) -> Format {
+        if !self.depth_choosable() {
+            return self.clone();
+        }
+        let planes = planes.clamp(1, self.max_planes);
+        Format { planes, palette: starting_colours(1 << planes), ..self.clone() }
     }
 
     /// The palette a new picture starts with.
@@ -175,6 +209,7 @@ impl Format {
         all.extend(atari_st());
         all.extend(cpc());
         all.extend(msx_bbc_atari8());
+        all.extend(modern());
         all
     }
 
@@ -194,31 +229,71 @@ pub fn preset(id: &str) -> Option<Format> {
     Format::presets().into_iter().find(|f| f.id == id)
 }
 
+/// Pictures for today's screens: true colour with an alpha channel, square pixels, and any size. They are made for
+/// icons and favicons, which Export icon set turns into the files a web site or an app wants.
+fn modern() -> Vec<Format> {
+    let make = |id, name, size: usize| {
+        let mut f = base(id, "Modern", name, size, size, 32, 8);
+        f.kind = Kind::TrueColour;
+        f.size_fixed = false;
+        f.starts_clear = true;
+        f
+    };
+    vec![
+        make("modern-icon-512", "App icon / favicon 512x512, true colour with transparency", 512),
+        make("modern-favicon-32", "Favicon 32x32", 32),
+        make("modern-icon-16", "Icon 16x16", 16),
+        make("modern-apple-touch-180", "Apple touch icon 180x180", 180),
+        make("modern-pwa-192", "PWA icon 192x192", 192),
+    ]
+}
+
+/// The Amiga's two chip sets as machines of their own: what each can show, and so how deep a picture may be.
 fn amiga() -> Vec<Format> {
-    use crate::amiga_planar::Resolution;
-    let lo = Resolution::Lores.aspect(false);
-    let hi = Resolution::Hires.aspect(false);
-    let hi_i = Resolution::Hires.aspect(true);
+    use crate::amiga_planar::Resolution::{Hires, Lores, SuperHires};
     let mut v = Vec::new();
-    let mut add = |mut f: Format, kind: Kind, aspect: f32| {
-        f.group = "Amiga";
+    // `planes` is the most bitplanes a mode has; a mode of fixed depth (HAM, Extra Halfbrite) gives 0 for `choose`.
+    let mut add = |group: &'static str, id: &'static str, name: &'static str, (w, h): (usize, usize), planes: u8, kind: Kind, aspect: f32, choose: bool| {
+        let aga = group == "Amiga AGA";
+        let colours = match kind {
+            Kind::HalfBright => 32,
+            Kind::Ham6 => 16,
+            Kind::Ham8 => 64,
+            _ => 1 << planes,
+        };
+        let mut f = base(id, group, name, w, h, colours, if aga { 8 } else { 4 });
         f.kind = kind;
         f.aspect = aspect;
+        f.planes = planes;
+        f.max_planes = if choose { planes } else { 0 };
+        f.size_fixed = false;
+        f.step = 16;
+        f.max_size = (2048, if aga { 1024 } else { 576 });
         v.push(f);
     };
-    add(base("amiga-lores-pal", "", "Lo-Res 320x256, 32 colours (PAL)", 320, 256, 32, 4), Kind::Indexed, lo);
-    add(base("amiga-lores-ntsc", "", "Lo-Res 320x200, 32 colours (NTSC)", 320, 200, 32, 4), Kind::Indexed, lo);
-    add(base("amiga-ehb", "", "Extra Halfbrite 320x256, 64 colours", 320, 256, 32, 4), Kind::HalfBright, lo);
-    add(base("amiga-ham6", "", "HAM6 320x256, 4096 colours", 320, 256, 16, 4), Kind::Ham6, lo);
-    add(base("amiga-hires", "", "Hi-Res 640x256, 16 colours", 640, 256, 16, 4), Kind::Indexed, hi);
-    add(base("amiga-hires-interlace", "", "Hi-Res interlace 640x512, 16 colours", 640, 512, 16, 4), Kind::Indexed, hi_i);
-    add(base("amiga-aga-lores", "", "AGA Lo-Res 320x256, 256 colours", 320, 256, 256, 8), Kind::Indexed, lo);
-    add(base("amiga-aga-hires", "", "AGA Hi-Res 640x256, 256 colours", 640, 256, 256, 8), Kind::Indexed, hi);
-    add(base("amiga-aga-interlace", "", "AGA 640x512 interlace, 256 colours", 640, 512, 256, 8), Kind::Indexed, hi_i);
-    add(base("amiga-ham8", "", "HAM8 (AGA) 320x256, 262,144 colours", 320, 256, 64, 8), Kind::Ham8, lo);
-    for f in &mut v {
-        f.size_fixed = false;
-    }
+    let (o, e) = ("Amiga OCS/ECS", "Amiga AGA");
+    let (lo, hi, sh) = (Lores.aspect(false), Hires.aspect(false), SuperHires.aspect(false));
+    let (lo_i, hi_i, sh_i) = (Lores.aspect(true), Hires.aspect(true), SuperHires.aspect(true));
+    add(o, "amiga-lores-pal", "Lo-Res 320x256, 32 colours (PAL)", (320, 256), 5, Kind::Indexed, lo, true);
+    add(o, "amiga-lores-ntsc", "Lo-Res 320x200, 32 colours (NTSC)", (320, 200), 5, Kind::Indexed, lo, true);
+    add(o, "amiga-lores-interlace", "Lo-Res interlace 320x512, 32 colours", (320, 512), 5, Kind::Indexed, lo_i, true);
+    add(o, "amiga-ehb", "Extra Halfbrite 320x256, 64 colours", (320, 256), 6, Kind::HalfBright, lo, false);
+    add(o, "amiga-ham6", "HAM6 320x256, 4096 colours", (320, 256), 6, Kind::Ham6, lo, false);
+    add(o, "amiga-hires", "Hi-Res 640x256, 16 colours", (640, 256), 4, Kind::Indexed, hi, true);
+    add(o, "amiga-hires-interlace", "Hi-Res interlace 640x512, 16 colours", (640, 512), 4, Kind::Indexed, hi_i, true);
+    add(o, "amiga-ecs-superhires", "ECS Super-Hires 1280x256, 4 colours", (1280, 256), 2, Kind::Indexed, sh, true);
+    add(o, "amiga-ecs-productivity", "ECS Productivity 640x480, 4 colours", (640, 480), 2, Kind::Indexed, 1.0, true);
+    add(e, "amiga-aga-lores", "AGA Lo-Res 320x256, 256 colours (PAL)", (320, 256), 8, Kind::Indexed, lo, true);
+    add(e, "amiga-aga-lores-ntsc", "AGA Lo-Res 320x200, 256 colours (NTSC)", (320, 200), 8, Kind::Indexed, lo, true);
+    add(e, "amiga-aga-lores-interlace", "AGA Lo-Res interlace 320x512, 256 colours", (320, 512), 8, Kind::Indexed, lo_i, true);
+    add(e, "amiga-aga-hires", "AGA Hi-Res 640x256, 256 colours (PAL)", (640, 256), 8, Kind::Indexed, hi, true);
+    add(e, "amiga-aga-hires-ntsc", "AGA Hi-Res 640x200, 256 colours (NTSC)", (640, 200), 8, Kind::Indexed, hi, true);
+    add(e, "amiga-aga-interlace", "AGA Hi-Res interlace 640x512, 256 colours", (640, 512), 8, Kind::Indexed, hi_i, true);
+    add(e, "amiga-aga-superhires", "AGA Super-Hires 1280x256, 256 colours (PAL)", (1280, 256), 8, Kind::Indexed, sh, true);
+    add(e, "amiga-aga-superhires-ntsc", "AGA Super-Hires 1280x200, 256 colours (NTSC)", (1280, 200), 8, Kind::Indexed, sh, true);
+    add(e, "amiga-aga-superhires-interlace", "AGA Super-Hires interlace 1280x512, 256 colours", (1280, 512), 8, Kind::Indexed, sh_i, true);
+    add(e, "amiga-aga-ehb", "AGA Extra Halfbrite 320x256, 64 colours", (320, 256), 6, Kind::HalfBright, lo, false);
+    add(e, "amiga-ham8", "HAM8 320x256, 262,144 colours", (320, 256), 8, Kind::Ham8, lo, false);
     v
 }
 
@@ -255,6 +330,7 @@ fn pc() -> Vec<Format> {
         let mut f = base(id, "PC", name, w, h, 16, 2);
         f.palette = ega16.clone();
         f.pool = ega_pool();
+        f.planes = 4;
         f.aspect = four_three(w, h);
         v.push(f);
     }
@@ -358,7 +434,9 @@ fn atari_st() -> Vec<Format> {
     ste.aspect = four_three(320, 200);
     let mut medium = base("st-medium", "Atari ST", "ST medium 640x200, 4 of 512 colours", 640, 200, 4, 3);
     medium.aspect = four_three(640, 200);
-    let falcon = base("falcon-256", "Atari ST", "Falcon 320x240, 256 colours", 320, 240, 256, 6);
+    let mut falcon = base("falcon-256", "Atari ST", "Falcon 320x240, 256 colours", 320, 240, 256, 6);
+    // The ST's modes are set by the video chip, not chosen by depth: low is 4 planes and medium 2, so no Depth choice.
+    (low.planes, ste.planes, medium.planes, falcon.planes) = (4, 4, 2, 8);
     vec![low, ste, medium, falcon]
 }
 
@@ -631,6 +709,62 @@ mod tests {
     }
 
     #[test]
+    fn the_amiga_is_two_machines_with_their_own_limits() {
+        let groups = Format::groups();
+        assert!(groups.contains(&"Amiga OCS/ECS") && groups.contains(&"Amiga AGA") && !groups.contains(&"Amiga"));
+        let most = |id: &str| preset(id).unwrap().max_planes;
+        for (id, planes) in [("amiga-lores-pal", 5), ("amiga-lores-ntsc", 5), ("amiga-lores-interlace", 5), ("amiga-hires", 4), ("amiga-hires-interlace", 4), ("amiga-ecs-superhires", 2), ("amiga-ecs-productivity", 2)] {
+            let f = preset(id).unwrap();
+            assert_eq!((f.max_planes, f.planes, f.group, f.depth), (planes, planes, "Amiga OCS/ECS", 4), "{id}");
+            assert_eq!(f.colours(), 1 << planes, "{id}");
+        }
+        assert_eq!(preset("amiga-ecs-productivity").unwrap().aspect, 1.0);
+        assert_eq!((preset("amiga-ecs-superhires").unwrap().width, preset("amiga-lores-interlace").unwrap().height), (1280, 512));
+        for f in Format::presets().into_iter().filter(|f| f.group == "Amiga AGA") {
+            assert_eq!(f.depth, 8, "{}", f.id);
+            if f.kind == Kind::Indexed {
+                assert_eq!((most(f.id), f.colours()), (8, 256), "{}", f.id);
+            }
+        }
+        assert_eq!(preset("amiga-aga-ehb").unwrap().colours(), 64);
+        assert_eq!(preset("amiga-ham8").unwrap().group, "Amiga AGA");
+        assert_eq!(preset("amiga-ham6").unwrap().group, "Amiga OCS/ECS");
+        // Every id a recent list may hold from before still resolves.
+        for id in ["amiga-lores-pal", "amiga-lores-ntsc", "amiga-ehb", "amiga-ham6", "amiga-hires", "amiga-hires-interlace", "amiga-aga-lores", "amiga-aga-hires", "amiga-aga-interlace", "amiga-ham8"] {
+            assert!(preset(id).is_some(), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_chosen_depth_sets_the_planes_and_the_palette() {
+        let f = preset("amiga-lores-pal").unwrap().with_planes(3);
+        assert_eq!((f.planes, f.colours(), f.new_palette().len(), f.depth), (3, 8, 8, 4));
+        assert_eq!(preset("amiga-lores-pal").unwrap().with_planes(1).colours(), 2);
+        // More than the mode has is the most it has.
+        assert_eq!(preset("amiga-hires").unwrap().with_planes(5).planes, 4);
+        assert_eq!(preset("amiga-aga-lores").unwrap().with_planes(7).colours(), 128);
+        // HAM and Extra Halfbrite have a fixed depth, and so do the other machines.
+        for id in ["amiga-ham6", "amiga-ham8", "amiga-ehb", "amiga-aga-ehb", "st-low", "pc-ega-320"] {
+            let f = preset(id).unwrap();
+            assert!(!f.depth_choosable(), "{id}");
+            assert_eq!(f.with_planes(2), f, "{id}");
+        }
+        assert_eq!((preset("amiga-ham6").unwrap().planes, preset("amiga-ham8").unwrap().planes), (6, 8));
+    }
+
+    #[test]
+    fn amiga_sizes_are_whole_words_within_the_chip_sets_limits() {
+        let f = preset("amiga-lores-pal").unwrap();
+        assert_eq!((f.with_size(321, 100).width, f.with_size(1, 1).width), (336, 16));
+        assert_eq!(f.with_size(320, 5000).height, 576);
+        assert_eq!(preset("amiga-aga-lores").unwrap().with_size(320, 5000).height, 1024);
+        assert_eq!(f.with_size(9000, 10).width, 2048);
+        // Sheets and maps of other machines keep their old limits.
+        assert_eq!(preset("arcade-sprites-16").unwrap().with_size(33, 5000).height, 4096);
+        assert_eq!(preset("arcade-sprites-16").unwrap().with_size(33, 40).width, 33);
+    }
+
+    #[test]
     fn pc_and_arcade_presets() {
         let cga = preset("pc-cga-0-low").unwrap();
         assert_eq!((cga.width, cga.height, cga.colours()), (320, 200, 4));
@@ -677,7 +811,7 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), n);
         let groups = Format::groups();
-        for g in ["Amiga", "PC", "Arcade", "Commodore 64", "ZX Spectrum", "ZX Spectrum Next", "Atari ST", "Amstrad CPC"] {
+        for g in ["Amiga OCS/ECS", "Amiga AGA", "PC", "Arcade", "Commodore 64", "ZX Spectrum", "ZX Spectrum Next", "Atari ST", "Amstrad CPC"] {
             assert!(groups.contains(&g), "{g}");
         }
     }

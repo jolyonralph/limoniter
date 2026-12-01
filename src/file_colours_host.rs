@@ -51,6 +51,13 @@ impl Limoniter {
         }
     }
 
+    /// The theme the open project gives a file: the project's own, for a file inside its folder or listed in it.
+    pub(super) fn project_theme_of(&self, path: &Path) -> Option<&str> {
+        let project = self.project.as_ref()?;
+        let theme = project.theme.as_deref()?;
+        self.colour_home(path).0.then_some(theme)
+    }
+
     /// What an open document looks like. One that's never been saved has no colour.
     pub(super) fn doc_look(&self, index: usize) -> Look {
         self.docs.get(index).and_then(|doc| doc.path.as_deref()).map(|path| self.file_look(path)).unwrap_or_default()
@@ -65,7 +72,9 @@ impl Limoniter {
     pub(super) fn document_theme_of(&self, index: usize) -> Rc<DocumentTheme> {
         let Some(doc) = self.docs.get(index) else { return self.themes.documents[0].clone() };
         let look = self.doc_look(index);
-        let theme = doc.theme_override.as_deref().or(look.theme.as_deref()).and_then(|name| self.themes.document_named(name)).unwrap_or_else(|| self.themes.document_for(doc));
+        // A theme of the file's own first, then the project's for its files, then the rules.
+        let project_theme = doc.path.as_deref().and_then(|path| self.project_theme_of(path));
+        let theme = doc.theme_override.as_deref().or(look.theme.as_deref()).or(project_theme).and_then(|name| self.themes.document_named(name)).unwrap_or_else(|| self.themes.document_for(doc));
         match look.tint {
             Some(tint) => Rc::new(crate::file_colours::tinted(&theme, tint)),
             None => theme,
@@ -97,8 +106,19 @@ impl Limoniter {
             }
             return;
         };
-        self.docs[index].theme_override = None;
-        let (colours, key, in_project) = self.colours_of(&path);
+        self.set_theme_of_path(&path, theme);
+    }
+
+    /// Gives a file a document theme of its own (or, with None, the usual one), kept for the file: with the project
+    /// if it's in one, by its place there, so it travels with the project and goes with the file when it's renamed.
+    /// If the file is open, it changes at once.
+    pub(super) fn set_theme_of_path(&mut self, path: &Path, theme: Option<String>) {
+        for doc in &mut self.docs {
+            if doc.path.as_deref() == Some(path) {
+                doc.theme_override = None;
+            }
+        }
+        let (colours, key, in_project) = self.colours_of(path);
         colours.set_theme(&key, theme);
         self.keep_colours(in_project);
     }
@@ -117,9 +137,10 @@ impl Limoniter {
             .response
             .on_disabled_hover_text(crate::i18n::tr("Save the file first: its colour is kept with it"));
         });
-        crate::fit::menu_button(ui, crate::i18n::tr("Theme for this file"), |ui| {
+        let comparing = self.docs.get(index).is_some_and(|doc| doc.compare.is_some());
+        crate::fit::menu_button(ui, crate::i18n::tr(if comparing { "Theme for this comparison" } else { "Assign theme for this file" }), |ui| {
             let own = self.own_theme(index);
-            if ui.radio(own.is_none(), crate::i18n::tr("As the rules say")).clicked() {
+            if ui.radio(own.is_none(), crate::i18n::tr("Use the usual theme")).clicked() {
                 pick = Some(TabPick::Theme(None));
                 ui.close();
             }
@@ -148,7 +169,10 @@ impl Limoniter {
                     self.set_file_tint(&path, tint);
                 }
             }
-            TabPick::Theme(theme) => self.set_file_theme(index, theme),
+            TabPick::Theme(theme) => {
+                self.set_file_theme(index, theme.clone());
+                self.keep_comparison_theme(index, theme);
+            }
             TabPick::Close => self.close_tab(index),
             TabPick::CloseOthers => self.close_all(Some(index)),
             TabPick::CloseAll => self.close_all(None),

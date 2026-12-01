@@ -3,7 +3,7 @@
 //! put back into the palette by nearest colour, so what is shown is what the machine would show. Pictures of
 //! colours (true colour, HAM) keep the colours.
 
-use super::page::{Blend, Layer, Page, Rect, Surface};
+use super::page::{Blend, Layer, Page, PlaneView, Rect, Surface};
 use super::palette::{Matcher, Palette, Rgb};
 
 impl Blend {
@@ -56,7 +56,7 @@ pub fn slots(page: &Page) -> Vec<Slot<'_>> {
     page.layers.iter().filter(|l| l.props.visible).map(|l| Slot { layer: l, opacity: l.props.opacity, blend: l.props.blend }).collect()
 }
 
-fn layer_colour(layer: &Layer, palette: &Palette, x: i32, y: i32) -> Option<(Rgb, Option<u8>)> {
+fn layer_colour(layer: &Layer, palette: &Palette, view: PlaneView, x: i32, y: i32) -> Option<(Rgb, Option<u8>)> {
     let lx = x - layer.props.offset.0;
     let ly = y - layer.props.offset.1;
     if lx < 0 || ly < 0 || lx >= layer.width as i32 || ly >= layer.height as i32 {
@@ -64,18 +64,27 @@ fn layer_colour(layer: &Layer, palette: &Palette, x: i32, y: i32) -> Option<(Rgb
     }
     let i = ly as usize * layer.width + lx as usize;
     match &layer.surface {
-        Surface::Indexed(v) => Some((palette.get(v[i]), Some(v[i]))),
+        Surface::Indexed(v) => {
+            // A plane that is switched off is seen as if its bit were 0; the pixel itself isn't touched.
+            let seen = v[i] & !view.hidden;
+            Some((palette.get(seen), Some(seen)))
+        }
         Surface::Rgb(v) => Some((v[i], None)),
     }
 }
 
 /// The pixel the slots (lowest first) make at a place of the page, or none if there's nothing there.
 pub fn composite(slots: &[Slot], palette: &Palette, x: i32, y: i32) -> Option<Px> {
+    composite_view(slots, palette, PlaneView::default(), x, y)
+}
+
+/// `composite`, with some bitplanes switched off for looking.
+pub fn composite_view(slots: &[Slot], palette: &Palette, view: PlaneView, x: i32, y: i32) -> Option<Px> {
     // Nothing under a solid, Normal pixel matters, so start from the highest of those.
     let solid = slots.iter().rposition(|s| s.opacity >= 100 && s.blend == Blend::Normal && s.layer.alpha_at(x, y) == 255);
     let (mut rgb, mut alpha, mut index, from) = match solid {
         Some(k) => {
-            let (c, i) = layer_colour(slots[k].layer, palette, x, y)?;
+            let (c, i) = layer_colour(slots[k].layer, palette, view, x, y)?;
             (c, 1.0f32, i, k + 1)
         }
         None => ([0, 0, 0], 0.0, None, 0),
@@ -85,7 +94,7 @@ pub fn composite(slots: &[Slot], palette: &Palette, x: i32, y: i32) -> Option<Px
         if a <= 0.0 {
             continue;
         }
-        let Some((src, src_index)) = layer_colour(s.layer, palette, x, y) else { continue };
+        let Some((src, src_index)) = layer_colour(s.layer, palette, view, x, y) else { continue };
         if alpha <= 0.0 {
             rgb = src;
             alpha = a;
@@ -136,14 +145,27 @@ impl Flat {
     }
 }
 
+/// The picture as it is, whatever bitplanes are switched off for looking: for saving, picking up and filling.
 pub fn flatten(page: &Page) -> Flat {
+    let mut flat = Flat::new(page);
+    flatten_with(page, &mut flat, page.rect(), PlaneView::default());
+    flat
+}
+
+/// The picture as it is shown on the screen, with the bitplane view applied.
+pub fn flatten_shown(page: &Page) -> Flat {
     let mut flat = Flat::new(page);
     flatten_rect(page, &mut flat, page.rect());
     flat
 }
 
-/// Works out one rectangle of the picture again, into `flat` (made by `Flat::new` for this page).
+/// Works out one rectangle of the picture again, as shown (with the bitplane view), into `flat` (made by
+/// `Flat::new` for this page).
 pub fn flatten_rect(page: &Page, flat: &mut Flat, rect: Rect) {
+    flatten_with(page, flat, rect, if page.is_indexed() { page.plane_view } else { PlaneView::default() });
+}
+
+fn flatten_with(page: &Page, flat: &mut Flat, rect: Rect, view: PlaneView) {
     let r = rect.intersect(page.rect());
     let slots = slots(page);
     let indexed = page.is_indexed();
@@ -152,13 +174,18 @@ pub fn flatten_rect(page: &Page, flat: &mut Flat, rect: Rect) {
     for y in r.y0..r.y1 {
         for x in r.x0..r.x1 {
             let at = y as usize * page.width + x as usize;
-            match composite(&slots, &page.palette, x, y) {
+            match composite_view(&slots, &page.palette, view, x, y) {
                 Some(px) if indexed => {
                     let solid = px.index.is_some() || px.alpha >= 0.5;
                     if solid {
                         let i = px.index.unwrap_or_else(|| matcher.index(px.rgb));
                         flat.index[at] = i;
-                        flat.rgb[at] = page.palette.get(i);
+                        flat.rgb[at] = match view.alone {
+                            // One plane alone: white where its bit is set, black where it is clear.
+                            Some(p) if (i >> p) & 1 == 1 => [255, 255, 255],
+                            Some(_) => [0, 0, 0],
+                            None => page.palette.get(i),
+                        };
                         flat.alpha[at] = 255;
                     } else {
                         flat.index[at] = nothing;

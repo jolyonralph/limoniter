@@ -91,6 +91,9 @@ def main():
     with open(os.path.join(folder, 'data', 'words', 'wordnet-licence.txt'), encoding='utf-8') as file:
         wordnet = file.read().strip()
 
+    with open(os.path.join(folder, 'data', 'theme-pictures', 'CREDITS.txt'), encoding='utf-8') as file:
+        pictures = file.read().strip()
+
     out = [
         'Limoniter is built with the work of many other people. Their licences follow.',
         'Limoniter\'s own licence is in the file LICENSE.',
@@ -145,6 +148,12 @@ def main():
         'The thesaurus is made from WordNet 3.1 (https://wordnet.princeton.edu/), under this licence:',
         '',
         wordnet,
+        '',
+        RULE,
+        'Part 3b: the pictures of the example themes',
+        RULE,
+        '',
+        pictures,
         '',
         RULE,
         'Part 4: the grammars used for colouring code',

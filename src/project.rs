@@ -60,6 +60,17 @@ pub struct Project {
     pub workspace_file: Option<PathBuf>,
     /// Whether the extensions `.vscode/extensions.json` recommends have been offered, which is done only once.
     pub vscode_offered: bool,
+    /// Terminals the project keeps and opens again with it. A folder project keeps them in
+    /// `.limoniter/project.json` so Git has them; any other in its own file.
+    pub terminals: Vec<crate::terminal_kept::Kept>,
+    /// How the open files were left when the project was closed (the cursor and scroll of each, in the order they
+    /// were open), and the one in front. Personal, so always in the project's own file.
+    pub tab_state: Vec<crate::project_tabs::TabKept>,
+    pub front_file: Option<PathBuf>,
+    /// The document theme the project's files are drawn in, by name, unless a file has a theme of its own.
+    pub theme: Option<String>,
+    /// The pictures behind the Project and Functions panels while this project is open.
+    pub panel_pictures: crate::panel_pictures::PanelPictures,
 }
 
 fn folder_of(path: &Path) -> PathBuf {
@@ -182,6 +193,12 @@ impl Project {
         if !self.colours.is_empty() {
             value["colours"] = self.colours.to_json();
         }
+        if let Some(theme) = &self.theme {
+            value["theme"] = json!(theme);
+        }
+        if !self.panel_pictures.is_empty() {
+            value["panel_pictures"] = self.panel_pictures.to_json();
+        }
         if !self.databases.is_empty() {
             value["databases"] = crate::database::list_to_json(&self.databases, Some(&base));
         }
@@ -193,6 +210,15 @@ impl Project {
         }
         if self.vscode_offered {
             value["vscode_offered"] = json!(true);
+        }
+        if !self.tab_state.is_empty() {
+            value["open_tabs"] = crate::project_tabs::list_to_json(&self.tab_state, &base);
+        }
+        if let Some(front) = &self.front_file {
+            value["front_file"] = json!(stored(&base, front));
+        }
+        if self.root.is_none() && !self.terminals.is_empty() {
+            value["terminals"] = crate::terminal_kept::list_to_json(&self.terminals);
         }
         // A folder project's go in the folder instead (see `save`).
         if self.root.is_none() && !self.prefs.is_empty() {
@@ -220,7 +246,8 @@ impl Project {
         let explorer = crate::explorer_kept::Kept::from_json(value.get("explorer"), &base);
         let colours = crate::file_colours::Colours::from_json(value.get("colours"));
         let databases = crate::database::list_from_json(value.get("databases"), Some(&base));
-        let mut project = Self { path: path.to_path_buf(), name: text_of("name"), notes: text_of("notes"), files: list("files"), open_files: list("open_files"), tasks, comparisons, root, remote, debug, assemblers, explorer, colours, databases, autosave: value.get("autosave").and_then(Value::as_str).and_then(crate::settings::AutosaveChoice::from_id), prefs: crate::project_prefs::Prefs::from_json(value.get("settings")), vscode: Default::default(), workspace_file: value.get("code_workspace").and_then(Value::as_str).map(|w| resolved(&base, w)), vscode_offered: value.get("vscode_offered").and_then(Value::as_bool).unwrap_or(false), words: Vec::new() };
+        let mut project = Self { path: path.to_path_buf(), name: text_of("name"), notes: text_of("notes"), files: list("files"), open_files: list("open_files"), tasks, comparisons, root, remote, debug, assemblers, explorer, colours, databases, autosave: value.get("autosave").and_then(Value::as_str).and_then(crate::settings::AutosaveChoice::from_id), prefs: crate::project_prefs::Prefs::from_json(value.get("settings")), vscode: Default::default(), workspace_file: value.get("code_workspace").and_then(Value::as_str).map(|w| resolved(&base, w)), vscode_offered: value.get("vscode_offered").and_then(Value::as_bool).unwrap_or(false), words: Vec::new(), terminals: Vec::new(), tab_state: crate::project_tabs::list_from_json(value.get("open_tabs"), &base), front_file: value.get("front_file").and_then(Value::as_str).map(|f| resolved(&base, f)), theme: value.get("theme").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string), panel_pictures: crate::panel_pictures::PanelPictures::from_json(value.get("panel_pictures")) };
+        project.terminals = crate::terminal_kept::list_from_json(value.get("terminals"));
         if project.root.is_some() {
             project.read_words_file();
         } else {
@@ -240,6 +267,7 @@ impl Project {
             && let Ok(value) = serde_json::from_str::<Value>(&text)
         {
             project.prefs = crate::project_prefs::Prefs::from_json(Some(&value));
+            project.terminals = crate::terminal_kept::list_from_json(value.get("terminals"));
         }
         project.read_vscode();
         Ok(project)
@@ -280,13 +308,17 @@ impl Project {
     /// has none, and a file that's there is taken away once they've all been put back to the person's own.
     fn save_folder_prefs(&self, root: &Path) -> Result<(), String> {
         let file = crate::project_prefs::file_in(root);
-        if self.prefs.is_empty() {
+        if self.prefs.is_empty() && self.terminals.is_empty() {
             if file.is_file() {
                 let _ = std::fs::remove_file(&file);
             }
             return Ok(());
         }
-        let text = serde_json::to_string_pretty(&self.prefs.to_json()).unwrap_or_default() + "\n";
+        let mut value = self.prefs.to_json();
+        if !self.terminals.is_empty() {
+            value["terminals"] = crate::terminal_kept::list_to_json(&self.terminals);
+        }
+        let text = serde_json::to_string_pretty(&value).unwrap_or_default() + "\n";
         if std::fs::read_to_string(&file).is_ok_and(|now| now == text) {
             return Ok(());
         }

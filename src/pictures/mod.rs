@@ -32,6 +32,7 @@ pub enum Format {
     PhotoCd,
     /// A PNG, as today's programs save pictures.
     Png,
+    Webp,
     /// A JPEG photograph.
     Jpeg,
     /// A Commodore 64 bitmap: Koala Painter, Art Studio, Advanced Art Studio or Doodle!.
@@ -58,12 +59,13 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Self; 16] = [Self::AmigaIcon, Self::Png, Self::Jpeg, Self::Bmp, Self::Ilbm, Self::SpectrumScreen, Self::PhotoCd, Self::C64, Self::AtariSt, Self::MacPaint, Self::Sprite, Self::Pcx, Self::GemImg, Self::AppleHires, Self::NextScreen, Self::Atari8];
+    pub const ALL: [Self; 17] = [Self::AmigaIcon, Self::Png, Self::Jpeg, Self::Webp, Self::Bmp, Self::Ilbm, Self::SpectrumScreen, Self::PhotoCd, Self::C64, Self::AtariSt, Self::MacPaint, Self::Sprite, Self::Pcx, Self::GemImg, Self::AppleHires, Self::NextScreen, Self::Atari8];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Png => "PNG picture",
             Self::Jpeg => "JPEG picture",
+            Self::Webp => "WebP picture",
             Self::Ilbm => "IFF ILBM picture",
             Self::SpectrumScreen => "ZX Spectrum screen",
             Self::PhotoCd => "Kodak Photo CD image",
@@ -120,6 +122,9 @@ pub fn detect(name: &str, bytes: &[u8]) -> Option<Format> {
     }
     if bytes.starts_with(b"\x89PNG\r\n\x1A\n") {
         return Some(Format::Png);
+    }
+    if crate::quantise::is_webp(bytes) {
+        return Some(Format::Webp);
     }
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         return Some(Format::Jpeg);
@@ -206,6 +211,10 @@ pub fn decode(format: Format, bytes: &[u8]) -> Result<Picture, String> {
         }
         Format::Jpeg => {
             let image = crate::quantise::read_jpeg(bytes)?;
+            today(image.width, image.height, image.rgba)
+        }
+        Format::Webp => {
+            let image = crate::quantise::read_webp(bytes)?;
             today(image.width, image.height, image.rgba)
         }
         Format::Ilbm => ilbm::decode(bytes),
@@ -387,6 +396,7 @@ mod tests {
                         let ending = match format {
                             Format::Png => "png",
                             Format::Jpeg => "jpg",
+                            Format::Webp => "webp",
                             Format::Ilbm => "iff",
                             Format::SpectrumScreen => "scr",
                             Format::PhotoCd => "pcd",

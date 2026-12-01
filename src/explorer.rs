@@ -195,6 +195,8 @@ pub enum Act {
     WhatsHidden,
     /// A file given a colour of its own, or (with None) left to the rules.
     ColourFile { path: PathBuf, tint: Option<Tint> },
+    /// A file given a document theme of its own, or (with None) the usual one.
+    ThemeFile { path: PathBuf, theme: Option<String> },
     /// Every file in a folder coloured by a rule for the folder; or with None, the folder's rule taken away.
     ColourFolder { folder: PathBuf, tint: Option<Tint> },
 }
@@ -903,6 +905,24 @@ impl Explorer {
                 }
             });
         }
+        // A theme of its own, kept with the project beside its colour.
+        let mut themed = None;
+        if !entry.folder {
+            crate::fit::menu_button(ui, crate::i18n::tr("Assign theme for this file"), |ui| {
+                let own = colours.files.get(&place).and_then(|look| look.theme.clone());
+                if ui.radio(own.is_none(), crate::i18n::tr("Use the usual theme")).clicked() {
+                    themed = Some(Act::ThemeFile { path: path.clone(), theme: None });
+                    ui.close();
+                }
+                ui.separator();
+                for name in crate::file_colours::theme_names() {
+                    if ui.radio(own.as_deref() == Some(name.as_str()), name.as_str()).clicked() {
+                        themed = Some(Act::ThemeFile { path: path.clone(), theme: Some(name) });
+                        ui.close();
+                    }
+                }
+            });
+        }
         // Kept for an AI agent session, or for you, so no other session changes it.
         let mut claimed = Vec::new();
         claim_menu(ui, &path, &mut claimed);
@@ -913,6 +933,7 @@ impl Explorer {
         }
         item(ui, "Move to the Recycle Bin", Act::Delete(path));
         acts.extend(coloured);
+        acts.extend(themed);
         acts.extend(always);
         acts.extend(claimed);
     }

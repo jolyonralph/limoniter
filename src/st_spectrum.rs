@@ -15,7 +15,7 @@
 //!
 //! On the STE the palette words have the fourth bit a level, and the same layout makes "Spectrum 4096".
 
-use crate::quantise::{self, Dither, as_f32, bayer, oklab};
+use crate::quantise::{self, Dither, as_f32, oklab};
 use crate::st_planar::{Converted, Levels, st_word};
 
 pub const WIDTH: usize = 320;
@@ -160,54 +160,31 @@ pub fn encode(pixels: &[[f32; 3]], levels: Levels, dither: Dither, strength: f32
     let black = grid.index([0.0; 3]);
     let mut values = vec![0u8; WIDTH * HEIGHT];
     let mut lines = Vec::with_capacity(HEIGHT);
-    let mut carried = vec![[0.0f32; 3]; WIDTH + 2];
     let spread = quantise::ordered_spread(48, strength);
+    // Where the error is carried to, down the rows as well as along them.
+    let mut work = pixels.to_vec();
     for y in 0..HEIGHT {
-        let row = &pixels[y * WIDTH..(y + 1) * WIDTH];
-        let mut target: Vec<[f32; 3]> = row.to_vec();
-        if dither == Dither::FloydSteinberg {
-            for (x, p) in target.iter_mut().enumerate() {
-                for k in 0..3 {
-                    p[k] += carried[x + 1][k];
-                }
-            }
-        }
+        // The line's colours are chosen with what earlier lines have passed down, but not what this one will.
+        let target: Vec<[f32; 3]> = work[y * WIDTH..(y + 1) * WIDTH].to_vec();
         let palette = line_palette(&target, &grid, black);
         let colours: [[u8; 3]; 48] = palette.map(|g| grid.colour(g));
         let labs: [[f32; 3]; 48] = palette.map(|g| grid.labs[g]);
-        let mut next = vec![[0.0f32; 3]; WIDTH + 2];
-        let mut ahead = [0.0f32; 3];
         for x in 0..WIDTH {
-            let mut p = target[x];
-            match dither {
-                Dither::Ordered => {
-                    let offset = ((bayer(x, y) + 0.5) / 64.0 - 0.5) * spread;
-                    p = p.map(|v| v + offset);
-                }
-                Dither::FloydSteinberg => {
-                    for k in 0..3 {
-                        p[k] += ahead[k];
-                    }
-                }
-                Dither::None => {}
+            let mut p = work[y * WIDTH + x];
+            if let Some(threshold) = dither.threshold(x, y) {
+                let offset = (threshold - 0.5) * spread;
+                p = p.map(|v| v + offset);
             }
             let p = p.map(|v| v.clamp(0.0, 255.0));
             let lab = oklab(p);
             let c = (0..16).min_by(|&a, &b| dist(labs[slot(x, a)], lab).total_cmp(&dist(labs[slot(x, b)], lab))).unwrap_or(0);
             values[y * WIDTH + x] = c as u8;
-            if dither == Dither::FloydSteinberg {
+            if dither.is_diffusion() {
                 let shown = colours[slot(x, c)];
                 let error: [f32; 3] = std::array::from_fn(|k| (p[k] - f32::from(shown[k])) * strength);
-                // 7/16 on, 3/16 below behind, 5/16 below, 1/16 below on.
-                ahead = error.map(|e| e * 7.0 / 16.0);
-                for k in 0..3 {
-                    next[x][k] += error[k] * 3.0 / 16.0;
-                    next[x + 1][k] += error[k] * 5.0 / 16.0;
-                    next[x + 2][k] += error[k] / 16.0;
-                }
+                dither.spread(&mut work, WIDTH, HEIGHT, x, y, false, error, quantise::level_of(p));
             }
         }
-        carried = next;
         lines.push(colours);
     }
     (values, lines)

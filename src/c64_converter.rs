@@ -139,6 +139,18 @@ pub(crate) fn combo<T: Copy + PartialEq>(ui: &mut Ui, id: &str, label: &str, val
     ui.end_row();
 }
 
+/// The choice of dithering, each kind with a line about it when pointed at.
+pub(crate) fn dither_combo(ui: &mut Ui, id: &str, dither: &mut crate::quantise::Dither) {
+    use crate::i18n::tr;
+    ui.label(tr("Dithering"));
+    egui::ComboBox::from_id_salt(id).selected_text(tr(dither.name())).show_ui(ui, |ui| {
+        for item in crate::quantise::Dither::ALL {
+            ui.selectable_value(dither, item, tr(item.name())).on_hover_text(tr(item.note()));
+        }
+    });
+    ui.end_row();
+}
+
 /// A choice of one of the C64's colours, or none ("found from the picture") if `auto` is given.
 fn colour_choice(ui: &mut Ui, id: &str, label: &str, value: &mut Option<u8>, auto: Option<&str>) {
     ui.label(crate::i18n::tr(label));
@@ -249,7 +261,7 @@ impl Converter {
         let room = vec2(ui.available_width().max(200.0), 520.0);
         let fit = (room.x / shown.x).min(room.y / shown.y);
         let scale = if fit >= 1.0 { fit.floor().min(8.0) } else { fit };
-        let (rect, _) = ui.allocate_exact_size(shown * scale, egui::Sense::hover());
+        let (rect, glass) = ui.allocate_exact_size(shown * scale, egui::Sense::hover());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_gray(90));
         let step = 8.0;
@@ -262,6 +274,7 @@ impl Converter {
             }
         }
         painter.image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        crate::loupe::over(ui, &glass, texture.id(), [width, height], rect);
     }
 
     pub fn draw(&mut self, ui: &mut Ui) -> Option<Asked> {
@@ -306,7 +319,7 @@ impl Converter {
             combo(ui, &format!("{id}-fit"), "Fitting", fit, &Fit::ALL, |f| f.name().to_string());
             combo(ui, &format!("{id}-filter"), "Scaling", filter, &Filter::ALL, |f| f.name().to_string());
         }
-        combo(ui, &format!("{id}-dither"), "Dithering", dither, &Dither::ALL, |d| d.name().to_string());
+        dither_combo(ui, &format!("{id}-dither"), dither);
         ui.label(crate::i18n::tr("Strength"));
         ui.add_enabled(*dither != Dither::None, egui::Slider::new(strength, 0.0..=1.0));
         ui.end_row();

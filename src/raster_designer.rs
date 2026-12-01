@@ -926,7 +926,7 @@ impl Designer {
 
     /// A colour chooser, with what the machine makes of it.
     fn colour(ui: &mut Ui, design: &Design, rgb: &mut [u8; 3]) {
-        ui.color_edit_button_srgb(rgb);
+        crate::colour_edit::colour_button_rgb(ui, rgb);
         let value = design.hardware(*rgb);
         ui.label(RichText::new(design.colour_words(value)).monospace().small());
     }

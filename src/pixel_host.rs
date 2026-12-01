@@ -202,13 +202,22 @@ impl Limoniter {
 
     /// A terminal running a shell of the kind given (a WSL distribution, Command Prompt…).
     pub(super) fn new_terminal_with(&mut self, folder: Option<PathBuf>, shell: &crate::terminal::Shell) {
+        self.new_terminal_full(folder, shell, &Default::default());
+    }
+
+    /// The same, with a name, environment and start command (a restarted terminal keeps its own).
+    pub(super) fn new_terminal_full(&mut self, folder: Option<PathBuf>, shell: &crate::terminal::Shell, extras: &crate::terminal_kept::Extras) {
         let folder = folder
             .or_else(|| self.project.as_ref().and_then(|p| p.root.clone()))
             .or_else(|| self.docs.get(self.active).and_then(|d| d.path.as_deref()).and_then(Path::parent).map(Path::to_path_buf))
             .or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from("."));
-        match crate::terminal::Terminal::start_shell(shell, &folder, 12, 80) {
-            Ok(terminal) => {
+        match crate::terminal::Terminal::start_shell_with(shell, &folder, 12, 80, &extras.env) {
+            Ok(mut terminal) => {
+                terminal.extras = crate::terminal_kept::Extras { kept: None, ..extras.clone() };
+                if let Some(bytes) = crate::terminal_kept::start_bytes(&extras.start, extras.run) {
+                    terminal.send(&bytes);
+                }
                 self.show_terminal(terminal);
                 // A WSL shell can be offered the limoniter command, if its distribution hasn't got it.
                 if let crate::terminal::Shell::Wsl(name) = shell {
@@ -221,6 +230,15 @@ impl Limoniter {
 
     /// Puts a terminal that's been started in front of any others.
     pub(super) fn show_terminal(&mut self, terminal: crate::terminal::Terminal) {
+        self.show_terminal_plain(terminal);
+        // With Settings saying so, a terminal made while a project is open is kept with it (not one restarted).
+        if self.prefs.keep_new_terminals && !self.restarting_terminal && self.project.is_some() && self.terminal_menu_info(self.terminal_number).cannot.is_none() {
+            self.keep_terminal(self.terminal_number);
+        }
+    }
+
+    /// Puts a terminal in front without keeping it with the project.
+    pub(super) fn show_terminal_plain(&mut self, terminal: crate::terminal::Terminal) {
         if let Some(front) = self.terminal.take() {
             self.terminals_behind.push((self.terminal_number, front));
         }
@@ -231,7 +249,7 @@ impl Limoniter {
     }
 
     /// Brings a terminal, by its number, to the front.
-    fn switch_terminal(&mut self, number: u32) {
+    pub(super) fn switch_terminal(&mut self, number: u32) {
         if let Some(at) = self.terminals_behind.iter().position(|(n, _)| *n == number)
             && let Some(front) = self.terminal.take()
         {
@@ -243,7 +261,7 @@ impl Limoniter {
     }
 
     /// Ends the terminal in front; another, if there is one, comes forward.
-    fn close_terminal(&mut self) {
+    pub(super) fn close_terminal(&mut self) {
         self.terminal = None;
         if let Some(at) = (0..self.terminals_behind.len()).max_by_key(|&i| self.terminals_behind[i].0) {
             let (n, next) = self.terminals_behind.remove(at);
@@ -266,6 +284,10 @@ impl Limoniter {
         let font_size = self.text_view_options().font_size;
         let offer = self.wsl_command.offer.clone().map(|name| (self.wsl_on_path(&name), name));
         let mut wsl_answer = None;
+        let mut menu_choice = None;
+        // What each terminal's right-click menu says, found before the front one is borrowed.
+        let infos: Vec<(u32, super::terminal_kept_host::MenuInfo)> = self.terminal.iter().map(|_| self.terminal_number).chain(self.terminals_behind.iter().map(|(n, _)| *n)).map(|n| (n, self.terminal_menu_info(n))).collect();
+        let info_of = |number: u32| infos.iter().find(|(n, _)| *n == number).map(|(_, i)| i.clone()).unwrap_or_default();
         let Some(terminal) = self.terminal.as_mut() else {
             return;
         };
@@ -284,9 +306,18 @@ impl Limoniter {
         Panel::bottom("terminal-panel").default_size(240.0).resizable(true).show(ui, |ui| {
             ui.horizontal(|ui| {
                 for (number, name, place) in &tabs {
-                    if ui.selectable_label(*number == front, RichText::new(crate::i18n::tf!("{number}: {name}")).size(12.5)).on_hover_text(place.as_str()).clicked() && *number != front {
+                    let info = info_of(*number);
+                    let label = if info.kept { crate::i18n::tf!("{number}: {name} \u{2022}") } else { crate::i18n::tf!("{number}: {name}") };
+                    let hover = if info.kept { format!("{place}\n{}", crate::i18n::tr("Kept with the project")) } else { place.clone() };
+                    let response = ui.selectable_label(*number == front, RichText::new(label).size(12.5)).on_hover_text(hover);
+                    if response.clicked() && *number != front {
                         switch = Some(*number);
                     }
+                    crate::fit::context_menu(&response, |ui| {
+                        if let Some(choice) = super::terminal_kept_host::menu(ui, *number, &info) {
+                            menu_choice = Some(choice);
+                        }
+                    });
                 }
                 let shells = crate::terminal::shells();
                 if shells.len() < 2 && servers.is_empty() {
@@ -332,21 +363,36 @@ impl Limoniter {
             if let Some((on_path, name)) = &offer {
                 wsl_answer = Self::wsl_offer_bar(ui, name, *on_path);
             }
-            crate::terminal::draw(ui, terminal, font_size);
+            let screen = crate::terminal::draw(ui, terminal, font_size);
+            crate::fit::context_menu(&screen, |ui| {
+                if let Some(choice) = super::terminal_kept_host::menu(ui, front, &info_of(front)) {
+                    menu_choice = Some(choice);
+                }
+            });
         });
         if let Some(answer) = wsl_answer {
             self.wsl_answered(answer);
         }
+        if let Some(choice) = menu_choice {
+            self.terminal_choice(choice);
+        }
         if close {
-            self.close_terminal();
+            self.request_close_terminal();
         } else if restart {
             let (folder, shell) = self.terminal.as_ref().map_or((None, Default::default()), |t| (Some(t.folder.clone()), t.shell.clone()));
             let ssh = self.terminal.as_ref().and_then(|t| t.ssh.clone());
+            // Its name, environment and start command go with it, and a project that keeps it still does.
+            let extras = self.terminal.as_ref().map(|t| t.extras.clone()).unwrap_or_default();
             self.terminal = None;
+            self.restarting_terminal = true;
             if let Some((site, folder)) = ssh {
-                self.open_ssh_terminal(&site, folder);
+                self.open_ssh_terminal_with(&site, folder, &extras);
             } else {
-                self.new_terminal_with(folder, &shell);
+                self.new_terminal_full(folder, &shell, &extras);
+            }
+            self.restarting_terminal = false;
+            if let Some(terminal) = self.terminal.as_mut() {
+                terminal.extras.kept = extras.kept;
             }
             // A restarted one keeps its number and place.
             self.terminals_made -= 1;

@@ -163,6 +163,8 @@ pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
         let data = bytes.get(h.pixels_at..).ok_or(crate::i18n::tr("The BMP's pixels are missing."))?;
         let step = h.bits / 8;
         let stride = (h.width * h.bits).div_ceil(32) * 4;
+        // A 32-bit bitmap's fourth byte is alpha when any pixel has some; old files leave it all zero.
+        let alpha = step == 4 && (0..h.height).any(|row| data.get(row * stride..row * stride + h.width * 4).is_some_and(|line| line.as_chunks::<4>().0.iter().any(|p| p[3] != 0)));
         for row in 0..h.height {
             let line = data.get(row * stride..row * stride + h.width * step).ok_or(crate::i18n::tr("The BMP's pixels are cut short."))?;
             let y = if h.top_down { row } else { h.height - 1 - row };
@@ -177,6 +179,9 @@ pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
                     [p[2], p[1], p[0]]
                 };
                 picture.set(x, y, rgb);
+                if alpha {
+                    picture.rgba[(y * h.width + x) * 4 + 3] = p[3];
+                }
             }
         }
         picture.note("Colours", format!("{} bits a pixel", h.bits));
@@ -185,7 +190,7 @@ pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
     Ok(picture)
 }
 
-/// A bitmap of 4 or 8 bits a pixel, uncompressed and from the bottom up, as `.bmpload` and most programs take.
+/// A bitmap of 1, 4 or 8 bits a pixel, uncompressed and from the bottom up, as `.bmpload` and most programs take.
 pub fn encode(width: usize, height: usize, pixels: &[u8], palette: &[[u8; 3]], bits: usize) -> Vec<u8> {
     let colours = 1usize << bits;
     let stride = (width * bits).div_ceil(32) * 4;
@@ -215,12 +220,47 @@ pub fn encode(width: usize, height: usize, pixels: &[u8], palette: &[[u8; 3]], b
         let mut line = vec![0u8; stride];
         for x in 0..width {
             let value = pixels[y * width + x];
-            if bits == 8 {
-                line[x] = value;
-            } else {
-                line[x / 2] |= (value & 15) << if x % 2 == 0 { 4 } else { 0 };
+            match bits {
+                8 => line[x] = value,
+                1 => line[x / 8] |= (value & 1) << (7 - x % 8),
+                _ => line[x / 2] |= (value & 15) << if x % 2 == 0 { 4 } else { 0 },
             }
         }
+        out.extend(line);
+    }
+    out
+}
+
+/// A bitmap of colours, uncompressed and from the bottom up: 24 bits a pixel, or 32 with the alpha in the fourth byte
+/// when `alpha` is set. `rgba` is four bytes a pixel, row by row from the top.
+pub fn encode_true(width: usize, height: usize, rgba: &[u8], alpha: bool) -> Vec<u8> {
+    let step = if alpha { 4 } else { 3 };
+    let stride = (width * step * 8).div_ceil(32) * 4;
+    let size = 54 + stride * height;
+    let mut out = Vec::with_capacity(size);
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&(size as u32).to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&54u32.to_le_bytes());
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(width as i32).to_le_bytes());
+    out.extend_from_slice(&(height as i32).to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&(step as u16 * 8).to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&((stride * height) as u32).to_le_bytes());
+    out.extend_from_slice(&2835u32.to_le_bytes());
+    out.extend_from_slice(&2835u32.to_le_bytes());
+    out.extend_from_slice(&[0; 8]);
+    for y in (0..height).rev() {
+        let mut line = Vec::with_capacity(stride);
+        for p in rgba[y * width * 4..(y + 1) * width * 4].as_chunks::<4>().0 {
+            line.extend_from_slice(&[p[2], p[1], p[0]]);
+            if alpha {
+                line.push(p[3]);
+            }
+        }
+        line.resize(stride, 0);
         out.extend(line);
     }
     out
@@ -266,5 +306,17 @@ mod tests {
         bmp.extend_from_slice(&[1, 2, 3, 4, 5, 6, 0, 0]);
         let picture = decode(&bmp).unwrap();
         assert_eq!(&picture.rgba, &[3, 2, 1, 255, 6, 5, 4, 255]);
+    }
+
+    #[test]
+    fn one_bit_and_true_colour_bitmaps_written_read_back() {
+        let pixels: Vec<u8> = (0..11 * 3).map(|i| (i % 2) as u8).collect();
+        let bmp = encode(11, 3, &pixels, &[[0, 0, 0], [255, 255, 255]], 1);
+        let back = indexed(&bmp).unwrap();
+        assert_eq!((back.bits, back.pixels), (1, pixels));
+        let rgba: Vec<u8> = (0..5 * 2).flat_map(|i| [i as u8 * 20, 7, 255 - i as u8, if i == 3 { 0 } else { 255 }]).collect();
+        let opaque: Vec<u8> = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+        assert_eq!(decode(&encode_true(5, 2, &rgba, false)).unwrap().rgba, opaque);
+        assert_eq!(decode(&encode_true(5, 2, &rgba, true)).unwrap().rgba, rgba, "32 bits keep the alpha");
     }
 }

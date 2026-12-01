@@ -711,7 +711,7 @@ impl Limoniter {
     /// Alt pressed and let go with nothing else shows the letters on the tabs, as Office does; while they're shown,
     /// a letter goes to its tab, then to its button, and Escape goes back. Taken before anything else sees the keys.
     pub(super) fn ribbon_keys(&mut self, ctx: &Context) {
-        if !self.view.ribbon {
+        if !self.view.ribbon || self.paint_front() {
             self.ribbon.tips = Tips::Off;
             return;
         }
@@ -866,7 +866,8 @@ impl Limoniter {
     /// The ribbon's buttons, under the bar: in place when it's open, over the text when it's folded and a tab's
     /// clicked. Returns the command chosen.
     pub(super) fn ribbon_body(&mut self, ui: &mut Ui) -> Option<Command> {
-        if !self.view.ribbon {
+        // A picture being painted has Paint's menus in the bar instead of the ribbon.
+        if !self.view.ribbon || self.paint_front() {
             return None;
         }
         let ctx = ui.ctx().clone();

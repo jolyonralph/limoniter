@@ -1,0 +1,15 @@
+Pictures for Limoniter's example themes. Each is in the public domain; none is under copyright.
+
+aurora.jpg       "The aurora borealis blankets the Earth", photographed from the International Space Station over
+                 Manitoba, 30 October 2024. NASA, ISS Expedition 72, iss072e159172. Public domain (a work of NASA).
+blue-marble.jpg  "The Blue Marble": the Earth seen by the Apollo 17 crew on the way to the Moon, 7 December 1972.
+                 NASA, AS17-148-22727. Public domain (a work of NASA).
+earthrise.jpg    "Earthrise": the Earth rising over the Moon, photographed by William Anders from Apollo 8,
+                 24 December 1968. NASA, AS08-14-2383. Public domain (a work of NASA).
+great-wave.jpg   Katsushika Hokusai, "Under the Wave off Kanagawa" (The Great Wave), about 1830-32. The Metropolitan
+                 Museum of Art, New York, object 45434, H. O. Havemeyer Collection. Open Access, CC0.
+wheat-field.jpg  Vincent van Gogh, "Wheat Field with Cypresses", 1889. The Metropolitan Museum of Art, New York,
+                 object 436535, Purchase, The Annenberg Foundation Gift, 1993. Open Access, CC0.
+
+NASA's pictures are not copyrighted in the United States; NASA asks that its insignia not be used to suggest it
+endorses anything, and none is. Each was scaled down to at most 1920 pixels (the paintings 1600) and saved as JPEG.

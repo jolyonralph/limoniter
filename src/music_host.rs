@@ -48,6 +48,9 @@ struct Shared {
     looping: bool,
 }
 
+/// The "document" a preview plays for: none.
+const PREVIEW: u64 = u64::MAX;
+
 pub struct Music {
     /// The document it's playing, and the version of it.
     doc: u64,
@@ -115,6 +118,12 @@ pub fn playable(head: &[u8], name: &str) -> bool {
 }
 
 impl Music {
+    /// Whether it's making sound now: not paused, and not at its end.
+    pub(super) fn is_sounding(&self) -> bool {
+        let shared = lock(&self.shared);
+        !shared.paused && !shared.source.ended()
+    }
+
     fn start(doc: u64, bytes: Vec<u8>, name: &str) -> Result<Music, String> {
         let (device, config) = speakers()?;
         let rate = config.sample_rate();
@@ -163,8 +172,30 @@ impl Limoniter {
     /// Stops the music when its file is closed.
     pub(super) fn music_housekeeping(&mut self) {
         if let Some(music) = &self.music
+            && music.doc != PREVIEW
             && !self.docs.iter().any(|d| d.id == music.doc)
         {
+            self.music = None;
+        }
+    }
+
+    /// Plays a file at once, with no tab of its own (a track heard before it's chosen). Anything playing stops.
+    pub(super) fn preview_sound(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let bytes = std::fs::read(path).map_err(|e| crate::i18n::tf!("The file couldn't be read ({e})."))?;
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.music = None;
+        self.music = Some(Music::start(PREVIEW, bytes, &name)?);
+        Ok(())
+    }
+
+    /// Whether a preview is still playing.
+    pub(super) fn previewing(&self) -> bool {
+        self.music.as_ref().is_some_and(|m| m.doc == PREVIEW && m.is_sounding())
+    }
+
+    /// Stops a preview, leaving a tab's music alone.
+    pub(super) fn stop_preview(&mut self) {
+        if self.music.as_ref().is_some_and(|m| m.doc == PREVIEW) {
             self.music = None;
         }
     }

@@ -8,7 +8,7 @@
 //! with a copper list. The other way, raw planes ripped from a program are drawn as a picture to check them.
 
 pub use crate::quantise::{Dither, Filter, Fit, Image, identifier, oklab, read_picture};
-use crate::quantise::{as_f32, average_error, bayer, diffuse, distance, nearest, ordered_spread};
+use crate::quantise::{as_f32, average_error, distance, level_of, nearest, ordered_spread};
 use std::fmt::Write as _;
 
 /// The pixel's width on the screen.
@@ -286,8 +286,8 @@ pub fn ham_encode(pixels: &[[f32; 3]], width: usize, height: usize, palette: &[[
         let mut held = palette.first().copied().unwrap_or([0, 0, 0]);
         for x in 0..width {
             let mut target = work[y * width + x];
-            if dither == Dither::Ordered {
-                let offset = ((bayer(x, y) + 0.5) / 64.0 - 0.5) * spread;
+            if let Some(threshold) = dither.threshold(x, y) {
+                let offset = (threshold - 0.5) * spread;
                 target = target.map(|v| v + offset);
             }
             let target = target.map(|v| v.clamp(0.0, 255.0));
@@ -315,9 +315,9 @@ pub fn ham_encode(pixels: &[[f32; 3]], width: usize, height: usize, palette: &[[
             }
             values[y * width + x] = value;
             held = colour;
-            if dither == Dither::FloydSteinberg {
+            if dither.is_diffusion() {
                 let error: [f32; 3] = std::array::from_fn(|c| (target[c] - f32::from(colour[c])) * strength);
-                diffuse(&mut work, width, height, x, y, false, error);
+                dither.spread(&mut work, width, height, x, y, false, error, level_of(target));
             }
         }
     }
@@ -529,24 +529,10 @@ pub fn pack_byterun1(row: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-/// The picture as an IFF ILBM, packed with ByteRun1 or not.
+/// The picture as an IFF ILBM, packed with ByteRun1 or not (written by `paint::ilbm`, which Paint uses too).
 pub fn to_ilbm(c: &Converted, packed: bool) -> Vec<u8> {
-    fn chunk(out: &mut Vec<u8>, id: &[u8; 4], data: &[u8]) {
-        out.extend_from_slice(id);
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        out.extend_from_slice(data);
-        if data.len() % 2 == 1 {
-            out.push(0);
-        }
-    }
     let aspect = c.resolution.aspect(c.interlaced);
     let (x_aspect, y_aspect) = if aspect >= 1.0 { ((10.0 * aspect).round() as u8, 10u8) } else { (10, (10.0 / aspect).round() as u8) };
-    let mut bmhd = Vec::new();
-    bmhd.extend_from_slice(&(c.width as u16).to_be_bytes());
-    bmhd.extend_from_slice(&(c.height as u16).to_be_bytes());
-    bmhd.extend_from_slice(&[0, 0, 0, 0, c.planes as u8, 0, u8::from(packed), 0, 0, 0, x_aspect, y_aspect]);
-    bmhd.extend_from_slice(&(c.width as u16).to_be_bytes());
-    bmhd.extend_from_slice(&(c.height as u16).to_be_bytes());
     let mut camg = 0u32;
     match c.resolution {
         Resolution::Lores => {}
@@ -561,25 +547,7 @@ pub fn to_ilbm(c: &Converted, packed: bool) -> Vec<u8> {
         Mode::Ham6 | Mode::Ham8 => camg |= 0x800,
         Mode::Plain => {}
     }
-    let planes = to_planes(&c.values, c.width, c.height, c.planes, true, Fetch::Words);
-    let body = if packed {
-        let mut body = Vec::new();
-        for row in planes.chunks(row_bytes(c.width, Fetch::Words)) {
-            pack_byterun1(row, &mut body);
-        }
-        body
-    } else {
-        planes
-    };
-    let mut inner = b"ILBM".to_vec();
-    chunk(&mut inner, b"BMHD", &bmhd);
-    chunk(&mut inner, b"CMAP", &palette_rgb(&c.palette));
-    chunk(&mut inner, b"CAMG", &camg.to_be_bytes());
-    chunk(&mut inner, b"BODY", &body);
-    let mut out = b"FORM".to_vec();
-    out.extend_from_slice(&(inner.len() as u32).to_be_bytes());
-    out.extend(inner);
-    out
+    crate::paint::ilbm::Ilbm::indexed(c.width, c.height, c.planes, &c.palette, c.values.clone(), camg, (x_aspect, y_aspect), packed).write()
 }
 
 /// BPLCON0 for the picture: the planes, HAM, the resolution and interlace, and COLOR on.
@@ -902,7 +870,7 @@ mod tests {
 
     #[test]
     fn bayer_thresholds_are_each_used_once() {
-        let mut seen: Vec<usize> = (0..64).map(|i| bayer(i % 8, i / 8) as usize).collect();
+        let mut seen: Vec<usize> = (0..64).map(|i| crate::quantise::bayer(i % 8, i / 8) as usize).collect();
         assert_eq!(&seen[..4], &[0, 32, 8, 40]);
         seen.sort_unstable();
         assert_eq!(seen, (0..64).collect::<Vec<_>>());

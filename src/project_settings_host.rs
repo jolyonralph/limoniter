@@ -9,7 +9,7 @@ use crate::explorer_kept::Hide;
 use crate::project_prefs::{Prefs, lines_of};
 
 /// The tabs, by the words they're shown with.
-pub(super) const TABS: [&str; 7] = ["General", "Files and folders", "Editing", "Saving", "Running", "Languages", "Look"];
+pub(super) const TABS: [&str; 8] = ["General", "Files and folders", "Editing", "Saving", "Running", "Languages", "Look", "Terminals"];
 
 /// What the settings in the person's own Settings are, so each "As in Settings" can say what that means.
 #[derive(Clone, Debug, Default)]
@@ -53,6 +53,14 @@ pub(super) struct Draft {
     /// been pressed, which copies its tasks and words in when these are kept.
     pub vscode: Option<crate::vscode_project::Read>,
     pub imported: bool,
+    /// The terminals the project keeps, as they're being changed.
+    pub terminals: Vec<crate::terminal_kept::Kept>,
+    /// The project's own document theme (None: the rules choose), and the names of the themes there are to choose from.
+    pub theme: Option<String>,
+    pub theme_names: Vec<String>,
+    /// The pictures behind the Project and Functions panels, and what was last said about choosing one.
+    pub pictures: crate::panel_pictures::PanelPictures,
+    pub picture_state: super::picture_theme_host::BackdropEditor,
 }
 
 /// What the box asks for.
@@ -116,6 +124,31 @@ fn place_row(ui: &mut Ui, label: &str, hint: &str, value: &mut Option<String>, b
             *value = None;
         }
     });
+}
+
+/// One picture for a panel: the button that chooses it, one that takes it away, and how strongly it shows.
+fn picture_row(ui: &mut Ui, label: &str, picture: &mut Option<crate::panel_pictures::Picture>, state: &mut super::picture_theme_host::BackdropEditor, folder: Option<&Path>) {
+    ui.horizontal(|ui| {
+        ui.label(crate::i18n::tr(label));
+        let button = if picture.is_some() { "Choose another picture\u{2026}" } else { "Choose a picture\u{2026}" };
+        if ui.button(crate::i18n::tr(button)).clicked()
+            && let Some(file) = super::picture_theme_host::pick_backdrop_picture(state, folder)
+        {
+            match picture {
+                Some(p) => p.file = file,
+                None => *picture = Some(crate::panel_pictures::Picture::new(&file)),
+            }
+        }
+        if picture.is_some() && ui.button(crate::i18n::tr("Remove the picture")).clicked() {
+            *picture = None;
+        }
+    });
+    if let Some(p) = picture {
+        ui.horizontal(|ui| {
+            ui.label(crate::i18n::tr("Strength:"));
+            ui.add(egui::Slider::new(&mut p.strength, 0..=100).suffix("%"));
+        });
+    }
 }
 
 fn patterns_box(ui: &mut Ui, id: &str, text: &mut String) {
@@ -305,6 +338,50 @@ impl Draft {
         });
     }
 
+    /// The terminals the project keeps: each can be renamed, given a start command, moved or removed.
+    fn terminals(&mut self, ui: &mut Ui) {
+        note(ui, "These terminals open again with the project, in their folders and with their shells. What was on their screens isn't kept. A start command that isn't ticked to run is typed at the prompt, so Enter runs it. Keep a terminal from its tab's right-click menu.");
+        ui.add_space(4.0);
+        if self.terminals.is_empty() {
+            ui.label(crate::i18n::tr("No terminals are kept with this project."));
+        }
+        let (mut remove, mut up) = (None, None);
+        let count = self.terminals.len();
+        for (place, kept) in self.terminals.iter_mut().enumerate() {
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label(crate::i18n::tr("Name:"));
+                ui.add(egui::TextEdit::singleline(&mut kept.name).id_salt(("kept-name", kept.uid)).hint_text(crate::i18n::tr("The folder's name")).desired_width(200.0));
+                if ui.add_enabled(place > 0, egui::Button::new("\u{25B2}")).on_hover_text(crate::i18n::tr("Move up")).clicked() {
+                    up = Some(place);
+                }
+                if ui.add_enabled(place + 1 < count, egui::Button::new("\u{25BC}")).on_hover_text(crate::i18n::tr("Move down")).clicked() {
+                    up = Some(place + 1);
+                }
+                if ui.button(crate::i18n::tr("Remove")).clicked() {
+                    remove = Some(place);
+                }
+            });
+            let shell = match &kept.ssh {
+                Some(name) => crate::i18n::tf!("SSH: {name}"),
+                None => crate::terminal::Shell::from_id(&kept.shell).label(),
+            };
+            let folder = if kept.folder.is_empty() { crate::i18n::tr("The project's folder").to_string() } else { kept.folder.clone() };
+            ui.label(RichText::new(format!("{shell}  \u{2022}  {folder}")).color(theme::text_faint()).size(12.5));
+            ui.horizontal(|ui| {
+                ui.label(crate::i18n::tr("Start command:"));
+                ui.add(egui::TextEdit::singleline(&mut kept.start).id_salt(("kept-start", kept.uid)).font(egui::TextStyle::Monospace).desired_width(280.0));
+                ui.checkbox(&mut kept.run, crate::i18n::tr("Run it when the project opens"));
+            });
+        }
+        if let Some(place) = up.filter(|place| *place > 0) {
+            self.terminals.swap(place - 1, place);
+        }
+        if let Some(place) = remove {
+            self.terminals.remove(place);
+        }
+    }
+
     fn languages(&mut self, ui: &mut Ui) {
         note(ui, "Which language servers run for this project. Where one is off here, its language gets no completions, hints or problems from a server. Servers are also switched on in Settings, Editing, Language servers.");
         ui.add_space(4.0);
@@ -324,9 +401,47 @@ impl Draft {
     }
 
     fn look(&mut self, ui: &mut Ui, base: &Path) {
+        self.project_theme(ui);
         file_colours_host::rules_list(ui, &mut self.colours);
         heading(ui, "File templates");
         place_row(ui, "The templates folder:", "templates beside the project", &mut self.prefs.templates_folder, base, true);
+        self.panel_pictures(ui);
+    }
+
+    /// The document theme the project's files are drawn in, unless a file has a theme of its own.
+    fn project_theme(&mut self, ui: &mut Ui) {
+        heading(ui, "Document theme for this project");
+        note(ui, "The files of this project are drawn in this theme. A theme given to a file of its own (Assign theme for this file) is used instead, and files outside the project keep the usual rules.");
+        let shown = self.theme.clone().unwrap_or_else(|| crate::i18n::tr("None (use the rules)").to_string());
+        egui::ComboBox::from_id_salt("project-theme").selected_text(shown).width(260.0).show_ui(ui, |ui| {
+            ui.selectable_value(&mut self.theme, None, crate::i18n::tr("None (use the rules)"));
+            for name in &self.theme_names {
+                ui.selectable_value(&mut self.theme, Some(name.clone()), name.as_str());
+            }
+        });
+    }
+
+    /// The pictures behind the Project and Functions panels.
+    fn panel_pictures(&mut self, ui: &mut Ui) {
+        heading(ui, "Panel pictures");
+        note(ui, "A picture quietly behind the panel at the side, held back where it would make the panel's text hard to read. They show only while this project is open.");
+        let folder = crate::backdrop::folder();
+        let state = &mut self.picture_state;
+        picture_row(ui, "Behind the Project panel", &mut self.pictures.project, state, folder.as_deref());
+        picture_row(ui, "Behind the Functions panel", &mut self.pictures.functions, state, folder.as_deref());
+        ui.horizontal(|ui| {
+            ui.label(crate::i18n::tr("When they're stacked:"));
+            egui::ComboBox::from_id_salt("project-panel-stack").selected_text(crate::i18n::tr(if self.pictures.one_over_both { "One picture over both" } else { "Each its own" })).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.pictures.one_over_both, false, crate::i18n::tr("Each its own"));
+                ui.selectable_value(&mut self.pictures.one_over_both, true, crate::i18n::tr("One picture over both"));
+            });
+        });
+        if self.pictures.one_over_both {
+            picture_row(ui, "Behind both", &mut self.pictures.both, state, folder.as_deref());
+        }
+        if !state.problem.is_empty() {
+            ui.label(RichText::new(state.problem.as_str()).color(theme::text_faint()).size(12.5));
+        }
     }
 }
 
@@ -358,7 +473,8 @@ pub(super) fn window(ctx: &Context, draft: &mut Draft, base: &Path) -> Result {
                         3 => draft.saving(ui),
                         4 => draft.running(ui, base),
                         5 => draft.languages(ui),
-                        _ => draft.look(ui, base),
+                        6 => draft.look(ui, base),
+                        _ => draft.terminals(ui),
                     });
                 });
             });
@@ -420,12 +536,17 @@ impl Limoniter {
             then_tasks: false,
             vscode: Some(project.vscode.clone()).filter(|read| !read.is_empty() || prefs_follow_off),
             imported: false,
+            terminals: project.terminals.clone(),
+            theme: project.theme.clone(),
+            theme_names: self.themes.documents.iter().map(|t| t.name.clone()).collect(),
+            pictures: project.panel_pictures.clone(),
+            picture_state: Default::default(),
         }));
     }
 
     /// Keeps what was changed in the box, and brings what depends on it up to date.
     pub(super) fn apply_project_settings(&mut self, draft: Draft) {
-        let Draft { name, notes, mut hidden, hide_patterns, show_hidden, search_exclude, follow_gitignore, recency, always, mut prefs, autosave, colours, python, then_tasks, folder_project, vscode, imported, .. } = draft;
+        let Draft { name, notes, mut hidden, hide_patterns, show_hidden, search_exclude, follow_gitignore, recency, always, mut prefs, autosave, colours, python, then_tasks, folder_project, vscode, imported, terminals, theme, pictures, .. } = draft;
         let Some(project) = &mut self.project else { return };
         if !name.trim().is_empty() {
             project.name = name.trim().to_string();
@@ -458,6 +579,8 @@ impl Limoniter {
         let python_folder = project.folder();
         project.prefs = prefs;
         project.autosave = autosave;
+        let terminals_changed = project.terminals != terminals;
+        project.terminals = terminals;
         // Import into Limoniter: the tasks become the project's own, without the mark, and the words go in its list.
         if imported && let Some(read) = &vscode {
             let mark = format!(" ({})", crate::vscode_project::MARK);
@@ -474,6 +597,8 @@ impl Limoniter {
         }
         project.read_vscode();
         project.colours.rules = file_colours_host::tidy_rules(&colours);
+        project.theme = theme;
+        project.panel_pictures = pictures;
         match python {
             Some(python) => self.python.chosen.set(&python_folder, &python),
             None => self.python.chosen.clear(&python_folder),
@@ -487,6 +612,9 @@ impl Limoniter {
                     intel.diagnostics.clear();
                 }
             }
+        }
+        if terminals_changed {
+            self.terminals_changed_in_settings();
         }
         self.apply_tab_size();
         self.save_project();
@@ -551,6 +679,114 @@ mod tests {
             }
             draw(&mut app, &ctx, Vec::new());
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A picture kept in a folder of its own, as choosing one would, and its name.
+    fn kept_picture(tag: &str) -> String {
+        let dir = folder(tag).join("pictures");
+        crate::backdrop::set_folder(Some(dir.clone()));
+        let rgba = (0..16 * 16).flat_map(|i| [(i % 256) as u8, 90, 200, 255]).collect();
+        crate::backdrop::keep_picture(&dir, &crate::quantise::Image { width: 16, height: 16, rgba }).unwrap()
+    }
+
+    #[test]
+    fn the_projects_theme_and_panel_pictures_are_kept_with_it() {
+        let (mut app, _ctx) = app_with("");
+        let dir = folder("look-kept");
+        let path = dir.join("p.limproj");
+        app.new_project(path.clone());
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("panel_pictures"));
+        let file = kept_picture("look-kept-pics");
+        change(&mut app, |draft| {
+            draft.theme = Some("Nord".into());
+            draft.pictures.project = Some(crate::panel_pictures::Picture { file: file.clone(), strength: 55 });
+            draft.pictures.one_over_both = true;
+            draft.pictures.both = Some(crate::panel_pictures::Picture::new(&file));
+        });
+        let loaded = Project::load(&path).unwrap();
+        assert_eq!(loaded.theme.as_deref(), Some("Nord"));
+        assert_eq!(loaded.panel_pictures, app.project.as_ref().unwrap().panel_pictures);
+        assert_eq!(loaded.panel_pictures.project.as_ref().map(|p| p.strength), Some(55));
+        assert!(loaded.panel_pictures.one_over_both && loaded.panel_pictures.functions.is_none());
+        // Taken away again, the file says nothing of them.
+        change(&mut app, |draft| {
+            draft.theme = None;
+            draft.pictures = Default::default();
+        });
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("panel_pictures") && !text.contains("\"theme\""));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_projects_files_use_its_theme_unless_they_have_their_own() {
+        let (mut app, ctx) = app_with("");
+        let dir = folder("look-theme");
+        let inside = dir.join("a.txt");
+        let own = dir.join("b.txt");
+        let outside = folder("look-theme-outside").join("c.txt");
+        for file in [&inside, &own, &outside] {
+            std::fs::write(file, "text\n").unwrap();
+        }
+        app.new_project(dir.join("p.limproj"));
+        app.project.as_mut().unwrap().files = vec![inside.clone(), own.clone()];
+        for file in [&inside, &own, &outside] {
+            assert!(app.open_path(file));
+        }
+        let at = |app: &Limoniter, file: &Path| app.docs.iter().position(|d| d.path.as_deref() == Some(file)).unwrap();
+        let usual = app.document_theme_of(at(&app, &inside)).name.clone();
+        let wanted = if usual == "Nord" { "Dracula" } else { "Nord" };
+        let other = ["Nord", "Dracula", "Solarized Dark"].into_iter().find(|n| *n != wanted && *n != usual).unwrap();
+        change(&mut app, |draft| draft.theme = Some(wanted.into()));
+        assert_eq!(app.document_theme_of(at(&app, &inside)).name, wanted, "open tabs change at once");
+        assert_eq!(app.document_theme_of(at(&app, &outside)).name, usual, "a file outside the project ignores it");
+        let index = at(&app, &own);
+        app.set_file_theme(index, Some(other.into()));
+        assert_eq!(app.document_theme_of(at(&app, &own)).name, other, "a file's own theme wins");
+        assert_eq!(app.document_theme_of(at(&app, &inside)).name, wanted);
+        // Taken off again, the rules choose.
+        change(&mut app, |draft| draft.theme = None);
+        assert_eq!(app.document_theme_of(at(&app, &inside)).name, usual);
+        draw(&mut app, &ctx, Vec::new());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_box_and_the_panels_draw_with_pictures_set() {
+        let (mut app, ctx) = app_with("");
+        let dir = folder("look-draw");
+        app.new_project(dir.join("p.limproj"));
+        let file = kept_picture("look-draw-pics");
+        let picture = || Some(crate::panel_pictures::Picture { file: file.clone(), strength: 60 });
+        change(&mut app, |draft| {
+            draft.pictures.project = picture();
+            draft.pictures.functions = picture();
+            draft.pictures.both = picture();
+        });
+        app.open_project_settings();
+        for one in [false, true] {
+            if let Dialog::ProjectSettings(draft) = &mut app.dialog {
+                draft.tab = 6;
+                draft.pictures.one_over_both = one;
+            }
+            draw(&mut app, &ctx, Vec::new());
+        }
+        app.dialog = Dialog::None;
+        app.panels.project = true;
+        app.panels.functions = true;
+        for (stacked, one) in [(false, false), (true, false), (true, true)] {
+            app.panels.stacked = stacked;
+            app.project.as_mut().unwrap().panel_pictures.one_over_both = one;
+            for _ in 0..3 {
+                draw(&mut app, &ctx, Vec::new());
+                std::thread::sleep(std::time::Duration::from_millis(60));
+            }
+        }
+        // With none, the panels let go of the pictures.
+        app.project.as_mut().unwrap().panel_pictures = Default::default();
+        draw(&mut app, &ctx, Vec::new());
+        assert!(!crate::backdrop::panels_busy());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

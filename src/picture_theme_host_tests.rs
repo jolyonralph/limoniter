@@ -1,0 +1,267 @@
+use super::super::tests::{app_with, draw};
+use super::*;
+
+fn picture() -> Image {
+    // Blue sky over a dark green hill with an orange sun.
+    let (width, height) = (64, 48);
+    let mut rgba = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let sun = (x as i32 - 50).pow(2) + (y as i32 - 10).pow(2) < 30;
+            let rgb = if sun {
+                [250, 150, 30]
+            } else if y < 30 {
+                [40 + y as u8, 90 + y as u8, 190]
+            } else {
+                [20, 60 + (y as u8 - 30) * 2, 30]
+            };
+            rgba.extend([rgb[0], rgb[1], rgb[2], 255]);
+        }
+    }
+    Image { width, height, rgba }
+}
+
+fn folder(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("limoniter-picture-theme-{name}-{}", std::process::id()))
+}
+
+#[test]
+fn making_themes_from_a_picture_keeps_both_and_the_picture() {
+    let (mut app, ctx) = app_with("");
+    let folder = folder("make");
+    crate::backdrop::set_folder(Some(folder.clone()));
+    app.open_picture_theme();
+    let Dialog::PictureTheme(state) = &mut app.dialog else { panic!("the box should be open") };
+    state.folder = Some(folder.clone());
+    state.take("sunny_hill.png", picture());
+    assert_eq!(state.name, "Sunny hill", "named after the file");
+    assert!(state.swatches.len() >= 3);
+    state.name = "Sunny".into();
+    draw(&mut app, &ctx, Vec::new());
+    draw(&mut app, &ctx, Vec::new());
+    assert!(app.theme_preview.is_some(), "the editor behind shows the theme being made");
+    app.make_picture_themes(&[]);
+    assert!(app.theme_preview.is_none());
+    let dark = app.themes.document_named("Sunny Dark").expect("the dark theme");
+    let light = app.themes.document_named("Sunny Light").expect("the light theme");
+    assert!(!dark.light && light.light);
+    assert!(app.themes.windows.iter().any(|t| t.name == "Sunny Dark") && app.themes.windows.iter().any(|t| t.name == "Sunny Light"));
+    let backdrop = dark.backdrop.clone().expect("a backdrop");
+    assert!(folder.join(&backdrop.file).is_file(), "the picture is copied into the themes folder");
+    assert!(matches!(&app.dialog, Dialog::Themes(state) if state.document == "Sunny Dark"), "the Themes box shows what was made");
+    // They're saved like other custom themes, picture settings and syntax colours with them.
+    let again = theme_host::Themes::from_settings(&app.themes.to_settings(), false);
+    let kept = again.document_named("Sunny Light").unwrap();
+    assert_eq!(*kept, *light);
+    assert!(crate::picture_theme::scheme_from_name(&kept.syntax).is_some());
+    assert!(again.windows.iter().any(|t| t.name == "Sunny Light"));
+    // Editable like any other: it isn't built in.
+    assert!(!app.themes.is_built_in_document("Sunny Dark"));
+    draw(&mut app, &ctx, Vec::new());
+    crate::backdrop::set_folder(None);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn only_the_theme_asked_for_is_made_and_names_never_clash() {
+    let (mut app, _ctx) = app_with("");
+    let folder = folder("one");
+    app.open_picture_theme();
+    let Dialog::PictureTheme(state) = &mut app.dialog else { panic!() };
+    state.folder = Some(folder.clone());
+    state.take("x.png", picture());
+    state.name = "Nord".into();
+    state.dark = false;
+    state.backdrop = None;
+    app.make_picture_themes(&[]);
+    assert!(app.themes.document_named("Nord 2").is_some_and(|t| t.light && t.backdrop.is_none()), "a name in use gets a number");
+    assert!(!folder.exists(), "no backdrop, no copy of the picture");
+}
+
+#[test]
+fn a_picture_dropped_on_the_box_is_taken_for_the_theme() {
+    let (mut app, ctx) = app_with("");
+    assert!(!app.drop_on_picture_theme(&[]), "with no box open, a drop opens files as usual");
+    app.open_picture_theme();
+    let file = folder("drop").with_extension("png");
+    let image = picture();
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, image.width as u32, image.height as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().unwrap().write_image_data(&image.rgba).unwrap();
+    }
+    std::fs::write(&file, bytes).unwrap();
+    assert!(app.drop_on_picture_theme(std::slice::from_ref(&file)));
+    draw(&mut app, &ctx, Vec::new());
+    let Dialog::PictureTheme(state) = &app.dialog else { panic!() };
+    assert!(state.picture.is_some() && !state.swatches.is_empty());
+    assert!(state.problem.is_empty());
+    let _ = std::fs::remove_file(&file);
+    // Something that isn't a picture is said so.
+    let text = folder("drop-text").with_extension("txt");
+    std::fs::write(&text, "words").unwrap();
+    assert!(app.drop_on_picture_theme(std::slice::from_ref(&text)));
+    draw(&mut app, &ctx, Vec::new());
+    let Dialog::PictureTheme(state) = &app.dialog else { panic!() };
+    assert!(!state.problem.is_empty());
+    let _ = std::fs::remove_file(&text);
+}
+
+#[test]
+fn swatches_can_be_given_the_background_and_accent_and_shuffled() {
+    let mut state = PictureBox::default();
+    state.take("p.png", picture());
+    let first = state.made(false);
+    let sun = state.swatches.iter().position(|s| s.rgb[0] > 200 && s.rgb[2] < 100);
+    if let Some(sun) = sun {
+        state.choice.accent = Some(sun);
+        assert!(state.made(false).accent[0] > state.made(false).accent[2], "the sun's orange is the accent");
+    }
+    state.choice = Choice::default();
+    state.choice.shuffle = 1;
+    assert_ne!(state.made(false).words, first.words);
+    assert_eq!(state.made(false).back, first.back);
+    state.forget();
+}
+
+#[test]
+fn a_backdrop_is_worked_on_a_thread_shown_once_and_let_go_of_when_unused() {
+    let (mut app, ctx) = app_with("");
+    let mut with = theme::document_from("With", false, Color32::from_rgb(20, 20, 24), Color32::from_rgb(235, 235, 235), Color32::YELLOW, "Nord");
+    crate::backdrop::set_in_memory("test-backdrop.png", Some(Arc::new(picture())));
+    with.backdrop = Some(Backdrop::new("test-backdrop.png"));
+    app.themes.documents.push(Rc::new(with));
+    app.new_document();
+    app.doc().theme_override = Some("With".into());
+    let began = std::time::Instant::now();
+    loop {
+        draw(&mut app, &ctx, Vec::new());
+        if crate::backdrop::last_limits().is_some() {
+            break;
+        }
+        assert!(began.elapsed() < std::time::Duration::from_secs(20), "the backdrop never came");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (limit, used) = crate::backdrop::last_limits().unwrap();
+    assert!(used <= 1.0 && limit > 0.0);
+    app.doc().theme_override = Some("Nord".into());
+    draw(&mut app, &ctx, Vec::new());
+    assert!(crate::backdrop::last_limits().is_none(), "the picture is let go of when the document has none");
+    crate::backdrop::set_in_memory("test-backdrop.png", None);
+}
+
+#[test]
+fn the_backdrop_section_of_the_themes_box_changes_a_copy_and_shows_in_the_editor() {
+    let (mut app, ctx) = app_with("");
+    let mut mine = theme::document_from("Mine", false, Color32::from_rgb(20, 20, 24), Color32::from_rgb(235, 235, 235), Color32::YELLOW, "Nord");
+    mine.backdrop = Some(Backdrop::new("mine-backdrop.png"));
+    app.themes.documents.push(Rc::new(mine));
+    crate::backdrop::set_in_memory("mine-backdrop.png", Some(Arc::new(picture())));
+    app.open_theme_box(theme_host::ThemePage::Documents);
+    let Dialog::Themes(state) = &mut app.dialog else { panic!() };
+    state.document = "Mine".into();
+    draw(&mut app, &ctx, Vec::new());
+    draw(&mut app, &ctx, Vec::new());
+    let Dialog::Themes(state) = &app.dialog else { panic!() };
+    assert!(state.backdrop_open, "a theme with a backdrop is shown in the editor behind the box");
+    crate::backdrop::set_in_memory("mine-backdrop.png", None);
+}
+
+#[test]
+fn the_example_themes_are_built_in_readable_and_their_pictures_read() {
+    use crate::picture_theme::contrast;
+    assert_eq!(crate::picture_examples::EXAMPLES.len(), 5);
+    let names: Vec<&str> = crate::picture_examples::EXAMPLES.iter().map(|e| e.name).collect();
+    assert_eq!(names, ["Aurora", "Blue Marble", "Earthrise", "The Great Wave", "Wheat Field"]);
+    for example in crate::picture_examples::EXAMPLES {
+        let made = example.made();
+        assert!(contrast(made.text, made.back) >= 7.0, "{}", example.name);
+        for word in made.words.all() {
+            assert!(contrast(word, made.back) >= 4.5, "{}", example.name);
+        }
+        let image = crate::backdrop::load(&example.backdrop().file, None).unwrap();
+        assert!(image.width >= 1000, "{} is {}x{}", example.name, image.width, image.height);
+        assert!(!example.credit.is_empty());
+        assert!(theme::built_in_documents().iter().any(|t| t.name == example.name && t.backdrop.is_some()));
+        assert!(theme::built_in_windows().iter().any(|t| t.name == example.name));
+        // At its own settings the text is readable on every part of the picture.
+        let small = crate::backdrop::limited(&image, 400);
+        let done = crate::backdrop::process(&small, 192, 128, &example.backdrop(), Color32::from_rgb(made.back[0], made.back[1], made.back[2]), Color32::from_rgb(made.text[0], made.text[1], made.text[2]));
+        assert!(done.used > 0.05, "{} shows its picture", example.name);
+    }
+}
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("limoniter-file-theme-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_theme_given_to_a_file_wins_over_the_rules_and_changes_the_open_document_at_once() {
+    let dir = scratch("wins");
+    let file = dir.join("notes.seq");
+    std::fs::write(&file, "HELLO\r").unwrap();
+    let (mut app, ctx) = app_with("");
+    app.themes.rules = vec![theme_host::Rule { when: theme_host::When::Ending, value: "seq".into(), theme: "Commodore 64".into() }];
+    assert!(app.open_path(&file));
+    assert_eq!(app.document_theme_of(app.active).name, "Commodore 64", "the ending rule");
+    app.set_theme_of_path(&file, Some("Nord".into()));
+    assert_eq!(app.document_theme_of(app.active).name, "Nord", "the file's own theme comes first, at once");
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(theme::editor_back(), app.themes.document_named("Nord").unwrap().editor_back);
+    app.set_theme_of_path(&file, None);
+    assert_eq!(app.document_theme_of(app.active).name, "Commodore 64", "Use the usual theme takes the file's rule away");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_files_theme_is_kept_with_the_project_by_its_place_and_goes_with_a_renamed_file() {
+    let dir = scratch("project");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/a.txt"), "a\n").unwrap();
+    let own = dir.join(format!("{}.{}", dir.file_name().unwrap().to_string_lossy(), project::EXTENSION));
+    crate::project::Project::of_folder(&own, &dir).save().unwrap();
+    let (mut app, _ctx) = app_with("");
+    app.open_folder(&dir);
+    app.set_theme_of_path(&dir.join("src/a.txt"), Some("Dracula".into()));
+    assert!(app.themes.loose.is_empty(), "in the project, not the user's settings");
+    let text = std::fs::read_to_string(&own).unwrap();
+    assert!(text.contains("src/a.txt") && text.contains("Dracula") && !text.contains(&*dir.to_string_lossy()), "by its place: {text}");
+    let loaded = crate::project::Project::load(&own).unwrap();
+    assert_eq!(loaded.colours.look("src/a.txt").theme.as_deref(), Some("Dracula"));
+    // Renamed through the Explorer, the theme goes with it.
+    app.colours_renamed(&dir.join("src/a.txt"), &dir.join("src/b.txt"));
+    assert_eq!(app.file_look(&dir.join("src/b.txt")).theme.as_deref(), Some("Dracula"));
+    assert_eq!(app.file_look(&dir.join("src/a.txt")).theme, None);
+    // A file outside any project is kept by its whole path in the settings.
+    let outside = scratch("outside");
+    app.set_theme_of_path(&outside.join("x.txt"), Some("Nord".into()));
+    assert!(app.themes.to_settings().contains("x.txt"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&outside);
+}
+
+#[test]
+fn the_explorer_menu_and_the_tab_menu_offer_the_themes_with_a_tick_and_the_rules_list_shows_files() {
+    let dir = scratch("menus");
+    let file = dir.join("a.txt");
+    std::fs::write(&file, "a\n").unwrap();
+    let (mut app, ctx) = app_with("");
+    assert!(app.open_path(&file));
+    app.set_theme_of_path(&file, Some("Nord".into()));
+    draw(&mut app, &ctx, Vec::new());
+    assert!(crate::file_colours::theme_names().iter().any(|n| n == "Nord"), "the Explorer's menu can list the themes");
+    let _ = ctx.run_ui(Default::default(), |ui| {
+        let _ = app.tab_menu(ui, app.active);
+    });
+    // The rules page lists the file with its name, and its Use the usual theme button takes it away.
+    app.open_theme_box(theme_host::ThemePage::Rules);
+    draw(&mut app, &ctx, Vec::new());
+    let loose = app.themes.loose.files.iter().filter(|(_, look)| look.theme.is_some()).count();
+    assert_eq!(loose, 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}

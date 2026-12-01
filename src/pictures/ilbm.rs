@@ -10,38 +10,15 @@
 //! - CRNG (Deluxe Paint), CCRT (Graphicraft) and DRNG (Deluxe Paint IV): colour cycling, ranges of the palette
 //!   rotated as the picture shows, which the preview can play.
 //! - ANNO, AUTH, NAME, "(c) " and the rest are only read to describe the picture.
+//!
+//! The reading itself, and the writing, are in `paint::ilbm`, which keeps the palette indexes and every chunk; this
+//! turns what it reads into the picture the viewer shows, with notes about the file.
 
 use super::Picture;
-
-const CAMG_HAM: u32 = 0x800;
-const CAMG_EHB: u32 = 0x80;
-const CAMG_HIRES: u32 = 0x8000;
-const CAMG_SUPERHIRES: u32 = 0x20;
-const CAMG_LACE: u32 = 0x4;
+use crate::paint::ilbm::{CAMG_HIRES, CAMG_LACE, CAMG_SUPERHIRES, Ilbm, Mode, Pixels, render};
 
 pub fn looks_like(bytes: &[u8]) -> bool {
     bytes.len() >= 12 && &bytes[..4] == b"FORM" && matches!(&bytes[8..12], b"ILBM" | b"PBM ")
-}
-
-struct Header {
-    width: usize,
-    height: usize,
-    planes: usize,
-    masking: u8,
-    compression: u8,
-    transparent: u16,
-    x_aspect: u8,
-    y_aspect: u8,
-}
-
-/// How a pixel's value becomes a colour.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mode {
-    Plain,
-    /// Extra half-brite: values from 32 are the first 32 colours at half brightness.
-    Ehb,
-    /// Hold and modify, with this many bits of data under the two control bits.
-    Ham(u32),
 }
 
 /// A part of the palette that cycles.
@@ -103,280 +80,40 @@ impl Cycling {
     }
 }
 
-/// Draws pixels' values in a palette, row by row.
-fn render(values: &[u8], palette: &[[u8; 3]], mode: Mode, width: usize, rgba: &mut [u8]) {
-    let look_up = |index: usize| -> [u8; 3] {
-        match mode {
-            Mode::Ehb if index >= 32 => palette.get(index - 32).map_or([0, 0, 0], |c| c.map(|v| v >> 1)),
-            _ => palette.get(index).copied().unwrap_or([0, 0, 0]),
-        }
-    };
-    for (row, out) in values.chunks_exact(width).zip(rgba.chunks_exact_mut(width * 4)) {
-        let mut put = |x: usize, [r, g, b]: [u8; 3]| out[x * 4..x * 4 + 4].copy_from_slice(&[r, g, b, 255]);
-        match mode {
-            Mode::Ham(bits) => {
-                // Hold and modify: the top two bits say whether a pixel is a palette colour or the last pixel's with
-                // one of its levels changed. Each row starts from the background colour.
-                let mut colour = look_up(0);
-                for (x, &value) in row.iter().enumerate() {
-                    let control = u32::from(value) >> bits;
-                    let data = value & ((1 << bits) - 1) as u8;
-                    // A changed level is the new bits at the top, keeping the old level's bits below them.
-                    let level = |old: u8| if bits == 4 { widen4(data) } else { (data << 2) | (old & 3) };
-                    match control {
-                        0 => colour = look_up(usize::from(data)),
-                        1 => colour[2] = level(colour[2]),
-                        2 => colour[0] = level(colour[0]),
-                        _ => colour[1] = level(colour[1]),
-                    }
-                    put(x, colour);
-                }
-            }
-            _ => {
-                for (x, &value) in row.iter().enumerate() {
-                    put(x, look_up(usize::from(value)));
-                }
-            }
-        }
-    }
-}
-
-fn be16(b: &[u8], at: usize) -> u16 {
-    u16::from_be_bytes([b[at], b[at + 1]])
-}
-
-fn be32(b: &[u8], at: usize) -> u32 {
-    u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
-}
-
-/// Unpacks ByteRun1 until `size` bytes are out: n from 0 to 127 copies the next n+1 bytes, -1 to -127 repeats the
-/// next byte 1-n times, and -128 does nothing. Some programs packed across rows, so the whole body is unpacked at once.
-fn unpack_byterun1(data: &[u8], size: usize) -> (Vec<u8>, bool) {
-    let mut out = Vec::with_capacity(size);
-    let mut at = 0;
-    while out.len() < size && at < data.len() {
-        let n = data[at] as i8;
-        at += 1;
-        match n {
-            0..=127 => {
-                let count = n as usize + 1;
-                let end = (at + count).min(data.len());
-                out.extend_from_slice(&data[at..end]);
-                at = end;
-            }
-            -127..=-1 => {
-                if let Some(&byte) = data.get(at) {
-                    out.extend(std::iter::repeat_n(byte, (1 - i16::from(n)) as usize));
-                }
-                at += 1;
-            }
-            -128 => {}
-        }
-    }
-    let short = out.len() < size;
-    out.resize(size, 0);
-    (out, short)
-}
-
-/// A 4-bit Amiga colour level, made 8-bit the way the screen shows it.
-fn widen4(level: u8) -> u8 {
-    (level << 4) | level
-}
-
 pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
     if !looks_like(bytes) {
         return Err(crate::i18n::tr("This isn't an IFF ILBM picture.").into());
     }
-    let chunky = &bytes[8..12] == b"PBM ";
-    let end = (8 + be32(bytes, 4) as usize).min(bytes.len());
-    let mut header = None;
-    let mut palette: Vec<[u8; 3]> = Vec::new();
-    let mut camg = None;
-    let mut body = None;
-    let mut texts = Vec::new();
-    // Deluxe Paint's CRNG and Graphicraft's CCRT; DRNG only when neither is there, as DPaint IV writes both.
-    let (mut ranges, mut drng, mut range_chunks) = (Vec::new(), Vec::new(), 0);
-    let mut unread = Vec::new();
-    let mut at = 12;
-    while at + 8 <= end {
-        let id = &bytes[at..at + 4];
-        let len = be32(bytes, at + 4) as usize;
-        let data = &bytes[at + 8..(at + 8 + len).min(end)];
-        match id {
-            b"BMHD" if data.len() >= 20 => {
-                header = Some(Header {
-                    width: be16(data, 0) as usize,
-                    height: be16(data, 2) as usize,
-                    planes: data[8] as usize,
-                    masking: data[9],
-                    compression: data[10],
-                    transparent: be16(data, 12),
-                    x_aspect: data[14],
-                    y_aspect: data[15],
-                })
-            }
-            b"CMAP" => palette = data.as_chunks::<3>().0.to_vec(),
-            b"CAMG" if data.len() >= 4 => camg = Some(be32(data, 0)),
-            b"BODY" => body = Some(data),
-            b"ANNO" | b"AUTH" | b"NAME" | b"(c) " | b"FVER" => {
-                let label = match id {
-                    b"ANNO" => "Note",
-                    b"AUTH" => "Author",
-                    b"NAME" => "Name",
-                    b"(c) " => "Copyright",
-                    _ => "Version",
-                };
-                let text: String = data.iter().take_while(|&&b| b != 0).map(|&b| char::from(b)).collect();
-                if !text.trim().is_empty() {
-                    texts.push((label, text.trim().to_string()));
-                }
-            }
-            // Speed 16384 is 60 steps a second; bit 0 of the flags is on, bit 1 backwards.
-            b"CRNG" | b"DRNG" if data.len() >= 8 => {
-                range_chunks += 1;
-                let (rate, flags) = (be16(data, 2) as i16, be16(data, 4));
-                let (low, high) = if id == b"CRNG" { (data[6], data[7]) } else { (data[0], data[1]) };
-                if flags & 1 != 0 && rate > 0 && high > low {
-                    let range = Range { low: low.into(), high: high.into(), steps_per_second: f32::from(rate) * 60.0 / 16384.0, reverse: flags & 2 != 0 };
-                    if id == b"CRNG" { ranges.push(range) } else { drng.push(range) }
-                }
-            }
-            // Graphicraft: a direction (0 off, 1 forward, -1 back), the range, and the time each step takes.
-            b"CCRT" if data.len() >= 12 => {
-                range_chunks += 1;
-                let direction = be16(data, 0) as i16;
-                let delay = f64::from(be32(data, 4)) + f64::from(be32(data, 8)) / 1_000_000.0;
-                if direction != 0 && delay > 0.0 && data[3] > data[2] {
-                    ranges.push(Range { low: data[2].into(), high: data[3].into(), steps_per_second: (1.0 / delay) as f32, reverse: direction < 0 });
-                }
-            }
-            b"PCHG" | b"SHAM" | b"CTBL" | b"BEAM" => unread.push(String::from_utf8_lossy(id).trim().to_string()),
-            _ => {}
-        }
-        at += 8 + len + (len & 1);
-    }
-    let header = header.ok_or(crate::i18n::tr("This IFF picture has no BMHD chunk, so its size isn't known."))?;
-    let body = body.ok_or(crate::i18n::tr("This IFF picture has no pixels (no BODY chunk); it may hold a palette or settings alone."))?;
-    if header.width == 0 || header.height == 0 {
-        return Err(crate::i18n::tr("This picture is 0 pixels across or down.").into());
-    }
-    if header.width * header.height > 64 * 1024 * 1024 {
-        return Err(crate::i18n::tf!("This picture says it's {}\u{D7}{}, larger than any real one.", header.width, header.height));
-    }
-    let camg = camg.unwrap_or(0);
-    let planes = header.planes;
-    let ham = camg & CAMG_HAM != 0 && !chunky && matches!(planes, 5..=8);
-    let ehb = camg & CAMG_EHB != 0 && !chunky && planes == 6 && !ham;
-    if !chunky && !matches!(planes, 1..=8 | 24 | 32) {
-        return Err(crate::i18n::tf!("This picture has {planes} bit planes, which isn't a kind Limoniter can show."));
-    }
-    if chunky && planes != 8 {
-        return Err(crate::i18n::tf!("This PBM picture has {planes} bits a pixel; PBM pictures have 8."));
-    }
-
-    // Each row of each plane is a whole number of 16-bit words; a PBM's rows are a whole number of bytes, made even.
-    let row_bytes = if chunky { header.width + (header.width & 1) } else { header.width.div_ceil(16) * 2 };
-    let rows_per_line = if chunky { 1 } else { planes + usize::from(header.masking == 1) };
-    let size = row_bytes * rows_per_line * header.height;
-    let (pixels, short) = match header.compression {
-        0 => {
-            let mut raw = body.to_vec();
-            let short = raw.len() < size;
-            raw.resize(size, 0);
-            (raw, short)
-        }
-        1 => unpack_byterun1(body, size),
-        2 => return Err(crate::i18n::tr("This picture is packed with the Atari ST's vertical RLE (VDAT), which Limoniter doesn't unpack yet.").into()),
-        other => return Err(crate::i18n::tf!("This picture is packed in a way (compression {other}) Limoniter doesn't know.")),
-    };
-
-    // Old programs saved the palette's 4-bit levels in the high nibble alone; they're shown as the Amiga showed them.
-    let four_bit = !palette.is_empty() && palette.iter().flatten().all(|v| v & 0x0F == 0);
-    if four_bit {
-        for colour in &mut palette {
-            for level in colour.iter_mut() {
-                *level = widen4(*level >> 4);
-            }
-        }
-    }
+    let ilbm = Ilbm::read(bytes)?;
+    let header = &ilbm.header;
+    let (width, height) = (ilbm.width(), ilbm.height());
+    let pixels = ilbm.pixels.as_ref().ok_or(crate::i18n::tr("This IFF picture has no pixels (no BODY chunk); it may hold a palette or settings alone."))?;
+    let camg = ilbm.camg.unwrap_or(0);
+    let planes = usize::from(header.planes);
+    let (ham, ehb, chunky) = (ilbm.is_ham(), ilbm.is_ehb(), ilbm.chunky);
     let colours = 1usize << planes.min(8);
-    // With no palette, shades of grey.
-    if palette.is_empty() {
-        palette = (0..colours).map(|i| [(i * 255 / (colours - 1).max(1)) as u8; 3]).collect();
-    }
-    // The second 32 of an extra half-brite picture are the first 32 at half brightness, as the screen makes them.
-    if ehb {
-        palette.resize(32, [0, 0, 0]);
-    }
-    let mode = if ham {
-        Mode::Ham(planes as u32 - 2)
-    } else if ehb {
-        Mode::Ehb
-    } else {
-        Mode::Plain
-    };
-
-    let mut picture = Picture::new(header.width, header.height);
-    let mut values = if planes < 24 { vec![0u8; header.width * header.height] } else { Vec::new() };
-    let mut indices = vec![0u32; header.width];
-    for y in 0..header.height {
-        let line = &pixels[y * row_bytes * rows_per_line..(y + 1) * row_bytes * rows_per_line];
-        if chunky {
-            for (x, index) in indices.iter_mut().enumerate() {
-                *index = u32::from(line[x]);
-            }
-        } else {
-            indices.fill(0);
-            for plane in 0..planes {
-                let row = &line[plane * row_bytes..(plane + 1) * row_bytes];
-                for (x, index) in indices.iter_mut().enumerate() {
-                    if row[x >> 3] & (0x80 >> (x & 7)) != 0 {
-                        *index |= 1 << plane;
-                    }
-                }
+    let palette = ilbm.palette();
+    let mode = ilbm.mode();
+    let mut picture = Picture::new(width, height);
+    let (cycle_ranges, range_chunks) = ilbm.cycling_ranges();
+    match pixels {
+        Pixels::Deep(colours) => {
+            for (i, &c) in colours.iter().enumerate() {
+                picture.set(i % width, i / width, c);
             }
         }
-        if planes >= 24 {
-            // Deep ILBMs: eight planes each of red, green and blue, low bits first.
-            for (x, &value) in indices.iter().enumerate() {
-                picture.set(x, y, [value as u8, (value >> 8) as u8, (value >> 16) as u8]);
+        Pixels::Indexed(values) => {
+            render(values, &palette, mode, width, &mut picture.rgba);
+            let ranges: Vec<Range> = cycle_ranges.iter().map(|&(low, high, steps_per_second, reverse)| Range { low, high, steps_per_second, reverse }).collect();
+            if !ranges.is_empty() {
+                picture.cycling = Some(Box::new(Cycling { width, values: values.clone(), palette: palette.clone(), mode, ranges }));
             }
-            continue;
-        }
-        for (x, &value) in indices.iter().enumerate() {
-            values[y * header.width + x] = value as u8;
         }
     }
-    if planes < 24 {
-        render(&values, &palette, mode, header.width, &mut picture.rgba);
-    }
-    if ranges.is_empty() {
-        ranges = drng;
-    }
-    let running = ranges.len();
-    if running > 0 && planes < 24 {
-        picture.cycling = Some(Box::new(Cycling { width: header.width, values, palette, mode, ranges }));
-    }
+    let running = cycle_ranges.len();
+    picture.aspect = ilbm.aspect();
 
-    // The pixel's shape: from BMHD if it says, otherwise from the display mode.
-    picture.aspect = if header.x_aspect > 0 && header.y_aspect > 0 {
-        f32::from(header.x_aspect) / f32::from(header.y_aspect)
-    } else {
-        let across: f32 = if camg & CAMG_SUPERHIRES != 0 {
-            0.25
-        } else if camg & CAMG_HIRES != 0 {
-            0.5
-        } else {
-            1.0
-        };
-        if camg & CAMG_LACE != 0 { across * 2.0 } else { across }
-    };
-    // Real displays' aspect ratios are near 1:1, 1:2 or 2:1, a quarter at the most; anything else is a broken header.
-    if !(0.2..=5.0).contains(&picture.aspect) {
-        picture.aspect = 1.0;
-    }
-
-    picture.note("Size", format!("{}\u{D7}{}", header.width, header.height));
+    picture.note("Size", format!("{width}\u{D7}{height}"));
     let kind = if chunky {
         crate::i18n::tr("PBM, 256 colours, a byte a pixel").to_string()
     } else if planes >= 24 {
@@ -389,19 +126,19 @@ pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
         if planes == 1 { crate::i18n::tf!("{colours} colours, 1 bit plane") } else { crate::i18n::tf!("{colours} colours, {planes} bit planes") }
     };
     picture.note("Colours", kind);
-    let mut mode = Vec::new();
+    let mut shown = Vec::new();
     if camg & CAMG_SUPERHIRES != 0 {
-        mode.push("super-hires");
+        shown.push("super-hires");
     } else if camg & CAMG_HIRES != 0 {
-        mode.push("hires");
+        shown.push("hires");
     } else if camg != 0 {
-        mode.push("lores");
+        shown.push("lores");
     }
     if camg & CAMG_LACE != 0 {
-        mode.push("interlaced");
+        shown.push("interlaced");
     }
-    if !mode.is_empty() {
-        picture.note("Screen mode", mode.join(", "));
+    if !shown.is_empty() {
+        picture.note("Screen mode", shown.join(", "));
     }
     picture.note(
         "Packing",
@@ -416,19 +153,35 @@ pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
         3 => picture.note("Mask", "Lasso"),
         _ => {}
     }
-    if four_bit {
+    if ilbm.shifted {
         picture.note("Palette", "4 bits a level (OCS), widened");
     }
     if range_chunks > 0 {
         picture.note("Colour cycling", if running > 0 { crate::i18n::tf!("{running} of {range_chunks} range(s) on; play it to see them cycle") } else { crate::i18n::tf!("{range_chunks} range(s), all off") });
     }
+    let unread: Vec<String> = ilbm.items.iter().filter_map(|i| match i {
+        crate::paint::ilbm::Item::Raw(c) if matches!(&c.id, b"PCHG" | b"SHAM" | b"CTBL" | b"BEAM") => Some(String::from_utf8_lossy(&c.id).trim().to_string()),
+        _ => None,
+    }).collect();
     if !unread.is_empty() {
         picture.note("Not shown", crate::i18n::tf!("{} (palette changes down the screen), so colours may be off", unread.join(", ")));
     }
-    for (label, text) in texts {
-        picture.note(label, text);
+    for item in &ilbm.items {
+        let crate::paint::ilbm::Item::Raw(c) = item else { continue };
+        let label = match &c.id {
+            b"ANNO" => "Note",
+            b"AUTH" => "Author",
+            b"NAME" => "Name",
+            b"(c) " => "Copyright",
+            b"FVER" => "Version",
+            _ => continue,
+        };
+        let text: String = c.data.iter().take_while(|&&b| b != 0).map(|&b| char::from(b)).collect();
+        if !text.trim().is_empty() {
+            picture.note(label, text.trim().to_string());
+        }
     }
-    if short {
+    if ilbm.short {
         picture.note("Damaged", "The pixel data ends early; the rest is shown black");
     }
     Ok(picture)
@@ -437,6 +190,7 @@ pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paint::ilbm::{CAMG_EHB, CAMG_HAM};
 
     fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {
         let mut out = id.to_vec();

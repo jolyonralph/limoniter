@@ -345,10 +345,10 @@ impl Limoniter {
                 && let Some(why) = server.ended()
             {
                 server.dead = true;
-                ended.push((index, server.name.clone(), why));
+                ended.push((index, server.name.clone(), why, server.last_words()));
             }
         }
-        for (index, name, why) in ended {
+        for (index, name, why, words) in ended {
             self.lsp.pending.retain(|(s, ..)| *s != index);
             if name == "vscode-eslint-language-server" {
                 self.lsp.eslint_opened.retain(|_, (s, ..)| *s != index);
@@ -363,6 +363,12 @@ impl Limoniter {
             self.lsp.failed.extend(languages);
             self.lsp.considered = None;
             self.script_print(if why.is_empty() { crate::i18n::tf!("The language server {name} has stopped.") } else { crate::i18n::tf!("The language server {name} has stopped: {why}") }, true);
+            // All it said on its way out (a crash's stack), for Show the output.
+            if words.iter().filter(|l| !l.trim().is_empty()).count() > 1 {
+                for line in words {
+                    self.script_print(format!("    {line}"), false);
+                }
+            }
         }
         // Files closed here are closed with their server.
         let gone: Vec<u64> = self.lsp.opened.keys().chain(self.lsp.eslint_opened.keys()).copied().filter(|id| !self.docs.iter().any(|d| d.id == *id)).collect();

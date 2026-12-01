@@ -29,6 +29,7 @@ use crate::side_tabs;
 use crate::tabs;
 use crate::text_buffer::{self, CaseChange, Justify, ReplaceCursor, SearchCursor, SearchOptions, SearchStep, TextBuffer};
 use crate::theme;
+use crate::theme_fade;
 use crate::scripting;
 use crate::text_objects;
 use crate::tools;
@@ -233,6 +234,10 @@ enum Command {
     Duplicate,
     Join,
     SortAscending,
+    /// Edit, Lines, Sort lines: the box with keys, how to compare, and which lines.
+    SortLines,
+    /// Edit, Lines: remove duplicates or blank lines, reverse or shuffle.
+    TidyLines(crate::line_tools::Tidy),
     SortDescending,
     WordCount,
     TrimLeading,
@@ -380,6 +385,8 @@ enum Command {
     StTools,
     C64Tools,
     Clambers,
+    /// Limonite Paint: the New picture box, and what its menus do.
+    Paint(paint_host::PaintAct),
     CheckOpticos,
     CleanRecent,
     ClearRecent,
@@ -456,6 +463,10 @@ enum Command {
     GitUseTools,
     GitStopTools,
     Themes,
+    /// Themes, New from a picture: a window theme and a document theme from a picture's colours.
+    ThemeFromPicture,
+    /// Theme music: pause or resume it, go to the next track, turn it off.
+    ThemeMusic(theme_music_host::Act),
     Website,
     ToggleTable,
     /// View, Open in the data viewer: the delimited text in front, as a table to sort, filter and sum up.
@@ -500,6 +511,8 @@ enum Command {
     SaveBbcProgram,
     SplitFile,
     RenameFile,
+    EncryptFile,
+    DecryptFile,
     ShowInExplorer,
     OpenWithDefault,
     Snippets,
@@ -539,7 +552,8 @@ impl Command {
     /// Whether it still means something with no file open.
     fn works_without_file(self) -> bool {
         // The PHP tools that work on a whole project.
-        matches!(self, Command::Php(action) if action.works_without_file())
+        matches!(self, Command::Paint(act) if act.works_without_file())
+            || matches!(self, Command::Php(action) if action.works_without_file())
             || matches!(self, Command::Database(act) if act.works_without_file())
             || matches!(self, Command::PyR(action) if action.works_without_file())
             || matches!(
@@ -696,6 +710,8 @@ impl Command {
                 | Command::RemoteProjectSync
                 | Command::ManageDevices
                 | Command::Themes
+                | Command::ThemeFromPicture
+                | Command::ThemeMusic(_)
                 | Command::Website
                 | Command::AddOn(_)
                 | Command::ShowScripts
@@ -754,6 +770,8 @@ impl Command {
                 | Command::Duplicate
                 | Command::Join
                 | Command::SortAscending
+                | Command::SortLines
+                | Command::TidyLines(_)
                 | Command::SortDescending
                 | Command::TrimLeading
                 | Command::TrimTrailing
@@ -1008,6 +1026,9 @@ struct Document {
     autosave_skipped: Option<&'static str>,
     /// The file a backup was kept of this session, so it's only kept the first time.
     backed_up: Option<PathBuf>,
+    /// The password this file is saved under, if it's encrypted. Kept only here, in memory, while the tab is open:
+    /// never written to the settings or the disk, and nothing that would hold its plain text on disk is kept either.
+    password: Option<String>,
     /// This session's own save replaced the file the view reads from.
     saved_over_source: bool,
     /// The encoding was chosen, so a background scan's own finding doesn't replace it.
@@ -1033,6 +1054,8 @@ struct Document {
     merge: Option<Box<merge_host::MergeTab>>,
     /// A comparison of files or folders, showing in the text's place.
     compare: Option<Box<compare_host::CompareTab>>,
+    /// A Limonite Paint picture, being painted in the text's place.
+    paint: Option<Box<paint_screen::PaintTab>>,
 }
 
 /// Anything that changes what a recovery copy would hold.
@@ -1125,6 +1148,7 @@ impl Document {
             unsaved_since: None,
             autosave_skipped: None,
             backed_up: None,
+            password: None,
             saved_over_source: false,
             format_chosen: false,
             recovery_key: None,
@@ -1140,6 +1164,7 @@ impl Document {
             game: None,
             merge: None,
             compare: None,
+            paint: None,
         }
     }
 
@@ -1325,6 +1350,20 @@ impl Document {
 
     /// Opens a file, with an encoding chosen for it if there is one, and otherwise working it out.
     fn open(path: &Path, chosen: Option<TextFormat>) -> Result<Self, String> {
+        Self::open_with(path, chosen, None)
+    }
+
+    /// Opens a file, giving the password if it may be one of Limoniter's encrypted files. One of those with no
+    /// password given can't be opened here; Open asks for the password first.
+    fn open_with(path: &Path, chosen: Option<TextFormat>, password: Option<&str>) -> Result<Self, String> {
+        if crate::file_password::file_is_encrypted(path) {
+            let Some(password) = password else {
+                return Err(crate::i18n::tr("This file is protected by a password. Open it from File, Open to be asked for it.").to_string());
+            };
+            let sealed = std::fs::read(path).map_err(|e| e.to_string())?;
+            let plain = crate::file_password::decrypt(&sealed, password).map_err(|failure| failure.said())?;
+            return Ok(Self::from_decrypted(path, plain, chosen, password));
+        }
         let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
         let mut doc = Self::new(String::new());
         doc.path = Some(path.to_path_buf());
@@ -1363,6 +1402,16 @@ impl Document {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         doc.load_bytes(bytes, path, chosen, None);
         Ok(doc)
+    }
+
+    /// A file that was encrypted and has been opened with its password, which it keeps to save under.
+    fn from_decrypted(path: &Path, plain: Vec<u8>, chosen: Option<TextFormat>, password: &str) -> Self {
+        let mut doc = Self::new(String::new());
+        doc.path = Some(path.to_path_buf());
+        doc.disk_stamp = file_stamp(path);
+        doc.load_bytes(plain, path, chosen, None);
+        doc.password = Some(password.to_string());
+        doc
     }
 
     /// A file taken out of a disk image or archive: read only, named for where it came from, and read as a file
@@ -1418,6 +1467,9 @@ impl Document {
     }
 
     fn is_modified(&self) -> bool {
+        if let Some(paint) = &self.paint {
+            return paint.editor.modified();
+        }
         if let Some(compare) = &self.compare {
             return compare.unsaved();
         }
@@ -1492,7 +1544,7 @@ impl Document {
     }
 
     fn is_blank(&self) -> bool {
-        self.placeholder || self.path.is_none() && self.compare.is_none() && self.data.is_none() && !self.is_modified() && !self.hex_mode && self.text.line_count() == 1 && self.text.line(0).is_empty()
+        self.placeholder || self.path.is_none() && self.compare.is_none() && self.paint.is_none() && self.data.is_none() && !self.is_modified() && !self.hex_mode && self.text.line_count() == 1 && self.text.line(0).is_empty()
     }
 }
 
@@ -1530,6 +1582,8 @@ struct FindState {
     match_case: bool,
     whole_word: bool,
     regex: bool,
+    /// How the regular expression is written; kept in the settings.
+    syntax: crate::regex_syntax::Syntax,
     hex_bytes: bool,
     /// Matches in comments and strings don't count.
     code_only: bool,
@@ -1607,7 +1661,7 @@ fn about_page(ui: &mut Ui, notices: Option<&Path>) -> (bool, bool, bool) {
         (crate::charset::all().len().to_string(), "character sets"),
         (if languages > 0 { languages.to_string() } else { "\u{2026}".into() }, "languages coloured"),
         (crate::media::IMAGE_ENDINGS.len().to_string(), "disk & archive formats"),
-        (crate::pictures::Format::ALL.iter().filter(|f| !matches!(f, crate::pictures::Format::Png | crate::pictures::Format::Jpeg)).count().to_string(), "legacy picture formats"),
+        (crate::pictures::Format::ALL.iter().filter(|f| !matches!(f, crate::pictures::Format::Png | crate::pictures::Format::Jpeg | crate::pictures::Format::Webp)).count().to_string(), "legacy picture formats"),
     ];
     ui.columns(tiles.len(), |columns| {
         for (column, (number, what)) in columns.iter_mut().zip(&tiles) {
@@ -1668,6 +1722,7 @@ enum Dialog {
     Extensions(Box<vsix_host::ExtensionsBox>),
     Remote(Box<remote_host::RemoteBox>),
     Themes(Box<theme_host::ThemeBox>),
+    PictureTheme(Box<picture_theme_host::PictureBox>),
     Send(Box<deploy_host::SendBox>),
     Devices(Box<deploy_host::DevicesBox>),
     Run(Box<run_host::RunBox>),
@@ -1683,8 +1738,16 @@ enum Dialog {
     ParagraphSetup { width: String, left: String, first: String, align: Align, error: String },
     /// A folder project's settings hold what's hidden in its Explorer, to take things back.
     ProjectSettings(Box<project_settings_host::Draft>),
+    /// Closing a project: whether its tabs go too and come back.
+    CloseProject(Box<project_close_host::Ask>),
+    /// A terminal's name, start command and environment.
+    TerminalSettings(Box<terminal_kept_host::SettingsBox>),
+    /// Closing a terminal the project keeps: whether it's still to be kept (by the terminal's number).
+    StopKeeping(u32),
     /// View, Colour tag, Edit tags.
     TagEditor(Box<own_tags_host::Draft>),
+    /// Edit, Lines, Sort lines.
+    SortLines(Box<sort_host::Draft>),
     RestorePick { backups: Vec<project::Backup>, chosen: usize },
     Fill { value: String, skip_last: bool },
     /// Before saving a BASIC listing as a program: which Commodore machine, or which line a Spectrum program runs from.
@@ -1757,6 +1820,8 @@ enum Dialog {
     Tasks(Vec<crate::tasks::Task>),
     Spelling { found: crate::spelling::Found, chosen: usize },
     AssistReview(assistant::Review),
+    /// File, This file, Encrypt with a password, Remove the password, and the password asked for on opening one.
+    Password(Box<file_password_host::PasswordBox>),
 }
 
 pub struct Limoniter {
@@ -1797,6 +1862,23 @@ pub struct Limoniter {
     amiga_hw: Option<Box<amiga_hw_host::HwWindow>>,
     /// The colour picker's window, when it's open.
     colour_picker: Option<Box<colour_picker_host::PickerWindow>>,
+    /// Paint's switches, the pictures chosen last in its New picture box, whether it has told about PNG, and the box.
+    paint_prefs: paint_host::PaintPrefs,
+    paint_recent: Vec<String>,
+    paint_png_told: bool,
+    paint_new: Option<Box<paint_new_host::NewBox>>,
+    /// The titles of the menus the bar drew last, so a test can see which bar it was.
+    bar_drawn: Vec<&'static str>,
+    /// Paint's file boxes: the JPEG and WebP options, and the raw image data export.
+    paint_box: Option<Box<paint_files_host::FileBox>>,
+    /// A picture being loaded into the Paint picture in front: the question, then the convert box.
+    paint_import: Option<Box<paint_import_host::ImportBox>>,
+    /// Set while a picture the question was about is opened as a new picture, so that it isn't asked again.
+    paint_import_skip: bool,
+    /// Picture, Reduce colours, while its box is open.
+    paint_reduce: Option<Box<paint_reduce_host::ReduceBox>>,
+    /// Picture, Increase colours, while its box is open.
+    paint_increase: Option<Box<paint_reduce_host::IncreaseBox>>,
     /// The Amiga bitplane converter, while it's open.
     bitplanes: Option<Box<crate::bitplane_tool::Converter>>,
     /// The Atari ST picture converter, while it's open.
@@ -1837,6 +1919,8 @@ pub struct Limoniter {
     terminals_made: u32,
     /// The Terminal panel put away, its shells still running.
     terminal_hidden: bool,
+    /// A terminal is being restarted, so it isn't taken for a new one to keep with the project.
+    restarting_terminal: bool,
     /// A task running, and the last test task's results.
     task_run: Option<tasks_host::TaskRun>,
     test_panel: Option<tasks_host::TestPanel>,
@@ -1918,6 +2002,10 @@ pub struct Limoniter {
     /// The extensions' generation and the grammars last followed, so a change to either is taken in.
     extensions_seen: (u64, Option<&'static highlight::Engine>),
     title_bar_theme: Option<std::rc::Rc<theme::WindowTheme>>,
+    /// The window theme on show, and the fade to the one the document in front goes with.
+    window_fade: theme_fade::Fader,
+    /// For pictures: the time the window fade is held at, in seconds.
+    fade_clock: Option<f64>,
     /// A print job on its way to the printer, and what's to say about the last one.
     print_job: Option<print::Outcome>,
     print_status: String,
@@ -1979,6 +2067,10 @@ pub struct Limoniter {
     remote_project: Option<remote_project_host::RemoteProject>,
     /// The themes there are, which are used, and the rules that pick a document's.
     themes: theme_host::Themes,
+    /// Theme music: the speakers, the places and what the status bar shows.
+    theme_music: theme_music_host::Runtime,
+    /// A document theme shown in the editor while a box makes or changes it, before it's kept.
+    theme_preview: Option<std::rc::Rc<theme::DocumentTheme>>,
     /// Devices files are sent to, and sends under way.
     sends: deploy_host::Sends,
     running: run_host::Running,
@@ -2251,6 +2343,8 @@ impl Limoniter {
             control_editor: None,
             palette_editor: Default::default(),
             themes: theme_host::Themes::from_settings(&settings, Prefs::from_settings(&settings).light),
+            theme_music: theme_music_host::Runtime::default(),
+            theme_preview: None,
             send_pending: None,
             script_output: Vec::new(),
             node: Default::default(),
@@ -2389,6 +2483,16 @@ impl Limoniter {
             screen_designer: None,
             amiga_hw: None,
             colour_picker: None,
+            paint_prefs: paint_host::PaintPrefs::from_settings(&settings),
+            paint_recent: list_setting(&settings, "paint_recent"),
+            paint_png_told: false,
+            paint_new: None,
+            bar_drawn: Vec::new(),
+            paint_box: None,
+            paint_import: None,
+            paint_import_skip: false,
+            paint_reduce: None,
+            paint_increase: None,
             bitplanes: None,
             st_pictures: None,
             c64_pictures: None,
@@ -2414,6 +2518,7 @@ impl Limoniter {
             terminals_behind: Vec::new(),
             terminal_number: 0,
             terminals_made: 0,
+            restarting_terminal: false,
             terminal_hidden: false,
             task_run: None,
             test_panel: None,
@@ -2423,7 +2528,7 @@ impl Limoniter {
             outdated_ui: Default::default(),
             http_ui: http_host::State::from_settings(&settings),
             clip: ClipState::default(),
-            find: FindState { recursive: true, file_types: "*.*".into(), history: list_setting(&settings, "find_history"), favourites: list_setting(&settings, "find_favourite"), favorite_files: list_setting(&settings, "favorite_file").into_iter().map(PathBuf::from).collect(), keep_backups: true, ..FindState::default() },
+            find: FindState { recursive: true, file_types: "*.*".into(), history: list_setting(&settings, "find_history"), favourites: list_setting(&settings, "find_favourite"), favorite_files: list_setting(&settings, "favorite_file").into_iter().map(PathBuf::from).collect(), keep_backups: true, syntax: crate::regex_syntax::Syntax::from_id(&list_setting(&settings, "find_syntax").pop().unwrap_or_default()), ..FindState::default() },
             job: None,
             pending: None,
             pending_share: 0.0,
@@ -2466,6 +2571,8 @@ impl Limoniter {
             applied_window: None,
             extensions_seen: (crate::vsix::generation(), None),
             title_bar_theme: None,
+            window_fade: theme_fade::Fader::default(),
+            fade_clock: None,
             print_job: None,
             print_status: String::new(),
             results_title: "Find in Files",
@@ -2537,7 +2644,8 @@ impl Limoniter {
     /// Says whether it was kept: a copy has to be safely on the disk first.
     fn keep_for_next_start(&mut self, index: usize) -> bool {
         let doc = &self.docs[index];
-        if !self.prefs.hot_exit || doc.scanning.is_some() || doc.compare.is_some() || doc.saving.is_some() {
+        // An encrypted file's plain text is never kept in a recovery copy, so it's asked about instead.
+        if !self.prefs.hot_exit || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.saving.is_some() || doc.password.is_some() {
             return false;
         }
         let kept = self.recovery.as_mut().is_some_and(|session| session.write_now(&doc.snapshot()).is_ok());
@@ -2806,6 +2914,20 @@ impl Limoniter {
             self.note_recent_file(&full);
             return true;
         }
+        // One of Limoniter's own encrypted files asks for its password first.
+        if full.is_file() && crate::file_password::file_is_encrypted(&full) {
+            self.dialog = Dialog::Password(Box::new(file_password_host::PasswordBox::new(file_password_host::Mode::Open(full))));
+            self.pending_focus = false;
+            return true;
+        }
+        // OpenRaster pictures open in Limonite Paint.
+        if full.extension().is_some_and(|e| e.eq_ignore_ascii_case("ora")) && full.is_file() {
+            return self.open_paint_file(&full);
+        }
+        // A picture opened while a Paint picture is in front is offered to it, to be converted into it.
+        if self.offer_picture_to_paint(&full) {
+            return true;
+        }
         // Spreadsheets and JSON-lines files open in the data viewer.
         if data_view_host::is_data_name(&full.to_string_lossy()) && self.encoding_prefs.get(&full).is_none() {
             return self.open_data_file(&full);
@@ -2821,33 +2943,41 @@ impl Limoniter {
             return true;
         }
         match Document::open(&full, self.encoding_prefs.get(&full)) {
-            Ok(mut doc) => {
-                self.note_recent_file(&full);
-                // A file Windows has marked read-only opens locked; the switch on the Edit tab unlocks it.
-                if std::fs::metadata(&full).is_ok_and(|meta| meta.permissions().readonly()) {
-                    doc.set_read_only(true);
-                }
-                doc.preview_view = self.opening_view(Some(&full), doc.picture.is_some() || matches!(Self::preview_kind(&doc), Some(preview::Kind::Module | preview::Kind::Sound | preview::Kind::Document)) || Self::amos_or_stos(&doc));
-                self.recall_history(&mut doc, &full);
-                self.recall_tags(&mut doc, &full);
-                // A blank, untouched only tab gives way to the file.
-                if self.docs.len() == 1 && self.docs[0].is_blank() {
-                    self.docs.clear();
-                }
-                let id = doc.id;
-                let text = !doc.hex_mode;
-                self.docs.push(doc);
-                self.active = self.docs.len() - 1;
-                self.pending_focus = true;
-                if text {
-                    self.queue_hooks(crate::addons::Event::Open, id);
-                }
+            Ok(doc) => {
+                self.add_opened(doc, &full);
                 true
             }
             Err(e) => {
                 warn(&crate::i18n::tf!("Couldn't open {}.\n\n{e}", full.display()));
                 false
             }
+        }
+    }
+
+    /// Puts a document just read from a file into a tab and brings it to the front.
+    fn add_opened(&mut self, mut doc: Document, full: &Path) {
+        self.note_recent_file(full);
+        // A file Windows has marked read-only opens locked; the switch on the Edit tab unlocks it.
+        if std::fs::metadata(full).is_ok_and(|meta| meta.permissions().readonly()) {
+            doc.set_read_only(true);
+        }
+        doc.preview_view = self.opening_view(Some(full), doc.picture.is_some() || matches!(Self::preview_kind(&doc), Some(preview::Kind::Module | preview::Kind::Sound | preview::Kind::Document)) || Self::amos_or_stos(&doc));
+        // An encrypted file keeps nothing about its text on the disk, so there is nothing to bring back.
+        if doc.password.is_none() {
+            self.recall_history(&mut doc, full);
+            self.recall_tags(&mut doc, full);
+        }
+        // A blank, untouched only tab gives way to the file.
+        if self.docs.len() == 1 && self.docs[0].is_blank() {
+            self.docs.clear();
+        }
+        let id = doc.id;
+        let text = !doc.hex_mode;
+        self.docs.push(doc);
+        self.active = self.docs.len() - 1;
+        self.pending_focus = true;
+        if text {
+            self.queue_hooks(crate::addons::Event::Open, id);
         }
     }
 
@@ -2998,6 +3128,9 @@ impl Limoniter {
     }
 
     fn save(&mut self, index: usize) -> bool {
+        if self.docs[index].paint.is_some() {
+            return self.paint_save(index);
+        }
         if self.docs[index].data.is_some() {
             return self.save_data_csv(index);
         }
@@ -3031,6 +3164,9 @@ impl Limoniter {
     }
 
     fn save_as(&mut self, index: usize) -> bool {
+        if self.docs[index].paint.is_some() {
+            return self.paint_save_as(index);
+        }
         if self.docs[index].data.is_some() {
             return self.save_data_csv(index);
         }
@@ -3072,6 +3208,17 @@ impl Limoniter {
         }
         let Some(bytes) = self.bytes_for(index) else {
             return false;
+        };
+        // An encrypted file is written encrypted, and only that ever reaches the disk.
+        let bytes = match self.docs[index].password.clone() {
+            Some(password) => match crate::file_password::encrypt(&bytes, &password) {
+                Ok(sealed) => sealed,
+                Err(e) => {
+                    warn(&crate::i18n::tf!("Couldn't save {}.\n\n{e}", path.display()));
+                    return false;
+                }
+            },
+            None => bytes,
         };
         self.keep_backup(index, path);
         if let Err(e) = codec::write_file(path, &bytes) {
@@ -3449,7 +3596,9 @@ impl Limoniter {
         if path.extension().is_none() {
             path.set_extension(project::EXTENSION);
         }
-        self.close_project();
+        if self.project.is_some() {
+            return self.close_project_then(project_close_host::After::New(path));
+        }
         self.note_recent_project(&path);
         self.project = Some(Project::new(&path));
         self.panels.project = true;
@@ -3466,15 +3615,16 @@ impl Limoniter {
     fn open_project(&mut self, path: &Path) {
         match Project::load(path) {
             Ok(opened) => {
-                self.close_project();
+                // Another project's tabs are asked about first; this comes back here once that's answered.
+                if self.project.is_some() {
+                    return self.close_project_then(project_close_host::After::Open(path.to_path_buf()));
+                }
                 self.note_recent_project(path);
-                let files: Vec<PathBuf> = opened.open_files.iter().filter(|file| file.exists()).cloned().collect();
                 self.project = Some(opened);
                 self.panels.project = true;
                 self.start_remote_project();
-                for file in files {
-                    self.open_path(&file);
-                }
+                self.reopen_project_tabs();
+                self.reopen_kept_terminals();
                 self.offer_to_hide_build_folders();
                 self.index_project();
             }
@@ -3485,15 +3635,10 @@ impl Limoniter {
         }
     }
 
-    /// Closes the project and remembers which files were open. They stay open.
+    /// Closes the project without asking, remembering its open tabs as Settings says (at quitting, and once the
+    /// question about its tabs has been answered).
     fn close_project(&mut self) {
-        let files: Vec<PathBuf> = self.docs.iter().filter_map(|doc| doc.path.clone()).collect();
-        if let Some(project) = &mut self.project {
-            project.open_files = files;
-            self.save_project();
-            self.project = None;
-        }
-        self.remote_project = None;
+        self.close_project_keeping(self.prefs.reopen_project_tabs);
     }
 
     fn add_to_project(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
@@ -3620,6 +3765,10 @@ impl Limoniter {
         busy |= self.git_tick(ctx);
         if self.lsp_tick() {
             ctx.request_repaint_after(Duration::from_millis(50));
+        }
+        // The words of the other open files, for finishing a word from them.
+        if let Some(active) = self.docs.get(self.active).map(|d| d.id) {
+            crate::word_complete::refresh(self.docs.iter().map(|d| (d.id, &d.text)), active);
         }
         self.assembly_tick();
         self.compile_tick(ctx);
@@ -4176,6 +4325,7 @@ impl Limoniter {
             match_case: self.find.match_case,
             whole_word: !hex && !by_bytes && self.find.whole_word,
             regex: !hex && !by_bytes && self.find.regex,
+            syntax: self.find.syntax,
             hex_bytes: hex && self.find.hex_bytes,
             backward,
             code_only: if hex || !self.find.code_only { None } else { crate::tools::comment_marks(&self.docs[self.active].language_name()) },
@@ -4390,6 +4540,7 @@ impl Limoniter {
             match_case: self.find.match_case,
             whole_word: self.find.whole_word,
             regex: self.find.regex,
+            syntax: self.find.syntax,
             ..SearchOptions::default()
         };
         if options.pattern.is_empty() {
@@ -4773,6 +4924,8 @@ impl Limoniter {
                 | Command::OpenRemote
                 | Command::ManageDevices
                 | Command::Themes
+                | Command::ThemeFromPicture
+                | Command::ThemeMusic(_)
                 | Command::Website
                 | Command::SendTo(_)
                 | Command::RunOnMachine
@@ -4860,6 +5013,8 @@ impl Limoniter {
             Command::CloseTab => self.close_tab(self.active),
             Command::CloseAll => self.close_all(None),
             Command::CloseOthers => self.close_all(Some(self.active)),
+            Command::Undo if self.paint_front() => self.paint_undo(false),
+            Command::Redo if self.paint_front() => self.paint_undo(true),
             Command::Undo => {
                 let doc = self.doc();
                 if hex { doc.hex.undo() } else { doc.text.undo() }
@@ -4943,6 +5098,7 @@ impl Limoniter {
             Command::NewImage => self.open_new_image_box(),
             Command::OpenUrl => self.open_web_box(),
             Command::Clambers => self.open_clambers(),
+            Command::Paint(act) => self.paint_act(act),
             Command::AmigaNdk => self.open_ndk_box(),
             Command::AmigaNewProject => self.open_amiga_project_box(),
             Command::AmigaImportProject => self.import_amiga_project(),
@@ -5109,6 +5265,8 @@ impl Limoniter {
             Command::QueryRows => self.open_query_rows(),
             Command::Notebook(_) | Command::Database(_) => {}
             Command::Themes => self.open_theme_box(theme_host::ThemePage::Documents),
+            Command::ThemeFromPicture => self.open_picture_theme(),
+            Command::ThemeMusic(act) => self.theme_music_run(act),
             Command::Website => {
                 if let Err(problem) = crate::platform::open_web_page("https://limoniter.com") {
                     warn(&problem);
@@ -5138,7 +5296,7 @@ impl Limoniter {
                     self.new_project(path);
                 }
             }
-            Command::ProjectClose => self.close_project(),
+            Command::ProjectClose => self.close_project_then(project_close_host::After::Nothing),
             Command::ProjectSettings => self.open_project_settings(),
             Command::ProjectAddActive => {
                 if let Some(path) = self.docs[self.active].path.clone() {
@@ -5333,6 +5491,8 @@ impl Limoniter {
             Command::SaveAmosProgram => self.save_tokenised(basic::Machine::Amos, None),
             Command::SaveStosProgram => self.save_tokenised(basic::Machine::Stos, None),
             Command::RenameFile => self.begin_rename(),
+            Command::EncryptFile => self.begin_encrypt(),
+            Command::DecryptFile => self.begin_remove_password(),
             Command::SaveLayout => self.dialog = Dialog::SaveLayout { name: String::new(), error: String::new() },
             Command::GatherWindows => {
                 // Every box, tool window and add-on panel goes back where it first opens, which is on the screen,
@@ -5446,6 +5606,13 @@ impl Limoniter {
             Command::Join => self.doc().text.join_lines(),
             Command::SortAscending => self.doc().text.sort_lines(false),
             Command::SortDescending => self.doc().text.sort_lines(true),
+            Command::SortLines => {
+                let selected = self.doc().text.has_selection();
+                self.dialog = Dialog::SortLines(Box::new(sort_host::Draft::new(selected)));
+            }
+            Command::TidyLines(how) => {
+                self.doc().text.tidy_lines(false, how);
+            }
             Command::WordCount if self.docs[self.active].text.is_disk_backed() && !self.docs[self.active].text.has_selection() => {
                 if self.big_job.is_some() {
                     self.message("Word Count", crate::i18n::tr("Please wait for the file being worked through to finish.").into());
@@ -5642,7 +5809,13 @@ impl Limoniter {
     }
 
     fn shortcuts(&mut self, ui: &Ui) {
+        // A picture being painted has its own keys, and only the global ones of the bar.
+        if self.paint_front() {
+            self.paint_shortcuts(ui);
+            return;
+        }
         let ctx = ui.ctx().clone();
+
         // While a box is open the document behind it takes no commands from the keyboard.
         let in_editor = !self.full_preview_shown && self.script.is_none() && matches!(self.dialog, Dialog::None) && self.pending.is_none() && !self.docs[self.active].is_busy() && ctx.memory(|m| m.focused().is_none_or(views::is_editor_id));
         // Keys given to tags of your own come first: a shorter key with fewer modifiers (Ctrl+J) also matches
@@ -5907,7 +6080,7 @@ impl Limoniter {
             self.new_file_preset.id,
             self.font_file.iter().map(|path| format!("font_file={}\n", path.display())).collect::<String>(),
             self.panels.recent.iter().map(|path| format!("recent_file={}\n", path.display())).collect::<String>() + self.recent_in.to_settings(&self.panels.recent).as_str(),
-            self.find.history.iter().map(|text| format!("find_history={text}\n")).collect::<String>(),
+            self.find.history.iter().map(|text| format!("find_history={text}\n")).collect::<String>() + format!("find_syntax={}\n", self.find.syntax.id()).as_str(),
             self.find.favourites.iter().map(|text| format!("find_favourite={text}\n")).collect::<String>(),
             self.find.favorite_files.iter().map(|path| format!("favorite_file={}\n", path.display())).collect::<String>(),
             self.recent_projects.iter().map(|path| format!("recent_project={}\n", path.display())).collect::<String>() + self.project.as_ref().map(|project| format!("last_project={}\n", project.path.display())).unwrap_or_default().as_str(),
@@ -5915,7 +6088,7 @@ impl Limoniter {
             self.current_macro.as_ref().and_then(|current| current.path.as_ref()).map_or_else(String::new, |path| format!("current_macro={}\n", path.display())),
             file_tools::snippets_to_settings(&self.snippets),
             self.assistant.to_settings(),
-            self.run_history.iter().map(|line| format!("run_command={line}\n")).collect::<String>() + self.recent_languages.iter().map(|name| format!("recent_language={name}\n")).collect::<String>().as_str() + self.recent_new_kinds.iter().map(|name| format!("recent_new_kind={name}\n")).collect::<String>().as_str() + format!("terminal_shell={}\n", self.terminal_shell).as_str() + format!("language_view={}\npalette_width={}\nwindow_scale={}\n", self.language_view.setting(), self.palette_width.round(), self.window_scale).as_str() + self.status_layout.to_settings().as_str() + self.flashing.to_settings().as_str() + self.serial_prefs.to_settings().as_str() + self.eprom_prefs.to_settings().as_str() + self.gw_prefs.to_settings().as_str() + crate::ext_formatters::to_settings(&self.formatter_choices).as_str() + WINDOW_FONT.lock().ok().and_then(|f| f.clone()).map(|f| format!("window_font={}\n", f.display())).unwrap_or_default().as_str() + new_kinds::kinds_to_settings(&self.new_kinds).as_str() + self.lsp.to_settings().as_str() + self.compare_rules.to_settings().as_str() + crate::layouts::to_settings(&self.layouts).as_str() + crate::dap::kept_to_settings(&self.debug_configs).as_str() + self.database.to_settings().as_str() + self.python.to_settings().as_str() + self.http_ui.to_settings().as_str() + self.side_tabs.to_settings().as_str() + self.toolbar.to_settings().as_str() + crate::own_tags::to_settings(&crate::own_tags::user()).as_str()
+            self.run_history.iter().map(|line| format!("run_command={line}\n")).collect::<String>() + self.recent_languages.iter().map(|name| format!("recent_language={name}\n")).collect::<String>().as_str() + self.recent_new_kinds.iter().map(|name| format!("recent_new_kind={name}\n")).collect::<String>().as_str() + self.paint_prefs.to_settings().as_str() + self.paint_recent.iter().map(|id| format!("paint_recent={id}\n")).collect::<String>().as_str() + format!("terminal_shell={}\n", self.terminal_shell).as_str() + format!("language_view={}\npalette_width={}\nwindow_scale={}\n", self.language_view.setting(), self.palette_width.round(), self.window_scale).as_str() + self.status_layout.to_settings().as_str() + self.flashing.to_settings().as_str() + self.serial_prefs.to_settings().as_str() + self.eprom_prefs.to_settings().as_str() + self.gw_prefs.to_settings().as_str() + crate::ext_formatters::to_settings(&self.formatter_choices).as_str() + WINDOW_FONT.lock().ok().and_then(|f| f.clone()).map(|f| format!("window_font={}\n", f.display())).unwrap_or_default().as_str() + new_kinds::kinds_to_settings(&self.new_kinds).as_str() + self.lsp.to_settings().as_str() + self.compare_rules.to_settings().as_str() + crate::layouts::to_settings(&self.layouts).as_str() + crate::dap::kept_to_settings(&self.debug_configs).as_str() + self.database.to_settings().as_str() + self.python.to_settings().as_str() + self.http_ui.to_settings().as_str() + self.side_tabs.to_settings().as_str() + self.toolbar.to_settings().as_str() + crate::own_tags::to_settings(&crate::own_tags::user()).as_str()
         )
     }
 
@@ -5925,6 +6098,8 @@ impl Limoniter {
         if self.screenshot.is_some() {
             return;
         }
+        self.themes.save_audioscapes();
+        self.themes.save_backdrops();
         let settings = self.current_settings();
         if settings == self.saved_settings {
             return;
@@ -6043,6 +6218,7 @@ impl Limoniter {
         self.new_file_preset = fresh.new_file_preset;
         self.recent_projects = fresh.recent_projects;
         self.find.history = fresh.find.history;
+        self.find.syntax = fresh.find.syntax;
         self.find.favourites = fresh.find.favourites;
         self.find.favorite_files = fresh.find.favorite_files;
         self.font_file = fresh.font_file;
@@ -6091,6 +6267,7 @@ impl Limoniter {
         self.search_panel(ui);
         let doc = &self.docs[active];
         let view = DocView { id: doc.id, text: &doc.text, hex: &doc.hex, format: &doc.text.format, path: doc.path.as_deref(), hex_mode: doc.hex_mode, name: doc.name(), language: doc.language_name(), no_file: doc.placeholder, syntax: doc.resolved_syntax.flatten(), image: doc.browser.as_ref().map(|b| b.view()) };
+        self.panels.tag_lists_root = self.project.as_ref().and_then(|p| p.root.clone().or_else(|| p.path.parent().map(Path::to_path_buf)));
         self.panels.show(ui, &view, &tabs, active, &mut actions);
         let code_acts = self.panels.show_code(ui, &view);
         let library_actions = self.panels.show_library(ui, &mut self.library);
@@ -6279,6 +6456,9 @@ impl Limoniter {
             if self.docs[self.active].picture == Some(crate::pictures::Format::AmigaIcon) && ui.button(crate::i18n::tr("Change the icon's tool types\u{2026}")).on_hover_text(crate::i18n::tr("Its kind, default tool, stack and tool types (Amiga, Workbench icon)")).clicked() {
                 self.pending_command = Some(Command::AmigaIcon);
             }
+            if self.docs[self.active].path.as_deref().is_some_and(|p| crate::paint::files::is_paint_name(&p.to_string_lossy()) && !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ora"))) && ui.button(crate::i18n::tr("Edit in Limonite Paint")).on_hover_text(crate::i18n::tr("Open this picture in Limonite Paint, to paint on it")).clicked() {
+                self.pending_command = Some(Command::Paint(paint_host::PaintAct::OpenThis));
+            }
             if let Some((picture, texture)) = &mut self.preview_picture
                 && draw_picture(ui, picture, texture, &mut self.preview_cycling)
             {
@@ -6446,7 +6626,7 @@ impl Limoniter {
     fn draw_beside_in_its_colours(&mut self, ui: &mut Ui, index: usize, view: ViewOptions) {
         let shown_as_notebook = self.notebook_shown(index);
         let doc = &mut self.docs[index];
-        let plain = !doc.hex_mode && !doc.placeholder && doc.browser.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && doc.table.is_none() && doc.data.is_none() && !shown_as_notebook;
+        let plain = !doc.hex_mode && !doc.placeholder && doc.browser.is_none() && doc.paint.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && doc.table.is_none() && doc.data.is_none() && !shown_as_notebook;
         if plain {
             doc.update_syntax();
             views::text_pane(ui, &mut doc.text, &mut doc.text_state, &mut self.clip, view, false, Pane { number: 2, active: false, ..Pane::default() });
@@ -6479,6 +6659,10 @@ impl Limoniter {
         // A command from this frame may have changed what's in front since the preview was prepared.
         if full_preview && !self.docs[index].placeholder && self.docs[index].preview_view == settings::PreviewView::Full {
             self.full_preview(ui);
+            return None;
+        }
+        if self.docs[index].paint.is_some() {
+            self.paint_view(ui, input_on);
             return None;
         }
         if self.docs[index].browser.is_some() {
@@ -6756,7 +6940,7 @@ impl Limoniter {
         };
         let caret_line = self.docs[index].text.caret_line;
         let locked = self.docs[index].text.read_only;
-        match Document::open(&path, Some(format)) {
+        match Document::open_with(&path, Some(format), self.docs[index].password.as_deref()) {
             Ok(mut fresh) => {
                 fresh.set_read_only(locked);
                 if fresh.scanning.is_none() {
@@ -7060,6 +7244,47 @@ impl Limoniter {
                     }
                 }
             }
+            Dialog::CloseProject(ask) => match project_close_host::window(ctx, ask) {
+                project_close_host::Answer::Open => {}
+                project_close_host::Answer::Cancel => self.close_dialog(),
+                project_close_host::Answer::Close => {
+                    if let Dialog::CloseProject(ask) = std::mem::replace(&mut self.dialog, Dialog::None) {
+                        self.answered_close_project(*ask);
+                    }
+                }
+            },
+            Dialog::TerminalSettings(state) => match terminal_kept_host::settings_window(ctx, state) {
+                terminal_kept_host::Answer::Open => {}
+                terminal_kept_host::Answer::Cancel => self.close_dialog(),
+                terminal_kept_host::Answer::Ok => {
+                    if let Dialog::TerminalSettings(state) = std::mem::replace(&mut self.dialog, Dialog::None) {
+                        self.apply_terminal_settings(*state);
+                    }
+                }
+            },
+            Dialog::StopKeeping(number) => {
+                let number = *number;
+                let name = self.terminal_numbered(number).map(|t| t.title()).unwrap_or_default();
+                match terminal_kept_host::stop_keeping_window(ctx, &name) {
+                    terminal_kept_host::Closing::Waiting => {}
+                    terminal_kept_host::Closing::Cancel => self.close_dialog(),
+                    answer => {
+                        self.close_dialog();
+                        self.answered_closing_kept(number, answer == terminal_kept_host::Closing::Stop);
+                    }
+                }
+            }
+            Dialog::SortLines(draft) => match sort_host::window(ctx, draft) {
+                sort_host::Outcome::Open => {}
+                sort_host::Outcome::Cancel => self.close_dialog(),
+                sort_host::Outcome::Ok => {
+                    if let Dialog::SortLines(draft) = std::mem::replace(&mut self.dialog, Dialog::None)
+                        && let Ok(spec) = draft.spec()
+                    {
+                        self.doc().text.sort_lines_by(draft.whole, &spec);
+                    }
+                }
+            },
             Dialog::TagEditor(draft) => {
                 let taken = own_tags_host::keys_taken();
                 let places: std::collections::HashMap<u8, usize> = draft.rows.iter().map(|r| (r.def.id, self.docs.iter().filter(|doc| !doc.placeholder).map(|doc| doc.text.tags_of(r.def.id)).sum())).collect();
@@ -7512,7 +7737,7 @@ impl Limoniter {
                 let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
                 crate::fit::Dialog::new(crate::i18n::tr("Insert color")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
                     ui.horizontal(|ui| {
-                        egui::color_picker::color_edit_button_srgb(ui, rgb);
+                        crate::colour_edit::colour_button_rgb(ui, rgb);
                         ui.label(RichText::new(tools::color_text(*rgb, *form)).monospace());
                     });
                     ui.add_space(4.0);
@@ -7540,6 +7765,7 @@ impl Limoniter {
     }
 
     fn close_dialog(&mut self) {
+        crate::own_tags::clear_preview();
         self.dialog = Dialog::None;
         self.pending_focus = true;
     }
@@ -7547,33 +7773,129 @@ impl Limoniter {
     fn tab_strip(&mut self, ui: &mut Ui) {
         let mut close = None;
         let mut pick = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(4.0, 2.0);
-            for i in 0..if self.no_file() { 0 } else { self.docs.len() } {
-                let numbers = self.docs[i].window_numbers();
-                let several = numbers.len() > 1;
-                for number in numbers {
-                    let doc = &self.docs[i];
-                    let name = if several { format!("{}:{number}", doc.name()) } else { doc.name() };
-                    let name = if doc.merge.is_some() { format!("Merge: {name}") } else { name };
-                    let (file_name, modified, selected) = (doc.name(), doc.is_modified(), i == self.active && number == doc.window_number);
-                    let stripe = self.doc_look(i).tint.map(crate::file_colours::Tint::mark);
-                    let (chosen, closing, response) = tabs::file_tab(ui, &name, &file_name, modified, selected, stripe);
-                    crate::fit::context_menu(&response, |ui| {
-                        if let Some(choice) = self.tab_menu(ui, i) {
-                            pick = Some((i, choice));
-                        }
-                    });
-                    if chosen {
-                        self.choose_tab_window(i, number);
+        if self.prefs.tabs_scroll {
+            self.scrolling_tab_row(ui, &mut pick, &mut close);
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(4.0, 2.0);
+                self.file_tabs_in(ui, &mut pick, &mut close);
+            });
+        }
+        self.finish_tab_actions(pick, close);
+    }
+
+    /// Draws every file's tab where `ui` is. Returns the rectangle of the one in front, and each tab's name for the
+    /// list of them all.
+    fn file_tabs_in(&mut self, ui: &mut Ui, pick: &mut Option<(usize, file_colours_host::TabPick)>, close: &mut Option<(usize, usize)>) -> (Option<egui::Rect>, Vec<(usize, usize, String, bool)>) {
+        let mut front = None;
+        let mut names = Vec::new();
+        for i in 0..if self.no_file() { 0 } else { self.docs.len() } {
+            let numbers = self.docs[i].window_numbers();
+            let several = numbers.len() > 1;
+            for number in numbers {
+                let doc = &self.docs[i];
+                let name = if several { format!("{}:{number}", doc.name()) } else { doc.name() };
+                let name = if doc.merge.is_some() { format!("Merge: {name}") } else { name };
+                let (file_name, modified, selected) = (doc.name(), doc.is_modified(), i == self.active && number == doc.window_number);
+                let stripe = self.doc_look(i).tint.map(crate::file_colours::Tint::mark);
+                let (chosen, closing, response) = tabs::file_tab(ui, &name, &file_name, modified, selected, stripe);
+                if selected {
+                    front = Some(response.rect);
+                }
+                names.push((i, number, name, selected));
+                crate::fit::context_menu(&response, |ui| {
+                    if let Some(choice) = self.tab_menu(ui, i) {
+                        *pick = Some((i, choice));
                     }
-                    if closing {
-                        close = Some((i, number));
-                    }
+                });
+                if chosen {
+                    self.choose_tab_window(i, number);
+                }
+                if closing {
+                    *close = Some((i, number));
                 }
             }
+        }
+        (front, names)
+    }
+
+    /// The tabs on one row that scrolls sideways, with buttons at its end to scroll it and to list every tab. The
+    /// buttons show only when the tabs don't all fit. The tab in front is scrolled into view whenever it changes.
+    fn scrolling_tab_row(&mut self, ui: &mut Ui, pick: &mut Option<(usize, file_colours_host::TabPick)>, close: &mut Option<(usize, usize)>) {
+        let ctx = ui.ctx().clone();
+        let state_id = tabs::row_id().with("state");
+        let want_id = tabs::row_id().with("want");
+        let seen_id = tabs::row_id().with("front");
+        let last: tabs::RowState = ctx.data(|d| d.get_temp(state_id)).unwrap_or_default();
+        let full = ui.available_width();
+        // Judged against the whole width, so the buttons appearing can't make the tabs seem to fit again.
+        let overflowing = last.content > full + 0.5;
+        let width = if overflowing { (full - tabs::ROW_BUTTONS_WIDTH).max(40.0) } else { full };
+        // The buttons appearing narrows the row, which can push the tab in front out of view, so that counts as a change too.
+        let front_key = (!self.no_file()).then(|| (self.docs[self.active].id, self.docs[self.active].window_number, self.docs.len(), overflowing));
+        let seen = ctx.data(|d| d.get_temp::<Option<(u64, usize, usize, bool)>>(seen_id));
+        let bring_front = seen != Some(front_key);
+        ctx.data_mut(|d| d.insert_temp(seen_id, front_key));
+        let mut want: Option<f32> = None;
+        let asked: Option<f32> = ctx.data_mut(|d| d.remove_temp::<f32>(want_id));
+        let mut names = Vec::new();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(4.0, 2.0);
+            // The row jumps to the tab in front at once rather than gliding, so it's in view in that very frame.
+            let mut area = egui::ScrollArea::horizontal().id_salt("scrolling-tab-row").animated(false).max_width(width).auto_shrink([!overflowing, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+            if let Some(x) = asked {
+                area = area.horizontal_scroll_offset(x.clamp(0.0, last.most()));
+            }
+            let output = area.show(ui, |ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(4.0, 2.0);
+                ui.horizontal(|ui| {
+                    let (front, listed) = self.file_tabs_in(ui, pick, close);
+                    names = listed;
+                    if bring_front && let Some(rect) = front {
+                        ui.scroll_to_rect(rect.expand2(egui::vec2(6.0, 0.0)), None);
+                    }
+                });
+            });
+            let now = tabs::RowState { offset: output.state.clamped_offset().x, visible: output.inner_rect.width(), content: output.content_size.x };
+            // The wheel scrolls the row sideways, the ordinary up and down wheel included.
+            if ui.rect_contains_pointer(output.inner_rect) {
+                let wheel = ui.input(|i| i.smooth_scroll_delta);
+                let along = if wheel.x != 0.0 { 0.0 } else { wheel.y };
+                if along != 0.0 {
+                    want = Some(now.offset - along);
+                }
+            }
+            if overflowing {
+                let left = tabs::chevron_button(ui, tabs::Chevron::Left, !now.at_start(), "Scroll the tabs left", crate::i18n::tr("Scroll the tabs left"));
+                if left.clicked() {
+                    want = Some((now.offset - now.visible / 3.0).max(0.0));
+                }
+                let right = tabs::chevron_button(ui, tabs::Chevron::Right, !now.at_end(), "Scroll the tabs right", crate::i18n::tr("Scroll the tabs right"));
+                if right.clicked() {
+                    want = Some((now.offset + now.visible / 3.0).min(now.most()));
+                }
+                let list = tabs::chevron_button(ui, tabs::Chevron::Down, true, "List every open file", crate::i18n::tr("Every open file, to go to one"));
+                // Where the buttons are, for the tests to press.
+                ctx.data_mut(|d| d.insert_temp(tabs::row_id().with("buttons"), [left.rect, right.rect, list.rect]));
+                let mut go = None;
+                crate::fit::popup_menu(&list, |ui| {
+                    for (i, number, name, selected) in &names {
+                        let words = if *selected { format!("\u{25CF} {name}") } else { format!("    {name}") };
+                        if ui.selectable_label(*selected, words).clicked() {
+                            go = Some((*i, *number));
+                        }
+                    }
+                });
+                if let Some((i, number)) = go {
+                    self.choose_tab_window(i, number);
+                }
+            }
+            ctx.data_mut(|d| d.insert_temp(state_id, now));
+            if let Some(x) = want {
+                ctx.data_mut(|d| d.insert_temp(want_id, x));
+                ctx.request_repaint();
+            }
         });
-        self.finish_tab_actions(pick, close);
     }
 
     fn status_bar(&self, ui: &mut Ui) -> (Option<MenuAction>, bool) {
@@ -7581,8 +7903,14 @@ impl Limoniter {
             ui.label(RichText::new(crate::i18n::tr("No file open. Open a file, or a folder of code (File, Open folder), or drop one here.")).color(theme::text_faint()));
             return (None, false);
         }
-        if let Some(tab) = &self.docs[self.active].compare {
-            ui.label(RichText::new(tab.status_words()).color(theme::text_faint()));
+        // A comparison's or a picture's own words, with the Audioscape's note, which plays whatever the tab.
+        let own = self.docs[self.active].compare.as_ref().map(|tab| tab.status_words()).or_else(|| self.docs[self.active].paint.as_ref().map(|tab| tab.status_words()));
+        if let Some(words) = own {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 18.0;
+                self.theme_music_note(ui);
+                ui.label(RichText::new(words).color(theme::text_faint()));
+            });
             return (None, false);
         }
         let doc = &self.docs[self.active];
@@ -7625,6 +7953,7 @@ impl Limoniter {
             if let Some((words, tip)) = self.claude_ide_status() {
                 ui.colored_label(theme::accent(), words).on_hover_text(tip);
             }
+            self.theme_music_note(ui);
             if let Some(status) = self.run_status() {
                 ui.colored_label(theme::accent(), status);
                 if !self.running.sessions.is_empty() && ui.small_button(crate::i18n::tr("Stop")).on_hover_text(crate::i18n::tr("Stops the program running, closing the emulator")).clicked() {
@@ -7655,6 +7984,10 @@ impl Limoniter {
             }
             if self.status_layout.shows(status_items::Item::Position) {
                 ui.label(if doc.hex_mode { doc.hex.position_text() } else { doc.text.position_text() });
+            }
+            // A small lock while the file is saved under a password.
+            if doc.password.is_some() {
+                ui.label(format!("\u{1F512} {}", crate::i18n::tr("Encrypted"))).on_hover_text(crate::i18n::tr("This file is saved encrypted, under a password kept only while it's open."));
             }
             // A language server's problem with the line.
             if doc.text.code.is_none()
@@ -7903,6 +8236,16 @@ impl Limoniter {
                 } else {
                     ui.checkbox(&mut self.find.whole_word, crate::i18n::tr("Whole word"));
                     ui.checkbox(&mut self.find.regex, crate::i18n::tr("Regular expression"));
+                    if self.find.regex {
+                        ui.horizontal(|ui| {
+                            ui.add_space(18.0);
+                            for syntax in crate::regex_syntax::Syntax::ALL {
+                                ui.radio_value(&mut self.find.syntax, syntax, syntax.name());
+                            }
+                        })
+                        .response
+                        .on_hover_text(crate::i18n::tr("How the pattern is written: Perl's (as here), UltraEdit's (% $ ? * ^p [~ ]) or Unix's (\\( \\) \\{ \\})"));
+                    }
                     if !in_files_tab {
                         let known = crate::tools::comment_marks(&self.docs[self.active].language_name()).is_some();
                         ui.add_enabled(known, egui::Checkbox::new(&mut self.find.code_only, crate::i18n::tr("Not in comments or strings")))
@@ -8053,7 +8396,7 @@ impl Limoniter {
     fn dialogs(&mut self, ctx: &Context) {
         self.addon_panels_ui(ctx);
         self.amiga_setup_dialog(ctx);
-        if self.palette_dialog(ctx) || self.toolbar_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
+        if self.palette_dialog(ctx) || self.toolbar_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
             return;
         }
         let mut close = false;
@@ -8358,6 +8701,8 @@ impl Limoniter {
     fn shot_busy(&self) -> bool {
         // A picture shows text in its colours, so it waits for the grammars too.
         highlight::engine().is_none()
+            || crate::backdrop::busy()
+            || crate::backdrop::panels_busy()
             || self.debug_busy_for_picture()
             || self.big_job.is_some() || self.retro_pictures.as_ref().is_some_and(|c| c.working()) || self.docs.iter().any(|doc| doc.is_busy() || doc.table.as_deref().is_some_and(|table| table.working()) || doc.notebook.as_deref().is_some_and(|n| n.busy()) || doc.data.as_deref().is_some_and(|d| d.busy())) || self.database.busy()
     }
@@ -8377,6 +8722,33 @@ impl Limoniter {
                 "save-pdf" => self.diagram_screenshot_step(name, value),
                 // The music in front played from so many seconds in, and paused there so the picture is still.
                 "play-music" => self.play_music_at(value.parse().unwrap_or(0.0)),
+                // The box that makes a theme from a picture, with the picture at this path taken in.
+                "picture-theme" => {
+                    self.open_picture_theme();
+                    self.drop_on_picture_theme(&[PathBuf::from(value)]);
+                }
+                // A colour box opened for a picture: from the Insert colour box, or the Themes box's first colour.
+                "colour-box" => {
+                    let mut skip = 0;
+                    match value {
+                        "themes" => self.open_theme_box(theme_host::ThemePage::Window),
+                        // A colour of text, which shows its contrast with the background.
+                        "text" => {
+                            self.open_theme_box(theme_host::ThemePage::Documents);
+                            skip = 4;
+                        }
+                        _ => self.dialog = Dialog::Color { rgb: [0, 122, 204], form: 0 },
+                    }
+                    crate::colour_edit::open_next_box(skip);
+                }
+                // The tab of the colour boxes: 0 RGB, 1 HSV/HSL, 2 Oklch.
+                "colour-tab" => crate::colour_edit::show_tab(value.parse().unwrap_or(0)),
+                // The numbers in colour boxes written as "dec", "unit" or "hex".
+                "colour-format" => crate::colour_edit::set_format(match value {
+                    "unit" => crate::colour_edit::Format::Unit,
+                    "hex" => crate::colour_edit::Format::Hex,
+                    _ => crate::colour_edit::Format::Dec,
+                }),
                 // File properties shown, as Info shows it beside an image.
                 "properties" => self.panels.file_properties = value != "off",
                 // The file in front in hex with the Structure panel open, the cursor at an offset.
@@ -8724,6 +9096,7 @@ impl Limoniter {
                 "tests" => self.tests_screenshot_step(value),
                 // The Containers panel, for the compose file in front.
                 "containers" => self.panels.containers = true,
+                "taglists" => self.panels.tag_lists = true,
                 // The Files changing panel, with files made and changed in the project's folder first: "make".
                 "files-changing" => self.files_changing_screenshot_step(value),
                 // The AI agents panel with a made-up conversation: "top" for the bar of subagents and use, else with a request waiting.
@@ -8774,6 +9147,35 @@ impl Limoniter {
                     if let Some(window) = self.colour_picker.as_mut() {
                         window.show_machine(machine);
                     }
+                }
+                // Limonite Paint on a preset (by id) with a picture drawn on it; ";layers" opens the Layers and History
+                // panels too, and ";new" the New picture box.
+                "paint" => {
+                    let (id, extra) = value.split_once(';').unwrap_or((value, ""));
+                    if extra.contains("new") {
+                        self.paint_act(paint_host::PaintAct::New);
+                    } else {
+                        self.open_paint_new(crate::paint::format::preset(id).unwrap_or_else(|| crate::paint::format::Format::custom(320, 256, 32)));
+                        if extra.contains("text") || extra.contains("symmetry") {
+                            self.paint_aids_demo(if extra.contains("text") { "text" } else { "symmetry" });
+                        } else {
+                            self.paint_demo(extra.contains("layers"));
+                            if extra.contains("brush") {
+                                self.paint_demo_brush();
+                            }
+                        }
+                    }
+                }
+                // The window part way through its fade to the theme of the document in front once it's given this
+                // document theme, as "Dracula;0.5": the share of the fade done.
+                "window-fade" => {
+                    let (name, share) = value.split_once(';').unwrap_or((value, "0.5"));
+                    let before = self.window_theme_wanted();
+                    self.window_fade.show(&before, 1.0, true);
+                    self.docs[self.active].theme_override = Some(name.to_string());
+                    let after = self.window_theme_wanted();
+                    self.window_fade.show(&after, 1.0, true);
+                    self.fade_clock = Some(1.0 + theme_fade::SECONDS * share.parse::<f64>().unwrap_or(0.5));
                 }
                 "colour-as" => {
                     // The Colour as box, grouped a way ("kind", "machine" or "all"), with letters typed after a ;.
@@ -9177,6 +9579,13 @@ impl Limoniter {
                 "lyrics-tags" => self.lyrics_screenshot_step(),
                 "words-rhymes" | "words-thesaurus" | "words-verse" | "words-prose" => self.words_screenshot_step(step),
                 "themes" => self.open_theme_box(theme_host::ThemePage::Documents),
+                // The ambient tracks box, over the Themes box.
+                "ambient" => {
+                    self.open_theme_box(theme_host::ThemePage::Documents);
+                    if let Dialog::Themes(state) = &mut self.dialog {
+                        state.music.want_ambient = true;
+                    }
+                }
                 "extensions" => self.extensions_screenshot_step("extensions", ""),
                 "themes-window" => self.open_theme_box(theme_host::ThemePage::Window),
                 "themes-rules" => self.open_theme_box(theme_host::ThemePage::Rules),
@@ -9418,7 +9827,7 @@ impl Limoniter {
         if self.docs[index].browser.is_some() {
             return image_browser::image_document(path);
         }
-        Document::open(path, self.encoding_prefs.get(path))
+        Document::open_with(path, self.encoding_prefs.get(path), self.docs[index].password.as_deref())
     }
 
     /// When the window comes back into focus, offers to reload any file another program has changed.
@@ -9490,7 +9899,7 @@ impl Limoniter {
             }
             let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
             // Files dropped on an image that can be changed are put on it; anywhere else they open.
-            if !self.drop_on_image(&dropped) {
+            if !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_image(&dropped) {
                 for path in dropped {
                     // A folder dropped on the window is opened as a project, as File, Open folder opens one.
                     if path.is_dir() {
@@ -9537,7 +9946,8 @@ impl eframe::App for Limoniter {
         recovery::IN_FRAME.store(false, Ordering::SeqCst);
         open_links(ui.ctx());
         let window_theme = theme::window_theme();
-        if self.title_bar_theme.as_ref() != Some(&window_theme) {
+        // The title bar takes the new colours when a fade ends, not at every step of it.
+        if !self.window_fade.running() && self.title_bar_theme.as_ref() != Some(&window_theme) {
             self.title_bar_theme = Some(window_theme);
             theme::colour_title_bar(&*frame);
         }
@@ -9550,6 +9960,7 @@ impl eframe::App for Limoniter {
 
     /// A normal exit, once any unsaved changes have been dealt with. Nothing's left to recover.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.theme_music_save_places();
         self.finish_history_job();
         if let Some(listening) = &self.listening {
             listening.stop();
@@ -9584,6 +9995,7 @@ impl Limoniter {
         NO_FILE.set(self.no_file());
         self.follow_extensions(&ctx);
         self.apply_themes(&ctx);
+        self.theme_music_tick(&ctx);
         self.poll_opticos_check();
         self.poll_update_check(&ctx);
         self.music_housekeeping();
@@ -9657,13 +10069,15 @@ impl Limoniter {
             self.view.font_size = (self.view.font_size * zoom).clamp(8.0, 40.0);
         }
         self.debug_keys(&ctx);
+        // A picture being painted has its own keys, which come before the editor's (even F1 and F10).
+        self.paint_keys(ui);
         // Alt's letters for the ribbon take their keys before anything else.
         self.ribbon_keys(&ctx);
         self.keyboard_routes(&ctx);
         self.shortcuts(ui);
 
         let mut chosen = None;
-        let ribbon_open = self.view.ribbon && !self.view.ribbon_folded;
+        let ribbon_open = self.view.ribbon && !self.view.ribbon_folded && !self.paint_front();
         Panel::top("menu-bar").show_separator_line(!ribbon_open).frame(egui::Frame::new().fill(theme::ribbon()).inner_margin(egui::Margin { left: 10, right: 10, top: 5, bottom: if ribbon_open { 0 } else { 5 } })).show(ui, |ui| {
             chosen = self.top_bar(ui);
         });
@@ -9676,11 +10090,18 @@ impl Limoniter {
         }
         if self.show_status {
             let (mut action, mut toggle_lock) = (None, false);
-            let status = Panel::bottom("status").frame(egui::Frame::new().fill(theme::ribbon()).inner_margin(egui::Margin { left: 12, right: 12, top: 4, bottom: 4 })).show(ui, |ui| (action, toggle_lock) = self.status_bar(ui));
+            let status = Panel::bottom("status").frame(egui::Frame::new().fill(theme::ribbon()).inner_margin(egui::Margin { left: 12, right: 12, top: 4, bottom: 4 })).show(ui, |ui| {
+                // The whole bar, for a right-click where nothing else takes it. Made before what's in the bar, so
+                // that its buttons (the Audioscape's note, the remote and run notes) are on top and get their clicks;
+                // made after, it took every click. Clicked, but not a stop for Tab: the whole bar taking the
+                // keyboard would keep Tab from going on past it.
+                let bar = ui.interact(ui.max_rect(), ui.scope_id().with("status-bar-click"), egui::Sense::CLICK);
+                (action, toggle_lock) = self.status_bar(ui);
+                bar
+            });
             // A right-click where nothing else takes it chooses what the status bar shows.
             let mut layout_changed = false;
-            // Clicked, but not a stop for Tab: the whole bar taking the keyboard would keep Tab from going on past it.
-            crate::fit::context_menu(&status.response.interact(egui::Sense::CLICK), |ui| layout_changed = self.status_layout.menu(ui));
+            crate::fit::context_menu(&status.inner, |ui| layout_changed = self.status_layout.menu(ui));
             if layout_changed {
                 self.save_settings_if_changed();
             }
@@ -9826,6 +10247,11 @@ impl Limoniter {
         self.screen_designer_window(&ctx);
         self.amiga_hw_window(&ctx);
         self.colour_picker_window(&ctx);
+        self.paint_new_box(&ctx);
+        self.paint_file_box(&ctx);
+        self.paint_import_window(&ctx);
+        self.paint_reduce_window(&ctx);
+        self.paint_increase_window(&ctx);
         self.bitplane_window(&ctx);
         self.st_converter_window(&ctx);
         self.c64_converter_window(&ctx);
@@ -9995,7 +10421,7 @@ fn offer_changes(session: &mut recovery::Session, docs: &mut [Document]) -> Opti
             continue;
         }
         // A comparison's own text is nothing; its sides are its own files.
-        if !doc.is_modified() || doc.compare.is_some() {
+        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.password.is_some() {
             doc.recovery_key = None;
             session.remove(doc.id);
             continue;
@@ -10025,7 +10451,7 @@ fn offer_changes(session: &mut recovery::Session, docs: &mut [Document]) -> Opti
 fn save_everything_now(session: &mut recovery::Session, docs: &[Document]) {
     for doc in docs {
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if doc.scanning.is_none() && doc.compare.is_none() && doc.is_modified() {
+            if doc.scanning.is_none() && doc.compare.is_none() && doc.paint.is_none() && doc.password.is_none() && doc.is_modified() {
                 let _ = session.write_now(&doc.snapshot());
             }
         }));
@@ -10668,6 +11094,10 @@ mod amiga_icon_host;
 mod amiga_vamos_host;
 #[path = "music_host.rs"]
 mod music_host;
+#[path = "theme_music_host.rs"]
+mod theme_music_host;
+#[path = "ambient_host.rs"]
+mod ambient_host;
 #[path = "st_tools_host.rs"]
 mod st_tools_host;
 #[path = "c64_music_host.rs"]
@@ -10719,6 +11149,12 @@ mod recent;
 #[path = "intel_host.rs"]
 mod intel_host;
 
+#[path = "file_password_host.rs"]
+mod file_password_host;
+#[cfg(test)]
+#[path = "file_password_host_tests.rs"]
+mod file_password_host_tests;
+
 #[path = "diagrams_host.rs"]
 mod diagrams_host;
 
@@ -10737,6 +11173,26 @@ mod tile_map_host;
 mod amiga_hw_host;
 #[path = "colour_picker_host.rs"]
 mod colour_picker_host;
+#[path = "paint_host.rs"]
+mod paint_host;
+#[path = "paint_files_host.rs"]
+mod paint_files_host;
+#[path = "paint_import.rs"]
+mod paint_import;
+#[path = "paint_import_host.rs"]
+mod paint_import_host;
+#[path = "paint_reduce.rs"]
+mod paint_reduce;
+#[path = "paint_reduce_host.rs"]
+mod paint_reduce_host;
+#[path = "paint_iconset_host.rs"]
+mod paint_iconset_host;
+#[path = "paint_new_host.rs"]
+mod paint_new_host;
+#[path = "paint_screen.rs"]
+mod paint_screen;
+#[path = "paint_tools_host.rs"]
+mod paint_tools_host;
 #[path = "bitplane_host.rs"]
 mod bitplane_host;
 #[path = "st_converter_host.rs"]
@@ -10765,6 +11221,13 @@ mod amiga_bootdisk_host;
 mod workspace_host;
 #[path = "project_settings_host.rs"]
 mod project_settings_host;
+#[path = "project_close_host.rs"]
+mod project_close_host;
+#[path = "terminal_kept_host.rs"]
+mod terminal_kept_host;
+#[cfg(test)]
+#[path = "terminal_kept_tests.rs"]
+mod terminal_kept_tests;
 #[path = "vscode_host.rs"]
 mod vscode_host;
 #[path = "binary_tools_host.rs"]
@@ -10808,6 +11271,10 @@ mod files_changing_host;
 mod tests_host;
 #[path = "side_tabs_host.rs"]
 mod side_tabs_host;
+
+#[cfg(test)]
+#[path = "tab_row_tests.rs"]
+mod tab_row_tests;
 #[path = "toolbar_host.rs"]
 mod toolbar_host;
 
@@ -10895,6 +11362,9 @@ mod notebook_host_tests;
 #[path = "theme_host.rs"]
 mod theme_host;
 
+#[path = "picture_theme_host.rs"]
+mod picture_theme_host;
+
 #[path = "file_colours_host.rs"]
 mod file_colours_host;
 
@@ -10923,6 +11393,9 @@ mod color_tags;
 
 #[path = "own_tags_host.rs"]
 mod own_tags_host;
+
+#[path = "sort_host.rs"]
+mod sort_host;
 
 #[path = "assistant.rs"]
 mod assistant;
@@ -10981,6 +11454,21 @@ impl Limoniter {
 #[cfg(test)]
 #[path = "file_tools_tests.rs"]
 mod file_tools_tests;
+
+#[cfg(test)]
+#[path = "paint_import_tests.rs"]
+mod paint_import_tests;
+
+#[cfg(test)]
+#[path = "paint_host_tests.rs"]
+mod paint_host_tests;
+#[cfg(test)]
+#[path = "paint_tools_tests.rs"]
+mod paint_tools_tests;
+
+#[cfg(test)]
+#[path = "paint_brush_tests.rs"]
+mod paint_brush_tests;
 
 #[cfg(test)]
 #[path = "fit_tests.rs"]
@@ -11503,6 +11991,8 @@ mod tests {
     #[test]
     fn the_theme_changes_while_running_and_is_remembered() {
         let (mut app, ctx) = app_with("");
+        app.prefs.window_follows_document = false;
+        app.prefs.fade_window_theme = false;
         draw(&mut app, &ctx, Vec::new());
         assert!(theme::is_light(), "light to begin with");
         let light_back = ctx.global_style().visuals.panel_fill;
@@ -13217,7 +13707,7 @@ mod tests {
 
     #[test]
     fn a_project_is_made_added_to_closed_and_reopened_with_its_files() {
-        let (mut app, ctx) = app_with("");
+        let (mut app, ctx) = app_with("close_project_ask=false\nclose_project_tabs=false\n");
         let dir = project_folder("life");
         std::fs::write(dir.join("a.txt"), "aaa").unwrap();
         app.new_project(dir.join("p"));

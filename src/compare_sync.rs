@@ -296,7 +296,8 @@ pub fn plan_sync(result: &FolderResult, kind: SyncKind, way: SyncWay, snapshot: 
         if cancel.load(Ordering::Relaxed) {
             return Err(crate::i18n::tr("It was stopped.").into());
         }
-        if row.status == Status::Same {
+        // Changed too long ago to matter, as the comparison was told.
+        if row.status == Status::Same || row.ignored {
             continue;
         }
         if row.status == Status::TypeDiffers {

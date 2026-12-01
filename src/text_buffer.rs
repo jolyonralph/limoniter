@@ -125,10 +125,20 @@ pub struct SearchOptions {
     pub match_case: bool,
     pub whole_word: bool,
     pub regex: bool,
+    /// How a regular expression is written: Perl's (the engine's own), UltraEdit's or Unix's.
+    pub syntax: crate::regex_syntax::Syntax,
     pub hex_bytes: bool,
     pub backward: bool,
     /// Only matches in the code count, not in comments or strings, by the file's language's comment marks.
     pub code_only: Option<crate::tools::CommentMarks>,
+}
+
+impl SearchOptions {
+    /// The replacement as the engine expands it: in UltraEdit's or Unix's syntax its own way of naming a group is
+    /// turned into `${1}`. A replacement with a mistake in it is left as it is; building the search says so.
+    pub fn replacement_template(&self) -> String {
+        crate::regex_syntax::translate_replacement(self.syntax, &self.replacement).unwrap_or_else(|_| self.replacement.clone())
+    }
 }
 
 /// What a word count works out.
@@ -370,6 +380,7 @@ fn skipped(skip: &[(usize, usize)], at: usize) -> bool {
 /// One line with every match replaced but those starting in the stretches given, and how many there were.
 pub fn replaced_line_skipping(re: &Regex, options: &SearchOptions, line: &str, skip: &[(usize, usize)]) -> Option<(String, usize)> {
     let mut here = 0usize;
+    let mut template: Option<String> = None;
     let replaced = re.replace_all(line, |caps: &Captures| {
         if caps[0].is_empty() {
             return String::new();
@@ -381,7 +392,7 @@ pub fn replaced_line_skipping(re: &Regex, options: &SearchOptions, line: &str, s
         here += 1;
         if options.regex {
             let mut out = String::new();
-            caps.expand(&options.replacement, &mut out);
+            caps.expand(template.get_or_insert_with(|| options.replacement_template()), &mut out);
             out
         } else {
             re.replace(&caps[0], NoExpand(&options.replacement)).into_owned()
@@ -3650,6 +3661,43 @@ impl TextBuffer {
         self.edited();
     }
 
+    /// Changes the selected lines (or all of them, if `whole` or nothing is selected) with `change`, as one step of
+    /// undo. A last line with nothing on it, which is only how the file ends, stays where it is. Says whether
+    /// anything changed.
+    pub fn rewrite_lines(&mut self, whole: bool, change: impl FnOnce(Vec<String>) -> Vec<String>) -> bool {
+        let (top, mut bottom) = if whole { (0, self.lines.len() - 1) } else { self.selection_or_file() };
+        if bottom > top && bottom + 1 == self.lines.len() && self.lines.get(bottom).is_empty() {
+            bottom -= 1;
+        }
+        if self.too_many_rows(bottom - top + 1) {
+            return false;
+        }
+        let old = self.lines.range_vec(top, bottom + 1);
+        let mut new: Vec<String> = change(old.iter().map(|line| line.to_string()).collect());
+        if new.is_empty() {
+            new.push(String::new());
+        }
+        if new.len() == old.len() && new.iter().zip(&old).all(|(new, old)| new.as_str() == &**old) {
+            return false;
+        }
+        self.push_undo(None);
+        self.lines.replace_range(top, bottom + 1, new.into_iter().map(std::sync::Arc::from).collect());
+        self.snap_after_rewrite();
+        self.edited();
+        true
+    }
+
+    /// Sorts lines by a spec: Edit, Lines, Sort lines.
+    pub fn sort_lines_by(&mut self, whole: bool, spec: &crate::line_tools::SortSpec) -> bool {
+        self.rewrite_lines(whole, |lines| crate::line_tools::sort(lines, spec))
+    }
+
+    /// Removes duplicates or blank lines, or reverses or shuffles the selected lines (or all of them).
+    pub fn tidy_lines(&mut self, whole: bool, how: crate::line_tools::Tidy) -> bool {
+        let seed = crate::line_tools::fresh_seed();
+        self.rewrite_lines(whole, |lines| crate::line_tools::tidy(lines, how, seed))
+    }
+
     fn snap_after_rewrite(&mut self) {
         if !self.is_block() {
             self.snap_caret();
@@ -3855,7 +3903,14 @@ impl TextBuffer {
     // ---------- Search ----------
 
     pub fn build_regex(o: &SearchOptions) -> Result<Regex, String> {
-        let mut pattern = if o.regex { o.pattern.clone() } else { regex::escape(&o.pattern) };
+        let mut pattern = if o.regex { crate::regex_syntax::translate(o.syntax, &o.pattern).map_err(|problem| problem.said())? } else { regex::escape(&o.pattern) };
+        // Replace works a line at a time, so a replacement can't hold a line break, and a mistake in it is said now.
+        if o.regex && o.syntax != crate::regex_syntax::Syntax::Perl && !o.replacement.is_empty() {
+            let template = crate::regex_syntax::translate_replacement(o.syntax, &o.replacement).map_err(|problem| problem.said())?;
+            if template.contains(['\n', '\r']) {
+                return Err(crate::i18n::tr("A replacement can't hold a line break, because Replace works a line at a time.").to_string());
+            }
+        }
         if o.whole_word {
             pattern = format!(r"\b(?:{pattern})\b");
         }
@@ -3955,7 +4010,7 @@ impl TextBuffer {
                 if whole.start() == ba && whole.end() == bb {
                     let mut with = String::new();
                     if o.regex {
-                        caps.expand(&o.replacement, &mut with);
+                        caps.expand(&o.replacement_template(), &mut with);
                     } else {
                         with.push_str(&o.replacement);
                     }
@@ -5528,6 +5583,78 @@ mod tests {
         b.set_selection((1, 0), (2, 1), false);
         b.sort_lines(false);
         assert_eq!(text(&b), ["c", "a", "b"]);
+    }
+
+    #[test]
+    fn a_sort_by_field_is_one_undo_step_and_leaves_the_final_blank_line() {
+        use crate::line_tools::{Compare, Delimiter, Part, SortSpec};
+        let mut b = buffer(&["x,10", "y,9", "z,10", ""]);
+        let spec = SortSpec { keys: vec![Part::Field { delimiter: Delimiter::Comma, number: 2 }, Part::Whole], compare: Compare::Number, ..SortSpec::default() };
+        assert!(b.sort_lines_by(true, &spec));
+        assert_eq!(text(&b), ["y,9", "x,10", "z,10", ""]);
+        b.undo();
+        assert_eq!(text(&b), ["x,10", "y,9", "z,10", ""]);
+    }
+
+    #[test]
+    fn a_sort_by_choice_works_on_the_selection_or_the_whole_file() {
+        use crate::line_tools::SortSpec;
+        let mut b = buffer(&["d", "c", "b", "a"]);
+        b.set_selection((1, 0), (2, 1), false);
+        assert!(b.sort_lines_by(false, &SortSpec::default()));
+        assert_eq!(text(&b), ["d", "b", "c", "a"]);
+        assert!(b.sort_lines_by(true, &SortSpec::default()));
+        assert_eq!(text(&b), ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn every_tidy_works_on_a_selection_and_on_the_file_and_undoes() {
+        use crate::line_tools::Tidy;
+        let rows = ["a", "b", "b", "", "a", "  ", "c"];
+        let cases: [(Tidy, Vec<&str>); 4] = [
+            (Tidy::Duplicates, vec!["a", "b", "", "  ", "c"]),
+            (Tidy::NextToEachOther, vec!["a", "b", "", "a", "  ", "c"]),
+            (Tidy::BlankLines, vec!["a", "b", "b", "a", "c"]),
+            (Tidy::Reverse, vec!["c", "  ", "a", "", "b", "b", "a"]),
+        ];
+        for (how, whole_file) in cases {
+            let mut b = buffer(&rows);
+            assert!(b.tidy_lines(true, how), "{how:?} changes the file");
+            assert_eq!(text(&b), whole_file, "{how:?} on the file");
+            b.undo();
+            assert_eq!(text(&b), rows, "{how:?} undone");
+            // Only the middle five lines are selected: "b", "b", "", "a", "  ".
+            b.set_selection((1, 0), (5, 1), false);
+            assert!(b.tidy_lines(false, how), "{how:?} changes the selection");
+            let got = text(&b);
+            assert_eq!(got.first().map(String::as_str), Some("a"), "{how:?} leaves the line above");
+            assert_eq!(got.last().map(String::as_str), Some("c"), "{how:?} leaves the line below");
+            assert_ne!(got, rows, "{how:?}");
+            b.undo();
+            assert_eq!(text(&b), rows, "{how:?} undone after the selection");
+        }
+        let mut b = buffer(&rows);
+        b.set_selection((1, 0), (5, 1), false);
+        b.tidy_lines(false, Tidy::Duplicates);
+        assert_eq!(text(&b), ["a", "b", "", "a", "  ", "c"], "duplicates are looked for only among the selected lines");
+    }
+
+    #[test]
+    fn shuffling_keeps_the_lines_and_undoes() {
+        let rows = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+        let mut moved = false;
+        for _ in 0..5 {
+            let mut b = buffer(&rows);
+            if b.tidy_lines(true, crate::line_tools::Tidy::Shuffle) {
+                moved = true;
+                let mut got = text(&b);
+                got.sort_by_key(|l| l.parse::<u32>().unwrap());
+                assert_eq!(got, rows);
+                b.undo();
+                assert_eq!(text(&b), rows);
+            }
+        }
+        assert!(moved, "a shuffle of ten lines changed the order at least once in five tries");
     }
 
     #[test]

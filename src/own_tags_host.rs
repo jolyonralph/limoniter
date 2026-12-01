@@ -127,7 +127,7 @@ pub(super) fn keys_taken() -> Vec<String> {
 
 pub(super) fn window(ctx: &Context, draft: &mut Draft, counts: &dyn Fn(u8) -> usize, taken: &[String]) -> Result {
     let mut result = Result::Open;
-    let mut cancelled = ctx.input(|i| i.key_pressed(Key::Escape));
+    let mut cancelled = ctx.input(|i| i.key_pressed(Key::Escape)) && !crate::colour_edit::was_open(ctx);
     let mut delete = None;
     let mut swap = None;
     let mut add = false;
@@ -150,7 +150,7 @@ pub(super) fn window(ctx: &Context, draft: &mut Draft, counts: &dyn Fn(u8) -> us
                     }
                     match &mut row.def.colour {
                         Some(colour) if !built_in => {
-                            ui.color_edit_button_srgb(colour).on_hover_text(crate::i18n::tr("The colour of this tag"));
+                            crate::colour_edit::colour_button_rgb(ui, colour).on_hover_text(crate::i18n::tr("The colour of this tag"));
                         }
                         _ => {
                             ui.label(RichText::new(crate::i18n::tr("\u{25A0}")).color(own_tags::colour(row.def.id)).size(20.0));
@@ -275,6 +275,12 @@ pub(super) fn window(ctx: &Context, draft: &mut Draft, counts: &dyn Fn(u8) -> us
             }
             None => draft.error.clear(),
         }
+    }
+    // The colours chosen so far show in the editor behind the box, before OK keeps them.
+    if cancelled || !matches!(result, Result::Open) {
+        own_tags::clear_preview();
+    } else {
+        own_tags::set_preview(draft.rows.iter().filter(|row| row.def.id >= BUILT_IN).filter_map(|row| row.def.colour.map(|c| (row.def.id, c))).collect());
     }
     if cancelled { Result::Cancel } else { result }
 }

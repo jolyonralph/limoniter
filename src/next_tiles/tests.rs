@@ -88,7 +88,7 @@ fn a_photograph_is_made_to_fit_the_tiles_and_palettes_allowed() {
         }).collect(),
     };
     let pixels = crate::quantise::scale(&image, 320, 256, 1.0, crate::quantise::Fit::Fill, crate::quantise::Filter::Lanczos);
-    for how in [Dither::None, Dither::Ordered] {
+    for how in Dither::ALL {
         let s = TileSettings { most: 64, palettes: 4, ..TileSettings::default() };
         let t = tilemap(&pixels, &s, how, 0.5);
         assert!(t.tiles.len() <= 64 && t.different > 64, "{} tiles of {} different", t.tiles.len(), t.different);

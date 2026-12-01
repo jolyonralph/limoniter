@@ -26,6 +26,8 @@ pub struct Terminal {
     pub shell: Shell,
     /// The server and folder, when it's a session on a server rather than a shell here.
     pub ssh: Option<(Site, Option<String>)>,
+    /// Its name, environment, start command and whether a project keeps it (see `terminal_kept`).
+    pub extras: crate::terminal_kept::Extras,
     /// Why the server refused the connection, for the window to deal with (to ask about a new key, say).
     refusal: Arc<Mutex<Option<Refused>>>,
     /// A password or passphrase the person typed that the server accepted, to be kept for this session.
@@ -175,7 +177,15 @@ fn shell() -> CommandBuilder {
 
 impl Terminal {
     /// Starts a shell of the kind chosen, in a folder, on a screen of so many rows and columns.
+    #[cfg(test)]
+    // Only the tests that run on Unix use it.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub fn start_shell(shell: &Shell, folder: &Path, rows: u16, cols: u16) -> Result<Terminal, String> {
+        Self::start_shell_with(shell, folder, rows, cols, &[])
+    }
+
+    /// The same, with environment added to the shell's own.
+    pub fn start_shell_with(shell: &Shell, folder: &Path, rows: u16, cols: u16, added: &[(String, String)]) -> Result<Terminal, String> {
         let mut command = shell.command(folder);
         let wsl = match shell {
             Shell::Wsl(name) => Some(name.as_str()),
@@ -191,8 +201,17 @@ impl Terminal {
         for (name, value) in env {
             command.env(name, value);
         }
+        for (name, value) in added {
+            command.env(name, value);
+            // WSL only hands on what WSLENV lists, so the names added here are listed too.
+            if wsl.is_some() {
+                let listed = command.get_env("WSLENV").map(|v| v.to_string_lossy().into_owned()).or_else(|| wslenv.clone()).unwrap_or_default();
+                command.env("WSLENV", if listed.is_empty() { name.clone() } else { format!("{listed}:{name}") });
+            }
+        }
         let mut terminal = Self::start_with(command, folder, rows, cols)?;
         terminal.shell = shell.clone();
+        terminal.extras.env = added.to_vec();
         Ok(terminal)
     }
 
@@ -222,7 +241,7 @@ impl Terminal {
             done.store(true, Ordering::Relaxed);
             fresh.store(true, Ordering::Relaxed);
         });
-        Ok(Terminal { parser, writer, backend: Backend::Pty { master: pair.master, child }, size: (rows, cols), ended, changed, folder: folder.to_path_buf(), shell: Shell::Usual, ssh: None, refusal: Arc::default(), learned: Arc::default() })
+        Ok(Terminal { parser, writer, backend: Backend::Pty { master: pair.master, child }, size: (rows, cols), ended, changed, folder: folder.to_path_buf(), shell: Shell::Usual, ssh: None, extras: Default::default(), refusal: Arc::default(), learned: Arc::default() })
     }
 
     pub fn send(&mut self, bytes: &[u8]) {
@@ -305,6 +324,8 @@ struct SshStart {
     secret: Secret,
     known: KnownHosts,
     folder: Option<String>,
+    /// Typed once the shell is there and has been taken to the folder: a project's start command.
+    then: Vec<u8>,
     size: (u16, u16),
 }
 
@@ -376,7 +397,7 @@ fn waiting<T>(mut attempt: impl FnMut() -> std::io::Result<T>) -> std::io::Resul
 /// The whole life of an SSH session: connecting and signing in (asking for a password if what's kept isn't
 /// accepted), then passing bytes between the server's shell and the screen until either end closes.
 fn run_ssh(start: SshStart, from: &Receiver<ToServer>, shared: &SshShared) {
-    let SshStart { site, mut secret, known, folder, mut size } = start;
+    let SshStart { site, mut secret, known, folder, then, mut size } = start;
     shared.say(&crate::i18n::tf!("Connecting to {}\u{2026}", site.host));
     let mut tries = 0;
     let session = loop {
@@ -423,6 +444,7 @@ fn run_ssh(start: SshStart, from: &Receiver<ToServer>, shared: &SshShared) {
     session.set_blocking(false);
     // What was typed while connecting is sent once there's a shell, after the move to the folder asked for.
     let mut waiting_to_go: Vec<u8> = folder.map(|folder| cd_command(&folder).into_bytes()).unwrap_or_default();
+    waiting_to_go.extend(then);
     let mut buffer = [0u8; 8192];
     'session: loop {
         loop {
@@ -462,7 +484,17 @@ fn run_ssh(start: SshStart, from: &Receiver<ToServer>, shared: &SshShared) {
 impl Terminal {
     /// A shell on a server, over SSH: a terminal at once, which says it's connecting while a thread of its own
     /// does so, and signs in as `remote::open_session` does. `folder` is a folder on the server to go to.
+    #[cfg(test)]
+    // Only the tests that run on Unix use it.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub fn start_ssh(site: Site, secret: Secret, known: KnownHosts, folder: Option<String>, rows: u16, cols: u16) -> Terminal {
+        Self::start_ssh_then(site, secret, known, folder, Vec::new(), rows, cols)
+    }
+
+    /// The same, typing `then` once the shell is there (after any password has been asked for, which it mustn't be
+    /// taken for).
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_ssh_then(site: Site, secret: Secret, known: KnownHosts, folder: Option<String>, then: Vec<u8>, rows: u16, cols: u16) -> Terminal {
         let (to_server, from) = std::sync::mpsc::channel();
         let writer: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(Box::new(Sending(to_server.clone()))));
         let shared = SshShared { parser: Arc::new(Mutex::new(vt100::Parser::new(rows, cols, 2000))), writer: writer.clone(), ended: Arc::default(), changed: Arc::new(AtomicBool::new(true)), refusal: Arc::default(), learned: Arc::default() };
@@ -476,10 +508,11 @@ impl Terminal {
             folder: PathBuf::from(folder.clone().unwrap_or_default()),
             shell: Shell::Usual,
             ssh: Some((site.clone(), folder.clone())),
+            extras: Default::default(),
             refusal: shared.refusal.clone(),
             learned: shared.learned.clone(),
         };
-        let start = SshStart { site, secret, known, folder, size: (rows, cols) };
+        let start = SshStart { site, secret, known, folder, then, size: (rows, cols) };
         std::thread::spawn(move || {
             let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_ssh(start, &from, &shared)));
             if caught.is_err() {
@@ -490,8 +523,12 @@ impl Terminal {
         terminal
     }
 
-    /// What the tab is called: the server's address for a session on one, otherwise the folder's name.
+    /// What the tab is called: the name it was given, else the server's address for a session on one, otherwise
+    /// the folder's name.
     pub fn title(&self) -> String {
+        if let Some(name) = self.extras.name.as_ref().filter(|n| !n.trim().is_empty()) {
+            return name.clone();
+        }
         match &self.ssh {
             Some((site, _)) => format!("{}@{}", site.user, site.host),
             None => self.folder.file_name().map_or_else(|| self.folder.display().to_string(), |n| n.to_string_lossy().into_owned()),
@@ -575,7 +612,8 @@ pub(crate) fn colour(c: vt100::Color, default: Color32) -> Color32 {
 
 /// Draws the terminal to fill the space, and passes it the keyboard while it has the focus. Clicking it gives it
 /// the focus.
-pub fn draw(ui: &mut Ui, terminal: &mut Terminal, font_size: f32) {
+/// Draws the terminal and takes its keys; gives the response of its screen, for a menu to hang on.
+pub fn draw(ui: &mut Ui, terminal: &mut Terminal, font_size: f32) -> egui::Response {
     let font = FontId::monospace(font_size);
     let cell = vec2(ui.fonts_mut(|f| f.glyph_width(&font, 'M')), ui.fonts_mut(|f| f.row_height(&font)));
     let area = ui.available_rect_before_wrap();
@@ -612,7 +650,7 @@ pub fn draw(ui: &mut Ui, terminal: &mut Terminal, font_size: f32) {
     painter.rect_filled(area, 0.0, background);
     let foreground = Color32::from_rgb(0xD4, 0xD4, 0xD4);
     let Ok(parser) = terminal.parser.lock() else {
-        return;
+        return response;
     };
     let screen = parser.screen();
     for row in 0..rows {
@@ -646,6 +684,7 @@ pub fn draw(ui: &mut Ui, terminal: &mut Terminal, font_size: f32) {
     if terminal.ended() {
         painter.text(pos2(area.min.x + 4.0, area.max.y - cell.y - 2.0), egui::Align2::LEFT_TOP, "The shell has ended. Close the terminal and open it again for another.", font, Color32::from_rgb(0xE5, 0xE5, 0x10));
     }
+    response
 }
 
 #[cfg(test)]

@@ -44,6 +44,17 @@ struct InForce {
 
 thread_local! {
     static TAGS: RefCell<InForce> = RefCell::default();
+    /// Colours being tried in the box that edits tags, shown in the editor behind it before they're kept.
+    static PREVIEW: RefCell<Vec<(u8, [u8; 3])>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Shows these colours for these tags until [`clear_preview`], so a colour chosen in the tag box shows at once.
+pub fn set_preview(colours: Vec<(u8, [u8; 3])>) {
+    PREVIEW.with(|cell| *cell.borrow_mut() = colours);
+}
+
+pub fn clear_preview() {
+    PREVIEW.with(|cell| cell.borrow_mut().clear());
 }
 
 /// Makes these the tags in force: the person's own, and those of the open project.
@@ -97,6 +108,9 @@ pub fn name(id: u8) -> String {
 
 /// The colour a tag is shown in. A tag that's since been deleted, still in an old file, shows grey.
 pub fn colour(id: u8) -> Color32 {
+    if let Some([r, g, b]) = PREVIEW.with(|cell| cell.borrow().iter().find(|(tag, _)| *tag == id).map(|(_, rgb)| *rgb)) {
+        return Color32::from_rgb(r, g, b);
+    }
     if id < BUILT_IN {
         return crate::theme::tag_colour(id);
     }

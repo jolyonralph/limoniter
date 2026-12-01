@@ -129,6 +129,13 @@ pub struct Prefs {
     pub hot_exit: bool,
     /// The project open when Limoniter last closed opens again when it starts.
     pub reopen_project: bool,
+    /// Closing a project asks whether to close its tabs too (off: what was last chosen is done without asking).
+    pub close_project_ask: bool,
+    /// Closing a project closes its tabs, and whether they come back the next time it is opened.
+    pub close_project_tabs: bool,
+    pub reopen_project_tabs: bool,
+    /// New terminals opened in a project are kept with it.
+    pub keep_new_terminals: bool,
     /// The first save of a file in a session keeps the file as it was beside it, ending .bak.
     pub backup_on_save: bool,
     /// How Spectrum BASIC listings write block graphics and UDGs.
@@ -149,6 +156,14 @@ pub struct Prefs {
     pub claude_ide: bool,
     /// Whether Claude Code's status line (in its settings file) tells Limoniter its plan limits for terminal sessions.
     pub claude_limits: bool,
+    /// The window theme changes to the one that goes with the document theme in front, where it has one.
+    pub window_follows_document: bool,
+    /// The window's colours fade from one theme to the next, rather than changing at once.
+    pub fade_window_theme: bool,
+    /// The file tabs on one row that scrolls sideways, rather than wrapping onto more rows.
+    pub tabs_scroll: bool,
+    /// Music that goes with document themes (see theme_audio.rs).
+    pub theme_music: crate::theme_music::MusicPrefs,
     /// The language the words are in, by its code (en, de, es, fr, it).
     pub language: &'static str,
 }
@@ -214,7 +229,7 @@ impl AutosaveWhen {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { light: true, edit: EditPrefs::default(), find_from_selection: true, find_in_file_folder: false, watch_files: true, watch_often: false, reload_quietly: false, hex_row: 16, print_header: true, print_line_numbers: false, paragraph: ParagraphSetup::default(), markdown_view: PreviewView::Text, keep_undo_history: true, new_window_per_file: false, spelling: false, code_spelling: crate::code_spelling::CodeSpelling::Comments, open_tables: false, autosave: false, autosave_seconds: 60, autosave_when: AutosaveWhen::AfterDelay, autosave_skip_errors: false, hot_exit: true, reopen_project: false, backup_on_save: false, zx_notation: crate::zx_graphics::Notation::Limoniter, m68k_processor: crate::asm::m68k::Processor::M68000, m68k_fpu: crate::asm::m68k::Fpu::None, m68k_mmu: crate::asm::m68k::Mmu::None, opticos_updates: true, update_checks: true, update_download: false, claude_ide: true, claude_limits: false, language: "en" }
+        Self { light: true, edit: EditPrefs::default(), find_from_selection: true, find_in_file_folder: false, watch_files: true, watch_often: false, reload_quietly: false, hex_row: 16, print_header: true, print_line_numbers: false, paragraph: ParagraphSetup::default(), markdown_view: PreviewView::Text, keep_undo_history: true, new_window_per_file: false, spelling: false, code_spelling: crate::code_spelling::CodeSpelling::Comments, open_tables: false, autosave: false, autosave_seconds: 60, autosave_when: AutosaveWhen::AfterDelay, autosave_skip_errors: false, hot_exit: true, reopen_project: false, close_project_ask: true, close_project_tabs: true, reopen_project_tabs: true, keep_new_terminals: false, backup_on_save: false, zx_notation: crate::zx_graphics::Notation::Limoniter, m68k_processor: crate::asm::m68k::Processor::M68000, m68k_fpu: crate::asm::m68k::Fpu::None, m68k_mmu: crate::asm::m68k::Mmu::None, opticos_updates: true, update_checks: true, update_download: false, claude_ide: true, claude_limits: false, window_follows_document: true, fade_window_theme: true, tabs_scroll: true, theme_music: crate::theme_music::MusicPrefs::default(), language: "en" }
     }
 }
 
@@ -222,7 +237,7 @@ impl Prefs {
     /// One "name=value" per line, for the settings file.
     pub fn to_settings(self) -> String {
         format!(
-            "theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\n",
+            "theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}",
             if self.light { "light" } else { "dark" },
             self.edit.spaces_for_tab,
             self.edit.auto_indent,
@@ -265,7 +280,15 @@ impl Prefs {
             self.code_spelling.id(),
             self.reopen_project,
             self.claude_ide,
-            self.claude_limits
+            self.claude_limits,
+            self.close_project_ask,
+            self.close_project_tabs,
+            self.reopen_project_tabs,
+            self.keep_new_terminals,
+            self.window_follows_document,
+            self.fade_window_theme,
+            self.tabs_scroll,
+            self.theme_music.to_settings()
         )
     }
 
@@ -351,6 +374,7 @@ impl Prefs {
                     }
                     continue;
                 }
+                name if prefs.theme_music.read(name, value) => continue,
                 "hex_row" => {
                     if let Some(row) = value.parse().ok().filter(|row| HEX_ROWS.contains(row)) {
                         prefs.hex_row = row;
@@ -372,12 +396,19 @@ impl Prefs {
                 "autosave_skip_errors" => &mut prefs.autosave_skip_errors,
                 "hot_exit" => &mut prefs.hot_exit,
                 "reopen_project" => &mut prefs.reopen_project,
+                "close_project_ask" => &mut prefs.close_project_ask,
+                "close_project_tabs" => &mut prefs.close_project_tabs,
+                "reopen_project_tabs" => &mut prefs.reopen_project_tabs,
+                "keep_new_terminals" => &mut prefs.keep_new_terminals,
                 "backup_on_save" => &mut prefs.backup_on_save,
                 "opticos_updates" => &mut prefs.opticos_updates,
                 "update_checks" => &mut prefs.update_checks,
                 "update_download" => &mut prefs.update_download,
                 "claude_ide" => &mut prefs.claude_ide,
                 "claude_limits" => &mut prefs.claude_limits,
+                "window_follows_document" => &mut prefs.window_follows_document,
+                "fade_window_theme" => &mut prefs.fade_window_theme,
+                "tabs_scroll" => &mut prefs.tabs_scroll,
                 "find_from_selection" => &mut prefs.find_from_selection,
                 "find_in_file_folder" => &mut prefs.find_in_file_folder,
                 "watch_files" => &mut prefs.watch_files,
@@ -524,6 +555,8 @@ enum Special {
     FileTypes,
     CompareRules,
     ToolbarButtons,
+    ThemeMusicVolume,
+    ThemeMusicFade,
 }
 
 #[derive(Clone, Copy)]
@@ -552,6 +585,8 @@ const SECTIONS: [(&str, &[Row]); 6] = [
         &[
             Row::Special("Language", Special::Language),
             Row::Special("Color theme", Special::Theme),
+            Row::Flag("Change the window theme to go with the document's", "Each document theme can name a window theme to go with it (under Themes, Document themes). When the document in front changes, the window changes to that theme, and back to the one chosen under View, Theme if the document's has none", |t| &mut t.prefs.window_follows_document),
+            Row::Flag("Fade between them", "The window's colours change gradually, over about a third of a second, rather than all at once", |t| &mut t.prefs.fade_window_theme),
             Row::Special("Editor font", Special::Font),
             Row::Special("Text size", Special::TextSize),
             Row::Special("Line spacing", Special::LineSpacing),
@@ -582,16 +617,25 @@ const SECTIONS: [(&str, &[Row]); 6] = [
             Row::Flag("Fold markers", "Shows a box beside lines that have something indented under them, to fold it", |t| &mut t.view.fold_lines),
             Row::Flag("Line change indicator", "Marks changed lines beside their numbers: orange until saved, then green", |t| &mut t.view.line_change),
             Row::Flag("Highlight all copies of the selection", "Marks every other copy of the selected text on screen", |t| &mut t.view.highlight_selected),
+            Row::Flag("Highlight all copies of the word at the cursor", "With nothing selected, marks every other copy of the word the cursor rests in, once it has stayed there a moment", |t| &mut t.view.highlight_word),
+            Row::Flag("Complete words as you type", "Offers words already in this file and the other open files once three letters are typed, without waiting for Ctrl+Space", |t| &mut t.view.complete_words),
             Row::Flag("Rainbow parentheses", "Gives each level of nested brackets its own color", |t| &mut t.view.rainbow_parentheses),
             Row::Flag("Show spaces and tabs", "Draws a mark for each one", |t| &mut t.view.whitespace),
             Row::Flag("Show line endings", "Draws a mark at the end of each line", |t| &mut t.view.line_endings),
             Row::Flag("Show control characters as tokens", "Shows them by name, rather than as one small cell", |t| &mut t.view.source_view),
             Row::Heading("In the window"),
             Row::Flag("File tabs", "The row of open files above the text", |t| t.file_tabs),
+            Row::Flag("Tabs on one row that scrolls", "Many open files stay on one row, with buttons to scroll it and list them all, rather than wrapping onto more rows", |t| &mut t.prefs.tabs_scroll),
             Row::Flag("Status bar", "The row of details along the bottom", |t| t.status_bar),
             Row::Special("Toolbar buttons", Special::ToolbarButtons),
             Row::Flag("Ribbon", "Tabs of large buttons with pictures in place of the menus, as Word and UltraEdit have. Ctrl+F1 folds it to its tabs", |t| &mut t.view.ribbon),
             Row::Flag("Show the start page", "Once every tab is closed: new files, recent work and the guide, rather than an empty window", |t| &mut t.view.start_page),
+            Row::Heading("Theme Audioscape"),
+            Row::Flag("Play Audioscapes", "A document theme can have an Audioscape, music of its own (under Themes, Document themes, Audioscape). It plays while the theme is in front, carries on from where it was when you come back, and fades into the next theme's. Off until you choose it, so nothing makes a sound by itself", |t| &mut t.prefs.theme_music.on),
+            Row::Special("Audioscape volume", Special::ThemeMusicVolume),
+            Row::Special("Audioscape crossfade", Special::ThemeMusicFade),
+            Row::Flag("Quieter while other sound plays", "The Audioscape drops to a fifth of its volume while Limoniter's own music player, tracker or emulators are making sound", |t| &mut t.prefs.theme_music.duck),
+            Row::Flag("Pause when Limoniter isn't in front", "The Audioscape waits, fading out, while another program's window is in front, and fades back in when you return", |t| &mut t.prefs.theme_music.pause_behind),
         ],
     ),
     (
@@ -664,6 +708,12 @@ const SECTIONS: [(&str, &[Row]); 6] = [
             Row::Heading("Printing"),
             Row::Flag("Print the file name and page number", "Across the top of each page", |t| &mut t.prefs.print_header),
             Row::Flag("Print line numbers", "Down the left of the text", |t| &mut t.prefs.print_line_numbers),
+            Row::Heading("Projects"),
+            Row::Flag("Ask about closing a project's tabs", "Closing a project (or opening another in its place) asks whether to close the tabs that belong to it and whether to open them again next time. Off, what you chose last is done without asking", |t| &mut t.prefs.close_project_ask),
+            Row::Flag("Closing a project closes its tabs", "Its files, comparisons, Paint pictures and terminals. Other tabs stay. Anything unsaved is asked about first", |t| &mut t.prefs.close_project_tabs),
+            Row::Flag("Open a project's tabs again next time", "The project remembers its open files, where the cursor and scroll were, and the one in front. Kept in your own project file, never in the folder", |t| &mut t.prefs.reopen_project_tabs),
+            Row::Heading("Terminal"),
+            Row::Flag("New terminals in a project are kept with it", "A terminal opened while a project is open is recorded in the project (in .limoniter/project.json for a folder, so Git has it) and opens again with it. A terminal's right-click menu can still stop keeping it", |t| &mut t.prefs.keep_new_terminals),
         ],
     ),
     ("File types", &[Row::Special("Default editor for file types in Windows", Special::FileTypes)]),
@@ -816,6 +866,18 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                     }
                 });
                 ui.label(RichText::new(crate::i18n::tr("When Underline mistakes is on")).color(theme::text_faint()));
+            }
+            Special::ThemeMusicVolume => {
+                let mut volume = i32::from(target.prefs.theme_music.volume);
+                if ui.add(egui::Slider::new(&mut volume, 0..=100).suffix("%")).changed() {
+                    target.prefs.theme_music.volume = volume as u8;
+                }
+            }
+            Special::ThemeMusicFade => {
+                let mut seconds = f32::from(target.prefs.theme_music.fade_tenths) / 10.0;
+                if ui.add(egui::Slider::new(&mut seconds, 0.1..=10.0).suffix(" s")).changed() {
+                    target.prefs.theme_music.fade_tenths = (seconds * 10.0).round() as u8;
+                }
             }
             Special::HexRow => {
                 for row in HEX_ROWS {
@@ -1106,6 +1168,14 @@ mod tests {
             update_download: true,
             claude_ide: false,
             claude_limits: true,
+            close_project_ask: false,
+            close_project_tabs: false,
+            reopen_project_tabs: false,
+            keep_new_terminals: true,
+            window_follows_document: false,
+            fade_window_theme: false,
+            tabs_scroll: false,
+            theme_music: crate::theme_music::MusicPrefs { on: true, volume: 25, fade_tenths: 45, duck: false, pause_behind: false, paused: true },
             language: "fr",
         };
         assert_eq!(Prefs::from_settings(&prefs.to_settings()), prefs);

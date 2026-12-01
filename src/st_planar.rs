@@ -15,7 +15,7 @@
 //! assembler source; and the other way, raw planes ripped from a program are drawn as a picture.
 
 use crate::amiga_planar as planar;
-use crate::quantise::{self, Dither, Filter, Fit, Image, bayer, identifier};
+use crate::quantise::{self, Dither, Filter, Fit, Image, identifier};
 use std::fmt::Write as _;
 
 /// The machine, which decides the palette's precision and the screens there are.
@@ -366,16 +366,16 @@ fn true_colour(pixels: &[[f32; 3]], width: usize, height: usize, dither: Dither,
     for y in 0..height {
         for x in 0..width {
             let mut p = work[y * width + x];
-            if dither == Dither::Ordered {
-                let offset = ((bayer(x, y) + 0.5) / 64.0 - 0.5) * strength * 8.0;
+            if let Some(threshold) = dither.threshold(x, y) {
+                let offset = (threshold - 0.5) * strength * 8.0;
                 p = p.map(|v| v + offset);
             }
             let chosen = snap(p);
             out[y * width + x] = rgb565(chosen);
-            if dither == Dither::FloydSteinberg {
+            if dither.is_diffusion() {
                 let p = p.map(|v| v.clamp(0.0, 255.0));
                 let error: [f32; 3] = std::array::from_fn(|c| (p[c] - f32::from(chosen[c])) * strength);
-                quantise::diffuse(&mut work, width, height, x, y, false, error);
+                dither.spread(&mut work, width, height, x, y, false, error, quantise::level_of(p));
             }
         }
     }

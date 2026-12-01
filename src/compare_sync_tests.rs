@@ -386,3 +386,16 @@ fn git_revisions_and_images_are_refused_as_targets() {
     let git = Side::Git { repo: PathBuf::from("/repo"), revision: "HEAD".into(), folder: String::new() };
     assert!(git.refusal().unwrap().contains("history"));
 }
+
+#[test]
+fn a_sync_leaves_alone_changes_that_are_too_old() {
+    let day = 24 * 60 * 60;
+    let now = 1_000 * day;
+    let (left, right) = pair(&[("old.txt", "a", Some(now - 100 * day)), ("new.txt", "a", Some(now - day)), ("only-old.txt", "x", Some(now - 100 * day))], &[("old.txt", "bb", Some(now - 100 * day)), ("new.txt", "bb", Some(now - day))]);
+    let mut result = compare(&left, &right);
+    let before = plan_sync(&result, SyncKind::Update, SyncWay::LeftToRight, None, &no()).unwrap();
+    assert_eq!(before.items.len(), 3);
+    crate::diff_engine::apply_ignore(&mut result.rows, crate::diff_engine::IgnoreOlder::Weeks4.cutoff(now));
+    let plan = plan_sync(&result, SyncKind::Mirror, SyncWay::LeftToRight, None, &no()).unwrap();
+    assert_eq!(plan.items.iter().map(|item| item.path.as_str()).collect::<Vec<_>>(), ["new.txt"]);
+}

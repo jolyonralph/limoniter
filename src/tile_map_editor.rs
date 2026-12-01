@@ -575,7 +575,7 @@ impl Editor {
             ui.horizontal_wrapped(|ui| {
                 let mut palette = self.project.palette.clone();
                 for c in &mut palette {
-                    ui.color_edit_button_srgb(c);
+                    crate::colour_edit::colour_button_rgb(ui, c);
                 }
                 if palette != self.project.palette {
                     self.project.palette = palette;

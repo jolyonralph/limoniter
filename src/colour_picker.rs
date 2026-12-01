@@ -526,6 +526,16 @@ pub fn parse_web(text: &str) -> Option<(Rgb, u8)> {
     if text.is_empty() {
         return None;
     }
+    // Hex pasted from code (`$FF8000`, `0xFF8000`, `&HFF8000`) is read as `#FF8000`.
+    let pasted = ["$", "0x", "0X", "&H", "&h"].iter().find_map(|mark| text.strip_prefix(mark)).filter(|rest| matches!(rest.len(), 3 | 4 | 6 | 8) && rest.chars().all(|c| c.is_ascii_hexdigit()));
+    let marked;
+    let text = match pasted {
+        Some(rest) => {
+            marked = format!("#{rest}");
+            marked.as_str()
+        }
+        None => text,
+    };
     let hex = text.strip_prefix('#').unwrap_or(text);
     if matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit()) && (text.starts_with('#') || hex.len() != 3 || hex.chars().any(|c| c.is_ascii_digit())) && (text.starts_with('#') || named(text).is_none()) {
         let n = |s: &str| u8::from_str_radix(s, 16).unwrap_or(0);

@@ -84,7 +84,7 @@ colour_set! {
 
 colour_set! {
     /// A document's colours: the text and everything drawn with it.
-    DocumentTheme, DOCUMENT, "document", { syntax: String },
+    DocumentTheme, DOCUMENT, "document", { syntax: String, backdrop: Option<crate::backdrop::Backdrop>, window_theme: Option<String>, music: Option<crate::theme_music::Music>, kept: Vec<(String, String)> },
     "Text" => [editor_back: "Background", editor_text: "Text", active_line: "The cursor's line", selection: "Selection", highlight_all: "Other copies of the selection", other_pane: "The other pane's selection", caret: "Cursor", overwrite_caret: "Cursor when overwriting", whitespace: "Spaces, tabs and line ends", mistake: "Mistakes and unmatched brackets"],
     "Margins" => [gutter_back: "Line number margin", gutter_text: "Line numbers", ruler_back: "Ruler", ruler_text: "Ruler numbers", ruler_mark: "Ruler's cursor mark", change_unsaved: "Changed, not saved", change_saved: "Changed and saved", map_back: "Document map", map_view: "Map: what's in view", map_text: "Map: text"],
     "Bytes and codes" => [zero_byte: "Zero bytes in hex", strong_line: "Dividing lines", token_back: "Control codes", token_undefined: "Bytes with no character", token_state: "Character set changes", token_text: "Control codes' names", sequence: "Escape sequences"],
@@ -150,13 +150,36 @@ impl WindowTheme {
 
 impl DocumentTheme {
     fn extra_text(&self) -> String {
-        format!("syntax = {}\n", self.syntax)
+        let mut out = format!("syntax = {}\n", self.syntax);
+        if let Some(partner) = &self.window_theme {
+            out += &format!("window_theme = {partner}\n");
+        }
+        if let Some(backdrop) = &self.backdrop {
+            out += &backdrop.to_text();
+        }
+        for (key, value) in &self.kept {
+            out += &format!("{key} = {value}\n");
+        }
+        out
     }
 
     fn read_extra(&mut self, values: &std::collections::HashMap<String, String>) {
         if let Some(syntax) = values.get("syntax") {
             self.syntax.clone_from(syntax);
         }
+        self.backdrop = crate::backdrop::Backdrop::from_values(values);
+        self.music = crate::theme_music::Music::from_values(values);
+        self.window_theme = values.get("window_theme").filter(|name| !name.is_empty()).cloned();
+        // What a newer Limoniter wrote that this one doesn't know is kept and written back, so that running an older
+        // version doesn't lose it.
+        let known = |key: &str| {
+            matches!(key, "kind" | "name" | "light" | "syntax" | "window_theme")
+                || key.starts_with("backdrop")
+                || key.starts_with("music_")
+                || Self::COLOURS.iter().any(|(colour, _, _)| *colour == key)
+        };
+        self.kept = values.iter().filter(|(key, _)| !known(key)).map(|(key, value)| (key.clone(), value.clone())).collect();
+        self.kept.sort();
     }
 }
 
@@ -198,6 +221,10 @@ pub fn document_from(name: &str, light: bool, back: Color32, text: Color32, acce
         name: name.to_string(),
         light,
         syntax: syntax.to_string(),
+        backdrop: None,
+        window_theme: None,
+        music: None,
+        kept: Vec::new(),
         editor_back: back,
         editor_text: text,
         active_line: mix(back, text, 0.07),
@@ -289,6 +316,7 @@ pub fn limoniter_light_window() -> WindowTheme {
 pub fn limoniter_dark_document() -> DocumentTheme {
     DocumentTheme {
         name: "Limoniter Dark".into(),
+        window_theme: Some("Limoniter Dark".into()),
         editor_back: rgb(22, 17, 14),
         editor_text: rgb(234, 225, 214),
         active_line: rgb(33, 26, 20),
@@ -326,6 +354,7 @@ pub fn limoniter_dark_document() -> DocumentTheme {
 pub fn limoniter_light_document() -> DocumentTheme {
     DocumentTheme {
         name: crate::i18n::tr("Limoniter Light").into(),
+        window_theme: Some(crate::i18n::tr("Limoniter Light").into()),
         editor_back: rgb(254, 251, 245),
         editor_text: rgb(36, 26, 18),
         active_line: rgb(248, 240, 226),
@@ -362,7 +391,7 @@ pub fn limoniter_light_document() -> DocumentTheme {
 
 /// The window themes that come with Limoniter.
 pub fn built_in_windows() -> Vec<WindowTheme> {
-    vec![
+    let mut all = vec![
         limoniter_dark_window(),
         limoniter_light_window(),
         window_from("Graphite", false, rgb(36, 38, 42), rgb(230, 232, 235), rgb(96, 168, 255)),
@@ -371,12 +400,14 @@ pub fn built_in_windows() -> Vec<WindowTheme> {
         window_from("Solarized Light", true, rgb(253, 246, 227), rgb(40, 56, 64), rgb(38, 110, 180)),
         window_from("Workbench", false, rgb(0, 72, 150), rgb(255, 255, 255), rgb(255, 150, 40)),
         window_from("High contrast", false, rgb(0, 0, 0), rgb(255, 255, 255), rgb(255, 230, 0)),
-    ]
+    ];
+    all.extend(crate::picture_examples::EXAMPLES.iter().map(|e| e.themes().0));
+    all
 }
 
 /// The document themes that come with Limoniter, the everyday ones first, then those of older machines.
 pub fn built_in_documents() -> Vec<DocumentTheme> {
-    vec![
+    let mut all = vec![
         limoniter_dark_document(),
         limoniter_light_document(),
         document_from("Solarized Dark", false, rgb(0, 43, 54), rgb(147, 161, 161), rgb(181, 137, 0), "Solarized (dark)"),
@@ -396,8 +427,34 @@ pub fn built_in_documents() -> Vec<DocumentTheme> {
         document_from("DOS", false, rgb(0, 0, 170), rgb(200, 200, 200), rgb(255, 255, 85), "None"),
         document_from("Green screen", false, rgb(8, 18, 10), rgb(80, 255, 120), rgb(180, 255, 190), "None"),
         document_from("Amber screen", false, rgb(18, 11, 0), rgb(255, 176, 0), rgb(255, 214, 140), "None"),
-    ]
+    ];
+    all.extend(crate::picture_examples::EXAMPLES.iter().map(|e| e.themes().1));
+    for theme in &mut all {
+        if let Some((_, partner)) = BUILT_IN_PAIRS.iter().find(|(name, _)| *name == theme.name) {
+            theme.window_theme = Some((*partner).to_string());
+        }
+    }
+    all
 }
+
+/// The window theme each built-in document theme brings with it, where there's one that goes with it: its own, or
+/// else the nearest in lightness and hue. The screens that were only ever green or amber have none.
+pub const BUILT_IN_PAIRS: &[(&str, &str)] = &[
+    ("Solarized Dark", "Nord"),
+    ("Solarized Light", "Solarized Light"),
+    ("Nord", "Nord"),
+    ("Gruvbox Dark", "Limoniter Dark"),
+    ("Dracula", "Graphite"),
+    ("Monokai", "Graphite"),
+    ("GitHub Light", "Paper"),
+    ("High contrast", "High contrast"),
+    ("Commodore 64", "Nord"),
+    ("Atari 8-bit", "Workbench"),
+    ("ZX Spectrum", "Paper"),
+    ("Amiga Workbench", "Workbench"),
+    ("BBC Micro and teletext", "High contrast"),
+    ("DOS", "Workbench"),
+];
 
 thread_local! {
     /// Everything is drawn on one thread, so these are only ever read there.
@@ -435,6 +492,16 @@ pub fn git_changed() -> Color32 {
 /// Where lines were taken out since the last commit.
 pub fn git_deleted() -> Color32 {
     Color32::from_rgb(220, 80, 80)
+}
+
+/// The document theme being drawn with.
+pub fn document_theme_now() -> Rc<DocumentTheme> {
+    DOCUMENT.with(|cell| cell.borrow().clone())
+}
+
+/// Whether the backdrop picture (if there is one) also shows through the margins.
+pub fn backdrop_behind_panels() -> bool {
+    DOCUMENT.with(|cell| cell.borrow().backdrop.as_ref().is_some_and(|b| b.behind_panels && b.strength > 0))
 }
 
 #[cfg(test)]

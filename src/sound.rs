@@ -48,7 +48,19 @@ pub struct Info {
     pub seconds: Option<f64>,
     /// Title, artist and the rest, as the file's tags give them.
     pub tags: Vec<(String, String)>,
+    /// The picture the file carries (an album's cover), as it's stored, not yet decoded.
+    pub cover: Option<Picture>,
 }
+
+/// A picture kept in a sound file's tags: its encoded bytes and the kind of picture they are.
+#[derive(Clone, Debug)]
+pub struct Picture {
+    pub media_type: String,
+    pub bytes: std::sync::Arc<[u8]>,
+}
+
+/// The biggest cover picture kept, in bytes: a bigger one is more likely a mistake than art.
+const MOST_COVER: usize = 16 << 20;
 
 impl Info {
     fn rows(&self) -> Vec<(String, String)> {
@@ -172,7 +184,7 @@ pub fn read_8svx(bytes: &[u8]) -> Result<Pcm, String> {
     };
     let seconds = samples.len() as f64 / channels as f64 / f64::from(rate);
     let codec = if packed { "Fibonacci-delta packed 8-bit" } else { "8-bit signed" };
-    Ok(Pcm { rate, channels, info: Info { format: crate::i18n::tr("Amiga IFF 8SVX sample").into(), codec: codec.into(), rate, channels, bits: Some(8), seconds: Some(seconds), tags }, samples })
+    Ok(Pcm { rate, channels, info: Info { format: crate::i18n::tr("Amiga IFF 8SVX sample").into(), codec: codec.into(), rate, channels, bits: Some(8), seconds: Some(seconds), tags, cover: None }, samples })
 }
 
 /// A Creative Voice File: blocks of sound data, 8-bit unsigned (and, from version 1.20, 16-bit) at the rate
@@ -245,7 +257,7 @@ pub fn read_voc(bytes: &[u8]) -> Result<Pcm, String> {
         return Err(crate::i18n::tr("The VOC file has no sound in a form Limoniter plays.").into());
     }
     let seconds = samples.len() as f64 / channels as f64 / f64::from(rate);
-    Ok(Pcm { rate, channels, info: Info { format: crate::i18n::tr("Creative Voice File (VOC)").into(), codec: codec.into(), rate, channels, bits: Some(bits), seconds: Some(seconds), tags }, samples })
+    Ok(Pcm { rate, channels, info: Info { format: crate::i18n::tr("Creative Voice File (VOC)").into(), codec: codec.into(), rate, channels, bits: Some(bits), seconds: Some(seconds), tags, cover: None }, samples })
 }
 
 /// A Sun/NeXT .au file: a big-endian header, then samples in μ-law, A-law, linear 8, 16, 24 or 32-bit, or float.
@@ -278,7 +290,7 @@ pub fn read_au(bytes: &[u8]) -> Result<Pcm, String> {
         }
     }
     let seconds = samples.len() as f64 / channels as f64 / f64::from(rate);
-    Ok(Pcm { rate, channels, info: Info { format: crate::i18n::tr("Sun/NeXT audio (.au)").into(), codec: codec.into(), rate, channels, bits: Some(bits), seconds: Some(seconds), tags }, samples })
+    Ok(Pcm { rate, channels, info: Info { format: crate::i18n::tr("Sun/NeXT audio (.au)").into(), codec: codec.into(), rate, channels, bits: Some(bits), seconds: Some(seconds), tags, cover: None }, samples })
 }
 
 fn ulaw(b: u8) -> f32 {
@@ -312,13 +324,32 @@ fn read_own(bytes: &[u8]) -> Option<Result<Pcm, String>> {
     }
 }
 
-fn open_symphonia(bytes: std::sync::Arc<[u8]>, name: &str) -> Result<Box<dyn FormatReader>, String> {
+/// Where a sound's bytes are read from: held in memory, or read from its file as they're wanted.
+#[derive(Clone)]
+enum Origin {
+    Memory(std::sync::Arc<[u8]>),
+    File(std::path::PathBuf),
+}
+
+fn open_symphonia(origin: &Origin, name: &str) -> Result<Box<dyn FormatReader>, String> {
     let mut hint = Hint::new();
     if let Some((_, ending)) = name.rsplit_once('.') {
         hint.with_extension(&ending.to_ascii_lowercase());
     }
-    let stream = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
+    let source: Box<dyn symphonia::core::io::MediaSource> = match origin {
+        Origin::Memory(bytes) => Box::new(Cursor::new(bytes.clone())),
+        Origin::File(path) => Box::new(std::fs::File::open(path).map_err(|e| crate::i18n::tf!("The sound file couldn't be opened ({e})."))?),
+    };
+    let stream = MediaSourceStream::new(source, Default::default());
     symphonia::default::get_probe().probe(&hint, stream, FormatOptions::default(), MetadataOptions::default()).map_err(|e| crate::i18n::tf!("This isn't a sound file Limoniter can play ({e})."))
+}
+
+/// The front cover among a file's pictures, or the first picture if none says it's the front.
+fn cover_of(revision: &symphonia::core::meta::MetadataRevision) -> Option<Picture> {
+    use symphonia::core::meta::StandardVisualKey;
+    let all = || revision.media.visuals.iter().chain(revision.per_track.iter().flat_map(|t| t.metadata.visuals.iter())).filter(|v| !v.data.is_empty() && v.data.len() <= MOST_COVER);
+    let chosen = all().find(|v| v.usage == Some(StandardVisualKey::FrontCover)).or_else(|| all().next())?;
+    Some(Picture { media_type: chosen.media_type.clone().unwrap_or_default(), bytes: chosen.data.to_vec().into() })
 }
 
 fn symphonia_info(reader: &mut Box<dyn FormatReader>) -> Result<(Info, u32), String> {
@@ -353,6 +384,7 @@ fn symphonia_info(reader: &mut Box<dyn FormatReader>) -> Result<(Info, u32), Str
             }
         }
     }
+    let cover = reader.metadata().skip_to_latest().and_then(cover_of);
     let about = reader.format_info();
     let format = match about.short_name {
         "mp1" => "MPEG audio, layer 1 (MP1)",
@@ -366,7 +398,7 @@ fn symphonia_info(reader: &mut Box<dyn FormatReader>) -> Result<(Info, u32), Str
     };
     // Where the format says it all (an MP3's codec is MP3), the encoding isn't said again.
     let codec = if about.short_name.starts_with("mp") || about.short_name == "flac" { String::new() } else { codec };
-    let info = Info { format: format.to_string(), codec, rate, channels: params.channels.as_ref().map_or(2, |c| c.count()), bits: params.bits_per_sample, seconds, tags };
+    let info = Info { format: format.to_string(), codec, rate, channels: params.channels.as_ref().map_or(2, |c| c.count()), bits: params.bits_per_sample, seconds, tags, cover };
     Ok((info, track.id))
 }
 
@@ -375,7 +407,7 @@ pub fn info(bytes: &[u8], name: &str) -> Result<Info, String> {
     if let Some(pcm) = read_own(bytes) {
         return pcm.map(|p| p.info);
     }
-    let mut reader = open_symphonia(bytes.into(), name)?;
+    let mut reader = open_symphonia(&Origin::Memory(bytes.into()), name)?;
     symphonia_info(&mut reader).map(|(info, _)| info)
 }
 
@@ -393,7 +425,7 @@ enum Feed {
         /// A packet read to check a seek worked, to be decoded first.
         pending: Option<symphonia::core::packet::Packet>,
         /// The file, to open again when a seek doesn't work.
-        bytes: std::sync::Arc<[u8]>,
+        origin: Origin,
         name: String,
     },
 }
@@ -418,19 +450,34 @@ impl SoundPlayer {
         let feed = if let Some(pcm) = read_own(&bytes) {
             Feed::Whole(pcm?, 0)
         } else {
-            let bytes: std::sync::Arc<[u8]> = bytes.into();
-            let mut reader = open_symphonia(bytes.clone(), name)?;
-            let (info, track) = symphonia_info(&mut reader)?;
-            let params = reader.tracks().iter().find(|t| t.id == track).and_then(|t| t.codec_params.as_ref()).and_then(|p| p.audio()).cloned().ok_or(crate::i18n::tr("The sound's track has gone."))?;
-            let time_base = reader.tracks().iter().find(|t| t.id == track).and_then(|t| t.time_base);
-            let decoder = symphonia::default::get_codecs().make_audio_decoder(&params, &AudioDecoderOptions::default()).map_err(|e| crate::i18n::tf!("Limoniter can't decode this sound ({e})."))?;
-            return Ok(SoundPlayer::with(Feed::Decoding { reader, decoder, track, channels: info.channels.max(1), rate: info.rate, done: false, time_base, pending: None, bytes, name: name.to_string() }, info, out_rate));
+            return SoundPlayer::streaming(Origin::Memory(bytes.into()), name, out_rate);
         };
         let info = match &feed {
             Feed::Whole(pcm, _) => pcm.info.clone(),
             Feed::Decoding { .. } => Info::default(),
         };
         Ok(SoundPlayer::with(feed, info, out_rate))
+    }
+
+    /// A sound file played as it's read from its file, a packet at a time, so a long one isn't held in memory.
+    /// The old kinds that are decoded whole are read whole.
+    pub fn from_file(path: &std::path::Path, out_rate: u32) -> Result<SoundPlayer, String> {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let ending = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        if matches!(ending.as_str(), "8svx" | "voc" | "au" | "snd") {
+            let bytes = std::fs::read(path).map_err(|e| crate::i18n::tf!("The sound file couldn't be read ({e})."))?;
+            return SoundPlayer::new(bytes, &name, out_rate);
+        }
+        SoundPlayer::streaming(Origin::File(path.to_path_buf()), &name, out_rate)
+    }
+
+    fn streaming(origin: Origin, name: &str, out_rate: u32) -> Result<SoundPlayer, String> {
+        let mut reader = open_symphonia(&origin, name)?;
+        let (info, track) = symphonia_info(&mut reader)?;
+        let params = reader.tracks().iter().find(|t| t.id == track).and_then(|t| t.codec_params.as_ref()).and_then(|p| p.audio()).cloned().ok_or(crate::i18n::tr("The sound's track has gone."))?;
+        let time_base = reader.tracks().iter().find(|t| t.id == track).and_then(|t| t.time_base);
+        let decoder = symphonia::default::get_codecs().make_audio_decoder(&params, &AudioDecoderOptions::default()).map_err(|e| crate::i18n::tf!("Limoniter can't decode this sound ({e})."))?;
+        Ok(SoundPlayer::with(Feed::Decoding { reader, decoder, track, channels: info.channels.max(1), rate: info.rate, done: false, time_base, pending: None, origin, name: name.to_string() }, info, out_rate))
     }
 
     fn with(feed: Feed, info: Info, out_rate: u32) -> SoundPlayer {
@@ -558,7 +605,7 @@ impl SoundPlayer {
                 *at = (frame * pcm.channels.max(1)).min(pcm.samples.len());
                 self.taken = frame as u64;
             }
-            Feed::Decoding { reader, decoder, track, done, time_base, pending, bytes, name, .. } => {
+            Feed::Decoding { reader, decoder, track, done, time_base, pending, origin, name, .. } => {
                 let seconds = seconds.max(0.0);
                 let Some(time) = Time::try_from_secs_f64(seconds) else { return };
                 self.taken = (seconds * f64::from(rate)) as u64;
@@ -575,7 +622,7 @@ impl SoundPlayer {
                         return;
                     }
                 }
-                match open_symphonia(bytes.clone(), name) {
+                match open_symphonia(origin, name) {
                     Ok(fresh) => {
                         *reader = fresh;
                         self.skip = self.taken;
@@ -588,8 +635,53 @@ impl SoundPlayer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A small MP3 of silence (forty frames, about a second) with an ID3 tag giving a title and an artist and, if
+    /// `cover` is given, a front cover picture of that kind.
+    pub fn tagged_mp3(title: &str, artist: &str, cover: Option<(&str, &[u8])>) -> Vec<u8> {
+        fn frame(id: &str, body: &[u8]) -> Vec<u8> {
+            let mut f = id.as_bytes().to_vec();
+            f.extend_from_slice(&(body.len() as u32).to_be_bytes());
+            f.extend_from_slice(&[0, 0]);
+            f.extend_from_slice(body);
+            f
+        }
+        let text = |t: &str| [&[0u8][..], t.as_bytes()].concat();
+        let mut frames = frame("TIT2", &text(title));
+        frames.extend(frame("TPE1", &text(artist)));
+        if let Some((media_type, picture)) = cover {
+            let mut body = vec![0u8];
+            body.extend_from_slice(media_type.as_bytes());
+            body.extend_from_slice(&[0, 3, 0]);
+            body.extend_from_slice(picture);
+            frames.extend(frame("APIC", &body));
+        }
+        let size = frames.len() as u32;
+        let mut out = b"ID3\x03\x00\x00".to_vec();
+        out.extend_from_slice(&[(size >> 21) as u8 & 0x7F, (size >> 14) as u8 & 0x7F, (size >> 7) as u8 & 0x7F, size as u8 & 0x7F]);
+        out.extend(frames);
+        for _ in 0..40 {
+            let mut audio = vec![0u8; 417];
+            audio[..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+            out.extend(audio);
+        }
+        out
+    }
+
+    #[test]
+    fn the_cover_picture_in_an_mp3s_tag_is_read_with_its_title_and_artist() {
+        let png = crate::cover_art::tests::png_of(4, 4);
+        let bytes = tagged_mp3("Bells", "The Ringers", Some(("image/png", &png)));
+        let about = info(&bytes, "bells.mp3").unwrap();
+        assert!(about.tags.contains(&("Title".to_string(), "Bells".to_string())), "{:?}", about.tags);
+        assert!(about.tags.contains(&("Artist".to_string(), "The Ringers".to_string())), "{:?}", about.tags);
+        let cover = about.cover.expect("the picture is found");
+        assert_eq!(cover.media_type, "image/png");
+        assert_eq!(&cover.bytes[..], &png[..]);
+        assert!(info(&tagged_mp3("Plain", "Nobody", None), "plain.mp3").unwrap().cover.is_none());
+    }
 
     /// A WAV file of a 441 Hz sine at 44.1 kHz, 16-bit mono.
     fn wav(seconds: f64) -> Vec<u8> {

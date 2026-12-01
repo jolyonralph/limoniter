@@ -5,7 +5,7 @@
 
 use crate::compare_rules::Rules;
 use crate::compare_sync::{SnapEntry, SnapMeta, Snapshot, SyncKind, SyncWay};
-use crate::diff_engine::{Filters, Mode, Side};
+use crate::diff_engine::{Filters, IgnoreOlder, Mode, Side};
 use crate::remote::Site;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -23,10 +23,20 @@ pub struct Session {
     /// Its filters, and its own rules for how files are compared.
     pub filters: Filters,
     pub hide_same: bool,
+    /// Differences last changed longer ago than this are left out of the differences.
+    pub ignore_older: IgnoreOlder,
+    /// The comparison follows the files as they change.
+    pub update_live: bool,
+    /// The document theme the comparison is drawn in, if it has one of its own.
+    pub theme: Option<String>,
     pub sync_kind: SyncKind,
     pub sync_way: SyncWay,
     /// How both sides were after the last sync, if there's been one.
     pub snapshot: Option<Snapshot>,
+    /// The last copy or sync: when (seconds since 1970) and which way, for "what the AI changed since the last copy".
+    pub last_copy: Option<(u64, crate::compare_ai::Way)>,
+    /// Choose each file an agent changes as it comes in.
+    pub choose_ai: bool,
 }
 
 fn path_out(path: &Path, base: Option<&Path>) -> String {
@@ -128,9 +138,14 @@ impl Session {
             "gitignore": self.filters.gitignore,
             "rules": self.filters.rules.to_json(),
             "hide_same": self.hide_same,
+            "ignore_older": self.ignore_older.id(),
+            "update_live": self.update_live,
+            "theme": self.theme,
             "sync_kind": self.sync_kind.id(),
             "sync_way": self.sync_way.id(),
             "last_sync": self.snapshot.as_ref().map(snapshot_to_json),
+            "last_copy": self.last_copy.map(|(at, way)| json!({ "at": at, "way": way.id() })),
+            "choose_ai": self.choose_ai,
         })
     }
 
@@ -148,9 +163,14 @@ impl Session {
             mode: if text("mode") == "contents" { Mode::Thorough } else { Mode::Quick },
             filters: Filters { include: text("include"), exclude: text("exclude"), gitignore: flag("gitignore"), rules: value.get("rules").map_or_else(Rules::usual, Rules::from_json) },
             hide_same: flag("hide_same"),
+            ignore_older: IgnoreOlder::from_id(&text("ignore_older")),
+            update_live: value.get("update_live").and_then(Value::as_bool).unwrap_or(true),
+            theme: Some(text("theme")).filter(|name| !name.is_empty()),
             sync_kind: SyncKind::from_id(&text("sync_kind")),
             sync_way: SyncWay::from_id(&text("sync_way")),
             snapshot: value.get("last_sync").and_then(snapshot_from_json),
+            last_copy: value.get("last_copy").and_then(|copy| Some((copy.get("at")?.as_u64()?, crate::compare_ai::Way::from_id(copy.get("way")?.as_str()?)?))),
+            choose_ai: flag("choose_ai"),
         })
     }
 }
@@ -208,9 +228,14 @@ mod tests {
             mode: Mode::Thorough,
             filters: Filters { include: "*.rs".into(), exclude: "*.tmp".into(), gitignore: true, rules },
             hide_same: true,
+            ignore_older: IgnoreOlder::Weeks8,
+            update_live: false,
+            theme: Some("Nord".into()),
             sync_kind: SyncKind::Mirror,
             sync_way: SyncWay::RightToLeft,
             snapshot: Some(snapshot),
+            last_copy: Some((1_700_000_500, crate::compare_ai::Way::ToLeft)),
+            choose_ai: true,
         }
     }
 

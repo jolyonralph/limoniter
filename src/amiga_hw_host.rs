@@ -455,7 +455,7 @@ fn gradient_tab(gradient: &mut crate::amiga_copper::Gradient, ui: &mut egui::Ui)
                 for (i, stop) in gradient.stops.iter_mut().enumerate() {
                     ui.label(crate::i18n::tr("Line"));
                     ui.add(egui::DragValue::new(&mut stop.line).range(0..=LINES as u16 - 1).hexadecimal(3, false, true).prefix("$"));
-                    ui.color_edit_button_srgb(&mut stop.rgb);
+                    crate::colour_edit::colour_button_rgb_options(ui, &mut stop.rgb, &crate::colour_edit::Options::new(crate::colour_edit::Alpha::Opaque).machine(crate::colour_picker::Machine::Amiga));
                     if ui.small_button(crate::i18n::tr("Remove")).clicked() {
                         remove = Some(i);
                     }

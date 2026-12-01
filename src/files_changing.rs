@@ -71,7 +71,7 @@ struct Claim {
 static CLAIMS: Mutex<Vec<Claim>> = Mutex::new(Vec::new());
 
 /// A path written the same way whichever way it was given: its folder made absolute and resolved.
-fn key(path: &Path) -> PathBuf {
+pub(crate) fn key(path: &Path) -> PathBuf {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     match (path.parent().and_then(|p| p.canonicalize().ok()), path.file_name()) {
         (Some(parent), Some(name)) => parent.join(name),

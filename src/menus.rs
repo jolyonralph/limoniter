@@ -6,10 +6,15 @@
 use super::*;
 use crate::conversions::Conversion;
 use crate::preview;
+use crate::line_tools::Tidy;
 use super::start_page::Guide;
+use super::paint_host::{PaintAct, PlaneAct};
+use crate::paint::brush::PaintMode;
+use crate::paint::editor::BrushOp;
 use super::php_host::PhpAction;
 use super::python_host::PyAction;
 use super::notebook_host::Act as NotebookAct;
+use super::theme_music_host::Act as ThemeMusicAct;
 use super::database_host::Act as DatabaseAct;
 use crate::text_objects::{Action as TextAction, Object as TextObject};
 use crate::app::words_host::{Action as WordsAction, Switch as WordsSwitch};
@@ -39,7 +44,10 @@ pub(super) enum Flag {
     ActiveColumn,
     Rainbow,
     HighlightSelected,
+    HighlightWord,
     FileTabs,
+    /// The file tabs on one row that scrolls, rather than wrapping.
+    TabsScroll,
     /// The open files as a list down the side, in place of the row of tabs.
     SideTabs,
     /// That list on the right rather than the left.
@@ -60,9 +68,21 @@ pub(super) enum Flag {
     Ribbon,
     /// php -l on each PHP file saved.
     PhpLintOnSave,
+    /// The switches of the Audioscapes, the document themes' music.
+    Audioscape(AudioscapeFlag),
     Panel(PanelFlag),
     /// The marks of the Words tools: syllable counts, repeated words, filler words and adverbs.
     Words(crate::app::words_host::Switch),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AudioscapeFlag {
+    /// Audioscapes play at all.
+    On,
+    /// Quieter while other sound plays.
+    Duck,
+    /// Paused while another program is in front.
+    Behind,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +94,8 @@ pub(super) enum PanelFlag {
     Functions,
     Bookmarks,
     Tags,
+    /// Lists of things to put in with a double-click.
+    TagLists,
     Macros,
     Scripts,
     History,
@@ -190,6 +212,13 @@ pub(super) const LINES: &[Entry] = &[
             Line,
             Item("Sort A to Z", Command::SortAscending),
             Item("Sort Z to A", Command::SortDescending),
+            Item("Sort lines\u{2026}", Command::SortLines),
+            Line,
+            Item("Remove duplicate lines", Command::TidyLines(Tidy::Duplicates)),
+            Item("Remove duplicate lines next to each other", Command::TidyLines(Tidy::NextToEachOther)),
+            Item("Delete blank lines", Command::TidyLines(Tidy::BlankLines)),
+            Item("Reverse lines", Command::TidyLines(Tidy::Reverse)),
+            Item("Shuffle lines", Command::TidyLines(Tidy::Shuffle)),
             Line,
             Item("Indent", Command::Indent),
             Item("Outdent", Command::Outdent),
@@ -280,11 +309,27 @@ pub(super) const BOOKMARKS: &[Entry] = &[
         ];
 
 pub(super) const THEME: &[Entry] = &[
-            Sub("Window", &[Entry::Live("Window themes", Live::WindowThemes)]),
-            Sub("Documents", &[Entry::Live("Document themes", Live::DocumentThemes)]),
-            Sub("This document only", &[Entry::Live("This document's theme", Live::ThisDocumentTheme)]),
+            Entry::Live("Window themes", Live::WindowThemes),
+            Entry::Live("Document themes", Live::DocumentThemes),
+            Entry::Live("This document's theme", Live::ThisDocumentTheme),
             Line,
             Item("Themes and rules\u{2026}", Command::Themes),
+            Item("New theme from a picture\u{2026}", Command::ThemeFromPicture),
+            Line,
+            Sub("Theme Audioscape", AUDIOSCAPE),
+        ];
+
+/// A document theme's Audioscape: the music that plays while it's in front.
+pub(super) const AUDIOSCAPE: &[Entry] = &[
+            Check("Play Audioscapes", Flag::Audioscape(AudioscapeFlag::On)),
+            Item("Pause or resume", Command::ThemeMusic(ThemeMusicAct::Pause)),
+            Item("Next track", Command::ThemeMusic(ThemeMusicAct::Next)),
+            Line,
+            Check("Quieter while other sound plays", Flag::Audioscape(AudioscapeFlag::Duck)),
+            Check("Pause when Limoniter isn't in front", Flag::Audioscape(AudioscapeFlag::Behind)),
+            Line,
+            Item("This theme's Audioscape\u{2026}", Command::ThemeMusic(ThemeMusicAct::OpenSection)),
+            Item("Audioscape settings\u{2026}", Command::ThemeMusic(ThemeMusicAct::Settings)),
         ];
 
 pub(super) const SHOW: &[Entry] = &[
@@ -309,6 +354,7 @@ pub(super) const SHOW: &[Entry] = &[
             Check("The column with the cursor", Flag::ActiveColumn),
             Check("Rainbow brackets", Flag::Rainbow),
             Check("Every copy of the selection", Flag::HighlightSelected),
+            Check("Every copy of the word at the cursor", Flag::HighlightWord),
             Check("Spelling mistakes", Flag::Spelling),
         ];
 
@@ -349,6 +395,7 @@ pub(super) const PANELS: &[Entry] = &[
             Check("Files changing", Flag::Panel(PanelFlag::FilesChanging)),
             Check("AI agents", Flag::Panel(PanelFlag::Agents)),
             Check("Tags", Flag::Panel(PanelFlag::Tags)),
+            Check("Tag lists", Flag::Panel(PanelFlag::TagLists)),
             Check("Edit history", Flag::Panel(PanelFlag::History)),
             Check("Macros", Flag::Panel(PanelFlag::Macros)),
             Check("Scripts", Flag::Panel(PanelFlag::Scripts)),
@@ -753,8 +800,12 @@ pub(super) const THIS_FILE: &[Entry] = &[
             Item(crate::trash::MOVE_TO_BIN, Command::MoveToBin),
             Item(crate::platform::SHOW_IN_FILE_MANAGER, Command::ShowInExplorer),
             Item("Open in its usual program", Command::OpenWithDefault),
+            Item("Open with Limonite Paint", Command::Paint(PaintAct::OpenThis)),
             Line,
             Item("Split into parts\u{2026}", Command::SplitFile),
+            Line,
+            Item("Encrypt with a password\u{2026}", Command::EncryptFile),
+            Item("Remove the password\u{2026}", Command::DecryptFile),
         ];
 
 pub(super) const LAYOUTS: &[Entry] = &[Entry::Live("Use", Live::Layouts), Line, Item("Save this layout\u{2026}", Command::SaveLayout), Sub("Delete", &[Entry::Live("Delete a layout", Live::DeleteLayouts)])];
@@ -766,6 +817,155 @@ pub(super) const EXPORT: &[Entry] = &[
             Line,
             Sub("Tokenised BASIC", TOKENISED_BASIC),
         ];
+
+/// While a Paint tab is in front the whole bar is Paint's: File, Edit, Picture, Layer, View, Prefs, Window and Help,
+/// each holding only what a picture can use. (Brush, Mode, Colour and Effect join when their steps are built.)
+pub(super) const PAINT_FILE: &[Entry] = &[
+    Keyed("New picture\u{2026}", Command::Paint(PaintAct::New), "Ctrl+N"),
+    Keyed("Open\u{2026}", Command::Open, "Ctrl+O"),
+    Entry::Live("Open recent", Live::RecentFiles),
+    Line,
+    Keyed("Save", Command::Save, "Ctrl+S"),
+    Keyed("Save as\u{2026}", Command::SaveAs, "Ctrl+Shift+S"),
+    Sub("Export", PAINT_EXPORT),
+    Line,
+    Keyed("Close", Command::CloseTab, "Ctrl+W"),
+    Item("Close all", Command::CloseAll),
+    Line,
+    Keyed("Quit", Command::Quit, "Ctrl+Q"),
+];
+
+pub(super) const PAINT_EXPORT: &[Entry] = &[Item("Icon set\u{2026}", Command::Paint(PaintAct::ExportIcons)), Item("Raw image data\u{2026}", Command::Paint(PaintAct::ExportRaw))];
+
+pub(super) const PAINT_EDIT: &[Entry] = &[
+    Keyed("Undo", Command::Undo, "Ctrl+Z"),
+    Keyed("Redo", Command::Redo, "Ctrl+Y"),
+    Line,
+    Keyed("Cut", Command::Paint(PaintAct::Cut), "Ctrl+X"),
+    Keyed("Copy", Command::Paint(PaintAct::Copy), "Ctrl+C"),
+    Keyed("Paste as a brush", Command::Paint(PaintAct::Paste), "Ctrl+V"),
+    Keyed("Clear the selection", Command::Paint(PaintAct::ClearSelection), "Delete"),
+    Line,
+    Keyed("Select all", Command::Paint(PaintAct::SelectAll), "Ctrl+A"),
+    Keyed("Deselect", Command::Paint(PaintAct::Deselect), "Ctrl+D"),
+    Keyed("Invert the selection", Command::Paint(PaintAct::InvertSelection), "Ctrl+Shift+I"),
+    Keyed("Free transform", Command::Paint(PaintAct::FreeTransform), "Ctrl+T"),
+];
+
+/// Paint's Brush menu: what is done to the brush in hand.
+pub(super) const PAINT_BRUSH: &[Entry] = &[
+    Item("Load brush\u{2026}", Command::Paint(PaintAct::LoadBrush)),
+    Item("Save brush\u{2026}", Command::Paint(PaintAct::SaveBrush)),
+    Item("Save brush as PNG\u{2026}", Command::Paint(PaintAct::SaveBrushPng)),
+    Line,
+    Keyed("Restore", Command::Paint(PaintAct::Brush(BrushOp::Restore)), "B"),
+    Sub("Spare brush", PAINT_SPARE),
+    Sub("Size", PAINT_SIZE),
+    Sub("Flip", PAINT_FLIP),
+    Sub("Edge", PAINT_EDGE),
+    Sub("Rotate", PAINT_ROTATE),
+    Sub("Bend", PAINT_BEND),
+    Sub("Handle", PAINT_HANDLE),
+    Sub("Change colour", PAINT_BRUSH_COLOUR),
+    Item("Remap to the palette", Command::Paint(PaintAct::Brush(BrushOp::Remap))),
+    Line,
+    Item("Spacing\u{2026}", Command::Paint(PaintAct::SpacingBox)),
+    Item("Airbrush size and flow\u{2026}", Command::Paint(PaintAct::AirbrushBox)),
+];
+
+pub(super) const PAINT_SPARE: &[Entry] = &[Keyed("Brush to spare", Command::Paint(PaintAct::Brush(BrushOp::ToSpare)), "Alt+N"), Keyed("Swap brush and spare", Command::Paint(PaintAct::Brush(BrushOp::SwapSpare)), "Alt+B")];
+
+pub(super) const PAINT_SIZE: &[Entry] = &[
+    Keyed("Stretch", Command::Paint(PaintAct::Brush(BrushOp::Transform)), "Z"),
+    Keyed("Halve", Command::Paint(PaintAct::Brush(BrushOp::Halve)), "h"),
+    Keyed("Double", Command::Paint(PaintAct::Brush(BrushOp::Double)), "H"),
+    Keyed("Double horizontally", Command::Paint(PaintAct::Brush(BrushOp::DoubleWide)), "X"),
+    Keyed("Double vertically", Command::Paint(PaintAct::Brush(BrushOp::DoubleHigh)), "Y"),
+];
+
+pub(super) const PAINT_FLIP: &[Entry] = &[Keyed("Horizontally", Command::Paint(PaintAct::Brush(BrushOp::FlipX)), "x"), Keyed("Vertically", Command::Paint(PaintAct::Brush(BrushOp::FlipY)), "y")];
+
+pub(super) const PAINT_EDGE: &[Entry] = &[Keyed("Outline", Command::Paint(PaintAct::Brush(BrushOp::Outline)), "o"), Keyed("Trim", Command::Paint(PaintAct::Brush(BrushOp::Trim)), "O")];
+
+pub(super) const PAINT_ROTATE: &[Entry] = &[
+    Keyed("90 degrees", Command::Paint(PaintAct::Brush(BrushOp::Rotate90)), "z"),
+    Keyed("Any angle, shear and skew", Command::Paint(PaintAct::Brush(BrushOp::Transform)), "Ctrl+T"),
+];
+
+pub(super) const PAINT_BEND: &[Entry] = &[Item("Bend up and down", Command::Paint(PaintAct::Brush(BrushOp::BendColumns))), Item("Bend sideways", Command::Paint(PaintAct::Brush(BrushOp::BendRows))), Line, Item("Bend by\u{2026}", Command::Paint(PaintAct::BendBox))];
+
+pub(super) const PAINT_HANDLE: &[Entry] = &[
+    Keyed("Centre", Command::Paint(PaintAct::Brush(BrushOp::HandleCentre)), "Alt+S"),
+    Keyed("Top left corner", Command::Paint(PaintAct::Brush(BrushOp::HandleCorner(0))), "Alt+X"),
+    Item("Top right corner", Command::Paint(PaintAct::Brush(BrushOp::HandleCorner(1)))),
+    Item("Bottom left corner", Command::Paint(PaintAct::Brush(BrushOp::HandleCorner(2)))),
+    Keyed("Bottom right corner", Command::Paint(PaintAct::Brush(BrushOp::HandleCorner(3))), "Alt+Y"),
+    Keyed("Place", Command::Paint(PaintAct::Brush(BrushOp::HandlePlace)), "Alt+Z"),
+];
+
+pub(super) const PAINT_BRUSH_COLOUR: &[Entry] = &[
+    Item("Background to foreground", Command::Paint(PaintAct::Brush(BrushOp::BackgroundToForeground))),
+    Item("Swap background and foreground", Command::Paint(PaintAct::Brush(BrushOp::SwapColours))),
+    Item("Make the background see-through", Command::Paint(PaintAct::Brush(BrushOp::MakeBackgroundSeeThrough))),
+];
+
+/// Paint's Mode menu: how a brush paints. (The other modes join when they are built.)
+pub(super) const PAINT_MODE: &[Entry] = &[
+    Keyed("Matte", Command::Paint(PaintAct::SetMode(PaintMode::Matte)), "F1"),
+    Keyed("Color", Command::Paint(PaintAct::SetMode(PaintMode::Color)), "F2"),
+    Keyed("Replace", Command::Paint(PaintAct::SetMode(PaintMode::Replace)), "F3"),
+];
+
+pub(super) const PAINT_PICTURE: &[Entry] = &[
+    Item("Clear the layer", Command::Paint(PaintAct::Clear)),
+    Item("Reduce colours\u{2026}", Command::Paint(PaintAct::Reduce)),
+    Item("Increase colours\u{2026}", Command::Paint(PaintAct::Increase)),
+    Line,
+    Keyed("Choose font\u{2026}", Command::Paint(PaintAct::ChooseFont), "T"),
+    Keyed("Grid", Command::Paint(PaintAct::Grid), "g"),
+    Item("Show the grid", Command::Paint(PaintAct::ShowGrid)),
+    Item("Grid settings\u{2026}", Command::Paint(PaintAct::GridSettings)),
+    Keyed("Symmetry", Command::Paint(PaintAct::Symmetry), "/"),
+    Item("Symmetry settings\u{2026}", Command::Paint(PaintAct::SymmetrySettings)),
+];
+
+pub(super) const PAINT_LAYER: &[Entry] = &[
+    Keyed("Layers panel", Command::Paint(PaintAct::ToggleLayers), "Ctrl+L"),
+    Line,
+    Item("New layer", Command::Paint(PaintAct::NewLayer)),
+    Item("Duplicate layer", Command::Paint(PaintAct::DuplicateLayer)),
+    Item("Delete layer", Command::Paint(PaintAct::DeleteLayer)),
+    Item("Merge down", Command::Paint(PaintAct::MergeDown)),
+    Item("Merge visible", Command::Paint(PaintAct::MergeVisible)),
+    Item("Flatten image", Command::Paint(PaintAct::Flatten)),
+    Line,
+    Item("Hide other layers", Command::Paint(PaintAct::HideOthers)),
+    Item("Show all layers", Command::Paint(PaintAct::ShowAll)),
+    Line,
+    Item("Edit as bitplanes", Command::Paint(PaintAct::Plane(PlaneAct::Edit))),
+    Item("Back to colours", Command::Paint(PaintAct::Plane(PlaneAct::Back))),
+    Item("Show this plane alone", Command::Paint(PaintAct::Plane(PlaneAct::ShowAlone))),
+    Item("Show colours", Command::Paint(PaintAct::Plane(PlaneAct::ShowColours))),
+    Item("Clear this bitplane", Command::Paint(PaintAct::Plane(PlaneAct::Clear))),
+    Item("Invert this bitplane", Command::Paint(PaintAct::Plane(PlaneAct::Invert))),
+    Item("Copy this bitplane to\u{2026}", Command::Paint(PaintAct::Plane(PlaneAct::CopyTo))),
+    Item("Swap bitplanes\u{2026}", Command::Paint(PaintAct::Plane(PlaneAct::Swap))),
+];
+
+pub(super) const PAINT_VIEW: &[Entry] = &[
+    Keyed("Show page", Command::Paint(PaintAct::ShowPage), "S"),
+    Keyed("Toolbox and title bar", Command::Paint(PaintAct::ToggleToolbox), "F10"),
+    Item("History panel", Command::Paint(PaintAct::ToggleHistory)),
+];
+
+pub(super) const PAINT_HELP: &[Entry] = &[
+    Keyed("Find a command\u{2026}", Command::CommandPalette, "Ctrl+Shift+P"),
+    Item("How things work", Command::Help),
+    Item("What's new in this version", Command::WhatsNew),
+    Item("Check for a newer Limoniter", Command::CheckUpdates),
+    Line,
+    Item("About Limoniter", Command::About),
+];
 
 pub(super) const FILE: &[Entry] = &[
     Keyed("New", Command::New, "Ctrl+N"),
@@ -890,6 +1090,7 @@ pub(super) const VIEW: &[Entry] = &[
     Keyed("Terminal", Command::ToggleTerminal, "Ctrl+`"),
     Item("Limoniter command in WSL\u{2026}", Command::WslCommands),
     Check("File tabs", Flag::FileTabs),
+    Check("Tabs on one row that scrolls", Flag::TabsScroll),
     Check("Tabs down the side", Flag::SideTabs),
     Check("Side tabs on the right", Flag::SideTabsRight),
     Check("Toolbar", Flag::Toolbar),
@@ -986,6 +1187,7 @@ pub(super) const LYRICS: &[Entry] = &[
 pub(super) const TOOLS: &[Entry] = &[
     Item("Colour as\u{2026}", Command::ColourAs),
     Keyed("Colour picker\u{2026}", Command::ColourPicker, "Ctrl+Alt+K"),
+    Item("Limonite Paint\u{2026}", Command::Paint(PaintAct::New)),
     Line,
     Item("Compare with\u{2026}", Command::Compare),
     Item("Compare files\u{2026}", Command::CompareFiles),
@@ -1079,7 +1281,7 @@ pub(super) fn mac_shortcut(shortcut: &str) -> String {
 }
 
 /// Something chosen from a list that changes.
-enum Pick {
+pub(super) enum Pick {
     Command(Command),
     /// A recent file, and the project it was in, to be opened first.
     RecentFile(PathBuf, Option<PathBuf>),
@@ -1180,7 +1382,7 @@ pub(super) fn matching(query: &str, all: Vec<Found>) -> Vec<Found> {
     found
 }
 
-const MENU_WIDTH: f32 = 250.0;
+pub(super) const MENU_WIDTH: f32 = 250.0;
 
 /// Commands that read or rewrite the file's text as text, so make no sense while it's shown as something else.
 fn works_on_text(command: Command) -> bool {
@@ -1199,6 +1401,7 @@ impl Limoniter {
             PanelFlag::Functions => p.functions,
             PanelFlag::Bookmarks => p.bookmarks,
             PanelFlag::Tags => p.tags,
+            PanelFlag::TagLists => p.tag_lists,
             PanelFlag::Macros => p.macros,
             PanelFlag::Scripts => p.scripts,
             PanelFlag::History => p.history,
@@ -1237,6 +1440,7 @@ impl Limoniter {
             PanelFlag::Functions => &mut p.functions,
             PanelFlag::Bookmarks => &mut p.bookmarks,
             PanelFlag::Tags => &mut p.tags,
+            PanelFlag::TagLists => &mut p.tag_lists,
             PanelFlag::Macros => &mut p.macros,
             PanelFlag::Scripts => &mut p.scripts,
             PanelFlag::History => &mut p.history,
@@ -1287,7 +1491,9 @@ impl Limoniter {
             Flag::ActiveColumn => v.active_col,
             Flag::Rainbow => v.rainbow_parentheses,
             Flag::HighlightSelected => v.highlight_selected,
+            Flag::HighlightWord => v.highlight_word,
             Flag::FileTabs => self.show_file_tabs,
+            Flag::TabsScroll => self.prefs.tabs_scroll,
             Flag::SideTabs => self.side_tabs.on,
             Flag::SideTabsRight => self.side_tabs.right,
             Flag::Toolbar => self.toolbar.on,
@@ -1305,6 +1511,9 @@ impl Limoniter {
             Flag::AssistantPanel => self.assist_panel.open,
             Flag::Ribbon => v.ribbon,
             Flag::PhpLintOnSave => self.php.lint_on_save,
+            Flag::Audioscape(AudioscapeFlag::On) => self.prefs.theme_music.on,
+            Flag::Audioscape(AudioscapeFlag::Duck) => self.prefs.theme_music.duck,
+            Flag::Audioscape(AudioscapeFlag::Behind) => self.prefs.theme_music.pause_behind,
             Flag::Panel(panel) => self.panel_on(panel),
         }
     }
@@ -1333,7 +1542,9 @@ impl Limoniter {
             Flag::ActiveColumn => &mut v.active_col,
             Flag::Rainbow => &mut v.rainbow_parentheses,
             Flag::HighlightSelected => &mut v.highlight_selected,
+            Flag::HighlightWord => &mut v.highlight_word,
             Flag::FileTabs => &mut self.show_file_tabs,
+            Flag::TabsScroll => &mut self.prefs.tabs_scroll,
             Flag::SideTabs => &mut self.side_tabs.on,
             Flag::SideTabsRight => &mut self.side_tabs.right,
             Flag::Toolbar => &mut self.toolbar.on,
@@ -1346,6 +1557,19 @@ impl Limoniter {
             }
             Flag::Words(switch) => {
                 crate::app::words_host::toggle(switch, &mut self.docs[self.active].text);
+                return;
+            }
+            Flag::Audioscape(which) => {
+                let m = &mut self.prefs.theme_music;
+                match which {
+                    AudioscapeFlag::On => {
+                        m.on = !m.on;
+                        self.theme_music.paused = false;
+                    }
+                    AudioscapeFlag::Duck => m.duck = !m.duck,
+                    AudioscapeFlag::Behind => m.pause_behind = !m.pause_behind,
+                }
+                self.save_settings_if_changed();
                 return;
             }
             Flag::PhpLintOnSave => {
@@ -1409,11 +1633,14 @@ impl Limoniter {
         let has_project = self.project.is_some();
         // A file shown as something other than its text (a notebook, a table, the data viewer, a picture or a disk)
         // isn't offered what works on the text underneath: tokenising it as BASIC, or reformatting it.
-        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some();
+        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some();
         if shown_otherwise && works_on_text(command) {
             return false;
         }
         match command {
+            Command::Undo if doc.paint.is_some() => doc.paint.as_ref().is_some_and(|p| p.editor.page.can_undo()),
+            Command::Redo if doc.paint.is_some() => doc.paint.as_ref().is_some_and(|p| p.editor.page.can_redo()),
+            Command::Paint(act) => self.paint_can(act),
             Command::Undo => if hex { doc.hex.can_undo() } else { t.can_undo() },
             Command::Redo => if hex { doc.hex.can_redo() } else { t.can_redo() },
             Command::Copy | Command::Cut => selected,
@@ -1459,6 +1686,8 @@ impl Limoniter {
             Command::UsedFileBack | Command::UsedFileForward => self.docs.iter().filter(|doc| !doc.placeholder).count() > 1,
             Command::StopTool => self.tool_running(),
             Command::SplitFile => text && doc.path.is_some(),
+            Command::EncryptFile => self.can_encrypt(),
+            Command::DecryptFile => !no_file && doc.password.is_some(),
             Command::MoveToBin => !no_file && doc.path.is_some() && doc.merge.is_none(),
             Command::PartHistory => text && !t.is_disk_backed() && doc.narrow.is_none(),
             Command::Untag => text && self.tag_here_to_remove(),
@@ -1553,6 +1782,8 @@ impl Limoniter {
             | Command::ManageDevices
             | Command::AmigaSetup
             | Command::Themes
+            | Command::ThemeFromPicture
+            | Command::ThemeMusic(_)
             | Command::Website
             | Command::AddOn(_)
             | Command::ShowScripts
@@ -1640,7 +1871,7 @@ impl Limoniter {
     }
 
     /// Draws a menu's entries. Opened out, every sub-menu is drawn in place, for a picture of everything or a test.
-    fn draw_entries(&mut self, ui: &mut Ui, entries: &[Entry], opened_out: bool, chosen: &mut Option<Command>, picks: &mut Vec<Pick>) {
+    pub(super) fn draw_entries(&mut self, ui: &mut Ui, entries: &[Entry], opened_out: bool, chosen: &mut Option<Command>, picks: &mut Vec<Pick>) {
         for entry in entries {
             match entry {
                 Item(label, command) => self.menu_item(ui, label, "", *command, chosen),
@@ -1791,6 +2022,11 @@ impl Limoniter {
                 if !recent.is_empty() {
                     ui.separator();
                 }
+                if ui.button(crate::i18n::tr("Picture\u{2026}")).on_hover_text(crate::i18n::tr("A picture to paint in Limonite Paint")).clicked() {
+                    picks.push(Pick::Command(Command::Paint(PaintAct::New)));
+                    ui.close();
+                }
+                ui.separator();
                 // A sub-menu for each kind of machine, and the modern languages, so the list stays short.
                 for group in super::new_kinds::GROUPS {
                     let members: Vec<usize> = self.new_kinds.iter().enumerate().filter(|(_, kind)| kind.group() == group).map(|(index, _)| index).collect();
@@ -2155,14 +2391,20 @@ impl Limoniter {
         let mut chosen = None;
         let mut picks = Vec::new();
         let mut first_menu_left = 0.0;
+        self.bar_drawn.clear();
         egui::MenuBar::new().ui(ui, |ui| {
             ui.spacing_mut().button_padding = egui::vec2(9.0, 4.0);
             first_menu_left = ui.cursor().min.x;
-            if self.view.ribbon {
+            if self.paint_front() {
+                // A picture being painted: the whole bar is Paint's, with the ribbon's tabs left out.
+                let first = self.paint_menus(ui, &mut chosen, &mut picks);
+                ui.ctx().data_mut(|d| d.insert_temp(super::access_host::first_menu_key(), first));
+            } else if self.view.ribbon {
                 // The ribbon's tabs take the menus' place.
                 self.ribbon_tab_bar(ui, &mut chosen);
             } else {
                 for (number, (title, entries)) in MENUS.iter().enumerate() {
+                    self.bar_drawn.push(title);
                     let menu = crate::fit::menu_button(ui, crate::i18n::tr(title), |ui| {
                         ui.set_min_width(MENU_WIDTH);
                         self.draw_entries(ui, entries, false, &mut chosen, &mut picks);

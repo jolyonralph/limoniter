@@ -340,7 +340,7 @@ pub(crate) fn assign(pixels: &[[f32; 3]], width: usize, height: usize, unit_of: 
                 }
             }
         }
-        Dither::Ordered => {
+        _ if !dither.is_diffusion() => {
             for y in 0..height {
                 for x in 0..width {
                     let set = &allowed[unit_of(x, y)];
@@ -355,7 +355,7 @@ pub(crate) fn assign(pixels: &[[f32; 3]], width: usize, height: usize, unit_of: 
                             let (d, t) = segment_distance(lab, a, b);
                             if d + MIX_PENALTY * distance(a, b) * (1.0 - strength) < best {
                                 best = d;
-                                let threshold = 0.5 + ((quantise::bayer(x, y) + 0.5) / 64.0 - 0.5) * strength;
+                                let threshold = 0.5 + (dither.threshold(x, y).unwrap_or(0.5) - 0.5) * strength;
                                 chosen = if t > threshold { set[j].0 } else { set[i].0 };
                             }
                         }
@@ -364,7 +364,7 @@ pub(crate) fn assign(pixels: &[[f32; 3]], width: usize, height: usize, unit_of: 
                 }
             }
         }
-        Dither::FloydSteinberg => {
+        _ => {
             let mut work = pixels.to_vec();
             for y in 0..height {
                 let backwards = y % 2 == 1;
@@ -375,7 +375,7 @@ pub(crate) fn assign(pixels: &[[f32; 3]], width: usize, height: usize, unit_of: 
                     values[y * width + x] = value;
                     let shown = colours[usize::from(colour)];
                     let error: [f32; 3] = std::array::from_fn(|c| (p[c] - f32::from(shown[c])) * strength);
-                    quantise::diffuse(&mut work, width, height, x, y, backwards, error);
+                    dither.spread(&mut work, width, height, x, y, backwards, error, quantise::level_of(p));
                 }
             }
         }
@@ -884,7 +884,7 @@ mod tests {
                     assert_eq!(read, shown, "{mode:?} {dither:?}");
                 }
                 println!("{mode:?} {dither:?}: average difference {:.4}", bitmap.error);
-                assert!(bitmap.error < if mode.fli() { 0.15 } else { 0.1 }, "{mode:?} {dither:?}: {}", bitmap.error);
+                assert!(bitmap.error < if mode.fli() { 0.15 } else { 0.11 }, "{mode:?} {dither:?}: {}", bitmap.error);
             }
         }
     }

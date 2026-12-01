@@ -342,10 +342,283 @@ fn every_way_in_opens_the_compare_tab() {
     draw(&mut app, &ctx, Vec::new());
 }
 
+#[test]
+fn every_copy_to_the_left_or_right_has_an_arrow_pointing_the_way() {
+    let literal = regex::Regex::new(r#""((?:[^"\\]|\\.)*Copy (?:this difference )?to the (right|left)(?:[^"\\]|\\.)*)""#).unwrap();
+    let mut seen = 0;
+    for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let source = std::fs::read_to_string(entry.path()).unwrap();
+        for found in literal.captures_iter(&source) {
+            let arrow = if &found[2] == "right" { "\\u{2192}" } else { "\\u{2190}" };
+            assert!(found[1].contains(arrow), "{name}: \"{}\" needs {arrow}", &found[1]);
+            seen += 1;
+        }
+    }
+    assert!(seen >= 8, "found only {seen} labels");
+}
+
+#[test]
+fn the_small_copy_buttons_sit_beside_the_side_they_copy_to() {
+    let strip = egui::Rect::from_min_max(egui::pos2(100.0, 0.0), egui::pos2(144.0, 400.0));
+    let (to_left, to_right) = copy_button_places(strip, 50.0, 90.0);
+    assert!(to_left.x < to_right.x, "the left-pointing button lies left of the right-pointing one");
+    assert!(to_left.x < strip.center().x && to_right.x > strip.center().x);
+    assert_eq!((to_left.y, to_right.y), (50.0, 90.0), "each is level with its own side's part of the difference");
+}
+
+#[test]
+fn a_folder_comparison_ignores_old_changes_and_keeps_that_with_its_session() {
+    let dir = folder("ignore-old");
+    let (left, right) = (dir.join("left"), dir.join("right"));
+    write(&left.join("old.txt"), "a");
+    write(&right.join("old.txt"), "bb");
+    write(&left.join("new.txt"), "a");
+    write(&right.join("new.txt"), "bb");
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(100 * 24 * 60 * 60);
+    for file in [left.join("old.txt"), right.join("old.txt")] {
+        std::fs::OpenOptions::new().write(true).open(file).unwrap().set_modified(long_ago).unwrap();
+    }
+    let (mut app, ctx) = app_with("");
+    app.open_folder_compare(&left, &right);
+    let known = app.known_hosts.clone();
+    folder_tab(&mut app).ignore_older = IgnoreOlder::Weeks8;
+    folder_tab(&mut app).start(known, None);
+    wait_for_folders(&mut app, &ctx);
+    let found = folder_tab(&mut app);
+    let counts = found.result.as_ref().unwrap().counts();
+    assert_eq!((counts.different, counts.ignored), (1, 1));
+    found.ignore_older = IgnoreOlder::Never;
+    found.reapply_ignore();
+    assert_eq!(found.result.as_ref().unwrap().counts().different, 2, "the period can be taken away without comparing again");
+    found.ignore_older = IgnoreOlder::Days7;
+    let session = found.to_session("old").unwrap();
+    assert_eq!(session.ignore_older, IgnoreOlder::Days7);
+    let back = FolderCompare::from_session(&session, false);
+    assert_eq!((back.ignore_older, back.update_live), (IgnoreOlder::Days7, true));
+    draw(&mut app, &ctx, Vec::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_folder_comparison_follows_files_as_they_change() {
+    let dir = folder("live");
+    let (left, right) = (dir.join("left"), dir.join("right"));
+    for side in [&left, &right] {
+        for n in 0..60 {
+            write(&side.join(format!("file{n:02}.txt")), "same");
+        }
+        write(&side.join("sub/inner.txt"), "same");
+    }
+    let (mut app, ctx) = app_with("");
+    app.open_folder_compare(&left, &right);
+    let known = app.known_hosts.clone();
+    folder_tab(&mut app).start(known, None);
+    wait_for_folders(&mut app, &ctx);
+    {
+        let found = folder_tab(&mut app);
+        assert!(found.update_live, "on by default");
+        found.expanded.insert("sub".into());
+        found.selected.insert("file05.txt".into());
+    }
+    let status = |app: &mut Limoniter, path: &str| folder_tab(app).result.as_ref().unwrap().rows.iter().find(|row| row.path == path).map(|row| row.status);
+    let wait_until = |app: &mut Limoniter, what: &str, done: &dyn Fn(&mut Limoniter) -> bool| {
+        let began = std::time::Instant::now();
+        while !done(app) {
+            draw(app, &ctx, Vec::new());
+            assert!(began.elapsed() < Duration::from_secs(30), "never updated: {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    // Let the watching start before anything changes.
+    draw(&mut app, &ctx, Vec::new());
+    std::thread::sleep(Duration::from_millis(600));
+    draw(&mut app, &ctx, Vec::new());
+    write(&left.join("file10.txt"), "a changed file");
+    wait_until(&mut app, "a changed file", &|app| status(app, "file10.txt").is_some_and(|status| status != Status::Same));
+    write(&right.join("sub/added.txt"), "new");
+    wait_until(&mut app, "an added file", &|app| status(app, "sub/added.txt") == Some(Status::RightOnly));
+    assert_eq!(status(&mut app, "sub"), Some(Status::Different), "its folder rolls up");
+    std::fs::remove_file(left.join("file10.txt")).unwrap();
+    wait_until(&mut app, "a deleted file", &|app| status(app, "file10.txt") == Some(Status::RightOnly));
+    std::fs::remove_file(right.join("sub/added.txt")).unwrap();
+    wait_until(&mut app, "a deleted file", &|app| status(app, "sub/added.txt").is_none());
+    let found = folder_tab(&mut app);
+    assert!(found.expanded.contains("sub") && found.selected.contains("file05.txt"), "what's open and chosen is kept");
+    assert!(found.live_note().is_some(), "the bar has its note");
+    // Switched off, nothing is watched.
+    found.update_live = false;
+    draw(&mut app, &ctx, Vec::new());
+    assert!(folder_tab(&mut app).live_note().is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_comparison_reads_a_file_again_when_it_changes_on_disk() {
+    let dir = folder("live-files");
+    let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
+    write(&a, "one\ntwo\n");
+    write(&b, "one\ntwo\n");
+    let (mut app, ctx) = app_with("");
+    app.open_file_compare(&a, &b);
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(file_tab(&mut app).diff.difference_count(), 0);
+    std::thread::sleep(Duration::from_millis(600));
+    draw(&mut app, &ctx, Vec::new());
+    write(&b, "one\nthree\nfour\n");
+    let began = std::time::Instant::now();
+    while file_tab(&mut app).diff.difference_count() == 0 {
+        draw(&mut app, &ctx, Vec::new());
+        assert!(began.elapsed() < Duration::from_secs(20), "never compared again");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(side_lines(&mut app, 1)[1], "three");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_comparison_given_a_theme_keeps_it_with_its_saved_comparison() {
+    let dir = folder("theme");
+    let (left, right) = (dir.join("left"), dir.join("right"));
+    write(&left.join("a.txt"), "1");
+    write(&right.join("a.txt"), "2");
+    let (mut app, ctx) = app_with("");
+    app.open_folder_compare(&left, &right);
+    let index = app.active;
+    let name = app.themes.documents.iter().map(|theme| theme.name.clone()).find(|name| Some(name.as_str()) != app.themes.document_for(&app.docs[index]).name.as_str().into()).unwrap();
+    app.tab_pick(index, file_colours_host::TabPick::Theme(Some(name.clone())));
+    assert_eq!(app.docs[index].theme_override.as_deref(), Some(name.as_str()));
+    assert_eq!(app.document_theme_of(index).name, name, "drawn in it at once");
+    assert_eq!(folder_tab(&mut app).theme.as_deref(), Some(name.as_str()));
+    let id = app.docs[index].id;
+    app.save_compare_session_as(id, "themed", false).unwrap();
+    assert_eq!(app.compare_sessions[0].theme.as_deref(), Some(name.as_str()), "kept with the session");
+    app.open_compare_session("themed", false);
+    assert_eq!(app.docs[app.active].theme_override.as_deref(), Some(name.as_str()), "and back when it's opened");
+    // Back to the usual theme.
+    let index = app.active;
+    app.tab_pick(index, file_colours_host::TabPick::Theme(None));
+    assert!(app.docs[index].theme_override.is_none() && folder_tab(&mut app).theme.is_none());
+    draw(&mut app, &ctx, Vec::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 impl Limoniter {
     /// Gives a command as the menus would, for a test.
     fn run_now(&mut self, ctx: &Context, command: Command) {
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| self.run(command, ui));
         output.textures_delta.clear();
     }
+}
+
+/// A folder comparison of two folders each holding the same ten files, compared and watched.
+fn watched_pair(tag: &str) -> (Limoniter, Context, PathBuf, PathBuf, PathBuf) {
+    let dir = folder(tag);
+    let (left, right) = (dir.join("left"), dir.join("right"));
+    for side in [&left, &right] {
+        for n in 0..10 {
+            write(&side.join(format!("file{n}.txt")), "same");
+        }
+    }
+    let (mut app, ctx) = app_with("");
+    app.open_folder_compare(&left, &right);
+    let known = app.known_hosts.clone();
+    folder_tab(&mut app).start(known, None);
+    wait_for_folders(&mut app, &ctx);
+    draw(&mut app, &ctx, Vec::new());
+    std::thread::sleep(Duration::from_millis(600));
+    draw(&mut app, &ctx, Vec::new());
+    (app, ctx, dir, left, right)
+}
+
+fn draw_until_seen(app: &mut Limoniter, ctx: &Context, what: &str, done: impl Fn(&mut FolderCompare) -> bool) {
+    let began = std::time::Instant::now();
+    loop {
+        draw(app, ctx, Vec::new());
+        if done(folder_tab(app)) {
+            return;
+        }
+        assert!(began.elapsed() < Duration::from_secs(30), "never seen: {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn the_ai_changes_on_both_sides_are_chosen_and_the_copy_moves_the_record_on() {
+    use crate::compare_ai::Pick;
+    let (mut app, ctx, dir, left, right) = watched_pair("ai-choose");
+    // One agent works in the left folder, another (say, in its own worktree) in the right; I save one file myself.
+    crate::files_changing::claim(&left, "Claude Code");
+    crate::files_changing::claim(&right, "Codex");
+    write(&left.join("file1.txt"), "claude was here");
+    write(&right.join("file2.txt"), "codex was here");
+    write(&right.join("brand-new.txt"), "made by codex");
+    std::fs::remove_file(left.join("file3.txt")).unwrap();
+    draw_until_seen(&mut app, &ctx, "the agents' changes", |f| f.result.as_ref().is_some_and(|r| r.rows.iter().any(|row| row.path == "brand-new.txt") && f.ai.counts(&r.rows).2 >= 4));
+    let found = folder_tab(&mut app);
+    let rows = &found.result.as_ref().unwrap().rows;
+    let mut all = found.ai.matching(rows, &Pick::AnyAgent);
+    all.sort();
+    assert_eq!(all, vec!["brand-new.txt", "file1.txt", "file2.txt", "file3.txt"], "changed, created and deleted files, from both sides");
+    assert_eq!(found.ai.matching(rows, &Pick::Agent("Codex".into())).len(), 2);
+    let (by_agent, any, _) = found.ai.counts(rows);
+    assert_eq!((by_agent, any), (vec![("Claude Code".to_string(), 2), ("Codex".to_string(), 2)], 4));
+    // The menu's drawing doesn't fall over, and the rows carry their marks.
+    draw(&mut app, &ctx, Vec::new());
+    let found = folder_tab(&mut app);
+    assert_eq!(found.ai.marks().get("file2.txt"), Some(&"Codex"));
+    // A copy moves the record on: nothing is left to choose until an agent changes something else.
+    found.selected = all.into_iter().collect();
+    found.plan_copy(Direction::LeftToRight, &dir.join("backups")).unwrap();
+    found.confirm_copy(None);
+    assert!(found.ai.last_copy.is_some_and(|(_, way)| way == crate::compare_ai::Way::ToRight));
+    let rows = found.result.as_ref().unwrap().rows.clone();
+    assert!(found.ai.matching(&rows, &Pick::AnyAgent).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn files_an_agent_changes_are_chosen_as_they_come_when_that_is_on() {
+    let (mut app, ctx, dir, left, _right) = watched_pair("ai-live");
+    crate::files_changing::claim(&left, "Claude Code");
+    // Off: a change is seen but not chosen.
+    write(&left.join("file0.txt"), "one");
+    draw_until_seen(&mut app, &ctx, "the first change", |f| f.result.as_ref().is_some_and(|r| r.rows.iter().any(|row| row.path == "file0.txt" && row.status != Status::Same)));
+    assert!(folder_tab(&mut app).selected.is_empty(), "off by default");
+    folder_tab(&mut app).ai.choose_as_they_come = true;
+    write(&left.join("file4.txt"), "two");
+    draw_until_seen(&mut app, &ctx, "the second change", |f| f.selected.contains("file4.txt"));
+    assert!(!folder_tab(&mut app).selected.contains("file0.txt"), "only what comes in after it's on");
+    // My own save isn't an agent's.
+    let mine = left.join("file6.txt");
+    write(&mine, "mine");
+    crate::files_changing::note_own_write(&mine);
+    std::thread::sleep(Duration::from_millis(1500));
+    draw(&mut app, &ctx, Vec::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_last_copy_and_choosing_as_they_come_are_kept_with_the_comparison() {
+    let (mut app, _ctx, dir, _left, _right) = watched_pair("ai-session");
+    let found = folder_tab(&mut app);
+    found.ai.choose_as_they_come = true;
+    found.ai.copied(crate::compare_ai::Way::ToLeft);
+    let when = found.ai.last_copy.unwrap().0;
+    let session = found.to_session("ai").unwrap();
+    assert_eq!(session.last_copy, Some((crate::compare_ai::to_secs(when), crate::compare_ai::Way::ToLeft)));
+    let kept = session.to_json(None);
+    let back = FolderCompare::from_session(&crate::compare_session::Session::from_json(&kept, None).unwrap(), false);
+    assert_eq!(back.ai.last_copy.map(|(at, way)| (crate::compare_ai::to_secs(at), way)), session.last_copy);
+    assert!(back.ai.choose_as_they_come);
+    // A comparison saved before this existed opens with nothing remembered.
+    let mut old = kept.clone();
+    old.as_object_mut().unwrap().remove("last_copy");
+    old.as_object_mut().unwrap().remove("choose_ai");
+    let older = FolderCompare::from_session(&crate::compare_session::Session::from_json(&old, None).unwrap(), false);
+    assert!(older.ai.last_copy.is_none() && !older.ai.choose_as_they_come);
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -103,6 +103,12 @@ impl FolderCompare {
             return;
         };
         let (left, right) = (result.left_tree.clone(), result.right_tree.clone());
+        self.ai.copied(match self.sync_way {
+            SyncWay::LeftToRight => crate::compare_ai::Way::ToRight,
+            SyncWay::RightToLeft => crate::compare_ai::Way::ToLeft,
+            SyncWay::Both => crate::compare_ai::Way::Both,
+        });
+        self.session_dirty = self.session.is_some();
         self.sync_job = Some(Job::start(move |progress, cancel| sync::run_sync(&preview.plan, &*left, &*right, &preview.backups, progress, cancel), waking(waker)));
     }
 
@@ -115,9 +121,14 @@ impl FolderCompare {
             mode: self.mode,
             filters: self.filters.clone(),
             hide_same: self.hide_same,
+            ignore_older: self.ignore_older,
+            update_live: self.update_live,
+            theme: self.theme.clone(),
             sync_kind: self.sync_kind,
             sync_way: self.sync_way,
             snapshot: self.snapshot.clone(),
+            last_copy: self.ai.last_copy.map(|(at, way)| (crate::compare_ai::to_secs(at), way)),
+            choose_ai: self.ai.choose_as_they_come,
         })
     }
 
@@ -127,9 +138,14 @@ impl FolderCompare {
         folders.mode = session.mode;
         folders.filters = session.filters.clone();
         folders.hide_same = session.hide_same;
+        folders.ignore_older = session.ignore_older;
+        folders.update_live = session.update_live;
+        folders.theme.clone_from(&session.theme);
         folders.sync_kind = session.sync_kind;
         folders.sync_way = session.sync_way;
         folders.snapshot = session.snapshot.clone();
+        folders.ai.last_copy = session.last_copy.map(|(at, way)| (crate::compare_ai::from_secs(at), way));
+        folders.ai.choose_as_they_come = session.choose_ai;
         folders.session = Some((session.name.clone(), in_project));
         folders
     }
