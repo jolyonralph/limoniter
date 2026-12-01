@@ -35,6 +35,8 @@ CLOSE = {
     "ide-search": (0, 40),
     "ide-debug": None,
     "ide-beside": (330, 40),
+    "paint": None,
+    "backdrop": (0, 40),
 }
 THEMES = ["t-c64", "t-solar", "t-nord", "t-amber"]
 
