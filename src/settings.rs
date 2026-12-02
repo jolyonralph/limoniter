@@ -583,7 +583,7 @@ impl Row {
     }
 }
 
-const SECTIONS: [(&str, &[Row]); 6] = [
+const SECTIONS: [(&str, &[Row]); 7] = [
     (
         "Appearance",
         &[
@@ -634,17 +634,6 @@ const SECTIONS: [(&str, &[Row]); 6] = [
             Row::Special("Toolbar buttons", Special::ToolbarButtons),
             Row::Flag("Ribbon", "Tabs of large buttons with pictures in place of the menus, as Word and UltraEdit have. Ctrl+F1 folds it to its tabs", |t| &mut t.view.ribbon),
             Row::Flag("Show the start page", "Once every tab is closed: new files, recent work and the guide, rather than an empty window", |t| &mut t.view.start_page),
-            Row::Heading("Theme Audioscape"),
-            Row::Flag("Play Audioscapes", "A document theme can have an Audioscape, music of its own (under Themes, Document themes, Audioscape). It plays while the theme is in front, carries on from where it was when you come back, and fades into the next theme's. Off until you choose it, so nothing makes a sound by itself", |t| &mut t.prefs.theme_music.on),
-            Row::Special("Audioscape volume", Special::ThemeMusicVolume),
-            Row::Special("Audioscape crossfade", Special::ThemeMusicFade),
-            Row::Flag("Quieter while other sound plays", "The Audioscape drops to a fifth of its volume while Limoniter's own music player, tracker or emulators are making sound", |t| &mut t.prefs.theme_music.duck),
-            Row::Flag("Pause when Limoniter isn't in front", "The Audioscape waits, fading out, while another program's window is in front, and fades back in when you return", |t| &mut t.prefs.theme_music.pause_behind),
-            Row::Heading("Module playback"),
-            Row::Flag("Smoother samples", "Tracker modules (MOD, S3M, XM, IT), in an Audioscape and in the module player, have their samples read with a curve rather than a straight line, so high notes from small samples ring less. With all four of these off, modules play exactly as the tracker played them", |t| &mut t.prefs.theme_music.modules.smooth),
-            Row::Flag("Stereo brought in", "An Amiga module's channels, panned hard left and right, are moved towards the middle, keeping some width; other modules' stereo is narrowed a little", |t| &mut t.prefs.theme_music.modules.narrow),
-            Row::Flag("Soften 8-bit hiss", "A gentle roll-off of the highest treble for MOD files, whose 8-bit samples carry hiss and edge", |t| &mut t.prefs.theme_music.modules.soften),
-            Row::Flag("A small room", "A quiet reverb around the sound, so dry samples don't sit in a vacuum", |t| &mut t.prefs.theme_music.modules.room),
         ],
     ),
     (
@@ -727,6 +716,22 @@ const SECTIONS: [(&str, &[Row]); 6] = [
         ],
     ),
     ("File types", &[Row::Special("Default editor for file types in Windows", Special::FileTypes)]),
+    (
+        "Sound",
+        &[
+            Row::Heading("Theme Audioscape"),
+            Row::Flag("Play Audioscapes", "A document theme can have an Audioscape, music of its own (under Themes, Document themes, Audioscape). It plays while the theme is in front, carries on from where it was when you come back, and fades into the next theme's. Off until you choose it, so nothing makes a sound by itself", |t| &mut t.prefs.theme_music.on),
+            Row::Special("Audioscape volume", Special::ThemeMusicVolume),
+            Row::Special("Audioscape crossfade", Special::ThemeMusicFade),
+            Row::Flag("Quieter while other sound plays", "The Audioscape drops to a fifth of its volume while Limoniter's own music player, tracker or emulators are making sound", |t| &mut t.prefs.theme_music.duck),
+            Row::Flag("Pause when Limoniter isn't in front", "The Audioscape waits, fading out, while another program's window is in front, and fades back in when you return", |t| &mut t.prefs.theme_music.pause_behind),
+            Row::Heading("Module playback"),
+            Row::Flag("Smoother samples", "Tracker modules (MOD, S3M, XM, IT), in an Audioscape and in the module player, have their samples read with a curve rather than a straight line, so high notes from small samples ring less. With all four of these off, modules play exactly as the tracker played them", |t| &mut t.prefs.theme_music.modules.smooth),
+            Row::Flag("Stereo brought in", "An Amiga module's channels, panned hard left and right, are moved towards the middle, keeping some width; other modules' stereo is narrowed a little", |t| &mut t.prefs.theme_music.modules.narrow),
+            Row::Flag("Soften 8-bit hiss", "A gentle roll-off of the highest treble for MOD files, whose 8-bit samples carry hiss and edge", |t| &mut t.prefs.theme_music.modules.soften),
+            Row::Flag("A small room", "A quiet reverb around the sound, so dry samples don't sit in a vacuum", |t| &mut t.prefs.theme_music.modules.room),
+        ],
+    ),
 ];
 
 fn draw_file_types(ui: &mut Ui, label: &str, types: &mut FileTypesState, outcome: &mut Option<Outcome>) {
@@ -1067,7 +1072,8 @@ pub fn window(ctx: &Context, state: &mut WindowState, target: &mut Target<'_>) -
                 });
                 ui.separator();
                 ui.vertical(|ui| {
-                    ui.set_width(490.0);
+                    // What's left of the box beside the list of pages, so nothing runs past its edge.
+                    ui.set_width(ui.available_width().min(490.0));
                     // No taller than the screen has room for, so the list scrolls on its own rather than the whole box.
                     ui.set_height(430.0_f32.min(crate::fit::height_left(ui)));
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

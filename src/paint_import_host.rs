@@ -75,6 +75,37 @@ impl ImportBox {
     }
 }
 
+/// A "Load a palette…" button, and the loaded palette's name and size beside it. True when a palette was loaded
+/// this frame. A file with no palette in it says so beside the button until another is chosen.
+pub(super) fn load_palette_button(ui: &mut egui::Ui, loaded: &mut Option<(String, Vec<crate::paint::palette::Rgb>)>) -> bool {
+    let problem_id = egui::Id::unique("paint-palette-load-problem");
+    let mut done = false;
+    let button = ui.button(tr("Load a palette\u{2026}")).on_hover_text(tr("GIMP, JASC, Photoshop and Microsoft palette files, an IFF picture's colours, or colours written as assembler, C or a copper list"));
+    if button.clicked()
+        && let Some(path) = crate::sys_dialogs::file_dialog().set_title(tr("Load a palette")).add_filter(tr("Palettes"), &["gpl", "pal", "act", "iff", "ilbm", "lbm", "s", "asm", "i", "c", "h", "txt"]).add_filter(tr("All files"), &["*"]).pick_file()
+    {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        match std::fs::read(&path).ok().and_then(|bytes| paint_import::read_palette_file(&bytes)) {
+            Some(colours) => {
+                *loaded = Some((name, colours));
+                ui.data_mut(|d| {
+                    d.remove::<String>(problem_id);
+                });
+                done = true;
+            }
+            None => {
+                ui.data_mut(|d| d.insert_temp(problem_id, tf!("No palette was found in {name}.")));
+            }
+        }
+    }
+    if let Some(problem) = ui.data(|d| d.get_temp::<String>(problem_id)) {
+        ui.label(egui::RichText::new(problem).color(ui.visuals().warn_fg_color));
+    } else if let Some((name, colours)) = loaded {
+        ui.label(egui::RichText::new(tf!("{name}: {} colours", colours.len())).color(theme::text_dim()));
+    }
+    done
+}
+
 fn placing_name(p: Placing) -> &'static str {
     tr(p.name())
 }
@@ -137,6 +168,9 @@ impl Limoniter {
             Reply::Apply if b.source == Source::Picture => {
                 let (Some(mut page), Some(image)) = (b.target.take(), b.image.as_ref()) else { return };
                 let made = paint_import::convert(&page, image, &b.name, &b.options);
+                if let Some(background) = made.background {
+                    page.background = background;
+                }
                 page.import_layer(made.layer, made.palette, true);
                 self.open_paint_page(page, None);
                 self.docs[self.active].untitled = b.name.clone();
@@ -147,6 +181,9 @@ impl Limoniter {
                 let Some(tab) = self.docs[at].paint.as_deref_mut() else { return };
                 let page = &tab.editor.page;
                 let made = paint_import::convert(page, image, &b.name, &b.options);
+                if let Some(background) = made.background {
+                    tab.editor.page.background = background;
+                }
                 tab.editor.import_layer(made.layer, made.palette, b.options.replace);
                 self.active = at;
             }
@@ -223,6 +260,11 @@ fn convert_ui(ui: &mut egui::Ui, b: &mut ImportBox, page: &Page) -> Reply {
             }
         });
         ui.end_row();
+        if matches!(o.placing, Placing::Actual | Placing::Zoom) && paint_import::shapes_differ(page, o) {
+            ui.label("");
+            ui.checkbox(&mut o.keep_shape, tr("Keep its shape")).on_hover_text(tr("This machine's pixels (or the picture's) aren't square: its rows go one for one and its width is made to fit, so it looks the shape it should. Off, its pixels go one for one"));
+            ui.end_row();
+        }
         if indexed {
             ui.label(tr("Dither"));
             ui.horizontal(|ui| {
@@ -234,6 +276,60 @@ fn convert_ui(ui: &mut egui::Ui, b: &mut ImportBox, page: &Page) -> Reply {
                 ui.add_enabled(o.dither != Dither::None, egui::Slider::new(&mut o.strength, 0.0..=1.0).text(tr("Strength")));
             });
             ui.end_row();
+            // The picture made simpler before it's matched to the machine's colours, so there is less to dither.
+            ui.label(tr("Adjust first")).on_hover_text(tr("Stronger colours, more contrast or fewer levels before the colours are matched leave less for the dither to do, so a picture with few colours is less messy"));
+            ui.vertical(|ui| {
+                let a = &mut o.adjust;
+                ui.add(egui::Slider::new(&mut a.saturation, paint_import::Adjust::SATURATION).text(tr("Saturation")).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)))
+                    .on_hover_text(tr("How colourful: over 100% pushes colours towards the machine's strong ones"));
+                ui.add(egui::Slider::new(&mut a.contrast, paint_import::Adjust::CONTRAST).text(tr("Contrast")).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)));
+                ui.horizontal(|ui| {
+                    let mut on = a.posterize >= 2;
+                    if ui.checkbox(&mut on, tr("Posterize")).on_hover_text(tr("Each of red, green and blue cut to a few levels, so smooth shading becomes flat bands")).changed() {
+                        a.posterize = if on { 4 } else { 0 };
+                    }
+                    if on {
+                        ui.add(egui::Slider::new(&mut a.posterize, paint_import::Adjust::POSTERIZE).text(tr("levels")));
+                    }
+                });
+                if !a.is_none() && ui.small_button(tr("As it is")).on_hover_text(tr("Back to the picture's own colours")).clicked() {
+                    *a = paint_import::Adjust::NONE;
+                }
+            });
+            ui.end_row();
+            if let Some(machine) = paint_import::cell_machine(page) {
+                use crate::retro_convert::Mode;
+                if matches!(machine, paint_import::CellMachine::Retro(Mode::Spectrum | Mode::Timex)) {
+                    ui.label(tr("Use BRIGHT"));
+                    egui::ComboBox::from_id_salt("paint-import-bright").selected_text(tr(o.bright.name())).show_ui(ui, |ui| {
+                        for br in crate::retro_convert::Bright::ALL {
+                            ui.selectable_value(&mut o.bright, br, tr(br.name()));
+                        }
+                    });
+                    ui.end_row();
+                }
+                if paint_import::has_background_choice(page) {
+                    ui.label(tr("Background colour"));
+                    ui.add_enabled_ui(page.layers.len() <= 1, |ui| {
+                        egui::ComboBox::from_id_salt("paint-import-background")
+                            .selected_text(match o.background {
+                                Some(c) => tr(crate::c64_gfx::NAMES[usize::from(c & 15)]),
+                                None => tr("Find the best"),
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut o.background, None, tr("Find the best"));
+                                for (c, name) in crate::c64_gfx::NAMES.iter().enumerate() {
+                                    ui.selectable_value(&mut o.background, Some(c as u8), tr(name));
+                                }
+                            });
+                    })
+                    .response
+                    .on_disabled_hover_text(tr("The picture has other layers, which keep the background they have"));
+                    ui.end_row();
+                }
+            }
+            let cells = paint_import::cell_machine(page).is_some();
+            if !cells {
             ui.label(tr("Palette"));
             ui.vertical(|ui| {
                 let note = tr("A new palette changes the colours of the whole picture, every layer, because the picture is made of palette colours.");
@@ -249,12 +345,27 @@ fn convert_ui(ui: &mut egui::Ui, b: &mut ImportBox, page: &Page) -> Reply {
                     ui.add_enabled(false, egui::RadioButton::new(false, tr("Best palette for this picture"))).on_disabled_hover_text(tr("This machine's colours are fixed, so they can't be chosen"));
                 } else {
                     ui.radio_value(&mut o.colours, Colours::Best, tr("Best palette for this picture")).on_hover_text(note);
+                    ui.horizontal(|ui| {
+                        ui.add_enabled_ui(o.loaded.is_some(), |ui| {
+                            ui.radio_value(&mut o.colours, Colours::Loaded, tr("A palette from a file")).on_hover_text(tr("Its colours from the first place, as this machine keeps them; any it has no room for are left out"));
+                        });
+                        if load_palette_button(ui, &mut o.loaded) {
+                            o.colours = Colours::Loaded;
+                        }
+                    });
+                    if paint_import::grey_fits(page) {
+                        ui.radio_value(&mut o.colours, Colours::Grey, tr("Greyscale")).on_hover_text(tr("The picture made grey, with the best greys for it: black and white for one bitplane"));
+                        if o.colours == Colours::Grey && paint_import::has_tints(page) {
+                            ui.checkbox(&mut o.tints, tr("Nearly greys too, such as cream and brown")).on_hover_text(tr("This machine has few greys; its colours with little colour in them can be used where they suit the picture better"));
+                        }
+                    }
                     if o.colours == Colours::Best && page.layers.len() > 1 {
                         ui.checkbox(&mut o.keep_others, tr("Keep the colours the other layers use")).on_hover_text(tr("Those palette places stay as they are, so the other layers look the same. The picture has fewer colours of its own"));
                     }
                 }
             });
             ui.end_row();
+            }
         }
         if o.placing.leaves_border() {
             ui.label(tr("Border colour"));
@@ -338,17 +449,22 @@ fn preview(ui: &mut egui::Ui, b: &mut ImportBox, page: &Page) {
         let size = natural * k;
         // Where the picture is bigger than the page, scroll bars down the left and along the bottom choose which
         // part of it the page shows, and the preview can be dragged the same way.
+        // With Resize, the picture can also be smaller than the page and moved about on it.
         let more = paint_import::overflow(page, image, &b.options);
         let scroll = paint_import::scrollable(page, image, &b.options);
+        let inside = paint_import::inside(page, image, &b.options);
+        let resizing = b.options.placing == Placing::Zoom;
         let bar = ui.spacing().interact_size.y;
         let mut anchor = b.options.anchor;
+        let mut zoom = b.options.zoom;
         let mut dragged = egui::Vec2::ZERO;
         ui.horizontal(|ui| {
             if scroll[1] {
                 ui.spacing_mut().slider_width = size.y;
                 // A vertical slider's top is its largest value; the top of the bar is the top of the picture.
                 let mut up = 1.0 - anchor[1];
-                if ui.add(egui::Slider::new(&mut up, 0.0..=1.0).vertical().show_value(false)).on_hover_text(tr("Which part of the picture the page shows, from top to bottom")).changed() {
+                let says = if inside[1] { tr("Where the picture sits on the page, from top to bottom") } else { tr("Which part of the picture the page shows, from top to bottom") };
+                if ui.add(egui::Slider::new(&mut up, 0.0..=1.0).vertical().show_value(false)).on_hover_text(says).changed() {
                     anchor[1] = 1.0 - up;
                 }
             }
@@ -357,7 +473,26 @@ fn preview(ui: &mut egui::Ui, b: &mut ImportBox, page: &Page) {
             if shown.dragged() {
                 dragged = shown.drag_delta();
             }
+            // The mouse wheel over the picture zooms it, while resizing.
+            if resizing && shown.hovered() {
+                let wheel = ui.input(|i| i.smooth_scroll_delta.y + i.smooth_scroll_delta.x);
+                let pinch = ui.input(|i| i.zoom_delta());
+                if wheel != 0.0 || pinch != 1.0 {
+                    zoom *= pinch * (wheel * 0.002).exp();
+                }
+            }
             crate::loupe::over(ui, &shown, texture.id(), [page.width, page.height], shown.rect);
+            if resizing {
+                // To the right of the picture: how big it is made, bigger upwards, by the same ratio each step.
+                ui.vertical(|ui| {
+                    ui.spacing_mut().slider_width = (size.y - 2.0 * bar).max(60.0);
+                    ui.add(egui::Slider::new(&mut zoom, paint_import::ZOOM_RANGE).vertical().logarithmic(true).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).custom_parser(|t| t.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)))
+                        .on_hover_text(tr("How big the picture is made: 100% is its actual size. The mouse wheel over the picture does the same."));
+                    if ui.add_enabled((zoom - 1.0).abs() > 0.001, egui::Button::new("1:1").small()).on_hover_text(tr("Back to its actual size")).clicked() {
+                        zoom = 1.0;
+                    }
+                });
+            }
         });
         if scroll[0] {
             ui.horizontal(|ui| {
@@ -365,16 +500,20 @@ fn preview(ui: &mut egui::Ui, b: &mut ImportBox, page: &Page) {
                     ui.add_space(bar + ui.spacing().item_spacing.x);
                 }
                 ui.spacing_mut().slider_width = size.x;
-                ui.add(egui::Slider::new(&mut anchor[0], 0.0..=1.0).show_value(false)).on_hover_text(tr("Which part of the picture the page shows, from left to right"));
+                let says = if inside[0] { tr("Where the picture sits on the page, from left to right") } else { tr("Which part of the picture the page shows, from left to right") };
+                ui.add(egui::Slider::new(&mut anchor[0], 0.0..=1.0).show_value(false)).on_hover_text(says);
             });
         }
-        // Dragging the picture moves it under the page: to the right shows more of its left.
+        // Dragging the picture moves it under the page: to the right shows more of its left. A picture smaller than
+        // the page just goes where it's dragged.
         for axis in 0..2 {
             if scroll[axis] && dragged[axis] != 0.0 {
-                anchor[axis] = (anchor[axis] - dragged[axis] / (more[axis] * k)).clamp(0.0, 1.0);
+                let way = if inside[axis] { -1.0 } else { 1.0 };
+                anchor[axis] = (anchor[axis] - way * dragged[axis] / (more[axis] * k)).clamp(0.0, 1.0);
             }
         }
         b.options.anchor = anchor;
+        b.options.zoom = zoom.clamp(*paint_import::ZOOM_RANGE.start(), *paint_import::ZOOM_RANGE.end());
     }
 }
 

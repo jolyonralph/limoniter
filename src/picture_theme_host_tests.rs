@@ -42,8 +42,17 @@ fn making_themes_from_a_picture_keeps_both_and_the_picture() {
     draw(&mut app, &ctx, Vec::new());
     draw(&mut app, &ctx, Vec::new());
     assert!(app.theme_preview.is_some(), "the editor behind shows the theme being made");
+    let previewed = app.window_preview.clone().expect("the window shows the window theme being made");
+    assert_eq!(app.window_theme_wanted(), previewed);
+    let Dialog::PictureTheme(state) = &mut app.dialog else { panic!() };
+    state.window = false;
+    draw(&mut app, &ctx, Vec::new());
+    assert!(app.window_preview.is_none(), "not when no window theme is asked for");
+    let Dialog::PictureTheme(state) = &mut app.dialog else { panic!() };
+    state.window = true;
+    draw(&mut app, &ctx, Vec::new());
     app.make_picture_themes(&[]);
-    assert!(app.theme_preview.is_none());
+    assert!(app.theme_preview.is_none() && app.window_preview.is_none());
     let dark = app.themes.document_named("Sunny Dark").expect("the dark theme");
     let light = app.themes.document_named("Sunny Light").expect("the light theme");
     assert!(!dark.light && light.light);

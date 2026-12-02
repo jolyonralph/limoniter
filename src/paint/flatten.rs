@@ -145,11 +145,59 @@ impl Flat {
     }
 }
 
-/// The picture as it is, whatever bitplanes are switched off for looking: for saving, picking up and filling.
+/// The picture as it is, whatever bitplanes are switched off for looking: for saving, picking up and filling. A HAM
+/// picture is its HAM result here, as the Amiga shows it.
 pub fn flatten(page: &Page) -> Flat {
+    let mut flat = composite_all(page);
+    ham_show(page, &mut flat, page.rect());
+    flat
+}
+
+/// The layers put together as they are painted, with no HAM result: a HAM picture's true colours, which are what its
+/// values are made from.
+pub fn composite_all(page: &Page) -> Flat {
     let mut flat = Flat::new(page);
     flatten_with(page, &mut flat, page.rect(), PlaneView::default());
     flat
+}
+
+/// One rectangle of the layers put together as they are painted (no HAM result), into `flat`.
+pub fn composite_rect(page: &Page, flat: &mut Flat, rect: Rect) {
+    flatten_with(page, flat, rect, PlaneView::default());
+}
+
+/// For a HAM picture, replaces the colours of the rows `rect` touches with what the HAM values make of them: the
+/// kept values, or in the values view the values the layers hold. A HAM picture has no see-through pixels.
+fn ham_show(page: &Page, flat: &mut Flat, rect: Rect) {
+    let (Some(ham), r) = (&page.ham, rect.intersect(page.rect())) else { return };
+    if r.is_empty() {
+        return;
+    }
+    let w = page.width;
+    let (a, b) = (r.y0 as usize * w, r.y1 as usize * w);
+    let mut seen = if ham.values_mode { super::ham_encode::decode(&flat.index[a..b], w, &page.palette.colours, ham.bits) } else { super::ham_encode::decode(&ham.values[a..b], w, &page.palette.colours, ham.bits) };
+    // What an open stroke has painted lies over the picture in its own colours, until the stroke ends and the values
+    // are worked out.
+    if !ham.values_mode
+        && let Some(painted) = page.ham_painted()
+        && painted.len() >= b
+    {
+        for (k, s) in seen.iter_mut().enumerate() {
+            if painted[a + k] {
+                *s = flat.rgb[a + k];
+            }
+        }
+    }
+    flat.rgb[a..b].copy_from_slice(&seen);
+    flat.alpha[a..b].fill(255);
+}
+
+/// For a CGA composite picture, the colours of the groups of four pixels as the monitor shows them.
+fn composite_show(page: &Page, flat: &mut Flat, rect: Rect) {
+    let r = rect.intersect(page.rect());
+    if super::composite::is_composite(page) && !r.is_empty() && page.plane_view == PlaneView::default() {
+        super::composite::show_rows(page.width, &flat.index, &mut flat.rgb, r.y0 as usize, r.y1 as usize);
+    }
 }
 
 /// The picture as it is shown on the screen, with the bitplane view applied.
@@ -162,23 +210,90 @@ pub fn flatten_shown(page: &Page) -> Flat {
 /// Works out one rectangle of the picture again, as shown (with the bitplane view), into `flat` (made by
 /// `Flat::new` for this page).
 pub fn flatten_rect(page: &Page, flat: &mut Flat, rect: Rect) {
+    let rect = display_rect(page, rect);
     flatten_with(page, flat, rect, if page.is_indexed() { page.plane_view } else { PlaneView::default() });
+    ham_show(page, flat, rect);
+    composite_show(page, flat, rect);
+    if let (true, Some(rule), true) = (page.attrs_only, page.format.cells, page.is_indexed()) {
+        // Each cell as its PAPER with its INK inset: worked out for the whole cells in the rectangle.
+        let r = rect.intersect(page.rect());
+        let (w, h) = (page.width, page.height);
+        let plain = flat.index.clone();
+        let shown = super::cellpaint::attributes_view(&rule, page.background, (w, h), &plain);
+        for y in r.y0..r.y1 {
+            for x in r.x0..r.x1 {
+                let at = y as usize * w + x as usize;
+                if flat.alpha[at] != 0 {
+                    flat.index[at] = shown[at];
+                    flat.rgb[at] = page.palette.get(shown[at]);
+                }
+            }
+        }
+    }
+}
+
+/// The part of the picture to work out again when this rectangle changed: in the attributes-only view a change
+/// touches the whole cells it is in.
+pub fn display_rect(page: &Page, rect: Rect) -> Rect {
+    if super::composite::is_composite(page) {
+        // Four pixels make a colour: whole groups of them.
+        let r = rect.intersect(page.rect());
+        return if r.is_empty() { r } else { Rect::new(r.x0 / 4 * 4, r.y0, ((r.x1 + 3) / 4 * 4).min(page.width as i32), r.y1) };
+    }
+    match page.format.cells {
+        Some(rule) if page.attrs_only => {
+            let r = rect.intersect(page.rect());
+            if r.is_empty() {
+                return r;
+            }
+            let (cw, ch) = (rule.width as i32, rule.height as i32);
+            Rect::new(r.x0 / cw * cw, r.y0 / ch * ch, ((r.x1 + cw - 1) / cw * cw).min(page.width as i32), ((r.y1 + ch - 1) / ch * ch).min(page.height as i32))
+        }
+        _ => rect,
+    }
+}
+
+/// What `composite_view` gives for the common pixels, without its general working: nothing on any layer, or the
+/// highest layer with anything on it is solid, at full opacity and Normal. None for the rest (part-clear pixels and
+/// other opacities and modes), which the general working does.
+fn quick(slots: &[Slot], palette: &Palette, view: PlaneView, x: i32, y: i32) -> Option<Option<Px>> {
+    for s in slots.iter().rev() {
+        let l = s.layer;
+        let (lx, ly) = (x - l.props.offset.0, y - l.props.offset.1);
+        if lx < 0 || ly < 0 || lx >= l.width as i32 || ly >= l.height as i32 {
+            continue;
+        }
+        let m = l.mask[ly as usize * l.width + lx as usize];
+        if m == 0 {
+            continue;
+        }
+        if m == 255 && s.opacity >= 100 && s.blend == Blend::Normal {
+            let (rgb, index) = layer_colour(l, palette, view, x, y)?;
+            return Some(Some(Px { rgb, alpha: 1.0, index }));
+        }
+        return None;
+    }
+    Some(None)
 }
 
 fn flatten_with(page: &Page, flat: &mut Flat, rect: Rect, view: PlaneView) {
     let r = rect.intersect(page.rect());
     let slots = slots(page);
     let indexed = page.is_indexed();
-    let mut matcher = Matcher::new(&page.palette);
+    let mut matcher: Option<Matcher> = None;
     let nothing = page.palette.transparent.unwrap_or(0);
     for y in r.y0..r.y1 {
         for x in r.x0..r.x1 {
             let at = y as usize * page.width + x as usize;
-            match composite_view(&slots, &page.palette, view, x, y) {
+            let px = match quick(&slots, &page.palette, view, x, y) {
+                Some(px) => px,
+                None => composite_view(&slots, &page.palette, view, x, y),
+            };
+            match px {
                 Some(px) if indexed => {
                     let solid = px.index.is_some() || px.alpha >= 0.5;
                     if solid {
-                        let i = px.index.unwrap_or_else(|| matcher.index(px.rgb));
+                        let i = px.index.unwrap_or_else(|| matcher.get_or_insert_with(|| Matcher::new(&page.palette)).index(px.rgb));
                         flat.index[at] = i;
                         flat.rgb[at] = match view.alone {
                             // One plane alone: white where its bit is set, black where it is clear.

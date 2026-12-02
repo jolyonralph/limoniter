@@ -836,7 +836,7 @@ pub(super) const PAINT_FILE: &[Entry] = &[
     Keyed("Quit", Command::Quit, "Ctrl+Q"),
 ];
 
-pub(super) const PAINT_EXPORT: &[Entry] = &[Item("Icon set\u{2026}", Command::Paint(PaintAct::ExportIcons)), Item("Raw image data\u{2026}", Command::Paint(PaintAct::ExportRaw))];
+pub(super) const PAINT_EXPORT: &[Entry] = &[Item("Icon set\u{2026}", Command::Paint(PaintAct::ExportIcons)), Item("Raw image data\u{2026}", Command::Paint(PaintAct::ExportRaw)), Item("Machine file\u{2026}", Command::Paint(PaintAct::ExportMachine))];
 
 pub(super) const PAINT_EDIT: &[Entry] = &[
     Keyed("Undo", Command::Undo, "Ctrl+Z"),
@@ -915,12 +915,23 @@ pub(super) const PAINT_MODE: &[Entry] = &[
     Keyed("Matte", Command::Paint(PaintAct::SetMode(PaintMode::Matte)), "F1"),
     Keyed("Color", Command::Paint(PaintAct::SetMode(PaintMode::Color)), "F2"),
     Keyed("Replace", Command::Paint(PaintAct::SetMode(PaintMode::Replace)), "F3"),
+    Line,
+    Item("Paint cell colours", Command::Paint(PaintAct::CellTool)),
+    Line,
+    Item("Edit HAM values", Command::Paint(PaintAct::HamValues(true))),
+    Item("Edit colours", Command::Paint(PaintAct::HamValues(false))),
 ];
 
 pub(super) const PAINT_PICTURE: &[Entry] = &[
     Item("Clear the layer", Command::Paint(PaintAct::Clear)),
+    Item("Crop to selection", Command::Paint(PaintAct::CropSelection)),
+    Item("Crop to the picture", Command::Paint(PaintAct::CropPicture)),
+    Item("Resize\u{2026}", Command::Paint(PaintAct::Resize)),
+    Item("Canvas size\u{2026}", Command::Paint(PaintAct::CanvasSize)),
     Item("Reduce colours\u{2026}", Command::Paint(PaintAct::Reduce)),
     Item("Increase colours\u{2026}", Command::Paint(PaintAct::Increase)),
+    Item("Shared palette\u{2026}", Command::Paint(PaintAct::SharedPalette)),
+    Item("Re-encode HAM\u{2026}", Command::Paint(PaintAct::HamReencode)),
     Line,
     Keyed("Choose font\u{2026}", Command::Paint(PaintAct::ChooseFont), "T"),
     Keyed("Grid", Command::Paint(PaintAct::Grid), "g"),
@@ -957,6 +968,9 @@ pub(super) const PAINT_VIEW: &[Entry] = &[
     Keyed("Show page", Command::Paint(PaintAct::ShowPage), "S"),
     Keyed("Toolbox and title bar", Command::Paint(PaintAct::ToggleToolbox), "F10"),
     Item("History panel", Command::Paint(PaintAct::ToggleHistory)),
+    Line,
+    Item("Cell grid", Command::Paint(PaintAct::CellGrid)),
+    Item("Show attributes only", Command::Paint(PaintAct::AttrsOnly)),
 ];
 
 pub(super) const PAINT_HELP: &[Entry] = &[
@@ -1189,6 +1203,7 @@ pub(super) const TOOLS: &[Entry] = &[
     Item("Colour as\u{2026}", Command::ColourAs),
     Keyed("Colour picker\u{2026}", Command::ColourPicker, "Ctrl+Alt+K"),
     Item("Limonite Paint\u{2026}", Command::Paint(PaintAct::New)),
+    Item("Shared palette\u{2026}", Command::Paint(PaintAct::SharedPalette)),
     Line,
     Item("Compare with\u{2026}", Command::Compare),
     Item("Compare files\u{2026}", Command::CompareFiles),

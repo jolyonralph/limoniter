@@ -51,6 +51,8 @@ pub enum Tool {
     /// A selection: painting stays inside it.
     Select(SelectShape),
     Airbrush,
+    /// Paints a cell's colours: INK with the left button, PAPER with the right (only on a picture with cells).
+    CellColours,
 }
 
 /// The shapes a selection is made in.
@@ -96,6 +98,7 @@ impl Tool {
             Tool::Select(SelectShape::Lasso) => tr("Select with the lasso"),
             Tool::Select(SelectShape::Wand) => tr("Select with the wand"),
             Tool::Airbrush => tr("Airbrush"),
+            Tool::CellColours => tr("Paint cell colours"),
         }
     }
 }
@@ -167,11 +170,13 @@ pub struct View {
     /// The whole page, with nothing over it (the `S` key), until a key is pressed.
     pub show_page: bool,
     pub arrow_cursor: bool,
+    /// The cells' edges drawn faintly on the page (pictures with cells), and the cells a stroke would recolour outlined.
+    pub cell_grid: bool,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { zoom: 2.0, pan: (0.0, 0.0), fit: true, magnify: Magnify::Off, mag_zoom: 8.0, mag_centre: (0, 0), toolbox_hidden: false, title_hidden: false, layers_open: false, history_open: false, show_page: false, arrow_cursor: false }
+        View { zoom: 2.0, pan: (0.0, 0.0), fit: true, magnify: Magnify::Off, mag_zoom: 8.0, mag_centre: (0, 0), toolbox_hidden: false, title_hidden: false, layers_open: false, history_open: false, show_page: false, arrow_cursor: false, cell_grid: false }
     }
 }
 
@@ -235,6 +240,11 @@ pub enum Gesture {
         corners: Vec<Pt>,
         cur: Pt,
     },
+    /// Painting cell colours: the last point the pointer was at.
+    Cells {
+        button: Button,
+        last: Pt,
+    },
     /// Dragging out a brush's size (the cursor says SIZE).
     Sizing {
         start: Pt,
@@ -277,6 +287,12 @@ pub struct Editor {
     pub page: Page,
     pub fg: u8,
     pub bg: u8,
+    /// Colours chosen outside the palette, for a picture that can show any (HAM in colour, true colour); None paints
+    /// with `fg` and `bg`.
+    pub fg_rgb: Option<Rgb>,
+    pub bg_rgb: Option<Rgb>,
+    /// The colours chosen outside the palette lately, newest first.
+    pub recent_rgb: Vec<Rgb>,
     pub tool: Tool,
     /// The tool to go back to once a colour is picked.
     pub before_pick: Tool,
@@ -420,6 +436,9 @@ impl Editor {
         Editor {
             fg,
             bg: 0,
+            fg_rgb: None,
+            bg_rgb: None,
+            recent_rgb: Vec::new(),
             tool: Tool::Dotted,
             before_pick: Tool::Dotted,
             brush_index: 0,
@@ -496,21 +515,47 @@ impl Editor {
 
     // ---------- Colours, brush and tools ----------
 
+    /// Whether colours outside the palette can be painted: a HAM picture edited in colour, which shows whatever HAM
+    /// makes of them, or a true colour picture.
+    pub fn free_colours(&self) -> bool {
+        self.page.plane.is_none() && !self.page.ham_values_mode() && (self.page.is_ham() || self.page.format.kind == super::format::Kind::TrueColour)
+    }
+
+    /// Chooses a colour outside the palette for a button, and keeps it among the recent ones.
+    pub fn set_rgb(&mut self, button: Button, c: Rgb) {
+        if button == Button::Left {
+            self.fg_rgb = Some(c);
+        } else {
+            self.bg_rgb = Some(c);
+        }
+        self.recent_rgb.retain(|r| *r != c);
+        self.recent_rgb.insert(0, c);
+        self.recent_rgb.truncate(16);
+    }
+
     pub fn ink(&self, button: Button) -> Ink {
         if self.page.plane.is_some() {
             return Ink::Index(if button == Button::Left { self.plane_fg } else { self.plane_bg });
+        }
+        if self.free_colours()
+            && let Some(c) = if button == Button::Left { self.fg_rgb } else { self.bg_rgb }
+        {
+            return Ink::Rgb(c);
         }
         Ink::Index(if button == Button::Left { self.fg } else { self.bg })
     }
 
     pub fn set_colour(&mut self, button: Button, index: u8) {
-        if usize::from(index) < self.page.palette.len() {
+        let count = if self.page.ham_values_mode() { self.page.ham_value_count().unwrap_or(0) } else { self.page.palette.len() };
+        if usize::from(index) < count {
             // Choosing a colour is going back to the palette.
             self.page.plane = None;
             if button == Button::Left {
                 self.fg = index;
+                self.fg_rgb = None;
             } else {
                 self.bg = index;
+                self.bg_rgb = None;
             }
         }
     }
@@ -670,11 +715,55 @@ impl Editor {
 
     pub fn select_tool(&mut self, tool: Tool) {
         self.cancel();
+        if self.page.ham_values_mode() && Self::blends(tool) {
+            return;
+        }
         if tool != Tool::Eyedropper {
             self.before_pick = tool;
         }
         self.tool = tool;
         self.sizing = false;
+    }
+
+    /// Tools that mix colours, which a HAM picture's values view (exact values only) can't use.
+    pub fn blends(tool: Tool) -> bool {
+        matches!(tool, Tool::Airbrush | Tool::Text)
+    }
+
+    /// Switches a HAM picture between editing colours and editing its HAM values (one undo step). The foreground and
+    /// background are kept as values or colours that exist, and a tool that blends is put down.
+    pub fn set_ham_values_mode(&mut self, on: bool) -> bool {
+        self.cancel();
+        if !self.page.set_ham_values_mode(on) {
+            return false;
+        }
+        if on && Self::blends(self.tool) {
+            self.tool = Tool::Dotted;
+            self.before_pick = Tool::Dotted;
+        }
+        self.keep_colours_in_range();
+        self.refresh_all();
+        self.touch();
+        true
+    }
+
+    /// Picture, Re-encode HAM: every value worked out again with these options (and base colours), one undo step.
+    pub fn ham_reencode(&mut self, base: Option<Vec<Rgb>>, o: &super::ham_encode::Options) -> bool {
+        self.cancel();
+        let done = self.page.ham_reencode(base, o);
+        if done {
+            self.refresh_all();
+            self.touch();
+        }
+        done
+    }
+
+    /// The foreground and background as colours (or values) the picture has.
+    fn keep_colours_in_range(&mut self) {
+        let count = if self.page.ham_values_mode() { self.page.ham_value_count().unwrap_or(1) } else { self.page.palette.len().max(1) };
+        let last = (count - 1).min(255) as u8;
+        self.fg = self.fg.min(last);
+        self.bg = self.bg.min(last);
     }
 
     pub fn pick_colour_cursor(&mut self) {
@@ -815,7 +904,7 @@ impl Editor {
             return p;
         }
         match &self.gesture {
-            Gesture::Idle | Gesture::Sizing { .. } => Vec::new(),
+            Gesture::Idle | Gesture::Sizing { .. } | Gesture::Cells { .. } => Vec::new(),
             Gesture::Freehand { button, path, .. } => match self.tool {
                 Tool::FilledFreehand(style) => {
                     let mut p = self.polygon_paint(path, style, *button, path.len() >= 3);
@@ -877,11 +966,49 @@ impl Editor {
             } else {
                 points
             };
+            // On a HAM picture the pixels are shown in their own colours over it while the pen moves; the values are
+            // worked out once, when the stroke ends.
             self.page.plot_all(points, *ink);
-            if let (Some(x0), Some(x1), Some(y0), Some(y1)) = (points.iter().map(|p| p.0).min(), points.iter().map(|p| p.0).max(), points.iter().map(|p| p.1).min(), points.iter().map(|p| p.1).max()) {
+            if let Some(&(fx, fy)) = points.first() {
+                let (x0, y0, x1, y1) = points.iter().fold((fx, fy, fx, fy), |(x0, y0, x1, y1), &(x, y)| (x0.min(x), y0.min(y), x1.max(x), y1.max(y)));
                 self.refresh_rect(Rect::new(x0, y0, x1 + 1, y1 + 1));
             }
         }
+    }
+
+    /// The cell under a point takes the colour of the button: the foreground as its INK for the left, the background as
+    /// its PAPER for the right.
+    fn paint_cells_at(&mut self, p: Pt, button: Button) {
+        let Some(rule) = self.page.format.cells else { return };
+        if p.0 < 0 || p.1 < 0 || p.0 >= self.page.width as i32 || p.1 >= self.page.height as i32 {
+            return;
+        }
+        let (cx, cy) = (p.0 / rule.width as i32, p.1 / rule.height as i32);
+        let changed = if button == Button::Left { self.page.paint_cell(cx, cy, Some(self.fg), None) } else { self.page.paint_cell(cx, cy, None, Some(self.bg)) };
+        if changed {
+            let (x0, y0) = (cx * rule.width as i32, cy * rule.height as i32);
+            self.refresh_rect(Rect::new(x0, y0, x0 + rule.width as i32, y0 + rule.height as i32));
+        }
+    }
+
+    /// Shows or hides the cells' edges on the page.
+    pub fn toggle_cell_grid(&mut self) {
+        if self.page.format.cells.is_some() {
+            self.view.cell_grid = !self.view.cell_grid;
+        }
+    }
+
+    /// Shows each cell as its two colours only, or the picture again.
+    pub fn toggle_attributes_only(&mut self) {
+        if self.page.format.cells.is_some() {
+            self.page.attrs_only = !self.page.attrs_only;
+            self.refresh_all();
+        }
+    }
+
+    /// Chooses what happens when a stroke asks a cell for more colours than it may have.
+    pub fn set_clash(&mut self, clash: crate::paint::format::Clash) {
+        self.page.format.clash = clash;
     }
 
     fn finish_stroke(&mut self) {
@@ -970,6 +1097,13 @@ impl Editor {
                     }
                 }
             }
+            Tool::CellColours => {
+                if self.page.format.cells.is_some() {
+                    self.begin(self.tool.step_name());
+                    self.paint_cells_at(p, button);
+                    self.gesture = Gesture::Cells { button, last: p };
+                }
+            }
             Tool::Eyedropper => {
                 self.pick(p, button, m.shift);
                 let back = self.before_pick;
@@ -1008,6 +1142,13 @@ impl Editor {
         } else {
             self.page.layers[self.page.current].ink_at(p.0, p.1)
         };
+        // Where any colour can be painted, the eyedropper takes the very colour.
+        if let Some(Ink::Rgb(c)) = ink
+            && self.free_colours()
+        {
+            self.set_rgb(button, c);
+            return;
+        }
         let index = match ink {
             Some(Ink::Index(i)) => Some(i),
             Some(Ink::Rgb(c)) => Some(self.page.palette.nearest(c)),
@@ -1032,6 +1173,12 @@ impl Editor {
             return;
         }
         match self.gesture.clone() {
+            Gesture::Cells { button, last } => {
+                for q in raster::line(last, p) {
+                    self.paint_cells_at(q, button);
+                }
+                self.gesture = Gesture::Cells { button, last: p };
+            }
             Gesture::Freehand { button, first, last, mut path, mut axis } => {
                 let mut at = p;
                 if m.shift {
@@ -1094,6 +1241,10 @@ impl Editor {
             return;
         }
         match self.gesture.clone() {
+            Gesture::Cells { .. } => {
+                self.gesture = Gesture::Idle;
+                self.finish_stroke();
+            }
             Gesture::Freehand { button, path, .. } => {
                 self.gesture = Gesture::Idle;
                 match self.tool {
@@ -1604,8 +1755,11 @@ impl Editor {
 
     pub fn undo(&mut self) -> bool {
         self.cancel();
+        let size = (self.page.width, self.page.height);
         match self.page.undo() {
             Some(r) => {
+                self.size_changed_from(size);
+                self.keep_colours_in_range();
                 self.refresh_rect(r);
                 self.revision += 1;
                 true
@@ -1616,8 +1770,11 @@ impl Editor {
 
     pub fn redo(&mut self) -> bool {
         self.cancel();
+        let size = (self.page.width, self.page.height);
         match self.page.redo() {
             Some(r) => {
+                self.size_changed_from(size);
+                self.keep_colours_in_range();
                 self.refresh_rect(r);
                 self.revision += 1;
                 true
@@ -1701,9 +1858,33 @@ impl Editor {
         self.layers_changed();
     }
 
+    /// After a step that may have changed the page's size (crop, resize, canvas size): what was selected is gone and
+    /// the page is fitted to the window again.
+    fn size_changed_from(&mut self, size: (usize, usize)) {
+        if size != (self.page.width, self.page.height) {
+            self.selection = None;
+            self.view.fit = true;
+            self.refresh_all();
+        }
+    }
+
+    /// The picture a new size (crop, resize or canvas size), as one step (see `Page::replace_whole`).
+    pub fn replace_whole(&mut self, name: &str, snap: super::page::WholeSnap) {
+        self.cancel();
+        self.selection = None;
+        self.page.replace_whole(name, snap);
+        self.view.fit = true;
+        self.layers_changed();
+    }
+
     /// The picture with fewer colours, as one step (see `Page::reduce_to`).
     pub fn reduce_to(&mut self, palette: super::palette::Palette, surfaces: Vec<(usize, super::page::Surface)>) {
-        self.page.reduce_to("Reduce colours", palette, surfaces);
+        self.remap_to("Reduce colours", palette, surfaces);
+    }
+
+    /// A new palette and new pixels for the layers, as one step with this name (Reduce colours, Shared palette).
+    pub fn remap_to(&mut self, name: &str, palette: super::palette::Palette, surfaces: Vec<(usize, super::page::Surface)>) {
+        self.page.reduce_to(name, palette, surfaces);
         // The colours in hand may be among those that went.
         let last = self.page.palette.len().saturating_sub(1) as u8;
         self.fg = self.fg.min(last);

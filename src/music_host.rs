@@ -359,7 +359,7 @@ impl Limoniter {
                     }
                     ui.separator();
                     let all = modules.any();
-                    if ui.button(crate::i18n::tr(if all { "As the tracker played it" } else { "All four on" })).on_hover_text(crate::i18n::tr("The same choices are used by Audioscapes, and are in Settings, Appearance")).clicked() {
+                    if ui.button(crate::i18n::tr(if all { "As the tracker played it" } else { "All four on" })).on_hover_text(crate::i18n::tr("The same choices are used by Audioscapes, and are in Settings, Sound")).clicked() {
                         *modules = if all { crate::tracker::enhance::Options::NONE } else { crate::tracker::enhance::Options::ALL };
                         enhancements_changed = true;
                     }

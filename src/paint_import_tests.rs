@@ -441,3 +441,333 @@ fn a_kept_picture_opens_as_its_own_document_and_isnt_offered_to_paint() {
     assert!(app.docs[app.active].path.as_deref().is_some_and(|p| p.ends_with("pic.png")));
     assert!(app.docs[app.active].paint.is_none(), "an ordinary tab, in front of Paint's picture");
 }
+
+// Converting into the cell machines with their own converters.
+
+fn photo(w: usize, h: usize) -> Image {
+    // Soft coloured blobs and an edge or two, a little like a photograph.
+    let rgba = (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = ((i % w) as f32 / w as f32, (i / w) as f32 / h as f32);
+            // Texture too: fine detail with many colours in each cell, as a photograph's foliage or fur has.
+            let r = 128.0 + 100.0 * (x * 7.0).sin() * (y * 3.0).cos() + 50.0 * (x * 150.0 + y * 40.0).sin();
+            let g = 110.0 + 90.0 * (y * 5.0 + x * 2.0).sin() + 50.0 * (y * 130.0 - x * 60.0).cos();
+            let b = 90.0 + 80.0 * ((x - 0.5).hypot(y - 0.4) * 9.0).cos() + if x > 0.6 && y > 0.5 { 60.0 } else { 0.0 } + 50.0 * (x * 90.0 + y * 110.0).sin();
+            [r as u8, g as u8, b.clamp(0.0, 255.0) as u8, 255]
+        })
+        .collect();
+    Image { width: w, height: h, rgba }
+}
+
+/// The mean Oklab distance of a page's indices from the scaled source pixels, seen from a little way off: each 4x4
+/// block is averaged first, since dithering trades the pixel's own colour for the block's.
+fn mean_error(page: &crate::paint::page::Page, indices: &[u8], source: &[[f32; 3]]) -> f32 {
+    let (w, h) = (page.width, page.height);
+    let (mut total, mut count) = (0.0, 0);
+    for by in (0..h).step_by(4) {
+        for bx in (0..w).step_by(4) {
+            let (mut a, mut b, mut n) = ([0.0f32; 3], [0.0f32; 3], 0.0);
+            for y in by..(by + 4).min(h) {
+                for x in bx..(bx + 4).min(w) {
+                    let (shown, wanted) = (crate::quantise::oklab(crate::quantise::as_f32(page.palette.get(indices[y * w + x]))), crate::quantise::oklab(source[y * w + x]));
+                    for k in 0..3 {
+                        a[k] += shown[k];
+                        b[k] += wanted[k];
+                    }
+                    n += 1.0;
+                }
+            }
+            total += crate::quantise::distance(a.map(|v| v / n), b.map(|v| v / n)).sqrt();
+            count += 1;
+        }
+    }
+    total / count as f32
+}
+
+fn cells_hold(page: &crate::paint::page::Page, layer: &crate::paint::page::Layer) {
+    let Surface::Indexed(v) = &layer.surface else { panic!("indexed") };
+    let rule = page.format.cells.unwrap();
+    let mut again = v.clone();
+    let before = vec![page.background; v.len()];
+    let changes = crate::paint::format::enforce(&rule, crate::paint::format::Clash::Recolour, &page.palette, page.background, (page.width, page.height), &before, &mut again, crate::paint::page::Rect::new(0, 0, page.width as i32, page.height as i32));
+    assert!(changes.is_empty() && again == *v, "{} cells broke the rules", page.format.id);
+}
+
+fn old_way(page: &crate::paint::page::Page, image: &Image, dither: Dither, strength: f32) -> Vec<u8> {
+    use crate::paint::format::{Clash, enforce};
+    let (w, h) = (page.width, page.height);
+    let pixels = crate::quantise::scale(image, w, h, page.aspect, crate::quantise::Fit::Stretch, crate::quantise::Filter::Lanczos);
+    let mut indices = crate::quantise::choose(&pixels, w, h, &page.palette.colours, dither, strength);
+    let before = vec![page.background; w * h];
+    enforce(&page.format.cells.unwrap(), Clash::Recolour, &page.palette, page.background, (w, h), &before, &mut indices, crate::paint::page::Rect::new(0, 0, w as i32, h as i32));
+    indices
+}
+
+#[test]
+fn cell_machines_convert_within_their_rules_and_beat_quantise_then_recolour() {
+    for id in ["zx-spectrum", "zx-timex-hicolour", "msx-screen2", "c64-hires", "c64-multicolour"] {
+        for (name, image) in [("gradient", gradient(120, 90)), ("photo", photo(160, 120))] {
+            let mut page = crate::paint::editor::new_page(crate::paint::format::preset(id).unwrap());
+            assert!(paint_import::cell_machine(&page).is_some(), "{id}");
+            for dither in [Dither::FloydSteinberg, Dither::Ordered] {
+                let mut o = Options::for_page(&page);
+                o.placing = Placing::Stretch;
+                o.dither = dither;
+                o.strength = 0.8;
+                let made = paint_import::convert(&page, &image, "x", &o);
+                if let Some(b) = made.background {
+                    page.background = b;
+                }
+                cells_hold(&page, &made.layer);
+                let Surface::Indexed(new) = &made.layer.surface else { panic!() };
+                let source = crate::quantise::scale(&image, page.width, page.height, page.aspect, crate::quantise::Fit::Stretch, crate::quantise::Filter::Lanczos);
+                let old = old_way(&page, &image, dither, 0.8);
+                let (e_new, e_old) = (mean_error(&page, new, &source), mean_error(&page, &old, &source));
+                // On a smooth gradient the old way loses little (its cells seldom clash), so only a fair match is asked
+                // of the new; on the textured photo, where cells clash and recolouring throws detail away, it is
+                // asked to be closer.
+                let allowed = if name == "photo" { 1.0 } else { 1.1 };
+                assert!(e_new <= e_old * allowed, "{id} {name} {dither:?}: new {e_new} old {e_old}");
+            }
+        }
+    }
+}
+
+#[test]
+fn spectrum_and_multicolour_are_clearly_closer_on_a_photo() {
+    let image = photo(256, 192);
+    for id in ["zx-spectrum", "c64-multicolour"] {
+        let mut page = crate::paint::editor::new_page(crate::paint::format::preset(id).unwrap());
+        let mut o = Options::for_page(&page);
+        o.placing = Placing::Stretch;
+        let made = paint_import::convert(&page, &image, "x", &o);
+        page.background = made.background.unwrap_or(page.background);
+        let Surface::Indexed(new) = &made.layer.surface else { panic!() };
+        let source = crate::quantise::scale(&image, page.width, page.height, page.aspect, crate::quantise::Fit::Stretch, crate::quantise::Filter::Lanczos);
+        let old = old_way(&page, &image, o.dither, o.strength);
+        let (n, ol) = (mean_error(&page, new, &source), mean_error(&page, &old, &source));
+        assert!(n < ol, "{id}: new {n} old {ol}");
+    }
+}
+
+#[test]
+fn multicolour_background_can_be_chosen_and_bright_can_be_refused() {
+    let image = photo(160, 100);
+    let mut page = crate::paint::editor::new_page(crate::paint::format::preset("c64-multicolour").unwrap());
+    let mut o = Options::for_page(&page);
+    o.background = Some(6);
+    let made = paint_import::convert(&page, &image, "x", &o);
+    assert_eq!(made.background, Some(6));
+    page.background = 6;
+    cells_hold(&page, &made.layer);
+    let page = crate::paint::editor::new_page(crate::paint::format::preset("zx-spectrum").unwrap());
+    let mut o = Options::for_page(&page);
+    o.bright = crate::retro_convert::Bright::Never;
+    let made = paint_import::convert(&page, &image, "x", &o);
+    let Surface::Indexed(v) = &made.layer.surface else { panic!() };
+    assert!(v.iter().all(|&i| i < 8 || i == 0), "no BRIGHT colours");
+}
+
+
+#[test]
+fn palette_files_of_every_kind_are_read() {
+    // GIMP, JASC, Photoshop with its count, and Microsoft's RIFF.
+    assert_eq!(paint_import::read_palette_file(b"GIMP Palette\nName: x\n#\n  0   0   0 Black\n255 136  17 Orange\n"), Some(vec![[0, 0, 0], [255, 136, 17]]));
+    assert_eq!(paint_import::read_palette_file(b"JASC-PAL\n0100\n2\n0 0 0\n255 136 17\n"), Some(vec![[0, 0, 0], [255, 136, 17]]));
+    let mut act = vec![0u8; 772];
+    act[3..6].copy_from_slice(&[10, 20, 30]);
+    act[768..770].copy_from_slice(&2u16.to_be_bytes());
+    assert_eq!(paint_import::read_palette_file(&act), Some(vec![[0, 0, 0], [10, 20, 30]]));
+    let mut riff = b"RIFF\0\0\0\0PAL data".to_vec();
+    riff.extend_from_slice(&12u32.to_le_bytes());
+    riff.extend_from_slice(&[0, 3, 2, 0, 1, 2, 3, 0, 250, 251, 252, 0]);
+    assert_eq!(paint_import::read_palette_file(&riff), Some(vec![[1, 2, 3], [250, 251, 252]]));
+    assert_eq!(paint_import::read_palette_file(b"no colours here"), None);
+}
+
+#[test]
+fn a_loaded_palette_is_given_as_the_machine_keeps_it() {
+    // An OCS Amiga keeps 4 bits of each: a loaded colour is snapped, from the first place on.
+    let mut app = app_on("amiga-lores-pal");
+    let p = page(&mut app);
+    let mut palette = p.palette.clone();
+    let used = paint_import::apply_palette(&mut palette, &[[255, 0, 0], [0x12, 0x34, 0x56]]);
+    assert_eq!(used, 2);
+    assert_eq!(palette.colours[0], [255, 0, 0]);
+    assert_eq!(palette.colours[1], palette.snapped([0x12, 0x34, 0x56]));
+    // Converting with a loaded palette gives the picture that palette.
+    let mut o = Options::for_page(p);
+    o.loaded = Some(("x.gpl".into(), vec![[255, 0, 0], [0, 255, 0], [0, 0, 255]]));
+    o.colours = Colours::Loaded;
+    assert!(paint_import::loaded_palette_fits(p, &o));
+    let made = paint_import::convert(p, &gradient(40, 30), "x", &o);
+    let given = made.palette.expect("the loaded palette");
+    assert_eq!(&given.colours[..3], &[[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
+    // A new picture can start with it too.
+    app.open_paint_new_with(crate::paint::format::preset("amiga-lores-pal").unwrap(), Some(&[[0, 0, 255]]));
+    assert_eq!(page(&mut app).palette.colours[0], [0, 0, 255]);
+}
+
+#[test]
+fn resize_starts_at_actual_size_in_the_middle_and_zooms_either_way() {
+    let app = &mut app_on("modern-icon-512");
+    let p = page(app);
+    let mut o = Options::for_page(p);
+    assert_eq!((o.zoom, o.anchor), (1.0, [0.5, 0.5]), "actual size, in the middle, unless changed");
+    // Red over its top half, blue below.
+    let pic = halves(100, 100, 50, [255, 0, 0], [0, 0, 255]);
+    o.placing = Placing::Actual;
+    let actual = paint_import::convert(p, &pic, "x", &o);
+    o.placing = Placing::Zoom;
+    let resized = paint_import::convert(p, &pic, "x", &o);
+    assert!(actual.layer.surface == resized.layer.surface, "at 100% it is the same as Actual size");
+    // Twice its size from the top left: 200 by 200 pixels, red down to row 100.
+    o.zoom = 2.0;
+    o.anchor = [0.0, 0.0];
+    assert_eq!(paint_import::inside(p, &pic, &o), [true, true], "still smaller than the page, so it moves about on it");
+    assert_eq!(paint_import::scrollable(p, &pic, &o), [true, true]);
+    let made = paint_import::convert(p, &pic, "x", &o);
+    let Surface::Rgb(v) = &made.layer.surface else { panic!() };
+    let at = |x: usize, y: usize| v[y * p.width + x];
+    assert_eq!(at(0, 0), [255, 0, 0]);
+    assert_eq!(at(190, 90), [255, 0, 0]);
+    assert_eq!(at(190, 110), [0, 0, 255]);
+    assert_eq!(at(10, 199), [0, 0, 255]);
+    assert_ne!(at(10, 205), [0, 0, 255], "nothing of it below its 200 rows");
+    assert_ne!(at(205, 10), [255, 0, 0], "nor right of its 200 columns");
+    // Zoomed in far enough to be bigger than the page, the page shows a part of it: at the bottom, only blue.
+    o.zoom = 8.0;
+    o.anchor = [0.5, 1.0];
+    assert_eq!(paint_import::inside(p, &pic, &o), [false, false]);
+    let made = paint_import::convert(p, &pic, "x", &o);
+    let Surface::Rgb(v) = &made.layer.surface else { panic!() };
+    // The page shows rows 288 to 800 of it; its red goes down to row 400, the page's row 112.
+    assert_eq!(v[90 * p.width + 256], [255, 0, 0]);
+    assert_eq!(v[140 * p.width + 256], [0, 0, 255]);
+    assert_eq!(v[511 * p.width + 511], [0, 0, 255], "the bottom right corner is the picture's");
+    // At the top, the red half fills the first 400 rows.
+    o.anchor = [0.5, 0.0];
+    let made = paint_import::convert(p, &pic, "x", &o);
+    let Surface::Rgb(v) = &made.layer.surface else { panic!() };
+    assert_eq!(v[370 * p.width + 256], [255, 0, 0]);
+    assert_eq!(v[430 * p.width + 256], [0, 0, 255]);
+    // Made a quarter of its size, a big picture sits in the middle of the page.
+    let big = halves(1024, 1024, 512, [255, 0, 0], [0, 0, 255]);
+    o.zoom = 0.25;
+    o.anchor = [0.5, 0.5];
+    let made = paint_import::convert(p, &big, "x", &o);
+    let Surface::Rgb(v) = &made.layer.surface else { panic!() };
+    assert_eq!(v[200 * p.width + 256], [255, 0, 0]);
+    assert_eq!(v[300 * p.width + 256], [0, 0, 255]);
+    assert_ne!(v[100 * p.width + 256], [255, 0, 0], "above the 256 rows it takes up is the border");
+}
+
+#[test]
+fn a_machine_choosing_from_a_set_takes_different_colours() {
+    // BBC mode 1: 4 of the 8. A picture of reds and orange with some green: free choice snapped to the 8 would make
+    // two of its places red; each should be a different colour, and green should be one of them.
+    let app = &mut app_on("bbc-mode1");
+    let p = page(app);
+    let mut o = Options::for_page(p);
+    o.colours = Colours::Best;
+    o.dither = Dither::None;
+    o.placing = Placing::Stretch;
+    let bands: [[u8; 3]; 4] = [[255, 0, 0], [220, 40, 20], [255, 120, 0], [0, 200, 0]];
+    let rgba = (0..64 * 64).flat_map(|i| { let c = bands[(i % 64) / 16]; [c[0], c[1], c[2], 255] }).collect();
+    let made = paint_import::convert(p, &Image { width: 64, height: 64, rgba }, "x", &o);
+    let new = made.palette.expect("a new palette");
+    let mut seen = new.colours.clone();
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), new.colours.len(), "no colour twice: {:?}", new.colours);
+    assert!(new.colours.iter().all(|c| p.palette.pool.contains(c)), "all from the BBC's 8");
+    assert!(new.colours.contains(&[0, 255, 0]), "the green is kept: {:?}", new.colours);
+}
+
+#[test]
+fn greyscale_makes_the_picture_grey_and_finds_its_best_greys() {
+    use crate::paint::palette::Palette;
+    // New picture's starting greys: evenly spaced, black and white for one bitplane.
+    assert_eq!(paint_import::grey_ramp(&Palette::new(vec![[9, 9, 9]; 2], 4)), vec![[0, 0, 0], [255, 255, 255]]);
+    let app = &mut app_on("amiga-lores-pal");
+    let p = page(app);
+    let mut o = Options::for_page(p);
+    o.colours = Colours::Grey;
+    o.dither = Dither::None;
+    o.placing = Placing::Stretch;
+    // A picture of mostly dark colours and one light one: its greys crowd where its brightness is, not evenly.
+    let rgba = (0..64 * 64).flat_map(|i| { let c = if i % 64 < 56 { [(i % 56) as u8, (i % 56) as u8 / 2, 30] } else { [250, 240, 200] }; [c[0], c[1], c[2], 255] }).collect();
+    let made = paint_import::convert(p, &Image { width: 64, height: 64, rgba }, "x", &o);
+    let new = made.palette.clone().expect("a new palette");
+    assert!(new.colours.iter().all(|c| c[0] == c[1] && c[1] == c[2]), "only greys: {:?}", new.colours);
+    let dark = new.colours.iter().filter(|c| c[0] < 80).count();
+    assert!(dark > new.len() / 2, "most of the greys are dark ones, as the picture is: {:?}", new.colours);
+    // The picture itself is grey.
+    let shown = made.shown(p);
+    assert!(shown.iter().all(|c| c[0] == c[1] && c[1] == c[2]));
+}
+
+#[test]
+fn a_set_of_colours_gives_its_greys_and_with_tints_its_nearly_greys() {
+    let set = [[0, 0, 0], [255, 255, 255], [240, 230, 200], [255, 0, 0], [0, 0, 255]];
+    assert_eq!(paint_import::grey_pool(&set, false), vec![[0, 0, 0], [255, 255, 255]]);
+    assert_eq!(paint_import::grey_pool(&set, true), vec![[0, 0, 0], [255, 255, 255], [240, 230, 200]], "cream passes, red and blue don't");
+}
+
+#[test]
+fn adjusting_first_changes_the_colours_before_they_are_matched() {
+    use super::paint_import::Adjust;
+    let mut px = vec![[200.0, 120.0, 100.0], [10.0, 128.0, 250.0]];
+    let before = px.clone();
+    Adjust::NONE.apply(&mut px);
+    assert_eq!(px, before, "nothing changes unless asked");
+    // More saturation: further from grey, the brightest channel up and the dimmest down.
+    let mut more = before.clone();
+    Adjust { saturation: 2.0, ..Adjust::NONE }.apply(&mut more);
+    assert!(more[0][0] > before[0][0] && more[0][2] < before[0][2]);
+    // None: grey.
+    let mut grey = before.clone();
+    Adjust { saturation: 0.0, ..Adjust::NONE }.apply(&mut grey);
+    assert!(grey.iter().all(|p| (p[0] - p[1]).abs() < 0.01 && (p[1] - p[2]).abs() < 0.01));
+    // Posterized to 2 levels: only 0 and 255.
+    let mut two = before.clone();
+    Adjust { posterize: 2, ..Adjust::NONE }.apply(&mut two);
+    assert!(two.iter().flatten().all(|&v| v == 0.0 || v == 255.0), "{two:?}");
+    // And the conversion uses it: a two-level picture on a page whose palette has those colours has no dithered mix.
+    let app = &mut app_on("amiga-lores-pal");
+    let p = page(app);
+    let mut o = Options::for_page(p);
+    o.adjust = Adjust { posterize: 2, ..Adjust::NONE };
+    o.placing = Placing::Stretch;
+    let a = paint_import::convert(p, &gradient(32, 32), "x", &o);
+    o.adjust = Adjust::NONE;
+    let b = paint_import::convert(p, &gradient(32, 32), "x", &o);
+    assert!(a.layer.surface != b.layer.surface);
+}
+
+#[test]
+fn actual_size_and_resize_keep_the_pictures_shape_on_a_machine_with_tall_pixels() {
+    let app = &mut app_on("amiga-hires");
+    let p = page(app);
+    assert!(p.aspect < 0.9, "hi-res pixels are tall: {}", p.aspect);
+    let mut o = Options::for_page(p);
+    o.colours = Colours::Keep;
+    o.dither = Dither::None;
+    let square = halves(80, 80, 80, [255, 255, 255], [255, 255, 255]);
+    // How wide the picture is across the middle row, in page pixels: where it isn't the border.
+    let width = |made: &paint_import::Converted| {
+        let y = p.height / 2;
+        let row: Vec<u8> = match &made.layer.surface { Surface::Indexed(v) => v[y * p.width..(y + 1) * p.width].to_vec(), _ => panic!() };
+        row.iter().filter(|&&i| i != o.border).count()
+    };
+    for placing in [Placing::Actual, Placing::Zoom] {
+        o.placing = placing;
+        assert!(o.keep_shape, "on unless turned off");
+        let kept = width(&paint_import::convert(p, &square, "x", &o));
+        let wanted = (80.0 / p.aspect).round() as usize;
+        assert!(kept.abs_diff(wanted) <= 2, "{placing:?}: {kept} pixels across for a square {wanted} wide");
+        o.keep_shape = false;
+        assert_eq!(width(&paint_import::convert(p, &square, "x", &o)), 80, "{placing:?}: pixel for pixel when asked");
+        o.keep_shape = true;
+    }
+}

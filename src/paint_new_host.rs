@@ -31,6 +31,8 @@ pub(super) struct NewBox {
     focus: bool,
     /// Set when the box is asking what to convert the picture in front into: that picture's id and its own preset.
     pub(super) convert: Option<Converting>,
+    /// A palette loaded from a file for the new picture, by its file's name, used in place of the machine's own.
+    pub(super) palette_file: Option<(String, Vec<crate::paint::palette::Rgb>)>,
 }
 
 /// The picture being converted to another format.
@@ -48,9 +50,9 @@ pub(super) enum Outcome {
     Create(Box<Format>),
 }
 
-/// Whether Paint keeps this format's limits yet: the cell machines and the colour modes wait for step P8.
+/// Whether Paint keeps this format's limits: palette pictures, true colour and HAM.
 pub(super) fn usable(f: &Format) -> bool {
-    f.cells.is_none() && (f.kind.uses_palette() || f.kind == Kind::TrueColour)
+    f.kind.uses_palette() || matches!(f.kind, Kind::TrueColour | Kind::Ham6 | Kind::Ham8)
 }
 
 /// A pixel's shape as the smallest whole ratio that says it ("10:11"), or square.
@@ -75,7 +77,7 @@ pub(super) fn depth_label(planes: u8) -> String {
 
 impl NewBox {
     pub(super) fn new(recent: &[String]) -> NewBox {
-        let presets: Vec<Format> = Format::presets().into_iter().filter(|f| !f.is_monochrome()).collect();
+        let presets: Vec<Format> = Format::presets();
         let mut machines = Vec::new();
         if !recent.is_empty() {
             machines.push(Machine::Recent);
@@ -88,7 +90,7 @@ impl NewBox {
         machines.push(Machine::Custom);
         // The first machine, and in it the first preset that can be used.
         let machine = machines.first().copied().unwrap_or(Machine::Custom);
-        let mut b = NewBox { search: String::new(), machine, machines, presets, recent: recent.to_vec(), chosen: None, custom_choice: false, planes: None, width: "320".into(), height: "256".into(), colours: "32".into(), focus: true, convert: None };
+        let mut b = NewBox { search: String::new(), machine, machines, presets, recent: recent.to_vec(), chosen: None, custom_choice: false, planes: None, width: "320".into(), height: "256".into(), colours: "32".into(), focus: true, convert: None, palette_file: None };
         b.pick_first();
         b
     }
@@ -229,7 +231,7 @@ impl NewBox {
         crate::i18n::tf!("{name}  \u{2014}  {w}\u{D7}{h}, {n} colours", name = f.name, w = f.width, h = f.height, n = f.colours())
     }
 
-    fn preview(&self, ui: &mut egui::Ui) {
+    fn preview(&mut self, ui: &mut egui::Ui) {
         let f = self.format();
         let Some(f) = f else {
             ui.label(RichText::new(crate::i18n::tr("Choose a preset to see what it is.")).color(ui.visuals().weak_text_color()));
@@ -251,8 +253,25 @@ impl NewBox {
             ui.label(text);
             ui.add_space(2.0);
         }
-        // The palette it starts with.
-        let palette = crate::paint::editor::palette_for(&f);
+        // The palette it starts with: the machine's own, or one loaded from a file where the machine lets colours
+        // be chosen.
+        let mut palette = crate::paint::editor::palette_for(&f);
+        let choosable = !f.fixed && f.kind.uses_palette() && f.cells.is_none();
+        if choosable {
+            ui.horizontal(|ui| {
+                super::paint_import_host::load_palette_button(ui, &mut self.palette_file);
+                if ui.small_button(crate::i18n::tr("Greyscale")).on_hover_text(crate::i18n::tr("Shades of grey from black to white, as many as the machine has colours: black and white for one bitplane")).clicked() {
+                    let greys = super::paint_import::grey_ramp(&crate::paint::editor::palette_for(&f));
+                    self.palette_file = Some((crate::i18n::tr("Greyscale").to_string(), greys));
+                }
+                if self.palette_file.is_some() && ui.small_button(crate::i18n::tr("Use the machine's own")).clicked() {
+                    self.palette_file = None;
+                }
+            });
+            if let Some((_, colours)) = &self.palette_file {
+                super::paint_import::apply_palette(&mut palette, colours);
+            }
+        }
         let swatch = 11.0;
         let per_row = 16usize;
         let shown = palette.colours.len().min(64);
@@ -400,10 +419,20 @@ impl Limoniter {
         });
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         match outcome {
-            Outcome::Create(f) => match b.convert {
-                Some(c) => self.start_convert_to(c.doc, *f),
-                None => self.open_paint_new(*f),
-            },
+            Outcome::Create(f) => {
+                let loaded = b.palette_file.take().filter(|_| !f.fixed && f.kind.uses_palette() && f.cells.is_none());
+                match b.convert {
+                    Some(c) => {
+                        self.start_convert_to(c.doc, *f);
+                        // The convert box starts with the palette chosen here.
+                        if let (Some(loaded), Some(import)) = (loaded, self.paint_import.as_deref_mut()) {
+                            import.options.loaded = Some(loaded);
+                            import.options.colours = super::paint_import::Colours::Loaded;
+                        }
+                    }
+                    None => self.open_paint_new_with(*f, loaded.as_ref().map(|(_, colours)| colours.as_slice())),
+                }
+            }
             Outcome::Cancel => {}
             Outcome::Open if open && !escape => self.paint_new = Some(b),
             Outcome::Open => {}

@@ -335,6 +335,10 @@ impl Limoniter {
     /// The window theme to go with the document in front: its document theme's partner, if that's switched on and
     /// the partner exists; else the one chosen under View, Theme.
     pub(super) fn window_theme_wanted(&self) -> Rc<WindowTheme> {
+        // A window theme being made from a picture is shown while its box is open.
+        if let (Dialog::PictureTheme(_), Some(window)) = (&self.dialog, &self.window_preview) {
+            return window.clone();
+        }
         let chosen = self.themes.window_theme();
         if !self.prefs.window_follows_document || self.no_file() {
             return chosen;

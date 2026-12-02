@@ -294,6 +294,10 @@ pub(super) struct PaintTab {
     pub(super) box_rect: Option<Rect>,
 }
 
+#[cfg(test)]
+#[path = "paint_screen/speed_tests.rs"]
+mod speed_tests;
+
 pub(super) fn paint_id() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -392,7 +396,7 @@ impl PaintTab {
             return if i & 1 == 1 { Color32::WHITE } else { Color32::BLACK };
         }
         let c = match ink {
-            Ink::Index(i) => self.editor.page.palette.get(i),
+            Ink::Index(i) => self.editor.page.ham_value_colour_if_values(i),
             Ink::Rgb(c) => c,
         };
         Color32::from_rgb(c[0], c[1], c[2])
@@ -402,15 +406,16 @@ impl PaintTab {
     fn image(&self, r: PRect) -> egui::ColorImage {
         let (w, h) = (r.width() as usize, r.height() as usize);
         let mut pixels = Vec::with_capacity(w * h);
+        let transparent = if self.flat.index.is_empty() { None } else { self.editor.page.palette.transparent };
         for y in r.y0..r.y1 {
-            for x in r.x0..r.x1 {
-                let i = y as usize * self.flat.width + x as usize;
-                let clear = !self.flat.index.is_empty() && self.editor.page.palette.transparent == Some(self.flat.index[i]);
-                let a = if clear { 0 } else { self.flat.alpha[i] };
-                let c = self.flat.rgb[i];
+            let row = y as usize * self.flat.width + r.x0 as usize;
+            let (rgb, alpha) = (&self.flat.rgb[row..row + w], &self.flat.alpha[row..row + w]);
+            for (k, (c, &a)) in rgb.iter().zip(alpha).enumerate() {
+                let a = if transparent.is_some() && transparent == Some(self.flat.index[row + k]) { 0 } else { a };
                 pixels.push(if a == 255 {
                     Color32::from_rgb(c[0], c[1], c[2])
                 } else {
+                    let x = r.x0 + k as i32;
                     let tile = if ((x / 8) + (y / 8)) % 2 == 0 { 200.0 } else { 150.0 };
                     let mix = |v: u8| (f32::from(v) * f32::from(a) / 255.0 + tile * (1.0 - f32::from(a) / 255.0)) as u8;
                     Color32::from_rgb(mix(c[0]), mix(c[1]), mix(c[2]))
@@ -429,7 +434,7 @@ impl PaintTab {
             self.editor.refresh_all();
         }
         if let Some(r) = self.editor.take_refresh() {
-            let r = r.intersect(self.editor.page.rect());
+            let r = flatten::display_rect(&self.editor.page, r.intersect(self.editor.page.rect()));
             if r.is_empty() {
                 return;
             }
@@ -501,6 +506,18 @@ impl PaintTab {
         let (w, h, n) = (page.width, page.height, page.palette.len());
         let zoom = self.editor.view.zoom;
         let layer = &page.layers[page.current].props.name;
+        if let Some(name) = page.ham_name() {
+            // A HAM picture: its kind and how far its HAM result is from the colours as painted (or, editing the
+            // values, which view this is).
+            let note = match page.ham_error() {
+                Some(e) => {
+                    let e = format!("{e:.3}");
+                    crate::i18n::tf!("error {e}")
+                }
+                None => crate::i18n::tr("editing the HAM values").to_string(),
+            };
+            return crate::i18n::tf!("{w} \u{D7} {h}  \u{B7}  {name}, {note}  \u{B7}  zoom {zoom}\u{D7}  \u{B7}  layer: {layer}");
+        }
         crate::i18n::tf!("{w} \u{D7} {h}  \u{B7}  {n} colours  \u{B7}  zoom {zoom}\u{D7}  \u{B7}  layer: {layer}")
     }
 
@@ -1132,6 +1149,42 @@ impl PaintTab {
         }
         r.on_hover_text(tr("Foreground (left button) and background (right button) colours; click, then click the page to pick one (,). A middle-button click on the page picks the foreground at once, with Ctrl the background, with Shift from what is seen"));
         y += 34.0;
+        // Where any colour can be painted (HAM in colour, true colour): a colour box for the foreground or background,
+        // and the colours chosen lately.
+        if self.editor.free_colours() {
+            let width = TOOLBOX_WIDTH - 4.0;
+            let button = Rect::from_min_size(pos2(x0, y), vec2(width, 18.0));
+            let r = ui.put(button, egui::Button::new(egui::RichText::new(tr("Colour\u{2026}")).small()));
+            if r.clicked() {
+                self.open_free_colour_box(Pen::Left);
+            }
+            if r.secondary_clicked() {
+                self.open_free_colour_box(Pen::Right);
+            }
+            r.on_hover_text(tr("Any colour for the foreground (left-click) or background (right-click), not only the palette's; the picture shows what the machine makes of it"));
+            y += 20.0;
+            let recent = self.editor.recent_rgb.clone();
+            if !recent.is_empty() {
+                let cell = width / 8.0;
+                for (k, c) in recent.iter().take(16).enumerate() {
+                    let rect = Rect::from_min_size(pos2(x0 + (k % 8) as f32 * cell, y + (k / 8) as f32 * 11.0), vec2(cell - 1.0, 10.0));
+                    let r = ui.interact(rect, ui.scope_id().with(("paint-recent", k)), Sense::click());
+                    ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(c[0], c[1], c[2]));
+                    if self.editor.fg_rgb == Some(*c) {
+                        ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
+                    }
+                    if r.clicked() {
+                        self.editor.set_rgb(Pen::Left, *c);
+                    }
+                    if r.secondary_clicked() {
+                        self.editor.set_rgb(Pen::Right, *c);
+                    }
+                    let hex = format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
+                    r.on_hover_text(crate::i18n::tf!("{hex}: left-click for the foreground, right-click for the background"));
+                }
+                y += (recent.len().min(16).div_ceil(8)) as f32 * 11.0 + 3.0;
+            }
+        }
         // The palette: two columns of colours, in a scrolling strip when there are many.
         let pal = Rect::from_min_max(pos2(x0, y), pos2(tb.max.x - 2.0, tb.max.y - 2.0));
         if self.editor.page.plane.is_some() {
@@ -1143,39 +1196,62 @@ impl PaintTab {
             child.set_clip_rect(pal.intersect(ui.clip_rect()));
             egui::ScrollArea::vertical().id_salt("paint-palette").auto_shrink([false, false]).show(&mut child, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
-                let n = self.editor.page.palette.len();
-                let mut change = None;
-                let cell = vec2((pal.width() - 8.0) / 2.0, 12.0);
-                let mut at = 0;
-                while at < n {
-                    ui.horizontal(|ui| {
-                        for i in at..(at + 2).min(n) {
-                            let (rect, r) = ui.allocate_exact_size(cell, Sense::click());
-                            let c = self.colour_of(Ink::Index(i as u8));
-                            ui.painter().rect_filled(rect, 0.0, c);
-                            if self.editor.fg == i as u8 {
-                                ui.painter().rect_stroke(rect, 0.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
-                                ui.painter().rect_stroke(rect.shrink(2.0), 0.0, Stroke::new(1.0, Color32::BLACK), StrokeKind::Inside);
-                            }
-                            if self.editor.bg == i as u8 {
-                                let m = Rect::from_min_size(rect.right_top() + vec2(-6.0, 1.0), vec2(5.0, 5.0));
-                                ui.painter().rect_filled(m, 0.0, Color32::BLACK);
-                                ui.painter().rect_stroke(m, 0.0, Stroke::new(1.0, Color32::WHITE), StrokeKind::Inside);
-                            }
-                            self.hits.push((Hit::Swatch(i as u8), rect));
-                            if r.clicked() {
-                                self.editor.set_colour(Pen::Left, i as u8);
-                            }
-                            if r.secondary_clicked() {
-                                self.editor.set_colour(Pen::Right, i as u8);
-                            }
-                            if r.double_clicked() {
-                                change = Some(i as u8);
-                            }
-                            r.on_hover_text(crate::i18n::tf!("Colour {i}: left-click for the foreground, right-click for the background, double-click to change it"));
+                let page = &self.editor.page;
+                let n = page.palette.len();
+                // Editing HAM values, the palette is the base colours and then rows of "change this channel to level
+                // n" (red, green, blue), four to a line; otherwise it is the colours, two to a line.
+                let sections: Vec<Vec<u8>> = match page.ham_bits().filter(|_| page.ham_values_mode()) {
+                    Some(bits) => {
+                        let levels = 1usize << bits;
+                        let mut v = vec![(0..n).map(|i| i as u8).collect::<Vec<u8>>()];
+                        for control in [2u8, 3, 1] {
+                            v.push((0..levels).map(|l| (control << bits) | l as u8).collect());
                         }
-                    });
-                    at += 2;
+                        v
+                    }
+                    None => vec![(0..n).map(|i| i as u8).collect()],
+                };
+                let cols = if sections.len() > 1 { 4 } else { 2 };
+                let mut change = None;
+                let cell = vec2((pal.width() - 8.0) / cols as f32, if cols > 2 { 10.0 } else { 12.0 });
+                for (section, entries) in sections.iter().enumerate() {
+                    if section > 0 {
+                        ui.add_space(4.0);
+                    }
+                    for line in entries.chunks(cols) {
+                        ui.horizontal(|ui| {
+                            for &i in line {
+                                let (rect, r) = ui.allocate_exact_size(cell, Sense::click());
+                                let c = self.colour_of(Ink::Index(i));
+                                ui.painter().rect_filled(rect, 0.0, c);
+                                if self.editor.fg == i {
+                                    ui.painter().rect_stroke(rect, 0.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
+                                    ui.painter().rect_stroke(rect.shrink(2.0), 0.0, Stroke::new(1.0, Color32::BLACK), StrokeKind::Inside);
+                                }
+                                if self.editor.bg == i {
+                                    let m = Rect::from_min_size(rect.right_top() + vec2(-6.0, 1.0), vec2(5.0, 5.0));
+                                    ui.painter().rect_filled(m, 0.0, Color32::BLACK);
+                                    ui.painter().rect_stroke(m, 0.0, Stroke::new(1.0, Color32::WHITE), StrokeKind::Inside);
+                                }
+                                self.hits.push((Hit::Swatch(i), rect));
+                                if r.clicked() {
+                                    self.editor.set_colour(Pen::Left, i);
+                                }
+                                if r.secondary_clicked() {
+                                    self.editor.set_colour(Pen::Right, i);
+                                }
+                                if r.double_clicked() && usize::from(i) < n {
+                                    change = Some(i);
+                                }
+                                if sections.len() > 1 && usize::from(i) >= n {
+                                    let (channel, level) = (match i >> self.editor.page.ham_bits().unwrap_or(4) { 2 => tr("red"), 3 => tr("green"), _ => tr("blue") }, i & ((1u16 << self.editor.page.ham_bits().unwrap_or(4)) - 1) as u8);
+                                    r.on_hover_text(crate::i18n::tf!("Value {i}: change {channel} to level {level}; left-click for the foreground, right-click for the background"));
+                                } else {
+                                    r.on_hover_text(crate::i18n::tf!("Colour {i}: left-click for the foreground, right-click for the background, double-click to change it"));
+                                }
+                            }
+                        });
+                    }
                 }
                 if let Some(i) = change {
                     self.open_colour_box(i);
@@ -1185,7 +1261,9 @@ impl PaintTab {
     }
 
     fn slot_button(&mut self, ui: &mut egui::Ui, slot: Slot, rect: Rect, alt: bool) {
-        let enabled = slot.built();
+        // Editing HAM values only the exact tools work: what mixes colours is greyed.
+        let exact_only = self.editor.page.ham_values_mode() && matches!(slot, Slot::Airbrush | Slot::Text);
+        let enabled = slot.built() && !exact_only;
         let r = ui.interact(rect, ui.scope_id().with(("paint-slot", slot as u8)), Sense::click());
         let tool = self.editor.tool;
         let on = match slot {
@@ -1676,7 +1754,7 @@ impl PaintTab {
                 let (x, y) = ((i * layer.width / cols) as i32, (j * layer.height / rows) as i32);
                 let Some(ink) = layer.ink_at(x - layer.props.offset.0, y - layer.props.offset.1) else { continue };
                 let c = match (&layer.surface, ink) {
-                    (Surface::Indexed(_), Ink::Index(k)) => self.editor.page.palette.get(k),
+                    (Surface::Indexed(_), Ink::Index(k)) => self.editor.page.ham_value_colour_if_values(k),
                     (_, Ink::Rgb(c)) => c,
                     (_, Ink::Index(k)) => self.editor.page.palette.get(k),
                 };

@@ -5,10 +5,16 @@
 //! begun, painted and ended; ending it applies the format's cell rules to what is seen and records the change.
 //! Everything that changes the picture (strokes, layer operations, palette edits) is one undoable step.
 
+use super::cellpaint;
 use super::flatten::{self, Flat, Slot};
 use super::format::{self, Format};
 use super::palette::{Matcher, Palette, Rgb};
 use super::raster::{self, Pt, Shape, Style};
+
+mod ham;
+mod whole;
+pub use ham::{HamState, ModeSnap};
+pub use whole::WholeSnap;
 
 /// A pixel's colour, as the page is painted with it: a palette index, or a colour of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -298,6 +304,12 @@ enum Edit {
     Move { from: usize, to: usize },
     Palette { before: Box<Palette>, after: Box<Palette> },
     Flash { before: Vec<bool>, after: Vec<bool> },
+    /// Rows of a HAM picture's values, from this row on, whole rows each.
+    HamRows { y0: usize, before: Vec<u8>, after: Vec<u8> },
+    /// A change between a HAM picture's colours and its values.
+    HamMode { before: Box<ModeSnap>, after: Box<ModeSnap> },
+    /// A change of the picture's size: everything before and after.
+    Whole { before: Box<WholeSnap>, after: Box<WholeSnap> },
 }
 
 impl Edit {
@@ -306,6 +318,9 @@ impl Edit {
             Edit::Pixels { before, after, .. } => before.bytes() + after.bytes() + 64,
             Edit::Insert { layer, .. } | Edit::Remove { layer, .. } => layer.bytes() + 128,
             Edit::Flash { before, after } => before.len() + after.len() + 32,
+            Edit::HamRows { before, after, .. } => before.len() + after.len() + 32,
+            Edit::HamMode { before, after } => before.bytes() + after.bytes(),
+            Edit::Whole { before, after } => before.bytes() + after.bytes(),
             _ => 512,
         }
     }
@@ -361,6 +376,8 @@ struct Stroke {
     before_seen: Option<Vec<u8>>,
     /// What has changed, in the layer's own places.
     dirty: Rect,
+    /// A HAM picture's values as the stroke found them, and where it has painted since they were worked out.
+    ham: Option<ham::HamStroke>,
 }
 
 #[derive(Clone, Debug)]
@@ -380,8 +397,15 @@ pub struct Page {
     /// The bitplane being drawn on, when the current layer is edited one plane at a time. Painting then sets or clears
     /// that bit of the pixels and leaves the other bits as they are. Not saved, and not part of undo.
     pub plane: Option<u8>,
+    /// A CGA composite picture's artifact colour (0 to 15): painting in the second colour writes this colour's four
+    /// pixels. 15 is plain white.
+    pub artifact: u8,
     /// Which bitplanes are shown (for looking only).
     pub plane_view: PlaneView,
+    /// Show each cell as its two colours only (for looking only; not saved, not part of undo).
+    pub attrs_only: bool,
+    /// A HAM6 or HAM8 picture's kept values (the layers are its colours as painted).
+    pub ham: Option<HamState>,
     history: History,
     stroke: Option<Stroke>,
 }
@@ -401,6 +425,17 @@ impl Page {
         if !format.starts_clear {
             base.mask.fill(255);
         }
+        let ham = match format.kind {
+            format::Kind::Ham6 => Some(HamState::new(width * height, 4)),
+            format::Kind::Ham8 => Some(HamState::new(width * height, 6)),
+            _ => None,
+        };
+        if ham.is_some()
+            && let Surface::Rgb(v) = &mut base.surface
+        {
+            // All values 0 show the first base colour.
+            v.fill(palette.get(0));
+        }
         let flash = match format.cells {
             Some(rule) => vec![false; format::cell_count(&rule, width, height)],
             None => Vec::new(),
@@ -416,14 +451,18 @@ impl Page {
             background: 0,
             flash,
             plane: None,
+            artifact: 15,
             plane_view: PlaneView::default(),
+            attrs_only: false,
+            ham,
             history: History { undo: Vec::new(), redo: Vec::new(), budget: UNDO_BUDGET },
             stroke: None,
         }
     }
 
+    /// Whether the layers hold palette indexes (or, in a HAM picture's values view, values).
     pub fn is_indexed(&self) -> bool {
-        self.format.kind.uses_palette()
+        self.format.kind.uses_palette() || self.ham_values_mode()
     }
 
     /// How many bitplanes the picture's pixels have: the bits of a palette index. Nought when the picture isn't
@@ -434,6 +473,9 @@ impl Page {
         }
         if self.format.kind == format::Kind::HalfBright {
             return 6;
+        }
+        if let Some(bits) = self.ham_bits() {
+            return bits as u8 + 2;
         }
         let n = self.palette.len().max(1);
         ((usize::BITS - (n - 1).leading_zeros()) as u8).clamp(1, 8)
@@ -480,6 +522,13 @@ impl Page {
                 Ink::Rgb(c) => u8::from(u32::from(c[0]) * 3 + u32::from(c[1]) * 6 + u32::from(c[2]) >= 1275),
             }));
         }
+        if let Some(count) = self.ham_value_count().filter(|_| self.ham_values_mode()) {
+            // The values view: any value, and a colour is the nearest base colour.
+            return match ink {
+                Ink::Index(i) => (usize::from(i) < count).then_some(ink),
+                Ink::Rgb(c) => Some(Ink::Index(self.palette.nearest(c))),
+            };
+        }
         match (self.is_indexed(), ink) {
             (true, Ink::Index(i)) => (usize::from(i) < self.palette.len()).then_some(ink),
             (true, Ink::Rgb(c)) => Some(Ink::Index(self.palette.nearest(c))),
@@ -498,7 +547,8 @@ impl Page {
         let layer = self.current;
         let before = self.layers[layer].copy_block(self.layers[layer].full());
         let before_seen = self.format.cells.map(|_| flatten::flatten(self).index);
-        self.stroke = Some(Stroke { name: name.to_string(), layer, before, before_seen, dirty: Rect::empty() });
+        let ham = self.ham_begin();
+        self.stroke = Some(Stroke { name: name.to_string(), layer, before, before_seen, dirty: Rect::empty(), ham });
     }
 
     /// Paints one pixel of the current layer, if the layer, the picture and the format let it. Returns whether it did.
@@ -528,13 +578,63 @@ impl Page {
         if let Some(s) = &mut self.stroke {
             s.dirty = s.dirty.with_point(lx, ly);
         }
+        Self::ham_mark(&mut self.stroke, x, y);
         true
     }
 
     /// Paints every point. Returns how many it painted.
     pub fn plot_all(&mut self, points: &[Pt], ink: Ink) -> usize {
         let Some(ink) = self.resolve(ink) else { return 0 };
+        if let Some(n) = self.plot_fast(points, ink) {
+            return n;
+        }
         points.iter().filter(|&&(x, y)| self.plot_resolved(x, y, ink)).count()
+    }
+
+    /// `plot_resolved` for a whole list on a layer of the ink's own kind, with no bitplane and no HAM to keep: the
+    /// layer is looked up once and the changed box worked out once. None when it doesn't apply.
+    fn plot_fast(&mut self, points: &[Pt], ink: Ink) -> Option<usize> {
+        let stroke = self.stroke.as_mut().filter(|s| s.ham.is_none())?;
+        let layer = &mut self.layers[stroke.layer];
+        if layer.props.locked || self.plane.is_some() {
+            return None;
+        }
+        let (ox, oy) = layer.props.offset;
+        let (w, h) = (layer.width as i32, layer.height as i32);
+        let keep = layer.props.lock_transparency;
+        let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        let mut n = 0;
+        let Layer { surface, mask, .. } = layer;
+        macro_rules! run {
+            ($v:expr, $c:expr) => {
+                for &(x, y) in points {
+                    let (lx, ly) = (x - ox, y - oy);
+                    if lx < 0 || ly < 0 || lx >= w || ly >= h {
+                        continue;
+                    }
+                    let i = ly as usize * w as usize + lx as usize;
+                    if keep && mask[i] == 0 {
+                        continue;
+                    }
+                    $v[i] = $c;
+                    mask[i] = 255;
+                    n += 1;
+                    x0 = x0.min(lx);
+                    x1 = x1.max(lx);
+                    y0 = y0.min(ly);
+                    y1 = y1.max(ly);
+                }
+            };
+        }
+        match (surface, ink) {
+            (Surface::Indexed(v), Ink::Index(c)) => run!(v, c),
+            (Surface::Rgb(v), Ink::Rgb(c)) => run!(v, c),
+            _ => return None,
+        }
+        if n > 0 {
+            stroke.dirty = stroke.dirty.union(Rect::new(x0, y0, x1 + 1, y1 + 1));
+        }
+        Some(n)
     }
 
     /// Paints a shape: the fill in `fg` and, for `Both`, the outline over it in `bg`.
@@ -542,6 +642,50 @@ impl Page {
         for (k, part) in shape.layers(style).into_iter().enumerate() {
             self.plot_all(part, if k == 0 { fg } else { bg });
         }
+    }
+
+    /// Sets the colours of the cell at (`cx`, `cy`) in the open stroke: its INK and PAPER to these colours (None leaves
+    /// one as it is) with the same pixels set. Returns whether any pixel changed.
+    pub fn paint_cell(&mut self, cx: i32, cy: i32, ink: Option<u8>, paper: Option<u8>) -> bool {
+        let Some(rule) = self.format.cells else { return false };
+        if self.stroke.is_none() || cx < 0 || cy < 0 {
+            return false;
+        }
+        let (x0, y0) = (cx * rule.width as i32, cy * rule.height as i32);
+        let cell_rect = Rect::new(x0, y0, (x0 + rule.width as i32).min(self.width as i32), (y0 + rule.height as i32).min(self.height as i32)).intersect(self.rect());
+        if cell_rect.is_empty() {
+            return false;
+        }
+        let mut flat = flatten::Flat::new(self);
+        flatten::flatten_rect(self, &mut flat, cell_rect);
+        let places: Vec<(i32, i32)> = (cell_rect.y0..cell_rect.y1).flat_map(|y| (cell_rect.x0..cell_rect.x1).map(move |x| (x, y))).collect();
+        let cell: Vec<u8> = places.iter().map(|&(x, y)| flat.index[y as usize * self.width + x as usize]).collect();
+        let new = cellpaint::recolour(&rule, self.background, &cell, ink, paper);
+        let mut any = false;
+        for (k, &(x, y)) in places.iter().enumerate() {
+            if new[k] != cell[k] {
+                any |= self.plot_resolved(x, y, Ink::Index(new[k]));
+            }
+        }
+        any
+    }
+
+    /// The cells (as page rectangles) the open stroke would have to change to keep the format's rules: where it is
+    /// about to recolour or refuse. Empty when there is no stroke or no cells.
+    pub fn stroke_clashes(&self) -> Vec<Rect> {
+        let (Some(rule), Some(stroke)) = (self.format.cells, &self.stroke) else { return Vec::new() };
+        let Some(before) = &stroke.before_seen else { return Vec::new() };
+        let mut after = flatten::flatten(self).index;
+        let layer = &self.layers[stroke.layer];
+        let dirty = stroke.dirty.shifted(layer.props.offset.0, layer.props.offset.1);
+        let changes = format::enforce(&rule, self.format.clash, &self.palette, self.background, (self.width, self.height), before, &mut after, dirty);
+        let mut cells: Vec<(i32, i32)> = changes.iter().map(|&(x, y, _)| (x / rule.width as i32, y / rule.height as i32)).collect();
+        cells.sort_unstable();
+        cells.dedup();
+        cells
+            .into_iter()
+            .map(|(cx, cy)| Rect::new(cx * rule.width as i32, cy * rule.height as i32, ((cx + 1) * rule.width as i32).min(self.width as i32), ((cy + 1) * rule.height as i32).min(self.height as i32)))
+            .collect()
     }
 
     /// Takes the paint off a pixel of the current layer (leaving it clear), if the layer lets it.
@@ -557,12 +701,14 @@ impl Page {
         if let Some(s) = &mut self.stroke {
             s.dirty = s.dirty.with_point(lx, ly);
         }
+        Self::ham_mark(&mut self.stroke, x, y);
         true
     }
 
     /// Ends the stroke: the format's cell rules are applied to what is seen, and what changed becomes one undo step.
     /// Gives the rectangle (of the page) to draw again, or none if nothing changed.
     pub fn end_stroke(&mut self) -> Option<Rect> {
+        self.ham_live();
         let mut stroke = self.stroke.take()?;
         if let (Some(rule), Some(before)) = (self.format.cells, stroke.before_seen.take()) {
             let mut after = flatten::flatten(self).index;
@@ -577,20 +723,58 @@ impl Page {
                 }
             }
         }
+        if self.format.composite && self.artifact != 15 && !stroke.dirty.is_empty() {
+            // The artifact ink: what the stroke set in a one-bit picture becomes the four pixels of its colour.
+            let pattern = super::composite::pattern_of(self.artifact);
+            let layer = &mut self.layers[stroke.layer];
+            let (width, offset, d) = (layer.width, layer.props.offset, stroke.dirty.intersect(layer.full()));
+            if let (Surface::Indexed(now), Surface::Indexed(old)) = (&mut layer.surface, &stroke.before.surface) {
+                for y in d.y0..d.y1 {
+                    for x in d.x0..d.x1 {
+                        let i = y as usize * width + x as usize;
+                        if now[i] == 1 && old.get(i) != Some(&1) {
+                            now[i] = pattern[(x + offset.0).rem_euclid(4) as usize];
+                        }
+                    }
+                }
+            }
+        }
         if stroke.dirty.is_empty() {
+            if let Some(hs) = stroke.ham.take() {
+                self.ham_restore(hs);
+            }
             return None;
         }
         let layer = &self.layers[stroke.layer];
-        let edit = Edit::Pixels { layer: stroke.layer, before: stroke.before.crop(stroke.dirty), after: layer.copy_block(stroke.dirty) };
+        let mut edits = vec![Edit::Pixels { layer: stroke.layer, before: stroke.before.crop(stroke.dirty), after: layer.copy_block(stroke.dirty) }];
         let offset = layer.props.offset;
-        self.history.push(Step { name: stroke.name, edits: vec![edit], current: (stroke.layer, stroke.layer) });
-        Some(stroke.dirty.shifted(offset.0, offset.1).intersect(self.rect()))
+        let mut shown = stroke.dirty.shifted(offset.0, offset.1).intersect(self.rect());
+        if let Some(hs) = stroke.ham.take() {
+            // The values to the right of the change look different too.
+            if let Some(e) = self.ham_finish(hs) {
+                edits.push(e);
+            }
+            shown.x1 = self.width as i32;
+        }
+        self.ham_forget_error();
+        self.history.push(Step { name: stroke.name, edits, current: (stroke.layer, stroke.layer) });
+        Some(shown)
+    }
+
+    /// Forgets the open stroke without putting the layer back (but a HAM picture's values go back).
+    fn drop_stroke(&mut self) {
+        if let Some(hs) = self.stroke.take().and_then(|s| s.ham) {
+            self.ham_restore(hs);
+        }
     }
 
     /// Gives the stroke up, putting the layer back as it was.
     pub fn cancel_stroke(&mut self) {
         if let Some(s) = self.stroke.take() {
             self.layers[s.layer].put_block(&s.before);
+            if let Some(hs) = s.ham {
+                self.ham_restore(hs);
+            }
         }
     }
 
@@ -709,7 +893,10 @@ impl Page {
             }
             Edit::Palette { before, after } => self.palette = (**if forward { after } else { before }).clone(),
             Edit::Flash { before, after } => self.flash = if forward { after.clone() } else { before.clone() },
+            Edit::HamRows { .. } | Edit::HamMode { .. } => self.apply_ham(edit, forward),
+            Edit::Whole { before, after } => self.apply_whole(if forward { after } else { before }),
         }
+        self.ham_forget_error();
     }
 
     /// Does the edits, and keeps them as one step named `name`, leaving `current` as the current layer.
@@ -719,6 +906,10 @@ impl Page {
             self.apply(e, true);
         }
         self.current = current.min(self.layers.len() - 1);
+        let mut edits = edits;
+        if let Some(e) = self.ham_after(&edits) {
+            edits.push(e);
+        }
         self.history.push(Step { name: name.to_string(), edits, current: (before, self.current) });
     }
 
@@ -729,6 +920,10 @@ impl Page {
                 let o = self.layers.get(*layer).map_or((0, 0), |l| l.props.offset);
                 before.rect.shifted(o.0, o.1).intersect(self.rect())
             }
+            Edit::HamRows { y0, before, .. } => {
+                let rows = before.len() / self.width.max(1);
+                Rect::new(0, *y0 as i32, self.width as i32, (*y0 + rows) as i32)
+            }
             _ => self.rect(),
         }
     }
@@ -736,7 +931,7 @@ impl Page {
     /// Takes back the last step. Gives the rectangle of the page that changed (all of it for layer and palette
     /// changes), or none when there was nothing to undo.
     pub fn undo(&mut self) -> Option<Rect> {
-        self.stroke = None;
+        self.drop_stroke();
         let step = self.history.undo.pop()?;
         let mut dirty = Rect::empty();
         for e in step.edits.iter().rev() {
@@ -749,7 +944,7 @@ impl Page {
     }
 
     pub fn redo(&mut self) -> Option<Rect> {
-        self.stroke = None;
+        self.drop_stroke();
         let step = self.history.redo.pop()?;
         let mut dirty = Rect::empty();
         for e in &step.edits {

@@ -207,6 +207,57 @@ impl CBrush {
         out
     }
 
+    /// Every copy at these centres, in order, as `stamp` gives each, joined: each pixel once in the colour of the last
+    /// copy to paint it, grouped by colour. Worked out on a grid of the box the copies cover. None when that box is
+    /// too large for a grid to be the cheaper way.
+    pub fn stamp_many(&self, centres: &[Pt], mode: PaintMode, ink: Ink) -> Option<Vec<(Vec<Pt>, Ink)>> {
+        let (&(fx, fy), rest) = centres.split_first()?;
+        let (mut x0, mut y0, mut x1, mut y1) = (fx, fy, fx, fy);
+        for &(x, y) in rest {
+            x0 = x0.min(x);
+            x1 = x1.max(x);
+            y0 = y0.min(y);
+            y1 = y1.max(y);
+        }
+        let (w, h) = ((x1 - x0 + self.width) as i64, (y1 - y0 + self.height) as i64);
+        if self.width <= 0 || self.height <= 0 || w * h > 4_000_000 {
+            return None;
+        }
+        let (w, h) = (w as usize, h as usize);
+        let mut grid: Vec<Option<Ink>> = vec![None; w * h];
+        for &(cx, cy) in centres {
+            let (gx, gy) = ((cx - x0) as usize, (cy - y0) as usize);
+            for y in 0..self.height {
+                let row = &mut grid[(gy + y as usize) * w + gx..][..self.width as usize];
+                for (x, cell) in row.iter_mut().enumerate() {
+                    let i = self.at(x as i32, y);
+                    if !self.shape[i] {
+                        continue;
+                    }
+                    *cell = match mode {
+                        PaintMode::Replace => Some(self.pix[i]),
+                        PaintMode::Matte if self.opaque(x as i32, y) => Some(self.pix[i]),
+                        PaintMode::Color if self.opaque(x as i32, y) => Some(ink),
+                        _ => *cell,
+                    };
+                }
+            }
+        }
+        let (ox, oy) = (x0 - self.handle.0, y0 - self.handle.1);
+        let mut out: Vec<(Vec<Pt>, Ink)> = Vec::new();
+        for (j, row) in grid.chunks_exact(w).enumerate() {
+            for (i, cell) in row.iter().enumerate() {
+                let Some(c) = *cell else { continue };
+                let p = (ox + i as i32, oy + j as i32);
+                match out.iter_mut().find(|(_, k)| *k == c) {
+                    Some((points, _)) => points.push(p),
+                    None => out.push((vec![p], c)),
+                }
+            }
+        }
+        Some(out)
+    }
+
     /// The box the brush covers with its handle at `at`.
     pub fn rect_at(&self, at: Pt) -> Rect {
         let (x0, y0) = (at.0 - self.handle.0, at.1 - self.handle.1);

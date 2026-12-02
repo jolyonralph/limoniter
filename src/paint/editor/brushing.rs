@@ -96,6 +96,9 @@ impl Editor {
             None => vec![(raster::stamp_path(&self.brush(), centres, 1), ink)],
             Some(cb) => {
                 let ink = self.page.resolve(ink).unwrap_or(ink);
+                if let Some(paint) = cb.stamp_many(centres, self.mode, ink) {
+                    return paint;
+                }
                 grouped(centres.iter().flat_map(|&c| cb.stamp(c, self.mode, ink)).collect())
             }
         }

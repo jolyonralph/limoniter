@@ -446,12 +446,12 @@ fn the_new_picture_box_makes_a_page_of_the_presets_size_and_palette() {
     let mut spectrum = paint_new_host::NewBox::new(&[]);
     spectrum.select_machine(paint_new_host::Machine::Group("ZX Spectrum"));
     let found = spectrum.listed();
-    assert!(!found.is_empty() && found.iter().all(|f| !paint_new_host::usable(f)), "the Spectrum's presets are shown but can't be chosen yet");
-    assert_eq!(spectrum.chosen, None);
+    assert!(!found.is_empty() && found.iter().all(|f| paint_new_host::usable(f)), "the Spectrum presets can be chosen");
+    assert_eq!(spectrum.chosen, Some("zx-spectrum"));
     let mut search = paint_new_host::NewBox::new(&[]);
     search.set_search("halfbrite");
     assert!(search.listed().iter().any(|f| f.id == "amiga-ehb"), "the search looks through every machine");
-    assert!(crate::paint::format::Format::presets().iter().filter(|f| f.is_monochrome()).all(|f| !paint_new_host::NewBox::new(&[]).listed_all().iter().any(|g| g.id == f.id)));
+    assert!(crate::paint::format::Format::presets().iter().filter(|f| f.is_monochrome()).all(|f| paint_new_host::NewBox::new(&[]).listed_all().iter().any(|g| g.id == f.id)), "the monochrome PC cards are listed");
     // A custom picture.
     let mut custom = paint_new_host::NewBox::new(&[]);
     custom.select_machine(paint_new_host::Machine::Custom);
@@ -793,4 +793,59 @@ fn an_ico_opens_in_paint_as_layers_named_for_their_sizes_and_saves_again() {
     assert_eq!(names, ["256", "64", "48", "32", "24", "16"]);
     assert_eq!(page.layers[0].ink_at(5, 5).map(|_| ()), Some(()));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_cell_machine_picture_saves_as_its_own_file_and_opens_as_that_machine() {
+    let dir = std::env::temp_dir().join(format!("limoniter-paint-cells-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = Limoniter::build(String::new(), None, Some(PathBuf::from("never-written.png")));
+    app.new_document();
+    app.open_paint_new(crate::paint::format::preset("c64-multicolour").unwrap());
+    let index = app.active;
+    app.docs[index].paint.as_mut().unwrap().editor.page.stroke("Dot", |p| p.plot_all(&[(2, 2), (3, 2)], crate::paint::page::Ink::Index(5)));
+    assert!(app.paint_can(paint_host::PaintAct::ExportMachine));
+    let koa = dir.join("pic.koa");
+    assert!(app.paint_write(index, &koa));
+    assert_eq!(std::fs::metadata(&koa).unwrap().len(), 10003);
+    // A name the machine has no file for is refused, and nothing is written.
+    let scr = dir.join("pic.scr");
+    assert!(!app.paint_write(index, &scr) && !scr.exists());
+    let ocp = dir.join("export.ocp");
+    assert!(app.paint_write_machine(index, &ocp));
+    assert_eq!(std::fs::metadata(&ocp).unwrap().len(), 10018);
+    assert!(app.open_paint_file(&ocp));
+    let page = &tab(&mut app).editor.page;
+    assert_eq!(page.format.id, "c64-multicolour");
+    assert_eq!(page.flatten().index[2 * 160 + 2], 5);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn every_cell_machine_preset_can_be_chosen_in_the_new_picture_box() {
+    for id in ["zx-spectrum", "zx-timex-hicolour", "c64-hires", "c64-multicolour", "c64-sprite-multicolour", "msx-screen2"] {
+        let f = crate::paint::format::preset(id).unwrap();
+        assert!(paint_new_host::usable(&f), "{id}");
+        let mut b = paint_new_host::NewBox::new(&[]);
+        b.select_machine(paint_new_host::Machine::Group(f.group));
+        b.choose(id);
+        assert_eq!(b.chosen, Some(id));
+    }
+}
+
+#[test]
+fn the_clash_policy_is_kept_for_the_picture_and_as_the_machines_default() {
+    use crate::paint::format::Clash;
+    let (mut app, ctx) = app_on("zx-spectrum");
+    assert_eq!(tab(&mut app).editor.page.format.clash, Clash::Recolour);
+    app.paint_act(paint_host::PaintAct::SetClash(Clash::Lock));
+    frame(&mut app, &ctx, Vec::new());
+    assert_eq!(tab(&mut app).editor.page.format.clash, Clash::Lock);
+    assert_eq!(app.paint_prefs.clash[0], Clash::Lock, "the Spectrum's default");
+    assert_eq!(app.paint_prefs.clash[1], Clash::Recolour, "the C64's is its own");
+    let again = paint_host::PaintPrefs::from_settings(&app.paint_prefs.to_settings());
+    assert_eq!(again.clash, app.paint_prefs.clash, "kept in the settings");
+    // A new Spectrum picture starts with it.
+    app.open_paint_new(crate::paint::format::preset("zx-timex-hicolour").unwrap());
+    assert_eq!(tab(&mut app).editor.page.format.clash, Clash::Lock);
 }

@@ -1881,6 +1881,12 @@ pub struct Limoniter {
     paint_import_skip: bool,
     /// Picture, Reduce colours, while its box is open.
     paint_reduce: Option<Box<paint_reduce_host::ReduceBox>>,
+    /// Picture, Resize or Canvas size, while its box is open.
+    paint_resize: Option<Box<paint_resize_host::ResizeBox>>,
+    /// A HAM picture just read, waiting for the choice of how to open it.
+    paint_ham_ask: Option<Box<paint_ham_host::HamAsk>>,
+    /// Picture, Shared palette, while its box is open.
+    paint_shared: Option<Box<paint_shared_palette_host::SharedBox>>,
     /// Picture, Increase colours, while its box is open.
     paint_increase: Option<Box<paint_reduce_host::IncreaseBox>>,
     /// The Amiga bitplane converter, while it's open.
@@ -2075,6 +2081,8 @@ pub struct Limoniter {
     theme_music: theme_music_host::Runtime,
     /// A document theme shown in the editor while a box makes or changes it, before it's kept.
     theme_preview: Option<std::rc::Rc<theme::DocumentTheme>>,
+    /// The window theme being made from a picture, when one is asked for: the window shows it while the box is open.
+    window_preview: Option<std::rc::Rc<theme::WindowTheme>>,
     /// Devices files are sent to, and sends under way.
     sends: deploy_host::Sends,
     running: run_host::Running,
@@ -2349,6 +2357,7 @@ impl Limoniter {
             themes: theme_host::Themes::from_settings(&settings, Prefs::from_settings(&settings).light),
             theme_music: theme_music_host::Runtime::default(),
             theme_preview: None,
+            window_preview: None,
             send_pending: None,
             script_output: Vec::new(),
             node: Default::default(),
@@ -2496,6 +2505,9 @@ impl Limoniter {
             paint_import: None,
             paint_import_skip: false,
             paint_reduce: None,
+            paint_resize: None,
+            paint_ham_ask: None,
+            paint_shared: None,
             paint_increase: None,
             bitplanes: None,
             st_pictures: None,
@@ -2935,6 +2947,10 @@ impl Limoniter {
         }
         // OpenRaster pictures open in Limonite Paint.
         if full.extension().is_some_and(|e| e.eq_ignore_ascii_case("ora")) && full.is_file() {
+            return self.open_paint_file(&full);
+        }
+        // A picture file of a cell machine opened while Paint is in front is a picture of that machine, in a tab of its own.
+        if !self.paint_import_skip && self.paint_front() && crate::paint::cell_files::is_cell_name(&full.to_string_lossy()) && std::fs::read(&full).is_ok_and(|b| crate::paint::cell_files::looks_like(&full.to_string_lossy(), &b)) {
             return self.open_paint_file(&full);
         }
         // A picture opened while a Paint picture is in front is offered to it, to be converted into it.
@@ -10311,6 +10327,9 @@ impl Limoniter {
         self.paint_file_box(&ctx);
         self.paint_import_window(&ctx);
         self.paint_reduce_window(&ctx);
+        self.paint_resize_window(&ctx);
+        self.paint_ham_ask_window(&ctx);
+        self.paint_shared_window(&ctx);
         self.paint_increase_window(&ctx);
         self.bitplane_window(&ctx);
         self.st_converter_window(&ctx);
@@ -11264,12 +11283,20 @@ mod paint_import_host;
 mod paint_reduce;
 #[path = "paint_reduce_host.rs"]
 mod paint_reduce_host;
+#[path = "paint_resize_host.rs"]
+mod paint_resize_host;
+#[path = "paint_shared_palette.rs"]
+mod paint_shared_palette;
+#[path = "paint_shared_palette_host.rs"]
+mod paint_shared_palette_host;
 #[path = "paint_iconset_host.rs"]
 mod paint_iconset_host;
 #[path = "paint_new_host.rs"]
 mod paint_new_host;
 #[path = "paint_screen.rs"]
 mod paint_screen;
+#[path = "paint_ham_host.rs"]
+mod paint_ham_host;
 #[path = "paint_tools_host.rs"]
 mod paint_tools_host;
 #[path = "bitplane_host.rs"]
@@ -11537,6 +11564,9 @@ mod file_tools_tests;
 #[cfg(test)]
 #[path = "paint_import_tests.rs"]
 mod paint_import_tests;
+#[cfg(test)]
+#[path = "paint_shared_palette_tests.rs"]
+mod paint_shared_palette_tests;
 
 #[cfg(test)]
 #[path = "paint_host_tests.rs"]
@@ -11544,6 +11574,9 @@ mod paint_host_tests;
 #[cfg(test)]
 #[path = "paint_tools_tests.rs"]
 mod paint_tools_tests;
+#[cfg(test)]
+#[path = "paint_resize_tests.rs"]
+mod paint_resize_tests;
 
 #[cfg(test)]
 #[path = "paint_brush_tests.rs"]

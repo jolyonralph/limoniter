@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.19.2" date="2026-12-02">
+      <description>
+        <p>Cell machines (Spectrum, Timex, C64, MSX), HAM and HAM8, the historic PC cards with PCX and BSAVE, crop and resize, faster big brushes, and a Convert to that zooms, keeps shapes, adjusts first and goes greyscale.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.19.2</url>
+    </release>
     <release version="0.19.1" date="2026-12-01">
       <description>
         <p>MOD files play in tune, a page for managing Audioscapes with modules to find online and hear first, smoother module playback, autosave as VS Code has it, and Convert to in Limonite Paint.</p>

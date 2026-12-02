@@ -790,6 +790,93 @@ pub fn find_palette(pixels: &[[f32; 3]], slots: &[Option<[u8; 3]>], snap: &dyn F
     palette
 }
 
+/// For a machine that picks its colours from a set (the BBC Micro's 8, the CGA's 16, an Atari's 128): the free places
+/// of `palette` chosen again from `pool` so that the picture is served best, each a different colour. Finding colours
+/// freely and taking each one's nearest in the set can land two places on the same colour (two reds for a picture
+/// with red and orange) and leave a colour the picture needs unused; this swaps colours in and out while that helps.
+pub fn choose_from_pool(pixels: &[[f32; 3]], palette: &mut [[u8; 3]], free: &[usize], pool: &[[u8; 3]]) {
+    let mut distinct: Vec<[u8; 3]> = Vec::new();
+    for &c in pool {
+        if !distinct.contains(&c) {
+            distinct.push(c);
+        }
+    }
+    // A set as big as a whole colour depth is as good as no set: the colours found are already its own.
+    if free.is_empty() || pixels.is_empty() || distinct.is_empty() || distinct.len() > 1024 {
+        return;
+    }
+    // The picture's colours, four bits a level, so that a big picture is quick.
+    let mut bins: std::collections::HashMap<u16, ([f64; 3], f32)> = std::collections::HashMap::new();
+    for p in pixels {
+        let q = p.map(|v| (v.clamp(0.0, 255.0) as u16) >> 4);
+        let entry = bins.entry(q[0] << 8 | q[1] << 4 | q[2]).or_insert(([0.0; 3], 0.0));
+        for c in 0..3 {
+            entry.0[c] += f64::from(p[c]);
+        }
+        entry.1 += 1.0;
+    }
+    let samples: Vec<([f32; 3], f32)> = bins.values().map(|(sum, n)| (oklab(sum.map(|v| (v / f64::from(*n)) as f32)), *n)).collect();
+    // Each sample's distance from each colour of the set, and from each colour that stays.
+    let labs: Vec<[f32; 3]> = distinct.iter().map(|&c| oklab(as_f32(c))).collect();
+    let far: Vec<Vec<f32>> = samples.iter().map(|(lab, _)| labs.iter().map(|&c| distance(c, *lab)).collect()).collect();
+    let kept: Vec<f32> = samples
+        .iter()
+        .map(|(lab, _)| (0..palette.len()).filter(|i| !free.contains(i)).map(|i| distance(oklab(as_f32(palette[i])), *lab)).fold(f32::MAX, f32::min))
+        .collect();
+    let error = |chosen: &[usize]| -> f64 {
+        samples.iter().enumerate().map(|(s, (_, w))| f64::from(chosen.iter().map(|&c| far[s][c]).fold(kept[s], f32::min) * w)).sum()
+    };
+    let place = |c: [u8; 3]| distinct.iter().position(|&d| d == c).unwrap_or(0);
+    // Start from the colours found, each the set's nearest; a colour taken twice gives way to the best unused one.
+    let mut chosen: Vec<usize> = Vec::with_capacity(free.len());
+    for &slot in free {
+        let at = place(palette[slot]);
+        if !chosen.contains(&at) {
+            chosen.push(at);
+            continue;
+        }
+        let spare = (0..distinct.len()).filter(|c| !chosen.contains(c)).min_by(|&a, &b| {
+            let mut with_a = chosen.clone();
+            with_a.push(a);
+            let mut with_b = chosen.clone();
+            with_b.push(b);
+            error(&with_a).total_cmp(&error(&with_b))
+        });
+        // A set smaller than the places: the rest can only repeat.
+        chosen.push(spare.unwrap_or(at));
+    }
+    // Then each place tries every other colour of the set, keeping a change that serves the picture better.
+    let mut best = error(&chosen);
+    for _ in 0..8 {
+        let mut better = false;
+        for k in 0..chosen.len() {
+            for c in 0..distinct.len() {
+                if chosen.contains(&c) {
+                    continue;
+                }
+                let was = chosen[k];
+                chosen[k] = c;
+                let e = error(&chosen);
+                if e < best - 1e-9 {
+                    best = e;
+                    better = true;
+                } else {
+                    chosen[k] = was;
+                }
+            }
+        }
+        if !better {
+            break;
+        }
+    }
+    // In order of brightness, as the colours found are.
+    let mut colours: Vec<[u8; 3]> = chosen.into_iter().map(|c| distinct[c]).collect();
+    colours.sort_by(|a, b| oklab(as_f32(*a))[0].total_cmp(&oklab(as_f32(*b))[0]));
+    for (&slot, c) in free.iter().zip(colours) {
+        palette[slot] = c;
+    }
+}
+
 /// The nearest of `colours` (in Oklab) and its distance squared.
 pub fn nearest(colours: &[[f32; 3]], lab: [f32; 3]) -> (usize, f32) {
     let mut best = (0, f32::MAX);

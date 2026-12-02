@@ -671,6 +671,35 @@ fn gradient(painter: &egui::Painter, rect: Rect, corners: [Color32; 4], across: 
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// A rectangle drawn as a grid of `across` by `down` cells, each the colour `at` gives for its middle (0 to 1 across
+/// and down): for a machine with few colours, so the square shows only the colours it can make, in their bands.
+fn banded(painter: &egui::Painter, rect: Rect, across: usize, down: usize, at: impl Fn(f32, f32) -> Color32) {
+    let (w, h) = (rect.width() / across as f32, rect.height() / down as f32);
+    for y in 0..down {
+        for x in 0..across {
+            let cell = Rect::from_min_size(Pos2::new(rect.left() + x as f32 * w, rect.top() + y as f32 * h), vec2(w + 0.5, h + 0.5)).intersect(rect);
+            painter.rect_filled(cell, 0.0, at((x as f32 + 0.5) / across as f32, (y as f32 + 0.5) / down as f32));
+        }
+    }
+}
+
+/// The colour a machine would show for this one: the nearest of its set, or its nearest step where it keeps fewer
+/// bits. None for a machine that keeps every colour.
+fn as_machine_shows<'a>(options: &Options, pool: &'a [[u8; 3]]) -> Option<impl Fn([u8; 3]) -> [u8; 3] + 'a> {
+    let labs: Vec<[f32; 3]> = pool.iter().map(|&c| crate::quantise::oklab(crate::quantise::as_f32(c))).collect();
+    let bits = options.levels;
+    (!pool.is_empty() || bits.is_some()).then_some({
+        move |c: [u8; 3]| {
+            if pool.is_empty() {
+                let bits = bits.unwrap_or(8);
+                c.map(|v| byte_of(level_of(v, bits), bits))
+            } else {
+                pool[crate::quantise::nearest(&labs, crate::quantise::oklab(crate::quantise::as_f32(c))).0]
+            }
+        }
+    })
+}
+
 fn checkers(painter: &egui::Painter, rect: Rect) {
     painter.rect_filled(rect, 0.0, Color32::from_gray(200));
     let size = (rect.height() / 2.0).max(4.0);
@@ -737,7 +766,15 @@ fn colour_box_from(ui: &mut Ui, colour: &mut Color32, options: &Options, state: 
             }
         }
         let pure = Color32::from_rgb(hsv_to_rgb([state.hsv[0], 1.0, 1.0])[0], hsv_to_rgb([state.hsv[0], 1.0, 1.0])[1], hsv_to_rgb([state.hsv[0], 1.0, 1.0])[2]);
-        gradient(ui.painter(), square, [Color32::WHITE, pure, Color32::BLACK, Color32::BLACK], 12, 12);
+        // A machine with few colours shows them in bands: only what it can make.
+        let shows = as_machine_shows(options, pool);
+        match &shows {
+            Some(snap) => banded(ui.painter(), square, 64, 48, |s, v| {
+                let c = snap(hsv_to_rgb([state.hsv[0], s, 1.0 - v]));
+                Color32::from_rgb(c[0], c[1], c[2])
+            }),
+            None => gradient(ui.painter(), square, [Color32::WHITE, pure, Color32::BLACK, Color32::BLACK], 12, 12),
+        }
         let at = Pos2::new(egui::lerp(square.left()..=square.right(), state.hsv[1]), egui::lerp(square.bottom()..=square.top(), state.hsv[2]));
         let rgb = hsv_to_rgb(state.hsv);
         ui.painter().circle(at, 6.0, Color32::from_rgb(rgb[0], rgb[1], rgb[2]), Stroke::new(1.5, contrast_with(Color32::from_rgb(rgb[0], rgb[1], rgb[2]))));
@@ -745,6 +782,13 @@ fn colour_box_from(ui: &mut Ui, colour: &mut Color32, options: &Options, state: 
 
         let mut hue = state.hsv[0];
         if strip(ui, &mut hue, crate::i18n::tr("Hue"), |painter, rect| {
+            if let Some(snap) = &shows {
+                banded(painter, rect, 96, 1, |h, _| {
+                    let c = snap(hsv_to_rgb([h, 1.0, 1.0]));
+                    Color32::from_rgb(c[0], c[1], c[2])
+                });
+                return;
+            }
             let stops: Vec<Color32> = (0..=6).map(|i| { let c = hsv_to_rgb([i as f32 / 6.0, 1.0, 1.0]); Color32::from_rgb(c[0], c[1], c[2]) }).collect();
             for i in 0..6 {
                 let part = Rect::from_min_max(Pos2::new(egui::lerp(rect.left()..=rect.right(), i as f32 / 6.0), rect.top()), Pos2::new(egui::lerp(rect.left()..=rect.right(), (i + 1) as f32 / 6.0), rect.bottom()));
@@ -1053,6 +1097,22 @@ fn colour_box_from(ui: &mut Ui, colour: &mut Color32, options: &Options, state: 
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_machine_with_few_colours_is_shown_in_its_bands() {
+        // OCS's 4 bits: every colour shown is one of its 16 levels a channel.
+        let options = Options::new(Alpha::Opaque).levels(4);
+        let snap = as_machine_shows(&options, &[]).expect("an OCS colour box is banded");
+        for c in [[0, 0, 0], [7, 130, 250], [255, 255, 255], [100, 200, 33]] {
+            assert!(snap(c).iter().all(|v| v % 17 == 0), "{:?}", snap(c));
+        }
+        // A machine with a set of colours shows only those.
+        let pool = [[0, 0, 0], [255, 0, 0]];
+        let snap = as_machine_shows(&Options::new(Alpha::Opaque), &pool).unwrap();
+        assert_eq!(snap([200, 20, 20]), [255, 0, 0]);
+        // True colour is drawn smooth.
+        assert!(as_machine_shows(&Options::new(Alpha::Opaque), &[]).is_none());
+    }
+
     /// The tests that change the remembered format run one at a time.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -1232,6 +1292,8 @@ mod tests {
 
     #[test]
     fn typing_valid_hex_changes_the_colour_and_invalid_leaves_it() {
+        // How hex is read is remembered in the box (another test changes it), so this one waits its turn.
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut rig = Rig::new(Color32::from_rgb(10, 20, 30));
         opened(&mut rig, Alpha::Opaque);
         let centre = rig.hex.center();

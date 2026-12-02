@@ -38,6 +38,32 @@ pub enum Clash {
     Nearest,
 }
 
+impl Clash {
+    pub const ALL: [Clash; 3] = [Clash::Recolour, Clash::Lock, Clash::Nearest];
+
+    /// The word the settings keep it as.
+    pub fn code(self) -> &'static str {
+        match self {
+            Clash::Recolour => "recolour",
+            Clash::Lock => "lock",
+            Clash::Nearest => "nearest",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Clash {
+        Clash::ALL.into_iter().find(|c| c.code() == code).unwrap_or_default()
+    }
+
+    /// What the Mode menu calls it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Clash::Recolour => "Recolour the cell",
+            Clash::Lock => "Keep the cell's colours",
+            Clash::Nearest => "Use the nearest of the cell's colours",
+        }
+    }
+}
+
 /// A limit on the colours in each cell of the picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellRule {
@@ -96,6 +122,8 @@ pub struct Format {
     pub max_size: (usize, usize),
     /// Whether a new picture's first layer is clear (see-through) rather than solid: icons start that way.
     pub starts_clear: bool,
+    /// A 640x200 one-bit picture that is shown as an NTSC composite monitor shows it (CGA artifact colours).
+    pub composite: bool,
 }
 
 /// How wide a pixel is for its height when a picture of this size fills a 4:3 screen.
@@ -126,6 +154,7 @@ fn base(id: &'static str, group: &'static str, name: &'static str, width: usize,
         step: 1,
         max_size: (4096, 4096),
         starts_clear: false,
+        composite: false,
     }
 }
 
@@ -279,6 +308,7 @@ fn amiga() -> Vec<Format> {
     add(o, "amiga-lores-interlace", "Lo-Res interlace 320x512, 32 colours", (320, 512), 5, Kind::Indexed, lo_i, true);
     add(o, "amiga-ehb", "Extra Halfbrite 320x256, 64 colours", (320, 256), 6, Kind::HalfBright, lo, false);
     add(o, "amiga-ham6", "HAM6 320x256, 4096 colours", (320, 256), 6, Kind::Ham6, lo, false);
+    add(o, "amiga-ham6-interlace", "HAM6 interlace 320x512, 4096 colours", (320, 512), 6, Kind::Ham6, lo_i, false);
     add(o, "amiga-hires", "Hi-Res 640x256, 16 colours", (640, 256), 4, Kind::Indexed, hi, true);
     add(o, "amiga-hires-interlace", "Hi-Res interlace 640x512, 16 colours", (640, 512), 4, Kind::Indexed, hi_i, true);
     add(o, "amiga-ecs-superhires", "ECS Super-Hires 1280x256, 4 colours", (1280, 256), 2, Kind::Indexed, sh, true);
@@ -293,7 +323,17 @@ fn amiga() -> Vec<Format> {
     add(e, "amiga-aga-superhires-ntsc", "AGA Super-Hires 1280x200, 256 colours (NTSC)", (1280, 200), 8, Kind::Indexed, sh, true);
     add(e, "amiga-aga-superhires-interlace", "AGA Super-Hires interlace 1280x512, 256 colours", (1280, 512), 8, Kind::Indexed, sh_i, true);
     add(e, "amiga-aga-ehb", "AGA Extra Halfbrite 320x256, 64 colours", (320, 256), 6, Kind::HalfBright, lo, false);
+    // AGA can hold and modify at every resolution: HAM6 with 24-bit base colours, and HAM8.
+    add(e, "amiga-aga-ham6", "AGA HAM6 320x256, 4096 colours", (320, 256), 6, Kind::Ham6, lo, false);
+    add(e, "amiga-aga-ham6-hires", "AGA HAM6 Hi-Res 640x256, 4096 colours", (640, 256), 6, Kind::Ham6, hi, false);
+    add(e, "amiga-aga-ham6-interlace", "AGA HAM6 Hi-Res interlace 640x512, 4096 colours", (640, 512), 6, Kind::Ham6, hi_i, false);
+    add(e, "amiga-aga-ham6-superhires", "AGA HAM6 Super-Hires 1280x256, 4096 colours", (1280, 256), 6, Kind::Ham6, sh, false);
     add(e, "amiga-ham8", "HAM8 320x256, 262,144 colours", (320, 256), 8, Kind::Ham8, lo, false);
+    add(e, "amiga-ham8-interlace", "HAM8 interlace 320x512, 262,144 colours", (320, 512), 8, Kind::Ham8, lo_i, false);
+    add(e, "amiga-ham8-hires", "HAM8 Hi-Res 640x256, 262,144 colours", (640, 256), 8, Kind::Ham8, hi, false);
+    add(e, "amiga-ham8-hires-interlace", "HAM8 Hi-Res interlace 640x512, 262,144 colours", (640, 512), 8, Kind::Ham8, hi_i, false);
+    add(e, "amiga-ham8-superhires", "HAM8 Super-Hires 1280x256, 262,144 colours", (1280, 256), 8, Kind::Ham8, sh, false);
+    add(e, "amiga-ham8-superhires-interlace", "HAM8 Super-Hires interlace 1280x512, 262,144 colours", (1280, 512), 8, Kind::Ham8, sh_i, false);
     v
 }
 
@@ -304,6 +344,11 @@ fn ega_pool() -> Vec<Rgb> {
             [level(i >> 2 & 1, i >> 5 & 1), level(i >> 1 & 1, i >> 4 & 1), level(i & 1, i >> 3 & 1)]
         })
         .collect()
+}
+
+/// The sixteen colours of CGA, and the sixteen EGA starts with out of its 64.
+fn cga16() -> Vec<Rgb> {
+    [0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63].iter().map(|&i| ega_pool()[i]).collect()
 }
 
 fn pc() -> Vec<Format> {
@@ -320,12 +365,14 @@ fn pc() -> Vec<Format> {
         cga("pc-cga-0-high", "CGA 320x200, 4 colours (palette 0, high intensity)", [[85, 255, 85], [255, 85, 85], [255, 255, 85]]),
         cga("pc-cga-1-low", "CGA 320x200, 4 colours (palette 1, low intensity)", [[0, 170, 170], [170, 0, 170], [170, 170, 170]]),
         cga("pc-cga-1-high", "CGA 320x200, 4 colours (palette 1, high intensity)", [[85, 255, 255], [255, 85, 255], [255, 255, 255]]),
+        // The unofficial palette that setting the colour burst bit gives: cyan, red and white.
+        cga("pc-cga-5-low", "CGA mode 5 320x200, 4 colours (cyan, red, white, low intensity)", [[0, 170, 170], [170, 0, 0], [170, 170, 170]]),
+        cga("pc-cga-5-high", "CGA mode 5 320x200, 4 colours (cyan, red, white, high intensity)", [[85, 255, 255], [255, 85, 85], [255, 255, 255]]),
     ];
-    // The sixteen colours EGA starts with, out of its 64.
-    let ega16: Vec<Rgb> = [0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63]
-        .iter()
-        .map(|&i| ega_pool()[i])
-        .collect();
+    for f in v.iter_mut().skip(4) {
+        f.pool = cga16();
+    }
+    let ega16 = cga16();
     for (id, name, w, h) in [("pc-ega-320", "EGA 320x200, 16 of 64 colours", 320, 200), ("pc-ega-640", "EGA 640x350, 16 of 64 colours", 640, 350)] {
         let mut f = base(id, "PC", name, w, h, 16, 2);
         f.palette = ega16.clone();
@@ -339,7 +386,109 @@ fn pc() -> Vec<Format> {
     v.push(vga);
     v.push(base("pc-vga-modex", "PC", "VGA mode X 320x240, 256 colours", 320, 240, 256, 6));
     v.push(base("pc-svga", "PC", "SVGA 640x480, 256 colours", 640, 480, 256, 6));
+    v.extend(pc_mono());
+    v.extend(pc_colour_cards());
+    v.extend(pcjr_tandy());
     v
+}
+
+/// A fixed two-colour (or few-colour) picture: the colours can't be changed, except the places in `free`.
+fn mono_card(id: &'static str, group: &'static str, name: &'static str, (w, h): (usize, usize), palette: Vec<Rgb>) -> Format {
+    let mut f = base(id, group, name, w, h, palette.len(), 8);
+    f.palette = palette;
+    f.fixed = true;
+    f.aspect = four_three(w, h);
+    f
+}
+
+/// The monochrome cards and screens of the PC: Hercules and its three phosphors, CGA's hi-res, the Olivetti M24's,
+/// EGA's monochrome mode, MCGA and VGA's two-colour modes.
+fn pc_mono() -> Vec<Format> {
+    let g = "PC: mono";
+    let phosphor = |id, name, colour: Rgb| mono_card(id, g, name, (720, 348), vec![[0, 0, 0], colour]);
+    let mut v = vec![
+        phosphor("pc-hercules-green", "Hercules 720x348, 2 colours (green phosphor)", [51, 255, 51]),
+        phosphor("pc-hercules-amber", "Hercules 720x348, 2 colours (amber phosphor)", [255, 176, 0]),
+        phosphor("pc-hercules-white", "Hercules 720x348, 2 colours (white phosphor)", [235, 235, 235]),
+    ];
+    // CGA's hi-res: black and one of the sixteen colours, the foreground, which can be chosen.
+    let mut cga = mono_card("pc-cga-640", g, "CGA 640x200, 2 colours (black and a colour of your choice)", (640, 200), vec![[0, 0, 0], [255, 255, 255]]);
+    cga.pool = cga16();
+    cga.free = vec![1];
+    v.push(cga);
+    v.push(mono_card("pc-olivetti-m24", g, "Olivetti M24 / AT&T 6300 640x400, 2 colours", (640, 400), vec![[0, 0, 0], [255, 255, 255]]));
+    // EGA's monochrome mode: black, normal, blinking (shown as normal) and intense.
+    v.push(mono_card("pc-ega-mono", g, "EGA monochrome 640x350 (black, normal, intense; blinking shown as normal)", (640, 350), vec![[0, 0, 0], [40, 200, 40], [40, 200, 40], [120, 255, 120]]));
+    // MCGA and VGA's two-colour modes: the two colours are chosen from 262,144 (six bits for each of red, green, blue).
+    for (id, name) in [("pc-mcga-640", "MCGA 640x480, 2 colours of 262,144"), ("pc-vga-11h", "VGA mode 11h 640x480, 2 colours of 262,144")] {
+        let mut f = base(id, g, name, 640, 480, 2, 6);
+        f.palette = vec![[0, 0, 0], [255, 255, 255]];
+        f.aspect = 1.0;
+        v.push(f);
+    }
+    // CGA hi-res as an NTSC composite monitor shows it: one bit a pixel, four make a colour.
+    let mut comp = mono_card("pc-cga-composite", g, "CGA composite 640x200, shown in artifact colours", (640, 200), vec![[0, 0, 0], [255, 255, 255]]);
+    comp.composite = true;
+    v.push(comp);
+    v
+}
+
+/// The cards with 16 colours beyond CGA and EGA: Hercules InColor, Plantronics ColorPlus, the Amstrad PC1512, VGA's mode 12h.
+fn pc_colour_cards() -> Vec<Format> {
+    let g = "PC: colour cards";
+    let mut v = Vec::new();
+    let mut ega_pooled = |id, name, w, h, planes: u8, depth: u8| {
+        let mut f = base(id, g, name, w, h, 16, depth);
+        f.palette = cga16();
+        f.pool = if depth == 6 { Vec::new() } else { ega_pool() };
+        f.planes = planes;
+        f.aspect = four_three(w, h);
+        v.push(f);
+    };
+    ega_pooled("pc-hercules-incolor", "Hercules InColor 720x348, 16 of 64 colours", 720, 348, 4, 2);
+    ega_pooled("pc-vga-12h", "VGA mode 12h 640x480, 16 of 262,144 colours", 640, 480, 4, 6);
+    // The ColorPlus keeps CGA's sixteen colours and a second pair of planes.
+    let plus = |id, name, w, colours: usize| {
+        let mut f = base(id, g, name, w, 200, colours, 8);
+        f.palette = if colours == 16 { cga16() } else { vec![[0, 0, 0], cga16()[11], cga16()[13], cga16()[15]] };
+        f.pool = cga16();
+        f.aspect = four_three(w, 200);
+        f
+    };
+    v.push(plus("pc-plantronics-320", "Plantronics ColorPlus 320x200, 16 colours", 320, 16));
+    v.push(plus("pc-plantronics-640", "Plantronics ColorPlus 640x200, 4 of 16 colours", 640, 4));
+    let mut pc1512 = base("pc-amstrad-pc1512", g, "Amstrad PC1512 640x200, 16 colours", 640, 200, 16, 8);
+    pc1512.palette = cga16();
+    pc1512.fixed = true;
+    pc1512.aspect = four_three(640, 200);
+    v.push(pc1512);
+    v
+}
+
+/// The IBM PCjr and Tandy 1000: sixteen colours chosen from CGA's sixteen.
+fn pcjr_tandy() -> Vec<Format> {
+    let g = "IBM PCjr and Tandy";
+    let make = |id, name, w, colours: usize| {
+        let mut f = base(id, g, name, w, 200, colours, 8);
+        f.palette = if colours == 16 { cga16() } else { vec![[0, 0, 0], cga16()[11], cga16()[13], cga16()[15]] };
+        f.pool = cga16();
+        f.aspect = four_three(w, 200);
+        f
+    };
+    vec![
+        make("pc-tandy-160", "PCjr / Tandy 160x200, 16 colours", 160, 16),
+        make("pc-tandy-320", "PCjr / Tandy 320x200, 16 colours", 320, 16),
+        make("pc-tandy-640", "PCjr / Tandy 640x200, 4 of 16 colours", 640, 4),
+        // The text-mode trick: each character is a half block, so a pair of pixels, 80 characters by 100 rows.
+        {
+            let mut f = make("pc-cga-160", "CGA 160x100, 16 colours (the text-mode trick)", 160, 16);
+            f.height = 100;
+            f.aspect = four_three(160, 100);
+            f.fixed = true;
+            f.pool = Vec::new();
+            f
+        },
+    ]
 }
 
 /// The 256 colours of eight-bit colour with three bits of red and green and two of blue.
@@ -795,13 +944,12 @@ mod tests {
     }
 
     #[test]
-    fn no_preset_is_monochrome_and_ids_are_unique() {
+    fn presets_have_unique_ids() {
         let all = Format::presets();
         assert!(all.len() >= 40);
         let mut ids: Vec<&str> = all.iter().map(|f| f.id).collect();
         for f in &all {
-            assert!(!f.is_monochrome(), "{}", f.id);
-            assert!(f.colours() >= 3, "{}", f.id);
+            assert!(f.colours() >= 2 && (f.colours() >= 3 || f.group == "PC: mono"), "{}", f.id);
             assert!(f.width > 0 && f.height > 0 && f.aspect > 0.0);
             assert_eq!(f.new_palette().len(), f.colours(), "{}", f.id);
             assert!(!f.group.is_empty() && !f.name.is_empty());

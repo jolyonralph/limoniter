@@ -738,6 +738,10 @@ impl Ilbm {
             (Pixels::Indexed(v), _) => Surface::Indexed(v.clone()),
         };
         layer.mask = if self.mask.len() == width * height { self.mask.clone() } else { vec![255; width * height] };
+        // A HAM picture keeps the file's values, and its layer is what they show.
+        if let (Pixels::Indexed(v), Kind::Ham6 | Kind::Ham8) = (pixels, kind) {
+            page.ham_load_values(v.clone());
+        }
         Ok(page)
     }
 
@@ -760,7 +764,9 @@ impl Ilbm {
             }
             Kind::Ham6 | Kind::Ham8 => {
                 let bits = if kind == Kind::Ham6 { 4 } else { 6 };
-                (Pixels::Indexed(ham_encode(&flat.rgb, width, &page.palette.colours, bits)), bits as usize + 2, page.palette.colours.clone())
+                // The values the picture keeps, exactly; a picture without any is encoded from its colours.
+                let values = page.ham_values().unwrap_or_else(|| ham_encode(&flat.rgb, width, &page.palette.colours, bits));
+                (Pixels::Indexed(values), bits as usize + 2, page.palette.colours.clone())
             }
             Kind::TrueColour => (Pixels::Deep(flat.rgb.clone()), 24, Vec::new()),
         };

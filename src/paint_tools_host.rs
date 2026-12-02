@@ -27,6 +27,15 @@ pub(super) enum ToolBox {
     Font(Box<FontBox>),
     Colour(Box<ColourBox>),
     Planes(PlanesBox),
+    Ham(Box<super::paint_ham_host::HamBox>),
+    /// Any colour for the foreground or background, where the picture can show any.
+    Free(Box<FreeColourBox>),
+}
+
+/// Choosing a colour outside the palette, for one button.
+pub(super) struct FreeColourBox {
+    button: crate::paint::editor::Button,
+    colour: Color32,
 }
 
 /// The box that asks which bitplanes to copy or swap: from `a` to `b`, or `a` with `b`.
@@ -87,6 +96,18 @@ impl PaintTab {
         }
     }
 
+    /// Opens the box that chooses any colour for a button, starting from the colour it paints now.
+    pub(super) fn open_free_colour_box(&mut self, button: crate::paint::editor::Button) {
+        if let Some(ToolBox::Colour(b)) = &self.tool_box {
+            self.editor.restore_palette(&b.before.clone());
+        }
+        let [r, g, b] = match self.editor.ink(button) {
+            crate::paint::page::Ink::Rgb(c) => c,
+            crate::paint::page::Ink::Index(i) => self.editor.page.palette.get(i),
+        };
+        self.tool_box = Some(ToolBox::Free(Box::new(FreeColourBox { button, colour: Color32::from_rgb(r, g, b) })));
+    }
+
     /// Opens the box that changes colour `index` of the palette (a double-click on it).
     pub(super) fn open_colour_box(&mut self, index: u8) {
         if let Some(ToolBox::Colour(b)) = &self.tool_box {
@@ -119,6 +140,24 @@ impl PaintTab {
             }
             for y in g.rows(0, ph + 1) {
                 painter.line_segment([at(0.0, y as f32), at(pw as f32, y as f32)], faint);
+            }
+        }
+        if let (true, Some(rule)) = (e.view.cell_grid, e.page.format.cells) {
+            let (cw, ch) = (rule.width as i32, rule.height as i32);
+            // Cells too small on the screen to tell apart are left out.
+            if cw as f32 * xf.sx >= 3.0 && ch as f32 * xf.sy >= 3.0 {
+                let edge = Stroke::new(1.0, Color32::from_rgba_unmultiplied(120, 200, 255, 90));
+                for x in (cw..pw).step_by(cw as usize) {
+                    painter.line_segment([at(x as f32, 0.0), at(x as f32, ph as f32)], edge);
+                }
+                for y in (ch..ph).step_by(ch as usize) {
+                    painter.line_segment([at(0.0, y as f32), at(pw as f32, y as f32)], edge);
+                }
+            }
+            for r in e.page.stroke_clashes() {
+                let c = Rect::from_two_pos(at(r.x0 as f32, r.y0 as f32), at(r.x1 as f32, r.y1 as f32));
+                painter.rect_stroke(c, 0.0, Stroke::new(2.0, Color32::BLACK), egui::StrokeKind::Inside);
+                painter.rect_stroke(c, 0.0, Stroke::new(1.0, Color32::from_rgb(255, 120, 60)), egui::StrokeKind::Inside);
             }
         }
         if let Adjust::Dragging(a, b) = e.aids.adjust {
@@ -228,6 +267,45 @@ impl PaintTab {
                         open = false;
                     }
                     FontReply::Cancel => open = false,
+                }
+            }
+            Some(ToolBox::Free(b)) => {
+                let mut reply = FontReply::Stay;
+                let title = if b.button == crate::paint::editor::Button::Left { tr("Foreground colour") } else { tr("Background colour") };
+                rect = crate::fit::Dialog::new(title).open(&mut open).collapsible(false).resizable(false).default_pos(pos2(200.0, 120.0)).show(ctx, |ui| {
+                    // A HAM6 picture's colours are 4 bits a channel, so the box keeps to them; true colour has all.
+                    let options = crate::colour_edit::Options::new(crate::colour_edit::Alpha::Opaque).levels(self.editor.page.palette.depth);
+                    crate::colour_edit::colour_picker_options(ui, &mut b.colour, &options, &[]);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(tr("Use it")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) && !ui.ctx().egui_wants_keyboard_input() {
+                            reply = FontReply::Ok;
+                        }
+                        if ui.button(tr("Cancel")).clicked() {
+                            reply = FontReply::Cancel;
+                        }
+                    });
+                }).map(|r| r.response.rect);
+                match reply {
+                    FontReply::Stay => {}
+                    FontReply::Ok => {
+                        self.editor.set_rgb(b.button, [b.colour.r(), b.colour.g(), b.colour.b()]);
+                        open = false;
+                    }
+                    FontReply::Cancel => open = false,
+                }
+            }
+            Some(ToolBox::Ham(b)) => {
+                use super::paint_ham_host::Reply;
+                let mut reply = Reply::Stay;
+                rect = crate::fit::Dialog::new(b.title()).open(&mut open).collapsible(false).resizable(false).default_pos(pos2(200.0, 120.0)).show(ctx, |ui| reply = self.ham_ui(ui, b)).map(|r| r.response.rect);
+                match reply {
+                    Reply::Stay => {}
+                    Reply::Ok => {
+                        self.ham_apply(b);
+                        open = false;
+                    }
+                    Reply::Cancel => open = false,
                 }
             }
             None => {}

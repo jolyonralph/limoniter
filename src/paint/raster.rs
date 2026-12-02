@@ -273,7 +273,51 @@ impl Brush {
 /// once, in order row by row.
 pub fn stamp_path(brush: &Brush, path: &[Pt], spacing: usize) -> Vec<Pt> {
     let step = spacing.max(1);
-    unique(path.iter().step_by(step).flat_map(|&p| brush.stamp(p)))
+    let centres: Vec<Pt> = path.iter().copied().step_by(step).collect();
+    if let Some(points) = stamp_grid(brush, &centres) {
+        return points;
+    }
+    unique(centres.iter().flat_map(|&p| brush.stamp(p)))
+}
+
+/// The union of the brush at each centre, row by row, worked out on a grid of the box they cover (so no sorting and
+/// no pixel is looked at twice): the same pixels, in the same order, as sorting every stamp. None when the box is
+/// too large for a grid to be the cheaper way.
+fn stamp_grid(brush: &Brush, centres: &[Pt]) -> Option<Vec<Pt>> {
+    let (&(fx, fy), rest) = centres.split_first()?;
+    let (mut x0, mut y0, mut x1, mut y1) = (fx, fy, fx, fy);
+    for &(x, y) in rest {
+        x0 = x0.min(x);
+        x1 = x1.max(x);
+        y0 = y0.min(y);
+        y1 = y1.max(y);
+    }
+    let (ox, oy) = (x0 - brush.handle.0, y0 - brush.handle.1);
+    let (w, h) = ((x1 - x0 + brush.width) as i64, (y1 - y0 + brush.height) as i64);
+    if brush.width <= 0 || brush.height <= 0 || w * h > 4_000_000 {
+        return None;
+    }
+    let (w, h) = (w as usize, h as usize);
+    let mut grid = vec![false; w * h];
+    let (bw, bh) = (brush.width as usize, brush.height as usize);
+    for &(cx, cy) in centres {
+        let (gx, gy) = ((cx - x0) as usize, (cy - y0) as usize);
+        for j in 0..bh {
+            let dst = &mut grid[(gy + j) * w + gx..][..bw];
+            for (d, &m) in dst.iter_mut().zip(&brush.mask[j * bw..][..bw]) {
+                *d |= m;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (j, row) in grid.chunks_exact(w).enumerate() {
+        for (i, &on) in row.iter().enumerate() {
+            if on {
+                out.push((ox + i as i32, oy + j as i32));
+            }
+        }
+    }
+    Some(out)
 }
 
 /// A line drawn with a brush.

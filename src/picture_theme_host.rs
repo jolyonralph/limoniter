@@ -377,6 +377,15 @@ impl Limoniter {
         // The editor behind shows the theme being made.
         if let Dialog::PictureTheme(state) = &self.dialog {
             self.theme_preview = state.picture.is_some().then(|| Rc::new(state.document(state.preview_light)));
+            // With a window theme asked for, the window shows it too; only made again when its colours change.
+            let window = (state.picture.is_some() && state.window).then(|| {
+                let (mut window, _) = crate::picture_theme::themes_from(&state.name, &state.made(state.preview_light));
+                window.name.clone_from(&state.name);
+                window
+            });
+            if self.window_preview.as_deref() != window.as_ref() {
+                self.window_preview = window.map(Rc::new);
+            }
         }
         if make {
             self.make_picture_themes(&taken);
@@ -392,6 +401,7 @@ impl Limoniter {
             state.forget();
         }
         self.theme_preview = None;
+        self.window_preview = None;
     }
 
     /// Makes the themes the box has set up, saves the picture with them, and goes to the Themes box to see them.

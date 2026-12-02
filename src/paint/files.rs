@@ -76,10 +76,15 @@ fn unpack(width: usize, height: usize, bits: usize, data: &[u8]) -> Vec<u8> {
 
 /// What is seen, as a PNG: a paletted one when the picture is in a palette and fully solid, else with alpha.
 pub fn png_bytes(page: &Page) -> Result<Vec<u8>, String> {
-    let flat = flatten::flatten(page);
+    let mut flat = flatten::flatten(page);
+    if super::composite::is_composite(page) {
+        // What a composite monitor shows: true colour, since the colours are not the palette's.
+        super::composite::show_rows(page.width, &flat.index, &mut flat.rgb, 0, page.height);
+        return rgba_png(page.width, page.height, &flat.rgba(None));
+    }
     let solid = flat.alpha.iter().all(|&a| a == 255);
     let uses_transparent = page.palette.transparent.is_some_and(|t| flat.index.contains(&t));
-    if page.is_indexed() && solid && !uses_transparent && page.palette.len() <= 256 {
+    if page.is_indexed() && !page.ham_values_mode() && solid && !uses_transparent && page.palette.len() <= 256 {
         let bits = bits_for(page.palette.len());
         let depth = match bits {
             1 => png::BitDepth::One,
@@ -184,6 +189,8 @@ struct Meta {
     ranges: Vec<Range>,
     current: usize,
     aspect: Option<f32>,
+    /// The kind of pixels as its `Debug` name ("Ham6"), for a picture whose format is a custom one.
+    kind: String,
 }
 
 /// A page of these layers (the lowest first). The palette is the file's if it has one, else the colours found, when
@@ -234,6 +241,11 @@ fn build(width: usize, height: usize, raws: Vec<Raw>, palette: Option<Vec<Rgb>>,
     }
     if too_many {
         format.kind = Kind::TrueColour;
+    }
+    match meta.map(|m| m.kind.as_str()) {
+        Some("Ham6") => format.kind = Kind::Ham6,
+        Some("Ham8") => format.kind = Kind::Ham8,
+        _ => {}
     }
     let mut page = Page::new(format);
     if let Some(a) = meta.and_then(|m| m.aspect) {
@@ -326,6 +338,10 @@ pub enum FileKind {
     Webp,
     /// A Windows icon: several sizes of one picture.
     Ico,
+    /// ZSoft PC Paintbrush.
+    Pcx,
+    /// BASIC's BSAVE dump of a PC screen.
+    Bsave,
 }
 
 impl FileKind {
@@ -339,6 +355,8 @@ impl FileKind {
             "bmp" | "dib" => FileKind::Bmp,
             "webp" => FileKind::Webp,
             "ico" => FileKind::Ico,
+            "pcx" => FileKind::Pcx,
+            "bsv" => FileKind::Bsave,
             _ => return None,
         })
     }
@@ -353,6 +371,8 @@ impl FileKind {
             FileKind::Bmp => "bmp",
             FileKind::Webp => "webp",
             FileKind::Ico => "ico",
+            FileKind::Pcx => "pcx",
+            FileKind::Bsave => "bsv",
         }
     }
 
@@ -402,7 +422,7 @@ pub fn webp_bytes(page: &Page) -> Result<Vec<u8>, String> {
 pub fn bmp_bytes(page: &Page) -> Result<Vec<u8>, String> {
     use crate::pictures::bmp;
     let flat = flatten::flatten(page);
-    if page.is_indexed() && page.palette.len() <= 256 && !has_transparency(page) {
+    if page.is_indexed() && !page.ham_values_mode() && page.palette.len() <= 256 && !has_transparency(page) {
         let bits = match bits_for(page.palette.len()) {
             1 => 1,
             2 | 4 => 4,
@@ -569,6 +589,12 @@ fn thumbnail(width: usize, height: usize, rgba: &[u8]) -> Result<Vec<u8>, String
 
 /// The picture as an OpenRaster file, every layer kept.
 pub fn ora_bytes(page: &Page) -> Result<Vec<u8>, String> {
+    if page.ham_values_mode() {
+        // The values view has no colour layers to keep: the picture is saved as the colours its values make.
+        let mut colours = page.clone();
+        colours.set_ham_values_mode(false);
+        return ora_bytes(&colours);
+    }
     let mut files: Vec<(String, Vec<u8>)> = vec![("mimetype".into(), b"image/openraster".to_vec())];
     let mut stack = String::new();
     // The top layer is listed first.
@@ -597,6 +623,10 @@ pub fn ora_bytes(page: &Page) -> Result<Vec<u8>, String> {
             false
         };
         layers_json.push(serde_json::json!({ "indexes": has_index, "locked": layer.props.locked, "lock_transparency": layer.props.lock_transparency }));
+    }
+    // A HAM picture's values, exactly, as an 8-bit grey picture; the base palette is in paint.json as for any picture.
+    if let Some(values) = page.ham.as_ref().map(|h| &h.values) {
+        files.push(("limoniter/ham-values.png".into(), encode(page.width, page.height, png::ColorType::Grayscale, png::BitDepth::Eight, values, None, None)?));
     }
     let flat = flatten::flatten(page);
     let merged = flat.rgba(page.palette.transparent);
@@ -651,6 +681,7 @@ fn meta_of(json: &serde_json::Value) -> Meta {
             .unwrap_or_default(),
         current: json["current"].as_u64().unwrap_or(0) as usize,
         aspect: json["aspect"].as_f64().map(|a| a as f32),
+        kind: json["kind"].as_str().unwrap_or("").to_string(),
     }
 }
 
@@ -701,6 +732,16 @@ pub fn load_ora(bytes: Vec<u8>) -> Result<Page, String> {
             layer.props.lock_transparency = f["lock_transparency"].as_bool().unwrap_or(false);
         }
     }
+    if page.is_ham() {
+        // The values kept beside the layers; without them the picture's colours are encoded again.
+        let kept = get("limoniter/ham-values.png")?.and_then(|b| decode(&b).ok()).filter(|d| d.width == width && d.height == height);
+        match kept {
+            Some(d) => {
+                page.ham_keep_values(d.rgba.as_chunks::<4>().0.iter().map(|p| p[0]).collect());
+            }
+            None => page.ham_encode_fresh(&super::ham_encode::Options::quick()),
+        }
+    }
     if meta.is_none()
         && let Some(s) = selected
     {
@@ -713,8 +754,17 @@ pub fn load_ora(bytes: Vec<u8>) -> Result<Page, String> {
 /// Paint doesn't know). What it is comes from its first bytes, and from the name for the rest.
 pub fn load_with_template(name: &str, bytes: Vec<u8>) -> Result<(Page, Option<ilbm::Ilbm>), String> {
     let lower = name.to_lowercase();
+    if super::cell_files::is_cell_name(name) && super::cell_files::looks_like(name, &bytes) {
+        return super::cell_files::decode(name, &bytes).map(|p| (p, None));
+    }
     if bytes.starts_with(b"PK") || lower.ends_with(".ora") {
         return load_ora(bytes).map(|p| (p, None));
+    }
+    if bytes.first() == Some(&0x0A) && super::pcx_file::looks_like(&bytes) {
+        return super::pcx_file::decode(&bytes).map(|p| (p, None));
+    }
+    if lower.ends_with(".bsv") && super::bsave::looks_like(&bytes) {
+        return super::bsave::decode(&bytes).map(|p| (p, None));
     }
     if bytes.starts_with(b"FORM") {
         let file = ilbm::Ilbm::read(&bytes)?;

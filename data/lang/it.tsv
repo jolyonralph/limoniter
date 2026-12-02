@@ -12862,7 +12862,7 @@ A small room	Una piccola stanza
 A quiet reverb around the sound, so dry samples don't sit in a vacuum	Un riverbero discreto attorno al suono, perché i campioni secchi non suonino nel vuoto
 As the tracker played it	Come lo suonava il tracker
 All four on	Tutte e quattro attive
-The same choices are used by Audioscapes, and are in Settings, Appearance	Le stesse scelte valgono per gli Audioscape e si trovano in Impostazioni, Aspetto
+The same choices are used by Audioscapes, and are in Settings, Sound	Le stesse scelte valgono per gli Audioscape e si trovano in Impostazioni, Audio
 How the module is played: as the original hardware did, or smoother and easier on headphones	Come viene suonato il modulo: come sull'hardware originale, oppure più morbido e piacevole in cuffia
 1 track	1 brano
 An Audioscape needs a name.	Una Audioscape ha bisogno di un nome.
@@ -12931,3 +12931,164 @@ Only files in the open folder	Solo i file nella cartella aperta
 Files from outside the folder open as a project (and every file, when no folder is open) are left for you to save	I file fuori dalla cartella aperta come progetto (e tutti i file, quando nessuna cartella è aperta) restano da salvare a te
 theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}
 autosave_folder_only	autosave_folder_only
+Timex hi-colour screen (.scr)	Schermata hi-colour Timex (.scr)
+ZX Spectrum screen (.scr)	Schermata ZX Spectrum (.scr)
+ZX Spectrum tape with the screen (.tap)	Cassetta ZX Spectrum con la schermata (.tap)
+Commodore 64 Koala Painter picture	Immagine Koala Painter del Commodore 64
+Commodore 64 Art Studio hires picture	Immagine hires Art Studio del Commodore 64
+Commodore 64 Art Studio multicolour picture	Immagine multicolore Art Studio del Commodore 64
+MSX screen 2 picture (.sc2)	Immagine MSX screen 2 (.sc2)
+Export machine file	Esporta il file della macchina
+The name's ending isn't one of this machine's picture files.	L'estensione del nome non è quella di nessun file immagine di questa macchina.
+Machine file…	File della macchina…
+This kind of file is for a picture of the machine it is made for.	Questo tipo di file è per un'immagine della macchina per cui è fatto.
+This picture can't be made into that file.	Da questa immagine non si può ricavare quel file.
+This isn't a picture file of a machine with colours in cells.	Questo non è un file immagine di una macchina con colori nelle celle.
+Use BRIGHT	Usa BRIGHT
+Find the best	Trova la migliore
+The picture has other layers, which keep the background they have	L'immagine ha altri livelli, che mantengono il loro sfondo
+Paint cell colours	Dipingi i colori delle celle
+Show attributes only	Mostra solo gli attributi
+When a cell would have too many colours:	Quando una cella avrebbe troppi colori:
+Recolour the cell	Ricolora la cella
+Keep the cell's colours	Mantieni i colori della cella
+Use the nearest of the cell's colours	Usa il colore più vicino della cella
+ (kept)	 (mantenuto)
+.act	.act
+.gpl	.gpl
+.pal	.pal
+A picture of a greater weight gets more of the colours	Un'immagine con un peso maggiore ottiene più colori
+Add an open picture	Aggiungi un'immagine aperta
+Add two or more pictures to share a palette between them.	Aggiungi due o più immagini per condividere una tavolozza.
+Apply to the open pictures	Applica alle immagini aperte
+Average error {:.1}	Errore medio {:.1}
+Each open picture is remapped to the palette, as one step you can undo	Ogni immagine aperta viene rimappata sulla tavolozza, in un solo passo che puoi annullare
+Fixed colours	Colori fissi
+For sprites or a shared screen: the first colours of the first open picture stay as they are	Per sprite o per una schermata condivisa: i primi colori della prima immagine aperta restano come sono
+GIMP palette	Tavolozza GIMP
+It can't hold so many colours	Non può contenere così tanti colori
+It is made of cells or colours the palette can't change	È fatta di celle o di colori che la tavolozza non può cambiare
+Keep colour 0 as the background	Mantieni il colore 0 come sfondo
+Keep the first colours	Mantieni i primi colori
+Making the palette…	Creazione della tavolozza…
+New pictures	Nuove immagini
+Open as new pictures	Apri come nuove immagini
+Paint Shop Pro palette	Tavolozza Paint Shop Pro
+Photoshop colour table	Tabella colori Photoshop
+Pictures for the shared palette	Immagini per la tavolozza condivisa
+Save the palette as a GIMP palette	Salva la tavolozza come tavolozza GIMP
+Save the palette as a Paint Shop Pro palette	Salva la tavolozza come tavolozza Paint Shop Pro
+Save the palette as a Photoshop colour table	Salva la tavolozza come tabella colori Photoshop
+Save the palette as assembler source	Salva la tavolozza come sorgente assembler
+Shared palette	Tavolozza condivisa
+Shared palette…	Tavolozza condivisa…
+Target	Destinazione
+The first colour of the first open picture stays as it is (black without one)	Il primo colore della prima immagine aperta resta com'è (nero se non c'è)
+The palette is still being made.	La tavolozza è ancora in creazione.
+The palette was applied to {done} pictures.	La tavolozza è stata applicata a {done} immagini.
+The pictures from files, converted into new pictures of the machine's format	Le immagini dei file, convertite in nuove immagini nel formato della macchina
+There are no file pictures in the list.	Non ci sono immagini da file nell'elenco.
+Weight	Peso
+file	file
+open picture	immagine aperta
+{made} new pictures were opened.	{made} nuove immagini sono state aperte.
+{} colours	{} colori
+Load a palette…	Carica una palette…
+GIMP, JASC, Photoshop and Microsoft palette files, an IFF picture's colours, or colours written as assembler, C or a copper list	File di palette di GIMP, JASC, Photoshop e Microsoft, i colori di un'immagine IFF, o colori scritti in assembler, C o lista copper
+Load a palette	Carica una palette
+No palette was found in {name}.	Nessuna palette trovata in {name}.
+{name}: {} colours	{name}: {} colori
+A palette from a file	Una palette da un file
+Its colours from the first place, as this machine keeps them; any it has no room for are left out	I suoi colori dal primo posto, come li tiene questa macchina; quelli per cui non c'è posto vengono lasciati fuori
+Use the machine's own	Usa quella della macchina
+Base colours	Colori di base
+Chooses the colours the picture is encoded from, keeping those that are locked	Sceglie i colori da cui l'immagine è codificata, mantenendo quelli bloccati
+Edit HAM values	Modifica i valori HAM
+Edit colours	Modifica i colori
+Encodes the picture with these choices, without changing it, and shows its error	Codifica l'immagine con queste scelte, senza modificarla, e mostra l'errore
+Error after: {after}	Errore dopo: {after}
+Error now: {now}	Errore ora: {now}
+Find base colours for this picture	Trova i colori di base per questa immagine
+HAM values	Valori HAM
+How many pixels the encoder looks ahead before it chooses (0: the nearest colour only)	Quanti pixel il codificatore guarda in avanti prima di scegliere (0: solo il colore più vicino)
+Look ahead	Anticipo
+Merge and edit colours	Unisci e modifica i colori
+Open a HAM picture	Apri un'immagine HAM
+Open as true colour	Apri come true color
+Open as {kind}	Apri come {kind}
+Open it as HAM	Aprilo come HAM
+Open it as true colour	Aprilo come true color
+Re-encode HAM	Ricodifica HAM
+Re-encode HAM…	Ricodifica HAM…
+The choice you make is kept. It can be changed under Prefs, When a HAM picture is opened	La scelta viene ricordata. Si può cambiare in Preferenze, Quando si apre un'immagine HAM
+The picture has {n} layers. Editing colours again merges them into one: the picture the HAM values show.	L'immagine ha {n} livelli. Modificare di nuovo i colori li unisce in uno: l'immagine mostrata dai valori HAM.
+Try	Prova
+Value {i}: change {channel} to level {level}; left-click for the foreground, right-click for the background	Valore {i}: cambia {channel} al livello {level}; clic sinistro per il primo piano, clic destro per lo sfondo
+When a HAM picture is opened:	Quando si apre un'immagine HAM:
+editing the HAM values	modifica dei valori HAM
+error {e}	errore {e}
+{name} is a {kind} picture. Open it as {kind}, keeping its HAM values, or as true colour, the colours it shows with no HAM limits?	{name} è un'immagine {kind}. Aprirla come {kind}, mantenendo i valori HAM, oppure come true color, con i colori mostrati e senza limiti HAM?
+{w} × {h}  ·  {name}, {note}  ·  zoom {zoom}×  ·  layer: {layer}	{w} × {h}  ·  {name}, {note}  ·  zoom {zoom}×  ·  livello: {layer}
+Foreground colour	Colore di primo piano
+Any colour for the foreground (left-click) or background (right-click), not only the palette's; the picture shows what the machine makes of it	Qualsiasi colore per il primo piano (clic sinistro) o lo sfondo (clic destro), non solo quelli della palette; l'immagine mostra cosa ne fa la macchina
+{hex}: left-click for the foreground, right-click for the background	{hex}: clic sinistro per il primo piano, clic destro per lo sfondo
+This picture's size can't be kept in a PCX file.	Le dimensioni di questa immagine non possono essere salvate in un file PCX.
+This isn't a PCX picture of a kind Paint knows.	Questa non è un'immagine PCX di un tipo che Paint conosce.
+A BSAVE screen dump can be made of the PC's CGA, Hercules and VGA mode 13h pictures.	Un dump dello schermo BSAVE si può creare per le immagini CGA, Hercules e VGA modo 13h del PC.
+This isn't a BSAVE dump of a PC screen that Paint knows.	Questo non è un dump BSAVE di uno schermo PC che Paint conosce.
+PCX picture (PC Paintbrush)	Immagine PCX (PC Paintbrush)
+BSAVE screen dump (.bsv)	Dump dello schermo BSAVE (.bsv)
+Artifact colour (the four pixels the second colour writes):	Colore artefatto (i quattro pixel che scrive il secondo colore):
+Pixels: 1 bit each, 8 per byte	Pixel: 1 bit ciascuno, 8 per byte
+Each byte holds eight pixels, the leftmost in the top bit; a set bit shows the card's one colour on the black. The card's lines are spread over several banks of memory.	Ogni byte contiene otto pixel, il più a sinistra nel bit alto; un bit a 1 mostra l'unico colore della scheda sul nero. Le righe della scheda sono distribuite su più banchi di memoria.
+Pixels: 1 bit each, shown in artifact colours	Pixel: 1 bit ciascuno, mostrati in colori artefatto
+The picture is one bit a pixel, but an NTSC composite monitor turns every four pixels into one of 16 colours. The Mode menu's artifact colour chooses which four-pixel pattern the second colour writes.	L'immagine è a un bit per pixel, ma un monitor composito NTSC trasforma ogni quattro pixel in uno di 16 colori. Il colore artefatto del menu Modo sceglie quale schema di quattro pixel scrive il secondo colore.
+Pixels: 2 bitplanes (monochrome EGA)	Pixel: 2 piani di bit (EGA monocromatico)
+One plane says lit or not and the other intensity, giving black, normal, blinking and intense; blinking is shown as normal.	Un piano dice se il pixel è acceso e l'altro l'intensità: nero, normale, lampeggiante e intenso; il lampeggio è mostrato come normale.
+Pixels: planar, 4 bitplanes	Pixel: planari, 4 piani di bit
+Each bitplane holds one bit of every pixel's colour number. The 16 colours are each picked from a larger set: 64 on the InColor, 262,144 on VGA.	Ogni piano di bit contiene un bit del numero di colore di ogni pixel. I 16 colori sono scelti da un insieme più ampio: 64 sulla InColor, 262.144 sulla VGA.
+Each byte holds two 4-bit pixels, a number from the 16 colours of the card's palette, in banks of lines.	Ogni byte contiene due pixel da 4 bit, un numero tra i 16 colori della tavolozza della scheda, in banchi di righe.
+Resize	Ridimensiona
+Where the picture sits on the page, from top to bottom	Dove si trova l’immagine sulla pagina, dall’alto in basso
+Where the picture sits on the page, from left to right	Dove si trova l’immagine sulla pagina, da sinistra a destra
+How big the picture is made: 100% is its actual size. The mouse wheel over the picture does the same.	Quanto diventa grande l’immagine: 100% è la sua dimensione reale. La rotellina del mouse sull’immagine fa lo stesso.
+Back to its actual size	Torna alla dimensione reale
+Canvas size	Dimensioni della tela
+Canvas size…	Dimensioni della tela…
+Crop to selection	Ritaglia alla selezione
+Crop to the picture	Ritaglia all'immagine
+Fill the new area with the background colour	Riempi la nuova area con il colore di sfondo
+Go back to editing colours first: the HAM values can't be resized.	Torna prima alla modifica dei colori: i valori HAM non si possono ridimensionare.
+How	Metodo
+Keep its shape	Mantieni la proporzione
+Lanczos (photographs)	Lanczos (fotografie)
+Nearest (pixel art)	Più vicino (pixel art)
+New size {w} × {h}	Nuove dimensioni {w} × {h}
+Now {ow} × {oh}	Ora {ow} × {oh}
+Otherwise it is left clear	Altrimenti resta trasparente
+Percent	Percentuale
+Resize…	Ridimensiona…
+Select part of the picture first.	Seleziona prima una parte dell'immagine.
+The most this machine allows is {w} × {h}.	Questa macchina non consente più di {w} × {h}.
+The other side follows, so the picture looks the same shape	L'altro lato segue, così l'immagine mantiene la stessa forma
+The picture is that size already.	L'immagine ha già queste dimensioni.
+The picture stays	L'immagine resta
+There is nothing but the background colour to keep.	Non c'è nulla da tenere oltre al colore di sfondo.
+There is nothing to cut off.	Non c'è nulla da ritagliare.
+This machine's pictures are always {w} × {h}, so the size can't be changed.	Le immagini di questa macchina sono sempre {w} × {h}, quindi le dimensioni non si possono cambiare.
+This machine's widths go in steps of {step}: the size will be {w} × {h}.	Le larghezze di questa macchina vanno a passi di {step}: le dimensioni saranno {w} × {h}.
+paint-resize-preview	paint-resize-preview
+Greyscale	Scala di grigi
+Shades of grey from black to white, as many as the machine has colours: black and white for one bitplane	Sfumature di grigio dal nero al bianco, tante quanti i colori della macchina: bianco e nero per un solo bitplane
+The picture made grey, with the best greys for it: black and white for one bitplane	L’immagine resa grigia, con i grigi migliori per essa: bianco e nero per un solo bitplane
+Nearly greys too, such as cream and brown	Anche quasi grigi, come crema e marrone
+This machine has few greys; its colours with little colour in them can be used where they suit the picture better	Questa macchina ha pochi grigi; i suoi colori poco saturi possono essere usati dove si adattano meglio all’immagine
+Adjust first	Regola prima
+Stronger colours, more contrast or fewer levels before the colours are matched leave less for the dither to do, so a picture with few colours is less messy	Colori più vivi, più contrasto o meno livelli prima di abbinare i colori lasciano meno lavoro al dithering, così un’immagine con pochi colori è meno confusa
+How colourful: over 100% pushes colours towards the machine's strong ones	Quanto colorato: oltre il 100% spinge i colori verso quelli forti della macchina
+Posterize	Posterizza
+Each of red, green and blue cut to a few levels, so smooth shading becomes flat bands	Rosso, verde e blu ridotti ciascuno a pochi livelli, così le sfumature diventano bande piatte
+levels	livelli
+As it is	Com’è
+Back to the picture's own colours	Torna ai colori originali dell’immagine
+This machine's pixels (or the picture's) aren't square: its rows go one for one and its width is made to fit, so it looks the shape it should. Off, its pixels go one for one	I pixel di questa macchina (o dell’immagine) non sono quadrati: le sue righe vanno una a una e la sua larghezza viene adattata, così mantiene la forma giusta. Disattivato, i suoi pixel vanno uno a uno
