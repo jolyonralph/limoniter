@@ -437,7 +437,9 @@ pub fn colour_button_full(ui: &mut Ui, colour: &mut Color32, options: &Options, 
     // The state of one open box; a closed one is forgotten.
     let was_open = ctx.data(|d| d.get_temp::<bool>(state_id.with("was-open"))).unwrap_or(false);
     ctx.data_mut(|d| d.insert_temp(state_id.with("was-open"), open));
-    if !open {
+    // A click on the swatch goes on to the popup below, which opens it; only a box that's closed and not being
+    // opened returns here.
+    if !open && !button.clicked() {
         if was_open {
             let frame = ctx.cumulative_frame_nr();
             ctx.data_mut(|d| d.insert_temp(closed_key(), frame));
@@ -1250,6 +1252,23 @@ mod tests {
             rig.draw(vec![], alpha);
         }
         assert!(rig.adjusting, "the box is open");
+    }
+
+    /// A real click on the swatch opens the box, and another click on it closes it again.
+    #[test]
+    fn clicking_the_swatch_opens_the_box() {
+        let mut rig = Rig::new(Color32::from_rgb(10, 20, 30));
+        rig.draw(vec![], Alpha::Opaque);
+        let at = rig.button.center();
+        rig.draw(press(at), Alpha::Opaque);
+        rig.draw(release(at), Alpha::Opaque);
+        rig.draw(vec![], Alpha::Opaque);
+        assert!(rig.adjusting, "the box opened");
+        rig.draw(press(at), Alpha::Opaque);
+        rig.draw(release(at), Alpha::Opaque);
+        rig.draw(vec![], Alpha::Opaque);
+        rig.draw(vec![], Alpha::Opaque);
+        assert!(!rig.adjusting, "a second click closed it");
     }
 
     #[test]

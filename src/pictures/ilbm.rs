@@ -160,7 +160,7 @@ pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
         picture.note("Colour cycling", if running > 0 { crate::i18n::tf!("{running} of {range_chunks} range(s) on; play it to see them cycle") } else { crate::i18n::tf!("{range_chunks} range(s), all off") });
     }
     let unread: Vec<String> = ilbm.items.iter().filter_map(|i| match i {
-        crate::paint::ilbm::Item::Raw(c) if matches!(&c.id, b"PCHG" | b"SHAM" | b"CTBL" | b"BEAM") => Some(String::from_utf8_lossy(&c.id).trim().to_string()),
+        crate::paint::ilbm::Item::Raw(c) if matches!(&c.id, b"PCHG" | b"CTBL" | b"BEAM") => Some(String::from_utf8_lossy(&c.id).trim().to_string()),
         _ => None,
     }).collect();
     if !unread.is_empty() {

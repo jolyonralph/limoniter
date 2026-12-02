@@ -631,7 +631,7 @@ fn a_paint_tab_brings_paints_whole_bar_and_a_text_tab_brings_the_normal_one_back
     let (mut app, ctx) = app_on("amiga-lores-pal");
     let paint_at = app.active;
     frame(&mut app, &ctx, Vec::new());
-    assert_eq!(app.bar_drawn, ["File", "Edit", "Picture", "Brush", "Mode", "Layer", "View", "Prefs", "Window", "Help"], "only Paint's menus");
+    assert_eq!(app.bar_drawn, ["File", "Edit", "Picture", "Palette", "Brush", "Mode", "Layer", "View", "Prefs", "Window", "Help"], "only Paint's menus");
     // A key of the text editor does nothing here: Ctrl+Shift+F is the Search panel, Ctrl+H the hex view, Ctrl+B bold.
     let before = app.docs.len();
     for (k, m) in [(egui::Key::H, Modifiers::COMMAND), (egui::Key::F, Modifiers::COMMAND | Modifiers::SHIFT), (egui::Key::D, Modifiers::COMMAND)] {
@@ -649,7 +649,7 @@ fn a_paint_tab_brings_paints_whole_bar_and_a_text_tab_brings_the_normal_one_back
     // The ribbon doesn't replace Paint's menus.
     app.view.ribbon = true;
     frame(&mut app, &ctx, Vec::new());
-    assert_eq!(app.bar_drawn.len(), 10);
+    assert_eq!(app.bar_drawn.len(), 11);
     app.view.ribbon = false;
     // Back on a text tab, the normal bar.
     app.new_document();
@@ -848,4 +848,22 @@ fn the_clash_policy_is_kept_for_the_picture_and_as_the_machines_default() {
     // A new Spectrum picture starts with it.
     app.open_paint_new(crate::paint::format::preset("zx-timex-hicolour").unwrap());
     assert_eq!(tab(&mut app).editor.page.format.clash, Clash::Lock);
+}
+
+#[test]
+fn the_cells_colour_order_is_kept_for_the_picture_and_as_the_machines_default() {
+    let (mut app, ctx) = app_on("zx-spectrum");
+    let order = |app: &mut Limoniter| tab(app).editor.page.format.cells.unwrap().normal_order;
+    assert!(!order(&mut app), "off unless asked for");
+    app.paint_act(paint_host::PaintAct::NormalOrder);
+    frame(&mut app, &ctx, Vec::new());
+    assert!(order(&mut app));
+    assert_eq!(app.paint_prefs.normal_order, [true, false, false], "the Spectrum's alone");
+    let again = paint_host::PaintPrefs::from_settings(&app.paint_prefs.to_settings());
+    assert_eq!(again.normal_order, app.paint_prefs.normal_order, "kept in the settings");
+    // A new Spectrum picture starts with it, a C64 one doesn't.
+    app.open_paint_new(crate::paint::format::preset("zx-timex-hicolour").unwrap());
+    assert!(order(&mut app));
+    app.open_paint_new(crate::paint::format::preset("c64-hires").unwrap());
+    assert!(!order(&mut app));
 }

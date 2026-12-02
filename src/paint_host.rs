@@ -30,10 +30,15 @@ pub(super) struct PaintPrefs {
     /// What a stroke does to a cell that would have too many colours, as a new picture of each machine group starts
     /// (the Spectrum's, the C64's, the MSX's).
     pub(super) clash: [Clash; 3],
+    /// Whether each machine group's cells keep their colours in number order (the lower one the PAPER).
+    pub(super) normal_order: [bool; 3],
 }
 
 /// The machine groups with cells that keep a clash policy of their own, with the setting each is kept in.
 const CLASH_GROUPS: [(&str, &str); 3] = [("ZX Spectrum", "paint_clash_zx"), ("Commodore 64", "paint_clash_c64"), ("MSX, BBC Micro, Atari 8-bit", "paint_clash_msx")];
+
+/// The settings each group's colour order is kept in, in the order of CLASH_GROUPS.
+const ORDER_KEYS: [&str; 3] = ["paint_order_zx", "paint_order_c64", "paint_order_msx"];
 
 /// Which of the clash defaults a format uses, if it has cells.
 pub(super) fn clash_group(f: &Format) -> Option<usize> {
@@ -43,7 +48,7 @@ pub(super) fn clash_group(f: &Format) -> Option<usize> {
 
 impl Default for PaintPrefs {
     fn default() -> Self {
-        PaintPrefs { coords: true, be_square: true, origin_ul: false, turn_ellipse: false, on_open: super::paint_import::OnOpen::Ask, ham_open: super::paint_ham_host::HamOpen::Ask, clash: [Clash::Recolour; 3] }
+        PaintPrefs { coords: true, be_square: true, origin_ul: false, turn_ellipse: false, on_open: super::paint_import::OnOpen::Ask, ham_open: super::paint_ham_host::HamOpen::Ask, clash: [Clash::Recolour; 3], normal_order: [false; 3] }
     }
 }
 
@@ -52,11 +57,13 @@ impl PaintPrefs {
         let get = |name: &str, default: bool| list_setting(settings, name).first().map_or(default, |v| v == "1");
         let d = PaintPrefs::default();
         let clash = |i: usize| list_setting(settings, CLASH_GROUPS[i].1).first().map_or(d.clash[i], |v| Clash::from_code(v));
-        PaintPrefs { clash: [clash(0), clash(1), clash(2)], coords: get("paint_coords", d.coords), be_square: get("paint_square", d.be_square), origin_ul: get("paint_origin_ul", d.origin_ul), turn_ellipse: get("paint_turn_ellipse", d.turn_ellipse), on_open: list_setting(settings, "paint_on_open").first().map_or(d.on_open, |v| super::paint_import::OnOpen::from_code(v)), ham_open: list_setting(settings, "paint_ham_open").first().map_or(d.ham_open, |v| super::paint_ham_host::HamOpen::from_code(v)) }
+        let order = |i: usize| get(ORDER_KEYS[i], d.normal_order[i]);
+        PaintPrefs { clash: [clash(0), clash(1), clash(2)], normal_order: [order(0), order(1), order(2)], coords: get("paint_coords", d.coords), be_square: get("paint_square", d.be_square), origin_ul: get("paint_origin_ul", d.origin_ul), turn_ellipse: get("paint_turn_ellipse", d.turn_ellipse), on_open: list_setting(settings, "paint_on_open").first().map_or(d.on_open, |v| super::paint_import::OnOpen::from_code(v)), ham_open: list_setting(settings, "paint_ham_open").first().map_or(d.ham_open, |v| super::paint_ham_host::HamOpen::from_code(v)) }
     }
 
     pub(super) fn to_settings(self) -> String {
-        let clash: String = CLASH_GROUPS.iter().zip(self.clash).map(|((_, key), c)| format!("{key}={}\n", c.code())).collect();
+        let mut clash: String = CLASH_GROUPS.iter().zip(self.clash).map(|((_, key), c)| format!("{key}={}\n", c.code())).collect();
+        clash.extend(ORDER_KEYS.iter().zip(self.normal_order).map(|(key, on)| format!("{key}={}\n", u8::from(on))));
         format!("paint_coords={}\npaint_square={}\npaint_origin_ul={}\npaint_turn_ellipse={}\npaint_on_open={}\npaint_ham_open={}\n{clash}", u8::from(self.coords), u8::from(self.be_square), u8::from(self.origin_ul), u8::from(self.turn_ellipse), self.on_open.code(), self.ham_open.code())
     }
 }
@@ -95,6 +102,16 @@ pub(super) enum PaintAct {
     ExportIcons,
     /// File, Export, Machine file: a cell machine's picture saved as that machine's own file.
     ExportMachine,
+    /// File, Export, Amiga sprites: a picture of up to 16 colours cut into hardware sprites.
+    ExportSprites,
+    /// File, Export, SHAM picture: a HAM6 picture as sliced HAM.
+    ExportSham,
+    /// File, Export, SVG picture.
+    ExportSvg,
+    /// File, Export, PDF.
+    ExportPdf,
+    /// File, Save into a disk image: the picture as an IFF file inside an Amiga disk (.adf).
+    SaveIntoDisk,
     /// The picture of the file in front, opened in Paint.
     OpenThis,
     Clear,
@@ -124,8 +141,22 @@ pub(super) enum PaintAct {
     Resize,
     /// Picture, Canvas size.
     CanvasSize,
+    /// Picture, Effects (Ctrl+E).
+    Effects,
+    /// Picture, Remove stray pixels.
+    StrayPixels,
     /// Picture, Shared palette: one palette for two or more pictures.
     SharedPalette,
+    /// Palette, Palettes: the library of machines' and pixel artists' palettes.
+    Palettes,
+    /// Palette, Adjust these colours: the colours chosen in the palette (or all of them) turned together.
+    AdjustColours,
+    /// Palette, Dither on and off, invert, and the Dither box.
+    DitherOn,
+    DitherInvert,
+    DitherBox,
+    /// Palette, Fill Type.
+    FillType,
     /// Prefs: what opening a picture does while a Paint picture is in front.
     OnOpen(super::paint_import::OnOpen),
     OriginUl,
@@ -150,6 +181,8 @@ pub(super) enum PaintAct {
     HamOpen(super::paint_ham_host::HamOpen),
     /// Mode: what a stroke does to a cell that would have too many colours (kept for the picture and as the default).
     SetClash(Clash),
+    /// Keep each cell's colours in number order (the lower the PAPER), or not.
+    NormalOrder,
     /// Mode: a CGA composite picture's artifact colour, 0 to 15.
     SetArtifact(u8),
     /// Mode: Matte, Color or Replace (F1, F2, F3).
@@ -173,11 +206,15 @@ pub(super) enum PaintAct {
     InvertSelection,
     ClearSelection,
     FreeTransform,
+    /// Layer, Mask: the current layer's mask.
+    Mask(super::paint_masksel_host::MaskAct),
+    /// Edit: the selection commands of `paint_masksel_host`.
+    Select(super::paint_masksel_host::SelectAct),
 }
 
 impl PaintAct {
     pub(super) fn works_without_file(self) -> bool {
-        matches!(self, PaintAct::New | PaintAct::SharedPalette)
+        matches!(self, PaintAct::New | PaintAct::SharedPalette | PaintAct::Palettes)
     }
 }
 
@@ -195,7 +232,13 @@ impl Limoniter {
     }
 
     /// Opens a picture in a tab of its own.
-    pub(super) fn open_paint_page(&mut self, page: Page, path: Option<PathBuf>) {
+    pub(super) fn open_paint_page(&mut self, mut page: Page, path: Option<PathBuf>) {
+        // A cell machine's picture keeps its colours in the order chosen for its machine group.
+        if let Some(i) = clash_group(&page.format)
+            && let Some(cells) = page.format.cells.as_mut()
+        {
+            cells.normal_order = self.paint_prefs.normal_order[i];
+        }
         if self.no_file() {
             self.docs.clear();
         }
@@ -206,6 +249,7 @@ impl Limoniter {
         doc.path = path;
         let mut editor = Editor::new(page);
         editor.be_square = self.paint_prefs.be_square;
+        editor.dither = self.paint_dither.clone();
         doc.paint = Some(Box::new(PaintTab::new(editor)));
         // A blank, untouched tab gives way to it.
         if self.docs.len() == 1 && self.docs[0].is_blank() {
@@ -298,6 +342,10 @@ impl Limoniter {
             .add_filter(tr("WebP picture (lossless)"), &["webp"])
             .add_filter(tr("Windows icon"), &["ico"])
             .add_filter(tr("PCX picture (PC Paintbrush)"), &["pcx"])
+            .add_filter(tr("Photoshop picture (keeps layers)"), &["psd"])
+            .add_filter(tr("Amiga Workbench icon"), &["info"])
+            .add_filter(tr("Atari ST Degas picture"), &["pi1", "pi2", "pi3"])
+            .add_filter(tr("Atari ST Degas Elite picture (packed)"), &["pc1", "pc2", "pc3"])
     }
 
     /// The types of a cell machine's own files (none for the other pictures).
@@ -366,7 +414,19 @@ impl Limoniter {
     /// Saves, but first puts up the small options box for JPEG (its quality) and WebP (that it is lossless) when
     /// that is asked for: always from Save As, and once for a picture when saved with Save. The save follows the box.
     pub(super) fn paint_write_asking(&mut self, index: usize, path: &Path, force: bool) -> bool {
+        // A picture with see-through places is asked what to do with them first.
+        if self.paint_see_through_asked(index, path, force) {
+            return false;
+        }
         let kind = files::FileKind::of_name(&path.to_string_lossy());
+        if kind == Some(files::FileKind::Icon)
+            && let Some(tab) = self.docs[index].paint.as_deref()
+            && (force || !tab.options_asked)
+        {
+            let state = paint_more_files_host::MoreState::icon(path.to_path_buf(), &tab.editor.page);
+            self.paint_box = Some(Box::new(paint_files_host::FileBox::more(index, state)));
+            return false;
+        }
         if matches!(kind, Some(files::FileKind::Jpeg | files::FileKind::Webp))
             && let Some(tab) = self.docs[index].paint.as_deref()
             && (force || !tab.options_asked)
@@ -384,7 +444,9 @@ impl Limoniter {
         let Some(tab) = self.docs[index].paint.as_deref_mut() else { return false };
         let kind = FileKind::of_name(&path.to_string_lossy()).unwrap_or(FileKind::OpenRaster);
         let layered = tab.editor.page.layers.len() > 1;
-        let page = &tab.editor.page;
+        // What was chosen for the see-through places: the picture to write, and a sprite's mask.
+        let prepared = tab.see_through.filter(|_| crate::paint::seethrough::asks(kind)).map(|c| (crate::paint::seethrough::prepare(&tab.editor.page, &c, kind), c.inverted));
+        let page = prepared.as_ref().map_or(&tab.editor.page, |(p, _)| &p.page);
         // What shows through a JPEG's see-through parts: the background colour.
         let background = page.palette.colours.get(usize::from(tab.editor.bg)).copied().filter(|_| page.is_indexed()).unwrap_or([255, 255, 255]);
         let machine = cell_files::CellFile::of_name(&path.to_string_lossy(), page.format.id);
@@ -396,7 +458,7 @@ impl Limoniter {
         } else {
             match kind {
             FileKind::OpenRaster => files::ora_bytes(page),
-            FileKind::Png => files::png_bytes(page),
+            FileKind::Png => super::paint_seethrough_host::png_for(page, tab.see_through.as_ref().filter(|_| prepared.is_some())),
             FileKind::Jpeg => files::jpeg_bytes(page, tab.jpeg_quality, background),
             FileKind::Bmp => files::bmp_bytes(page),
             FileKind::Webp => files::webp_bytes(page),
@@ -404,10 +466,28 @@ impl Limoniter {
             FileKind::Iff => files::iff_bytes(page, tab.template.as_ref()),
             FileKind::Pcx => crate::paint::pcx_file::pcx_bytes(page),
             FileKind::Bsave => crate::paint::bsave::bsave_bytes(page),
+            FileKind::Psd => crate::paint::psd::psd_bytes(page),
+            FileKind::Degas => crate::paint::degas::degas_bytes(page, false),
+            FileKind::DegasPacked => crate::paint::degas::degas_bytes(page, true),
+            // An icon keeps the kind it was, when it is saved without the box asking (a picture saved again).
+            FileKind::Icon => {
+                let existing = std::fs::read(path).ok();
+                let make = existing.as_deref().and_then(crate::paint::icon_file::make_of).unwrap_or(crate::amiga_icon::Make::Classic4);
+                crate::paint::icon_file::icon_bytes(page, make, existing.as_deref())
+            }
+            FileKind::Neo => Err(crate::i18n::tr("NEOchrome pictures can be opened but not saved: Degas pictures (.pi1, .pc1) are the ST's pictures Paint saves.").to_string()),
+            FileKind::Aseprite => Err(crate::i18n::tr("Aseprite pictures can be opened but not saved: OpenRaster or Photoshop files keep the layers.").to_string()),
             }
         };
         let path = if path.extension().is_none() { path.with_extension("ora") } else { path.to_path_buf() };
-        let result = bytes.and_then(|b| crate::codec::write_file(&path, &b).map_err(|e| e.to_string()));
+        let mut result = bytes.and_then(|b| crate::codec::write_file(&path, &b).map_err(|e| e.to_string()));
+        // A sprite's mask goes beside it.
+        if result.is_ok()
+            && let Some((made, inverted)) = &prepared
+            && let Some(solid) = &made.mask
+        {
+            result = super::paint_seethrough_host::write_mask(&path, kind, &made.page, solid, *inverted);
+        }
         match result {
             Ok(()) => {
                 if let Some(tab) = self.docs[index].paint.as_deref_mut() {
@@ -434,9 +514,21 @@ impl Limoniter {
     pub(super) fn paint_view(&mut self, ui: &mut Ui, input_on: bool) {
         let index = self.active;
         let Some(mut tab) = self.docs[index].paint.take() else { return };
-        let blocked = !matches!(self.dialog, Dialog::None) || self.paint_new.is_some() || self.paint_box.is_some() || self.paint_import.is_some() || self.paint_reduce.is_some() || self.paint_resize.is_some() || self.paint_shared.is_some();
+        // The dither is one setting for every picture, kept with the settings: a tab just come to takes it.
+        if self.paint_dither_doc != Some(self.docs[index].id) {
+            tab.editor.dither = self.paint_dither.clone();
+            self.paint_dither_doc = Some(self.docs[index].id);
+        }
+        let blocked = !matches!(self.dialog, Dialog::None) || self.paint_see.is_some() || self.paint_adjust.is_some() || self.paint_new.is_some() || self.paint_box.is_some() || self.paint_import.is_some() || self.paint_reduce.is_some() || self.paint_resize.is_some() || self.paint_effects.is_some() || self.paint_shared.is_some();
         tab.draw(ui, &self.paint_prefs, input_on && !blocked);
+        if tab.editor.dither != self.paint_dither {
+            self.paint_dither = tab.editor.dither.clone();
+        }
+        let adjust = std::mem::take(&mut tab.adjust_wanted);
         self.docs[index].paint = Some(tab);
+        if adjust && self.paint_adjust.is_none() {
+            self.open_paint_adjust();
+        }
     }
 
     // ---------- Keys ----------
@@ -445,7 +537,7 @@ impl Limoniter {
     /// (a layer's name, the New picture box) never paints.
     pub(super) fn paint_keys(&mut self, ui: &Ui) {
         let ctx = ui.ctx().clone();
-        if !self.paint_front() || !matches!(self.dialog, Dialog::None) || self.paint_new.is_some() || self.paint_box.is_some() || self.paint_import.is_some() || self.paint_reduce.is_some() || self.paint_resize.is_some() || self.paint_shared.is_some() || self.pending.is_some() || ctx.egui_wants_keyboard_input() || self.docs[self.active].paint.as_deref().is_some_and(|t| t.tool_box.is_some()) {
+        if !self.paint_front() || !matches!(self.dialog, Dialog::None) || self.paint_new.is_some() || self.paint_box.is_some() || self.paint_import.is_some() || self.paint_reduce.is_some() || self.paint_resize.is_some() || self.paint_effects.is_some() || self.paint_shared.is_some() || self.pending.is_some() || ctx.egui_wants_keyboard_input() || self.docs[self.active].paint.as_deref().is_some_and(|t| t.tool_box.is_some()) {
             return;
         }
         let index = self.active;
@@ -548,6 +640,10 @@ impl Limoniter {
                     asks.push(Ask::Layers);
                     true
                 }
+                Key::E if !m.shift => {
+                    commands.push(Command::Paint(PaintAct::Effects));
+                    true
+                }
                 Key::A if !m.shift => {
                     editor.select_all();
                     true
@@ -575,6 +671,11 @@ impl Limoniter {
                     let system = system_clipboard_get();
                     editor.clipboard_paste(system);
                     true
+                }
+                // With nothing selected, Ctrl and an arrow nudge the layer (Shift for ten pixels).
+                Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {
+                    let (dx, dy) = super::paint_masksel_host::arrow_step(key, m.shift);
+                    editor.nudge(dx, dy, true)
                 }
                 // Limoniter's own command box, which F1 gave up to Paint's modes.
                 Key::P if m.shift => {
@@ -641,6 +742,12 @@ impl Limoniter {
             }
             Key::Delete => editor.view.arrow_cursor = !editor.view.arrow_cursor,
             Key::Home => editor.key_help(),
+            // With a selection tool in hand, the arrows nudge the selection's pixels (Shift for ten).
+            Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
+                if !m.alt && {
+                    let (dx, dy) = super::paint_masksel_host::arrow_step(key, m.shift);
+                    editor.nudge(dx, dy, false)
+                } => {}
             Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {
                 // The page moves under the screen by a step, or a screenful with Alt.
                 let step = if m.alt { 300.0 } else { 24.0 };
@@ -657,7 +764,7 @@ impl Limoniter {
         true
     }
 
-    fn paint_tab_ref(&self) -> Option<&PaintTab> {
+    pub(super) fn paint_tab_ref(&self) -> Option<&PaintTab> {
         self.docs.get(self.active).and_then(|d| d.paint.as_deref())
     }
 
@@ -693,7 +800,7 @@ impl Limoniter {
     pub(super) fn paint_can(&self, act: PaintAct) -> bool {
         let doc = &self.docs[self.active];
         match act {
-            PaintAct::New | PaintAct::SharedPalette => true,
+            PaintAct::New | PaintAct::SharedPalette | PaintAct::Palettes => true,
             PaintAct::OpenThis => !doc.hex_mode && doc.paint.is_none() && doc.path.as_deref().is_some_and(|p| files::is_paint_name(&p.to_string_lossy())) || (doc.paint.is_none() && doc.picture.is_some() && doc.path.is_some()),
             _ => {
                 let Some(tab) = doc.paint.as_deref() else { return false };
@@ -701,13 +808,15 @@ impl Limoniter {
                 match act {
                     PaintAct::DeleteLayer => page.layers.len() > 1,
                     PaintAct::ExportMachine => !cell_files::CellFile::for_format(page.format.id).is_empty() || crate::paint::bsave::supports(page.format.id),
+                    PaintAct::ExportSprites => crate::paint::sprite_out::supports(page),
+                    PaintAct::ExportSham => crate::paint::sham::supports(page),
                     PaintAct::Reduce => super::paint_reduce::can_reduce(page),
                     PaintAct::Increase => super::paint_reduce::can_increase(page),
                     PaintAct::CropSelection => tab.editor.selection.is_some(),
                     PaintAct::Plane(act) => tab.plane_can(act),
                     PaintAct::HamValues(on) => page.is_ham() && page.ham_values_mode() != on,
                     PaintAct::HamReencode => page.is_ham() && !page.ham_values_mode(),
-                    PaintAct::CellGrid | PaintAct::AttrsOnly | PaintAct::CellTool | PaintAct::SetClash(_) => page.format.cells.is_some(),
+                    PaintAct::CellGrid | PaintAct::AttrsOnly | PaintAct::CellTool | PaintAct::SetClash(_) | PaintAct::NormalOrder => page.format.cells.is_some(),
                     PaintAct::SetArtifact(_) => page.format.composite,
                     PaintAct::MergeDown => page.current > 0,
                     PaintAct::MergeVisible | PaintAct::Flatten => page.layers.len() > 1,
@@ -715,6 +824,8 @@ impl Limoniter {
                     PaintAct::Cut | PaintAct::Copy => tab.editor.selection.is_some() || tab.editor.custom.is_some(),
                     PaintAct::ClearSelection => tab.editor.selection.is_some(),
                     PaintAct::FreeTransform => tab.editor.selection.is_some() || tab.editor.custom.is_some(),
+                    PaintAct::Mask(a) => tab.mask_can(a),
+                    PaintAct::Select(a) => tab.select_can(a),
                     _ => true,
                 }
             }
@@ -740,6 +851,17 @@ impl Limoniter {
             }
             PaintAct::ExportMachine => {
                 self.paint_export_machine(self.active);
+            }
+            PaintAct::ExportSprites => {
+                let stem = self.paint_stem(self.active);
+                self.open_paint_more(paint_more_files_host::MoreState::sprites(&stem));
+            }
+            PaintAct::ExportSham => self.paint_export_sham(),
+            PaintAct::ExportSvg => self.open_paint_more(paint_more_files_host::MoreState::svg()),
+            PaintAct::ExportPdf => self.open_paint_more(paint_more_files_host::MoreState::pdf()),
+            PaintAct::SaveIntoDisk => {
+                let stem = self.paint_stem(self.active);
+                self.open_paint_more(paint_more_files_host::MoreState::disk(&stem));
             }
             PaintAct::ExportIcons => {
                 let active = self.active;
@@ -788,6 +910,19 @@ impl Limoniter {
                     self.save_settings_if_changed();
                 }
             }
+            PaintAct::NormalOrder => {
+                let group = self.paint_tab().and_then(|tab| {
+                    let cells = tab.editor.page.format.cells.as_mut()?;
+                    cells.normal_order = !cells.normal_order;
+                    let on = cells.normal_order;
+                    tab.editor.refresh_all();
+                    clash_group(&tab.editor.page.format).map(|i| (i, on))
+                });
+                if let Some((i, on)) = group {
+                    self.paint_prefs.normal_order[i] = on;
+                    self.save_settings_if_changed();
+                }
+            }
             PaintAct::SetArtifact(n) => {
                 if let Some(tab) = self.paint_tab() {
                     tab.editor.page.artifact = n.min(15);
@@ -799,7 +934,11 @@ impl Limoniter {
             PaintAct::CropPicture => self.paint_crop(false),
             PaintAct::Resize => self.open_paint_resize(false),
             PaintAct::CanvasSize => self.open_paint_resize(true),
+            PaintAct::Effects => self.open_paint_effects(super::paint_effects_host::Mode::Effects),
+            PaintAct::StrayPixels => self.open_paint_effects(super::paint_effects_host::Mode::Stray),
             PaintAct::SharedPalette => self.open_paint_shared(),
+            PaintAct::Palettes => self.open_paint_palettes(),
+            PaintAct::AdjustColours => self.open_paint_adjust(),
             PaintAct::LoadBrush => self.paint_load_brush(),
             PaintAct::SaveBrush | PaintAct::SaveBrushPng => self.paint_save_brush(act == PaintAct::SaveBrushPng),
             other => {
@@ -851,6 +990,10 @@ impl Limoniter {
                         e.brush_op(op);
                     }
                     PaintAct::AutoTransp => e.auto_transp = !e.auto_transp,
+                    PaintAct::DitherOn => e.dither.on = !e.dither.on,
+                    PaintAct::DitherInvert => e.dither.invert = !e.dither.invert,
+                    PaintAct::DitherBox => tab.dither_box = !tab.dither_box,
+                    PaintAct::FillType => tab.fill_box = !tab.fill_box,
                     PaintAct::SpacingBox => tab.spacing_box = !tab.spacing_box,
                     PaintAct::AirbrushBox => tab.airbrush_box = !tab.airbrush_box,
                     PaintAct::BendBox => tab.bend_box = !tab.bend_box,
@@ -871,6 +1014,8 @@ impl Limoniter {
                     PaintAct::FreeTransform => {
                         e.begin_transform();
                     }
+                    PaintAct::Mask(a) => tab.mask_act(a),
+                    PaintAct::Select(a) => tab.select_act(a),
                     _ => {}
                 }
             }
@@ -893,8 +1038,9 @@ impl Limoniter {
         use crate::i18n::tr;
         let mut first = None;
         let clash = self.paint_tab_ref().and_then(|t| t.editor.page.format.cells.map(|_| t.editor.page.format.clash));
+        let normal_order = self.paint_tab_ref().is_some_and(|t| t.editor.page.format.cells.is_some_and(|c| c.normal_order));
         let artifact = self.paint_tab_ref().and_then(|t| t.editor.page.format.composite.then_some(t.editor.page.artifact));
-        let tables: [(&str, &[menus::Entry]); 7] = [("File", menus::PAINT_FILE), ("Edit", menus::PAINT_EDIT), ("Picture", menus::PAINT_PICTURE), ("Brush", menus::PAINT_BRUSH), ("Mode", menus::PAINT_MODE), ("Layer", menus::PAINT_LAYER), ("View", menus::PAINT_VIEW)];
+        let tables: [(&str, &[menus::Entry]); 8] = [("File", menus::PAINT_FILE), ("Edit", menus::PAINT_EDIT), ("Picture", menus::PAINT_PICTURE), ("Palette", menus::PAINT_PALETTE), ("Brush", menus::PAINT_BRUSH), ("Mode", menus::PAINT_MODE), ("Layer", menus::PAINT_LAYER), ("View", menus::PAINT_VIEW)];
         for (title, entries) in tables {
             self.bar_drawn.push(title);
             let menu = crate::fit::menu_button(ui, tr(title), |ui| {
@@ -921,6 +1067,12 @@ impl Limoniter {
                             *chosen = Some(Command::Paint(PaintAct::SetClash(choice)));
                             ui.close();
                         }
+                    }
+                    ui.separator();
+                    let mut on = normal_order;
+                    if ui.checkbox(&mut on, tr("Normalise the cells' colour order")).on_hover_text(tr("In every cell the lower colour number is the PAPER (the clear bits) and the higher the INK (the set bits), so that two colours are never one way round in one cell and the other way in the next. Otherwise the colour that fills most of a cell is its PAPER.")).clicked() {
+                        *chosen = Some(Command::Paint(PaintAct::NormalOrder));
+                        ui.close();
                     }
                 }
             });
@@ -970,7 +1122,7 @@ impl Limoniter {
     pub(super) fn paint_shortcuts(&mut self, ui: &Ui) {
         use egui::{Key, KeyboardShortcut, Modifiers};
         let ctx = ui.ctx().clone();
-        if !matches!(self.dialog, Dialog::None) || self.paint_new.is_some() || self.paint_box.is_some() || self.paint_import.is_some() || self.paint_reduce.is_some() || self.paint_resize.is_some() || self.paint_shared.is_some() {
+        if !matches!(self.dialog, Dialog::None) || self.paint_new.is_some() || self.paint_box.is_some() || self.paint_import.is_some() || self.paint_reduce.is_some() || self.paint_resize.is_some() || self.paint_effects.is_some() || self.paint_shared.is_some() {
             return;
         }
         let ctrl = Modifiers::COMMAND;

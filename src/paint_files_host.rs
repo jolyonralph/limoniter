@@ -14,6 +14,8 @@ enum Kind {
     Raw(Box<RawState>),
     /// File, Export, Icon set.
     Icons(Box<paint_iconset_host::IconState>),
+    /// The boxes of Paint's other files (icons, sprites, SVG, PDF, disk images).
+    More(Box<paint_more_files_host::MoreState>),
 }
 
 /// What the Raw image data box has chosen. Anything typed that doesn't make sense waits to be corrected.
@@ -27,6 +29,11 @@ pub(super) struct RawState {
     /// Take the mask from every pixel but this palette colour, rather than from where the layers are solid.
     pub(super) mask_colour: bool,
     pub(super) mask_at: MaskAt,
+    /// The mask goes before the data (or before each row's planes), and is set where the picture is see-through, and the
+    /// index see-through pixels take.
+    pub(super) mask_before: bool,
+    pub(super) mask_inverted: bool,
+    pub(super) clear_as: u8,
     pub(super) palette: PaletteForm,
     pub(super) output: Output,
     pub(super) label: String,
@@ -60,6 +67,9 @@ impl RawState {
             mask: false,
             mask_colour: false,
             mask_at: MaskAt::After,
+            mask_before: false,
+            mask_inverted: false,
+            clear_as: 0,
             palette: PaletteForm::None,
             output: Output::Binary,
             label: "picture".into(),
@@ -90,7 +100,7 @@ impl RawState {
             (true, true, Some(t)) => Some(MaskFrom::Transparent(t)),
             (true, _, _) => Some(MaskFrom::Layers),
         };
-        Ok(Options { layout: self.layout, planes: self.planes, padding: self.padding, bits: self.bits, mask, mask_at: self.mask_at, palette: self.palette, output: self.output, label: self.label.clone(), rect })
+        Ok(Options { layout: self.layout, planes: self.planes, padding: self.padding, bits: self.bits, mask, mask_at: self.mask_at, mask_before: self.mask_before, mask_inverted: self.mask_inverted, clear_as: self.clear_as, palette: self.palette, output: self.output, label: self.label.clone(), rect })
     }
 
     /// What the choices make of the page, worked out again only when they change.
@@ -125,6 +135,21 @@ impl FileBox {
     pub(super) fn icon_state(&mut self) -> Option<&mut paint_iconset_host::IconState> {
         match &mut self.kind {
             Kind::Icons(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    pub(super) fn more(index: usize, state: paint_more_files_host::MoreState) -> FileBox {
+        FileBox { index, kind: Kind::More(Box::new(state)) }
+    }
+
+    pub(super) fn index(&self) -> usize {
+        self.index
+    }
+
+    pub(super) fn more_mut(&mut self) -> Option<&mut paint_more_files_host::MoreState> {
+        match &mut self.kind {
+            Kind::More(s) => Some(s),
             _ => None,
         }
     }
@@ -195,6 +220,8 @@ enum Reply {
     SaveRaw,
     /// Put the raw source in a new tab.
     SourceTab,
+    /// What one of the other files' boxes asked (see `paint_more_files_host`).
+    More(paint_more_files_host::MoreReply),
 }
 
 fn options_ui(ui: &mut egui::Ui, jpeg: bool, quality: &mut u8, transparent: bool) -> Reply {
@@ -274,6 +301,20 @@ fn raw_ui(ui: &mut egui::Ui, r: &mut RawState, page: &Page) -> (Reply, Option<Ex
             }
         });
         ui.end_row();
+        if r.mask {
+            ui.label(tr("Mask goes"));
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut r.mask_before, false, tr("after the data"));
+                ui.selectable_value(&mut r.mask_before, true, tr("before the data"));
+                ui.checkbox(&mut r.mask_inverted, tr("Inverted")).on_hover_text(tr("Set where the picture is see-through, for machines that AND with the opposite sense"));
+            });
+            ui.end_row();
+            if !r.mask_colour {
+                ui.label(tr("See-through pixels are colour"));
+                ui.add(egui::DragValue::new(&mut r.clear_as).range(0..=255));
+                ui.end_row();
+            }
+        }
         ui.label(tr("Palette"));
         choose(ui, "paint-raw-palette", &mut r.palette, &[PaletteForm::None, PaletteForm::Amiga12, PaletteForm::Aga24, PaletteForm::Rgb], palette_name);
         ui.end_row();
@@ -361,6 +402,7 @@ impl Limoniter {
             Kind::Options { .. } => tr("Save as WebP"),
             Kind::Raw(_) => tr("Export raw image data"),
             Kind::Icons(_) => tr("Export icon set"),
+            Kind::More(s) => Self::paint_more_title(s),
         };
         let mut open = true;
         let mut reply = Reply::Stay;
@@ -375,8 +417,15 @@ impl Limoniter {
                     reply = Reply::Close;
                 }
             }
+            Kind::More(s) => reply = Reply::More(paint_more_files_host::more_ui(ui, s, page)),
         });
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if let Reply::More(r) = reply {
+            // Closing the window, or Escape, is Cancel.
+            let r = if matches!(r, paint_more_files_host::MoreReply::Stay) && (!open || escape) { paint_more_files_host::MoreReply::Close } else { r };
+            self.paint_more_reply(b, r);
+            return;
+        }
         match reply {
             Reply::Stay if open && !escape => {
                 self.paint_box = Some(b);
@@ -411,6 +460,7 @@ impl Limoniter {
                     }
                 }
             }
+            Reply::More(_) => {}
             Reply::SourceTab => {
                 if let Some(text) = made.and_then(|e| e.source) {
                     self.new_document();

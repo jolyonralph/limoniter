@@ -4,7 +4,8 @@
 //!
 //! A cell's pixels are only colours, so which is INK is worked out from them: the colour that fills most of the cell
 //! is the PAPER and the other the INK (when both fill the same, the colour of the cell's first pixel is the PAPER, so
-//! the answer doesn't flip when the colours are changed). For the C64's multicolour, whose background belongs to the
+//! the answer doesn't flip when the colours are changed), unless the colours are kept in order (`normal_order`): then
+//! the lower colour number is the PAPER in every cell. For the C64's multicolour, whose background belongs to the
 //! whole picture, the PAPER is that background and the INK the cell's most used other colour.
 
 use super::format::CellRule;
@@ -45,7 +46,14 @@ pub fn attributes(rule: &CellRule, background: u8, cell: &[u8]) -> Attr {
         return Attr { paper: background, ink: g.first().copied() };
     }
     let g = groups(rule, None, cell);
-    Attr { paper: g.first().copied().unwrap_or(background), ink: g.get(1).copied() }
+    match (g.first().copied(), g.get(1).copied()) {
+        // In colour number order, the lower is the PAPER, whichever fills more of the cell.
+        (Some(a), Some(b)) if rule.normal_order => {
+            let (paper, ink) = if key(rule, a) <= key(rule, b) { (a, b) } else { (b, a) };
+            Attr { paper, ink: Some(ink) }
+        }
+        (first, second) => Attr { paper: first.unwrap_or(background), ink: second },
+    }
 }
 
 /// The cell with its INK and PAPER given other colours (None leaves one as it was), the same pixels set. On the
@@ -156,5 +164,18 @@ mod tests {
         }
         let v = attributes_view(&rule, 0, (256, 192), &index);
         assert_eq!((v[0], v[2 * 256 + 2], v[7]), (7, 2, 7));
+    }
+
+    #[test]
+    fn normalised_cells_take_the_lower_colour_for_paper() {
+        let mut rule = preset("zx-spectrum").unwrap().cells.unwrap();
+        rule.normal_order = true;
+        let mut cell = vec![7u8; 64];
+        cell[9] = 2;
+        assert_eq!(attributes(&rule, 0, &cell), Attr { paper: 2, ink: Some(7) }, "red is lower than white");
+        // Bright colours are compared as the colour they're a bright one of.
+        let mut cell = vec![9u8; 64];
+        cell[0] = 6;
+        assert_eq!(attributes(&rule, 0, &cell), Attr { paper: 9, ink: Some(6) });
     }
 }

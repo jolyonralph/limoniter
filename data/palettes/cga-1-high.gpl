@@ -1,0 +1,10 @@
+GIMP Palette
+Name: CGA palette 1, high intensity
+Columns: 4
+#Group: Machines
+#Note: The four colours of a 320 by 200 CGA picture
+#
+  0   0   0	Index 0
+ 85 255 255	Index 1
+255  85 255	Index 2
+255 255 255	Index 3

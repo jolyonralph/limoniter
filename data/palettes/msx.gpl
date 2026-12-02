@@ -1,0 +1,22 @@
+GIMP Palette
+Name: MSX (TMS9918)
+Columns: 16
+#Group: Machines
+#Note: Colour 0 is see-through, shown black
+#
+  0   0   0	Index 0
+  0   0   0	Index 1
+ 33 200  66	Index 2
+ 94 220 120	Index 3
+ 84  85 237	Index 4
+125 118 252	Index 5
+212  82  77	Index 6
+ 66 235 245	Index 7
+252  85  84	Index 8
+255 121 120	Index 9
+212 193  84	Index 10
+230 206 128	Index 11
+ 33 176  59	Index 12
+201  91 186	Index 13
+204 204 204	Index 14
+255 255 255	Index 15

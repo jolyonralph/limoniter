@@ -31,7 +31,7 @@ enum Kind {
     SpectrumSmooshed,
 }
 
-fn be16(b: &[u8], at: usize) -> u16 {
+pub(crate) fn be16(b: &[u8], at: usize) -> u16 {
     u16::from_be_bytes([b[at], b[at + 1]])
 }
 
@@ -65,7 +65,7 @@ pub fn looks_like(ending: &str, bytes: &[u8]) -> bool {
 
 /// The 16 palette words as colours. Only an STE picture uses the fourth bit; an ST one's 3-bit levels are spread
 /// to the full range.
-fn palette(words: &[u8]) -> (Vec<[u8; 3]>, bool) {
+pub(crate) fn palette(words: &[u8]) -> (Vec<[u8; 3]>, bool) {
     let words: Vec<u16> = (0..16).map(|i| be16(words, i * 2)).collect();
     let ste = words.iter().any(|w| w & 0x888 != 0);
     let level = |n: u16| -> u8 {
@@ -79,7 +79,7 @@ fn palette(words: &[u8]) -> (Vec<[u8; 3]>, bool) {
 }
 
 /// The screen's pixels as palette values, from the ST's interleaved planes.
-fn interleaved(screen: &[u8], width: usize, height: usize, planes: usize) -> Vec<u8> {
+pub(crate) fn interleaved(screen: &[u8], width: usize, height: usize, planes: usize) -> Vec<u8> {
     let mut values = vec![0u8; width * height];
     for y in 0..height {
         for group in 0..width / 16 {
@@ -99,7 +99,7 @@ fn interleaved(screen: &[u8], width: usize, height: usize, planes: usize) -> Vec
 }
 
 /// Degas Elite's packed screen, each row of each plane in turn, into the ST's own interleaved layout.
-fn unpack_degas(data: &[u8], width: usize, height: usize, planes: usize) -> (Vec<u8>, usize, bool) {
+pub(crate) fn unpack_degas(data: &[u8], width: usize, height: usize, planes: usize) -> (Vec<u8>, usize, bool) {
     let row = width / 8;
     let mut planar = Vec::with_capacity(SCREEN);
     let mut at = 0;

@@ -120,22 +120,23 @@ pub fn tinted(theme: &DocumentTheme, tint: Tint) -> DocumentTheme {
 }
 
 thread_local! {
-    /// The names of the document themes, for menus that can't reach the themes themselves (the Explorer's).
-    static THEME_NAMES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The same themes grouped by their folders, for the Explorer's menu.
+    static THEME_GROUPS: std::cell::RefCell<crate::theme_folders::Groups> = std::cell::RefCell::new(Default::default());
 }
 
-/// Tells menus which document themes there are.
-pub fn set_theme_names(names: Vec<String>) {
-    THEME_NAMES.with(|n| {
-        if *n.borrow() != names {
-            *n.borrow_mut() = names;
+/// Tells menus how the document themes are grouped in folders.
+pub fn set_theme_groups(groups: crate::theme_folders::Groups) {
+    THEME_GROUPS.with(|g| {
+        if *g.borrow() != groups {
+            *g.borrow_mut() = groups;
         }
     });
 }
 
-pub fn theme_names() -> Vec<String> {
-    THEME_NAMES.with(|n| n.borrow().clone())
+pub fn theme_groups() -> crate::theme_folders::Groups {
+    THEME_GROUPS.with(|g| g.borrow().clone())
 }
+
 
 /// What a file looks like: its tint, and a theme of its own, each if it has one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

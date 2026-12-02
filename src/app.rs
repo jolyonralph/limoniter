@@ -465,6 +465,8 @@ enum Command {
     Themes,
     /// Themes, New from a picture: a window theme and a document theme from a picture's colours.
     ThemeFromPicture,
+    /// Moves the tab in front to its next backdrop picture.
+    NextBackdrop,
     /// Theme music: pause or resume it, go to the next track, turn it off.
     ThemeMusic(theme_music_host::Act),
     Website,
@@ -712,6 +714,7 @@ impl Command {
                 | Command::ManageDevices
                 | Command::Themes
                 | Command::ThemeFromPicture
+                | Command::NextBackdrop
                 | Command::ThemeMusic(_)
                 | Command::Website
                 | Command::AddOn(_)
@@ -985,6 +988,8 @@ struct Document {
     rewriting: bool,
     /// A document theme chosen for this document alone, by name, for as long as it's open.
     theme_override: Option<String>,
+    /// A number for this tab, by which it keeps its own turn at its theme's backdrop pictures.
+    tab_id: u64,
     /// Unsaved changes carried across a switch between text and hex.
     carried: bool,
     text_state: ViewState,
@@ -1136,6 +1141,7 @@ impl Document {
             table_checked: false,
             rewriting: false,
             theme_override: None,
+            tab_id: crate::backdrop_turns::new_tab_id(),
             carried: false,
             text_state: ViewState::default(),
             hex_state: ViewState::default(),
@@ -1883,10 +1889,18 @@ pub struct Limoniter {
     paint_reduce: Option<Box<paint_reduce_host::ReduceBox>>,
     /// Picture, Resize or Canvas size, while its box is open.
     paint_resize: Option<Box<paint_resize_host::ResizeBox>>,
+    paint_effects: Option<Box<paint_effects_host::EffectsBox>>,
     /// A HAM picture just read, waiting for the choice of how to open it.
     paint_ham_ask: Option<Box<paint_ham_host::HamAsk>>,
     /// Picture, Shared palette, while its box is open.
     paint_shared: Option<Box<paint_shared_palette_host::SharedBox>>,
+    /// Paint's palette library and its Adjust these colours box, the box that asks about see-through places when saving,
+    /// and the dither (one setting for every picture, and the picture whose tab last took it).
+    paint_palettes: Option<Box<paint_palette_host::PalettesBox>>,
+    paint_adjust: Option<Box<paint_palette_host::AdjustBox>>,
+    paint_see: Option<Box<paint_seethrough_host::SeeBox>>,
+    paint_dither: crate::paint::dither::Dither,
+    paint_dither_doc: Option<u64>,
     /// Picture, Increase colours, while its box is open.
     paint_increase: Option<Box<paint_reduce_host::IncreaseBox>>,
     /// The Amiga bitplane converter, while it's open.
@@ -2506,8 +2520,14 @@ impl Limoniter {
             paint_import_skip: false,
             paint_reduce: None,
             paint_resize: None,
+            paint_effects: None,
             paint_ham_ask: None,
             paint_shared: None,
+            paint_palettes: None,
+            paint_adjust: None,
+            paint_see: None,
+            paint_dither: crate::paint::dither::Dither::from_settings(&settings, |s, name| list_setting(s, name).into_iter().next()),
+            paint_dither_doc: None,
             paint_increase: None,
             bitplanes: None,
             st_pictures: None,
@@ -4994,6 +5014,7 @@ impl Limoniter {
                 | Command::ManageDevices
                 | Command::Themes
                 | Command::ThemeFromPicture
+                | Command::NextBackdrop
                 | Command::ThemeMusic(_)
                 | Command::Website
                 | Command::SendTo(_)
@@ -5335,6 +5356,12 @@ impl Limoniter {
             Command::Notebook(_) | Command::Database(_) => {}
             Command::Themes => self.open_theme_box(theme_host::ThemePage::Documents),
             Command::ThemeFromPicture => self.open_picture_theme(),
+            Command::NextBackdrop => {
+                let theme = self.document_theme_of(self.active);
+                if let Some(backdrop) = &theme.backdrop {
+                    crate::backdrop_turns::next_in_front(backdrop);
+                }
+            }
             Command::ThemeMusic(act) => self.theme_music_run(act),
             Command::Website => {
                 if let Err(problem) = crate::platform::open_web_page("https://limoniter.com") {
@@ -6157,7 +6184,7 @@ impl Limoniter {
             self.current_macro.as_ref().and_then(|current| current.path.as_ref()).map_or_else(String::new, |path| format!("current_macro={}\n", path.display())),
             file_tools::snippets_to_settings(&self.snippets),
             self.assistant.to_settings(),
-            self.run_history.iter().map(|line| format!("run_command={line}\n")).collect::<String>() + self.recent_languages.iter().map(|name| format!("recent_language={name}\n")).collect::<String>().as_str() + self.recent_new_kinds.iter().map(|name| format!("recent_new_kind={name}\n")).collect::<String>().as_str() + self.paint_prefs.to_settings().as_str() + self.paint_recent.iter().map(|id| format!("paint_recent={id}\n")).collect::<String>().as_str() + format!("terminal_shell={}\n", self.terminal_shell).as_str() + format!("language_view={}\npalette_width={}\nwindow_scale={}\n", self.language_view.setting(), self.palette_width.round(), self.window_scale).as_str() + self.status_layout.to_settings().as_str() + self.flashing.to_settings().as_str() + self.serial_prefs.to_settings().as_str() + self.eprom_prefs.to_settings().as_str() + self.gw_prefs.to_settings().as_str() + crate::ext_formatters::to_settings(&self.formatter_choices).as_str() + WINDOW_FONT.lock().ok().and_then(|f| f.clone()).map(|f| format!("window_font={}\n", f.display())).unwrap_or_default().as_str() + new_kinds::kinds_to_settings(&self.new_kinds).as_str() + self.lsp.to_settings().as_str() + self.compare_rules.to_settings().as_str() + crate::layouts::to_settings(&self.layouts).as_str() + crate::dap::kept_to_settings(&self.debug_configs).as_str() + self.database.to_settings().as_str() + self.python.to_settings().as_str() + self.http_ui.to_settings().as_str() + self.side_tabs.to_settings().as_str() + self.toolbar.to_settings().as_str() + crate::own_tags::to_settings(&crate::own_tags::user()).as_str()
+            self.run_history.iter().map(|line| format!("run_command={line}\n")).collect::<String>() + self.recent_languages.iter().map(|name| format!("recent_language={name}\n")).collect::<String>().as_str() + self.recent_new_kinds.iter().map(|name| format!("recent_new_kind={name}\n")).collect::<String>().as_str() + self.paint_prefs.to_settings().as_str() + self.paint_dither.to_settings().as_str() + self.paint_recent.iter().map(|id| format!("paint_recent={id}\n")).collect::<String>().as_str() + format!("terminal_shell={}\n", self.terminal_shell).as_str() + format!("language_view={}\npalette_width={}\nwindow_scale={}\n", self.language_view.setting(), self.palette_width.round(), self.window_scale).as_str() + self.status_layout.to_settings().as_str() + self.flashing.to_settings().as_str() + self.serial_prefs.to_settings().as_str() + self.eprom_prefs.to_settings().as_str() + self.gw_prefs.to_settings().as_str() + crate::ext_formatters::to_settings(&self.formatter_choices).as_str() + WINDOW_FONT.lock().ok().and_then(|f| f.clone()).map(|f| format!("window_font={}\n", f.display())).unwrap_or_default().as_str() + new_kinds::kinds_to_settings(&self.new_kinds).as_str() + self.lsp.to_settings().as_str() + self.compare_rules.to_settings().as_str() + crate::layouts::to_settings(&self.layouts).as_str() + crate::dap::kept_to_settings(&self.debug_configs).as_str() + self.database.to_settings().as_str() + self.python.to_settings().as_str() + self.http_ui.to_settings().as_str() + self.side_tabs.to_settings().as_str() + self.toolbar.to_settings().as_str() + crate::own_tags::to_settings(&crate::own_tags::user()).as_str()
         )
     }
 
@@ -6169,6 +6196,7 @@ impl Limoniter {
         }
         self.themes.save_audioscapes();
         self.themes.save_backdrops();
+        self.themes.save_folders();
         let settings = self.current_settings();
         if settings == self.saved_settings {
             return;
@@ -9238,11 +9266,17 @@ impl Limoniter {
                             if extra.contains("brush") {
                                 self.paint_demo_brush();
                             }
+                            if extra.contains("mask") {
+                                self.paint_mask_demo();
+                            }
                         }
                     }
                 }
                 // The window part way through its fade to the theme of the document in front once it's given this
                 // document theme, as "Dracula;0.5": the share of the fade done.
+                "paint-palette" => self.paint_palette_demo(value),
+                // The Effects box ("effects") or Remove stray pixels ("stray") over the picture in front.
+                "paint-effects" => self.open_paint_effects(if value == "stray" { paint_effects_host::Mode::Stray } else { paint_effects_host::Mode::Effects }),
                 "window-fade" => {
                     let (name, share) = value.split_once(';').unwrap_or((value, "0.5"));
                     let before = self.window_theme_wanted();
@@ -9975,7 +10009,7 @@ impl Limoniter {
             }
             let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
             // Files dropped on an image that can be changed are put on it; anywhere else they open.
-            if !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_image(&dropped) {
+            if !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) {
                 for path in dropped {
                     // A folder dropped on the window is opened as a project, as File, Open folder opens one.
                     if path.is_dir() {
@@ -10328,8 +10362,12 @@ impl Limoniter {
         self.paint_import_window(&ctx);
         self.paint_reduce_window(&ctx);
         self.paint_resize_window(&ctx);
+        self.paint_effects_window(&ctx);
         self.paint_ham_ask_window(&ctx);
         self.paint_shared_window(&ctx);
+        self.paint_palettes_window(&ctx);
+        self.paint_adjust_window(&ctx);
+        self.paint_see_window(&ctx);
         self.paint_increase_window(&ctx);
         self.bitplane_window(&ctx);
         self.st_converter_window(&ctx);
@@ -11275,6 +11313,8 @@ mod colour_picker_host;
 mod paint_host;
 #[path = "paint_files_host.rs"]
 mod paint_files_host;
+#[path = "paint_more_files_host.rs"]
+mod paint_more_files_host;
 #[path = "paint_import.rs"]
 mod paint_import;
 #[path = "paint_import_host.rs"]
@@ -11285,6 +11325,14 @@ mod paint_reduce;
 mod paint_reduce_host;
 #[path = "paint_resize_host.rs"]
 mod paint_resize_host;
+#[path = "paint_effects_host.rs"]
+mod paint_effects_host;
+#[path = "paint_dither_host.rs"]
+mod paint_dither_host;
+#[path = "paint_palette_host.rs"]
+mod paint_palette_host;
+#[path = "paint_seethrough_host.rs"]
+mod paint_seethrough_host;
 #[path = "paint_shared_palette.rs"]
 mod paint_shared_palette;
 #[path = "paint_shared_palette_host.rs"]
@@ -11295,6 +11343,8 @@ mod paint_iconset_host;
 mod paint_new_host;
 #[path = "paint_screen.rs"]
 mod paint_screen;
+#[path = "paint_masksel_host.rs"]
+mod paint_masksel_host;
 #[path = "paint_ham_host.rs"]
 mod paint_ham_host;
 #[path = "paint_tools_host.rs"]
@@ -11468,6 +11518,9 @@ mod notebook_host_tests;
 #[path = "theme_host.rs"]
 mod theme_host;
 
+#[path = "theme_folders_host.rs"]
+mod theme_folders_host;
+
 #[path = "picture_theme_host.rs"]
 mod picture_theme_host;
 
@@ -11577,7 +11630,19 @@ mod paint_tools_tests;
 #[cfg(test)]
 #[path = "paint_resize_tests.rs"]
 mod paint_resize_tests;
+#[cfg(test)]
+#[path = "paint_effects_tests.rs"]
+mod paint_effects_tests;
+#[cfg(test)]
+#[path = "paint_masksel_tests.rs"]
+mod paint_masksel_tests;
+#[cfg(test)]
+#[path = "paint_palettedither_tests.rs"]
+mod paint_palettedither_tests;
 
+#[cfg(test)]
+#[path = "paint_more_files_tests.rs"]
+mod paint_more_files_tests;
 #[cfg(test)]
 #[path = "paint_brush_tests.rs"]
 mod paint_brush_tests;

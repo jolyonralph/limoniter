@@ -76,6 +76,10 @@ pub struct CellRule {
     pub shared_bright: bool,
     /// Every cell may also have the picture's background colour (the C64's multicolour).
     pub background: bool,
+    /// Whether each cell's lower colour number is taken for its PAPER (the clear bits) and the higher for its INK
+    /// (the set bits), so that the same two colours are the same way round in every cell. Otherwise the colour
+    /// that fills most of the cell is the PAPER.
+    pub normal_order: bool,
 }
 
 /// How many cells there are.
@@ -526,9 +530,9 @@ fn c64() -> Vec<Format> {
         f.size_fixed = size_fixed;
         f
     };
-    let hires = CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false };
-    let multi = CellRule { width: 4, height: 8, max: 3, shared_bright: false, background: true };
-    let sprite = CellRule { width: 12, height: 21, max: 3, shared_bright: false, background: true };
+    let hires = CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false, normal_order: false };
+    let multi = CellRule { width: 4, height: 8, max: 3, shared_bright: false, background: true, normal_order: false };
+    let sprite = CellRule { width: 12, height: 21, max: 3, shared_bright: false, background: true, normal_order: false };
     vec![
         make("c64-hires", "Hires 320x200, 2 colours per 8x8", 320, 200, PIXEL_ASPECT, hires, true),
         make("c64-multicolour", "Multicolour 160x200, 3 colours and a background per 4x8", 160, 200, PIXEL_ASPECT * 2.0, multi, true),
@@ -537,7 +541,7 @@ fn c64() -> Vec<Format> {
 }
 
 fn spectrum() -> Vec<Format> {
-    let cells = |height| CellRule { width: 8, height, max: 2, shared_bright: true, background: false };
+    let cells = |height| CellRule { width: 8, height, max: 2, shared_bright: true, background: false, normal_order: false };
     let make = |id, name, rule: CellRule| {
         let mut f = base(id, "ZX Spectrum", name, 256, 192, 16, 8);
         f.palette = crate::retro_convert::SPECTRUM.to_vec();
@@ -583,10 +587,14 @@ fn atari_st() -> Vec<Format> {
     ste.aspect = four_three(320, 200);
     let mut medium = base("st-medium", "Atari ST", "ST medium 640x200, 4 of 512 colours", 640, 200, 4, 3);
     medium.aspect = four_three(640, 200);
+    let mut high = base("st-high", "Atari ST", "ST high 640x400, black and white", 640, 400, 2, 3);
+    high.aspect = four_three(640, 400);
+    high.palette = vec![[255, 255, 255], [0, 0, 0]];
+    high.planes = 1;
     let mut falcon = base("falcon-256", "Atari ST", "Falcon 320x240, 256 colours", 320, 240, 256, 6);
     // The ST's modes are set by the video chip, not chosen by depth: low is 4 planes and medium 2, so no Depth choice.
     (low.planes, ste.planes, medium.planes, falcon.planes) = (4, 4, 2, 8);
-    vec![low, ste, medium, falcon]
+    vec![low, ste, medium, high, falcon]
 }
 
 fn cpc() -> Vec<Format> {
@@ -604,7 +612,7 @@ fn msx_bbc_atari8() -> Vec<Format> {
     let mut msx = base("msx-screen2", "MSX, BBC Micro, Atari 8-bit", "MSX screen 2 256x192, 2 colours per 8x1", 256, 192, 16, 8);
     msx.palette = crate::retro_convert::TMS9918.to_vec();
     msx.fixed = true;
-    msx.cells = Some(CellRule { width: 8, height: 1, max: 2, shared_bright: false, background: false });
+    msx.cells = Some(CellRule { width: 8, height: 1, max: 2, shared_bright: false, background: false, normal_order: false });
     let bbc = |id, name, w, colours| {
         let mut f = base(id, "MSX, BBC Micro, Atari 8-bit", name, w, 256, colours, 8);
         f.pool = crate::retro_convert::BBC.to_vec();
@@ -949,7 +957,7 @@ mod tests {
         assert!(all.len() >= 40);
         let mut ids: Vec<&str> = all.iter().map(|f| f.id).collect();
         for f in &all {
-            assert!(f.colours() >= 2 && (f.colours() >= 3 || f.group == "PC: mono"), "{}", f.id);
+            assert!(f.colours() >= 2 && (f.colours() >= 3 || f.group == "PC: mono" || f.id == "st-high"), "{}", f.id);
             assert!(f.width > 0 && f.height > 0 && f.aspect > 0.0);
             assert_eq!(f.new_palette().len(), f.colours(), "{}", f.id);
             assert!(!f.group.is_empty() && !f.name.is_empty());

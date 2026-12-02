@@ -74,6 +74,9 @@ impl Editor {
     // ---------- Colours as inks ----------
 
     pub fn fg_ink(&self) -> Ink {
+        if let Some(ink) = self.mask_button_ink(Button::Left) {
+            return ink;
+        }
         if self.page.plane.is_some() {
             return self.ink(Button::Left);
         }
@@ -81,6 +84,9 @@ impl Editor {
     }
 
     pub fn bg_ink(&self) -> Ink {
+        if let Some(ink) = self.mask_button_ink(Button::Right) {
+            return ink;
+        }
         if self.page.plane.is_some() {
             return self.ink(Button::Right);
         }
@@ -172,6 +178,9 @@ impl Editor {
 
     /// The pointer moved with a brush tool's gesture under way. Gives whether it was all done here.
     pub(super) fn brush_drag(&mut self, p: Pt, m: Mods) -> bool {
+        if self.lasso_drag(p) {
+            return true;
+        }
         if self.float_drag(p) {
             return true;
         }
@@ -202,6 +211,9 @@ impl Editor {
 
     /// A button let go with a brush tool's gesture under way. Gives whether it was all done here.
     pub(super) fn brush_release(&mut self, p: Pt, m: Mods) -> bool {
+        if self.lasso_release() {
+            return true;
+        }
         if self.float_release() {
             return true;
         }
@@ -222,8 +234,8 @@ impl Editor {
             (Gesture::Freehand { path, .. }, Tool::Select(SelectShape::Lasso)) => {
                 self.gesture = Gesture::Idle;
                 if path.len() >= 3 {
-                    let s = Selection::polygon(self.page.width, self.page.height, &path);
-                    self.set_selection(s, join);
+                    // Its points can be dragged afterwards.
+                    self.lasso_closed(&path, join);
                 }
                 true
             }
@@ -463,6 +475,9 @@ impl Editor {
 
     /// The magic wand: the pixels of the clicked colour on the layer (or with Ctrl, as seen), joined to it or not.
     pub fn wand(&mut self, p: Pt, m: Mods) {
+        if self.wand_tolerant(p, m) {
+            return;
+        }
         let grid = Grid::of(&self.page, m.ctrl);
         let key = |x: i32, y: i32| {
             grid.at((x, y)).map(|ink| match ink {
@@ -595,7 +610,7 @@ impl Editor {
             let paint = grouped(cells);
             // The pixels go on whatever the selection was; the old selection is the one that was lifted.
             let keep = self.selection.take();
-            self.paint_into_stroke(&paint);
+            self.paint_plain(&paint);
             self.finish_stroke();
             let (w, h) = (self.page.width, self.page.height);
             let r = b.rect_at(at);

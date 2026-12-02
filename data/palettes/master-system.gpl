@@ -1,0 +1,70 @@
+GIMP Palette
+Name: Sega Master System
+Columns: 16
+#Group: Machines
+#Note: Two bits each of red, green and blue
+#
+  0   0   0	Index 0
+ 85   0   0	Index 1
+170   0   0	Index 2
+255   0   0	Index 3
+  0  85   0	Index 4
+ 85  85   0	Index 5
+170  85   0	Index 6
+255  85   0	Index 7
+  0 170   0	Index 8
+ 85 170   0	Index 9
+170 170   0	Index 10
+255 170   0	Index 11
+  0 255   0	Index 12
+ 85 255   0	Index 13
+170 255   0	Index 14
+255 255   0	Index 15
+  0   0  85	Index 16
+ 85   0  85	Index 17
+170   0  85	Index 18
+255   0  85	Index 19
+  0  85  85	Index 20
+ 85  85  85	Index 21
+170  85  85	Index 22
+255  85  85	Index 23
+  0 170  85	Index 24
+ 85 170  85	Index 25
+170 170  85	Index 26
+255 170  85	Index 27
+  0 255  85	Index 28
+ 85 255  85	Index 29
+170 255  85	Index 30
+255 255  85	Index 31
+  0   0 170	Index 32
+ 85   0 170	Index 33
+170   0 170	Index 34
+255   0 170	Index 35
+  0  85 170	Index 36
+ 85  85 170	Index 37
+170  85 170	Index 38
+255  85 170	Index 39
+  0 170 170	Index 40
+ 85 170 170	Index 41
+170 170 170	Index 42
+255 170 170	Index 43
+  0 255 170	Index 44
+ 85 255 170	Index 45
+170 255 170	Index 46
+255 255 170	Index 47
+  0   0 255	Index 48
+ 85   0 255	Index 49
+170   0 255	Index 50
+255   0 255	Index 51
+  0  85 255	Index 52
+ 85  85 255	Index 53
+170  85 255	Index 54
+255  85 255	Index 55
+  0 170 255	Index 56
+ 85 170 255	Index 57
+170 170 255	Index 58
+255 170 255	Index 59
+  0 255 255	Index 60
+ 85 255 255	Index 61
+170 255 255	Index 62
+255 255 255	Index 63

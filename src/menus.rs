@@ -9,6 +9,8 @@ use crate::preview;
 use crate::line_tools::Tidy;
 use super::start_page::Guide;
 use super::paint_host::{PaintAct, PlaneAct};
+use super::paint_masksel_host::{MaskAct, SelectAct};
+use crate::paint::page::MaskStart;
 use crate::paint::brush::PaintMode;
 use crate::paint::editor::BrushOp;
 use super::php_host::PhpAction;
@@ -315,6 +317,7 @@ pub(super) const THEME: &[Entry] = &[
             Line,
             Item("Themes and rules\u{2026}", Command::Themes),
             Item("New theme from a picture\u{2026}", Command::ThemeFromPicture),
+            Item("Next backdrop picture", Command::NextBackdrop),
             Line,
             Sub("Theme Audioscape", AUDIOSCAPE),
         ];
@@ -828,6 +831,7 @@ pub(super) const PAINT_FILE: &[Entry] = &[
     Line,
     Keyed("Save", Command::Save, "Ctrl+S"),
     Keyed("Save as\u{2026}", Command::SaveAs, "Ctrl+Shift+S"),
+    Item("Save into a disk image\u{2026}", Command::Paint(PaintAct::SaveIntoDisk)),
     Sub("Export", PAINT_EXPORT),
     Line,
     Keyed("Close", Command::CloseTab, "Ctrl+W"),
@@ -836,7 +840,7 @@ pub(super) const PAINT_FILE: &[Entry] = &[
     Keyed("Quit", Command::Quit, "Ctrl+Q"),
 ];
 
-pub(super) const PAINT_EXPORT: &[Entry] = &[Item("Icon set\u{2026}", Command::Paint(PaintAct::ExportIcons)), Item("Raw image data\u{2026}", Command::Paint(PaintAct::ExportRaw)), Item("Machine file\u{2026}", Command::Paint(PaintAct::ExportMachine))];
+pub(super) const PAINT_EXPORT: &[Entry] = &[Item("Icon set\u{2026}", Command::Paint(PaintAct::ExportIcons)), Item("Raw image data\u{2026}", Command::Paint(PaintAct::ExportRaw)), Item("Machine file\u{2026}", Command::Paint(PaintAct::ExportMachine)), Item("Amiga sprites\u{2026}", Command::Paint(PaintAct::ExportSprites)), Item("SHAM picture\u{2026}", Command::Paint(PaintAct::ExportSham)), Item("SVG picture\u{2026}", Command::Paint(PaintAct::ExportSvg)), Item("PDF\u{2026}", Command::Paint(PaintAct::ExportPdf))];
 
 pub(super) const PAINT_EDIT: &[Entry] = &[
     Keyed("Undo", Command::Undo, "Ctrl+Z"),
@@ -850,6 +854,11 @@ pub(super) const PAINT_EDIT: &[Entry] = &[
     Keyed("Select all", Command::Paint(PaintAct::SelectAll), "Ctrl+A"),
     Keyed("Deselect", Command::Paint(PaintAct::Deselect), "Ctrl+D"),
     Keyed("Invert the selection", Command::Paint(PaintAct::InvertSelection), "Ctrl+Shift+I"),
+    Item("Select colours not in the palette", Command::Paint(PaintAct::Select(SelectAct::NotInPalette))),
+    Item("Select see-through pixels", Command::Paint(PaintAct::Select(SelectAct::SeeThrough))),
+    Item("Select the layer's pixels", Command::Paint(PaintAct::Select(SelectAct::LayerPixels))),
+    Item("Copy to a new layer", Command::Paint(PaintAct::Select(SelectAct::ToLayer(false)))),
+    Item("Cut to a new layer", Command::Paint(PaintAct::Select(SelectAct::ToLayer(true)))),
     Keyed("Free transform", Command::Paint(PaintAct::FreeTransform), "Ctrl+T"),
 ];
 
@@ -928,6 +937,8 @@ pub(super) const PAINT_PICTURE: &[Entry] = &[
     Item("Crop to the picture", Command::Paint(PaintAct::CropPicture)),
     Item("Resize\u{2026}", Command::Paint(PaintAct::Resize)),
     Item("Canvas size\u{2026}", Command::Paint(PaintAct::CanvasSize)),
+    Keyed("Effects\u{2026}", Command::Paint(PaintAct::Effects), "Ctrl+E"),
+    Item("Remove stray pixels\u{2026}", Command::Paint(PaintAct::StrayPixels)),
     Item("Reduce colours\u{2026}", Command::Paint(PaintAct::Reduce)),
     Item("Increase colours\u{2026}", Command::Paint(PaintAct::Increase)),
     Item("Shared palette\u{2026}", Command::Paint(PaintAct::SharedPalette)),
@@ -941,6 +952,17 @@ pub(super) const PAINT_PICTURE: &[Entry] = &[
     Item("Symmetry settings\u{2026}", Command::Paint(PaintAct::SymmetrySettings)),
 ];
 
+/// Paint's Palette menu: the library, several colours at once, and the dither.
+pub(super) const PAINT_PALETTE: &[Entry] = &[
+    Item("Palettes\u{2026}", Command::Paint(PaintAct::Palettes)),
+    Item("Adjust these colours\u{2026}", Command::Paint(PaintAct::AdjustColours)),
+    Line,
+    Keyed("Dither", Command::Paint(PaintAct::DitherOn), "i"),
+    Keyed("Invert the dither", Command::Paint(PaintAct::DitherInvert), "I"),
+    Item("Dither pattern\u{2026}", Command::Paint(PaintAct::DitherBox)),
+    Keyed("Fill Type\u{2026}", Command::Paint(PaintAct::FillType), "F"),
+];
+
 pub(super) const PAINT_LAYER: &[Entry] = &[
     Keyed("Layers panel", Command::Paint(PaintAct::ToggleLayers), "Ctrl+L"),
     Line,
@@ -950,6 +972,7 @@ pub(super) const PAINT_LAYER: &[Entry] = &[
     Item("Merge down", Command::Paint(PaintAct::MergeDown)),
     Item("Merge visible", Command::Paint(PaintAct::MergeVisible)),
     Item("Flatten image", Command::Paint(PaintAct::Flatten)),
+    Sub("Mask", PAINT_MASK),
     Line,
     Item("Hide other layers", Command::Paint(PaintAct::HideOthers)),
     Item("Show all layers", Command::Paint(PaintAct::ShowAll)),
@@ -962,6 +985,23 @@ pub(super) const PAINT_LAYER: &[Entry] = &[
     Item("Invert this bitplane", Command::Paint(PaintAct::Plane(PlaneAct::Invert))),
     Item("Copy this bitplane to\u{2026}", Command::Paint(PaintAct::Plane(PlaneAct::CopyTo))),
     Item("Swap bitplanes\u{2026}", Command::Paint(PaintAct::Plane(PlaneAct::Swap))),
+];
+
+/// Layer, Mask: the current layer's mask (also the Layers panel's Mask menu).
+pub(super) const PAINT_MASK: &[Entry] = &[
+    Item("Add mask: show all", Command::Paint(PaintAct::Mask(MaskAct::Add(MaskStart::ShowAll)))),
+    Item("Add mask: hide all", Command::Paint(PaintAct::Mask(MaskAct::Add(MaskStart::HideAll)))),
+    Item("Add mask from selection", Command::Paint(PaintAct::Mask(MaskAct::AddFromSelection))),
+    Line,
+    Item("Edit the mask", Command::Paint(PaintAct::Mask(MaskAct::Edit(true)))),
+    Item("Edit the layer", Command::Paint(PaintAct::Mask(MaskAct::Edit(false)))),
+    Item("Show the mask", Command::Paint(PaintAct::Mask(MaskAct::Show))),
+    Item("Paint the mask in the colours' brightness", Command::Paint(PaintAct::Mask(MaskAct::Brightness))),
+    Line,
+    Item("Turn the mask off", Command::Paint(PaintAct::Mask(MaskAct::On(false)))),
+    Item("Turn the mask on", Command::Paint(PaintAct::Mask(MaskAct::On(true)))),
+    Item("Apply mask", Command::Paint(PaintAct::Mask(MaskAct::Apply))),
+    Item("Delete mask", Command::Paint(PaintAct::Mask(MaskAct::Delete))),
 ];
 
 pub(super) const PAINT_VIEW: &[Entry] = &[
@@ -1799,6 +1839,7 @@ impl Limoniter {
             | Command::AmigaSetup
             | Command::Themes
             | Command::ThemeFromPicture
+            | Command::NextBackdrop
             | Command::ThemeMusic(_)
             | Command::Website
             | Command::AddOn(_)
@@ -2170,25 +2211,25 @@ impl Limoniter {
                 }
             }
             Live::WindowThemes => {
-                let names: Vec<String> = self.themes.windows.iter().map(|t| t.name.clone()).collect();
-                for name in names {
-                    if ui.radio(self.themes.window == name, name.as_str()).clicked() {
-                        picks.push(Pick::WindowTheme(name));
+                let groups = self.themes.groups(crate::theme_folders::Kind::Window);
+                crate::theme_folders::grouped_menu(ui, &groups, |ui, name| {
+                    if ui.radio(self.themes.window == name, name).clicked() {
+                        picks.push(Pick::WindowTheme(name.to_string()));
                         ui.close();
                     }
-                }
+                });
             }
             Live::DocumentThemes => {
-                let names: Vec<String> = self.themes.documents.iter().map(|t| t.name.clone()).collect();
+                let groups = self.themes.groups(crate::theme_folders::Kind::Document);
                 if !self.themes.rules.is_empty() {
                     empty(ui, crate::i18n::tr("For documents no rule picks a theme for. Themes and rules sets the rules."));
                 }
-                for name in names {
-                    if ui.radio(self.themes.document == name, name.as_str()).clicked() {
-                        picks.push(Pick::DocumentTheme(name));
+                crate::theme_folders::grouped_menu(ui, &groups, |ui, name| {
+                    if ui.radio(self.themes.document == name, name).clicked() {
+                        picks.push(Pick::DocumentTheme(name.to_string()));
                         ui.close();
                     }
-                }
+                });
             }
             Live::ThisDocumentTheme => {
                 let usable = !self.no_file();
@@ -2197,13 +2238,13 @@ impl Limoniter {
                     picks.push(Pick::ThisDocumentTheme(None));
                     ui.close();
                 }
-                let names: Vec<String> = self.themes.documents.iter().map(|t| t.name.clone()).collect();
-                for name in names {
-                    if ui.add_enabled(usable, egui::RadioButton::new(own.as_deref() == Some(name.as_str()), name.as_str())).clicked() {
-                        picks.push(Pick::ThisDocumentTheme(Some(name)));
+                let groups = self.themes.groups(crate::theme_folders::Kind::Document);
+                crate::theme_folders::grouped_menu(ui, &groups, |ui, name| {
+                    if ui.add_enabled(usable, egui::RadioButton::new(own.as_deref() == Some(name), name)).clicked() {
+                        picks.push(Pick::ThisDocumentTheme(Some(name.to_string())));
                         ui.close();
                     }
-                }
+                });
             }
             Live::Devices => {
                 if self.sends.devices.is_empty() {

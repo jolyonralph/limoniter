@@ -1,0 +1,13 @@
+GIMP Palette
+Name: Amiga Workbench 2.0
+Columns: 8
+#Group: Machines
+#
+170 170 170	Index 0
+  0   0   0	Index 1
+255 255 255	Index 2
+102 136 187	Index 3
+153 153 153	Index 4
+187 187 187	Index 5
+187 170 153	Index 6
+255 170 153	Index 7

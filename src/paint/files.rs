@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 // ---------- PNG ----------
 
-fn encode(width: usize, height: usize, color: png::ColorType, depth: png::BitDepth, data: &[u8], palette: Option<Vec<u8>>, trns: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+pub(super) fn encode(width: usize, height: usize, color: png::ColorType, depth: png::BitDepth, data: &[u8], palette: Option<Vec<u8>>, trns: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut out, width as u32, height as u32);
@@ -33,12 +33,22 @@ fn encode(width: usize, height: usize, color: png::ColorType, depth: png::BitDep
     Ok(out)
 }
 
+/// A one-bit greyscale PNG (the rows already packed, a byte at least to each).
+pub(super) fn encode_grey_bit(width: usize, height: usize, data: &[u8]) -> Result<Vec<u8>, String> {
+    encode(width, height, png::ColorType::Grayscale, png::BitDepth::One, data, None, None)
+}
+
+/// A paletted PNG with a tRNS chunk saying which palette entries are clear.
+pub(super) fn encode_indexed(width: usize, height: usize, depth: png::BitDepth, data: &[u8], palette: Vec<u8>, trns: Vec<u8>) -> Result<Vec<u8>, String> {
+    encode(width, height, png::ColorType::Indexed, depth, data, Some(palette), Some(trns))
+}
+
 pub fn rgba_png(width: usize, height: usize, rgba: &[u8]) -> Result<Vec<u8>, String> {
     encode(width, height, png::ColorType::Rgba, png::BitDepth::Eight, rgba, None, None)
 }
 
 /// Bits for each pixel of a paletted PNG that holds this many colours.
-fn bits_for(colours: usize) -> usize {
+pub(super) fn bits_for(colours: usize) -> usize {
     match colours {
         0..=2 => 1,
         3..=4 => 2,
@@ -48,7 +58,7 @@ fn bits_for(colours: usize) -> usize {
 }
 
 /// Palette indexes packed into rows as a paletted PNG keeps them.
-fn pack(width: usize, height: usize, bits: usize, index: &[u8]) -> Vec<u8> {
+pub(super) fn pack(width: usize, height: usize, bits: usize, index: &[u8]) -> Vec<u8> {
     let stride = (width * bits).div_ceil(8);
     let mut out = vec![0u8; stride * height];
     for y in 0..height {
@@ -166,21 +176,21 @@ fn decode(bytes: &[u8]) -> Result<Decoded, String> {
 // ---------- Building a page from pixels ----------
 
 /// A layer as a file gives it: colours with alpha, where it sits, and (for Paint's own files) its exact indexes.
-struct Raw {
-    name: String,
-    visible: bool,
-    opacity: u8,
-    blend: Blend,
-    offset: (i32, i32),
-    width: usize,
-    height: usize,
-    rgba: Vec<u8>,
-    index: Option<Vec<u8>>,
+pub(super) struct Raw {
+    pub(super) name: String,
+    pub(super) visible: bool,
+    pub(super) opacity: u8,
+    pub(super) blend: Blend,
+    pub(super) offset: (i32, i32),
+    pub(super) width: usize,
+    pub(super) height: usize,
+    pub(super) rgba: Vec<u8>,
+    pub(super) index: Option<Vec<u8>>,
 }
 
 /// What Paint's own `paint.json` says of the picture.
 #[derive(Default)]
-struct Meta {
+pub(super) struct Meta {
     id: String,
     palette: Vec<Rgb>,
     locked: Vec<bool>,
@@ -195,7 +205,7 @@ struct Meta {
 
 /// A page of these layers (the lowest first). The palette is the file's if it has one, else the colours found, when
 /// there are 256 or fewer of them; more than that and the picture keeps its colours as they are.
-fn build(width: usize, height: usize, raws: Vec<Raw>, palette: Option<Vec<Rgb>>, meta: Option<&Meta>) -> Result<Page, String> {
+pub(super) fn build(width: usize, height: usize, raws: Vec<Raw>, palette: Option<Vec<Rgb>>, meta: Option<&Meta>) -> Result<Page, String> {
     if width == 0 || height == 0 || width > 16384 || height > 16384 {
         return Err(tr("This picture's size isn't one Paint can use.").to_string());
     }
@@ -342,6 +352,16 @@ pub enum FileKind {
     Pcx,
     /// BASIC's BSAVE dump of a PC screen.
     Bsave,
+    /// An Amiga Workbench icon (`.info`): its pictures are layers.
+    Icon,
+    /// Atari ST Degas and Degas Elite, unpacked and packed, and NEOchrome (opened only).
+    Degas,
+    DegasPacked,
+    Neo,
+    /// Photoshop, with its layers.
+    Psd,
+    /// Aseprite (opened only: the first frame).
+    Aseprite,
 }
 
 impl FileKind {
@@ -357,6 +377,12 @@ impl FileKind {
             "ico" => FileKind::Ico,
             "pcx" => FileKind::Pcx,
             "bsv" => FileKind::Bsave,
+            "info" => FileKind::Icon,
+            "pi1" | "pi2" | "pi3" => FileKind::Degas,
+            "pc1" | "pc2" | "pc3" => FileKind::DegasPacked,
+            "neo" => FileKind::Neo,
+            "psd" => FileKind::Psd,
+            "ase" | "aseprite" => FileKind::Aseprite,
             _ => return None,
         })
     }
@@ -373,12 +399,18 @@ impl FileKind {
             FileKind::Ico => "ico",
             FileKind::Pcx => "pcx",
             FileKind::Bsave => "bsv",
+            FileKind::Icon => "info",
+            FileKind::Degas => "pi1",
+            FileKind::DegasPacked => "pc1",
+            FileKind::Neo => "neo",
+            FileKind::Psd => "psd",
+            FileKind::Aseprite => "ase",
         }
     }
 
     /// Whether the file holds one flat picture, so that layers are joined when saving.
     pub fn is_flat(self) -> bool {
-        self != FileKind::OpenRaster
+        !matches!(self, FileKind::OpenRaster | FileKind::Psd | FileKind::Icon)
     }
 }
 
@@ -440,7 +472,7 @@ pub fn iff_bytes(page: &Page, template: Option<&ilbm::Ilbm>) -> Result<Vec<u8>, 
 }
 
 /// A picture of colours, with a palette and indexes of its own when the file had them (a paletted BMP).
-fn from_rgba(width: usize, height: usize, rgba: Vec<u8>, palette: Option<Vec<Rgb>>, index: Option<Vec<u8>>) -> Result<Page, String> {
+pub(super) fn from_rgba(width: usize, height: usize, rgba: Vec<u8>, palette: Option<Vec<Rgb>>, index: Option<Vec<u8>>) -> Result<Page, String> {
     let raw = Raw { name: tr("Background").into(), visible: true, opacity: 100, blend: Blend::Normal, offset: (0, 0), width, height, rgba, index };
     build(width, height, vec![raw], palette, None)
 }
@@ -492,7 +524,7 @@ fn le32(out: &mut Vec<u8>, v: u32) {
 }
 
 /// A ZIP of files kept as they are (PNG is packed already), in this order.
-fn zip_of(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+pub(super) fn zip_of(files: &[(String, Vec<u8>)]) -> Vec<u8> {
     let (mut out, mut directory) = (Vec::new(), Vec::new());
     for (name, body) in files {
         let offset = out.len() as u32;
@@ -601,7 +633,7 @@ pub fn ora_bytes(page: &Page) -> Result<Vec<u8>, String> {
     for (n, layer) in page.layers.iter().enumerate().rev() {
         let p = &layer.props;
         stack.push_str(&format!(
-            "    <layer name=\"{}\" src=\"data/layer{n}.png\" x=\"{}\" y=\"{}\" opacity=\"{:.2}\" visibility=\"{}\" composite-op=\"{}\"{}/>\n",
+            "    <layer name=\"{}\" src=\"data/layer{n}.png\" x=\"{}\" y=\"{}\" opacity=\"{:.2}\" visibility=\"{}\" composite-op=\"{}\"{}{}/>\n",
             escape(&p.name),
             p.offset.0,
             p.offset.1,
@@ -609,10 +641,12 @@ pub fn ora_bytes(page: &Page) -> Result<Vec<u8>, String> {
             if p.visible { "visible" } else { "hidden" },
             op_name(p.blend),
             if n == page.current { " selected=\"true\"" } else { "" },
+            super::ora_masks::layer_attributes(layer, n),
         ));
     }
-    let xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<image version=\"0.0.3\" w=\"{}\" h=\"{}\">\n  <stack>\n{stack}  </stack>\n</image>\n", page.width, page.height);
+    let xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<image version=\"0.0.3\" w=\"{}\" h=\"{}\"{}>\n  <stack>\n{stack}  </stack>\n</image>\n", page.width, page.height, super::ora_masks::declaration());
     files.push(("stack.xml".into(), xml.into_bytes()));
+    files.extend(super::ora_masks::files(page)?);
     let mut layers_json = Vec::new();
     for (n, layer) in page.layers.iter().enumerate() {
         files.push((format!("data/layer{n}.png"), rgba_png(layer.width, layer.height, &layer_rgba(page, layer))?));
@@ -705,6 +739,7 @@ pub fn load_ora(bytes: Vec<u8>) -> Result<Page, String> {
     // The file lists the top first; Paint keeps the bottom first.
     nodes.reverse();
     let mut raws = Vec::new();
+    let mut masks = Vec::new();
     for node in &nodes {
         let src = attr(node, "src").ok_or_else(|| tr("A layer in this picture has no file.").to_string())?;
         let png = get(src.trim_start_matches('/'))?.ok_or_else(|| tf!("The layer file {src} is missing from this picture."))?;
@@ -712,6 +747,7 @@ pub fn load_ora(bytes: Vec<u8>) -> Result<Page, String> {
         let n = raws.len();
         let index = get(&format!("limoniter/layer{n}.idx"))?.filter(|ix| ix.len() == d.width * d.height);
         let opacity = attr(node, "opacity").and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+        masks.push(super::ora_masks::read(node, (d.width, d.height), &|path| get(path).ok().flatten()));
         raws.push(Raw {
             name: attr(node, "name").unwrap_or("Layer").to_string(),
             visible: attr(node, "visibility") != Some("hidden"),
@@ -731,6 +767,9 @@ pub fn load_ora(bytes: Vec<u8>) -> Result<Page, String> {
             layer.props.locked = f["locked"].as_bool().unwrap_or(false);
             layer.props.lock_transparency = f["lock_transparency"].as_bool().unwrap_or(false);
         }
+    }
+    for (layer, mask) in page.layers.iter_mut().zip(masks) {
+        layer.grey = mask.filter(|g| g.grey.len() == layer.mask.len());
     }
     if page.is_ham() {
         // The values kept beside the layers; without them the picture's colours are encoded again.
@@ -756,6 +795,19 @@ pub fn load_with_template(name: &str, bytes: Vec<u8>) -> Result<(Page, Option<il
     let lower = name.to_lowercase();
     if super::cell_files::is_cell_name(name) && super::cell_files::looks_like(name, &bytes) {
         return super::cell_files::decode(name, &bytes).map(|p| (p, None));
+    }
+    // The files Paint opens by what they are: a Photoshop or Aseprite picture, a Workbench icon, an Atari ST picture.
+    if super::psd::looks_like(&bytes) {
+        return super::psd::load(&bytes).map(|p| (p, None));
+    }
+    if super::aseprite::looks_like(&bytes) && matches!(FileKind::of_name(name), Some(FileKind::Aseprite)) {
+        return super::aseprite::load(&bytes).map(|p| (p, None));
+    }
+    if lower.ends_with(".info") && super::icon_file::looks_like(&bytes) {
+        return super::icon_file::load(&bytes).map(|p| (p, None));
+    }
+    if matches!(FileKind::of_name(name), Some(FileKind::Degas | FileKind::DegasPacked | FileKind::Neo)) && super::degas::looks_like(name, &bytes) {
+        return super::degas::load(name, &bytes).map(|p| (p, None));
     }
     if bytes.starts_with(b"PK") || lower.ends_with(".ora") {
         return load_ora(bytes).map(|p| (p, None));

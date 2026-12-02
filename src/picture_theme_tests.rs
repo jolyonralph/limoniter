@@ -136,3 +136,15 @@ fn names_come_from_the_file() {
     assert_eq!(name_from_file("/pictures/sunset_over-sea.jpg"), "Sunset over sea");
     assert_eq!(name_from_file("a.png"), "A");
 }
+
+#[test]
+fn the_closest_window_theme_is_the_same_kind_and_nearest_in_colour() {
+    let made = theme::window_from("made", false, Color32::from_rgb(20, 30, 60), Color32::from_rgb(220, 220, 230), Color32::from_rgb(80, 140, 255));
+    let navy = theme::window_from("navy", false, Color32::from_rgb(25, 32, 70), Color32::from_rgb(210, 215, 225), Color32::from_rgb(90, 150, 240));
+    let brown = theme::window_from("brown", false, Color32::from_rgb(60, 40, 20), Color32::from_rgb(230, 220, 200), Color32::from_rgb(240, 160, 60));
+    let pale = theme::window_from("pale", true, Color32::from_rgb(22, 30, 62), Color32::from_rgb(220, 220, 230), Color32::from_rgb(80, 140, 255));
+    assert_eq!(nearest_window(&made, [&brown, &pale, &navy]).map(|t| t.name.as_str()), Some("navy"));
+    assert_eq!(nearest_window(&made, [&brown, &pale]).map(|t| t.name.as_str()), Some("brown"), "a dark one before a light one, however close");
+    assert_eq!(nearest_window(&made, [&pale]).map(|t| t.name.as_str()), Some("pale"), "a light one if there's nothing else");
+    assert!(nearest_window(&made, []).is_none());
+}

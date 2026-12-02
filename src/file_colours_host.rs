@@ -145,12 +145,13 @@ impl Limoniter {
                 ui.close();
             }
             ui.separator();
-            for theme in &self.themes.documents {
-                if ui.radio(own.as_deref() == Some(theme.name.as_str()), theme.name.as_str()).clicked() {
-                    pick = Some(TabPick::Theme(Some(theme.name.clone())));
+            let groups = self.themes.groups(crate::theme_folders::Kind::Document);
+            crate::theme_folders::grouped_menu(ui, &groups, |ui, name| {
+                if ui.radio(own.as_deref() == Some(name), name).clicked() {
+                    pick = Some(TabPick::Theme(Some(name.to_string())));
                     ui.close();
                 }
-            }
+            });
         });
         ui.separator();
         for (label, choice) in [("Close", TabPick::Close), ("Close the others", TabPick::CloseOthers), ("Close all", TabPick::CloseAll)] {

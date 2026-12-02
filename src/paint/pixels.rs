@@ -65,7 +65,7 @@ fn other(f: &Format) -> (String, String) {
         "bbc-mode2" => (tr("Pixels: 2 per byte (4-bit)").to_string(), tr("A byte holds the bits of two pixels shuffled together, and the screen mode says how many pixels a byte holds. A pixel's number picks a logical colour, set to one of the BBC's 8.").to_string()),
         "bbc-mode1" | "bbc-mode5" => (tr("Pixels: 4 per byte (2-bit)").to_string(), tr("A byte holds the bits of four pixels shuffled together, and the screen mode says how many pixels a byte holds. A pixel's number picks a logical colour, set to one of the BBC's 8.").to_string()),
         "atari8-gr7" | "atari8-gr15" => (tr("Pixels: 4 per byte (2-bit chunky)").to_string(), tr("Each byte holds four 2-bit pixels, and a pixel's number picks one of four colour registers, each set from 128 colours.").to_string()),
-        "st-low" | "ste-low" | "st-medium" | "falcon-256" => {
+        "st-low" | "ste-low" | "st-medium" | "st-high" | "falcon-256" => {
             let words = usize::from(f.planes);
             let heading = tf!("Pixels: interleaved bitplanes, {words} words per 16 pixels (Atari ST)");
             (heading, tr("For every 16 pixels the screen holds one word for each plane in turn, and a pixel's colour number is gathered from the same bit of each of those words.").to_string())

@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.19.3" date="2026-12-02">
+      <description>
+        <p>Paint gains layer masks, more ways to select, effects, palette tools, dither painting, a see-through background and more files; themes gain folders and several backdrop pictures; colour swatches open again when clicked.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.19.3</url>
+    </release>
     <release version="0.19.2" date="2026-12-02">
       <description>
         <p>Cell machines (Spectrum, Timex, C64, MSX), HAM and HAM8, the historic PC cards with PCX and BSAVE, crop and resize, faster big brushes, and a Convert to that zooms, keeps shapes, adjusts first and goes greyscale.</p>

@@ -51,6 +51,40 @@ impl Fit {
 /// Where the picture sits when it doesn't fill the editor: nine places, row by row from the top left.
 pub const POSITION_LABELS: [&str; 9] = ["Top left", "Top", "Top right", "Left", "Middle", "Right", "Bottom left", "Bottom", "Bottom right"];
 
+/// How a tab moves on from its picture to the next, once it has one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Turn {
+    /// Every so many minutes (1 to 120), counted from when the tab took its picture.
+    Minutes(i32),
+    /// Only when Limoniter starts: a tab opened in a later run takes the next picture after the one the last run began on.
+    EachStart,
+    /// Not at all: the tab keeps its picture (Next picture still moves it on).
+    Stay,
+    /// With the Audioscape's tracks: each time the track changes, every tab showing the theme goes to the picture the
+    /// track has been given, or else to another at random.
+    Tracks,
+}
+
+impl Turn {
+    fn key(self) -> String {
+        match self {
+            Turn::Minutes(m) => format!("minutes:{m}"),
+            Turn::EachStart => "start".to_string(),
+            Turn::Stay => "stay".to_string(),
+            Turn::Tracks => "tracks".to_string(),
+        }
+    }
+
+    fn from_key(text: &str) -> Option<Turn> {
+        match text {
+            "start" => Some(Turn::EachStart),
+            "stay" => Some(Turn::Stay),
+            "tracks" => Some(Turn::Tracks),
+            _ => text.strip_prefix("minutes:").and_then(|m| m.trim().parse::<i32>().ok()).map(|m| Turn::Minutes(m.clamp(1, 120))),
+        }
+    }
+}
+
 /// A backdrop's settings. Each slider is a whole number of percent, so they're kept exactly in a theme file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Backdrop {
@@ -80,16 +114,71 @@ pub struct Backdrop {
     pub behind_panels: bool,
     /// Whether the picture is held back until the text can be read on every part of it.
     pub keep_readable: bool,
+    /// More pictures after `file`, in order, kept the same way. The settings above are shared by every picture.
+    pub more: Vec<String>,
+    /// How a tab moves on from one picture to the next (with more than one picture).
+    pub turn: Turn,
+    /// Whether the pictures come in a shuffled order, each once before any comes round again.
+    pub shuffle: bool,
+    /// Whether one picture fades into the next.
+    pub fade: bool,
+    /// Pictures given to Audioscape tracks: the picture, then the track (as the Audioscape lists it). A track has at
+    /// most one picture; a picture may have several tracks.
+    pub tracks: Vec<(String, String)>,
 }
 
 impl Backdrop {
     pub fn new(file: &str) -> Self {
-        Backdrop { file: file.to_string(), strength: 30, brightness: 0, contrast: 0, saturation: 0, blur: 8, tint: 20, zoom: 100, fit: Fit::Fill, position: 4, stays_put: true, follows_file: false, behind_panels: false, keep_readable: true }
+        Backdrop { file: file.to_string(), strength: 30, brightness: 0, contrast: 0, saturation: 0, blur: 8, tint: 20, zoom: 100, fit: Fit::Fill, position: 4, stays_put: true, follows_file: false, behind_panels: false, keep_readable: true, more: Vec::new(), turn: Turn::Minutes(10), shuffle: false, fade: true, tracks: Vec::new() }
+    }
+
+    /// Every picture, in order.
+    pub fn files(&self) -> Vec<&str> {
+        std::iter::once(self.file.as_str()).chain(self.more.iter().map(String::as_str)).collect()
+    }
+
+    /// Adds a picture at the end, unless it's there already. True if it was added.
+    pub fn add(&mut self, file: &str) -> bool {
+        if self.files().contains(&file) {
+            return false;
+        }
+        self.more.push(file.to_string());
+        true
+    }
+
+    /// Takes out the picture at a place (the last one can't be: that would be no backdrop). True if it went.
+    pub fn remove(&mut self, at: usize) -> bool {
+        if self.more.is_empty() || at > self.more.len() {
+            return false;
+        }
+        if at == 0 {
+            self.file = self.more.remove(0);
+        } else {
+            self.more.remove(at - 1);
+        }
+        true
+    }
+
+    /// Moves the picture at `from` to the place `to`.
+    pub fn move_picture(&mut self, from: usize, to: usize) {
+        let mut all: Vec<String> = self.files().into_iter().map(str::to_string).collect();
+        if from >= all.len() || to >= all.len() || from == to {
+            return;
+        }
+        let one = all.remove(from);
+        all.insert(to, one);
+        self.file = all.remove(0);
+        self.more = all;
+    }
+
+    /// This backdrop as it is when one picture of it is showing: that picture alone, with nothing about taking turns.
+    pub fn showing(&self, file: &str) -> Backdrop {
+        Backdrop { file: file.to_string(), more: Vec::new(), turn: Turn::Minutes(10), shuffle: false, fade: true, tracks: Vec::new(), ..self.clone() }
     }
 
     /// The lines a theme file holds for it.
     pub fn to_text(&self) -> String {
-        format!(
+        let base = format!(
             "backdrop = {}\nbackdrop_strength = {}\nbackdrop_brightness = {}\nbackdrop_contrast = {}\nbackdrop_saturation = {}\nbackdrop_blur = {}\nbackdrop_tint = {}\nbackdrop_zoom = {}\nbackdrop_fit = {}\nbackdrop_position = {}\nbackdrop_stays_put = {}\nbackdrop_follows_file = {}\nbackdrop_behind_panels = {}\nbackdrop_keep_readable = {}\n",
             self.file,
             self.strength,
@@ -105,7 +194,38 @@ impl Backdrop {
             yes(self.follows_file),
             yes(self.behind_panels),
             yes(self.keep_readable)
-        )
+        );
+        format!("{base}{}", self.turns_text())
+    }
+
+    /// The extra lines for several pictures, after the ones an older Limoniter reads: it still shows the first.
+    /// Nothing for one picture, so its text is what it always was. The names are on one line, between bars.
+    fn turns_text(&self) -> String {
+        if self.more.is_empty() {
+            return String::new();
+        }
+        let mut out = format!("backdrop_more = {}\nbackdrop_turn = {}\nbackdrop_order = {}\nbackdrop_fade = {}\n", self.more.join("|"), self.turn.key(), if self.shuffle { "shuffle" } else { "order" }, yes(self.fade));
+        // One line each, numbered, as a theme file keeps one value for a name.
+        for (i, (picture, track)) in self.tracks.iter().enumerate() {
+            out += &format!("backdrop_track_{} = {picture}|{track}\n", i + 1);
+        }
+        out
+    }
+
+    /// The picture the track has been given, if there is one that is in the list and the track is among `available`.
+    pub fn picture_for_track(&self, track: &str, available: &[String]) -> Option<&str> {
+        if !available.iter().any(|t| t == track) {
+            return None;
+        }
+        self.tracks.iter().find(|(p, t)| t == track && self.files().contains(&p.as_str())).map(|(p, _)| p.as_str())
+    }
+
+    /// Gives a track to a picture (taking it from whichever had it), or takes it away again.
+    pub fn set_track(&mut self, picture: &str, track: &str, on: bool) {
+        self.tracks.retain(|(_, t)| t != track);
+        if on {
+            self.tracks.push((picture.to_string(), track.to_string()));
+        }
     }
 
     /// Reads them back; a theme without a `backdrop` line has none.
@@ -129,6 +249,18 @@ impl Backdrop {
         b.follows_file = flag("backdrop_follows_file", b.follows_file);
         b.behind_panels = flag("backdrop_behind_panels", b.behind_panels);
         b.keep_readable = flag("backdrop_keep_readable", b.keep_readable);
+        b.more = values.get("backdrop_more").map(|m| m.split('|').map(str::trim).filter(|f| !f.is_empty() && *f != b.file).map(str::to_string).collect()).unwrap_or_default();
+        if let Some(turn) = values.get("backdrop_turn").and_then(|t| Turn::from_key(t)) {
+            b.turn = turn;
+        }
+        b.shuffle = values.get("backdrop_order").is_some_and(|o| o == "shuffle");
+        let mut numbered: Vec<(usize, &String)> = values.iter().filter_map(|(k, v)| Some((k.strip_prefix("backdrop_track_")?.parse::<usize>().ok()?, v))).collect();
+        numbered.sort();
+        b.tracks = numbered.into_iter().filter_map(|(_, v)| v.split_once('|')).map(|(p, t)| (p.trim().to_string(), t.trim().to_string())).filter(|(p, t)| !p.is_empty() && !t.is_empty()).collect();
+        // A track has one picture: the first given counts.
+        let mut seen = Vec::new();
+        b.tracks.retain(|(_, t)| !seen.contains(t) && { seen.push(t.clone()); true });
+        b.fade = flag("backdrop_fade", b.fade);
         Some(b)
     }
 }
@@ -510,6 +642,20 @@ const KEEP: usize = 4;
 /// How long, in seconds, one picture takes to fade into the next when the theme in front changes.
 const FADE: f64 = 0.3;
 
+/// How long a picture takes to fade into the next of the same theme, when it takes turns.
+const TURN_FADE: f64 = 1.0;
+
+/// How long a fade lasts: the usual one when a theme comes in front, a longer one between a theme's own pictures, and
+/// none if the theme asks for none.
+pub(crate) fn fade_length(turning: Option<&Backdrop>) -> f64 {
+    turning.map_or(FADE, |b| if b.fade { TURN_FADE } else { 0.0 })
+}
+
+/// How far a fade that began at `began` and lasts `length` has got at `now`: 0 at the start, 1 from the end on.
+pub(crate) fn fade_share(began: f64, length: f64, now: f64) -> f32 {
+    if length <= 0.0 { 1.0 } else { ((now - began) / length).clamp(0.0, 1.0) as f32 }
+}
+
 /// A picture worked on and on the graphics card.
 struct Ready {
     key: Key,
@@ -530,7 +676,7 @@ struct Cache {
     ready: Vec<Ready>,
     /// What's drawn in front now (a key into `ready`), and one fading out behind it with when the fade began.
     front: Option<Key>,
-    fading: Option<(Key, f64)>,
+    fading: Option<(Key, f64, f64)>,
     /// What's being worked on now, and the answer when it comes.
     working: Option<Key>,
     waiting: Option<std::sync::mpsc::Receiver<Result<(Arc<Image>, Processed), String>>>,
@@ -582,7 +728,7 @@ impl Cache {
                 self.ready.push(Ready { key: done, texture, size: [processed.width, processed.height], limit: processed.limit, used: processed.used, last: self.tick });
                 // Too many: the one wanted longest ago goes, unless it's in front or fading.
                 while self.ready.len() > KEEP {
-                    let busy = |r: &Ready| self.front.as_ref().is_some_and(|f| r.key.same_pixels(f)) || self.fading.as_ref().is_some_and(|(f, _)| r.key.same_pixels(f));
+                    let busy = |r: &Ready| self.front.as_ref().is_some_and(|f| r.key.same_pixels(f)) || self.fading.as_ref().is_some_and(|(f, _, _)| r.key.same_pixels(f));
                     let Some(oldest) = self.ready.iter().enumerate().filter(|(_, r)| !busy(r)).min_by_key(|(_, r)| r.last).map(|(i, _)| i) else { break };
                     self.ready.remove(oldest);
                 }
@@ -646,14 +792,17 @@ pub fn release() {
 
 /// Gets the pictures of the open tabs' themes ready before they're switched to, so that switching shows them at once.
 /// Called each frame with the document themes of the open tabs; cheap when nothing is new.
-pub fn prepare(ctx: &egui::Context, themes: &[std::rc::Rc<crate::theme::DocumentTheme>]) {
+pub fn prepare(ctx: &egui::Context, themes: &[(u64, std::rc::Rc<crate::theme::DocumentTheme>)]) {
+    let now = ctx.input(|i| i.time);
+    crate::backdrop_turns::forget_closed(&themes.iter().map(|(tab, _)| *tab).collect::<Vec<_>>());
     CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         let mut any = false;
-        for theme in themes {
+        for (tab, theme) in themes {
             if let Some(backdrop) = theme.backdrop.as_ref().filter(|b| b.strength > 0) {
                 any = true;
-                cache.want(Key { backdrop: backdrop.clone(), back: theme.editor_back, text: theme.editor_text }, false);
+                let file = crate::backdrop_turns::shown(*tab, backdrop, now);
+                cache.want(Key { backdrop: backdrop.showing(&file), back: theme.editor_back, text: theme.editor_text }, false);
             }
         }
         cache.any_wanted = any;
@@ -724,7 +873,18 @@ pub fn paint(ui: &Ui, view: Rect, scroll: f32, through: f32) {
     let theme = crate::theme::document_theme_now();
     let ctx = ui.ctx().clone();
     let now = ctx.input(|i| i.time);
-    let wanted = theme.backdrop.as_ref().filter(|b| b.strength > 0).map(|b| Key { backdrop: b.clone(), back: theme.editor_back, text: theme.editor_text });
+    let turning = theme.backdrop.as_ref().filter(|b| b.strength > 0 && !b.more.is_empty());
+    let fade_length = fade_length(turning);
+    if let Some(b) = turning
+        && matches!(b.turn, Turn::Minutes(_))
+    {
+        // Wakes up now and then, so that a picture's turn comes even with nothing else happening.
+        ctx.request_repaint_after(std::time::Duration::from_secs(10));
+    }
+    let wanted = theme.backdrop.as_ref().filter(|b| b.strength > 0).map(|b| {
+        let file = crate::backdrop_turns::shown_in_front(b, now);
+        Key { backdrop: b.showing(&file), back: theme.editor_back, text: theme.editor_text }
+    });
     if wanted.is_none() && !CACHE.with(|c| c.borrow().any_wanted) && !CACHE.with(|c| c.borrow().fading.is_some()) {
         release();
         return;
@@ -749,10 +909,10 @@ pub fn paint(ui: &Ui, view: Rect, scroll: f32, through: f32) {
             _ => true,
         };
         if changed {
-            cache.fading = cache.front.take().map(|old| (old, now));
+            cache.fading = cache.front.take().filter(|_| fade_length > 0.0).map(|old| (old, now, fade_length));
             cache.front = target;
         }
-        if cache.fading.as_ref().is_some_and(|(_, began)| now - began >= FADE) {
+        if cache.fading.as_ref().is_some_and(|(_, began, length)| now - began >= *length) {
             cache.fading = None;
         }
         cache.tick += 1;
@@ -769,9 +929,9 @@ pub fn paint(ui: &Ui, view: Rect, scroll: f32, through: f32) {
             painter.image(ready.texture.id(), screen, uv, tint);
         };
         // The one in front uses the placement asked for now (moving a slider moves it at once); the one fading out keeps its own.
-        let fade = cache.fading.as_ref().map(|(_, began)| ((now - began) / FADE).clamp(0.0, 1.0) as f32);
+        let fade = cache.fading.as_ref().map(|(_, began, length)| fade_share(*began, *length, now));
         let eased = fade.map(|t| t * t * (3.0 - 2.0 * t));
-        if let Some((old, _)) = &cache.fading
+        if let Some((old, _, _)) = &cache.fading
             && let Some(i) = cache.find(old)
         {
             // Under a picture fading in, the old stays whole, so the background never shows through between them.

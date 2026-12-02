@@ -218,6 +218,8 @@ pub(super) enum Hit {
     /// The 1 (set) and 0 (clear) inks that take the palette's place on a bitplane, and the way back.
     PlaneInk(u8),
     PlaneBack,
+    /// A layer's mask thumbnail in the Layers panel.
+    MaskThumb(usize),
 }
 
 /// How the page's pixels map to the screen in one view.
@@ -276,6 +278,16 @@ pub(super) struct PaintTab {
     /// The name box asks for the keyboard until it has it.
     rename_focus: bool,
     pub(super) fill_box: bool,
+    /// The Dither box is open.
+    pub(super) dither_box: bool,
+    /// The palette colours chosen with Shift and Ctrl, the one Shift runs from, and a wish to open Adjust these colours.
+    pub(super) palette_sel: Vec<u8>,
+    pub(super) palette_anchor: Option<u8>,
+    pub(super) adjust_wanted: bool,
+    /// What to do with see-through places when saving, once chosen for this picture.
+    pub(super) see_through: Option<crate::paint::seethrough::Choice>,
+    /// The See-through box has just been answered, so the save that follows needn't ask again.
+    pub(super) see_just_asked: bool,
     opacity_edit: Option<(usize, u8)>,
     /// The Spacing, Airbrush and Bend boxes are open.
     pub(super) spacing_box: bool,
@@ -327,6 +339,12 @@ impl PaintTab {
             middle_from: None,
             rename_focus: false,
             fill_box: false,
+            dither_box: false,
+            palette_sel: Vec::new(),
+            palette_anchor: None,
+            adjust_wanted: false,
+            see_through: None,
+            see_just_asked: false,
             opacity_edit: None,
             spacing_box: false,
             airbrush_box: false,
@@ -388,7 +406,7 @@ impl PaintTab {
         }
     }
 
-    fn colour_of(&self, ink: Ink) -> Color32 {
+    pub(super) fn colour_of(&self, ink: Ink) -> Color32 {
         // On a bitplane an ink is a bit: white for 1, black for 0.
         if self.editor.page.plane.is_some()
             && let Ink::Index(i) = ink
@@ -412,16 +430,16 @@ impl PaintTab {
             let (rgb, alpha) = (&self.flat.rgb[row..row + w], &self.flat.alpha[row..row + w]);
             for (k, (c, &a)) in rgb.iter().zip(alpha).enumerate() {
                 let a = if transparent.is_some() && transparent == Some(self.flat.index[row + k]) { 0 } else { a };
-                pixels.push(if a == 255 {
-                    Color32::from_rgb(c[0], c[1], c[2])
-                } else {
-                    let x = r.x0 + k as i32;
-                    let tile = if ((x / 8) + (y / 8)) % 2 == 0 { 200.0 } else { 150.0 };
-                    let mix = |v: u8| (f32::from(v) * f32::from(a) / 255.0 + tile * (1.0 - f32::from(a) / 255.0)) as u8;
-                    Color32::from_rgb(mix(c[0]), mix(c[1]), mix(c[2]))
+                // What is see-through stays clear here: the checkerboard is drawn under the picture on the screen, its
+                // squares following the zoom.
+                pixels.push(match a {
+                    255 => Color32::from_rgb(c[0], c[1], c[2]),
+                    0 => Color32::TRANSPARENT,
+                    _ => Color32::from_rgba_unmultiplied(c[0], c[1], c[2], a),
                 });
             }
         }
+        super::paint_masksel_host::tint(&self.editor.page, r, &mut pixels);
         egui::ColorImage::new([w, h], pixels)
     }
 
@@ -572,6 +590,7 @@ impl PaintTab {
         }
         self.tool_boxes(&ctx);
         self.brush_boxes(&ctx);
+        self.dither_boxes(&ctx);
         if self.editor.busy() || self.active.is_some() {
             ctx.request_repaint();
         }
@@ -737,6 +756,7 @@ impl PaintTab {
         painter.rect_filled(full, 0.0, Color32::from_gray(52));
         let tex = self.texture.as_ref().map(|t| t.id());
         let (pw, ph) = (self.editor.page.width as f32, self.editor.page.height as f32);
+        let see_through = self.has_see_through();
         let preview = self.editor.preview();
         let preview_image = (!preview.is_empty()).then(|| self.preview_image(&preview)).flatten();
         if let Some((_, image)) = &preview_image {
@@ -749,6 +769,9 @@ impl PaintTab {
             let p = painter.with_clip_rect(xf.clip.intersect(full));
             let page = Rect::from_min_size(xf.origin, vec2(pw * xf.sx, ph * xf.sy));
             p.rect_filled(page.expand(1.0), 0.0, Color32::BLACK);
+            if see_through {
+                Self::paint_checkerboard(&p, page, xf);
+            }
             if let Some(id) = tex {
                 p.image(id, page, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
@@ -763,6 +786,37 @@ impl PaintTab {
         }
         self.paint_brush_overlays(ui, full);
         self.paint_cursor(ui, full, visible);
+    }
+
+    /// Whether any pixel of what is shown is see-through.
+    fn has_see_through(&self) -> bool {
+        let transparent = if self.flat.index.is_empty() { None } else { self.editor.page.palette.transparent };
+        self.flat.alpha.iter().any(|&a| a < 255) || transparent.is_some_and(|t| self.flat.index.contains(&t))
+    }
+
+    /// A grey checkerboard under the page, for what is see-through. Its squares are 8 screen pixels, or one picture
+    /// pixel when the picture is zoomed in further than that, so they follow the zoom.
+    fn paint_checkerboard(painter: &egui::Painter, page: Rect, xf: &Xf) {
+        let tile = 8.0f32.max(xf.sx.max(xf.sy).floor());
+        let visible = page.intersect(painter.clip_rect());
+        if visible.width() <= 0.0 || visible.height() <= 0.0 {
+            return;
+        }
+        let mut mesh = egui::Mesh::default();
+        mesh.add_colored_rect(visible, Color32::from_gray(204));
+        let (first_col, first_row) = (((visible.min.x - page.min.x) / tile).floor() as i32, ((visible.min.y - page.min.y) / tile).floor() as i32);
+        let (cols, rows) = (((visible.max.x - page.min.x) / tile).ceil() as i32, ((visible.max.y - page.min.y) / tile).ceil() as i32);
+        for row in first_row..rows {
+            for col in first_col..cols {
+                if (row + col) % 2 != 0 {
+                    let r = Rect::from_min_size(pos2(page.min.x + col as f32 * tile, page.min.y + row as f32 * tile), vec2(tile, tile)).intersect(visible);
+                    if r.width() > 0.0 && r.height() > 0.0 {
+                        mesh.add_colored_rect(r, Color32::from_gray(153));
+                    }
+                }
+            }
+        }
+        painter.add(egui::Shape::mesh(mesh));
     }
 
     /// Marching ants round a selection, the rubber band of a pick-up or a selection under way, and the handles of a
@@ -825,6 +879,9 @@ impl PaintTab {
                     band(&line, false);
                 }
                 _ => {}
+            }
+            if let Some(points) = self.editor.lasso_points() {
+                super::paint_masksel_host::draw_lasso_points(points, &painter, &to_screen);
             }
             if let (Some(f), Some(handles)) = (&self.editor.float, self.editor.float_handles()) {
                 let c = f.corners();
@@ -1039,7 +1096,7 @@ impl PaintTab {
 
     // ---------- The Toolbox ----------
 
-    fn face(ui: &egui::Ui, rect: Rect, on: bool, hot: bool, enabled: bool) {
+    pub(super) fn face(ui: &egui::Ui, rect: Rect, on: bool, hot: bool, enabled: bool) {
         let painter = ui.painter();
         let face = if on {
             Color32::from_gray(30)
@@ -1149,6 +1206,7 @@ impl PaintTab {
         }
         r.on_hover_text(tr("Foreground (left button) and background (right button) colours; click, then click the page to pick one (,). A middle-button click on the page picks the foreground at once, with Ctrl the background, with Shift from what is seen"));
         y += 34.0;
+        y += self.dither_row(ui, x0, y, TOOLBOX_WIDTH - 4.0);
         // Where any colour can be painted (HAM in colour, true colour): a colour box for the foreground or background,
         // and the colours chosen lately.
         if self.editor.free_colours() {
@@ -1234,7 +1292,17 @@ impl PaintTab {
                                     ui.painter().rect_stroke(m, 0.0, Stroke::new(1.0, Color32::WHITE), StrokeKind::Inside);
                                 }
                                 self.hits.push((Hit::Swatch(i), rect));
-                                if r.clicked() {
+                                if self.palette_sel.contains(&i) {
+                                    super::paint_palette_host::mark_chosen(ui.painter(), rect);
+                                }
+                                let keys = ui.input(|k| k.modifiers);
+                                if r.clicked() && (keys.shift || keys.command || keys.ctrl) && usize::from(i) < n {
+                                    // Several colours at once: Shift for a run, Ctrl for one more or one fewer.
+                                    super::paint_palette_host::choose_swatch(&mut self.palette_sel, &mut self.palette_anchor, i, keys.shift, keys.command || keys.ctrl, self.editor.fg);
+                                    self.adjust_wanted = self.palette_sel.len() >= 2;
+                                } else if r.clicked() {
+                                    self.palette_sel.clear();
+                                    self.palette_anchor = None;
                                     self.editor.set_colour(Pen::Left, i);
                                 }
                                 if r.secondary_clicked() {
@@ -1247,7 +1315,7 @@ impl PaintTab {
                                     let (channel, level) = (match i >> self.editor.page.ham_bits().unwrap_or(4) { 2 => tr("red"), 3 => tr("green"), _ => tr("blue") }, i & ((1u16 << self.editor.page.ham_bits().unwrap_or(4)) - 1) as u8);
                                     r.on_hover_text(crate::i18n::tf!("Value {i}: change {channel} to level {level}; left-click for the foreground, right-click for the background"));
                                 } else {
-                                    r.on_hover_text(crate::i18n::tf!("Colour {i}: left-click for the foreground, right-click for the background, double-click to change it"));
+                                    r.on_hover_text(crate::i18n::tf!("Colour {i}: left-click for the foreground, right-click for the background, double-click to change it; Shift-click or Ctrl-click to choose several"));
                                 }
                             }
                         });
@@ -1294,6 +1362,7 @@ impl PaintTab {
             // Its right-click chooses what the button picks up or selects.
             let mut chosen: Option<Tool> = None;
             let mut contiguous = self.editor.wand_contiguous;
+            let mut tolerance = self.editor.select_aids.wand_tolerance;
             crate::fit::context_menu(&r, |ui| {
                 for (label, tool) in [
                     (tr("Pick up a brush: rectangle"), Tool::PickBrush(false)),
@@ -1310,8 +1379,10 @@ impl PaintTab {
                 }
                 ui.separator();
                 ui.checkbox(&mut contiguous, tr("The wand takes only joined pixels"));
+                ui.add(egui::Slider::new(&mut tolerance, 0..=100).text(tr("Wand tolerance")));
             });
             self.editor.wand_contiguous = contiguous;
+            self.editor.select_aids.wand_tolerance = tolerance;
             if let Some(t) = chosen {
                 self.editor.select_tool(t);
             }
@@ -1438,6 +1509,7 @@ impl PaintTab {
                 // A little picture of what is on it.
                 let thumb = Rect::from_min_size(row.min + vec2(26.0, 3.0), vec2(26.0, 18.0));
                 self.paint_thumbnail(ui, at, thumb);
+                let mask_room = self.mask_thumbnails(ui, at, thumb);
                 // The lock.
                 let lock = Rect::from_min_size(row.max - vec2(22.0, 22.0), vec2(20.0, 20.0));
                 let lr = ui.interact(lock, ui.scope_id().with(("layer-lock", at)), Sense::click());
@@ -1453,7 +1525,7 @@ impl PaintTab {
                 lr.on_hover_text(tr("Lock this layer so nothing can be painted on it"));
                 // The name, or a box to change it.
                 let has_planes = self.editor.page.plane_count() > 0 && matches!(self.editor.page.layers[at].surface, Surface::Indexed(_));
-                let name_rect = Rect::from_min_max(row.min + vec2(56.0, 0.0), row.max - vec2(if has_planes { 46.0 } else { 24.0 }, 0.0));
+                let name_rect = Rect::from_min_max(row.min + vec2(56.0 + mask_room, 0.0), row.max - vec2(if has_planes { 46.0 } else { 24.0 }, 0.0));
                 if has_planes {
                     // The arrow that opens this layer's bitplane rows.
                     let arrow = Rect::from_min_size(pos2(row.max.x - 44.0, row.min.y + 2.0), vec2(20.0, 20.0));
@@ -1584,6 +1656,7 @@ impl PaintTab {
                 self.editor.move_layer(current, current - 1);
             }
         });
+        self.mask_panel_menu(ui);
     }
 
     /// The rows of a layer's bitplanes: an eye each, and a click to draw on that plane.

@@ -1,0 +1,70 @@
+GIMP Palette
+Name: Nintendo NES
+Columns: 16
+#Group: Machines
+#Note: The usual 64 entries; emulators differ a little
+#
+124 124 124	Index 0
+  0   0 252	Index 1
+  0   0 188	Index 2
+ 68  40 188	Index 3
+148   0 132	Index 4
+168   0  32	Index 5
+168  16   0	Index 6
+136  20   0	Index 7
+ 80  48   0	Index 8
+  0 120   0	Index 9
+  0 104   0	Index 10
+  0  88   0	Index 11
+  0  64  88	Index 12
+  0   0   0	Index 13
+  0   0   0	Index 14
+  0   0   0	Index 15
+188 188 188	Index 16
+  0 120 248	Index 17
+  0  88 248	Index 18
+104  68 252	Index 19
+216   0 204	Index 20
+228   0  88	Index 21
+248  56   0	Index 22
+228  92  16	Index 23
+172 124   0	Index 24
+  0 184   0	Index 25
+  0 168   0	Index 26
+  0 168  68	Index 27
+  0 136 136	Index 28
+  0   0   0	Index 29
+  0   0   0	Index 30
+  0   0   0	Index 31
+248 248 248	Index 32
+ 60 188 252	Index 33
+104 136 252	Index 34
+152 120 248	Index 35
+248 120 248	Index 36
+248  88 152	Index 37
+248 120  88	Index 38
+252 160  68	Index 39
+248 184   0	Index 40
+184 248  24	Index 41
+ 88 216  84	Index 42
+ 88 248 152	Index 43
+  0 232 216	Index 44
+120 120 120	Index 45
+  0   0   0	Index 46
+  0   0   0	Index 47
+252 252 252	Index 48
+164 228 252	Index 49
+184 184 248	Index 50
+216 184 248	Index 51
+248 184 248	Index 52
+248 164 192	Index 53
+240 208 176	Index 54
+252 224 168	Index 55
+248 216 120	Index 56
+216 248 120	Index 57
+184 248 184	Index 58
+184 248 216	Index 59
+  0 252 252	Index 60
+248 216 248	Index 61
+  0   0   0	Index 62
+  0   0   0	Index 63

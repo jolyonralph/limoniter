@@ -166,6 +166,14 @@ impl Limoniter {
         // Another sound being heard first (an ambient track or a module from the boxes) has the Audioscape pause,
         // fading, and carry on from where it was once the preview stops or ends.
         let other_preview = self.previewing();
+        // A theme whose pictures follow the Audioscape's tracks is told which track is heard.
+        if let Some(backdrop) = theme.backdrop.as_ref().filter(|b| b.turn == crate::backdrop::Turn::Tracks && !b.more.is_empty())
+            && preview.is_none()
+        {
+            let heard = if playing { lock(&self.theme_music.engine.mixer).now_playing().map(|n| n.about.file) } else { None };
+            let listed = wanted.map(|(_, m)| m.files.clone()).unwrap_or_default();
+            crate::backdrop_turns::track_heard(backdrop, heard.as_deref(), &listed);
+        }
         let idle = {
             let mut mixer = lock(&self.theme_music.engine.mixer);
             mixer.configure(Settings { volume: f32::from(prefs.volume) / 100.0, fade: prefs.fade_seconds(), ducked, paused: held(other_preview, preview.is_some(), self.theme_music.paused || behind) });

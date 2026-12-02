@@ -1,0 +1,69 @@
+GIMP Palette
+Name: EGA (64 colours)
+Columns: 16
+#Group: Machines
+#
+  0   0   0	Index 0
+  0   0 170	Index 1
+  0 170   0	Index 2
+  0 170 170	Index 3
+170   0   0	Index 4
+170   0 170	Index 5
+170 170   0	Index 6
+170 170 170	Index 7
+  0   0  85	Index 8
+  0   0 255	Index 9
+  0 170  85	Index 10
+  0 170 255	Index 11
+170   0  85	Index 12
+170   0 255	Index 13
+170 170  85	Index 14
+170 170 255	Index 15
+  0  85   0	Index 16
+  0  85 170	Index 17
+  0 255   0	Index 18
+  0 255 170	Index 19
+170  85   0	Index 20
+170  85 170	Index 21
+170 255   0	Index 22
+170 255 170	Index 23
+  0  85  85	Index 24
+  0  85 255	Index 25
+  0 255  85	Index 26
+  0 255 255	Index 27
+170  85  85	Index 28
+170  85 255	Index 29
+170 255  85	Index 30
+170 255 255	Index 31
+ 85   0   0	Index 32
+ 85   0 170	Index 33
+ 85 170   0	Index 34
+ 85 170 170	Index 35
+255   0   0	Index 36
+255   0 170	Index 37
+255 170   0	Index 38
+255 170 170	Index 39
+ 85   0  85	Index 40
+ 85   0 255	Index 41
+ 85 170  85	Index 42
+ 85 170 255	Index 43
+255   0  85	Index 44
+255   0 255	Index 45
+255 170  85	Index 46
+255 170 255	Index 47
+ 85  85   0	Index 48
+ 85  85 170	Index 49
+ 85 255   0	Index 50
+ 85 255 170	Index 51
+255  85   0	Index 52
+255  85 170	Index 53
+255 255   0	Index 54
+255 255 170	Index 55
+ 85  85  85	Index 56
+ 85  85 255	Index 57
+ 85 255  85	Index 58
+ 85 255 255	Index 59
+255  85  85	Index 60
+255  85 255	Index 61
+255 255  85	Index 62
+255 255 255	Index 63

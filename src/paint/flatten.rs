@@ -81,7 +81,7 @@ pub fn composite(slots: &[Slot], palette: &Palette, x: i32, y: i32) -> Option<Px
 /// `composite`, with some bitplanes switched off for looking.
 pub fn composite_view(slots: &[Slot], palette: &Palette, view: PlaneView, x: i32, y: i32) -> Option<Px> {
     // Nothing under a solid, Normal pixel matters, so start from the highest of those.
-    let solid = slots.iter().rposition(|s| s.opacity >= 100 && s.blend == Blend::Normal && s.layer.alpha_at(x, y) == 255);
+    let solid = slots.iter().rposition(|s| s.opacity >= 100 && s.blend == Blend::Normal && s.layer.seen_alpha_at(x, y) == 255);
     let (mut rgb, mut alpha, mut index, from) = match solid {
         Some(k) => {
             let (c, i) = layer_colour(slots[k].layer, palette, view, x, y)?;
@@ -90,7 +90,7 @@ pub fn composite_view(slots: &[Slot], palette: &Palette, view: PlaneView, x: i32
         None => ([0, 0, 0], 0.0, None, 0),
     };
     for s in &slots[from..] {
-        let a = f32::from(s.layer.alpha_at(x, y)) / 255.0 * f32::from(s.opacity.min(100)) / 100.0;
+        let a = f32::from(s.layer.seen_alpha_at(x, y)) / 255.0 * f32::from(s.opacity.min(100)) / 100.0;
         if a <= 0.0 {
             continue;
         }
@@ -189,7 +189,7 @@ fn ham_show(page: &Page, flat: &mut Flat, rect: Rect) {
         }
     }
     flat.rgb[a..b].copy_from_slice(&seen);
-    flat.alpha[a..b].fill(255);
+    // A HAM picture can have see-through places too (a New picture that starts clear): the layers' coverage stands.
 }
 
 /// For a CGA composite picture, the colours of the groups of four pixels as the monitor shows them.
@@ -263,7 +263,8 @@ fn quick(slots: &[Slot], palette: &Palette, view: PlaneView, x: i32, y: i32) -> 
         if lx < 0 || ly < 0 || lx >= l.width as i32 || ly >= l.height as i32 {
             continue;
         }
-        let m = l.mask[ly as usize * l.width + lx as usize];
+        // What the layer's mask lets through, if it has one.
+        let m = l.seen_alpha(ly as usize * l.width + lx as usize);
         if m == 0 {
             continue;
         }

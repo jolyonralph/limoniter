@@ -915,12 +915,12 @@ impl Explorer {
                     ui.close();
                 }
                 ui.separator();
-                for name in crate::file_colours::theme_names() {
-                    if ui.radio(own.as_deref() == Some(name.as_str()), name.as_str()).clicked() {
-                        themed = Some(Act::ThemeFile { path: path.clone(), theme: Some(name) });
+                crate::theme_folders::grouped_menu(ui, &crate::file_colours::theme_groups(), |ui, name| {
+                    if ui.radio(own.as_deref() == Some(name), name).clicked() {
+                        themed = Some(Act::ThemeFile { path: path.clone(), theme: Some(name.to_string()) });
                         ui.close();
                     }
-                }
+                });
             });
         }
         // Kept for an AI agent session, or for you, so no other session changes it.

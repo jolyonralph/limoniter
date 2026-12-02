@@ -1,0 +1,33 @@
+GIMP Palette
+Name: Amstrad CPC
+Columns: 16
+#Group: Machines
+#Note: The firmware's 27 colours
+#
+  0   0   0	Index 0
+  0   0 128	Index 1
+  0   0 255	Index 2
+128   0   0	Index 3
+128   0 128	Index 4
+128   0 255	Index 5
+255   0   0	Index 6
+255   0 128	Index 7
+255   0 255	Index 8
+  0 128   0	Index 9
+  0 128 128	Index 10
+  0 128 255	Index 11
+128 128   0	Index 12
+128 128 128	Index 13
+128 128 255	Index 14
+255 128   0	Index 15
+255 128 128	Index 16
+255 128 255	Index 17
+  0 255   0	Index 18
+  0 255 128	Index 19
+  0 255 255	Index 20
+128 255   0	Index 21
+128 255 128	Index 22
+128 255 255	Index 23
+255 255   0	Index 24
+255 255 128	Index 25
+255 255 255	Index 26

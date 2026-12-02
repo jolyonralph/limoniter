@@ -113,6 +113,12 @@ pub struct Options {
     pub bits: u8,
     pub mask: Option<MaskFrom>,
     pub mask_at: MaskAt,
+    /// The mask comes before the picture's data (before each row's planes, when it goes among them) rather than after.
+    pub mask_before: bool,
+    /// The mask is set where the picture is see-through, for machines that AND with the opposite sense.
+    pub mask_inverted: bool,
+    /// The index see-through pixels take in the data, for a mask taken from where the layers are solid.
+    pub clear_as: u8,
     pub palette: PaletteForm,
     pub output: Output,
     /// The label at the start of source.
@@ -123,7 +129,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { layout: Layout::Interleaved, planes: None, padding: Padding::Word, bits: 8, mask: None, mask_at: MaskAt::After, palette: PaletteForm::None, output: Output::Binary, label: "picture".into(), rect: None }
+        Options { layout: Layout::Interleaved, planes: None, padding: Padding::Word, bits: 8, mask: None, mask_at: MaskAt::After, mask_before: false, mask_inverted: false, clear_as: 0, palette: PaletteForm::None, output: Output::Binary, label: "picture".into(), rect: None }
     }
 }
 
@@ -194,11 +200,14 @@ pub fn export(page: &Page, options: &Options) -> Result<Exported, String> {
     for y in area.y0..area.y1 {
         for x in area.x0..area.x1 {
             let at = y as usize * page.width + x as usize;
-            values.push(flat.index[at]);
-            solid.push(match options.mask {
-                Some(MaskFrom::Transparent(t)) => u8::from(flat.index[at] != t),
-                _ => u8::from(flat.alpha[at] >= 128),
-            });
+            let seen = flat.alpha[at] >= 128;
+            // With the mask taken from where the layers are solid, what is see-through is set to the index chosen for it.
+            values.push(if options.mask == Some(MaskFrom::Layers) && !seen { options.clear_as } else { flat.index[at] });
+            let set = match options.mask {
+                Some(MaskFrom::Transparent(t)) => flat.index[at] != t,
+                _ => seen,
+            };
+            solid.push(u8::from(set != options.mask_inverted));
         }
     }
     let pad = options.padding.bytes();
@@ -221,13 +230,18 @@ pub fn export(page: &Page, options: &Options) -> Result<Exported, String> {
                 let mask = mask_rows();
                 data = Vec::with_capacity(rows.len() + mask.len());
                 for y in 0..height {
+                    if options.mask_before {
+                        data.extend_from_slice(&mask[y * row..(y + 1) * row]);
+                    }
                     data.extend_from_slice(&rows[y * planes * row..(y + 1) * planes * row]);
-                    data.extend_from_slice(&mask[y * row..(y + 1) * row]);
+                    if !options.mask_before {
+                        data.extend_from_slice(&mask[y * row..(y + 1) * row]);
+                    }
                 }
             } else {
                 data = rows;
                 if want_mask {
-                    data.extend(mask_rows());
+                    attach(&mut data, mask_rows(), options.mask_before);
                 }
             }
         }
@@ -248,7 +262,7 @@ pub fn export(page: &Page, options: &Options) -> Result<Exported, String> {
             }
             mask_bytes = if want_mask { plane_bytes } else { 0 };
             if want_mask {
-                data.extend(reshape(&to_planes(&solid, width, height, 1, true, Fetch::Words), word_row, word_row));
+                attach(&mut data, reshape(&to_planes(&solid, width, height, 1, true, Fetch::Words), word_row, word_row), options.mask_before);
             }
         }
         Layout::Chunky => {
@@ -269,7 +283,7 @@ pub fn export(page: &Page, options: &Options) -> Result<Exported, String> {
             planes_shown = bits;
             mask_bytes = if want_mask { plane_bytes_of_mask(plane_row, height) } else { 0 };
             if want_mask {
-                data.extend(mask_rows());
+                attach(&mut data, mask_rows(), options.mask_before);
             }
         }
     }
@@ -280,6 +294,15 @@ pub fn export(page: &Page, options: &Options) -> Result<Exported, String> {
         exported.source = Some(source(&exported, options));
     }
     Ok(exported)
+}
+
+/// The mask put after the data, or before it.
+fn attach(data: &mut Vec<u8>, mask: Vec<u8>, before: bool) {
+    if before {
+        data.splice(0..0, mask);
+    } else {
+        data.extend(mask);
+    }
 }
 
 fn plane_bytes_of_mask(plane_row: usize, height: usize) -> usize {

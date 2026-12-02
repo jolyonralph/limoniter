@@ -6,6 +6,8 @@ use super::*;
 use crate::theme::{DocumentTheme, WindowTheme};
 use eframe::egui::{Color32, Rect, Sense};
 use std::rc::Rc;
+use super::theme_folders_host::{folder_ask, folder_bar, theme_tree, FolderEdit, ListAsk};
+use crate::theme_folders::{Folders, Kind};
 
 /// What a rule looks at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +116,9 @@ pub(super) struct Themes {
     /// The Audioscapes, and which theme is linked to which. They have a file of their own.
     pub audioscapes: crate::theme_music::Audioscapes,
     audioscapes_saved: String,
+    /// The folders the themes are grouped in: one set for the document themes and the window themes.
+    pub folders: Folders,
+    folders_saved: String,
     /// The backdrops file as last read or written.
     backdrops_saved: String,
 }
@@ -145,7 +150,7 @@ impl Themes {
             .collect();
         // Rules that have been looked at are kept as they are, even none at all.
         let rules = if settings.lines().any(|l| l.starts_with("theme_rules_set=")) { saved } else { suggested_rules() };
-        let mut themes = Themes { windows, documents, window: String::new(), document: String::new(), rules, from_extensions: Vec::new(), loose: crate::file_colours::Colours::from_settings(&list_setting(settings, "file_colour")), audioscapes: Default::default(), audioscapes_saved: String::new(), backdrops_saved: String::new() };
+        let mut themes = Themes { windows, documents, window: String::new(), document: String::new(), rules, from_extensions: Vec::new(), loose: crate::file_colours::Colours::from_settings(&list_setting(settings, "file_colour")), audioscapes: Default::default(), audioscapes_saved: String::new(), folders: Folders::default(), folders_saved: String::new(), backdrops_saved: String::new() };
         if let Some(text) = crate::theme_music::audioscapes_file().and_then(|f| std::fs::read_to_string(f).ok()) {
             themes.audioscapes = crate::theme_music::Audioscapes::from_text(&text);
             themes.audioscapes_saved = text;
@@ -155,6 +160,13 @@ impl Themes {
             themes.backdrops_saved = text;
         }
         themes.migrate_music();
+        // The folders are in the settings, and again in a file of their own for when an older Limoniter has rewritten
+        // the settings without them.
+        let kept = if Folders::is_written_in(settings) { settings.to_string() } else { crate::theme_folders::side_file().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default() };
+        themes.folders = Folders::from_text(&kept);
+        let (documents, windows) = (themes.documents.clone(), themes.windows.clone());
+        themes.folders.keep_only(|n| documents.iter().any(|t| t.name == n), |n| windows.iter().any(|t| t.name == n));
+        themes.folders_saved = themes.folders.to_text();
         themes.take_extensions();
         themes.window = list_setting(settings, "window_theme").into_iter().next().filter(|n| themes.windows.iter().any(|t| &t.name == n)).unwrap_or_else(|| usual.into());
         themes.document = list_setting(settings, "document_theme").into_iter().next().filter(|n| themes.documents.iter().any(|t| &t.name == n)).unwrap_or_else(|| usual.into());
@@ -238,8 +250,65 @@ impl Themes {
         for theme in self.documents.iter().filter(|t| !self.is_built_in_document(&t.name)) {
             out += &format!("custom_theme={}\n", theme.to_text().trim_end().replace('\n', "\u{1}"));
         }
+        out += &self.folders.to_text();
         out += &self.loose.to_settings();
         out
+    }
+
+    /// Writes the folders down in their own file if they've changed.
+    pub(super) fn save_folders(&mut self) {
+        let Some(file) = crate::theme_folders::side_file() else { return };
+        let text = self.folders.to_text();
+        if text == self.folders_saved {
+            return;
+        }
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if std::fs::write(file, &text).is_ok() {
+            self.folders_saved = text;
+        }
+    }
+
+    /// The themes of a list as the folders group them.
+    pub(super) fn groups(&self, kind: Kind) -> crate::theme_folders::Groups {
+        let names: Vec<(String, bool)> = match kind {
+            Kind::Document => self.documents.iter().map(|t| (t.name.clone(), self.is_built_in_document(&t.name))).collect(),
+            Kind::Window => self.windows.iter().map(|t| (t.name.clone(), self.is_built_in_window(&t.name))).collect(),
+        };
+        self.folders.groups(kind, &names)
+    }
+
+    fn is_built_in(&self, kind: Kind, name: &str) -> bool {
+        match kind {
+            Kind::Document => self.is_built_in_document(name),
+            Kind::Window => self.is_built_in_window(name),
+        }
+    }
+
+    /// Moves a theme of the person's to a folder, or to the root with `None`. Limoniter's own stay in Default. A
+    /// theme and the theme of the same name in the other list (made together, as from a picture) go together.
+    /// True if it moved.
+    pub(super) fn move_theme(&mut self, kind: Kind, name: &str, folder: Option<&str>) -> bool {
+        if self.is_built_in(kind, name) || folder.is_some_and(|f| !self.folders.exists(f)) {
+            return false;
+        }
+        self.folders.assign(kind, name, folder);
+        let other = if kind == Kind::Document { Kind::Window } else { Kind::Document };
+        let exists = match other {
+            Kind::Document => self.documents.iter().any(|t| t.name == name),
+            Kind::Window => self.windows.iter().any(|t| t.name == name),
+        };
+        if exists && !self.is_built_in(other, name) {
+            self.folders.assign(other, name, folder);
+        }
+        true
+    }
+
+    /// A theme just made goes where the person was looking: the folder chosen in the list, else the folder the theme
+    /// chosen is in, else the root.
+    pub(super) fn target_folder(&self, kind: Kind, selected: Option<&str>, chosen: &str) -> Option<String> {
+        selected.filter(|f| self.folders.exists(f)).map(str::to_string).or_else(|| self.folders.folder_of(kind, chosen).map(str::to_string))
     }
 
     /// Built in, or from an extension: either way, not saved, and copied to be changed.
@@ -317,6 +386,11 @@ pub(super) struct ThemeBox {
     pub naming: Option<(String, String)>,
     /// A theme waiting for Delete to be confirmed: whether it's a window theme, and its name.
     pub deleting: Option<(bool, String)>,
+    /// The folder chosen in the lists, which a new theme goes into; a folder name being typed; a folder waiting for
+    /// Delete to be confirmed.
+    pub folder: Option<String>,
+    pub folder_edit: Option<FolderEdit>,
+    pub deleting_folder: Option<String>,
 }
 
 impl Limoniter {
@@ -349,7 +423,7 @@ impl Limoniter {
 
     /// `apply_themes` at a given time in seconds, which the tests set.
     pub(super) fn apply_themes_at(&mut self, ctx: &Context, now: f64) {
-        crate::file_colours::set_theme_names(self.themes.documents.iter().map(|t| t.name.clone()).collect());
+        crate::file_colours::set_theme_groups(self.themes.groups(Kind::Document));
         // The choice in the settings stays the person's: only what's shown follows the document.
         self.prefs.light = self.themes.window_theme().light;
         let wanted = self.window_theme_wanted();
@@ -370,14 +444,35 @@ impl Limoniter {
         };
         theme::set_document(shown.unwrap_or_else(|| self.document_theme_of(self.active)));
         // The other open tabs' backdrop pictures are got ready before they're switched to.
-        let mut open: Vec<Rc<DocumentTheme>> = Vec::new();
+        // Each tab takes its own turn at the pictures of its theme.
+        let mut open: Vec<(u64, Rc<DocumentTheme>)> = Vec::new();
         for index in 0..self.docs.len() {
             let theme = self.document_theme_of(index);
-            if theme.backdrop.is_some() && !open.iter().any(|t| Rc::ptr_eq(t, &theme)) {
-                open.push(theme);
+            if theme.backdrop.is_some() {
+                open.push((self.docs[index].tab_id, theme));
             }
         }
+        if let Some(doc) = self.docs.get(self.active) {
+            crate::backdrop_turns::set_front(doc.tab_id);
+        }
         crate::backdrop::prepare(ctx, &open);
+    }
+
+    /// Pictures dropped on the Themes box while a theme has a backdrop are added to it. True if they were taken.
+    pub(super) fn drop_on_backdrop(&mut self, paths: &[std::path::PathBuf]) -> bool {
+        let Dialog::Themes(state) = &mut self.dialog else { return false };
+        if !state.backdrop_open || state.page != ThemePage::Documents {
+            return false;
+        }
+        let folder = crate::backdrop::folder();
+        let Some(index) = self.themes.documents.iter().position(|t| t.name == state.document && !self.themes.is_built_in_document(&t.name)) else { return false };
+        let theme = Rc::make_mut(&mut self.themes.documents[index]);
+        let Some(b) = theme.backdrop.as_mut() else { return false };
+        let added = super::picture_theme_host::add_backdrop_pictures(&mut state.backdrop, b, paths, folder.as_deref());
+        if added > 0 {
+            self.save_settings_if_changed();
+        }
+        true
     }
 
     /// The themes box: document themes, window themes, and the rules that choose a document's theme.
@@ -592,57 +687,6 @@ impl Limoniter {
     }
 }
 
-/// The list of themes on the left of a page, with which is chosen.
-/// What the right-click menu of a theme in the list asked for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum ListAsk {
-    /// Make it the usual theme (for documents, or the window's).
-    Use(String),
-    /// A copy of it, to change.
-    Copy(String),
-}
-
-/// The list of themes: Limoniter's own with a lock, yours without. A click chooses one to see (and, if it's yours,
-/// to change); the right button offers Edit, Use and Make a copy to change.
-fn theme_list(ui: &mut Ui, names: &[(String, bool)], chosen: &mut String, in_use: &[&str], use_words: &str) -> Option<ListAsk> {
-    let mut asked = None;
-    egui::ScrollArea::vertical().id_salt("theme-list").max_height(420.0).auto_shrink([false, true]).show(ui, |ui| {
-        let example = |name: &String| crate::picture_examples::example(name).is_some();
-        let mut heading_shown = false;
-        for (name, built_in) in names.iter().filter(|(n, _)| !example(n)).chain(names.iter().filter(|(n, _)| example(n))) {
-            if example(name) && !heading_shown {
-                heading_shown = true;
-                ui.add_space(4.0);
-                ui.label(RichText::new(crate::i18n::tr("From pictures")).strong().color(theme::text_dim()));
-            }
-            let mut label = RichText::new(if *built_in { format!("\u{1F512} {name}") } else { name.clone() });
-            if in_use.contains(&name.as_str()) {
-                label = label.strong();
-            }
-            let response = ui.selectable_label(chosen == name, label);
-            let response = response.on_hover_text(if *built_in { crate::i18n::tr("One of Limoniter's own themes: make a copy to change it") } else { crate::i18n::tr("Your own theme") });
-            if response.clicked() {
-                chosen.clone_from(name);
-            }
-            crate::fit::context_menu(&response, |ui| {
-                if ui.add_enabled(!*built_in, egui::Button::new(crate::i18n::tr("Edit"))).on_disabled_hover_text(crate::i18n::tr("One of Limoniter's own themes: make a copy to change it")).clicked() {
-                    chosen.clone_from(name);
-                    ui.close();
-                }
-                if ui.add_enabled(!in_use.first().is_some_and(|u| *u == name.as_str()), egui::Button::new(crate::i18n::tr(use_words))).clicked() {
-                    asked = Some(ListAsk::Use(name.clone()));
-                    ui.close();
-                }
-                if ui.button(crate::i18n::tr("Make a copy to change")).clicked() {
-                    asked = Some(ListAsk::Copy(name.clone()));
-                    ui.close();
-                }
-            });
-        }
-    });
-    asked
-}
-
 /// What a colour's box is told: a colour of text is shown against its theme's own background, for how readable it is.
 fn text_options(key: &str, group: &str, get: &mut impl FnMut(&str) -> Color32) -> crate::colour_edit::Options {
     let options = crate::colour_edit::Options::new(crate::colour_edit::Alpha::OnlyBlend);
@@ -721,7 +765,7 @@ pub(super) fn document_sample(ui: &mut Ui, t: &DocumentTheme) {
 fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_front: &str) -> bool {
     let mut changed = false;
     let names: Vec<(String, bool)> = themes.documents.iter().map(|t| (t.name.clone(), themes.is_built_in_document(&t.name))).collect();
-    let window_names: Vec<String> = themes.windows.iter().map(|t| t.name.clone()).collect();
+    let window_groups = themes.groups(Kind::Window);
     if !names.iter().any(|(n, _)| *n == state.document) {
         state.document = themes.document.clone();
     }
@@ -729,7 +773,9 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
         ui.vertical(|ui| {
             ui.set_width(200.0);
             let usual = themes.document.clone();
-            match theme_list(ui, &names, &mut state.document, &[usual.as_str(), in_front], "Use for documents") {
+            changed |= folder_bar(ui, themes, state);
+            let groups = themes.groups(Kind::Document);
+            match theme_tree(ui, &groups, &mut themes.folders, &mut state.document, &mut state.folder, &[usual.as_str(), in_front], "Use for documents") {
                 Some(ListAsk::Use(name)) => {
                     themes.document = name;
                     changed = true;
@@ -739,11 +785,14 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
                         let mut copy = (*original).clone();
                         copy.name = Themes::free_name(|n| themes.documents.iter().any(|t| t.name == n), &name);
                         themes.audioscapes.copy_link(&name, &copy.name);
+                        let folder = themes.target_folder(Kind::Document, state.folder.as_deref(), &name);
+                        themes.folders.assign(Kind::Document, &copy.name, folder.as_deref());
                         state.document.clone_from(&copy.name);
                         themes.documents.push(Rc::new(copy));
                         changed = true;
                     }
                 }
+                Some(ask) => changed |= folder_ask(themes, state, Kind::Document, ask),
                 None => {}
             }
             ui.label(RichText::new(crate::i18n::tr("Bold: the usual theme, and the one the file in front is shown in.")).color(theme::text_faint()).small());
@@ -764,6 +813,8 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
                     let mut copy = (*current).clone();
                     copy.name = Themes::free_name(|n| themes.documents.iter().any(|t| t.name == n), &current.name);
                     themes.audioscapes.copy_link(&current.name, &copy.name);
+                    let folder = themes.target_folder(Kind::Document, state.folder.as_deref(), &current.name);
+                    themes.folders.assign(Kind::Document, &copy.name, folder.as_deref());
                     state.document.clone_from(&copy.name);
                     themes.documents.push(Rc::new(copy));
                     changed = true;
@@ -775,6 +826,7 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
                     match confirm_delete(ui, &current.name) {
                         Some(true) => {
                             themes.documents.remove(index);
+                            themes.folders.forget(Kind::Document, &current.name);
                             themes.audioscapes.remove_theme(&current.name);
                             if themes.document == current.name {
                                 themes.document = "Limoniter Dark".into();
@@ -800,6 +852,8 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
                             if themes.documents.iter().any(|t| t.name == theme.name) {
                                 theme.name = Themes::free_name(|n| themes.documents.iter().any(|t| t.name == n), &theme.name);
                             }
+                            let folder = themes.target_folder(Kind::Document, state.folder.as_deref(), &state.document);
+                            themes.folders.assign(Kind::Document, &theme.name, folder.as_deref());
                             state.document.clone_from(&theme.name);
                             themes.documents.push(Rc::new(theme));
                             // A file saved by an older Limoniter may hold music, which becomes an Audioscape.
@@ -865,12 +919,12 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
                             theme.window_theme = None;
                             changed = true;
                         }
-                        for window in &window_names {
-                            if ui.selectable_label(theme.window_theme.as_ref() == Some(window), window.as_str()).clicked() {
-                                theme.window_theme = Some(window.clone());
+                        crate::theme_folders::grouped_list(ui, &window_groups, |ui, window| {
+                            if ui.selectable_label(theme.window_theme.as_deref() == Some(window), window).clicked() {
+                                theme.window_theme = Some(window.to_string());
                                 changed = true;
                             }
-                        }
+                        });
                     }).response.on_hover_text(crate::i18n::tr("When this is the document theme in front, the window changes to this theme (if that's switched on under Settings, Appearance). None leaves the window theme as you chose it."));
                 });
                 ui.horizontal(|ui| {
@@ -904,6 +958,7 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
                         }
                     }
                     themes.audioscapes.rename_theme(&old_name, &new_name);
+                    themes.folders.rename_theme(Kind::Document, &old_name, &new_name);
                     state.document.clone_from(&new_name);
                     changed = true;
                 }
@@ -928,13 +983,16 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
                     let mut copy = (*themes.documents[index]).clone();
                     copy.name = Themes::free_name(|n| themes.documents.iter().any(|t| t.name == n), &copy.name);
                     copy.backdrop = Some(crate::backdrop::Backdrop::new(&file));
+                    let place = themes.target_folder(Kind::Document, state.folder.as_deref(), &state.document);
+                    themes.folders.assign(Kind::Document, &copy.name, place.as_deref());
                     state.document.clone_from(&copy.name);
                     themes.documents.push(Rc::new(copy));
                     changed = true;
                 }
             } else {
+                let tracks = themes.audioscapes.for_theme(&state.document).map(|(_, m)| m.files.clone()).unwrap_or_default();
                 let theme = Rc::make_mut(&mut themes.documents[index]);
-                changed |= super::picture_theme_host::backdrop_section(ui, theme, &mut state.backdrop, folder.as_deref());
+                changed |= super::picture_theme_host::backdrop_section(ui, theme, &mut state.backdrop, folder.as_deref(), &tracks);
             }
             if !state.backdrop.problem.is_empty() {
                 ui.colored_label(theme::rainbow_mistake(), &state.backdrop.problem);
@@ -976,7 +1034,9 @@ fn window_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
         ui.vertical(|ui| {
             ui.set_width(200.0);
             let using = themes.window.clone();
-            match theme_list(ui, &names, &mut state.window, &[using.as_str()], "Use for the window") {
+            changed |= folder_bar(ui, themes, state);
+            let groups = themes.groups(Kind::Window);
+            match theme_tree(ui, &groups, &mut themes.folders, &mut state.window, &mut state.folder, &[using.as_str()], "Use for the window") {
                 Some(ListAsk::Use(name)) => {
                     themes.window = name;
                     changed = true;
@@ -985,11 +1045,14 @@ fn window_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
                     if let Some(original) = themes.windows.iter().find(|t| t.name == name).cloned() {
                         let mut copy = (*original).clone();
                         copy.name = Themes::free_name(|n| themes.windows.iter().any(|t| t.name == n), &name);
+                        let folder = themes.target_folder(Kind::Window, state.folder.as_deref(), &name);
+                        themes.folders.assign(Kind::Window, &copy.name, folder.as_deref());
                         state.window.clone_from(&copy.name);
                         themes.windows.push(Rc::new(copy));
                         changed = true;
                     }
                 }
+                Some(ask) => changed |= folder_ask(themes, state, Kind::Window, ask),
                 None => {}
             }
             ui.label(RichText::new(crate::i18n::tr("Bold: the theme in use.")).color(theme::text_faint()).small());
@@ -1009,6 +1072,8 @@ fn window_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
                 if ui.button(crate::i18n::tr("Make a copy to change")).clicked() {
                     let mut copy = (*current).clone();
                     copy.name = Themes::free_name(|n| themes.windows.iter().any(|t| t.name == n), &current.name);
+                    let folder = themes.target_folder(Kind::Window, state.folder.as_deref(), &current.name);
+                    themes.folders.assign(Kind::Window, &copy.name, folder.as_deref());
                     state.window.clone_from(&copy.name);
                     themes.windows.push(Rc::new(copy));
                     changed = true;
@@ -1020,6 +1085,7 @@ fn window_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
                     match confirm_delete(ui, &current.name) {
                         Some(true) => {
                             themes.windows.remove(index);
+                            themes.folders.forget(Kind::Window, &current.name);
                             if themes.window == current.name {
                                 themes.window = "Limoniter Dark".into();
                             }
@@ -1044,6 +1110,8 @@ fn window_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
                             if themes.windows.iter().any(|t| t.name == theme.name) {
                                 theme.name = Themes::free_name(|n| themes.windows.iter().any(|t| t.name == n), &theme.name);
                             }
+                            let folder = themes.target_folder(Kind::Window, state.folder.as_deref(), &state.window);
+                            themes.folders.assign(Kind::Window, &theme.name, folder.as_deref());
                             state.window.clone_from(&theme.name);
                             themes.windows.push(Rc::new(theme));
                             state.problem.clear();
@@ -1109,6 +1177,7 @@ fn window_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
                             Rc::make_mut(document).window_theme = Some(new_name.clone());
                         }
                     }
+                    themes.folders.rename_theme(Kind::Window, &old_name, &new_name);
                     state.window.clone_from(&new_name);
                     changed = true;
                 }
@@ -1138,14 +1207,14 @@ fn window_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
 
 fn rules_page(ui: &mut Ui, themes: &mut Themes, file_themes: &[(bool, String, String)], unassign: &mut Option<(bool, String)>) -> bool {
     let mut changed = false;
-    let names: Vec<String> = themes.documents.iter().map(|t| t.name.clone()).collect();
+    let groups = themes.groups(Kind::Document);
     ui.horizontal(|ui| {
         ui.label(crate::i18n::tr("Documents no rule fits use:"));
         let mut usual = themes.document.clone();
         egui::ComboBox::from_id_salt("usual-document-theme").selected_text(usual.as_str()).width(220.0).show_ui(ui, |ui| {
-            for name in &names {
-                ui.selectable_value(&mut usual, name.clone(), name.as_str());
-            }
+            crate::theme_folders::grouped_list(ui, &groups, |ui, name| {
+                ui.selectable_value(&mut usual, name.to_string(), name);
+            });
         });
         if usual != themes.document {
             themes.document = usual;
@@ -1179,12 +1248,12 @@ fn rules_page(ui: &mut Ui, themes: &mut Themes, file_themes: &[(bool, String, St
                     ui.label(crate::i18n::tr(""));
                 }
                 egui::ComboBox::from_id_salt(("rule-theme", n)).selected_text(rule.theme.as_str()).width(200.0).show_ui(ui, |ui| {
-                    for name in &names {
-                        if ui.selectable_label(rule.theme == *name, name.as_str()).clicked() {
-                            rule.theme.clone_from(name);
+                    crate::theme_folders::grouped_list(ui, &groups, |ui, name| {
+                        if ui.selectable_label(rule.theme == name, name).clicked() {
+                            rule.theme = name.to_string();
                             changed = true;
                         }
-                    }
+                    });
                 });
                 ui.horizontal(|ui| {
                     if ui.add_enabled(n > 0, egui::Button::new(crate::i18n::tr("\u{2191}")).small()).on_hover_text(crate::i18n::tr("Ask this rule first")).clicked() {
@@ -1298,10 +1367,16 @@ pub(super) fn restore_backdrops(themes: &mut [Rc<DocumentTheme>], text: &str) {
         }
     }
     for (name, values) in kept {
-        if let Some(theme) = themes.iter_mut().find(|t| t.name == name && t.backdrop.is_none())
-            && let Some(backdrop) = crate::backdrop::Backdrop::from_values(&values)
-        {
-            Rc::make_mut(theme).backdrop = Some(backdrop);
+        let Some(theme) = themes.iter_mut().find(|t| t.name == name) else { continue };
+        let Some(backdrop) = crate::backdrop::Backdrop::from_values(&values) else { continue };
+        match &theme.backdrop {
+            None => Rc::make_mut(theme).backdrop = Some(backdrop),
+            // An older Limoniter keeps the first picture but not the others: they come back with their settings.
+            Some(have) if have.file == backdrop.file && have.more.is_empty() && !backdrop.more.is_empty() => {
+                let have = Rc::make_mut(theme).backdrop.as_mut().expect("it has one");
+                (have.more, have.turn, have.shuffle, have.fade, have.tracks) = (backdrop.more, backdrop.turn, backdrop.shuffle, backdrop.fade, backdrop.tracks);
+            }
+            Some(_) => {}
         }
     }
 }

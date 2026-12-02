@@ -131,6 +131,13 @@ fn translated(page: &Page, (nw, nh): (usize, usize), (ox, oy): (i32, i32), fill:
                     }
                 }
             }
+            // The layer's mask moves with its pixels.
+            out.grey = l.grey.as_ref().map(|g| {
+                g.remapped(nw * nh, |to| {
+                    let (lx, ly) = ((to % nw) as i32 + ox - l.props.offset.0, (to / nw) as i32 + oy - l.props.offset.1);
+                    (lx >= 0 && ly >= 0 && (lx as usize) < l.width && (ly as usize) < l.height).then(|| ly as usize * l.width + lx as usize)
+                })
+            });
             out
         })
         .collect()
@@ -315,6 +322,12 @@ fn resampled(page: &Page, layer: &Layer, size: (usize, usize), o: &ResizeOptions
             out.mask = mask.iter().map(|&m| if m >= 128 { 255 } else { 0 }).collect();
         }
     }
+    // The layer's mask is scaled the same way, as a grey picture.
+    out.grey = layer.grey.as_ref().map(|g| {
+        let greys: Vec<[f32; 3]> = g.grey.iter().map(|&v| [f32::from(v); 3]).collect();
+        let (scaled_grey, _) = scaled(&greys, &vec![255; g.grey.len()], from, size, o.method);
+        crate::paint::page::GreyMask { grey: scaled_grey.iter().map(|c| c[0].round().clamp(0.0, 255.0) as u8).collect(), on: g.on }
+    });
     out
 }
 

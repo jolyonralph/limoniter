@@ -1,40 +1,26 @@
-Limoniter 0.19.2 brings the cell machines to Limonite Paint (the Spectrum, Timex, C64 and MSX with their colour clash), HAM and HAM8 pictures, the historic PC graphics cards from Hercules to VGA, crop and resize, much faster big brushes, and a Convert to that can zoom, keep a picture's shape, adjust it first, and go greyscale.
+Limoniter 0.19.3 gives Limonite Paint layer masks, more ways to select, an Effects box, palette tools, dither painting, a see-through background and many more files, and gives themes folders and several backdrop pictures; and colour swatches open again when clicked.
 
-**Limonite Paint: cell machines**
-- **The Spectrum, Timex, C64 and MSX** switched on, painting within their cells: choose what happens on a clash (the new colour wins, the old one stays, or the nearest), see the cell grid, paint a cell's colours directly, and view the attributes alone.
-- **Their files**: Spectrum `.scr` and `.tap`, Timex hi-colour, C64 Koala, Art Studio and Advanced Art Studio, MSX `.sc2`, read and written.
-- **Converting** to a cell machine keeps to its cells, with the Spectrum's BRIGHT and the C64's shared background chosen for you or by you.
+**Limonite Paint: layers and selections**
+- **Layer masks** (Layer, Mask, or the Mask button under the Layers panel): show all, hide all or from the selection; painted with any tool (white shows, black hides, grey blends on true colour and HAM pictures); turned off, applied or deleted; kept in OpenRaster files.
+- **More ways to select**: Shift adds and Alt takes away with every selection tool; invert the selection; select the colours not in the palette, the see-through pixels or the layer's pixels; copy or cut to a new layer; drag a closed lasso's points; a tolerance for the magic wand; the arrow keys nudge the selection (Ctrl+arrows the layer), Shift for ten.
 
-**Limonite Paint: HAM and HAM8**
-- **HAM6 and HAM8 pictures** are painted in true colour and turned into HAM by an encoder that finds the best base palette (quick while you paint, best when you ask: Picture, Re-encode HAM). Opening one asks whether to edit it as HAM or as true colour. **Edit HAM values** works on the values themselves.
-- **Every HAM mode**: OCS HAM6 interlace, AGA HAM6 and HAM8 in lo-res, hi-res and super-hi-res, interlaced or not, each saved with its own display mode.
-- **Any colour** on HAM and true colour pictures: a **Colour…** button under the colour indicator, a row of recent colours, and an eyedropper that picks the exact colour.
-- While a stroke is painted on a HAM picture it shows in its own colours; the HAM result is worked out when the mouse is let go, so painting stays quick.
+**Limonite Paint: effects and palettes**
+- **Effects…** (Picture menu, Ctrl+E): brightness, contrast, saturation, hue, gamma, blur, sharpen, sepia, colour levels and invert, and Displace, Glow, Ripples, Speckles, Texture, Dehaze, Pixelate, Emboss, Edge detect, Posterize and Noise, with a live preview, kept to the palette on indexed pictures. **Remove stray pixels** fills lone pixels and tiny islands.
+- **A Palette menu**: **Adjust these colours** turns several chosen colours at once (hue, saturation, brightness, contrast, Spread, Reverse); **Palettes…** is a library of 30 palettes, the machines' own and pixel artists' freely published ones (DawnBringer, PICO-8, Endesga, Resurrect 64, Sweetie 16 and more).
+- **Dither painting** (i, Shift+I to invert): every tool paints through a pattern fixed to the page, Bayer at every level, lines, checks or your own, and Fill can mix two colours.
+- **A see-through background**: a New picture can start see-through, shown as a checkerboard, and saving asks whether to flatten it onto a palette colour, keep it see-through, or save a **sprite and a mask**.
+- **Normalise the cells' colour order** (Mode menu, on the cell machines): the lower colour number is each cell's PAPER in the saved file.
 
-**Limonite Paint: the historic PC cards**
-- **New presets**: Hercules (green, amber and white screens) and Hercules InColor, CGA hi-res, mode 5 and the 160x100 16-colour trick, CGA composite colour, IBM PCjr and Tandy 1000, Plantronics ColorPlus, Amstrad PC1512, Olivetti M24, EGA mono, MCGA, and VGA modes 11h and 12h.
-- **PCX** files (PC Paintbrush, every kind from 1-bit to 24-bit) and **BSAVE** screen dumps from BASIC, read and written.
-- **CGA composite**: a 1-bit picture shown as an NTSC monitor turns it into colours, with an artifact-colour ink that paints them.
-
-**Limonite Paint: more**
-- **Crop to selection**, **Crop to the picture**, **Resize…** (by pixels or %, keeping its shape, Nearest, Bilinear or Lanczos) and **Canvas size…** (with where the picture stays) in the Picture menu, each one undo step, keeping to the machine's limits.
-- **Big brushes are much faster**: a 128-pixel brush on a 1920x1080 true colour picture went from about 9 ms a step to about 1.3 ms.
-- **Shared palette** (Picture, Shared palette…): one palette made for two or more pictures, saved as GIMP, Microsoft, Photoshop or assembler palette files.
-- **A palette from a file** when making a new picture or converting one, and **Greyscale** for a new picture.
-- The colour box for OCS/ECS and other machines with few levels shows only the colours the machine has, in bands.
-
-**Convert to**
-- **Resize**: the picture at any size from 1/16 to 16 times, with a zoom slider beside the preview (and the mouse wheel), moved to show any part of it.
-- **Keep its shape**: at Actual size and Resize, a picture keeps its shape on a machine whose pixels aren't square.
-- **Adjust first**: saturation, contrast and posterize before the colours are matched, so a picture for an 8-bit machine dithers less messily.
-- **Greyscale**: the picture made grey and given the greys that suit it best; on machines that pick from a set, its greys, and if you like its nearly greys such as cream and brown.
-- Machines that choose their colours from a set (the BBC Micro, CGA, EGA, the Atari 8-bit) no longer pick the same colour twice.
+**Limonite Paint: more files**
+- Amiga **Workbench icons** (all four kinds), **Photoshop PSD** with its layers and Atari ST **Degas** pictures opened and saved; **Aseprite**, NEOchrome and **SHAM** pictures opened; saving straight into an **Amiga disk image**; and SHAM, Amiga hardware **sprites**, **SVG** and **PDF** exported.
 
 **Themes**
-- With **Also make a window theme** ticked, the window shows the window theme being made from a picture.
+- **Theme folders**: Default holds Limoniter's own themes; make, rename and delete your own folders and drag themes into them; one set of folders for document and window themes, shown as submenus wherever themes are offered.
+- **Several backdrop pictures** in a theme: each new tab takes the next picture, which then changes every few minutes, at start, never, or **with the Audioscape's tracks** (a picture can be given to a track), shuffled or in order, fading from one to the next.
+- **New theme from a picture** can link the document theme to the existing window theme that looks closest to the one it would have made.
 
-**Settings**
-- A **Sound** page holds the Audioscape and module playback settings, and the Close button no longer runs over the box's edge.
+**Fixed**
+- **Colour swatches open again when clicked**: since 0.19.0 a click on a colour swatch did nothing, so a theme's colours couldn't be changed.
 
 ## Downloads
 

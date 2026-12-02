@@ -517,10 +517,42 @@ impl Ilbm {
             Pixels::Deep(c) => c.clone(),
             Pixels::Indexed(values) => {
                 let mut out = vec![[0u8; 3]; values.len()];
-                shade(values, &self.palette(), self.mode(), self.width(), |i, c| out[i] = c);
+                let width = self.width();
+                if let Some(sham) = self.sham_palettes().filter(|_| width > 0) {
+                    // Sliced HAM: each line (or pair of lines) has a palette of its own for its first 16 colours.
+                    let per = if self.camg.unwrap_or(0) & CAMG_LACE != 0 { 2 } else { 1 };
+                    for (y, row) in values.chunks_exact(width).enumerate() {
+                        let mut palette = self.palette();
+                        let line = &sham[(y / per).min(sham.len() - 1)];
+                        if palette.len() < 16 {
+                            palette.resize(16, [0, 0, 0]);
+                        }
+                        palette[..16].copy_from_slice(line);
+                        shade(row, &palette, self.mode(), width, |i, c| out[y * width + i] = c);
+                    }
+                } else {
+                    shade(values, &self.palette(), self.mode(), width, |i, c| out[i] = c);
+                }
                 out
             }
         })
+    }
+
+    /// The palettes of a SHAM chunk (sliced HAM): 16 colours for each line, or each pair of lines when interlaced, as
+    /// 4-bit levels in words of $0RGB. None when the file has no SHAM chunk or it holds no palette.
+    pub fn sham_palettes(&self) -> Option<Vec<[Rgb; 16]>> {
+        let data = &self.raw(b"SHAM")?.data;
+        let list: Vec<[Rgb; 16]> = data
+            .get(2..)?
+            .as_chunks::<32>()
+            .0
+            .iter()
+            .map(|palette| std::array::from_fn(|i| {
+                let word = be16(palette, i * 2);
+                [widen4((word >> 8 & 15) as u8), widen4((word >> 4 & 15) as u8), widen4((word & 15) as u8)]
+            }))
+            .collect();
+        (!list.is_empty()).then_some(list)
     }
 
     /// A pixel's width for its height: from BMHD if it says, otherwise from the display mode.
@@ -715,6 +747,8 @@ impl Ilbm {
         let depth = if base.iter().flatten().all(|v| v % 17 == 0) { 4 } else { 8 };
         let kind = match pixels {
             Pixels::Deep(_) => Kind::TrueColour,
+            // Sliced HAM has a palette a line, which a page can't hold: it is opened as the colours it shows.
+            Pixels::Indexed(_) if self.sham_palettes().is_some() => Kind::TrueColour,
             Pixels::Indexed(_) if ham && planes == 6 => Kind::Ham6,
             Pixels::Indexed(_) if ham => Kind::Ham8,
             Pixels::Indexed(_) if self.is_ehb() => Kind::HalfBright,
@@ -734,7 +768,7 @@ impl Ilbm {
         let layer = &mut page.layers[0];
         layer.surface = match (pixels, kind) {
             (Pixels::Deep(c), _) => Surface::Rgb(c.clone()),
-            (Pixels::Indexed(_), Kind::Ham6 | Kind::Ham8) => Surface::Rgb(self.colours().unwrap_or_default()),
+            (Pixels::Indexed(_), Kind::Ham6 | Kind::Ham8 | Kind::TrueColour) => Surface::Rgb(self.colours().unwrap_or_default()),
             (Pixels::Indexed(v), _) => Surface::Indexed(v.clone()),
         };
         layer.mask = if self.mask.len() == width * height { self.mask.clone() } else { vec![255; width * height] };
@@ -852,6 +886,8 @@ impl Ilbm {
                         }
                     }
                     Item::Raw(c) if !ranges_kept && matches!(&c.id, b"CCRT" | b"DRNG") => {}
+                    // A page has one palette, so a file's palette for each line would no longer fit its pixels.
+                    Item::Raw(c) if &c.id == b"SHAM" => {}
                     Item::Cmap if cmap.is_empty() => {}
                     Item::Grab if t.grab.is_none() => {}
                     other => items.push(other.clone()),

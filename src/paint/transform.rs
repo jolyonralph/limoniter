@@ -35,6 +35,8 @@ struct Drag {
     start: Params,
     ctrl: bool,
     shift: bool,
+    /// A move with Shift held keeps to the way it first went: true across, false up and down.
+    axis: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -186,7 +188,7 @@ impl Floating {
     }
 
     pub fn begin_drag(&mut self, handle: Handle, at: (f32, f32), ctrl: bool, shift: bool) {
-        self.drag = Some(Drag { handle, from: at, start: self.params(), ctrl, shift });
+        self.drag = Some(Drag { handle, from: at, start: self.params(), ctrl, shift, axis: None });
     }
 
     pub fn dragging(&self) -> bool {
@@ -203,7 +205,21 @@ impl Floating {
         let s = d.start;
         let mut now = s;
         match d.handle {
-            Handle::Move => now.origin = (s.origin.0 + at.0 - d.from.0, s.origin.1 + at.1 - d.from.1),
+            Handle::Move => {
+                let (mut dx, mut dy) = (at.0 - d.from.0, at.1 - d.from.1);
+                if d.shift {
+                    let axis = d.axis.or_else(|| (dx.abs().max(dy.abs()) >= 1.0).then_some(dx.abs() >= dy.abs()));
+                    match axis {
+                        Some(true) => dy = 0.0,
+                        Some(false) => dx = 0.0,
+                        None => (dx, dy) = (0.0, 0.0),
+                    }
+                    if let Some(held) = &mut self.drag {
+                        held.axis = axis;
+                    }
+                }
+                now.origin = (s.origin.0 + dx, s.origin.1 + dy);
+            }
             Handle::Rotate => {
                 let a0 = (d.from.1 - s.origin.1).atan2(d.from.0 - s.origin.0);
                 let a1 = (at.1 - s.origin.1).atan2(at.0 - s.origin.0);
@@ -370,6 +386,20 @@ mod tests {
         f.begin_drag(Handle::Rotate, (30.0, 20.0), false, true);
         f.drag_to((30.0, 24.0));
         assert_eq!(f.angle % 15.0, 0.0, "shift snaps to 15 degrees");
+    }
+
+    #[test]
+    fn a_move_with_shift_keeps_to_the_way_it_first_went() {
+        let mut f = Floating::new(block(8, 8), (20, 20), false);
+        f.begin_drag(Handle::Move, (20.0, 20.0), false, true);
+        f.drag_to((24.0, 21.0));
+        f.drag_to((26.0, 30.0));
+        assert_eq!(f.result().1, (26, 20), "it went across first, so it stays across");
+        f.end_drag();
+        f.begin_drag(Handle::Move, (26.0, 20.0), false, true);
+        f.drag_to((26.5, 25.0));
+        f.drag_to((40.0, 27.0));
+        assert_eq!(f.result().1, (26, 27), "down first, so down only");
     }
 
     #[test]

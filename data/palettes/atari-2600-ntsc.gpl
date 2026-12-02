@@ -1,0 +1,134 @@
+GIMP Palette
+Name: Atari 2600 (NTSC)
+Columns: 16
+#Group: Machines
+#Note: Computed from the signal (16 hues, 8 brightnesses); emulators differ a little
+#
+ 15  15  15	Index 0
+ 50  50  50	Index 1
+ 84  84  84	Index 2
+118 118 118	Index 3
+152 152 152	Index 4
+187 187 187	Index 5
+221 221 221	Index 6
+255 255 255	Index 7
+ 77   2   0	Index 8
+111  37   0	Index 9
+145  71   0	Index 10
+179 105  23	Index 11
+214 139  57	Index 12
+248 174  91	Index 13
+255 208 126	Index 14
+255 242 160	Index 15
+ 93   0   0	Index 16
+127  18   7	Index 17
+162  52  41	Index 18
+196  87  76	Index 19
+230 121 110	Index 20
+255 155 144	Index 21
+255 189 178	Index 22
+255 224 213	Index 23
+ 96   0  33	Index 24
+130   5  67	Index 25
+165  39 101	Index 26
+199  73 136	Index 27
+233 108 170	Index 28
+255 142 204	Index 29
+255 176 238	Index 30
+255 210 255	Index 31
+ 85   0  90	Index 32
+119   0 124	Index 33
+154  34 158	Index 34
+188  68 193	Index 35
+222 102 227	Index 36
+255 136 255	Index 37
+255 171 255	Index 38
+255 205 255	Index 39
+ 62   0 134	Index 40
+ 96   3 168	Index 41
+130  37 203	Index 42
+165  71 237	Index 43
+199 105 255	Index 44
+233 140 255	Index 45
+255 174 255	Index 46
+255 208 255	Index 47
+ 31   0 158	Index 48
+ 65  14 192	Index 49
+ 99  48 226	Index 50
+134  82 255	Index 51
+168 117 255	Index 52
+202 151 255	Index 53
+236 185 255	Index 54
+255 219 255	Index 55
+  0   0 157	Index 56
+ 31  31 191	Index 57
+ 65  66 225	Index 58
+100 100 255	Index 59
+134 134 255	Index 60
+168 168 255	Index 61
+202 203 255	Index 62
+237 237 255	Index 63
+  0  18 131	Index 64
+  1  52 165	Index 65
+ 35  86 200	Index 66
+ 69 120 234	Index 67
+103 155 255	Index 68
+138 189 255	Index 69
+172 223 255	Index 70
+206 255 255	Index 71
+  0  38  86	Index 72
+  0  72 120	Index 73
+ 13 106 154	Index 74
+ 47 141 188	Index 75
+ 81 175 223	Index 76
+115 209 255	Index 77
+150 243 255	Index 78
+184 255 255	Index 79
+  0  54  28	Index 80
+  0  88  62	Index 81
+  3 123  96	Index 82
+ 37 157 131	Index 83
+ 71 191 165	Index 84
+105 225 199	Index 85
+140 255 233	Index 86
+174 255 255	Index 87
+  0  64   0	Index 88
+  0  98   2	Index 89
+  7 132  37	Index 90
+ 41 166  71	Index 91
+ 75 201 105	Index 92
+110 235 139	Index 93
+144 255 174	Index 94
+178 255 208	Index 95
+  0  65   0	Index 96
+  0  99   0	Index 97
+ 24 133   0	Index 98
+ 58 168  19	Index 99
+ 93 202  53	Index 100
+127 236  88	Index 101
+161 255 122	Index 102
+195 255 156	Index 103
+  0  57   0	Index 104
+ 18  92   0	Index 105
+ 52 126   0	Index 106
+ 86 160   0	Index 107
+120 194  19	Index 108
+155 229  53	Index 109
+189 255  87	Index 110
+223 255 122	Index 111
+ 17  43   0	Index 112
+ 51  77   0	Index 113
+ 85 111   0	Index 114
+119 145   0	Index 115
+154 180   7	Index 116
+188 214  42	Index 117
+222 248  76	Index 118
+255 255 110	Index 119
+ 50  23   0	Index 120
+ 84  58   0	Index 121
+118  92   0	Index 122
+152 126   0	Index 123
+187 160  21	Index 124
+221 195  55	Index 125
+255 229  89	Index 126
+255 255 124	Index 127

@@ -4,8 +4,10 @@
 
 use super::aids::{Adjust, Aids, Image, TextEdit, Turned};
 mod brushing;
+mod selecting;
 
 pub use brushing::BrushOp;
+pub use selecting::SelectAids;
 
 use super::brush::{CBrush, PaintMode, Spacing};
 use super::flatten;
@@ -305,6 +307,8 @@ pub struct Editor {
     pub sizing: bool,
     /// Whether a fill takes what is seen rather than what is on this layer.
     pub fill_seen: bool,
+    /// Dither painting: the pattern that mixes the foreground and background colours (`paint::dither`).
+    pub dither: super::dither::Dither,
     pub gesture: Gesture,
     /// How near the first corner a click closes a polygon, in picture pixels (the screen sets it from its zoom).
     pub snap: i32,
@@ -343,6 +347,8 @@ pub struct Editor {
     pub selection: Option<Selection>,
     /// The magic wand takes only pixels joined to the one clicked.
     pub wand_contiguous: bool,
+    /// The wand's tolerance, the lasso's points, nudging and the mask's inks (`editor::selecting`).
+    pub select_aids: SelectAids,
     /// Free transform: the pixels held with their handles.
     pub float: Option<Floating>,
     /// The brush held still (its top left corner here) while a click chooses its handle.
@@ -447,6 +453,7 @@ impl Editor {
             plane_bg: 0,
             sizing: false,
             fill_seen: false,
+            dither: super::dither::Dither::default(),
             gesture: Gesture::Idle,
             snap: 3,
             be_square: true,
@@ -472,6 +479,7 @@ impl Editor {
             rng: 0x2545_F491_4F6C_DD1D,
             selection: None,
             wand_contiguous: true,
+            select_aids: SelectAids::default(),
             float: None,
             placing: None,
             clip: None,
@@ -534,6 +542,9 @@ impl Editor {
     }
 
     pub fn ink(&self, button: Button) -> Ink {
+        if let Some(ink) = self.mask_button_ink(button) {
+            return ink;
+        }
         if self.page.plane.is_some() {
             return Ink::Index(if button == Button::Left { self.plane_fg } else { self.plane_bg });
         }
@@ -572,6 +583,32 @@ impl Editor {
             self.refresh_all();
         }
         true
+    }
+
+    /// A palette made by several colours changed at once, kept as one step of the history with this name.
+    pub fn set_palette_step(&mut self, name: &str, palette: super::palette::Palette) -> bool {
+        let kept = self.page.edit_palette(name, |p| *p = palette);
+        if kept {
+            self.touch();
+        }
+        self.refresh_all();
+        kept
+    }
+
+    /// A palette of the library put into the picture, as one step (see `palette_tools::use_palette`). Gives how many
+    /// colours were set.
+    pub fn use_library_palette(&mut self, colours: &[Rgb], places: &[u8], remap: bool) -> usize {
+        self.commit_text();
+        let n = super::palette_tools::use_palette(&mut self.page, colours, places, remap);
+        if n > 0 {
+            self.touch();
+            let last = self.page.palette.len().saturating_sub(1) as u8;
+            self.fg = self.fg.min(last);
+            self.bg = self.bg.min(last);
+            self.layers_changed();
+        }
+        self.refresh_all();
+        n
     }
 
     /// Puts the palette back as it was before a colour was being chosen.
@@ -896,6 +933,14 @@ impl Editor {
 
     /// What the gesture so far would paint, to show on the page before it is made.
     pub fn preview(&self) -> Paint {
+        let paint = self.preview_plain();
+        match self.dither.for_paint() {
+            Some(pattern) if !paint.is_empty() => self.dithered(&paint, &pattern),
+            _ => paint,
+        }
+    }
+
+    fn preview_plain(&self) -> Paint {
         // Text being typed shows as the pixels it will become.
         if let Some(t) = &self.aids.text {
             return t.paint.clone();
@@ -956,8 +1001,57 @@ impl Editor {
         }
     }
 
-    /// Paints lists of pixels into the open stroke, drawing again what they touch.
+    /// Paints lists of pixels into the open stroke, through the dither pattern when it is on.
     fn paint_into_stroke(&mut self, paint: &Paint) {
+        match self.dither.for_paint() {
+            Some(pattern) => {
+                let mixed = self.dithered(paint, &pattern);
+                self.paint_plain(&mixed);
+            }
+            None => self.paint_plain(paint),
+        }
+    }
+
+    /// The paint with each pixel of the foreground or background colour taking the colour the pattern gives it at that
+    /// place on the page: the foreground where the pattern's bit is set, the background where it isn't (so the two
+    /// buttons make the same picture; with the gaps left, each button puts down only its own colour's pixels). Colours of
+    /// a brush's own, and anything else, are kept as they are.
+    pub fn dithered(&self, paint: &Paint, pattern: &super::dither::Pattern) -> Paint {
+        let (fg, bg) = (self.ink(Button::Left), self.ink(Button::Right));
+        let resolved = |ink: Ink| self.page.resolve(ink).unwrap_or(ink);
+        let (rfg, rbg) = (resolved(fg), resolved(bg));
+        let mut out: Paint = Vec::new();
+        for (points, ink) in paint {
+            let other = if *ink == fg || *ink == rfg {
+                bg
+            } else if *ink == bg || *ink == rbg {
+                fg
+            } else {
+                out.push((points.clone(), *ink));
+                continue;
+            };
+            if other == *ink || resolved(other) == resolved(*ink) {
+                out.push((points.clone(), *ink));
+                continue;
+            }
+            let is_fg = *ink == fg || *ink == rfg;
+            let (mut here, mut there) = (Vec::new(), Vec::new());
+            for &(x, y) in points {
+                let set = self.dither.takes_foreground(pattern, x, y) == is_fg;
+                if set { here.push((x, y)) } else { there.push((x, y)) }
+            }
+            if !here.is_empty() {
+                out.push((here, *ink));
+            }
+            if !there.is_empty() && !self.dither.leave_gaps {
+                out.push((there, other));
+            }
+        }
+        out
+    }
+
+    /// Paints lists of pixels into the open stroke, drawing again what they touch.
+    fn paint_plain(&mut self, paint: &Paint) {
         for (points, ink) in paint {
             let confined;
             let points = if self.selection.is_some() {
@@ -1025,6 +1119,9 @@ impl Editor {
         let p = self.snapped(p);
         self.pointer = p;
         self.origin = Some(p);
+        if self.lasso_press(p) {
+            return;
+        }
         if self.press_aid(p) {
             return;
         }
@@ -1090,7 +1187,16 @@ impl Editor {
                     let region = self.page.fill_region(p.0, p.1, by);
                     let region = self.confined(&region);
                     self.page.begin_stroke(&name);
-                    self.page.plot_all(&region, ink);
+                    match self.dither.for_fill() {
+                        Some(pattern) => {
+                            for (points, ink) in self.dithered(&vec![(region, ink)], &pattern) {
+                                self.page.plot_all(&points, ink);
+                            }
+                        }
+                        None => {
+                            self.page.plot_all(&region, ink);
+                        }
+                    }
                     if let Some(dirty) = self.page.end_stroke() {
                         self.refresh_rect(dirty);
                         self.touch();
@@ -1845,6 +1951,18 @@ impl Editor {
         self.touch();
     }
 
+    /// Picture, Effects and Remove stray pixels: the colours a change worked out are painted into the layer, as one
+    /// undo step with this name. False when nothing changed.
+    pub fn apply_change(&mut self, name: &str, change: &super::effects::Change) -> bool {
+        self.cancel();
+        let done = super::effects::apply(&mut self.page, change, name).is_some();
+        if done {
+            self.refresh_all();
+            self.touch();
+        }
+        done
+    }
+
     pub fn new_layer(&mut self) {
         let n = self.page.layers.len() + 1;
         let name = crate::i18n::tf!("Layer {n}");
@@ -1998,6 +2116,9 @@ impl Editor {
             'K' => {
                 self.clear();
             }
+            // Dither: on and off, and inverted. (D is the Continuous freehand tool's, as in Deluxe Paint.)
+            'i' => self.dither.on = !self.dither.on,
+            'I' => self.dither.invert = !self.dither.invert,
             '[' => self.step_colour(Button::Left, false),
             ']' => self.step_colour(Button::Left, true),
             '{' => self.step_colour(Button::Right, false),
@@ -2048,7 +2169,7 @@ pub fn step_name(name: &str) -> String {
     let english = ["New layer", "Duplicate layer", "Delete layer", "Move layer", "Layer properties", "Merge down", "Merge visible", "Flatten image", "Hide other layers", "Show all layers", "Clear", "Exchange colours", "Flash", "Clear bitplane", "Invert bitplane", "Copy bitplane", "Swap bitplanes"];
     match english.iter().position(|e| *e == name) {
         Some(i) => known[i].to_string(),
-        None => name.to_string(),
+        None => selecting::step_name(name),
     }
 }
 

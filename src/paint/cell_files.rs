@@ -103,6 +103,12 @@ fn nearest(c: u8, among: &[u8], colours: &[[u8; 3]]) -> u8 {
     among.iter().copied().min_by_key(|&a| dist(at(a), at(c))).unwrap_or(c)
 }
 
+/// A cell's INK and PAPER (or foreground and background), put in colour number order when asked: the lower the
+/// PAPER, so that the same two colours are the same way round in every cell.
+fn in_order(ink: u8, paper: u8, normal: bool) -> (u8, u8) {
+    if normal && paper > ink { (paper, ink) } else { (ink, paper) }
+}
+
 /// The colour to put with a cell's only one, so that it can be told apart.
 fn contrast(c: u8, dark: u8, light: u8) -> u8 {
     if c == light { dark } else { light }
@@ -123,7 +129,7 @@ fn spectrum_cell(cell: &[u8]) -> (u8, u8, bool) {
 
 /// The screen's bytes: 6912 for the Spectrum (a bitmap and an attribute for each 8x8), 12288 for the Timex (an
 /// attribute for each 8x1, laid out as the bitmap is).
-fn spectrum_bytes(index: &[u8], flash: &[bool], cell_h: usize) -> Vec<u8> {
+fn spectrum_bytes(index: &[u8], flash: &[bool], cell_h: usize, normal: bool) -> Vec<u8> {
     let timex = cell_h == 1;
     let mut out = vec![0u8; if timex { 12288 } else { 6912 }];
     for cy in 0..192 / cell_h {
@@ -134,6 +140,7 @@ fn spectrum_bytes(index: &[u8], flash: &[bool], cell_h: usize) -> Vec<u8> {
                 cell.extend_from_slice(&index[y * 256 + cx * 8..y * 256 + cx * 8 + 8]);
             }
             let (ink, paper, bright) = spectrum_cell(&cell);
+            let (ink, paper) = in_order(ink, paper, normal);
             let kept: Vec<u8> = if ink == paper { vec![paper] } else { vec![ink, paper] };
             for row in 0..cell_h {
                 let y = cy * cell_h + row;
@@ -191,7 +198,7 @@ fn spectrum_read(data: &[u8], cell_h: usize) -> (Vec<u8>, Vec<bool>) {
 const C64_COLOURS: [[u8; 3]; 16] = crate::c64_gfx::PEPTO;
 
 /// Hires: a bitmap, and a screen RAM byte of INK (set bits) and PAPER for each 8x8 cell.
-fn c64_hires_cells(index: &[u8]) -> (Vec<u8>, Vec<u8>) {
+fn c64_hires_cells(index: &[u8], normal: bool) -> (Vec<u8>, Vec<u8>) {
     let mut bitmap = vec![0u8; 8000];
     let mut screen = vec![0u8; 1000];
     for cy in 0..25 {
@@ -204,6 +211,7 @@ fn c64_hires_cells(index: &[u8]) -> (Vec<u8>, Vec<u8>) {
             let kept = most_used(&cell, 2, None);
             let paper = kept[0];
             let ink = kept.get(1).copied().unwrap_or_else(|| contrast(paper, 0, 1));
+            let (ink, paper) = in_order(ink, paper, normal);
             screen[cy * 40 + cx] = ink << 4 | paper;
             for row in 0..8 {
                 let y = cy * 8 + row;
@@ -320,7 +328,7 @@ const MSX_VRAM: usize = 0x3800;
 
 /// Screen 2's video memory from 0 to &37FF, BSAVEd: the patterns, a name table in order, a sprite list that ends at
 /// once, and the colours (a foreground and a background nibble for each 8x1).
-fn msx_bytes(index: &[u8]) -> Vec<u8> {
+fn msx_bytes(index: &[u8], normal: bool) -> Vec<u8> {
     let mut vram = vec![0u8; MSX_VRAM];
     for i in 0..768 {
         vram[0x1800 + i] = (i & 255) as u8;
@@ -335,6 +343,7 @@ fn msx_bytes(index: &[u8]) -> Vec<u8> {
                 let kept = most_used(cell, 2, None);
                 let back = kept[0];
                 let fore = kept.get(1).copied().unwrap_or_else(|| contrast(back, 1, 15));
+                let (fore, back) = in_order(fore, back, normal);
                 let mut byte = 0u8;
                 for (x, &c) in cell.iter().enumerate() {
                     let c = if c == fore || c == back { c } else { nearest(c, &kept, &crate::retro_convert::TMS9918) };
@@ -381,14 +390,15 @@ pub fn encode(page: &Page, kind: CellFile, name: &str) -> Result<Vec<u8>, String
     }
     let flat = flatten::flatten(page);
     let index = &flat.index;
+    let normal = page.format.cells.is_some_and(|c| c.normal_order);
     let bytes = match kind {
         CellFile::Scr | CellFile::Tap => {
             let cell_h = page.format.cells.map_or(8, |c| c.height);
-            let scr = spectrum_bytes(index, &page.flash, cell_h);
+            let scr = spectrum_bytes(index, &page.flash, cell_h, normal);
             Some(if kind == CellFile::Tap { crate::retro_convert::spectrum_tape(name, &scr) } else { scr })
         }
         CellFile::ArtStudio => {
-            let (bitmap, screen) = c64_hires_cells(index);
+            let (bitmap, screen) = c64_hires_cells(index, normal);
             c64_bitmap(Mode::Hires, bitmap, screen, vec![0; 1000], 0).art_studio()
         }
         CellFile::Koala | CellFile::AdvancedArtStudio => {
@@ -396,7 +406,7 @@ pub fn encode(page: &Page, kind: CellFile, name: &str) -> Result<Vec<u8>, String
             let b = c64_bitmap(Mode::Multicolour, bitmap, screen, colour, page.background & 15);
             if kind == CellFile::Koala { b.koala() } else { b.advanced_art_studio() }
         }
-        CellFile::Sc2 => Some(msx_bytes(index)),
+        CellFile::Sc2 => Some(msx_bytes(index, normal)),
     };
     bytes.ok_or_else(|| tr("This picture can't be made into that file.").to_string())
 }
@@ -698,5 +708,51 @@ mod tests {
         // A plain bitmap shows black on white.
         let page = decode("a.scr", &[0xFFu8; 6144]).unwrap();
         assert!(seen(&page).iter().all(|&i| i == 0));
+    }
+
+    /// With the colours in order, the lower colour number is the PAPER in every cell, whichever fills more of it; the
+    /// Spectrum, the C64's hires and the MSX alike, and a cell of one colour too.
+    #[test]
+    fn normalised_cells_have_the_lower_colour_as_paper_everywhere() {
+        // Spectrum: cell 0 mostly white with some black, cell 1 mostly black with some white, cell 2 white alone.
+        let mut v = vec![0u8; 256 * 192];
+        for y in 0..8 {
+            for x in 0..24 {
+                v[y * 256 + x] = match x / 8 {
+                    0 => if x == 0 { 0 } else { 7 },
+                    1 => if x == 8 { 7 } else { 0 },
+                    _ => 7,
+                };
+            }
+        }
+        let mut p = page_of("zx-spectrum", v.clone());
+        let plain = encode(&p, CellFile::Scr, "t").unwrap();
+        assert_eq!((plain[6144] & 63, plain[6145] & 63), (7 << 3, 7), "by how much each fills: the two cells disagree");
+        p.format.cells.as_mut().unwrap().normal_order = true;
+        let scr = encode(&p, CellFile::Scr, "t").unwrap();
+        assert_eq!((scr[6144] & 63, scr[6145] & 63, scr[6146] & 63), (7, 7, 7), "black PAPER, white INK in all three");
+        assert_eq!((scr[0], scr[1], scr[2]), (0x7F, 0x80, 0xFF), "white is the set bits");
+        same_look(&seen(&decode("t.scr", &scr).unwrap()), &v, &crate::retro_convert::SPECTRUM);
+
+        // The C64's hires: the screen RAM's low nibble (the clear bits) is the lower colour.
+        let mut v = vec![6u8; 320 * 200];
+        for y in 0..8 {
+            for x in 0..8 {
+                v[y * 320 + x] = if x == 0 { 1 } else { 6 };
+            }
+        }
+        let mut p = page_of("c64-hires", v);
+        p.format.cells.as_mut().unwrap().normal_order = true;
+        let (_, screen) = c64_hires_cells(&flatten::flatten(&p).index, true);
+        assert_eq!(screen[0], 6 << 4 | 1, "white (1) is the clear bits though blue (6) fills the cell");
+
+        // The MSX: each 8x1 row's background nibble is the lower colour.
+        let mut v = vec![4u8; 256 * 192];
+        v[..8].copy_from_slice(&[15, 15, 15, 15, 15, 15, 15, 4]);
+        let mut p = page_of("msx-screen2", v);
+        p.format.cells.as_mut().unwrap().normal_order = true;
+        let sc2 = encode(&p, CellFile::Sc2, "t").unwrap();
+        let at = MSX_HEADER.len();
+        assert_eq!((sc2[at], sc2[at + 0x2000]), (0b1111_1110, 15 << 4 | 4));
     }
 }

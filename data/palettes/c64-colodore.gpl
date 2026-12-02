@@ -1,0 +1,22 @@
+GIMP Palette
+Name: Commodore 64 (Colodore)
+Columns: 16
+#Group: Machines
+#Note: Pepto's later, idealised palette
+#
+  0   0   0	Index 0
+255 255 255	Index 1
+150  40  46	Index 2
+ 91 214 206	Index 3
+159  45 173	Index 4
+ 65 185  54	Index 5
+ 39  36 196	Index 6
+239 243  71	Index 7
+159  72  21	Index 8
+ 94  53   0	Index 9
+218  95 102	Index 10
+ 71  71  71	Index 11
+120 120 120	Index 12
+145 255 132	Index 13
+104 100 255	Index 14
+174 174 174	Index 15

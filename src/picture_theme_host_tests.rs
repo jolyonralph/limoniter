@@ -270,7 +270,7 @@ fn the_explorer_menu_and_the_tab_menu_offer_the_themes_with_a_tick_and_the_rules
     assert!(app.open_path(&file));
     app.set_theme_of_path(&file, Some("Nord".into()));
     draw(&mut app, &ctx, Vec::new());
-    assert!(crate::file_colours::theme_names().iter().any(|n| n == "Nord"), "the Explorer's menu can list the themes");
+    assert!(crate::file_colours::theme_groups().folders.iter().any(|(_, l)| l.iter().any(|n| n == "Nord")), "the Explorer's menu can list the themes");
     let _ = ctx.run_ui(Default::default(), |ui| {
         let _ = app.tab_menu(ui, app.active);
     });
@@ -306,4 +306,78 @@ fn the_open_picture_button_asks_for_the_kept_file_and_is_greyed_when_it_is_gone(
         }
     }
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn without_a_window_theme_of_its_own_the_closest_one_can_be_linked_and_is_previewed() {
+    let (mut app, ctx) = app_with("");
+    let folder = folder("nearest");
+    crate::backdrop::set_folder(Some(folder.clone()));
+    app.open_picture_theme();
+    let Dialog::PictureTheme(state) = &mut app.dialog else { panic!("the box should be open") };
+    state.folder = Some(folder.clone());
+    state.take("sunny_hill.png", picture());
+    state.name = "Near".into();
+    assert!(!state.window && !state.nearest, "neither is asked for at first");
+    state.nearest = true;
+    draw(&mut app, &ctx, Vec::new());
+    draw(&mut app, &ctx, Vec::new());
+    let Dialog::PictureTheme(state) = &app.dialog else { panic!() };
+    let dark = app.themes.nearest_window(state, false).expect("a dark window theme is closest").clone();
+    let light = app.themes.nearest_window(state, true).expect("a light window theme is closest").clone();
+    assert!(!dark.light && light.light, "the closest is the same kind");
+    assert_eq!(app.window_preview.as_ref().map(|w| w.name.clone()), Some(dark.name.clone()), "the window shows the closest one");
+    let windows = app.themes.windows.len();
+    app.make_picture_themes(&[]);
+    assert_eq!(app.themes.windows.len(), windows, "no window theme is made");
+    assert_eq!(app.themes.document_named("Near Dark").unwrap().window_theme.as_deref(), Some(dark.name.as_str()));
+    assert_eq!(app.themes.document_named("Near Light").unwrap().window_theme.as_deref(), Some(light.name.as_str()));
+    crate::backdrop::set_folder(None);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_picture_theme_is_made_into_the_chosen_folder_in_both_lists() {
+    let (mut app, _ctx) = app_with("");
+    let folder = folder("into-folder");
+    crate::backdrop::set_folder(Some(folder.clone()));
+    app.themes.folders.add("Pictures").unwrap();
+    app.open_picture_theme();
+    let Dialog::PictureTheme(state) = &mut app.dialog else { panic!("the box should be open") };
+    assert_eq!(state.theme_folder, None, "the root unless chosen");
+    state.folder = Some(folder.clone());
+    state.take("sunny_hill.png", picture());
+    state.name = "Hill".into();
+    state.window = true;
+    state.theme_folder = Some("Pictures".into());
+    app.make_picture_themes(&[]);
+    for name in ["Hill Dark", "Hill Light"] {
+        assert_eq!(app.themes.folders.folder_of(crate::theme_folders::Kind::Document, name), Some("Pictures"));
+        assert_eq!(app.themes.folders.folder_of(crate::theme_folders::Kind::Window, name), Some("Pictures"));
+    }
+    crate::backdrop::set_folder(None);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn side_file_round_trip_and_restoring_to_a_theme_that_kept_only_the_first() {
+    let mut theme = crate::theme::limoniter_dark_document();
+    theme.name = "Mine".into();
+    let mut b = { let mut b = crate::backdrop::Backdrop::new("a.png"); b.add("b.png"); b.add("c.png"); b };
+    b.shuffle = true;
+    theme.backdrop = Some(b.clone());
+    let text = super::super::theme_host::backdrops_text(std::iter::once(&theme));
+    let mut old = theme.clone();
+    old.backdrop = Some(crate::backdrop::Backdrop::new("a.png"));
+    let mut list = vec![std::rc::Rc::new(old)];
+    super::super::theme_host::restore_backdrops(&mut list, &text);
+    assert_eq!(list[0].backdrop.as_ref(), Some(&b));
+}
+
+
+#[test]
+fn the_tracks_choice_is_offered_only_with_an_audioscape() {
+    assert!(!turn_choices(false, crate::backdrop::Turn::Stay).contains(&crate::backdrop::Turn::Tracks));
+    assert!(turn_choices(true, crate::backdrop::Turn::Stay).contains(&crate::backdrop::Turn::Tracks));
+    assert!(turn_choices(false, crate::backdrop::Turn::Tracks).contains(&crate::backdrop::Turn::Tracks));
 }

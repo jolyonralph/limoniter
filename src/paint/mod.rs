@@ -5,38 +5,58 @@
 
 pub mod aids;
 pub mod brush;
+pub mod adf_save;
+pub mod aseprite;
 pub mod bsave;
 pub mod cell_files;
 pub mod cellpaint;
 pub mod composite;
+pub mod degas;
+pub mod dither;
 pub mod editor;
+pub mod effects;
 pub mod files;
 pub mod flatten;
 pub mod format;
 pub mod ham_encode;
+pub mod icon_file;
 pub mod icons;
 pub mod icofile;
+pub mod ora_masks;
 pub mod iconset;
 pub mod ilbm;
 pub mod page;
 pub mod pcx_file;
 pub mod pixels;
 pub mod palette;
+pub mod psd;
+pub mod palette_library;
+pub mod palette_tools;
 pub mod raster;
 pub mod raw;
 pub mod resize;
+pub mod svg_pdf;
 pub mod text;
 #[cfg(test)]
 mod cell_tests;
+#[cfg(test)]
+mod dither_tests;
 #[cfg(test)]
 mod ham_encode_tests;
 #[cfg(test)]
 mod ham_tests;
 #[cfg(test)]
+mod mask_tests;
+#[cfg(test)]
 mod plane_tests;
 #[cfg(test)]
 mod resize_tests;
 #[cfg(test)]
+mod seethrough_tests;
+#[cfg(test)]
 mod tools_tests;
+pub mod seethrough;
 pub mod select;
+pub mod sprite_out;
+pub mod sham;
 pub mod transform;

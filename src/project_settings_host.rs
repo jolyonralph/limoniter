@@ -57,7 +57,7 @@ pub(super) struct Draft {
     pub terminals: Vec<crate::terminal_kept::Kept>,
     /// The project's own document theme (None: the rules choose), and the names of the themes there are to choose from.
     pub theme: Option<String>,
-    pub theme_names: Vec<String>,
+    pub theme_groups: crate::theme_folders::Groups,
     /// The pictures behind the Project and Functions panels, and what was last said about choosing one.
     pub pictures: crate::panel_pictures::PanelPictures,
     pub picture_state: super::picture_theme_host::BackdropEditor,
@@ -418,9 +418,9 @@ impl Draft {
         let shown = self.theme.clone().unwrap_or_else(|| crate::i18n::tr("None (use the rules)").to_string());
         egui::ComboBox::from_id_salt("project-theme").selected_text(shown).width(260.0).show_ui(ui, |ui| {
             ui.selectable_value(&mut self.theme, None, crate::i18n::tr("None (use the rules)"));
-            for name in &self.theme_names {
-                ui.selectable_value(&mut self.theme, Some(name.clone()), name.as_str());
-            }
+            crate::theme_folders::grouped_list(ui, &self.theme_groups, |ui, name| {
+                ui.selectable_value(&mut self.theme, Some(name.to_string()), name);
+            });
         });
     }
 
@@ -541,7 +541,7 @@ impl Limoniter {
             imported: false,
             terminals: project.terminals.clone(),
             theme: project.theme.clone(),
-            theme_names: self.themes.documents.iter().map(|t| t.name.clone()).collect(),
+            theme_groups: self.themes.groups(crate::theme_folders::Kind::Document),
             pictures: project.panel_pictures.clone(),
             picture_state: Default::default(),
         }));

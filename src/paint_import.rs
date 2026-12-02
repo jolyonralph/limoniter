@@ -597,7 +597,7 @@ fn convert_cells(page: &Page, machine: CellMachine, pixels: &[[f32; 3]], o: &Opt
         CellMachine::Retro(mode) => {
             let settings = crate::retro_convert::Settings { mode, dither: o.dither, strength: o.strength, bright: o.bright, ..Default::default() };
             let screen = crate::retro_convert::convert_pixels(pixels, &settings);
-            let rule = page.format.cells.unwrap_or(format::CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false });
+            let rule = page.format.cells.unwrap_or(format::CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false, normal_order: false });
             let across = w / rule.width;
             let indices = (0..w * h)
                 .map(|i| {

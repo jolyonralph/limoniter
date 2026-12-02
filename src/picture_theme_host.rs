@@ -130,6 +130,9 @@ pub(super) struct PictureBox {
     pub preview_light: bool,
     /// Whether a window theme is made too, named as the document theme and linked to it. Off unless asked for.
     pub window: bool,
+    /// Without a window theme of its own, whether the document theme is linked to the window theme nearest the one
+    /// that would have been made. Off unless asked for.
+    pub nearest: bool,
     pub backdrop: Option<Backdrop>,
     pub preview: Preview,
     thumb: Option<egui::TextureHandle>,
@@ -138,6 +141,8 @@ pub(super) struct PictureBox {
     pub folder: Option<std::path::PathBuf>,
     /// A picture just dropped or chosen, to read next frame.
     pub incoming: Option<std::path::PathBuf>,
+    /// The folder the themes go into, or none for the root. The same folder holds the window theme.
+    pub theme_folder: Option<String>,
 }
 
 impl Default for PictureBox {
@@ -153,12 +158,14 @@ impl Default for PictureBox {
             light: true,
             preview_light: false,
             window: false,
+            nearest: false,
             backdrop: None,
             preview: Preview::default(),
             thumb: None,
             problem: String::new(),
             folder: None,
             incoming: None,
+            theme_folder: None,
         }
     }
 }
@@ -230,7 +237,9 @@ impl PictureBox {
 impl Limoniter {
     /// Themes, New from a picture: opens the box, which asks for a picture first.
     pub(super) fn open_picture_theme(&mut self) {
-        self.dialog = Dialog::PictureTheme(Box::default());
+        // The folder chosen in the Themes box is the one to start with.
+        let folder = if let Dialog::Themes(state) = &self.dialog { state.folder.clone().filter(|f| self.themes.folders.exists(f)) } else { None };
+        self.dialog = Dialog::PictureTheme(Box::new(PictureBox { theme_folder: folder, ..PictureBox::default() }));
     }
 
     /// A picture dropped on the box is taken for the theme. True if the box was there to take it.
@@ -253,6 +262,7 @@ impl Limoniter {
             state.paste();
         }
         let most = (ctx.content_rect().height() - 80.0).max(300.0);
+        let folder_names = self.themes.folders.names();
         let taken: Vec<String> = self.themes.documents.iter().map(|t| t.name.clone()).collect();
         crate::fit::Dialog::new(crate::i18n::tr("New theme from a picture")).collapsible(false).resizable(true).default_width(900.0).max_height(most).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             egui::ScrollArea::vertical().id_salt("picture-theme").max_height(most - 120.0).auto_shrink([false, true]).show(ui, |ui| {
@@ -279,6 +289,16 @@ impl Limoniter {
                 ui.horizontal(|ui| {
                     ui.label(crate::i18n::tr("Name:"));
                     ui.add(egui::TextEdit::singleline(&mut state.name).desired_width(220.0));
+                    ui.label(crate::i18n::tr("Folder:"));
+                    let shown = state.theme_folder.clone().unwrap_or_else(|| crate::i18n::tr("Not in a folder").to_string());
+                    egui::ComboBox::from_id_salt("picture-theme-folder").selected_text(shown).width(160.0).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut state.theme_folder, None, crate::i18n::tr("Not in a folder"));
+                        for folder in &folder_names {
+                            ui.selectable_value(&mut state.theme_folder, Some(folder.clone()), folder.as_str());
+                        }
+                    })
+                    .response
+                    .on_hover_text(crate::i18n::tr("The folder for the new themes, in both the document and window lists"));
                 });
                 ui.add_space(4.0);
                 ui.horizontal_top(|ui| {
@@ -338,6 +358,10 @@ impl Limoniter {
                     ui.checkbox(&mut state.dark, crate::i18n::tr("Make a dark theme"));
                     ui.checkbox(&mut state.light, crate::i18n::tr("Make a light theme"));
                     ui.checkbox(&mut state.window, crate::i18n::tr("Also make a window theme")).on_hover_text(crate::i18n::tr("A window theme in the same colours, linked to the document theme, so the window changes to it whenever that theme is in front"));
+                    if !state.window {
+                        let nearest = self.themes.nearest_window(state, state.preview_light).map(|t| t.name.clone()).unwrap_or_default();
+                        ui.checkbox(&mut state.nearest, crate::i18n::tf!("Use the closest window theme ({nearest})")).on_hover_text(crate::i18n::tr("Links the document theme to the window theme that looks most like the one these colours would make, so the window changes to it whenever that theme is in front"));
+                    }
                     ui.label(RichText::new(crate::i18n::tr("Click a sample to see it in the editor behind this box.")).color(theme::text_faint()).small());
                 });
                 ui.columns(2, |columns| {
@@ -378,13 +402,21 @@ impl Limoniter {
         if let Dialog::PictureTheme(state) = &self.dialog {
             self.theme_preview = state.picture.is_some().then(|| Rc::new(state.document(state.preview_light)));
             // With a window theme asked for, the window shows it too; only made again when its colours change.
-            let window = (state.picture.is_some() && state.window).then(|| {
-                let (mut window, _) = crate::picture_theme::themes_from(&state.name, &state.made(state.preview_light));
-                window.name.clone_from(&state.name);
-                window
-            });
-            if self.window_preview.as_deref() != window.as_ref() {
-                self.window_preview = window.map(Rc::new);
+            // With the closest window theme asked for instead, the window shows that one.
+            if state.picture.is_some() && !state.window && state.nearest {
+                let near = self.themes.nearest_window(state, state.preview_light).cloned();
+                if self.window_preview.as_ref().map(|w| &w.name) != near.as_ref().map(|w| &w.name) {
+                    self.window_preview = near;
+                }
+            } else {
+                let window = (state.picture.is_some() && state.window).then(|| {
+                    let (mut window, _) = crate::picture_theme::themes_from(&state.name, &state.made(state.preview_light));
+                    window.name.clone_from(&state.name);
+                    window
+                });
+                if self.window_preview.as_deref() != window.as_ref() {
+                    self.window_preview = window.map(Rc::new);
+                }
             }
         }
         if make {
@@ -433,10 +465,14 @@ impl Limoniter {
             // The window theme, when one is asked for, goes with this document theme; otherwise there's none.
             if state.window {
                 document.window_theme = Some(name.clone());
+                self.themes.folders.assign(crate::theme_folders::Kind::Window, &name, state.theme_folder.as_deref());
                 self.themes.windows.push(Rc::new(window));
+            } else if state.nearest {
+                document.window_theme = self.themes.nearest_window(state, light).map(|t| t.name.clone());
             } else {
                 document.window_theme = None;
             }
+            self.themes.folders.assign(crate::theme_folders::Kind::Document, &name, state.theme_folder.as_deref());
             self.themes.documents.push(Rc::new(document));
         }
         self.finish_picture_theme();
@@ -449,6 +485,13 @@ impl Limoniter {
 }
 
 impl theme_host::Themes {
+    /// The window theme there is that looks most like the one the box's colours would make, dark or light.
+    pub(super) fn nearest_window(&self, state: &PictureBox, light: bool) -> Option<&Rc<crate::theme::WindowTheme>> {
+        let (made, _) = crate::picture_theme::themes_from("", &state.made(light));
+        let found = crate::picture_theme::nearest_window(&made, self.windows.iter().map(|w| w.as_ref()))?;
+        self.windows.iter().find(|w| std::ptr::eq(w.as_ref(), found))
+    }
+
     /// A name no document theme and no window theme has, from what the person wrote.
     pub(super) fn fresh_name(&self, wanted: &str) -> String {
         let taken = |n: &str| self.documents.iter().any(|t| t.name == n) || self.windows.iter().any(|t| t.name == n);
@@ -463,7 +506,7 @@ impl theme_host::Themes {
 }
 
 /// The part of the Themes box's document page about the backdrop. True if the theme changed.
-pub(super) fn backdrop_section(ui: &mut Ui, theme: &mut DocumentTheme, state: &mut BackdropEditor, folder: Option<&std::path::Path>) -> bool {
+pub(super) fn backdrop_section(ui: &mut Ui, theme: &mut DocumentTheme, state: &mut BackdropEditor, folder: Option<&std::path::Path>, tracks: &[String]) -> bool {
     let mut changed = false;
     if theme.backdrop.is_none() {
         if ui.button(crate::i18n::tr("Backdrop picture\u{2026}")).on_hover_text(crate::i18n::tr("Puts a picture quietly behind the text of this theme")).clicked()
@@ -478,17 +521,20 @@ pub(super) fn backdrop_section(ui: &mut Ui, theme: &mut DocumentTheme, state: &m
     let mut other = None;
     egui::CollapsingHeader::new(crate::i18n::tr("Backdrop picture")).id_salt("backdrop-section").default_open(true).show(ui, |ui| {
         if let Some(b) = &mut theme.backdrop {
-            let wanted = b.file.clone();
+            state.selected = state.selected.min(b.more.len());
+            let wanted = b.files()[state.selected].to_string();
             if state.source.as_ref().is_none_or(|(file, _)| *file != wanted) {
                 state.source = crate::backdrop::load(&wanted, folder).ok().map(|image| (wanted.clone(), Arc::new(crate::backdrop::limited(&image, 1024))));
+                state.preview = Preview::default();
             }
             let source = state.source.as_ref().map(|(_, image)| image.clone());
+            changed |= pictures_row(ui, b, state, folder, tracks);
             changed |= backdrop_controls(ui, b, &mut state.preview, source.as_deref(), theme.editor_back, theme.editor_text);
             ui.horizontal(|ui| {
-                if ui.button(crate::i18n::tr("Choose another picture\u{2026}")).clicked() {
+                if ui.button(crate::i18n::tr("Choose another picture\u{2026}")).on_hover_text(crate::i18n::tr("Swaps the picture selected above for another")).clicked() {
                     other = pick_backdrop_picture(state, folder);
                 }
-                open_picture_button(ui, state, &b.file, folder);
+                open_picture_button(ui, state, &wanted, folder);
                 if ui.button(crate::i18n::tr("Remove the backdrop")).clicked() {
                     remove = true;
                 }
@@ -496,7 +542,11 @@ pub(super) fn backdrop_section(ui: &mut Ui, theme: &mut DocumentTheme, state: &m
         }
     });
     if let (Some(file), Some(b)) = (other, theme.backdrop.as_mut()) {
-        b.file = file;
+        if state.selected == 0 {
+            b.file = file;
+        } else if let Some(slot) = b.more.get_mut(state.selected - 1) {
+            *slot = file;
+        }
         changed = true;
     }
     if remove {
@@ -512,6 +562,10 @@ pub(super) struct BackdropEditor {
     pub preview: Preview,
     pub source: Option<(String, Arc<Image>)>,
     pub problem: String,
+    /// Which of the theme's pictures is shown in the preview, as a place in the list.
+    pub selected: usize,
+    /// Small pictures of the theme's pictures, by file name (none for one that couldn't be read).
+    thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     /// A kept picture asked to be opened in a tab, left for the window to do.
     pub open: Option<std::path::PathBuf>,
 }
@@ -557,6 +611,179 @@ pub(super) fn keep_backdrop_picture(state: &mut BackdropEditor, path: &std::path
             None
         }
     }
+}
+
+/// Adds pictures (chosen, or dropped) to a theme's backdrop. How many were added.
+pub(super) fn add_backdrop_pictures(state: &mut BackdropEditor, b: &mut Backdrop, paths: &[PathBuf], folder: Option<&std::path::Path>) -> usize {
+    let mut added = 0;
+    for path in paths.iter().filter(|p| p.is_file()) {
+        if let Some(file) = keep_backdrop_picture(state, path, folder)
+            && b.add(&file)
+        {
+            added += 1;
+            state.selected = b.more.len();
+        }
+    }
+    added
+}
+
+/// The row of small pictures in order, the buttons that add, move and take out, and how the pictures take turns.
+/// True if the backdrop changed.
+fn pictures_row(ui: &mut Ui, b: &mut Backdrop, state: &mut BackdropEditor, folder: Option<&std::path::Path>, tracks: &[String]) -> bool {
+    let mut changed = false;
+    let files: Vec<String> = b.files().into_iter().map(str::to_string).collect();
+    for file in &files {
+        if !state.thumbs.contains_key(file) {
+            let made = crate::backdrop::load(file, folder).ok().map(|image| {
+                let small = crate::backdrop::limited(&image, 96);
+                ui.ctx().load_texture("backdrop-thumb", egui::ColorImage::from_rgba_unmultiplied([small.width, small.height], &small.rgba), egui::TextureOptions::LINEAR)
+            });
+            state.thumbs.insert(file.clone(), made);
+        }
+    }
+    state.thumbs.retain(|file, _| files.contains(file));
+    let missing = crate::backdrop_turns::missing(b);
+    let mut moved = None;
+    ui.horizontal_wrapped(|ui| {
+        let mut rects = Vec::new();
+        for (i, file) in files.iter().enumerate() {
+            let size = egui::vec2(72.0, 46.0);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+            match state.thumbs.get(file).and_then(Option::as_ref) {
+                Some(texture) => {
+                    let fit = texture.size_vec2();
+                    let k = (size.x / fit.x).max(size.y / fit.y);
+                    let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), egui::vec2(size.x / (fit.x * k), size.y / (fit.y * k)));
+                    ui.painter_at(rect).image(texture.id(), rect, uv, Color32::WHITE);
+                }
+                None => {
+                    ui.painter().rect_filled(rect, 2.0, theme::text_faint().gamma_multiply(0.2));
+                    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "?", egui::FontId::proportional(18.0), theme::rainbow_mistake());
+                }
+            }
+            let outline = if i == state.selected { egui::Stroke::new(2.0, ui.visuals().selection.bg_fill) } else { egui::Stroke::new(1.0, theme::text_faint()) };
+            ui.painter().rect_stroke(rect, 2.0, outline, egui::StrokeKind::Inside);
+            ui.painter().text(rect.left_top() + egui::vec2(3.0, 1.0), egui::Align2::LEFT_TOP, (i + 1).to_string(), egui::FontId::proportional(11.0), Color32::WHITE);
+            let response = response.on_hover_text(crate::i18n::tr("Click to see it below; drag to move it in the order"));
+            if response.clicked() {
+                state.selected = i;
+            }
+            if b.turn == crate::backdrop::Turn::Tracks && !tracks.is_empty() {
+                crate::fit::context_menu(&response, |ui| changed |= track_choices(ui, b, file, tracks));
+            }
+            if response.drag_stopped()
+                && let Some(at) = response.interact_pointer_pos()
+            {
+                moved = Some((i, at.x));
+            }
+            rects.push(rect);
+        }
+        // A thumbnail let go over another takes that one's place.
+        if let Some((from, x)) = moved {
+            let to = rects.iter().position(|r| x < r.right()).unwrap_or(rects.len() - 1);
+            if to != from {
+                b.move_picture(from, to);
+                state.selected = to;
+                changed = true;
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        if ui.button(crate::i18n::tr("Add pictures\u{2026}")).on_hover_text(crate::i18n::tr("Adds more pictures to this theme, which take turns behind the text. You can also drop them here.")).clicked()
+            && let Some(paths) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Choose pictures")).add_filter(crate::i18n::tr("Pictures"), &["png", "jpg", "jpeg", "gif", "bmp", "webp", "iff", "ilbm"]).pick_files()
+        {
+            changed |= add_backdrop_pictures(state, b, &paths, folder) > 0;
+        }
+        let place = state.selected;
+        if ui.add_enabled(place > 0, egui::Button::new("\u{25C0}")).on_hover_text(crate::i18n::tr("Moves the picture selected earlier in the order")).clicked() {
+            b.move_picture(place, place - 1);
+            state.selected = place - 1;
+            changed = true;
+        }
+        if ui.add_enabled(place < b.more.len(), egui::Button::new("\u{25B6}")).on_hover_text(crate::i18n::tr("Moves the picture selected later in the order")).clicked() {
+            b.move_picture(place, place + 1);
+            state.selected = place + 1;
+            changed = true;
+        }
+        if ui.add_enabled(!b.more.is_empty(), egui::Button::new("\u{00D7}")).on_hover_text(crate::i18n::tr("Takes the picture selected out of this theme (the file stays in the themes folder)")).clicked() {
+            b.remove(place);
+            state.selected = place.min(b.more.len());
+            changed = true;
+        }
+    });
+    if !missing.is_empty() {
+        let names = missing.join(", ");
+        ui.colored_label(theme::rainbow_mistake(), crate::i18n::tf!("These pictures have gone from the themes folder, so they're skipped: {names}"));
+    }
+    if !b.more.is_empty() {
+        changed |= turn_controls(ui, b, !tracks.is_empty());
+        if b.turn == crate::backdrop::Turn::Tracks && !tracks.is_empty() {
+            let file = files[state.selected.min(files.len() - 1)].clone();
+            let given = b.tracks.iter().filter(|(p, t)| *p == file && tracks.contains(t)).count();
+            let label = if given == 0 { crate::i18n::tr("Goes with track\u{2026}").to_string() } else { crate::i18n::tf!("Goes with track\u{2026} ({given})") };
+            crate::fit::menu_button_kept_open(ui, label, |ui| changed |= track_choices(ui, b, &file, tracks)).response.on_hover_text(crate::i18n::tr("Chooses the Audioscape tracks that show the picture selected above. A track has one picture; the others come at random."));
+        }
+    }
+    changed
+}
+
+/// Check boxes for the Audioscape's tracks that show a picture. True if one changed.
+fn track_choices(ui: &mut Ui, b: &mut Backdrop, picture: &str, tracks: &[String]) -> bool {
+    let mut changed = false;
+    for track in tracks {
+        let mut on = b.tracks.iter().any(|(p, t)| p == picture && t == track);
+        let name = std::path::Path::new(track).file_name().map_or_else(|| track.clone(), |n| n.to_string_lossy().into_owned());
+        let other = b.tracks.iter().any(|(p, t)| p != picture && t == track);
+        let label = if other { crate::i18n::tf!("{name} (has another picture now)") } else { name };
+        if ui.checkbox(&mut on, label).changed() {
+            b.set_track(picture, track, on);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The ways the pictures can change that the box offers. Following the Audioscape's tracks is offered only to a theme
+/// that has an Audioscape (or is already set to it).
+pub(super) fn turn_choices(has_audioscape: bool, now: crate::backdrop::Turn) -> Vec<crate::backdrop::Turn> {
+    use crate::backdrop::Turn;
+    let mut choices = vec![Turn::Minutes(match now { Turn::Minutes(m) => m, _ => 10 }), Turn::EachStart, Turn::Stay];
+    if has_audioscape || now == Turn::Tracks {
+        choices.push(Turn::Tracks);
+    }
+    choices
+}
+
+/// How a tab's picture changes, for a backdrop with several.
+fn turn_controls(ui: &mut Ui, b: &mut Backdrop, has_audioscape: bool) -> bool {
+    use crate::backdrop::Turn;
+    let mut changed = false;
+    ui.label(RichText::new(crate::i18n::tr("Each tab takes the next picture when it opens in this theme, and then changes by its own clock.")).color(theme::text_faint()).small());
+    ui.horizontal(|ui| {
+        ui.label(crate::i18n::tr("Change the picture:"));
+        let name = |t: Turn| match t {
+            Turn::Minutes(_) => crate::i18n::tr("Every few minutes"),
+            Turn::EachStart => crate::i18n::tr("Only when Limoniter starts"),
+            Turn::Stay => crate::i18n::tr("Never"),
+            Turn::Tracks => crate::i18n::tr("With the Audioscape's tracks"),
+        };
+        egui::ComboBox::from_id_salt("backdrop-turn").selected_text(name(b.turn)).show_ui(ui, |ui| {
+            let choices = turn_choices(has_audioscape, b.turn);
+            for turn in choices {
+                let same = std::mem::discriminant(&turn) == std::mem::discriminant(&b.turn);
+                if ui.selectable_label(same, name(turn)).clicked() && !same {
+                    b.turn = turn;
+                    changed = true;
+                }
+            }
+        });
+        if let Turn::Minutes(minutes) = &mut b.turn {
+            changed |= ui.add(egui::DragValue::new(minutes).range(1..=120).suffix(crate::i18n::tr(" minutes"))).changed();
+        }
+    });
+    changed |= ui.checkbox(&mut b.shuffle, crate::i18n::tr("Shuffle")).on_hover_text(crate::i18n::tr("Shows every picture once, in a mixed-up order, before any comes round again")).changed();
+    changed |= ui.checkbox(&mut b.fade, crate::i18n::tr("Fade from one picture to the next")).changed();
+    changed
 }
 
 #[cfg(test)]

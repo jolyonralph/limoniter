@@ -6,7 +6,7 @@
 
 mod apple2;
 pub mod atari8;
-mod atari_st;
+pub(crate) mod atari_st;
 pub mod bmp;
 mod c64;
 mod gem;

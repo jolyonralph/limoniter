@@ -12,8 +12,12 @@ use super::palette::{Matcher, Palette, Rgb};
 use super::raster::{self, Pt, Shape, Style};
 
 mod ham;
+mod mask;
+mod to_layer;
 mod whole;
 pub use ham::{HamState, ModeSnap};
+pub use mask::{GreyMask, MaskStart, MaskView};
+pub use to_layer::NUDGE_LAYER;
 pub use whole::WholeSnap;
 
 /// A pixel's colour, as the page is painted with it: a palette index, or a colour of its own.
@@ -203,6 +207,8 @@ pub struct Layer {
     pub surface: Surface,
     pub mask: Vec<u8>,
     pub props: Props,
+    /// The layer mask, if it has one: how much of each pixel is let through (see `page::mask`).
+    pub grey: Option<GreyMask>,
 }
 
 impl Layer {
@@ -210,7 +216,7 @@ impl Layer {
     pub fn transparent(width: usize, height: usize, indexed: bool, name: &str) -> Layer {
         let n = width * height;
         let surface = if indexed { Surface::Indexed(vec![0; n]) } else { Surface::Rgb(vec![[0, 0, 0]; n]) };
-        Layer { width, height, surface, mask: vec![0; n], props: Props::named(name) }
+        Layer { width, height, surface, mask: vec![0; n], props: Props::named(name), grey: None }
     }
 
     /// The layer's own place for a page pixel, if it has one.
@@ -285,6 +291,7 @@ impl Layer {
 
     fn bytes(&self) -> usize {
         self.mask.len()
+            + self.grey.as_ref().map_or(0, |g| g.grey.len())
             + match &self.surface {
                 Surface::Indexed(v) => v.len(),
                 Surface::Rgb(v) => v.len() * 3,
@@ -310,6 +317,8 @@ enum Edit {
     HamMode { before: Box<ModeSnap>, after: Box<ModeSnap> },
     /// A change of the picture's size: everything before and after.
     Whole { before: Box<WholeSnap>, after: Box<WholeSnap> },
+    /// A layer's mask added, painted, turned off or on, or taken away.
+    Grey { layer: usize, before: Option<Box<GreyMask>>, after: Option<Box<GreyMask>> },
 }
 
 impl Edit {
@@ -321,6 +330,7 @@ impl Edit {
             Edit::HamRows { before, after, .. } => before.len() + after.len() + 32,
             Edit::HamMode { before, after } => before.bytes() + after.bytes(),
             Edit::Whole { before, after } => before.bytes() + after.bytes(),
+            Edit::Grey { before, after, .. } => before.as_ref().map_or(0, |g| g.grey.len()) + after.as_ref().map_or(0, |g| g.grey.len()) + 64,
             _ => 512,
         }
     }
@@ -378,6 +388,8 @@ struct Stroke {
     dirty: Rect,
     /// A HAM picture's values as the stroke found them, and where it has painted since they were worked out.
     ham: Option<ham::HamStroke>,
+    /// When the layer's mask is being painted rather than its pixels: the mask as the stroke found it.
+    grey: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Debug)]
@@ -406,6 +418,8 @@ pub struct Page {
     pub attrs_only: bool,
     /// A HAM6 or HAM8 picture's kept values (the layers are its colours as painted).
     pub ham: Option<HamState>,
+    /// Whether the current layer's mask is painted, and shown over the picture (for looking only; not saved).
+    pub masking: MaskView,
     history: History,
     stroke: Option<Stroke>,
 }
@@ -455,6 +469,7 @@ impl Page {
             plane_view: PlaneView::default(),
             attrs_only: false,
             ham,
+            masking: MaskView::default(),
             history: History { undo: Vec::new(), redo: Vec::new(), budget: UNDO_BUDGET },
             stroke: None,
         }
@@ -515,6 +530,9 @@ impl Page {
     /// The ink as this page's layers keep it: an index on an indexed page (the nearest, for a colour), a colour on
     /// the others. None when the index isn't in the palette.
     pub fn resolve(&self, ink: Ink) -> Option<Ink> {
+        if self.stroke.as_ref().is_some_and(|s| s.grey.is_some()) {
+            return Some(self.mask_ink(ink));
+        }
         // On a bitplane the only inks are 1 (set) and 0 (clear); a colour counts as set when it is light.
         if self.plane.is_some() && self.is_indexed() {
             return Some(Ink::Index(match ink {
@@ -548,7 +566,8 @@ impl Page {
         let before = self.layers[layer].copy_block(self.layers[layer].full());
         let before_seen = self.format.cells.map(|_| flatten::flatten(self).index);
         let ham = self.ham_begin();
-        self.stroke = Some(Stroke { name: name.to_string(), layer, before, before_seen, dirty: Rect::empty(), ham });
+        let grey = self.mask_stroke_start(layer);
+        self.stroke = Some(Stroke { name: name.to_string(), layer, before, before_seen, dirty: Rect::empty(), ham, grey });
     }
 
     /// Paints one pixel of the current layer, if the layer, the picture and the format let it. Returns whether it did.
@@ -567,6 +586,9 @@ impl Page {
             return false;
         }
         let Some(i) = layer.local(x, y) else { return false };
+        if stroke.grey.is_some() {
+            return self.plot_mask(i, x, y, ink);
+        }
         if layer.props.lock_transparency && layer.mask[i] == 0 {
             return false;
         }
@@ -594,7 +616,7 @@ impl Page {
     /// `plot_resolved` for a whole list on a layer of the ink's own kind, with no bitplane and no HAM to keep: the
     /// layer is looked up once and the changed box worked out once. None when it doesn't apply.
     fn plot_fast(&mut self, points: &[Pt], ink: Ink) -> Option<usize> {
-        let stroke = self.stroke.as_mut().filter(|s| s.ham.is_none())?;
+        let stroke = self.stroke.as_mut().filter(|s| s.ham.is_none() && s.grey.is_none())?;
         let layer = &mut self.layers[stroke.layer];
         if layer.props.locked || self.plane.is_some() {
             return None;
@@ -690,6 +712,10 @@ impl Page {
 
     /// Takes the paint off a pixel of the current layer (leaving it clear), if the layer lets it.
     pub fn erase(&mut self, x: i32, y: i32) -> bool {
+        if self.stroke.as_ref().is_some_and(|s| s.grey.is_some()) {
+            // On the mask, taking paint off hides the pixel.
+            return self.plot(x, y, Ink::Rgb([0, 0, 0]));
+        }
         let Some(stroke) = &self.stroke else { return false };
         let layer = &mut self.layers[stroke.layer];
         if layer.props.locked || layer.props.lock_transparency {
@@ -710,6 +736,9 @@ impl Page {
     pub fn end_stroke(&mut self) -> Option<Rect> {
         self.ham_live();
         let mut stroke = self.stroke.take()?;
+        if let Some(before) = stroke.grey.take() {
+            return self.end_mask_stroke(stroke, before);
+        }
         if let (Some(rule), Some(before)) = (self.format.cells, stroke.before_seen.take()) {
             let mut after = flatten::flatten(self).index;
             let page_dirty = stroke.dirty.shifted(self.layers[stroke.layer].props.offset.0, self.layers[stroke.layer].props.offset.1);
@@ -772,6 +801,9 @@ impl Page {
     pub fn cancel_stroke(&mut self) {
         if let Some(s) = self.stroke.take() {
             self.layers[s.layer].put_block(&s.before);
+            if let (Some(before), Some(g)) = (s.grey, &mut self.layers[s.layer].grey) {
+                g.grey = before;
+            }
             if let Some(hs) = s.ham {
                 self.ham_restore(hs);
             }
@@ -789,6 +821,7 @@ impl Page {
     pub fn fill_region(&self, x: i32, y: i32, by: FillBy) -> Vec<Pt> {
         let (w, h) = (self.width as i32, self.height as i32);
         match by {
+            FillBy::Layer if self.mask_edited().is_some() => self.mask_fill_region(x, y),
             FillBy::Layer => {
                 let layer = &self.layers[self.current];
                 let plane = self.plane.filter(|_| self.is_indexed());
@@ -895,6 +928,7 @@ impl Page {
             Edit::Flash { before, after } => self.flash = if forward { after.clone() } else { before.clone() },
             Edit::HamRows { .. } | Edit::HamMode { .. } => self.apply_ham(edit, forward),
             Edit::Whole { before, after } => self.apply_whole(if forward { after } else { before }),
+            Edit::Grey { layer, before, after } => self.layers[*layer].grey = (if forward { after } else { before }).as_deref().cloned(),
         }
         self.ham_forget_error();
     }
@@ -1119,6 +1153,7 @@ impl Page {
         let mut edits = Vec::new();
         if self.layers[at].props.visible {
             edits.push(self.merged(&[at - 1, at]));
+            edits.extend(self.mask_merged(at - 1));
         }
         edits.push(Edit::Remove { at, layer: Box::new(self.layers[at].clone()) });
         self.commit("Merge down", edits, at - 1);
@@ -1132,6 +1167,7 @@ impl Page {
             return false;
         }
         let mut edits = vec![self.merged(&seen)];
+        edits.extend(self.mask_merged(seen[0]));
         for &i in seen[1..].iter().rev() {
             edits.push(Edit::Remove { at: i, layer: Box::new(self.layers[i].clone()) });
         }
@@ -1149,6 +1185,10 @@ impl Page {
         let keep = if seen.is_empty() { 0 } else { seen[0] };
         if seen.len() >= 2 {
             edits.push(self.merged(&seen));
+            edits.extend(self.mask_merged(keep));
+        } else {
+            // A layer left alone keeps what its mask hid hidden, as pixels.
+            edits.extend(self.mask_baked(keep));
         }
         for i in (0..self.layers.len()).rev() {
             if i != keep {

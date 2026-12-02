@@ -355,6 +355,21 @@ pub fn name_from_file(file: &str) -> String {
     }
 }
 
+/// The window theme, among those there are, nearest in look to the one a picture's colours would make: the same
+/// kind (dark or light) first, then by how far apart the colours that cover the most of the window are, in Oklab
+/// (the window's own colour counted most, then the text, the fields, the accent and the selection).
+pub fn nearest_window<'a>(made: &WindowTheme, windows: impl IntoIterator<Item = &'a WindowTheme>) -> Option<&'a WindowTheme> {
+    let ok = |c: Color32| oklab(as_f32([c.r(), c.g(), c.b()]));
+    let parts = |t: &WindowTheme| [(t.window, 4.0), (t.text, 2.0), (t.field, 1.5), (t.accent, 1.0), (t.selected, 1.0)];
+    let want = parts(made).map(|(c, w)| (ok(c), w));
+    let far = |t: &WindowTheme| -> f32 { parts(t).iter().zip(&want).map(|((c, _), (o, w))| w * distance(ok(*c), *o).sqrt()).sum() };
+    windows.into_iter().filter(|t| t.name != made.name).min_by(|a, b| {
+        let key = |t: &WindowTheme| (t.light != made.light, far(t));
+        let (ka, kb) = (key(a), key(b));
+        ka.0.cmp(&kb.0).then(ka.1.total_cmp(&kb.1))
+    })
+}
+
 #[cfg(test)]
 #[path = "picture_theme_tests.rs"]
 mod tests;

@@ -345,8 +345,10 @@ mod text_objects;
 #[cfg(test)]
 mod stress_tests;
 mod theme;
+mod theme_folders;
 mod theme_fade;
 mod backdrop;
+mod backdrop_turns;
 mod picture_theme;
 mod picture_examples;
 mod tools;

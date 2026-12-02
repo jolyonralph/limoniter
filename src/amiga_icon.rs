@@ -998,6 +998,282 @@ pub fn icon_name(program: &str) -> String {
     format!("{program}.info")
 }
 
+// ---------- Making icons from pictures (Limonite Paint saves them) ----------
+
+/// The kinds of icon a picture can be saved as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Make {
+    /// The original icon in four colours, Workbench 1.x's.
+    Classic4Old,
+    /// The original icon in four colours, Workbench 2 and 3's.
+    Classic4,
+    /// The original icon in eight colours (MagicWB's palette), Workbench 2 and 3's.
+    Classic8,
+    NewIcons,
+    GlowIcons,
+    Png,
+}
+
+impl Make {
+    pub const ALL: [Make; 6] = [Make::Classic4Old, Make::Classic4, Make::Classic8, Make::NewIcons, Make::GlowIcons, Make::Png];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Make::Classic4Old => "Original, 4 colours, Workbench 1.3",
+            Make::Classic4 => "Original, 4 colours, Workbench 2 and later",
+            Make::Classic8 => "Original, 8 colours, Workbench 2 and later",
+            Make::NewIcons => "NewIcons",
+            Make::GlowIcons => "GlowIcons (OS 3.5)",
+            Make::Png => "PNG (OS 4)",
+        }
+    }
+}
+
+/// The pictures to make an icon of: both as colours with alpha, the same size.
+pub struct Pictures<'a> {
+    pub width: usize,
+    pub height: usize,
+    pub normal: &'a [u8],
+    pub selected: Option<&'a [u8]>,
+}
+
+/// The details of a new icon: a project, which Workbench places itself.
+pub fn new_details() -> Details {
+    Details { kind: 4, default_tool: String::new(), tool_types: Vec::new(), stack: STACK_BYTES, position: None }
+}
+
+/// The palette a classic icon is drawn in.
+pub fn classic_palette(kind: Make) -> &'static [[u8; 3]] {
+    match kind {
+        Make::Classic4Old => &WORKBENCH_1,
+        Make::Classic4 => &WORKBENCH_2[..4],
+        _ => &WORKBENCH_2,
+    }
+}
+
+fn nearest_pen(palette: &[[u8; 3]], px: &[u8], first: usize) -> u8 {
+    if px[3] < 128 {
+        return 0;
+    }
+    let distance = |c: &[u8; 3]| (0..3).map(|k| (i32::from(c[k]) - i32::from(px[k])).pow(2)).sum::<i32>();
+    (first..palette.len()).min_by_key(|&i| distance(&palette[i])).unwrap_or(0) as u8
+}
+
+fn pens_in(palette: &[[u8; 3]], rgba: &[u8]) -> Vec<u8> {
+    rgba.as_chunks::<4>().0.iter().map(|px| nearest_pen(palette, px, 0)).collect()
+}
+
+fn classic_from(width: usize, height: usize, depth: usize, normal: Planar, selected: Option<Planar>, revision: u8, details: &Details) -> Classic {
+    let mut header = [0u8; HEADER];
+    header[..4].copy_from_slice(&MAGIC);
+    header[GADGET_WIDTH..GADGET_WIDTH + 2].copy_from_slice(&(width as u16).to_be_bytes());
+    header[GADGET_HEIGHT..GADGET_HEIGHT + 2].copy_from_slice(&(height as u16).to_be_bytes());
+    // GFLG_GADGIMAGE, and with a second picture GFLG_GADGHIMAGE; GACT_RELVERIFY and GACT_IMMEDIATE; a boolean gadget.
+    header[GADGET_FLAGS..GADGET_FLAGS + 2].copy_from_slice(&(if selected.is_some() { 6u16 } else { 4 }).to_be_bytes());
+    header[18..20].copy_from_slice(&3u16.to_be_bytes());
+    header[20..22].copy_from_slice(&1u16.to_be_bytes());
+    header[GADGET_RENDER..GADGET_RENDER + 4].copy_from_slice(&1u32.to_be_bytes());
+    if selected.is_some() {
+        header[SELECT_RENDER..SELECT_RENDER + 4].copy_from_slice(&1u32.to_be_bytes());
+    }
+    header[USER_DATA + 3] = revision;
+    header[TYPE] = TOOL;
+    header[CURRENT_X..CURRENT_X + 4].copy_from_slice(&NO_POSITION.to_be_bytes());
+    header[CURRENT_Y..CURRENT_Y + 4].copy_from_slice(&NO_POSITION.to_be_bytes());
+    let _ = depth;
+    let drawer = matches!(details.kind, 1 | 2 | 5).then(|| vec![0u8; DRAWER_DATA]);
+    if drawer.is_some() {
+        header[DRAWER..DRAWER + 4].copy_from_slice(&1u32.to_be_bytes());
+    }
+    Classic { header, drawer, normal: Some(normal), selected, default_tool: None, tool_types: None, tool_window: None, drawer_more: None, rest: Vec::new() }
+}
+
+/// NewIcons' characters for a run of bits: seven to a character.
+fn newicons_chars(bits: &[bool]) -> Vec<u8> {
+    bits.chunks(7)
+        .map(|chunk| {
+            let value = (0..7).fold(0u8, |v, i| v << 1 | u8::from(chunk.get(i).copied().unwrap_or(false)));
+            if value < 0x50 { 0x20 + value } else { 0xA1 + value - 0x50 }
+        })
+        .collect()
+}
+
+/// The tool types NewIcons holds a picture in: IMn= lines, the palette on the first, pixels after.
+fn newicons_encode(number: u8, width: usize, height: usize, palette: &[[u8; 3]], pens: &[u8], transparent: bool) -> Vec<String> {
+    let colours = palette.len();
+    let depth = (usize::BITS - (colours - 1).leading_zeros()).max(1) as usize;
+    let mut first = vec![if transparent { b'B' } else { b'C' }, 0x21 + width as u8, 0x21 + height as u8, 0x21 + (colours >> 6) as u8, 0x21 + (colours & 63) as u8];
+    let bits: Vec<bool> = palette.iter().flatten().flat_map(|byte| (0..8).rev().map(move |b| byte >> b & 1 != 0)).collect();
+    first.extend(newicons_chars(&bits));
+    let mut lines = vec![first];
+    // Each line a whole number of pixels, as bits left at a line's end are thrown away.
+    let per_line = 60 * 7 / depth;
+    for chunk in pens.chunks(per_line) {
+        let bits: Vec<bool> = chunk.iter().flat_map(|pen| (0..depth).rev().map(move |b| pen >> b & 1 != 0)).collect();
+        lines.push(newicons_chars(&bits));
+    }
+    lines.into_iter().map(|line| format!("IM{number}={}", from_latin1(&line))).collect()
+}
+
+/// GlowIcons' packing, the other way: runs of three or more as one repeat, the rest as literal runs of up to 128.
+fn pack_glow(values: &[u8], bits: usize) -> Vec<u8> {
+    let mut stream: Vec<bool> = Vec::new();
+    let mut push = |value: u32, count: usize| stream.extend((0..count).rev().map(|b| value >> b & 1 != 0));
+    let run_at = |i: usize| values[i..].iter().take_while(|&&v| v == values[i]).count();
+    let mut i = 0;
+    while i < values.len() {
+        let run = run_at(i).min(128);
+        if run >= 3 {
+            push(257 - run as u32, 8);
+            push(u32::from(values[i]), bits);
+            i += run;
+        } else {
+            let mut end = i;
+            while end < values.len() && end - i < 128 && !(end > i && run_at(end) >= 3) {
+                end += 1;
+            }
+            push((end - i) as u32 - 1, 8);
+            for v in &values[i..end] {
+                push(u32::from(*v), bits);
+            }
+            i = end;
+        }
+    }
+    stream.chunks(8).map(|c| (0..8).fold(0u8, |v, i| v << 1 | u8::from(c.get(i).copied().unwrap_or(false)))).collect()
+}
+
+/// A FORM ICON with a FACE and an IMAG for each picture, the second without a palette of its own.
+fn glow_encode(width: usize, height: usize, palette: &[[u8; 3]], images: &[&[u8]], transparent: bool) -> Vec<u8> {
+    let depth = (usize::BITS - (palette.len() - 1).leading_zeros()).max(1) as usize;
+    let mut chunks = Vec::new();
+    let mut chunk = |id: &[u8; 4], data: Vec<u8>| {
+        chunks.extend(id);
+        chunks.extend((data.len() as u32).to_be_bytes());
+        chunks.extend(&data);
+        if data.len() % 2 == 1 {
+            chunks.push(0);
+        }
+    };
+    chunk(b"FACE", vec![width as u8 - 1, height as u8 - 1, 0, 0, 0, (palette.len() * 3 - 1) as u8]);
+    for (n, image) in images.iter().enumerate() {
+        let packed = pack_glow(image, depth);
+        let flat: Vec<u8> = palette.iter().flatten().copied().collect();
+        let packed_palette = pack_glow(&flat, 8);
+        let has_palette = n == 0;
+        let flags = u8::from(transparent) | if has_palette { 2 } else { 0 };
+        let mut data = vec![0, palette.len() as u8 - 1, flags, 1, 1, depth as u8];
+        data.extend(((packed.len() - 1) as u16).to_be_bytes());
+        data.extend(((packed_palette.len() - 1) as u16).to_be_bytes());
+        data.extend(&packed);
+        if has_palette {
+            data.extend(&packed_palette);
+        }
+        chunk(b"IMAG", data);
+    }
+    let mut form = b"FORM".to_vec();
+    form.extend(((chunks.len() + 4) as u32).to_be_bytes());
+    form.extend(b"ICON");
+    form.extend(chunks);
+    form
+}
+
+/// Up to this many colours (and a see-through pen 0 when needed) are found in the pictures for NewIcons and GlowIcons.
+fn palette_of(pictures: &[&[u8]], transparent: bool) -> (Vec<[u8; 3]>, Vec<Vec<u8>>) {
+    let room = if transparent { 255 } else { 256 };
+    let mut found: Vec<[u8; 3]> = Vec::new();
+    for rgba in pictures {
+        for px in rgba.as_chunks::<4>().0 {
+            let c = [px[0], px[1], px[2]];
+            if px[3] >= 128 && !found.contains(&c) {
+                found.push(c);
+            }
+        }
+    }
+    if found.len() > room {
+        let pixels: Vec<[f32; 3]> = pictures.iter().flat_map(|r| r.as_chunks::<4>().0.iter().filter(|p| p[3] >= 128).map(|p| [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])])).collect();
+        found = crate::quantise::find_palette(&pixels, &vec![None; room], &|c| [c[0].round() as u8, c[1].round() as u8, c[2].round() as u8], None);
+    }
+    let mut palette = if transparent { vec![[0u8, 0, 0]] } else { Vec::new() };
+    palette.extend(found);
+    while palette.len() < 2 {
+        palette.push([0, 0, 0]);
+    }
+    let first = usize::from(transparent);
+    let pens = pictures.iter().map(|r| r.as_chunks::<4>().0.iter().map(|px| if px[3] < 128 { 0 } else { nearest_pen(&palette, px, first) }).collect()).collect();
+    (palette, pens)
+}
+
+/// An icon as bytes, made from the pictures and these details.
+pub fn make(kind: Make, pictures: &Pictures, details: &Details) -> Result<Vec<u8>, String> {
+    let (width, height) = (pictures.width, pictures.height);
+    if width == 0 || height == 0 || width > 1024 || height > 1024 || pictures.normal.len() != width * height * 4 {
+        return Err(crate::i18n::tr("An icon's picture can be up to 1024 pixels across and down.").to_string());
+    }
+    let selected = pictures.selected.filter(|s| s.len() == width * height * 4);
+    let mut icon = match kind {
+        Make::Classic4Old | Make::Classic4 | Make::Classic8 => {
+            let palette = classic_palette(kind);
+            let depth = if kind == Make::Classic8 { 3 } else { 2 };
+            let normal = Planar::from_pens(width, height, depth, &pens_in(palette, pictures.normal));
+            let selected = selected.map(|s| Planar::from_pens(width, height, depth, &pens_in(palette, s)));
+            Icon(Kind::Classic(Box::new(classic_from(width, height, depth, normal, selected, u8::from(kind != Make::Classic4Old), details))))
+        }
+        Make::NewIcons | Make::GlowIcons | Make::Png => {
+            let see_through = pictures.normal.as_chunks::<4>().0.iter().chain(selected.into_iter().flat_map(|s| s.as_chunks::<4>().0.iter())).any(|p| p[3] < 128);
+            if kind == Make::Png {
+                let first = crate::paint::files::rgba_png(width, height, pictures.normal)?;
+                let mut bytes = first.clone();
+                if let Some(s) = selected {
+                    bytes.extend(crate::paint::files::rgba_png(width, height, s)?);
+                }
+                let mut png = PngIcon { bytes, chunk: None, attributes: Vec::new(), first_end: first.len() };
+                png.rebuild();
+                let mut icon = Icon(Kind::Png(png));
+                icon.set_details(details);
+                return Ok(icon.to_bytes());
+            }
+            // The plain picture older Workbenches show: the same in Workbench 2's four colours.
+            let plain = classic_palette(Make::Classic4);
+            let normal = Planar::from_pens(width, height, 2, &pens_in(plain, pictures.normal));
+            let second = selected.map(|s| Planar::from_pens(width, height, 2, &pens_in(plain, s)));
+            let mut c = classic_from(width, height, 2, normal, second, 1, details);
+            let mut all = vec![pictures.normal];
+            all.extend(selected);
+            if kind == Make::NewIcons {
+                if width > 93 || height > 93 {
+                    return Err(crate::i18n::tr("NewIcons pictures can be up to 93 pixels across and down.").to_string());
+                }
+                let (palette, pens) = palette_of(&all, see_through);
+                let mut hidden = vec![" ".to_string(), NEWICONS_MARK.to_string()];
+                for (n, p) in pens.iter().enumerate() {
+                    hidden.extend(newicons_encode(n as u8 + 1, width, height, &palette, p, see_through));
+                }
+                let mut icon = Icon(Kind::Classic(Box::new(c)));
+                icon.set_details(details);
+                if let Kind::Classic(inner) = &mut icon.0 {
+                    // The picture's lines go after the person's own tool types, behind the mark old Workbenches leave alone.
+                    let mut list = inner.tool_types.take().map(|(_, l)| l).unwrap_or_default();
+                    list.extend(hidden.iter().map(|l| Stored::new(l)));
+                    inner.tool_types = Some((((list.len() + 1) * 4) as u32, list));
+                    if long(&inner.header, TOOL_TYPES) == 0 {
+                        inner.set_long(TOOL_TYPES, 1);
+                    }
+                }
+                return Ok(icon.to_bytes());
+            }
+            if width > 256 || height > 256 {
+                return Err(crate::i18n::tr("GlowIcons pictures can be up to 256 pixels across and down.").to_string());
+            }
+            let (palette, pens) = palette_of(&all, see_through);
+            let refs: Vec<&[u8]> = pens.iter().map(Vec::as_slice).collect();
+            c.rest = glow_encode(width, height, &palette, &refs, see_through);
+            Icon(Kind::Classic(Box::new(c)))
+        }
+    };
+    icon.set_details(details);
+    Ok(icon.to_bytes())
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -1095,31 +1371,9 @@ pub(crate) mod tests {
         assert_eq!(&selected[8..12], &[255, 255, 255, 255]);
     }
 
-    /// NewIcons' encoding of bits, as `newicons_bits` reads them: 7 bits to a character.
-    fn newicons_chars(bits: &[bool]) -> Vec<u8> {
-        bits.chunks(7)
-            .map(|chunk| {
-                let value = (0..7).fold(0u8, |v, i| v << 1 | u8::from(chunk.get(i).copied().unwrap_or(false)));
-                if value < 0x50 { 0x20 + value } else { 0xA1 + value - 0x50 }
-            })
-            .collect()
-    }
-
     /// The tool types NewIcons would add for a picture: IMn= lines, the palette on the first, pixels after.
     pub fn newicons_lines(number: u8, width: usize, height: usize, palette: &[[u8; 3]], pens: &[u8], transparent: bool) -> Vec<String> {
-        let colours = palette.len();
-        let depth = (usize::BITS - (colours - 1).leading_zeros()).max(1) as usize;
-        let mut first = vec![if transparent { b'B' } else { b'C' }, 0x21 + width as u8, 0x21 + height as u8, 0x21 + (colours >> 6) as u8, 0x21 + (colours & 63) as u8];
-        let bits: Vec<bool> = palette.iter().flatten().flat_map(|byte| (0..8).rev().map(move |b| byte >> b & 1 != 0)).collect();
-        first.extend(newicons_chars(&bits));
-        let mut lines = vec![first];
-        // Each line a whole number of pixels, as bits left at a line's end are thrown away.
-        let per_line = 60 * 7 / depth;
-        for chunk in pens.chunks(per_line) {
-            let bits: Vec<bool> = chunk.iter().flat_map(|pen| (0..depth).rev().map(move |b| pen >> b & 1 != 0)).collect();
-            lines.push(newicons_chars(&bits));
-        }
-        lines.into_iter().map(|line| format!("IM{number}={}", from_latin1(&line))).collect()
+        super::newicons_encode(number, width, height, palette, pens, transparent)
     }
 
     #[test]
@@ -1159,61 +1413,9 @@ pub(crate) mod tests {
         assert_eq!(&texts[..4], ["FILETYPE=ilbm", "QUIET", " ", NEWICONS_MARK]);
     }
 
-    /// GlowIcons' packing, the other way: literal runs of up to 128 values, each `bits` wide.
-    fn pack_glow(values: &[u8], bits: usize) -> Vec<u8> {
-        let mut stream: Vec<bool> = Vec::new();
-        let mut push = |value: u32, count: usize| stream.extend((0..count).rev().map(|b| value >> b & 1 != 0));
-        let mut i = 0;
-        while i < values.len() {
-            let run = values[i..].iter().take_while(|&&v| v == values[i]).count().min(128);
-            if run >= 3 {
-                push(257 - run as u32, 8);
-                push(u32::from(values[i]), bits);
-                i += run;
-            } else {
-                let take = (values.len() - i).min(128).min(2);
-                push(take as u32 - 1, 8);
-                for v in &values[i..i + take] {
-                    push(u32::from(*v), bits);
-                }
-                i += take;
-            }
-        }
-        stream.chunks(8).map(|c| (0..8).fold(0u8, |v, i| v << 1 | u8::from(c.get(i).copied().unwrap_or(false)))).collect()
-    }
-
     /// A FORM ICON with a FACE and two IMAGs, the second without a palette of its own, both packed.
     pub fn glow_form(width: usize, height: usize, palette: &[[u8; 3]], pens: &[u8], selected: &[u8]) -> Vec<u8> {
-        let depth = (usize::BITS - (palette.len() - 1).leading_zeros()).max(1) as usize;
-        let mut chunks = Vec::new();
-        let mut chunk = |id: &[u8; 4], data: Vec<u8>| {
-            chunks.extend(id);
-            chunks.extend((data.len() as u32).to_be_bytes());
-            chunks.extend(&data);
-            if data.len() % 2 == 1 {
-                chunks.push(0);
-            }
-        };
-        chunk(b"FACE", vec![width as u8 - 1, height as u8 - 1, 0, 0, 0, (palette.len() * 3 - 1) as u8]);
-        for (n, image) in [pens, selected].into_iter().enumerate() {
-            let packed = pack_glow(image, depth);
-            let flat: Vec<u8> = palette.iter().flatten().copied().collect();
-            let packed_palette = pack_glow(&flat, 8);
-            let has_palette = n == 0;
-            let mut data = vec![0, palette.len() as u8 - 1, if has_palette { 3 } else { 1 }, 1, 1, depth as u8];
-            data.extend(((packed.len() - 1) as u16).to_be_bytes());
-            data.extend(((packed_palette.len() - 1) as u16).to_be_bytes());
-            data.extend(&packed);
-            if has_palette {
-                data.extend(&packed_palette);
-            }
-            chunk(b"IMAG", data);
-        }
-        let mut form = b"FORM".to_vec();
-        form.extend(((chunks.len() + 4) as u32).to_be_bytes());
-        form.extend(b"ICON");
-        form.extend(chunks);
-        form
+        super::glow_encode(width, height, palette, &[pens, selected], true)
     }
 
     #[test]

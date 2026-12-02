@@ -13092,3 +13092,287 @@ levels	livelli
 As it is	Com’è
 Back to the picture's own colours	Torna ai colori originali dell’immagine
 This machine's pixels (or the picture's) aren't square: its rows go one for one and its width is made to fit, so it looks the shape it should. Off, its pixels go one for one	I pixel di questa macchina (o dell’immagine) non sono quadrati: le sue righe vanno una a una e la sua larghezza viene adattata, così mantiene la forma giusta. Disattivato, i suoi pixel vanno uno a uno
+Use the closest window theme ({nearest})	Usa il tema della finestra più vicino ({nearest})
+Links the document theme to the window theme that looks most like the one these colours would make, so the window changes to it whenever that theme is in front	Collega il tema del documento al tema della finestra più simile a quello che questi colori creerebbero, così la finestra passa a quel tema ogni volta che questo tema è in primo piano
+Only the adjustments above	Solo le regolazioni qui sopra
+Moves each pixel a little, by a random wobbly field, as if seen through rippled glass	Sposta ogni pixel un poco secondo un campo ondulato casuale, come visto attraverso un vetro increspato
+The bright parts are blurred and added back, so they shine	Le parti chiare vengono sfocate e aggiunte di nuovo, così brillano
+Rings spreading out from the middle of the picture, like a stone dropped in water	Cerchi che si allargano dal centro dell'immagine, come un sasso lanciato nell'acqua
+Random dots that take the colour of a pixel nearby	Punti casuali che prendono il colore di un pixel vicino
+A grain like paper or canvas over the picture	Una grana come carta o tela sopra l'immagine
+Takes away mist or fog (by finding the haze's colour from the darkest parts)	Toglie nebbia o foschia (trovando il colore della foschia dalle parti più scure)
+The picture in big blocks, each one colour	L'immagine in grandi blocchi, ciascuno di un solo colore
+The picture as if pressed into metal, lit from one side	L'immagine come stampata nel metallo, illuminata da un lato
+Draws only the edges, where the picture changes quickly	Disegna solo i contorni, dove l'immagine cambia rapidamente
+Adds random grain, like film or a poor signal	Aggiunge grana casuale, come in una pellicola o un segnale debole
+How far (pixels)	Quanto lontano (pixel)
+Size of the wobbles	Dimensione delle onde
+Spread (pixels)	Diffusione (pixel)
+Height (pixels)	Altezza (pixel)
+Distance between rings	Distanza tra gli anelli
+How many (percent)	Quanti (percentuale)
+How far to borrow (pixels)	Fino a dove prendere (pixel)
+Coarseness	Grossolanità
+Patch size (pixels)	Dimensione delle zone (pixel)
+Block size (pixels)	Dimensione dei blocchi (pixel)
+Light from (degrees)	Luce da (gradi)
+Sensitivity	Sensibilità
+Levels	Livelli
+Amount	Quantità
+Colourfulness	Colore
+Go back to editing colours first: the HAM values can't have effects.	Torni prima alla modifica dei colori: i valori HAM non possono avere effetti.
+Go back to colours first: a single bitplane can't have effects.	Torni prima ai colori: un singolo bitplane non può avere effetti.
+The layer is locked.	Il livello è bloccato.
+No stray pixels found.	Nessun pixel isolato trovato.
+1 stray spot found.	1 puntino isolato trovato.
+{n} stray spots found.	{n} puntini isolati trovati.
+No effect	Nessun effetto
+Displace	Sposta
+Glow	Bagliore
+Ripples	Increspature
+Speckles	Puntini
+Texture	Texture
+Dehaze	Elimina foschia
+Pixelate	Pixelizza
+Emboss	Rilievo
+Edge detect	Rilevamento contorni
+Remove stray pixels	Rimuovi pixel isolati
+Lighter or darker	Più chiaro o più scuro
+How far light and dark are pulled apart	Quanto chiaro e scuro vengono distanziati
+How colourful: less goes towards grey, more makes colours stronger	Quanto colorato: meno va verso il grigio, più rende i colori più forti
+Turns every colour round the colour wheel by this many degrees	Ruota ogni colore sul cerchio cromatico di questi gradi
+Lightens or darkens the middle tones, leaving the lightest and darkest as they are	Schiarisce o scurisce i mezzitoni, lasciando invariati i più chiari e i più scuri
+Blur	Sfocatura
+Softens the picture; the number is how far, in pixels, the softness spreads	Ammorbidisce l'immagine; il numero indica fino a dove, in pixel, si estende la sfocatura
+Sharpen	Nitidezza
+Makes edges crisper	Rende i contorni più netti
+Sepia	Seppia
+The warm brown tint of an old photograph	La calda tinta marrone di una vecchia fotografia
+More or less red light	Più o meno luce rossa
+More or less green light	Più o meno luce verde
+More or less blue light	Più o meno luce blu
+Every colour turned into its opposite, like a photographic negative	Ogni colore diventa il suo opposto, come un negativo fotografico
+Effect	Effetto
+Another pattern	Altro motivo
+The same effect with its random parts made differently	Lo stesso effetto con le parti casuali rifatte in modo diverso
+Pixels that are alone, surrounded by one other colour, take that colour.	I pixel isolati, circondati da un solo altro colore, prendono quel colore.
+8 neighbours	8 vicini
+Pixels that touch at a corner count as joined	I pixel che si toccano in un angolo contano come uniti
+4 neighbours	4 vicini
+Only pixels above, below and beside count as joined	Solo i pixel sopra, sotto e di lato contano come uniti
+The most joined pixels a speck may have and still be filled in	Il massimo di pixel uniti che un puntino può avere ed essere comunque riempito
+Applied inside the selection	Applicato all'interno della selezione
+Applied to the whole layer	Applicato a tutto il livello
+Back to the picture's own colours: every adjustment and the effect off	Torna ai colori originali dell'immagine: tutte le regolazioni e l'effetto disattivati
+How colours between the palette's are made: the result only ever uses the picture's own colours	Come si ottengono i colori intermedi a quelli della tavolozza: il risultato usa sempre solo i colori dell'immagine
+Nothing would change.	Non cambierebbe nulla.
+1 pixel changes.	1 pixel cambia.
+{n} pixels change.	{n} pixel cambiano.
+Effects…	Effetti…
+Remove stray pixels…	Rimuovi pixel isolati…
+paint-effects-preview	paint-effects-preview
+Add mask: show all	Aggiungi maschera: mostra tutto
+Add mask: hide all	Aggiungi maschera: nascondi tutto
+Add mask from selection	Aggiungi maschera dalla selezione
+Add mask	Aggiungi maschera
+Edit the mask	Modifica la maschera
+Edit the layer	Modifica il livello
+Show the mask	Mostra la maschera
+Paint the mask in the colours' brightness	Dipingi la maschera con la luminosità dei colori
+Turn the mask off	Disattiva la maschera
+Turn the mask on	Attiva la maschera
+Apply mask	Applica maschera
+Delete mask	Elimina maschera
+Select colours not in the palette	Seleziona i colori assenti dalla tavolozza
+Select see-through pixels	Seleziona i pixel trasparenti
+Select the layer's pixels	Seleziona i pixel del livello
+Copy to a new layer	Copia in un nuovo livello
+Cut to a new layer	Taglia in un nuovo livello
+Nudge the layer	Sposta il livello
+Nudge	Sposta
+This layer's mask: click to paint it (white shows, black hides)	La maschera di questo livello: fare clic per dipingerla (il bianco mostra, il nero nasconde)
+Click to paint the layer rather than its mask	Fare clic per dipingere il livello anziché la sua maschera
+Wand tolerance	Tolleranza della bacchetta
+A Degas picture is made from an Atari ST picture in low, medium or high resolution.	Un'immagine Degas si crea da un'immagine Atari ST in bassa, media o alta risoluzione.
+A SHAM picture is made from a HAM6 picture.	Un'immagine SHAM si crea da un'immagine HAM6.
+A cel in this Aseprite picture ends before it should.	Una cella di questa immagine Aseprite finisce troppo presto.
+A cel in this Aseprite picture is packed in a way Limoniter can't read.	Una cella di questa immagine Aseprite è compressa in un modo che Limoniter non sa leggere.
+A sprite can be up to 511 rows high.	Uno sprite può essere alto fino a 511 righe.
+Add a project icon beside it	Aggiungi accanto un'icona di progetto
+Amiga sprites…	Sprite Amiga…
+An icon's picture can be up to 1024 pixels across and down.	L'immagine di un'icona può essere larga e alta fino a 1024 pixel.
+Aseprite pictures can be opened but not saved: OpenRaster or Photoshop files keep the layers.	Le immagini Aseprite si possono aprire ma non salvare: i file OpenRaster o Photoshop conservano i livelli.
+Assembler source (dc.w)	Sorgente assembler (dc.w)
+Atari ST Degas Elite picture (packed)	Immagine Atari ST Degas Elite (compressa)
+Atari ST Degas picture	Immagine Atari ST Degas
+Choose a disk image	Scegli un'immagine disco
+Choose a disk image…	Scegli un'immagine disco…
+Colour 0 is see-through.	Il colore 0 è trasparente.
+Colour registers for	Registri colore per
+Couldn't use {}.\n\n{e}	Impossibile usare {}.\n\n{e}
+Dots an inch	Punti per pollice
+Every colour's pixels become rectangles, runs joined, drawn with crisp edges. The pixel's shape is kept.	I pixel di ogni colore diventano rettangoli, le sequenze vengono unite, con bordi netti. La forma del pixel viene mantenuta.
+Export Amiga sprites	Esporta sprite Amiga
+Export a PDF	Esporta un PDF
+Export an SVG picture	Esporta un'immagine SVG
+Folders on the disk	Cartelle sul disco
+GlowIcons pictures can be up to 256 pixels across and down.	Le immagini GlowIcons possono essere larghe e alte fino a 256 pixel.
+It is as large as fits, inside a margin, and centred.	È grande quanto entra dentro un margine, e centrata.
+Letter	Letter
+NEOchrome pictures can be opened but not saved: Degas pictures (.pi1, .pc1) are the ST's pictures Paint saves.	Le immagini NEOchrome si possono aprire ma non salvare: Paint salva le immagini Degas (.pi1, .pc1) dell'ST.
+New blank disk…	Nuovo disco vuoto…
+NewIcons pictures can be up to 93 pixels across and down.	Le immagini NewIcons possono essere larghe e alte fino a 93 pixel.
+No disk image chosen yet.	Nessuna immagine disco scelta finora.
+OCS and ECS	OCS ed ECS
+Only 8-bit Photoshop pictures can be opened.	Si possono aprire solo immagini Photoshop a 8 bit.
+Only RGB, grey and Indexed Photoshop pictures can be opened, not colour mode {mode}.	Si possono aprire solo immagini Photoshop RGB, in grigio e indicizzate, non la modalità colore {mode}.
+Original, 4 colours, Workbench 1.3	Originale, 4 colori, Workbench 1.3
+Original, 4 colours, Workbench 2 and later	Originale, 4 colori, Workbench 2 e successivi
+Original, 8 colours, Workbench 2 and later	Originale, 8 colori, Workbench 2 e successivi
+PDF…	PDF…
+Page	Pagina
+Photoshop picture (keeps layers)	Immagine Photoshop (conserva i livelli)
+SHAM picture…	Immagine SHAM…
+SVG picture…	Immagine SVG…
+Save as a Workbench icon	Salva come icona Workbench
+Save into a disk image	Salva in un'immagine disco
+Save into a disk image…	Salva in un'immagine disco…
+Size of a pixel	Dimensione di un pixel
+Sprites are made from a picture of 16 colours or fewer, in a palette.	Gli sprite si creano da un'immagine di 16 colori o meno, con una tavolozza.
+The dots an inch can be 1 to 2400.	I punti per pollice possono andare da 1 a 2400.
+The file's name on the disk can't be empty or hold a / or a :.	Il nome del file sul disco non può essere vuoto né contenere / o :.
+The picture is an image on one page.	L'immagine è collocata su una sola pagina.
+The picture is saved as an IFF picture. A folder that isn't there is made, and a file of the same name is replaced.	L'immagine viene salvata come immagine IFF. Una cartella mancante viene creata e un file con lo stesso nome viene sostituito.
+The picture will be {w} by {h} units across and down before the pixel shape.	L'immagine sarà di {w} per {h} unità prima di considerare la forma del pixel.
+The picture's own size	La dimensione propria dell'immagine
+The size of a pixel can be 1 to 256.	La dimensione di un pixel può andare da 1 a 256.
+There is no layer for the icon's picture: every layer is called "selected".	Non c'è nessun livello per l'immagine dell'icona: tutti i livelli si chiamano «selected».
+This Aseprite picture has no layers with pixels in its first frame.	Questa immagine Aseprite non ha livelli con pixel nel primo fotogramma.
+This Aseprite picture's size or colour depth isn't one Paint can use.	La dimensione o la profondità di colore di questa immagine Aseprite non è utilizzabile da Paint.
+This Photoshop file ends before it should: it's damaged or cut short.	Questo file Photoshop finisce troppo presto: è danneggiato o troncato.
+This Photoshop picture is packed in a way Limoniter can't read.	Questa immagine Photoshop è compressa in un modo che Limoniter non sa leggere.
+This isn't a Photoshop picture.	Questa non è un'immagine Photoshop.
+This isn't an Aseprite picture.	Questa non è un'immagine Aseprite.
+This picture is too big for a Photoshop file.	Questa immagine è troppo grande per un file Photoshop.
+Which kind of icon should this be? The layer called "selected", if there is one, is how the icon looks when it is picked.	Che tipo di icona deve essere? Il livello chiamato «selected», se c'è, è l'aspetto dell'icona quando è selezionata.
+the top of the disk	la radice del disco
+{w} by {h} pixels: {n} sprites, 3 colours each.	{w} per {h} pixel: {n} sprite, 3 colori ciascuno.
+{w} by {h} pixels: {n} sprites, attached in pairs for 15 colours.	{w} per {h} pixel: {n} sprite, collegati a coppie per 15 colori.
+Not in a folder	Senza cartella
+Rename folder	Rinomina cartella
+Rename folder…	Rinomina cartella…
+Delete folder…	Elimina cartella…
+Move to folder	Sposta in una cartella
+Folder name	Nome della cartella
+Click one of your folders first	Fai prima clic su una delle tue cartelle
+Folders hold both the document themes and the window themes	Le cartelle contengono sia i temi dei documenti sia i temi della finestra
+Your folder: drag themes onto it	La tua cartella: trascinaci sopra i temi
+Limoniter's own themes. This folder can't be changed.	I temi di Limoniter. Questa cartella non può essere modificata.
+Drag a theme here to take it out of its folder	Trascina qui un tema per toglierlo dalla sua cartella
+One of Limoniter's own themes: they stay in the Default folder	Uno dei temi di Limoniter: restano nella cartella Predefinita
+The folder for the new themes, in both the document and window lists	La cartella per i nuovi temi, negli elenchi dei documenti e della finestra
+A folder needs a name.	Una cartella ha bisogno di un nome.
+A folder's name can't have a slash or a line break in it.	Il nome di una cartella non può contenere una barra o un'interruzione di riga.
+The folder called Default can't be renamed.	La cartella Predefinita non può essere rinominata.
+There's already a folder called {name}.	Esiste già una cartella chiamata {name}.
+Delete the folder {folder}? Its themes, in both lists, move out of it to the root. None is deleted.	Eliminare la cartella {folder}? I suoi temi, in entrambi gli elenchi, escono dalla cartella e vanno alla radice. Nessuno viene eliminato.
+A colour of the palette	Un colore della tavolozza
+A fill takes what is seen, not just this layer	Un riempimento prende ciò che si vede, non solo questo livello
+A mask plane	Un piano di maschera
+A transparent colour	Un colore trasparente
+Adjust colours	Regola i colori
+Adjust these colours	Regola questi colori
+Adjust these colours…	Regola questi colori…
+An even ramp from the first chosen colour to the last, across the ones between	Una sfumatura uniforme dal primo colore scelto all'ultimo, attraverso quelli in mezzo
+Bayer 2x2	Bayer 2x2
+Bayer 4x4	Bayer 4x4
+Bayer 8x8	Bayer 8x8
+By {a}, who released it for anyone to use	Di {a}, che l'ha pubblicata perché chiunque possa usarla
+Checks	Scacchi
+Choose a palette to see its colours.	Scegli una tavolozza per vederne i colori.
+Colour {i}: left-click for the foreground, right-click for the background, double-click to change it; Shift-click or Ctrl-click to choose several	Colore {i}: clic sinistro per il primo piano, clic destro per lo sfondo, doppio clic per cambiarlo; Maiusc-clic o Ctrl-clic per sceglierne diversi
+Crosses	Croci
+Diagonals	Diagonali
+Dither is on (i)	Il dithering è attivo (i)
+Dither pattern…	Motivo del dithering…
+Dither: paint the foreground and background colours mixed in a pattern (i); right-click to choose the pattern	Dithering: dipingi i colori di primo piano e sfondo mescolati in un motivo (i); clic destro per scegliere il motivo
+Dithered: the foreground and background mixed	Con dithering: primo piano e sfondo mescolati
+Each pixel takes the nearest of the new colours, so the picture looks as it did	Ogni pixel prende il più vicino dei nuovi colori, così l'immagine appare com'era
+Fill Type	Tipo di riempimento
+Fill Type…	Tipo di riempimento…
+Flatten onto a colour of the palette	Appiattisci su un colore della tavolozza
+Foreground	Primo piano
+Invert the dither	Inverti il dithering
+Invert the mask	Inverti la maschera
+Invert the pattern (Shift+I)	Inverti il motivo (Maiusc+I)
+Invert the pattern: the foreground colour goes where the background was (Shift+I)	Inverti il motivo: il colore di primo piano va dove c'era lo sfondo (Maiusc+I)
+Inverted	Invertita
+It goes into the picture's palette from the first place.	Va nella tavolozza dell'immagine dal primo posto.
+It goes into the {chosen_places} colours chosen in the palette, in order.	Va, in ordine, nei {chosen_places} colori scelti nella tavolozza.
+Keep the indexes	Mantieni gli indici
+Keep them see-through	Lasciale trasparenti
+Leave the gaps	Lascia i vuoti
+Level	Livello
+Mask goes	La maschera va
+No palette has those words.	Nessuna tavolozza contiene queste parole.
+Nothing changed: the picture's palette already has these colours.	Non è cambiato nulla: la tavolozza dell'immagine ha già questi colori.
+Palettes…	Tavolozze…
+Pixel artists	Pixel artist
+Plain: one colour (or the dither pattern, when it is on)	Semplice: un colore (o il motivo del dithering, se attivo)
+Put these colours into the picture's palette as the machine keeps them	Metti questi colori nella tavolozza dell'immagine come li conserva la macchina
+Remap the picture	Rimappa l'immagine
+Reverse	Inverti l'ordine
+Save as a sprite and a mask	Salva come sprite e maschera
+Search by name or number of colours…	Cerca per nome o numero di colori…
+See-through pixels are colour	I pixel trasparenti hanno il colore
+See-through places	Zone trasparenti
+See-through places are colour	Le zone trasparenti hanno il colore
+Set where the picture is see-through, for machines that AND with the opposite sense	Impostato dove l'immagine è trasparente, per le macchine che fanno l'AND nel senso opposto
+Some places of this picture have nothing on them. What should the file have there?	Alcune zone di questa immagine sono vuote. Che cosa deve avere il file lì?
+Spread	Distribuisci
+The chosen colours in the opposite order	I colori scelti in ordine inverso
+The dither pattern; click to choose another or draw your own	Il motivo del dithering; clicca per sceglierne un altro o disegnare il tuo
+The machines' own palettes and freely published ones by pixel artists	Le tavolozze proprie delle macchine e quelle pubblicate liberamente da pixel artist
+The mask	La maschera
+The mask is saved beside it as {mask_name}: a set bit is a solid pixel.	La maschera viene salvata accanto come {mask_name}: un bit a 1 è un pixel pieno.
+The picture in front can't take a palette: the machine fixes its colours, or there is no Paint picture.	L'immagine in primo piano non può ricevere una tavolozza: la macchina fissa i suoi colori, oppure non c'è un'immagine Paint.
+The picture starts empty, shown as a grey checkerboard. Saving asks what to put in the empty places	L'immagine parte vuota, mostrata come una scacchiera grigia. Il salvataggio chiede cosa mettere nelle zone vuote
+The pixels stay as they are, so the picture changes with the palette	I pixel restano come sono, quindi l'immagine cambia con la tavolozza
+This kind of file can't hold see-through places	Questo tipo di file non può contenere zone trasparenti
+Use a palette	Usa una tavolozza
+What is saved	Ciò che viene salvato
+Where the pattern is set, a stroke takes the foreground colour; elsewhere the background colour. The pattern belongs to the page, so strokes side by side join without a seam.	Dove il motivo è attivo, un tratto prende il colore di primo piano, altrove quello di sfondo. Il motivo appartiene alla pagina, quindi tratti affiancati si uniscono senza giunture.
+Where the pattern isn't set, paint nothing instead of the background colour	Dove il motivo non è attivo, non dipingere nulla invece del colore di sfondo
+Your own pattern: click the squares.	Il tuo motivo: clicca sui quadrati.
+after the data	dopo i dati
+before the data	prima dei dati
+{locked} of them are fixed by the machine and stay as they are.	{locked} di essi sono fissati dalla macchina e restano come sono.
+{name}: {n} colours	{name}: {n} colori
+{n} colours chosen. The picture shows the change as you make it; its pixels keep their colour numbers.	{n} colori scelti. L'immagine mostra la modifica mentre la fai; i suoi pixel mantengono i numeri di colore.
+{n} colours were put into the palette.	{n} colori sono stati messi nella tavolozza.
+{percent}% foreground	{percent}% di primo piano
+{set} of {all} squares set	{set} quadrati su {all} impostati
+Next backdrop picture	Sfondo successivo
+Swaps the picture selected above for another	Sostituisce l'immagine selezionata sopra con un'altra
+Click to see it below; drag to move it in the order	Fai clic per vederla qui sotto; trascina per spostarla nell'ordine
+Add pictures…	Aggiungi immagini…
+Adds more pictures to this theme, which take turns behind the text. You can also drop them here.	Aggiunge altre immagini a questo tema, che si alternano dietro il testo. Puoi anche trascinarle qui.
+Choose pictures	Scegli le immagini
+Moves the picture selected earlier in the order	Sposta l'immagine selezionata prima nell'ordine
+Moves the picture selected later in the order	Sposta l'immagine selezionata dopo nell'ordine
+Takes the picture selected out of this theme (the file stays in the themes folder)	Toglie l'immagine selezionata da questo tema (il file resta nella cartella dei temi)
+These pictures have gone from the themes folder, so they're skipped: {names}	Queste immagini non sono più nella cartella dei temi e vengono saltate: {names}
+Goes with track…	Abbinata alla traccia…
+Goes with track… ({given})	Abbinata alla traccia… ({given})
+Chooses the Audioscape tracks that show the picture selected above. A track has one picture; the others come at random.	Sceglie le tracce dell'Audioscape che mostrano l'immagine selezionata sopra. Una traccia ha un'immagine; le altre arrivano a caso.
+{name} (has another picture now)	{name} (ha ora un'altra immagine)
+Each tab takes the next picture when it opens in this theme, and then changes by its own clock.	Ogni scheda prende l'immagine successiva quando si apre in questo tema, poi cambia con il proprio orologio.
+Change the picture:	Cambia l'immagine:
+Every few minutes	Ogni pochi minuti
+Only when Limoniter starts	Solo all'avvio di Limoniter
+With the Audioscape's tracks	Con le tracce dell'Audioscape
+ minutes	 minuti
+Shows every picture once, in a mixed-up order, before any comes round again	Mostra ogni immagine una volta, in ordine mescolato, prima che una torni
+Fade from one picture to the next	Dissolvenza da un'immagine alla successiva
+Normalise the cells' colour order	Uniforma l'ordine dei colori delle celle
+In every cell the lower colour number is the PAPER (the clear bits) and the higher the INK (the set bits), so that two colours are never one way round in one cell and the other way in the next. Otherwise the colour that fills most of a cell is its PAPER.	In ogni cella il numero di colore più basso è il PAPER (i bit a zero) e quello più alto l'INK (i bit a uno), così due colori non sono mai in un verso in una cella e nell'altro nella successiva. Altrimenti il colore che riempie la parte maggiore di una cella è il suo PAPER.

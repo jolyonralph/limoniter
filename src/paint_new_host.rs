@@ -33,6 +33,8 @@ pub(super) struct NewBox {
     pub(super) convert: Option<Converting>,
     /// A palette loaded from a file for the new picture, by its file's name, used in place of the machine's own.
     pub(super) palette_file: Option<(String, Vec<crate::paint::palette::Rgb>)>,
+    /// The bottom layer starts empty (shown as a grey checkerboard) rather than filled with a colour of the palette.
+    pub(super) see_through: bool,
 }
 
 /// The picture being converted to another format.
@@ -90,7 +92,7 @@ impl NewBox {
         machines.push(Machine::Custom);
         // The first machine, and in it the first preset that can be used.
         let machine = machines.first().copied().unwrap_or(Machine::Custom);
-        let mut b = NewBox { search: String::new(), machine, machines, presets, recent: recent.to_vec(), chosen: None, custom_choice: false, planes: None, width: "320".into(), height: "256".into(), colours: "32".into(), focus: true, convert: None, palette_file: None };
+        let mut b = NewBox { search: String::new(), machine, machines, presets, recent: recent.to_vec(), chosen: None, custom_choice: false, planes: None, width: "320".into(), height: "256".into(), colours: "32".into(), focus: true, convert: None, palette_file: None, see_through: false };
         b.pick_first();
         b
     }
@@ -260,6 +262,7 @@ impl NewBox {
         if choosable {
             ui.horizontal(|ui| {
                 super::paint_import_host::load_palette_button(ui, &mut self.palette_file);
+                super::paint_palette_host::library_button(ui, &mut self.palette_file);
                 if ui.small_button(crate::i18n::tr("Greyscale")).on_hover_text(crate::i18n::tr("Shades of grey from black to white, as many as the machine has colours: black and white for one bitplane")).clicked() {
                     let greys = super::paint_import::grey_ramp(&crate::paint::editor::palette_for(&f));
                     self.palette_file = Some((crate::i18n::tr("Greyscale").to_string(), greys));
@@ -391,6 +394,18 @@ impl NewBox {
             });
         });
         ui.add_space(6.0);
+        if self.convert.is_none() {
+            let clear = self.format().is_some_and(|f| f.starts_clear);
+            ui.horizontal(|ui| {
+                ui.label(crate::i18n::tr("Background"));
+                let mut see = self.see_through || clear;
+                ui.add_enabled_ui(!clear, |ui| {
+                    ui.radio_value(&mut see, false, crate::i18n::tr("A colour of the palette"));
+                    ui.radio_value(&mut see, true, crate::i18n::tr("See-through")).on_hover_text(crate::i18n::tr("The picture starts empty, shown as a grey checkerboard. Saving asks what to put in the empty places"));
+                });
+                self.see_through = see;
+            });
+        }
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let format = self.format();
@@ -419,7 +434,8 @@ impl Limoniter {
         });
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         match outcome {
-            Outcome::Create(f) => {
+            Outcome::Create(mut f) => {
+                f.starts_clear |= b.see_through && b.convert.is_none();
                 let loaded = b.palette_file.take().filter(|_| !f.fixed && f.kind.uses_palette() && f.cells.is_none());
                 match b.convert {
                     Some(c) => {

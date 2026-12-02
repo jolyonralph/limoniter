@@ -260,3 +260,96 @@ fn lines_a_newer_limoniter_wrote_are_kept() {
     assert_eq!(again.kept, theme.kept);
     assert!(!crate::theme::limoniter_dark_document().to_text().contains("kept"));
 }
+
+fn app_with_two_own_themes() -> (Limoniter, Context) {
+    let (mut app, ctx) = app_with("");
+    for name in ["Mine", "Other"] {
+        app.themes.documents.push(Rc::new(theme::document_from(name, false, Color32::BLACK, Color32::WHITE, Color32::YELLOW, "Nord")));
+        app.themes.windows.push(Rc::new(theme::window_from(name, false, Color32::BLACK, Color32::WHITE, Color32::BLUE)));
+    }
+    (app, ctx)
+}
+
+#[test]
+fn built_in_themes_are_in_default_and_cannot_be_moved() {
+    let (mut app, _ctx) = app_with_two_own_themes();
+    app.themes.folders.add("Mine too").unwrap();
+    assert!(!app.themes.move_theme(Kind::Document, "Nord", Some("Mine too")));
+    assert!(!app.themes.move_theme(Kind::Window, "Limoniter Dark", None));
+    let groups = app.themes.groups(Kind::Document);
+    assert_eq!(groups.folders[0].0, "Default");
+    assert!(groups.folders[0].1.iter().any(|n| n == "Nord"));
+    assert_eq!(groups.root, vec!["Mine".to_string(), "Other".to_string()]);
+}
+
+#[test]
+fn folders_are_shared_and_a_pair_moves_together_and_deleting_a_folder_keeps_themes() {
+    let (mut app, _ctx) = app_with_two_own_themes();
+    app.themes.folders.add("Work").unwrap();
+    // Moving through the menu's request and through a drop is the same request.
+    let mut state = ThemeBox::default();
+    assert!(folder_ask(&mut app.themes, &mut state, Kind::Document, super::super::theme_folders_host::ListAsk::Move("Mine".into(), Some("Work".into()))));
+    assert_eq!(app.themes.groups(Kind::Document).folders[1].1, vec!["Mine".to_string()]);
+    assert_eq!(app.themes.groups(Kind::Window).folders[1].1, vec!["Mine".to_string()], "the window theme of the same name went too");
+    assert_eq!(app.themes.groups(Kind::Window).root, vec!["Other".to_string()]);
+    // Moving the window theme back moves the document theme.
+    assert!(app.themes.move_theme(Kind::Window, "Mine", None));
+    assert_eq!(app.themes.groups(Kind::Document).root.len(), 2);
+    app.themes.move_theme(Kind::Window, "Mine", Some("Work"));
+    // Renaming a folder renames it in both lists; deleting puts the themes at the root.
+    app.themes.folders.rename("Work", "Play").unwrap();
+    assert_eq!(app.themes.groups(Kind::Window).folders[1].0, "Play");
+    app.themes.folders.delete("Play");
+    assert_eq!(app.themes.groups(Kind::Document).root.len(), 2);
+    assert_eq!(app.themes.groups(Kind::Window).root.len(), 2);
+    assert!(app.themes.document_named("Mine").is_some(), "no theme is deleted");
+}
+
+#[test]
+fn a_new_copy_goes_into_the_selected_folder() {
+    let (mut app, _ctx) = app_with_two_own_themes();
+    app.themes.folders.add("Work").unwrap();
+    assert_eq!(app.themes.target_folder(Kind::Document, Some("Work"), "Nord"), Some("Work".to_string()));
+    app.themes.move_theme(Kind::Document, "Mine", Some("Work"));
+    assert_eq!(app.themes.target_folder(Kind::Document, None, "Mine"), Some("Work".to_string()));
+    assert_eq!(app.themes.target_folder(Kind::Document, None, "Nord"), None, "a built-in's copy goes to the root");
+}
+
+#[test]
+fn folders_round_trip_through_the_settings_even_empty_and_old_settings_have_none() {
+    let (mut app, _ctx) = app_with_two_own_themes();
+    app.themes.folders.add("Empty").unwrap();
+    app.themes.folders.add("Work").unwrap();
+    app.themes.move_theme(Kind::Document, "Mine", Some("Work"));
+    let settings = app.themes.to_settings();
+    // The themes themselves are still in the same lines an older Limoniter reads.
+    assert_eq!(settings.matches("custom_theme=").count(), 4);
+    let again = Themes::from_settings(&settings, false);
+    assert!(again.folders.exists("Empty") && again.folders.exists("Work"));
+    assert_eq!(again.folders.folder_of(Kind::Document, "Mine"), Some("Work"));
+    assert_eq!(again.folders.folder_of(Kind::Window, "Mine"), Some("Work"));
+    // Settings from before folders put everything at the root.
+    let without: String = settings.lines().filter(|l| !l.starts_with("theme_folder") && !l.starts_with("theme_in=")).map(|l| format!("{l}\n")).collect();
+    let old = Themes::from_settings(&without, false);
+    assert!(old.folders.names().is_empty());
+    assert_eq!(old.groups(Kind::Document).root.len(), 2);
+}
+
+#[test]
+fn the_themes_box_and_the_menus_draw_with_folders() {
+    let (mut app, ctx) = app_with_two_own_themes();
+    app.themes.folders.add("Work").unwrap();
+    app.themes.move_theme(Kind::Document, "Mine", Some("Work"));
+    for page in [ThemePage::Documents, ThemePage::Window, ThemePage::Rules] {
+        app.open_theme_box(page);
+        draw(&mut app, &ctx, Vec::new());
+    }
+    let _ = ctx.run_ui(Default::default(), |ui| {
+        let groups = app.themes.groups(Kind::Document);
+        let mut seen = Vec::new();
+        crate::theme_folders::grouped_menu(ui, &groups, |_, name| seen.push(name.to_string()));
+        assert_eq!(seen, vec!["Other".to_string()], "the root themes are listed in the menu itself; the others sit in submenus");
+    });
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(crate::file_colours::theme_groups().folders[1], ("Work".to_string(), vec!["Mine".to_string()]));
+}

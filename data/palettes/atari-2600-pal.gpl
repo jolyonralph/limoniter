@@ -1,0 +1,134 @@
+GIMP Palette
+Name: Atari 2600 (PAL)
+Columns: 16
+#Group: Machines
+#Note: Computed from the signal (hues 2 to 13, 8 brightnesses); emulators differ a little
+#
+ 15  15  15	Index 0
+ 50  50  50	Index 1
+ 84  84  84	Index 2
+118 118 118	Index 3
+152 152 152	Index 4
+187 187 187	Index 5
+221 221 221	Index 6
+255 255 255	Index 7
+ 15  15  15	Index 8
+ 50  50  50	Index 9
+ 84  84  84	Index 10
+118 118 118	Index 11
+152 152 152	Index 12
+187 187 187	Index 13
+221 221 221	Index 14
+255 255 255	Index 15
+ 56   0 128	Index 16
+ 91   7 162	Index 17
+125  41 197	Index 18
+159  75 231	Index 19
+193 109 255	Index 20
+228 144 255	Index 21
+255 178 255	Index 22
+255 212 255	Index 23
+  0  58   0	Index 24
+  8  92   0	Index 25
+ 43 127   0	Index 26
+ 77 161   5	Index 27
+111 195  39	Index 28
+145 229  74	Index 29
+180 255 108	Index 30
+214 255 142	Index 31
+  0   9 135	Index 32
+ 15  44 170	Index 33
+ 49  78 204	Index 34
+ 84 112 238	Index 35
+118 146 255	Index 36
+152 181 255	Index 37
+186 215 255	Index 38
+221 249 255	Index 39
+  0  52  22	Index 40
+  0  87  57	Index 41
+  8 121  91	Index 42
+ 43 155 125	Index 43
+ 77 189 159	Index 44
+111 224 194	Index 45
+145 255 228	Index 46
+180 255 255	Index 47
+  0  52  22	Index 48
+  0  87  57	Index 49
+  8 121  91	Index 50
+ 43 155 125	Index 51
+ 77 189 159	Index 52
+111 224 194	Index 53
+145 255 228	Index 54
+180 255 255	Index 55
+  0   9 135	Index 56
+ 15  44 170	Index 57
+ 49  78 204	Index 58
+ 84 112 238	Index 59
+118 146 255	Index 60
+152 181 255	Index 61
+186 215 255	Index 62
+221 249 255	Index 63
+  0  58   0	Index 64
+  8  92   0	Index 65
+ 43 127   0	Index 66
+ 77 161   5	Index 67
+111 195  39	Index 68
+145 229  74	Index 69
+180 255 108	Index 70
+214 255 142	Index 71
+ 56   0 128	Index 72
+ 91   7 162	Index 73
+125  41 197	Index 74
+159  75 231	Index 75
+193 109 255	Index 76
+228 144 255	Index 77
+255 178 255	Index 78
+255 212 255	Index 79
+ 50  21   0	Index 80
+ 84  55   0	Index 81
+118  90   0	Index 82
+152 124   0	Index 83
+187 158  32	Index 84
+221 192  67	Index 85
+255 227 101	Index 86
+255 255 135	Index 87
+ 91   0   8	Index 88
+125  12  42	Index 89
+159  47  77	Index 90
+194  81 111	Index 91
+228 115 145	Index 92
+255 149 179	Index 93
+255 184 214	Index 94
+255 218 248	Index 95
+ 91   0   8	Index 96
+125  12  42	Index 97
+159  47  77	Index 98
+194  81 111	Index 99
+228 115 145	Index 100
+255 149 179	Index 101
+255 184 214	Index 102
+255 218 248	Index 103
+ 50  21   0	Index 104
+ 84  55   0	Index 105
+118  90   0	Index 106
+152 124   0	Index 107
+187 158  32	Index 108
+221 192  67	Index 109
+255 227 101	Index 110
+255 255 135	Index 111
+ 15  15  15	Index 112
+ 50  50  50	Index 113
+ 84  84  84	Index 114
+118 118 118	Index 115
+152 152 152	Index 116
+187 187 187	Index 117
+221 221 221	Index 118
+255 255 255	Index 119
+ 15  15  15	Index 120
+ 50  50  50	Index 121
+ 84  84  84	Index 122
+118 118 118	Index 123
+152 152 152	Index 124
+187 187 187	Index 125
+221 221 221	Index 126
+255 255 255	Index 127
