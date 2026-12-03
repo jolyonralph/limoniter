@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// What a change of size replaces: the size, every layer, the HAM values and the cells' FLASH.
+/// What a change of size replaces: the size, every layer, the HAM values and the cells' FLASH and attributes.
 #[derive(Clone, Debug)]
 pub struct WholeSnap {
     pub width: usize,
@@ -10,17 +10,18 @@ pub struct WholeSnap {
     pub layers: Vec<Layer>,
     pub ham_values: Option<Vec<u8>>,
     pub flash: Vec<bool>,
+    pub cell_attrs: Vec<Option<super::CellAttr>>,
 }
 
 impl WholeSnap {
     pub(super) fn bytes(&self) -> usize {
-        self.layers.iter().map(Layer::bytes).sum::<usize>() + self.ham_values.as_ref().map_or(0, Vec::len) + self.flash.len() + 64
+        self.layers.iter().map(Layer::bytes).sum::<usize>() + self.ham_values.as_ref().map_or(0, Vec::len) + self.flash.len() + self.cell_attrs.len() * 4 + 64
     }
 }
 
 impl Page {
     fn whole_snap(&self) -> WholeSnap {
-        WholeSnap { width: self.width, height: self.height, layers: self.layers.clone(), ham_values: self.ham.as_ref().map(|h| h.values.clone()), flash: self.flash.clone() }
+        WholeSnap { width: self.width, height: self.height, layers: self.layers.clone(), ham_values: self.ham.as_ref().map(|h| h.values.clone()), flash: self.flash.clone(), cell_attrs: self.cell_attrs.clone() }
     }
 
     pub(super) fn apply_whole(&mut self, snap: &WholeSnap) {
@@ -30,6 +31,7 @@ impl Page {
         self.format.height = snap.height;
         self.layers = snap.layers.clone();
         self.flash = snap.flash.clone();
+        self.cell_attrs = snap.cell_attrs.clone();
         if let (Some(h), Some(v)) = (&mut self.ham, &snap.ham_values) {
             h.values = v.clone();
         }

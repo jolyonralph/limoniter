@@ -166,6 +166,11 @@ mod tests {
         assert_eq!(set(by("Amstrad CPC")), set(crate::retro_convert::CPC.to_vec()));
         assert_eq!(set(by("MSX (TMS9918)")), set(crate::retro_convert::TMS9918.to_vec()));
         assert_eq!(set(by("BBC Micro")), set(crate::retro_convert::BBC.to_vec()));
+        let rgb = |v: &u32| [(v >> 16) as u8, (v >> 8) as u8, *v as u8];
+        assert_eq!(by("Atari 2600 (NTSC)"), crate::atari2600_gfx::NTSC.iter().map(rgb).collect::<Vec<_>>());
+        assert_eq!(by("Atari 2600 (PAL)"), crate::atari2600_gfx::PAL.iter().map(rgb).collect::<Vec<_>>());
+        assert_eq!(by("Atari 8-bit"), (0..=255).map(crate::pictures::atari8::colour).collect::<Vec<_>>());
+        assert_eq!(by("EGA (64 colours)"), (0..64).map(|i: u8| [0xAA * (i >> 2 & 1) + 0x55 * (i >> 5 & 1), 0xAA * (i >> 1 & 1) + 0x55 * (i >> 4 & 1), 0xAA * (i & 1) + 0x55 * (i >> 3 & 1)]).collect::<Vec<_>>());
         for (name, id) in [("CGA palette 0, low intensity", "pc-cga-0-low"), ("CGA palette 0, high intensity", "pc-cga-0-high"), ("CGA palette 1, low intensity", "pc-cga-1-low"), ("CGA palette 1, high intensity", "pc-cga-1-high")] {
             let preset = crate::paint::format::preset(id).unwrap();
             assert_eq!(set(by(name)), set(preset.palette.clone()), "{name}");

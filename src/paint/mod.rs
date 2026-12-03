@@ -8,6 +8,7 @@ pub mod brush;
 pub mod adf_save;
 pub mod aseprite;
 pub mod bsave;
+pub mod cell_attrs;
 pub mod cell_files;
 pub mod cellpaint;
 pub mod composite;
@@ -39,6 +40,8 @@ pub mod svg_pdf;
 pub mod text;
 #[cfg(test)]
 mod cell_tests;
+#[cfg(test)]
+mod cell_view_tests;
 #[cfg(test)]
 mod dither_tests;
 #[cfg(test)]

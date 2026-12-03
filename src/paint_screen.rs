@@ -220,6 +220,9 @@ pub(super) enum Hit {
     PlaneBack,
     /// A layer's mask thumbnail in the Layers panel.
     MaskThumb(usize),
+    /// The eyes of a cell page's Cell colours and Bitmap rows in the Layers panel.
+    CellColoursEye,
+    BitmapEye,
 }
 
 /// How the page's pixels map to the screen in one view.
@@ -304,6 +307,8 @@ pub(super) struct PaintTab {
     /// The Grid, Symmetry or Choose Font requester that is open, and where it was drawn.
     pub(super) tool_box: Option<super::paint_tools_host::ToolBox>,
     pub(super) box_rect: Option<Rect>,
+    /// The cell whose menu is open (Ctrl and the right button with the Paint cell colours tool), and where.
+    pub(super) cell_menu: Option<(Pt, Pos2)>,
 }
 
 #[cfg(test)]
@@ -356,6 +361,7 @@ impl PaintTab {
             centre_request: false,
             tool_box: None,
             box_rect: None,
+            cell_menu: None,
         }
     }
 
@@ -589,6 +595,7 @@ impl PaintTab {
             self.paint_side(ui, s);
         }
         self.tool_boxes(&ctx);
+        self.cell_menu_window(&ctx);
         self.brush_boxes(&ctx);
         self.dither_boxes(&ctx);
         if self.editor.busy() || self.active.is_some() {
@@ -724,6 +731,9 @@ impl PaintTab {
                 if self.editor.view.magnify == Magnify::Picking {
                     self.editor.view.mag_centre = pt;
                     self.editor.view.magnify = Magnify::On;
+                    continue;
+                }
+                if self.cell_menu_press(pt, p, pen == Pen::Right, mods.ctrl) {
                     continue;
                 }
                 self.gesture_view = v;
@@ -1058,11 +1068,14 @@ impl PaintTab {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_black_alpha(215));
         let font = FontId::monospace(13.0);
-        painter.text(rect.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, format!("{}  {}", tr("Limonite Paint"), match self.editor.mode {
-                PaintMode::Matte => tr("Matte"),
-                PaintMode::Color => tr("Color"),
-                PaintMode::Replace => tr("Replace"),
-            }), font.clone(), Color32::WHITE);
+        // The mode, or that the cells' colours are being painted while that tool is in hand.
+        let mode = match self.editor.mode {
+            _ if self.editor.tool == Tool::CellColours => self.editor.cell_tool_note(),
+            PaintMode::Matte => tr("Matte").to_string(),
+            PaintMode::Color => tr("Color").to_string(),
+            PaintMode::Replace => tr("Replace").to_string(),
+        };
+        painter.text(rect.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, format!("{}  {mode}", tr("Limonite Paint")), font.clone(), Color32::WHITE);
         // The letters of the aids that are on, and the angle of an ellipse being turned.
         let mut shown = String::new();
         for (on, letter) in [(self.editor.aids.grid.on, "G"), (self.editor.aids.symmetry.on, "S")] {
@@ -1473,6 +1486,7 @@ impl PaintTab {
 
     fn layers_panel(&mut self, ui: &mut egui::Ui, height: f32) {
         ui.label(RichText::new(tr("Layers")).strong());
+        self.cell_rows(ui);
         let n = self.editor.page.layers.len();
         let current = self.editor.page.current;
         let rows_height = (height - 150.0).max(70.0);

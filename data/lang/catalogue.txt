@@ -1633,6 +1633,7 @@ Bit planes
 Bit planes and chunky pixels need a picture with a palette; HAM and true colour pictures don't have one.
 Bit rate
 Bit {bit} of LF
+Bitmap
 Bitmap picture
 Bitplane {n}'s data
 Bitplane {n}'s next word, written by DMA (writing plane 1 shows them all)
@@ -1879,6 +1880,9 @@ Catalogue ID
 Cconis: is a key waiting?
 Cconws equ 9 and the rest, to push the numbers by name
 Cconws: say why
+Cell colours
+Cell colours: colour {slot} (bits {pair}); 1, 2, 3 choose
+Cell colours: left paints INK, right paints PAPER
 Cell grid
 Cell height
 Cell width
@@ -3124,6 +3128,7 @@ Event count mode counts the display's lines (its display-enable signal), so it o
 Every Nth dot: a brush every this many pixels
 Every PHP file in {name}
 Every background this colour
+Every cell's colours are in order already: nothing was changed.
 Every chipset
 Every colour as the Next has it at reset
 Every colour chosen goes to the nearest one the machine can show
@@ -3920,7 +3925,6 @@ In a tab of its own, to hear and look at
 In all: {}
 In between it shows one low-resolution screen of coloured columns, with raster bars moving behind them: the
 In circuit (ICSP)
-In every cell the lower colour number is the PAPER (the clear bits) and the higher the INK (the set bits), so that two colours are never one way round in one cell and the other way in the next. Otherwise the colour that fills most of a cell is its PAPER.
 In every file listed; asks first
 In files/types:
 In place (-i)
@@ -4045,6 +4049,8 @@ Invert
 Invert A (D = a)
 Invert C (D = c)
 Invert bitplane
+Invert the cell's pixels  (x)
+Invert the cells' pixels
 Invert the dither
 Invert the mask
 Invert the pattern (Shift+I)
@@ -5139,6 +5145,7 @@ New window
 New...
 NewIcons
 NewIcons pictures can be up to 93 pixels across and down.
+NewIcons, up to 255 colours and see-through
 Newest
 New…
 Next
@@ -7117,6 +7124,7 @@ Show as hex
 Show as text
 Show as:
 Show attributes only
+Show cell colours
 Show colours
 Show control characters as tokens
 Show everything the image says about itself, and about the chosen file, in File properties
@@ -7128,6 +7136,8 @@ Show it as text
 Show it in Files changing
 Show line endings
 Show me how…
+Show or hide the cells' bitmap: hidden, each cell shows as its PAPER with its INK in the middle
+Show or hide the cells' colours: hidden, the raw bitmap shows, set bits black and clear bits white, and painting sets bits (left button) and clears them (right)
 Show or hide this bitplane, for looking only: the picture isn't changed
 Show or hide this layer
 Show or hide what this cell printed and drew (O)
@@ -7500,6 +7510,8 @@ Surround with a tag
 Surrounding works on text selected in the ordinary way, not in hex or Column Mode.
 Swap
 Swap INK and PAPER
+Swap INK and PAPER, keeping the look
+Swap INK and PAPER, keeping the look  (X)
 Swap background and foreground
 Swap bitplanes
 Swap bitplanes…
@@ -10413,6 +10425,7 @@ amiga-ansi
 amiga-gcc
 amiga-gcc: build
 amiga-gcc: clean
+amiga-icon-newicons
 amiga-plain
 amiga-text
 an 8-bit number
@@ -12345,6 +12358,7 @@ zx_notation
 {number} isn't a number AMOS can read
 {n} (0x{unsigned:X}), not one listed
 {n} bytes
+{n} cells were turned round so that the lower colour is the PAPER. The picture looks the same.
 {n} colours ({planes} bitplanes)
 {n} colours chosen. The picture shows the change as you make it; its pixels keep their colour numbers.
 {n} colours were put into the palette.

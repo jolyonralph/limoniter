@@ -165,7 +165,7 @@ fn machine_limits_are_refused_or_kept_to() {
 
 fn cell_format() -> Format {
     let mut f = Format::custom(16, 16, 16);
-    f.cells = Some(CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false, normal_order: false });
+    f.cells = Some(CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false });
     f.clash = Clash::Recolour;
     f
 }

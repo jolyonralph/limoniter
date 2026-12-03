@@ -4,6 +4,7 @@
 
 use super::aids::{Adjust, Aids, Image, TextEdit, Turned};
 mod brushing;
+mod cells;
 mod selecting;
 
 pub use brushing::BrushOp;
@@ -298,6 +299,10 @@ pub struct Editor {
     pub tool: Tool,
     /// The tool to go back to once a colour is picked.
     pub before_pick: Tool,
+    /// The tool to go back to when the Paint cell colours tool is put down.
+    pub before_cells: Tool,
+    /// Which of a multicolour cell's three colours the cell colours tool paints: 1, 2 or 3 (the bit pairs 01, 10, 11).
+    pub cell_slot: usize,
     pub brush_index: usize,
     pub brush_size: i32,
     /// What the left and right buttons paint on a bitplane: 1 (set) and 0 (clear) to start with.
@@ -447,6 +452,8 @@ impl Editor {
             recent_rgb: Vec::new(),
             tool: Tool::Dotted,
             before_pick: Tool::Dotted,
+            before_cells: Tool::Dotted,
+            cell_slot: 1,
             brush_index: 0,
             brush_size: BUILT_IN[0].1,
             plane_fg: 1,
@@ -547,6 +554,10 @@ impl Editor {
         }
         if self.page.plane.is_some() {
             return Ink::Index(if button == Button::Left { self.plane_fg } else { self.plane_bg });
+        }
+        // With the cells' colours hidden the left button sets bits and the right clears them.
+        if self.page.colours_hidden && self.page.format.cells.is_some() {
+            return Ink::Index(u8::from(button == Button::Left));
         }
         if self.free_colours()
             && let Some(c) = if button == Button::Left { self.fg_rgb } else { self.bg_rgb }
@@ -1078,7 +1089,15 @@ impl Editor {
             return;
         }
         let (cx, cy) = (p.0 / rule.width as i32, p.1 / rule.height as i32);
-        let changed = if button == Button::Left { self.page.paint_cell(cx, cy, Some(self.fg), None) } else { self.page.paint_cell(cx, cy, None, Some(self.bg)) };
+        let changed = if rule.background {
+            // A multicolour cell: the slot chosen (1, 2, 3) takes the foreground colour, or the background with the right.
+            let colour = if button == Button::Left { self.fg } else { self.bg };
+            self.page.paint_cell_slot(cx, cy, Some(colour), None, Some(self.cell_slot))
+        } else if button == Button::Left {
+            self.page.paint_cell(cx, cy, Some(self.fg), None)
+        } else {
+            self.page.paint_cell(cx, cy, None, Some(self.bg))
+        };
         if changed {
             let (x0, y0) = (cx * rule.width as i32, cy * rule.height as i32);
             self.refresh_rect(Rect::new(x0, y0, x0 + rule.width as i32, y0 + rule.height as i32));
@@ -1092,12 +1111,10 @@ impl Editor {
         }
     }
 
-    /// Shows each cell as its two colours only, or the picture again.
+    /// Shows each cell as its two colours only, or the picture again (the Layers panel's Bitmap row).
     pub fn toggle_attributes_only(&mut self) {
-        if self.page.format.cells.is_some() {
-            self.page.attrs_only = !self.page.attrs_only;
-            self.refresh_all();
-        }
+        let shown = self.bitmap_shown();
+        self.show_bitmap(!shown);
     }
 
     /// Chooses what happens when a stroke asks a cell for more colours than it may have.
@@ -2089,6 +2106,9 @@ impl Editor {
     /// A character typed with the picture in front. Says what to ask of the screen, if anything; the pictures's own
     /// changes are made here.
     pub fn key_char(&mut self, c: char) -> Option<Ask> {
+        if self.cell_key(c) {
+            return None;
+        }
         let outline = Style::Outline;
         let filled = Style::Filled;
         match c {
@@ -2169,7 +2189,7 @@ pub fn step_name(name: &str) -> String {
     let english = ["New layer", "Duplicate layer", "Delete layer", "Move layer", "Layer properties", "Merge down", "Merge visible", "Flatten image", "Hide other layers", "Show all layers", "Clear", "Exchange colours", "Flash", "Clear bitplane", "Invert bitplane", "Copy bitplane", "Swap bitplanes"];
     match english.iter().position(|e| *e == name) {
         Some(i) => known[i].to_string(),
-        None => selecting::step_name(name),
+        None => cells::step_name(name).unwrap_or_else(|| selecting::step_name(name)),
     }
 }
 

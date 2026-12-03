@@ -9276,6 +9276,9 @@ impl Limoniter {
                 // document theme, as "Dracula;0.5": the share of the fade done.
                 "paint-palette" => self.paint_palette_demo(value),
                 // The Effects box ("effects") or Remove stray pixels ("stray") over the picture in front.
+                // A cell machine's picture with the Layers panel's Bitmap and Cell colours rows: "bitmap" hides the
+                // colours, "attrs" the bitmap, "tool" takes up the Paint cell colours tool, "menu" opens a cell's menu.
+                "paint-cells" => self.paint_cells_step(value),
                 "paint-effects" => self.open_paint_effects(if value == "stray" { paint_effects_host::Mode::Stray } else { paint_effects_host::Mode::Effects }),
                 "window-fade" => {
                     let (name, share) = value.split_once(';').unwrap_or((value, "0.5"));
@@ -11341,6 +11344,8 @@ mod paint_shared_palette_host;
 mod paint_iconset_host;
 #[path = "paint_new_host.rs"]
 mod paint_new_host;
+#[path = "paint_cells_host.rs"]
+mod paint_cells_host;
 #[path = "paint_screen.rs"]
 mod paint_screen;
 #[path = "paint_masksel_host.rs"]
@@ -11630,6 +11635,9 @@ mod paint_tools_tests;
 #[cfg(test)]
 #[path = "paint_resize_tests.rs"]
 mod paint_resize_tests;
+#[cfg(test)]
+#[path = "paint_cells_host_tests.rs"]
+mod paint_cells_host_tests;
 #[cfg(test)]
 #[path = "paint_effects_tests.rs"]
 mod paint_effects_tests;

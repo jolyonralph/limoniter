@@ -167,6 +167,7 @@ pub(super) struct AudioscapePage {
 pub(super) fn audioscapes_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
     let mut changed = false;
     let ThemeBox { audioscape: page, music, document, .. } = state;
+    let groups = themes.groups(crate::theme_folders::Kind::Document);
     let all = &mut themes.audioscapes;
     // Opened afresh, the page starts at the Audioscape of the document theme looked at, or else the first.
     if !page.shown {
@@ -219,7 +220,7 @@ pub(super) fn audioscapes_page(ui: &mut Ui, themes: &mut Themes, state: &mut The
                     music.target.clear();
                 }
             } else {
-                chosen_side(ui, all, page, music, &chosen, &themes.documents.iter().map(|t| t.name.clone()).collect::<Vec<_>>(), &mut changed);
+                chosen_side(ui, all, page, music, &chosen, &groups, &mut changed);
             }
             if page.ask.as_ref().is_some_and(|a| a.kind == AskKind::New)
                 && let Some(name) = ask_row(ui, all, &mut page.ask, None)
@@ -233,7 +234,7 @@ pub(super) fn audioscapes_page(ui: &mut Ui, themes: &mut Themes, state: &mut The
     changed
 }
 
-fn chosen_side(ui: &mut Ui, all: &mut Audioscapes, page: &mut AudioscapePage, music: &mut MusicEditor, chosen: &str, theme_names: &[String], changed: &mut bool) {
+fn chosen_side(ui: &mut Ui, all: &mut Audioscapes, page: &mut AudioscapePage, music: &mut MusicEditor, chosen: &str, groups: &crate::theme_folders::Groups, changed: &mut bool) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(chosen).heading());
         if ui.button(crate::i18n::tr("Copy")).on_hover_text(crate::i18n::tr("Makes a copy with the same music and settings, given to no theme")).clicked() {
@@ -279,12 +280,12 @@ fn chosen_side(ui: &mut Ui, all: &mut Audioscapes, page: &mut AudioscapePage, mu
     }
     ui.add_space(4.0);
     ui.label(RichText::new(crate::i18n::tr("Give it to these document themes:")).strong());
-    ui.horizontal_wrapped(|ui| {
-        for theme in theme_names {
-            let mine = all.linked(theme) == Some(chosen);
-            let mut on = mine;
+    // In the theme folders, Default first, as the other theme lists are; a long list scrolls.
+    egui::ScrollArea::vertical().id_salt("audioscape-give-to").max_height(170.0).auto_shrink([false, true]).show(ui, |ui| {
+        crate::theme_folders::grouped_list(ui, groups, |ui, theme| {
+            let mut on = all.linked(theme) == Some(chosen);
             let elsewhere = all.linked(theme).filter(|l| *l != chosen).map(str::to_string);
-            let response = ui.checkbox(&mut on, theme.as_str());
+            let response = ui.checkbox(&mut on, theme);
             let response = match &elsewhere {
                 Some(other) => response.on_hover_text(crate::i18n::tf!("It has {other} now; ticking this gives it this one instead.")),
                 None => response,
@@ -293,7 +294,7 @@ fn chosen_side(ui: &mut Ui, all: &mut Audioscapes, page: &mut AudioscapePage, mu
                 set_link(all, theme, chosen, on);
                 *changed = true;
             }
-        }
+        });
     });
     ui.add_space(4.0);
     music.current = chosen.to_string();

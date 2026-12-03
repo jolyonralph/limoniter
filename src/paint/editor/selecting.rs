@@ -372,11 +372,13 @@ impl Editor {
         let points = start.points();
         let layer = &self.page.layers[self.page.current];
         let on_mask = self.page.mask_edited().is_some();
-        let lifted: Vec<(Pt, Ink)> = points
+        let lifted: Vec<(Pt, Ink, u8)> = points
             .iter()
             .filter_map(|&p| {
                 let ink = if on_mask { layer.mask_at(p.0, p.1).map(|g| Ink::Rgb([g; 3])) } else { layer.ink_at(p.0, p.1) };
-                ink.map(|i| ((p.0 + by.0, p.1 + by.1), i))
+                // A part-transparent pixel keeps how much of it shows, as well as its colour.
+                let coverage = if on_mask { 255 } else { layer.alpha_at(p.0, p.1) };
+                ink.map(|i| ((p.0 + by.0, p.1 + by.1), i, coverage))
             })
             .collect();
         let fill = self.page.resolve(Ink::Index(self.bg));
@@ -391,8 +393,10 @@ impl Editor {
                 }
             }
         }
-        for (p, ink) in lifted {
-            self.page.plot(p.0, p.1, ink);
+        for (p, ink, coverage) in lifted {
+            if self.page.plot(p.0, p.1, ink) && coverage < 255 {
+                self.page.set_coverage(p.0, p.1, coverage);
+            }
         }
         self.page.end_stroke();
         let (w, h) = (self.page.width, self.page.height);

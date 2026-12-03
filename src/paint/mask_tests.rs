@@ -556,3 +556,23 @@ fn ctrl_and_the_arrows_nudge_the_layer_as_one_step() {
     e.undo();
     assert_eq!(e.page.layers[1].props.offset, (0, 0));
 }
+
+#[test]
+fn nudged_part_transparent_pixels_keep_their_coverage_and_colour() {
+    let mut e = colours();
+    e.page.clear_layer(None);
+    e.page.stroke("dot", |p| p.plot(2, 2, Ink::Rgb([10, 200, 30])));
+    e.page.layers[1].mask[2 * 16 + 2] = 128;
+    e.select_tool(Tool::Select(SelectShape::Rectangle));
+    e.selection = Some(Selection::rectangle(16, 16, (2, 2), (2, 2)));
+    assert!(e.nudge(1, 0, false));
+    assert_eq!(e.page.layers[1].alpha_at(3, 2), 128, "still half there");
+    assert_eq!(e.page.layers[1].alpha_at(2, 2), 0);
+    assert_eq!(e.page.layers[1].ink_at(3, 2), Some(Ink::Rgb([10, 200, 30])));
+    // A new run (something else was done between) takes it back again.
+    e.page.stroke("other", |p| p.plot(9, 9, Ink::Rgb(RED)));
+    assert!(e.nudge(-1, 0, false));
+    assert_eq!(e.page.layers[1].alpha_at(2, 2), 128);
+    assert_eq!(e.page.layers[1].alpha_at(3, 2), 0);
+    assert_eq!(e.page.layers[1].ink_at(2, 2), Some(Ink::Rgb([10, 200, 30])));
+}

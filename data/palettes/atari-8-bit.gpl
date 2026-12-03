@@ -2,261 +2,261 @@ GIMP Palette
 Name: Atari 8-bit
 Columns: 16
 #Group: Machines
-#Note: Computed from the signal (16 hues, 16 brightnesses), in the order of the colour register
+#Note: The NTSC colours Limoniter shows Atari 8-bit pictures in (16 hues, 16 brightnesses), in the order of the colour register
 #
- 15  15  15	Index 0
- 31  31  31	Index 1
- 47  47  47	Index 2
- 63  63  63	Index 3
- 79  79  79	Index 4
- 95  95  95	Index 5
-111 111 111	Index 6
-127 127 127	Index 7
-143 143 143	Index 8
-159 159 159	Index 9
-175 175 175	Index 10
-191 191 191	Index 11
-207 207 207	Index 12
-223 223 223	Index 13
-239 239 239	Index 14
+  0   0   0	Index 0
+ 17  17  17	Index 1
+ 34  34  34	Index 2
+ 51  51  51	Index 3
+ 68  68  68	Index 4
+ 85  85  85	Index 5
+102 102 102	Index 6
+119 119 119	Index 7
+136 136 136	Index 8
+153 153 153	Index 9
+170 170 170	Index 10
+187 187 187	Index 11
+204 204 204	Index 12
+221 221 221	Index 13
+238 238 238	Index 14
 255 255 255	Index 15
- 64  13   0	Index 16
- 80  29   0	Index 17
- 96  45   0	Index 18
-112  61   0	Index 19
-128  77   0	Index 20
-144  93   0	Index 21
-160 109   0	Index 22
-176 125  11	Index 23
-192 141  27	Index 24
-208 157  43	Index 25
-224 173  59	Index 26
-240 189  75	Index 27
-255 205  91	Index 28
-255 221 107	Index 29
-255 237 123	Index 30
-255 253 139	Index 31
- 86   0   0	Index 32
-102   9   0	Index 33
-118  25   0	Index 34
-134  41   0	Index 35
-150  57   9	Index 36
-166  73  25	Index 37
-182  89  41	Index 38
-198 105  57	Index 39
-214 121  73	Index 40
-230 137  89	Index 41
-246 153 105	Index 42
-255 168 121	Index 43
-255 184 137	Index 44
-255 200 153	Index 45
-255 216 169	Index 46
-255 232 185	Index 47
- 96   0   3	Index 48
-112   0  19	Index 49
-128   8  35	Index 50
-144  24  51	Index 51
-160  40  67	Index 52
-176  56  83	Index 53
-192  72  99	Index 54
-208  88 115	Index 55
-224 104 131	Index 56
-240 120 146	Index 57
-255 136 162	Index 58
-255 152 178	Index 59
-255 168 194	Index 60
-255 184 210	Index 61
-255 200 226	Index 62
-255 216 242	Index 63
- 92   0  62	Index 64
-108   0  78	Index 65
-124   0  94	Index 66
-140  15 110	Index 67
-156  31 126	Index 68
-172  47 142	Index 69
-188  63 158	Index 70
-204  79 174	Index 71
-220  95 190	Index 72
-236 111 206	Index 73
-252 127 222	Index 74
-255 143 238	Index 75
-255 159 254	Index 76
-255 175 255	Index 77
-255 191 255	Index 78
-255 207 255	Index 79
- 75   0 114	Index 80
- 91   0 130	Index 81
-107   0 146	Index 82
-123  14 162	Index 83
-139  30 178	Index 84
-155  46 194	Index 85
-171  62 210	Index 86
-187  78 226	Index 87
-203  94 242	Index 88
-219 110 255	Index 89
-235 126 255	Index 90
-251 142 255	Index 91
-255 158 255	Index 92
-255 174 255	Index 93
-255 189 255	Index 94
-255 205 255	Index 95
- 47   0 149	Index 96
- 63   0 165	Index 97
- 79   5 181	Index 98
- 95  21 197	Index 99
-111  37 213	Index 100
-127  53 229	Index 101
-143  69 245	Index 102
-159  85 255	Index 103
-175 101 255	Index 104
-191 117 255	Index 105
-207 133 255	Index 106
-223 149 255	Index 107
-239 165 255	Index 108
-255 181 255	Index 109
-255 197 255	Index 110
-255 213 255	Index 111
- 14   0 160	Index 112
- 30   4 176	Index 113
- 46  20 192	Index 114
- 62  36 208	Index 115
- 78  52 224	Index 116
- 94  68 240	Index 117
-110  84 255	Index 118
-126 100 255	Index 119
-142 116 255	Index 120
-158 132 255	Index 121
-174 148 255	Index 122
-190 164 255	Index 123
-206 180 255	Index 124
-222 196 255	Index 125
-238 212 255	Index 126
-254 228 255	Index 127
-  0   7 147	Index 128
-  0  23 163	Index 129
- 13  39 179	Index 130
- 29  55 195	Index 131
- 45  71 211	Index 132
- 61  87 227	Index 133
- 77 103 243	Index 134
- 93 119 255	Index 135
-109 135 255	Index 136
-125 151 255	Index 137
-141 167 255	Index 138
-157 183 255	Index 139
-173 199 255	Index 140
-189 215 255	Index 141
-205 231 255	Index 142
-221 247 255	Index 143
-  0  28 110	Index 144
-  0  44 126	Index 145
-  0  60 142	Index 146
-  2  76 158	Index 147
- 18  92 174	Index 148
- 34 108 190	Index 149
- 50 124 206	Index 150
- 66 140 222	Index 151
- 82 156 238	Index 152
- 98 172 254	Index 153
-114 188 255	Index 154
-130 204 255	Index 155
-146 220 255	Index 156
-162 236 255	Index 157
-178 252 255	Index 158
-194 255 255	Index 159
-  0  47  58	Index 160
-  0  63  74	Index 161
-  0  79  90	Index 162
-  0  95 106	Index 163
-  1 111 122	Index 164
- 17 127 138	Index 165
- 33 143 154	Index 166
- 49 159 170	Index 167
- 65 175 186	Index 168
- 81 191 202	Index 169
- 97 207 217	Index 170
-113 222 233	Index 171
-129 238 249	Index 172
-145 254 255	Index 173
-161 255 255	Index 174
-177 255 255	Index 175
-  0  60   0	Index 176
-  0  76  14	Index 177
-  0  92  30	Index 178
-  0 108  46	Index 179
-  0 124  62	Index 180
- 14 140  78	Index 181
- 30 156  94	Index 182
- 46 172 109	Index 183
- 62 188 125	Index 184
- 78 204 141	Index 185
- 94 220 157	Index 186
-110 236 173	Index 187
-126 252 189	Index 188
-142 255 205	Index 189
-158 255 221	Index 190
-174 255 237	Index 191
-  0  65   0	Index 192
-  0  81   0	Index 193
-  0  97   0	Index 194
-  0 113   0	Index 195
-  9 129   5	Index 196
- 25 145  21	Index 197
- 41 161  37	Index 198
- 57 177  52	Index 199
- 73 193  68	Index 200
- 89 209  84	Index 201
-105 225 100	Index 202
-121 241 116	Index 203
-137 255 132	Index 204
-153 255 148	Index 205
-169 255 164	Index 206
-185 255 180	Index 207
-  0  62   0	Index 208
-  0  78   0	Index 209
-  1  94   0	Index 210
- 17 110   0	Index 211
- 33 126   0	Index 212
- 49 142   0	Index 213
- 64 158   0	Index 214
- 80 174   8	Index 215
- 96 190  24	Index 216
-112 206  40	Index 217
-128 222  56	Index 218
-144 238  72	Index 219
-160 254  88	Index 220
-176 255 104	Index 221
-192 255 120	Index 222
-208 255 136	Index 223
-  0  51   0	Index 224
- 16  67   0	Index 225
- 32  83   0	Index 226
- 48  99   0	Index 227
- 64 115   0	Index 228
- 80 131   0	Index 229
- 96 147   0	Index 230
-112 163   0	Index 231
-128 179   1	Index 232
-144 195  17	Index 233
-160 211  33	Index 234
-176 227  49	Index 235
-192 243  65	Index 236
-207 255  81	Index 237
-223 255  97	Index 238
-239 255 113	Index 239
- 34  33   0	Index 240
- 50  49   0	Index 241
- 66  65   0	Index 242
- 82  81   0	Index 243
- 98  97   0	Index 244
-114 113   0	Index 245
-129 129   0	Index 246
-145 145   0	Index 247
-161 161   2	Index 248
-177 177  18	Index 249
-193 193  34	Index 250
-209 209  50	Index 251
-225 225  66	Index 252
-241 241  82	Index 253
-255 255  98	Index 254
-255 255 114	Index 255
+  0  20   0	Index 16
+ 17  37   0	Index 17
+ 34  54   0	Index 18
+ 51  71   0	Index 19
+ 68  88   0	Index 20
+ 85 105   0	Index 21
+102 122   0	Index 22
+119 139  15	Index 23
+136 156  32	Index 24
+153 173  49	Index 25
+170 190  66	Index 26
+187 207  83	Index 27
+204 224 100	Index 28
+221 241 117	Index 29
+238 255 134	Index 30
+255 255 151	Index 31
+ 25   5   0	Index 32
+ 42  22   0	Index 33
+ 59  39   0	Index 34
+ 76  56   0	Index 35
+ 93  73   0	Index 36
+110  90   0	Index 37
+127 107   9	Index 38
+144 124  26	Index 39
+161 141  43	Index 40
+178 158  60	Index 41
+195 175  77	Index 42
+212 192  94	Index 43
+229 209 111	Index 44
+246 226 128	Index 45
+255 243 145	Index 46
+255 255 162	Index 47
+ 45   0   0	Index 48
+ 62   6   0	Index 49
+ 79  23   0	Index 50
+ 96  40   0	Index 51
+113  57   3	Index 52
+130  74  20	Index 53
+147  91  37	Index 54
+164 108  54	Index 55
+181 125  71	Index 56
+198 142  88	Index 57
+215 159 105	Index 58
+232 176 122	Index 59
+249 193 139	Index 60
+255 210 156	Index 61
+255 227 173	Index 62
+255 244 190	Index 63
+ 57   0   0	Index 64
+ 74   0   0	Index 65
+ 91  10  11	Index 66
+108  27  28	Index 67
+125  44  45	Index 68
+142  61  62	Index 69
+159  78  79	Index 70
+176  95  96	Index 71
+193 112 113	Index 72
+210 129 130	Index 73
+227 146 147	Index 74
+244 163 164	Index 75
+255 180 181	Index 76
+255 197 198	Index 77
+255 214 215	Index 78
+255 231 232	Index 79
+ 57   0  23	Index 80
+ 74   0  40	Index 81
+ 91   1  57	Index 82
+108  18  74	Index 83
+125  35  91	Index 84
+142  52 108	Index 85
+159  69 125	Index 86
+176  86 142	Index 87
+193 103 159	Index 88
+210 120 176	Index 89
+227 137 193	Index 90
+244 154 210	Index 91
+255 171 227	Index 92
+255 188 244	Index 93
+255 205 255	Index 94
+255 222 255	Index 95
+ 45   0  65	Index 96
+ 62   0  82	Index 97
+ 79   0  99	Index 98
+ 96  15 116	Index 99
+113  32 133	Index 100
+130  49 150	Index 101
+147  66 167	Index 102
+164  83 184	Index 103
+181 100 201	Index 104
+198 117 218	Index 105
+215 134 235	Index 106
+232 151 252	Index 107
+249 168 255	Index 108
+255 185 255	Index 109
+255 202 255	Index 110
+255 219 255	Index 111
+ 25   0  93	Index 112
+ 42   0 110	Index 113
+ 59   3 127	Index 114
+ 76  20 144	Index 115
+ 93  37 161	Index 116
+110  54 178	Index 117
+127  71 195	Index 118
+144  88 212	Index 119
+161 105 229	Index 120
+178 122 246	Index 121
+195 139 255	Index 122
+212 156 255	Index 123
+229 173 255	Index 124
+246 190 255	Index 125
+255 207 255	Index 126
+255 224 255	Index 127
+  0   0 104	Index 128
+ 17   0 121	Index 129
+ 34  14 138	Index 130
+ 51  31 155	Index 131
+ 68  48 172	Index 132
+ 85  65 189	Index 133
+102  82 206	Index 134
+119  99 223	Index 135
+136 116 240	Index 136
+153 133 255	Index 137
+170 150 255	Index 138
+187 167 255	Index 139
+204 184 255	Index 140
+221 201 255	Index 141
+238 218 255	Index 142
+255 235 255	Index 143
+  0   0  93	Index 144
+  0  12 110	Index 145
+  9  29 127	Index 146
+ 26  46 144	Index 147
+ 43  63 161	Index 148
+ 60  80 178	Index 149
+ 77  97 195	Index 150
+ 94 114 212	Index 151
+111 131 229	Index 152
+128 148 246	Index 153
+145 165 255	Index 154
+162 182 255	Index 155
+179 199 255	Index 156
+196 216 255	Index 157
+213 233 255	Index 158
+230 250 255	Index 159
+  0  11  65	Index 160
+  0  28  82	Index 161
+  0  45  99	Index 162
+  6  62 116	Index 163
+ 23  79 133	Index 164
+ 40  96 150	Index 165
+ 57 113 167	Index 166
+ 74 130 184	Index 167
+ 91 147 201	Index 168
+108 164 218	Index 169
+125 181 235	Index 170
+142 198 252	Index 171
+159 215 255	Index 172
+176 232 255	Index 173
+193 249 255	Index 174
+210 255 255	Index 175
+  0  24  23	Index 176
+  0  41  40	Index 177
+  0  58  57	Index 178
+  0  75  74	Index 179
+ 11  92  91	Index 180
+ 28 109 108	Index 181
+ 45 126 125	Index 182
+ 62 143 142	Index 183
+ 79 160 159	Index 184
+ 96 177 176	Index 185
+113 194 193	Index 186
+130 211 210	Index 187
+147 228 227	Index 188
+164 245 244	Index 189
+181 255 255	Index 190
+198 255 255	Index 191
+  0  33   0	Index 192
+  0  50   0	Index 193
+  0  67  11	Index 194
+  0  84  28	Index 195
+ 11 101  45	Index 196
+ 28 118  62	Index 197
+ 45 135  79	Index 198
+ 62 152  96	Index 199
+ 79 169 113	Index 200
+ 96 186 130	Index 201
+113 203 147	Index 202
+130 220 164	Index 203
+147 237 181	Index 204
+164 254 198	Index 205
+181 255 215	Index 206
+198 255 232	Index 207
+  0  36   0	Index 208
+  0  53   0	Index 209
+  0  70   0	Index 210
+  6  87   0	Index 211
+ 23 104   3	Index 212
+ 40 121  20	Index 213
+ 57 138  37	Index 214
+ 74 155  54	Index 215
+ 91 172  71	Index 216
+108 189  88	Index 217
+125 206 105	Index 218
+142 223 122	Index 219
+159 240 139	Index 220
+176 255 156	Index 221
+193 255 173	Index 222
+210 255 190	Index 223
+  0  31   0	Index 224
+  0  48   0	Index 225
+  9  65   0	Index 226
+ 26  82   0	Index 227
+ 43  99   0	Index 228
+ 60 116   0	Index 229
+ 77 133   9	Index 230
+ 94 150  26	Index 231
+111 167  43	Index 232
+128 184  60	Index 233
+145 201  77	Index 234
+162 218  94	Index 235
+179 235 111	Index 236
+196 252 128	Index 237
+213 255 145	Index 238
+230 255 162	Index 239
+  0  20   0	Index 240
+ 17  37   0	Index 241
+ 34  54   0	Index 242
+ 51  71   0	Index 243
+ 68  88   0	Index 244
+ 85 105   0	Index 245
+102 122   0	Index 246
+119 139  15	Index 247
+136 156  32	Index 248
+153 173  49	Index 249
+170 190  66	Index 250
+187 207  83	Index 251
+204 224 100	Index 252
+221 241 117	Index 253
+238 255 134	Index 254
+255 255 151	Index 255

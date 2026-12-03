@@ -944,6 +944,10 @@ pub(super) const PAINT_PICTURE: &[Entry] = &[
     Item("Shared palette\u{2026}", Command::Paint(PaintAct::SharedPalette)),
     Item("Re-encode HAM\u{2026}", Command::Paint(PaintAct::HamReencode)),
     Line,
+    Item("Invert the cells' pixels", Command::Paint(PaintAct::InvertCells)),
+    Item("Swap INK and PAPER, keeping the look", Command::Paint(PaintAct::SwapCells)),
+    Item("Normalise the cells' colour order", Command::Paint(PaintAct::NormaliseCells)),
+    Line,
     Keyed("Choose font\u{2026}", Command::Paint(PaintAct::ChooseFont), "T"),
     Keyed("Grid", Command::Paint(PaintAct::Grid), "g"),
     Item("Show the grid", Command::Paint(PaintAct::ShowGrid)),
@@ -1010,6 +1014,7 @@ pub(super) const PAINT_VIEW: &[Entry] = &[
     Item("History panel", Command::Paint(PaintAct::ToggleHistory)),
     Line,
     Item("Cell grid", Command::Paint(PaintAct::CellGrid)),
+    Item("Show cell colours", Command::Paint(PaintAct::CellColours)),
     Item("Show attributes only", Command::Paint(PaintAct::AttrsOnly)),
 ];
 
@@ -1958,6 +1963,18 @@ impl Limoniter {
     }
 
     fn menu_item(&self, ui: &mut Ui, label: &str, shortcut: &str, command: Command, chosen: &mut Option<Command>) {
+        // Paint's switches are ticked while they are on.
+        if let Command::Paint(act) = command
+            && let Some(mut on) = self.paint_ticked(act)
+        {
+            #[cfg(test)]
+            super::ribbon_bar::note_drawn(ui.ctx(), false, command, self.can(command), Some(on));
+            if ui.add_enabled(self.can(command), egui::Checkbox::new(&mut on, crate::i18n::tr(label))).clicked() {
+                *chosen = Some(command);
+                ui.close();
+            }
+            return;
+        }
         #[cfg(test)]
         super::ribbon_bar::note_drawn(ui.ctx(), false, command, self.can(command), None);
         let button = Button::new(crate::i18n::tr(label)).shortcut_text(RichText::new(shown_shortcut(shortcut)).color(theme::text_faint())).min_size(egui::vec2(MENU_WIDTH - 16.0, 0.0));

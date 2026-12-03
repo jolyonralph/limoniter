@@ -849,21 +849,3 @@ fn the_clash_policy_is_kept_for_the_picture_and_as_the_machines_default() {
     app.open_paint_new(crate::paint::format::preset("zx-timex-hicolour").unwrap());
     assert_eq!(tab(&mut app).editor.page.format.clash, Clash::Lock);
 }
-
-#[test]
-fn the_cells_colour_order_is_kept_for_the_picture_and_as_the_machines_default() {
-    let (mut app, ctx) = app_on("zx-spectrum");
-    let order = |app: &mut Limoniter| tab(app).editor.page.format.cells.unwrap().normal_order;
-    assert!(!order(&mut app), "off unless asked for");
-    app.paint_act(paint_host::PaintAct::NormalOrder);
-    frame(&mut app, &ctx, Vec::new());
-    assert!(order(&mut app));
-    assert_eq!(app.paint_prefs.normal_order, [true, false, false], "the Spectrum's alone");
-    let again = paint_host::PaintPrefs::from_settings(&app.paint_prefs.to_settings());
-    assert_eq!(again.normal_order, app.paint_prefs.normal_order, "kept in the settings");
-    // A new Spectrum picture starts with it, a C64 one doesn't.
-    app.open_paint_new(crate::paint::format::preset("zx-timex-hicolour").unwrap());
-    assert!(order(&mut app));
-    app.open_paint_new(crate::paint::format::preset("c64-hires").unwrap());
-    assert!(!order(&mut app));
-}

@@ -157,7 +157,10 @@ fn the_attributes_only_view_shows_cells_as_two_colours() {
     block(&mut e, (0, 0), (0, 7), 1);
     e.toggle_attributes_only();
     let flat = super::flatten::flatten_shown(&e.page);
-    assert_eq!(flat.index[0], 7, "the ink column is thin, so the cell is paper and a small inset");
+    let colour = |i: u8| e.page.palette.get(i);
+    assert_eq!(flat.rgb[0], colour(7), "the ink column is thin, so the cell shows as paper with a small inset");
+    assert_eq!(flat.rgb[3 * 256 + 3], colour(1), "the inset is the INK");
+    assert_eq!(flat.index[3 * 256 + 3], 7, "but only what's shown changes: the picture's pixel is still PAPER");
     assert!(e.page.attrs_only);
     e.toggle_attributes_only();
     assert_eq!(super::flatten::flatten_shown(&e.page).index[0], 1);

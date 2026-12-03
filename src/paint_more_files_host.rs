@@ -25,6 +25,8 @@ pub(super) enum MoreReply {
 pub(super) struct IconBox {
     path: PathBuf,
     make: Make,
+    /// The kind the picture was made as (by its New picture preset), listed first.
+    matching: Option<Make>,
 }
 
 pub(super) struct SpriteBox {
@@ -71,9 +73,9 @@ impl DiskBox {
 impl MoreState {
     /// Saving an icon to `path`, as the kind it has now or Workbench 2's four colours.
     pub(super) fn icon(path: PathBuf, page: &Page) -> MoreState {
-        let _ = page;
-        let make = std::fs::read(&path).ok().and_then(|b| icon_file::make_of(&b)).unwrap_or(Make::Classic4);
-        MoreState::Icon(IconBox { path, make })
+        // The kind the file there already is; failing that the kind the picture was made as; failing that Workbench 2's.
+        let make = std::fs::read(&path).ok().and_then(|b| icon_file::make_of(&b)).or_else(|| icon_file::make_for_format(&page.format)).unwrap_or(Make::Classic4);
+        MoreState::Icon(IconBox { path, make, matching: icon_file::make_for_format(&page.format) })
     }
 
     pub(super) fn sprites(stem: &str) -> MoreState {
@@ -123,7 +125,8 @@ pub(super) fn more_ui(ui: &mut egui::Ui, state: &mut MoreState, page: &Page) -> 
         MoreState::Icon(b) => {
             ui.label(tr("Which kind of icon should this be? The layer called \"selected\", if there is one, is how the icon looks when it is picked."));
             ui.add_space(4.0);
-            for make in Make::ALL {
+            let first = b.matching.into_iter().chain(Make::ALL.into_iter().filter(|m| Some(*m) != b.matching));
+            for make in first {
                 ui.radio_value(&mut b.make, make, tr(make.name()));
             }
             buttons(ui, tr("Save"), true)
@@ -332,7 +335,7 @@ impl Limoniter {
             MoreReply::Go => {
                 let done = match state {
                     MoreState::Icon(i) => {
-                        let i = IconBox { path: i.path.clone(), make: i.make };
+                        let i = IconBox { path: i.path.clone(), make: i.make, matching: i.matching };
                         self.paint_icon_save(index, &i)
                     }
                     MoreState::Sprites(s) => self.paint_sprites_save(index, s),

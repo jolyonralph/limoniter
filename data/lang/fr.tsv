@@ -13376,3 +13376,24 @@ Shows every picture once, in a mixed-up order, before any comes round again	Affi
 Fade from one picture to the next	Fondu enchaîné d'une image à la suivante
 Normalise the cells' colour order	Uniformiser l'ordre des couleurs des cellules
 In every cell the lower colour number is the PAPER (the clear bits) and the higher the INK (the set bits), so that two colours are never one way round in one cell and the other way in the next. Otherwise the colour that fills most of a cell is its PAPER.	Dans chaque cellule, le numéro de couleur le plus bas est le PAPER (les bits à zéro) et le plus haut l'INK (les bits à un), pour que deux couleurs ne soient jamais dans un sens dans une cellule et dans l'autre sens dans la suivante. Sinon, la couleur qui remplit la plus grande partie d'une cellule est son PAPER.
+Cell colours	Couleurs des cellules
+Bitmap	Bitmap
+Show cell colours	Afficher les couleurs des cellules
+Invert the cells' pixels	Inverser les pixels des cellules
+Swap INK and PAPER, keeping the look	Échanger INK et PAPER en gardant l'aspect
+Invert the cell's pixels  (x)	Inverser les pixels de la cellule  (x)
+Swap INK and PAPER, keeping the look  (X)	Échanger INK et PAPER en gardant l'aspect  (X)
+Show or hide the cells' colours: hidden, the raw bitmap shows, set bits black and clear bits white, and painting sets bits (left button) and clears them (right)	Afficher ou masquer les couleurs des cellules : masquées, le bitmap brut s'affiche, les bits à 1 en noir et les bits à 0 en blanc, et peindre met les bits à 1 (bouton gauche) ou à 0 (bouton droit)
+Show or hide the cells' bitmap: hidden, each cell shows as its PAPER with its INK in the middle	Afficher ou masquer le bitmap des cellules : masqué, chaque cellule s'affiche comme son PAPER avec son INK au milieu
+Every cell's colours are in order already: nothing was changed.	Les couleurs de chaque cellule sont déjà dans l'ordre : rien n'a été changé.
+{n} cells were turned round so that the lower colour is the PAPER. The picture looks the same.	{n} cellules ont été retournées pour que la couleur la plus basse soit le PAPER. L'image reste identique.
+NewIcons, up to 255 colours and see-through	NewIcons, jusqu'à 255 couleurs et transparent
+amiga-icon-newicons	amiga-icon-newicons
+Black and white bitmap 224x256, an upright screen (late 1970s)	Bitmap noir et blanc 224x256, un écran vertical (fin des années 1970)
+Black and white bitmap 224x256 under coloured film, one colour to each 8 lines	Bitmap noir et blanc 224x256 sous film coloré, une couleur par bande de 8 lignes
+Colour PROM 224x288, an upright screen: 16 of 256 colours, 3 and black per 8x8 tile (early 1980s)	PROM de couleurs 224x288, un écran vertical : 16 couleurs sur 256, 3 et le noir par tuile 8x8 (début des années 1980)
+Colour PROM sprite sheet: 3 colours and see-through per 16x16 sprite	Planche de sprites PROM de couleurs : 3 couleurs et le transparent par sprite 16x16
+Palettes 384x224: 15 colours and see-through per 16x16 tile, of 4096 (late 1980s)	Palettes 384x224 : 15 couleurs et le transparent par tuile 16x16, sur 4096 (fin des années 1980)
+Palettes 320x224: 15 colours and see-through per 16x16 tile, of 4096	Palettes 320x224 : 15 couleurs et le transparent par tuile 16x16, sur 4096
+Cell colours: colour {slot} (bits {pair}); 1, 2, 3 choose	Couleurs des cellules : couleur {slot} (bits {pair}) ; 1, 2, 3 pour choisir
+Cell colours: left paints INK, right paints PAPER	Couleurs des cellules : le bouton gauche peint l'INK, le droit le PAPER

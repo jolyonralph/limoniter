@@ -190,3 +190,27 @@ fn opening_the_tab_chooses_the_selected_themes_audioscape() {
     let firstname = app.themes.audioscapes.names()[0].clone();
     assert!(matches!(&app.dialog, Dialog::Themes(s) if s.audioscape.chosen == firstname));
 }
+
+#[test]
+fn the_give_it_to_list_follows_the_theme_folders_with_default_first() {
+    use crate::theme_folders::{DEFAULT, Kind};
+    let (mut app, ctx) = app_with("");
+    let first = app.themes.documents[0].name.clone();
+    let mut theme = (*app.themes.documents[0]).clone();
+    theme.name = "Mine".into();
+    app.themes.documents.push(Rc::new(theme));
+    app.themes.folders.add("Night").unwrap();
+    app.themes.folders.assign(Kind::Document, "Mine", Some("Night"));
+    app.themes.audioscapes = two();
+    let groups = app.themes.groups(Kind::Document);
+    assert_eq!(groups.folders[0].0, DEFAULT, "Default first");
+    assert!(groups.folders[0].1.contains(&first));
+    assert_eq!(groups.folders[1], ("Night".to_string(), vec!["Mine".to_string()]));
+    app.open_theme_box(ThemePage::Audioscapes);
+    if let Dialog::Themes(state) = &mut app.dialog {
+        state.audioscape.chosen = "Rain".into();
+    }
+    draw(&mut app, &ctx, Vec::new());
+    draw(&mut app, &ctx, Vec::new());
+    assert!(matches!(&app.dialog, Dialog::Themes(s) if s.music.rect.is_some()), "the page draws with the folders");
+}

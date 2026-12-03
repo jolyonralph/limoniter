@@ -5,11 +5,15 @@
 //! RAM, or the MSX's colour byte, and the pixels become the bitmap. The opposite turns a file into a one-layer
 //! picture of its machine. All plain data, so it is tested without a window.
 //!
-//! A picture that has been through Paint's cell rules never has more colours in a cell than the machine allows; if
-//! one does (a page made some other way), the cell keeps its most used colours and the others become the nearest.
-//! A cell with a single colour takes it for the paper (or the background) and a contrasting one for its ink, so that
-//! painting in the cell later starts from something visible.
+//! Which colour of a cell is its INK and which its PAPER comes from the page's kept attributes (`cell_attrs`): an
+//! opened file keeps its own, so that saving it unchanged gives the same bytes, a cell of one colour keeping the INK
+//! it hides. A cell never set has them worked out from its pixels: the most used colour is the PAPER, and a cell with
+//! a single colour takes a contrasting one for its INK, so that painting in the cell later starts from something
+//! visible. A picture that has been through Paint's cell rules never has more colours in a cell than the machine
+//! allows; if one does (a page made some other way), the cell keeps its most used colours and the others become the
+//! nearest.
 
+use super::cell_attrs::{self, CellAttr};
 use super::flatten;
 use super::format::{self, Format};
 use super::page::{Page, Surface};
@@ -85,51 +89,18 @@ fn dist(a: [u8; 3], b: [u8; 3]) -> i32 {
     (0..3).map(|i| (i32::from(a[i]) - i32::from(b[i])).pow(2)).sum()
 }
 
-/// The colours a cell uses, most used first (ties by number), at most `n`.
-fn most_used(cell: &[u8], n: usize, skip: Option<u8>) -> Vec<u8> {
-    let mut counts = [0usize; 256];
-    for &c in cell {
-        counts[usize::from(c)] += 1;
-    }
-    let mut used: Vec<u8> = (0..=255u8).filter(|&c| counts[usize::from(c)] > 0 && Some(c) != skip).collect();
-    used.sort_by(|&a, &b| counts[usize::from(b)].cmp(&counts[usize::from(a)]).then(a.cmp(&b)));
-    used.truncate(n);
-    used
-}
-
 /// The colour of `among` nearest to `c`, as the palette shows them.
 fn nearest(c: u8, among: &[u8], colours: &[[u8; 3]]) -> u8 {
     let at = |i: u8| colours.get(usize::from(i)).copied().unwrap_or([0; 3]);
     among.iter().copied().min_by_key(|&a| dist(at(a), at(c))).unwrap_or(c)
 }
 
-/// A cell's INK and PAPER (or foreground and background), put in colour number order when asked: the lower the
-/// PAPER, so that the same two colours are the same way round in every cell.
-fn in_order(ink: u8, paper: u8, normal: bool) -> (u8, u8) {
-    if normal && paper > ink { (paper, ink) } else { (ink, paper) }
-}
-
-/// The colour to put with a cell's only one, so that it can be told apart.
-fn contrast(c: u8, dark: u8, light: u8) -> u8 {
-    if c == light { dark } else { light }
-}
-
 // ---------- The Spectrum and Timex ----------
-
-/// One cell's INK, PAPER and BRIGHT: the colours (0 to 7 plus 8 for bright) of its pixels.
-fn spectrum_cell(cell: &[u8]) -> (u8, u8, bool) {
-    // BRIGHT is the cell's if any colour in it is a bright one that isn't black; black alone keeps what it was.
-    let bright = cell.iter().any(|&c| c >= 9) || (!cell.iter().any(|&c| (1..8).contains(&c)) && cell.contains(&8));
-    let keys: Vec<u8> = cell.iter().map(|&c| c & 7).collect();
-    let kept = most_used(&keys, 2, None);
-    let paper = kept[0];
-    let ink = kept.get(1).copied().unwrap_or(if paper < 4 { 7 } else { 0 });
-    (ink, paper, bright)
-}
 
 /// The screen's bytes: 6912 for the Spectrum (a bitmap and an attribute for each 8x8), 12288 for the Timex (an
 /// attribute for each 8x1, laid out as the bitmap is).
-fn spectrum_bytes(index: &[u8], flash: &[bool], cell_h: usize, normal: bool) -> Vec<u8> {
+/// `attrs` is each cell's INK and PAPER, row by row.
+fn spectrum_bytes(index: &[u8], flash: &[bool], cell_h: usize, attrs: &[CellAttr]) -> Vec<u8> {
     let timex = cell_h == 1;
     let mut out = vec![0u8; if timex { 12288 } else { 6912 }];
     for cy in 0..192 / cell_h {
@@ -139,8 +110,10 @@ fn spectrum_bytes(index: &[u8], flash: &[bool], cell_h: usize, normal: bool) -> 
                 let y = cy * cell_h + row;
                 cell.extend_from_slice(&index[y * 256 + cx * 8..y * 256 + cx * 8 + 8]);
             }
-            let (ink, paper, bright) = spectrum_cell(&cell);
-            let (ink, paper) = in_order(ink, paper, normal);
+            let a = attrs.get(cy * 32 + cx).copied().unwrap_or(CellAttr::two(7, 0));
+            let (ink, paper) = (a.ink() & 7, a.paper() & 7);
+            // The colours shown say whether the cell is BRIGHT; a cell all black keeps what its attributes say.
+            let bright = if cell.iter().any(|&c| c & 7 != 0) { cell_attrs::spectrum_bright(&cell) } else { a.paper() >= 8 || a.ink() >= 8 };
             let kept: Vec<u8> = if ink == paper { vec![paper] } else { vec![ink, paper] };
             for row in 0..cell_h {
                 let y = cy * cell_h + row;
@@ -168,10 +141,11 @@ fn spectrum_bytes(index: &[u8], flash: &[bool], cell_h: usize, normal: bool) -> 
     out
 }
 
-/// A Spectrum or Timex screen as the picture's colours and each cell's FLASH.
-fn spectrum_read(data: &[u8], cell_h: usize) -> (Vec<u8>, Vec<bool>) {
+/// A Spectrum or Timex screen as the picture's colours, each cell's FLASH and each cell's attributes.
+fn spectrum_read(data: &[u8], cell_h: usize) -> (Vec<u8>, Vec<bool>, Vec<Option<CellAttr>>) {
     let mut index = vec![0u8; 256 * 192];
     let mut flash = vec![false; 32 * (192 / cell_h)];
+    let mut attrs = vec![None; 32 * (192 / cell_h)];
     for y in 0..192 {
         for cx in 0..32 {
             let attribute = match data.get(6144..) {
@@ -183,6 +157,7 @@ fn spectrum_read(data: &[u8], cell_h: usize) -> (Vec<u8>, Vec<bool>) {
             let (ink, paper) = ((attribute & 7) + step, ((attribute >> 3) & 7) + step);
             if y % cell_h == 0 {
                 flash[(y / cell_h) * 32 + cx] = attribute & 0x80 != 0;
+                attrs[(y / cell_h) * 32 + cx] = Some(CellAttr::two(paper, ink));
             }
             let byte = data[row_offset(y) + cx];
             for x in 0..8 {
@@ -190,7 +165,7 @@ fn spectrum_read(data: &[u8], cell_h: usize) -> (Vec<u8>, Vec<bool>) {
             }
         }
     }
-    (index, flash)
+    (index, flash, attrs)
 }
 
 // ---------- The C64 ----------
@@ -198,20 +173,14 @@ fn spectrum_read(data: &[u8], cell_h: usize) -> (Vec<u8>, Vec<bool>) {
 const C64_COLOURS: [[u8; 3]; 16] = crate::c64_gfx::PEPTO;
 
 /// Hires: a bitmap, and a screen RAM byte of INK (set bits) and PAPER for each 8x8 cell.
-fn c64_hires_cells(index: &[u8], normal: bool) -> (Vec<u8>, Vec<u8>) {
+fn c64_hires_cells(index: &[u8], attrs: &[CellAttr]) -> (Vec<u8>, Vec<u8>) {
     let mut bitmap = vec![0u8; 8000];
     let mut screen = vec![0u8; 1000];
     for cy in 0..25 {
         for cx in 0..40 {
-            let mut cell = Vec::with_capacity(64);
-            for row in 0..8 {
-                let y = cy * 8 + row;
-                cell.extend_from_slice(&index[y * 320 + cx * 8..y * 320 + cx * 8 + 8]);
-            }
-            let kept = most_used(&cell, 2, None);
-            let paper = kept[0];
-            let ink = kept.get(1).copied().unwrap_or_else(|| contrast(paper, 0, 1));
-            let (ink, paper) = in_order(ink, paper, normal);
+            let a = attrs.get(cy * 40 + cx).copied().unwrap_or(CellAttr::two(1, 0));
+            let (ink, paper) = (a.ink(), a.paper());
+            let kept = [paper, ink];
             screen[cy * 40 + cx] = ink << 4 | paper;
             for row in 0..8 {
                 let y = cy * 8 + row;
@@ -231,24 +200,16 @@ fn c64_hires_cells(index: &[u8], normal: bool) -> (Vec<u8>, Vec<u8>) {
 }
 
 /// Multicolour: a bitmap of pixel pairs, screen RAM (the two nibbles are bit pairs 01 and 10) and colour RAM (11).
-fn c64_multi_cells(index: &[u8], background: u8) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+fn c64_multi_cells(index: &[u8], background: u8, attrs: &[CellAttr]) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let mut bitmap = vec![0u8; 8000];
     let mut screen = vec![0u8; 1000];
     let mut colour = vec![0u8; 1000];
     for cy in 0..25 {
         for cx in 0..40 {
-            let mut cell = Vec::with_capacity(32);
-            for row in 0..8 {
-                let y = cy * 8 + row;
-                cell.extend_from_slice(&index[y * 160 + cx * 4..y * 160 + cx * 4 + 4]);
-            }
-            let mut kept = most_used(&cell, 3, Some(background));
-            kept.sort();
-            let mut slots = kept.clone();
-            slots.resize(3, background);
-            screen[cy * 40 + cx] = slots[0] << 4 | slots[1];
-            colour[cy * 40 + cx] = slots[2];
-            let mut allowed = kept.clone();
+            let kept = attrs.get(cy * 40 + cx).map_or([background; 3], |a| a.0);
+            screen[cy * 40 + cx] = kept[0] << 4 | kept[1];
+            colour[cy * 40 + cx] = kept[2];
+            let mut allowed = kept.to_vec();
             allowed.push(background);
             for row in 0..8 {
                 let y = cy * 8 + row;
@@ -288,16 +249,18 @@ fn c64_kind(bytes: &[u8]) -> Option<C64Layout> {
     }
 }
 
-/// The colours of a C64 file as a picture (320x200, or 160x200 in multicolour), and its background.
-fn c64_read(bytes: &[u8], l: &C64Layout) -> (Vec<u8>, u8) {
+/// A C64 file's colours as a picture (320x200, or 160x200 in multicolour), its background and each cell's attributes.
+fn c64_read(bytes: &[u8], l: &C64Layout) -> (Vec<u8>, u8, Vec<Option<CellAttr>>) {
     let background = l.background.map_or(0, |at| bytes[at] & 15);
     let width = if l.multicolour { 160 } else { 320 };
     let mut index = vec![0u8; width * 200];
+    let mut attrs = vec![None; 1000];
     for cy in 0..25 {
         for cx in 0..40 {
             let cell = cy * 40 + cx;
             let s = bytes[l.screen + cell];
             let k = l.colour.map_or(0, |at| bytes[at + cell]) & 15;
+            attrs[cell] = Some(if l.multicolour { CellAttr([s >> 4, s & 15, k]) } else { CellAttr::two(s & 15, s >> 4) });
             for row in 0..8 {
                 let byte = bytes[2 + cell * 8 + row];
                 let y = cy * 8 + row;
@@ -318,7 +281,7 @@ fn c64_read(bytes: &[u8], l: &C64Layout) -> (Vec<u8>, u8) {
             }
         }
     }
-    (index, background)
+    (index, background, attrs)
 }
 
 // ---------- The MSX ----------
@@ -328,7 +291,7 @@ const MSX_VRAM: usize = 0x3800;
 
 /// Screen 2's video memory from 0 to &37FF, BSAVEd: the patterns, a name table in order, a sprite list that ends at
 /// once, and the colours (a foreground and a background nibble for each 8x1).
-fn msx_bytes(index: &[u8], normal: bool) -> Vec<u8> {
+fn msx_bytes(index: &[u8], attrs: &[CellAttr]) -> Vec<u8> {
     let mut vram = vec![0u8; MSX_VRAM];
     for i in 0..768 {
         vram[0x1800 + i] = (i & 255) as u8;
@@ -340,10 +303,9 @@ fn msx_bytes(index: &[u8], normal: bool) -> Vec<u8> {
                 let y = cy * 8 + row;
                 let at = (cy * 32 + cx) * 8 + row;
                 let cell = &index[y * 256 + cx * 8..y * 256 + cx * 8 + 8];
-                let kept = most_used(cell, 2, None);
-                let back = kept[0];
-                let fore = kept.get(1).copied().unwrap_or_else(|| contrast(back, 1, 15));
-                let (fore, back) = in_order(fore, back, normal);
+                let a = attrs.get(y * 32 + cx).copied().unwrap_or(CellAttr::two(1, 15));
+                let (fore, back) = (a.ink(), a.paper());
+                let kept = [back, fore];
                 let mut byte = 0u8;
                 for (x, &c) in cell.iter().enumerate() {
                     let c = if c == fore || c == back { c } else { nearest(c, &kept, &crate::retro_convert::TMS9918) };
@@ -361,22 +323,24 @@ fn msx_bytes(index: &[u8], normal: bool) -> Vec<u8> {
     out
 }
 
-fn msx_read(bytes: &[u8]) -> Vec<u8> {
+fn msx_read(bytes: &[u8]) -> (Vec<u8>, Vec<Option<CellAttr>>) {
     let vram = &bytes[7..];
     let mut index = vec![0u8; 256 * 192];
+    let mut attrs = vec![None; 32 * 192];
     for cy in 0..24 {
         for cx in 0..32 {
             for row in 0..8 {
                 let y = cy * 8 + row;
                 let at = (cy * 32 + cx) * 8 + row;
                 let (pattern, colours) = (vram[at], vram[0x2000 + at]);
+                attrs[y * 32 + cx] = Some(CellAttr::two(colours & 15, colours >> 4));
                 for x in 0..8 {
                     index[y * 256 + cx * 8 + x] = if pattern & (0x80 >> x) != 0 { colours >> 4 } else { colours & 15 };
                 }
             }
         }
     }
-    index
+    (index, attrs)
 }
 
 // ---------- Saving and opening ----------
@@ -390,23 +354,24 @@ pub fn encode(page: &Page, kind: CellFile, name: &str) -> Result<Vec<u8>, String
     }
     let flat = flatten::flatten(page);
     let index = &flat.index;
-    let normal = page.format.cells.is_some_and(|c| c.normal_order);
+    // Each cell's INK and PAPER: those kept with the page, or worked out from the pixels where there are none.
+    let attrs = page.attrs_now(index);
     let bytes = match kind {
         CellFile::Scr | CellFile::Tap => {
             let cell_h = page.format.cells.map_or(8, |c| c.height);
-            let scr = spectrum_bytes(index, &page.flash, cell_h, normal);
+            let scr = spectrum_bytes(index, &page.flash, cell_h, &attrs);
             Some(if kind == CellFile::Tap { crate::retro_convert::spectrum_tape(name, &scr) } else { scr })
         }
         CellFile::ArtStudio => {
-            let (bitmap, screen) = c64_hires_cells(index, normal);
+            let (bitmap, screen) = c64_hires_cells(index, &attrs);
             c64_bitmap(Mode::Hires, bitmap, screen, vec![0; 1000], 0).art_studio()
         }
         CellFile::Koala | CellFile::AdvancedArtStudio => {
-            let (bitmap, screen, colour) = c64_multi_cells(index, page.background & 15);
+            let (bitmap, screen, colour) = c64_multi_cells(index, page.background & 15, &attrs);
             let b = c64_bitmap(Mode::Multicolour, bitmap, screen, colour, page.background & 15);
             if kind == CellFile::Koala { b.koala() } else { b.advanced_art_studio() }
         }
-        CellFile::Sc2 => Some(msx_bytes(index, normal)),
+        CellFile::Sc2 => Some(msx_bytes(index, &attrs)),
     };
     bytes.ok_or_else(|| tr("This picture can't be made into that file.").to_string())
 }
@@ -437,20 +402,19 @@ pub fn decode(name: &str, bytes: &[u8]) -> Result<Page, String> {
     let id = format_of(name, bytes).ok_or_else(|| tr("This isn't a picture file of a machine with colours in cells.").to_string())?;
     let mut page = super::editor::new_page(format::preset(id).ok_or_else(|| id.to_string())?);
     let plus3 = bytes.starts_with(b"PLUS3DOS") && bytes.len() >= 128 + 6144;
-    let (index, flash, background) = match id {
-        "zx-spectrum" => {
-            let (i, f) = spectrum_read(if plus3 { &bytes[128..] } else { bytes }, 8);
-            (i, Some(f), 0)
+    let (index, flash, background, attrs) = match id {
+        "zx-spectrum" | "zx-timex-hicolour" => {
+            let (i, f, a) = spectrum_read(if plus3 { &bytes[128..] } else { bytes }, if id == "zx-spectrum" { 8 } else { 1 });
+            (i, Some(f), 0, a)
         }
-        "zx-timex-hicolour" => {
-            let (i, f) = spectrum_read(if plus3 { &bytes[128..] } else { bytes }, 1);
-            (i, Some(f), 0)
+        "msx-screen2" => {
+            let (i, a) = msx_read(bytes);
+            (i, None, 0, a)
         }
-        "msx-screen2" => (msx_read(bytes), None, 0),
         _ => {
             let layout = c64_kind(bytes).ok_or_else(|| id.to_string())?;
-            let (i, bg) = c64_read(bytes, &layout);
-            (i, None, bg)
+            let (i, bg, a) = c64_read(bytes, &layout);
+            (i, None, bg, a)
         }
     };
     let layer = &mut page.layers[0];
@@ -460,6 +424,9 @@ pub fn decode(name: &str, bytes: &[u8]) -> Result<Page, String> {
         page.flash = f;
     }
     page.background = background;
+    if attrs.len() == page.cell_attrs.len() {
+        page.cell_attrs = attrs;
+    }
     Ok(page)
 }
 
@@ -710,8 +677,8 @@ mod tests {
         assert!(seen(&page).iter().all(|&i| i == 0));
     }
 
-    /// With the colours in order, the lower colour number is the PAPER in every cell, whichever fills more of it; the
-    /// Spectrum, the C64's hires and the MSX alike, and a cell of one colour too.
+    /// Normalising puts the lower colour number as the PAPER in every cell, whichever fills more of it; the Spectrum,
+    /// the C64's hires and the MSX alike, and a cell of one colour too. The picture looks the same.
     #[test]
     fn normalised_cells_have_the_lower_colour_as_paper_everywhere() {
         // Spectrum: cell 0 mostly white with some black, cell 1 mostly black with some white, cell 2 white alone.
@@ -728,7 +695,7 @@ mod tests {
         let mut p = page_of("zx-spectrum", v.clone());
         let plain = encode(&p, CellFile::Scr, "t").unwrap();
         assert_eq!((plain[6144] & 63, plain[6145] & 63), (7 << 3, 7), "by how much each fills: the two cells disagree");
-        p.format.cells.as_mut().unwrap().normal_order = true;
+        assert!(p.normalise_cells() > 0);
         let scr = encode(&p, CellFile::Scr, "t").unwrap();
         assert_eq!((scr[6144] & 63, scr[6145] & 63, scr[6146] & 63), (7, 7, 7), "black PAPER, white INK in all three");
         assert_eq!((scr[0], scr[1], scr[2]), (0x7F, 0x80, 0xFF), "white is the set bits");
@@ -742,17 +709,117 @@ mod tests {
             }
         }
         let mut p = page_of("c64-hires", v);
-        p.format.cells.as_mut().unwrap().normal_order = true;
-        let (_, screen) = c64_hires_cells(&flatten::flatten(&p).index, true);
-        assert_eq!(screen[0], 6 << 4 | 1, "white (1) is the clear bits though blue (6) fills the cell");
+        p.normalise_cells();
+        let art = encode(&p, CellFile::ArtStudio, "t").unwrap();
+        assert_eq!(art[8002], 6 << 4 | 1, "white (1) is the clear bits though blue (6) fills the cell");
 
         // The MSX: each 8x1 row's background nibble is the lower colour.
         let mut v = vec![4u8; 256 * 192];
         v[..8].copy_from_slice(&[15, 15, 15, 15, 15, 15, 15, 4]);
         let mut p = page_of("msx-screen2", v);
-        p.format.cells.as_mut().unwrap().normal_order = true;
+        p.normalise_cells();
         let sc2 = encode(&p, CellFile::Sc2, "t").unwrap();
         let at = MSX_HEADER.len();
         assert_eq!((sc2[at], sc2[at + 0x2000]), (0b1111_1110, 15 << 4 | 4));
+    }
+
+    /// A little number from a place, for filling files with something that isn't a pattern.
+    fn noise(i: usize) -> u8 {
+        ((i.wrapping_mul(2_654_435_761) >> 13) & 255) as u8
+    }
+
+    /// Bitmap bytes for 8x8 cells laid out as `at(cell, row)` says: noise, with some cells all clear and some all set
+    /// (cells of one colour, whose other colour is hidden).
+    fn fill_bitmap(file: &mut [u8], cells: usize, rows: usize, at: impl Fn(usize, usize) -> usize) {
+        for cell in 0..cells {
+            for row in 0..rows {
+                file[at(cell, row)] = match cell % 7 {
+                    0 => 0,
+                    3 => 0xFF,
+                    _ => noise(cell * 8 + row),
+                };
+            }
+        }
+    }
+
+    #[test]
+    fn opened_files_saved_unchanged_give_the_same_bytes() {
+        // Spectrum and Timex: every cell's INK differs from its PAPER; some bright, some flashing.
+        for (id, cell_h) in [("zx-spectrum", 8usize), ("zx-timex-hicolour", 1)] {
+            let mut file = encode(&page_of(id, vec![0; 256 * 192]), CellFile::Scr, "t").unwrap();
+            for y in 0..192 {
+                for cx in 0..32 {
+                    let cell = (y / 8) * 32 + cx;
+                    file[row_offset(y) + cx] = match cell % 7 {
+                        0 => 0,
+                        3 => 0xFF,
+                        _ => noise(y * 32 + cx),
+                    };
+                }
+            }
+            for n in 0..32 * (192 / cell_h) {
+                let ink = (n * 3 + 1) % 8;
+                let mut paper = (n * 5) % 8;
+                if paper == ink {
+                    paper = (ink + 1) % 8;
+                }
+                let attribute = (u8::from(n % 11 == 0) << 7) | (u8::from(n % 3 == 0) << 6) | (paper as u8) << 3 | ink as u8;
+                if cell_h == 8 {
+                    file[6144 + n] = attribute;
+                } else {
+                    file[6144 + row_offset(n / 32) + n % 32] = attribute;
+                }
+            }
+            let page = decode("t.scr", &file).unwrap();
+            assert_eq!(encode(&page, CellFile::Scr, "t").unwrap(), file, "{id}");
+        }
+        // The C64's hires: screen RAM of two different colours a cell.
+        let mut file = encode(&page_of("c64-hires", vec![0; 320 * 200]), CellFile::ArtStudio, "t").unwrap();
+        fill_bitmap(&mut file, 1000, 8, |cell, row| 2 + cell * 8 + row);
+        for n in 0..1000 {
+            let (ink, paper) = ((n % 16) as u8, ((n * 7 + 3) % 16) as u8);
+            file[8002 + n] = if ink == paper { ink << 4 | ((paper + 1) & 15) } else { ink << 4 | paper };
+        }
+        let page = decode("t.art", &file).unwrap();
+        assert_eq!(encode(&page, CellFile::ArtStudio, "t").unwrap(), file, "Art Studio");
+        // Multicolour, Koala and Advanced Art Studio: three colours a cell, none the background (0).
+        for (kind, name, colour_at) in [(CellFile::Koala, "t.koa", 9002usize), (CellFile::AdvancedArtStudio, "t.ocp", 9018)] {
+            let mut file = encode(&page_of("c64-multicolour", vec![0; 160 * 200]), kind, "t").unwrap();
+            fill_bitmap(&mut file, 1000, 8, |cell, row| 2 + cell * 8 + row);
+            for n in 0..1000 {
+                let a = 1 + (n % 5) as u8;
+                file[8002 + n] = a << 4 | (a + 5);
+                file[colour_at + n] = a + 10;
+            }
+            let page = decode(name, &file).unwrap();
+            assert_eq!(encode(&page, kind, "t").unwrap(), file, "{name}");
+        }
+        // The MSX: a foreground and a background for each 8x1.
+        let mut file = encode(&page_of("msx-screen2", vec![4; 256 * 192]), CellFile::Sc2, "t").unwrap();
+        fill_bitmap(&mut file, 768, 8, |cell, row| 7 + cell * 8 + row);
+        for n in 0..768 * 8 {
+            let (fore, back) = (2 + (n % 13) as u8, 1 + ((n * 3) % 13) as u8);
+            file[7 + 0x2000 + n] = if fore == back { fore << 4 | 15 } else { fore << 4 | back };
+        }
+        let page = decode("t.sc2", &file).unwrap();
+        assert_eq!(encode(&page, CellFile::Sc2, "t").unwrap(), file, "MSX");
+    }
+
+    #[test]
+    fn a_cell_of_one_colour_keeps_its_hidden_ink() {
+        // A white PAPER cell with a red INK and no pixel set: saved without the INK kept, it would come back black.
+        let mut file = vec![0u8; 6912];
+        file[6144] = 7 << 3 | 2;
+        let page = decode("t.scr", &file).unwrap();
+        assert_eq!(page.cell_attrs[0], Some(CellAttr::two(7, 2)));
+        assert_eq!(encode(&page, CellFile::Scr, "t").unwrap()[6144], 7 << 3 | 2);
+        // And with every pixel set, red fills the cell but white stays its PAPER.
+        file[..8].fill(0);
+        for y in 0..8 {
+            file[row_offset(y)] = 0xFF;
+        }
+        let page = decode("t.scr", &file).unwrap();
+        let again = encode(&page, CellFile::Scr, "t").unwrap();
+        assert_eq!((again[6144], again[0]), (7 << 3 | 2, 0xFF));
     }
 }

@@ -30,15 +30,10 @@ pub(super) struct PaintPrefs {
     /// What a stroke does to a cell that would have too many colours, as a new picture of each machine group starts
     /// (the Spectrum's, the C64's, the MSX's).
     pub(super) clash: [Clash; 3],
-    /// Whether each machine group's cells keep their colours in number order (the lower one the PAPER).
-    pub(super) normal_order: [bool; 3],
 }
 
 /// The machine groups with cells that keep a clash policy of their own, with the setting each is kept in.
 const CLASH_GROUPS: [(&str, &str); 3] = [("ZX Spectrum", "paint_clash_zx"), ("Commodore 64", "paint_clash_c64"), ("MSX, BBC Micro, Atari 8-bit", "paint_clash_msx")];
-
-/// The settings each group's colour order is kept in, in the order of CLASH_GROUPS.
-const ORDER_KEYS: [&str; 3] = ["paint_order_zx", "paint_order_c64", "paint_order_msx"];
 
 /// Which of the clash defaults a format uses, if it has cells.
 pub(super) fn clash_group(f: &Format) -> Option<usize> {
@@ -48,7 +43,7 @@ pub(super) fn clash_group(f: &Format) -> Option<usize> {
 
 impl Default for PaintPrefs {
     fn default() -> Self {
-        PaintPrefs { coords: true, be_square: true, origin_ul: false, turn_ellipse: false, on_open: super::paint_import::OnOpen::Ask, ham_open: super::paint_ham_host::HamOpen::Ask, clash: [Clash::Recolour; 3], normal_order: [false; 3] }
+        PaintPrefs { coords: true, be_square: true, origin_ul: false, turn_ellipse: false, on_open: super::paint_import::OnOpen::Ask, ham_open: super::paint_ham_host::HamOpen::Ask, clash: [Clash::Recolour; 3] }
     }
 }
 
@@ -57,13 +52,11 @@ impl PaintPrefs {
         let get = |name: &str, default: bool| list_setting(settings, name).first().map_or(default, |v| v == "1");
         let d = PaintPrefs::default();
         let clash = |i: usize| list_setting(settings, CLASH_GROUPS[i].1).first().map_or(d.clash[i], |v| Clash::from_code(v));
-        let order = |i: usize| get(ORDER_KEYS[i], d.normal_order[i]);
-        PaintPrefs { clash: [clash(0), clash(1), clash(2)], normal_order: [order(0), order(1), order(2)], coords: get("paint_coords", d.coords), be_square: get("paint_square", d.be_square), origin_ul: get("paint_origin_ul", d.origin_ul), turn_ellipse: get("paint_turn_ellipse", d.turn_ellipse), on_open: list_setting(settings, "paint_on_open").first().map_or(d.on_open, |v| super::paint_import::OnOpen::from_code(v)), ham_open: list_setting(settings, "paint_ham_open").first().map_or(d.ham_open, |v| super::paint_ham_host::HamOpen::from_code(v)) }
+        PaintPrefs { clash: [clash(0), clash(1), clash(2)], coords: get("paint_coords", d.coords), be_square: get("paint_square", d.be_square), origin_ul: get("paint_origin_ul", d.origin_ul), turn_ellipse: get("paint_turn_ellipse", d.turn_ellipse), on_open: list_setting(settings, "paint_on_open").first().map_or(d.on_open, |v| super::paint_import::OnOpen::from_code(v)), ham_open: list_setting(settings, "paint_ham_open").first().map_or(d.ham_open, |v| super::paint_ham_host::HamOpen::from_code(v)) }
     }
 
     pub(super) fn to_settings(self) -> String {
-        let mut clash: String = CLASH_GROUPS.iter().zip(self.clash).map(|((_, key), c)| format!("{key}={}\n", c.code())).collect();
-        clash.extend(ORDER_KEYS.iter().zip(self.normal_order).map(|(key, on)| format!("{key}={}\n", u8::from(on))));
+        let clash: String = CLASH_GROUPS.iter().zip(self.clash).map(|((_, key), c)| format!("{key}={}\n", c.code())).collect();
         format!("paint_coords={}\npaint_square={}\npaint_origin_ul={}\npaint_turn_ellipse={}\npaint_on_open={}\npaint_ham_open={}\n{clash}", u8::from(self.coords), u8::from(self.be_square), u8::from(self.origin_ul), u8::from(self.turn_ellipse), self.on_open.code(), self.ham_open.code())
     }
 }
@@ -171,8 +164,16 @@ pub(super) enum PaintAct {
     CellGrid,
     /// View: each cell shown as its two colours only.
     AttrsOnly,
-    /// Mode: paint a cell's colours directly.
+    /// Mode: paint a cell's colours directly, or put that tool down again.
     CellTool,
+    /// View and the Layers panel: the cells' colours shown, or hidden so that the raw bitmap shows.
+    CellColours,
+    /// Picture: every bit of the selection's cells turned over.
+    InvertCells,
+    /// Picture: the selection's cells' INK and PAPER changed round, keeping the look.
+    SwapCells,
+    /// Picture: every cell's colours put in number order, once.
+    NormaliseCells,
     /// Mode: edit a HAM picture's values (true), or its colours again (false).
     HamValues(bool),
     /// Picture, Re-encode HAM.
@@ -181,8 +182,6 @@ pub(super) enum PaintAct {
     HamOpen(super::paint_ham_host::HamOpen),
     /// Mode: what a stroke does to a cell that would have too many colours (kept for the picture and as the default).
     SetClash(Clash),
-    /// Keep each cell's colours in number order (the lower the PAPER), or not.
-    NormalOrder,
     /// Mode: a CGA composite picture's artifact colour, 0 to 15.
     SetArtifact(u8),
     /// Mode: Matte, Color or Replace (F1, F2, F3).
@@ -232,13 +231,7 @@ impl Limoniter {
     }
 
     /// Opens a picture in a tab of its own.
-    pub(super) fn open_paint_page(&mut self, mut page: Page, path: Option<PathBuf>) {
-        // A cell machine's picture keeps its colours in the order chosen for its machine group.
-        if let Some(i) = clash_group(&page.format)
-            && let Some(cells) = page.format.cells.as_mut()
-        {
-            cells.normal_order = self.paint_prefs.normal_order[i];
-        }
+    pub(super) fn open_paint_page(&mut self, page: Page, path: Option<PathBuf>) {
         if self.no_file() {
             self.docs.clear();
         }
@@ -472,7 +465,7 @@ impl Limoniter {
             // An icon keeps the kind it was, when it is saved without the box asking (a picture saved again).
             FileKind::Icon => {
                 let existing = std::fs::read(path).ok();
-                let make = existing.as_deref().and_then(crate::paint::icon_file::make_of).unwrap_or(crate::amiga_icon::Make::Classic4);
+                let make = existing.as_deref().and_then(crate::paint::icon_file::make_of).or_else(|| crate::paint::icon_file::make_for_format(&page.format)).unwrap_or(crate::amiga_icon::Make::Classic4);
                 crate::paint::icon_file::icon_bytes(page, make, existing.as_deref())
             }
             FileKind::Neo => Err(crate::i18n::tr("NEOchrome pictures can be opened but not saved: Degas pictures (.pi1, .pc1) are the ST's pictures Paint saves.").to_string()),
@@ -816,7 +809,11 @@ impl Limoniter {
                     PaintAct::Plane(act) => tab.plane_can(act),
                     PaintAct::HamValues(on) => page.is_ham() && page.ham_values_mode() != on,
                     PaintAct::HamReencode => page.is_ham() && !page.ham_values_mode(),
-                    PaintAct::CellGrid | PaintAct::AttrsOnly | PaintAct::CellTool | PaintAct::SetClash(_) | PaintAct::NormalOrder => page.format.cells.is_some(),
+                    PaintAct::CellGrid | PaintAct::AttrsOnly | PaintAct::CellTool | PaintAct::SetClash(_) => page.format.cells.is_some(),
+                    // The bits of a cell are only the 8-bit machines' kind (two colours, or three and the background).
+                    PaintAct::CellColours | PaintAct::NormaliseCells => page.format.cells.is_some_and(|c| c.keeps_bits()),
+                    PaintAct::InvertCells => tab.editor.has_selected_cells() && page.format.cells.is_some_and(|c| c.keeps_bits()),
+                    PaintAct::SwapCells => tab.editor.has_selected_cells() && page.format.cells.is_some_and(|c| !c.background),
                     PaintAct::SetArtifact(_) => page.format.composite,
                     PaintAct::MergeDown => page.current > 0,
                     PaintAct::MergeVisible | PaintAct::Flatten => page.layers.len() > 1,
@@ -910,17 +907,10 @@ impl Limoniter {
                     self.save_settings_if_changed();
                 }
             }
-            PaintAct::NormalOrder => {
-                let group = self.paint_tab().and_then(|tab| {
-                    let cells = tab.editor.page.format.cells.as_mut()?;
-                    cells.normal_order = !cells.normal_order;
-                    let on = cells.normal_order;
-                    tab.editor.refresh_all();
-                    clash_group(&tab.editor.page.format).map(|i| (i, on))
-                });
-                if let Some((i, on)) = group {
-                    self.paint_prefs.normal_order[i] = on;
-                    self.save_settings_if_changed();
+            PaintAct::NormaliseCells => {
+                if let Some(n) = self.paint_tab().map(|tab| tab.editor.normalise_cells()) {
+                    let note = if n == 0 { crate::i18n::tr("Every cell's colours are in order already: nothing was changed.").to_string() } else { crate::i18n::tf!("{n} cells were turned round so that the lower colour is the PAPER. The picture looks the same.") };
+                    self.message("Limonite Paint", note);
                 }
             }
             PaintAct::SetArtifact(n) => {
@@ -983,7 +973,17 @@ impl Limoniter {
                     PaintAct::SetMode(mode) => e.set_mode(mode),
                     PaintAct::CellGrid => e.toggle_cell_grid(),
                     PaintAct::AttrsOnly => e.toggle_attributes_only(),
-                    PaintAct::CellTool => e.select_tool(editor::Tool::CellColours),
+                    PaintAct::CellTool => e.toggle_cell_tool(),
+                    PaintAct::CellColours => {
+                        let shown = e.cell_colours_shown();
+                        e.show_cell_colours(!shown);
+                    }
+                    PaintAct::InvertCells => {
+                        e.invert_cells(None);
+                    }
+                    PaintAct::SwapCells => {
+                        e.swap_cells(None);
+                    }
                     PaintAct::HamValues(on) => tab.ham_values_mode(on),
                     PaintAct::HamReencode => tab.open_ham_reencode(),
                     PaintAct::Brush(op) => {
@@ -1022,6 +1022,18 @@ impl Limoniter {
         }
     }
 
+    /// Whether a menu item of Paint's is ticked, for the items that are switches; None for the rest.
+    pub(super) fn paint_ticked(&self, act: PaintAct) -> Option<bool> {
+        let e = &self.paint_tab_ref()?.editor;
+        match act {
+            PaintAct::CellTool => Some(e.tool == editor::Tool::CellColours),
+            PaintAct::CellGrid => Some(e.view.cell_grid),
+            PaintAct::AttrsOnly => Some(!e.bitmap_shown()),
+            PaintAct::CellColours => Some(e.cell_colours_shown()),
+            _ => None,
+        }
+    }
+
     /// Edit's Undo and Redo, on the picture in front.
     pub(super) fn paint_undo(&mut self, redo: bool) {
         if let Some(tab) = self.paint_tab() {
@@ -1038,7 +1050,6 @@ impl Limoniter {
         use crate::i18n::tr;
         let mut first = None;
         let clash = self.paint_tab_ref().and_then(|t| t.editor.page.format.cells.map(|_| t.editor.page.format.clash));
-        let normal_order = self.paint_tab_ref().is_some_and(|t| t.editor.page.format.cells.is_some_and(|c| c.normal_order));
         let artifact = self.paint_tab_ref().and_then(|t| t.editor.page.format.composite.then_some(t.editor.page.artifact));
         let tables: [(&str, &[menus::Entry]); 8] = [("File", menus::PAINT_FILE), ("Edit", menus::PAINT_EDIT), ("Picture", menus::PAINT_PICTURE), ("Palette", menus::PAINT_PALETTE), ("Brush", menus::PAINT_BRUSH), ("Mode", menus::PAINT_MODE), ("Layer", menus::PAINT_LAYER), ("View", menus::PAINT_VIEW)];
         for (title, entries) in tables {
@@ -1067,12 +1078,6 @@ impl Limoniter {
                             *chosen = Some(Command::Paint(PaintAct::SetClash(choice)));
                             ui.close();
                         }
-                    }
-                    ui.separator();
-                    let mut on = normal_order;
-                    if ui.checkbox(&mut on, tr("Normalise the cells' colour order")).on_hover_text(tr("In every cell the lower colour number is the PAPER (the clear bits) and the higher the INK (the set bits), so that two colours are never one way round in one cell and the other way in the next. Otherwise the colour that fills most of a cell is its PAPER.")).clicked() {
-                        *chosen = Some(Command::Paint(PaintAct::NormalOrder));
-                        ui.close();
                     }
                 }
             });

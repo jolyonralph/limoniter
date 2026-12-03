@@ -662,6 +662,10 @@ pub fn ora_bytes(page: &Page) -> Result<Vec<u8>, String> {
     if let Some(values) = page.ham.as_ref().map(|h| &h.values) {
         files.push(("limoniter/ham-values.png".into(), encode(page.width, page.height, png::ColorType::Grayscale, png::BitDepth::Eight, values, None, None)?));
     }
+    // A cell machine's INK and PAPER for each cell, which other programs pass over.
+    if page.format.cells.is_some() {
+        files.push(("limoniter/cell-attrs.bin".into(), super::cell_attrs::to_bytes(&page.cell_attrs)));
+    }
     let flat = flatten::flatten(page);
     let merged = flat.rgba(page.palette.transparent);
     files.push(("mergedimage.png".into(), rgba_png(page.width, page.height, &merged)?));
@@ -780,6 +784,9 @@ pub fn load_ora(bytes: Vec<u8>) -> Result<Page, String> {
             }
             None => page.ham_encode_fresh(&super::ham_encode::Options::quick()),
         }
+    }
+    if let Some(kept) = get("limoniter/cell-attrs.bin")?.and_then(|b| super::cell_attrs::from_bytes(&b, page.cell_attrs.len())) {
+        page.cell_attrs = kept;
     }
     if meta.is_none()
         && let Some(s) = selected

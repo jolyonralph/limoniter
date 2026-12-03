@@ -215,25 +215,38 @@ pub fn flatten_rect(page: &Page, flat: &mut Flat, rect: Rect) {
     ham_show(page, flat, rect);
     composite_show(page, flat, rect);
     if let (true, Some(rule), true) = (page.attrs_only, page.format.cells, page.is_indexed()) {
-        // Each cell as its PAPER with its INK inset: worked out for the whole cells in the rectangle.
+        // Each cell as its PAPER with its INK inset: worked out for the whole cells in the rectangle. Only what's shown
+        // changes; the pixels' colours (`index`) stay the picture's own, so that painting a cell's colours here works
+        // on its real pixels and never takes the view's pattern into the picture.
         let r = rect.intersect(page.rect());
         let (w, h) = (page.width, page.height);
         let plain = flat.index.clone();
-        let shown = super::cellpaint::attributes_view(&rule, page.background, (w, h), &plain);
+        let shown = super::cellpaint::attributes_view(&rule, page.background, (w, h), &plain, &page.attrs_now(&plain));
         for y in r.y0..r.y1 {
             for x in r.x0..r.x1 {
                 let at = y as usize * w + x as usize;
                 if flat.alpha[at] != 0 {
-                    flat.index[at] = shown[at];
                     flat.rgb[at] = page.palette.get(shown[at]);
+                }
+            }
+        }
+    } else if let (true, Some(_), true) = (page.colours_hidden, page.format.cells, page.is_indexed()) {
+        // The cells' colours hidden: the raw bitmap, set bits black and clear bits white.
+        let r = rect.intersect(page.rect());
+        let greys = page.bitmap_greys(&flat.index);
+        for y in r.y0..r.y1 {
+            for x in r.x0..r.x1 {
+                let at = y as usize * page.width + x as usize;
+                if flat.alpha[at] != 0 {
+                    flat.rgb[at] = [greys[at]; 3];
                 }
             }
         }
     }
 }
 
-/// The part of the picture to work out again when this rectangle changed: in the attributes-only view a change
-/// touches the whole cells it is in.
+/// The part of the picture to work out again when this rectangle changed: in the attributes-only and bitmap views a
+/// change touches the whole cells it is in.
 pub fn display_rect(page: &Page, rect: Rect) -> Rect {
     if super::composite::is_composite(page) {
         // Four pixels make a colour: whole groups of them.
@@ -241,7 +254,7 @@ pub fn display_rect(page: &Page, rect: Rect) -> Rect {
         return if r.is_empty() { r } else { Rect::new(r.x0 / 4 * 4, r.y0, ((r.x1 + 3) / 4 * 4).min(page.width as i32), r.y1) };
     }
     match page.format.cells {
-        Some(rule) if page.attrs_only => {
+        Some(rule) if page.attrs_only || page.colours_hidden => {
             let r = rect.intersect(page.rect());
             if r.is_empty() {
                 return r;

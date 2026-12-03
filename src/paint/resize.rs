@@ -158,6 +158,7 @@ fn shell(page: &Page, (w, h): (usize, usize), layers: Vec<Layer>) -> Page {
 fn finish(page: &Page, size: (usize, usize), mut layers: Vec<Layer>, source: &dyn Fn(usize, usize) -> Option<(usize, usize)>) -> WholeSnap {
     let (nw, nh) = size;
     let mut flash = Vec::new();
+    let mut cell_attrs = Vec::new();
     let mut ham_values = None;
     if let Some(rule) = page.format.cells {
         if layers.iter().all(|l| matches!(l.surface, Surface::Indexed(_))) {
@@ -185,6 +186,17 @@ fn finish(page: &Page, size: (usize, usize), mut layers: Vec<Layer>, source: &dy
                 source(x, y).is_some_and(|(sx, sy)| page.flash.get((sy / rule.height) * old_across + sx / rule.width).copied().unwrap_or(false))
             })
             .collect();
+        // A cell keeps its attributes only where it is still a whole cell, pixel for pixel, of the old picture (a crop
+        // or canvas change by whole cells); elsewhere they are worked out from the pixels again.
+        cell_attrs = (0..across * rows)
+            .map(|i| {
+                let (x, y) = ((i % across) * rule.width, (i / across) * rule.height);
+                let (sx, sy) = source(x, y)?;
+                let (x1, y1) = ((x + rule.width).min(nw) - 1, (y + rule.height).min(nh) - 1);
+                let lined_up = sx % rule.width == 0 && sy % rule.height == 0 && source(x1, y1) == Some((sx + x1 - x, sy + y1 - y)) && x1 - x == (sx + rule.width).min(page.width) - 1 - sx && y1 - y == (sy + rule.height).min(page.height) - 1 - sy;
+                if lined_up { page.cell_attrs.get((sy / rule.height) * old_across + sx / rule.width).copied().flatten() } else { None }
+            })
+            .collect();
     }
     if let Some(bits) = page.ham_bits() {
         let seen = shell(page, size, layers.clone());
@@ -194,7 +206,7 @@ fn finish(page: &Page, size: (usize, usize), mut layers: Vec<Layer>, source: &dy
         ham_encode::encode_rows(&rgb, nw, &page.palette.colours, bits, &mut values, 0..nh, &|_| 0, &options);
         ham_values = Some(values);
     }
-    WholeSnap { width: nw, height: nh, layers, ham_values, flash }
+    WholeSnap { width: nw, height: nh, layers, ham_values, flash, cell_attrs }
 }
 
 /// The part of the picture to keep when the picture's edges of this colour, or of nothing, are trimmed. None when

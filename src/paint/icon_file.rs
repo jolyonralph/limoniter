@@ -44,9 +44,36 @@ pub fn load(bytes: &[u8]) -> Result<Page, String> {
         page.format.depth = 4;
     }
     page.aspect = best.aspect;
-    page.format.aspect = best.aspect;
     page.current = 0;
+    // The picture is of the icon's own kind, so New picture, the size limits and Save know what it is.
+    let make = make_of(bytes).unwrap_or(Make::Classic4);
+    if let Some(mut format) = super::format::preset(preset_id(make)) {
+        format.width = best.width;
+        format.height = best.height;
+        format.kind = page.format.kind;
+        format.palette = page.palette.colours.clone();
+        format.depth = page.format.depth;
+        format.aspect = best.aspect;
+        page.format = format;
+    }
     Ok(page)
+}
+
+/// The preset (see `format`) for each kind of icon.
+pub fn preset_id(make: Make) -> &'static str {
+    match make {
+        Make::Classic4Old => "amiga-icon-classic-wb1",
+        Make::Classic4 => "amiga-icon-classic-4",
+        Make::Classic8 => "amiga-icon-classic-8",
+        Make::NewIcons => "amiga-icon-newicons",
+        Make::GlowIcons => "amiga-icon-glow",
+        Make::Png => "amiga-icon-png",
+    }
+}
+
+/// The kind of icon a picture of this format is for, if it is one of the icon presets.
+pub fn make_for_format(format: &super::format::Format) -> Option<Make> {
+    Make::ALL.into_iter().find(|m| preset_id(*m) == format.id)
 }
 
 /// The kind of icon the bytes are, for saving over it as the same kind.
@@ -195,5 +222,46 @@ mod tests {
         let mut only = picture(4, false);
         only.layers[0].props.name = SELECTED.into();
         assert!(icon_bytes(&only, Make::Png, None).is_err());
+    }
+
+    #[test]
+    fn every_kind_of_icon_has_a_preset_of_its_own_with_its_limits() {
+        use crate::paint::format::{self, Kind};
+        for make in Make::ALL {
+            let f = format::preset(preset_id(make)).unwrap();
+            assert_eq!(f.group, "Amiga icons");
+            assert_eq!(make_for_format(&f), Some(make));
+            assert!(!f.size_fixed && f.starts_clear, "{make:?}: any size, a clear first layer");
+            let big = f.with_size(5000, 5000);
+            let limit = match make {
+                Make::NewIcons => 93,
+                Make::GlowIcons => 256,
+                _ => 1024,
+            };
+            assert_eq!((big.width, big.height), (limit, limit), "{make:?}");
+            assert_eq!(f.kind == Kind::TrueColour, make == Make::Png);
+        }
+        assert_eq!(format::preset("amiga-icon-classic-wb1").unwrap().palette, amiga_icon::classic_palette(Make::Classic4Old).to_vec());
+        assert_eq!(format::preset("amiga-icon-classic-8").unwrap().palette.len(), 8);
+        assert!(format::preset("amiga-icon-classic-4").unwrap().fixed && !format::preset("amiga-icon-glow").unwrap().fixed);
+        assert!(make_for_format(&format::preset("amiga-hires").unwrap()).is_none());
+    }
+
+    #[test]
+    fn opening_an_icon_picks_the_preset_of_its_kind_and_a_new_picture_of_it_saves_as_that_kind() {
+        for kind in Make::ALL {
+            let mut page = picture(4, false);
+            if kind != Make::Png {
+                page.palette.colours = amiga_icon::classic_palette(kind).to_vec();
+            }
+            let bytes = icon_bytes(&page, kind, None).unwrap();
+            let back = load(&bytes).unwrap();
+            assert_eq!(back.format.id, preset_id(kind), "{kind:?}");
+            assert_eq!((back.format.width, back.format.height), (12, 8));
+            assert_eq!(make_for_format(&back.format), Some(kind));
+            // Saved again from the opened picture, with no file there to say, it keeps its kind.
+            let again = icon_bytes(&back, make_for_format(&back.format).unwrap(), None).unwrap();
+            assert_eq!(make_of(&again), Some(kind));
+        }
     }
 }

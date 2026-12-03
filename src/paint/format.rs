@@ -76,10 +76,15 @@ pub struct CellRule {
     pub shared_bright: bool,
     /// Every cell may also have the picture's background colour (the C64's multicolour).
     pub background: bool,
-    /// Whether each cell's lower colour number is taken for its PAPER (the clear bits) and the higher for its INK
-    /// (the set bits), so that the same two colours are the same way round in every cell. Otherwise the colour
-    /// that fills most of the cell is the PAPER.
-    pub normal_order: bool,
+}
+
+impl CellRule {
+    /// Whether a cell's colours are kept as bits the way the 8-bit machines keep them (two colours, or three and the
+    /// background): then a cell has an INK and a PAPER, a bitmap to show, and can be inverted. A tile of up to 15
+    /// colours from a palette (the later arcade boards') is only held to its number of colours.
+    pub fn keeps_bits(&self) -> bool {
+        self.max <= 3
+    }
 }
 
 /// How many cells there are.
@@ -234,6 +239,7 @@ impl Format {
     pub fn presets() -> Vec<Format> {
         let mut all = Vec::new();
         all.extend(amiga());
+        all.extend(amiga_icons());
         all.extend(pc());
         all.extend(arcade());
         all.extend(c64());
@@ -279,6 +285,34 @@ fn modern() -> Vec<Format> {
         make("modern-apple-touch-180", "Apple touch icon 180x180", 180),
         make("modern-pwa-192", "PWA icon 192x192", 192),
     ]
+}
+
+/// The kinds of Workbench icon (`.info`) as pictures. Any size up to what the kind can hold; a classic icon is on
+/// Workbench's own colours, which can't be changed, and the others bring their own palettes (a GlowIcon's pictures
+/// share up to 256, a NewIcon's up to 255 and one see-through) or are true colour (OS 4's PNG icons).
+fn amiga_icons() -> Vec<Format> {
+    use crate::amiga_icon::{Make, classic_palette};
+    let group = "Amiga icons";
+    let mut v = Vec::new();
+    let mut add = |id: &'static str, name: &'static str, colours: usize, depth: u8, most: usize, kind: Kind, fixed: Option<Make>| {
+        let mut f = base(id, group, name, 32, 32, colours, depth);
+        f.kind = kind;
+        f.size_fixed = false;
+        f.starts_clear = true;
+        f.max_size = (most, most);
+        if let Some(make) = fixed {
+            f.palette = classic_palette(make).to_vec();
+            f.fixed = true;
+        }
+        v.push(f);
+    };
+    add("amiga-icon-classic-wb1", "Classic icon, 4 colours (Workbench 1.3)", 4, 4, 1024, Kind::Indexed, Some(Make::Classic4Old));
+    add("amiga-icon-classic-4", "Classic icon, 4 colours (Workbench 2 and later)", 4, 4, 1024, Kind::Indexed, Some(Make::Classic4));
+    add("amiga-icon-classic-8", "Classic icon, 8 colours (Workbench 2 and later)", 8, 4, 1024, Kind::Indexed, Some(Make::Classic8));
+    add("amiga-icon-newicons", "NewIcons, up to 255 colours and see-through", 255, 8, 93, Kind::Indexed, None);
+    add("amiga-icon-glow", "GlowIcons (OS 3.5), up to 256 colours", 256, 8, 256, Kind::Indexed, None);
+    add("amiga-icon-png", "PNG icon (OS 4), true colour", 32, 8, 1024, Kind::TrueColour, None);
+    v
 }
 
 /// The Amiga's two chip sets as machines of their own: what each can show, and so how deep a picture may be.
@@ -510,7 +544,44 @@ fn arcade() -> Vec<Format> {
         f.size_fixed = size_fixed;
         f
     };
+    // The boards before them. Upright screens are drawn as they're seen: a 4:3 monitor turned on its side.
+    let upright = |w: usize, h: usize| 3.0 * h as f32 / (4.0 * w as f32);
+    let mut mono = base("arcade-mono", "Arcade", "Black and white bitmap 224x256, an upright screen (late 1970s)", 224, 256, 2, 8);
+    mono.palette = vec![[0, 0, 0], [255, 255, 255]];
+    mono.fixed = true;
+    mono.aspect = upright(224, 256);
+    // A black and white screen seen through bands of coloured film: each band of 8 lines is black and one colour.
+    let mut overlay = base("arcade-mono-overlay", "Arcade", "Black and white bitmap 224x256 under coloured film, one colour to each 8 lines", 224, 256, 8, 8);
+    overlay.palette = vec![[0, 0, 0], [255, 255, 255], [255, 40, 40], [40, 255, 40], [60, 120, 255], [255, 255, 40], [40, 255, 255], [255, 60, 255]];
+    overlay.aspect = upright(224, 256);
+    overlay.cells = Some(CellRule { width: 224, height: 8, max: 1, shared_bright: false, background: true });
+    // A colour PROM: a few colours chosen from 3-3-2 RGB when the board was made, and each 8x8 tile or 16x16 sprite
+    // in 3 of them and black (which is see-through on a sprite).
+    let prom = |id, name, w: usize, h: usize, cell: usize, size_fixed| {
+        let mut f = base(id, "Arcade", name, w, h, 16, 8);
+        f.pool = rgb332();
+        f.aspect = if w < h { upright(w, h) } else { four_three(w, h) };
+        f.cells = Some(CellRule { width: cell, height: cell, max: 3, shared_bright: false, background: true });
+        f.transparent = Some(0);
+        f.size_fixed = size_fixed;
+        f
+    };
+    // Palette RAM: 16-colour palettes of 12-bit colour, each 16x16 tile or sprite in one of them (15 and see-through).
+    let sixteen = |id, name, w: usize, h: usize, size_fixed| {
+        let mut f = base(id, "Arcade", name, w, h, 256, 4);
+        f.aspect = four_three(w, h);
+        f.cells = Some(CellRule { width: 16, height: 16, max: 15, shared_bright: false, background: true });
+        f.transparent = Some(0);
+        f.size_fixed = size_fixed;
+        f
+    };
     vec![
+        mono,
+        overlay,
+        prom("arcade-prom-224x288", "Colour PROM 224x288, an upright screen: 16 of 256 colours, 3 and black per 8x8 tile (early 1980s)", 224, 288, 8, true),
+        prom("arcade-prom-sprites", "Colour PROM sprite sheet: 3 colours and see-through per 16x16 sprite", 256, 256, 16, false),
+        sixteen("arcade-16-384x224", "Palettes 384x224: 15 colours and see-through per 16x16 tile, of 4096 (late 1980s)", 384, 224, true),
+        sixteen("arcade-16-320x224", "Palettes 320x224: 15 colours and see-through per 16x16 tile, of 4096", 320, 224, true),
         make("arcade-256x224", "Screen 256x224, 8-bit colour", 256, 224, true),
         make("arcade-320x240", "Screen 320x240, 8-bit colour", 320, 240, true),
         make("arcade-sprites-16", "Sprite sheet, 16x16 frames, 8-bit colour", 256, 256, false),
@@ -530,9 +601,9 @@ fn c64() -> Vec<Format> {
         f.size_fixed = size_fixed;
         f
     };
-    let hires = CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false, normal_order: false };
-    let multi = CellRule { width: 4, height: 8, max: 3, shared_bright: false, background: true, normal_order: false };
-    let sprite = CellRule { width: 12, height: 21, max: 3, shared_bright: false, background: true, normal_order: false };
+    let hires = CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false };
+    let multi = CellRule { width: 4, height: 8, max: 3, shared_bright: false, background: true };
+    let sprite = CellRule { width: 12, height: 21, max: 3, shared_bright: false, background: true };
     vec![
         make("c64-hires", "Hires 320x200, 2 colours per 8x8", 320, 200, PIXEL_ASPECT, hires, true),
         make("c64-multicolour", "Multicolour 160x200, 3 colours and a background per 4x8", 160, 200, PIXEL_ASPECT * 2.0, multi, true),
@@ -541,7 +612,7 @@ fn c64() -> Vec<Format> {
 }
 
 fn spectrum() -> Vec<Format> {
-    let cells = |height| CellRule { width: 8, height, max: 2, shared_bright: true, background: false, normal_order: false };
+    let cells = |height| CellRule { width: 8, height, max: 2, shared_bright: true, background: false };
     let make = |id, name, rule: CellRule| {
         let mut f = base(id, "ZX Spectrum", name, 256, 192, 16, 8);
         f.palette = crate::retro_convert::SPECTRUM.to_vec();
@@ -612,7 +683,7 @@ fn msx_bbc_atari8() -> Vec<Format> {
     let mut msx = base("msx-screen2", "MSX, BBC Micro, Atari 8-bit", "MSX screen 2 256x192, 2 colours per 8x1", 256, 192, 16, 8);
     msx.palette = crate::retro_convert::TMS9918.to_vec();
     msx.fixed = true;
-    msx.cells = Some(CellRule { width: 8, height: 1, max: 2, shared_bright: false, background: false, normal_order: false });
+    msx.cells = Some(CellRule { width: 8, height: 1, max: 2, shared_bright: false, background: false });
     let bbc = |id, name, w, colours| {
         let mut f = base(id, "MSX, BBC Micro, Atari 8-bit", name, w, 256, colours, 8);
         f.pool = crate::retro_convert::BBC.to_vec();
@@ -957,7 +1028,7 @@ mod tests {
         assert!(all.len() >= 40);
         let mut ids: Vec<&str> = all.iter().map(|f| f.id).collect();
         for f in &all {
-            assert!(f.colours() >= 2 && (f.colours() >= 3 || f.group == "PC: mono" || f.id == "st-high"), "{}", f.id);
+            assert!(f.colours() >= 2 && (f.colours() >= 3 || f.group == "PC: mono" || f.id == "st-high" || f.id == "arcade-mono"), "{}", f.id);
             assert!(f.width > 0 && f.height > 0 && f.aspect > 0.0);
             assert_eq!(f.new_palette().len(), f.colours(), "{}", f.id);
             assert!(!f.group.is_empty() && !f.name.is_empty());
@@ -1125,5 +1196,58 @@ mod tests {
         assert!(!changes.is_empty());
         assert_eq!((after[16], after[17], after[18]), (1, 2, 3));
         assert!(changes.iter().all(|&(x, y, _)| x < 8 && y < 8));
+    }
+
+    /// The early boards: a black and white bitmap, the same under coloured film (one colour to each 8 lines), a colour
+    /// PROM (3 colours and black to a tile, from 3-3-2 RGB) and palettes of 16 (15 and see-through to a 16x16 tile).
+    #[test]
+    fn the_early_arcade_boards_keep_to_their_colours() {
+        let mono = preset("arcade-mono").unwrap();
+        assert_eq!((mono.width, mono.height, mono.colours(), mono.fixed), (224, 256, 2, true));
+        assert!(mono.aspect < 1.0, "an upright screen's pixels are narrower than tall");
+        // Under the film each band of 8 lines takes one colour besides black: a second is put right.
+        let film = preset("arcade-mono-overlay").unwrap();
+        let rule = film.cells.unwrap();
+        assert!((rule.width, rule.height, rule.max, rule.background) == (224, 8, 1, true) && rule.keeps_bits());
+        let palette = film.new_palette();
+        let before = vec![0u8; 224 * 256];
+        let mut after = before.clone();
+        after[10] = 2;
+        after[20] = 3;
+        enforce(&rule, Clash::Recolour, &palette, 0, (224, 256), &before, &mut after, Rect::new(0, 0, 224, 8));
+        let band: std::collections::BTreeSet<u8> = after[..224 * 8].iter().copied().filter(|&c| c != 0).collect();
+        assert_eq!(band.len(), 1, "one colour in the band");
+        // The colour PROM: its colours come from 3-3-2 RGB, and a tile keeps to 3 and black.
+        let prom = preset("arcade-prom-224x288").unwrap();
+        assert_eq!((prom.width, prom.height, prom.pool.len(), prom.new_palette().len()), (224, 288, 256, 16));
+        assert!(prom.new_palette().colours.iter().all(|c| prom.pool.contains(c)), "every colour one the PROM can hold");
+        let rule = prom.cells.unwrap();
+        let palette = prom.new_palette();
+        let before = vec![0u8; 224 * 288];
+        let mut after = before.clone();
+        for (x, c) in [(0usize, 1u8), (1, 2), (2, 3), (3, 4), (4, 5)] {
+            after[x] = c;
+        }
+        enforce(&rule, Clash::Recolour, &palette, 0, (224, 288), &before, &mut after, Rect::new(0, 0, 8, 8));
+        let tile: std::collections::BTreeSet<u8> = (0..8).flat_map(|y| after[y * 224..y * 224 + 8].to_vec()).filter(|&c| c != 0).collect();
+        assert!(tile.len() <= 3, "{tile:?}");
+        // Palettes of 16: 15 colours and see-through in a tile are allowed, a 16th isn't; no bits are kept for them.
+        let late = preset("arcade-16-384x224").unwrap();
+        let rule = late.cells.unwrap();
+        assert!(!rule.keeps_bits() && late.depth == 4 && late.new_palette().len() == 256);
+        let palette = late.new_palette();
+        let before = vec![0u8; 384 * 224];
+        let mut fifteen = before.clone();
+        for c in 1..=15u8 {
+            fifteen[usize::from(c)] = c;
+        }
+        let mut sixteen = fifteen.clone();
+        sixteen[384] = 16;
+        let kept = fifteen.clone();
+        enforce(&rule, Clash::Recolour, &palette, 0, (384, 224), &before, &mut fifteen, Rect::new(0, 0, 16, 16));
+        assert_eq!(fifteen, kept, "15 colours fit");
+        enforce(&rule, Clash::Recolour, &palette, 0, (384, 224), &before, &mut sixteen, Rect::new(0, 0, 16, 16));
+        let tile: std::collections::BTreeSet<u8> = (0..16).flat_map(|y| sixteen[y * 384..y * 384 + 16].to_vec()).filter(|&c| c != 0).collect();
+        assert!(tile.len() <= 15);
     }
 }
