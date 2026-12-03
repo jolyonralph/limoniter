@@ -450,6 +450,7 @@ impl Editor {
     }
 
     pub fn select_shape(&mut self, shape: SelectShape, a: Pt, b: Pt, join: Join) {
+        let (a, b) = self.cell_corners(a, b);
         let (w, h) = (self.page.width, self.page.height);
         let s = match shape {
             SelectShape::Ellipse => Selection::ellipse(w, h, a, b),

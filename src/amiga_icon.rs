@@ -732,10 +732,10 @@ impl PngIcon {
     }
 
     fn shown(&self) -> Vec<Shown> {
-        let Ok((width, height, normal)) = crate::screen_designer::read_png(&self.bytes[..self.first_end]) else {
+        let Ok((width, height, normal)) = crate::zx_screen::read_png(&self.bytes[..self.first_end]) else {
             return Vec::new();
         };
-        let selected = crate::screen_designer::read_png(&self.bytes[self.first_end..]).ok().filter(|(w, h, _)| *w == width && *h == height).map(|(_, _, rgba)| rgba);
+        let selected = crate::zx_screen::read_png(&self.bytes[self.first_end..]).ok().filter(|(w, h, _)| *w == width && *h == height).map(|(_, _, rgba)| rgba);
         vec![Shown { kind: ImageKind::Png, width, height, aspect: 1.0, colours: 0, normal, selected }]
     }
 }
@@ -1483,7 +1483,7 @@ pub(crate) mod tests {
         // Still a sound PNG (the chunk's CRC right), with the frameless attribute kept and the second PNG after.
         let again = Icon::read(&written).unwrap();
         assert_eq!(again.details(), changed);
-        assert!(crate::screen_designer::read_png(&written).is_ok());
+        assert!(crate::zx_screen::read_png(&written).is_ok());
         assert_eq!(again.pictures(), shown);
         let Kind::Png(p) = &again.0 else { panic!() };
         assert_eq!(p.number(0x8000_1010), Some(1));

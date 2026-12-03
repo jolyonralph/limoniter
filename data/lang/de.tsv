@@ -13397,3 +13397,255 @@ Palettes 384x224: 15 colours and see-through per 16x16 tile, of 4096 (late 1980s
 Palettes 320x224: 15 colours and see-through per 16x16 tile, of 4096	Paletten 320x224: 15 Farben und Durchsichtig je 16x16-Kachel, aus 4096
 Cell colours: colour {slot} (bits {pair}); 1, 2, 3 choose	Zellfarben: Farbe {slot} (Bits {pair}); 1, 2, 3 wählen
 Cell colours: left paints INK, right paints PAPER	Zellfarben: links malt INK, rechts malt PAPER
+{n} palettes of {size}: each cell takes its colours from one of them	{n} Paletten mit je {size} Farben: Jede Zelle nimmt ihre Farben aus einer davon
+Change shared tiles everywhere	Gemeinsame Kacheln überall ändern
+Characters, tiles and a map of them for a game's levels, painted in Limonite Paint	Zeichen, Kacheln und eine Karte daraus für die Level eines Spiels, gemalt in Limonite Paint
+Characters: {chars}	Zeichen: {chars}
+Clear block	Block leeren
+Copy block	Block kopieren
+Export the tile map	Die Kachelkarte exportieren
+Export…	Exportieren…
+Flip the tile left to right	Die Kachel von links nach rechts spiegeln
+Flip the tile top to bottom	Die Kachel von oben nach unten spiegeln
+Gives this tile copies of its characters, so painting it changes no other tile	Gibt dieser Kachel Kopien ihrer Zeichen, sodass das Malen auf ihr keine andere Kachel ändert
+In the form chosen, as a file	In der gewählten Form, als Datei
+Make	Anlegen
+New tile map	Neue Kachelkarte
+New tile map…	Neue Kachelkarte…
+On: painting a tile changes every place that uses it. Off: the places painted get their own characters and tile first	Ein: Das Malen auf einer Kachel ändert jede Stelle, die sie verwendet. Aus: Die bemalten Stellen bekommen zuerst eigene Zeichen und eine eigene Kachel
+Paint's tools paint pixels into the characters under them	Die Werkzeuge von Paint malen Pixel in die Zeichen darunter
+Save as source…	Als Quelltext speichern…
+Save the tile map's source	Den Quelltext der Kachelkarte speichern
+Saved {n} files in {}.	{n} Dateien in {} gespeichert.
+Swap the tile's set and clear pixels	Gesetzte und leere Pixel der Kachel vertauschen
+The block selected on the map becomes what's placed	Der auf der Karte ausgewählte Block wird zu dem, was gesetzt wird
+The map is {w} × {h} pixels, too big to paint on. The tile map and level editor (Tools) opens it.	Die Karte ist {w} × {h} Pixel groß, zu groß zum Malen. Der Kachelkarten- und Level-Editor (Werkzeuge) öffnet sie.
+The tile map as source or binary files, as the tile map and level editor writes them	Die Kachelkarte als Quelltext oder Binärdateien, wie der Kachelkarten- und Level-Editor sie schreibt
+Tile map source and binary files…	Quelltext und Binärdateien der Kachelkarte…
+Tile map…	Kachelkarte…
+Tile set: {count} tiles	Kachelsatz: {count} Kacheln
+Tile {tile}	Kachel {tile}
+{made} characters added for tile {tile}.	{made} Zeichen für Kachel {tile} hinzugefügt.
+The left button places the chosen tile (or the block copied); the right picks up the tile under it	Die linke Taste setzt die gewählte Kachel (oder den kopierten Block); die rechte nimmt die Kachel darunter auf
+Fills the places joined to the one clicked that hold its tile	Füllt die mit der angeklickten Stelle verbundenen Stellen, die ihre Kachel haben
+Click the map to take up the tile there	Klicken Sie auf die Karte, um die Kachel dort aufzunehmen
+Drag across the map, then copy or clear the block	Ziehen Sie über die Karte und kopieren oder leeren Sie dann den Block
+Turn the tile a quarter clockwise (a square tile without wide pixels)	Die Kachel eine Vierteldrehung im Uhrzeigersinn drehen (eine quadratische Kachel ohne breite Pixel)
+Tidy characters	Zeichen aufräumen
+Place tiles	Kacheln setzen
+Fill with a tile	Mit einer Kachel füllen
+Clear tiles	Kacheln leeren
+  bitmap ${byte:04X} attribute ${attribute:04X}	  Bitmap ${byte:04X} Attribut ${attribute:04X}
+A Next program that shows it (.nex)…	Ein Next-Programm, das es zeigt (.nex)…
+AT {},{}  INK {ink} PAPER {paper}	AT {},{}  INK {ink} PAPER {paper}
+All of them, with the sjasmplus source…	Alle, mit dem sjasmplus-Quelltext…
+Clear cells	Zellen leeren
+Clear cells to PAPER	Zellen mit PAPER leeren
+Copy cells	Zellen kopieren
+Cut cells	Zellen ausschneiden
+Down a cell	Eine Zelle nach unten
+Down a pixel	Ein Pixel nach unten
+Each letter in INK on its square of PAPER (the other button's colour), and on a Spectrum its cells take those colours; off, only its INK, what is under the rest left as it is	Jeder Buchstabe in INK auf seinem Quadrat aus PAPER (der Farbe der anderen Taste), und auf einem Spectrum nehmen seine Zellen diese Farben an; aus, nur sein INK, und was unter dem Rest liegt, bleibt, wie es ist
+FLASH for the cells painted	FLASH für die gemalten Zellen
+Flip cells	Zellen spiegeln
+Flip cells ↔	Zellen spiegeln ↔
+Flip cells ↕	Zellen spiegeln ↕
+Layer 2, 256×192 in 256 colours	Layer 2, 256×192 in 256 Farben
+Layer 2, 320×256 in 256 colours	Layer 2, 320×256 in 256 Farben
+Layer 2, 640×256 in 16 colours	Layer 2, 640×256 in 16 Farben
+Left a cell	Eine Zelle nach links
+Left a pixel	Ein Pixel nach links
+LoRes, 128×96 in 256 colours	LoRes, 128×96 in 256 Farben
+Next palette	Next-Palette
+Next picture (.nxi)…	Next-Bild (.nxi)…
+Next screen mode	Next-Bildschirmmodus
+Open a Next palette (.nxp)…	Eine Next-Palette öffnen (.nxp)…
+Open a Next screen…	Einen Next-Bildschirm öffnen…
+Open in Limonite Paint	In Limonite Paint öffnen
+Paste cells	Zellen einfügen
+Paste cells (then click where the top left cell goes)	Zellen einfügen (dann dorthin klicken, wo die linke obere Zelle hinkommt)
+Recolour	Umfärben
+Recolour: the left colour made the right one	Umfärben: die linke Farbe wird zur rechten
+Right a cell	Eine Zelle nach rechts
+Right a pixel	Ein Pixel nach rechts
+Save the Next palette (.nxp)…	Die Next-Palette speichern (.nxp)…
+Scroll the screen round	Bildschirm rundum verschieben
+Select cells	Zellen auswählen
+The Next's palette at reset	Die Palette des Next nach dem Reset
+The cells selected, or the whole screen	Die ausgewählten Zellen oder der ganze Bildschirm
+The pixels and the palette apart (.sl2 or .slr, and .nxp)…	Pixel und Palette getrennt (.sl2 oder .slr und .nxp)…
+The text snaps to the 8×8 character cells; off, it goes at any pixel	Der Text rastet an den 8×8-Zeichenzellen ein; aus, kommt er an jedes beliebige Pixel
+To draw on it as a Next picture, and change its palette	Um darauf als Next-Bild zu zeichnen und seine Palette zu ändern
+To draw on it as a Spectrum picture, cell by cell	Um darauf als Spectrum-Bild zu zeichnen, Zelle für Zelle
+Up a cell	Eine Zelle nach oben
+Up a pixel	Ein Pixel nach oben
+Written as PRINT does	Geschrieben wie mit PRINT
+colour {index} (${value:03X})	Farbe {index} (${value:03X})
+{colour}  byte {byte} in bank {bank} at ${address:04X}	{colour}  Byte {byte} in Bank {bank} bei ${address:04X}
+Every tile is used on the map, so there's none free for a new one.	Jede Kachel wird auf der Karte verwendet, daher ist keine für eine neue frei.
+A new tile needs {n} characters no other tile uses, and there aren't enough. Tidy may free some.	Eine neue Kachel braucht {n} Zeichen, die keine andere Kachel verwendet, und es gibt nicht genug. Aufräumen kann einige freigeben.
+Under the mouse: tile {t}, character {c} (at {mx}, {my})	Unter der Maus: Kachel {t}, Zeichen {c} (bei {mx}, {my})
+Point at the map to see its tile here.	Zeigen Sie auf die Karte, um ihre Kachel hier zu sehen.
+Chosen: tile {tile}	Gewählt: Kachel {tile}
+New tile	Neue Kachel
+A copy of the chosen tile with characters of its own, in the first tile the map doesn't use, chosen to place	Eine Kopie der gewählten Kachel mit eigenen Zeichen, in der ersten Kachel, die die Karte nicht verwendet, zum Setzen gewählt
+Tile {t} made from tile {tile}.	Kachel {t} aus Kachel {tile} gemacht.
+A tile set is saved as a tile set (.lts), a PNG sheet or raw characters (.bin, .64c).	Ein Kachelsatz wird als Kachelsatz (.lts), als PNG-Bogen oder als rohe Zeichen (.bin, .64c) gespeichert.
+Add after the last tile used	Nach der letzten verwendeten Kachel hinzufügen
+Back to the map, as it was (Esc)	Zurück zur Karte, wie sie war (Esc)
+C64 character set with its load address (.64c)	C64-Zeichensatz mit Ladeadresse (.64c)
+Characters and tiles from a tile set, another tile map, a PNG sheet or raw characters, in place of these or after them	Zeichen und Kacheln aus einem Kachelsatz, einer anderen Kachelkarte, einem PNG-Bogen oder rohen Zeichen, anstelle dieser oder danach
+Every other tile shown 30% darker, as a chequerboard (only shown, never painted)	Jede zweite Kachel 30 % dunkler gezeigt, wie ein Schachbrett (nur angezeigt, nie gemalt)
+Faint lines on the tiles' edges, over the map	Feine Linien an den Kachelrändern, über der Karte
+It doesn't fit: {why}	Es passt nicht: {why}
+It isn't a Limoniter tile set: those start "limoniter-tileset".	Es ist kein Limoniter-Kachelsatz: Diese beginnen mit "limoniter-tileset".
+It matches the map.	Er passt zur Karte.
+It would take {} characters, more than a tile map can have.	Es würde {} Zeichen brauchen, mehr als eine Kachelkarte haben kann.
+Its tiles are	Seine Kacheln sind
+Load a tile set	Einen Kachelsatz laden
+Load anyway	Trotzdem laden
+Load tile set…	Kachelsatz laden…
+PNG sheet of the tiles	PNG-Bogen der Kacheln
+Painting tile {t} on its own	Kachel {t} wird einzeln bemalt
+Raw characters	Rohe Zeichen
+Replace the map's tile set	Den Kachelsatz der Karte ersetzen
+Save the tile set	Den Kachelsatz speichern
+Save tile set…	Kachelsatz speichern…
+Shade alternate tiles	Jede zweite Kachel abdunkeln
+Some of the picture's colours aren't the map's: they're matched to the nearest, by the map's colour rules.	Einige Farben des Bildes sind nicht die der Karte: Sie werden nach den Farbregeln der Karte der nächsten angeglichen.
+The characters and tiles without the map: as a tile set (.lts), a PNG sheet, or raw characters (.bin, .64c)	Die Zeichen und Kacheln ohne die Karte: als Kachelsatz (.lts), PNG-Bogen oder rohe Zeichen (.bin, .64c)
+The file's {} bytes aren't a whole number of characters of {size} bytes: the last is filled out with 0.	Die {} Bytes der Datei sind keine ganze Zahl von Zeichen zu {size} Bytes: Das letzte wird mit 0 aufgefüllt.
+The picture is {width}×{height} pixels, not a whole number of tiles: the part tiles at its edges are filled out with the background.	Das Bild ist {width}×{height} Pixel groß, keine ganze Zahl von Kacheln: Die angeschnittenen Kacheln an den Rändern werden mit dem Hintergrund aufgefüllt.
+The tile set has a palette of its own, not this map's: its colours are matched to the map's palette.	Der Kachelsatz hat eine eigene Palette, nicht die dieser Karte: Seine Farben werden der Palette der Karte angeglichen.
+The tile set has {} characters; this map's mode holds {limit}.	Der Kachelsatz hat {} Zeichen; der Modus dieser Karte fasst {limit}.
+The tile set has {} tiles, more than a tile map can have.	Der Kachelsatz hat {} Kacheln, mehr als eine Kachelkarte haben kann.
+The tile set has {} tiles, more than there's room for after the map's.	Der Kachelsatz hat {} Kacheln, mehr als nach denen der Karte Platz ist.
+The tile set is drawn in {}; this map in {}. Its tiles are drawn again in the map's colours.	Der Kachelsatz ist in {} gezeichnet, diese Karte in {}. Seine Kacheln werden in den Farben der Karte neu gezeichnet.
+The tile set's colours are “{}”; this map's are “{}”. Its tiles are drawn again in the map's colours.	Die Farben des Kachelsatzes sind „{}“, die dieser Karte „{}“. Seine Kacheln werden in den Farben der Karte neu gezeichnet.
+The tile set's tiles are {a}×{b} characters; this map's are {c}×{d}. They're cut or put together to fit.	Die Kacheln des Kachelsatzes sind {a}×{b} Zeichen groß, die dieser Karte {c}×{d}. Sie werden passend geteilt oder zusammengesetzt.
+There are no tiles in it.	Es enthält keine Kacheln.
+There's room for {} more characters after those the map's tiles use, and the tile set has {}.	Nach den Zeichen, die die Kacheln der Karte verwenden, ist Platz für {} weitere, und der Kachelsatz hat {}.
+Tile grid	Kachelraster
+Tile set	Kachelsatz
+Tile set loaded: {count} tiles.	Kachelsatz geladen: {count} Kacheln.
+Tile set loaded: {count} tiles. {cleared} places of the map had tiles past those, and now have tile 0.	Kachelsatz geladen: {count} Kacheln. {cleared} Stellen der Karte hatten Kacheln darüber hinaus und haben jetzt Kachel 0.
+Tile sets are loaded from .lts, .ltm, .ctm, .png, .bin, .chr and .64c files.	Kachelsätze werden aus .lts-, .ltm-, .ctm-, .png-, .bin-, .chr- und .64c-Dateien geladen.
+Tile sets, tile maps, PNG sheets and raw characters	Kachelsätze, Kachelkarten, PNG-Bögen und rohe Zeichen
+Tile {t} (double-click to paint it on its own)	Kachel {t} (Doppelklick, um sie einzeln zu bemalen)
+{added} tiles added, from tile {first_tile}, and their characters from character {first_char}.	{added} Kacheln hinzugefügt, ab Kachel {first_tile}, und ihre Zeichen ab Zeichen {first_char}.
+← Close tile, return to map	← Kachel schließen, zurück zur Karte
+⚠ This tile set doesn't match the map:	⚠ Dieser Kachelsatz passt nicht zur Karte:
+Paint the tile	Die Kachel bemalen
+Load tile set	Kachelsatz laden
+Character {c} (click to choose it, for its colours)	Zeichen {c} (klicken, um es zu wählen, für seine Farben)
+Shared colours	Gemeinsame Farben
+{}, {whose}	{}, {whose}
+Background $D021	Hintergrund $D021
+Background $D022	Hintergrund $D022
+Background $D023	Hintergrund $D023
+Background $D024	Hintergrund $D024
+Multicolour 1 $D022	Mehrfarbe 1 $D022
+Multicolour 2 $D023	Mehrfarbe 2 $D023
+Set pixels (screen high nibble)	Gesetzte Pixel (oberes Nibble des Bildschirms)
+Clear pixels (screen low nibble)	Leere Pixel (unteres Nibble des Bildschirms)
+01 (screen high nibble)	01 (oberes Nibble des Bildschirms)
+10 (screen low nibble)	10 (unteres Nibble des Bildschirms)
+11 (colour RAM)	11 (Farb-RAM)
+Colour (8 and up: multicolour)	Farbe (ab 8: Mehrfarbe)
+Colours are the same everywhere on this map: change them under Colours, or set Colouring to per tile or per character	Die Farben sind auf dieser Karte überall gleich: Ändern Sie sie unter Farben, oder stellen Sie die Farbgebung auf je Kachel oder je Zeichen
+In multicolour a character's own colour is one of 0–7	Im Mehrfarbmodus ist die eigene Farbe eines Zeichens eine von 0–7
+You can paint with any of the machine's colours.	Sie können mit allen Farben der Maschine malen.
+You can paint with: {}.	Sie können malen mit: {}.
+bright {name}	hell {name}
+{i} {}	{i} {}
+.ase	.ase
+.hex	.hex
+Adobe swatches	Adobe-Farbfelder
+Bank {}	Bank {}
+Groups: {}	Gruppen: {}
+In order	Der Reihe nach
+Leave the HAM values view first: the base colours can't be changed there.	Verlassen Sie zuerst die HAM-Werteansicht: Die Basisfarben lassen sich dort nicht ändern.
+Load palette file	Palettendatei laden
+Load palette file…	Palettendatei laden…
+Lospec palette	Lospec-Palette
+Save palette	Palette speichern
+Save palette…	Palette speichern…
+Save the palette as Adobe swatches	Palette als Adobe-Farbfelder speichern
+Save the palette as a Lospec palette	Palette als Lospec-Palette speichern
+Some of these colours are CMYK or Lab, which red, green and blue can only approximate.	Einige dieser Farben sind CMYK oder Lab, die sich in Rot, Grün und Blau nur annähern lassen.
+The file has more colours than the machine has places, so the colours that best cover the file were chosen.	Die Datei enthält mehr Farben, als die Maschine Plätze hat; deshalb wurden die Farben gewählt, die die Datei am besten abdecken.
+The file's colours above, what they become below:	Oben die Farben der Datei, unten, was daraus wird:
+The palette has no free places for colours.	In der Palette sind keine freien Plätze für Farben.
+There are no colours in the file.	Die Datei enthält keine Farben.
+This machine fixes its colours, so they can't be changed. Here is the machine colour each of the file's comes nearest to.	Diese Maschine legt ihre Farben fest, sie lassen sich nicht ändern. Hier steht, welcher Farbe der Maschine jede Farbe der Datei am nächsten kommt.
+place	Platz
+{name}: {t}, {n} colours	{name}: {t}, {n} Farben
+{} colours become the HAM base colours, and the picture is encoded again.	{} Farben werden zu den HAM-Basisfarben, und das Bild wird neu kodiert.
+{} colours become the swatches to pick from.	{} Farben werden zu den Farbfeldern zur Auswahl.
+{} colours go into the palette banks in order, leaving each bank's see-through colour as it is.	{} Farben kommen der Reihe nach in die Palettenbänke; die durchsichtige Farbe jeder Bank bleibt, wie sie ist.
+{} colours go into the palette from the first place, as the machine keeps them.	{} Farben kommen ab dem ersten Platz in die Palette, so wie die Maschine sie speichert.
+{} colours go into the palette, each the nearest different colour the machine has.	{} Farben kommen in die Palette, jeweils als nächstliegende verschiedene Farbe der Maschine.
+Shared by every character	Von allen Zeichen geteilt
+Colours used everywhere	Überall verwendete Farben
+Tile {tile}'s colours	Farben von Kachel {tile}
+Character {char}'s colours	Farben von Zeichen {char}
+Choose a tile in the tile set, or paint on one, to set its colours.	Wählen Sie eine Kachel im Kachelsatz oder malen Sie auf eine, um ihre Farben festzulegen.
+Choose a character under Characters, or paint on one, to set its colours.	Wählen Sie ein Zeichen unter Zeichen oder malen Sie auf eines, um seine Farben festzulegen.
+Its background is ${:04X}, from its number (characters {} to {})	Sein Hintergrund ist ${:04X}, nach seiner Nummer (Zeichen {} bis {})
+Attribute	Attribut
+Tile {tile}'s characters, each with its own colours	Die Zeichen von Kachel {tile}, jedes mit eigenen Farben
+Click a number to choose that character. A character's colours are the same in every tile that uses it.	Klicken Sie auf eine Nummer, um dieses Zeichen zu wählen. Die Farben eines Zeichens sind in jeder Kachel gleich, die es verwendet.
+Character {c}: click to choose it	Zeichen {c}: klicken, um es zu wählen
+Character {c}'s {what}. Changing it changes every tile that uses character {c}.	{what} von Zeichen {c}. Eine Änderung ändert jede Kachel, die Zeichen {c} verwendet.
+ink	Tinte
+paper	Papier
+brightness	Helligkeit
+{i}: {}, multicolour	{i}: {}, mehrfarbig
+{i}: {}, hires	{i}: {}, hochauflösend
+{i}: {}	{i}: {}
+Click a character of the tile to choose it, for its colours (Alt and a click does too)	Klicken Sie auf ein Zeichen der Kachel, um es für seine Farben zu wählen (Alt und ein Klick gehen auch)
+Character colours	Zeichenfarben
+Opening the file…	Die Datei wird geöffnet…
+Opening the picture…	Das Bild wird geöffnet…
+Opening the tile map…	Die Kachelkarte wird geöffnet…
+Opening the project…	Das Projekt wird geöffnet…
+Opening the project's files…	Die Dateien des Projekts werden geöffnet…
+Reading the file list…	Die Dateiliste wird gelesen…
+{done} of {total}	{done} von {total}
+Char	Zeichen
+MC 1	MF 1
+MC 2	MF 2
+Fore	Vorder.
+Scr hi	Bild. o.
+Scr lo	Bild. u.
+Col RAM	Farb-RAM
+0 Background ($D021)	0 Hintergrund ($D021)
+1 Character colour (colour RAM)	1 Zeichenfarbe (Farb-RAM)
+00 Background ($D021)	00 Hintergrund ($D021)
+01 Multicolour 1 ($D022)	01 Mehrfarbe 1 ($D022)
+10 Multicolour 2 ($D023)	10 Mehrfarbe 2 ($D023)
+11 Character colour (colour RAM)	11 Zeichenfarbe (Farb-RAM)
+0 Background (one of four, by the character's number)	0 Hintergrund (einer von vier, nach der Nummer des Zeichens)
+1 Foreground (colour RAM)	1 Vordergrund (Farb-RAM)
+0 Paper (screen RAM low nibble)	0 Papier (unteres Nibble des Bildschirm-RAMs)
+1 Ink (screen RAM high nibble)	1 Tinte (oberes Nibble des Bildschirm-RAMs)
+01 Screen RAM high nibble	01 Oberes Nibble des Bildschirm-RAMs
+10 Screen RAM low nibble	10 Unteres Nibble des Bildschirm-RAMs
+11 Colour RAM	11 Farb-RAM
+0 PAPER (clear bits)	0 PAPER (leere Bits)
+1 INK (set bits)	1 INK (gesetzte Bits)
+Background 0 ($D021)	Hintergrund 0 ($D021)
+Background 1 ($D022)	Hintergrund 1 ($D022)
+Background 2 ($D023)	Hintergrund 2 ($D023)
+Background 3 ($D024)	Hintergrund 3 ($D024)
+In multicolour text, Background and Multicolour 1 and 2 are shared by the whole screen; each character has one colour of its own, 0–7 (Character colour, in colour RAM), and its Multicolour switch says whether it shows all four pens or is hires	Im Mehrfarb-Textmodus teilen sich der ganze Bildschirm Hintergrund und Mehrfarbe 1 und 2; jedes Zeichen hat eine eigene Farbe, 0–7 (Zeichenfarbe, im Farb-RAM), und sein Mehrfarb-Schalter sagt, ob es alle vier Stifte zeigt oder hochauflösend ist
+In hires text, the background is shared by the whole screen; each character has one colour of its own (Character colour, in colour RAM)	Im hochauflösenden Textmodus teilt sich der ganze Bildschirm den Hintergrund; jedes Zeichen hat eine eigene Farbe (Zeichenfarbe, im Farb-RAM)
+In extended background colour text, the four backgrounds are shared; the top two bits of a character's number choose its background, and each character has one colour of its own (in colour RAM)	Im Textmodus mit erweiterter Hintergrundfarbe werden die vier Hintergründe geteilt; die oberen zwei Bits der Nummer eines Zeichens wählen seinen Hintergrund, und jedes Zeichen hat eine eigene Farbe (im Farb-RAM)
+In hires bitmap, each 8×8 cell has its own Ink and Paper (the screen RAM's two nibbles)	Im hochauflösenden Bitmap-Modus hat jede 8×8-Zelle ihre eigene Tinte und ihr eigenes Papier (die zwei Nibbles des Bildschirm-RAMs)
+In multicolour bitmap, the background is shared; each cell has three colours of its own (the screen RAM's two nibbles and colour RAM)	Im Mehrfarb-Bitmap-Modus wird der Hintergrund geteilt; jede Zelle hat drei eigene Farben (die zwei Nibbles des Bildschirm-RAMs und das Farb-RAM)
+On the Spectrum, each 8×8 cell has its own INK (set bits) and PAPER (clear bits), BRIGHT for both, and FLASH; nothing is shared	Auf dem Spectrum hat jede 8×8-Zelle ihr eigenes INK (gesetzte Bits) und PAPER (leere Bits), BRIGHT für beide und FLASH; nichts wird geteilt
+Character {char} is hires (Multicolour off): it shows only Background and Character colour	Zeichen {char} ist hochauflösend (Mehrfarbe aus): Es zeigt nur Hintergrund und Zeichenfarbe
+{}: left-click to paint with it, right-click for the background pen. Its colour is set under Colours in the Tiles panel (double-click to go there).	{}: Linksklick, um damit zu malen, Rechtsklick für den Hintergrundstift. Seine Farbe wird unter Farben im Kacheln-Feld festgelegt (Doppelklick führt dorthin).
+Multicolour	Mehrfarbe
+Character {c}: on, it shows all four pens, its pixels twice as wide; off, it's hires, showing only Background and Character colour (colour RAM's bit 3). Every tile using character {c} changes with it.	Zeichen {c}: an, zeigt es alle vier Stifte mit doppelt breiten Pixeln; aus, ist es hochauflösend und zeigt nur Hintergrund und Zeichenfarbe (Bit 3 des Farb-RAMs). Jede Kachel mit Zeichen {c} ändert sich mit.
+On, the characters show all four pens, their pixels twice as wide; off, they're hires, showing only Background and Character colour (colour RAM's bit 3)	An, zeigen die Zeichen alle vier Stifte mit doppelt breiten Pixeln; aus, sind sie hochauflösend und zeigen nur Hintergrund und Zeichenfarbe (Bit 3 des Farb-RAMs)

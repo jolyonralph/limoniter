@@ -176,11 +176,7 @@ pub(super) fn applied(page: &Page, shared: &Palette, dither: Dither, strength: f
 
 /// A GIMP palette (`.gpl`).
 pub(super) fn gpl(name: &str, colours: &[Rgb]) -> String {
-    let mut out = format!("GIMP Palette\nName: {name}\nColumns: 16\n#\n");
-    for (i, c) in colours.iter().enumerate() {
-        out.push_str(&format!("{:3} {:3} {:3}\tIndex {i}\n", c[0], c[1], c[2]));
-    }
-    out
+    crate::paint::palette_formats::gpl(name, colours, None, None)
 }
 
 /// A Paint Shop Pro palette (`.pal`, JASC).

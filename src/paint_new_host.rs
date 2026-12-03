@@ -286,6 +286,9 @@ impl NewBox {
         if let Some(rule) = f.cells {
             let (m, cw, ch) = (rule.max, rule.width, rule.height);
             ui.label(crate::i18n::tf!("Limit: {m} colours in each {cw} \u{D7} {ch} cell"));
+            if let Some((n, size)) = rule.banks {
+                ui.label(crate::i18n::tf!("{n} palettes of {size}: each cell takes its colours from one of them"));
+            }
         }
         if f.fixed {
             ui.label(crate::i18n::tr("The machine fixes its colours."));

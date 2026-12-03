@@ -323,7 +323,7 @@ impl Limoniter {
         match asked {
             Some(Asked::Command(command)) => self.pending_command = Some(command),
             Some(Asked::File(path, project)) => self.open_recent_file(path, project),
-            Some(Asked::Project(path)) => self.open_project(&path),
+            Some(Asked::Project(path)) => self.open_project_busy(&path),
             Some(Asked::Remote(address)) => {
                 self.open_sftp_address(&address);
             }

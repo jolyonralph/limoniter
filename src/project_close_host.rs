@@ -134,9 +134,9 @@ impl Limoniter {
     fn after_closing(&mut self, then: After) {
         match then {
             After::Nothing => {}
-            After::Open(path) => self.open_project(&path),
+            After::Open(path) => self.open_project_busy(&path),
             After::New(path) => self.new_project(path),
-            After::Folder(root) => self.open_folder(&root),
+            After::Folder(root) => self.open_folder_busy(&root),
         }
     }
 
@@ -195,15 +195,18 @@ impl Limoniter {
         self.remote_project = None;
     }
 
-    /// Opens the files a project had open when it was closed, as they were left.
+    /// Opens the files a project had open when it was closed, as they were left: one at a time behind the "Please
+    /// wait…" box, with a bar, when they'd take a while.
     pub(super) fn reopen_project_tabs(&mut self) {
         let Some(project) = &self.project else { return };
         let (state, front) = (project.tab_state.clone(), project.front_file.clone());
         let files: Vec<PathBuf> = project.open_files.iter().filter(|file| file.exists()).cloned().collect();
-        for file in &files {
-            self.open_path(file);
-        }
-        for tab in &state {
+        self.reopen_files_busy(files, move |app| app.place_project_tabs(&state, front));
+    }
+
+    /// Puts the project's files back where they were left, and the one that was in front in front again.
+    fn place_project_tabs(&mut self, state: &[crate::project_tabs::TabKept], front: Option<PathBuf>) {
+        for tab in state {
             if let Some(doc) = self.docs.iter_mut().find(|doc| doc.path.as_deref() == Some(tab.path.as_path())) && !doc.hex_mode {
                 doc.text.move_caret_to_char(tab.line, tab.column);
                 doc.text_state.top = tab.top;

@@ -20,7 +20,7 @@ impl WholeSnap {
 }
 
 impl Page {
-    fn whole_snap(&self) -> WholeSnap {
+    pub(super) fn whole_snap(&self) -> WholeSnap {
         WholeSnap { width: self.width, height: self.height, layers: self.layers.clone(), ham_values: self.ham.as_ref().map(|h| h.values.clone()), flash: self.flash.clone(), cell_attrs: self.cell_attrs.clone() }
     }
 
@@ -41,6 +41,10 @@ impl Page {
 
     /// Puts a new size and layers in place of the old, as one undo step.
     pub fn replace_whole(&mut self, name: &str, after: WholeSnap) {
+        // A tile map's size is its map's and its tiles'.
+        if self.tiles.is_some() {
+            return;
+        }
         self.cancel_stroke();
         let before = self.whole_snap();
         let edit = Edit::Whole { before: Box::new(before), after: Box::new(after) };

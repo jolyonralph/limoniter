@@ -118,70 +118,6 @@ impl Limoniter {
 }
 
 impl Limoniter {
-    pub(super) fn screen_designer_window(&mut self, ctx: &Context) {
-        use crate::screen_designer::{Asked, Screen};
-        let Some(mut designer) = self.screen_designer.take() else {
-            return;
-        };
-        let mut open = true;
-        let mut asked = None;
-        crate::fit::Dialog::new(crate::i18n::tr("Spectrum screen")).open(&mut open).resizable(false).default_pos([160.0, 80.0]).show(ctx, |ui| {
-            asked = designer.draw(ui);
-        });
-        if !open {
-            return;
-        }
-        match asked {
-            Some(Asked::Close) => return,
-            Some(Asked::Open) => {
-                if let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Open a Spectrum screen")).add_filter(crate::i18n::tr("Spectrum screens"), &["scr"]).add_filter(crate::i18n::tr("Any file"), &["*"]).pick_file() {
-                    let read = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|bytes| Screen::from_scr(&bytes).ok_or_else(|| crate::i18n::tr("It isn't a Spectrum screen: those are 6912 bytes (or 6144 without colours).").to_string()));
-                    match read {
-                        Ok(screen) => {
-                            designer.remember();
-                            designer.screen = screen;
-                        }
-                        Err(problem) => self.message("Spectrum screen", crate::i18n::tf!("Couldn't open {}.\n\n{problem}", path.display())),
-                    }
-                }
-            }
-            Some(Asked::BringIn) => {
-                self.screen_designer = Some(designer);
-                self.bring_picture_to_designer();
-                return;
-            }
-            Some(Asked::SaveTap) => {
-                let scr = designer.screen.to_scr();
-                if let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save the screen as a tape")).set_file_name("screen.tap").add_filter(crate::i18n::tr("Spectrum tape"), &["tap"]).save_file() {
-                    let name = path.file_stem().map_or_else(|| "screen".to_string(), |s| s.to_string_lossy().into_owned());
-                    if let Err(e) = codec::write_file(&path, &crate::retro_convert::spectrum_tape(&name, &scr)) {
-                        self.message("Spectrum screen", crate::i18n::tf!("Couldn't save {}.\n\n{e}", path.display()));
-                    }
-                }
-            }
-            Some(Asked::Save) => {
-                if let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save the screen")).set_file_name("screen.scr").add_filter(crate::i18n::tr("Spectrum screen"), &["scr"]).save_file()
-                    && let Err(e) = codec::write_file(&path, &designer.screen.to_scr())
-                {
-                    self.message("Spectrum screen", crate::i18n::tf!("Couldn't save {}.\n\n{e}", path.display()));
-                }
-            }
-            Some(Asked::SavePng) => {
-                let picture = crate::pictures::decode(crate::pictures::Format::SpectrumScreen, &designer.screen.to_scr());
-                if let Ok(png) = picture.and_then(|p| crate::pictures::to_png(&p))
-                    && let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save the screen as PNG")).set_file_name("screen.png").add_filter(crate::i18n::tr("PNG picture"), &["png"]).save_file()
-                    && let Err(e) = codec::write_file(&path, &png)
-                {
-                    self.message("Spectrum screen", crate::i18n::tf!("Couldn't save {}.\n\n{e}", path.display()));
-                }
-            }
-            None => {}
-        }
-        self.screen_designer = Some(designer);
-    }
-}
-
-impl Limoniter {
     /// Shows or puts away the Terminal panel, its shells running on; with none yet, starts one.
     pub(super) fn toggle_terminal(&mut self) {
         if self.terminal.is_some() {
@@ -442,16 +378,6 @@ mod tests {
         app.close_terminal();
         app.close_terminal();
         assert!(app.terminal.is_none());
-    }
-
-    #[test]
-    fn the_screen_designer_draws() {
-        let (mut app, ctx) = app_with("");
-        app.screen_designer = Some(Box::default());
-        for _ in 0..3 {
-            ctx.run_ui(Default::default(), |ui| app.screen_designer_window(ui.ctx())).textures_delta.clear();
-        }
-        assert!(app.screen_designer.is_some());
     }
 
     #[test]

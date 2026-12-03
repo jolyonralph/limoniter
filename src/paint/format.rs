@@ -74,8 +74,12 @@ pub struct CellRule {
     /// The colours of the Spectrum's kind: the palette's first eight and then the same eight bright, a cell's
     /// colours must all be bright or all not (black is both).
     pub shared_bright: bool,
-    /// Every cell may also have the picture's background colour (the C64's multicolour).
+    /// Every cell may also have the picture's background colour (the C64's multicolour). With banks, the first entry
+    /// of every bank is its see-through place, which shows this background (the backdrop).
     pub background: bool,
+    /// Palette banks, as (how many palettes, colours in each): a cell takes all its colours from one of them (the
+    /// Mega Drive's 4 palettes of 16, the NES's 4 of 4). See `banks`.
+    pub banks: Option<(usize, usize)>,
 }
 
 impl CellRule {
@@ -83,7 +87,7 @@ impl CellRule {
     /// background): then a cell has an INK and a PAPER, a bitmap to show, and can be inverted. A tile of up to 15
     /// colours from a palette (the later arcade boards') is only held to its number of colours.
     pub fn keeps_bits(&self) -> bool {
-        self.max <= 3
+        self.max <= 3 && self.banks.is_none()
     }
 }
 
@@ -136,11 +140,11 @@ pub struct Format {
 }
 
 /// How wide a pixel is for its height when a picture of this size fills a 4:3 screen.
-fn four_three(w: usize, h: usize) -> f32 {
+pub(super) fn four_three(w: usize, h: usize) -> f32 {
     4.0 * h as f32 / (3.0 * w as f32)
 }
 
-fn base(id: &'static str, group: &'static str, name: &'static str, width: usize, height: usize, colours: usize, depth: u8) -> Format {
+pub(super) fn base(id: &'static str, group: &'static str, name: &'static str, width: usize, height: usize, colours: usize, depth: u8) -> Format {
     Format {
         id,
         group,
@@ -242,6 +246,8 @@ impl Format {
         all.extend(amiga_icons());
         all.extend(pc());
         all.extend(arcade());
+        all.extend(super::consoles::nintendo());
+        all.extend(super::consoles::sega());
         all.extend(c64());
         all.extend(spectrum());
         all.extend(next());
@@ -554,23 +560,23 @@ fn arcade() -> Vec<Format> {
     let mut overlay = base("arcade-mono-overlay", "Arcade", "Black and white bitmap 224x256 under coloured film, one colour to each 8 lines", 224, 256, 8, 8);
     overlay.palette = vec![[0, 0, 0], [255, 255, 255], [255, 40, 40], [40, 255, 40], [60, 120, 255], [255, 255, 40], [40, 255, 255], [255, 60, 255]];
     overlay.aspect = upright(224, 256);
-    overlay.cells = Some(CellRule { width: 224, height: 8, max: 1, shared_bright: false, background: true });
+    overlay.cells = Some(CellRule { width: 224, height: 8, max: 1, shared_bright: false, background: true, banks: None });
     // A colour PROM: a few colours chosen from 3-3-2 RGB when the board was made, and each 8x8 tile or 16x16 sprite
     // in 3 of them and black (which is see-through on a sprite).
     let prom = |id, name, w: usize, h: usize, cell: usize, size_fixed| {
         let mut f = base(id, "Arcade", name, w, h, 16, 8);
         f.pool = rgb332();
         f.aspect = if w < h { upright(w, h) } else { four_three(w, h) };
-        f.cells = Some(CellRule { width: cell, height: cell, max: 3, shared_bright: false, background: true });
+        f.cells = Some(CellRule { width: cell, height: cell, max: 3, shared_bright: false, background: true, banks: None });
         f.transparent = Some(0);
         f.size_fixed = size_fixed;
         f
     };
-    // Palette RAM: 16-colour palettes of 12-bit colour, each 16x16 tile or sprite in one of them (15 and see-through).
+    // Palette RAM: 16 palettes of 16 in 12-bit colour, each 16x16 tile or sprite in one of them (15 and see-through).
     let sixteen = |id, name, w: usize, h: usize, size_fixed| {
         let mut f = base(id, "Arcade", name, w, h, 256, 4);
         f.aspect = four_three(w, h);
-        f.cells = Some(CellRule { width: 16, height: 16, max: 15, shared_bright: false, background: true });
+        f.cells = Some(CellRule { width: 16, height: 16, max: 15, shared_bright: false, background: true, banks: Some((16, 16)) });
         f.transparent = Some(0);
         f.size_fixed = size_fixed;
         f
@@ -580,8 +586,8 @@ fn arcade() -> Vec<Format> {
         overlay,
         prom("arcade-prom-224x288", "Colour PROM 224x288, an upright screen: 16 of 256 colours, 3 and black per 8x8 tile (early 1980s)", 224, 288, 8, true),
         prom("arcade-prom-sprites", "Colour PROM sprite sheet: 3 colours and see-through per 16x16 sprite", 256, 256, 16, false),
-        sixteen("arcade-16-384x224", "Palettes 384x224: 15 colours and see-through per 16x16 tile, of 4096 (late 1980s)", 384, 224, true),
-        sixteen("arcade-16-320x224", "Palettes 320x224: 15 colours and see-through per 16x16 tile, of 4096", 320, 224, true),
+        sixteen("arcade-16-384x224", "Palettes 384x224: 16 palettes of 15 and see-through from 4096 colours, one per 16x16 tile (late 1980s)", 384, 224, true),
+        sixteen("arcade-16-320x224", "Palettes 320x224: 16 palettes of 15 and see-through from 4096 colours, one per 16x16 tile", 320, 224, true),
         make("arcade-256x224", "Screen 256x224, 8-bit colour", 256, 224, true),
         make("arcade-320x240", "Screen 320x240, 8-bit colour", 320, 240, true),
         make("arcade-sprites-16", "Sprite sheet, 16x16 frames, 8-bit colour", 256, 256, false),
@@ -601,9 +607,9 @@ fn c64() -> Vec<Format> {
         f.size_fixed = size_fixed;
         f
     };
-    let hires = CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false };
-    let multi = CellRule { width: 4, height: 8, max: 3, shared_bright: false, background: true };
-    let sprite = CellRule { width: 12, height: 21, max: 3, shared_bright: false, background: true };
+    let hires = CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false, banks: None };
+    let multi = CellRule { width: 4, height: 8, max: 3, shared_bright: false, background: true, banks: None };
+    let sprite = CellRule { width: 12, height: 21, max: 3, shared_bright: false, background: true, banks: None };
     vec![
         make("c64-hires", "Hires 320x200, 2 colours per 8x8", 320, 200, PIXEL_ASPECT, hires, true),
         make("c64-multicolour", "Multicolour 160x200, 3 colours and a background per 4x8", 160, 200, PIXEL_ASPECT * 2.0, multi, true),
@@ -612,7 +618,7 @@ fn c64() -> Vec<Format> {
 }
 
 fn spectrum() -> Vec<Format> {
-    let cells = |height| CellRule { width: 8, height, max: 2, shared_bright: true, background: false };
+    let cells = |height| CellRule { width: 8, height, max: 2, shared_bright: true, background: false, banks: None };
     let make = |id, name, rule: CellRule| {
         let mut f = base(id, "ZX Spectrum", name, 256, 192, 16, 8);
         f.palette = crate::retro_convert::SPECTRUM.to_vec();
@@ -683,7 +689,7 @@ fn msx_bbc_atari8() -> Vec<Format> {
     let mut msx = base("msx-screen2", "MSX, BBC Micro, Atari 8-bit", "MSX screen 2 256x192, 2 colours per 8x1", 256, 192, 16, 8);
     msx.palette = crate::retro_convert::TMS9918.to_vec();
     msx.fixed = true;
-    msx.cells = Some(CellRule { width: 8, height: 1, max: 2, shared_bright: false, background: false });
+    msx.cells = Some(CellRule { width: 8, height: 1, max: 2, shared_bright: false, background: false, banks: None });
     let bbc = |id, name, w, colours| {
         let mut f = base(id, "MSX, BBC Micro, Atari 8-bit", name, w, 256, colours, 8);
         f.pool = crate::retro_convert::BBC.to_vec();
@@ -849,6 +855,7 @@ pub fn enforce(rule: &CellRule, clash: Clash, palette: &Palette, background: u8,
         return Vec::new();
     }
     let ctx = Ctx { rule, palette, background: rule.background.then_some(background) };
+    let banked = rule.banks.is_some();
     let (cw, ch) = (rule.width as i32, rule.height as i32);
     let mut out = Vec::new();
     for cy in dirty.y0 / ch..=(dirty.y1 - 1) / ch {
@@ -861,7 +868,7 @@ pub fn enforce(rule: &CellRule, clash: Clash, palette: &Palette, background: u8,
             if a == b {
                 continue;
             }
-            let fixed = ctx.fix(clash, &b, &a);
+            let fixed = if banked { super::banks::fix(rule, clash, palette, ctx.background, &b, &a) } else { ctx.fix(clash, &b, &a) };
             for (k, &i) in places.iter().enumerate() {
                 if fixed[k] != a[k] {
                     after[i] = fixed[k];

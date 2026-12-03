@@ -253,6 +253,17 @@ impl Xf {
     fn rect_of(&self, p: Pt) -> Rect {
         Rect::from_min_size(pos2(self.origin.x + p.0 as f32 * self.sx, self.origin.y + p.1 as f32 * self.sy), vec2(self.sx, self.sy))
     }
+
+    /// Where a brush of `size` page pixels with its top left at `at` shows on the screen, in the shape of the pixels
+    /// it paints: each page pixel as wide as the pixel's shape (the view's own scale has it), and widened to whole
+    /// machine pixels of `unit` page pixels where the machine's pixel is several of the page's (a tile map's C64
+    /// multicolour characters keep eight page pixels, painted two at a time).
+    pub(super) fn brush_rect(&self, at: Pt, size: (i32, i32), unit: i32) -> Rect {
+        let unit = unit.max(1);
+        let left = at.0.div_euclid(unit) * unit;
+        let right = (at.0 + size.0 - 1).div_euclid(unit) * unit + unit - 1;
+        Rect::from_min_max(self.rect_of((left, at.1)).min, self.rect_of((right, at.1 + size.1 - 1)).max)
+    }
 }
 
 /// One Paint tab: the picture being edited and what is showing of it.
@@ -309,6 +320,8 @@ pub(super) struct PaintTab {
     pub(super) box_rect: Option<Rect>,
     /// The cell whose menu is open (Ctrl and the right button with the Paint cell colours tool), and where.
     pub(super) cell_menu: Option<(Pt, Pos2)>,
+    /// A tile map's Tiles panel (see `paint_tiles_host`).
+    pub(super) tiles_view: super::paint_tiles_host::TilesView,
 }
 
 #[cfg(test)]
@@ -322,6 +335,11 @@ pub(super) fn paint_id() -> u64 {
 }
 
 impl PaintTab {
+    /// The palette index of each pixel as shown (empty for a picture of colours).
+    pub(super) fn shown_indices(&self) -> &[u8] {
+        &self.flat.index
+    }
+
     pub(super) fn new(editor: Editor) -> PaintTab {
         let flat = flatten::flatten_shown(&editor.page);
         PaintTab {
@@ -362,6 +380,7 @@ impl PaintTab {
             tool_box: None,
             box_rect: None,
             cell_menu: None,
+            tiles_view: Default::default(),
         }
     }
 
@@ -380,6 +399,12 @@ impl PaintTab {
     #[cfg(test)]
     pub(super) fn screen_of(&self, p: Pt) -> Pos2 {
         self.views.first().map_or(Pos2::ZERO, |v| v.centre_of(p))
+    }
+
+    /// The colour shown for a page pixel, as last drawn.
+    #[cfg(test)]
+    pub(super) fn shown_rgb(&self, x: usize, y: usize) -> [u8; 3] {
+        self.flat.rgb[y * self.flat.width + x]
     }
 
     #[cfg(test)]
@@ -558,15 +583,24 @@ impl PaintTab {
         self.hits.clear();
         self.chrome.clear();
         let (title, toolbox, side) = self.chrome_rects(full);
-        for r in [title, toolbox, side].into_iter().flatten() {
+        let tiles = self.tiles_rect(full, toolbox, side);
+        for r in [title, toolbox, side, tiles].into_iter().flatten() {
             self.chrome.push(r);
         }
         let visible = {
             let top = title.map_or(full.min.y, |t| t.max.y);
-            Rect::from_min_max(pos2(full.min.x, top), pos2(toolbox.map_or(full.max.x, |t| t.min.x), full.max.y))
+            // A tile map's page fits beside its Tiles panel.
+            let right = tiles.or(toolbox).map_or(full.max.x, |t| t.min.x);
+            Rect::from_min_max(pos2(full.min.x, top), pos2(right, full.max.y))
         };
+        // A tile open on its own has the button back to the map over the top of the canvas, and fits below it.
+        let close_tile = self.tile_close_rect(visible);
+        self.chrome.extend(close_tile);
         // A page shown whole takes the whole screen.
-        let room = if self.editor.view.show_page { full } else { visible };
+        let mut room = if self.editor.view.show_page { full } else { visible };
+        if let Some(c) = close_tile {
+            room.min.y = c.max.y + 8.0;
+        }
         self.area = full;
         if self.editor.view.fit {
             self.fit(room);
@@ -582,9 +616,17 @@ impl PaintTab {
             self.editor.tick();
         }
         self.views = self.views_for(full, visible);
+        // A tile map shows what a stroke makes of its characters' colours as it's painted.
+        if self.editor.page.tile_preview() {
+            self.editor.refresh_all();
+        }
+        self.keep_pens();
+        self.sync_tile_view();
         self.editor.snap = ((6.0 / self.views.first().map_or(1.0, |v| v.sx)).round() as i32).max(1);
         self.refresh(&ctx);
         self.paint_page(ui, full, visible);
+        self.tile_overlay(ui, full);
+        self.tile_close_button(ui, close_tile);
         if let Some(t) = title {
             self.paint_title(ui, t, prefs);
         }
@@ -594,6 +636,11 @@ impl PaintTab {
         if let Some(s) = side {
             self.paint_side(ui, s);
         }
+        if let Some(r) = tiles {
+            self.tiles_panel(ui, r);
+        }
+        self.tile_export_window(&ctx);
+        self.tile_set_window(&ctx);
         self.tool_boxes(&ctx);
         self.cell_menu_window(&ctx);
         self.brush_boxes(&ctx);
@@ -719,6 +766,12 @@ impl PaintTab {
                 }
                 self.views = self.views_for(full, Rect::from_min_max(full.min, pos2(full.max.x - if self.editor.view.toolbox_hidden { 0.0 } else { TOOLBOX_WIDTH }, full.max.y)));
             }
+        }
+        // A tile map's map tool, when one is in hand, takes the buttons.
+        let at = |p: Pos2| self.views[view_at(&self.views, p)].page_pt(p);
+        let (tile_at, tile_pointer) = (hover.map(at), pos.map(at));
+        if self.tile_pointer(tile_at, tile_pointer, pressed, down, self.active.is_some(), mods.alt) {
+            return;
         }
         // Presses.
         for (n, pen) in [Pen::Left, Pen::Right].into_iter().enumerate() {
@@ -865,6 +918,11 @@ impl PaintTab {
                         painter.line_segment([a, b], Stroke::new(1.0, Color32::WHITE));
                     }
                 }
+            }
+            // Where cells waiting to be pasted would go.
+            if let Some(r) = self.editor.cell_paste_outline() {
+                let r = xf.rect_of((r.x0, r.y0)).union(xf.rect_of((r.x1 - 1, r.y1 - 1)));
+                band(&[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()], true);
             }
             match (&self.editor.gesture, tool) {
                 (Gesture::Drag { start, cur, .. }, Tool::PickBrush(false) | Tool::Select(SelectShape::Rectangle)) => {
@@ -1056,7 +1114,9 @@ impl PaintTab {
             let pt = xf.page_pt(p);
             let brush = self.editor.brush();
             let (x0, y0) = (pt.0 - brush.handle.0, pt.1 - brush.handle.1);
-            let r = Rect::from_min_max(xf.rect_of((x0, y0)).min, xf.rect_of((x0 + brush.width - 1, y0 + brush.height - 1)).max);
+            let page = &self.editor.page;
+            let unit = page.tile_map().map_or(1, |tm| tm.pixel_width_at(page.current, pt.0, pt.1));
+            let r = xf.brush_rect((x0, y0), (brush.width, brush.height), unit);
             painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::from_white_alpha(200)), StrokeKind::Outside);
         }
         if self.editor.sizing {
@@ -1102,6 +1162,11 @@ impl PaintTab {
                     format!("{:+}, {:+}", p.0 - o.0, dy)
                 }
                 None => format!("{}, {}", p.0, if prefs.origin_ul { p.1 } else { height - 1 - p.1 }),
+            };
+            // On a Spectrum screen, where the pixel is kept, as a program would find it.
+            let text = match self.editor.zx_status(p) {
+                Some(zx) => format!("{zx}   {text}"),
+                None => text,
             };
             painter.text(rect.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, text, font, Color32::WHITE);
         }
@@ -1262,6 +1327,11 @@ impl PaintTab {
             self.plane_strip(ui, pal);
             return;
         }
+        // A tile map painted with pens: the pens, not colours.
+        if self.editor.page.tile_map().is_some_and(|t| t.pens) {
+            self.pen_strip(ui, pal);
+            return;
+        }
         if pal.height() > 12.0 {
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(pal).layout(egui::Layout::top_down(egui::Align::Min)));
             child.set_clip_rect(pal.intersect(ui.clip_rect()));
@@ -1280,9 +1350,13 @@ impl PaintTab {
                         }
                         v
                     }
-                    None => vec![(0..n).map(|i| i as u8).collect()],
+                    None => match page.format.cells.and_then(|r| r.banks) {
+                        // A machine with palette banks shows each bank as a row of its own.
+                        Some((count, size)) => crate::paint::banks::sections(count, size, n),
+                        None => vec![(0..n).map(|i| i as u8).collect()],
+                    },
                 };
-                let cols = if sections.len() > 1 { 4 } else { 2 };
+                let cols = if sections.len() > 1 { sections[0].len().clamp(2, 4) } else { 2 };
                 let mut change = None;
                 let cell = vec2((pal.width() - 8.0) / cols as f32, if cols > 2 { 10.0 } else { 12.0 });
                 for (section, entries) in sections.iter().enumerate() {

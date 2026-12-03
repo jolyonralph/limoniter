@@ -1,5 +1,5 @@
 //! The window's side of the 8-bit picture converter: its window, kept open beside the text, the files it opens and
-//! saves, and a Spectrum screen handed to the screen designer.
+//! saves, and a Spectrum screen handed to Limonite Paint.
 
 use super::*;
 use crate::retro_converter::{Asked, Converter};
@@ -23,20 +23,6 @@ impl Limoniter {
             }
         }
         self.retro_pictures = Some(Box::new(converter));
-    }
-
-    /// A picture chosen and opened in the converter as a Spectrum screen, for the screen designer.
-    pub(super) fn bring_picture_to_designer(&mut self) {
-        let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Bring in a picture")).add_filter(crate::i18n::tr("Pictures"), PICTURES).add_filter(crate::i18n::tr("Any file"), &["*"]).pick_file() else { return };
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|bytes| crate::quantise::read_picture(&name, &bytes)) {
-            Ok(image) => {
-                let converter = self.retro_pictures.get_or_insert_with(Box::default);
-                converter.settings.mode = crate::retro_convert::Mode::Spectrum;
-                converter.set_picture(&name, image);
-            }
-            Err(problem) => self.message("Spectrum screen", crate::i18n::tf!("Couldn't open {}.\n\n{problem}", path.display())),
-        }
     }
 
     pub(super) fn retro_converter_window(&mut self, ctx: &Context) {
@@ -75,9 +61,8 @@ impl Limoniter {
         };
         if asked == Asked::ToDesigner {
             if let Some(made) = screen.spectrum_screen() {
-                let designer = self.screen_designer.get_or_insert_with(Box::default);
-                designer.remember();
-                designer.screen = made;
+                // Into Limonite Paint, as a Spectrum picture of its own.
+                self.open_scr_in_paint(&made.to_scr(), &format!("{}.scr", crate::sfx::label_of(&c.name)));
             }
             if let Some(sprites) = screen.sprites.as_ref().filter(|sp| !sp.four_bit && !sp.own_palette) {
                 let kind = crate::pixel_editor::Kind::Sprites;
@@ -87,10 +72,8 @@ impl Limoniter {
                 self.pixel_editor = Some(Box::new(editor));
             }
             if let Some(made) = screen.next_screen() {
-                let painter = self.next_painter.get_or_insert_with(Box::default);
-                painter.remember();
-                painter.screen = made;
-                painter.name = c.name.clone();
+                // Into Limonite Paint, as a picture of its Next mode.
+                self.open_next_screen_in_paint(&made);
             }
             return Ok(());
         }
@@ -162,10 +145,13 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         app.retro_converter_asked(&mut c, Asked::ToDesigner).unwrap();
-        let designer = app.screen_designer.as_ref().expect("the designer opened");
-        assert_eq!(Some(&designer.screen), c.screen().and_then(|s| s.spectrum_screen()).as_ref());
-        // And the designer draws.
-        ctx.run_ui(Default::default(), |ui| app.screen_designer_window(ui.ctx())).textures_delta.clear();
+        // It goes into Paint as a Spectrum picture, the same screen.
+        let page = &app.docs[app.active].paint.as_ref().expect("Paint opened").editor.page;
+        assert_eq!(page.format.id, "zx-spectrum");
+        let made = c.screen().and_then(|s| s.spectrum_screen()).unwrap();
+        let saved = crate::paint::cell_files::encode(page, crate::paint::cell_files::CellFile::Scr, "screen").unwrap();
+        let shown = |s: &crate::zx_screen::Screen| (0..192).flat_map(|y| (0..256).map(move |x| (x, y))).map(|(x, y)| s.shown(x, y)).collect::<Vec<_>>();
+        assert_eq!(shown(&crate::zx_screen::Screen::from_scr(&saved).unwrap()), shown(&made), "it looks the same");
     }
 
     #[test]

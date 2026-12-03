@@ -803,6 +803,10 @@ pub fn load_with_template(name: &str, bytes: Vec<u8>) -> Result<(Page, Option<il
     if super::cell_files::is_cell_name(name) && super::cell_files::looks_like(name, &bytes) {
         return super::cell_files::decode(name, &bytes).map(|p| (p, None));
     }
+    // The Spectrum Next's screens open as a picture of their mode, with their 9-bit palette.
+    if super::next_files::is_next_name(name) {
+        return super::next_files::load(name, &bytes).map(|p| (p, None));
+    }
     // The files Paint opens by what they are: a Photoshop or Aseprite picture, a Workbench icon, an Atari ST picture.
     if super::psd::looks_like(&bytes) {
         return super::psd::load(&bytes).map(|p| (p, None));

@@ -673,6 +673,9 @@ pub fn asm_source(c: &Converted, name: &str, planes_file: &str, interleaved: boo
 /// A palette from a file: an IFF's CMAP, a JASC or GIMP palette, assembler or C numbers ($0RGB words, or
 /// $RRGGBB), raw OCS words, or red, green, blue bytes.
 pub fn read_palette(bytes: &[u8]) -> Option<Vec<[u8; 3]>> {
+    if let Some(loaded) = crate::paint::palette_formats::read(bytes) {
+        return Some(loaded.colours);
+    }
     if bytes.len() >= 12 && &bytes[..4] == b"FORM" {
         let mut at = 12;
         while at + 8 <= bytes.len() {

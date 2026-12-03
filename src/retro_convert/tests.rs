@@ -50,7 +50,7 @@ fn a_spectrum_picture_keeps_two_colours_a_cell_both_bright_or_neither() {
     }
     // The .scr shows what the converter says it does, as Limoniter's own Spectrum screen reader sees it.
     let scr = screen.spectrum_screen().unwrap().to_scr();
-    let shown = crate::screen_designer::Screen::from_scr(&scr).unwrap();
+    let shown = crate::zx_screen::Screen::from_scr(&scr).unwrap();
     for y in (0..192).step_by(3) {
         for x in (0..256).step_by(5) {
             let c = shown.shown(x, y);
@@ -309,7 +309,7 @@ fn timex_hi_res_is_one_pair_its_bytes_alternating_between_two_screens() {
     for y in [0, 7, 8, 100, 191] {
         for x in (0..512).step_by(5) {
             let column = x / 8;
-            let byte = scr[if column % 2 == 0 { 0 } else { 6144 } + crate::screen_designer::row_offset(y) + column / 2];
+            let byte = scr[if column % 2 == 0 { 0 } else { 6144 } + crate::zx_screen::row_offset(y) + column / 2];
             assert_eq!(byte >> (7 - x % 8) & 1, screen.values[y * 512 + x], "{x},{y}");
         }
     }

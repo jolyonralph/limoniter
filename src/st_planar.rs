@@ -1039,7 +1039,7 @@ mod tests {
                 }
                 let png = dir.join(format!("{label}-{ending}.png"));
                 if run(&recoil, &["-o", png.to_str().unwrap(), path.to_str().unwrap()]).is_some() {
-                    let (w, h, rgba) = crate::screen_designer::read_png(&std::fs::read(&png).unwrap()).unwrap();
+                    let (w, h, rgba) = crate::zx_screen::read_png(&std::fs::read(&png).unwrap()).unwrap();
                     // RECOIL doubles medium resolution's height to show its pixels' shape.
                     let rgba: Vec<u8> = if h == c.height * 2 { rgba.chunks(w * 4).step_by(2).flatten().copied().collect() } else { rgba };
                     let (differing, most) = compare(&rgba, &c.rgba);
@@ -1079,7 +1079,7 @@ mod tests {
                 }
                 let png = dir.join(format!("{machine:?}-{ending}.png"));
                 if run(&recoil, &["-o", png.to_str().unwrap(), path.to_str().unwrap()]).is_some() {
-                    let (w, h, rgba) = crate::screen_designer::read_png(&std::fs::read(&png).unwrap()).unwrap();
+                    let (w, h, rgba) = crate::zx_screen::read_png(&std::fs::read(&png).unwrap()).unwrap();
                     let (differing, most) = compare(&rgba, &c.rgba);
                     report.push(format!("recoil2png {machine:?}.{ending}: {w}x{h}, {differing} of {} pixels differ, by at most {most} a level", 320 * 199));
                     assert_eq!(differing, 0, "recoil2png {machine:?}.{ending}");

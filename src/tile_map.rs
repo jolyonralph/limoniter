@@ -447,7 +447,7 @@ pub fn c64_colour(index: u8) -> Color32 {
 
 impl Default for Project {
     fn default() -> Self {
-        Project::new(Mode::C64Multicolour, (2, 2), (40, 25))
+        Project::blank(Mode::C64Multicolour, (2, 2), (40, 25))
     }
 }
 
@@ -478,6 +478,28 @@ impl Project {
             layers: vec![Layer { name: crate::i18n::tr("Map").into(), cells: vec![0; mw * mh], shown: true }],
             ctm: CtmKept::default(),
         }
+    }
+
+    /// A new tile map to draw on, as New makes one: like `new`, but each tile has characters of its own from the
+    /// start, as far as the characters go (64 tiles of 2×2 take all 256), so that painting one tile doesn't paint
+    /// them all. Tiles past those keep character 0.
+    pub fn blank(mode: Mode, tile_size: (usize, usize), map_size: (usize, usize)) -> Project {
+        let mut p = Project::new(mode, tile_size, map_size);
+        let n = p.tile_size.0 * p.tile_size.1;
+        if n > 1 {
+            // ECM shows only the first 64 characters' shapes.
+            let most = if mode == Mode::C64Ecm { 64 } else { p.chars.len() };
+            for (t, tile) in p.tiles.iter_mut().enumerate().take(most / n) {
+                tile.cells = (0..n).map(|k| (t * n + k) as u16).collect();
+            }
+        }
+        p
+    }
+
+    /// The most characters a tile map of this mode takes new ones up to: 256, as the 8-bit machines' character
+    /// sets hold (64 shapes for ECM), or more if it already has more.
+    pub fn char_limit(&self) -> usize {
+        if self.mode == Mode::C64Ecm { 64 } else { self.chars.len().max(256) }
     }
 
     /// The colours a character of a tile shows in, as colouring is.
@@ -522,7 +544,7 @@ impl Project {
             Mode::C64BitmapMulticolour => c64_colour([bg[0], high, low, ram][usize::from(value & 3)]),
             Mode::Spectrum => {
                 let bright = ram & 0x40 != 0;
-                crate::screen_designer::colour(if value != 0 { ram & 7 } else { (ram >> 3) & 7 }, bright)
+                crate::zx_screen::colour(if value != 0 { ram & 7 } else { (ram >> 3) & 7 }, bright)
             }
             Mode::Bits(..) => self.palette.get(usize::from(value)).map_or(Color32::BLACK, |c| rgb(*c)),
         }

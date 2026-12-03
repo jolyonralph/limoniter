@@ -50,7 +50,7 @@ pub fn dot(p: Pt) -> Vec<Pt> {
 
 /// A line, Bresenham's way, from the first point to the last in order.
 pub fn line(a: Pt, b: Pt) -> Vec<Pt> {
-    crate::screen_designer::line_points(a, b)
+    crate::zx_screen::line_points(a, b)
 }
 
 /// The lines joining the points one after another, in order, with no point twice running.
@@ -127,9 +127,9 @@ pub fn ellipse(centre: Pt, rx: i32, ry: i32, degrees: f32) -> Shape {
     let turn = degrees.rem_euclid(180.0);
     let (rx, ry, turn) = if turn == 90.0 { (ry, rx, 0.0) } else { (rx, ry, turn) };
     if turn == 0.0 {
-        let outline: BTreeSet<Pt> = crate::screen_designer::ellipse_points(centre, rx, ry).into_iter().collect();
+        let outline: BTreeSet<Pt> = crate::zx_screen::ellipse_points(centre, rx, ry).into_iter().collect();
         let mut fill = outline.clone();
-        for (y, a, b) in crate::next_painter::ellipse_rows(centre, rx, ry) {
+        for (y, a, b) in crate::zx_screen::ellipse_rows(centre, rx, ry) {
             fill.extend((a..=b).map(|x| (x, y)));
         }
         return Shape { outline: sorted(outline), fill: sorted(fill) };

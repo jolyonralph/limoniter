@@ -110,6 +110,11 @@ impl PaintTab {
 
     /// Opens the box that changes colour `index` of the palette (a double-click on it).
     pub(super) fn open_colour_box(&mut self, index: u8) {
+        // A tile map's pens have their colours set only under Colours in the Tiles panel: it's shown instead.
+        if self.editor.page.tile_map().is_some_and(|t| t.pens) {
+            self.tiles_view.show_colours = true;
+            return;
+        }
         if let Some(ToolBox::Colour(b)) = &self.tool_box {
             self.editor.restore_palette(&b.before.clone());
         }
@@ -122,6 +127,34 @@ impl PaintTab {
 
     /// The aids over one view of the page: the grid's lines, the symmetry's centre, the caret of text being typed, the
     /// cell being dragged out for the grid, and the handle of an ellipse that can be turned.
+    /// With palette banks, each cell's bank as a small number in its corner, where the cells are big enough on the
+    /// screen to hold one. A cell of only the backdrop has none.
+    fn paint_cell_banks(&self, painter: &egui::Painter, xf: &Xf, rule: &crate::paint::format::CellRule) {
+        let page = &self.editor.page;
+        let seen = self.shown_indices();
+        let (w, h) = (page.width, page.height);
+        if rule.banks.is_none() || page.plane.is_some() || seen.len() != w * h || (rule.width as f32 * xf.sx) < 14.0 || (rule.height as f32 * xf.sy) < 12.0 {
+            return;
+        }
+        let backdrop = rule.background.then_some(page.background);
+        let view = painter.clip_rect();
+        let font = egui::FontId::proportional(9.0);
+        for cy in 0..h.div_ceil(rule.height) {
+            for cx in 0..w.div_ceil(rule.width) {
+                let (x0, y0) = (cx * rule.width, cy * rule.height);
+                let corner = pos2(xf.origin.x + x0 as f32 * xf.sx, xf.origin.y + y0 as f32 * xf.sy);
+                if !view.expand(16.0).contains(corner) {
+                    continue;
+                }
+                let cell: Vec<u8> = (y0..(y0 + rule.height).min(h)).flat_map(|y| (x0..(x0 + rule.width).min(w)).map(move |x| seen[y * w + x])).collect();
+                let Some(bank) = crate::paint::banks::cell_bank(rule, backdrop, &cell) else { continue };
+                let text = bank.to_string();
+                painter.text(corner + vec2(2.0, 2.0), egui::Align2::LEFT_TOP, &text, font.clone(), Color32::BLACK);
+                painter.text(corner + vec2(1.0, 1.0), egui::Align2::LEFT_TOP, &text, font.clone(), Color32::from_rgb(120, 200, 255));
+            }
+        }
+    }
+
     pub(super) fn paint_aids(&self, painter: &egui::Painter, xf: &Xf) {
         let e = &self.editor;
         let (pw, ph) = (e.page.width as i32, e.page.height as i32);
@@ -153,6 +186,7 @@ impl PaintTab {
                 for y in (ch..ph).step_by(ch as usize) {
                     painter.line_segment([at(0.0, y as f32), at(pw as f32, y as f32)], edge);
                 }
+                self.paint_cell_banks(painter, xf, &rule);
             }
             for r in e.page.stroke_clashes() {
                 let c = Rect::from_two_pos(at(r.x0 as f32, r.y0 as f32), at(r.x1 as f32, r.y1 as f32));
@@ -536,6 +570,13 @@ fn font_ui(ui: &mut egui::Ui, b: &mut FontBox, reply: &mut FontReply) {
         ui.toggle_value(&mut b.spec.italic, tr("Italic"));
         ui.toggle_value(&mut b.spec.underline, tr("Underline"));
     });
+    if b.spec.is_bitmap() {
+        // The Spectrum's own ways with its letters: PRINT AT's places, and PRINT's PAPER behind each letter.
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut b.spec.at_cells, tr("At a cell, as PRINT AT")).on_hover_text(tr("The text snaps to the 8\u{D7}8 character cells; off, it goes at any pixel"));
+            ui.checkbox(&mut b.spec.print, tr("Written as PRINT does")).on_hover_text(tr("Each letter in INK on its square of PAPER (the other button's colour), and on a Spectrum its cells take those colours; off, only its INK, what is under the rest left as it is"));
+        });
+    }
     ui.add_enabled_ui(!b.spec.is_bitmap(), |ui| {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut b.spec.smooth, false, tr("Crisp")).on_hover_text(tr("Every pixel is the colour or nothing, as pixel art wants."));

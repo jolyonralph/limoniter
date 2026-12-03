@@ -1,4 +1,4 @@
-//! A ZX Spectrum Next screen in any of its bitmap modes, as the picture converter makes it and the Layer 2 painter
+//! A ZX Spectrum Next screen in any of its bitmap modes, as the picture converter makes it and Limonite Paint
 //! draws it: Layer 2 at 256×192 or 320×256 in 256 colours, or 640×256 in 16, and LoRes at 128×96 in 256; each pixel
 //! an index into a palette of the Next's 9-bit colours (RRRGGGBB, then the lowest blue bit).
 //!
@@ -112,10 +112,6 @@ impl NextScreen {
         let (w, h) = mode.size();
         let palette = if mode == NextMode::Layer2Hi { (0..256u16).map(|i| if i < 16 { (i * 7 / 15) * 0b1001001 } else { 0 }).collect() } else { default_palette() };
         NextScreen { mode, pixels: vec![0; w * h], palette }
-    }
-
-    pub fn width(&self) -> usize {
-        self.mode.size().0
     }
 
     pub fn colour_of(&self, index: u8) -> [u8; 3] {

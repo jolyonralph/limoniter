@@ -130,7 +130,7 @@ impl Limoniter {
         let (mut open, mut done) = (true, false);
         let mut use_it: Option<&'static Entry> = None;
         let (can, chosen_places) = match self.paint_tab_ref() {
-            Some(t) => (!t.editor.page.format.fixed && t.editor.page.format.cells.is_none(), t.palette_sel.len()),
+            Some(t) => (!t.editor.page.format.fixed, t.palette_sel.len()),
             None => (false, 0),
         };
         crate::fit::Dialog::new(tr("Palettes")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {

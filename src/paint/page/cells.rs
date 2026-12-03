@@ -60,9 +60,9 @@ impl Page {
         self.cell_attrs = now.into_iter().map(Some).collect();
     }
 
-    /// Whether painting sets and clears the cells' bits: their colours are hidden.
+    /// Whether painting sets and clears the cells' bits: their colours are hidden, or the attribute lock is on.
     pub(super) fn bits_painting(&self) -> bool {
-        self.colours_hidden && !self.attrs_only && self.format.cells.is_some() && self.is_indexed() && self.plane.is_none() && self.stroke.as_ref().is_none_or(|s| s.grey.is_none())
+        (self.colours_hidden || self.keep_cell_colours) && !self.attrs_only && self.format.cells.is_some() && self.is_indexed() && self.plane.is_none() && self.stroke.as_ref().is_none_or(|s| s.grey.is_none())
     }
 
     /// What painting a bit at a page pixel puts there: the cell's INK for a set bit (any ink but 0, or a dark colour),

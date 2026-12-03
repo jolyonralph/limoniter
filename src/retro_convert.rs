@@ -588,13 +588,13 @@ impl Screen {
     }
 
     /// The Spectrum's screen, for the designer: pixels set where they're INK, and each cell's attribute.
-    pub fn spectrum_screen(&self) -> Option<crate::screen_designer::Screen> {
+    pub fn spectrum_screen(&self) -> Option<crate::zx_screen::Screen> {
         if self.mode != Mode::Spectrum {
             return None;
         }
         let pixels = self.values.iter().map(|&v| v == 1).collect();
         let attributes = self.cells.iter().map(|&(ink, paper)| (ink & 7) | (paper & 7) << 3 | if ink >= 8 || paper >= 8 { 64 } else { 0 }).collect();
-        Some(crate::screen_designer::Screen { pixels, attributes })
+        Some(crate::zx_screen::Screen { pixels, attributes })
     }
 
     /// The Next's screen, for its modes: the colours chosen first in its palette, the rest as at reset (for
@@ -660,7 +660,7 @@ impl Screen {
         let mut out = vec![0u8; 12288];
         for y in 0..192 {
             for cx in 0..32 {
-                let at = crate::screen_designer::row_offset(y) + cx;
+                let at = crate::zx_screen::row_offset(y) + cx;
                 let mut byte = 0u8;
                 for x in 0..8 {
                     if self.values[y * 256 + cx * 8 + x] == 1 {
@@ -687,7 +687,7 @@ impl Screen {
                         byte |= 0x80 >> x;
                     }
                 }
-                out[if column % 2 == 0 { 0 } else { 6144 } + crate::screen_designer::row_offset(y) + column / 2] = byte;
+                out[if column % 2 == 0 { 0 } else { 6144 } + crate::zx_screen::row_offset(y) + column / 2] = byte;
             }
         }
         out[12288] = 6 | (self.cells[0].0 & 7) << 3;

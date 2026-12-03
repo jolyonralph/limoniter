@@ -185,7 +185,7 @@ fn the_attributes_go_through_an_openraster_file() {
 
 fn cell_sheet() -> Page {
     let mut f = Format::custom(32, 16, 16);
-    f.cells = Some(CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false });
+    f.cells = Some(CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false, banks: None });
     let mut p = Page::new(f);
     for (i, a) in p.cell_attrs.iter_mut().enumerate() {
         *a = Some(CellAttr::two(i as u8, 15));

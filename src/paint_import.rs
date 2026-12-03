@@ -426,9 +426,21 @@ pub(super) fn loaded_palette_fits(page: &Page, o: &Options) -> bool {
     page.is_indexed() && !page.format.fixed && o.loaded.as_ref().is_some_and(|(_, p)| !p.is_empty())
 }
 
-/// The colours in a palette file: GIMP (`.gpl`), JASC and Microsoft RIFF (`.pal`), Photoshop (`.act`), an IFF
+/// The colours in a palette file: GIMP (`.gpl`), Lospec's `.hex`, Adobe's `.ase` and `.aco`, JASC and Microsoft RIFF (`.pal`), Photoshop (`.act`), an IFF
 /// picture's CMAP, raw RGB, and the assembler, C and copper-list forms the bitplane converter reads.
 pub(super) fn read_palette_file(bytes: &[u8]) -> Option<Vec<Rgb>> {
+    read_palette_loaded(bytes).map(|l| l.colours)
+}
+
+/// A palette file with the names, groups and notes its format has (see `paint::palette_formats`).
+pub(super) fn read_palette_loaded(bytes: &[u8]) -> Option<crate::paint::palette_formats::Loaded> {
+    if let Some(loaded) = crate::paint::palette_formats::read(bytes) {
+        return Some(loaded);
+    }
+    read_older_palette(bytes).map(crate::paint::palette_formats::Loaded::plain)
+}
+
+fn read_older_palette(bytes: &[u8]) -> Option<Vec<Rgb>> {
     if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"PAL " {
         let mut at = 12;
         while at + 8 <= bytes.len() {
@@ -597,7 +609,7 @@ fn convert_cells(page: &Page, machine: CellMachine, pixels: &[[f32; 3]], o: &Opt
         CellMachine::Retro(mode) => {
             let settings = crate::retro_convert::Settings { mode, dither: o.dither, strength: o.strength, bright: o.bright, ..Default::default() };
             let screen = crate::retro_convert::convert_pixels(pixels, &settings);
-            let rule = page.format.cells.unwrap_or(format::CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false });
+            let rule = page.format.cells.unwrap_or(format::CellRule { width: 8, height: 8, max: 2, shared_bright: false, background: false, banks: None });
             let across = w / rule.width;
             let indices = (0..w * h)
                 .map(|i| {
@@ -619,6 +631,35 @@ fn convert_cells(page: &Page, machine: CellMachine, pixels: &[[f32; 3]], o: &Opt
             (indices, mode.multicolour().then_some(bitmap.background))
         }
     }
+}
+
+/// For a machine with palette banks, when the best colours are wanted: the banks found from the picture's tiles and
+/// each tile dithered within its bank (see `paint::banks`), then held to the rule. Other choices of colours are
+/// converted as usual and then held to the rule.
+fn convert_banked(page: &Page, pixels: &mut [[f32; 3]], covered: &dyn Fn(usize) -> bool, o: &Options) -> Option<crate::paint::banks::Banked> {
+    let rule = page.format.cells.filter(|r| r.banks.is_some() && page.format.kind == Kind::Indexed)?;
+    if o.colours != Colours::Best || page.format.fixed {
+        return None;
+    }
+    let (w, h) = (page.width, page.height);
+    let border = o.border.min(page.palette.len().saturating_sub(1) as u8);
+    let edge = page.palette.get(border).map(f32::from);
+    for (i, p) in pixels.iter_mut().enumerate() {
+        if !covered(i) {
+            *p = edge;
+        }
+    }
+    let others = if o.keep_others { used_elsewhere(page, o.replace) } else { Vec::new() };
+    let keep: Vec<bool> = (0..page.palette.len()).map(|i| (o.placing.leaves_border() && usize::from(o.border) == i) || others.get(i).copied().unwrap_or(false)).collect();
+    let mut made = crate::paint::banks::convert(pixels, (w, h), &rule, &page.palette, page.background, &keep, o.dither, o.strength);
+    for (i, v) in made.indices.iter_mut().enumerate() {
+        if !covered(i) {
+            *v = border;
+        }
+    }
+    let before = vec![page.background; w * h];
+    format::enforce(&rule, Clash::Recolour, &made.palette, page.background, (w, h), &before, &mut made.indices, Rect::new(0, 0, w as i32, h as i32));
+    Some(made)
 }
 
 /// The picture made into a layer of the page's size.
@@ -669,6 +710,11 @@ pub(super) fn convert(page: &Page, image: &Image, name: &str, o: &Options) -> Co
         layer.surface = Surface::Indexed(indices);
         layer.props = Props::named(name);
         return Converted { layer, palette: None, background };
+    }
+    if let Some(made) = convert_banked(page, &mut pixels, &covered, o) {
+        layer.surface = Surface::Indexed(made.indices);
+        layer.props = Props::named(name);
+        return Converted { layer, palette: Some(made.palette).filter(|n| n != &page.palette), background: None };
     }
     let new_palette = match o.colours {
         Colours::Best if !page.format.fixed => {

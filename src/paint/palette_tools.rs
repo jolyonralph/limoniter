@@ -133,6 +133,11 @@ fn pixels_use_palette(page: &Page) -> bool {
 /// are chosen), as the machine keeps them. With `remap`, the pixels are changed to the nearest new colour so the picture
 /// looks as it did; without, they keep their indexes and so change colour. One step. Returns how many colours were set.
 pub fn use_palette(page: &mut Page, colours: &[Rgb], places: &[u8], remap: bool) -> usize {
+    // With no places chosen, the colours are fitted to the machine as a palette file's are (see `palette_match`).
+    if places.is_empty() {
+        let plan = super::palette_match::plan(page, colours, None);
+        return if plan.refused.is_none() && super::palette_match::apply(page, &plan, remap) { plan.set } else { 0 };
+    }
     let base = if page.palette.half_bright { page.palette.len() / 2 } else { page.palette.len() };
     let targets: Vec<u8> = if places.is_empty() { (0..base.min(256)).map(|i| i as u8).collect() } else { chosen_in_order(&page.palette, places).into_iter().filter(|&i| usize::from(i) < base).collect() };
     let mut after = page.palette.clone();

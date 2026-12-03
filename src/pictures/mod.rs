@@ -206,7 +206,7 @@ pub fn decode(format: Format, bytes: &[u8]) -> Result<Picture, String> {
     }
     match format {
         Format::Png => {
-            let (width, height, rgba) = crate::screen_designer::read_png(bytes)?;
+            let (width, height, rgba) = crate::zx_screen::read_png(bytes)?;
             today(width, height, rgba)
         }
         Format::Jpeg => {

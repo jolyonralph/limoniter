@@ -108,6 +108,8 @@ impl super::Limoniter {
                 "bitmap" => tab.editor.show_cell_colours(false),
                 "attrs" => tab.editor.show_bitmap(false),
                 "tool" | "menu" => tab.editor.toggle_cell_tool(),
+                // The cell grid, which shows each cell's palette bank on a machine with banks.
+                "grid" if !tab.editor.view.cell_grid => tab.editor.toggle_cell_grid(),
                 _ => {}
             }
             if part == "menu" {

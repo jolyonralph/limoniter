@@ -1867,8 +1867,6 @@ pub struct Limoniter {
     tile_map: Option<Box<crate::tile_map_editor::Editor>>,
     /// Merges: the one a run from the command line is waiting on, and the offer for files with conflict markers.
     merges: merge_host::MergeState,
-    /// The Spectrum screen designer, while it's open.
-    screen_designer: Option<Box<crate::screen_designer::Designer>>,
     amiga_hw: Option<Box<amiga_hw_host::HwWindow>>,
     /// The colour picker's window, when it's open.
     colour_picker: Option<Box<colour_picker_host::PickerWindow>>,
@@ -1877,6 +1875,8 @@ pub struct Limoniter {
     paint_recent: Vec<String>,
     paint_png_told: bool,
     paint_new: Option<Box<paint_new_host::NewBox>>,
+    /// The New tile map box.
+    paint_new_tiles: Option<Box<paint_tiles_host::NewTilesBox>>,
     /// The titles of the menus the bar drew last, so a test can see which bar it was.
     bar_drawn: Vec<&'static str>,
     /// Paint's file boxes: the JPEG and WebP options, and the raw image data export.
@@ -1897,6 +1897,7 @@ pub struct Limoniter {
     /// Paint's palette library and its Adjust these colours box, the box that asks about see-through places when saving,
     /// and the dither (one setting for every picture, and the picture whose tab last took it).
     paint_palettes: Option<Box<paint_palette_host::PalettesBox>>,
+    paint_palfile: Option<Box<paint_palfile_host::PalFileBox>>,
     paint_adjust: Option<Box<paint_palette_host::AdjustBox>>,
     paint_see: Option<Box<paint_seethrough_host::SeeBox>>,
     paint_dither: crate::paint::dither::Dither,
@@ -1910,8 +1911,6 @@ pub struct Limoniter {
     c64_pictures: Option<Box<crate::c64_converter::Converter>>,
     /// The 8-bit picture converter (Spectrum, Next, CPC, MSX, BBC), while it's open.
     retro_pictures: Option<Box<crate::retro_converter::Converter>>,
-    /// The Spectrum Next's Layer 2 painter, while it's open.
-    next_painter: Option<Box<crate::next_painter::Painter>>,
     atari2600_graphics: Option<Box<crate::atari2600_painter::Editor>>,
     cart_view: Option<Box<fantasy_carts_host::CartView>>,
     /// The AutoDoc reader, while it's open.
@@ -1923,6 +1922,8 @@ pub struct Limoniter {
     boot_disk: Option<Box<crate::amiga_bootdisk_ui::BootDisk>>,
     /// A folder project's index of files, being made in the background.
     indexing: workspace_host::Indexing,
+    /// Work that keeps the window waiting, put off behind the "Please wait…" box until the box is on the screen.
+    busy: crate::busy::Busy<Limoniter>,
     go_to_file: Option<workspace_host::GoToFile>,
     symbols: workspace_host::Symbols,
     /// What .editorconfig files say of the file in front, and the file they were read for.
@@ -2507,13 +2508,13 @@ impl Limoniter {
             pixel_editor: None,
             tile_map: None,
             merges: merge_host::MergeState::default(),
-            screen_designer: None,
             amiga_hw: None,
             colour_picker: None,
             paint_prefs: paint_host::PaintPrefs::from_settings(&settings),
             paint_recent: list_setting(&settings, "paint_recent"),
             paint_png_told: false,
             paint_new: None,
+            paint_new_tiles: None,
             bar_drawn: Vec::new(),
             paint_box: None,
             paint_import: None,
@@ -2524,6 +2525,7 @@ impl Limoniter {
             paint_ham_ask: None,
             paint_shared: None,
             paint_palettes: None,
+            paint_palfile: None,
             paint_adjust: None,
             paint_see: None,
             paint_dither: crate::paint::dither::Dither::from_settings(&settings, |s, name| list_setting(s, name).into_iter().next()),
@@ -2533,7 +2535,6 @@ impl Limoniter {
             st_pictures: None,
             c64_pictures: None,
             retro_pictures: None,
-            next_painter: None,
             atari2600_graphics: None,
             cart_view: None,
             autodoc_reader: None,
@@ -2542,6 +2543,7 @@ impl Limoniter {
             ripper: None,
             boot_disk: None,
             indexing: Default::default(),
+            busy: Default::default(),
             go_to_file: None,
             symbols: Default::default(),
             editor_config: None,
@@ -2882,7 +2884,7 @@ impl Limoniter {
     fn open_dialog(&mut self) {
         if let Some(files) = with_open_filters(crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Open"))).pick_files() {
             for file in files {
-                self.open_path(&file);
+                self.open_path_busy(&file);
             }
         }
     }
@@ -2968,6 +2970,10 @@ impl Limoniter {
         // OpenRaster pictures open in Limonite Paint.
         if full.extension().is_some_and(|e| e.eq_ignore_ascii_case("ora")) && full.is_file() {
             return self.open_paint_file(&full);
+        }
+        // Tile maps (Limoniter's own, and CharPad's) open in Limonite Paint too, as a picture of their map.
+        if paint_tiles_host::is_tile_map_name(&full) && full.is_file() {
+            return self.open_tile_page(&full);
         }
         // A picture file of a cell machine opened while Paint is in front is a picture of that machine, in a tab of its own.
         if !self.paint_import_skip && self.paint_front() && crate::paint::cell_files::is_cell_name(&full.to_string_lossy()) && std::fs::read(&full).is_ok_and(|b| crate::paint::cell_files::looks_like(&full.to_string_lossy(), &b)) {
@@ -5240,23 +5246,12 @@ impl Limoniter {
             Command::C64RasterLines => self.open_c64_raster(),
             Command::C64RasterIrqs => self.open_c64_irqs(),
             Command::C64Hardware => self.open_c64_hardware(),
-            Command::ScreenDesigner => {
-                if self.screen_designer.is_none() {
-                    let mut designer = crate::screen_designer::Designer::default();
-                    // A Spectrum screen in front is opened in it.
-                    if !self.no_file() && self.docs[self.active].path_or_name().extension().is_some_and(|e| e.eq_ignore_ascii_case("scr"))
-                        && let Some(screen) = crate::screen_designer::Screen::from_scr(&self.document_bytes())
-                    {
-                        designer.screen = screen;
-                    }
-                    self.screen_designer = Some(Box::new(designer));
-                }
-            }
+            Command::ScreenDesigner => self.open_spectrum_in_paint(),
             Command::AmigaBitplanes => self.open_bitplane_converter(),
             Command::StPictures => self.open_st_converter(),
             Command::C64Pictures => self.open_c64_converter(),
             Command::RetroPictures => self.open_retro_converter(),
-            Command::NextPainter => self.open_next_painter(),
+            Command::NextPainter => self.open_next_in_paint(),
             Command::Atari2600Graphics => self.open_atari2600_graphics(),
             Command::CartView => self.open_cart_view(),
             Command::SoundEffects => self.open_sound_effects(),
@@ -5384,7 +5379,7 @@ impl Limoniter {
             Command::ColourAs => self.open_language_picker(),
             Command::ProjectOpen => {
                 if let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Open project")).add_filter(crate::i18n::tr("Limoniter project"), &[project::EXTENSION]).pick_file() {
-                    self.open_project(&path);
+                    self.open_project_busy(&path);
                 }
             }
             Command::ProjectNew => {
@@ -6392,7 +6387,7 @@ impl Limoniter {
             match action {
                 project::PanelAction::Explorer(act) => explorer_acts.push(act),
                 project::PanelAction::Open(path) => actions.push(Action::OpenPath(path)),
-                project::PanelAction::OpenProject(path) => self.open_project(&path),
+                project::PanelAction::OpenProject(path) => self.open_project_busy(&path),
                 project::PanelAction::Remove(path) => {
                     if let Some(project) = &mut self.project {
                         project.remove(&path);
@@ -6898,7 +6893,7 @@ impl Limoniter {
         }
         match action {
             Action::OpenPath(path) => {
-                self.open_path(&path);
+                self.open_path_busy(&path);
             }
             Action::OpenDialog => self.open_dialog(),
             Action::SwitchTab(index) => {
@@ -8804,6 +8799,7 @@ impl Limoniter {
     fn shot_busy(&self) -> bool {
         // A picture shows text in its colours, so it waits for the grammars too.
         highlight::engine().is_none()
+            || self.busy.waiting()
             || crate::backdrop::busy()
             || crate::backdrop::panels_busy()
             || self.debug_busy_for_picture()
@@ -8816,6 +8812,8 @@ impl Limoniter {
         if let Some((name, value)) = step.split_once(':') {
             match name {
                 "open-entry" => self.open_from_browser(self.active, value.parse().unwrap_or(0)),
+                // The "Please wait…" box on its own, saying what's given, with "|n/total" for a bar.
+                "busy-box" => self.busy_screenshot_step(value),
                 // The newer-version window at a stage: offered, downloading, ready or failed.
                 "update" => self.update_screenshot_step(value),
                 // Debugging in Copperline (see `dap_host`): the program in front run there with a breakpoint, and
@@ -8877,7 +8875,8 @@ impl Limoniter {
                     }
                 }
                 "next-painter" => {
-                    // A Next screen in the painter, or a picture made into one by the converter; ";tool" after it.
+                    // A Next screen in Paint (where the Layer 2 painter's work is now done), or a picture made into one
+                    // by the converter; ";text" after it takes up the text tool.
                     let (path, tool) = value.split_once(';').unwrap_or((value, ""));
                     let bytes = std::fs::read(path).unwrap_or_default();
                     let screen = crate::next_screen::NextScreen::read(path, &bytes).ok().or_else(|| {
@@ -8885,11 +8884,12 @@ impl Limoniter {
                         let settings = crate::retro_convert::Settings { mode: crate::retro_convert::Mode::Layer2, ..Default::default() };
                         crate::retro_convert::convert(&image, &settings).next_screen()
                     });
-                    let mut painter = crate::next_painter::Painter::new(screen.unwrap_or_else(|| crate::next_screen::NextScreen::new(crate::next_screen::NextMode::Layer2)), "picture");
-                    if tool == "text" {
-                        painter.tool = crate::next_painter::Tool::Text;
+                    self.open_next_screen_in_paint(&screen.unwrap_or_else(|| crate::next_screen::NextScreen::new(crate::next_screen::NextMode::Layer2)));
+                    if tool == "text"
+                        && let Some(tab) = self.paint_tab()
+                    {
+                        tab.editor.select_tool(crate::paint::editor::Tool::Text);
                     }
-                    self.next_painter = Some(Box::new(painter));
                 }
                 "atari2600-graphics" => {
                     // The 2600 graphics editor on its sprites or playfield; ";picture" after the playfield brings one in.
@@ -9277,8 +9277,19 @@ impl Limoniter {
                 "paint-palette" => self.paint_palette_demo(value),
                 // The Effects box ("effects") or Remove stray pixels ("stray") over the picture in front.
                 // A cell machine's picture with the Layers panel's Bitmap and Cell colours rows: "bitmap" hides the
-                // colours, "attrs" the bitmap, "tool" takes up the Paint cell colours tool, "menu" opens a cell's menu.
+                // colours, "attrs" the bitmap, "tool" takes up the Paint cell colours tool, "menu" opens a cell's menu, "grid" shows the cell grid.
                 "paint-cells" => self.paint_cells_step(value),
+                // A tile map's tile opened on its own ("tile-view:3"), or its grid and shading ("tile-view:grid").
+                "tile-view" => {
+                    if value == "grid" {
+                        (self.paint_prefs.tile_grid, self.paint_prefs.tile_shade) = (true, true);
+                    } else if let Some(tab) = self.paint_tab() {
+                        tab.open_tile_view(value.parse().unwrap_or(1));
+                    }
+                }
+                // A Spectrum picture with text in the ROM's letters written as PRINT does, and the status line's
+                // bytes for the pixel under the pointer; "next" for a Next Layer 2 picture.
+                "paint-zx" => self.paint_zx_step(value),
                 "paint-effects" => self.open_paint_effects(if value == "stray" { paint_effects_host::Mode::Stray } else { paint_effects_host::Mode::Effects }),
                 "window-fade" => {
                     let (name, share) = value.split_once(';').unwrap_or((value, "0.5"));
@@ -9372,14 +9383,12 @@ impl Limoniter {
                     self.retro_pictures = Some(Box::new(converter));
                 }
                 "screen-designer" => {
-                    // A picture brought in, for a picture.
-                    let mut designer = crate::screen_designer::Designer::default();
+                    // A picture brought into a Spectrum picture in Paint, as the old screen designer's step did.
                     if let Ok(bytes) = std::fs::read(value)
                         && let Ok(image) = crate::quantise::read_picture(value, &bytes)
                     {
-                        designer.screen = crate::screen_designer::Screen::from_image(&image);
+                        self.open_scr_in_paint(&crate::zx_screen::Screen::from_image(&image).to_scr(), "screen.scr");
                     }
-                    self.screen_designer = Some(Box::new(designer));
                 }
                 "tile-map" => {
                     // A tile map or CharPad file, or "example" for a small C64 level; ";select" or ";place" after it
@@ -10016,9 +10025,9 @@ impl Limoniter {
                 for path in dropped {
                     // A folder dropped on the window is opened as a project, as File, Open folder opens one.
                     if path.is_dir() {
-                        self.open_folder(&path);
+                        self.open_folder_busy(&path);
                     } else {
-                        self.open_path(&path);
+                        self.open_path_busy(&path);
                     }
                 }
             }
@@ -10105,6 +10114,8 @@ impl Limoniter {
         if (ctx.zoom_factor() - self.window_scale).abs() > 0.001 {
             ctx.set_zoom_factor(self.window_scale);
         }
+        // Work put off behind the "Please wait…" box is done now that the box is on the screen.
+        self.busy_tick(&ctx);
         NO_FILE.set(self.no_file());
         self.follow_extensions(&ctx);
         self.apply_themes(&ctx);
@@ -10172,8 +10183,9 @@ impl Limoniter {
         self.start_pending_play(ui);
         self.start_queued_addon(ui);
         self.continue_script(ui);
-        // Everything but the Stop button waits while a script is working on the files.
-        if self.script.is_some() {
+        // Everything but the Stop button waits while a script is working on the files, and everything while work
+        // waits behind the "Please wait…" box.
+        if self.script.is_some() || self.busy.waiting() {
             ui.disable();
         }
         // Ctrl+wheel changes the text size, as it does in most editors.
@@ -10299,10 +10311,12 @@ impl Limoniter {
         }
         self.dialog_was_palette = false;
         self.show_key_note(ui);
+        // Once the project it may be in has finished opening.
         if self.script.is_none()
+            && !self.busy.waiting()
             && let Some(path) = self.open_request.take()
         {
-            self.open_path(&path);
+            self.open_path_busy(&path);
         }
 
         if self.pending_focus && matches!(self.dialog, Dialog::None) && !self.find.focus_box {
@@ -10357,7 +10371,6 @@ impl Limoniter {
         self.draw_assistant_note(&ctx);
         self.pixel_editor_window(&ctx);
         self.tile_map_window(&ctx);
-        self.screen_designer_window(&ctx);
         self.amiga_hw_window(&ctx);
         self.colour_picker_window(&ctx);
         self.paint_new_box(&ctx);
@@ -10365,10 +10378,12 @@ impl Limoniter {
         self.paint_import_window(&ctx);
         self.paint_reduce_window(&ctx);
         self.paint_resize_window(&ctx);
+        self.paint_new_tiles_window(&ctx);
         self.paint_effects_window(&ctx);
         self.paint_ham_ask_window(&ctx);
         self.paint_shared_window(&ctx);
         self.paint_palettes_window(&ctx);
+        self.paint_palfile_window(&ctx);
         self.paint_adjust_window(&ctx);
         self.paint_see_window(&ctx);
         self.paint_increase_window(&ctx);
@@ -10376,7 +10391,6 @@ impl Limoniter {
         self.st_converter_window(&ctx);
         self.c64_converter_window(&ctx);
         self.retro_converter_window(&ctx);
-        self.next_painter_window(&ctx);
         self.atari2600_graphics_window(&ctx);
         self.cart_view_window(&ctx);
         self.autodocs_window(&ctx);
@@ -10419,6 +10433,7 @@ impl Limoniter {
             self.jumps.note(Place { doc: doc.id, line: doc.text.caret_line, col: doc.text.caret_col });
         }
         self.handle_window_events(&ctx);
+        self.draw_busy(&ctx);
         self.continue_screenshot(&ctx);
         self.save_settings_if_changed();
     }
@@ -11328,12 +11343,16 @@ mod paint_reduce;
 mod paint_reduce_host;
 #[path = "paint_resize_host.rs"]
 mod paint_resize_host;
+#[path = "paint_tiles_host.rs"]
+mod paint_tiles_host;
 #[path = "paint_effects_host.rs"]
 mod paint_effects_host;
 #[path = "paint_dither_host.rs"]
 mod paint_dither_host;
 #[path = "paint_palette_host.rs"]
 mod paint_palette_host;
+#[path = "paint_palfile_host.rs"]
+mod paint_palfile_host;
 #[path = "paint_seethrough_host.rs"]
 mod paint_seethrough_host;
 #[path = "paint_shared_palette.rs"]
@@ -11346,6 +11365,8 @@ mod paint_iconset_host;
 mod paint_new_host;
 #[path = "paint_cells_host.rs"]
 mod paint_cells_host;
+#[path = "paint_zx_host.rs"]
+mod paint_zx_host;
 #[path = "paint_screen.rs"]
 mod paint_screen;
 #[path = "paint_masksel_host.rs"]
@@ -11366,8 +11387,8 @@ mod retro_converter_host;
 mod retro_host;
 #[path = "trainer_host.rs"]
 mod trainer_host;
-#[path = "next_painter_host.rs"]
-mod next_painter_host;
+#[path = "paint_next_host.rs"]
+mod paint_next_host;
 #[path = "atari2600_painter_host.rs"]
 mod atari2600_painter_host;
 #[path = "fantasy_carts_host.rs"]
@@ -11389,6 +11410,11 @@ mod terminal_kept_host;
 #[cfg(test)]
 #[path = "terminal_kept_tests.rs"]
 mod terminal_kept_tests;
+#[path = "busy_host.rs"]
+mod busy_host;
+#[cfg(test)]
+#[path = "busy_tests.rs"]
+mod busy_tests;
 #[path = "vscode_host.rs"]
 mod vscode_host;
 #[path = "binary_tools_host.rs"]
@@ -11623,6 +11649,9 @@ mod file_tools_tests;
 #[path = "paint_import_tests.rs"]
 mod paint_import_tests;
 #[cfg(test)]
+#[path = "paint_banks_tests.rs"]
+mod paint_banks_tests;
+#[cfg(test)]
 #[path = "paint_shared_palette_tests.rs"]
 mod paint_shared_palette_tests;
 
@@ -11636,8 +11665,17 @@ mod paint_tools_tests;
 #[path = "paint_resize_tests.rs"]
 mod paint_resize_tests;
 #[cfg(test)]
+#[path = "paint_palfile_tests.rs"]
+mod paint_palfile_tests;
+#[cfg(test)]
+#[path = "paint_tiles_tests.rs"]
+mod paint_tiles_tests;
+#[cfg(test)]
 #[path = "paint_cells_host_tests.rs"]
 mod paint_cells_host_tests;
+#[cfg(test)]
+#[path = "paint_zx_tests.rs"]
+mod paint_zx_tests;
 #[cfg(test)]
 #[path = "paint_effects_tests.rs"]
 mod paint_effects_tests;

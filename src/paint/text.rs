@@ -23,7 +23,7 @@ impl BitmapFont {
 
     fn glyph(self, c: char) -> [u8; 8] {
         match self {
-            BitmapFont::Spectrum => crate::screen_designer::glyph(c),
+            BitmapFont::Spectrum => crate::zx_screen::glyph(c),
         }
     }
 }
@@ -57,11 +57,17 @@ pub struct FontSpec {
     /// Outline fonts only: edge pixels are blended with what is under them and put into the palette, rather than
     /// each pixel being either the colour or nothing.
     pub smooth: bool,
+    /// Bitmap fonts on a picture with cells: the text goes at a character cell, snapped to 8x8 as PRINT AT puts it,
+    /// rather than at any pixel.
+    pub at_cells: bool,
+    /// Bitmap fonts: each character written as PRINT writes it, its INK and its PAPER (the other button's colour), so
+    /// that its cell takes both; otherwise only its INK, what is under the rest left as it is.
+    pub print: bool,
 }
 
 impl Default for FontSpec {
     fn default() -> Self {
-        FontSpec { face: Face::Bitmap(BitmapFont::Spectrum), size: 8, bold: false, italic: false, underline: false, smooth: false }
+        FontSpec { face: Face::Bitmap(BitmapFont::Spectrum), size: 8, bold: false, italic: false, underline: false, smooth: false, at_cells: false, print: false }
     }
 }
 
@@ -162,12 +168,14 @@ pub struct Bitmap {
     pub width: i32,
     pub height: i32,
     pub cover: Vec<u8>,
+    /// A bitmap font's characters: the left, top and size of each one's square (for text written as PRINT does).
+    pub boxes: Vec<(i32, i32, i32)>,
 }
 
 impl Bitmap {
     fn blank(width: i32, height: i32) -> Bitmap {
         let (width, height) = (width.max(1), height.max(1));
-        Bitmap { width, height, cover: vec![0; (width * height) as usize] }
+        Bitmap { width, height, cover: vec![0; (width * height) as usize], boxes: Vec::new() }
     }
 
     pub fn at(&self, x: i32, y: i32) -> u8 {
@@ -255,6 +263,7 @@ fn render_bitmap(spec: &FontSpec, font: BitmapFont, text: &str, max_width: i32, 
     for (r, chars) in chars_of.iter().enumerate() {
         let top = r as i32 * cell;
         for (c, &ch) in chars.iter().enumerate() {
+            bitmap.boxes.push((c as i32 * cell, top, cell));
             let glyph = font.glyph(ch);
             for (gy, bits) in glyph.iter().enumerate() {
                 // Italic leans each row over, the higher ones further.
@@ -456,7 +465,7 @@ mod tests {
     #[test]
     fn bitmap_letters_are_the_roms_own_pixels_at_whole_multiples() {
         let r = render(&spectrum(8), "A", 100, 1);
-        let glyph = crate::screen_designer::glyph('A');
+        let glyph = crate::zx_screen::glyph('A');
         for (y, bits) in glyph.iter().enumerate() {
             for x in 0..8 {
                 assert_eq!(r.bitmap.at(x, y as i32) == 255, bits & (0x80 >> x) != 0, "{x},{y}");

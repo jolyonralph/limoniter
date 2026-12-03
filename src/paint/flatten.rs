@@ -291,6 +291,12 @@ fn quick(slots: &[Slot], palette: &Palette, view: PlaneView, x: i32, y: i32) -> 
 }
 
 fn flatten_with(page: &Page, flat: &mut Flat, rect: Rect, view: PlaneView) {
+    flatten_layers(page, flat, rect, view);
+    // A tile map painted with pens shows each pen in its own character's colour.
+    page.show_pen_colours(flat, rect);
+}
+
+fn flatten_layers(page: &Page, flat: &mut Flat, rect: Rect, view: PlaneView) {
     let r = rect.intersect(page.rect());
     let slots = slots(page);
     let indexed = page.is_indexed();

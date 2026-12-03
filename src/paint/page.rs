@@ -12,13 +12,17 @@ use super::format::{self, Format};
 use super::palette::{Matcher, Palette, Rgb};
 use super::raster::{self, Pt, Shape, Style};
 
+mod cell_ops;
 mod cells;
 mod ham;
 mod mask;
+mod tiles;
 mod to_layer;
 mod whole;
+pub use cell_ops::{CellBlock, CellClip};
 pub use ham::{HamState, ModeSnap};
 pub use mask::{GreyMask, MaskStart, MaskView};
+pub use tiles::{hardware_note, pens_of, own_colour_slots, shared_colour_slots, MOST_PIXELS as MOST_TILE_PIXELS, MapTool, TileMap, TileTurn, tile_format};
 pub use to_layer::NUDGE_LAYER;
 pub use whole::WholeSnap;
 
@@ -323,6 +327,8 @@ enum Edit {
     Whole { before: Box<WholeSnap>, after: Box<WholeSnap> },
     /// A layer's mask added, painted, turned off or on, or taken away.
     Grey { layer: usize, before: Option<Box<GreyMask>>, after: Option<Box<GreyMask>> },
+    /// A tile map's characters, tiles and map (see `page::tiles`); the layers are drawn again from it.
+    Tiles { before: Box<crate::tile_map::Project>, after: Box<crate::tile_map::Project> },
 }
 
 impl Edit {
@@ -336,6 +342,7 @@ impl Edit {
             Edit::HamMode { before, after } => before.bytes() + after.bytes(),
             Edit::Whole { before, after } => before.bytes() + after.bytes(),
             Edit::Grey { before, after, .. } => before.as_ref().map_or(0, |g| g.grey.len()) + after.as_ref().map_or(0, |g| g.grey.len()) + 64,
+            Edit::Tiles { before, after } => Edit::tile_bytes(before, after),
             _ => 512,
         }
     }
@@ -397,6 +404,8 @@ struct Stroke {
     grey: Option<Vec<u8>>,
     /// The cells' attributes as the stroke found them (empty for a picture without cells).
     attrs: Vec<Option<CellAttr>>,
+    /// The cells' FLASH as the stroke found them.
+    flash: Vec<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -420,6 +429,10 @@ pub struct Page {
     /// The cells' colours hidden (the Layers panel's Cell colours row), so that the raw bitmap shows: set bits black
     /// and clear bits white. Painting then sets and clears bits. For looking only; not saved, not part of undo.
     pub colours_hidden: bool,
+    /// The attribute lock: drawing changes only pixels, each cell keeping the colours it has (a pixel drawn with the
+    /// left button takes its cell's INK, the right its PAPER), as the Spectrum screen designer's "Drawing colours the
+    /// cells" turned off did. A setting of Paint's, not saved with the picture and not part of undo.
+    pub keep_cell_colours: bool,
     /// The bitplane being drawn on, when the current layer is edited one plane at a time. Painting then sets or clears
     /// that bit of the pixels and leaves the other bits as they are. Not saved, and not part of undo.
     pub plane: Option<u8>,
@@ -434,6 +447,8 @@ pub struct Page {
     pub ham: Option<HamState>,
     /// Whether the current layer's mask is painted, and shown over the picture (for looking only; not saved).
     pub masking: MaskView,
+    /// The tile map the picture shows, when it is one (see `page::tiles`): the layers are its map layers.
+    pub tiles: Option<Box<TileMap>>,
     history: History,
     stroke: Option<Stroke>,
 }
@@ -478,12 +493,14 @@ impl Page {
             flash,
             cell_attrs: vec![None; cells],
             colours_hidden: false,
+            keep_cell_colours: false,
             plane: None,
             artifact: 15,
             plane_view: PlaneView::default(),
             attrs_only: false,
             ham,
             masking: MaskView::default(),
+            tiles: None,
             history: History { undo: Vec::new(), redo: Vec::new(), budget: UNDO_BUDGET },
             stroke: None,
         }
@@ -589,7 +606,8 @@ impl Page {
             // Painting bits needs every cell's INK and PAPER to hand.
             self.set_all_attrs(seen);
         }
-        self.stroke = Some(Stroke { name: name.to_string(), layer, before, before_seen, dirty: Rect::empty(), ham, grey, attrs });
+        let flash = self.flash.clone();
+        self.stroke = Some(Stroke { name: name.to_string(), layer, before, before_seen, dirty: Rect::empty(), ham, grey, attrs, flash });
     }
 
     /// Paints one pixel of the current layer, if the layer, the picture and the format let it. Returns whether it did.
@@ -799,6 +817,9 @@ impl Page {
         if let Some(before) = stroke.grey.take() {
             return self.end_mask_stroke(stroke, before);
         }
+        if self.tiles.is_some() {
+            return self.end_tile_stroke(stroke);
+        }
         if let (Some(rule), Some(before)) = (self.format.cells, stroke.before_seen.take()) {
             let mut after = flatten::flatten(self).index;
             let page_dirty = stroke.dirty.shifted(self.layers[stroke.layer].props.offset.0, self.layers[stroke.layer].props.offset.1);
@@ -815,6 +836,7 @@ impl Page {
             self.attrs_after_stroke(&before, &after, page_dirty);
         }
         let attrs = (self.cell_attrs != stroke.attrs).then(|| Edit::Attrs { before: std::mem::take(&mut stroke.attrs), after: self.cell_attrs.clone() });
+        let flash = (self.flash != stroke.flash).then(|| Edit::Flash { before: std::mem::take(&mut stroke.flash), after: self.flash.clone() });
         if self.format.composite && self.artifact != 15 && !stroke.dirty.is_empty() {
             // The artifact ink: what the stroke set in a one-bit picture becomes the four pixels of its colour.
             let pattern = super::composite::pattern_of(self.artifact);
@@ -835,14 +857,18 @@ impl Page {
             if let Some(hs) = stroke.ham.take() {
                 self.ham_restore(hs);
             }
-            // Only the cells' attributes changed (a hidden INK painted): a step of its own.
-            let edit = attrs?;
-            self.history.push(Step { name: stroke.name, edits: vec![edit], current: (stroke.layer, stroke.layer) });
+            // Only the cells' attributes or FLASH changed (a hidden INK painted): a step of its own.
+            let edits: Vec<Edit> = attrs.into_iter().chain(flash).collect();
+            if edits.is_empty() {
+                return None;
+            }
+            self.history.push(Step { name: stroke.name, edits, current: (stroke.layer, stroke.layer) });
             return Some(self.rect());
         }
         let layer = &self.layers[stroke.layer];
         let mut edits = vec![Edit::Pixels { layer: stroke.layer, before: stroke.before.crop(stroke.dirty), after: layer.copy_block(stroke.dirty) }];
         edits.extend(attrs);
+        edits.extend(flash);
         let offset = layer.props.offset;
         let mut shown = stroke.dirty.shifted(offset.0, offset.1).intersect(self.rect());
         if let Some(hs) = stroke.ham.take() {
@@ -862,14 +888,17 @@ impl Page {
         if let Some(hs) = self.stroke.take().and_then(|s| s.ham) {
             self.ham_restore(hs);
         }
+        self.tile_stroke_gone();
     }
 
     /// Gives the stroke up, putting the layer back as it was.
     pub fn cancel_stroke(&mut self) {
         if let Some(s) = self.stroke.take() {
+            self.tile_stroke_gone();
             self.layers[s.layer].put_block(&s.before);
             if self.format.cells.is_some() {
                 self.cell_attrs = s.attrs;
+                self.flash = s.flash;
             }
             if let (Some(before), Some(g)) = (s.grey, &mut self.layers[s.layer].grey) {
                 g.grey = before;
@@ -1000,12 +1029,16 @@ impl Page {
             Edit::HamRows { .. } | Edit::HamMode { .. } => self.apply_ham(edit, forward),
             Edit::Whole { before, after } => self.apply_whole(if forward { after } else { before }),
             Edit::Grey { layer, before, after } => self.layers[*layer].grey = (if forward { after } else { before }).as_deref().cloned(),
+            Edit::Tiles { before, after } => self.put_tile_project(if forward { after } else { before }),
         }
         self.ham_forget_error();
     }
 
     /// Does the edits, and keeps them as one step named `name`, leaving `current` as the current layer.
     fn commit(&mut self, name: &str, edits: Vec<Edit>, current: usize) {
+        if self.tiles.is_some() {
+            return self.tile_commit(name, edits, current);
+        }
         let before = self.current;
         for e in &edits {
             self.apply(e, true);

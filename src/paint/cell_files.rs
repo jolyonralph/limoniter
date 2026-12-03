@@ -18,7 +18,7 @@ use super::flatten;
 use super::format::{self, Format};
 use super::page::{Page, Surface};
 use crate::i18n::tr;
-use crate::screen_designer::row_offset;
+use crate::zx_screen::row_offset;
 
 /// The kinds of file written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

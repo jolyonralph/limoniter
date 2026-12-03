@@ -15,6 +15,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// How often an open folder's contents are looked at again.
 const LOOK_AGAIN: Duration = Duration::from_millis(1500);
+/// How long the window waits for a folder being read before it's drawn without it, to fill in when it's read: long
+/// enough for a small folder on a quick disk never to show empty. Tests wait for it.
+const WAIT_FOR_LISTING: Duration = if cfg!(test) { Duration::from_secs(10) } else { Duration::from_millis(15) };
 
 #[derive(Clone, Debug)]
 struct Entry {
@@ -146,6 +149,8 @@ struct Listing {
     looked: Instant,
     modified: Option<SystemTime>,
     entries: Vec<Entry>,
+    /// To be read again, as soon as it's next shown; it's shown as it was until then.
+    stale: bool,
 }
 
 /// A name being typed in the tree.
@@ -208,7 +213,12 @@ pub struct Explorer {
     root: Option<PathBuf>,
     expanded: HashSet<PathBuf>,
     listings: HashMap<PathBuf, Listing>,
-    ignores: Option<Ignores>,
+    /// Folders being read in the background, which keep what they last listed until they're read.
+    reading: HashMap<PathBuf, std::sync::mpsc::Receiver<Listing>>,
+    /// How long to wait for folders being read each frame, when it isn't `WAIT_FOR_LISTING`; and how much of that
+    /// is left this frame.
+    listing_wait: Option<Duration>,
+    wait_left: Duration,
     /// The file last found in the tree for being edited.
     revealed: Option<PathBuf>,
     scroll_to: Option<PathBuf>,
@@ -228,13 +238,15 @@ pub struct Explorer {
     offer: Option<(PathBuf, Vec<String>)>,
     /// When each of the folder's files was last changed other than by Limoniter, from the background, for those
     /// changed lately; and how many times that's come in.
-    outside: Option<(PathBuf, HashMap<PathBuf, SystemTime>)>,
+    outside: Option<(PathBuf, std::sync::Arc<HashMap<PathBuf, SystemTime>>)>,
     outside_count: u64,
     /// The files and folders edited lately, and when; and what that was worked out from, and when.
     recent_files: HashMap<PathBuf, SystemTime>,
     recent_folders: HashMap<PathBuf, SystemTime>,
     recent_from: Option<(u32, usize, Option<u64>, u64, usize)>,
     recent_made: Option<Instant>,
+    /// Those being worked out again in the background.
+    recent_job: Option<std::sync::mpsc::Receiver<Recent>>,
     /// When every file of the folder was last changed other than by Limoniter, for the recency slider, from the
     /// background; and how many times that's come in.
     pub recency: Recency,
@@ -379,52 +391,176 @@ impl Recency {
     }
 }
 
+/// The files edited lately, and the folders holding them, by when.
+type Recent = (HashMap<PathBuf, SystemTime>, HashMap<PathBuf, SystemTime>);
+
+/// Which of a folder's files were edited lately, by the later of Limoniter's own saves and what Git and the disk say
+/// (`outside`), leaving out what's hidden; and the folders holding them, each as late as the latest file in it.
+fn recent(root: &Path, outside: Option<&HashMap<PathBuf, SystemTime>>, kept: &Kept) -> Recent {
+    let (mut files, mut folders) = (HashMap::new(), HashMap::new());
+    let now = SystemTime::now();
+    let paths: HashSet<&PathBuf> = outside.into_iter().flat_map(HashMap::keys).chain(kept.saved.keys().filter(|path| path.starts_with(root))).collect();
+    for path in paths {
+        let Some(when) = kept::last_edited(kept.saved_at(path), outside.and_then(|times| times.get(path).copied())) else { continue };
+        if !kept::within(when, now, kept.recent_days) || kept.hides(root, path, false) {
+            continue;
+        }
+        files.insert(path.clone(), when);
+        // The folders it's in get its dot too, so it's found with them folded. A folder already as late has folders
+        // above it as late too, so there's no need to go on up.
+        let mut folder = path.parent();
+        while let Some(here) = folder.filter(|f| f.starts_with(root) && *f != root) {
+            match folders.get_mut(here) {
+                Some(latest) if *latest >= when => break,
+                Some(latest) => *latest = when,
+                None => {
+                    folders.insert(here.to_path_buf(), when);
+                }
+            }
+            folder = here.parent();
+        }
+    }
+    (files, folders)
+}
+
+/// When a folder was last changed, as its listing goes.
+fn folder_modified(folder: &Path) -> Option<SystemTime> {
+    std::fs::metadata(folder).and_then(|m| m.modified()).ok()
+}
+
+/// Reads a folder's listing, in the background: what Git leaves out of it marked, and what the project hides left
+/// out (or marked, while hidden things are shown), in the order chosen.
+fn read_listing(folder: &Path, root: Option<&Path>, hidden: &[Hide], show_hidden: bool, order: Order) -> Listing {
+    let modified = folder_modified(folder);
+    let mut ignores = root.map(Ignores::new);
+    let mut entries = Vec::new();
+    if let Ok(read) = std::fs::read_dir(folder) {
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if workspace::hidden(&name) {
+                continue;
+            }
+            let path = entry.path();
+            // A link is followed, so a link to a folder is shown as one, and opened as one. Anything else is told
+            // from the folder's own listing, which on Windows needs nothing more read for each file.
+            let link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
+            let meta = if link { std::fs::metadata(&path).ok() } else { entry.metadata().ok() };
+            let folder = meta.as_ref().is_some_and(std::fs::Metadata::is_dir);
+            let is_hidden = root.is_some_and(|root| kept::hidden_by(hidden, root, &path, folder));
+            if is_hidden && !show_hidden {
+                continue;
+            }
+            let ignored = ignores.as_mut().is_some_and(|i| i.ignored(&path, folder));
+            let size = meta.as_ref().filter(|_| !folder).map_or(0, std::fs::Metadata::len);
+            let changed = meta.and_then(|m| m.modified().ok());
+            entries.push(Entry { name, path, folder, ignored, hidden: is_hidden, size, changed });
+        }
+    }
+    sort_entries(&mut entries, order);
+    Listing { looked: Instant::now(), modified, entries, stale: false }
+}
+
 impl Explorer {
     /// The names listed in a folder, for tests.
     #[cfg(test)]
     pub fn names_for_test(&mut self, folder: &Path) -> Vec<String> {
-        self.listing(folder).into_iter().map(|e| e.name).collect()
+        self.listed(folder).into_iter().map(|e| e.name).collect()
     }
 
-    fn listing(&mut self, folder: &Path) -> Vec<Entry> {
-        let modified = std::fs::metadata(folder).and_then(|m| m.modified()).ok();
-        let fresh = self.listings.get(folder).is_some_and(|l| l.looked.elapsed() < LOOK_AGAIN || l.modified == modified);
-        if !fresh {
-            let mut entries = Vec::new();
-            if let Ok(read) = std::fs::read_dir(folder) {
-                for entry in read.flatten() {
-                    let name = entry.file_name().to_string_lossy().into_owned();
-                    if workspace::hidden(&name) {
-                        continue;
-                    }
-                    let path = entry.path();
-                    // A link to a folder is shown as one, and opened as one.
-                    let folder = path.is_dir();
-                    let hidden = self.root.as_deref().is_some_and(|root| kept::hidden_by(&self.hidden, root, &path, folder));
-                    if hidden && !self.show_hidden {
-                        continue;
-                    }
-                    let ignored = self.ignores.as_mut().is_some_and(|i| i.ignored(&path, folder));
-                    let meta = std::fs::metadata(&path).ok();
-                    let size = meta.as_ref().filter(|_| !folder).map_or(0, std::fs::Metadata::len);
-                    let changed = meta.and_then(|m| m.modified().ok());
-                    entries.push(Entry { name, path, folder, ignored, hidden, size, changed });
+    /// A folder's listing, waited for as a frame would wait.
+    #[cfg(test)]
+    fn listed(&mut self, folder: &Path) -> Vec<Entry> {
+        self.wait_left = self.listing_wait.unwrap_or(WAIT_FOR_LISTING);
+        self.listing(folder, None)
+    }
+
+    /// How long the window waits for a folder being read before drawing without it (tests that it fills in after).
+    #[cfg(test)]
+    pub fn wait_for_listings(&mut self, wait: Duration) {
+        self.listing_wait = Some(wait);
+    }
+
+    /// Whether a folder is being read and hasn't been listed yet.
+    pub fn still_reading(&self, folder: &Path) -> bool {
+        self.reading.contains_key(folder) && !self.listings.contains_key(folder)
+    }
+
+    /// A folder's entries as last read. A folder is read in the background the first time it's shown, and again when
+    /// it's changed (which is looked at every `LOOK_AGAIN`), so a large one, or one on a slow disk, never keeps the
+    /// window waiting: it fills in when it's been read, and `ctx` is told to draw again then.
+    fn listing(&mut self, folder: &Path, ctx: Option<&egui::Context>) -> Vec<Entry> {
+        self.take_listings();
+        let due = match self.listings.get_mut(folder) {
+            None => true,
+            Some(l) if l.stale => true,
+            Some(l) if l.looked.elapsed() < LOOK_AGAIN => false,
+            Some(l) => {
+                let changed = folder_modified(folder) != l.modified;
+                l.looked = Instant::now();
+                changed
+            }
+        };
+        if due && !self.reading.contains_key(folder) {
+            let (send, receive) = std::sync::mpsc::channel();
+            let (at, root, hidden, show_hidden, order) = (folder.to_path_buf(), self.root.clone(), self.hidden.clone(), self.show_hidden, self.order);
+            let ctx = ctx.cloned();
+            std::thread::spawn(move || {
+                if send.send(read_listing(&at, root.as_deref(), &hidden, show_hidden, order)).is_ok()
+                    && let Some(ctx) = ctx
+                {
+                    ctx.request_repaint();
+                }
+            });
+            // A moment's wait, so that a small folder is shown at once, as it always was; but only so long in all
+            // each frame, however many folders are being read.
+            let started = Instant::now();
+            let read = receive.recv_timeout(self.wait_left);
+            self.wait_left = self.wait_left.saturating_sub(started.elapsed());
+            match read {
+                Ok(listing) => {
+                    self.listings.insert(folder.to_path_buf(), listing);
+                }
+                Err(_) => {
+                    self.reading.insert(folder.to_path_buf(), receive);
                 }
             }
-            sort_entries(&mut entries, self.order);
-            self.listings.insert(folder.to_path_buf(), Listing { looked: Instant::now(), modified, entries });
-        } else if let Some(l) = self.listings.get_mut(folder) {
-            l.looked = Instant::now();
         }
         self.listings.get(folder).map(|l| l.entries.clone()).unwrap_or_default()
     }
 
+    /// Takes in the folders that have been read in the background.
+    fn take_listings(&mut self) {
+        if self.reading.is_empty() {
+            return;
+        }
+        let mut done = Vec::new();
+        for (folder, receive) in &self.reading {
+            match receive.try_recv() {
+                Ok(listing) => {
+                    self.listings.insert(folder.clone(), listing);
+                    done.push(folder.clone());
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => done.push(folder.clone()),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        for folder in done {
+            self.reading.remove(&folder);
+        }
+    }
+
+    /// Has every folder read again (each shown as it was until it has been), and lets go of any being read, which
+    /// was read the old way.
+    fn forget_listings(&mut self) {
+        for listing in self.listings.values_mut() {
+            listing.stale = true;
+        }
+        self.reading.clear();
+    }
+
     /// Reads everything again: after a change made here, or Refresh.
     pub fn refresh(&mut self) {
-        self.listings.clear();
-        if let Some(root) = &self.root {
-            self.ignores = Some(Ignores::new(root));
-        }
+        self.forget_listings();
     }
 
     /// Starts typing a new file's or folder's name in a folder.
@@ -466,7 +602,7 @@ impl Explorer {
     /// Takes in when each of a folder's files was last changed other than by Limoniter, worked out in the
     /// background.
     pub fn set_outside_times(&mut self, root: &Path, times: HashMap<PathBuf, SystemTime>) {
-        self.outside = Some((root.to_path_buf(), times));
+        self.outside = Some((root.to_path_buf(), std::sync::Arc::new(times)));
         self.outside_count += 1;
     }
 
@@ -475,32 +611,37 @@ impl Explorer {
     }
 
     /// Works out again which files and folders were edited lately, when what that comes from has changed, or a
-    /// minute has gone by.
-    fn update_recent(&mut self, root: &Path, kept: &Kept) {
+    /// minute has gone by. It's done in the background, keeping what was worked out before until it's done: a
+    /// folder just cloned has every file edited lately, and 45,000 of them took a fifth of a second. The window
+    /// waits a moment for it, as for a folder's listing, and `ctx` is told to draw again when it comes later.
+    fn update_recent(&mut self, root: &Path, kept: &Kept, ctx: Option<&egui::Context>) {
+        if let Some(job) = &self.recent_job
+            && let Ok((files, folders)) = job.try_recv()
+        {
+            (self.recent_files, self.recent_folders) = (files, folders);
+            self.recent_job = None;
+        }
         let from = (kept.recent_days, kept.saved.len(), kept.saved.values().max().copied(), self.outside_count, kept.hidden.len());
         if self.recent_from == Some(from) && self.recent_made.is_some_and(|made| made.elapsed() < RECENT_AGAIN) {
             return;
         }
         self.recent_from = Some(from);
         self.recent_made = Some(Instant::now());
-        self.recent_files.clear();
-        self.recent_folders.clear();
-        let now = SystemTime::now();
-        let outside = self.outside.as_ref().filter(|(at, _)| at == root).map(|(_, times)| times);
-        let paths: HashSet<&PathBuf> = outside.into_iter().flat_map(HashMap::keys).chain(kept.saved.keys().filter(|path| path.starts_with(root))).collect();
-        for path in paths {
-            let Some(when) = kept::last_edited(kept.saved_at(path), outside.and_then(|times| times.get(path).copied())) else { continue };
-            if !kept::within(when, now, kept.recent_days) || kept.hides(root, path, false) {
-                continue;
+        let outside = self.outside.as_ref().filter(|(at, _)| at == root).map(|(_, times)| times.clone());
+        let (at, kept, ctx) = (root.to_path_buf(), kept.clone(), ctx.cloned());
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            if send.send(recent(&at, outside.as_deref(), &kept)).is_ok()
+                && let Some(ctx) = ctx
+            {
+                ctx.request_repaint();
             }
-            self.recent_files.insert(path.clone(), when);
-            // The folders it's in get its dot too, so it's found with them folded.
-            let mut folder = path.parent();
-            while let Some(here) = folder.filter(|f| f.starts_with(root) && *f != root) {
-                let latest = self.recent_folders.entry(here.to_path_buf()).or_insert(when);
-                *latest = (*latest).max(when);
-                folder = here.parent();
-            }
+        });
+        if let Ok((files, folders)) = receive.recv_timeout(self.listing_wait.unwrap_or(WAIT_FOR_LISTING)) {
+            (self.recent_files, self.recent_folders) = (files, folders);
+            self.recent_job = None;
+        } else {
+            self.recent_job = Some(receive);
         }
     }
 
@@ -532,21 +673,22 @@ impl Explorer {
 
     pub fn draw(&mut self, ui: &mut Ui, root: &Path, active: Option<&Path>, kept: &Kept, colours: &Colours) -> Vec<Act> {
         let mut acts = Vec::new();
+        self.wait_left = self.listing_wait.unwrap_or(WAIT_FOR_LISTING);
         if self.root.as_deref() != Some(root) {
             // What came in for this folder before it was first drawn stays.
             let offer = self.offer.take().filter(|(at, _)| at == root);
             let outside = self.outside.take().filter(|(at, _)| at == root);
             let recency = std::mem::take(&mut self.recency);
-            *self = Explorer { root: Some(root.to_path_buf()), ignores: Some(Ignores::new(root)), order: self.order, offer, outside, outside_count: self.outside_count, recency, ..Explorer::default() };
+            *self = Explorer { root: Some(root.to_path_buf()), order: self.order, offer, outside, outside_count: self.outside_count, recency, listing_wait: self.listing_wait, ..Explorer::default() };
             self.recency.keep_for(root);
             self.expanded.insert(root.to_path_buf());
         }
         if self.hidden != kept.hidden || self.show_hidden != kept.show_hidden {
             self.hidden.clone_from(&kept.hidden);
             self.show_hidden = kept.show_hidden;
-            self.listings.clear();
+            self.forget_listings();
         }
-        self.update_recent(root, kept);
+        self.update_recent(root, kept, Some(ui.ctx()));
         // The folder's Explorer cuts each folder's own listing as it's drawn (see `listing_cut`).
         self.recency.cut = None;
         self.recency.share_now = self.recency.slider.unwrap_or(kept.recency);
@@ -612,7 +754,7 @@ impl Explorer {
                 .response
                 .on_hover_text(crate::i18n::tr("Sort by, sizes and dates, what's hidden, and files edited lately"));
                 if self.order != before {
-                    self.listings.clear();
+                    self.forget_listings();
                 }
                 let target = self.selected.as_ref().map(|s| if s.is_dir() { s.clone() } else { s.parent().map_or_else(|| root.to_path_buf(), Path::to_path_buf) }).filter(|f| f.starts_with(root)).unwrap_or_else(|| root.to_path_buf());
                 if ui.small_button(crate::i18n::tr("+\u{1F4C1}")).on_hover_text(crate::i18n::tr("New folder")).clicked() {
@@ -642,7 +784,14 @@ impl Explorer {
             let is_folder = *is_folder;
             self.editing_row(ui, depth, if is_folder { "\u{25B8} " } else { "" }, acts);
         }
-        let entries = self.listing(folder);
+        let entries = self.listing(folder, Some(ui.ctx()));
+        // A folder that's still being read says so, faintly, and fills in when it has been.
+        if self.still_reading(folder) {
+            ui.horizontal(|ui| {
+                ui.add_space(4.0 + depth as f32 * 12.0);
+                ui.label(RichText::new(crate::i18n::tr("Reading the file list\u{2026}")).italics().size(12.0).color(crate::theme::text_faint()));
+            });
+        }
         // Edits Limoniter and Git know of lately count over a file's or folder's own date. What's always shown, and
         // the folders on the way to it, are left out of the ranking, so they're never cut and don't take a place.
         let always = &self.recency.always;
@@ -1089,7 +1238,7 @@ mod tests {
             std::fs::write(root.join(file), "x").unwrap();
         }
         let mut explorer = Explorer { root: Some(root.clone()), ..Explorer::default() };
-        let names = |explorer: &mut Explorer, folder: &Path| explorer.listing(folder).iter().map(|e| (e.name.clone(), e.hidden)).collect::<Vec<_>>();
+        let names = |explorer: &mut Explorer, folder: &Path| explorer.listed(folder).iter().map(|e| (e.name.clone(), e.hidden)).collect::<Vec<_>>();
         assert_eq!(names(&mut explorer, &root), [("build".into(), false), ("src".into(), false), ("notes.txt".into(), false)]);
         explorer.hidden = vec![Hide::Folder("build".into()), Hide::Kind("o".into())];
         explorer.refresh();
@@ -1118,7 +1267,7 @@ mod tests {
         kept.note_saved(&root.join("lib/b.o"), ago(1));
         kept.note_saved(Path::new("/elsewhere/c.s"), ago(1));
         kept.hide(Hide::Kind("o".into()));
-        explorer.update_recent(&root, &kept);
+        explorer.update_recent(&root, &kept, None);
         let mut files: Vec<_> = explorer.recent_files.keys().map(|p| relative(&root, p)).collect();
         files.sort();
         assert_eq!(files, ["lib/b.s", "old.s", "src/gfx/a.s"]);
@@ -1128,10 +1277,10 @@ mod tests {
         assert!(explorer.recent_folders.contains_key(&root.join("src/gfx")) && !explorer.recent_folders.contains_key(&root));
         // Two days back, only today's and yesterday's; and none when it's off.
         kept.recent_days = 2;
-        explorer.update_recent(&root, &kept);
+        explorer.update_recent(&root, &kept, None);
         assert_eq!(explorer.recent_files.len(), 1);
         kept.recent_days = 0;
-        explorer.update_recent(&root, &kept);
+        explorer.update_recent(&root, &kept, None);
         assert!(explorer.recent_files.is_empty() && explorer.recent_folders.is_empty());
     }
 
@@ -1183,7 +1332,7 @@ mod tests {
         explorer.recency.update_cut(&root, &kept);
         let shown = |explorer: &mut Explorer, folder: &Path| {
             let cut = explorer.recency.cut.clone();
-            explorer.listing(folder).iter().filter(|e| !cut.as_ref().is_some_and(|c| c.hides(&e.path, e.folder))).map(|e| e.name.clone()).collect::<Vec<_>>()
+            explorer.listed(folder).iter().filter(|e| !cut.as_ref().is_some_and(|c| c.hides(&e.path, e.folder))).map(|e| e.name.clone()).collect::<Vec<_>>()
         };
         // The newest two: new/y.txt, then the tie at 50 goes to a.txt. A to Z still, and the empty folder is gone.
         assert_eq!(shown(&mut explorer, &root), ["new", "a.txt"]);

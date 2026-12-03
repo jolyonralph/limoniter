@@ -57,7 +57,7 @@ fn typed_text_is_the_fonts_own_bitmap_where_it_was_clicked() {
     e.commit_text();
     let mut want = BTreeSet::new();
     for (k, c) in ['H', 'i'].into_iter().enumerate() {
-        for (row, bits) in crate::screen_designer::glyph(c).iter().enumerate() {
+        for (row, bits) in crate::zx_screen::glyph(c).iter().enumerate() {
             for col in 0..8 {
                 if bits & (0x80 >> col) != 0 {
                     want.insert((10 + k as i32 * 8 + col, 5 + row as i32));
@@ -101,7 +101,7 @@ fn text_wraps_at_the_pages_edge() {
     click(&mut e, (64, 0));
     e.type_str("ABC");
     e.commit_text();
-    let c = crate::screen_designer::glyph('C');
+    let c = crate::zx_screen::glyph('C');
     let want: BTreeSet<Pt> = (0..8).flat_map(|r| (0..8).filter(move |&x| c[r] & (0x80 >> x) != 0).map(move |x| (64 + x, 8 + r as i32))).collect();
     let low: BTreeSet<Pt> = pixels(&e, e.fg).into_iter().filter(|p| p.1 >= 8).collect();
     assert_eq!(low, want, "the third letter is at the start of the next line, at the same left");

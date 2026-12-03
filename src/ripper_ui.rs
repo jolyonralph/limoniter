@@ -32,7 +32,7 @@ impl Target {
             Target::C64Characters | Target::C64MultiCharacters => "Open as a C64 charset",
             Target::C64Sprites | Target::C64MultiSprites => "Open as C64 sprites",
             Target::NextSprites => "Open as Next sprites",
-            Target::SpectrumScreen => "Open in the screen designer",
+            Target::SpectrumScreen => "Open in Limonite Paint",
         }
     }
 }

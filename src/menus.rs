@@ -9,6 +9,9 @@ use crate::preview;
 use crate::line_tools::Tidy;
 use super::start_page::Guide;
 use super::paint_host::{PaintAct, PlaneAct};
+use super::paint_zx_host::CellAct;
+use super::paint_next_host::NextAct;
+use crate::next_screen::NextMode;
 use super::paint_masksel_host::{MaskAct, SelectAct};
 use crate::paint::page::MaskStart;
 use crate::paint::brush::PaintMode;
@@ -825,9 +828,11 @@ pub(super) const EXPORT: &[Entry] = &[
 /// each holding only what a picture can use. (Brush, Mode, Colour and Effect join when their steps are built.)
 pub(super) const PAINT_FILE: &[Entry] = &[
     Keyed("New picture\u{2026}", Command::Paint(PaintAct::New), "Ctrl+N"),
+    Item("New tile map\u{2026}", Command::Paint(PaintAct::NewTileMap)),
     Item("Convert to\u{2026}", Command::Paint(PaintAct::ConvertTo)),
     Keyed("Open\u{2026}", Command::Open, "Ctrl+O"),
     Entry::Live("Open recent", Live::RecentFiles),
+    Item("Open a Next screen\u{2026}", Command::Paint(PaintAct::Next(NextAct::Open))),
     Line,
     Keyed("Save", Command::Save, "Ctrl+S"),
     Keyed("Save as\u{2026}", Command::SaveAs, "Ctrl+Shift+S"),
@@ -840,7 +845,17 @@ pub(super) const PAINT_FILE: &[Entry] = &[
     Keyed("Quit", Command::Quit, "Ctrl+Q"),
 ];
 
-pub(super) const PAINT_EXPORT: &[Entry] = &[Item("Icon set\u{2026}", Command::Paint(PaintAct::ExportIcons)), Item("Raw image data\u{2026}", Command::Paint(PaintAct::ExportRaw)), Item("Machine file\u{2026}", Command::Paint(PaintAct::ExportMachine)), Item("Amiga sprites\u{2026}", Command::Paint(PaintAct::ExportSprites)), Item("SHAM picture\u{2026}", Command::Paint(PaintAct::ExportSham)), Item("SVG picture\u{2026}", Command::Paint(PaintAct::ExportSvg)), Item("PDF\u{2026}", Command::Paint(PaintAct::ExportPdf))];
+pub(super) const PAINT_EXPORT: &[Entry] = &[Item("Tile map source and binary files\u{2026}", Command::Paint(PaintAct::ExportTiles)), Item("Icon set\u{2026}", Command::Paint(PaintAct::ExportIcons)), Item("Raw image data\u{2026}", Command::Paint(PaintAct::ExportRaw)), Item("Machine file\u{2026}", Command::Paint(PaintAct::ExportMachine)), Item("Amiga sprites\u{2026}", Command::Paint(PaintAct::ExportSprites)), Item("SHAM picture\u{2026}", Command::Paint(PaintAct::ExportSham)), Item("SVG picture\u{2026}", Command::Paint(PaintAct::ExportSvg)), Item("PDF\u{2026}", Command::Paint(PaintAct::ExportPdf)), Sub("Spectrum Next", PAINT_NEXT_EXPORT)];
+
+/// File, Export, Spectrum Next: what the Layer 2 painter saved.
+pub(super) const PAINT_NEXT_EXPORT: &[Entry] = &[
+    Item("Next picture (.nxi)\u{2026}", Command::Paint(PaintAct::Next(NextAct::SaveNxi))),
+    Item("The pixels and the palette apart (.sl2 or .slr, and .nxp)\u{2026}", Command::Paint(PaintAct::Next(NextAct::SavePixels))),
+    Item("BMP\u{2026}", Command::Paint(PaintAct::Next(NextAct::SaveBmp))),
+    Item("PNG\u{2026}", Command::Paint(PaintAct::Next(NextAct::SavePng))),
+    Item("A Next program that shows it (.nex)\u{2026}", Command::Paint(PaintAct::Next(NextAct::SaveNex))),
+    Item("All of them, with the sjasmplus source\u{2026}", Command::Paint(PaintAct::Next(NextAct::SaveAll))),
+];
 
 pub(super) const PAINT_EDIT: &[Entry] = &[
     Keyed("Undo", Command::Undo, "Ctrl+Z"),
@@ -926,6 +941,9 @@ pub(super) const PAINT_MODE: &[Entry] = &[
     Keyed("Replace", Command::Paint(PaintAct::SetMode(PaintMode::Replace)), "F3"),
     Line,
     Item("Paint cell colours", Command::Paint(PaintAct::CellTool)),
+    Item("Select cells", Command::Paint(PaintAct::Cells(CellAct::SelectCells))),
+    Item("Drawing colours the cells", Command::Paint(PaintAct::Cells(CellAct::ColourCells))),
+    Item("FLASH for the cells painted", Command::Paint(PaintAct::Cells(CellAct::Flash))),
     Line,
     Item("Edit HAM values", Command::Paint(PaintAct::HamValues(true))),
     Item("Edit colours", Command::Paint(PaintAct::HamValues(false))),
@@ -944,8 +962,10 @@ pub(super) const PAINT_PICTURE: &[Entry] = &[
     Item("Shared palette\u{2026}", Command::Paint(PaintAct::SharedPalette)),
     Item("Re-encode HAM\u{2026}", Command::Paint(PaintAct::HamReencode)),
     Line,
-    Item("Invert the cells' pixels", Command::Paint(PaintAct::InvertCells)),
-    Item("Swap INK and PAPER, keeping the look", Command::Paint(PaintAct::SwapCells)),
+    Sub("The cells selected, or the whole screen", PAINT_CELLS),
+    Sub("Scroll the screen round", PAINT_SCROLL),
+    Item("Recolour: the left colour made the right one", Command::Paint(PaintAct::Next(NextAct::Recolour))),
+    Sub("Next screen mode", PAINT_NEXT_MODE),
     Item("Normalise the cells' colour order", Command::Paint(PaintAct::NormaliseCells)),
     Line,
     Keyed("Choose font\u{2026}", Command::Paint(PaintAct::ChooseFont), "T"),
@@ -956,10 +976,50 @@ pub(super) const PAINT_PICTURE: &[Entry] = &[
     Item("Symmetry settings\u{2026}", Command::Paint(PaintAct::SymmetrySettings)),
 ];
 
+/// Picture, The cells selected, or the whole screen: the Spectrum screen designer's cell commands.
+pub(super) const PAINT_CELLS: &[Entry] = &[
+    Item("Copy cells", Command::Paint(PaintAct::Cells(CellAct::Copy))),
+    Item("Cut cells", Command::Paint(PaintAct::Cells(CellAct::Cut))),
+    Item("Paste cells (then click where the top left cell goes)", Command::Paint(PaintAct::Cells(CellAct::Paste))),
+    Line,
+    Item("Flip cells \u{2194}", Command::Paint(PaintAct::Cells(CellAct::FlipAcross))),
+    Item("Flip cells \u{2195}", Command::Paint(PaintAct::Cells(CellAct::FlipDown))),
+    Item("Invert the cells' pixels", Command::Paint(PaintAct::InvertCells)),
+    Item("Swap INK and PAPER, keeping the look", Command::Paint(PaintAct::SwapCells)),
+    Item("Clear cells to PAPER", Command::Paint(PaintAct::Cells(CellAct::Clear))),
+];
+
+/// Picture, Scroll the screen round: a pixel (the bitmap alone) or a cell (with its colours) at a time.
+pub(super) const PAINT_SCROLL: &[Entry] = &[
+    Keyed("Left a pixel", Command::Paint(PaintAct::Cells(CellAct::Scroll(-1, 0, false))), "Ctrl+Alt+Left"),
+    Keyed("Right a pixel", Command::Paint(PaintAct::Cells(CellAct::Scroll(1, 0, false))), "Ctrl+Alt+Right"),
+    Keyed("Up a pixel", Command::Paint(PaintAct::Cells(CellAct::Scroll(0, -1, false))), "Ctrl+Alt+Up"),
+    Keyed("Down a pixel", Command::Paint(PaintAct::Cells(CellAct::Scroll(0, 1, false))), "Ctrl+Alt+Down"),
+    Line,
+    Keyed("Left a cell", Command::Paint(PaintAct::Cells(CellAct::Scroll(-1, 0, true))), "Ctrl+Alt+Shift+Left"),
+    Keyed("Right a cell", Command::Paint(PaintAct::Cells(CellAct::Scroll(1, 0, true))), "Ctrl+Alt+Shift+Right"),
+    Keyed("Up a cell", Command::Paint(PaintAct::Cells(CellAct::Scroll(0, -1, true))), "Ctrl+Alt+Shift+Up"),
+    Keyed("Down a cell", Command::Paint(PaintAct::Cells(CellAct::Scroll(0, 1, true))), "Ctrl+Alt+Shift+Down"),
+];
+
+/// Picture, Next screen mode: the picture made into another of the Next's modes, keeping what fits, as a new picture.
+pub(super) const PAINT_NEXT_MODE: &[Entry] = &[
+    Item("Layer 2, 256\u{D7}192 in 256 colours", Command::Paint(PaintAct::Next(NextAct::Mode(NextMode::Layer2)))),
+    Item("Layer 2, 320\u{D7}256 in 256 colours", Command::Paint(PaintAct::Next(NextAct::Mode(NextMode::Layer2Wide)))),
+    Item("Layer 2, 640\u{D7}256 in 16 colours", Command::Paint(PaintAct::Next(NextAct::Mode(NextMode::Layer2Hi)))),
+    Item("LoRes, 128\u{D7}96 in 256 colours", Command::Paint(PaintAct::Next(NextAct::Mode(NextMode::LoRes)))),
+];
+
 /// Paint's Palette menu: the library, several colours at once, and the dither.
 pub(super) const PAINT_PALETTE: &[Entry] = &[
     Item("Palettes\u{2026}", Command::Paint(PaintAct::Palettes)),
     Item("Adjust these colours\u{2026}", Command::Paint(PaintAct::AdjustColours)),
+    Item("Load palette file\u{2026}", Command::Paint(PaintAct::LoadPalette)),
+    Item("Save palette\u{2026}", Command::Paint(PaintAct::SavePalette)),
+    Line,
+    Item("The Next's palette at reset", Command::Paint(PaintAct::Next(NextAct::ResetPalette))),
+    Item("Open a Next palette (.nxp)\u{2026}", Command::Paint(PaintAct::Next(NextAct::OpenPalette))),
+    Item("Save the Next palette (.nxp)\u{2026}", Command::Paint(PaintAct::Next(NextAct::SavePalette))),
     Line,
     Keyed("Dither", Command::Paint(PaintAct::DitherOn), "i"),
     Keyed("Invert the dither", Command::Paint(PaintAct::DitherInvert), "I"),
@@ -2143,6 +2203,10 @@ impl Limoniter {
                     picks.push(Pick::Command(Command::Paint(PaintAct::New)));
                     ui.close();
                 }
+                if ui.button(crate::i18n::tr("Tile map\u{2026}")).on_hover_text(crate::i18n::tr("Characters, tiles and a map of them for a game's levels, painted in Limonite Paint")).clicked() {
+                    picks.push(Pick::Command(Command::Paint(PaintAct::NewTileMap)));
+                    ui.close();
+                }
                 ui.separator();
                 // A sub-menu for each kind of machine, and the modern languages, so the list stays short.
                 for group in super::new_kinds::GROUPS {
@@ -2464,7 +2528,7 @@ impl Limoniter {
         for pick in picks {
             match pick {
                 Pick::RecentFile(path, project) => self.open_recent_file(path, project),
-                Pick::Project(path) => self.open_project(&path),
+                Pick::Project(path) => self.open_project_busy(&path),
                 Pick::Snippet(index) => self.insert_snippet(index),
                 Pick::UseLayout(index) => self.apply_layout(index),
                 Pick::DeleteLayout(index) => {

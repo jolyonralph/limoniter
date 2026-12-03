@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.19.5" date="2026-12-03">
+      <description>
+        <p>Tile maps in Limonite Paint painted with each machine's pens, the consoles' palette banks and presets, the Spectrum screen designer and Next Layer 2 painter folded into Paint, palette files matched to each machine, and a Please wait box for slow opens.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.19.5</url>
+    </release>
     <release version="0.19.4" date="2026-12-03">
       <description>
         <p>Paint's cell machines keep each cell's INK and PAPER, with a raw bitmap view, inverting and swapping cells and a one-off Normalise; the early arcade boards and Workbench icon presets.</p>

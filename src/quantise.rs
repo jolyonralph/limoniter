@@ -970,7 +970,7 @@ pub fn identifier(name: &str) -> String {
 /// A picture from a PNG, a JPEG, or any of the older machines' formats Limoniter reads.
 pub fn read_picture(name: &str, bytes: &[u8]) -> Result<Image, String> {
     if bytes.starts_with(b"\x89PNG") {
-        let (width, height, rgba) = crate::screen_designer::read_png(bytes)?;
+        let (width, height, rgba) = crate::zx_screen::read_png(bytes)?;
         return Ok(Image { width, height, rgba });
     }
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {

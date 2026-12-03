@@ -172,7 +172,7 @@ impl Limoniter {
         if let Some(project) = project
             && !self.project.as_ref().is_some_and(|open| same_path(&open.path, &project))
         {
-            self.open_project(&project);
+            self.open_project_busy(&project);
         }
         self.open_request = Some(file);
     }

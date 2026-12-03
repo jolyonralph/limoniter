@@ -136,7 +136,7 @@ Pictures are shown at the machine's own pixel shape beside their bytes, and any 
 
 | Format | Endings | Read | Write | Opens as | Notes |
 |---|---|---|---|---|---|
-| PNG | `.png` | ✓ | ✓ | image + hex | Shown as a picture; every picture saves as PNG; PNGs are taken into the converters and screen designer. |
+| PNG | `.png` | ✓ | ✓ | image + hex | Shown as a picture; every picture saves as PNG; PNGs are taken into the converters and Limonite Paint. |
 | JPEG | `.jpg`, `.jpeg` | ✓ | ✗ | image + hex | Shown as a picture, and taken into the Amiga, Atari ST and C64 picture converters. |
 | Amiga IFF ILBM picture | `.iff`, `.ilbm`, `.lbm`, `.bbm`, `.brush` | ✓ | ✓ | image + hex | HAM, HAM8, Extra Half-Brite and deep pictures; colour cycling plays; made by the converters. |
 | Amiga IFF PBM picture | `.iff`, `.lbm` | ✓ | ✗ | image + hex | Chunky Deluxe Paint pictures. |
@@ -150,8 +150,8 @@ Pictures are shown at the machine's own pixel shape beside their bytes, and any 
 | Doodle! picture | `.dd` | ✓ | ✗ | image + hex | Commodore 64 hires. |
 | FLI Designer picture | `.fli` | ✓ | ✓ | image + hex | Commodore 64, 296 pixels across as RECOIL shows it; made by the C64 converter. |
 | AFLI picture | `.afl` | ✓ | ✓ | image + hex | Commodore 64; made by the C64 converter. |
-| ZX Spectrum screen | `.scr` | ✓ | ✓ | image + hex | 6912 bytes, with or without a +3DOS header; made by the screen designer and the picture converter, which also writes Timex hi-colour (12288 bytes) and hi-res (12289). |
-| ZX Spectrum Next Layer 2 and LoRes screen | `.sl2`, `.nxi`, `.slr` | ✓ | ✓ | image + hex | 256×192, 320×256 and 640×256, with their own palette or the Next's; written by the picture converter and the Layer 2 painter. |
+| ZX Spectrum screen | `.scr` | ✓ | ✓ | image + hex | 6912 bytes, with or without a +3DOS header; made by Limonite Paint and the picture converter, which also writes Timex hi-colour (12288 bytes) and hi-res (12289). |
+| ZX Spectrum Next Layer 2 and LoRes screen | `.sl2`, `.nxi`, `.slr` | ✓ | ✓ | image + hex | 256×192, 320×256 and 640×256, with their own palette or the Next's; written by the picture converter and Limonite Paint. |
 | ZX Spectrum Next palette | `.nxp` | ✓ | ✓ | image + hex | 256 colours of two bytes (or one); written by the painter and converter. |
 | ZX Spectrum Next tiles, tilemap and sprites | `.til`, `.map`, `.spr` | ✗ | ✓ | — | 4-bit 8×8 tiles, two-byte map places, 8- or 4-bit 16×16 sprite patterns; written by the picture converter with a `.nex` that shows them. |
 | BMP picture | `.bmp` | ✓ | ✓ | image + hex | 1, 4, 8, 16, 24 and 32 bits a pixel, RLE4 and RLE8; written at 4 and 8 bits for the Next. |

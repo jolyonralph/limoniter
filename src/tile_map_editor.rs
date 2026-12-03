@@ -950,7 +950,7 @@ impl Editor {
 }
 
 /// One of the C64's sixteen colours, chosen.
-fn c64_choice(ui: &mut Ui, id: (&str, usize), chosen: &mut u8) {
+pub(crate) fn c64_choice(ui: &mut Ui, id: (&str, usize), chosen: &mut u8) {
     let names = crate::c64_gfx::NAMES;
     let current = *chosen;
     egui::ComboBox::from_id_salt(id).selected_text(egui::RichText::new(crate::i18n::tf!("\u{25A0} {current}: {}", crate::i18n::tr(names[usize::from(current & 15)]))).color(crate::tile_map::c64_colour(current))).show_ui(ui, |ui| {
@@ -961,12 +961,12 @@ fn c64_choice(ui: &mut Ui, id: (&str, usize), chosen: &mut u8) {
 }
 
 /// One of the Spectrum's eight colours, chosen.
-fn spectrum_choice(ui: &mut Ui, id: &str, chosen: &mut u8, bright: bool) {
+pub(crate) fn spectrum_choice(ui: &mut Ui, id: &str, chosen: &mut u8, bright: bool) {
     const NAMES: [&str; 8] = ["black", "blue", "red", "magenta", "green", "cyan", "yellow", "white"];
     let current = *chosen & 7;
-    egui::ComboBox::from_id_salt(id).width(90.0).selected_text(egui::RichText::new(crate::i18n::tf!("\u{25A0} {}", crate::i18n::tr(NAMES[usize::from(current)]))).color(crate::screen_designer::colour(current, bright))).show_ui(ui, |ui| {
+    egui::ComboBox::from_id_salt(id).width(90.0).selected_text(egui::RichText::new(crate::i18n::tf!("\u{25A0} {}", crate::i18n::tr(NAMES[usize::from(current)]))).color(crate::zx_screen::colour(current, bright))).show_ui(ui, |ui| {
         for c in 0..8u8 {
-            ui.selectable_value(chosen, c, egui::RichText::new(crate::i18n::tf!("\u{25A0} {}", crate::i18n::tr(NAMES[usize::from(c)]))).color(crate::screen_designer::colour(c, true)));
+            ui.selectable_value(chosen, c, egui::RichText::new(crate::i18n::tf!("\u{25A0} {}", crate::i18n::tr(NAMES[usize::from(c)]))).color(crate::zx_screen::colour(c, true)));
         }
     });
 }

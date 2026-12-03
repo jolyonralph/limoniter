@@ -100,9 +100,9 @@ fn normalising_says_how_many_cells_changed() {
 }
 
 #[test]
-fn the_invert_and_swap_commands_need_cells_selected() {
+fn the_invert_and_swap_commands_work_on_the_cells_selected_or_the_whole_screen() {
     let (mut app, _ctx) = app_on("zx-spectrum");
-    assert!(!app.paint_can(PaintAct::InvertCells), "nothing selected");
+    assert!(app.paint_can(PaintAct::InvertCells), "nothing selected: the whole screen");
     tab(&mut app).editor.selection = Some(crate::paint::select::Selection::rectangle(256, 192, (0, 0), (9, 9)));
     assert!(app.paint_can(PaintAct::InvertCells) && app.paint_can(PaintAct::SwapCells));
     let (mut app, _ctx) = app_on("c64-multicolour");

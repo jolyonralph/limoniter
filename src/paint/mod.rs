@@ -5,6 +5,7 @@
 
 pub mod aids;
 pub mod brush;
+pub mod banks;
 pub mod adf_save;
 pub mod aseprite;
 pub mod bsave;
@@ -12,6 +13,7 @@ pub mod cell_attrs;
 pub mod cell_files;
 pub mod cellpaint;
 pub mod composite;
+pub mod consoles;
 pub mod degas;
 pub mod dither;
 pub mod editor;
@@ -31,9 +33,12 @@ pub mod pcx_file;
 pub mod pixels;
 pub mod palette;
 pub mod psd;
+pub mod palette_formats;
 pub mod palette_library;
+pub mod palette_match;
 pub mod palette_tools;
 pub mod raster;
+pub mod next_files;
 pub mod raw;
 pub mod resize;
 pub mod svg_pdf;

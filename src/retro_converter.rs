@@ -17,7 +17,7 @@ pub enum Asked {
     SaveScreen,
     SavePng,
     SaveAll,
-    /// The Spectrum screen, into the screen designer to work on (or a Next screen, into the Layer 2 painter).
+    /// The Spectrum or Next screen, into Limonite Paint to work on (or sprites, into the sprite editor).
     ToDesigner,
     /// A Next program that shows it.
     SaveNex,
@@ -256,13 +256,13 @@ impl Converter {
             if screen.mode.machine() == Machine::Next && ui.button(crate::i18n::tr("Next program (.nex)\u{2026}")).on_hover_text(crate::i18n::tr("Shows the picture: made from the source Save everything writes, which sjasmplus assembles the same")).clicked() {
                 *asked = Some(Asked::SaveNex);
             }
-            if screen.mode == Mode::Spectrum && ui.button(crate::i18n::tr("Edit in the screen designer")).on_hover_text(crate::i18n::tr("To draw on it, cell by cell")).clicked() {
+            if screen.mode == Mode::Spectrum && ui.button(crate::i18n::tr("Edit in Limonite Paint")).on_hover_text(crate::i18n::tr("To draw on it as a Spectrum picture, cell by cell")).clicked() {
                 *asked = Some(Asked::ToDesigner);
             }
             if screen.sprites.as_ref().is_some_and(|sp| !sp.four_bit && !sp.own_palette) && ui.button(crate::i18n::tr("Edit in the sprite editor")).on_hover_text(crate::i18n::tr("The character and sprite editor, which draws in the Next's own palette")).clicked() {
                 *asked = Some(Asked::ToDesigner);
             }
-            if screen.mode.next_mode().is_some() && ui.button(crate::i18n::tr("Edit in the Layer 2 painter")).on_hover_text(crate::i18n::tr("To draw on it, and change its palette")).clicked() {
+            if screen.mode.next_mode().is_some() && ui.button(crate::i18n::tr("Edit in Limonite Paint")).on_hover_text(crate::i18n::tr("To draw on it as a Next picture, and change its palette")).clicked() {
                 *asked = Some(Asked::ToDesigner);
             }
         });

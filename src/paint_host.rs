@@ -30,10 +30,18 @@ pub(super) struct PaintPrefs {
     /// What a stroke does to a cell that would have too many colours, as a new picture of each machine group starts
     /// (the Spectrum's, the C64's, the MSX's).
     pub(super) clash: [Clash; 3],
+    /// Whether drawing gives the cells it touches its colours, for each of those groups (off is the attribute lock).
+    pub(super) colour_cells: [bool; 3],
+    /// A tile map's tile grid, and every other tile shaded, over the map.
+    pub(super) tile_grid: bool,
+    pub(super) tile_shade: bool,
 }
 
 /// The machine groups with cells that keep a clash policy of their own, with the setting each is kept in.
 const CLASH_GROUPS: [(&str, &str); 3] = [("ZX Spectrum", "paint_clash_zx"), ("Commodore 64", "paint_clash_c64"), ("MSX, BBC Micro, Atari 8-bit", "paint_clash_msx")];
+
+/// The settings that keep each group's attribute lock.
+const COLOUR_CELLS: [&str; 3] = ["paint_colour_cells_zx", "paint_colour_cells_c64", "paint_colour_cells_msx"];
 
 /// Which of the clash defaults a format uses, if it has cells.
 pub(super) fn clash_group(f: &Format) -> Option<usize> {
@@ -43,7 +51,7 @@ pub(super) fn clash_group(f: &Format) -> Option<usize> {
 
 impl Default for PaintPrefs {
     fn default() -> Self {
-        PaintPrefs { coords: true, be_square: true, origin_ul: false, turn_ellipse: false, on_open: super::paint_import::OnOpen::Ask, ham_open: super::paint_ham_host::HamOpen::Ask, clash: [Clash::Recolour; 3] }
+        PaintPrefs { coords: true, be_square: true, origin_ul: false, turn_ellipse: false, on_open: super::paint_import::OnOpen::Ask, ham_open: super::paint_ham_host::HamOpen::Ask, clash: [Clash::Recolour; 3], colour_cells: [true; 3], tile_grid: false, tile_shade: false }
     }
 }
 
@@ -52,11 +60,14 @@ impl PaintPrefs {
         let get = |name: &str, default: bool| list_setting(settings, name).first().map_or(default, |v| v == "1");
         let d = PaintPrefs::default();
         let clash = |i: usize| list_setting(settings, CLASH_GROUPS[i].1).first().map_or(d.clash[i], |v| Clash::from_code(v));
-        PaintPrefs { clash: [clash(0), clash(1), clash(2)], coords: get("paint_coords", d.coords), be_square: get("paint_square", d.be_square), origin_ul: get("paint_origin_ul", d.origin_ul), turn_ellipse: get("paint_turn_ellipse", d.turn_ellipse), on_open: list_setting(settings, "paint_on_open").first().map_or(d.on_open, |v| super::paint_import::OnOpen::from_code(v)), ham_open: list_setting(settings, "paint_ham_open").first().map_or(d.ham_open, |v| super::paint_ham_host::HamOpen::from_code(v)) }
+        let colour = |i: usize| get(COLOUR_CELLS[i], true);
+        PaintPrefs { tile_grid: get("paint_tile_grid", d.tile_grid), tile_shade: get("paint_tile_shade", d.tile_shade), clash: [clash(0), clash(1), clash(2)], colour_cells: [colour(0), colour(1), colour(2)], coords: get("paint_coords", d.coords), be_square: get("paint_square", d.be_square), origin_ul: get("paint_origin_ul", d.origin_ul), turn_ellipse: get("paint_turn_ellipse", d.turn_ellipse), on_open: list_setting(settings, "paint_on_open").first().map_or(d.on_open, |v| super::paint_import::OnOpen::from_code(v)), ham_open: list_setting(settings, "paint_ham_open").first().map_or(d.ham_open, |v| super::paint_ham_host::HamOpen::from_code(v)) }
     }
 
     pub(super) fn to_settings(self) -> String {
-        let clash: String = CLASH_GROUPS.iter().zip(self.clash).map(|((_, key), c)| format!("{key}={}\n", c.code())).collect();
+        let mut clash: String = CLASH_GROUPS.iter().zip(self.clash).map(|((_, key), c)| format!("{key}={}\n", c.code())).collect();
+        clash.extend(COLOUR_CELLS.iter().zip(self.colour_cells).map(|(key, on)| format!("{key}={}\n", u8::from(on))));
+        clash.push_str(&format!("paint_tile_grid={}\npaint_tile_shade={}\n", u8::from(self.tile_grid), u8::from(self.tile_shade)));
         format!("paint_coords={}\npaint_square={}\npaint_origin_ul={}\npaint_turn_ellipse={}\npaint_on_open={}\npaint_ham_open={}\n{clash}", u8::from(self.coords), u8::from(self.be_square), u8::from(self.origin_ul), u8::from(self.turn_ellipse), self.on_open.code(), self.ham_open.code())
     }
 }
@@ -87,6 +98,10 @@ pub(super) enum PaintAct {
     Plane(PlaneAct),
     /// The New picture box.
     New,
+    /// File, New tile map: the box, then a tile map opened as a picture.
+    NewTileMap,
+    /// File, Export, Tile map source: a tile map's Export box.
+    ExportTiles,
     /// File, Convert to: the New picture box, then the convert box, making a new picture of the format chosen from this one.
     ConvertTo,
     /// File, Export, Raw image data: the box that makes bit planes or chunky pixels of the picture.
@@ -142,6 +157,10 @@ pub(super) enum PaintAct {
     SharedPalette,
     /// Palette, Palettes: the library of machines' and pixel artists' palettes.
     Palettes,
+    /// Palette, Load palette file: a palette file's colours fitted to the machine (`paint_palfile_host`).
+    LoadPalette,
+    /// Palette, Save palette: the picture's palette as a `.gpl`, `.pal`, `.act`, `.hex`, `.ase` or source file.
+    SavePalette,
     /// Palette, Adjust these colours: the colours chosen in the palette (or all of them) turned together.
     AdjustColours,
     /// Palette, Dither on and off, invert, and the Dither box.
@@ -182,6 +201,10 @@ pub(super) enum PaintAct {
     HamOpen(super::paint_ham_host::HamOpen),
     /// Mode: what a stroke does to a cell that would have too many colours (kept for the picture and as the default).
     SetClash(Clash),
+    /// The Spectrum screen designer's cell commands (`paint_zx_host`).
+    Cells(super::paint_zx_host::CellAct),
+    /// The Spectrum Next Layer 2 painter's files, palette and modes (`paint_next_host`).
+    Next(super::paint_next_host::NextAct),
     /// Mode: a CGA composite picture's artifact colour, 0 to 15.
     SetArtifact(u8),
     /// Mode: Matte, Color or Replace (F1, F2, F3).
@@ -213,7 +236,7 @@ pub(super) enum PaintAct {
 
 impl PaintAct {
     pub(super) fn works_without_file(self) -> bool {
-        matches!(self, PaintAct::New | PaintAct::SharedPalette | PaintAct::Palettes)
+        matches!(self, PaintAct::New | PaintAct::NewTileMap | PaintAct::SharedPalette | PaintAct::Palettes)
     }
 }
 
@@ -231,7 +254,8 @@ impl Limoniter {
     }
 
     /// Opens a picture in a tab of its own.
-    pub(super) fn open_paint_page(&mut self, page: Page, path: Option<PathBuf>) {
+    pub(super) fn open_paint_page(&mut self, mut page: Page, path: Option<PathBuf>) {
+        page.keep_cell_colours = clash_group(&page.format).is_some_and(|i| !self.paint_prefs.colour_cells[i]);
         if self.no_file() {
             self.docs.clear();
         }
@@ -396,6 +420,9 @@ impl Limoniter {
     }
 
     pub(super) fn paint_save_as(&mut self, index: usize) -> bool {
+        if let Some(done) = self.paint_save_tiles_as(index) {
+            return done;
+        }
         let machine = self.docs[index].paint.as_deref().map_or("", |t| t.editor.page.format.id);
         let stem = self.docs[index].path.as_deref().and_then(|p| p.file_stem()).map_or_else(|| crate::i18n::tr("Picture").to_string(), |s| s.to_string_lossy().into_owned());
         match Self::paint_save_dialog(&stem, machine).save_file() {
@@ -407,6 +434,14 @@ impl Limoniter {
     /// Saves, but first puts up the small options box for JPEG (its quality) and WebP (that it is lossless) when
     /// that is asked for: always from Save As, and once for a picture when saved with Save. The save follows the box.
     pub(super) fn paint_write_asking(&mut self, index: usize, path: &Path, force: bool) -> bool {
+        // A tile open on its own goes back to the map first: the map is what's saved.
+        if let Some(tab) = self.docs[index].paint.as_deref_mut() {
+            tab.close_tile_view();
+        }
+        // A tile map saved as a tile map.
+        if let Some(done) = self.paint_write_tiles(index, path) {
+            return done;
+        }
         // A picture with see-through places is asked what to do with them first.
         if self.paint_see_through_asked(index, path, force) {
             return false;
@@ -438,8 +473,11 @@ impl Limoniter {
         let kind = FileKind::of_name(&path.to_string_lossy()).unwrap_or(FileKind::OpenRaster);
         let layered = tab.editor.page.layers.len() > 1;
         // What was chosen for the see-through places: the picture to write, and a sprite's mask.
-        let prepared = tab.see_through.filter(|_| crate::paint::seethrough::asks(kind)).map(|c| (crate::paint::seethrough::prepare(&tab.editor.page, &c, kind), c.inverted));
-        let page = prepared.as_ref().map_or(&tab.editor.page, |(p, _)| &p.page);
+        // A tile map painted with pens is saved as the picture of its colours.
+        let picture = tab.editor.page.tile_map().filter(|t| t.pens).and_then(|_| tab.editor.page.tile_picture());
+        let source = picture.as_ref().unwrap_or(&tab.editor.page);
+        let prepared = tab.see_through.filter(|_| crate::paint::seethrough::asks(kind)).map(|c| (crate::paint::seethrough::prepare(source, &c, kind), c.inverted));
+        let page = prepared.as_ref().map_or(source, |(p, _)| &p.page);
         // What shows through a JPEG's see-through parts: the background colour.
         let background = page.palette.colours.get(usize::from(tab.editor.bg)).copied().filter(|_| page.is_indexed()).unwrap_or([255, 255, 255]);
         let machine = cell_files::CellFile::of_name(&path.to_string_lossy(), page.format.id);
@@ -512,8 +550,14 @@ impl Limoniter {
             tab.editor.dither = self.paint_dither.clone();
             self.paint_dither_doc = Some(self.docs[index].id);
         }
-        let blocked = !matches!(self.dialog, Dialog::None) || self.paint_see.is_some() || self.paint_adjust.is_some() || self.paint_new.is_some() || self.paint_box.is_some() || self.paint_import.is_some() || self.paint_reduce.is_some() || self.paint_resize.is_some() || self.paint_effects.is_some() || self.paint_shared.is_some();
+        let blocked = !matches!(self.dialog, Dialog::None) || self.paint_see.is_some() || self.paint_adjust.is_some() || self.paint_new.is_some() || self.paint_box.is_some() || self.paint_import.is_some() || self.paint_reduce.is_some() || self.paint_resize.is_some() || self.paint_effects.is_some() || self.paint_shared.is_some() || self.paint_palfile.is_some();
+        // The tile grid and shading are Prefs too, set from the Tiles panel.
+        (tab.tiles_view.grid, tab.tiles_view.shade) = (self.paint_prefs.tile_grid, self.paint_prefs.tile_shade);
         tab.draw(ui, &self.paint_prefs, input_on && !blocked);
+        if (tab.tiles_view.grid, tab.tiles_view.shade) != (self.paint_prefs.tile_grid, self.paint_prefs.tile_shade) {
+            (self.paint_prefs.tile_grid, self.paint_prefs.tile_shade) = (tab.tiles_view.grid, tab.tiles_view.shade);
+            self.save_settings_if_changed();
+        }
         if tab.editor.dither != self.paint_dither {
             self.paint_dither = tab.editor.dither.clone();
         }
@@ -530,7 +574,7 @@ impl Limoniter {
     /// (a layer's name, the New picture box) never paints.
     pub(super) fn paint_keys(&mut self, ui: &Ui) {
         let ctx = ui.ctx().clone();
-        if !self.paint_front() || !matches!(self.dialog, Dialog::None) || self.paint_new.is_some() || self.paint_box.is_some() || self.paint_import.is_some() || self.paint_reduce.is_some() || self.paint_resize.is_some() || self.paint_effects.is_some() || self.paint_shared.is_some() || self.pending.is_some() || ctx.egui_wants_keyboard_input() || self.docs[self.active].paint.as_deref().is_some_and(|t| t.tool_box.is_some()) {
+        if !self.paint_front() || !matches!(self.dialog, Dialog::None) || self.paint_new.is_some() || self.paint_box.is_some() || self.paint_import.is_some() || self.paint_reduce.is_some() || self.paint_resize.is_some() || self.paint_effects.is_some() || self.paint_shared.is_some() || self.paint_palfile.is_some() || self.pending.is_some() || ctx.egui_wants_keyboard_input() || self.docs[self.active].paint.as_deref().is_some_and(|t| t.tool_box.is_some()) {
             return;
         }
         let index = self.active;
@@ -594,6 +638,11 @@ impl Limoniter {
     /// One key press with the picture in front. Gives whether Paint took it.
     fn paint_key(tab: &mut PaintTab, key: egui::Key, m: egui::Modifiers, asks: &mut Vec<Ask>, commands: &mut Vec<Command>) -> bool {
         use egui::Key;
+        // Esc closes a tile open on its own, back to the map.
+        if key == Key::Escape && tab.tile_view_open() && !tab.editor.busy() && !tab.editor.text_editing() && !tab.editor.view.show_page {
+            tab.close_tile_view();
+            return true;
+        }
         let editor = &mut tab.editor;
         if editor.text_editing() && !m.command && !m.alt {
             use crate::paint::editor::TextMove;
@@ -613,6 +662,17 @@ impl Limoniter {
                 }
                 _ => return false,
             }
+            return true;
+        }
+        // Ctrl, Alt and an arrow scroll a cell picture round a pixel at a time (Shift for a cell, with its colours).
+        if m.command && m.alt && matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown) && editor.has_bit_cells() {
+            let (dx, dy) = match key {
+                Key::ArrowLeft => (-1, 0),
+                Key::ArrowRight => (1, 0),
+                Key::ArrowUp => (0, -1),
+                _ => (0, 1),
+            };
+            editor.scroll_screen(dx, dy, m.shift);
             return true;
         }
         if m.command {
@@ -704,6 +764,7 @@ impl Limoniter {
             Key::F9 => editor.view.title_hidden = !editor.view.title_hidden,
             Key::F10 if m.shift => editor.view.toggle_all_panels(),
             Key::F10 => editor.view.toggle_toolbox(),
+            Key::Escape if editor.cell_edit.pasting => editor.cell_edit.pasting = false,
             Key::Escape => {
                 if editor.view.show_page {
                     editor.view.show_page = false;
@@ -793,12 +854,19 @@ impl Limoniter {
     pub(super) fn paint_can(&self, act: PaintAct) -> bool {
         let doc = &self.docs[self.active];
         match act {
-            PaintAct::New | PaintAct::SharedPalette | PaintAct::Palettes => true,
+            PaintAct::New | PaintAct::NewTileMap | PaintAct::SharedPalette | PaintAct::Palettes => true,
             PaintAct::OpenThis => !doc.hex_mode && doc.paint.is_none() && doc.path.as_deref().is_some_and(|p| files::is_paint_name(&p.to_string_lossy())) || (doc.paint.is_none() && doc.picture.is_some() && doc.path.is_some()),
             _ => {
                 let Some(tab) = doc.paint.as_deref() else { return false };
                 let page = &tab.editor.page;
+                // A tile map's layers are its map's, and its size its map's and tiles'.
+                if page.tiles.is_some()
+                    && matches!(act, PaintAct::NewLayer | PaintAct::DuplicateLayer | PaintAct::DeleteLayer | PaintAct::MergeDown | PaintAct::MergeVisible | PaintAct::Flatten | PaintAct::CropSelection | PaintAct::CropPicture | PaintAct::Resize | PaintAct::CanvasSize | PaintAct::Reduce | PaintAct::Increase | PaintAct::Mask(_) | PaintAct::Select(super::paint_masksel_host::SelectAct::ToLayer(_)))
+                {
+                    return false;
+                }
                 match act {
+                    PaintAct::ExportTiles => page.tiles.is_some(),
                     PaintAct::DeleteLayer => page.layers.len() > 1,
                     PaintAct::ExportMachine => !cell_files::CellFile::for_format(page.format.id).is_empty() || crate::paint::bsave::supports(page.format.id),
                     PaintAct::ExportSprites => crate::paint::sprite_out::supports(page),
@@ -815,6 +883,8 @@ impl Limoniter {
                     PaintAct::InvertCells => tab.editor.has_selected_cells() && page.format.cells.is_some_and(|c| c.keeps_bits()),
                     PaintAct::SwapCells => tab.editor.has_selected_cells() && page.format.cells.is_some_and(|c| !c.background),
                     PaintAct::SetArtifact(_) => page.format.composite,
+                    PaintAct::Cells(a) => self.paint_cell_can(a),
+                    PaintAct::Next(a) => self.paint_next_can(a),
                     PaintAct::MergeDown => page.current > 0,
                     PaintAct::MergeVisible | PaintAct::Flatten => page.layers.len() > 1,
                     PaintAct::Brush(_) | PaintAct::SaveBrush | PaintAct::SaveBrushPng => tab.editor.custom.is_some(),
@@ -832,6 +902,12 @@ impl Limoniter {
     pub(super) fn paint_act(&mut self, act: PaintAct) {
         match act {
             PaintAct::New => self.paint_new = Some(Box::new(paint_new_host::NewBox::new(&self.paint_recent))),
+            PaintAct::NewTileMap => self.open_new_tiles_box(),
+            PaintAct::ExportTiles => {
+                if let Some(tab) = self.paint_tab() {
+                    tab.tiles_view.export_open = true;
+                }
+            }
             PaintAct::ConvertTo => {
                 let doc = &self.docs[self.active];
                 if let Some(tab) = doc.paint.as_deref() {
@@ -870,7 +946,7 @@ impl Limoniter {
             }
             PaintAct::OpenThis => {
                 if let Some(path) = self.docs[self.active].path.clone() {
-                    self.open_paint_file(&path);
+                    self.open_paint_file_busy(&path);
                 }
             }
             PaintAct::Coords => {
@@ -907,6 +983,8 @@ impl Limoniter {
                     self.save_settings_if_changed();
                 }
             }
+            PaintAct::Cells(a) => self.paint_cell_act(a),
+            PaintAct::Next(a) => self.paint_next_act(a),
             PaintAct::NormaliseCells => {
                 if let Some(n) = self.paint_tab().map(|tab| tab.editor.normalise_cells()) {
                     let note = if n == 0 { crate::i18n::tr("Every cell's colours are in order already: nothing was changed.").to_string() } else { crate::i18n::tf!("{n} cells were turned round so that the lower colour is the PAPER. The picture looks the same.") };
@@ -928,6 +1006,8 @@ impl Limoniter {
             PaintAct::StrayPixels => self.open_paint_effects(super::paint_effects_host::Mode::Stray),
             PaintAct::SharedPalette => self.open_paint_shared(),
             PaintAct::Palettes => self.open_paint_palettes(),
+            PaintAct::LoadPalette => self.load_paint_palette_file(),
+            PaintAct::SavePalette => self.save_paint_palette_file(),
             PaintAct::AdjustColours => self.open_paint_adjust(),
             PaintAct::LoadBrush => self.paint_load_brush(),
             PaintAct::SaveBrush | PaintAct::SaveBrushPng => self.paint_save_brush(act == PaintAct::SaveBrushPng),
@@ -1030,6 +1110,7 @@ impl Limoniter {
             PaintAct::CellGrid => Some(e.view.cell_grid),
             PaintAct::AttrsOnly => Some(!e.bitmap_shown()),
             PaintAct::CellColours => Some(e.cell_colours_shown()),
+            PaintAct::Cells(a) => self.paint_cell_ticked(a),
             _ => None,
         }
     }
@@ -1127,7 +1208,7 @@ impl Limoniter {
     pub(super) fn paint_shortcuts(&mut self, ui: &Ui) {
         use egui::{Key, KeyboardShortcut, Modifiers};
         let ctx = ui.ctx().clone();
-        if !matches!(self.dialog, Dialog::None) || self.paint_new.is_some() || self.paint_box.is_some() || self.paint_import.is_some() || self.paint_reduce.is_some() || self.paint_resize.is_some() || self.paint_effects.is_some() || self.paint_shared.is_some() {
+        if !matches!(self.dialog, Dialog::None) || self.paint_new.is_some() || self.paint_box.is_some() || self.paint_import.is_some() || self.paint_reduce.is_some() || self.paint_resize.is_some() || self.paint_effects.is_some() || self.paint_shared.is_some() || self.paint_palfile.is_some() {
             return;
         }
         let ctrl = Modifiers::COMMAND;

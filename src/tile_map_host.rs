@@ -15,7 +15,13 @@ impl Limoniter {
             return;
         }
         let mut editor = Editor::default();
-        if !self.no_file() {
+        // A tile map open in Paint comes as it is there.
+        let painted = self.docs.get(self.active).and_then(|d| d.paint.as_deref()).and_then(|t| Some((t.map_page().tile_project()?, t.map_page().tile_map()?.ctm_version)));
+        if let Some((project, version)) = painted {
+            editor.set_project(project);
+            editor.ctm_version = version;
+            editor.path = self.docs[self.active].path.clone();
+        } else if !self.no_file() {
             let path = self.docs[self.active].path_or_name();
             let ending = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
             if ending == "ctm" || ending == "ltm" {

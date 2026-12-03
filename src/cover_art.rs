@@ -18,7 +18,7 @@ pub fn small(picture: &Picture, most: usize) -> Option<Small> {
     let jpeg = bytes.starts_with(&[0xFF, 0xD8, 0xFF]);
     let png = bytes.starts_with(b"\x89PNG") || (!jpeg && picture.media_type.to_ascii_lowercase().contains("png"));
     let (width, height, rgba) = if png {
-        crate::screen_designer::read_png(bytes).ok()?
+        crate::zx_screen::read_png(bytes).ok()?
     } else if jpeg || picture.media_type.to_ascii_lowercase().contains("jp") {
         let image = crate::quantise::read_jpeg(bytes).ok()?;
         (image.width, image.height, image.rgba)

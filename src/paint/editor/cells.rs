@@ -76,7 +76,8 @@ impl Editor {
         done
     }
 
-    /// The cells a command works on: the one at `at`, or with none every cell the selection touches.
+    /// The cells a command works on: the one at `at`, or with none every cell the selection touches (every cell with
+    /// nothing selected).
     fn cells_for(&self, at: Option<Pt>) -> Vec<(i32, i32)> {
         match (at, &self.selection) {
             (Some(p), _) => self.page.cell_at(p).into_iter().collect(),
@@ -84,7 +85,8 @@ impl Editor {
                 let inside = |x: i32, y: i32| sel.contains(x, y);
                 self.page.cells_touched(Some(&inside), sel.bounds)
             }
-            (None, None) => Vec::new(),
+            // With nothing selected, the whole screen, as the Spectrum screen designer's commands worked.
+            (None, None) => self.page.cells_touched(None, self.page.rect()),
         }
     }
 

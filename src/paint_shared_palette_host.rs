@@ -83,6 +83,8 @@ enum Save {
     Gpl,
     Pal,
     Act,
+    Hex,
+    Ase,
     Source,
 }
 
@@ -305,6 +307,8 @@ fn save_palette(b: &SharedBox, kind: Save) -> String {
         Save::Gpl => (tr("Save the palette as a GIMP palette"), "shared.gpl", "gpl", tr("GIMP palette")),
         Save::Pal => (tr("Save the palette as a Paint Shop Pro palette"), "shared.pal", "pal", tr("Paint Shop Pro palette")),
         Save::Act => (tr("Save the palette as a Photoshop colour table"), "shared.act", "act", tr("Photoshop colour table")),
+        Save::Hex => (tr("Save the palette as a Lospec palette"), "shared.hex", "hex", tr("Lospec palette")),
+        Save::Ase => (tr("Save the palette as Adobe swatches"), "shared.ase", "ase", tr("Adobe swatches")),
         Save::Source => (tr("Save the palette as assembler source"), "palette.s", "s", tr("Assembler source")),
     };
     let Some(path) = crate::sys_dialogs::file_dialog().set_title(title).set_file_name(name).add_filter(label, &[ext]).save_file() else { return String::new() };
@@ -312,6 +316,8 @@ fn save_palette(b: &SharedBox, kind: Save) -> String {
         Save::Gpl => shared::gpl("Shared palette", colours).into_bytes(),
         Save::Pal => shared::jasc(colours).into_bytes(),
         Save::Act => shared::act(colours),
+        Save::Hex => crate::paint::palette_formats::hex(colours).into_bytes(),
+        Save::Ase => crate::paint::palette_formats::ase("Shared palette", colours, None),
         Save::Source => shared::source("palette", colours, Words::of(&b.format)).into_bytes(),
     };
     match std::fs::write(&path, bytes) {
@@ -487,7 +493,7 @@ fn shared_ui(ui: &mut egui::Ui, b: &mut SharedBox, open_pictures: &[(u64, String
     });
     ui.horizontal_wrapped(|ui| {
         ui.label(tr("Save the palette"));
-        for (label, kind) in [(".gpl", Save::Gpl), (".pal", Save::Pal), (".act", Save::Act), (tr("Assembler source"), Save::Source)] {
+        for (label, kind) in [(".gpl", Save::Gpl), (".pal", Save::Pal), (".act", Save::Act), (".hex", Save::Hex), (".ase", Save::Ase), (tr("Assembler source"), Save::Source)] {
             if ui.add_enabled(current, egui::Button::new(label)).clicked() {
                 reply = Reply::Save(kind);
             }

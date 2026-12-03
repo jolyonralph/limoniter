@@ -13397,3 +13397,255 @@ Palettes 384x224: 15 colours and see-through per 16x16 tile, of 4096 (late 1980s
 Palettes 320x224: 15 colours and see-through per 16x16 tile, of 4096	Palette 320x224: 15 colori e il trasparente per tile 16x16, su 4096
 Cell colours: colour {slot} (bits {pair}); 1, 2, 3 choose	Colori delle celle: colore {slot} (bit {pair}); 1, 2, 3 per scegliere
 Cell colours: left paints INK, right paints PAPER	Colori delle celle: il sinistro dipinge l'INK, il destro il PAPER
+{n} palettes of {size}: each cell takes its colours from one of them	{n} tavolozze da {size}: ogni cella prende i suoi colori da una di esse
+Change shared tiles everywhere	Cambia ovunque i tile condivisi
+Characters, tiles and a map of them for a game's levels, painted in Limonite Paint	Caratteri, tile e una mappa di essi per i livelli di un gioco, dipinti in Limonite Paint
+Characters: {chars}	Caratteri: {chars}
+Clear block	Svuota il blocco
+Copy block	Copia il blocco
+Export the tile map	Esporta la mappa di tile
+Export…	Esporta…
+Flip the tile left to right	Capovolgi il tile da sinistra a destra
+Flip the tile top to bottom	Capovolgi il tile dall'alto in basso
+Gives this tile copies of its characters, so painting it changes no other tile	Dà a questo tile copie dei suoi caratteri, così dipingerlo non cambia nessun altro tile
+In the form chosen, as a file	Nella forma scelta, come file
+Make	Crea
+New tile map	Nuova mappa di tile
+New tile map…	Nuova mappa di tile…
+On: painting a tile changes every place that uses it. Off: the places painted get their own characters and tile first	Attivo: dipingere un tile cambia ogni punto che lo usa. Disattivo: i punti dipinti ricevono prima caratteri e un tile propri
+Paint's tools paint pixels into the characters under them	Gli strumenti di Paint dipingono pixel nei caratteri sottostanti
+Save as source…	Salva come sorgente…
+Save the tile map's source	Salva il sorgente della mappa di tile
+Saved {n} files in {}.	Salvati {n} file in {}.
+Swap the tile's set and clear pixels	Scambia i pixel accesi e spenti del tile
+The block selected on the map becomes what's placed	Il blocco selezionato sulla mappa diventa ciò che si posiziona
+The map is {w} × {h} pixels, too big to paint on. The tile map and level editor (Tools) opens it.	La mappa è di {w} × {h} pixel, troppo grande per dipingerci. L'editor di mappe di tile e livelli (Strumenti) la apre.
+The tile map as source or binary files, as the tile map and level editor writes them	La mappa di tile come sorgente o file binari, come li scrive l'editor di mappe di tile e livelli
+Tile map source and binary files…	Sorgente e file binari della mappa di tile…
+Tile map…	Mappa di tile…
+Tile set: {count} tiles	Set di tile: {count} tile
+Tile {tile}	Tile {tile}
+{made} characters added for tile {tile}.	{made} caratteri aggiunti per il tile {tile}.
+The left button places the chosen tile (or the block copied); the right picks up the tile under it	Il tasto sinistro posiziona il tile scelto (o il blocco copiato); il destro prende il tile sottostante
+Fills the places joined to the one clicked that hold its tile	Riempie i punti collegati a quello cliccato che hanno il suo tile
+Click the map to take up the tile there	Fate clic sulla mappa per prendere il tile che vi si trova
+Drag across the map, then copy or clear the block	Trascinate sulla mappa, poi copiate o svuotate il blocco
+Turn the tile a quarter clockwise (a square tile without wide pixels)	Ruota il tile di un quarto in senso orario (un tile quadrato senza pixel larghi)
+Tidy characters	Riordina i caratteri
+Place tiles	Posiziona tile
+Fill with a tile	Riempi con un tile
+Clear tiles	Svuota i tile
+  bitmap ${byte:04X} attribute ${attribute:04X}	  bitmap ${byte:04X} attributo ${attribute:04X}
+A Next program that shows it (.nex)…	Un programma Next che la mostra (.nex)…
+AT {},{}  INK {ink} PAPER {paper}	AT {},{}  INK {ink} PAPER {paper}
+All of them, with the sjasmplus source…	Tutti, con il sorgente sjasmplus…
+Clear cells	Cancella le celle
+Clear cells to PAPER	Cancella le celle a PAPER
+Copy cells	Copia le celle
+Cut cells	Taglia le celle
+Down a cell	Una cella in giù
+Down a pixel	Un pixel in giù
+Each letter in INK on its square of PAPER (the other button's colour), and on a Spectrum its cells take those colours; off, only its INK, what is under the rest left as it is	Ogni lettera in INK sul suo quadrato di PAPER (il colore dell'altro pulsante), e su uno Spectrum le sue celle prendono quei colori; disattivato, solo il suo INK, e ciò che sta sotto il resto rimane com'è
+FLASH for the cells painted	FLASH per le celle dipinte
+Flip cells	Capovolgi le celle
+Flip cells ↔	Capovolgi le celle ↔
+Flip cells ↕	Capovolgi le celle ↕
+Layer 2, 256×192 in 256 colours	Layer 2, 256×192 in 256 colori
+Layer 2, 320×256 in 256 colours	Layer 2, 320×256 in 256 colori
+Layer 2, 640×256 in 16 colours	Layer 2, 640×256 in 16 colori
+Left a cell	Una cella a sinistra
+Left a pixel	Un pixel a sinistra
+LoRes, 128×96 in 256 colours	LoRes, 128×96 in 256 colori
+Next palette	Tavolozza Next
+Next picture (.nxi)…	Immagine Next (.nxi)…
+Next screen mode	Modalità schermo Next
+Open a Next palette (.nxp)…	Apri una tavolozza Next (.nxp)…
+Open a Next screen…	Apri una schermata Next…
+Open in Limonite Paint	Apri in Limonite Paint
+Paste cells	Incolla le celle
+Paste cells (then click where the top left cell goes)	Incolla le celle (poi fai clic dove va la cella in alto a sinistra)
+Recolour	Ricolora
+Recolour: the left colour made the right one	Ricolora: il colore sinistro diventa quello destro
+Right a cell	Una cella a destra
+Right a pixel	Un pixel a destra
+Save the Next palette (.nxp)…	Salva la tavolozza Next (.nxp)…
+Scroll the screen round	Scorri lo schermo in tondo
+Select cells	Seleziona celle
+The Next's palette at reset	La tavolozza del Next all'avvio
+The cells selected, or the whole screen	Le celle selezionate, o tutto lo schermo
+The pixels and the palette apart (.sl2 or .slr, and .nxp)…	I pixel e la tavolozza a parte (.sl2 o .slr, e .nxp)…
+The text snaps to the 8×8 character cells; off, it goes at any pixel	Il testo si aggancia alle celle di carattere 8×8; disattivato, va su qualsiasi pixel
+To draw on it as a Next picture, and change its palette	Per disegnarci sopra come un'immagine Next e cambiarne la tavolozza
+To draw on it as a Spectrum picture, cell by cell	Per disegnarci sopra come un'immagine Spectrum, cella per cella
+Up a cell	Una cella in su
+Up a pixel	Un pixel in su
+Written as PRINT does	Scritto come fa PRINT
+colour {index} (${value:03X})	colore {index} (${value:03X})
+{colour}  byte {byte} in bank {bank} at ${address:04X}	{colour}  byte {byte} nel banco {bank} a ${address:04X}
+Every tile is used on the map, so there's none free for a new one.	Ogni tile è usato sulla mappa, quindi nessuno è libero per uno nuovo.
+A new tile needs {n} characters no other tile uses, and there aren't enough. Tidy may free some.	Un nuovo tile ha bisogno di {n} caratteri che nessun altro tile usa, e non ce ne sono abbastanza. Riordina può liberarne alcuni.
+Under the mouse: tile {t}, character {c} (at {mx}, {my})	Sotto il mouse: tile {t}, carattere {c} (in {mx}, {my})
+Point at the map to see its tile here.	Puntate sulla mappa per vederne qui il tile.
+Chosen: tile {tile}	Scelto: tile {tile}
+New tile	Nuovo tile
+A copy of the chosen tile with characters of its own, in the first tile the map doesn't use, chosen to place	Una copia del tile scelto con caratteri propri, nel primo tile che la mappa non usa, scelto da posizionare
+Tile {t} made from tile {tile}.	Tile {t} creato dal tile {tile}.
+A tile set is saved as a tile set (.lts), a PNG sheet or raw characters (.bin, .64c).	Un set di tile si salva come set di tile (.lts), foglio PNG o caratteri grezzi (.bin, .64c).
+Add after the last tile used	Aggiungi dopo l'ultimo tile usato
+Back to the map, as it was (Esc)	Torna alla mappa, com'era (Esc)
+C64 character set with its load address (.64c)	Set di caratteri C64 con il suo indirizzo di caricamento (.64c)
+Characters and tiles from a tile set, another tile map, a PNG sheet or raw characters, in place of these or after them	Caratteri e tile da un set di tile, un'altra mappa, un foglio PNG o caratteri grezzi, al posto di questi o dopo di essi
+Every other tile shown 30% darker, as a chequerboard (only shown, never painted)	Un tile ogni due mostrato più scuro del 30%, a scacchiera (solo mostrato, mai dipinto)
+Faint lines on the tiles' edges, over the map	Linee tenui sui bordi dei tile, sopra la mappa
+It doesn't fit: {why}	Non ci sta: {why}
+It isn't a Limoniter tile set: those start "limoniter-tileset".	Non è un set di tile di Limoniter: questi iniziano con "limoniter-tileset".
+It matches the map.	Corrisponde alla mappa.
+It would take {} characters, more than a tile map can have.	Servirebbero {} caratteri, più di quanti una mappa di tile possa averne.
+Its tiles are	I suoi tile sono di
+Load a tile set	Carica un set di tile
+Load anyway	Carica comunque
+Load tile set…	Carica set di tile…
+PNG sheet of the tiles	Foglio PNG dei tile
+Painting tile {t} on its own	Si dipinge il tile {t} da solo
+Raw characters	Caratteri grezzi
+Replace the map's tile set	Sostituisci il set di tile della mappa
+Save the tile set	Salva il set di tile
+Save tile set…	Salva set di tile…
+Shade alternate tiles	Scurisci un tile ogni due
+Some of the picture's colours aren't the map's: they're matched to the nearest, by the map's colour rules.	Alcuni colori dell'immagine non sono quelli della mappa: vengono portati ai più vicini, secondo le regole di colore della mappa.
+The characters and tiles without the map: as a tile set (.lts), a PNG sheet, or raw characters (.bin, .64c)	I caratteri e i tile senza la mappa: come set di tile (.lts), foglio PNG o caratteri grezzi (.bin, .64c)
+The file's {} bytes aren't a whole number of characters of {size} bytes: the last is filled out with 0.	I {} byte del file non sono un numero intero di caratteri da {size} byte: l'ultimo è completato con 0.
+The picture is {width}×{height} pixels, not a whole number of tiles: the part tiles at its edges are filled out with the background.	L'immagine è di {width}×{height} pixel, non un numero intero di tile: i tile parziali ai bordi sono completati con lo sfondo.
+The tile set has a palette of its own, not this map's: its colours are matched to the map's palette.	Il set di tile ha una sua palette, non quella di questa mappa: i suoi colori sono portati alla palette della mappa.
+The tile set has {} characters; this map's mode holds {limit}.	Il set di tile ha {} caratteri; la modalità di questa mappa ne contiene {limit}.
+The tile set has {} tiles, more than a tile map can have.	Il set di tile ha {} tile, più di quanti una mappa di tile possa averne.
+The tile set has {} tiles, more than there's room for after the map's.	Il set di tile ha {} tile, più di quanti ce ne stiano dopo quelli della mappa.
+The tile set is drawn in {}; this map in {}. Its tiles are drawn again in the map's colours.	Il set di tile è disegnato in {}; questa mappa in {}. I suoi tile sono ridisegnati nei colori della mappa.
+The tile set's colours are “{}”; this map's are “{}”. Its tiles are drawn again in the map's colours.	I colori del set di tile sono «{}»; quelli di questa mappa «{}». I suoi tile sono ridisegnati nei colori della mappa.
+The tile set's tiles are {a}×{b} characters; this map's are {c}×{d}. They're cut or put together to fit.	I tile del set sono di {a}×{b} caratteri; quelli di questa mappa di {c}×{d}. Vengono divisi o uniti per adattarli.
+There are no tiles in it.	Non contiene tile.
+There's room for {} more characters after those the map's tiles use, and the tile set has {}.	C'è posto per altri {} caratteri dopo quelli usati dai tile della mappa, e il set ne ha {}.
+Tile grid	Griglia dei tile
+Tile set	Set di tile
+Tile set loaded: {count} tiles.	Set di tile caricato: {count} tile.
+Tile set loaded: {count} tiles. {cleared} places of the map had tiles past those, and now have tile 0.	Set di tile caricato: {count} tile. {cleared} punti della mappa avevano tile oltre questi e ora hanno il tile 0.
+Tile sets are loaded from .lts, .ltm, .ctm, .png, .bin, .chr and .64c files.	I set di tile si caricano da file .lts, .ltm, .ctm, .png, .bin, .chr e .64c.
+Tile sets, tile maps, PNG sheets and raw characters	Set di tile, mappe di tile, fogli PNG e caratteri grezzi
+Tile {t} (double-click to paint it on its own)	Tile {t} (doppio clic per dipingerlo da solo)
+{added} tiles added, from tile {first_tile}, and their characters from character {first_char}.	{added} tile aggiunti, dal tile {first_tile}, e i loro caratteri dal carattere {first_char}.
+← Close tile, return to map	← Chiudi il tile, torna alla mappa
+⚠ This tile set doesn't match the map:	⚠ Questo set di tile non corrisponde alla mappa:
+Paint the tile	Dipingi il tile
+Load tile set	Carica set di tile
+Character {c} (click to choose it, for its colours)	Carattere {c} (fate clic per sceglierlo, per i suoi colori)
+Shared colours	Colori condivisi
+{}, {whose}	{}, {whose}
+Background $D021	Sfondo $D021
+Background $D022	Sfondo $D022
+Background $D023	Sfondo $D023
+Background $D024	Sfondo $D024
+Multicolour 1 $D022	Multicolore 1 $D022
+Multicolour 2 $D023	Multicolore 2 $D023
+Set pixels (screen high nibble)	Pixel accesi (nibble alto dello schermo)
+Clear pixels (screen low nibble)	Pixel spenti (nibble basso dello schermo)
+01 (screen high nibble)	01 (nibble alto dello schermo)
+10 (screen low nibble)	10 (nibble basso dello schermo)
+11 (colour RAM)	11 (RAM colore)
+Colour (8 and up: multicolour)	Colore (da 8 in su: multicolore)
+Colours are the same everywhere on this map: change them under Colours, or set Colouring to per tile or per character	I colori sono gli stessi ovunque su questa mappa: cambiateli in Colori, oppure impostate la colorazione per tile o per carattere
+In multicolour a character's own colour is one of 0–7	In multicolore il colore proprio di un carattere è uno da 0 a 7
+You can paint with any of the machine's colours.	Potete dipingere con tutti i colori della macchina.
+You can paint with: {}.	Potete dipingere con: {}.
+bright {name}	{name} brillante
+{i} {}	{i} {}
+.ase	.ase
+.hex	.hex
+Adobe swatches	Campioni Adobe
+Bank {}	Banco {}
+Groups: {}	Gruppi: {}
+In order	In ordine
+Leave the HAM values view first: the base colours can't be changed there.	Esca prima dalla vista dei valori HAM: lì i colori di base non si possono cambiare.
+Load palette file	Carica file di tavolozza
+Load palette file…	Carica file di tavolozza…
+Lospec palette	Tavolozza Lospec
+Save palette	Salva la tavolozza
+Save palette…	Salva la tavolozza…
+Save the palette as Adobe swatches	Salva la tavolozza come campioni Adobe
+Save the palette as a Lospec palette	Salva la tavolozza come tavolozza Lospec
+Some of these colours are CMYK or Lab, which red, green and blue can only approximate.	Alcuni di questi colori sono CMYK o Lab, che il rosso, il verde e il blu possono solo approssimare.
+The file has more colours than the machine has places, so the colours that best cover the file were chosen.	Il file ha più colori di quanti posti abbia la macchina, quindi sono stati scelti i colori che coprono meglio il file.
+The file's colours above, what they become below:	In alto i colori del file, in basso ciò che diventano:
+The palette has no free places for colours.	La tavolozza non ha posti liberi per i colori.
+There are no colours in the file.	Nel file non ci sono colori.
+This machine fixes its colours, so they can't be changed. Here is the machine colour each of the file's comes nearest to.	Questa macchina ha colori fissi, che non si possono cambiare. Ecco il colore della macchina più vicino a ciascun colore del file.
+place	posto
+{name}: {t}, {n} colours	{name}: {t}, {n} colori
+{} colours become the HAM base colours, and the picture is encoded again.	{} colori diventano i colori di base HAM e l'immagine viene codificata di nuovo.
+{} colours become the swatches to pick from.	{} colori diventano i campioni tra cui scegliere.
+{} colours go into the palette banks in order, leaving each bank's see-through colour as it is.	{} colori vanno nei banchi di tavolozza in ordine; il colore trasparente di ogni banco resta com'è.
+{} colours go into the palette from the first place, as the machine keeps them.	{} colori vanno nella tavolozza dal primo posto, come li conserva la macchina.
+{} colours go into the palette, each the nearest different colour the machine has.	{} colori vanno nella tavolozza, ciascuno come il colore diverso più vicino che la macchina ha.
+Shared by every character	Condivisi da tutti i caratteri
+Colours used everywhere	Colori usati ovunque
+Tile {tile}'s colours	Colori del tile {tile}
+Character {char}'s colours	Colori del carattere {char}
+Choose a tile in the tile set, or paint on one, to set its colours.	Scegliete un tile nel set, o dipingetene uno, per impostarne i colori.
+Choose a character under Characters, or paint on one, to set its colours.	Scegliete un carattere in Caratteri, o dipingetene uno, per impostarne i colori.
+Its background is ${:04X}, from its number (characters {} to {})	Il suo sfondo è ${:04X}, dal suo numero (caratteri da {} a {})
+Attribute	Attributo
+Tile {tile}'s characters, each with its own colours	I caratteri del tile {tile}, ognuno con i propri colori
+Click a number to choose that character. A character's colours are the same in every tile that uses it.	Fate clic su un numero per scegliere quel carattere. I colori di un carattere sono gli stessi in ogni tile che lo usa.
+Character {c}: click to choose it	Carattere {c}: fate clic per sceglierlo
+Character {c}'s {what}. Changing it changes every tile that uses character {c}.	{what} del carattere {c}. Cambiarlo cambia ogni tile che usa il carattere {c}.
+ink	inchiostro
+paper	carta
+brightness	luminosità
+{i}: {}, multicolour	{i}: {}, multicolore
+{i}: {}, hires	{i}: {}, alta risoluzione
+{i}: {}	{i}: {}
+Click a character of the tile to choose it, for its colours (Alt and a click does too)	Fate clic su un carattere del tile per sceglierlo, per i suoi colori (anche Alt e un clic)
+Character colours	Colori dei caratteri
+Opening the file…	Apertura del file…
+Opening the picture…	Apertura dell’immagine…
+Opening the tile map…	Apertura della mappa di tile…
+Opening the project…	Apertura del progetto…
+Opening the project's files…	Apertura dei file del progetto…
+Reading the file list…	Lettura dell’elenco dei file…
+{done} of {total}	{done} di {total}
+Char	Car.
+MC 1	MC 1
+MC 2	MC 2
+Fore	Primo
+Scr hi	Schermo a.
+Scr lo	Schermo b.
+Col RAM	RAM col.
+0 Background ($D021)	0 Sfondo ($D021)
+1 Character colour (colour RAM)	1 Colore del carattere (RAM colore)
+00 Background ($D021)	00 Sfondo ($D021)
+01 Multicolour 1 ($D022)	01 Multicolore 1 ($D022)
+10 Multicolour 2 ($D023)	10 Multicolore 2 ($D023)
+11 Character colour (colour RAM)	11 Colore del carattere (RAM colore)
+0 Background (one of four, by the character's number)	0 Sfondo (uno di quattro, secondo il numero del carattere)
+1 Foreground (colour RAM)	1 Primo piano (RAM colore)
+0 Paper (screen RAM low nibble)	0 Carta (nibble basso della RAM schermo)
+1 Ink (screen RAM high nibble)	1 Inchiostro (nibble alto della RAM schermo)
+01 Screen RAM high nibble	01 Nibble alto della RAM schermo
+10 Screen RAM low nibble	10 Nibble basso della RAM schermo
+11 Colour RAM	11 RAM colore
+0 PAPER (clear bits)	0 PAPER (bit spenti)
+1 INK (set bits)	1 INK (bit accesi)
+Background 0 ($D021)	Sfondo 0 ($D021)
+Background 1 ($D022)	Sfondo 1 ($D022)
+Background 2 ($D023)	Sfondo 2 ($D023)
+Background 3 ($D024)	Sfondo 3 ($D024)
+In multicolour text, Background and Multicolour 1 and 2 are shared by the whole screen; each character has one colour of its own, 0–7 (Character colour, in colour RAM), and its Multicolour switch says whether it shows all four pens or is hires	Nel testo multicolore, Sfondo e Multicolore 1 e 2 sono condivisi da tutto lo schermo; ogni carattere ha un colore proprio, da 0 a 7 (colore del carattere, nella RAM colore), e il suo interruttore Multicolore dice se mostra tutte e quattro le penne o è in alta risoluzione
+In hires text, the background is shared by the whole screen; each character has one colour of its own (Character colour, in colour RAM)	Nel testo in alta risoluzione, lo sfondo è condiviso da tutto lo schermo; ogni carattere ha un colore proprio (colore del carattere, nella RAM colore)
+In extended background colour text, the four backgrounds are shared; the top two bits of a character's number choose its background, and each character has one colour of its own (in colour RAM)	Nel testo a colore di sfondo esteso, i quattro sfondi sono condivisi; i due bit alti del numero di un carattere ne scelgono lo sfondo, e ogni carattere ha un colore proprio (nella RAM colore)
+In hires bitmap, each 8×8 cell has its own Ink and Paper (the screen RAM's two nibbles)	Nella bitmap in alta risoluzione, ogni cella 8×8 ha il proprio inchiostro e la propria carta (i due nibble della RAM schermo)
+In multicolour bitmap, the background is shared; each cell has three colours of its own (the screen RAM's two nibbles and colour RAM)	Nella bitmap multicolore, lo sfondo è condiviso; ogni cella ha tre colori propri (i due nibble della RAM schermo e la RAM colore)
+On the Spectrum, each 8×8 cell has its own INK (set bits) and PAPER (clear bits), BRIGHT for both, and FLASH; nothing is shared	Sullo Spectrum, ogni cella 8×8 ha il proprio INK (bit accesi) e PAPER (bit spenti), BRIGHT per entrambi e FLASH; nulla è condiviso
+Character {char} is hires (Multicolour off): it shows only Background and Character colour	Il carattere {char} è in alta risoluzione (Multicolore spento): mostra solo Sfondo e Colore del carattere
+{}: left-click to paint with it, right-click for the background pen. Its colour is set under Colours in the Tiles panel (double-click to go there).	{}: clic sinistro per dipingerci, clic destro per la penna di sfondo. Il suo colore si imposta in Colori nel pannello Tile (doppio clic per andarci).
+Multicolour	Multicolore
+Character {c}: on, it shows all four pens, its pixels twice as wide; off, it's hires, showing only Background and Character colour (colour RAM's bit 3). Every tile using character {c} changes with it.	Carattere {c}: acceso, mostra tutte e quattro le penne, con pixel larghi il doppio; spento, è in alta risoluzione e mostra solo Sfondo e Colore del carattere (bit 3 della RAM colore). Ogni tile che usa il carattere {c} cambia con esso.
+On, the characters show all four pens, their pixels twice as wide; off, they're hires, showing only Background and Character colour (colour RAM's bit 3)	Acceso, i caratteri mostrano tutte e quattro le penne, con pixel larghi il doppio; spento, sono in alta risoluzione e mostrano solo Sfondo e Colore del carattere (bit 3 della RAM colore)

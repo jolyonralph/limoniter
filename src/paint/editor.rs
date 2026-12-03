@@ -4,10 +4,13 @@
 
 use super::aids::{Adjust, Aids, Image, TextEdit, Turned};
 mod brushing;
+mod cell_edit;
 mod cells;
 mod selecting;
 
 pub use brushing::BrushOp;
+pub use cell_edit::CellEdit;
+use cell_edit::print_paper;
 pub use selecting::SelectAids;
 
 use super::brush::{CBrush, PaintMode, Spacing};
@@ -360,6 +363,8 @@ pub struct Editor {
     pub placing: Option<Pt>,
     /// What the clipboard last took: the exact brush and the picture that went to the system's clipboard.
     clip: Option<(CBrush, Vec<u8>)>,
+    /// The Spectrum screen designer's ways with cells: the Select cells tool, cells copied, and FLASH (`cell_edit`).
+    pub cell_edit: CellEdit,
 }
 
 /// The first 32 colours of Paint's own palette, and more in the same style for pictures with more colours.
@@ -490,6 +495,7 @@ impl Editor {
             float: None,
             placing: None,
             clip: None,
+            cell_edit: CellEdit::default(),
             page,
         }
     }
@@ -556,7 +562,7 @@ impl Editor {
             return Ink::Index(if button == Button::Left { self.plane_fg } else { self.plane_bg });
         }
         // With the cells' colours hidden the left button sets bits and the right clears them.
-        if self.page.colours_hidden && self.page.format.cells.is_some() {
+        if (self.page.colours_hidden || self.page.keep_cell_colours) && self.page.format.cells.is_some() && self.page.is_indexed() {
             return Ink::Index(u8::from(button == Button::Left));
         }
         if self.free_colours()
@@ -620,6 +626,24 @@ impl Editor {
         }
         self.refresh_all();
         n
+    }
+
+    /// A palette file's colours fitted to the machine (see `palette_match`), put into the picture as one step.
+    pub fn use_palette_plan(&mut self, plan: &super::palette_match::Plan, remap: bool) -> bool {
+        self.commit_text();
+        self.cancel();
+        let done = super::palette_match::apply(&mut self.page, plan, remap);
+        if done {
+            self.touch();
+            let last = self.page.palette.len().saturating_sub(1) as u8;
+            if self.page.is_indexed() {
+                self.fg = self.fg.min(last);
+                self.bg = self.bg.min(last);
+            }
+            self.layers_changed();
+        }
+        self.refresh_all();
+        done
     }
 
     /// Puts the palette back as it was before a colour was being chosen.
@@ -763,6 +787,8 @@ impl Editor {
 
     pub fn select_tool(&mut self, tool: Tool) {
         self.cancel();
+        self.cell_edit.select_cells = false;
+        self.cell_edit.pasting = false;
         if self.page.ham_values_mode() && Self::blends(tool) {
             return;
         }
@@ -1098,6 +1124,7 @@ impl Editor {
         } else {
             self.page.paint_cell(cx, cy, None, Some(self.bg))
         };
+        self.flash_cell(cx, cy);
         if changed {
             let (x0, y0) = (cx * rule.width as i32, cy * rule.height as i32);
             self.refresh_rect(Rect::new(x0, y0, x0 + rule.width as i32, y0 + rule.height as i32));
@@ -1136,6 +1163,9 @@ impl Editor {
         let p = self.snapped(p);
         self.pointer = p;
         self.origin = Some(p);
+        if self.cell_paste_press(p) {
+            return;
+        }
         if self.lasso_press(p) {
             return;
         }
@@ -1713,7 +1743,11 @@ impl Editor {
                     }
                 }
             }
-            return vec![(solid, ink)];
+            let mut out = vec![(solid, ink)];
+            if font.is_bitmap() && font.print && self.page.plane.is_none() {
+                out.push((print_paper(bitmap, at), self.ink(if button == Button::Left { Button::Right } else { Button::Left })));
+            }
+            return out;
         }
         let flat = flatten::flatten(&self.page);
         let colour = |ink: Ink| match ink {
@@ -1752,7 +1786,7 @@ impl Editor {
     /// Works the text out again after it, or where it is, or the font, has changed.
     pub fn relayout_text(&mut self) {
         let Some(t) = &self.aids.text else { return };
-        let (at, caret, button) = (t.at, t.caret, t.button);
+        let (at, caret, button) = (self.text_place(t.at), t.caret, t.button);
         let width = (self.page.width as i32 - at.0).max(1);
         let rendered = text::render(&self.aids.font, &t.text, width, caret);
         let paint = self.text_paint(&rendered.bitmap, at, button);
@@ -1794,6 +1828,7 @@ impl Editor {
         self.begin(Tool::Text.step_name());
         self.paint_into_stroke(&t.paint);
         self.finish_stroke();
+        self.print_cells(&t);
         true
     }
 
@@ -1966,6 +2001,12 @@ impl Editor {
         self.cancel();
         self.refresh_all();
         self.touch();
+    }
+
+    /// The page was changed from outside the editor's own tools (a tile map's Tiles panel): drawn again, and the
+    /// picture marked as changed.
+    pub fn page_changed(&mut self) {
+        self.layers_changed();
     }
 
     /// Picture, Effects and Remove stray pixels: the colours a change worked out are painted into the layer, as one
@@ -2189,7 +2230,7 @@ pub fn step_name(name: &str) -> String {
     let english = ["New layer", "Duplicate layer", "Delete layer", "Move layer", "Layer properties", "Merge down", "Merge visible", "Flatten image", "Hide other layers", "Show all layers", "Clear", "Exchange colours", "Flash", "Clear bitplane", "Invert bitplane", "Copy bitplane", "Swap bitplanes"];
     match english.iter().position(|e| *e == name) {
         Some(i) => known[i].to_string(),
-        None => cells::step_name(name).unwrap_or_else(|| selecting::step_name(name)),
+        None => cells::step_name(name).or_else(|| cell_edit::step_name(name)).unwrap_or_else(|| selecting::step_name(name)),
     }
 }
 

@@ -112,10 +112,8 @@ impl Limoniter {
                 use crate::pixel_editor::{Editor as PixelEditor, Kind, Sheet};
                 let kind = match target {
                     Target::SpectrumScreen => {
-                        let screen = crate::screen_designer::Screen::from_scr(&bytes).ok_or(crate::i18n::tr("A Spectrum screen needs 6912 bytes from where it starts."))?;
-                        let mut designer = crate::screen_designer::Designer::default();
-                        designer.screen = screen;
-                        self.screen_designer = Some(Box::new(designer));
+                        let screen = crate::zx_screen::Screen::from_scr(&bytes).ok_or(crate::i18n::tr("A Spectrum screen needs 6912 bytes from where it starts."))?;
+                        self.open_scr_in_paint(&screen.to_scr(), &format!("{}.scr", crate::sfx::label_of(&ripper.name)));
                         return Ok(());
                     }
                     Target::Characters => Kind::Characters,
