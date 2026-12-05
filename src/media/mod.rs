@@ -21,7 +21,7 @@ mod dmg;
 mod fat;
 pub(crate) mod flux;
 mod iso;
-mod lha;
+pub(crate) mod lha;
 mod lif;
 mod hfsplus;
 mod mac;
@@ -183,6 +183,20 @@ pub trait Volume: Send + Sync {
     fn picture(&self) -> Option<Vec<u8>> {
         None
     }
+}
+
+/// One member of an archive as its own directory lists it, for File properties: packed and unpacked sizes and
+/// how it was packed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ArchiveRow {
+    pub path: String,
+    pub size: u64,
+    pub packed: u64,
+    pub method: String,
+    pub date: String,
+    pub encrypted: bool,
+    /// The CRC the archive keeps (32 bits for ZIP, 16 for LHA), if it keeps one.
+    pub crc: Option<u32>,
 }
 
 /// A titled group of labelled values about an image, for File properties.

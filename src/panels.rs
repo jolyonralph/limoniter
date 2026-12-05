@@ -191,6 +191,8 @@ pub enum Action {
     WrapTag(String, String),
     /// Open the page on how structure templates are written.
     StructureHelp,
+    /// A picture's Details asked for something (a map, a saved copy, an embedded picture).
+    ImageDetails(crate::image_view::Act),
 }
 
 /// A piece of text to put in, or to put either side of a selection.
@@ -269,6 +271,8 @@ struct FunctionsPanel {
     order: crate::function_classes::Order,
     /// The classes folded up, by name.
     folded: std::collections::HashSet<String>,
+    /// A screenplay's scenes and characters, in place of functions.
+    screenplay: crate::screenplay_panel::State,
 }
 
 #[derive(Default)]
@@ -299,6 +303,8 @@ pub struct Panels {
     pub history: bool,
     /// TODO, FIXME and the like, in the file in front or across the project.
     pub todos: bool,
+    /// The manuscript's chapters, scenes, goals, characters and places.
+    pub manuscript: bool,
     /// The files changing in the project, as they change.
     pub files_changing: bool,
     /// AI agent sessions, working on the project.
@@ -352,7 +358,7 @@ impl Panels {
         flags + tags.as_str() + self.project_panel.explorer.order.to_settings().as_str() + format!("functions_order={}\n", self.functions_panel.order.id()).as_str() + format!("stack_panels={}\nstack_share={}\n", self.stacked, self.stack_share()).as_str()
     }
 
-    fn flags(&self) -> [(&'static str, bool); 30] {
+    fn flags(&self) -> [(&'static str, bool); 31] {
         [
             ("file_properties", self.file_properties),
             ("json_manager", self.json_manager),
@@ -373,6 +379,7 @@ impl Panels {
             ("scripts_panel", self.scripts),
             ("history_panel", self.history),
             ("todo_panel", self.todos),
+            ("manuscript_panel", self.manuscript),
             ("strings_panel", self.strings),
             ("inspector_panel", self.inspector),
             ("structure_panel", self.structure),
@@ -452,6 +459,7 @@ impl Panels {
                 "scripts_panel" => self.scripts = flag,
                 "history_panel" => self.history = flag,
                 "todo_panel" => self.todos = flag,
+                "manuscript_panel" => self.manuscript = flag,
                 _ => {}
             }
         }
@@ -477,6 +485,7 @@ impl Panels {
         self.scripts = false;
         self.history = false;
         self.todos = false;
+        self.manuscript = false;
         self.strings = false;
         self.inspector = false;
         self.structure = false;
@@ -495,6 +504,15 @@ impl Panels {
             .iter()
             .filter(|on| **on)
             .count()
+    }
+
+    /// Draws the Manuscript panel, if it's open: `content` fills it.
+    pub fn show_manuscript(&mut self, ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+        if self.manuscript {
+            let mut open = true;
+            dock(ui, false, "manuscript-panel", "Manuscript", 260.0, &mut open, content);
+            self.manuscript = open;
+        }
     }
 
     /// Draws the TODO panel, if it's open.
@@ -542,6 +560,17 @@ impl Panels {
             self.call_graph = open;
         }
         acts
+    }
+
+    /// Opens the Functions panel at a script's scenes, or its characters.
+    pub fn show_screenplay(&mut self, characters: bool) {
+        self.functions = true;
+        self.functions_panel.screenplay.show_tab(characters);
+    }
+
+    /// The paper and breaks a script's scene lengths are counted with.
+    pub fn set_script_options(&mut self, options: crate::screenplay_pages::Options) {
+        self.functions_panel.screenplay.options = options;
     }
 
     /// Draws the Project panel, if it's open. With "Stack Project and Functions" on and both open, they're drawn
@@ -1019,17 +1048,88 @@ struct Properties {
     /// An image's picture on the graphics card, for the place it came from; None if it couldn't be decoded.
     picture: Option<(String, Option<egui::TextureHandle>)>,
     /// What a music module says about itself, for the document and version it was read from.
-    module: Option<((u64, u64), Vec<crate::media::InfoSection>)>,
+    module: Option<((u64, u64, bool), Vec<crate::media::InfoSection>)>,
     /// The owner and the program it opens with, for this path.
     owners: Option<(PathBuf, Owners)>,
+    /// A picture file's details and thumbnail, for the path and the size and time it had when they were read.
+    details: Option<PictureDetails>,
+}
+
+struct PictureDetails {
+    path: PathBuf,
+    stamp: (u64, Option<std::time::SystemTime>),
+    details: Option<crate::image_view::ImageDetails>,
+    thumb: Option<egui::TextureHandle>,
+}
+
+/// What another kind of file says about itself (sound, a module, an animation, a disk image, an archive), from
+/// `file_kinds`, read again when the file changes; nothing is shown for a kind it doesn't know.
+fn kind_details(ui: &mut Ui, p: &mut Properties, path: &Path, name: &str, actions: &mut Vec<Action>) {
+    fill_kind_details(p, path, name);
+    if let Some(details) = p.details.as_mut().and_then(|d| d.details.as_mut()) {
+        for act in details.draw(ui, "properties-details") {
+            actions.push(Action::ImageDetails(act));
+        }
+    }
+}
+
+/// Reads the kind's report into `p.details` if it isn't there for this file as it is now.
+fn fill_kind_details(p: &mut Properties, path: &Path, name: &str) {
+    let meta = std::fs::metadata(path).ok();
+    let stamp = (meta.as_ref().map_or(0, std::fs::Metadata::len), meta.as_ref().and_then(|m| m.modified().ok()));
+    if p.details.as_ref().is_none_or(|d| d.path != path || d.stamp != stamp) {
+        let details = crate::file_kinds::report(path, name).map(crate::image_view::ImageDetails::from_report);
+        p.details = Some(PictureDetails { path: path.to_path_buf(), stamp, details, thumb: None });
+    }
+}
+
+/// A picture file's thumbnail and everything it says about itself, read again when the file changes.
+fn picture_details(ui: &mut Ui, p: &mut Properties, path: &Path, name: &str, actions: &mut Vec<Action>) {
+    let meta = std::fs::metadata(path).ok();
+    let stamp = (meta.as_ref().map_or(0, std::fs::Metadata::len), meta.as_ref().and_then(|m| m.modified().ok()));
+    if p.details.as_ref().is_none_or(|d| d.path != path || d.stamp != stamp) {
+        let mut loaded = PictureDetails { path: path.to_path_buf(), stamp, details: None, thumb: None };
+        if stamp.0 as usize <= crate::image_view::MOST_BYTES
+            && let Ok(bytes) = std::fs::read(path)
+        {
+            let picture = crate::pictures::detect(name, &bytes).and_then(|f| crate::pictures::decode_named(f, name, &bytes).ok());
+            let mut details = crate::image_view::ImageDetails::new(name, &bytes, picture.as_ref().map(|pic| &pic.rgba[..]));
+            let picture = picture.map(|pic| match details.report.orientation {
+                Some(o) if o > 1 => crate::image_strip::orient(&pic, o),
+                _ => pic,
+            });
+            loaded.thumb = picture.map(|pic| ui.ctx().load_texture("properties-thumb", egui::ColorImage::from_rgba_unmultiplied([pic.width, pic.height], &pic.rgba), egui::TextureOptions::LINEAR));
+            details.status = None;
+            loaded.details = Some(details);
+        }
+        p.details = Some(loaded);
+    }
+    let Some(loaded) = &mut p.details else { return };
+    if let Some(tex) = &loaded.thumb {
+        let size = tex.size_vec2();
+        let scale = ((ui.available_width() - 8.0) / size.x).min(200.0 / size.y).min(4.0);
+        let scale = if scale >= 1.0 { scale.floor() } else { scale };
+        ui.add(egui::Image::new(tex).fit_to_exact_size(size * scale));
+    }
+    if let Some(details) = &mut loaded.details {
+        details.badge(ui);
+        for act in details.draw(ui, "properties-details") {
+            actions.push(Action::ImageDetails(act));
+        }
+    }
 }
 
 /// A music module's or sound file's sections for File properties, read again only when the file changes.
-fn module_sections<'a>(cache: &'a mut Option<((u64, u64), Vec<crate::media::InfoSection>)>, key: (u64, u64), doc: &DocView<'_>) -> &'a [crate::media::InfoSection] {
+/// The older sections for music and sound files, and a crunched Amiga file's. `has_report`: the file's kind already
+/// has its Details from `file_kinds` (sound, modules, SID, ST music), so only the cruncher's section is made here.
+fn module_sections<'a>(cache: &'a mut Option<((u64, u64, bool), Vec<crate::media::InfoSection>)>, key: (u64, u64), has_report: bool, doc: &DocView<'_>) -> &'a [crate::media::InfoSection] {
+    let key = (key.0, key.1, has_report);
     if cache.as_ref().is_none_or(|(k, _)| *k != key) {
         let named = crate::protracker::named_as_module(&doc.name);
         let st = doc.hex_mode && doc.hex.len() <= 64 << 20 && crate::st_music::recognised(&doc.hex.read(0, 64), &doc.name);
-        let sections = if doc.hex_mode && crate::sid::looks_like(&doc.hex.read(0, 0x7C)) && doc.hex.len() <= 1 << 20 {
+        let sections = if has_report {
+            Vec::new()
+        } else if doc.hex_mode && crate::sid::looks_like(&doc.hex.read(0, 0x7C)) && doc.hex.len() <= 1 << 20 {
             crate::sid::read(&doc.hex.read(0, doc.hex.len())).map(|t| t.sections()).unwrap_or_default()
         } else if st {
             crate::st_music::read(&doc.hex.read(0, doc.hex.len()), &doc.name).map(|m| m.sections()).unwrap_or_default()
@@ -1172,7 +1272,15 @@ fn properties_panel(ui: &mut Ui, p: &mut Properties, doc: &DocView<'_>, actions:
         if let Some(image) = &doc.image {
             image_sections(ui, &mut p.picture, image, &mut rows_for_copy);
         } else {
-            for info in module_sections(&mut p.module, key, doc) {
+            // The kind's Details are made first, so the older sections know whether they're needed.
+            let has_report = match doc.path {
+                Some(path) if !crate::image_view::is_picture_name(&doc.name) => {
+                    fill_kind_details(p, path, &doc.name);
+                    p.details.as_ref().is_some_and(|d| d.details.is_some())
+                }
+                _ => false,
+            };
+            for info in module_sections(&mut p.module, key, has_report, doc) {
                 section(ui, &info.title, &format!("properties-module-{}", info.title), |ui| {
                     for (label, value) in &info.rows {
                         if label.is_empty() {
@@ -1205,12 +1313,21 @@ fn properties_panel(ui: &mut Ui, p: &mut Properties, doc: &DocView<'_>, actions:
             }
         });
         }
+        // A picture's details; any other kind's (a disk image or archive in a browser tab too, below the
+        // browser's own sections), from `file_kinds`.
+        if let Some(path) = doc.path {
+            if doc.image.is_none() && crate::image_view::is_picture_name(&doc.name) {
+                picture_details(ui, p, path, &doc.name, actions);
+            } else {
+                kind_details(ui, p, path, &doc.name, actions);
+            }
+        }
         checksum_row(ui, p, doc, &mut rows_for_copy);
         if !doc.hex_mode && doc.image.is_none() {
             section(ui, "Statistics", "properties-stats", |ui| {
                 if doc.text.is_disk_backed() {
                     property_row(ui, "Lines:", &grouped(stats.counts.lines), &mut rows_for_copy);
-                    ui.label(RichText::new(crate::i18n::tr("The other counts would need the whole file to be read.")).color(theme::text_faint()).size(12.0));
+                    ui.label(RichText::new(crate::i18n::tr("The other counts need the whole file to be read: Word Count does that in the background.")).color(theme::text_faint()).size(12.0));
                     return;
                 }
                 let counts = &stats.counts;
@@ -1339,7 +1456,7 @@ fn property_row(ui: &mut Ui, label: &str, value: &str, rows: &mut Vec<(String, S
 /// The bytes at the hex cursor, read every way the inspector knows.
 fn inspector_panel(ui: &mut Ui, doc: &DocView<'_>, actions: &mut Vec<Action>) {
     if doc.no_file || !doc.hex_mode {
-        ui.label(RichText::new(crate::i18n::tr("Switch to hex (Ctrl+H) to see the bytes at the cursor read as numbers.")).color(theme::text_dim()));
+        ui.label(RichText::new(crate::i18n::tr("Switch to hex (Ctrl+Shift+Alt+H) to see the bytes at the cursor read as numbers.")).color(theme::text_dim()));
         return;
     }
     let at = doc.hex.caret;
@@ -1762,6 +1879,10 @@ fn functions_panel(ui: &mut Ui, panel: &mut FunctionsPanel, doc: &DocView<'_>, a
     if doc.text.is_disk_backed() {
         return say(ui, "This file is too large to list. It is being kept on disk.");
     }
+    // A screenplay: its scenes and characters.
+    if doc.language == crate::highlight::FOUNTAIN {
+        return crate::screenplay_panel::show(ui, &mut panel.screenplay, doc, actions);
+    }
     // Assembler source: its outline, from what the assembler knows.
     if let Some(items) = doc.text.intel.as_deref().and_then(assembler_outline) {
         ui.add(egui::TextEdit::singleline(&mut panel.filter).hint_text(crate::i18n::tr("Filter")).desired_width(f32::INFINITY));
@@ -2119,7 +2240,7 @@ fn bookmarks_panel(ui: &mut Ui, doc: &DocView<'_>, actions: &mut Vec<Action>) {
     let marks = doc.text.bookmarks();
     if marks.is_empty() {
         ui.label(crate::i18n::tr("No bookmarks yet."));
-        ui.label(RichText::new(crate::i18n::tr("Press Ctrl+F2 on a line, or click beside its number.")).color(theme::text_faint()).size(12.0));
+        ui.label(RichText::new(crate::i18n::tr("Press Ctrl+Alt+K on a line, or click beside its number.")).color(theme::text_faint()).size(12.0));
         return;
     }
     egui::ScrollArea::both().id_salt("bookmarks-scroll").auto_shrink([false, false]).show(ui, |ui| {

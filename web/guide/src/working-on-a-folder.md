@@ -56,7 +56,7 @@ With a server running:
 Limoniter debugs **Python** with debugpy, and **C, C++ and Rust** with gdb (version 14 or later) or lldb-dap.
 
 1. Click beside a line's number to set a breakpoint. A red dot shows.
-2. Press [[Ctrl+F5]] (**Tools › Run › Debug**). A Python file runs straight away. For C, C++ or Rust, say which program to run the first time: Limoniter guesses the debug build Cargo makes.
+2. Press [[F5]] (**Tools › Run › Debug**). A Python file runs straight away. For C, C++ or Rust, say which program to run the first time: Limoniter guesses the debug build Cargo makes.
 3. When it stops, the line is marked and the **Debug panel** shows the call stack and the variables. Click **▸** beside a variable to see inside it.
 4. [[F10]] steps over a line, [[F11]] steps into a call, [[Shift+F11]] steps out, [[F5]] carries on and [[Shift+F5]] stops.
 5. Type an expression in the console box to work it out where the program has stopped.

@@ -415,8 +415,8 @@ fn anything_else_ends_several_selections() {
     let mut enter = apples();
     enter.make_selections().unwrap();
     enter.new_line();
-    assert!(!enter.has_multi(), "Enter happens at one cursor");
-    assert_eq!(enter.line_count(), 4);
+    assert!(enter.has_multi(), "Enter happens at every cursor");
+    assert_eq!(enter.line_count(), 6);
     let mut all = apples();
     all.make_selections().unwrap();
     all.select_all();

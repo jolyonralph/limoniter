@@ -246,7 +246,7 @@ impl Drop for Debugging {
 }
 
 impl Limoniter {
-    /// Starts debugging the file in front (Ctrl+F5): at once for a script, or for a program built from it, once
+    /// Starts debugging the file in front (F5): at once for a script, or for a program built from it, once
     /// it's been said which program that is.
     pub(super) fn start_debugging(&mut self) {
         if self.debugging.as_ref().is_some_and(|d| d.state != State::Ended) {
@@ -915,7 +915,7 @@ impl Limoniter {
                     control = Some("pause");
                 }
                 if d.state == State::Ended {
-                    again = button(ui, true, "Debug again", "Ctrl+F5");
+                    again = button(ui, true, "Debug again", "F5");
                 } else if button(ui, true, "\u{25A0} Stop", "Shift+F5") {
                     control = Some("stop");
                 }
@@ -1244,7 +1244,7 @@ mod tests {
         dir
     }
 
-    /// Ctrl+F5 on the file in front, and the Debug box it shows (which, for a C file whose program isn't built,
+    /// F5 on the file in front, and the Debug box it shows (which, for a C file whose program isn't built,
     /// it always does).
     fn debug_box_for(app: &mut Limoniter, file: &Path) -> Config {
         crate::highlight::load_now();

@@ -13,6 +13,8 @@ pub(super) enum TabPick {
     Tint(Option<Tint>),
     /// A theme of the file's own, or None for the one the rules give.
     Theme(Option<String>),
+    /// Look for what uses the file.
+    Usages,
     Close,
     /// Every other tab.
     CloseOthers,
@@ -154,6 +156,11 @@ impl Limoniter {
             });
         });
         ui.separator();
+        if ui.add_enabled(has_file, egui::Button::new(crate::i18n::tr("Find usages"))).on_hover_text(crate::i18n::tr("What in the project refers to this file")).on_disabled_hover_text(crate::i18n::tr("Save the file first")).clicked() {
+            pick = Some(TabPick::Usages);
+            ui.close();
+        }
+        ui.separator();
         for (label, choice) in [("Close", TabPick::Close), ("Close the others", TabPick::CloseOthers), ("Close all", TabPick::CloseAll)] {
             if ui.button(crate::i18n::tr(label)).clicked() {
                 pick = Some(choice);
@@ -173,6 +180,11 @@ impl Limoniter {
             TabPick::Theme(theme) => {
                 self.set_file_theme(index, theme.clone());
                 self.keep_comparison_theme(index, theme);
+            }
+            TabPick::Usages => {
+                if let Some(path) = self.docs.get(index).and_then(|doc| doc.path.clone()) {
+                    self.find_usages(&path);
+                }
             }
             TabPick::Close => self.close_tab(index),
             TabPick::CloseOthers => self.close_all(Some(index)),

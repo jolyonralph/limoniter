@@ -495,3 +495,36 @@ fn real_wsl_codex_edits_a_file_through_the_review_with_a_windows_path() {
         eprintln!("ITEM {item:?}");
     }
 }
+
+#[test]
+fn rewinding_the_conversation_starts_claude_again_from_earlier_and_puts_the_message_back() {
+    let dir = folder("rewind");
+    let Some((mut app, ctx)) = app_with_session(&dir, &[]) else { return };
+    app.agents.tabs[0].session.say("hello");
+    until(&mut app, &ctx, "the first turn", |app| !session(app).busy && session(app).context.is_some());
+    app.agents.tabs[0].session.say("hello again");
+    until(&mut app, &ctx, "the second turn", |app| !session(app).busy && session(app).marks.len() == 2 && session(app).marks[1].prompt.is_some());
+    let number = app.agents.tabs[0].number;
+    let first_items = session(&app).items.len();
+    assert!(first_items >= 4);
+    let kept = session(&app).marks[1].kept.clone();
+    assert!(kept.as_deref().is_some_and(|k| k.starts_with("entry-")), "{kept:?}");
+    // Rewinding to the second message (its place is the third item or later).
+    let place = session(&app).marks[1].item;
+    app.flow_finish(&ctx, number, place, true, Ok(crate::agent_checkpoint::Plan::default()));
+    assert_eq!(app.agents.tabs.len(), 1, "the old session is closed and a new one takes its place");
+    assert_ne!(app.agents.tabs[0].number, number);
+    let new = &app.agents.tabs[0].session;
+    assert_eq!(new.draft, "hello again", "the message is back in the box");
+    assert_eq!(new.items.iter().filter(|i| matches!(i, Item::You(_))).count(), 1, "only the first message is left");
+    // The new program writes its arguments to the log as it starts.
+    let argv = || std::fs::read_to_string(dir.join("log.txt")).unwrap().lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter_map(|v| v.get("argv").cloned()).collect::<Vec<_>>();
+    let began = std::time::Instant::now();
+    while argv().len() < 2 {
+        assert!(began.elapsed() < Duration::from_secs(20), "the new session didn't start");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let args: Vec<String> = serde_json::from_value(argv().pop().unwrap()).unwrap();
+    assert!(args.windows(2).any(|w| w[0] == "--resume-session-at" && Some(&w[1]) == kept.as_ref()), "{args:?}");
+    assert!(args.contains(&"--fork-session".to_string()) && args.iter().any(|a| a == "--resume"));
+}

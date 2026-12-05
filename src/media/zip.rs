@@ -14,6 +14,7 @@ struct Member {
     header: u64,
     encrypted: bool,
     detail: String,
+    crc: u32,
 }
 
 pub struct Zip {
@@ -83,10 +84,34 @@ impl Zip {
             }
             let (time, date) = (word(d, 12), word(d, 14));
             let detail = format!("{}-{:02}-{:02} {:02}:{:02}", 1980 + (date >> 9), (date >> 5) & 0xF, date & 0x1F, time >> 11, (time >> 5) & 0x3F);
-            members.push(Member { path: path.replace('\\', "/"), method, compressed, size, header, encrypted: flags & 1 != 0, detail });
+            members.push(Member { path: path.replace('\\', "/"), method, compressed, size, header, encrypted: flags & 1 != 0, detail, crc: long(d, 16) as u32 });
             at += 46 + name_len + extra_len + comment_len;
         }
         Ok(Self { source, members, zip64 })
+    }
+}
+
+impl Zip {
+    /// Every member as the central directory lists it, folders' own entries (names ending in a slash) included.
+    pub fn rows(&self) -> Vec<super::ArchiveRow> {
+        let method = |m: &Member| match m.method {
+            0 => "Stored".to_string(),
+            8 => "Deflated".to_string(),
+            1 => "Shrunk".to_string(),
+            6 => "Imploded".to_string(),
+            9 => "Deflate64".to_string(),
+            12 => "BZip2".to_string(),
+            14 => "LZMA".to_string(),
+            93 => "Zstandard".to_string(),
+            95 => "XZ".to_string(),
+            99 => "AES".to_string(),
+            other => format!("Method {other}"),
+        };
+        self.members.iter().map(|m| super::ArchiveRow { path: m.path.clone(), size: m.size, packed: m.compressed, method: method(m), date: m.detail.clone(), encrypted: m.encrypted, crc: Some(m.crc) }).collect()
+    }
+
+    pub fn is_zip64(&self) -> bool {
+        self.zip64
     }
 }
 
@@ -165,6 +190,11 @@ impl Volume for Zip {
 }
 
 impl Zip {
+    /// The path of every file (not folder) in the archive.
+    pub fn file_names(&self) -> Vec<String> {
+        self.members.iter().filter(|m| !m.path.ends_with('/')).map(|m| m.path.clone()).collect()
+    }
+
     /// One file's bytes, by its whole path in the archive ("xl/workbook.xml"), or None if it isn't there.
     pub fn read_path(&self, path: &str) -> Option<Result<Vec<u8>, String>> {
         let index = self.members.iter().position(|m| m.path == path)?;

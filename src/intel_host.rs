@@ -81,12 +81,34 @@ impl Limoniter {
     /// Where the word at the cursor is defined, going by name alone: a function or label of that name in this file's
     /// outline, or else among the open folder's symbols. For files with neither Limoniter's assembler nor a language
     /// server.
-    fn definition_by_name(&self) -> Option<(String, PathBuf, usize)> {
+    pub(super) fn definition_by_name(&self) -> Option<(String, PathBuf, usize)> {
         let doc = self.docs.get(self.active)?;
         let word = crate::code_intel::word_at(&doc.text.line(doc.text.caret_line), doc.text.caret_col)?.2;
         let here = self.outline.symbols.iter().find(|(_, name)| *name == word).filter(|_| self.outline_of_front()).map(|(line, _)| (doc.path.clone().unwrap_or_else(|| PathBuf::from(&doc.untitled)), *line));
         let found = here.or_else(|| self.symbols.found.iter().find_map(|(path, (_, symbols))| symbols.iter().find(|(_, name)| *name == word).map(|(line, _)| (path.clone(), *line))))?;
         Some((word, found.0, found.1))
+    }
+
+    /// Goes to a line found by name, the cursor on the name in it.
+    pub(super) fn go_to_name(&mut self, name: &str, file: &Path, line: usize) {
+        self.go_to_place(&file.display().to_string(), line + 1);
+        let doc = &mut self.docs[self.active];
+        if !doc.hex_mode && line < doc.text.line_count() {
+            let text = doc.text.line(line);
+            let col = word_starts(&text, name).first().copied().unwrap_or(0);
+            doc.text.move_caret(line, col, false);
+            doc.text.reveal = true;
+        }
+    }
+
+    /// Says that the word at the cursor wasn't found by name, and what would find more.
+    fn not_found_by_name(&mut self, what: &str) {
+        let doc = &self.docs[self.active];
+        let body = match crate::code_intel::word_at(&doc.text.line(doc.text.caret_line), doc.text.caret_col) {
+            Some((_, _, word)) => crate::i18n::tf!("{word} isn't a function, class or label in this file or the open folder's files. A language server for the file's language finds more (Settings, Editing, Language servers)."),
+            None => crate::i18n::tr("Put the cursor on a name first.").into(),
+        };
+        self.message(what, body);
     }
 
     /// Whether the file in front has been assembled, so its labels are known.
@@ -99,18 +121,25 @@ impl Limoniter {
     fn definition_here(&mut self, what: &str) -> Option<(String, PathBuf, usize)> {
         if self.doc_cpu(self.active).is_none() {
             if self.has_lsp() {
-                let (result, _) = self.lsp_ask_here("textDocument/definition", what)?;
+                // The server's answer, else the name looked for in the file and the folder.
+                let asked = self.lsp_try_here("textDocument/definition");
                 let doc = &self.docs[self.active];
                 let word = crate::code_intel::word_at(&doc.text.line(doc.text.caret_line), doc.text.caret_col).map(|w| w.2).unwrap_or_default();
-                let Some(place) = crate::lsp::locations(&result).into_iter().next() else {
-                    self.message(what, crate::i18n::tr("The language server doesn't know where that's defined.").into());
-                    return None;
-                };
-                return Some((word, place.path, place.line));
+                if let Some(place) = asked.as_ref().ok().and_then(|(result, _)| crate::lsp::locations(result).into_iter().next()) {
+                    return Some((word, place.path, place.line));
+                }
+                if let Some(found) = self.definition_by_name() {
+                    return Some(found);
+                }
+                let why = asked.err().unwrap_or_else(|| crate::i18n::tr("The language server doesn't know where that's defined.").into());
+                self.message(what, why);
+                return None;
             }
             if let Some(found) = self.definition_by_name() {
                 return Some(found);
             }
+            self.not_found_by_name(what);
+            return None;
         }
         // Source that isn't assembled (no CPU chosen, or it doesn't assemble) goes by name.
         if !self.assembled_in_front()
@@ -178,10 +207,13 @@ impl Limoniter {
         }
         // By name, for a file Limoniter's assembler doesn't follow.
         if (self.doc_cpu(self.active).is_none() || !self.assembled_in_front())
-            && let Some((_, file, line)) = self.definition_by_name()
+            && let Some((name, file, line)) = self.definition_by_name()
         {
-            self.go_to_place(&file.display().to_string(), line + 1);
-            return;
+            return self.go_to_name(&name, &file, line);
+        }
+        // Code that isn't assembler, with no language server and no function or class of that name found.
+        if self.doc_cpu(self.active).is_none() {
+            return self.not_found_by_name("Go to definition");
         }
         let Some((name, _, intel)) = self.label_at_cursor("Go to definition") else {
             return;

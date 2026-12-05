@@ -76,4 +76,4 @@ This is only on Windows so far.
 - **View › Font…** chooses the editor's font, and **View › Larger text** and **Smaller text** its size.
 - **View › Always on top** keeps the window above others.
 - **Tools › Add-ons › Manage add-ons…** turns add-ons on and off. A new add-on is off until you turn it on.
-- **Tools › Run › Run a command…** ([[F5]]) runs a command in the file's folder, and **Tools › Tasks** runs a project's build and test commands.
+- **Tools › Run › Run a command…** ([[Ctrl+F5]]) runs a command in the file's folder, and **Tools › Tasks** runs a project's build and test commands.

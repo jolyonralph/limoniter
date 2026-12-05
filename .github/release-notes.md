@@ -1,25 +1,54 @@
-Limoniter 0.19.5 brings tile maps into Limonite Paint, painted with each machine's own pens, the consoles' palette banks and presets, the Spectrum screen designer and the Next Layer 2 painter folded into Paint, palette files in every format matched to each machine, and a Please wait box when opening takes a while.
+Limoniter 0.20.0 is the modern coders' release: an agent panel you can build Limoniter in, source control for large repositories with changelists and line-by-line staging, multiple carets, find across lines, screenplays and novels, web and data tools with a gradient maker, GeoJSON maps edited as geojson.io does, every picture's metadata with AI badges, File properties that know each kind of file, your own keys with keymap presets, Coming from VS Code, UltraEdit or a JetBrains IDE, and profiles for retro coders, modern coders and writers.
 
-**Limonite Paint: tile maps**
-- **Tile maps and CharPad projects open in Paint** (`.ltm`, `.ctm`, or File, New tile map), each map layer a Paint layer, painted with all of Paint's tools; a tile changes everywhere it's used (or, switched off, the place painted gets its own).
-- **Painted with the machine's pens**: on a C64 multicolour map the toolbox holds Background, Multicolour 1, Multicolour 2 and the character's colour (00, 01, 10, 11), and painting sets those bits; hires, ECM, bitmap modes, the Spectrum's INK and PAPER and the consoles' palettes have their own. The pens' colours are set in one place, the **Colours** section: the shared colours, and each tile's or character's own in a grid laid out as the tile, with a Multicolour switch per character.
-- **The Tiles panel**: place, fill, pick, copy and stamp tiles; flip, turn, invert and tidy; **New tile**; the tile and character under the mouse shown. Double-click a tile to paint it large, with **Close tile, return to map**. A faint tile grid and alternate tiles shaded.
-- **Tile sets** saved and loaded on their own (`.lts`, PNG sheets, raw and `.64c` charsets, another project's tiles), replacing the set or added to it, with whatever doesn't match the map listed first.
-- The cursor takes the shape of the picture's pixels (twice as wide on C64 multicolour).
+**Getting started**
+- **Profiles**: Retro, Modern, Writer or All (the default, as before) decide which menus, ribbon groups, New as sections and start page sections show; Customise shows or hides each one, and a project can name its own. Nothing is taken away: the command box and keys reach everything.
+- **Coming from…** (the first run's welcome, and Settings, Import) finds VS Code's, UltraEdit's or a JetBrains IDE's settings on this computer and brings across what you tick: settings, keys, themes, snippets, grammars, recent folders and more. Your settings are saved to a file first.
+- **Your own keys**: a Keyboard shortcuts editor in Settings (search, press a key to find what has it, record, reset, clashes shown first) and keymap presets for UltraEdit, Notepad++, Sublime Text and JetBrains. F9 stays Run in every one.
+- **New as** has new sections: **Web** (HTML, CSS, JavaScript, TypeScript), **Data** (JSON, GeoJSON, CSV, SQL, YAML, TOML, XML) and **Creative writing** (a manuscript, a screenplay, song lyrics).
 
-**Limonite Paint: the consoles**
-- **Palette banks**: each tile takes its colours from one of the machine's palettes, the cell grid showing which.
-- **Presets** for the NES, Game Boy and Game Boy Color, SNES (mode 1 and mode 7), Master System, Game Gear and Mega Drive / Genesis, and the 16-colour arcade boards given their banks; a picture loaded into them finds its palettes and dithers each tile within its own.
+**The agent panel**
+- **Build in Limoniter with Claude Code or Codex**: Auto permission mode, a turn the agent starts by itself shown as working, and the editor's file, selection and problems sent with each prompt; pictures pasted or dropped into a prompt; a `/` list of commands and skills.
+- **Questions with choices** come as a form in the transcript; **edit the plan** before Start on this plan.
+- **Checkpoints and rewind**: the files and the conversation taken back to any turn.
+- **MCP servers** listed, switched and reconnected; **sign in and out** from the panel; **usage** with the cost at API prices and a graph of the week.
 
-**Limonite Paint: the Spectrum and the Next**
-- **Everything the Spectrum screen designer did** is in Paint: text in the 48K ROM's letters at a cell as PRINT AT puts it (or with INK only), the attribute lock, cells selected, copied, cut, pasted and flipped with their colours, the screen scrolled a pixel or a cell at a time, and the AT row, column and addresses under the mouse.
-- **Everything the Next Layer 2 painter did** too: its 9-bit palette and `.nxp` files, and `.nxi`, `.sl2`/`.slr`, BMP, PNG and a `.nex` that shows it, byte for byte as before. Both old tools' menu items now open Paint.
+**Source control**
+- **Large repositories**: Sync, a fetch in the background, ↓behind ↑ahead in the status bar, status read again on save, and line endings kept as Git keeps them.
+- **Stage the selected lines**, or undo the changes on them, from the right-click menu and the diffs to stage from (Changes and Staged), as VS Code does.
+- **Changelists**, as JetBrains' editors have them: named lists of uncommitted work, files and stretches of lines, each committed on its own (what else is staged stays staged).
+- **Folder comparisons that ask Git first**, and Ignore line-ending differences as one switch.
 
-**Palettes**
-- **Palette, Load palette file…** in every mode reads GIMP, Lospec `.hex`, `#` lists, Paint.NET, Adobe `.ase` and `.aco`, JASC, Photoshop `.act` and more, and fits the colours to the machine: snapped to its levels, distinct colours from its list, palette banks filled in order, HAM re-encoded, a fixed palette shown with the nearest colours. **Save palette…** writes `.gpl`, `.pal`, `.act`, `.hex`, `.ase` or source.
+**Editing**
+- **Multiple carets**: Ctrl+D (Ctrl+K Ctrl+D to skip), Ctrl+Shift+L, Ctrl+Alt+Up and Down, Alt+click, with Enter and word moves at every cursor.
+- **Find and replace across lines** with `^p`, `\n` or a pasted new line, in Find, Replace and Find in files.
+- **Huge files without exceptions**: Trim, Sort, Remove duplicates, changing case, Fingerprint and Word Count go through multi-gigabyte files in the background.
+- **Go to definition, Peek, Find all uses and Rename** on the right-click menu; **Find usages of a file or folder** across a project, resolved as each language's tools would.
+- Shortcut clashes settled VS Code's way (Ctrl+Shift+P, Ctrl+H, F2, F5, Ctrl+P and the rest); F9 stays Run.
+- **Mindat Markup** (`.mindatml`) coloured, its prose spell-checked.
 
-**Please wait**
-- Opening something that takes a while (a large file, picture or tile map) shows a small box saying what's happening, with a bar as a project's large files come back; the Explorer reads folders in the background.
+**Writing**
+- **Screenplays** in Fountain: coloured, Tab and Enter moving between elements, a scene navigator with each scene's page and length, and the pages beside the text in industry-standard layout, printed or saved as PDF with scene bookmarks; Final Draft (`.fdx`) read and written.
+- **Manuscripts**: a novel as a folder of Markdown chapters, with the Manuscript panel's scenes, corkboard (Ctrl+K B) and outline (Ctrl+K L), characters, places and word-count goals.
+- **Distraction-free writing** (Ctrl+K Z) with focus dimming and typewriter scrolling; **Readability** scores and hardest sentences; a **Name maker** for characters.
+
+**Tools for the web and data**
+- **Gradient maker**: stops, midpoints and easing mixed in RGB, linear light, OKLab, OKLCH or HSL; out as CSS, SVG, Tailwind, a colour scale or GIMP; as a machine's palette range; or a colour a line for the Amiga, C64, Atari ST, SNES, Mega Drive, Atari 8-bit, VGA and Spectrum Next, with a program to try it.
+- **Web tools**: a Shadow builder, an Easing curve builder, CSS units and Palette from a colour; the regex tester says a pattern in words.
+- **Developer tools**: JSON, YAML and TOML converted into one another; JWTs read, UUIDs, hashes, Unix times and cron in words; Tidy SVG; pictures resized and converted (to AVIF too); a QR code maker; a .gitignore and a licence added; HTTP status and MIME references.
+- **JSON as a tree** in the preview: click a value to edit it, add, move, delete or change type, every edit the smallest change to the text, with Undo; YAML and TOML shown read-only.
+
+**Maps**
+- **GeoJSON** (`.geojson`, or JSON that is GeoJSON) shows as a map, with coastlines and borders offline and its Tree and Table beside it.
+- **Edited on the map** as geojson.io does: draw, drag and add points, holes, a feature editor, the feature table, union, intersection, difference, buffer and more, a ruler, Lock and Clear all; every change a small edit to the text.
+- **Import and export** KML, KMZ, GPX, TCX, CSV, XLSX, WKT, TopoJSON, polylines, OSM and Shapefiles, and photos' locations.
+- **Online map layers and place search**, off until you turn on Online map services: OpenStreetMap, Esri, OpenTopoMap, Macrostrat geology, mindat.org's layers and more, with Nominatim search.
+
+**Files**
+- **Picture details** under the preview and in File properties: the format's whole structure, colour depth, bit planes and palette, and every piece of metadata (EXIF, maker notes, IPTC, XMP, ICC, Photoshop, C2PA) in tables to sort and search. **AI Generated** and **AI Edited** badges when the metadata says so.
+- **File properties for every kind**: sound files (every tag and cover picture), music modules, SID and ST tunes, animations, disk images and archives (the whole contents as a table).
+- **Windows**: choosing a folder on a OneDrive Desktop no longer says "No object for moniker".
+
+New features show in English in the other languages until 0.21.0.
 
 ## Downloads
 

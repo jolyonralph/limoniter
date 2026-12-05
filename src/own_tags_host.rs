@@ -133,7 +133,7 @@ pub(super) fn window(ctx: &Context, draft: &mut Draft, counts: &dyn Fn(u8) -> us
     let mut add = false;
     crate::fit::Dialog::new(crate::i18n::tr("Edit tags")).collapsible(false).resizable(true).default_width(640.0).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show_with_buttons(ctx, |ui, part| match part {
         crate::fit::Part::Body => {
-            ui.label(crate::i18n::tr("A tag marks some lines in a colour, and a name says why. The six that come with Limoniter can be renamed. Your own tags can have a key too, such as Ctrl+Alt+K."));
+            ui.label(crate::i18n::tr("A tag marks some lines in a colour, and a name says why. The six that come with Limoniter can be renamed. Your own tags can have a key too, such as Ctrl+Alt+Y."));
             ui.add_space(6.0);
             let count = draft.rows.len();
             egui::Grid::new("own-tags-grid").num_columns(6).spacing([8.0, 6.0]).show(ui, |ui| {
@@ -354,7 +354,7 @@ impl Limoniter {
         let ctx = ui.ctx().clone();
         for (id, key) in own_tags::keys() {
             if let Some((modifiers, key)) = own_tags::parse_key(&key)
-                && ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(modifiers, key)))
+                && super::consume_ctrl_alt(&ctx, modifiers, key)
             {
                 self.run(Command::Tag(id), ui);
             }

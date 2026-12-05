@@ -107,6 +107,12 @@ pub struct Prefs {
     pub hex_row: usize,
     pub print_header: bool,
     pub print_line_numbers: bool,
+    /// Screenplays are laid out on A4 rather than US Letter.
+    pub script_a4: bool,
+    /// A character's name gets (CONT'D) when they speak again after some action.
+    pub script_contd: bool,
+    /// OpenStreetMap tiles under GeoJSON maps (off: nothing is fetched).
+    pub geo_osm: bool,
     pub paragraph: ParagraphSetup,
     pub markdown_view: PreviewView,
     pub keep_undo_history: bool,
@@ -166,6 +172,10 @@ pub struct Prefs {
     pub tabs_scroll: bool,
     /// Music that goes with document themes (see theme_audio.rs).
     pub theme_music: crate::theme_music::MusicPrefs,
+    /// What goes into an AI agent's prompts besides the words (see agent_prompt.rs).
+    pub agent_prompt: crate::agent_prompt::PromptPrefs,
+    /// How Git is kept up with (see git_schedule.rs).
+    pub git: crate::git_schedule::GitPrefs,
     /// The language the words are in, by its code (en, de, es, fr, it).
     pub language: &'static str,
 }
@@ -231,7 +241,7 @@ impl AutosaveWhen {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { light: true, edit: EditPrefs::default(), find_from_selection: true, find_in_file_folder: false, watch_files: true, watch_often: false, reload_quietly: false, hex_row: 16, print_header: true, print_line_numbers: false, paragraph: ParagraphSetup::default(), markdown_view: PreviewView::Text, keep_undo_history: true, new_window_per_file: false, spelling: false, code_spelling: crate::code_spelling::CodeSpelling::Comments, open_tables: false, autosave: false, autosave_seconds: 1, autosave_when: AutosaveWhen::AfterDelay, autosave_skip_errors: false, autosave_folder_only: false, hot_exit: true, reopen_project: false, close_project_ask: true, close_project_tabs: true, reopen_project_tabs: true, keep_new_terminals: false, backup_on_save: false, zx_notation: crate::zx_graphics::Notation::Limoniter, m68k_processor: crate::asm::m68k::Processor::M68000, m68k_fpu: crate::asm::m68k::Fpu::None, m68k_mmu: crate::asm::m68k::Mmu::None, opticos_updates: true, update_checks: true, update_download: false, claude_ide: true, claude_limits: false, window_follows_document: true, fade_window_theme: true, tabs_scroll: true, theme_music: crate::theme_music::MusicPrefs::default(), language: "en" }
+        Self { light: true, edit: EditPrefs::default(), find_from_selection: true, find_in_file_folder: false, watch_files: true, watch_often: false, reload_quietly: false, hex_row: 16, print_header: true, print_line_numbers: false, script_a4: false, script_contd: true, geo_osm: false, paragraph: ParagraphSetup::default(), markdown_view: PreviewView::Text, keep_undo_history: true, new_window_per_file: false, spelling: false, code_spelling: crate::code_spelling::CodeSpelling::Comments, open_tables: false, autosave: false, autosave_seconds: 1, autosave_when: AutosaveWhen::AfterDelay, autosave_skip_errors: false, autosave_folder_only: false, hot_exit: true, reopen_project: false, close_project_ask: true, close_project_tabs: true, reopen_project_tabs: true, keep_new_terminals: false, backup_on_save: false, zx_notation: crate::zx_graphics::Notation::Limoniter, m68k_processor: crate::asm::m68k::Processor::M68000, m68k_fpu: crate::asm::m68k::Fpu::None, m68k_mmu: crate::asm::m68k::Mmu::None, opticos_updates: true, update_checks: true, update_download: false, claude_ide: true, claude_limits: false, window_follows_document: true, fade_window_theme: true, tabs_scroll: true, theme_music: crate::theme_music::MusicPrefs::default(), agent_prompt: crate::agent_prompt::PromptPrefs::default(), git: crate::git_schedule::GitPrefs::default(), language: "en" }
     }
 }
 
@@ -239,7 +249,7 @@ impl Prefs {
     /// One "name=value" per line, for the settings file.
     pub fn to_settings(self) -> String {
         format!(
-            "theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\n{}",
+            "theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nscript_a4={}\nscript_contd={}\ngeo_osm={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\nscreenplay_keys={}\n{}{}{}",
             if self.light { "light" } else { "dark" },
             self.edit.spaces_for_tab,
             self.edit.auto_indent,
@@ -258,6 +268,9 @@ impl Prefs {
             self.hex_row,
             self.print_header,
             self.print_line_numbers,
+            self.script_a4,
+            self.script_contd,
+            self.geo_osm,
             self.paragraph.width,
             self.paragraph.left,
             self.paragraph.first,
@@ -291,7 +304,10 @@ impl Prefs {
             self.window_follows_document,
             self.fade_window_theme,
             self.tabs_scroll,
-            self.theme_music.to_settings()
+            self.edit.screenplay_keys,
+            self.theme_music.to_settings(),
+            self.agent_prompt.to_settings(),
+            self.git.to_settings()
         )
     }
 
@@ -378,6 +394,8 @@ impl Prefs {
                     continue;
                 }
                 name if prefs.theme_music.read(name, value) => continue,
+                name if prefs.agent_prompt.read(name, value) => continue,
+                name if prefs.git.read(name, value) => continue,
                 "hex_row" => {
                     if let Some(row) = value.parse().ok().filter(|row| HEX_ROWS.contains(row)) {
                         prefs.hex_row = row;
@@ -391,6 +409,7 @@ impl Prefs {
                 "whole_line_copy" => &mut prefs.edit.whole_line_copy,
                 "nulls_open_in_hex" => &mut prefs.edit.nulls_open_in_hex,
                 "copy_before_paste" => &mut prefs.edit.copy_before_paste,
+                "screenplay_keys" => &mut prefs.edit.screenplay_keys,
                 "keep_undo_history" => &mut prefs.keep_undo_history,
                 "new_window_per_file" => &mut prefs.new_window_per_file,
                 "spelling" => &mut prefs.spelling,
@@ -420,6 +439,9 @@ impl Prefs {
                 "reload_quietly" => &mut prefs.reload_quietly,
                 "print_header" => &mut prefs.print_header,
                 "print_line_numbers" => &mut prefs.print_line_numbers,
+                "script_a4" => &mut prefs.script_a4,
+                "script_contd" => &mut prefs.script_contd,
+                "geo_osm" => &mut prefs.geo_osm,
                 _ => continue,
             };
             if let Some(flag) = flag {
@@ -444,6 +466,8 @@ pub struct Target<'a> {
     pub recent_files: usize,
     /// Whether language servers are used.
     pub language_servers: &'a mut bool,
+    /// The profile chosen, by its name.
+    pub profile: &'a str,
 }
 
 /// What the window asks the app to do, beyond changing a value.
@@ -465,6 +489,9 @@ pub enum Outcome {
     LanguageServers,
     CompareRules,
     ToolbarButtons,
+    KeyboardShortcuts,
+    Profile,
+    Welcome,
 }
 
 /// What's being chosen on the File types page, and what Windows has now.
@@ -540,10 +567,12 @@ enum Special {
     MarkerColumns,
     HexRow,
     AutosaveTime,
+    GitFetch,
     AutosaveWhen,
     CodeSpelling,
     Preset,
     ClearRecent,
+    MapKeys,
     MarkdownView,
     ZxNotation,
     M68kProcessor,
@@ -559,6 +588,8 @@ enum Special {
     FileTypes,
     CompareRules,
     ToolbarButtons,
+    KeyboardShortcuts,
+    Profile,
     ThemeMusicVolume,
     ThemeMusicFade,
 }
@@ -583,12 +614,18 @@ impl Row {
     }
 }
 
+/// The page of Settings that has this heading (for a "More … settings" link elsewhere); the first if none does.
+pub fn section_with(heading: &str) -> usize {
+    SECTIONS.iter().position(|(_, rows)| rows.iter().any(|r| matches!(r, Row::Heading(h) if *h == heading))).unwrap_or(0)
+}
+
 const SECTIONS: [(&str, &[Row]); 7] = [
     (
         "Appearance",
         &[
             Row::Special("Language", Special::Language),
             Row::Special("Color theme", Special::Theme),
+            Row::Special("Profile", Special::Profile),
             Row::Flag("Change the window theme to go with the document's", "Each document theme can name a window theme to go with it (under Themes, Document themes). When the document in front changes, the window changes to that theme, and back to the one chosen under View, Theme if the document's has none", |t| &mut t.prefs.window_follows_document),
             Row::Flag("Fade between them", "The window's colours change gradually, over about a third of a second, rather than all at once", |t| &mut t.prefs.fade_window_theme),
             Row::Special("Editor font", Special::Font),
@@ -632,6 +669,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Flag("Tabs on one row that scrolls", "Many open files stay on one row, with buttons to scroll it and list them all, rather than wrapping onto more rows", |t| &mut t.prefs.tabs_scroll),
             Row::Flag("Status bar", "The row of details along the bottom", |t| t.status_bar),
             Row::Special("Toolbar buttons", Special::ToolbarButtons),
+            Row::Special("Keyboard shortcuts", Special::KeyboardShortcuts),
             Row::Flag("Ribbon", "Tabs of large buttons with pictures in place of the menus, as Word and UltraEdit have. Ctrl+F1 folds it to its tabs", |t| &mut t.view.ribbon),
             Row::Flag("Show the start page", "Once every tab is closed: new files, recent work and the guide, rather than an empty window", |t| &mut t.view.start_page),
         ],
@@ -647,6 +685,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Flag("Ignore the Insert key", "So overwriting can't be switched on by accident", |t| &mut t.prefs.edit.lock_insert),
             Row::Flag("Copy or cut the whole line if nothing is selected", "Instead of doing nothing", |t| &mut t.prefs.edit.whole_line_copy),
             Row::Flag("Copy before paste", "Pasting over selected text swaps them: what was selected goes on the clipboard, ready to paste somewhere else", |t| &mut t.prefs.edit.copy_before_paste),
+            Row::Flag("Screenplay keys in Fountain files", "Tab and Enter move between a script's elements (scene, action, name, dialogue), and headings and names are typed in capitals", |t| &mut t.prefs.edit.screenplay_keys),
             Row::Special("Spell check code", Special::CodeSpelling),
             Row::Special("Spectrum BASIC listings write graphics as", Special::ZxNotation),
             Row::Special("Assemblers", Special::Assemblers),
@@ -660,6 +699,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Flag("Download a newer Limoniter by itself", "When the daily check finds one, it's downloaded in the background and checked against its signature, and Limoniter says when it's ready to restart into. Off, it asks first. Nothing is installed without asking, and never while anything is unsaved", |t| &mut t.prefs.update_download),
             Row::Flag("Keep the OpticOS ROM up to date", "Once a day, Limoniter asks github.com/brixham99/OpticOS for a newer release and runs its ROM in the built-in Spectrum. A ROM whose OpticBASIC keywords differ waits for a newer Limoniter. Help, Check for a newer OpticOS ROM asks at once", |t| &mut t.prefs.opticos_updates),
             Row::Flag("Let Claude Code and Codex work with Limoniter", "When you run claude in Limoniter's terminal, it shows its proposed changes here to accept, reject or edit, sees what you've selected and the problems the language servers found, and can be told about a file with Mention in Claude Code. Codex sessions in the AI agents panel are offered the same through a small tool server. Limoniter listens only on this computer, and only for a program that has the key it keeps for it", |t| &mut t.prefs.claude_ide),
+            Row::Flag("Send what the editor shows with each AI agent prompt", "With each prompt in the AI agents panel, the agent is told which file is open, what is selected in it (its lines and text) and the problems the language servers found in it. A row above the box shows what will go, and each part has a × to leave it out of that prompt", |t| &mut t.prefs.agent_prompt.send_context),
             Row::Flag("Show Claude's limits for terminal sessions too", "Adds a status line command to Claude Code's user settings file, .claude/settings.json in your home folder (or in the folder CLAUDE_CONFIG_DIR names; on Windows also in the home folder of each WSL distribution where Claude Code is). Claude Code passes it the session's model, context and plan limits, and Limoniter's Usage window then shows the five-hour and weekly limits for claude run in a terminal. A status line you already have keeps working, and turning this off puts the file back as it was", |t| &mut t.prefs.claude_limits),
             Row::Special("Language servers", Special::LanguageServers),
             Row::Special("Your own highlighting grammars", Special::OwnGrammars),
@@ -707,12 +747,19 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Heading("Printing"),
             Row::Flag("Print the file name and page number", "Across the top of each page", |t| &mut t.prefs.print_header),
             Row::Flag("Print line numbers", "Down the left of the text", |t| &mut t.prefs.print_line_numbers),
+            Row::Flag("Screenplays on A4 paper", "Fountain scripts are laid out, shown and printed on A4 rather than US Letter", |t| &mut t.prefs.script_a4),
+            Row::Flag("Put (CONT'D) after a name that speaks again", "In screenplay pages, when the same character speaks again after some action", |t| &mut t.prefs.script_contd),
+            Row::Heading("Maps"),
+            Row::Flag("Online map services", "Off by default. On, a GeoJSON map can show map layers (OpenStreetMap, Macrostrat geology and others, chosen in its Layers menu) and search for places with Nominatim. It fetches only the tiles in view and the searches you make, telling the servers only that this is Limoniter, its version and website, and keeps what it gets on disk for a week or more. Off, nothing is fetched and the built-in coastlines are used", |t| &mut t.prefs.geo_osm),
+            Row::Special("Keys for map layers", Special::MapKeys),
             Row::Heading("Projects"),
             Row::Flag("Ask about closing a project's tabs", "Closing a project (or opening another in its place) asks whether to close the tabs that belong to it and whether to open them again next time. Off, what you chose last is done without asking", |t| &mut t.prefs.close_project_ask),
             Row::Flag("Closing a project closes its tabs", "Its files, comparisons, Paint pictures and terminals. Other tabs stay. Anything unsaved is asked about first", |t| &mut t.prefs.close_project_tabs),
             Row::Flag("Open a project's tabs again next time", "The project remembers its open files, where the cursor and scroll were, and the one in front. Kept in your own project file, never in the folder", |t| &mut t.prefs.reopen_project_tabs),
             Row::Heading("Terminal"),
             Row::Flag("New terminals in a project are kept with it", "A terminal opened while a project is open is recorded in the project (in .limoniter/project.json for a folder, so Git has it) and opens again with it. A terminal's right-click menu can still stop keeping it", |t| &mut t.prefs.keep_new_terminals),
+            Row::Heading("Source control"),
+            Row::Special("Look for what's new on the remote every", Special::GitFetch),
         ],
     ),
     ("File types", &[Row::Special("Default editor for file types in Windows", Special::FileTypes)]),
@@ -858,6 +905,12 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                     ui.data_mut(|d| d.remove::<String>(id));
                 }
             }
+            Special::GitFetch => {
+                for minutes in crate::git_schedule::FETCH_MINUTES {
+                    ui.radio_value(&mut target.prefs.git.fetch_minutes, minutes, crate::git_schedule::GitPrefs::label(minutes));
+                }
+                ui.label(RichText::new(crate::i18n::tr("A fetch only looks: nothing in your files changes. The status bar then shows how far behind the branch is")).color(theme::text_faint()));
+            }
             Special::AutosaveTime => {
                 ui.add_enabled_ui(target.prefs.autosave && target.prefs.autosave_when == AutosaveWhen::AfterDelay, |ui| {
                     for seconds in AUTOSAVE_TIMES {
@@ -909,6 +962,24 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                 ui.label(RichText::new(crate::i18n::tf!("{} listed", target.recent_files)).color(theme::text_dim()));
                 if ui.add_enabled(target.recent_files > 0, Button::new(crate::i18n::tr("Clear the list"))).clicked() {
                     *outcome = Some(Outcome::ClearRecent);
+                }
+            }
+            Special::MapKeys => {
+                let needs = crate::geo_layers::needs();
+                if needs.is_empty() {
+                    ui.label(RichText::new(crate::i18n::tr("No layer needs one.")).color(theme::text_dim()));
+                }
+                let keys = crate::geo_layers::Keys::current();
+                for need in needs {
+                    ui.label(crate::i18n::tr(need.setting));
+                    let mut value = keys.get(need.name).unwrap_or_default().to_string();
+                    let mut edit = egui::TextEdit::singleline(&mut value).password(need.secret).desired_width(180.0);
+                    if let Some(default) = need.default {
+                        edit = edit.hint_text(default);
+                    }
+                    if ui.add(edit).on_hover_text(crate::i18n::tr("Kept in a file beside the settings. Never sent anywhere but to the layer that needs it")).changed() {
+                        crate::geo_layers::Keys::edit(|k| k.set(need.name, &value));
+                    }
                 }
             }
             Special::MarkdownView => {
@@ -1023,9 +1094,23 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                     *outcome = Some(Outcome::CompareRules);
                 }
             }
+            Special::Profile => {
+                ui.label(RichText::new(crate::i18n::tr(target.profile)).color(theme::text_dim()));
+                if ui.button(crate::i18n::tr("Profile\u{2026}")).on_hover_text(crate::i18n::tr("Retro, Modern, Writer, All or your own: which menus, ribbon tabs and groups, New as lists and start page sections are shown. Every command is still found by the command box and its keys.")).clicked() {
+                    *outcome = Some(Outcome::Profile);
+                }
+                if ui.button(crate::i18n::tr("Show the welcome again")).on_hover_text(crate::i18n::tr("The box that greeted you on the first run: choose a profile, or bring another editor's settings across")).clicked() {
+                    *outcome = Some(Outcome::Welcome);
+                }
+            }
             Special::ToolbarButtons => {
                 if ui.button(crate::i18n::tr("Toolbar buttons\u{2026}")).on_hover_text(crate::i18n::tr("Choose which commands have a button on the toolbar under the menus (View, Toolbar), and put them in order")).clicked() {
                     *outcome = Some(Outcome::ToolbarButtons);
+                }
+            }
+            Special::KeyboardShortcuts => {
+                if ui.button(crate::i18n::tr("Keyboard shortcuts\u{2026}")).on_hover_text(crate::i18n::tr("See every command with its key, give a command another key, and start from the keys of UltraEdit, Notepad++, Sublime Text or JetBrains")).clicked() {
+                    *outcome = Some(Outcome::KeyboardShortcuts);
                 }
             }
             // It's a whole page, so draw_row gives it room of its own.
@@ -1125,6 +1210,13 @@ mod tests {
     use eframe::egui::RawInput;
 
     #[test]
+    fn a_heading_finds_its_page() {
+        let maps = section_with("Maps");
+        assert!(SECTIONS[maps].1.iter().any(|r| matches!(r, Row::Heading("Maps"))));
+        assert_eq!(section_with("No such heading"), 0);
+    }
+
+    #[test]
     fn a_portable_file_beside_the_program_keeps_everything_in_a_folder_beside_it() {
         let program = std::env::temp_dir().join(format!("limoniter-portable-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&program);
@@ -1152,7 +1244,7 @@ mod tests {
     fn changed_choices_survive_the_settings_file() {
         let prefs = Prefs {
             light: true,
-            edit: EditPrefs { spaces_for_tab: true, auto_indent: false, lock_insert: true, home_to_start: true, whole_line_copy: true, nulls_open_in_hex: false, copy_before_paste: true },
+            edit: EditPrefs { spaces_for_tab: true, auto_indent: false, lock_insert: true, home_to_start: true, whole_line_copy: true, nulls_open_in_hex: false, copy_before_paste: true, screenplay_keys: false },
             find_from_selection: false,
             find_in_file_folder: true,
             watch_files: false,
@@ -1161,6 +1253,9 @@ mod tests {
             hex_row: 32,
             print_header: false,
             print_line_numbers: true,
+            script_a4: true,
+            script_contd: false,
+            geo_osm: true,
             paragraph: ParagraphSetup { width: 60, left: 2, first: 4, align: Align::Justify },
             markdown_view: PreviewView::Full,
             keep_undo_history: false,
@@ -1192,6 +1287,8 @@ mod tests {
             window_follows_document: false,
             fade_window_theme: false,
             tabs_scroll: false,
+            agent_prompt: crate::agent_prompt::PromptPrefs { send_context: false },
+            git: crate::git_schedule::GitPrefs { fetch_minutes: 30 },
             theme_music: crate::theme_music::MusicPrefs { on: true, volume: 25, fade_tenths: 45, duck: false, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: false, narrow: true, soften: false, room: true } },
             language: "fr",
         };
@@ -1238,7 +1335,7 @@ mod tests {
             let (mut view, mut prefs, mut tabs, mut status) = check_values();
             let before = snapshot(&view, &prefs, tabs, status);
             let mut servers = false;
-        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "", recent_files: 0 };
+        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "", recent_files: 0, profile: "All" };
             let flag = value(&mut target);
             *flag = !*flag;
             let after = snapshot(&view, &prefs, tabs, status);
@@ -1359,7 +1456,7 @@ mod tests {
             theme::apply(&ctx);
             let (mut view, mut prefs, mut tabs, mut status) = check_values();
             let mut servers = false;
-        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "Windows", recent_files: 3 };
+        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "Windows", recent_files: 3, profile: "All" };
             let states: Vec<WindowState> = (0..SECTIONS.len())
                 .map(|section| WindowState { section, ..WindowState::default() })
                 .chain(["size", "zzz"].map(|find| WindowState { find: find.to_string(), ..WindowState::default() }))
@@ -1382,7 +1479,7 @@ mod tests {
         let ctx = Context::default();
         let (mut view, mut prefs, mut tabs, mut status) = check_values();
         let mut servers = false;
-        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "", recent_files: 0 };
+        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "", recent_files: 0, profile: "All" };
         let mut state = WindowState::default();
         let key = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
         let raw = RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1200.0, 800.0))), events: vec![key], ..RawInput::default() };

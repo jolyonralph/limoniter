@@ -313,6 +313,14 @@ impl Limoniter {
         let (number, copy, tool, idle, said) = (tab.number, tab.worktree.clone(), tab.session.tool, !tab.session.busy && tab.session.finished.is_none(), tab.session.items.iter().any(|i| matches!(i, Item::You(_))));
         let mut merge = false;
         let mut ask = false;
+        // What the session changes can go in a changelist of its own, in Source control.
+        if self.git.repo.is_some() {
+            let mut own = self.agents.tabs[self.agents.active.min(self.agents.tabs.len().saturating_sub(1))].own_list;
+            if ui.checkbox(&mut own, crate::i18n::tr("Give it a changelist of its own")).on_hover_text(crate::i18n::tr("What this session changes goes in its own list in Source control, kept apart from your work, so you can commit or put aside the two separately.")).changed() {
+                let last = self.agents.active.min(self.agents.tabs.len().saturating_sub(1));
+                self.agents.tabs[last].own_list = own;
+            }
+        }
         let mut view = None;
         let mut show = None;
         if let Some(copy) = &copy {

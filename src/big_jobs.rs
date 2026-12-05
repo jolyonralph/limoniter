@@ -85,18 +85,24 @@ fn add_counts(total: &mut Counts, part: &Counts, first_line: u64) {
 
 /// Counts the words, lines and characters of every line, as Word Count does for a file held in memory.
 pub fn count(store: LineStore, eol_chars: u64, doc_id: u64) -> BigJob {
-    let total = store.len() as u64;
+    let to = store.len();
+    count_range(store, 0, to, eol_chars, doc_id)
+}
+
+/// Counts the lines from `from` up to (not including) `to`: the selection, when it is too long to count in memory.
+pub fn count_range(store: LineStore, from: usize, to: usize, eol_chars: u64, doc_id: u64) -> BigJob {
+    let total = (to - from) as u64;
     BigJob::start("Word Count", doc_id, total, move |done, cancel| {
         let mut sum = Counts { longest_line: 1, ..Counts::default() };
         let mut without_endings = 0u64;
-        let mut at = 0;
-        while at < store.len() {
+        let mut at = from;
+        while at < to {
             if cancel.load(Ordering::Relaxed) {
                 return Outcome::Failed(crate::i18n::tr("It was stopped.").to_string());
             }
-            let end = (at + LINES_AT_A_TIME).min(store.len());
+            let end = (at + LINES_AT_A_TIME).min(to);
             let mut lines = store.range_vec(at, end);
-            let last = end == store.len();
+            let last = end == to;
             if !last {
                 lines.push(Arc::from(""));
             }
@@ -108,7 +114,7 @@ pub fn count(store: LineStore, eol_chars: u64, doc_id: u64) -> BigJob {
             without_endings += part.characters - eol_chars * if last { real - 1 } else { real };
             add_counts(&mut sum, &part, at as u64);
             at = end;
-            done.store(at as u64, Ordering::Relaxed);
+            done.store((at - from) as u64, Ordering::Relaxed);
         }
         sum.average = without_endings / sum.lines.max(1);
         Outcome::Done(crate::i18n::tf!("Number of Words: {}\nNumber of Unwrapped Lines: {}\nNumber of characters (non-space): {}", sum.words, sum.lines, sum.non_space))
@@ -281,6 +287,310 @@ pub fn rewrite(title: &'static str, store: LineStore, from: TextFormat, to: Text
             }
         }
     })
+}
+
+/// The fingerprint (SHA-256) of the lines from `from` up to (not including) `to`, as text with each line ended by
+/// CR LF between lines, which is what Fingerprint gives for a file held in memory.
+pub fn fingerprint(store: LineStore, from: usize, to: usize, scope: &'static str, doc_id: u64) -> BigJob {
+    use sha2::{Digest, Sha256};
+    let total = (to - from) as u64;
+    BigJob::start("Fingerprint (SHA-256)", doc_id, total, move |done, cancel| {
+        let mut hasher = Sha256::new();
+        let mut at = from;
+        while at < to {
+            if cancel.load(Ordering::Relaxed) {
+                return Outcome::Failed(crate::i18n::tr("It was stopped.").to_string());
+            }
+            let end = (at + LINES_AT_A_TIME).min(to);
+            for (i, line) in store.range_vec(at, end).iter().enumerate() {
+                if at + i > from {
+                    hasher.update(b"\r\n");
+                }
+                hasher.update(line.as_bytes());
+            }
+            at = end;
+            done.store((at - from) as u64, Ordering::Relaxed);
+        }
+        let hash: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        Outcome::Done(crate::i18n::tf!("{scope}, as text:\n\nSHA-256: {hash}"))
+    })
+}
+
+/// Every hash Tools, Developer, Hashes offers (MD5, SHA-1, SHA-256, SHA-512, CRC-32) of the lines from `from` up to
+/// (not including) `to`, joined as Fingerprint joins them.
+pub fn hashes(store: LineStore, from: usize, to: usize, scope: &'static str, doc_id: u64) -> BigJob {
+    use sha2::{Digest, Sha256, Sha512};
+    let total = (to - from) as u64;
+    BigJob::start("Hashes", doc_id, total, move |done, cancel| {
+        let (mut md5, mut sha1, mut sha256, mut sha512, mut crc) = (crate::dev_hash::Md5::new(), sha1::Sha1::new(), Sha256::new(), Sha512::new(), crate::dev_hash::Crc32::new());
+        let mut at = from;
+        while at < to {
+            if cancel.load(Ordering::Relaxed) {
+                return Outcome::Failed(crate::i18n::tr("It was stopped.").to_string());
+            }
+            let end = (at + LINES_AT_A_TIME).min(to);
+            for (i, line) in store.range_vec(at, end).iter().enumerate() {
+                if at + i > from {
+                    md5.update(b"\r\n");
+                    sha1.update(b"\r\n");
+                    sha256.update(b"\r\n");
+                    sha512.update(b"\r\n");
+                    crc.update(b"\r\n");
+                }
+                md5.update(line.as_bytes());
+                sha1.update(line.as_bytes());
+                sha256.update(line.as_bytes());
+                sha512.update(line.as_bytes());
+                crc.update(line.as_bytes());
+            }
+            at = end;
+            done.store((at - from) as u64, Ordering::Relaxed);
+        }
+        let hex = crate::dev_hash::hex;
+        Outcome::Done(crate::i18n::tf!("{scope}, as text:\n\nMD5: {}\nSHA-1: {}\nSHA-256: {}\nSHA-512: {}\nCRC-32: {:08x}", hex(&md5.finish()), hex(&sha1.finalize()), hex(&sha256.finalize()), hex(&sha512.finalize()), crc.finish()))
+    })
+}
+
+/// What is done to the lines of a file too large to hold when their number changes or their order does.
+pub enum Rework {
+    /// Only the lines this says yes to stay.
+    Keep(Box<dyn FnMut(&str) -> bool + Send>),
+    /// The last line first.
+    Reverse,
+    /// In the order a sort puts them.
+    Sort(crate::line_tools::SortSpec),
+}
+
+impl Rework {
+    /// Keeps the first of each line that appears more than once, anywhere in the lines. Only a fingerprint of each
+    /// line is remembered, so the lines needn't all fit in memory (a clash between two different lines is far too
+    /// unlikely to matter).
+    pub fn without_repeats() -> Self {
+        use std::hash::{BuildHasher, Hash, Hasher};
+        let (a, b) = (std::collections::hash_map::RandomState::new(), std::collections::hash_map::RandomState::new());
+        let mut seen = std::collections::HashSet::<(u64, u64)>::new();
+        Rework::Keep(Box::new(move |line| {
+            let (mut first, mut second) = (a.build_hasher(), b.build_hasher());
+            line.hash(&mut first);
+            line.hash(&mut second);
+            seen.insert((first.finish(), second.finish()))
+        }))
+    }
+
+    /// Drops a line that is the same as the one before it.
+    pub fn without_neighbour_repeats() -> Self {
+        let mut before: Option<String> = None;
+        Rework::Keep(Box::new(move |line| {
+            let same = before.as_deref() == Some(line);
+            if !same {
+                before = Some(line.to_string());
+            }
+            !same
+        }))
+    }
+
+    pub fn without_blank_lines() -> Self {
+        Rework::Keep(Box::new(|line| !line.trim_matches([' ', '\t']).is_empty()))
+    }
+}
+
+/// Reads the lines of a sort's run back, one at a time.
+fn next_run_line(reader: &mut std::io::BufReader<std::fs::File>) -> Result<Option<String>, String> {
+    use std::io::Read;
+    let mut number = [0u8; 8];
+    match reader.read_exact(&mut number) {
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+        other => other.map_err(|e| e.to_string())?,
+    }
+    let mut text = vec![0u8; u64::from_le_bytes(number) as usize];
+    reader.read_exact(&mut text).map_err(|e| e.to_string())?;
+    Ok(Some(String::from_utf8(text).map_err(|e| e.to_string())?))
+}
+
+/// A line waiting at the front of a run, in the order the merge takes them: by key, and for the same key the
+/// earlier run, which holds the earlier lines.
+struct Waiting {
+    keys: crate::line_tools::Keys,
+    run: usize,
+    text: String,
+    spec: Arc<crate::line_tools::SortSpec>,
+}
+
+impl PartialEq for Waiting {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+impl Eq for Waiting {}
+impl PartialOrd for Waiting {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Waiting {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        // A binary heap gives the greatest first, so this is the other way round.
+        other.keys.order(&self.keys, &self.spec).then(other.run.cmp(&self.run))
+    }
+}
+
+/// Rewrites the lines from `top` to `bottom` of a file too large to hold into a new file (the lines before and
+/// after them as they were), reworked as asked: some dropped, or the order changed. Sorting puts the lines in runs
+/// that fit in memory into files beside the new one and then merges those, so it never holds all of the file.
+#[allow(clippy::too_many_arguments, reason = "everything a rewrite needs, each of it different")]
+pub fn rework_lines(title: &'static str, store: LineStore, format: TextFormat, how: Rework, top: usize, bottom: usize, path: PathBuf, doc_id: u64) -> BigJob {
+    let total = store.len() as u64 * if matches!(how, Rework::Sort(_)) { 2 } else { 1 };
+    BigJob::start(title, doc_id, total, move |done, cancel| {
+        let mut runs: Vec<PathBuf> = Vec::new();
+        let written = (|| -> Result<Option<Problems>, String> {
+            let stopped = || Err(crate::i18n::tr("It was stopped.").to_string());
+            let mut out = Writer::create(&path, format.clone(), store.insert_eol())?;
+            let last_eol = store.terminator(store.len().saturating_sub(1));
+            let copy = |out: &mut Writer, from: usize, to: usize, done_before: u64| -> Result<Option<Problems>, String> {
+                let mut at = from;
+                while at < to {
+                    if cancel.load(Ordering::Relaxed) {
+                        return stopped();
+                    }
+                    let end = (at + LINES_AT_A_TIME).min(to);
+                    if let Some(problems) = out.lines(store.range_vec(at, end).iter().map(|l| l.to_string()))? {
+                        return Ok(Some(problems));
+                    }
+                    at = end;
+                    done.store(done_before + at as u64, Ordering::Relaxed);
+                }
+                Ok(None)
+            };
+            let after = bottom + 1;
+            if let Some(problems) = copy(&mut out, 0, top, 0)? {
+                return Ok(Some(problems));
+            }
+            match how {
+                Rework::Keep(mut keep) => {
+                    let mut at = top;
+                    while at < after {
+                        if cancel.load(Ordering::Relaxed) {
+                            return stopped();
+                        }
+                        let end = (at + LINES_AT_A_TIME).min(after);
+                        let kept: Vec<String> = store.range_vec(at, end).iter().filter(|l| keep(l)).map(|l| l.to_string()).collect();
+                        if let Some(problems) = out.lines(kept)? {
+                            return Ok(Some(problems));
+                        }
+                        at = end;
+                        done.store(at as u64, Ordering::Relaxed);
+                    }
+                }
+                Rework::Reverse => {
+                    // From the end back, a stretch at a time; each stretch is turned round.
+                    let mut end = after;
+                    while end > top {
+                        if cancel.load(Ordering::Relaxed) {
+                            return stopped();
+                        }
+                        let start = end.saturating_sub(LINES_AT_A_TIME).max(top);
+                        if let Some(problems) = out.lines(store.range_vec(start, end).iter().rev().map(|l| l.to_string()))? {
+                            return Ok(Some(problems));
+                        }
+                        done.store((store.len() - start) as u64, Ordering::Relaxed);
+                        end = start;
+                    }
+                }
+                Rework::Sort(spec) => {
+                    let spec = Arc::new(spec);
+                    let mut chunk: Vec<String> = Vec::new();
+                    let mut held = 0;
+                    let write_run = |chunk: &mut Vec<String>, runs: &mut Vec<PathBuf>| -> Result<(), String> {
+                        let sorted = crate::line_tools::sort(std::mem::take(chunk), &spec_for_run(&spec));
+                        let run = path.with_extension(format!("run{}", runs.len()));
+                        runs.push(run.clone());
+                        let mut file = std::io::BufWriter::new(std::fs::File::create(&run).map_err(|e| e.to_string())?);
+                        for text in sorted {
+                            file.write_all(&(text.len() as u64).to_le_bytes()).map_err(|e| e.to_string())?;
+                            file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+                        }
+                        file.flush().map_err(|e| e.to_string())
+                    };
+                    let mut at = top;
+                    while at < after {
+                        if cancel.load(Ordering::Relaxed) {
+                            return stopped();
+                        }
+                        let end = (at + LINES_AT_A_TIME).min(after);
+                        for line in store.range_vec(at, end).iter() {
+                            held += line.len() + 64;
+                            chunk.push(line.to_string());
+                            if held >= SORTED_AT_A_TIME {
+                                write_run(&mut chunk, &mut runs)?;
+                                held = 0;
+                            }
+                        }
+                        at = end;
+                        done.store(at as u64, Ordering::Relaxed);
+                    }
+                    if !chunk.is_empty() {
+                        write_run(&mut chunk, &mut runs)?;
+                    }
+                    let mut readers = Vec::new();
+                    for run in &runs {
+                        readers.push(std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(run).map_err(|e| e.to_string())?));
+                    }
+                    let mut heap = std::collections::BinaryHeap::new();
+                    for (run, reader) in readers.iter_mut().enumerate() {
+                        if let Some(text) = next_run_line(reader)? {
+                            heap.push(Waiting { keys: crate::line_tools::Keys::of(&text, &spec), run, text, spec: spec.clone() });
+                        }
+                    }
+                    let mut merged = store.len() as u64;
+                    let mut previous: Option<crate::line_tools::Keys> = None;
+                    while let Some(Waiting { keys, run, text, .. }) = heap.pop() {
+                        merged += 1;
+                        if merged.is_multiple_of(LINES_AT_A_TIME as u64) {
+                            if cancel.load(Ordering::Relaxed) {
+                                return stopped();
+                            }
+                            done.store(merged.min(total), Ordering::Relaxed);
+                        }
+                        // "Keep only the first of lines with the same keys" goes across runs as it does within them.
+                        let repeat = spec.keep_first && previous.as_ref().is_some_and(|p| p.same_keys(&keys).is_eq());
+                        if !repeat && let Some(problems) = out.lines([text])? {
+                            return Ok(Some(problems));
+                        }
+                        if spec.keep_first {
+                            previous = Some(keys);
+                        }
+                        if let Some(text) = next_run_line(&mut readers[run])? {
+                            heap.push(Waiting { keys: crate::line_tools::Keys::of(&text, &spec), run, text, spec: spec.clone() });
+                        }
+                    }
+                }
+            }
+            if let Some(problems) = copy(&mut out, after, store.len(), 0)? {
+                return Ok(Some(problems));
+            }
+            out.finish(last_eol)
+        })();
+        for run in runs {
+            let _ = std::fs::remove_file(run);
+        }
+        match written {
+            Ok(None) => Outcome::Rewritten { path, format },
+            Ok(Some(problems)) => {
+                let _ = std::fs::remove_file(&path);
+                Outcome::Problems(problems, format)
+            }
+            Err(problem) => {
+                let _ = std::fs::remove_file(&path);
+                Outcome::Failed(problem)
+            }
+        }
+    })
+}
+
+/// How a run is sorted on its own: as asked, but keeping the first of lines that tie is left to the merge, which
+/// sees the lines of every run.
+fn spec_for_run(spec: &crate::line_tools::SortSpec) -> crate::line_tools::SortSpec {
+    crate::line_tools::SortSpec { keep_first: false, ..spec.clone() }
 }
 
 /// How a table's records are put back in a rewrite.

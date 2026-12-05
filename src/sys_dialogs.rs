@@ -44,6 +44,96 @@ impl HasDisplayHandle for Parent {
     }
 }
 
+/// A folder picker over Limoniter's window, with rfd's names (`set_title`, `set_directory`, `pick_folder`). On
+/// Windows it asks the shell for file-system folders only (as VS Code and .NET do), so a virtual place such as the
+/// Desktop at the top of the tree gives its real folder; rfd's picker doesn't ask, and the shell then says "No object
+/// for moniker" for a Desktop kept in OneDrive. Elsewhere, and if the shell's picker can't be made, it's rfd's.
+pub struct FolderDialog {
+    title: String,
+    directory: Option<std::path::PathBuf>,
+}
+
+pub fn folder_dialog() -> FolderDialog {
+    FolderDialog { title: String::new(), directory: None }
+}
+
+impl FolderDialog {
+    pub fn set_title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    pub fn set_directory(mut self, directory: impl AsRef<std::path::Path>) -> Self {
+        self.directory = Some(directory.as_ref().to_path_buf());
+        self
+    }
+
+    /// The folder chosen; None if the picker was cancelled.
+    pub fn pick_folder(self) -> Option<std::path::PathBuf> {
+        #[cfg(windows)]
+        if let Ok(chosen) = shell_folder_picker(&self.title, self.directory.as_deref()) {
+            return chosen;
+        }
+        let mut dialog = file_dialog();
+        if !self.title.is_empty() {
+            dialog = dialog.set_title(self.title);
+        }
+        if let Some(directory) = self.directory {
+            dialog = dialog.set_directory(directory);
+        }
+        dialog.pick_folder()
+    }
+}
+
+/// Windows' own folder picker, file-system folders only. Ok(None) when cancelled; Err if it couldn't be shown.
+#[cfg(windows)]
+fn shell_folder_picker(title: &str, start: Option<&std::path::Path>) -> windows::core::Result<Option<std::path::PathBuf>> {
+    use windows::Win32::System::Com::{COINIT, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize};
+    // SAFETY: COM is set up on this thread for the picker, and undone only if this call did it (the window's thread
+    // usually has it already).
+    unsafe {
+        let started = CoInitializeEx(None, COINIT(COINIT_APARTMENTTHREADED.0 | COINIT_DISABLE_OLE1DDE.0)).is_ok();
+        let chosen = show_shell_folder_picker(title, start);
+        if started {
+            CoUninitialize();
+        }
+        chosen
+    }
+}
+
+#[cfg(windows)]
+fn show_shell_folder_picker(title: &str, start: Option<&std::path::Path>) -> windows::core::Result<Option<std::path::PathBuf>> {
+    use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
+    use windows::Win32::UI::Shell::{FILEOPENDIALOGOPTIONS, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH};
+    use windows::core::HSTRING;
+    // SAFETY: COM calls on a thread set up for it, each result checked; the path string is freed once copied.
+    unsafe {
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        let options = dialog.GetOptions()?;
+        dialog.SetOptions(FILEOPENDIALOGOPTIONS(options.0 | FOS_PICKFOLDERS.0 | FOS_FORCEFILESYSTEM.0 | FOS_PATHMUSTEXIST.0 | FOS_NOCHANGEDIR.0))?;
+        if !title.is_empty() {
+            dialog.SetTitle(&HSTRING::from(title))?;
+        }
+        if let Some(start) = start
+            && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(start.as_os_str()), None)
+        {
+            let _ = dialog.SetFolder(&item);
+        }
+        let owner = MAIN.get().and_then(|main| match main.window {
+            RawWindowHandle::Win32(w) => Some(HWND(w.hwnd.get() as *mut core::ffi::c_void)),
+            _ => None,
+        });
+        if let Err(e) = dialog.Show(owner) {
+            return if e.code() == ERROR_CANCELLED.to_hresult() { Ok(None) } else { Err(e) };
+        }
+        let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let path = name.to_string();
+        CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));
+        Ok(path.ok().map(std::path::PathBuf::from))
+    }
+}
+
 /// A file picker (open, save or choose a folder) over Limoniter's window.
 #[allow(clippy::disallowed_methods)] // The one place a file dialog is made.
 pub fn file_dialog() -> rfd::FileDialog {

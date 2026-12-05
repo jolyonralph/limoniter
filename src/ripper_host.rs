@@ -85,7 +85,7 @@ impl Limoniter {
                 }
             }
             Asked::SaveAll => {
-                if let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save all the music into a folder")).pick_folder() {
+                if let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Save all the music into a folder")).pick_folder() {
                     let mut used = std::collections::HashSet::new();
                     for found in &ripper.finds {
                         let mut name = found.file_name();

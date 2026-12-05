@@ -148,7 +148,7 @@ pub fn is_known(word: &str) -> bool {
 /// Languages that are written for people to read, so their text is checked all through as before.
 pub fn is_prose_language(name: &str) -> bool {
     let name = name.to_lowercase();
-    ["markdown", "latex", "tex", "restructuredtext", "asciidoc", "org mode", "textile", "commit message", "html", "xml", "vue", "svelte", "plain text"].iter().any(|kind| name.contains(kind))
+    ["markdown", "latex", "tex", "restructuredtext", "asciidoc", "org mode", "textile", "commit message", "html", "mindat markup", "fountain", "xml", "vue", "svelte", "plain text"].iter().any(|kind| name.contains(kind))
 }
 
 /// The text to check, and where each of its characters came from in the line.

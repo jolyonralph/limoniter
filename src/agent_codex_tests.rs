@@ -4,9 +4,6 @@
 use super::*;
 use crate::agent_session::{Decided, Item, Session, TaskState, Tool};
 
-/// The editor's context is one for the whole program, so the tests that set it take turns.
-static CONTEXT: Mutex<()> = Mutex::new(());
-
 fn options(folder: &str) -> Options {
     Options { program: "codex".into(), prefix: Vec::new(), folder: folder.into(), mode: Mode::Ask, model: None, effort: None, resume: None, mcp: None, wsl: None, wake: Arc::new(|| {}) }
 }
@@ -49,7 +46,7 @@ fn modes_are_codexs_own_policies_and_come_back_from_what_it_reports() {
     assert_eq!(policy(Mode::Ask), ("untrusted", "workspace-write", json!({"type": "workspaceWrite"})));
     assert_eq!(policy(Mode::AcceptEdits).0, "on-request");
     assert_eq!(policy(Mode::Bypass), ("never", "danger-full-access", json!({"type": "dangerFullAccess"})));
-    for mode in Mode::ALL {
+    for &mode in Tool::Codex.modes() {
         let (approval, sandbox, object) = policy(mode);
         assert_eq!(mode_from(&json!(approval), &json!(sandbox)), Some(mode), "{mode:?} by name");
         assert_eq!(mode_from(&json!(approval), &object), Some(mode), "{mode:?} by object");
@@ -167,10 +164,10 @@ fn model_effort_and_mode_changes_apply_to_the_next_turn() {
 
 #[test]
 fn the_editors_context_goes_with_the_turn_and_falls_back_to_the_text_if_refused() {
-    let _turn = CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = started("/p");
-    set_ide_context("# Context from my IDE setup:\n\n## Active file: a.rs\n".into());
-    let turn = &prompt_lines(&mut s, "go")[0];
+    let context = crate::agent_prompt::EditorContext { file: Some("/p/a.rs".into()), ..Default::default() };
+    let turn = &s.command(Command::Prompt(crate::agent_prompt::Prompt { text: "go".into(), context: Some(context), ..Default::default() })).1;
+    let turn: Value = serde_json::from_str(&turn[0]).unwrap();
     assert_eq!(turn["params"]["additionalContext"]["ide_context"]["kind"], "untrusted");
     assert!(turn["params"]["additionalContext"]["ide_context"]["value"].as_str().unwrap().contains("Active file: a.rs"));
     // Refused: tried again with the context as text before the prompt.
@@ -181,7 +178,6 @@ fn the_editors_context_goes_with_the_turn_and_falls_back_to_the_text_if_refused(
     assert_eq!(again["params"]["input"].as_array().unwrap().len(), 2);
     assert!(again["params"]["input"][0]["text"].as_str().unwrap().contains("Active file: a.rs"));
     assert_eq!(again["params"]["input"][1]["text"], "go");
-    set_ide_context(String::new());
 }
 
 #[test]
@@ -190,16 +186,6 @@ fn a_turn_that_cant_start_is_an_error_and_the_end_of_the_turn() {
     prompt_lines(&mut s, "go");
     let e = events(&mut s, json!({"id": 5, "error": {"code": -1, "message": "usage limit"}}));
     assert_eq!(e, vec![Event::Error("usage limit".into()), Event::TurnFinished]);
-}
-
-#[test]
-fn the_ide_context_is_written_as_codexs_own_extension_writes_it() {
-    let tabs = vec![("a.rs".to_string(), PathBuf::from("/p/src/a.rs")), ("b.rs".to_string(), PathBuf::from("/p/b.rs"))];
-    let text = ide_context_text(Path::new("/p"), Some(Path::new("/p/src/a.rs")), "let x = 1;", &tabs);
-    assert_eq!(text, "# Context from my IDE setup:\n\n## Active file: src/a.rs\n\n## Active selection of the file:\nlet x = 1;\n\n## Open tabs:\n- a.rs: src/a.rs\n- b.rs: b.rs\n");
-    assert_eq!(ide_context_text(Path::new("/p"), None, "", &[]), "", "nothing open says nothing");
-    let many: Vec<_> = (0..9).map(|n| (format!("f{n}"), PathBuf::from(format!("/p/f{n}")))).collect();
-    assert_eq!(ide_context_text(Path::new("/p"), Some(Path::new("/p/f0")), "", &many).matches("\n- ").count(), 5, "five tabs at most");
 }
 
 // ---------- What Codex says ----------
@@ -689,18 +675,15 @@ fn a_failed_turn_is_an_error_and_not_the_end_of_the_session() {
 
 #[test]
 fn the_context_is_sent_in_the_text_to_a_codex_that_refuses_the_field() {
-    let _turn = CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let dir = temp("refuse-context");
     let Some(mut s) = fake_session(&dir, &["--refuse-context"]) else { return };
-    set_ide_context("# Context from my IDE setup:\n\n## Active file: a.rs\n".into());
-    s.say("say hello");
+    s.say_prompt(crate::agent_prompt::Prompt { text: "say hello".into(), context: Some(crate::agent_prompt::EditorContext { file: Some("/p/a.rs".into()), ..Default::default() }), ..Default::default() });
     wait_for(&mut s, "the reply", |s| !s.busy && s.items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "Hello there")));
-    set_ide_context(String::new());
     let turns: Vec<Value> = log_lines(&dir).into_iter().filter(|l| l["method"] == "turn/start").collect();
     assert_eq!(turns.len(), 2, "tried again");
     assert!(turns[0]["params"].get("additionalContext").is_some());
     assert!(turns[1]["params"].get("additionalContext").is_none());
-    assert!(turns[1]["params"]["input"][0]["text"].as_str().unwrap().contains("Active file: a.rs"));
+    assert!(turns[1]["params"]["input"][0]["text"].as_str().unwrap().contains("Active file: /p/a.rs"));
 }
 
 #[test]
@@ -736,4 +719,46 @@ fn a_program_that_isnt_there_says_so() {
     o.program = "definitely-not-codex-here".into();
     let Err(why) = start(o) else { panic!("it started") };
     assert!(why.contains("definitely-not-codex-here"), "{why}");
+}
+
+// ---------- prompt20: what goes into a prompt ----------
+
+fn a_picture() -> crate::agent_prompt::Image {
+    crate::agent_prompt::Image { mime: "image/png", data: vec![1, 2, 3], name: "a.png".into() }
+}
+
+fn an_editor() -> crate::agent_prompt::EditorContext {
+    use crate::agent_prompt::{Problem, Selected, Severity};
+    crate::agent_prompt::EditorContext { file: Some("/p/src/a.rs".into()), selection: Some(Selected { first: 3, last: 4, text: "let x = 1;".into() }), problems: vec![Problem { line: 3, severity: Severity::Error, message: "oops".into() }] }
+}
+
+#[test]
+fn a_prompt_with_a_picture_and_context_is_a_turn_with_those_in_it() {
+    let mut s = started("/p");
+    let prompt = crate::agent_prompt::Prompt { text: "what is this".into(), images: vec![a_picture()], context: Some(an_editor()) };
+    let lines: Vec<Value> = s.command(Command::Prompt(prompt)).1.iter().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let params = &lines[0]["params"];
+    assert_eq!(params["input"], json!([{"type": "image", "url": "data:image/png;base64,AQID"}, {"type": "text", "text": "what is this"}]));
+    let context = params["additionalContext"]["ide_context"]["value"].as_str().unwrap();
+    assert!(context.contains("## Active file: src/a.rs") && context.contains("lines 3 to 4") && context.contains("let x = 1;") && context.contains("line 3: error: oops"), "{context}");
+}
+
+#[test]
+fn context_left_out_is_not_sent_and_a_plain_prompt_is_as_before() {
+    let mut s = started("/p");
+    let lines = prompt_lines(&mut s, "just words");
+    assert_eq!(lines[0]["params"]["input"], json!([{"type": "text", "text": "just words"}]));
+    assert!(lines[0]["params"].get("additionalContext").is_none());
+}
+
+#[test]
+fn a_skill_chosen_from_the_list_is_sent_as_codex_names_one() {
+    let mut s = started("/p");
+    let (events, _) = s.line(r#"{"id":1000000,"result":{"data":[{"cwd":"/p","errors":[],"skills":[{"name":"deploy","description":"Deploys it","enabled":true,"path":"/p/.codex/skills/deploy/SKILL.md","scope":"repo"},{"name":"off","description":"x","enabled":false,"path":"/x","scope":"user"}]}]}}"#);
+    assert_eq!(events, vec![Event::Commands(vec![crate::agent_session::SlashCommand { name: "deploy".into(), description: "Deploys it".into(), ..Default::default() }])]);
+    let lines = prompt_lines(&mut s, "/deploy to staging");
+    assert_eq!(lines[0]["params"]["input"], json!([{"type": "skill", "name": "deploy", "path": "/p/.codex/skills/deploy/SKILL.md"}, {"type": "text", "text": "$deploy to staging"}]));
+    // A word that isn't a skill goes as it was typed.
+    let lines = prompt_lines(&mut s, "/nothing here");
+    assert_eq!(lines[0]["params"]["input"], json!([{"type": "text", "text": "/nothing here"}]));
 }

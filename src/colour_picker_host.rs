@@ -67,6 +67,10 @@ enum Asked {
     Write(String, Notation),
     Copy(String),
     Grab,
+    /// The Gradient maker, with this colour as a stop.
+    Gradient(Rgb),
+    /// The palette window, with this colour as the base.
+    Palette(Rgb),
 }
 
 fn rgb32(rgb: Rgb) -> Color32 {
@@ -266,6 +270,8 @@ impl Limoniter {
             Some(Asked::Write(text, notation)) => self.write_colour(&mut window, &text, notation),
             Some(Asked::Copy(text)) => ctx.copy_text(text),
             Some(Asked::Grab) => Self::grab_in_background(&mut window, ctx),
+            Some(Asked::Gradient(rgb)) => self.open_gradient_maker(Some(super::gradient_host::Seed::Colour(rgb))),
+            Some(Asked::Palette(rgb)) => self.open_palette_tool(Some(rgb)),
             None => {}
         }
         if open {
@@ -411,6 +417,12 @@ fn draw(ui: &mut egui::Ui, w: &mut PickerWindow, asked: &mut Option<Asked>, no_f
         }
         if ui.button(crate::i18n::tr("Copy")).clicked() {
             *asked = Some(Asked::Copy(text.clone()));
+        }
+        if ui.button(crate::i18n::tr("Gradient\u{2026}")).on_hover_text(crate::i18n::tr("Opens the Gradient maker with this colour as a stop")).clicked() {
+            *asked = Some(Asked::Gradient(w.rgb));
+        }
+        if ui.button(crate::i18n::tr("Palette\u{2026}")).on_hover_text(crate::i18n::tr("Opens the palette window: complements, triads, tints and shades of this colour")).clicked() {
+            *asked = Some(Asked::Palette(w.rgb));
         }
         ui.separator();
         if ui.button(crate::i18n::tr("Pick from the screen\u{2026}")).on_hover_text(crate::i18n::tr("Takes a picture of the whole screen to pick a colour from, wherever it is")).clicked() {

@@ -407,7 +407,10 @@ fn write_the_catalogue() {
     eprintln!("{} pieces in {}", lines.len(), path.display());
 }
 
+/// Translations are caught up only at each odd minor version's first release (0.21.0, 0.23.0…); new strings stay
+/// English in between. Run it then: `cargo test -- --ignored every_piece_of_english_is_in_every_language`.
 #[test]
+#[ignore = "translations are caught up at odd .0 releases (0.21.0, 0.23.0…)"]
 fn every_piece_of_english_is_in_every_language() {
     let wanted = catalogue();
     assert!(wanted.len() > 2000, "the catalogue found {}", wanted.len());

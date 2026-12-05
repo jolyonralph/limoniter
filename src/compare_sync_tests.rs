@@ -399,3 +399,93 @@ fn a_sync_leaves_alone_changes_that_are_too_old() {
     let plan = plan_sync(&result, SyncKind::Mirror, SyncWay::LeftToRight, None, &no()).unwrap();
     assert_eq!(plan.items.iter().map(|item| item.path.as_str()).collect::<Vec<_>>(), ["new.txt"]);
 }
+
+/// Files whose endings are all CRLF, all LF, a mixture, a lone CR, and one that isn't text, with and without a last ending.
+const AWKWARD: &[(&str, &[u8])] = &[
+    ("crlf.php", b"<?php\r\necho 1;\r\n"),
+    ("lf.php", b"<?php\necho 1;\n"),
+    ("mixed.php", b"a\r\nb\nc\r\nd\n\r\ne"),
+    ("cr.txt", b"old\rmac\rfile\r"),
+    ("sub/odd.bin", b"\xff\xfe\x00\r\n\x80\n\r"),
+];
+
+fn awkward_tree() -> Arc<MemoryTree> {
+    let tree = MemoryTree::writable_with(&[]);
+    for (path, bytes) in AWKWARD {
+        if let Some((folder, _)) = path.rsplit_once('/') {
+            tree.make_folder(folder).unwrap();
+        }
+        tree.write(path, bytes, Some(10)).unwrap();
+    }
+    Arc::new(tree)
+}
+
+#[test]
+fn copying_to_a_local_folder_never_changes_a_files_bytes() {
+    use crate::diff_engine::{Direction, plan_copy, run_copy};
+    let (from, into) = (scratch("bytes-from"), scratch("bytes-into"));
+    let source = awkward_tree();
+    let target = crate::diff_engine::open_tree(&Side::Folder(into.clone()), &Default::default()).unwrap();
+    let mirror: Arc<dyn Tree> = source.clone();
+    // Ignoring line endings changes how files compare, never what's copied.
+    let filters = Filters { ignore_endings: true, ..Filters::default() };
+    let result = compare_trees(Side::Folder(from.clone()), Side::Folder(into.clone()), mirror, target.clone(), Mode::Thorough, &filters, &Progress::default(), &no()).unwrap();
+    let rows: Vec<usize> = (0..result.rows.len()).collect();
+    let plan = plan_copy(&result, &rows, Direction::LeftToRight).unwrap();
+    let report = run_copy(&plan, &*source, &*target, &scratch("bytes-backup"), &Progress::default(), &no());
+    assert!(report.failed.is_empty(), "{report:?}");
+    for (path, bytes) in AWKWARD {
+        assert_eq!(&std::fs::read(into.join(path)).unwrap(), bytes, "{path}");
+    }
+    // A sync the other way round, replacing files that differ only in their endings.
+    let (left, right) = (awkward_tree(), Arc::new(MemoryTree::writable_with(&[])));
+    for (path, bytes) in AWKWARD {
+        let swapped: Vec<u8> = String::from_utf8_lossy(bytes).replace("\r\n", "\n").into_bytes();
+        if let Some((folder, _)) = path.rsplit_once('/') {
+            right.make_folder(folder).unwrap();
+        }
+        right.write(path, &swapped, Some(5)).unwrap();
+    }
+    let result = compare_trees(Side::Folder(PathBuf::from("memory")), Side::Folder(PathBuf::from("memory")), left.clone(), right.clone(), Mode::Thorough, &Filters::default(), &Progress::default(), &no()).unwrap();
+    let plan = plan_sync(&result, SyncKind::Update, SyncWay::LeftToRight, None, &no()).unwrap();
+    let report = run_sync(&plan, &*left, &*right, &scratch("bytes-sync"), &Progress::default(), &no());
+    assert!(report.failed.is_empty(), "{report:?}");
+    for (path, bytes) in AWKWARD {
+        assert_eq!(&right.read(path).unwrap(), bytes, "{path} after a sync");
+    }
+}
+
+#[test]
+fn copying_and_syncing_to_a_server_never_changes_a_files_bytes() {
+    use crate::diff_engine::{Direction, plan_copy, run_copy};
+    let server = FakeServer::default();
+    let (files, folders) = (server.files.clone(), server.folders.clone());
+    for folder in ["/srv", "/srv/www", "/srv/www/sub", "/home/me"] {
+        folders.lock().unwrap().insert(folder.into());
+    }
+    let site = Site { host: "example.com".into(), port: 22, user: "me".into(), ..Site::default() };
+    let remote: Arc<dyn Tree> = Arc::new(SftpTree::with(Box::new(server), &site, "/srv/www").unwrap());
+    let local = awkward_tree();
+    let sftp = Side::Sftp { site, folder: "/srv/www".into() };
+    let filters = Filters { ignore_endings: true, ..Filters::default() };
+    let result = compare_trees(Side::Folder(PathBuf::from("memory")), sftp.clone(), local.clone(), remote.clone(), Mode::Thorough, &filters, &Progress::default(), &no()).unwrap();
+    let rows: Vec<usize> = (0..result.rows.len()).collect();
+    let plan = plan_copy(&result, &rows, Direction::LeftToRight).unwrap();
+    let report = run_copy(&plan, &*local, &*remote, &scratch("server-bytes-backup"), &Progress::default(), &no());
+    assert!(report.failed.is_empty(), "{report:?}");
+    for (path, bytes) in AWKWARD {
+        assert_eq!(files.lock().unwrap().get(&format!("/srv/www/{path}")).map(|f| f.0.clone()).as_deref(), Some(*bytes), "{path} copied");
+    }
+    // Replacing them by a sync, from files that only differ in endings, and then fetching them back.
+    for (path, bytes) in AWKWARD {
+        files.lock().unwrap().insert(format!("/srv/www/{path}"), (String::from_utf8_lossy(bytes).replace("\r\n", "\n").into_bytes(), 1));
+    }
+    let result = compare_trees(Side::Folder(PathBuf::from("memory")), sftp, local.clone(), remote.clone(), Mode::Thorough, &Filters::default(), &Progress::default(), &no()).unwrap();
+    let plan = plan_sync(&result, SyncKind::Mirror, SyncWay::LeftToRight, None, &no()).unwrap();
+    let report = run_sync(&plan, &*local, &*remote, &scratch("server-bytes-sync"), &Progress::default(), &no());
+    assert!(report.failed.is_empty(), "{report:?}");
+    for (path, bytes) in AWKWARD {
+        assert_eq!(files.lock().unwrap().get(&format!("/srv/www/{path}")).map(|f| f.0.clone()).as_deref(), Some(*bytes), "{path} synced");
+        assert_eq!(&remote.read(path).unwrap(), bytes, "{path} read back");
+    }
+}

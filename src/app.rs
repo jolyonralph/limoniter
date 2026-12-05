@@ -59,6 +59,8 @@ enum Command {
     FoldRibbon,
     /// The box that chooses the toolbar's buttons.
     ToolbarButtons,
+    /// The Keyboard shortcuts box.
+    KeyboardShortcuts,
     /// The newest notes from What's new.
     WhatsNew,
     /// Starts an AI agent session, in the panel.
@@ -98,6 +100,10 @@ enum Command {
     Words(words_host::Action),
     /// Song lyrics: what's copied out for Suno.
     Lyrics(lyrics_host::Action),
+    /// Screenplays (Fountain): the scenes and characters.
+    Fountain(fountain_host::Action),
+    /// Tidy SVG, resize pictures, QR codes, .gitignore and licence files, and the HTTP and MIME references.
+    Assets(assets_host::Action),
     TimeSpent,
     HowToCode,
     HowToCodeExamples,
@@ -153,12 +159,20 @@ enum Command {
     OpenBeside,
     /// The Search panel: find (and replace) in the folder's files, the results as a tree.
     SearchPanel,
+    /// The Search panel, open with its replace box showing.
+    ReplaceInFiles,
     FilterSelection,
     CollapseAll,
     ExpandAll,
     HideLines,
     ShowLines,
     MakeSelections,
+    /// Ctrl+D: the next copy of the selection is selected too.
+    AddNextCopy,
+    /// Ctrl+K Ctrl+D: the one added last is dropped for the next copy.
+    SkipNextCopy,
+    CursorAbove,
+    CursorBelow,
     Compare,
     TogglePreview,
     SetPreview(settings::PreviewView),
@@ -232,6 +246,8 @@ enum Command {
     MoveLineUp,
     MoveLineDown,
     Duplicate,
+    /// Duplicate, the cursor staying on the upper copy (VS Code's Copy Line Up).
+    DuplicateUp,
     Join,
     SortAscending,
     /// Edit, Lines, Sort lines: the box with keys, how to compare, and which lines.
@@ -368,6 +384,12 @@ enum Command {
     AmigaIcon,
     /// A new Amiga C project from a template, in a folder of its own.
     AmigaNewProject,
+    /// File, New as, Creative writing, Manuscript (novel): a folder of Markdown chapters, opened as the project.
+    NewManuscript,
+    /// View, Corkboard (Ctrl+K B): the manuscript's scenes as index cards.
+    Corkboard,
+    /// View, Outline of scenes (Ctrl+K L): the manuscript's scenes as a table.
+    ScenesOutline,
     /// A folder of Amiga C (SAS/C's among it) opened as a project, sorted and given makefiles.
     AmigaImportProject,
     /// The Amiga project's makefiles written again from its files.
@@ -409,6 +431,10 @@ enum Command {
     DragonDisk,
     BlitterMinterms,
     TableGenerator,
+    GradientMaker,
+    DevTools(crate::dev_tools::Tab),
+    /// Tools, Web: the shadow, easing, units and palette windows.
+    WebTool(web_tools_host::WebTool),
     AtariHardware,
     AtariBlitter,
     AtariTimers,
@@ -454,6 +480,9 @@ enum Command {
     CompareSessions,
     GitHistory,
     GitStageChange,
+    GitMoveToList,
+    GitStageSelection,
+    GitUndoSelection,
     GitUndoChange,
     /// Merges three files, chosen one after another, into a merge tab.
     Merge,
@@ -503,6 +532,10 @@ enum Command {
     TapeSound,
     /// Saves the preview (Markdown, a web page, a converted document) as a PDF.
     SavePreviewAsPdf,
+    /// Saves a Fountain screenplay as PDF pages, with a bookmark for each scene.
+    SaveScriptPdf,
+    /// Saves a Fountain screenplay as a Final Draft file.
+    SaveScriptFdx,
     /// Opens the list of everything Limoniter can do.
     Features,
     /// Opens the comparison with other editors.
@@ -545,6 +578,15 @@ thread_local! {
     static NO_FILE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Takes a Ctrl+Alt shortcut, unless the press typed a character. On Windows AltGr arrives as Ctrl+Alt, and on
+/// Polish, Hungarian, Czech and other keyboards AltGr and a letter types one (AltGr+L is a slashed l).
+pub(super) fn consume_ctrl_alt(ctx: &Context, modifiers: Modifiers, key: Key) -> bool {
+    if modifiers.alt && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_)))) {
+        return false;
+    }
+    ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(modifiers, key)))
+}
+
 impl Command {
     /// Whether this needs Greaseweazle's gw program to be there: all of them but Set up Greaseweazle.
     pub(super) fn needs_gw(self) -> bool {
@@ -556,6 +598,7 @@ impl Command {
         // The PHP tools that work on a whole project.
         matches!(self, Command::Paint(act) if act.works_without_file())
             || matches!(self, Command::Php(action) if action.works_without_file())
+            || matches!(self, Command::Assets(action) if action.works_without_file())
             || matches!(self, Command::Database(act) if act.works_without_file())
             || matches!(self, Command::PyR(action) if action.works_without_file())
             || matches!(
@@ -565,6 +608,7 @@ impl Command {
                 | Command::EditTags
                 | Command::FoldRibbon
                 | Command::ToolbarButtons
+                | Command::KeyboardShortcuts
                 | Command::WhatsNew
                 | Command::AgentNew
                 | Command::Usage
@@ -573,6 +617,9 @@ impl Command {
                 | Command::Clambers
                 | Command::AmigaNdk
                 | Command::AmigaNewProject
+                | Command::NewManuscript
+                | Command::Corkboard
+                | Command::ScenesOutline
                 | Command::AmigaImportProject
                 | Command::AmigaMakefiles
                 | Command::AutoDocs
@@ -588,6 +635,7 @@ impl Command {
                 | Command::GoToFile
                 | Command::GoToSymbol(true)
                 | Command::SearchPanel
+                | Command::ReplaceInFiles
                 | Command::DragonDisk
                 | Command::Checksums
                 | Command::RomPatches
@@ -661,6 +709,9 @@ impl Command {
                 | Command::Ripper
                 | Command::BlitterMinterms
                 | Command::TableGenerator
+                | Command::GradientMaker
+                | Command::DevTools(_)
+                | Command::WebTool(_)
                 | Command::AtariHardware
                 | Command::AtariBlitter
                 | Command::AtariTimers
@@ -772,6 +823,7 @@ impl Command {
                 | Command::MoveLineUp
                 | Command::MoveLineDown
                 | Command::Duplicate
+                | Command::DuplicateUp
                 | Command::Join
                 | Command::SortAscending
                 | Command::SortLines
@@ -1730,6 +1782,7 @@ enum Dialog {
     None,
     AddOns { shared: String },
     Extensions(Box<vsix_host::ExtensionsBox>),
+    ComingFrom(Box<coming_from_host::ComingFromBox>),
     Remote(Box<remote_host::RemoteBox>),
     Themes(Box<theme_host::ThemeBox>),
     PictureTheme(Box<picture_theme_host::PictureBox>),
@@ -1737,6 +1790,10 @@ enum Dialog {
     Devices(Box<deploy_host::DevicesBox>),
     Run(Box<run_host::RunBox>),
     GitHistory(Box<git_host::HistoryBox>),
+    /// A change clicked in the margin, in a small view of its own.
+    QuickDiff(Box<compare_host::git_diff_host::QuickDiff>),
+    /// Which list the changes at the cursor go to.
+    MoveToList(Box<changelists_host::MoveBox>),
     Palette(menus::PaletteState),
     Script(script_host::ScriptBox),
     GoTo { value: String, error: String },
@@ -1820,7 +1877,11 @@ enum Dialog {
     WebProject(Box<project_import_host::WebProjectBox>),
     AmigaNdk(Box<ndk_host::NdkBox>),
     Toolbar(Box<toolbar_host::ToolbarBox>),
+    Keys(Box<keys_host::KeysBox>),
+    /// The profile box, and the first run's welcome.
+    Profile(Box<profile_host::ProfileBox>),
     AmigaProject(Box<amiga_project_host::NewProjectBox>),
+    NewManuscript(Box<manuscript_host::NewBox>),
     Database(Box<database_host::ConnectionBox>),
     AmigaTools(Box<amiga_tools_host::AmigaToolsBox>),
     AmigaIcon(Box<amiga_icon_host::IconBox>),
@@ -1928,8 +1989,15 @@ pub struct Limoniter {
     symbols: workspace_host::Symbols,
     /// What .editorconfig files say of the file in front, and the file they were read for.
     editor_config: Option<(PathBuf, crate::editorconfig::Settings)>,
+    /// When Ctrl+K was pressed, while the second key of a two-key shortcut (Ctrl+K Ctrl+D) is awaited.
+    chord_started: Option<f64>,
+    /// The first key of a chord of your own (Ctrl+K Ctrl+C), and when it was pressed.
+    user_chord: Option<(crate::user_keys::Stroke, f64)>,
+    /// The revision of the keys last written to their file.
+    keys_saved: u64,
     /// The blitter minterm calculator and the table generator, while they're open.
     demo_tools: demo_tools_host::DemoTools,
+    assets: assets_host::AssetTools,
     /// The Atari ST hardware guide and the blitter and timer calculators, while they're open.
     st_tools: st_hw_host::StTools,
     c64_tools: c64_tools_host::C64Tools,
@@ -1989,11 +2057,17 @@ pub struct Limoniter {
     side_tabs: side_tabs::SideTabs,
     /// The row of buttons under the menus, and which buttons.
     toolbar: toolbar_host::Toolbar,
+    /// The profile chosen (what's shown of the menus, ribbon, New as and start page), where it's kept, and what was last kept.
+    profile: crate::profiles::State,
+    profile_file: Option<PathBuf>,
+    profile_saved: String,
     panels: Panels,
     saved_settings: String,
     show_status: bool,
     always_on_top: bool,
     full_screen: bool,
+    /// Distraction-free writing (see `zen_host`).
+    zen: zen_host::Zen,
     pending_focus: bool,
     window_title: String,
     allow_close: bool,
@@ -2047,10 +2121,19 @@ pub struct Limoniter {
     preview_screen: Option<crate::screen::Screen>,
     /// The picture the preview shows, and it on the graphics card.
     preview_picture: Option<(crate::pictures::Picture, egui::TextureHandle)>,
+    /// What the picture in the preview says about itself, shown under it.
+    preview_details: Option<crate::image_view::ImageDetails>,
     /// When the picture's colours started cycling, while they are.
     preview_cycling: Option<f64>,
     /// Why a preview made from bytes has nothing to show, kept until the file changes.
     preview_note: Option<String>,
+    script_cache: screenplay_host::ScriptCache,
+    geo: geo_host::GeoHost,
+    /// The JSON tree's state for each document that has shown one, by document.
+    json_trees: std::collections::HashMap<u64, crate::json_view::JsonState>,
+    /// The project's manuscript, if it is one: its chapters read, the panel, the corkboard.
+    manuscript: manuscript_host::Host,
+    script_followed: Option<(u64, usize)>,
     /// A module or sound file playing, and why the last one couldn't be.
     music: Option<music_host::Music>,
     music_note: Option<String>,
@@ -2137,6 +2220,8 @@ pub struct Limoniter {
     used_order: Vec<u64>,
     beside: Option<Beside>,
     search: search_panel::SearchPanel,
+    /// What uses a file or folder, found from a right-click menu.
+    usages: Option<usages_host::UsagesPanel>,
     outline: outline::Outline,
     peek: Option<intel_host::Peek>,
     /// A program being debugged; how each file's is debugged; and the box asking that.
@@ -2150,6 +2235,7 @@ pub struct Limoniter {
     dragon_disk: Option<Box<dragon_disk_host::DragonDisk>>,
     binary_tools: Option<Box<binary_tools_host::BinaryTools>>,
     regex_tester: Option<Box<crate::regex_tester::Tester>>,
+    dev_tools: Option<Box<dev_tools_host::DevTools>>,
     /// The Trainer box, when it's open; what's frozen for each program, and the programs whose freezes are being held.
     trainer: Option<Box<trainer_host::TrainerBox>>,
     trainer_kept: crate::trainer::Kept,
@@ -2259,6 +2345,8 @@ impl Limoniter {
         // System dialogs opened from now on sit over this window, and can't fall behind it.
         crate::sys_dialogs::remember_window(cc);
         let settings = read_settings_file();
+        // A first run has no settings file yet, nor a profile kept beside it.
+        let first_run = profile_host::is_first_run(settings_path().as_deref());
         // VS Code extensions first: they give themes, grammars and icons to what follows.
         crate::vsix::start(&settings);
         theme::set_window(theme_host::Themes::from_settings(&settings, Prefs::from_settings(&settings).light).window_theme());
@@ -2273,6 +2361,7 @@ impl Limoniter {
         }
         install_fonts(&cc.egui_ctx, font_file.as_deref());
         let mut app = Self::build(settings, font_file, screenshot);
+        app.read_keys();
         // A window for one diff or merge, as Git asks for, doesn't take files opened from elsewhere.
         let tool = launch.is_some();
         if files.is_empty() && !tool && app.screenshot.is_none() {
@@ -2294,6 +2383,9 @@ impl Limoniter {
         }
         if app.screenshot.is_none() {
             app.start_recovery();
+        }
+        if first_run && !tool && app.screenshot.is_none() {
+            app.open_profile_box(true);
         }
         if !tool {
             app.start_listening(&cc.egui_ctx);
@@ -2331,6 +2423,9 @@ impl Limoniter {
         let (remote_sites, known_hosts, remote_recent) = remote_host::read_remote_settings(&settings);
         let remote_root = script_home.as_ref().map(|home| home.join("remote-copies"));
         let compare_sessions_file = script_home.as_ref().map(|home| home.join(crate::compare_session::FILE_NAME));
+        let profile_file = script_home.as_ref().map(|home| home.join(profile_host::FILE_NAME));
+        let profile_text = profile_file.as_ref().and_then(|file| std::fs::read_to_string(file).ok()).unwrap_or_default();
+        let profile = crate::profiles::State::from_text(&profile_text);
         let mut addons = crate::addons::AddOns::new(script_home.clone());
         addons.read_settings(&list_setting(&settings, "addon_on"), list_setting(&settings, "addons_shared").first().map(String::as_str));
         addons.refresh();
@@ -2385,6 +2480,7 @@ impl Limoniter {
             used_order: Vec::new(),
             beside: None,
             search: Default::default(),
+            usages: None,
             outline: Default::default(),
             peek: None,
             debugging: None,
@@ -2394,6 +2490,7 @@ impl Limoniter {
             dragon_disk: None,
             binary_tools: None,
             regex_tester: None,
+            dev_tools: None,
             trainer: None,
             trainer_kept: crate::trainer::Kept::load(if cfg!(test) { None } else { settings::data_folder().map(|d| crate::trainer::Kept::file_in(&d)) }),
             trainer_holding: Default::default(),
@@ -2547,7 +2644,11 @@ impl Limoniter {
             go_to_file: None,
             symbols: Default::default(),
             editor_config: None,
+            chord_started: None,
+            user_chord: None,
+            keys_saved: 0,
             demo_tools: Default::default(),
+            assets: Default::default(),
             st_tools: Default::default(),
             c64_tools: Default::default(),
             c64_hw: Default::default(),
@@ -2585,11 +2686,15 @@ impl Limoniter {
             show_file_tabs: setting_flag(&settings, "file_tabs", true),
             side_tabs: side_tabs::SideTabs::from_settings(&settings),
             toolbar: toolbar_host::Toolbar::from_settings(&settings),
+            profile,
+            profile_saved: profile_text,
+            profile_file,
             show_status: setting_flag(&settings, "status_bar", true),
             panels,
             saved_settings: settings,
             always_on_top: false,
             full_screen: false,
+            zen: zen_host::Zen::default(),
             pending_focus: true,
             window_title: String::new(),
             allow_close: screenshot.is_some(),
@@ -2621,8 +2726,14 @@ impl Limoniter {
             preview_blocks: Vec::new(),
             preview_screen: None,
             preview_picture: None,
+            preview_details: None,
             preview_cycling: None,
             preview_note: None,
+            script_cache: std::sync::Mutex::new(None),
+            geo: geo_host::GeoHost::default(),
+            manuscript: Default::default(),
+            script_followed: None,
+            json_trees: std::collections::HashMap::new(),
             music: None,
             music_note: None,
             music_saving: None,
@@ -2894,7 +3005,7 @@ impl Limoniter {
     fn opening_view(&self, path: Option<&Path>, picture: bool) -> settings::PreviewView {
         if picture {
             settings::PreviewView::Split
-        } else if preview::kind_for(path, "").is_some() {
+        } else if preview::kind_for(path, "").is_some_and(|kind| kind != preview::Kind::Json) {
             self.prefs.markdown_view
         } else {
             settings::PreviewView::Text
@@ -2929,7 +3040,12 @@ impl Limoniter {
         if doc.hex_mode && crate::sound::recognised(&doc.hex.read(0, 64), &doc.name()) {
             return Some(preview::Kind::Sound);
         }
-        preview::kind_for_file(Some(&doc.path_or_name()), &doc.language_name(), &doc.text.format)
+        let kind = preview::kind_for_file(Some(&doc.path_or_name()), &doc.language_name(), &doc.text.format);
+        // GeoJSON has a map of its own, told by its ending or by what the file holds.
+        if kind == Some(preview::Kind::Json) && !doc.hex_mode && !doc.placeholder && !doc.text.is_disk_backed() && crate::json_view::is_geojson_doc(doc.id, &doc.text) {
+            return Some(preview::Kind::GeoJson);
+        }
+        kind
     }
 
     /// Opens a file Limoniter keeps for a theme (its picture, or a track of its Audioscape) as File, Open would, in a tab of
@@ -2983,6 +3099,10 @@ impl Limoniter {
         if self.offer_picture_to_paint(&full) {
             return true;
         }
+        // Maps in other formats (KML, GPX, Shapefile and so on) can be turned into a GeoJSON tab.
+        if self.offer_open_as_map(&full) {
+            return true;
+        }
         // Spreadsheets and JSON-lines files open in the data viewer.
         if data_view_host::is_data_name(&full.to_string_lossy()) && self.encoding_prefs.get(&full).is_none() {
             return self.open_data_file(&full);
@@ -2995,6 +3115,10 @@ impl Limoniter {
         // A file packed with Pack-Ice or Atomik, or crunched on the Amiga, opens as what it holds, unless it's been
         // given an encoding.
         if self.encoding_prefs.get(&full).is_none() && self.open_unpacked(&full) {
+            return true;
+        }
+        // Final Draft's files open as Fountain text.
+        if full.extension().is_some_and(|e| e.eq_ignore_ascii_case("fdx")) && full.is_file() && self.open_final_draft(&full) {
             return true;
         }
         match Document::open(&full, self.encoding_prefs.get(&full)) {
@@ -3818,6 +3942,9 @@ impl Limoniter {
     /// Asks what to print with Windows' own window, then sends it on its way.
     fn print_document(&mut self) {
         const MOST_HEX_PRINTED: usize = crate::hex_buffer::MOST_VIEW_COPIED;
+        if Self::is_screenplay(&self.docs[self.active]) {
+            return self.print_script();
+        }
         let doc = &self.docs[self.active];
         let (rows, selection) = if doc.hex_mode {
             let shown = |value: u8| views::hex_pane_char(&doc.hex, &doc.text.format, value);
@@ -3836,7 +3963,7 @@ impl Limoniter {
             // The lines are made ready as they're printed, so even a file too large to hold can be.
             (print::Rows::Lines { store: doc.text.store().clone(), format: doc.text.format.clone() }, selection)
         };
-        let job = print::Job { title: doc.path.as_ref().map_or_else(|| doc.name(), |path| path.display().to_string()), rows, selection, header: self.prefs.print_header, line_numbers: self.prefs.print_line_numbers };
+        let job = print::Job { title: doc.path.as_ref().map_or_else(|| doc.name(), |path| path.display().to_string()), rows, selection, header: self.prefs.print_header, line_numbers: self.prefs.print_line_numbers, script: None };
         match print::ask_and_print(job) {
             Ok(Some(outcome)) => {
                 self.print_job = Some(outcome);
@@ -4001,19 +4128,62 @@ impl Limoniter {
     /// Changes every line of a document too large to hold in memory, in the background. The new version is written
     /// to a file of its own that the document then carries on from, as one step for Undo.
     fn start_rewrite(&mut self, index: usize, title: &'static str, to: TextFormat, eol: Option<codec::Eol>, lossy: Lossy, change: crate::big_jobs::LineChange) -> bool {
-        if self.big_job.is_some() {
-            self.message(title, crate::i18n::tr("Please wait for the file being worked through to finish.").into());
+        let Some(path) = self.begin_rewrite(index, title) else {
             return false;
-        }
-        let doc = &mut self.docs[index];
-        if doc.text.read_only {
-            self.tell_read_only();
-            return false;
-        }
-        let path = self.large_edit_path(index);
+        };
         let doc = &mut self.docs[index];
         doc.rewriting = true;
         self.big_job = Some(crate::big_jobs::rewrite(title, doc.text.store().clone(), doc.text.format.clone(), to, eol, lossy, change, path, doc.id));
+        true
+    }
+
+    /// Checks that a change to every line of a huge file can start, and says where its result is to be written.
+    fn begin_rewrite(&mut self, index: usize, title: &'static str) -> Option<PathBuf> {
+        if self.big_job.is_some() {
+            self.message(title, crate::i18n::tr("Please wait for the file being worked through to finish.").into());
+            return None;
+        }
+        if self.docs[index].text.read_only {
+            self.tell_read_only();
+            return None;
+        }
+        Some(self.large_edit_path(index))
+    }
+
+    /// Runs a command that changes each line of the selection, or of the whole file if `whole_file` and nothing is
+    /// selected, when the file is kept on disk and that's more than can be held. True if it took the command on.
+    fn large_per_line(&mut self, whole_file: bool, title: &'static str, mut change: impl FnMut(&str) -> String + Send + 'static) -> bool {
+        let doc = &self.docs[self.active];
+        let Some((top, bottom)) = doc.text.rows_for_background(whole_file).filter(|_| !doc.hex_mode) else {
+            return false;
+        };
+        let format = doc.text.format.clone();
+        let change = Box::new(move |number: usize, line: &str| if (top..=bottom).contains(&number) { change(line) } else { line.to_string() });
+        self.start_rewrite(self.active, title, format, None, Lossy::Refuse, change);
+        true
+    }
+
+    /// Runs a command that drops, reverses or sorts lines, in the background, on a file kept on disk: the selected
+    /// lines, or the whole file if `whole` or nothing is selected. True if it took the command on.
+    fn large_rework(&mut self, whole: bool, title: &'static str, how: impl FnOnce() -> Option<crate::big_jobs::Rework>) -> bool {
+        let doc = &self.docs[self.active];
+        if doc.hex_mode || !doc.text.is_disk_backed() || doc.text.is_block() {
+            return false;
+        }
+        let rows = if whole { Some(doc.text.whole_file_rows()) } else { doc.text.rows_for_background(true) };
+        let Some((top, bottom)) = rows else {
+            return false;
+        };
+        let Some(how) = how() else {
+            self.message(title, crate::i18n::tr("Shuffling needs every line at once, which a file this large can't give. Select at most 2 million lines to shuffle them.").into());
+            return true;
+        };
+        let Some(path) = self.begin_rewrite(self.active, title) else {
+            return true;
+        };
+        let doc = &mut self.docs[self.active];
+        doc.rewriting = true;
+        self.big_job = Some(crate::big_jobs::rework_lines(title, doc.text.store().clone(), doc.text.format.clone(), how, top, bottom, path, doc.id));
         true
     }
 
@@ -4707,7 +4877,7 @@ impl Limoniter {
         } else {
             TextBuffer::build_regex(&options).map(|re| {
                 let job = Arc::new(SearchJob::default());
-                find_files::search_lines(&name, &doc.text.all_lines(), &re, &job);
+                find_files::search_lines_ended(&name, &doc.text.all_lines(), &|line| doc.text.terminator(line), &re, &job);
                 // One entry per line, however many matches it has.
                 job.hits.lock().unwrap().dedup_by_key(|hit| hit.line);
                 job.files_searched.store(1, Ordering::Relaxed);
@@ -4788,7 +4958,7 @@ impl Limoniter {
                 on_disk.push(name);
                 continue;
             }
-            find_files::search_lines(&name, &doc.text.all_lines(), &re, &job);
+            find_files::search_lines_ended(&name, &doc.text.all_lines(), &|line| doc.text.terminator(line), &re, &job);
             job.files_searched.fetch_add(1, Ordering::Relaxed);
         }
         let worker = job.clone();
@@ -4830,7 +5000,14 @@ impl Limoniter {
         }
         // The file may have been edited since the search, so check the match is still there.
         let line = doc.text.line(hit.line);
-        if line.get(hit.start..hit.end).is_some() {
+        if let Some((last, to)) = hit.ends_at {
+            // A match across lines is selected whole, if the lines are still there.
+            if last < doc.text.line_count() && doc.text.line(last).get(..to).is_some() && line.get(hit.start..).is_some() {
+                doc.text.select_span((hit.line, hit.start), (last, to));
+            } else {
+                doc.text.move_caret(hit.line, 0, false);
+            }
+        } else if line.get(hit.start..hit.end).is_some() {
             doc.text.select_match(hit.line, hit.start, hit.end);
         } else {
             doc.text.move_caret(hit.line, 0, false);
@@ -4986,6 +5163,10 @@ impl Limoniter {
                 | Command::HideLines
                 | Command::ShowLines
                 | Command::MakeSelections
+                | Command::AddNextCopy
+                | Command::SkipNextCopy
+                | Command::CursorAbove
+                | Command::CursorBelow
                 | Command::Compare
                 | Command::CompareFolders
                 | Command::CompareFiles
@@ -5041,6 +5222,8 @@ impl Limoniter {
                 | Command::GitCompareHead
                 | Command::GitHistory
                 | Command::GitStageChange
+                | Command::GitMoveToList
+                | Command::GitStageSelection
                 | Command::Merge
                 | Command::GitUseTools
                 | Command::GitStopTools
@@ -5053,6 +5236,9 @@ impl Limoniter {
                 | Command::Toggle(_)
                 | Command::Words(_)
                 | Command::Lyrics(_)
+                | Command::Fountain(_)
+                | Command::WebTool(_)
+                | Command::Assets(_)
                 | Command::HidePanels
                 | Command::CommandPalette
                 | Command::About
@@ -5064,6 +5250,8 @@ impl Limoniter {
                 | Command::SavePictureAsPng
                 | Command::TapeSound
                 | Command::SavePreviewAsPdf
+                | Command::SaveScriptPdf
+                | Command::SaveScriptFdx
                 | Command::Features
                 | Command::SaveSpectrumTape
                 | Command::SaveNextProgram
@@ -5197,6 +5385,9 @@ impl Limoniter {
             Command::Paint(act) => self.paint_act(act),
             Command::AmigaNdk => self.open_ndk_box(),
             Command::AmigaNewProject => self.open_amiga_project_box(),
+            Command::NewManuscript => self.open_new_manuscript_box(),
+            Command::Corkboard => self.manuscript_panel_act(crate::manuscript_panel::Act::Board(crate::manuscript_board::Mode::Corkboard)),
+            Command::ScenesOutline => self.manuscript_panel_act(crate::manuscript_panel::Act::Board(crate::manuscript_board::Mode::Outline)),
             Command::AmigaImportProject => self.import_amiga_project(),
             Command::AmigaMakefiles => self.refresh_amiga_makefiles(true),
             Command::CatalogCheck => self.check_catalogs(),
@@ -5240,6 +5431,9 @@ impl Limoniter {
             Command::HttpClearCookies => self.http_clear_cookies(),
             Command::BlitterMinterms => self.open_blitter_calculator(),
             Command::TableGenerator => self.open_table_generator(),
+            Command::GradientMaker => self.open_gradient_maker(None),
+            Command::DevTools(tab) => self.open_dev_tools(tab),
+            Command::WebTool(tool) => self.open_web_tool(tool),
             Command::AtariHardware => self.open_atari_hardware(),
             Command::AtariBlitter => self.open_atari_blitter(),
             Command::AtariTimers => self.open_atari_timers(),
@@ -5282,6 +5476,8 @@ impl Limoniter {
             Command::PyR(action) => self.python_command(action),
             Command::Words(action) => self.words_command(action),
             Command::Lyrics(action) => self.lyrics_command(action, ui.ctx()),
+            Command::Fountain(action) => self.fountain_command(action, ui.ctx()),
+            Command::Assets(action) => self.assets_command(action),
             Command::TimeSpent => self.time_spent_open = Some(7),
             Command::HowToCode => self.open_how_to_code(),
             Command::HowToCodeExamples => self.copy_how_to_code_examples(),
@@ -5326,6 +5522,7 @@ impl Limoniter {
             Command::GitClone => self.open_git_clone(),
             Command::FoldRibbon => self.fold_ribbon(),
             Command::ToolbarButtons => self.open_toolbar_box(),
+            Command::KeyboardShortcuts => self.open_keys_box(),
             Command::WhatsNew => self.open_whats_new(),
             Command::AgentNew => self.agent_new_session_box(),
             Command::Usage => {
@@ -5344,7 +5541,10 @@ impl Limoniter {
             Command::CompareFiles => self.compare_two_files(),
             Command::GitHistory => self.git_history(),
             Command::GitStageChange => self.stage_change_at_cursor(),
+            Command::GitMoveToList => self.move_to_list(),
+            Command::GitStageSelection => self.stage_selected_lines(),
             Command::GitUndoChange => self.undo_change_at_cursor(),
+            Command::GitUndoSelection => self.undo_selected_lines(),
             Command::ToggleTable => self.toggle_table(),
             Command::OpenInDataViewer => self.open_in_data_viewer(),
             Command::QueryRows => self.open_query_rows(),
@@ -5405,7 +5605,7 @@ impl Limoniter {
             }
             Command::ProjectAddFolder => {
                 if self.project.is_some()
-                    && let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Add a folder to the project")).pick_folder()
+                    && let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Add a folder to the project")).pick_folder()
                 {
                     let (paths, cut_short) = project::files_in_folder(&folder);
                     self.add_to_project(paths);
@@ -5467,6 +5667,10 @@ impl Limoniter {
             Command::SplitVertical => self.toggle_split(true),
             Command::OpenBeside => self.toggle_beside(None),
             Command::SearchPanel => self.open_search_panel(),
+            Command::ReplaceInFiles => {
+                self.open_search_panel();
+                self.search.show_replace = true;
+            }
             Command::DuplicateWindow => {
                 self.doc().duplicate_window();
                 self.pending_focus = true;
@@ -5569,6 +5773,8 @@ impl Limoniter {
             Command::SavePictureAsPng => self.save_picture_as_png(),
             Command::TapeSound => self.tape_sound(),
             Command::SavePreviewAsPdf => self.save_preview_as_pdf(),
+            Command::SaveScriptPdf => self.save_script_pdf(),
+            Command::SaveScriptFdx => self.save_script_fdx(),
             Command::SaveDocumentAs(target) => self.save_document_as(target),
             Command::Features => self.open_features(),
             Command::SaveSpectrumTape => self.dialog = Dialog::SaveBasic { machine: basic::Machine::Spectrum, run_from: String::new(), error: String::new() },
@@ -5637,6 +5843,18 @@ impl Limoniter {
                     self.message("Make selections", problem);
                 }
             }
+            Command::AddNextCopy | Command::SkipNextCopy | Command::CursorAbove | Command::CursorBelow => {
+                let text = &mut self.doc().text;
+                let done = match command {
+                    Command::AddNextCopy => text.add_next_copy(false),
+                    Command::SkipNextCopy => text.add_next_copy(true),
+                    Command::CursorAbove => text.add_cursor_beside(false),
+                    _ => text.add_cursor_beside(true),
+                };
+                if let Err(problem) = done {
+                    self.message("Several cursors", problem);
+                }
+            }
             Command::Reindent => self.reindent_lines(),
             Command::TextObject(action, object) => self.text_object(action, object),
             Command::WrapToLineEnds => self.dialog = Dialog::WrapColumn { value: self.prefs.paragraph.width.to_string(), error: String::new(), focus: true },
@@ -5656,11 +5874,19 @@ impl Limoniter {
             }
             Command::Format(kind) => self.run_formatter(kind),
             Command::Convert(conversion) => self.run_conversion(conversion),
-            Command::Upper => self.doc().text.change_case(CaseChange::Upper),
-            Command::Lower => self.doc().text.change_case(CaseChange::Lower),
-            Command::SentenceCase => self.doc().text.change_case(CaseChange::Sentence),
-            Command::TitleCase => self.doc().text.change_case(CaseChange::Title),
-            Command::Rot13 => self.doc().text.change_case(CaseChange::Rot13),
+            Command::Upper | Command::Lower | Command::SentenceCase | Command::TitleCase | Command::Rot13 => {
+                let (change, title) = match command {
+                    Command::Upper => (CaseChange::Upper, "Upper case"),
+                    Command::Lower => (CaseChange::Lower, "Lower case"),
+                    Command::SentenceCase => (CaseChange::Sentence, "Sentence case"),
+                    Command::TitleCase => (CaseChange::Title, "Title case"),
+                    _ => (CaseChange::Rot13, "ROT13"),
+                };
+                // Too many lines to hold: the selection is worked through in the background, whole lines at a time.
+                if !self.large_per_line(false, title, crate::text_buffer::TextBuffer::case_changer(change)) {
+                    self.doc().text.change_case(change);
+                }
+            }
             Command::Rot26 => self.message("ROT26", crate::i18n::tr("Your text has been encoded with ROT26. To revert please run ROT26 again, or ROT13 twice.").into()),
             Command::ToggleColumn if self.view.word_wrap => self.dialog = Dialog::ColumnNeedsNoWrap,
             Command::ToggleColumn => {
@@ -5694,15 +5920,32 @@ impl Limoniter {
             Command::MoveLineUp => self.doc().text.move_lines(true),
             Command::MoveLineDown => self.doc().text.move_lines(false),
             Command::Duplicate => self.doc().text.duplicate_lines(),
+            Command::DuplicateUp => self.doc().text.duplicate_lines_up(),
             Command::Join => self.doc().text.join_lines(),
-            Command::SortAscending => self.doc().text.sort_lines(false),
-            Command::SortDescending => self.doc().text.sort_lines(true),
+            Command::SortAscending | Command::SortDescending => {
+                let descending = command == Command::SortDescending;
+                let spec = crate::line_tools::SortSpec { compare: crate::line_tools::Compare::Text { case_sensitive: true }, reversed: descending, ..Default::default() };
+                if !self.large_rework(false, "Sort lines", || Some(crate::big_jobs::Rework::Sort(spec))) {
+                    self.doc().text.sort_lines(descending);
+                }
+            }
             Command::SortLines => {
                 let selected = self.doc().text.has_selection();
                 self.dialog = Dialog::SortLines(Box::new(sort_host::Draft::new(selected)));
             }
             Command::TidyLines(how) => {
-                self.doc().text.tidy_lines(false, how);
+                use crate::big_jobs::Rework;
+                use crate::line_tools::Tidy;
+                let rework = || match how {
+                    Tidy::Duplicates => Some(Rework::without_repeats()),
+                    Tidy::NextToEachOther => Some(Rework::without_neighbour_repeats()),
+                    Tidy::BlankLines => Some(Rework::without_blank_lines()),
+                    Tidy::Reverse => Some(Rework::Reverse),
+                    Tidy::Shuffle => None,
+                };
+                if !self.large_rework(false, "Lines", rework) {
+                    self.doc().text.tidy_lines(false, how);
+                }
             }
             Command::WordCount if self.docs[self.active].text.is_disk_backed() && !self.docs[self.active].text.has_selection() => {
                 if self.big_job.is_some() {
@@ -5714,13 +5957,25 @@ impl Limoniter {
                 }
             }
             Command::WordCount if self.docs[self.active].text.selection_too_large_to_copy() => {
-                self.message("Word Count", crate::i18n::tr("That selection is too large to count. Select fewer lines.").into());
+                if self.big_job.is_some() {
+                    self.message("Word Count", crate::i18n::tr("Please wait for the file being worked through to finish.").into());
+                } else {
+                    // A selection of more lines than can be copied is counted in the background, whole lines at a time.
+                    let doc = &self.docs[self.active];
+                    let (top, bottom) = doc.text.convert_bounds();
+                    self.big_job = Some(crate::big_jobs::count_range(doc.text.store().clone(), top, bottom + 1, doc.text.insert_eol().char_count(), doc.id));
+                }
             }
             Command::WordCount => {
                 let doc = &self.docs[self.active];
                 let c = doc.text.counts(doc.text.insert_eol().char_count());
                 self.message("Word Count", crate::i18n::tf!("Number of Words: {}\nNumber of Unwrapped Lines: {}\nNumber of characters (non-space): {}", c.words, c.lines, c.non_space));
             }
+            Command::TrimLeading if self.large_per_line(true, "Trim leading", crate::text_buffer::TextBuffer::trim_leading_line) => {}
+            Command::TrimTrailing if self.large_per_line(true, "Trim trailing", crate::text_buffer::TextBuffer::trim_trailing_line) => {}
+            Command::TabsToSpaces if self.large_per_line(true, "Tabs to spaces", crate::text_buffer::TextBuffer::tabs_to_spaces_line) => {}
+            Command::LeadingTabsToSpaces if self.large_per_line(true, "Tabs to spaces", crate::text_buffer::TextBuffer::leading_tabs_to_spaces_line) => {}
+            Command::SpacesToTabs if self.large_per_line(true, "Spaces to tabs", crate::text_buffer::TextBuffer::spaces_to_tabs_line) => {}
             Command::TrimLeading => self.doc().text.trim_leading(),
             Command::TrimTrailing => self.doc().text.trim_trailing(),
             Command::TabsToSpaces => self.doc().text.tabs_to_spaces(),
@@ -5748,6 +6003,21 @@ impl Limoniter {
                 self.doc().text.delete_bookmarked(command == Command::DeleteUnbookmarked);
             }
             Command::FormatJson | Command::CompactJson => self.format_json(command == Command::FormatJson),
+            Command::ComputeHash if self.docs[self.active].text.is_disk_backed() && !self.docs[self.active].hex_mode && self.docs[self.active].text.selection_or_all().is_none() => {
+                if self.big_job.is_some() {
+                    self.message("Fingerprint (SHA-256)", crate::i18n::tr("Please wait for the file being worked through to finish.").into());
+                } else {
+                    // Run through in the background, a stretch of lines at a time, joined as they are when held in memory.
+                    let doc = &self.docs[self.active];
+                    let (from, to, scope) = if doc.text.has_selection() {
+                        let (top, bottom) = doc.text.convert_bounds();
+                        (top, bottom + 1, "The selection")
+                    } else {
+                        (0, doc.text.line_count(), "This document")
+                    };
+                    self.big_job = Some(crate::big_jobs::fingerprint(doc.text.store().clone(), from, to, scope, doc.id));
+                }
+            }
             Command::ComputeHash => {
                 match self.docs[self.active].text.selection_or_all() {
                     Some(text) => {
@@ -5909,11 +6179,16 @@ impl Limoniter {
 
         // While a box is open the document behind it takes no commands from the keyboard.
         let in_editor = !self.full_preview_shown && self.script.is_none() && matches!(self.dialog, Dialog::None) && self.pending.is_none() && !self.docs[self.active].is_busy() && ctx.memory(|m| m.focused().is_none_or(views::is_editor_id));
+        // Ctrl+K Z (distraction-free writing) and Esc out of it, in `zen_host`. Looked at here, before the Ctrl+K Ctrl+D
+        // chord further down lets go of its Ctrl+K at the next key.
+        self.zen_keys(&ctx, in_editor);
         // Keys given to tags of your own come first: a shorter key with fewer modifiers (Ctrl+J) also matches
         // Ctrl+Alt+J, and would take it.
         if in_editor {
             self.tag_keys(ui);
         }
+        // The keys you gave come before the built-in ones, and the built-in ones you moved do nothing.
+        self.user_keys_pass(ui, &ctx, in_editor);
         // Cmd on a Mac, Ctrl elsewhere.
         let ctrl = Modifiers::COMMAND;
         let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
@@ -5925,16 +6200,48 @@ impl Limoniter {
         // Longer combinations come first, because Ctrl+S also matches Ctrl+Shift+S.
         // These are taken whether or not they can act, because Ctrl+W also matches Ctrl+Shift+W, and closes the tab.
         let narrowing = if self.docs[self.active].narrow.is_some() { Command::Widen } else { Command::Narrow };
-        let in_text_shifted = [
+        // The keys VS Code gives to other things come first, with Ctrl, Shift and Alt together: Ctrl+Shift+B would
+        // also match them. Ctrl+Alt is AltGr on Windows, so a letter that was typed isn't taken.
+        let with_alt = [
             (Key::Q, Command::TextObject(text_objects::Action::SelectInside, text_objects::Object::Quotes)),
             (Key::B, Command::TextObject(text_objects::Action::SelectInside, text_objects::Object::Brackets)),
             (Key::T, Command::TextObject(text_objects::Action::SelectInside, text_objects::Object::Tag)),
             (Key::W, Command::TextObject(text_objects::Action::SelectInside, text_objects::Object::Word)),
-            (Key::L, Command::TextObject(text_objects::Action::SelectInside, text_objects::Object::Line)),
             (Key::G, Command::TextObject(text_objects::Action::SelectInside, text_objects::Object::Paragraph)),
-            (Key::N, narrowing),
-            (Key::H, Command::ShowHistory),
+            (Key::E, Command::ShowHistory),
             (Key::V, Command::SwapClipboard),
+        ];
+        let ctrl_shift_alt = ctrl_shift | Modifiers::ALT;
+        for (key, command) in with_alt {
+            if consume_ctrl_alt(&ctx, ctrl_shift_alt, key) && in_editor {
+                self.run(command, ui);
+            }
+        }
+        // These work wherever the keyboard is.
+        for (key, command) in [(Key::H, Command::ToggleHex), (Key::C, Command::ColourPicker), (Key::P, Command::PlayMacro)] {
+            if consume_ctrl_alt(&ctx, ctrl_shift_alt, key) {
+                self.run(command, ui);
+            }
+        }
+        // Bookmarks, as the Bookmarks extension for VS Code has them. Before Ctrl+J and Ctrl+K, which they'd match.
+        for (key, command) in [(Key::K, Command::ToggleBookmark), (Key::L, Command::NextBookmark), (Key::J, Command::PreviousBookmark)] {
+            if consume_ctrl_alt(&ctx, ctrl | Modifiers::ALT, key) && in_editor {
+                self.run(command, ui);
+            }
+        }
+                if consume_ctrl_alt(&ctx, ctrl | Modifiers::ALT, Key::P) {
+            self.run(Command::Print, ui);
+        }
+        // Taken, though they do nothing, because Ctrl+Q quits, Ctrl+W closes the tab and Ctrl+D adds the next copy,
+        // and these would match them.
+        for key in [Key::Q, Key::W, Key::D] {
+            ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(ctrl_shift, key)));
+        }
+        let in_text_shifted = [
+            (Key::L, Command::MakeSelections),
+            (Key::N, narrowing),
+            (Key::V, Command::TogglePreview),
+            (Key::H, Command::ReplaceInFiles),
             (Key::Num1, Command::Tag(0)),
             (Key::Num2, Command::Tag(1)),
             (Key::Num3, Command::Tag(2)),
@@ -5962,15 +6269,15 @@ impl Limoniter {
             }
         }
         // Before Ctrl+H, which would take it otherwise.
-        if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(ctrl | Modifiers::ALT, Key::H))) && in_editor {
+        if consume_ctrl_alt(&ctx, ctrl | Modifiers::ALT, Key::H) && in_editor {
             self.run(Command::PartHistory, ui);
         }
         // In a .http file, Ctrl+Alt+R sends the request the cursor is in.
-        if in_editor && !self.no_file() && http_host::is_http_doc(&self.docs[self.active]) && ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(ctrl | Modifiers::ALT, Key::R))) {
+        if in_editor && !self.no_file() && http_host::is_http_doc(&self.docs[self.active]) && consume_ctrl_alt(&ctx, ctrl | Modifiers::ALT, Key::R) {
             self.run(Command::SendRequest, ui);
         }
         // Before Ctrl+S, likewise.
-        if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(ctrl | Modifiers::ALT, Key::S))) && in_editor && !self.no_file() {
+        if consume_ctrl_alt(&ctx, ctrl | Modifiers::ALT, Key::S) && in_editor && !self.no_file() {
             self.run(Command::SendAgain, ui);
         }
         // In a Python or R script, Ctrl+Enter sends the line or selection to the console, and Ctrl+Shift+Enter
@@ -5992,15 +6299,14 @@ impl Limoniter {
             (Modifiers::CTRL | Modifiers::SHIFT, Key::Tab, Command::UsedFileForward),
             (Modifiers::CTRL, Key::Tab, Command::UsedFileBack),
             (ctrl, Key::J, Command::Snippets),
-            (ctrl | Modifiers::ALT, Key::K, Command::ColourPicker),
-            (Modifiers::NONE, Key::F5, Command::RunTool),
+            (Modifiers::NONE, Key::F5, Command::StartDebugging),
             (Modifiers::NONE, Key::F9, Command::RunOnMachine),
             (Modifiers::CTRL, Key::Backtick, Command::ToggleTerminal),
             (ctrl_shift, Key::B, Command::BuildTask),
             (ctrl_shift, Key::T, Command::TestTask),
             (Modifiers::NONE, Key::F12, Command::GoToDefinition),
             (Modifiers::ALT, Key::F12, Command::PeekDefinition),
-            (Modifiers::CTRL, Key::F5, Command::StartDebugging),
+            (Modifiers::CTRL, Key::F5, Command::RunTool),
             (Modifiers::SHIFT, Key::F12, Command::FindUses),
             (ctrl, Key::F12, Command::RenameLabel),
             (ctrl, Key::Period, Command::QuickFix),
@@ -6011,22 +6317,22 @@ impl Limoniter {
             (ctrl, Key::F7, Command::Words(words_host::Action::Rhymes)),
             (Modifiers::NONE, Key::F7, Command::NextMistake),
             (ctrl_shift, Key::R, Command::RecordMacro),
-            (ctrl_shift, Key::P, Command::PlayMacro),
+            (ctrl_shift, Key::P, Command::CommandPalette),
             (ctrl_shift, Key::S, Command::SaveAs),
             (ctrl_shift, Key::F, Command::SearchPanel),
             (ctrl_shift, Key::G, Command::SourceControl),
             (ctrl_shift, Key::O, Command::GoToSymbol(false)),
             (ctrl, Key::N, Command::New),
             (ctrl, Key::O, Command::Open),
-            (ctrl, Key::P, Command::Print),
+            (ctrl, Key::P, Command::GoToFile),
             (ctrl, Key::E, Command::GoToFile),
             (ctrl, Key::T, Command::GoToSymbol(true)),
             (ctrl, Key::S, Command::Save),
             (ctrl, Key::W, Command::CloseTab),
             (ctrl, Key::F, Command::Find),
             (ctrl, Key::R, Command::Replace),
+            (ctrl, Key::H, Command::Replace),
             (ctrl, Key::G, Command::GoTo),
-            (ctrl, Key::H, Command::ToggleHex),
             (back.0, back.1, Command::NavBack),
             (forward.0, forward.1, Command::NavForward),
             (Modifiers::SHIFT, Key::F3, Command::FindPrevious),
@@ -6039,16 +6345,22 @@ impl Limoniter {
             (ctrl_shift, Key::Z, Command::Redo),
             (ctrl, Key::Y, Command::Redo),
             (ctrl, Key::A, Command::SelectAll),
-            (ctrl, Key::D, Command::Duplicate),
-            (ctrl, Key::F2, Command::ToggleBookmark),
-            (Modifiers::SHIFT, Key::F2, Command::PreviousBookmark),
+            (Modifiers::SHIFT | Modifiers::ALT, Key::ArrowUp, Command::DuplicateUp),
+            (Modifiers::SHIFT | Modifiers::ALT, Key::ArrowDown, Command::Duplicate),
+            (ctrl, Key::F2, Command::MakeSelections),
+            (Modifiers::NONE, Key::F2, Command::RenameLabel),
+            (ctrl | Modifiers::ALT, Key::ArrowUp, Command::CursorAbove),
+            (ctrl | Modifiers::ALT, Key::ArrowDown, Command::CursorBelow),
+            (ctrl, Key::D, Command::AddNextCopy),
             (Modifiers::SHIFT, Key::F4, Command::PreviousTag),
             (Modifiers::NONE, Key::F4, Command::NextTag),
-            (Modifiers::NONE, Key::F2, Command::NextBookmark),
             (alt_letter, Key::C, Command::ToggleColumn),
             (alt_letter, Key::U, Command::Upper),
             (alt_letter, Key::L, Command::Lower),
         ];
+        // Shift+F5 stops debugging (see `debug_keys`); with nothing being debugged it does nothing, rather than being
+        // taken as F5 (a shortcut matches with Shift held as well) and starting.
+        ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::SHIFT, Key::F5)));
         for (modifiers, key, command) in always {
             if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(modifiers, key))) {
                 self.run(command, ui);
@@ -6059,7 +6371,30 @@ impl Limoniter {
             if self.is_sql_doc(self.active) && ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Enter))) {
                 self.run(Command::Database(database_host::Act::Run), ui);
             }
+            // Ctrl+K, then Ctrl+D within a few seconds, skips this copy of the selection and takes the next. Any
+            // other key lets go of the first.
+            let now = ctx.input(|i| i.time);
+            if self.chord_started.is_some_and(|started| now - started < 3.0) {
+                if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::D))) {
+                    self.chord_started = None;
+                    self.run(Command::SkipNextCopy, ui);
+                } else if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, key, .. } if !matches!(key, Key::K)))) {
+                    self.chord_started = None;
+                }
+            } else {
+                self.chord_started = None;
+            }
+            if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::K))) {
+                self.chord_started = Some(now);
+            }
+            // Ctrl+Shift+Alt and an arrow starts a column block (the editor's own keys do that), not a cursor above or below.
+            let column_keys = ctx.input(|i| i.modifiers.shift || i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, modifiers, .. } if modifiers.shift && modifiers.alt)));
+            // Shift+F2 does nothing, but F2 would take it.
+            ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::SHIFT, Key::F2)));
             for (modifiers, key, command) in in_text_only {
+                if column_keys && matches!(key, Key::ArrowUp | Key::ArrowDown) && modifiers.alt && modifiers.command {
+                    continue;
+                }
                 if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(modifiers, key))) {
                     self.run(command, ui);
                 }
@@ -6116,7 +6451,7 @@ impl Limoniter {
     fn text_view_options(&self) -> ViewOptions {
         let mut view = self.view;
         view.font_size /= self.window_scale.max(0.1);
-        view
+        if self.zen.active { zen_host::zen_view(view) } else { zen_host::editing_view(view) }
     }
 
     /// Whether the Tab key makes spaces: .editorconfig's word for the file in front, else the project's, else the setting.
@@ -6189,6 +6524,7 @@ impl Limoniter {
         if self.screenshot.is_some() {
             return;
         }
+        self.save_profile_if_changed();
         self.themes.save_audioscapes();
         self.themes.save_backdrops();
         self.themes.save_folders();
@@ -6357,6 +6693,7 @@ impl Limoniter {
         let mut compare_wanted = Vec::new();
         panels::reveal_sides(ui.ctx(), self.view.panels_hide);
         self.search_panel(ui);
+        self.usages_panel(ui);
         let doc = &self.docs[active];
         let view = DocView { id: doc.id, text: &doc.text, hex: &doc.hex, format: &doc.text.format, path: doc.path.as_deref(), hex_mode: doc.hex_mode, name: doc.name(), language: doc.language_name(), no_file: doc.placeholder, syntax: doc.resolved_syntax.flatten(), image: doc.browser.as_ref().map(|b| b.view()) };
         self.panels.tag_lists_root = self.project.as_ref().and_then(|p| p.root.clone().or_else(|| p.path.parent().map(Path::to_path_buf)));
@@ -6375,8 +6712,15 @@ impl Limoniter {
         let recent = if self.project.is_none() && self.panels.project { self.recent_projects.iter().map(|path| { let (name, place, _) = self.recent_lists.shown_as(path); (path.clone(), name, place) }).collect() } else { Vec::new() };
         self.panels.project_panel.recent = recent;
         let project_actions = self.panels.show_project(ui, self.project.as_ref(), doc.path.as_deref(), &stack_view, &mut actions);
+        let active_path = doc.path.clone();
         let todo_view = DocView { id: doc.id, text: &doc.text, hex: &doc.hex, format: &doc.text.format, path: doc.path.as_deref(), hex_mode: doc.hex_mode, name: doc.name(), language: doc.language_name(), no_file: doc.placeholder, syntax: doc.resolved_syntax.flatten(), image: None };
         let todo_acts = self.panels.show_todos(ui, &todo_view, self.project.as_ref());
+        let manuscript_acts = {
+            let host = &mut self.manuscript;
+            let mut acts = Vec::new();
+            self.panels.show_manuscript(ui, |ui| acts = crate::manuscript_panel::show(ui, &mut host.panel, host.book.as_ref(), active_path.as_deref(), &chrono::Local::now().format("%Y-%m-%d").to_string()));
+            acts
+        };
         self.database_panel(ui);
         self.containers_panel(ui);
         self.files_changing_panel(ui);
@@ -6402,6 +6746,9 @@ impl Limoniter {
         }
         for action in compare_wanted {
             self.project_compare(action);
+        }
+        for act in manuscript_acts {
+            self.manuscript_panel_act(act);
         }
         for act in todo_acts {
             match act {
@@ -6451,6 +6798,10 @@ impl Limoniter {
         match kind {
             _ if doc.placeholder => note = Some(crate::i18n::tr("No file open").to_string()),
             None => note = Some(crate::i18n::tr("There's no preview for this kind of file yet. There are previews for Markdown, web pages, SVG drawings, PC ANSI art, PETSCII, Commodore screens, teletext, ZX Spectrum text, tokenised BASIC, tracker music modules (MOD, S3M, XM and IT), sound files (MP3, WAV, FLAC, Ogg, AIFF, 8SVX, VOC and AU), and pictures from the Amiga, Atari ST, Commodore 64, Mac, RISC OS, PC (PCX, GEM IMG), ZX Spectrum and Kodak Photo CD.").to_string()),
+            // A screenplay's pages are laid out by the window itself as it draws them.
+            Some(preview::Kind::Script | preview::Kind::Json) if !doc.hex_mode && !doc.text.is_disk_backed() => {}
+            // A map is drawn by the window itself, from the text.
+            Some(preview::Kind::GeoJson) if !doc.hex_mode && !doc.text.is_disk_backed() => {}
             Some(kind) if kind.reads_bytes() && !doc.text.is_disk_backed() => {
                 // These are made from the exact bytes, so they work from hex mode as well as text.
                 let version = if doc.hex_mode { doc.hex.version() | 1 << 63 } else { doc.text.version() };
@@ -6462,6 +6813,7 @@ impl Limoniter {
                     let bytes = if doc.hex_mode { doc.hex.read(0, enough) } else { doc.text.encode(&doc.text.format, Lossy::Omit).unwrap_or_default() };
                     self.preview_screen = None;
                     self.preview_picture = None;
+                    self.preview_details = None;
                     self.preview_cycling = None;
                     self.preview_blocks.clear();
                     self.preview_note = None;
@@ -6477,7 +6829,16 @@ impl Limoniter {
                         match preview::render_bytes(kind, &bytes, &doc.text.format, Some(&doc.path_or_name())) {
                             preview::FromBytes::Screen(screen) => self.preview_screen = Some(screen),
                             preview::FromBytes::Blocks(blocks) => self.preview_blocks = blocks,
-                            preview::FromBytes::Picture(picture) => {
+                            preview::FromBytes::Picture(mut picture) => {
+                                // A picture file says what it is made of, and which way up it is.
+                                if kind == preview::Kind::Picture && bytes.len() <= crate::image_view::MOST_BYTES {
+                                    let name = doc.path_or_name().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                                    let details = crate::image_view::ImageDetails::new(&name, &bytes, Some(&picture.rgba));
+                                    if let Some(o) = details.report.orientation.filter(|o| *o > 1) {
+                                        picture = crate::image_strip::orient(&picture, o);
+                                    }
+                                    self.preview_details = Some(details);
+                                }
                                 let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..egui::TextureOptions::default() };
                                 let texture = ui.ctx().load_texture("preview-picture", egui::ColorImage::from_rgba_unmultiplied([picture.width, picture.height], &picture.rgba), options);
                                 self.preview_picture = Some((picture, texture));
@@ -6543,18 +6904,45 @@ impl Limoniter {
 
     /// Draws whichever preview was made last: a retro screen or a laid-out document.
     fn draw_preview(&mut self, ui: &mut Ui, kind: Option<preview::Kind>) {
+        if kind == Some(preview::Kind::Script) {
+            return self.draw_script_preview(ui);
+        }
+        if kind == Some(preview::Kind::GeoJson) {
+            return self.draw_geo_preview(ui);
+        }
+        if kind == Some(preview::Kind::Json) {
+            return self.draw_json_preview(ui);
+        }
         if matches!(kind, Some(preview::Kind::Picture | preview::Kind::Svg)) {
             // A Workbench icon's details can be changed, in a window of their own.
-            if self.docs[self.active].picture == Some(crate::pictures::Format::AmigaIcon) && ui.button(crate::i18n::tr("Change the icon's tool types\u{2026}")).on_hover_text(crate::i18n::tr("Its kind, default tool, stack and tool types (Amiga, Workbench icon)")).clicked() {
-                self.pending_command = Some(Command::AmigaIcon);
+            let icon = self.docs[self.active].picture == Some(crate::pictures::Format::AmigaIcon);
+            let paintable = self.docs[self.active].path.as_deref().is_some_and(|p| crate::paint::files::is_paint_name(&p.to_string_lossy()) && !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ora")));
+            let has_ai = self.preview_details.as_ref().is_some_and(|d| d.report.ai.is_some());
+            if icon || paintable || has_ai {
+                ui.horizontal(|ui| {
+                    // A Workbench icon's details can be changed, in a window of their own.
+                    if icon && ui.button(crate::i18n::tr("Change the icon's tool types\u{2026}")).on_hover_text(crate::i18n::tr("Its kind, default tool, stack and tool types (Amiga, Workbench icon)")).clicked() {
+                        self.pending_command = Some(Command::AmigaIcon);
+                    }
+                    if paintable && ui.button(crate::i18n::tr("Edit in Limonite Paint")).on_hover_text(crate::i18n::tr("Open this picture in Limonite Paint, to paint on it")).clicked() {
+                        self.pending_command = Some(Command::Paint(paint_host::PaintAct::OpenThis));
+                    }
+                    // The metadata says AI made it or changed it: a badge at the right of the same line.
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if let Some(d) = &mut self.preview_details {
+                            d.badge(ui);
+                        }
+                    });
+                });
             }
-            if self.docs[self.active].path.as_deref().is_some_and(|p| crate::paint::files::is_paint_name(&p.to_string_lossy()) && !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ora"))) && ui.button(crate::i18n::tr("Edit in Limonite Paint")).on_hover_text(crate::i18n::tr("Open this picture in Limonite Paint, to paint on it")).clicked() {
-                self.pending_command = Some(Command::Paint(paint_host::PaintAct::OpenThis));
-            }
+            let mut acts = Vec::new();
             if let Some((picture, texture)) = &mut self.preview_picture
-                && draw_picture(ui, picture, texture, &mut self.preview_cycling)
+                && draw_picture(ui, picture, texture, &mut self.preview_cycling, self.preview_details.as_mut(), &mut acts)
             {
                 self.pending_command = Some(Command::SavePictureAsPng);
+            }
+            for act in acts {
+                self.image_details_act(act);
             }
             return;
         }
@@ -6730,6 +7118,14 @@ impl Limoniter {
 
     /// The document in front, in the middle of the window; and, beside it, another tab's if one's shown there.
     fn central(&mut self, ui: &mut Ui, full_preview: bool, view: ViewOptions, input_on: bool) -> Option<ContextCommand> {
+        // Distraction-free writing: the text in a column of its own width, in the middle of the page.
+        if self.zen.active && !self.no_file() {
+            let cell = views::cell_size(ui, &egui::FontId::monospace(view.font_size)).x;
+            let outer = ui.available_rect_before_wrap();
+            let width = zen_host::column_pixels(cell, zen_host::options().width).min(outer.width());
+            let column = egui::Rect::from_min_max(egui::pos2(outer.center().x - width / 2.0, outer.min.y), egui::pos2(outer.center().x + width / 2.0, outer.max.y));
+            return ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| self.draw_front(ui, full_preview, view, input_on)).inner;
+        }
         // With every tab closed: the start page, unless it's been turned off for an empty window.
         if self.no_file() && self.view.start_page {
             self.start_page(ui);
@@ -6782,16 +7178,19 @@ impl Limoniter {
         }
         // Where the file is and what the cursor's in, above the text; and what's kept at the top as it scrolls.
         let plain_text = !self.docs[index].placeholder && !self.docs[index].hex_mode && self.docs[index].table.is_none();
-        if plain_text {
+        let strips = plain_text && !self.zen.active;
+        if strips {
             self.preview_strip(ui, index);
         }
-        if plain_text && self.view.breadcrumbs {
+        if strips && self.view.breadcrumbs {
             self.breadcrumbs(ui, index);
         }
         // A song's style box and the lengths of its boxes.
-        if plain_text {
+        if strips {
             self.lyrics_strip(ui, index);
         }
+        let markdown = plain_text && matches!(Self::preview_kind(&self.docs[index]), Some(preview::Kind::Markdown));
+        self.docs[index].text_state.markdown = markdown;
         let sticky = if plain_text { self.sticky_line(index) } else { None };
         self.docs[index].text_state.sticky = sticky;
         let doc = &mut self.docs[index];
@@ -6839,7 +7238,7 @@ impl Limoniter {
         if doc.preview_view == settings::PreviewView::Full || doc.hex_mode || doc.placeholder || doc.picture.is_some() {
             return;
         }
-        if !matches!(Self::preview_kind(doc), Some(preview::Kind::Markdown | preview::Kind::Html | preview::Kind::Svg)) {
+        if !matches!(Self::preview_kind(doc), Some(preview::Kind::Markdown | preview::Kind::Html | preview::Kind::Svg | preview::Kind::Script | preview::Kind::GeoJson | preview::Kind::Json)) {
             return;
         }
         let now = doc.preview_view;
@@ -6911,6 +7310,7 @@ impl Limoniter {
                 }
             }
             Action::ViewHex => self.set_view(Some(false)),
+            Action::ImageDetails(act) => self.image_details_act(act),
             Action::StructureHelp => self.open_page(crate::i18n::tr("Structure templates"), crate::structure_panel::help()),
             Action::GoToLine(line) => {
                 let doc = self.doc();
@@ -7379,7 +7779,10 @@ impl Limoniter {
                     if let Dialog::SortLines(draft) = std::mem::replace(&mut self.dialog, Dialog::None)
                         && let Ok(spec) = draft.spec()
                     {
-                        self.doc().text.sort_lines_by(draft.whole, &spec);
+                        let sorted_here = self.large_rework(draft.whole, "Sort lines", || Some(crate::big_jobs::Rework::Sort(spec.clone())));
+                        if !sorted_here {
+                            self.doc().text.sort_lines_by(draft.whole, &spec);
+                        }
                     }
                 }
             },
@@ -7492,6 +7895,7 @@ impl Limoniter {
                     new_file_preset: self.new_file_preset.name,
                     recent_files: self.panels.recent.len(),
                     language_servers: &mut self.lsp.on,
+                    profile: self.profile.profile.name(),
                 };
                 let outcome = settings::window(ctx, state, &mut target);
                 if let Some(outcome) = outcome {
@@ -7522,6 +7926,9 @@ impl Limoniter {
                     Some(settings::Outcome::NewKinds) => self.open_new_kinds_box(),
                     Some(settings::Outcome::CompareRules) => self.open_rules_box(None),
                     Some(settings::Outcome::ToolbarButtons) => self.open_toolbar_box(),
+                    Some(settings::Outcome::KeyboardShortcuts) => self.open_keys_box(),
+                    Some(settings::Outcome::Profile) => self.open_profile_box(false),
+                    Some(settings::Outcome::Welcome) => self.open_profile_box(true),
                     Some(settings::Outcome::LanguageServers) => self.dialog = Dialog::LanguageServers(self.lsp.settings.clone()),
                     Some(settings::Outcome::SetFileTypes | settings::Outcome::RemoveFileTypes | settings::Outcome::OpenWindowsPage) | None => {}
                 }
@@ -8036,6 +8443,24 @@ impl Limoniter {
                     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(remote_project_host::STATUS_CLICKED), true));
                 }
             }
+            if let Some(status) = self.git.status.as_ref().filter(|_| self.git.repo.is_some()) {
+                let mut words = status.branch.clone().unwrap_or_else(|| crate::i18n::tr("(no branch)").into());
+                if status.behind > 0 {
+                    words += &format!(" \u{2193}{}", status.behind);
+                }
+                if status.ahead > 0 {
+                    words += &format!(" \u{2191}{}", status.ahead);
+                }
+                let tip = if status.behind > 0 || status.ahead > 0 {
+                    crate::i18n::tf!("{} commit(s) to bring in from online, {} of yours to send. Click to open Source control", status.behind, status.ahead)
+                } else {
+                    crate::i18n::tr("The branch. Click to open Source control").to_string()
+                };
+                let label = ui.add(egui::Label::new(faint(words)).sense(egui::Sense::click()));
+                if label.on_hover_text(tip).clicked() {
+                    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(git_host::STATUS_CLICKED), true));
+                }
+            }
             if let Some(blame) = &self.git.blame_line {
                 ui.label(faint(blame.clone()));
             }
@@ -8108,6 +8533,12 @@ impl Limoniter {
                         }
                     }
                 }
+            }
+            if let Some(words) = self.script_status(doc) {
+                ui.label(faint(words));
+            }
+            if let Some(words) = self.manuscript_status(doc.path.as_deref()) {
+                ui.label(faint(words)).on_hover_text(crate::i18n::tr("Words written today, and in the whole manuscript, against its goals (Manuscript panel, Goals)"));
             }
             if !self.print_status.is_empty() {
                 ui.label(faint(self.print_status.clone()));
@@ -8319,7 +8750,7 @@ impl Limoniter {
                         ui.horizontal(|ui| {
                             ui.add(egui::TextEdit::singleline(&mut self.find.folder).desired_width(ui.available_width() - 34.0));
                             if ui.button(crate::i18n::tr("...")).on_hover_text(crate::i18n::tr("Choose a folder")).clicked()
-                                && let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Search in folder")).pick_folder()
+                                && let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Search in folder")).pick_folder()
                             {
                                 self.find.folder = folder.display().to_string();
                             }
@@ -8464,7 +8895,8 @@ impl Limoniter {
             let row = ui.text_style_height(&egui::TextStyle::Monospace) + 2.0;
             egui::ScrollArea::both().id_salt("results").auto_shrink([false, false]).show_rows(ui, row, hits.len(), |ui, range| {
                 for hit in &hits[range] {
-                    let label = format!("{}({}): {}", hit.path.display(), hit.line + 1, hit.text);
+                    let more = hit.ends_at.map_or_else(String::new, |(last, _)| crate::i18n::tf!(" (to line {})", last + 1));
+                    let label = format!("{}({}): {}{more}", hit.path.display(), hit.line + 1, hit.text);
                     let text = RichText::new(label).monospace();
                     let row = ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Extend).sense(egui::Sense::click()));
                     crate::access::button(&row, &format!("{}, line {}: {}", hit.path.display(), hit.line + 1, hit.text));
@@ -8493,8 +8925,9 @@ impl Limoniter {
 
     fn dialogs(&mut self, ctx: &Context) {
         self.addon_panels_ui(ctx);
+        self.manuscript_frame(ctx);
         self.amiga_setup_dialog(ctx);
-        if self.palette_dialog(ctx) || self.toolbar_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
+        if self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
             return;
         }
         let mut close = false;
@@ -8852,6 +9285,19 @@ impl Limoniter {
                 }),
                 // File properties shown, as Info shows it beside an image.
                 "properties" => self.panels.file_properties = value != "off",
+                // The picture's Details searched for this text, which opens the parts that have it.
+                "details-search" => {
+                    if let Some(details) = &mut self.preview_details {
+                        details.set_search(value);
+                    }
+                }
+                // The picture in the preview marked as AI's work, to see the badge: "generated" or "edited".
+                "picture-ai" => {
+                    if let Some(details) = &mut self.preview_details {
+                        let kind = if value == "edited" { crate::image_meta::AiKind::Edited } else { crate::image_meta::AiKind::Generated };
+                        details.report.ai = Some(crate::image_meta::Ai { kind, evidence: vec!["PNG text: parameters (Stable Diffusion)".into()] });
+                    }
+                }
                 // The file in front in hex with the Structure panel open, the cursor at an offset.
                 "structure" => {
                     if !self.docs[self.active].hex_mode {
@@ -8930,6 +9376,14 @@ impl Limoniter {
                         view.show_tab(value);
                     }
                 }
+                // The Gradient maker at a tab, as "range" or "lines/Amiga" (a tab, then a target).
+                "gradient-maker" => self.gradient_screenshot_step(value),
+                // The Developer tools window at a page, as "cron/*/5 * * * *" (a page, then the text to show on it).
+                "dev-tools" => self.dev_tools_screenshot_step(value),
+                // A Tools, Web window at a state, as "shadow/text" or "easing/steps" (a window, then how).
+                "web-tool" => self.web_tool_screenshot_step(value),
+                // The file and picture tools: "tidy", "pictures", "qr/H", "ignore", "licence", "status/404", "mime/png".
+                "assets" => self.assets_screenshot_step(value),
                 "raster-designer" => {
                     // The raster and copper designer for a machine (by its name, as "C64"), its start design.
                     let machine = crate::raster_designer::Machine::ALL.into_iter().find(|m| format!("{m:?}") == value).unwrap_or(crate::raster_designer::Machine::Amiga);
@@ -8998,6 +9452,10 @@ impl Limoniter {
                     self.search.show_replace = !replace.is_empty();
                     self.search_panel_now();
                 }
+                "usages" => {
+                    // What uses a file or folder (a path), found now for the picture.
+                    self.find_usages_now(Path::new(value));
+                }
                 "line" => {
                     // To a line (and a column, as line;column), shown a few rows down so what's above it has scrolled past.
                     let (line, column) = value.split_once(';').unwrap_or((value, "0"));
@@ -9032,6 +9490,8 @@ impl Limoniter {
                     self.doc().update_syntax();
                     self.start_debugging();
                 }
+                // A profile chosen, by its id ("retro"), for the picture.
+                "profile-of" => self.profile = crate::profiles::State::of(crate::profiles::Profile::from_id(value).unwrap_or_default()),
                 "menu" => {
                     // A menu laid open, by its place along the bar ("5" is Tools); "5+" opens its sub-menus out too.
                     let (index, out) = value.strip_suffix('+').map_or((value, false), |v| (v, true));
@@ -9078,6 +9538,7 @@ impl Limoniter {
                     self.ribbon.tips = if value == "buttons" { ribbon_bar::Tips::Buttons } else { ribbon_bar::Tips::Tabs };
                     self.ribbon.popped = self.view.ribbon_folded && value == "buttons";
                 }
+                "manuscript" | "manuscript-goals" | "manuscript-move" | "manuscript-synopsis" | "corkboard" | "outline" | "new-manuscript" => self.manuscript_screenshot_step(name, value),
                 "new-image" => self.open_new_image_box(),
                 // Set up the Amiga, as it opens or when it has said it's ready.
                 "amiga-setup" => self.amiga_setup_screenshot_step(value),
@@ -9227,6 +9688,13 @@ impl Limoniter {
                 "side-tabs" => {
                     self.side_tabs = side_tabs::SideTabs { on: true, right: value == "right" };
                     self.show_file_tabs = true;
+                }
+                // The Keyboard shortcuts box, starting from a keymap ("ultraedit") if one is named, to look at it.
+                "keys" => {
+                    if let Some(preset) = crate::user_keys::Preset::from_id(value) {
+                        crate::user_keys::change(|layer| layer.choose_preset(preset));
+                    }
+                    self.open_keys_box();
                 }
                 "toolbar" => {
                     self.toolbar.on = true;
@@ -9673,8 +10141,18 @@ impl Limoniter {
                     self.dialog = Dialog::Settings(settings::WindowState { section: 5, file_types, ..settings::WindowState::default() });
                 }
                 "preview" => self.doc().preview_view = settings::PreviewView::Split,
+                "json-tree" | "json-split" | "json-edit" => self.json_screenshot_step(step),
+                "geo-draw" | "geo-editor" | "geo-table" | "geo-op" | "geo-layers" | "geo-import" => self.geo_screenshot_step(step),
                 "call-graph" | "instructions" | "variables" => self.diagram_screenshot_step(step, ""),
                 "about" => self.about(),
+                "welcome" => self.open_profile_box(true),
+                "profile-box" => self.open_profile_box(false),
+                "profile-customise" => {
+                    self.open_profile_box(false);
+                    if let Dialog::Profile(state) = &mut self.dialog {
+                        state.customise = true;
+                    }
+                }
                 "features" => self.open_features(),
                 "palette" => {
                     let mut state = menus::PaletteState::new();
@@ -9698,7 +10176,11 @@ impl Limoniter {
                 step if step.starts_with("window-theme=") => self.themes.window = step["window-theme=".len()..].to_string(),
                 step if step.starts_with("document-theme=") => self.doc().theme_override = Some(step["document-theme=".len()..].to_string()),
                 "lyrics-tags" => self.lyrics_screenshot_step(),
+                "screenplay-scenes" | "screenplay-characters" => self.fountain_screenshot_step(step == "screenplay-characters"),
                 "words-rhymes" | "words-thesaurus" | "words-verse" | "words-prose" => self.words_screenshot_step(step),
+                "zen" | "zen-focus" => self.zen_screenshot_step(step),
+                "readability" | "readability-marks" => self.readability_screenshot_step(step),
+                "name-maker" | "name-maker-invented" => self.name_maker_screenshot_step(step),
                 "themes" => self.open_theme_box(theme_host::ThemePage::Documents),
                 // The ambient tracks box, over the Themes box.
                 "ambient" => {
@@ -9708,6 +10190,7 @@ impl Limoniter {
                     }
                 }
                 "extensions" => self.extensions_screenshot_step("extensions", ""),
+                step if step.starts_with("coming-from=") => self.coming_from_screenshot_step(&step["coming-from=".len()..]),
                 "audioscapes" => self.open_theme_box(theme_host::ThemePage::Audioscapes),
                 "themes-window" => self.open_theme_box(theme_host::ThemePage::Window),
                 "themes-rules" => self.open_theme_box(theme_host::ThemePage::Rules),
@@ -9732,6 +10215,31 @@ impl Limoniter {
                 "git-panel" => {
                     self.git.open = true;
                     self.git.blame_on = true;
+                }
+                // Two changelists with stretches of the file in front: the last change in "Fix".
+                "changelists" => {
+                    self.git.open = true;
+                    if let Some((root, relative)) = self.git_file() {
+                        let old = self.version_lines(&root, "HEAD", &relative);
+                        let hunks = crate::git::hunks(&old.text, &self.docs[self.active].text.all_lines());
+                        let mut lists = crate::changelists::ChangeLists::default();
+                        let fix = lists.add("Fix").unwrap_or(1);
+                        lists.lists[fix].message = "Fix the heading".into();
+                        if let Some(last) = hunks.last() {
+                            lists.move_stretch(&relative, last, fix);
+                        }
+                        self.git.repo = Some(root.clone());
+                        self.git.status = crate::git::status(&root).ok();
+                        self.git.lists = changelists_host::ListsState::new(root, lists);
+                        self.lists_after_status();
+                    }
+                }
+                // The file in front as a comparison to stage from.
+                "git-diff-changes" | "git-diff-staged" => {
+                    if let Some((root, relative)) = self.git_file() {
+                        let kind = if step == "git-diff-staged" { compare_host::git_diff_host::GitDiffKind::Staged } else { compare_host::git_diff_host::GitDiffKind::Changes };
+                        self.open_git_diff(&root, &relative, kind);
+                    }
                 }
                 "amiga-ansi" => {
                     let doc = self.doc();
@@ -9888,6 +10396,13 @@ impl Limoniter {
                     text.toggle_fold(4);
                     text.toggle_fold(14);
                 }
+                "carets" => {
+                    let text = &mut self.doc().text;
+                    text.move_caret(2, 2, false);
+                    let _ = text.add_next_copy(false);
+                    let _ = text.add_next_copy(false);
+                    let _ = text.add_next_copy(false);
+                }
                 "selections" => {
                     let text = &mut self.doc().text;
                     text.move_caret(5, 4, false);
@@ -10021,7 +10536,7 @@ impl Limoniter {
             }
             let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
             // Files dropped on an image that can be changed are put on it; anywhere else they open.
-            if !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) {
+            if !self.drop_on_agent_panel(ctx, &dropped) && !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) {
                 for path in dropped {
                     // A folder dropped on the window is opened as a project, as File, Open folder opens one.
                     if path.is_dir() {
@@ -10125,8 +10640,13 @@ impl Limoniter {
         self.music_housekeeping();
         self.control_keys_window(&ctx);
         self.words_window(&ctx);
+        self.readability_window(&ctx);
+        self.name_maker_window(&ctx);
+        self.zen_foot(&ctx);
         self.lyrics_tick();
+        self.fountain_tick();
         self.read_editor_config();
+        self.save_keys_if_changed();
         let mut edit = self.prefs.edit;
         if let Some(spaces) = self.editor_config.as_ref().and_then(|(_, c)| c.spaces).or_else(|| self.project.as_ref().and_then(|p| p.prefs.spaces)) {
             edit.spaces_for_tab = spaces;
@@ -10193,6 +10713,8 @@ impl Limoniter {
         if zoom != 1.0 && ctx.input(|i| i.modifiers.command) {
             self.view.font_size = (self.view.font_size * zoom).clamp(8.0, 40.0);
         }
+        // The keys box, waiting for a press, takes every key first.
+        self.keys_capture(&ctx);
         self.debug_keys(&ctx);
         // A picture being painted has its own keys, which come before the editor's (even F1 and F10).
         self.paint_keys(ui);
@@ -10202,18 +10724,22 @@ impl Limoniter {
         self.shortcuts(ui);
 
         let mut chosen = None;
+        // Distraction-free writing draws the text and nothing else: no menus, ribbon, tabs, panels or status bar.
+        let zen = self.zen.active;
         let ribbon_open = self.view.ribbon && !self.view.ribbon_folded && !self.paint_front();
-        Panel::top("menu-bar").show_separator_line(!ribbon_open).frame(egui::Frame::new().fill(theme::ribbon()).inner_margin(egui::Margin { left: 10, right: 10, top: 5, bottom: if ribbon_open { 0 } else { 5 } })).show(ui, |ui| {
-            chosen = self.top_bar(ui);
-        });
-        // The ribbon's buttons, under its tabs, or over the text while it's folded and a tab's been clicked.
-        if let Some(command) = self.ribbon_body(ui) {
-            chosen = Some(command);
+        if !zen {
+            Panel::top("menu-bar").show_separator_line(!ribbon_open).frame(egui::Frame::new().fill(theme::ribbon()).inner_margin(egui::Margin { left: 10, right: 10, top: 5, bottom: if ribbon_open { 0 } else { 5 } })).show(ui, |ui| {
+                chosen = self.top_bar(ui);
+            });
+            // The ribbon's buttons, under its tabs, or over the text while it's folded and a tab's been clicked.
+            if let Some(command) = self.ribbon_body(ui) {
+                chosen = Some(command);
+            }
+            if let Some(command) = self.toolbar_bar(ui) {
+                chosen = Some(command);
+            }
         }
-        if let Some(command) = self.toolbar_bar(ui) {
-            chosen = Some(command);
-        }
-        if self.show_status {
+        if self.show_status && !zen {
             let (mut action, mut toggle_lock) = (None, false);
             let status = Panel::bottom("status").frame(egui::Frame::new().fill(theme::ribbon()).inner_margin(egui::Margin { left: 12, right: 12, top: 4, bottom: 4 })).show(ui, |ui| {
                 // The whole bar, for a right-click where nothing else takes it. Made before what's in the bar, so
@@ -10255,28 +10781,33 @@ impl Limoniter {
         if self.find.open {
             self.find_panel(ui);
         }
-        self.side_panels(ui);
-        self.git_panel(ui);
-        self.assistant_panel(ui);
-        self.machine_panel(ui);
-        self.atari2600_panel(ui);
-        self.retro_panel(ui);
-        self.vectrex_panel(ui);
-        self.micro_panel(ui);
-        self.teaching_panel(ui);
-        self.remote_debug_panel(ui);
-        self.st_profile_panel(ui);
-        let full_preview = self.docs[self.active].preview_view != settings::PreviewView::Text && self.preview_panel(ui);
+        if !zen {
+            self.side_panels(ui);
+            self.git_panel(ui);
+            self.assistant_panel(ui);
+            self.machine_panel(ui);
+            self.atari2600_panel(ui);
+            self.retro_panel(ui);
+            self.vectrex_panel(ui);
+            self.micro_panel(ui);
+            self.teaching_panel(ui);
+            self.remote_debug_panel(ui);
+            self.st_profile_panel(ui);
+        }
+        // The text alone, even for a file that's usually shown as a page.
+        let full_preview = !zen && self.docs[self.active].preview_view != settings::PreviewView::Text && self.preview_panel(ui);
         self.full_preview_shown = full_preview;
-        if self.side_tabs_showing() {
+        if !zen && self.side_tabs_showing() {
             self.side_tabs_panel(ui);
-        } else if self.show_file_tabs && !self.no_file() && !self.side_tabs.on {
+        } else if !zen && self.show_file_tabs && !self.no_file() && !self.side_tabs.on {
             Panel::top("tabs").show_separator_line(false).frame(egui::Frame::new().fill(theme::window()).inner_margin(egui::Margin { left: 8, right: 8, top: 6, bottom: 0 })).show(ui, |ui| {
                 self.tab_strip(ui);
             });
         }
-        self.narrow_bar(ui);
-        if !self.no_file() {
+        if !zen {
+            self.narrow_bar(ui);
+        }
+        if !self.no_file() && !zen {
             self.check_for_table();
             self.table_offer_bar(ui);
             self.git_offer_bar(ui);
@@ -10285,20 +10816,22 @@ impl Limoniter {
             self.env_bar(ui);
             self.conflict_bar(ui);
         }
-        if self.terminal.is_some() && !self.terminal_hidden {
-            self.terminal_panel(ui);
-        }
-        if self.debugging.is_some() {
-            self.debug_panel(ui);
-        }
-        self.compose_logs_panel(ui);
-        if self.panels.tests {
-            self.tests_explorer(ui);
-        } else if self.test_panel.is_some() {
-            self.tests_panel(ui);
-        }
-        if self.show_results {
-            self.results_panel(ui);
+        if !zen {
+            if self.terminal.is_some() && !self.terminal_hidden {
+                self.terminal_panel(ui);
+            }
+            if self.debugging.is_some() {
+                self.debug_panel(ui);
+            }
+            self.compose_logs_panel(ui);
+            if self.panels.tests {
+                self.tests_explorer(ui);
+            } else if self.test_panel.is_some() {
+                self.tests_panel(ui);
+            }
+            if self.show_results {
+                self.results_panel(ui);
+            }
         }
         let from_menu = chosen.is_some();
         let pending = self.pending_command.take();
@@ -10350,6 +10883,13 @@ impl Limoniter {
                     ContextCommand::Untag => Command::Untag,
                     ContextCommand::Assist => Command::Assist(assistant::Task::Fix),
                     ContextCommand::MentionInClaude => Command::MentionInClaude,
+                    ContextCommand::GoToDefinition => Command::GoToDefinition,
+                    ContextCommand::PeekDefinition => Command::PeekDefinition,
+                    ContextCommand::FindUses => Command::FindUses,
+                    ContextCommand::Rename => Command::RenameLabel,
+                    ContextCommand::StageSelection => Command::GitStageSelection,
+                    ContextCommand::UndoSelection => Command::GitUndoSelection,
+                    ContextCommand::MoveToList => Command::GitMoveToList,
                     ContextCommand::Explain(_) | ContextCommand::DebugScript(_) | ContextCommand::AddProjectWord(_) => Command::AutoDocs,
                     ContextCommand::RunCell(line) => Command::PyR(python_host::PyAction::RunCellAt(line)),
                     ContextCommand::SendRequest(number) => Command::SendRequestNumber(number),
@@ -10412,6 +10952,8 @@ impl Limoniter {
         self.dragon_disk_window(&ctx);
         self.binary_tools_window(&ctx);
         self.regex_tester_window(&ctx);
+        self.dev_tools_window(&ctx);
+        self.web_tools_windows(&ctx);
         self.trainer_tick();
         self.trainer_window(&ctx);
         self.code_picture_window(&ctx);
@@ -10424,6 +10966,7 @@ impl Limoniter {
         self.php_window(&ctx);
         self.language_picker_window(&ctx);
         self.demo_tools_windows(&ctx);
+        self.assets_windows(&ctx);
         self.st_tools_windows(&ctx);
         self.c64_tools_windows(&ctx);
         self.c64_hw_windows(&ctx);
@@ -10453,12 +10996,12 @@ const HELP: &str = "Finding things to do\n\
     F10 goes to the menus: the arrows move through them and Enter opens one. Ctrl+F6 takes the keyboard out of the text to the rest of the window, and Tab and Shift+Tab move on from there. A box that opens has the keyboard: Tab moves through it and Escape closes it.\n\n\
     Column editing\n\
     Alt+C turns Column Mode on and off, while Word wrap is off.\n\
-    Hold Alt and drag, or press Shift+Alt+arrows, to select a block at any time.\n\
+    Hold Alt and drag, or press Ctrl+Shift+Alt+arrows, to select a block at any time.\n\
     Typing, Backspace and Delete then work on every selected line.\n\
     Edit, Columns fills, cuts, deletes and justifies columns, numbers them, and adds up numbers.\n\
     Format, Table changes comma-separated text to fixed-width columns and back.\n\n\
     Hex mode\n\
-    Ctrl+H switches between text and hex. View, Hex also offers EBCDIC.\n\
+    Ctrl+Shift+Alt+H switches between text and hex. View, Hex also offers EBCDIC.\n\
     Insert or delete bytes adds or removes some at the cursor, and Copy the selected rows copies them as they look on screen.\n\
     Tab moves between the hex and character panes.\n\
     Insert switches between overwriting and inserting bytes.\n\
@@ -10491,7 +11034,7 @@ const HELP: &str = "Finding things to do\n\
     Projects\n\
     Tools, Project keeps a set of files together, with backups. Find in Files can search them.\n\n\
     Macros and scripts\n\
-    Tools, Macros records what you type and which commands you use, as a macro, and plays it back. Ctrl+Shift+R records and Ctrl+Shift+P plays.\n\
+    Tools, Macros records what you type and which commands you use, as a macro, and plays it back. Ctrl+Shift+R records and Ctrl+Shift+Alt+P plays.\n\
     Clicks in the text and panel buttons aren't recorded, so move with the keys while recording. A command that opens a box asks again when played.\n\
     A macro is a script in the Rhai language, which you can open and change. New script explains what scripts can do.\n\
     Undo takes back everything one macro or script did, in one step.\n\n\
@@ -10501,10 +11044,10 @@ const HELP: &str = "Finding things to do\n\
     Add-ons live in the add-ons folder beside your scripts, and in a shared folder if one is set in Manage add-ons, so a team can keep theirs in one place. A function can show its results with show_panel(\"title\", text) in a panel of its own.\n\
     A new add-on is off until it's turned on in Manage add-ons, and one whose file changes is turned off until it's looked at again. Like any script, it can't reach other files, programs or the network.\n\n\
     Text objects\n\
-    Ctrl+Shift+Q selects what's inside the quotes around the cursor, and pressing it again takes the quotes too. B does brackets, T tags, W a word, L a line and G a paragraph.\n\
+    Ctrl+Shift+Alt+Q selects what's inside the quotes around the cursor, and pressing it again takes the quotes too. B does brackets, T tags, W a word, L a line and G a paragraph.\n\
     With something selected, typing replaces it and Delete removes it. The Edit menu does the same, under Select, Replace inside and Delete.\n\n\
     Edit history\n\
-    If you undo and then type something else, what you undid isn't lost. Edit, Edit history, or Ctrl+Shift+H, shows every state with its branches, and clicking one goes there.\n\
+    If you undo and then type something else, what you undid isn't lost. Edit, Edit history, or Ctrl+Shift+Alt+E, shows every state with its branches, and clicking one goes there.\n\
     Saving keeps the history with the file for next time, unless that's turned off in Settings under Editing. Hex mode has plain undo only.\n\
     Edit, History of this part, or Ctrl+Alt+H, lists only the changes to the selected lines, or to the function the cursor is in, wherever those lines have moved since. Any one can be taken back without undoing what was done after it anywhere else, or the part can be put back as it was before it.\n\n\
     Narrowing\n\
@@ -10513,7 +11056,7 @@ const HELP: &str = "Finding things to do\n\
     Markdown\n\
     View, Preview shows a Markdown file beside its text, or filling the whole text area. Settings chooses how they open.\n\n\
     Pasting\n\
-    Edit, Swap with clipboard, or Ctrl+Shift+V, puts the selection on the clipboard and what was there in its place. Copy before paste, in Settings under Editing, makes every paste over a selection do that.\n\n\
+    Edit, Swap with clipboard, or Ctrl+Shift+Alt+V, puts the selection on the clipboard and what was there in its place. Copy before paste, in Settings under Editing, makes every paste over a selection do that.\n\n\
     Files\n\
     A file opened from Explorer opens as a tab in the Limoniter window already open. Settings, Files can give each one a window of its own instead.\n\
     Ctrl+Tab goes to the file used last. Hold Ctrl and press Tab again to go further back, and let go to stay there. Ctrl+Shift+Tab goes the other way.\n\
@@ -10524,11 +11067,11 @@ const HELP: &str = "Finding things to do\n\
     Colour tags\n\
     Select some lines, or put the cursor in a function or paragraph, and press Ctrl+Shift+1 to 6, or right-click and choose Colour tag (it's in the View menu too), to mark that section in a colour. It shows as a block down the left of the text, and as a band right across the document map, which can be clicked to go there.\n\
     F4 and Shift+F4 go to the next and previous tagged section, and Search, Colour tags, Go to lists them by name: type to narrow the list. Ctrl+Shift+0 takes a tag away.\n\
-    You can make tags of your own, with a name and a colour you choose, and a key such as Ctrl+Alt+K: View, Colour tag, New tag or Edit tags. The six can be renamed there too. Tags are kept with your settings, or with the project if you choose This project, where everyone who opens it has them. Deleting a tag that text still has asks whether to turn those places into another tag or take them away. Hover over a tag's block in the margin, or its band on the map, to see its name. Tags move with their lines, and a saved file's tags are there again next time it's opened.\n\n\
+    You can make tags of your own, with a name and a colour you choose, and a key such as Ctrl+Alt+Y: View, Colour tag, New tag or Edit tags. The six can be renamed there too. Tags are kept with your settings, or with the project if you choose This project, where everyone who opens it has them. Deleting a tag that text still has asks whether to turn those places into another tag or take them away. Hover over a tag's block in the margin, or its band on the map, to see its name. Tags move with their lines, and a saved file's tags are there again next time it's opened.\n\n\
     Snippets\n\
     Ctrl+J chooses a snippet to put in, or makes one. In a snippet, $CURSOR is where the cursor goes, $SELECTION is what was selected, and $DATE, $TIME and $FILE are filled in.\n\n\
     Running commands\n\
-    F5 runs a command as the Command Prompt would (sh on macOS and Linux), in the file's folder, with what it prints in the Output panel. %FILE%, %NAME%, %STEM% and %DIR% stand for the file.\n\n\
+    Ctrl+F5 runs a command as the Command Prompt would (sh on macOS and Linux), in the file's folder, with what it prints in the Output panel. %FILE%, %NAME%, %STEM% and %DIR% stand for the file.\n\n\
     Spelling\n\
     View, Show, Spelling mistakes underlines them, using Windows' own dictionary, or hunspell or aspell on macOS and Linux. F7 goes to the next one and offers suggestions.\n\n\
     Seeing more\n\
@@ -10977,7 +11520,7 @@ fn replace_summary(report: &ReplaceReport) -> String {
 /// A picture in the preview: as large as fits, in whole pixels where it can be, its pixels the shape they were on
 /// the machine's screen, with what the file says about it below. True when Save as PNG is clicked.
 /// A picture whose palette cycles can be played: `cycling` is when it started, while it plays.
-fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut egui::TextureHandle, cycling: &mut Option<f64>) -> bool {
+fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut egui::TextureHandle, cycling: &mut Option<f64>, details: Option<&mut crate::image_view::ImageDetails>, acts: &mut Vec<crate::image_view::Act>) -> bool {
     let mut save = false;
     let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..egui::TextureOptions::default() };
     let now = ui.input(|i| i.time);
@@ -11006,7 +11549,9 @@ fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut e
     ui.add_space(4.0);
     egui::ScrollArea::vertical().id_salt("preview-picture").auto_shrink([false, false]).show(ui, |ui| {
         let shown = egui::vec2(picture.width as f32 * picture.aspect, picture.height as f32);
-        let room = egui::vec2(ui.available_width(), (ui.available_height() - 20.0).max(120.0));
+        // With details below it, the picture leaves room for the first of them.
+        let share = if details.is_some() { 0.45 } else { 1.0 };
+        let room = egui::vec2(ui.available_width(), ((ui.available_height() - 20.0) * share).max(120.0));
         let fit = (room.x / shown.x).min(room.y / shown.y);
         let scale = if fit >= 1.0 { fit.floor() } else { fit };
         ui.vertical_centered(|ui| {
@@ -11020,6 +11565,9 @@ fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut e
                 ui.end_row();
             }
         });
+        if let Some(details) = details {
+            acts.extend(details.draw(ui, "preview-details"));
+        }
     });
     save
 }
@@ -11276,8 +11824,16 @@ mod atari2600_run_host;
 mod control_hints_host;
 #[path = "words_host.rs"]
 pub(crate) mod words_host;
+#[path = "zen_host.rs"]
+pub(crate) mod zen_host;
+#[path = "readability_host.rs"]
+mod readability_host;
+#[path = "name_maker_host.rs"]
+mod name_maker_host;
 #[path = "lyrics_host.rs"]
 pub(crate) mod lyrics_host;
+#[path = "fountain_host.rs"]
+pub(crate) mod fountain_host;
 #[path = "vectrex_run_host.rs"]
 mod vectrex_run_host;
 #[path = "compile_host.rs"]
@@ -11311,6 +11867,17 @@ mod file_password_host_tests;
 
 #[path = "diagrams_host.rs"]
 mod diagrams_host;
+
+#[path = "screenplay_host.rs"]
+mod screenplay_host;
+#[path = "geo_host.rs"]
+mod geo_host;
+#[path = "geo_io_host.rs"]
+mod geo_io_host;
+#[path = "json_host.rs"]
+mod json_host;
+#[path = "manuscript_host.rs"]
+mod manuscript_host;
 
 #[path = "disasm_host.rs"]
 mod disasm_host;
@@ -11427,6 +11994,8 @@ mod eprom_host;
 mod greaseweazle_host;
 #[path = "search_panel.rs"]
 mod search_panel;
+#[path = "usages_host.rs"]
+mod usages_host;
 #[path = "outline.rs"]
 mod outline;
 #[path = "dap_host.rs"]
@@ -11437,6 +12006,14 @@ mod dragon_disk_host;
 mod language_picker;
 #[path = "demo_tools_host.rs"]
 mod demo_tools_host;
+#[path = "gradient_host.rs"]
+mod gradient_host;
+#[path = "dev_tools_host.rs"]
+mod dev_tools_host;
+#[path = "web_tools_host.rs"]
+pub(crate) mod web_tools_host;
+#[path = "assets_host.rs"]
+pub(crate) mod assets_host;
 #[path = "st_hw_host.rs"]
 mod st_hw_host;
 #[path = "c64_tools_host.rs"]
@@ -11464,6 +12041,12 @@ mod side_tabs_host;
 mod tab_row_tests;
 #[path = "toolbar_host.rs"]
 mod toolbar_host;
+#[path = "keys_host.rs"]
+mod keys_host;
+#[path = "coming_from_host.rs"]
+mod coming_from_host;
+#[path = "profile_host.rs"]
+mod profile_host;
 
 #[path = "outdated_host.rs"]
 mod outdated_host;
@@ -11482,15 +12065,25 @@ mod live_host;
 #[path = "git_host.rs"]
 mod git_host;
 
+#[path = "changelists_host.rs"]
+mod changelists_host;
+
 #[path = "claude_ide_host.rs"]
 mod claude_ide_host;
 
 #[path = "agent_host.rs"]
 mod agent_host;
+
+#[path = "agent_prompt_host.rs"]
+mod agent_prompt_host;
 #[path = "agent_worktree_host.rs"]
 mod agent_worktree_host;
+#[path = "agent_flow_host.rs"]
+mod agent_flow_host;
 #[path = "agent_team_host.rs"]
 mod agent_team_host;
+#[path = "agent_account_host.rs"]
+mod agent_account_host;
 #[path = "usage_host.rs"]
 mod usage_host;
 
@@ -11514,6 +12107,10 @@ pub fn i18n_unknown_option(option: &str) -> String {
 mod git_host_tests;
 
 #[cfg(test)]
+#[path = "changelists_host_tests.rs"]
+mod changelists_host_tests;
+
+#[cfg(test)]
 #[path = "run_host_tests.rs"]
 mod run_host_tests;
 #[cfg(test)]
@@ -11528,6 +12125,8 @@ mod data_table_host;
 mod csv_query_host;
 #[path = "data_view_host.rs"]
 mod data_view_host;
+#[path = "image_view_host.rs"]
+mod image_view_host;
 #[cfg(test)]
 #[path = "data_view_host_tests.rs"]
 mod data_view_host_tests;
@@ -11561,13 +12160,20 @@ mod file_colours_host;
 #[cfg(test)]
 #[path = "large_file_tests.rs"]
 mod large_file_tests;
+#[cfg(test)]
+#[path = "huge_commands_tests.rs"]
+mod huge_commands_tests;
+
+#[cfg(test)]
+#[path = "carets_tests.rs"]
+mod carets_tests;
 
 #[cfg(test)]
 #[path = "autosave_tests.rs"]
 mod autosave_tests;
 
 #[path = "menus.rs"]
-mod menus;
+pub(crate) mod menus;
 
 #[path = "edit_tools.rs"]
 mod edit_tools;
@@ -11703,6 +12309,14 @@ mod image_browser;
 #[cfg(test)]
 #[path = "edit_tools_tests.rs"]
 mod edit_tools_tests;
+
+#[cfg(test)]
+#[path = "keys_tests.rs"]
+mod keys_tests;
+
+#[cfg(test)]
+#[path = "keys_layer_tests.rs"]
+mod keys_layer_tests;
 
 #[cfg(test)]
 #[path = "script_tests.rs"]
@@ -11848,6 +12462,34 @@ mod tests {
         egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: if modifiers.ctrl { modifiers | egui::Modifiers::COMMAND } else { modifiers } }
     }
 
+    #[test]
+    fn ctrl_k_b_and_ctrl_k_l_open_the_corkboard_and_the_outline_of_a_manuscript() {
+        let dir = std::env::temp_dir().join(format!("limoniter-board-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::manuscript::Manuscript::create(&dir, "Keys").unwrap();
+        let (mut app, ctx) = app_with("");
+        // Without a manuscript the keys do nothing.
+        draw(&mut app, &ctx, vec![key(Key::K, egui::Modifiers::CTRL)]);
+        draw(&mut app, &ctx, vec![key(Key::B, egui::Modifiers::NONE)]);
+        assert!(!app.manuscript.board.open);
+        app.open_folder(&dir);
+        draw(&mut app, &ctx, vec![]);
+        assert!(app.manuscript.book.is_some());
+        draw(&mut app, &ctx, vec![key(Key::K, egui::Modifiers::CTRL)]);
+        draw(&mut app, &ctx, vec![key(Key::B, egui::Modifiers::NONE), egui::Event::Text("b".into())]);
+        assert!(app.manuscript.board.open && app.manuscript.board.mode == crate::manuscript_board::Mode::Corkboard);
+        assert_eq!(app.docs[app.active].text.all_lines().concat(), "", "the letter isn't typed");
+        draw(&mut app, &ctx, vec![key(Key::K, egui::Modifiers::CTRL)]);
+        draw(&mut app, &ctx, vec![key(Key::L, egui::Modifiers::NONE)]);
+        assert!(app.manuscript.board.mode == crate::manuscript_board::Mode::Outline);
+        // The commands do the same from the menu or the command box.
+        app.manuscript.board.open = false;
+        command(&mut app, &ctx, Command::Corkboard);
+        assert!(app.manuscript.board.open && app.manuscript.board.mode == crate::manuscript_board::Mode::Corkboard);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     const EVERY_PANEL: &str = "file_properties=true\njson_manager=true\nxml_manager=true\nascii_table=true\nencoding_preview=true\nclipboard_history=false\nfile_explorer=true\nopen_files=true\nbookmarks=true\nfile_lists=true\nmacros_panel=true\nscripts_panel=true\nhistory_panel=true\n";
 
     #[test]
@@ -11894,7 +12536,7 @@ mod tests {
         let (mut app, ctx) = app_with(EVERY_PANEL);
         app.close_tab(0);
         draw(&mut app, &ctx, vec![egui::Event::Text("typed".into()), egui::Event::Paste("pasted".into())]);
-        draw(&mut app, &ctx, vec![key(Key::W, egui::Modifiers::CTRL), key(Key::H, egui::Modifiers::CTRL), key(Key::Z, egui::Modifiers::CTRL), key(Key::Delete, egui::Modifiers::NONE)]);
+        draw(&mut app, &ctx, vec![key(Key::W, egui::Modifiers::CTRL), key(Key::H, egui::Modifiers::CTRL | egui::Modifiers::SHIFT | egui::Modifiers::ALT), key(Key::Z, egui::Modifiers::CTRL), key(Key::Delete, egui::Modifiers::NONE)]);
         for each in [Command::CloseTab, Command::ToggleHex, Command::ViewEbcdic, Command::HexInsertDelete, Command::Upper, Command::GenerateGuid, Command::ToggleBookmark, Command::ToggleReadOnly, Command::InsertDate, Command::SelectAll, Command::Find, Command::GoTo] {
             command(&mut app, &ctx, each);
             assert!(matches!(app.dialog, Dialog::None));
@@ -13029,6 +13671,8 @@ mod tests {
     fn make_selections_runs_from_its_command_and_explains_itself() {
         let (mut app, ctx) = app_with("");
         app.doc().text.set_content(vec!["cat cat".into(), "cat".into()]);
+        // On the space between, there's no word to stand in for a selection.
+        app.doc().text.move_caret(0, 3, false);
         command(&mut app, &ctx, Command::MakeSelections);
         assert!(matches!(app.dialog, Dialog::Message { .. }));
         app.dialog = Dialog::None;
@@ -13229,6 +13873,31 @@ mod tests {
         assert_eq!(c.first(), Some(&"C"), "plain C comes first in its sub-menu");
         assert!(c.iter().skip(1).all(|name| name.starts_with("C for ")));
         assert_eq!(group("C++"), "Modern languages");
+    }
+
+    #[test]
+    fn creative_writing_has_its_own_part_of_new_as() {
+        let kinds = new_kinds::NewKind::usual();
+        let writing: Vec<&str> = kinds.iter().filter(|k| k.group() == "Creative writing").map(|k| k.name.as_str()).collect();
+        assert_eq!(writing, ["Song lyrics (Suno and others)", "Screenplay (Fountain)"]);
+        assert_eq!(kinds.iter().find(|k| k.name == "Markdown").unwrap().group(), "Text");
+        assert!(new_kinds::GROUPS.contains(&"Creative writing"));
+    }
+
+    #[test]
+    fn data_and_web_kinds_have_their_own_parts_of_new_as() {
+        let kinds = new_kinds::NewKind::usual();
+        let data: Vec<&str> = kinds.iter().filter(|k| k.group() == "Data").map(|k| k.name.as_str()).collect();
+        assert_eq!(data, ["JSON", "GeoJSON (a map)", "CSV (a table)", "SQL", "YAML", "TOML", "XML"]);
+        let web: Vec<&str> = kinds.iter().filter(|k| k.group() == "Web").map(|k| k.name.as_str()).collect();
+        assert_eq!(web, ["HTML page", "CSS", "JavaScript", "TypeScript"]);
+        let group = |name: &str| kinds.iter().find(|k| k.name == name).unwrap().group();
+        assert_eq!(group("Python"), "Modern languages");
+        assert_eq!(group("PHP"), "Modern languages");
+        assert_eq!(new_kinds::GROUPS[..3], ["Modern languages", "Web", "Data"], "straight after the modern languages");
+        // A new CSV file is a table.
+        let csv = kinds.iter().find(|k| k.name == "CSV (a table)").unwrap();
+        assert!(crate::app::table_view::is_table_ending(&csv.ending), "{}", csv.ending);
     }
 
     #[test]

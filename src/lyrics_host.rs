@@ -306,7 +306,7 @@ mod tests {
         assert!(doc.text.song);
         assert!(doc.text.line(0).starts_with("---"));
         assert_eq!(lyrics::sections(&readable_lines(&doc.text)).first().map(|s| s.title.clone()).as_deref(), Some("Intro"));
-        assert_eq!(super::super::new_kinds::NewKind::usual().iter().find(|k| k.name == "Song lyrics (Suno and others)").map(super::super::new_kinds::NewKind::group), Some("Text"));
+        assert_eq!(super::super::new_kinds::NewKind::usual().iter().find(|k| k.name == "Song lyrics (Suno and others)").map(super::super::new_kinds::NewKind::group), Some("Creative writing"));
     }
 
     #[test]

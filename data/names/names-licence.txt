@@ -1,0 +1,6 @@
+Surnames: United States Census Bureau, 2010 Census surname data. A work of the United States government,
+not subject to copyright in the United States (17 U.S.C. 105).
+
+First names: United States Social Security Administration, national baby names data. A work of the United States
+government, not subject to copyright in the United States (17 U.S.C. 105). Taken from the R package babynames
+(Hadley Wickham), whose data is released under CC0 1.0.

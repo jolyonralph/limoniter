@@ -1,7 +1,7 @@
 //! The Amiga hardware window: a guide to the custom chips' and CIAs' registers, searchable and grouped by what
 //! they're for, with any value read into its bits; and the copper list under the cursor, decoded line by line with
 //! its colours shown and a picture of what it does to a PAL frame, and MOVE, WAIT and END lines put in by register
-//! name; and a gradient editor, whose colour stops down the screen become a copper list put into the source.
+//! name; and a Gradient tab that opens the Gradient maker (one tool for gradients) at the Amiga, a colour a line.
 
 use super::*;
 use crate::amiga_hw::{self, Area, Chipset, Copper, Register};
@@ -35,7 +35,6 @@ pub(super) struct HwWindow {
     wait_x: String,
     /// The picture of the copper list shown, and the list's words it was made from.
     preview: Option<(Vec<(u16, Option<u16>)>, egui::TextureHandle, crate::amiga_copper::Preview)>,
-    gradient: crate::amiga_copper::Gradient,
 }
 
 impl Default for HwWindow {
@@ -53,7 +52,6 @@ impl Default for HwWindow {
             wait_line: "$2C".into(),
             wait_x: "$07".into(),
             preview: None,
-            gradient: Default::default(),
         }
     }
 }
@@ -182,6 +180,8 @@ fn swatch(ui: &mut egui::Ui, colour: Color32, tip: &str) {
 enum Asked {
     GoTo(usize),
     Insert(String),
+    /// The Gradient maker, at the Amiga's per-line tab.
+    Gradient,
 }
 
 impl Limoniter {
@@ -234,7 +234,7 @@ impl Limoniter {
             match window.tab {
                 Tab::Registers => window.registers_tab(ui),
                 Tab::Copper => asked = copper_tab(&mut window, ui, source.as_deref(), caret),
-                Tab::Gradient => asked = gradient_tab(&mut window.gradient, ui),
+                Tab::Gradient => asked = gradient_tab(ui),
             }
         });
         if !open {
@@ -246,6 +246,7 @@ impl Limoniter {
                 doc.text.move_caret_to_char(line, 0);
             }
             Some(Asked::Insert(text)) => self.put_in_line(&text),
+            Some(Asked::Gradient) => self.open_gradient_maker(Some(super::gradient_host::Seed::AmigaLines)),
             None => {}
         }
         self.amiga_hw = Some(window);
@@ -398,93 +399,17 @@ fn preview_image(preview: &crate::amiga_copper::Preview) -> egui::ColorImage {
     egui::ColorImage::from_rgb([width, LINES], &rgb)
 }
 
-/// The gradient tab: its stops, their colours and lines, a bar showing what the copper will make of them, and the
-/// source it becomes.
-fn gradient_tab(gradient: &mut crate::amiga_copper::Gradient, ui: &mut egui::Ui) -> Option<Asked> {
-    use crate::amiga_copper::{LINES, Stop, colour_at, simulate};
+/// The gradient tab is the Gradient maker, opened at the Amiga's per-line gradient (one tool for gradients, so the
+/// copper list here is written by the same engine as the other machines' and the web's).
+fn gradient_tab(ui: &mut egui::Ui) -> Option<Asked> {
     let mut asked = None;
-    let ops = gradient.ops();
-    let preview = simulate(&ops.iter().map(|o| Some(*o)).collect::<Vec<_>>());
-    let register = 0x180 + gradient.register * 2;
-    let place = preview.touched.iter().position(|n| *n == gradient.register);
-    let colours: Vec<[u8; 3]> = (0..LINES)
-        .map(|line| if gradient.register == 0 { preview.at(line, 120) } else { place.and_then(|i| preview.palettes.get(line).and_then(|p| p.get(i))).copied().unwrap_or_default() })
-        .collect();
-    ui.horizontal_top(|ui| {
-        // The bar: a pixel a line, the stops marked; a click adds a stop there.
-        let (rect, response) = ui.allocate_exact_size(vec2(60.0, LINES as f32), Sense::click());
-        for (line, [r, g, b]) in colours.iter().enumerate() {
-            let y = rect.min.y + line as f32;
-            ui.painter().rect_filled(egui::Rect::from_min_max(egui::pos2(rect.min.x, y), egui::pos2(rect.max.x, y + 1.0)), 0.0, Color32::from_rgb(*r, *g, *b));
-        }
-        for stop in &gradient.stops {
-            let y = rect.min.y + stop.line as f32 + 0.5;
-            ui.painter().line_segment([egui::pos2(rect.max.x, y), egui::pos2(rect.max.x + 8.0, y)], egui::Stroke::new(2.0, ui.visuals().strong_text_color()));
-        }
-        if let Some(p) = response.hover_pos() {
-            let line = ((p.y - rect.min.y) as usize).min(LINES - 1);
-            let [r, g, b] = colours[line];
-            if response.clicked() {
-                let rgb = colour_at(&gradient.stops, line as u16);
-                gradient.stops.push(Stop { line: line as u16, rgb });
-                gradient.stops.sort_by_key(|s| s.line);
-            }
-            response.on_hover_text(crate::i18n::tf!("Line ${line:03X} ({line}): #{r:02X}{g:02X}{b:02X}. Click to add a stop here"));
-        }
-        ui.add_space(14.0);
-        ui.vertical(|ui| {
-            ui.horizontal(|ui| {
-                ui.label(crate::i18n::tr("Colour register COLOR"));
-                ui.add(egui::DragValue::new(&mut gradient.register).range(0..=31).custom_formatter(|n, _| format!("{:02}", n as u16)));
-                ui.checkbox(&mut gradient.aga, crate::i18n::tr("AGA 24-bit colour")).on_hover_text(crate::i18n::tr("Each line sets the high bits, then the low bits with BPLCON3's LOCT"));
-            });
-            ui.horizontal(|ui| {
-                ui.label(crate::i18n::tr("Wait at x"));
-                ui.add(egui::DragValue::new(&mut gradient.x).range(0..=0xE2).hexadecimal(2, false, true).prefix("$"));
-                ui.label(crate::i18n::tr("a change every"));
-                ui.add(egui::DragValue::new(&mut gradient.every).range(1..=32));
-                ui.label(crate::i18n::tr("lines"));
-                if gradient.aga {
-                    ui.label(crate::i18n::tr("BPLCON3"));
-                    ui.add(egui::DragValue::new(&mut gradient.bplcon3).hexadecimal(4, false, true).prefix("$"));
-                }
-            });
-            ui.add_space(4.0);
-            let mut remove = None;
-            egui::Grid::new("amiga-gradient-stops").num_columns(4).show(ui, |ui| {
-                for (i, stop) in gradient.stops.iter_mut().enumerate() {
-                    ui.label(crate::i18n::tr("Line"));
-                    ui.add(egui::DragValue::new(&mut stop.line).range(0..=LINES as u16 - 1).hexadecimal(3, false, true).prefix("$"));
-                    crate::colour_edit::colour_button_rgb_options(ui, &mut stop.rgb, &crate::colour_edit::Options::new(crate::colour_edit::Alpha::Opaque).machine(crate::colour_picker::Machine::Amiga));
-                    if ui.small_button(crate::i18n::tr("Remove")).clicked() {
-                        remove = Some(i);
-                    }
-                    ui.end_row();
-                }
-            });
-            if let Some(i) = remove.filter(|_| gradient.stops.len() > 2) {
-                gradient.stops.remove(i);
-            }
-            if ui.button(crate::i18n::tr("Add a stop")).clicked() {
-                let last = gradient.stops.iter().map(|s| s.line).max().unwrap_or(0x2C);
-                let line = (last + 16).min(LINES as u16 - 1);
-                gradient.stops.push(Stop { line, rgb: colour_at(&gradient.stops, line) });
-            }
-            ui.add_space(6.0);
-            let source = gradient.source();
-            let changes = ops.iter().filter(|o| matches!(o, Copper::Move { register: r, .. } if *r == register)).count();
-            ui.label(crate::i18n::tf!("{} copper instructions ({} bytes), {changes} colour writes.", ops.len(), ops.len() * 4));
-            egui::ScrollArea::vertical().id_salt("amiga-gradient-source").max_height(180.0).show(ui, |ui| {
-                ui.label(RichText::new(&source).monospace().small());
-            });
-            if ui.button(crate::i18n::tr("Put it in after the cursor's line")).on_hover_text(crate::i18n::tr("As dc.w lines, inside a copper list before its END")).clicked() && !source.is_empty() {
-                asked = Some(Asked::Insert(source));
-            }
-        });
-    });
+    ui.label(crate::i18n::tr("Gradients down the screen are made in the Gradient maker: colour stops, the way they're mixed, and the copper list that changes a colour register a line at a time, ready to put in after the cursor's line."));
+    ui.add_space(6.0);
+    if ui.button(crate::i18n::tr("Open the Gradient maker for the Amiga")).clicked() {
+        asked = Some(Asked::Gradient);
+    }
     asked
 }
-
 
 #[cfg(test)]
 mod tests {

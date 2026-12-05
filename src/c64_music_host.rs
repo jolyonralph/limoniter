@@ -340,7 +340,7 @@ impl Limoniter {
                 }
             }
             Act::Folder => {
-                if let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Where to put what's made")).pick_folder()
+                if let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Where to put what's made")).pick_folder()
                     && let Dialog::C64Tools(state) = &mut self.dialog
                     && let Some(source) = &mut state.source
                 {

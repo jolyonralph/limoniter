@@ -9,6 +9,7 @@ use crate::agent_panel::{compact, reset_text};
 use crate::agent_session::{Limits, Tool};
 use crate::usage_logs::{self, Counts, Fresh, Range, Running, Scanner, Seen, Source, Which};
 use crate::usage_status::{self, Record};
+use crate::{usage_prices, usage_project, usage_week};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
@@ -24,6 +25,8 @@ pub(super) struct Snapshot {
     pub running: Vec<Running>,
     pub codex_limits: Option<(i64, Limits)>,
     pub records: Vec<Record>,
+    /// The last seven days, for the graph.
+    pub daily: Vec<(chrono::NaiveDate, Vec<Total>)>,
 }
 
 /// The thread that reads the logs, which stops when this is let go.
@@ -49,11 +52,13 @@ pub(super) struct State {
     /// What the Settings switch for Claude's status line was last made to be.
     applied: Option<bool>,
     applying: Option<Receiver<Vec<String>>>,
+    /// The open project's own status line, looked for every few seconds: when, and what.
+    project_line: Option<(i64, Option<usage_project::Found>)>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { open: false, range: Range::Today, worker: None, shared: Arc::new(Mutex::new(Snapshot::default())), fake: None, panel_seen: HashMap::new(), applied: None, applying: None }
+        State { open: false, range: Range::Today, worker: None, shared: Arc::new(Mutex::new(Snapshot::default())), fake: None, panel_seen: HashMap::new(), applied: None, applying: None, project_line: None }
     }
 }
 
@@ -69,7 +74,7 @@ fn work(shared: Arc<Mutex<Snapshot>>, alive: Arc<AtomicBool>, wake: Context) {
         let roots = usage_logs::roots();
         scanner.scan(&roots, now);
         let records = roots.iter().filter(|r| r.which == Which::Claude).flat_map(|r| usage_status::read_records(&r.dir)).collect();
-        let snapshot = Snapshot { at: now, today: scanner.totals(Range::Today, now), week: scanner.totals(Range::Week, now), running: scanner.running.clone(), codex_limits: scanner.codex_limits, records };
+        let snapshot = Snapshot { at: now, today: scanner.totals(Range::Today, now), week: scanner.totals(Range::Week, now), running: scanner.running.clone(), codex_limits: scanner.codex_limits, records, daily: scanner.daily(now) };
         if let Ok(mut shared) = shared.lock() {
             *shared = snapshot;
         }
@@ -104,6 +109,10 @@ fn apply_status_line(on: bool, say_if_none: bool) -> Vec<String> {
         let result = if on { usage_status::install(&target) } else { usage_status::remove(&target.config) };
         if let Err(why) = result {
             problems.push(why);
+        }
+        // Switched off, the projects' own lines that were wrapped go back too.
+        if !on {
+            problems.extend(usage_project::unwrap_all(&target.config));
         }
     }
     problems
@@ -229,6 +238,13 @@ impl Limoniter {
         let mut open = true;
         let mut range = self.usage.range;
         let mut turn_on = false;
+        let mut wrap_project = false;
+        // The open project's own status line, looked for again every few seconds.
+        if self.usage.project_line.as_ref().is_none_or(|(at, _)| now - *at >= 2) {
+            let found = self.agent_folder().and_then(|folder| usage_project::find(&folder));
+            self.usage.project_line = Some((now, found));
+        }
+        let project_line = self.usage.project_line.clone().and_then(|(_, found)| found);
         let limits_on = self.prefs.claude_limits;
         let ready = snapshot.at > 0;
         let seen = (self.usage_seen(&snapshot, Tool::Claude), self.usage_seen(&snapshot, Tool::Codex));
@@ -256,12 +272,31 @@ impl Limoniter {
                     }
                 });
             }
+            // A project's own status line is used by Claude in place of the one wrapped for the person.
+            if limits_on && let Some(found) = &project_line {
+                ui.horizontal_wrapped(|ui| {
+                    if found.wrapped {
+                        ui.label(egui::RichText::new(crate::i18n::tr("This project's own status line is wrapped too, so its sessions in a terminal tell Limoniter their limits.")).color(theme::text_faint()).size(11.5));
+                    } else {
+                        ui.label(egui::RichText::new(crate::i18n::tf!("This project sets a status line of its own ({}), which Claude uses instead of the one wrapped here, so its sessions in a terminal can't tell Limoniter their limits.", found.file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())).color(theme::rainbow_mistake()).size(11.5));
+                        if ui.small_button(crate::i18n::tr("Wrap it too")).on_hover_text(crate::i18n::tr("It keeps showing what it showed. Switching the limits off puts the file back exactly as it was.")).clicked() {
+                            wrap_project = true;
+                        }
+                    }
+                });
+            }
             ui.separator();
             ui.horizontal(|ui| {
                 ui.radio_value(&mut range, Range::Today, crate::i18n::tr("Today"));
                 ui.radio_value(&mut range, Range::Week, crate::i18n::tr("This week"));
                 ui.label(egui::RichText::new(crate::i18n::tr("from the tools' own logs, so sessions in a terminal count too")).color(theme::text_faint()).size(11.0));
             });
+            if range == Range::Week && ready {
+                let chart = usage_week::chart(&snapshot.daily, usage_prices::table());
+                usage_week::draw(ui, &chart);
+                let what = if chart.measure == usage_week::Measure::Cost { crate::i18n::tr("The bars show cost, estimated at API prices.") } else { crate::i18n::tr("The bars show tokens: a model in use has no price in the table, so there's no cost for the week.") };
+                ui.label(egui::RichText::new(what).color(theme::text_faint()).size(11.0));
+            }
             let totals = if range == Range::Today { &snapshot.today } else { &snapshot.week };
             if !ready {
                 ui.label(egui::RichText::new(crate::i18n::tr("Reading the logs\u{2026}")).color(theme::text_faint()));
@@ -275,16 +310,28 @@ impl Limoniter {
                 }
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new(which.name()).strong());
-                egui::Grid::new(("usage-tokens", which as u8)).num_columns(5).spacing([14.0, 3.0]).striped(true).show(ui, |ui| {
-                    for head in [crate::i18n::tr("Model"), crate::i18n::tr("In"), crate::i18n::tr("Out"), crate::i18n::tr("Cache read"), crate::i18n::tr("Cache written")] {
+                egui::Grid::new(("usage-tokens", which as u8)).num_columns(6).spacing([14.0, 3.0]).striped(true).show(ui, |ui| {
+                    for head in [crate::i18n::tr("Model"), crate::i18n::tr("In"), crate::i18n::tr("Out"), crate::i18n::tr("Cache read"), crate::i18n::tr("Cache written"), crate::i18n::tr("Cost*")] {
                         ui.label(egui::RichText::new(head).color(theme::text_dim()).size(11.5));
                     }
                     ui.end_row();
                     let mut sum = Counts::default();
+                    let (mut cost, mut priced_all) = (0.0, true);
                     for (_, model, counts) in &rows {
                         ui.label(model.as_str());
                         for n in [counts.input, counts.output, counts.cache_read, counts.cache_write] {
                             ui.label(compact(n));
+                        }
+                        // No price in the table, no cost: it's not guessed at.
+                        match usage_prices::table().cost(model, *counts) {
+                            Some(one) => {
+                                cost += one;
+                                ui.label(usage_prices::dollars(one));
+                            }
+                            None => {
+                                priced_all = false;
+                                ui.label(egui::RichText::new("\u{2013}").color(theme::text_faint()));
+                            }
                         }
                         ui.end_row();
                         sum.add(*counts);
@@ -294,9 +341,14 @@ impl Limoniter {
                         for n in [sum.input, sum.output, sum.cache_read, sum.cache_write] {
                             ui.label(egui::RichText::new(compact(n)).strong());
                         }
+                        ui.label(egui::RichText::new(if cost > 0.0 { format!("{}{}", usage_prices::dollars(cost), if priced_all { "" } else { "+" }) } else { String::new() }).strong());
                         ui.end_row();
                     }
                 });
+            }
+            if !totals.is_empty() {
+                let table = usage_prices::table();
+                ui.label(egui::RichText::new(crate::i18n::tf!("* Estimated at API prices of {}: on a subscription, what the same use would cost on the API. A model with no price in the table has no cost shown.", table.date)).color(theme::text_faint()).size(11.0));
             }
             ui.separator();
             ui.label(egui::RichText::new(crate::i18n::tr("Running now")).strong());
@@ -331,6 +383,17 @@ impl Limoniter {
         if turn_on {
             self.prefs.claude_limits = true;
         }
+        if wrap_project {
+            let target = status_targets().into_iter().find(|t| !t.config.display().to_string().starts_with("\\\\"));
+            let done = match (self.agent_folder(), target) {
+                (Some(folder), Some(target)) => usage_project::wrap(&folder, &target),
+                _ => Err(crate::i18n::tr("Claude Code's settings folder wasn't found, so there was nowhere to keep what it passes.").to_string()),
+            };
+            if let Err(why) = done {
+                self.message("Usage", why);
+            }
+            self.usage.project_line = None;
+        }
         if !open {
             self.usage.open = false;
             self.usage.worker = None;
@@ -359,7 +422,27 @@ impl Limoniter {
             Running { which: Which::Claude, id: "abc".into(), folder: Some("/home/ann/work/limoniter".into()), model: Some("claude-opus-5-5".into()), counts: counts(41_200, 88_400, 6_420_000, 310_000), context: None, written: now - 20, path: PathBuf::new() },
             Running { which: Which::Codex, id: "def".into(), folder: Some("/home/ann/work/parser".into()), model: Some("gpt-5.5".into()), counts: counts(212_000, 18_900, 1_830_000, 0), context: Some((96_000, Some(258_400))), written: now - 90, path: PathBuf::new() },
         ];
-        self.usage.fake = Some(Snapshot { at: now, today, week, running, codex_limits: Some((now - 300, Limits { five_hour: limit(12.0, 4 * 3600), week: limit(65.0, 2 * 86400) })), records: vec![record] });
+        // Seven days, with a day the Codex bars are missing and a day used mostly on one model.
+        let daily: Vec<(chrono::NaiveDate, Vec<Total>)> = [(60.0, 0.0), (120.0, 40.0), (30.0, 10.0), (0.0, 0.0), (200.0, 90.0), (310.0, 20.0), (150.0, 60.0)]
+            .iter()
+            .enumerate()
+            .map(|(n, (claude, codex))| {
+                let day = usage_logs::local_day(now) - chrono::Days::new(6 - n as u64);
+                let k = |x: f64| (x * 1000.0) as u64;
+                let mut rows = Vec::new();
+                if *claude > 0.0 {
+                    rows.push((Which::Claude, "claude-opus-5-5".to_string(), counts(k(claude * 0.2), k(claude * 0.5), k(claude * 40.0), k(claude * 2.0))));
+                    rows.push((Which::Claude, "claude-haiku-4-5".to_string(), counts(k(claude * 0.05), k(claude * 0.1), k(claude * 4.0), k(claude * 0.5))));
+                }
+                if *codex > 0.0 {
+                    rows.push((Which::Codex, "gpt-5.5".to_string(), counts(k(codex * 1.0), k(codex * 0.1), k(codex * 9.0), 0)));
+                }
+                (day, rows)
+            })
+            .collect();
+        self.usage.fake = Some(Snapshot { at: now, today, week, running, codex_limits: Some((now - 300, Limits { five_hour: limit(12.0, 4 * 3600), week: limit(65.0, 2 * 86400) })), records: vec![record], daily });
+        self.usage.project_line = Some((i64::MAX, None));
+        self.usage.range = Range::Week;
         self.usage.open = true;
     }
 }

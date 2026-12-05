@@ -325,7 +325,7 @@ impl Limoniter {
                 let schema = tester.schema_path.as_ref().map(std::fs::read_to_string);
                 tester.schema_result = Some(match schema {
                     Some(Ok(schema)) => match serde_json::from_str::<serde_json::Value>(&schema) {
-                        Ok(_) if self.no_file() || self.docs[self.active].hex_mode => Err(crate::i18n::tr("Put the JSON or YAML to check in front first.").to_string()),
+                        Ok(_) if self.no_file() || self.docs[self.active].hex_mode => Err(crate::i18n::tr("Put the JSON, YAML or TOML to check in front first.").to_string()),
                         Ok(schema) => {
                             let text = self.docs[self.active].text.selection_or_all().unwrap_or_default();
                             crate::regex_tester::read_data(&text).map(|data| crate::regex_tester::check(&schema, &data))
@@ -851,7 +851,7 @@ impl Limoniter {
     /// The Spectrum guide's examples, and the startup they include, copied into a folder chosen, which then opens
     /// as a project.
     pub(super) fn copy_how_to_code_spectrum_examples(&mut self) {
-        let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("A folder for the examples")).pick_folder() else { return };
+        let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("A folder for the examples")).pick_folder() else { return };
         match crate::howtocode_spectrum::copy_examples(&folder) {
             Ok(copied) => {
                 self.open_folder(&folder);
@@ -867,7 +867,7 @@ impl Limoniter {
 
     /// How To Code's examples, and what they include, copied into a folder chosen, which then opens as a project.
     pub(super) fn copy_how_to_code_examples(&mut self) {
-        let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("A folder for the examples")).pick_folder() else { return };
+        let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("A folder for the examples")).pick_folder() else { return };
         match crate::howtocode::copy_examples(&folder) {
             Ok(copied) => {
                 self.open_folder(&folder);

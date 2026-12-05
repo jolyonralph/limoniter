@@ -25,6 +25,9 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 const CHUNK: usize = 256 * 1024;
 const CREDENTIAL_SERVICE: &str = "Limoniter devices";
 pub const NEXTSYNC_PORT: u16 = 2048;
+/// Where NextSync's `.sync` dot command comes from: its author's page, which links the current release (1.2 in Dec 2026;
+/// 1.1 and 1.2 speak protocols NextSync3 and NextSync4, which Limoniter serves).
+pub const NEXTSYNC_URL: &str = "https://solhsa.com/specnext.html";
 const TEMP_ENDING: &str = ".limoniter-tmp";
 
 // ---------- Devices ----------

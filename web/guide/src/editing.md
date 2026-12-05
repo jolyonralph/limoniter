@@ -8,16 +8,16 @@ Limoniter edits text as any editor does, and adds a few things of its own: colum
 
 Cut, copy, paste, undo and redo are where you'd expect: [[Ctrl+X]], [[Ctrl+C]], [[Ctrl+V]], [[Ctrl+Z]] and [[Ctrl+Y]]. A few more that save time:
 
-- [[Ctrl+D]] duplicates the line.
+- [[Shift+Alt+Down]] duplicates the line, and [[Shift+Alt+Up]] copies it upwards.
 - **Edit › Lines** moves lines up and down, joins them, sorts them A to Z or Z to A, and trims spaces.
 - **Edit › Change case** makes the selection UPPER CASE ([[Alt+U]]), lower case ([[Alt+L]]), Sentence case or Title Case.
-- **Edit › Swap with clipboard** ([[Ctrl+Shift+V]]) puts the selection on the clipboard and what was on the clipboard in its place.
+- **Edit › Swap with clipboard** ([[Ctrl+Shift+Alt+V]]) puts the selection on the clipboard and what was on the clipboard in its place.
 - **Edit › Insert** puts in the date, the time, the file's name or path, a GUID, a colour, a byte by its value, or the whole of another file.
 - **Edit › Snippets** ([[Ctrl+J]]) puts in a piece of text you use often. In a snippet, `$CURSOR` is where the cursor goes, `$SELECTION` is what was selected, and `$DATE`, `$TIME` and `$FILE` are filled in.
 
 ### Selecting what's inside quotes or brackets
 
-To select the text inside the quotes around the cursor, press [[Ctrl+Shift+Q]]. Press it again to take the quotes too. In the same way, [[Ctrl+Shift+B]] selects inside brackets, [[Ctrl+Shift+T]] inside a tag, [[Ctrl+Shift+W]] a word, [[Ctrl+Shift+L]] a line and [[Ctrl+Shift+G]] a paragraph. Then type to replace it, or press Delete to remove it. **Edit › Select**, **Edit › Replace inside** and **Edit › Delete** do the same from the menu.
+To select the text inside the quotes around the cursor, press [[Ctrl+Shift+Alt+Q]]. Press it again to take the quotes too. In the same way, [[Ctrl+Shift+Alt+B]] selects inside brackets, [[Ctrl+Shift+Alt+T]] inside a tag, [[Ctrl+Shift+Alt+W]] a word and [[Ctrl+Shift+Alt+G]] a paragraph. Then type to replace it, or press Delete to remove it. **Edit › Select**, **Edit › Replace inside** and **Edit › Delete** do the same from the menu.
 
 ## Editing in columns
 
@@ -32,7 +32,7 @@ To change the same place on many lines at once:
 
 If you undo some changes and then type something else, the changes you undid aren't lost. Limoniter keeps every state the file has been in, as a tree.
 
-1. Choose **Edit › Edit history** ([[Ctrl+Shift+H]]).
+1. Choose **Edit › Edit history** ([[Ctrl+Shift+Alt+E]]).
 2. The Edit history panel shows every state, with its branches.
 3. Click any state to go back to it.
 
@@ -54,7 +54,7 @@ Searching runs in the background, so the window keeps working while a big search
 
 ## Finding your way around a file
 
-- **Bookmarks**: [[Ctrl+F2]] sets or clears one on the cursor's line, and [[F2]] and [[Shift+F2]] go to the next and previous.
+- **Bookmarks**: [[Ctrl+Alt+K]] sets or clears one on the cursor's line, and [[Ctrl+Alt+L]] and [[Ctrl+Alt+J]] go to the next and previous.
 - **Colour tags** mark sections in six colours. Select some lines, or put the cursor in a function or paragraph, and press [[Ctrl+Shift+1]] to [[Ctrl+Shift+6]]. Tags show down the left of the text and across the document map, and stay with the file. [[F4]] and [[Shift+F4]] go to the next and previous, and [[Ctrl+Shift+0]] takes one away.
 - **View › Narrow to the selection** ([[Ctrl+Shift+N]]) shows only the selected lines, so that every command, Replace All included, works on just those. **View › Show the whole file** brings the rest back.
 - **View › Folding** folds and unfolds everything, and hides or shows chosen lines.
@@ -80,7 +80,7 @@ The text is still the file: changing a cell changes only that field, and one Und
 
 ## Hex mode
 
-To see and edit a file's bytes, press [[Ctrl+H]]. Press it again to go back to text. **View › Hex › As hex, in EBCDIC** shows the characters as an IBM mainframe would.
+To see and edit a file's bytes, press [[Ctrl+Shift+Alt+H]]. Press it again to go back to text. **View › Hex › As hex, in EBCDIC** shows the characters as an IBM mainframe would.
 
 ![A 10 GB file open in hex view](huge-hex "A 10 GB file, straight into hex, read from disk as needed.")
 

@@ -1,6 +1,7 @@
 //! Find in Files: searches a folder on a background thread, so the window stays responsive.
 
-use crate::codec::{self, TextFormat};
+use crate::across_lines as across;
+use crate::codec::{self, Eol, TextFormat};
 use crate::text_buffer::{SearchOptions, TextBuffer};
 use regex::Regex;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,9 @@ pub struct Hit {
     pub start: usize,
     pub end: usize,
     pub text: String,
+    /// For a match that runs on to later lines: the line it ends on and the byte it ends at there. Then `end` is only the
+    /// end of its first line, which is the line it's shown at.
+    pub ends_at: Option<(usize, usize)>,
 }
 
 #[derive(Default)]
@@ -127,6 +131,9 @@ const STREAM_ABOVE: u64 = 16 * 1024 * 1024;
 fn search_big_file(path: &Path, re: &Regex, job: &SearchJob) -> std::io::Result<()> {
     use std::io::BufRead;
     let mut reader = std::io::BufReader::with_capacity(1024 * 1024, std::fs::File::open(path)?);
+    if across::is_across(re) {
+        return search_big_file_across(&mut reader, path, re, job);
+    }
     let mut line = Vec::new();
     let mut number = 0usize;
     loop {
@@ -145,12 +152,99 @@ fn search_big_file(path: &Path, re: &Regex, job: &SearchJob) -> std::io::Result<
         if re.is_match(body) {
             let mut found = Vec::new();
             for m in re.find_iter(body).filter(|m| !m.is_empty()) {
-                found.push(Hit { path: path.to_path_buf(), line: number, start: m.start(), end: m.end(), text: body.chars().take(MAX_SHOWN_LINE_CHARS).collect() });
+                found.push(Hit { path: path.to_path_buf(), line: number, start: m.start(), end: m.end(), text: body.chars().take(MAX_SHOWN_LINE_CHARS).collect(), ends_at: None });
             }
             add_hits(found, job);
         }
         number += 1;
     }
+}
+
+/// Lines read from a file a stretch at a time, for a pattern that can match a line break. Only the lines still wanted are held.
+struct Reader<R: std::io::BufRead> {
+    reader: R,
+    lines: std::collections::VecDeque<(String, Eol)>,
+    /// The number of the first line held.
+    base: usize,
+    finished: bool,
+    failed: Option<std::io::Error>,
+}
+
+impl<R: std::io::BufRead> Reader<R> {
+    /// The lines from the first to before the second, as a stretch.
+    fn stretch(&mut self, first: usize, last: usize) -> across::Stretch {
+        while self.base < first && !self.lines.is_empty() {
+            self.lines.pop_front();
+            self.base += 1;
+        }
+        let mut raw = Vec::new();
+        while !self.finished && self.base + self.lines.len() < last {
+            raw.clear();
+            match self.reader.read_until(b'\n', &mut raw) {
+                Ok(0) => self.finished = true,
+                Ok(_) => {
+                    let eol = if raw.ends_with(b"\r\n") {
+                        Eol::CrLf
+                    } else if raw.ends_with(b"\n") {
+                        Eol::Lf
+                    } else {
+                        Eol::None
+                    };
+                    let body = String::from_utf8_lossy(&raw).trim_end_matches(['\r', '\n']).to_string();
+                    self.lines.push_back((body, eol));
+                }
+                Err(e) => {
+                    self.failed = Some(e);
+                    self.finished = true;
+                }
+            }
+        }
+        let end = (self.base + self.lines.len()).min(last);
+        let mut stretch = across::Stretch::new(first, self.finished && end == self.base + self.lines.len());
+        for i in first..end {
+            let (body, eol) = &self.lines[i - self.base];
+            stretch.push(body, *eol);
+        }
+        stretch
+    }
+}
+
+/// Searches a big file as it is read, for a pattern that can match a line break.
+fn search_big_file_across(reader: impl std::io::BufRead, path: &Path, re: &Regex, job: &SearchJob) -> std::io::Result<()> {
+    let mut source = Reader { reader, lines: Default::default(), base: 0, finished: false, failed: None };
+    let first = source.stretch(0, 1);
+    if first.lines() > 0 && codec::looks_binary(first.line_text(0).as_bytes()) {
+        return Ok(());
+    }
+    let plan = across::Plan::for_regex(re, usize::MAX, true);
+    let mut pos = (0, 0);
+    loop {
+        if job.cancel.load(Ordering::Relaxed) || job.truncated.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let pass = across::forward(re, plan, pos, &|_, _| false, &mut |a, z| source.stretch(a, z));
+        add_hits(pass.found.iter().map(|&(s, e)| hit_across(path, &pass.stretch, s, e)).collect(), job);
+        match pass.next {
+            Some(next) => pos = next,
+            None => break,
+        }
+    }
+    source.failed.map_or(Ok(()), Err)
+}
+
+/// For the tests: searches a stream as a big file is.
+#[cfg(test)]
+pub(crate) fn search_big_file_for_test(reader: impl std::io::BufRead, re: &Regex, job: &SearchJob) {
+    search_big_file_across(reader, Path::new("stream"), re, job).unwrap();
+}
+
+/// A match found in a stretch, shown at its first line.
+fn hit_across(path: &Path, stretch: &across::Stretch, start: usize, end: usize) -> Hit {
+    let (line, from) = stretch.position(start);
+    let (last, to) = stretch.position(end);
+    let text = stretch.line_text(line);
+    let same = last == line;
+    Hit { path: path.to_path_buf(), line, start: from, end: if same { to } else { text.len() }, text: text.chars().take(MAX_SHOWN_LINE_CHARS).collect(), ends_at: (!same).then_some((last, to)) }
 }
 
 /// Searches one file on disk.
@@ -173,12 +267,37 @@ pub fn search_file(path: &Path, re: &Regex, job: &SearchJob) {
     }
     let found = codec::detect(&bytes);
     let mut format = TextFormat { charset: found.charset, ..TextFormat::default() };
-    let lines = codec::decode(&bytes, &mut format).lines;
-    search_lines(path, &lines, re, job);
+    let decoded = codec::decode(&bytes, &mut format);
+    let (base, exceptions) = (decoded.base, decoded.exceptions);
+    search_lines_ended(path, &decoded.lines, &|i| exceptions.get(&i).copied().unwrap_or(base), re, job);
 }
 
-/// Adds every match in some lines to the job's results.
-pub fn search_lines<S: AsRef<str>>(path: &Path, lines: &[S], re: &Regex, job: &SearchJob) {
+/// Adds every match in some lines to the job's results. The lines' endings are known, so a pattern that can match a
+/// line break is looked for across them.
+pub fn search_lines_ended<S: AsRef<str>>(path: &Path, lines: &[S], eol_of: &dyn Fn(usize) -> Eol, re: &Regex, job: &SearchJob) {
+    if across::is_across(re) {
+        let (count, plan) = (lines.len(), across::Plan::for_regex(re, lines.len(), false));
+        let mut get = |first: usize, last: usize| {
+            let last = last.min(count);
+            let mut stretch = across::Stretch::new(first, last >= count);
+            for (i, line) in lines[first..last].iter().enumerate().map(|(k, line)| (first + k, line)) {
+                stretch.push(line.as_ref(), if i + 1 == count { Eol::None } else { eol_of(i) });
+            }
+            stretch
+        };
+        let mut pos = (0, 0);
+        loop {
+            if job.cancel.load(Ordering::Relaxed) || job.truncated.load(Ordering::Relaxed) {
+                return;
+            }
+            let pass = across::forward(re, plan, pos, &|_, _| false, &mut get);
+            add_hits(pass.found.iter().map(|&(s, e)| hit_across(path, &pass.stretch, s, e)).collect(), job);
+            match pass.next {
+                Some(next) => pos = next,
+                None => return,
+            }
+        }
+    }
     let mut found = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         let line = line.as_ref();
@@ -189,6 +308,7 @@ pub fn search_lines<S: AsRef<str>>(path: &Path, lines: &[S], re: &Regex, job: &S
                 start: m.start(),
                 end: m.end(),
                 text: line.chars().take(MAX_SHOWN_LINE_CHARS).collect(),
+                ends_at: None,
             });
         }
     }
@@ -245,10 +365,12 @@ pub(crate) fn free_backup_name(path: &Path) -> PathBuf {
 }
 
 /// Writes a line that had matches, in the file's own encoding. Lines without any are copied exactly as they were.
-fn write_replaced(out: &mut impl std::io::Write, re: &Regex, options: &SearchOptions, format: &TextFormat, set: &'static crate::charset::Charset, body: &[u8], count: &mut usize) -> Result<(), String> {
+fn write_replaced(out: &mut impl std::io::Write, re: &Regex, options: &SearchOptions, format: &TextFormat, set: &'static crate::charset::Charset, body: &[u8], eol: &[u8], count: &mut usize) -> Result<(), String> {
     let text = codec::decode_line(body, set);
     match crate::text_buffer::replaced_line(re, options, &text) {
         Some((replaced, here)) => {
+            // A line break in the replacement is the line's own kind.
+            let replaced = if replaced.contains(['\n', '\r']) { across::split_breaks(&replaced).join(if eol.is_empty() { "\n" } else { std::str::from_utf8(eol).unwrap_or("\n") }) } else { replaced };
             let bytes = codec::encode_with(&[replaced], &|_| codec::Eol::None, format, codec::Lossy::Refuse).map_err(|_| crate::i18n::tf!("{} can't hold the replacement text", format.encoding_name()))?;
             out.write_all(&bytes).map_err(|e| e.to_string())?;
             *count += here;
@@ -284,6 +406,9 @@ fn replace_in_big_file(path: &Path, options: &SearchOptions, backup: bool) -> Re
         ..options.clone()
     };
     let re = TextBuffer::build_regex(&here)?;
+    if across::is_across(&re) {
+        return Err(crate::i18n::tr("it's too large to replace across line ends; open it in the editor, or use a pattern that stays on one line").to_string());
+    }
     let mut temp_name = path.as_os_str().to_owned();
     temp_name.push(".limoniter-tmp");
     let temp = PathBuf::from(temp_name);
@@ -308,11 +433,11 @@ fn replace_in_big_file(path: &Path, options: &SearchOptions, backup: bool) -> Re
             // A lone carriage return ends a line too, as it does when the file's opened.
             while let Some(at) = memchr::memchr2(b'\n', b'\r', rest) {
                 let size = if rest[at] == b'\r' && rest.get(at + 1) == Some(&b'\n') { 2 } else { 1 };
-                write_replaced(&mut out, &re, &here, &format, format.charset, &rest[..at], &mut count)?;
+                write_replaced(&mut out, &re, &here, &format, format.charset, &rest[..at], &rest[at..at + size], &mut count)?;
                 out.write_all(&rest[at..at + size]).map_err(|e| e.to_string())?;
                 rest = &rest[at + size..];
             }
-            write_replaced(&mut out, &re, &here, &format, format.charset, rest, &mut count)?;
+            write_replaced(&mut out, &re, &here, &format, format.charset, rest, b"", &mut count)?;
         }
         out.flush().map_err(|e| e.to_string())?;
         out.get_ref().sync_all().map_err(|e| e.to_string())?;
@@ -668,7 +793,7 @@ mod tests {
         let job = SearchJob::default();
         let re = Regex::new("x").unwrap();
         let lines = vec!["x"; MAX_HITS + 5];
-        search_lines(Path::new("big"), &lines, &re, &job);
+        search_lines_ended(Path::new("big"), &lines, &|_| Eol::Lf, &re, &job);
         assert_eq!(job.hits.lock().unwrap().len(), MAX_HITS);
         assert!(job.truncated.load(Ordering::Relaxed));
     }

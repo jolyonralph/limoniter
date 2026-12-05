@@ -64,8 +64,8 @@ pub(super) struct State {
     codex_models: Vec<ModelChoice>,
     codex_probing: Option<Receiver<Result<Vec<ModelChoice>, String>>>,
     codex_probed: bool,
-    /// What Codex was last told the person has open, and what that was worked out from.
-    codex_context_key: Option<(u64, u64, usize, usize, usize, usize, usize)>,
+    /// What the editor shows, kept for the prompts (prompt20).
+    pub(super) prompt: super::agent_prompt_host::Host,
     /// Codex's logs are followed for the project in this folder.
     codex_watching: Option<PathBuf>,
     reviews: Vec<OpenReview>,
@@ -89,6 +89,10 @@ pub(super) struct State {
     pub(super) wt: agent_worktree_host::WtState,
     /// The team's views: the Tasks view, the claim row.
     pub team_ui: super::agent_team_host::TeamUi,
+    /// Plans in tabs, and a rewind under way.
+    pub(super) flow: super::agent_flow_host::FlowState,
+    /// Signing in and out (account20).
+    pub(super) account: super::agent_account_host::AccountState,
 }
 
 /// What looking in the WSL distributions found.
@@ -114,7 +118,7 @@ impl Default for State {
             codex_models: Vec::new(),
             codex_probing: None,
             codex_probed: false,
-            codex_context_key: None,
+            prompt: Default::default(),
             codex_watching: None,
             reviews: Vec::new(),
             past: None,
@@ -129,6 +133,8 @@ impl Default for State {
             remembered: Remembered::load(),
             wt: Default::default(),
             team_ui: Default::default(),
+            flow: Default::default(),
+            account: Default::default(),
         }
     }
 }
@@ -202,7 +208,7 @@ impl Limoniter {
                 // with `--ide`, the port in CLAUDE_CODE_SSE_PORT and a matching lock file, so no port is passed (see NOTES).
                 let ide_port = None;
                 let options = crate::agent_claude::Options { program, prefix, folder: folder.to_path_buf(), mode: choice.mode, model, effort, resume: resume.map(|p| p.id.clone()), ide_port, mcp: self.team_mcp("127.0.0.1", &name).filter(|_| wsl.is_none()), wsl, wake };
-                (crate::agent_claude::start(options)?, self.agents.models.clone())
+                (crate::agent_claude::start_with(options, &self.flow_more_arguments())?, self.agents.models.clone())
             }
             Tool::Codex => {
                 // Limoniter's tools go to this one thread as its own settings: the person's config.toml isn't touched.
@@ -217,11 +223,13 @@ impl Limoniter {
             }
         };
         let mut session = Session::new(choice.tool, folder, handle);
+        self.flow_attach(&mut session, folder);
         self.team_join(&mut session, &name);
         session.mode = choice.mode;
         session.chosen_model = Some(choice.model.clone());
         session.effort = Some(choice.effort.clone()).filter(|e| !e.is_empty());
         session.models = known;
+        session.place = choice.place.clone();
         if let Some(past) = resume {
             session.items = match past.tool {
                 // A log from WSL names its files as WSL does, so they're shortened against the folder in that form.
@@ -231,6 +239,7 @@ impl Limoniter {
             session.title = past.title.clone();
             session.session_id = Some(past.id.clone());
         }
+        self.flow_restarted(&mut session);
         let number = self.agents.next_number;
         self.agents.next_number += 1;
         let mut tab = Tab::new(session, number);
@@ -271,7 +280,7 @@ impl Limoniter {
 
     /// What to run to start a tool in a place, in `folder`: the program, what goes before its arguments, and for
     /// WSL how paths are translated.
-    fn agent_command(&self, tool: Tool, distribution: Option<&str>, folder: &Path) -> Result<(String, Vec<String>, Option<Paths>), String> {
+    pub(super) fn agent_command(&self, tool: Tool, distribution: Option<&str>, folder: &Path) -> Result<(String, Vec<String>, Option<Paths>), String> {
         let (program, prefix) = match tool {
             Tool::Claude => self.agents.program.clone(),
             Tool::Codex => self.agents.codex_program.clone(),
@@ -329,6 +338,7 @@ impl Limoniter {
     /// Everything the window does for the sessions, each time round.
     pub(super) fn agents_tick(&mut self, ctx: &Context) {
         self.team_tick();
+        self.account_tick(ctx);
         if let Some(locating) = &self.agents.locating {
             match locating.try_recv() {
                 Ok(found) => {
@@ -380,15 +390,15 @@ impl Limoniter {
                 match event {
                     Event::Permission(permission) => {
                         match &permission.kind {
-                            PermissionKind::Edit { path, .. } => crate::files_changing::claim(path, &name),
-                            PermissionKind::Command(_) => crate::files_changing::claim(&folder, &name),
+                            PermissionKind::Edit { path, .. } => claim(tab.own_list, path, &name),
+                            PermissionKind::Command(_) => claim(tab.own_list, &folder, &name),
                             PermissionKind::Other => {}
                         }
                         asked.push((tab.number, permission));
                     }
                     // In the modes that don't ask, the first the window hears of a change is the tool using it.
-                    Event::ToolUse { kind: ToolKind::FileChange(path), .. } => crate::files_changing::claim(&path, &name),
-                    Event::ToolUse { kind: ToolKind::Command(_), .. } => crate::files_changing::claim(&folder, &name),
+                    Event::ToolUse { kind: ToolKind::FileChange(path), .. } => claim(tab.own_list, &path, &name),
+                    Event::ToolUse { kind: ToolKind::Command(_), .. } => claim(tab.own_list, &folder, &name),
                     Event::Ready { models, .. } if !models.is_empty() => {
                         if tab.session.tool == Tool::Codex { known_codex = Some(models) } else { known = Some(models) }
                     }
@@ -428,7 +438,7 @@ impl Limoniter {
             let Some(tab) = self.agents.tabs.iter_mut().find(|t| t.number == session) else { continue };
             let answer = match decision {
                 Decision::Accepted(text) => {
-                    crate::files_changing::claim(&path, &Self::agent_name(&tab.session));
+                    claim(tab.own_list, &path, &Self::agent_name(&tab.session));
                     Answer::Allow { text: (text != proposed).then_some(text), for_session: false }
                 }
                 Decision::Rejected => Answer::Refuse(crate::i18n::tr("The person rejected this change in the editor.").to_string()),
@@ -442,13 +452,14 @@ impl Limoniter {
             self.agents.reviews.retain(|r| r.request != request);
             self.close_review(tab);
         }
+        self.flow_tick(ctx);
         if self.agents.tabs.iter().any(|t| t.session.busy) {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
     }
 
-    /// Keeps Codex told what the person has open (the file in front, what's selected, the other tabs), as its own VS
-    /// Code extension does, while a session of Codex is open; and follows the logs of a Codex run elsewhere.
+    /// Follows the logs of a Codex run elsewhere. (What the person has open goes with each prompt now, as part of the
+    /// prompt itself: see `agent_prompt_host.rs`.)
     fn codex_context_tick(&mut self) {
         let folder = self.agent_folder();
         if self.agents.codex_watching != folder
@@ -458,21 +469,6 @@ impl Limoniter {
             crate::agent_codex_logs::watch(folder);
             self.agents.codex_watching = Some(folder.clone());
         }
-        let Some(folder) = folder else { return };
-        if !self.agents.tabs.iter().any(|t| t.session.tool == Tool::Codex && t.session.finished.is_none()) {
-            self.agents.codex_context_key = None;
-            return;
-        }
-        let key = self.docs.get(self.active).map(|doc| (doc.id, doc.text.version(), doc.text.caret_line, doc.text.caret_col, doc.text.anchor_line, doc.text.anchor_col, self.docs.len()));
-        if key.is_some() && key == self.agents.codex_context_key {
-            return;
-        }
-        self.agents.codex_context_key = key;
-        let selection = self.claude_current_selection();
-        let file = selection.as_ref().map(|s| PathBuf::from(&s.path));
-        let tabs: Vec<(String, PathBuf)> = self.docs.iter().filter_map(|doc| doc.path.clone().map(|path| (doc.name(), path))).collect();
-        let text = crate::agent_codex::ide_context_text(&folder, file.as_deref(), selection.as_ref().map_or("", |s| s.text.as_str()), &tabs);
-        crate::agent_codex::set_ide_context(text);
     }
 
     /// The files `@` can name, started on a thread when the project is new to the panel.
@@ -577,6 +573,8 @@ impl Limoniter {
         let mut new = false;
         let mut resume = None;
         let mut acts = Vec::new();
+        self.agent_prompt_context();
+        let mut panel_rect = None;
         crate::panels::dock_right(ui, "agents-panel", "AI agents", 400.0, &mut shown, |outer| {
             // Drawn in a box as wide as the panel and no wider: a long line or a row of choices wider than the
             // panel would otherwise make the panel grow to fit it, again and again as the transcript streams in.
@@ -589,6 +587,7 @@ impl Limoniter {
                 new = self.agent_tab_row(ui);
                 self.worktree_bar(ui);
                 self.team_strip(ui);
+                self.account_strip(ui);
                 if self.agents.team_ui.show_tasks {
                     self.team_tasks_view(ui);
                     break 'draw;
@@ -612,7 +611,9 @@ impl Limoniter {
                 acts = agent_panel::draw(ui, &mut tabs[active], &files, &reviewing);
             }
             outer.allocate_rect(room, egui::Sense::hover());
+            panel_rect = Some(room);
         });
+        self.agents.prompt.panel = panel_rect;
         self.panels.agents = shown;
         if new {
             self.agent_new_session_box();
@@ -629,6 +630,9 @@ impl Limoniter {
                 Act::OpenFile(path) => {
                     self.open_path(&path);
                 }
+                Act::PlanInTab(request, text) => self.flow_plan_in_tab(request, text),
+                Act::Rewind { item, conversation } => self.flow_rewind_ask(item, conversation),
+                Act::Account(ask) => self.account_ask(&ctx, ask),
                 Act::ShowReview(request) => {
                     let tab = self.agents.reviews.iter().find(|r| r.request == request).map(|r| r.tab);
                     if let Some(index) = tab.and_then(|tab| self.docs.iter().position(|d| d.id == tab)) {
@@ -672,6 +676,7 @@ impl Limoniter {
 
     /// The box for choosing how a new session goes.
     pub(super) fn agent_dialog(&mut self, ctx: &Context) {
+        self.flow_dialog(ctx);
         let Some(mut choice) = self.agents.dialog.clone() else { return };
         let Some(folder) = self.agent_folder() else {
             self.agents.dialog = None;
@@ -764,7 +769,7 @@ impl Limoniter {
             });
             ui.add_space(6.0);
             ui.label(if choice.tool == Tool::Codex { crate::i18n::tr("What Codex may do without asking:") } else { crate::i18n::tr("What it may do without asking:") });
-            for mode in choice.tool.modes() {
+            for mode in choice.tool.modes().iter().copied() {
                 ui.radio_value(&mut choice.mode, mode, crate::i18n::tr(mode.label_for(choice.tool)));
             }
             let warning = choice.mode == Mode::Bypass;
@@ -846,7 +851,10 @@ impl Limoniter {
             session.apply(event);
         }
         session.busy = true;
-        if !value.contains("top") {
+        if value.contains("question") {
+            // The form for a question with choices, as Claude Code asks it.
+            self.flow_screenshot_question(&mut session, value.contains("answered"));
+        } else if !value.contains("top") {
             session.apply(&Event::Permission(Permission {
                 id: "p1".into(),
                 tool: "Bash".into(),
@@ -858,8 +866,15 @@ impl Limoniter {
         }
         let number = self.agents.next_number;
         self.agents.next_number += 1;
-        self.agents.tabs = vec![Tab::new(session, number)];
+        let mut tab = Tab::new(session, number);
+        if let Some((id, replies)) = self.agents.flow.screenshot_drafts.take() {
+            tab.flow.asks.insert(id, replies);
+        }
+        self.agents.tabs = vec![tab];
         self.agents.active = 0;
+        if value.contains("prompt") {
+            self.prompt_screenshot_step();
+        }
     }
 }
 
@@ -870,3 +885,12 @@ fn now_plus(seconds: i64) -> i64 {
 #[cfg(test)]
 #[path = "agent_host_tests.rs"]
 mod agent_host_tests;
+
+/// Files changing is told who is about to change a path; a session with a changelist of its own also has the path
+/// claimed for that list, so what it changes goes there.
+fn claim(own_list: bool, path: &std::path::Path, who: &str) {
+    crate::files_changing::claim(path, who);
+    if own_list {
+        crate::changelists::note_claim(path, who);
+    }
+}

@@ -153,6 +153,8 @@ impl NewKind {
             Self::new("JavaScript", "js", "utf-8", line, "", Program::None, ""),
             Self::new("TypeScript", "ts", "utf-8", line, "", Program::None, ""),
             Self::new("JSON", "json", "utf-8", line, "", Program::None, "{\n}\n"),
+            Self::new("GeoJSON (a map)", "geojson", "utf-8", line, highlight::GEOJSON, Program::None, crate::geojson::STARTER),
+            Self::new("CSV (a table)", "csv", "utf-8", line, "", Program::None, "name,value\n"),
             Self::new("Python notebook (Jupyter)", "ipynb", "utf-8", Eol::Lf, "", Program::None, &crate::notebook::Notebook::new("python3", "Python 3 (ipykernel)", "python").to_json()),
             Self::new("R notebook (Jupyter)", "ipynb", "utf-8", Eol::Lf, "", Program::None, &crate::notebook::Notebook::new("ir", "R", "R").to_json()),
             Self::new("Python notebook (Jupyter): an example", "ipynb", "utf-8", Eol::Lf, "", Program::None, &crate::notebook::Notebook::python_example().to_json()),
@@ -174,6 +176,7 @@ impl NewKind {
             Self::new("TOML", "toml", "utf-8", line, "", Program::None, ""),
             Self::new("XML", "xml", "utf-8", line, "", Program::None, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"),
             Self::new("Song lyrics (Suno and others)", "lyrics", "utf-8", line, highlight::SONG_LYRICS, Program::None, crate::lyrics::STARTER),
+            Self::new("Screenplay (Fountain)", "fountain", "utf-8", line, highlight::FOUNTAIN, Program::None, crate::fountain::STARTER),
             Self::new("Plain text", "txt", "utf-8", line, "", Program::None, ""),
             Self::new("Commodore text (PETSCII)", "seq", "petscii-c64", Eol::Cr, "", Program::None, ""),
             Self::new("ZX Spectrum text", "txt", "zx-spectrum", Eol::Cr, "", Program::None, ""),
@@ -203,9 +206,12 @@ impl NewKind {
 /// How many of the kinds last chosen New as offers at its top.
 pub(super) const MOST_RECENT_KINDS: usize = 3;
 
-pub(super) const GROUPS: [&str; 18] = [
+pub(super) const GROUPS: [&str; 21] = [
     "Modern languages",
+    "Web",
+    "Data",
     "Text",
+    "Creative writing",
     "ZX Spectrum, ZX80, ZX81 and Jupiter Ace",
     "Sinclair QL",
     "Amstrad CPC",
@@ -260,7 +266,14 @@ impl NewKind {
             "Dragon and Vectrex"
         } else if starts("DOS program") || starts("PC boot") {
             "PC"
-        } else if ["Markdown", "Song lyrics (Suno and others)", "Plain text", "Commodore text (PETSCII)", "ZX Spectrum text", "Amiga text", "DOS text"].contains(&name) {
+        } else if ["HTML page", "CSS", "JavaScript", "TypeScript"].contains(&name) {
+            "Web"
+        } else if ["JSON", "GeoJSON (a map)", "CSV (a table)", "SQL", "YAML", "TOML", "XML"].contains(&name) {
+            "Data"
+        } else if ["Song lyrics (Suno and others)", "Screenplay (Fountain)"].contains(&name) {
+            // With File, New as, Manuscript (novel), which the menu puts at the top of this sub-menu.
+            "Creative writing"
+        } else if ["Markdown", "Plain text", "Commodore text (PETSCII)", "ZX Spectrum text", "Amiga text", "DOS text"].contains(&name) {
             "Text"
         } else if Self::usual().iter().any(|kind| kind.name == name) {
             "Modern languages"

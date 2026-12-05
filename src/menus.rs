@@ -105,6 +105,7 @@ pub(super) enum PanelFlag {
     Scripts,
     History,
     Todos,
+    Manuscript,
     FilesChanging,
     Agents,
     FileProperties,
@@ -154,6 +155,7 @@ pub(super) enum Live {
     DeleteLayouts,
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Entry {
     Item(&'static str, Command),
     Keyed(&'static str, Command, &'static str),
@@ -171,12 +173,12 @@ const fn key(keyed: bool, text: &'static str) -> &'static str {
 
 const fn objects(action: TextAction, keyed: bool) -> [Entry; 6] {
     [
-        Keyed("Quotes", Command::TextObject(action, TextObject::Quotes), key(keyed, "Ctrl+Shift+Q")),
-        Keyed("Brackets", Command::TextObject(action, TextObject::Brackets), key(keyed, "Ctrl+Shift+B")),
-        Keyed("Tag", Command::TextObject(action, TextObject::Tag), key(keyed, "Ctrl+Shift+T")),
-        Keyed("Word", Command::TextObject(action, TextObject::Word), key(keyed, "Ctrl+Shift+W")),
-        Keyed("Line", Command::TextObject(action, TextObject::Line), key(keyed, "Ctrl+Shift+L")),
-        Keyed("Paragraph", Command::TextObject(action, TextObject::Paragraph), key(keyed, "Ctrl+Shift+G")),
+        Keyed("Quotes", Command::TextObject(action, TextObject::Quotes), key(keyed, "Ctrl+Shift+Alt+Q")),
+        Keyed("Brackets", Command::TextObject(action, TextObject::Brackets), key(keyed, "Ctrl+Shift+Alt+B")),
+        Keyed("Tag", Command::TextObject(action, TextObject::Tag), key(keyed, "Ctrl+Shift+Alt+T")),
+        Keyed("Word", Command::TextObject(action, TextObject::Word), key(keyed, "Ctrl+Shift+Alt+W")),
+        Item("Line", Command::TextObject(action, TextObject::Line)),
+        Keyed("Paragraph", Command::TextObject(action, TextObject::Paragraph), key(keyed, "Ctrl+Shift+Alt+G")),
     ]
 }
 
@@ -206,13 +208,18 @@ pub(super) const SELECT: &[Entry] = &[
             Sub("Around", &SELECT_AROUND),
             Line,
             Item("To the matching bracket", Command::SelectToBrace),
-            Item("Every copy of the selection", Command::MakeSelections),
+            Keyed("Every copy of the selection", Command::MakeSelections, "Ctrl+Shift+L"),
+            Keyed("Next copy of the selection", Command::AddNextCopy, "Ctrl+D"),
+            Keyed("Skip this copy, take the next", Command::SkipNextCopy, "Ctrl+K Ctrl+D"),
+            Keyed("Cursor on the line above", Command::CursorAbove, "Ctrl+Alt+Up"),
+            Keyed("Cursor on the line below", Command::CursorBelow, "Ctrl+Alt+Down"),
         ];
 
 pub(super) const LINES: &[Entry] = &[
             Item("Move up", Command::MoveLineUp),
             Item("Move down", Command::MoveLineDown),
-            Keyed("Duplicate", Command::Duplicate, "Ctrl+D"),
+            Keyed("Duplicate", Command::Duplicate, "Shift+Alt+Down"),
+            Keyed("Duplicate upwards", Command::DuplicateUp, "Shift+Alt+Up"),
             Item("Join", Command::Join),
             Line,
             Item("Sort A to Z", Command::SortAscending),
@@ -298,9 +305,9 @@ pub(super) const COLOUR_TAG: &[Entry] = &[
         ];
 
 pub(super) const BOOKMARKS: &[Entry] = &[
-            Keyed("Set or clear", Command::ToggleBookmark, "Ctrl+F2"),
-            Keyed("Next", Command::NextBookmark, "F2"),
-            Keyed("Previous", Command::PreviousBookmark, "Shift+F2"),
+            Keyed("Set or clear", Command::ToggleBookmark, "Ctrl+Alt+K"),
+            Keyed("Next", Command::NextBookmark, "Ctrl+Alt+L"),
+            Keyed("Previous", Command::PreviousBookmark, "Ctrl+Alt+J"),
             Entry::Live("Go to", Live::Bookmarks),
             Line,
             Item("Copy the bookmarked lines", Command::CopyBookmarked),
@@ -366,11 +373,11 @@ pub(super) const SHOW: &[Entry] = &[
 
 pub(super) const FOLDING: &[Entry] = &[Item("Fold everything", Command::CollapseAll), Item("Unfold everything", Command::ExpandAll), Line, Item("Hide the selected lines", Command::HideLines), Item("Show the selected lines", Command::ShowLines)];
 
-pub(super) const PREVIEW: &[Entry] = &[Item("Off", Command::SetPreview(settings::PreviewView::Text)), Item("Beside the text", Command::SetPreview(settings::PreviewView::Split)), Item("Instead of the text", Command::SetPreview(settings::PreviewView::Full))];
+pub(super) const PREVIEW: &[Entry] = &[Keyed("On or off", Command::TogglePreview, "Ctrl+Shift+V"), Line, Item("Off", Command::SetPreview(settings::PreviewView::Text)), Item("Beside the text", Command::SetPreview(settings::PreviewView::Split)), Item("Instead of the text", Command::SetPreview(settings::PreviewView::Full))];
 
 pub(super) const HEX: &[Entry] = &[
             Item("As text", Command::ViewRegular),
-            Keyed("As hex", Command::ViewHex, "Ctrl+H"),
+            Keyed("As hex", Command::ViewHex, "Ctrl+Shift+Alt+H"),
             Item("As hex, in EBCDIC", Command::ViewEbcdic),
             Line,
             Item("Insert or delete bytes\u{2026}", Command::HexInsertDelete),
@@ -398,6 +405,7 @@ pub(super) const PANELS: &[Entry] = &[
             Check("Instruction reference", Flag::Panel(PanelFlag::Instructions)),
             Check("Bookmarks", Flag::Panel(PanelFlag::Bookmarks)),
             Check("TODO notes", Flag::Panel(PanelFlag::Todos)),
+            Check("Manuscript", Flag::Panel(PanelFlag::Manuscript)),
             Check("Files changing", Flag::Panel(PanelFlag::FilesChanging)),
             Check("AI agents", Flag::Panel(PanelFlag::Agents)),
             Check("Tags", Flag::Panel(PanelFlag::Tags)),
@@ -500,6 +508,22 @@ pub(super) const CONVERT: &[Entry] = &[
             Line,
             Item("JSON to XML", Command::Convert(Conversion::JsonToXml)),
             Item("XML to JSON", Command::Convert(Conversion::XmlToJson)),
+            Item("JSON to YAML", Command::Convert(Conversion::JsonToYaml)),
+            Item("YAML to JSON", Command::Convert(Conversion::YamlToJson)),
+            Item("JSON to TOML", Command::Convert(Conversion::JsonToToml)),
+            Item("TOML to JSON", Command::Convert(Conversion::TomlToJson)),
+            Item("YAML to TOML", Command::Convert(Conversion::YamlToToml)),
+            Item("TOML to YAML", Command::Convert(Conversion::TomlToYaml)),
+            Item("JSON, keys sorted", Command::Convert(Conversion::JsonSortKeys)),
+            Line,
+            Item("URL encode", Command::Convert(Conversion::UrlEncode)),
+            Item("URL decode", Command::Convert(Conversion::UrlDecode)),
+            Item("URL encode, space as +", Command::Convert(Conversion::FormEncode)),
+            Item("URL decode, + as space", Command::Convert(Conversion::FormDecode)),
+            Line,
+            Item("HTML entities encode", Command::Convert(Conversion::HtmlEncode)),
+            Item("HTML entities encode, all non-ASCII", Command::Convert(Conversion::HtmlEncodeAll)),
+            Item("HTML entities decode", Command::Convert(Conversion::HtmlDecode)),
         ];
 
 pub(super) const TABLE: &[Entry] = &[Item("Comma-separated to fixed columns\u{2026}", Command::CsvToFixed), Item("Fixed columns to comma-separated\u{2026}", Command::FixedToCsv)];
@@ -513,6 +537,7 @@ pub(super) const GENERAL: &[Entry] = &[
             Item("Sound effects: AY, SID, 2600, beeper", Command::SoundEffects),
             Item("Ripper: music and graphics in any file", Command::Ripper),
             Item("Table generator (sine, ramps\u{2026})", Command::TableGenerator),
+            Item("Gradient maker: CSS, palettes, raster lines\u{2026}", Command::GradientMaker),
             Item("Raster and copper designer: Amiga, C64, ST", Command::RasterDesigner),
             Item("Checksums and ROM headers", Command::Checksums),
             Item("ROM patches: IPS, BPS, UPS", Command::RomPatches),
@@ -620,7 +645,10 @@ pub(super) const GIT: &[Entry] = &[
             Item("History of this file\u{2026}", Command::GitHistory),
             Check("Show who changed each line", Flag::GitBlame),
             Item("Put the change at the cursor in the next commit", Command::GitStageChange),
+            Item("Put the selected lines in the next commit", Command::GitStageSelection),
+            Item("Move the change at the cursor to another list\u{2026}", Command::GitMoveToList),
             Item("Undo the change at the cursor", Command::GitUndoChange),
+            Item("Undo the changes on the selected lines", Command::GitUndoSelection),
             Line,
             Item("Resolve in merge\u{2026}", Command::ResolveInMerge),
             Item("Merge three files\u{2026}", Command::Merge),
@@ -642,9 +670,9 @@ pub(super) const ASSISTANT: &[Entry] = &[
         ];
 
 pub(super) const RUN: &[Entry] = &[
-            Keyed("Run a command\u{2026}", Command::RunTool, "F5"),
+            Keyed("Run a command\u{2026}", Command::RunTool, "Ctrl+F5"),
             Item("Stop it", Command::StopTool),
-            Keyed("Debug (Python, PHP, C, C++, Rust)", Command::StartDebugging, "Ctrl+F5"),
+            Keyed("Debug (Python, PHP, C, C++, Rust)", Command::StartDebugging, "F5"),
             Item("Debug PHP from a page in the browser", Command::DebugPhpListen),
             Item("Debug with a VS Code setup\u{2026}", Command::DebugVscodeSetup),
             Keyed("Step back", Command::DebugStepBack, "Shift+F10"),
@@ -734,7 +762,7 @@ pub(super) const PHP: &[Entry] = &[
 
 pub(super) const MACROS: &[Entry] = &[
             Keyed("Record or stop", Command::RecordMacro, "Ctrl+Shift+R"),
-            Keyed("Play", Command::PlayMacro, "Ctrl+Shift+P"),
+            Keyed("Play", Command::PlayMacro, "Ctrl+Shift+Alt+P"),
             Item("Play several times\u{2026}", Command::PlayMacroTimes),
             Entry::Live("Play a saved macro", Live::Macros),
             Line,
@@ -752,6 +780,7 @@ pub(super) const PROJECT: &[Entry] = &[
             Item("Open a ZIP as a project\u{2026}", Command::OpenZipProject),
             Item("Open a project from a web address (a ZIP or Git)\u{2026}", Command::OpenWebProject),
             Item("New project\u{2026}", Command::ProjectNew),
+            Item("New manuscript (novel)\u{2026}", Command::NewManuscript),
             Item("New Amiga C project\u{2026}", Command::AmigaNewProject),
             Item("Import an Amiga C project\u{2026}", Command::AmigaImportProject),
             Item("Open project\u{2026}", Command::ProjectOpen),
@@ -1093,7 +1122,7 @@ pub(super) const FILE: &[Entry] = &[
     Item("New disk or tape image\u{2026}", Command::NewImage),
     Keyed("Open\u{2026}", Command::Open, "Ctrl+O"),
     Item("Open folder\u{2026}", Command::OpenFolder),
-    Keyed("Go to file\u{2026}", Command::GoToFile, "Ctrl+E"),
+    Keyed("Go to file\u{2026}", Command::GoToFile, "Ctrl+P"),
     Entry::Live("Open recent", Live::RecentFiles),
     Item("Open a file from the web (http/https)\u{2026}", Command::OpenUrl),
     Item("Open a remote file (SFTP or FTP)\u{2026}", Command::OpenRemote),
@@ -1122,7 +1151,7 @@ pub(super) const FILE: &[Entry] = &[
     Item("Close all", Command::CloseAll),
     Item("Close the others", Command::CloseOthers),
     Line,
-    Keyed("Print\u{2026}", Command::Print, "Ctrl+P"),
+    Keyed("Print\u{2026}", Command::Print, "Ctrl+Alt+P"),
     Line,
     Item("New window", Command::NewInstance),
     Keyed("Quit", Command::Quit, "Ctrl+Q"),
@@ -1131,13 +1160,13 @@ pub(super) const FILE: &[Entry] = &[
 pub(super) const EDIT: &[Entry] = &[
     Keyed("Undo", Command::Undo, "Ctrl+Z"),
     Keyed("Redo", Command::Redo, "Ctrl+Y"),
-    Keyed("Edit history", Command::ShowHistory, "Ctrl+Shift+H"),
+    Keyed("Edit history", Command::ShowHistory, "Ctrl+Shift+Alt+E"),
     Keyed("History of this part", Command::PartHistory, "Ctrl+Alt+H"),
     Line,
     Keyed("Cut", Command::Cut, "Ctrl+X"),
     Keyed("Copy", Command::Copy, "Ctrl+C"),
     Keyed("Paste", Command::Paste, "Ctrl+V"),
-    Keyed("Swap with clipboard", Command::SwapClipboard, "Ctrl+Shift+V"),
+    Keyed("Swap with clipboard", Command::SwapClipboard, "Ctrl+Shift+Alt+V"),
     Sub("Clipboards", CLIPBOARDS),
     Line,
     Keyed("Select all", Command::SelectAll, "Ctrl+A"),
@@ -1158,10 +1187,11 @@ pub(super) const EDIT: &[Entry] = &[
 
 pub(super) const SEARCH: &[Entry] = &[
     Keyed("Find\u{2026}", Command::Find, "Ctrl+F"),
-    Keyed("Replace\u{2026}", Command::Replace, "Ctrl+R"),
+    Keyed("Replace\u{2026}", Command::Replace, "Ctrl+H"),
     Keyed("Find next", Command::FindNext, "F3"),
     Keyed("Find previous", Command::FindPrevious, "Shift+F3"),
     Keyed("Search panel (in the folder's files)", Command::SearchPanel, "Ctrl+Shift+F"),
+    Keyed("Replace in the folder's files\u{2026}", Command::ReplaceInFiles, "Ctrl+Shift+H"),
     Item("Find in files\u{2026}", Command::FindInFiles),
     Line,
     Item("Only show lines with the selection", Command::FilterSelection),
@@ -1173,7 +1203,7 @@ pub(super) const SEARCH: &[Entry] = &[
     Keyed("Peek definition", Command::PeekDefinition, "Alt+F12"),
     Keyed("Find all uses", Command::FindUses, "Shift+F12"),
     Keyed("Quick fix\u{2026}", Command::QuickFix, "Ctrl+."),
-    Keyed("Rename\u{2026}", Command::RenameLabel, "Ctrl+F12"),
+    Keyed("Rename\u{2026}", Command::RenameLabel, "F2"),
     Item("Go to the matching bracket", Command::GoToBrace),
     Keyed("Back", Command::NavBack, "Alt+Left"),
     Keyed("Forward", Command::NavForward, "Alt+Right"),
@@ -1215,12 +1245,17 @@ pub(super) const VIEW: &[Entry] = &[
     Check("Side tabs on the right", Flag::SideTabsRight),
     Check("Toolbar", Flag::Toolbar),
     Item("Toolbar buttons\u{2026}", Command::ToolbarButtons),
+    Item("Keyboard shortcuts\u{2026}", Command::KeyboardShortcuts),
     Check("Status bar", Flag::StatusBar),
     Check("Ribbon", Flag::Ribbon),
     Keyed("Fold the ribbon to its tabs", Command::FoldRibbon, "Ctrl+F1"),
     Line,
     Check("Always on top", Flag::AlwaysOnTop),
     Check("Full screen", Flag::FullScreen),
+    Keyed("Distraction-free writing", Command::Words(WordsAction::DistractionFree), "Ctrl+K Z"),
+    Keyed("Corkboard", Command::Corkboard, "Ctrl+K B"),
+    Keyed("Outline of scenes", Command::ScenesOutline, "Ctrl+K L"),
+    Sub("Writing", WRITING),
 ];
 
 pub(super) const FORMAT: &[Entry] = &[
@@ -1228,6 +1263,8 @@ pub(super) const FORMAT: &[Entry] = &[
     Item("Open the BASIC listing as text", Command::OpenBasicListing),
     Item("Save the picture as PNG\u{2026}", Command::SavePictureAsPng),
     Item("Save the preview as PDF\u{2026}", Command::SavePreviewAsPdf),
+    Item("Save the script as PDF\u{2026}", Command::SaveScriptPdf),
+    Item("Save the script as Final Draft\u{2026}", Command::SaveScriptFdx),
     Sub("Save the document as", SAVE_DOCUMENT_AS),
     Line,
     Item("Reindent", Command::Reindent),
@@ -1239,6 +1276,7 @@ pub(super) const FORMAT: &[Entry] = &[
     Sub("Lay out code", LAY_OUT_CODE),
     Sub("Compress", COMPRESS),
     Sub("Convert", CONVERT),
+    Item("Tidy SVG\u{2026}", Command::Assets(crate::app::assets_host::Action::TidySvg)),
     Sub("Table", TABLE),
     Line,
     Item("Comment out", Command::Comment),
@@ -1263,7 +1301,7 @@ pub(super) const CODE: &[Entry] = &[
     Line,
     Item("Query the rows\u{2026}", Command::QueryRows),
     Item("Regular expression tester", Command::RegexTester),
-    Item("Check JSON or YAML against a schema", Command::SchemaCheck),
+    Item("Check JSON, YAML or TOML against a schema", Command::SchemaCheck),
 ];
 
 /// Retro: the tools for the older machines, one sub-menu a machine, as the ribbon's Retro tab has them.
@@ -1295,6 +1333,20 @@ pub(super) const WORDS: &[Entry] = &[
     Check("Mark words that come round again too soon", Flag::Words(WordsSwitch::Repeats)),
     Check("Mark filler words", Flag::Words(WordsSwitch::Filler)),
     Check("Mark adverbs", Flag::Words(WordsSwitch::Adverbs)),
+    Check("Mark very hard sentences", Flag::Words(WordsSwitch::HardSentences)),
+    Line,
+    Item("Readability\u{2026}", Command::Words(WordsAction::Readability)),
+    Item("Name maker\u{2026}", Command::Words(WordsAction::NameMaker)),
+];
+
+/// Typewriter scrolling, and what distraction-free writing dims (see `zen_host`).
+pub(super) const WRITING: &[Entry] = &[
+    Check("Typewriter scrolling when editing", Flag::Words(WordsSwitch::Typewriter)),
+    Check("Typewriter line a third of the way down", Flag::Words(WordsSwitch::TypewriterThird)),
+    Check("Typewriter scrolling in distraction-free writing", Flag::Words(WordsSwitch::ZenTypewriter)),
+    Line,
+    Check("Focus on the paragraph being written", Flag::Words(WordsSwitch::FocusParagraph)),
+    Check("Focus on the sentence being written", Flag::Words(WordsSwitch::FocusSentence)),
 ];
 
 /// What a song's file gives Suno and other song makers (see `lyrics_host`).
@@ -1304,9 +1356,37 @@ pub(super) const LYRICS: &[Entry] = &[
     Item("Copy the words alone (no tags)", Command::Lyrics(crate::app::lyrics_host::Action::CopyPlain)),
 ];
 
+/// A screenplay's scenes and characters (see `fountain_host`).
+pub(super) const FOUNTAIN_TOOLS: &[Entry] = &[
+    Item("Scenes", Command::Fountain(crate::app::fountain_host::Action::Scenes)),
+    Item("Characters", Command::Fountain(crate::app::fountain_host::Action::Characters)),
+    Item("Copy the characters, with their lines and words", Command::Fountain(crate::app::fountain_host::Action::CopyCharacters)),
+];
+
+pub(super) const DEVELOPER: &[Entry] = &[
+    Item("JWT decoder\u{2026}", Command::DevTools(crate::dev_tools::Tab::Jwt)),
+    Item("UUIDs\u{2026}", Command::DevTools(crate::dev_tools::Tab::Uuid)),
+    Item("Hashes: MD5, SHA-1, SHA-256, SHA-512, CRC-32\u{2026}", Command::DevTools(crate::dev_tools::Tab::Hashes)),
+    Item("Unix time and dates\u{2026}", Command::DevTools(crate::dev_tools::Tab::Time)),
+    Item("Cron in words\u{2026}", Command::DevTools(crate::dev_tools::Tab::Cron)),
+];
+
+pub(super) const WEB: &[Entry] = &[
+    Item("Shadow builder: box and text shadows\u{2026}", Command::WebTool(crate::app::web_tools_host::WebTool::Shadow)),
+    Item("Easing curve builder: cubic-bezier, steps, linear\u{2026}", Command::WebTool(crate::app::web_tools_host::WebTool::Easing)),
+    Item("CSS units: px, rem, em, pt, vw\u{2026}", Command::WebTool(crate::app::web_tools_host::WebTool::Units)),
+    Item("Palette from a colour\u{2026}", Command::WebTool(crate::app::web_tools_host::WebTool::Palette)),
+];
+
+/// Look-up tables (see `assets_host`).
+pub(super) const REFERENCES: &[Entry] = &[
+    Item("HTTP status codes\u{2026}", Command::Assets(crate::app::assets_host::Action::HttpStatus)),
+    Item("MIME types\u{2026}", Command::Assets(crate::app::assets_host::Action::MimeTypes)),
+];
+
 pub(super) const TOOLS: &[Entry] = &[
     Item("Colour as\u{2026}", Command::ColourAs),
-    Keyed("Colour picker\u{2026}", Command::ColourPicker, "Ctrl+Alt+K"),
+    Keyed("Colour picker\u{2026}", Command::ColourPicker, "Ctrl+Shift+Alt+C"),
     Item("Limonite Paint\u{2026}", Command::Paint(PaintAct::New)),
     Item("Shared palette\u{2026}", Command::Paint(PaintAct::SharedPalette)),
     Line,
@@ -1319,6 +1399,12 @@ pub(super) const TOOLS: &[Entry] = &[
     Item("Fingerprint (SHA-256)", Command::ComputeHash),
     Item("Time spent\u{2026}", Command::TimeSpent),
     Item("Convert a number", Command::ConvertNumber),
+    Sub("Developer", DEVELOPER),
+    Item("Resize and convert pictures\u{2026}", Command::Assets(crate::app::assets_host::Action::ResizePictures)),
+    Item("QR code maker\u{2026}", Command::Assets(crate::app::assets_host::Action::QrCode)),
+    Item("Add a .gitignore\u{2026}", Command::Assets(crate::app::assets_host::Action::AddGitignore)),
+    Item("Add a licence\u{2026}", Command::Assets(crate::app::assets_host::Action::AddLicence)),
+    Sub("References", REFERENCES),
     Item("New AI agent session\u{2026}", Command::AgentNew),
     Item("Usage of AI tools\u{2026}", Command::Usage),
     Item("Copy the file's path", Command::CopyPath),
@@ -1326,6 +1412,8 @@ pub(super) const TOOLS: &[Entry] = &[
     Sub("Spelling", &[Keyed("Next mistake", Command::NextMistake, "F7"), Check("Underline mistakes", Flag::Spelling)]),
     Sub("Words", WORDS),
     Sub("Song lyrics", LYRICS),
+    Sub("Screenplay", FOUNTAIN_TOOLS),
+    Sub("Web", WEB),
     Sub("Macros", MACROS),
     Sub("Scripts", SCRIPTS),
     Sub("Add-ons", ADD_ONS),
@@ -1349,7 +1437,7 @@ pub(super) const WINDOW: &[Entry] = &[
     Item("New window", Command::NewInstance),
 ];
 
-pub(super) const HELP_MENU: &[Entry] = &[Keyed("Find a command\u{2026}", Command::CommandPalette, "F1"), Item("How things work", Command::Help), Sub("Guide", GUIDE), Item("What's new in this version", Command::WhatsNew), Item("What Limoniter can do", Command::Features), Item("How To Code: writing Amiga demos", Command::HowToCode), Item("How To Code: the ZX Spectrum", Command::HowToCodeSpectrum), Item("Limoniter website", Command::Website), Item("Check for a newer Limoniter", Command::CheckUpdates), Item("Go back to the previous version", Command::GoBackVersion), Item("Check for a newer OpticOS ROM", Command::CheckOpticos), Line, Item("About Limoniter", Command::About)];
+pub(super) const HELP_MENU: &[Entry] = &[Keyed("Find a command\u{2026}", Command::CommandPalette, "Ctrl+Shift+P"), Item("How things work", Command::Help), Sub("Guide", GUIDE), Item("What's new in this version", Command::WhatsNew), Item("What Limoniter can do", Command::Features), Item("How To Code: writing Amiga demos", Command::HowToCode), Item("How To Code: the ZX Spectrum", Command::HowToCodeSpectrum), Item("Limoniter website", Command::Website), Item("Check for a newer Limoniter", Command::CheckUpdates), Item("Go back to the previous version", Command::GoBackVersion), Item("Check for a newer OpticOS ROM", Command::CheckOpticos), Line, Item("About Limoniter", Command::About)];
 
 /// The guide's pages, each a short walk through one kind of work.
 pub(super) const GUIDE: &[Entry] = &[Item("Getting started", Command::Guide(Guide::GettingStarted)), Item("Working on a folder of code", Command::Guide(Guide::Folder)), Item("Assembling and running", Command::Guide(Guide::Assembling))];
@@ -1358,7 +1446,7 @@ pub(super) const MENUS: [(&str, &[Entry]); 10] = [("File", FILE), ("Edit", EDIT)
 
 /// A shortcut as the menus show it. On a Mac it's in the Mac's own signs, with Cmd for Ctrl, and the few keys a
 /// Mac uses differently: Cmd+[ and Cmd+] for back and forward, and Control and Option for the Alt letters.
-pub(super) fn shown_shortcut(shortcut: &str) -> String {
+pub(crate) fn shown_shortcut(shortcut: &str) -> String {
     if !cfg!(target_os = "macos") || shortcut.is_empty() {
         return shortcut.to_string();
     }
@@ -1425,6 +1513,8 @@ pub(super) struct Found {
     pub path: String,
     pub shortcut: &'static str,
     pub command: Command,
+    /// The menu it's in, and that menu's sub-menu it's in (both in English), for a profile to say it hides it.
+    pub under: (&'static str, &'static str),
 }
 
 #[derive(Default)]
@@ -1453,7 +1543,7 @@ impl PaletteState {
 /// Commands found only by typing their whole name, never listed.
 pub(super) fn hidden_commands(query: &str) -> Vec<Found> {
     if query.trim().eq_ignore_ascii_case("clambers") {
-        vec![Found { path: "Clambers".into(), shortcut: "", command: Command::Clambers }]
+        vec![Found { path: "Clambers".into(), shortcut: "", command: Command::Clambers, under: ("", "") }]
     } else {
         Vec::new()
     }
@@ -1470,25 +1560,37 @@ pub(super) fn every_command_in_english() -> Vec<Found> {
     commands_listed(false)
 }
 
+/// Every command in the menus, in English, as the keys layer knows them: its place, the key the menus show, and the
+/// first place in the menus that has the same command (a command listed twice is one command).
+pub(crate) fn english_keys() -> Vec<(String, &'static str, String)> {
+    let all = every_command_in_english();
+    all.iter()
+        .map(|found| {
+            let first = all.iter().find(|other| other.command == found.command).map_or(&found.path, |other| &other.path);
+            (found.path.clone(), found.shortcut, first.clone())
+        })
+        .collect()
+}
+
 fn commands_listed(translated: bool) -> Vec<Found> {
-    fn walk(entries: &[Entry], path: &str, translated: bool, out: &mut Vec<Found>) {
+    fn walk(entries: &[Entry], path: &str, translated: bool, under: (&'static str, &'static str), out: &mut Vec<Found>) {
         for entry in entries {
             let named = |label: &str| {
                 let label = if translated { crate::i18n::tr(label).to_string() } else { label.to_string() };
                 if path.is_empty() { label } else { format!("{path} \u{203A} {label}") }
             };
             match entry {
-                Item(label, command) => out.push(Found { path: named(label), shortcut: "", command: *command }),
-                Keyed(label, command, key) => out.push(Found { path: named(label), shortcut: key, command: *command }),
-                Check(label, flag) => out.push(Found { path: named(label), shortcut: "", command: Command::Toggle(*flag) }),
-                Sub(label, inner) => walk(inner, &named(label), translated, out),
+                Item(label, command) => out.push(Found { path: named(label), shortcut: "", command: *command, under }),
+                Keyed(label, command, key) => out.push(Found { path: named(label), shortcut: key, command: *command, under }),
+                Check(label, flag) => out.push(Found { path: named(label), shortcut: "", command: Command::Toggle(*flag), under }),
+                Sub(label, inner) => walk(inner, &named(label), translated, if under.1.is_empty() { (under.0, label) } else { under }, out),
                 Entry::Live(..) | Line => {}
             }
         }
     }
     let mut out = Vec::new();
     for (title, entries) in MENUS {
-        walk(entries, &if translated { crate::i18n::tr(title).to_string() } else { title.to_string() }, translated, &mut out);
+        walk(entries, &if translated { crate::i18n::tr(title).to_string() } else { title.to_string() }, translated, (title, ""), &mut out);
     }
     out
 }
@@ -1527,6 +1629,7 @@ impl Limoniter {
             PanelFlag::Scripts => p.scripts,
             PanelFlag::History => p.history,
             PanelFlag::Todos => p.todos,
+            PanelFlag::Manuscript => p.manuscript,
             PanelFlag::FilesChanging => p.files_changing,
             PanelFlag::Agents => p.agents,
             PanelFlag::FileProperties => p.file_properties,
@@ -1566,6 +1669,7 @@ impl Limoniter {
             PanelFlag::Scripts => &mut p.scripts,
             PanelFlag::History => &mut p.history,
             PanelFlag::Todos => &mut p.todos,
+            PanelFlag::Manuscript => &mut p.manuscript,
             PanelFlag::FilesChanging => &mut p.files_changing,
             PanelFlag::Agents => &mut p.agents,
             PanelFlag::FileProperties => &mut p.file_properties,
@@ -1786,8 +1890,10 @@ impl Limoniter {
             Command::DebugVscodeSetup => self.has_vscode_launches(),
             Command::MachineMemory | Command::MachineScreen | Command::MachineBasicOut => self.reachable().is_some(),
             Command::MachineBasicIn => self.reachable().is_some() && doc.listing_of.is_some(),
-            Command::GitCompareHead | Command::GitHistory | Command::GitStageChange => self.git.repo.is_some() && doc.path.is_some(),
+            Command::GitCompareHead | Command::GitHistory | Command::GitStageChange | Command::GitMoveToList => self.git.repo.is_some() && doc.path.is_some(),
+            Command::GitStageSelection => self.git.repo.is_some() && doc.path.is_some() && doc.text.has_selection(),
             Command::GitUndoChange => self.git.repo.is_some() && doc.path.is_some() && !doc.text.read_only,
+            Command::GitUndoSelection => self.git.repo.is_some() && doc.path.is_some() && !doc.text.read_only && doc.text.has_selection(),
             Command::ResolveInMerge => text && doc.merge.is_none() && !t.is_disk_backed(),
             Command::ToggleTable => doc.table.is_some() || (text && doc.browser.is_none() && doc.data.is_none()),
             Command::QueryRows => !no_file && !hex && doc.data.is_none() && doc.browser.is_none() && (doc.table.is_some() || doc.text.delimited.is_some() || super::table_view::is_table_name(&doc.path_or_name())),
@@ -1800,8 +1906,10 @@ impl Limoniter {
             Command::TapeSound => !no_file && ((doc.listing_of.is_some() && !hex) || crate::media::tape_sound::may_make(&doc.path_or_name().to_string_lossy())),
             Command::AmigaIcon => doc.picture == Some(crate::pictures::Format::AmigaIcon),
             Command::SavePreviewAsPdf => !no_file && Self::pdf_preview_kind(doc).is_some(),
+            Command::SaveScriptPdf | Command::SaveScriptFdx => !no_file && Self::is_screenplay(doc),
             Command::SaveDocumentAs(_) => doc.legacy.is_some(),
             Command::GraphMode | Command::UdgPictures => !no_file && self.is_spectrum_basic(self.active),
+            Command::Assets(super::assets_host::Action::TidySvg) => text && !t.is_disk_backed(),
             Command::OpenBasicListing => !t.is_disk_backed() && preview::kind_for_file(doc.path.as_deref(), "", &t.format) == Some(preview::Kind::Basic),
             Command::SaveSpectrumTape | Command::SaveNextProgram | Command::SaveCommodoreProgram | Command::SaveBbcProgram | Command::SaveBbcZ80Program | Command::SaveAmosProgram | Command::SaveStosProgram => text && !t.is_disk_backed(),
             Command::UsedFileBack | Command::UsedFileForward => self.docs.iter().filter(|doc| !doc.placeholder).count() > 1,
@@ -1817,7 +1925,8 @@ impl Limoniter {
             Command::InvertBookmarks => text && !t.is_disk_backed(),
             Command::Assist(_) => text && !t.is_disk_backed(),
             Command::ColumnFill | Command::ColumnCut | Command::ColumnDelete | Command::JustifyLeft | Command::JustifyCenter | Command::JustifyRight | Command::ColumnNumber => text && t.is_block(),
-            Command::MakeSelections => one_line,
+            Command::MakeSelections => text && !t.is_block(),
+            Command::AddNextCopy | Command::SkipNextCopy | Command::CursorAbove | Command::CursorBelow => text,
             Command::FilterSelection => doc.filter.is_some() || one_line,
             Command::ExpandAll => text && t.has_folds(),
             Command::Narrow => text && doc.narrow.is_none(),
@@ -1835,6 +1944,7 @@ impl Limoniter {
             Command::SaveAsTemplate => has_project && !no_file && text && !doc.placeholder,
             Command::RemoteProjectFetch | Command::RemoteProjectSync => self.remote_project.is_some(),
             Command::RemoteProjectTerminal => self.remote_project.as_ref().is_some_and(|p| !p.origin.site.scheme.is_ftp()),
+            Command::Corkboard | Command::ScenesOutline => self.manuscript.book.is_some(),
             Command::PlayMacro | Command::PlayMacroTimes => self.current_macro.is_some(),
             Command::ZoomIn => self.view.font_size < 40.0,
             Command::ZoomOut => self.view.font_size > 8.0,
@@ -1927,11 +2037,13 @@ impl Limoniter {
             | Command::GoToFile
             | Command::GoToSymbol(true)
             | Command::SearchPanel
+            | Command::ReplaceInFiles
             | Command::DragonDisk
             | Command::Checksums
             | Command::RomPatches
             | Command::Entropy
             | Command::RegexTester
+            | Command::WebTool(_)
             | Command::Trainer
             | Command::SchemaCheck
             | Command::FlashSettings
@@ -1948,6 +2060,7 @@ impl Limoniter {
             | Command::AutoDocs
             | Command::AmigaBootDisk
             | Command::AmigaNewProject
+            | Command::NewManuscript
             | Command::AmigaImportProject
             | Command::AmigaMakefiles
             | Command::ToggleTerminal
@@ -1962,6 +2075,7 @@ impl Limoniter {
             | Command::Guide(_)
             | Command::GitClone
             | Command::ToolbarButtons
+            | Command::KeyboardShortcuts
             // With nothing open, it asks for a file to disassemble.
             | Command::Disassemble
             | Command::SaveDecrunched
@@ -1973,6 +2087,8 @@ impl Limoniter {
             | Command::SoundEffects
             | Command::Ripper
             | Command::TableGenerator
+            | Command::GradientMaker
+            | Command::DevTools(_)
             | Command::AmigaHardware
             | Command::AmigaBitplanes
             | Command::BlitterMinterms
@@ -2037,7 +2153,7 @@ impl Limoniter {
         }
         #[cfg(test)]
         super::ribbon_bar::note_drawn(ui.ctx(), false, command, self.can(command), None);
-        let button = Button::new(crate::i18n::tr(label)).shortcut_text(RichText::new(shown_shortcut(shortcut)).color(theme::text_faint())).min_size(egui::vec2(MENU_WIDTH - 16.0, 0.0));
+        let button = Button::new(crate::i18n::tr(label)).shortcut_text(RichText::new(shown_shortcut(&super::keys_host::shown_for(command, shortcut))).color(theme::text_faint())).min_size(egui::vec2(MENU_WIDTH - 16.0, 0.0));
         let enabled = self.can(command);
         let response = ui.add_enabled(enabled, button);
         let response = if !enabled && command.needs_gw() { response.on_disabled_hover_text(crate::greaseweazle::missing_reason()) } else { response };
@@ -2211,10 +2327,16 @@ impl Limoniter {
                 // A sub-menu for each kind of machine, and the modern languages, so the list stays short.
                 for group in super::new_kinds::GROUPS {
                     let members: Vec<usize> = self.new_kinds.iter().enumerate().filter(|(_, kind)| kind.group() == group).map(|(index, _)| index).collect();
-                    if members.is_empty() {
+                    // Creative writing always has the manuscript, even if its file kinds were taken off the list.
+                    let writing = group == "Creative writing";
+                    if members.is_empty() && !writing || !self.profile_shows(crate::profiles::Part::NewAs, group) {
                         continue;
                     }
                     crate::fit::menu_button(ui, crate::i18n::tr(group), |ui| {
+                        if writing && ui.button(crate::i18n::tr("Manuscript (novel)\u{2026}")).on_hover_text(crate::i18n::tr("A folder of Markdown chapters with scenes, a corkboard, characters, places and word-count goals")).clicked() {
+                            picks.push(Pick::Command(Command::NewManuscript));
+                            ui.close();
+                        }
                         for index in members {
                             let kind = &self.new_kinds[index];
                             let ending = if kind.ending.is_empty() { String::new() } else { format!(".{}", kind.ending) };
@@ -2484,7 +2606,7 @@ impl Limoniter {
                 let text = &self.docs[self.active].text;
                 let marks = if self.docs[self.active].hex_mode || self.no_file() { Vec::new() } else { text.bookmarks() };
                 if marks.is_empty() {
-                    empty(ui, crate::i18n::tr("Lines you bookmark (Ctrl+F2) will be listed here."));
+                    empty(ui, crate::i18n::tr("Lines you bookmark (Ctrl+Alt+K) will be listed here."));
                 }
                 egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                     for line in marks.into_iter().take(500) {
@@ -2585,6 +2707,10 @@ impl Limoniter {
                 self.ribbon_tab_bar(ui, &mut chosen);
             } else {
                 for (number, (title, entries)) in MENUS.iter().enumerate() {
+                    if !self.profile_shows(crate::profiles::Part::Menu, title) {
+                        continue;
+                    }
+                    let entries = &self.profile_entries(title, entries);
                     self.bar_drawn.push(title);
                     let menu = crate::fit::menu_button(ui, crate::i18n::tr(title), |ui| {
                         ui.set_min_width(MENU_WIDTH);
@@ -2607,8 +2733,9 @@ impl Limoniter {
         });
         // For a picture, or a test: one menu laid open under the bar.
         if let Some((index, opened_out)) = self.shown_menu
-            && let Some((_, entries)) = MENUS.get(index)
+            && let Some((title, entries)) = MENUS.get(index)
         {
+            let entries = &self.profile_entries(title, entries);
             let top = ui.min_rect().max.y;
             egui::Area::new(ui.scope_id().with("shown-menu")).order(egui::Order::Foreground).fixed_pos(egui::pos2(first_menu_left + index as f32 * 52.0, top)).show(ui.ctx(), |ui| {
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
@@ -2636,15 +2763,16 @@ impl Limoniter {
         let query = state.query.clone();
         let mut all = every_command();
         self.addons.refresh_if_stale();
-        all.extend(self.sends.devices.iter().enumerate().map(|(number, device)| Found { path: crate::i18n::tf!("File \u{203A} Send to device \u{203A} {}", device.name), shortcut: "", command: Command::SendTo(number) }));
-        all.push(Found { path: crate::i18n::tf!("File \u{203A} Run on \u{203A} {}", super::run_host::BUILT_IN_NAME), shortcut: "", command: Command::RunOnBuiltIn });
-        all.push(Found { path: crate::i18n::tf!("File \u{203A} Run on \u{203A} {}", super::run_host::BUILT_IN_2600_NAME), shortcut: "", command: Command::RunOnBuiltIn2600 });
-        all.push(Found { path: crate::i18n::tf!("File \u{203A} Run on \u{203A} {}", super::run_host::BUILT_IN_VECTREX_NAME), shortcut: "", command: Command::RunOnBuiltInVectrex });
-        all.extend(self.sends.devices.iter().enumerate().map(|(number, device)| Found { path: crate::i18n::tf!("File \u{203A} Run on \u{203A} {}", device.name), shortcut: "", command: Command::RunOn(number) }));
-        all.extend(self.addons.commands().into_iter().enumerate().map(|(number, listed)| Found { path: crate::i18n::tf!("Tools \u{203A} Add-ons \u{203A} {} \u{203A} {}", listed.addon, listed.title), shortcut: "", command: Command::AddOn(number) }));
+        all.extend(self.sends.devices.iter().enumerate().map(|(number, device)| Found { path: crate::i18n::tf!("File \u{203A} Send to device \u{203A} {}", device.name), shortcut: "", command: Command::SendTo(number), under: ("File", "") }));
+        all.push(Found { path: crate::i18n::tf!("File \u{203A} Run on \u{203A} {}", super::run_host::BUILT_IN_NAME), shortcut: "", command: Command::RunOnBuiltIn, under: ("File", "") });
+        all.push(Found { path: crate::i18n::tf!("File \u{203A} Run on \u{203A} {}", super::run_host::BUILT_IN_2600_NAME), shortcut: "", command: Command::RunOnBuiltIn2600, under: ("File", "") });
+        all.push(Found { path: crate::i18n::tf!("File \u{203A} Run on \u{203A} {}", super::run_host::BUILT_IN_VECTREX_NAME), shortcut: "", command: Command::RunOnBuiltInVectrex, under: ("File", "") });
+        all.extend(self.sends.devices.iter().enumerate().map(|(number, device)| Found { path: crate::i18n::tf!("File \u{203A} Run on \u{203A} {}", device.name), shortcut: "", command: Command::RunOn(number), under: ("File", "") }));
+        all.extend(self.addons.commands().into_iter().enumerate().map(|(number, listed)| Found { path: crate::i18n::tf!("Tools \u{203A} Add-ons \u{203A} {} \u{203A} {}", listed.addon, listed.title), shortcut: "", command: Command::AddOn(number), under: ("Tools", "Add-ons") }));
         let mut found = hidden_commands(&query);
         found.extend(matching(&query, all));
         let usable: Vec<bool> = found.iter().map(|each| self.can(each.command)).collect();
+        let by_profile: Vec<bool> = found.iter().map(|each| self.hidden_by_profile(each.under)).collect();
         let states: Vec<Option<bool>> = found.iter().map(|each| if let Command::Toggle(flag) = each.command { Some(self.flag_on(flag)) } else { None }).collect();
         let Dialog::Palette(state) = &mut self.dialog else {
             return false;
@@ -2707,11 +2835,12 @@ impl Limoniter {
                     let galley = ui.painter().layout_no_wrap(name.to_string(), egui::FontId::proportional(14.0), colour);
                     let name_width = galley.size().x;
                     ui.painter().galley(egui::pos2(left, rect.center().y - galley.size().y / 2.0), galley, colour);
-                    ui.painter().text(egui::pos2(left + name_width + 10.0, rect.center().y), egui::Align2::LEFT_CENTER, place.replace(" \u{203A} ", " / "), egui::FontId::proportional(12.0), theme::text_faint());
+                    let place_shown = if by_profile[index] { format!("{} ({})", place.replace(" \u{203A} ", " / "), crate::i18n::tr("hidden by your profile")) } else { place.replace(" \u{203A} ", " / ") };
+                    ui.painter().text(egui::pos2(left + name_width + 10.0, rect.center().y), egui::Align2::LEFT_CENTER, place_shown, egui::FontId::proportional(12.0), theme::text_faint());
                     let right = match states[index] {
                         Some(true) => "On".to_string(),
                         Some(false) => "Off".to_string(),
-                        None => shown_shortcut(each.shortcut),
+                        None => shown_shortcut(&super::keys_host::shown_for(each.command, each.shortcut)),
                     };
                     ui.painter().text(egui::pos2(rect.max.x - 12.0, rect.center().y), egui::Align2::RIGHT_CENTER, &right, egui::FontId::proportional(12.0), theme::text_faint());
                     // Read out as an option in a list, the one chosen being the field's active one, so a screen reader
@@ -2719,6 +2848,9 @@ impl Limoniter {
                     let mut spoken = name.to_string();
                     if !place.is_empty() {
                         spoken += &format!(", in {}", place.replace(" \u{203A} ", ", "));
+                    }
+                    if by_profile[index] {
+                        spoken += &format!(", {}", crate::i18n::tr("hidden by your profile"));
                     }
                     if !right.is_empty() {
                         spoken += &format!(", {right}");

@@ -1,0 +1,128 @@
+%YAML 1.2
+---
+# Written for Limoniter for Fountain, the plain-text screenplay format (fountain.io/syntax). Each element has its own
+# colour: scene headings, action, characters (with their extensions), parentheticals, dialogue, transitions, centred
+# text, lyrics, sections, synopses, notes, the boneyard, page breaks and the title page. Scene headings and sections
+# are also entity.name.label, so the outline and Go to symbol list them.
+#
+# A grammar reads one line at a time, so it can't tell that a line in capitals has no dialogue under it (which makes
+# it action): a line in capitals at the start of a block is coloured as a character.
+name: Fountain
+file_extensions: [fountain, spmd, ftn]
+scope: text.fountain
+variables:
+  heading_start: (?i:int\.?/ext|int|ext|est|i/e)[. \t]
+contexts:
+  prototype:
+    - match: '/\*'
+      scope: punctuation.definition.comment.fountain
+      push: boneyard
+    - match: '\[\['
+      scope: punctuation.definition.comment.fountain
+      push: note
+  boneyard:
+    - meta_include_prototype: false
+    - meta_scope: comment.block.boneyard.fountain
+    - match: '\*/'
+      scope: punctuation.definition.comment.fountain
+      pop: true
+  note:
+    - meta_include_prototype: false
+    - meta_scope: comment.block.note.fountain
+    - match: '\]\]'
+      scope: punctuation.definition.comment.fountain
+      pop: true
+    # A note can't hold a blank line.
+    - match: '^(?=\s*$)'
+      pop: true
+  main:
+    - match: '^\s*$'
+    - match: '^(?i:(title|credit|authors?|source|notes|draft date|date|contact|copyright|revision))(:)(.*)$'
+      captures:
+        1: keyword.other.title-key.fountain
+        2: punctuation.separator.fountain
+        3: string.unquoted.title.fountain
+      push: title_page
+    - match: '^\s*={3,}\s*$'
+      scope: comment.line.separator.page-break.fountain
+    - match: '^\s*(#+)\s*(.*)$'
+      captures:
+        1: punctuation.definition.heading.fountain
+        2: entity.name.label.section.fountain markup.heading.section.fountain
+    - match: '^\s*(=)(?!==)(.*)$'
+      captures:
+        1: punctuation.definition.synopsis.fountain
+        2: string.quoted.synopsis.fountain
+    - match: '^\s*(!)'
+      captures:
+        1: punctuation.definition.force.fountain
+      push: action
+    - match: '^(?=\s*\.(?!\.))'
+      push: heading
+    - match: '^(?=\s*{{heading_start}})'
+      push: heading
+    - match: '^\s*>.*<\s*$'
+      scope: constant.language.centered.fountain
+    - match: '^\s*>.*$'
+      scope: constant.character.escape.transition.fountain
+    - match: '^\s*[^\p{Ll}\n]*TO:\s*$'
+      scope: constant.character.escape.transition.fountain
+    - match: '^\s*~.*$'
+      scope: string.regexp.lyrics.fountain
+    - match: '^(?=\s*@)'
+      push: [dialogue, cue]
+    - match: '^(?=\s*[^\p{Ll}\n(]*\p{Lu}[^\p{Ll}\n(]*(?:\(.*\))?\s*\^?\s*$)'
+      push: [dialogue, cue]
+    - match: '^(?=\s*\S)'
+      push: action
+  title_page:
+    - match: '^(?i:(title|credit|authors?|source|notes|draft date|date|contact|copyright|revision|[a-z][a-z ]*))(:)(.*)$'
+      captures:
+        1: keyword.other.title-key.fountain
+        2: punctuation.separator.fountain
+        3: string.unquoted.title.fountain
+    - match: '^(?:[ ]{2,}|\t).*$'
+      scope: string.unquoted.title.fountain
+    - match: '^\s*$'
+      pop: true
+  heading:
+    - meta_scope: entity.name.label.scene.fountain keyword.control.fountain
+    - match: '(?<=\s)#[A-Za-z0-9.\-]+#\s*$'
+      scope: constant.numeric.scene-number.fountain
+    - match: '$'
+      pop: true
+  cue:
+    - meta_scope: entity.name.tag.character.fountain
+    - match: '@'
+      scope: punctuation.definition.force.fountain
+    - match: '\(.*?\)'
+      scope: storage.modifier.extension.fountain
+    - match: '\^'
+      scope: keyword.operator.dual.fountain
+    - match: '$'
+      pop: true
+  dialogue:
+    - meta_content_scope: string.unquoted.dialogue.fountain
+    - match: '^[ ]{2}$'
+    - match: '^\s*$'
+      pop: true
+    - match: '^\s*\([^\n]*\)\s*$'
+      scope: constant.numeric.parenthetical.fountain
+    - match: '^\s*~.*$'
+      scope: string.regexp.lyrics.fountain
+    - include: inline
+  action:
+    - match: '^\s*$'
+      pop: true
+    - include: inline
+  inline:
+    - match: '\\.'
+      scope: constant.character.escape.fountain
+    - match: '\*\*\*[^*\n]+\*\*\*'
+      scope: markup.bold.fountain markup.italic.fountain
+    - match: '\*\*[^*\n]+\*\*'
+      scope: markup.bold.fountain
+    - match: '\*[^*\n]+\*'
+      scope: markup.italic.fountain
+    - match: '(?<![\w])_[^_\n]+_(?![\w])'
+      scope: markup.underline.fountain

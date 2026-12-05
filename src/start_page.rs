@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::ribbon_icons::{self, Icon};
+use crate::profiles::{self, Part};
 use egui::{Rect, Sense, Stroke, pos2, vec2};
 
 /// A page of the guide.
@@ -58,7 +59,7 @@ impl Guide {
                 "- F12 goes to a definition, Alt+F12 shows it without leaving your place, and Shift+F12 finds every use. Alt+Left goes back.",
                 "## Building, running and testing",
                 "- Tools, Tasks finds the folder's own commands for Cargo, Make, npm, Go and CMake. Ctrl+Shift+B builds and Ctrl+Shift+T tests.",
-                "- The terminal (Ctrl+`) opens in the folder. F5 runs a command, and Ctrl+F5 debugs Python, C, C++ and Rust.",
+                "- The terminal (Ctrl+`) opens in the folder. Ctrl+F5 runs a command, and F5 debugs Python, C, C++ and Rust.",
                 "## Git",
                 "- Tools, Git, Source control (Ctrl+Shift+G) shows what's changed, ready to commit. New to Git? The Git wizard takes you through it a step at a time.",
             ],
@@ -121,15 +122,12 @@ const TIPS: [(&str, Command); 12] = [
     ("Run the program in front on its machine, in an emulator or the real thing.", Command::RunOnMachine),
     ("Snippets put in the text you type again and again.", Command::Snippets),
     ("Copy the line you're on, or the selection, just below it.", Command::Duplicate),
-    ("Bookmark a line to come back to it; F2 goes to the next.", Command::ToggleBookmark),
+    ("Bookmark a line to come back to it; Ctrl+Alt+L goes to the next.", Command::ToggleBookmark),
     ("Narrow to the selection to work on part of a file as if it were all of it.", Command::Narrow),
     ("Open another file beside the one in front.", Command::OpenBeside),
     ("A terminal in the window, in the file's folder.", Command::ToggleTerminal),
     ("Go to where a function or label is defined.", Command::GoToDefinition),
 ];
-
-/// The starters picked out under New as, by their names in the list of kinds, as long as they're still in it.
-const STARTERS: [&str; 4] = ["Spectrum BASIC", "C64 demo (6502)", "Amiga demo (68000, How To Code v8)", "Vectrex cartridge (6809)"];
 
 /// How many of each kind of recent thing are shown before More.
 const FEW_FILES: usize = 7;
@@ -292,15 +290,27 @@ impl Limoniter {
                     if two {
                         ui.columns(2, |columns| {
                             self.start_section(&mut columns[0], &mut asked);
-                            self.learn_section(&mut columns[0], &mut asked);
-                            self.recent_section(&mut columns[1], &mut asked);
-                            self.tip_box(&mut columns[1], tip, &mut asked);
+                            if self.profile_shows(Part::Start, profiles::START_LEARN) {
+                                self.learn_section(&mut columns[0], &mut asked);
+                            }
+                            if self.profile_shows(Part::Start, profiles::START_RECENT) {
+                                self.recent_section(&mut columns[1], &mut asked);
+                            }
+                            if self.profile_shows(Part::Start, profiles::START_TIP) {
+                                self.tip_box(&mut columns[1], tip, &mut asked);
+                            }
                         });
                     } else {
                         self.start_section(ui, &mut asked);
-                        self.recent_section(ui, &mut asked);
-                        self.learn_section(ui, &mut asked);
-                        self.tip_box(ui, tip, &mut asked);
+                        if self.profile_shows(Part::Start, profiles::START_RECENT) {
+                            self.recent_section(ui, &mut asked);
+                        }
+                        if self.profile_shows(Part::Start, profiles::START_LEARN) {
+                            self.learn_section(ui, &mut asked);
+                        }
+                        if self.profile_shows(Part::Start, profiles::START_TIP) {
+                            self.tip_box(ui, tip, &mut asked);
+                        }
                     }
                     ui.add_space(20.0);
                     ui.separator();
@@ -355,12 +365,17 @@ impl Limoniter {
         if link(ui, Some(Icon::New), crate::i18n::tr("New file"), &keys(Command::New), "").clicked() {
             *asked = Some(Asked::Command(Command::New));
         }
-        // New as: the retro starters by name, and every kind in a list, lined up under New file's words.
+        // New as: the starters by name (the profile's), and every kind in a list, lined up under New file's words.
+        let starters = profiles::starters(self.profile_now());
+        let new_as = self.profile_shows(Part::Start, profiles::START_NEW_AS);
         ui.horizontal(|ui| {
+            if !new_as {
+                return;
+            }
             ui.add_space(34.0);
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(crate::i18n::tr("New as:")).color(theme::text_dim()));
-                for name in STARTERS {
+                for name in starters {
                     if let Some(index) = self.new_kinds.iter().position(|kind| kind.name == name) {
                         let shown = self.new_kinds[index].name.clone();
                         let response = ui.link(RichText::new(&shown).color(theme::accent())).on_hover_text(crate::i18n::tf!("A new {} file, with a starter to change", shown));
@@ -378,15 +393,20 @@ impl Limoniter {
             });
         });
         ui.add_space(4.0);
+        let folders = self.profile_shows(Part::Start, profiles::START_FOLDERS);
+        let images = self.profile_shows(Part::Start, profiles::START_IMAGES);
         let rows = [
-            (Icon::Open, "Open a file\u{2026}", Command::Open, ""),
-            (Icon::Open, "Open a folder\u{2026}", Command::OpenFolder, "Work on a whole folder of code, with the Explorer, Go to file and the Search panel"),
-            (Icon::Server, "Open a remote file or folder\u{2026}", Command::OpenRemote, "On a server you reach by SFTP"),
-            (Icon::Git, "Clone a Git repository\u{2026}", Command::GitClone, "Copy a project from GitHub or elsewhere, with the Git wizard"),
-            (Icon::Web, "Open from the web\u{2026}", Command::OpenUrl, "A file at an http or https address"),
-            (Icon::Disc, "New disk or tape image\u{2026}", Command::NewImage, "For the Amiga, Atari, Commodore, Spectrum and others"),
+            (true, Icon::Open, "Open a file\u{2026}", Command::Open, ""),
+            (folders, Icon::Open, "Open a folder\u{2026}", Command::OpenFolder, "Work on a whole folder of code, with the Explorer, Go to file and the Search panel"),
+            (folders, Icon::Server, "Open a remote file or folder\u{2026}", Command::OpenRemote, "On a server you reach by SFTP"),
+            (folders, Icon::Git, "Clone a Git repository\u{2026}", Command::GitClone, "Copy a project from GitHub or elsewhere, with the Git wizard"),
+            (true, Icon::Web, "Open from the web\u{2026}", Command::OpenUrl, "A file at an http or https address"),
+            (images, Icon::Disc, "New disk or tape image\u{2026}", Command::NewImage, "For the Amiga, Atari, Commodore, Spectrum and others"),
         ];
-        for (icon, words, command, about) in rows {
+        for (shown, icon, words, command, about) in rows {
+            if !shown {
+                continue;
+            }
             if link(ui, Some(icon), crate::i18n::tr(words), &keys(command), crate::i18n::tr(about)).clicked() {
                 *asked = Some(Asked::Command(command));
             }
@@ -404,7 +424,7 @@ impl Limoniter {
         if link(ui, Some(Icon::Book), crate::i18n::tr("How things work"), "", crate::i18n::tr("Everything in short, a section for each kind of work")).clicked() {
             *asked = Some(Asked::Command(Command::Help));
         }
-        if link(ui, Some(Icon::Sprite), crate::i18n::tr("How To Code: writing Amiga demos"), "", "").clicked() {
+        if self.profile_shows(Part::Start, profiles::START_HOW_TO_CODE) && link(ui, Some(Icon::Sprite), crate::i18n::tr("How To Code: writing Amiga demos"), "", "").clicked() {
             *asked = Some(Asked::Command(Command::HowToCode));
         }
         let (version, _) = whats_new(env!("CARGO_PKG_VERSION"));
@@ -562,8 +582,10 @@ mod tests {
     #[test]
     fn the_starters_named_are_in_the_usual_list_of_kinds() {
         let kinds = new_kinds::NewKind::usual();
-        for name in STARTERS {
-            assert!(kinds.iter().any(|kind| kind.name == name), "{name}");
+        for profile in profiles::Profile::EVERY {
+            for name in profiles::starters(profile) {
+                assert!(kinds.iter().any(|kind| kind.name == name), "{name}");
+            }
         }
     }
 

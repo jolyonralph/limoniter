@@ -118,7 +118,7 @@ fn tile_map_asked(editor: &mut Editor, asked: Asked) -> Result<(), String> {
             }
         }
         Asked::SaveBinaries => {
-            if let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save the binary files into a folder")).pick_folder() {
+            if let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Save the binary files into a folder")).pick_folder() {
                 let files = editor.project.binaries(&editor.label, &editor.parts, editor.big_endian);
                 for (name, bytes) in &files {
                     let path = folder.join(name);

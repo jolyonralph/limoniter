@@ -108,7 +108,7 @@ pub(super) fn icons_ui(ui: &mut egui::Ui, s: &mut IconState, page: &Page) -> boo
             None => ui.label(egui::RichText::new(tr("none chosen")).color(ui.visuals().weak_text_color())),
         };
         if ui.button(tr("Choose folder\u{2026}")).clicked()
-            && let Some(f) = crate::sys_dialogs::file_dialog().set_title(tr("Folder for the icon files")).pick_folder()
+            && let Some(f) = crate::sys_dialogs::folder_dialog().set_title(tr("Folder for the icon files")).pick_folder()
         {
             s.folder = Some(f);
             s.outcome = None;

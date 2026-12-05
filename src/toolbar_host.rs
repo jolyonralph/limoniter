@@ -13,13 +13,13 @@ use std::sync::OnceLock;
 const USUAL: [Command; 9] = [Command::New, Command::Open, Command::Save, Command::Undo, Command::Redo, Command::Find, Command::Replace, Command::RunOnMachine, Command::BuildTask];
 
 /// Every command as the menus list it, in English, for as long as the program runs.
-fn catalogue() -> &'static [menus::Found] {
+pub(super) fn catalogue() -> &'static [menus::Found] {
     static ALL: OnceLock<Vec<menus::Found>> = OnceLock::new();
     ALL.get_or_init(menus::every_command_in_english)
 }
 
 /// The key a command is kept under: its place in the menus, in English.
-fn key_of(command: Command) -> Option<String> {
+pub(super) fn key_of(command: Command) -> Option<String> {
     catalogue().iter().find(|found| found.command == command).map(|found| found.path.clone())
 }
 
@@ -51,6 +51,11 @@ fn icon_of(command: Command) -> Option<Icon> {
         .map(|(_, icon)| *icon)
 }
 
+/// The command a place in the menus names, if there still is one.
+pub(super) fn command_of(path: &str) -> Option<Command> {
+    catalogue().iter().find(|found| found.path == path).map(|found| found.command)
+}
+
 /// The words after the last ">" of a place in the menus: the command's own name.
 fn own_name(path: &str) -> &str {
     path.rsplit('\u{203A}').next().unwrap_or(path).trim()
@@ -73,7 +78,7 @@ impl Default for Toolbar {
 struct Button {
     command: Command,
     name: String,
-    shortcut: &'static str,
+    shortcut: String,
     icon: Option<Icon>,
 }
 
@@ -111,7 +116,7 @@ impl Toolbar {
         self.keys
             .iter()
             .filter_map(|key| catalogue().iter().find(|found| &found.path == key))
-            .map(|found| Button { command: found.command, name: own_name(&found.path).to_string(), shortcut: found.shortcut, icon: icon_of(found.command) })
+            .map(|found| Button { command: found.command, name: own_name(&found.path).to_string(), shortcut: keys_host::shown_for(found.command, found.shortcut), icon: icon_of(found.command) })
             .collect()
     }
 }
@@ -280,7 +285,7 @@ fn button_widget(ui: &mut Ui, button: &Button, enabled: bool, ticked: Option<boo
             painter.text(rect.center(), egui::Align2::CENTER_CENTER, name.to_string(), font, ink);
         }
     }
-    let tip = if button.shortcut.is_empty() { name.to_string() } else { format!("{name} ({})", menus::shown_shortcut(button.shortcut)) };
+    let tip = if button.shortcut.is_empty() { name.to_string() } else { format!("{name} ({})", menus::shown_shortcut(&button.shortcut)) };
     crate::access::button(&response, &tip);
     response.on_hover_text(tip)
 }

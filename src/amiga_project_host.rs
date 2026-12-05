@@ -71,7 +71,7 @@ impl Limoniter {
                         let shown = state.folder.as_ref().map_or_else(|| crate::i18n::tr("(choose a folder)").to_string(), |f| f.join(&state.name).display().to_string());
                         ui.label(shown);
                         if ui.button(crate::i18n::tr("Choose\u{2026}")).clicked()
-                            && let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("The folder to make the project in")).pick_folder()
+                            && let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("The folder to make the project in")).pick_folder()
                         {
                             state.folder = Some(folder);
                         }
@@ -116,7 +116,7 @@ impl Limoniter {
 
     /// Imports a folder of Amiga C as a project, says how its files were sorted, and opens it.
     pub(super) fn import_amiga_project(&mut self) {
-        let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Import an Amiga C project")).pick_folder() else {
+        let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Import an Amiga C project")).pick_folder() else {
             return;
         };
         match amiga::import(&folder) {

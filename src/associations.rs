@@ -14,7 +14,7 @@ use std::path::Path;
 /// The types offered as check boxes, in groups.
 pub const COMMON_TYPES: [(&str, &[&str]); 5] = [
     ("Text", &["txt", "log", "md", "rst", "tex"]),
-    ("Data", &["csv", "tsv", "json", "xml", "yaml", "yml", "toml", "ini", "cfg", "conf"]),
+    ("Data", &["csv", "tsv", "json", "geojson", "xml", "yaml", "yml", "toml", "ini", "cfg", "conf"]),
     ("Web", &["html", "htm", "css", "js", "ts", "php"]),
     ("Code", &["c", "h", "cpp", "hpp", "cs", "java", "py", "rb", "rs", "go", "sql", "lua"]),
     ("Assembler and scripts", &["asm", "s", "inc", "a65", "z80", "ps1", "sh"]),

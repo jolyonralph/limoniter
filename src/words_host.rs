@@ -17,6 +17,12 @@ pub enum Action {
     Metre,
     Haiku,
     Limerick,
+    /// The readability window (see `readability_host`).
+    Readability,
+    /// The name maker window (see `name_maker_host`).
+    NameMaker,
+    /// Distraction-free writing, on or off (see `zen_host`).
+    DistractionFree,
 }
 
 /// A switch in the Words menu.
@@ -29,6 +35,15 @@ pub enum Switch {
     Repeats,
     Filler,
     Adverbs,
+    /// Marks along sentences that are very hard to read.
+    HardSentences,
+    /// Typewriter scrolling in ordinary editing, and its height, and what distraction-free writing dims (see
+    /// `zen_host`, which keeps these).
+    Typewriter,
+    TypewriterThird,
+    ZenTypewriter,
+    FocusParagraph,
+    FocusSentence,
 }
 
 /// What's switched on, kept beside the settings.
@@ -38,6 +53,7 @@ pub struct Options {
     pub repeats: bool,
     pub filler: bool,
     pub adverbs: bool,
+    pub hard_sentences: bool,
     /// How many words apart a word may come round again before it's marked.
     pub distance: usize,
     /// Marks for verse as u and – rather than ˘ and ¯.
@@ -46,7 +62,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { syllables_in_text: false, repeats: false, filler: false, adverbs: false, distance: prose::DEFAULT_DISTANCE, plain_marks: false }
+        Options { syllables_in_text: false, repeats: false, filler: false, adverbs: false, hard_sentences: false, distance: prose::DEFAULT_DISTANCE, plain_marks: false }
     }
 }
 
@@ -60,6 +76,7 @@ impl Options {
                 "repeats" => o.repeats = flag.unwrap_or(o.repeats),
                 "filler" => o.filler = flag.unwrap_or(o.filler),
                 "adverbs" => o.adverbs = flag.unwrap_or(o.adverbs),
+                "hard_sentences" => o.hard_sentences = flag.unwrap_or(o.hard_sentences),
                 "plain_marks" => o.plain_marks = flag.unwrap_or(o.plain_marks),
                 "distance" => o.distance = value.trim().parse().ok().filter(|d| (2..=500).contains(d)).unwrap_or(o.distance),
                 _ => {}
@@ -69,11 +86,11 @@ impl Options {
     }
 
     fn to_text(self) -> String {
-        format!("syllables_in_text={}\nrepeats={}\nfiller={}\nadverbs={}\ndistance={}\nplain_marks={}\n", self.syllables_in_text, self.repeats, self.filler, self.adverbs, self.distance, self.plain_marks)
+        format!("syllables_in_text={}\nrepeats={}\nfiller={}\nadverbs={}\nhard_sentences={}\ndistance={}\nplain_marks={}\n", self.syllables_in_text, self.repeats, self.filler, self.adverbs, self.hard_sentences, self.distance, self.plain_marks)
     }
 
     fn any_marks(self) -> bool {
-        self.repeats || self.filler || self.adverbs
+        self.repeats || self.filler || self.adverbs || self.hard_sentences
     }
 }
 
@@ -112,6 +129,11 @@ fn set_options(options: Options) {
     }
 }
 
+/// For a picture: very hard sentences marked, without keeping it in the settings of whoever takes the picture.
+pub(super) fn set_hard_sentences_for_picture() {
+    remember(Options { hard_sentences: true, ..options() });
+}
+
 /// Whether a switch is on, for a file's text.
 pub fn switch_on(switch: Switch, text: &TextBuffer) -> bool {
     let o = options();
@@ -121,6 +143,8 @@ pub fn switch_on(switch: Switch, text: &TextBuffer) -> bool {
         Switch::Repeats => o.repeats,
         Switch::Filler => o.filler,
         Switch::Adverbs => o.adverbs,
+        Switch::HardSentences => o.hard_sentences,
+        Switch::Typewriter | Switch::TypewriterThird | Switch::ZenTypewriter | Switch::FocusParagraph | Switch::FocusSentence => super::zen_host::switch_on(switch),
     }
 }
 
@@ -133,6 +157,8 @@ pub fn toggle(switch: Switch, text: &mut TextBuffer) {
         Switch::Repeats => o.repeats = !o.repeats,
         Switch::Filler => o.filler = !o.filler,
         Switch::Adverbs => o.adverbs = !o.adverbs,
+        Switch::HardSentences => o.hard_sentences = !o.hard_sentences,
+        Switch::Typewriter | Switch::TypewriterThird | Switch::ZenTypewriter | Switch::FocusParagraph | Switch::FocusSentence => return super::zen_host::toggle(switch),
     }
     set_options(o);
 }
@@ -161,7 +187,7 @@ const MOST_WORDS_LINE: usize = 2000;
 
 /// The marks for the lines `first..=last`, as they'd be drawn. Syllable counts go beside text and Markdown (or
 /// any file the person turned them on for); the underlines only on prose, never code.
-pub fn marks_for(b: &TextBuffer, is_code: bool, first: usize, last: usize) -> Marks {
+pub fn marks_for(b: &TextBuffer, is_code: bool, markdown: bool, first: usize, last: usize) -> Marks {
     // A song's margin is its own: syllables and the rhyme scheme of each section.
     if b.song {
         return super::lyrics_host::marks(b, first, last);
@@ -185,6 +211,11 @@ pub fn marks_for(b: &TextBuffer, is_code: bool, first: usize, last: usize) -> Ma
             lines.entry(line).or_default().spans = spans;
         }
     }
+    if prose_marks && o.hard_sentences {
+        for (line, spans) in super::readability_host::hard_marks(&read, count, first, last, markdown) {
+            lines.entry(line).or_default().spans.extend(spans);
+        }
+    }
     if count_syllables {
         for line in first..=last {
             let counted = words::line_syllables(&read(line));
@@ -205,6 +236,7 @@ pub fn reason(mark: &prose::Mark) -> String {
         }
         prose::Kind::Filler => crate::i18n::tr("A filler word: it adds little. Try the sentence without it.").to_string(),
         prose::Kind::Adverb => crate::i18n::tr("An adverb. A stronger verb or noun can often do its work.").to_string(),
+        prose::Kind::HardSentence => crate::i18n::tr("A very hard sentence to read: long, or full of long words. Try splitting it in two.").to_string(),
     }
 }
 
@@ -214,6 +246,7 @@ pub fn colour(kind: prose::Kind) -> egui::Color32 {
         prose::Kind::Repeat => 1,
         prose::Kind::Filler => 4,
         prose::Kind::Adverb => 5,
+        prose::Kind::HardSentence => 2,
     })
 }
 
@@ -326,6 +359,12 @@ impl Window {
 
 impl Limoniter {
     pub(super) fn words_command(&mut self, action: Action) {
+        match action {
+            Action::Readability => return self.readability_command(),
+            Action::NameMaker => return self.name_maker_command(),
+            Action::DistractionFree => return self.zen_toggle(),
+            _ => {}
+        }
         let index = self.active;
         let doc = &self.docs[index];
         if doc.hex_mode {
@@ -340,7 +379,7 @@ impl Limoniter {
             Action::Rhymes => Tab::Rhymes,
             Action::Thesaurus => Tab::Thesaurus,
             Action::Metre => Tab::Metre,
-            Action::Haiku | Action::Limerick => Tab::Forms,
+            Action::Haiku | Action::Limerick | Action::Readability | Action::NameMaker | Action::DistractionFree => Tab::Forms,
         };
         match action {
             Action::Haiku => w.form = Form::Haiku,
@@ -716,7 +755,7 @@ mod tests {
 
     #[test]
     fn options_are_kept_as_text_and_read_back() {
-        let o = Options { syllables_in_text: true, repeats: true, filler: false, adverbs: true, distance: 33, plain_marks: true };
+        let o = Options { syllables_in_text: true, repeats: true, filler: false, adverbs: true, hard_sentences: true, distance: 33, plain_marks: true };
         assert_eq!(Options::from_text(&o.to_text()), o);
         assert_eq!(Options::from_text("distance=1\nrepeats=maybe\n"), Options::default());
         assert!(!Options::default().any_marks());
@@ -834,22 +873,22 @@ mod tests {
         let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         let (mut app, ctx) = app_with_text(&["An old silent pond", "", "A frog jumps into the pond"]);
-        assert!(marks_for(&app.doc().text, false, 0, 2).lines.is_empty(), "off by default");
+        assert!(marks_for(&app.doc().text, false, false, 0, 2).lines.is_empty(), "off by default");
         give(&mut app, &ctx, Command::Toggle(menus::Flag::Words(Switch::SyllablesHere)));
         assert!(app.flag_on(menus::Flag::Words(Switch::SyllablesHere)));
-        let marks = marks_for(&app.doc().text, false, 0, 2);
+        let marks = marks_for(&app.doc().text, false, false, 0, 2);
         assert_eq!(marks.lines[&0].syllables, Some((5, false)));
         assert_eq!(marks.lines[&2].syllables, Some((7, false)));
         assert!(!marks.lines.contains_key(&1), "a blank line has none");
         let before = frame(&mut app, &ctx).shapes.len();
         give(&mut app, &ctx, Command::Toggle(menus::Flag::Words(Switch::SyllablesHere)));
-        assert!(marks_for(&app.doc().text, false, 0, 2).lines.is_empty());
+        assert!(marks_for(&app.doc().text, false, false, 0, 2).lines.is_empty());
         assert!(frame(&mut app, &ctx).shapes.len() < before, "the counts are drawn");
         // For every text file, but not for code.
         give(&mut app, &ctx, Command::Toggle(menus::Flag::Words(Switch::SyllablesText)));
         app.doc().text.syllable_counts = None;
-        assert!(!marks_for(&app.doc().text, false, 0, 2).lines.is_empty());
-        assert!(marks_for(&app.doc().text, true, 0, 2).lines.is_empty());
+        assert!(!marks_for(&app.doc().text, false, false, 0, 2).lines.is_empty());
+        assert!(marks_for(&app.doc().text, true, false, 0, 2).lines.is_empty());
         reset();
     }
 
@@ -858,21 +897,21 @@ mod tests {
         let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         let (mut app, ctx) = app_with_text(&["It was a really quiet garden and the garden was quickly dark."]);
-        assert!(marks_for(&app.doc().text, false, 0, 0).lines.is_empty());
+        assert!(marks_for(&app.doc().text, false, false, 0, 0).lines.is_empty());
         for switch in [Switch::Repeats, Switch::Filler, Switch::Adverbs] {
             give(&mut app, &ctx, Command::Toggle(menus::Flag::Words(switch)));
             assert!(app.flag_on(menus::Flag::Words(switch)));
         }
-        let kinds: Vec<prose::Kind> = marks_for(&app.doc().text, false, 0, 0).lines[&0].spans.iter().map(|m| m.kind).collect();
+        let kinds: Vec<prose::Kind> = marks_for(&app.doc().text, false, false, 0, 0).lines[&0].spans.iter().map(|m| m.kind).collect();
         assert_eq!(kinds.iter().filter(|k| **k == prose::Kind::Repeat).count(), 2);
         assert!(kinds.contains(&prose::Kind::Filler) && kinds.contains(&prose::Kind::Adverb));
-        assert!(marks_for(&app.doc().text, true, 0, 0).lines.is_empty(), "never in code");
+        assert!(marks_for(&app.doc().text, true, false, 0, 0).lines.is_empty(), "never in code");
         let marked = frame(&mut app, &ctx).shapes.len();
         give(&mut app, &ctx, Command::Toggle(menus::Flag::Words(Switch::Filler)));
-        let kinds: Vec<prose::Kind> = marks_for(&app.doc().text, false, 0, 0).lines[&0].spans.iter().map(|m| m.kind).collect();
+        let kinds: Vec<prose::Kind> = marks_for(&app.doc().text, false, false, 0, 0).lines[&0].spans.iter().map(|m| m.kind).collect();
         assert!(!kinds.contains(&prose::Kind::Filler) && kinds.contains(&prose::Kind::Adverb));
         let _ = marked;
-        let hover = reason(&marks_for(&app.doc().text, false, 0, 0).lines[&0].spans[0]);
+        let hover = reason(&marks_for(&app.doc().text, false, false, 0, 0).lines[&0].spans[0]);
         assert!(!hover.is_empty());
         reset();
     }

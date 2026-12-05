@@ -1,0 +1,10 @@
+%YAML 1.2
+---
+# Written for Limoniter: GeoJSON (RFC 7946), coloured as JSON is, under a name of its own so that .geojson files are
+# known as GeoJSON (and shown with a map in the preview: see `geo_host`).
+name: GeoJSON
+file_extensions: [geojson]
+scope: source.json.geojson
+contexts:
+  main:
+    - include: scope:source.json

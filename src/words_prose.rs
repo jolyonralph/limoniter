@@ -13,6 +13,8 @@ pub enum Kind {
     Filler,
     /// An adverb in -ly.
     Adverb,
+    /// A whole sentence that's very hard to read (see `readability`), marked along its length.
+    HardSentence,
 }
 
 /// A word marked in a line.

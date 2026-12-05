@@ -1,0 +1,59 @@
+# What each model costs at the tools' API prices, in US dollars for a million tokens.
+# Used by the Usage window where a log holds tokens but no cost. Never filled in from memory: a model that isn't
+# listed here shows no cost.
+#
+# date: 3 December 2026
+# source: Claude models: Anthropic's model prices as given by the claude-api skill (cached 3 November 2026): input and
+#   output per model, cache writes at 1.25 times the input price (5 minute cache), cache reads at 0.1 times the input
+#   price except where the same source gives another (Fable 5.2 and Opus 5.5 $0.20, Fable 5.1 $0.25, Fable 5 $1.00,
+#   Sonnet 5.5 $0.10). Haiku 5.5's higher price for prompts over 100K tokens is not applied.
+# source: OpenAI models: https://developers.openai.com/api/docs/pricing, standard tier, short context (up to 272K
+#   tokens), fetched 3 December 2026. OpenAI doesn't charge for cache writes. A model with no cached price is charged
+#   its input price for what was read from the cache.
+#
+# Columns: model id (a dated copy of it, such as claude-haiku-4-5-20251001, is the same), then input, output, cache
+# write, cache read.
+claude-fable-5-2 8.00 40.00 10.00 0.20
+claude-mythos-5-2 8.00 40.00 10.00 0.20
+claude-fable-5-1 10.00 50.00 12.50 0.25
+claude-mythos-5-1 10.00 50.00 12.50 0.25
+claude-fable-5 10.00 50.00 12.50 1.00
+claude-mythos-5 10.00 50.00 12.50 1.00
+claude-opus-5-5 4.00 20.00 5.00 0.20
+claude-opus-5 5.00 25.00 6.25 0.50
+claude-opus-4-8 5.00 25.00 6.25 0.50
+claude-opus-4-7 5.00 25.00 6.25 0.50
+claude-opus-4-6 5.00 25.00 6.25 0.50
+claude-sonnet-5-5 2.00 10.00 2.50 0.10
+claude-sonnet-5 2.00 10.00 2.50 0.20
+claude-sonnet-4-6 3.00 15.00 3.75 0.30
+claude-haiku-5-5 0.10 0.50 0.125 0.01
+claude-haiku-4-5 1.00 5.00 1.25 0.10
+gpt-6.2-astra 8.00 40.00 0 0.40
+gpt-6.2-sol 2.00 10.00 0 0.10
+gpt-6-astra 10.00 50.00 0 1.00
+gpt-6.1-sol 2.00 10.00 0 0.10
+gpt-6.1-terra 1.00 5.00 0 0.05
+gpt-6-luna 0.10 0.50 0 0.01
+gpt-6-sol 2.00 10.00 0 0.20
+gpt-5.6-sol 5.00 30.00 0 0.50
+gpt-5.6-terra 2.00 12.00 0 0.20
+gpt-5.6-luna 0.20 1.20 0 0.02
+gpt-5.5 5.00 30.00 0 0.50
+gpt-5.5-pro 30.00 180.00 0 30.00
+gpt-5.4 2.50 15.00 0 0.25
+gpt-5.4-pro 30.00 180.00 0 30.00
+gpt-5.4-mini 0.75 4.50 0 0.075
+gpt-5.4-nano 0.20 1.25 0 0.02
+gpt-5.3-codex 1.75 14.00 0 0.175
+gpt-5.2 1.75 14.00 0 0.175
+gpt-5.2-pro 21.00 168.00 0 21.00
+gpt-5.1 1.25 10.00 0 0.125
+gpt-5 1.25 10.00 0 0.125
+gpt-5-mini 0.25 2.00 0 0.025
+gpt-5-nano 0.05 0.40 0 0.005
+gpt-5-pro 15.00 120.00 0 15.00
+gpt-4.1 2.00 8.00 0 0.50
+gpt-4.1-mini 0.40 1.60 0 0.10
+gpt-4o 2.50 10.00 0 1.25
+gpt-4o-mini 0.15 0.60 0 0.075

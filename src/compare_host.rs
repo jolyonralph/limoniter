@@ -79,6 +79,8 @@ pub(super) struct FileCompare {
     pub review: Option<crate::review::Review>,
     /// What each side's file on disk was last seen to be, to compare again when it changes.
     pub disk: DiskWatch,
+    /// Set when this is a Git file's changes to stage from (see git_diff_host.rs).
+    pub git: Option<git_diff_host::GitDiff>,
 }
 
 /// How a file on disk was when last looked at: its size and when it was changed.
@@ -120,6 +122,8 @@ enum FileAct {
     Save(usize),
     OpenInTab(usize),
     ExportPatch,
+    /// Staging, unstaging or undoing in a Git comparison.
+    Git(git_diff_host::GitAct),
 }
 
 /// A side's lines and what each is compared by. Lines matching `ignore` are all alike.
@@ -271,6 +275,7 @@ fn draw_file_compare(ui: &mut Ui, fc: &mut FileCompare, docs: &mut [Document], c
     let own = [matches!(fc.sources[0], Source2::Own(_)), matches!(fc.sources[1], Source2::Own(_))];
     let full_names = fc.names.clone();
     let reviewing = fc.review.as_ref().map(|review| review.label.clone());
+    let git_kind = fc.git.as_ref().map(|git| git.kind);
     let dv = &mut fc.diff;
     let Some(mut pair) = two_docs(docs, &mut fc.sources) else {
         ui.label(crate::i18n::tr("One of the files has been closed."));
@@ -289,6 +294,8 @@ fn draw_file_compare(ui: &mut Ui, fc: &mut FileCompare, docs: &mut [Document], c
     let savable = [pair[0].path.is_some() && !locked[0], pair[1].path.is_some() && !locked[1]];
     dv.refresh([&*pair[0], &*pair[1]]);
     let (mut step, mut copy) = (None, None);
+    // Which of the two sides a Git comparison's buttons may change: a staged one changes only the index.
+    let git_can = git_kind.map_or([false, false], |kind| git_diff_host::can_change(kind, locked[1]));
     if let Some(label) = &reviewing {
         // The decision, over everything else: what's proposed is on the right, and can be changed before it's accepted.
         let (accept, reject) = if input_on {
@@ -324,10 +331,15 @@ fn draw_file_compare(ui: &mut Ui, fc: &mut FileCompare, docs: &mut [Document], c
                 step = Some(true);
             }
             ui.separator();
-            if ui.add_enabled(any && !locked[1], Button::new(crate::i18n::tr("Copy to the right \u{2192}"))).on_hover_text(crate::i18n::tr("Copy the difference the cursor is in, or the one gone to last, over the right side's")).clicked() {
+            if let Some(kind) = git_kind {
+                let target = git_diff_host::target_lines(dv, [&*pair[0], &*pair[1]]);
+                for act in git_diff_host::toolbar(ui, kind, target, git_can) {
+                    acts.push(FileAct::Git(act));
+                }
+            } else if ui.add_enabled(any && !locked[1], Button::new(crate::i18n::tr("Copy to the right \u{2192}"))).on_hover_text(crate::i18n::tr("Copy the difference the cursor is in, or the one gone to last, over the right side's")).clicked() {
                 copy = Some(Direction::LeftToRight);
             }
-            if ui.add_enabled(any && !locked[0], Button::new(crate::i18n::tr("\u{2190} Copy to the left"))).on_hover_text(crate::i18n::tr("Copy the difference the cursor is in, or the one gone to last, over the left side's")).clicked() {
+            if git_kind.is_none() && ui.add_enabled(any && !locked[0], Button::new(crate::i18n::tr("\u{2190} Copy to the left"))).on_hover_text(crate::i18n::tr("Copy the difference the cursor is in, or the one gone to last, over the left side's")).clicked() {
                 copy = Some(Direction::RightToLeft);
             }
             ui.separator();
@@ -433,6 +445,7 @@ fn draw_file_compare(ui: &mut Ui, fc: &mut FileCompare, docs: &mut [Document], c
     let tops = dv.tops;
     let y_of = |n: usize, line: usize| strip.min.y + (line as f32 - tops[n] as f32) * cell.y;
     let mut copy_at = None;
+    let mut git_act = None;
     for (at, chunk) in engine::changes(&dv.chunks) {
         let (l0, l1, r0, r1) = (y_of(0, chunk.left.start), y_of(0, chunk.left.end), y_of(1, chunk.right.start), y_of(1, chunk.right.end));
         if l1.max(r1) < strip.min.y || l0.min(r0) > strip.max.y {
@@ -445,6 +458,17 @@ fn draw_file_compare(ui: &mut Ui, fc: &mut FileCompare, docs: &mut [Document], c
         let middle_right = ((r0 + r1.max(r0 + cell.y)) / 2.0).clamp(strip.min.y + 8.0, strip.max.y - 8.0);
         let button = |ui: &mut Ui, centre: egui::Pos2, text: &str, tip: &str| ui.put(egui::Rect::from_center_size(centre, egui::vec2(16.0, 16.0)), Button::new(RichText::new(text).size(10.0)).small()).on_hover_text(crate::i18n::tr(tip)).clicked();
         let (to_left_at, to_right_at) = copy_button_places(strip, middle_left, middle_right);
+        if let Some(kind) = git_kind {
+            // In a Git comparison the arrows stage, unstage or undo that change.
+            let range = git_diff_host::change_lines(&chunk.right);
+            for (act, shown) in git_diff_host::arrows(kind, git_can) {
+                let (at_point, glyph) = if shown == git_diff_host::Arrow::Left { (to_left_at, "\u{2190}") } else { (to_right_at, "\u{2192}") };
+                if input_on && button(ui, at_point, glyph, act.tip(kind)) {
+                    git_act = Some(act.with_lines(range.0, range.1));
+                }
+            }
+            continue;
+        }
         if input_on && !locked[1] && button(ui, to_right_at, "\u{2192}", "Copy this difference to the right \u{2192}") {
             copy_at = Some((at, Direction::LeftToRight));
         }
@@ -457,6 +481,7 @@ fn draw_file_compare(ui: &mut Ui, fc: &mut FileCompare, docs: &mut [Document], c
     {
         tell(problem);
     }
+    acts.extend(git_act.map(FileAct::Git));
     acts
 }
 
@@ -742,6 +767,8 @@ pub(super) struct FolderCompare {
     live_since: Option<std::time::Instant>,
     live_job: Option<Job<Result<Option<Vec<engine::Row>>, String>>>,
     pub job: Option<Job<Result<FolderResult, String>>>,
+    /// The next comparison looks at every file, whatever Ask Git first says.
+    full_next: bool,
     pub result: Option<FolderResult>,
     pub problem: Option<String>,
     /// Folders opened out, by path.
@@ -805,7 +832,8 @@ impl FolderCompare {
         Self {
             pickers: [left, right],
             mode: Mode::Quick,
-            filters: engine::Filters::default(),
+            filters: engine::Filters { git_first: true, ..engine::Filters::default() },
+            full_next: false,
             hide_same: false,
             ignore_older: IgnoreOlder::Never,
             update_live: true,
@@ -855,7 +883,10 @@ impl FolderCompare {
             }
         };
         self.problem = None;
-        let (mode, filters) = (self.mode, self.filters.clone());
+        let (mode, mut filters) = (self.mode, self.filters.clone());
+        if std::mem::take(&mut self.full_next) {
+            filters.git_first = false;
+        }
         self.job = Some(Job::start(
             move |progress, cancel| engine::compare_folders(&left, &right, mode, &filters, &known, progress, cancel),
             move || {
@@ -1176,6 +1207,12 @@ fn draw_folder_compare(ui: &mut Ui, fc: &mut FolderCompare, input_on: bool, site
                 job.cancel();
             }
         });
+        let row = crate::compare_git::scope_row(ui, &mut fc.filters, fc.result.as_ref().map(|result| &result.scope), busy);
+        fc.session_dirty |= row.changed && fc.session.is_some();
+        if row.full {
+            fc.full_next = true;
+            acts.push(FolderAct::Start);
+        }
         let has_result = fc.result.is_some();
         let chosen = !fc.selected.is_empty();
         ui.horizontal_wrapped(|ui| {
@@ -1727,7 +1764,7 @@ impl Limoniter {
             let pair = [bytes(self, &a), bytes(self, &b)];
             return Ok(Some((title, CompareTab::Bytes(Box::new(ByteCompare::new(names, pair))))));
         }
-        let mut files = FileCompare { sources: [a, b], names: [a_name, b_name], diff: DiffView::new(), review: None, disk: DiskWatch::default() };
+        let mut files = FileCompare { sources: [a, b], names: [a_name, b_name], diff: DiffView::new(), review: None, disk: DiskWatch::default(), git: None };
         if let Some(pair) = two_docs(&mut self.docs, &mut files.sources) {
             files.diff.refresh([&*pair[0], &*pair[1]]);
             if files.diff.difference_count() > 0 {
@@ -1790,6 +1827,7 @@ impl Limoniter {
             CompareTab::Files(files) => {
                 self.reopen_closed_sides(files);
                 self.follow_disk(files, ui.ctx());
+                self.follow_git_index(files, ui.ctx());
                 file_acts = draw_file_compare(ui, files, &mut self.docs, &mut self.clip, self.view, input_on);
             }
             CompareTab::Folders(folders) => {
@@ -1937,6 +1975,7 @@ impl Limoniter {
                     self.docs.push(*doc);
                 }
             }
+            FileAct::Git(act) => self.git_diff_act(doc_id, act),
             FileAct::ExportPatch => {
                 let patch = self.with_compare_tab(doc_id, |app, tab| {
                     let CompareTab::Files(files) = tab else { return None };
@@ -2018,7 +2057,7 @@ impl Limoniter {
                 let kind = self.with_compare_tab(doc_id, |_, tab| if let CompareTab::Folders(folders) = tab { Some(folders.pickers[n].kind) } else { None }).flatten();
                 let picked = match kind {
                     Some(SideKind::Image) => crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("A disk image or archive to compare")).pick_file(),
-                    Some(SideKind::Folder | SideKind::Git) => crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("A folder to compare")).pick_folder(),
+                    Some(SideKind::Folder | SideKind::Git) => crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("A folder to compare")).pick_folder(),
                     _ => None,
                 };
                 if let Some(path) = picked {
@@ -2065,7 +2104,7 @@ impl Limoniter {
                         // A file on one side only opens by itself.
                         return Some(Err(found.left.is_some()));
                     }
-                    let rule = folders.filters.rules.rule_for(&found.path, &found.name, false).cloned();
+                    let rule = folders.filters.effective_rules().rule_for(&found.path, &found.name, false).cloned();
                     Some(Ok((file_side_of(result, &found.path, true), file_side_of(result, &found.path, false), rule)))
                 });
                 match found.flatten() {
@@ -2155,7 +2194,7 @@ impl Limoniter {
             let CompareTab::Folders(folders) = tab else { return };
             let Some(result) = folders.result.as_ref() else { return };
             // The patch is made from the trees already open, and the rows as they are now.
-            let snapshot = FolderResult { left: result.left.clone(), right: result.right.clone(), mode: result.mode, filters: result.filters.clone(), rows: result.rows.clone(), left_tree: result.left_tree.clone(), right_tree: result.right_tree.clone() };
+            let snapshot = FolderResult { left: result.left.clone(), right: result.right.clone(), mode: result.mode, filters: result.filters.clone(), rows: result.rows.clone(), left_tree: result.left_tree.clone(), right_tree: result.right_tree.clone(), scope: result.scope.clone() };
             let job = Job::start(
                 move |progress, cancel| {
                     progress.set_phase("Making the patch");
@@ -2379,6 +2418,9 @@ pub(super) mod sync_host;
 
 #[path = "review_host.rs"]
 mod review_host;
+
+#[path = "git_diff_host.rs"]
+pub(crate) mod git_diff_host;
 
 #[cfg(test)]
 #[path = "compare_host_tests.rs"]

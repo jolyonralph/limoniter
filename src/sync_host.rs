@@ -862,7 +862,7 @@ impl Limoniter {
             }
         });
         if let Some(folder) = browse {
-            let picked = if folder { crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("The folder to apply it to")).pick_folder() } else { crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("The file to apply it to")).pick_file() };
+            let picked = if folder { crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("The folder to apply it to")).pick_folder() } else { crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("The file to apply it to")).pick_file() };
             if let (Some(path), Dialog::ApplyPatch(state)) = (picked, &mut self.dialog) {
                 state.target = path.display().to_string();
                 check_patch(state);

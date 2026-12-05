@@ -393,7 +393,7 @@ pub fn settings_rows(ui: &mut Ui, hint: &dyn Fn(&str) -> RichText) {
                 *value = (!text.trim().is_empty()).then(|| PathBuf::from(text.trim()));
             }
             if ui.button(crate::i18n::tr("Choose\u{2026}")).clicked()
-                && let Some(chosen) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr(title)).pick_folder()
+                && let Some(chosen) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr(title)).pick_folder()
             {
                 *value = Some(chosen);
             }

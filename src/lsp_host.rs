@@ -884,9 +884,19 @@ impl Limoniter {
 
     /// Asks the server about the word at the cursor, waiting for its answer a few seconds.
     pub(super) fn lsp_ask_here(&mut self, method: &str, what: &str) -> Option<(Value, PathBuf)> {
+        match self.lsp_try_here(method) {
+            Ok(answer) => Some(answer),
+            Err(why) => {
+                self.message(what, why);
+                None
+            }
+        }
+    }
+
+    /// The same, saying why there's no answer instead of showing it, for a caller that can try another way first.
+    pub(super) fn lsp_try_here(&mut self, method: &str) -> Result<(Value, PathBuf), String> {
         let Some((server, path)) = self.lsp_sync(self.active) else {
-            self.message(what, crate::i18n::tr("This works in assembler source, and with a language server for the file's language (Settings, Editing, Language servers).").into());
-            return None;
+            return Err(crate::i18n::tr("This works in assembler source, and with a language server for the file's language (Settings, Editing, Language servers).").into());
         };
         let doc = &self.docs[self.active];
         let (line, col) = (doc.text.caret_line, doc.text.caret_col);
@@ -894,11 +904,10 @@ impl Limoniter {
         let server_ref = &mut self.lsp.servers[server].1;
         let id = server_ref.at(method, &path, line, lsp::to_utf16(&text, col));
         match server_ref.wait_for(id, Duration::from_secs(4)) {
-            Some(result) => Some((result, path)),
+            Some(result) => Ok((result, path)),
             None => {
                 let name = self.lsp.servers[server].1.name.clone();
-                self.message(what, crate::i18n::tf!("The language server ({name}) didn't answer in time. It may still be reading the project; try again in a moment."));
-                None
+                Err(crate::i18n::tf!("The language server ({name}) didn't answer in time. It may still be reading the project; try again in a moment."))
             }
         }
     }
@@ -912,11 +921,16 @@ impl Limoniter {
     }
 
     pub(super) fn lsp_go_to_definition(&mut self) {
-        let Some((result, _)) = self.lsp_ask_here("textDocument/definition", "Go to definition") else {
-            return;
-        };
-        let Some(place) = lsp::locations(&result).into_iter().next() else {
-            return self.message("Go to definition", crate::i18n::tr("The language server doesn't know where that's defined.").into());
+        // The server's answer first; when it has none (still reading a large project, or a method it can't place),
+        // the functions and classes of that name in the file and the folder.
+        let asked = self.lsp_try_here("textDocument/definition");
+        let place = asked.as_ref().ok().and_then(|(result, _)| lsp::locations(result).into_iter().next());
+        let Some(place) = place else {
+            if let Some((name, file, line)) = self.definition_by_name() {
+                return self.go_to_name(&name, &file, line);
+            }
+            let why = asked.err().unwrap_or_else(|| crate::i18n::tr("The language server doesn't know where that's defined.").into());
+            return self.message("Go to definition", why);
         };
         let col = lsp::from_utf16(&self.line_of_path(&place.path, place.line), place.units);
         self.go_to_place(&place.path.display().to_string(), place.line + 1);

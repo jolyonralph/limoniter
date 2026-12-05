@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.20.0" date="2026-12-05">
+      <description>
+        <p>The modern coders' release: profiles for retro coders, modern coders and writers; Coming from VS Code, UltraEdit or a JetBrains IDE; your own keys with keymap presets; an agent panel to build in; source control for large repositories with changelists and line-by-line staging; multiple carets and find across lines; screenplays and novels; web and data tools with a gradient maker; GeoJSON maps edited on the map; picture metadata with AI badges; and File properties that know each kind of file.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.20.0</url>
+    </release>
     <release version="0.19.5" date="2026-12-03">
       <description>
         <p>Tile maps in Limonite Paint painted with each machine's pens, the consoles' palette banks and presets, the Spectrum screen designer and Next Layer 2 painter folded into Paint, palette files matched to each machine, and a Please wait box for slow opens.</p>

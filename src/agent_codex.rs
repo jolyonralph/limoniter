@@ -7,7 +7,8 @@
 //! generate-json-schema`) and from running it (codex-cli 0.172.0); where that differs from what the research
 //! notes said, it's said in the comments.
 
-use crate::agent_session::{Answer, Command, Context, Event, Handle, Limit, Limits, Mode, ModelChoice, Permission, PermissionKind, Task, TaskState, Tokens, ToolKind};
+use crate::agent_prompt::Prompt;
+use crate::agent_session::{Answer, Command, Context, Event, Handle, Limit, Limits, Mode, ModelChoice, Permission, PermissionKind, SlashCommand, Task, TaskState, Tokens, ToolKind};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -29,7 +30,8 @@ pub fn policy(mode: Mode) -> (&'static str, &'static str, Value) {
     match mode {
         Mode::Plan => ("on-request", "read-only", json!({"type": "readOnly"})),
         Mode::Ask => ("untrusted", "workspace-write", json!({"type": "workspaceWrite"})),
-        Mode::AcceptEdits => ("on-request", "workspace-write", json!({"type": "workspaceWrite"})),
+        // Codex has no auto mode: its own "on request", in the workspace, is the nearest.
+        Mode::AcceptEdits | Mode::Auto => ("on-request", "workspace-write", json!({"type": "workspaceWrite"})),
         Mode::Bypass => ("never", "danger-full-access", json!({"type": "dangerFullAccess"})),
     }
 }
@@ -86,47 +88,6 @@ pub fn arguments(options: &Options) -> Vec<String> {
 pub fn thread_config(mcp: Option<&Mcp>) -> Option<Value> {
     let mcp = mcp?;
     Some(json!({"mcp_servers": {"limoniter": {"url": mcp.url, "http_headers": {"Authorization": format!("Bearer {}", mcp.token), crate::claude_ide::SESSION_HEADER: mcp.who}, "startup_timeout_sec": 10, "tool_timeout_sec": 600}}}))
-}
-
-// ---------- What the editor tells Codex it's looking at ----------
-
-static IDE_CONTEXT: Mutex<String> = Mutex::new(String::new());
-
-/// The window keeps this up to date (see `ide_context_text`); each turn is sent with whatever it is then.
-pub fn set_ide_context(text: String) {
-    if let Ok(mut now) = IDE_CONTEXT.lock() {
-        *now = text;
-    }
-}
-
-fn ide_context() -> String {
-    IDE_CONTEXT.lock().map(|text| text.clone()).unwrap_or_default()
-}
-
-/// The most of a selection that's sent.
-const MOST_SELECTED: usize = 200_000;
-/// The most open tabs named.
-const MOST_TABS: usize = 5;
-
-/// The text Codex's own VS Code extension sends with each turn to say what's open, as that extension writes it.
-/// `file` is the file in front, `selection` what's selected in it, `tabs` the other open files (label, path).
-pub fn ide_context_text(folder: &Path, file: Option<&Path>, selection: &str, tabs: &[(String, PathBuf)]) -> String {
-    let shown = |path: &Path| crate::agent_claude::short_path(path, folder);
-    let mut text = String::from("# Context from my IDE setup:\n");
-    if let Some(file) = file {
-        text.push_str(&format!("\n## Active file: {}\n", shown(file)));
-        if !selection.is_empty() {
-            let cut: String = selection.chars().take(MOST_SELECTED).collect();
-            text.push_str(&format!("\n## Active selection of the file:\n{cut}\n"));
-        }
-    }
-    if !tabs.is_empty() {
-        text.push_str("\n## Open tabs:\n");
-        for (label, path) in tabs.iter().take(MOST_TABS) {
-            text.push_str(&format!("- {label}: {}\n", shown(path)));
-        }
-    }
-    if file.is_none() && tabs.is_empty() { String::new() } else { text }
 }
 
 // ---------- What a command or change looks like in the transcript ----------
@@ -289,6 +250,13 @@ enum Asked {
     Start,
     Turn,
     Limits,
+    // flow20: the conversation taken back to before a turn.
+    Revert,
+    /// account20: who is signed in, and the MCP servers.
+    Account,
+    Mcp,
+    /// prompt20: the skills it has, for what `/` offers.
+    Skills,
     Other,
 }
 
@@ -308,6 +276,8 @@ enum Approval {
     Permissions { rpc: Value, requested: Value },
     /// An MCP tool asking to be run.
     Tool { rpc: Value },
+    // flow20: questions with choices.
+    Ask { rpc: Value },
 }
 
 pub struct State {
@@ -325,9 +295,11 @@ pub struct State {
     resume: Option<String>,
     config: Option<Value>,
     /// What was said before the thread was ready.
-    waiting: Option<String>,
+    waiting: Option<Prompt>,
     /// The last prompt sent, kept in case the context has to be sent another way.
-    last_prompt: Option<String>,
+    last_prompt: Option<Prompt>,
+    /// The skills it has, by name, to the file each is in (prompt20).
+    skill_paths: HashMap<String, String>,
     context_in_text: bool,
     /// Requests waiting for the person, by our key for them.
     approvals: HashMap<String, Approval>,
@@ -397,15 +369,23 @@ fn task_state(status: &str) -> TaskState {
     }
 }
 
+/// The id of the request for skills (see where it's sent).
+const SKILLS_ID: i64 = 1_000_000;
+
 /// The app server's methods Limoniter calls, by their names in its JSON-RPC.
 mod method {
     pub const INITIALIZE: &str = "initialize";
     pub const THREAD_RESUME: &str = "thread/resume";
     pub const THREAD_START: &str = "thread/start";
+    pub const THREAD_REVERT: &str = "thread/revert";
     pub const TURN_START: &str = "turn/start";
     pub const TURN_INTERRUPT: &str = "turn/interrupt";
     pub const READ_LIMITS: &str = "account/rateLimits/read";
     pub const MODEL_LIST: &str = "model/list";
+    pub const ACCOUNT_READ: &str = "account/read";
+    pub const MCP_LIST: &str = "mcpServerStatus/list";
+    pub const MCP_RELOAD: &str = "config/mcpServer/reload";
+    pub const SKILLS_LIST: &str = "skills/list";
 }
 
 impl State {
@@ -425,6 +405,7 @@ impl State {
             config: thread_config(options.mcp.as_ref()),
             waiting: None,
             last_prompt: None,
+            skill_paths: HashMap::new(),
             context_in_text: false,
             approvals: HashMap::new(),
             part_keys: HashMap::new(),
@@ -476,15 +457,20 @@ impl State {
         }
     }
 
-    fn turn_start(&mut self, text: &str) -> String {
+    fn turn_start(&mut self, prompt: &Prompt) -> String {
         let Some(thread) = self.thread.clone() else { return String::new() };
         let (approval, _, sandbox) = policy(self.mode);
         let mut input: Vec<Value> = std::mem::take(&mut self.notes).into_iter().map(|note| json!({"type": "text", "text": note})).collect();
-        let context = ide_context();
-        if !context.is_empty() && self.context_in_text {
-            input.push(json!({"type": "text", "text": context}));
+        // What the prompt carries of the editor (the person's choices of what to leave out are already made).
+        let context = prompt.context.as_ref().map(|context| context.plain_text(&self.folder)).unwrap_or_default();
+        // A skill chosen from the `/` list is how Codex itself is told to use one: its `$name` in the words, and the skill.
+        let mut prompt = prompt.clone();
+        if let Some((name, rest)) = prompt.text.strip_prefix('/').map(|t| t.split_once(char::is_whitespace).unwrap_or((t, ""))).filter(|(name, _)| self.skill_paths.contains_key(*name)) {
+            input.push(json!({"type": "skill", "name": name, "path": self.skill_paths[name]}));
+            prompt.text = format!("${name} {}", rest.trim_start()).trim_end().to_string();
         }
-        input.push(json!({"type": "text", "text": text}));
+        let in_text = self.context_in_text.then_some(context.as_str());
+        input.extend(prompt.codex_input(in_text));
         let mut params = json!({"threadId": thread, "input": input, "approvalPolicy": approval, "sandboxPolicy": sandbox, "summary": "concise"});
         if let Some(model) = &self.model {
             params["model"] = json!(model);
@@ -495,7 +481,7 @@ impl State {
         if !context.is_empty() && !self.context_in_text {
             params["additionalContext"] = json!({"ide_context": {"kind": "untrusted", "name": "ide_context", "value": context}});
         }
-        self.last_prompt = Some(text.to_string());
+        self.last_prompt = Some(prompt);
         self.request(Asked::Turn, method::TURN_START, params)
     }
 
@@ -504,11 +490,11 @@ impl State {
         let mut events = Vec::new();
         let mut lines = Vec::new();
         match command {
-            Command::Prompt(text) => {
+            Command::Prompt(prompt) => {
                 if self.thread.is_some() {
-                    lines.push(self.turn_start(&text));
+                    lines.push(self.turn_start(&prompt));
                 } else {
-                    self.waiting = Some(text);
+                    self.waiting = Some(prompt);
                 }
             }
             Command::Interrupt => {
@@ -546,10 +532,37 @@ impl State {
                     lines.push(self.request(Asked::Limits, method::READ_LIMITS, Value::Null));
                 }
             }
+            // account20. The app server can list the thread's MCP servers and reload them from the settings, but it
+            // switches one off only by writing the person's config.toml, so a switch isn't offered here.
+            Command::McpList => lines.extend(self.mcp_list()),
+            Command::McpReconnect(_) => {
+                lines.push(self.request(Asked::Other, method::MCP_RELOAD, json!({})));
+            }
+            Command::McpToggle { name, .. } => events.push(Event::Notice(crate::i18n::tf!("Codex can't switch {} off for just this session; to turn it off, set enabled = false for it in Codex's config.toml.", name))),
+            Command::AskAccount => lines.push(self.request(Asked::Account, method::ACCOUNT_READ, json!({"refreshToken": false}))),
             Command::Answer { id, answer } => lines.extend(self.answer(&id, answer)),
+            Command::AnswerAsk { id, ask, replies } => {
+                if let Some(Approval::Ask { rpc }) = self.approvals.remove(&id) {
+                    let result = replies.map_or_else(|| json!({"answers": {}}), |replies| crate::agent_flow::codex_answers(&ask, &replies));
+                    lines.push(json!({"id": rpc, "result": result}).to_string());
+                }
+            }
+            // Codex has no plan to agree to: a plan is just its words.
+            Command::StartPlan { .. } => {}
+            Command::Rewind { prompt } => {
+                if let Some(thread) = self.thread.clone() {
+                    lines.push(self.request(Asked::Revert, method::THREAD_REVERT, json!({"threadId": thread, "beforeTurnId": prompt})));
+                }
+            }
             Command::Close => {}
         }
         (events, lines)
+    }
+
+    /// Asks how the thread's MCP servers are, once there's a thread.
+    fn mcp_list(&mut self) -> Option<String> {
+        let thread = self.thread.clone()?;
+        Some(self.request(Asked::Mcp, method::MCP_LIST, json!({"threadId": thread, "detail": "toolsAndAuthOnly"})))
     }
 
     /// Refuses every request that's waiting, because the turn is being stopped (which is what Codex's own extension
@@ -562,6 +575,7 @@ impl State {
                 Approval::Command { rpc } | Approval::Files { rpc, .. } => lines.push(json!({"id": rpc, "result": {"decision": "cancel"}}).to_string()),
                 Approval::Permissions { rpc, .. } => lines.push(json!({"id": rpc, "result": {"permissions": {}}}).to_string()),
                 Approval::Tool { rpc } => lines.push(json!({"id": rpc, "result": {"action": "cancel", "content": null}}).to_string()),
+                Approval::Ask { rpc } => lines.push(json!({"id": rpc, "result": {"answers": {}}}).to_string()),
             }
             gone.push(Event::PermissionGone { id: key });
         }
@@ -591,6 +605,7 @@ impl State {
                 };
                 vec![json!({"id": rpc, "result": result}).to_string()]
             }
+            Approval::Ask { rpc } => vec![json!({"id": rpc, "result": {"answers": {}}}).to_string()],
             Approval::Permissions { rpc, requested } => {
                 let result = match answer {
                     Answer::Allow { for_session, .. } => json!({"permissions": requested, "scope": if for_session { "session" } else { "turn" }}),
@@ -659,6 +674,9 @@ impl State {
                 if !self.probe {
                     lines.push(self.start_thread());
                     lines.push(self.request(Asked::Limits, method::READ_LIMITS, Value::Null));
+                    // Its id is its own, apart from the counter, so the ids of the turns that follow don't depend on it.
+                    self.asked.insert(SKILLS_ID, Asked::Skills);
+                    lines.push(json!({"method": method::SKILLS_LIST, "id": SKILLS_ID, "params": {"cwds": [self.folder.display().to_string()]}}).to_string());
                 }
                 (Vec::new(), lines)
             }
@@ -687,8 +705,8 @@ impl State {
                     events.push(Event::EffortChanged(effort.clone()));
                 }
                 let mut lines = Vec::new();
-                if let Some(text) = self.waiting.take() {
-                    lines.push(self.turn_start(&text));
+                if let Some(prompt) = self.waiting.take() {
+                    lines.push(self.turn_start(&prompt));
                 }
                 (events, lines)
             }
@@ -696,9 +714,9 @@ impl State {
                 if let Some(why) = failed {
                     // The editor's context may have been refused (an older Codex, or one that doesn't take the field):
                     // it's sent in the text instead, and the prompt tried again.
-                    if !self.context_in_text && !ide_context().is_empty() && (why.contains("additionalContext") || why.contains("experimental") || why.contains("unknown field")) && let Some(text) = self.last_prompt.clone() {
+                    if !self.context_in_text && self.last_prompt.as_ref().is_some_and(|prompt| prompt.context.is_some()) && (why.contains("additionalContext") || why.contains("experimental") || why.contains("unknown field")) && let Some(prompt) = self.last_prompt.clone() {
                         self.context_in_text = true;
-                        return (Vec::new(), vec![self.turn_start(&text)]);
+                        return (Vec::new(), vec![self.turn_start(&prompt)]);
                     }
                     return (vec![Event::Error(why), Event::TurnFinished], Vec::new());
                 }
@@ -715,6 +733,31 @@ impl State {
                 } else {
                     (Vec::new(), Vec::new())
                 }
+            }
+            Asked::Revert => match failed {
+                Some(why) => (vec![Event::Error(crate::i18n::tf!("Codex couldn't take the conversation back: {}", why))], Vec::new()),
+                None => (Vec::new(), Vec::new()),
+            },
+            Asked::Account => (if failed.is_some() { Vec::new() } else { crate::agent_account::codex_account(&result).map(Event::Account).into_iter().collect() }, Vec::new()),
+            Asked::Mcp => (if failed.is_some() { Vec::new() } else { vec![Event::McpServers(crate::agent_account::codex_servers(&result))] }, Vec::new()),
+            Asked::Skills => {
+                let mut commands = Vec::new();
+                for entry in result.get("data").and_then(Value::as_array).into_iter().flatten() {
+                    for skill in entry.get("skills").and_then(Value::as_array).into_iter().flatten() {
+                        if skill.get("enabled").and_then(Value::as_bool) == Some(false) {
+                            continue;
+                        }
+                        let name = text_of(skill, "name").to_string();
+                        if name.is_empty() || self.skill_paths.contains_key(&name) {
+                            continue;
+                        }
+                        self.skill_paths.insert(name.clone(), text_of(skill, "path").to_string());
+                        let description = skill.get("interface").map(|i| text_of(i, "shortDescription")).filter(|d| !d.is_empty()).unwrap_or_else(|| text_of(skill, "shortDescription"));
+                        let description = if description.is_empty() { text_of(skill, "description") } else { description };
+                        commands.push(SlashCommand { name, description: description.to_string(), ..SlashCommand::default() });
+                    }
+                }
+                (if commands.is_empty() { Vec::new() } else { vec![Event::Commands(commands)] }, Vec::new())
             }
             Asked::Other => (Vec::new(), Vec::new()),
         }
@@ -740,11 +783,14 @@ impl State {
                 self.approvals.insert(key.clone(), Approval::Permissions { rpc, requested });
                 (vec![Event::Permission(Permission { id: key, tool: "Permissions".into(), title: crate::i18n::tr("Allow more access").to_string(), detail, kind: PermissionKind::Other, can_remember: true })], Vec::new())
             }
-            // Questions with choices need a form this panel doesn't have: Codex is told there was no answer.
-            "item/tool/requestUserInput" => (
-                vec![Event::Notice(crate::i18n::tr("Codex tried to ask a question with choices, which this panel can't show yet.").to_string())],
-                vec![json!({"id": rpc, "result": {"answers": {}}}).to_string()],
-            ),
+            // Questions with choices are a form in the transcript. One that can't be read is told there was no answer.
+            "item/tool/requestUserInput" => match crate::agent_flow::from_codex(&key, params) {
+                Some(ask) => {
+                    self.approvals.insert(key, Approval::Ask { rpc });
+                    (vec![Event::Ask(ask)], Vec::new())
+                }
+                None => (vec![Event::Notice(crate::i18n::tr("Codex asked a question this panel couldn't read, so it was told there was no answer.").to_string())], vec![json!({"id": rpc, "result": {"answers": {}}}).to_string()]),
+            },
             "mcpServer/elicitation/request" => self.tool_approval(key, rpc, params),
             other => {
                 let error = format!("Limoniter doesn't handle {other}");
@@ -840,6 +886,7 @@ impl State {
                     self.turns.insert(thread.to_string(), text_of(turn, "id").to_string());
                     if mine {
                         self.turn = Some(text_of(turn, "id").to_string());
+                        return vec![Event::TurnMark { prompt: text_of(turn, "id").to_string(), kept: None }];
                     }
                 }
                 Vec::new()

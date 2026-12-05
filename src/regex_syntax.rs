@@ -2,8 +2,8 @@
 //! searches with (the `regex` crate's, which is Perl-like). Each translator reads the pattern a character at a time and
 //! says where it went wrong, so a mistake in an old saved search points at the place.
 //!
-//! The editor searches a line at a time, so a pattern that spans a line break (UltraEdit's `^p`) is understood but can't
-//! match there, as `\n` can't in Perl's syntax either.
+//! A pattern that can match a line break (UltraEdit's `^p`, `\n`, `\r\n`, `\s`) is searched in the text with its line ends
+//! (see `across_lines`); one that can't is searched a line at a time. A replacement can hold line breaks too.
 
 use std::fmt::Write;
 
@@ -73,14 +73,36 @@ pub fn translate(syntax: Syntax, pattern: &str) -> Result<String, Problem> {
     }
 }
 
-/// A replacement turned into what the engine expands: `${1}` for a group, `$$` for a dollar sign. Perl's is left as
-/// it is.
+/// A replacement turned into what the engine expands: `${1}` for a group, `$$` for a dollar sign. Perl's is its own,
+/// with `\n` and `\r` read as line breaks.
 pub fn translate_replacement(syntax: Syntax, replacement: &str) -> Result<String, Problem> {
     match syntax {
-        Syntax::Perl => Ok(replacement.to_string()),
+        Syntax::Perl => Ok(perl_replacement(replacement)),
         Syntax::UltraEdit => ultra_edit_replacement(replacement),
         Syntax::Unix => unix_replacement(replacement),
     }
+}
+
+/// Perl's replacement is the engine's own, but `\n` and `\r` in it are line breaks, as people expect.
+fn perl_replacement(replacement: &str) -> String {
+    let mut out = String::new();
+    let mut chars = replacement.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
 }
 
 fn literal(out: &mut String, c: char) {
@@ -161,7 +183,7 @@ fn ultra_edit(pattern: &str) -> Result<String, Problem> {
                 i += 2;
                 match quoted {
                     'b' => out.push_str(r"\x0C"),
-                    'p' => out.push_str(r"\r?\n"),
+                    'p' => out.push_str(r"(?:\r\n|\n|\r)"),
                     'r' => out.push_str(r"\r"),
                     'n' => out.push_str(r"\n"),
                     't' => out.push_str(r"\t"),
@@ -795,10 +817,11 @@ mod tests {
         assert!(wrong.contains("character 2"), "{wrong}");
         let wrong = buffer.find(&find(X, r"a\(b")).unwrap_err();
         assert!(wrong.contains("character 2"), "{wrong}");
-        // A mistake in the replacement is said as well, and a line break can't go in one.
+        // A mistake in the replacement is said as well.
         let bad = SearchOptions { pattern: "a".into(), replacement: "^".into(), regex: true, syntax: U, ..Default::default() };
         assert!(buffer.replace_all(&bad).is_err());
-        assert!(lines_after(U, "a", "x^py", &["a"]).unwrap_err().contains("line break"));
+        // A line break can go in one, which splits the line.
+        assert_eq!(lines_after(U, "a", "x^py", &["bab"]).unwrap().1, ["bx", "yb"]);
     }
 
     #[test]

@@ -139,7 +139,7 @@ pub(super) fn hidden_list(ui: &mut Ui, hidden: &mut Vec<crate::explorer_kept::Hi
 
 impl Limoniter {
     pub(super) fn choose_folder_to_open(&mut self) {
-        if let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Open a folder")).pick_folder() {
+        if let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Open a folder")).pick_folder() {
             self.open_folder_busy(&folder);
         }
     }
@@ -459,6 +459,10 @@ impl Limoniter {
                 self.find.recursive = true;
                 false
             }
+            Act::FindUsages(path) => {
+                self.find_usages(&path);
+                false
+            }
             Act::CompareWith(_) | Act::CompareFolder(_) | Act::CompareWithHead(_) => false,
             Act::WhatsHidden => {
                 self.open_project_settings();
@@ -701,6 +705,59 @@ impl Limoniter {
 mod tests {
     use super::super::tests::app_with;
     use super::*;
+
+    /// PHP with no language server: a method called through `$this->` is gone to by name, in another file of the
+    /// folder, the cursor on its name; Peek finds it too; and a name defined nowhere says so in words that fit PHP.
+    #[test]
+    fn a_php_method_is_found_by_name_in_the_folder() {
+        let (mut app, ctx) = app_with("");
+        let root = std::env::temp_dir().join(format!("limoniter-php-definition-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let glossary = "<?php\nclass Glossary\n{\n    public function enable_auto_glossary()\n    {\n    }\n\n    public function disable_auto_glossary()\n    {\n        $this->auto = false;\n    }\n}\n";
+        let page = "<?php\nclass Page extends Glossary\n{\n    public function show($level)\n    {\n        if($level>=2) $this->disable_auto_glossary();\n        $this->nowhere_at_all();\n    }\n}\n";
+        for (path, text) in [("lib/Glossary.php", glossary), ("page.php", page)] {
+            let full = root.join(path);
+            std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+            std::fs::write(full, text).unwrap();
+        }
+        app.open_folder(&root);
+        let defined = std::path::absolute(root.join("lib/Glossary.php")).unwrap();
+        for _ in 0..500 {
+            app.project_index_tick(&ctx);
+            if app.symbols.found.contains_key(&defined) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(app.symbols.found.get(&defined).is_some_and(|(_, s)| s.iter().any(|(line, n)| *line == 7 && n == "disable_auto_glossary")), "{:?}", app.symbols.found);
+        let caller = std::path::absolute(root.join("page.php")).unwrap();
+        assert!(app.open_path(&caller));
+        app.doc().update_syntax();
+        let at = page.lines().nth(5).unwrap().find("auto_glossary").unwrap();
+        app.doc().text.move_caret(5, at, false);
+        app.peek_definition();
+        assert!(app.peek.as_ref().is_some_and(|p| p.file == defined && p.line == 7), "peeked: {:?}", app.peek.as_ref().map(|p| (&p.file, p.line)));
+        app.peek = None;
+        app.go_to_definition();
+        assert_eq!(app.docs[app.active].path.as_deref(), Some(defined.as_path()), "F12 goes to the method's file");
+        let col = glossary.lines().nth(7).unwrap().find("disable_auto_glossary").unwrap();
+        assert_eq!((app.doc().text.caret_line, app.doc().text.caret_col), (7, col), "the cursor is on the method's name");
+        // A method defined nowhere: not the assembler's message.
+        assert!(app.open_path(&caller));
+        app.doc().text.move_caret(6, page.lines().nth(6).unwrap().find("nowhere").unwrap() + 2, false);
+        app.dialog = Dialog::None;
+        app.go_to_definition();
+        match &app.dialog {
+            Dialog::Message { body, .. } => assert!(body.contains("nowhere_at_all") && !body.contains("Z80"), "{body}"),
+            _ => panic!("no message"),
+        }
+        let kept = app.project.as_ref().map(|p| p.path.clone());
+        app.close_project();
+        let _ = std::fs::remove_dir_all(&root);
+        if let Some(kept) = kept {
+            let _ = std::fs::remove_file(kept);
+        }
+    }
 
     /// Takes in the folder project's index as soon as it's made, after something's changed.
     fn index_now(app: &mut Limoniter, ctx: &Context) {

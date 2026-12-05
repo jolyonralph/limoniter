@@ -8,7 +8,7 @@
 
 use std::fmt::Write as _;
 
-/// The fonts: Helvetica in its four styles, and Courier for code.
+/// The fonts: Helvetica in its four styles, and Courier for code (and screenplays, in all four styles).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Font {
     Regular,
@@ -17,10 +17,12 @@ pub enum Font {
     BoldItalic,
     Mono,
     MonoBold,
+    MonoItalic,
+    MonoBoldItalic,
 }
 
 impl Font {
-    const ALL: [Font; 6] = [Font::Regular, Font::Bold, Font::Italic, Font::BoldItalic, Font::Mono, Font::MonoBold];
+    const ALL: [Font; 8] = [Font::Regular, Font::Bold, Font::Italic, Font::BoldItalic, Font::Mono, Font::MonoBold, Font::MonoItalic, Font::MonoBoldItalic];
 
     fn base_name(self) -> &'static str {
         match self {
@@ -30,11 +32,23 @@ impl Font {
             Font::BoldItalic => "Helvetica-BoldOblique",
             Font::Mono => "Courier",
             Font::MonoBold => "Courier-Bold",
+            Font::MonoItalic => "Courier-Oblique",
+            Font::MonoBoldItalic => "Courier-BoldOblique",
         }
     }
 
     fn index(self) -> usize {
         Font::ALL.iter().position(|f| *f == self).unwrap_or(0)
+    }
+
+    /// Courier in the style asked for, as screenplays are typed in it.
+    pub fn courier(bold: bool, italic: bool) -> Font {
+        match (bold, italic) {
+            (true, true) => Font::MonoBoldItalic,
+            (true, false) => Font::MonoBold,
+            (false, true) => Font::MonoItalic,
+            (false, false) => Font::Mono,
+        }
     }
 
     pub fn styled(bold: bool, italic: bool, mono: bool) -> Font {
@@ -141,7 +155,7 @@ pub fn text_width(text: &str, font: Font, size: f32) -> f32 {
     let thousandths: u32 = encode(text)
         .iter()
         .map(|byte| match font {
-            Font::Mono | Font::MonoBold => 600,
+            Font::Mono | Font::MonoBold | Font::MonoItalic | Font::MonoBoldItalic => 600,
             Font::Bold | Font::BoldItalic => u32::from(HELVETICA_BOLD.get(usize::from(*byte).wrapping_sub(32)).copied().unwrap_or(556)),
             Font::Regular | Font::Italic => u32::from(HELVETICA.get(usize::from(*byte).wrapping_sub(32)).copied().unwrap_or(556)),
         })

@@ -62,6 +62,12 @@ pub enum Kind {
     Html,
     /// An SVG drawing, drawn.
     Svg,
+    /// A Fountain screenplay, laid out as pages by the window.
+    Script,
+    /// GeoJSON, drawn as a map by the window.
+    GeoJson,
+    /// JSON (or YAML or TOML, read-only) as a tree that can be edited in place, drawn by the window.
+    Json,
 }
 
 impl Kind {
@@ -80,17 +86,20 @@ impl Kind {
             Kind::Document => "Converted document",
             Kind::Html => "Web page",
             Kind::Svg => "SVG drawing",
+            Kind::Script => "Screenplay pages",
+            Kind::GeoJson => "Map",
+            Kind::Json => "JSON tree",
         }
     }
 
     /// Drawn as a machine's screen, rather than laid out as a document.
     pub fn is_screen(self) -> bool {
-        !matches!(self, Kind::Markdown | Kind::Html | Kind::Basic | Kind::Picture | Kind::Module | Kind::Sound | Kind::Document | Kind::Svg)
+        !matches!(self, Kind::Markdown | Kind::Html | Kind::Basic | Kind::Picture | Kind::Module | Kind::Sound | Kind::Document | Kind::Svg | Kind::Script | Kind::GeoJson | Kind::Json)
     }
 
     /// Made from the file's exact bytes rather than its text, so it works from hex mode too.
     pub fn reads_bytes(self) -> bool {
-        !matches!(self, Kind::Markdown | Kind::Html)
+        !matches!(self, Kind::Markdown | Kind::Html | Kind::Script | Kind::GeoJson | Kind::Json)
     }
 }
 
@@ -157,7 +166,7 @@ pub fn render_screen(kind: Kind, bytes: &[u8], format: &crate::codec::TextFormat
             crate::retro_screens::teletext(bytes, set, format.newline.parity(), mode7)
         }
         Kind::AnsiArt if is_amiga_console(format) => crate::ansi_art::render_amiga(bytes),
-        Kind::AnsiArt | Kind::Markdown | Kind::Html | Kind::Basic | Kind::Picture | Kind::Module | Kind::Sound | Kind::Document | Kind::Svg => crate::ansi_art::render(bytes, dos),
+        Kind::AnsiArt | Kind::Markdown | Kind::Html | Kind::Basic | Kind::Picture | Kind::Module | Kind::Sound | Kind::Document | Kind::Svg | Kind::Script | Kind::GeoJson | Kind::Json => crate::ansi_art::render(bytes, dos),
     }
 }
 
@@ -311,6 +320,12 @@ pub fn kind_for(path: Option<&Path>, language: &str) -> Option<Kind> {
         _ if matches!(language, "Markdown" | "MultiMarkdown") => Some(Kind::Markdown),
         Some("html" | "htm" | "xhtml") => Some(Kind::Html),
         Some("svg" | "svgz") => Some(Kind::Svg),
+        Some("fountain" | "spmd" | "ftn") => Some(Kind::Script),
+        Some("geojson") => Some(Kind::GeoJson),
+        _ if language == "GeoJSON" => Some(Kind::GeoJson),
+        _ if language == "Fountain" => Some(Kind::Script),
+        Some("json" | "jsonc" | "json5" | "topojson" | "webmanifest" | "code-workspace" | "har" | "yaml" | "yml" | "toml") => Some(Kind::Json),
+        _ if matches!(language, "JSON" | "JSON with Comments" | "JSONC" | "JSON5" | "YAML" | "TOML") => Some(Kind::Json),
         _ if language == "SVG" => Some(Kind::Svg),
         _ if language == "HTML" => Some(Kind::Html),
         _ => None,

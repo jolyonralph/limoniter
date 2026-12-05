@@ -634,7 +634,7 @@ impl LineStore {
     }
 
     /// Gives a line in memory an ending, keeping the list of exceptions as short as it can be.
-    fn set_terminator(&mut self, i: usize, eol: Eol) {
+    pub fn set_terminator(&mut self, i: usize, eol: Eol) {
         let eols = Arc::make_mut(&mut self.eols);
         if eol == self.base_eol {
             eols.remove(&i);

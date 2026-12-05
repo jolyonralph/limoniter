@@ -32,7 +32,7 @@ pub struct Project {
     pub root: Option<PathBuf>,
     /// Where a folder project came from, when it's the mirror of a folder on a server: to connect to again.
     pub remote: Option<crate::remote_project::Origin>,
-    /// How each of the project's files is debugged (Ctrl+F5), by the file: kept here so it's asked only once.
+    /// How each of the project's files is debugged (F5), by the file: kept here so it's asked only once.
     pub debug: crate::dap::Kept,
     /// The assembler each processor's source in the project is built with (a processor's id, an assembler's id:
     /// "68000", "gnu-as"), so it's never built with another, whichever is chosen for other source. Where the
@@ -620,6 +620,10 @@ fn draw_tree(ui: &mut Ui, folder: &TreeFolder, salt: &str, place: &Path, marks: 
                 actions.push(PanelAction::CompareWithHead(here.clone()));
                 ui.close();
             }
+            if ui.button(crate::i18n::tr("Find usages")).on_hover_text(crate::i18n::tr("What in the project refers to something in this folder")).clicked() {
+                actions.push(PanelAction::Explorer(crate::explorer::Act::FindUsages(here.clone())));
+                ui.close();
+            }
             always_item(ui, marks, &here, true, actions);
         });
     }
@@ -643,6 +647,10 @@ fn draw_tree(ui: &mut Ui, folder: &TreeFolder, salt: &str, place: &Path, marks: 
             }
             if !missing && ui.button(crate::i18n::tr("Compare with the last commit")).clicked() {
                 actions.push(PanelAction::CompareWithHead(path.clone()));
+                ui.close();
+            }
+            if !missing && ui.button(crate::i18n::tr("Find usages")).on_hover_text(crate::i18n::tr("What in the project refers to this file")).clicked() {
+                actions.push(PanelAction::Explorer(crate::explorer::Act::FindUsages(path.clone())));
                 ui.close();
             }
             if ui.button(crate::i18n::tr("Take off the project")).on_hover_text(crate::i18n::tr("The file itself stays")).clicked() {

@@ -138,7 +138,7 @@ impl Limoniter {
                         }
                     }
                     Asked::SaveAll => {
-                        if let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save everything into a folder")).pick_folder() {
+                        if let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Save everything into a folder")).pick_folder() {
                             write(&folder.join(&raw_name), &planes())?;
                             write(&folder.join(format!("{name}.pal")), &planar::palette_words(&converted.palette, converted.chipset))?;
                             write(&folder.join(format!("{name}_palette.s")), planar::palette_copper(&converted.palette, converted.chipset).as_bytes())?;

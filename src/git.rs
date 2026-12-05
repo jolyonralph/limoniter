@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+pub use crate::git_lines::{Lines, Pick};
+
 /// Where git is: on the path, or where Git for Windows puts it.
 pub fn program() -> Option<PathBuf> {
     let name = if cfg!(windows) { "git.exe" } else { "git" };
@@ -45,13 +47,37 @@ pub fn repository_of(path: &Path) -> Option<PathBuf> {
 /// A git command, run in a repository if there's one. It never waits for a typed answer (there's nowhere to type
 /// one), never opens a console window, and says file names as they are.
 fn command(root: Option<&Path>) -> Command {
-    let mut command = crate::platform::command(program().unwrap_or_else(|| PathBuf::from("git")));
-    if let Some(root) = root {
-        command.current_dir(root);
-    }
+    command_with(root, &[])
+}
+
+/// The same with more settings in git's environment. In a repository inside WSL, seen from Windows, it's that
+/// distribution's own git that runs (see `git_wsl`).
+fn command_with(root: Option<&Path>, extra: &[(&str, &str)]) -> Command {
+    let settings: Vec<(&str, &str)> = [("GIT_TERMINAL_PROMPT", "0"), ("GIT_OPTIONAL_LOCKS", "0")].into_iter().chain(extra.iter().copied()).collect();
+    let in_wsl = if cfg!(windows) { root.and_then(crate::git_wsl::place_of) } else { None };
+    let mut command = if let Some((distribution, folder)) = in_wsl {
+        let mut command = crate::platform::command("wsl.exe");
+        command.args(crate::git_wsl::prefix(&distribution, &folder, &settings));
+        command
+    } else {
+        let mut command = crate::platform::command(program().unwrap_or_else(|| PathBuf::from("git")));
+        if let Some(root) = root {
+            command.current_dir(root);
+        }
+        command.envs(settings);
+        command
+    };
     command.args(["-c", "core.quotepath=off", "-c", "color.ui=false"]);
-    command.env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0").stdin(Stdio::null());
+    command.stdin(Stdio::null());
     command
+}
+
+/// A path git printed, as this computer writes it: one in WSL's form is turned into a Windows path.
+fn printed_path(root: &Path, printed: &str) -> PathBuf {
+    match (cfg!(windows), crate::git_wsl::place_of(root)) {
+        (true, Some((distribution, _))) => crate::git_wsl::windows_path(root, &distribution, printed),
+        _ => root.join(printed),
+    }
 }
 
 /// Runs git and returns what it printed, or what it said went wrong.
@@ -60,7 +86,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn run_bytes(root: &Path, args: &[&str]) -> Result<Output, String> {
+pub(crate) fn run_bytes(root: &Path, args: &[&str]) -> Result<Output, String> {
     let output = command(Some(root)).args(args).output().map_err(|e| crate::i18n::tf!("Git couldn't be started: {e}"))?;
     if output.status.success() {
         Ok(output)
@@ -72,7 +98,7 @@ fn run_bytes(root: &Path, args: &[&str]) -> Result<Output, String> {
 }
 
 /// Runs git with something on its standard input, such as a patch.
-fn run_with_input(root: &Path, args: &[&str], input: &[u8]) -> Result<String, String> {
+pub(crate) fn run_with_input(root: &Path, args: &[&str], input: &[u8]) -> Result<String, String> {
     use std::io::Write;
     let mut child = command(Some(root)).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| crate::i18n::tf!("Git couldn't be started: {e}"))?;
     child.stdin.take().map(|mut stdin| stdin.write_all(input)).transpose().map_err(|e| e.to_string())?;
@@ -176,7 +202,14 @@ impl Status {
 
 /// The repository's status: its branch, how it stands with its upstream, and every changed file.
 pub fn status(root: &Path) -> Result<Status, String> {
-    let output = run_bytes(root, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])?;
+    status_with(root, true)
+}
+
+/// The same, listing every untracked file (`all`), or an untracked folder as one entry ending in a slash, which is
+/// quicker where there are very many files that aren't tracked.
+pub fn status_with(root: &Path, every_untracked_file: bool) -> Result<Status, String> {
+    let untracked = if every_untracked_file { "--untracked-files=all" } else { "--untracked-files=normal" };
+    let output = run_bytes(root, &["status", "--porcelain=v2", "--branch", "-z", untracked])?;
     let mut status = parse_status(&output.stdout);
     status.underway = underway(root);
     Ok(status)
@@ -339,11 +372,28 @@ pub fn add_remote(root: &Path, name: &str, url: &str) -> Result<(), String> {
     run(root, &["remote", "add", name, url]).map(|_| ())
 }
 
+/// The remote to use when the branch doesn't say: the only one there is, else one called origin. The person's
+/// remote may be called anything (a site's might be `mindat`), so `origin` is never taken for granted.
+pub fn choose_remote<'a>(names: &'a [String], upstream: Option<&str>) -> Option<&'a str> {
+    // The remote the branch follows is the one whose name starts its upstream, as in `mindat/master`.
+    let followed = upstream.and_then(|upstream| names.iter().filter(|name| upstream.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with('/'))).max_by_key(|name| name.len()));
+    followed.or_else(|| if let [only] = names { Some(only) } else { names.iter().find(|name| *name == "origin") }).map(String::as_str)
+}
+
+/// The remote to push, pull and fetch with, for this repository's branch.
+pub fn remote_for(root: &Path, status: &Status) -> Option<String> {
+    let names: Vec<String> = remotes(root).into_iter().map(|(name, _)| name).collect();
+    choose_remote(&names, status.upstream.as_deref()).map(str::to_string)
+}
+
 /// Pushes the current branch, setting where it goes the first time.
 pub fn push(root: &Path, status: &Status) -> Result<String, String> {
     let output = match (&status.upstream, &status.branch) {
         (Some(_), _) => run_bytes(root, &["push"])?,
-        (None, Some(branch)) => run_bytes(root, &["push", "--set-upstream", "origin", branch])?,
+        (None, Some(branch)) => {
+            let remote = remote_for(root, status).ok_or_else(|| crate::i18n::tr("There's no remote to push to yet. Add one in Source control first."))?;
+            run_bytes(root, &["push", "--set-upstream", &remote, branch])?
+        }
         (None, None) => return Err(crate::i18n::tr("There's no branch to push: switch to one first.").into()),
     };
     Ok(String::from_utf8_lossy(&output.stderr).trim().to_string())
@@ -354,8 +404,30 @@ pub fn pull(root: &Path) -> Result<String, String> {
     run(root, &["pull", "--ff-only"])
 }
 
+/// Sync, as VS Code's: pull what's new (only if it simply follows on), then push what's ahead. Each is left out
+/// when there's nothing for it to do, so a branch that's up to date does no work, and one that has both moved on
+/// stops at the pull, saying so, rather than merging by surprise.
+pub fn sync(root: &Path, status: &Status) -> Result<String, String> {
+    let mut said = Vec::new();
+    if status.behind > 0 {
+        said.push(pull(root)?);
+    }
+    if status.ahead > 0 || (status.upstream.is_none() && status.born) {
+        said.push(push(root, status)?);
+    }
+    Ok(said.iter().map(|line| line.trim()).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n"))
+}
+
 pub fn fetch(root: &Path) -> Result<String, String> {
     run(root, &["fetch", "--prune"])
+}
+
+/// Fetches in the background, quietly: from the branch's remote (or the only one), without ever asking for a
+/// password or a sign-in window to be shown.
+pub fn fetch_quietly(root: &Path, status: &Status) -> Result<(), String> {
+    let remote = remote_for(root, status).ok_or_else(|| crate::i18n::tr("There's no remote to fetch from.").to_string())?;
+    let output = command_with(Some(root), &[("GCM_INTERACTIVE", "never")]).args(["fetch", "--prune", "--quiet", &remote]).output().map_err(|e| crate::i18n::tf!("Git couldn't be started: {e}"))?;
+    if output.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&output.stderr).trim().to_string()) }
 }
 
 /// Clones a repository into a new folder.
@@ -382,7 +454,7 @@ pub enum Underway {
 /// Whether a rebase or merge is partway through.
 pub fn underway(root: &Path) -> Option<Underway> {
     let git_dir = run(root, &["rev-parse", "--git-dir"]).ok()?;
-    let git_dir = root.join(git_dir.trim());
+    let git_dir = printed_path(root, git_dir.trim());
     if git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists() {
         Some(Underway::Rebase)
     } else if git_dir.join("MERGE_HEAD").exists() {
@@ -395,7 +467,7 @@ pub fn underway(root: &Path) -> Option<Underway> {
 /// The message git has ready for a merge's commit, if one's partway through.
 pub fn merge_message(root: &Path) -> Option<String> {
     let git_dir = run(root, &["rev-parse", "--git-dir"]).ok()?;
-    let text = std::fs::read_to_string(root.join(git_dir.trim()).join("MERGE_MSG")).ok()?;
+    let text = std::fs::read_to_string(printed_path(root, git_dir.trim()).join("MERGE_MSG")).ok()?;
     Some(text.lines().filter(|line| !line.starts_with('#')).collect::<Vec<_>>().join("\n").trim().to_string())
 }
 
@@ -478,7 +550,10 @@ pub fn create_tag(root: &Path, name: &str, message: &str) -> Result<(), String> 
 }
 
 pub fn push_tag(root: &Path, name: &str) -> Result<String, String> {
-    let output = run_bytes(root, &["push", "origin", &format!("refs/tags/{name}")])?;
+    // Only the upstream is needed, and a whole status of a big repository is slow.
+    let upstream = run(root, &["rev-parse", "--abbrev-ref", "@{upstream}"]).ok().map(|said| said.trim().to_string());
+    let remote = remote_for(root, &Status { upstream, ..Status::default() }).ok_or_else(|| crate::i18n::tr("There's no remote to push to yet. Add one in Source control first."))?;
+    let output = run_bytes(root, &["push", &remote, &format!("refs/tags/{name}")])?;
     Ok(String::from_utf8_lossy(&output.stderr).trim().to_string())
 }
 
@@ -662,18 +737,126 @@ pub fn hunks<S: AsRef<str>, T: AsRef<str>>(old: &[S], new: &[T]) -> Vec<Hunk> {
 }
 
 /// Stages one stretch of a file's changes: the staged version, with that stretch changed as the file has it.
-/// `staged` is the file as it's staged now, and the stretch's old lines are from it.
-pub fn stage_hunk(root: &Path, relative: &str, staged: &[String], hunk: &Hunk, ending: &str, ends_with_newline: bool) -> Result<(), String> {
-    let mut lines: Vec<String> = staged.to_vec();
-    lines.splice(hunk.old_start..hunk.old_start + hunk.old_lines.len(), hunk.new_lines.iter().cloned());
-    let mut text = lines.join(ending);
-    if ends_with_newline && !text.is_empty() {
-        text.push_str(ending);
+/// `staged` is the file as it's staged now, and the stretch's old lines are from it. Every line keeps its own
+/// ending: those from the staged version the staged ending, those from the file the file's.
+pub fn stage_hunk(root: &Path, relative: &str, staged: &Lines, working: &Lines, hunk: &Hunk) -> Result<(), String> {
+    let picks = crate::git_lines::hunk_picks(staged.text.len(), hunk);
+    stage_lines(root, relative, &Lines::picked(&picks, staged, working).ending_like(staged))
+}
+
+#[cfg(test)]
+/// The staged version with only the changes on some lines of the file taken in (`from` to `to`, counted in `new`,
+/// the file as it is now), the rest left as staged, as VS Code's Stage Selected Ranges does; None when none of
+/// those lines has a change. A changed stretch goes line by line as far as both sides have lines; a deletion counts
+/// as on the line after it, where the margin marks it.
+pub fn with_lines_staged<S: AsRef<str>, T: AsRef<str>>(old: &[S], new: &[T], from: usize, to: usize) -> Option<Vec<String>> {
+    Some(texts(&pick_lines(old, new, from, to, true)?, old, new))
+}
+
+#[cfg(test)]
+/// The other way about: the file as it is now with the changes on those lines put back as `old` has them (the last
+/// commit), the rest kept; None when none of those lines has a change.
+pub fn with_lines_reverted<S: AsRef<str>, T: AsRef<str>>(old: &[S], new: &[T], from: usize, to: usize) -> Option<Vec<String>> {
+    Some(texts(&pick_lines(old, new, from, to, false)?, old, new))
+}
+
+#[cfg(test)]
+fn texts<S: AsRef<str>, T: AsRef<str>>(picks: &[Pick], old: &[S], new: &[T]) -> Vec<String> {
+    picks
+        .iter()
+        .map(|pick| match pick {
+            Pick::Old(i) => old[*i].as_ref().to_string(),
+            Pick::New(i) => new[*i].as_ref().to_string(),
+        })
+        .collect()
+}
+
+/// The two versions mixed: the chosen lines' changes from `new` and everything else from `old` (`take_new`), or the
+/// chosen lines from `old` and everything else from `new`. It says which version each line is from and its number
+/// there, so the line can bring its own ending.
+pub fn pick_lines<S: AsRef<str>, T: AsRef<str>>(old: &[S], new: &[T], from: usize, to: usize, take_new: bool) -> Option<Vec<Pick>> {
+    use similar::{Algorithm, DiffOp, capture_diff_slices};
+    let old: Vec<&str> = old.iter().map(AsRef::as_ref).collect();
+    let new: Vec<&str> = new.iter().map(AsRef::as_ref).collect();
+    let chosen = |line: usize| (from..=to).contains(&line);
+    // Lines taken out lie between two lines: either being chosen chooses them (the margin marks them on the one below).
+    let marked = |at: usize| (at > 0 && chosen(at - 1)) || chosen(at.min(new.len().saturating_sub(1)));
+    let mut out: Vec<Pick> = Vec::with_capacity(old.len().max(new.len()));
+    let mut any = false;
+    for op in capture_diff_slices(Algorithm::Myers, &old, &new) {
+        match op {
+            DiffOp::Equal { old_index, len, .. } => out.extend((old_index..old_index + len).map(Pick::Old)),
+            // Added lines are there when they're chosen and taking new, or not chosen and keeping new.
+            DiffOp::Insert { new_index, new_len, .. } => {
+                for line in new_index..new_index + new_len {
+                    any |= chosen(line);
+                    if chosen(line) == take_new {
+                        out.push(Pick::New(line));
+                    }
+                }
+            }
+            DiffOp::Delete { old_index, old_len, new_index } => {
+                any |= marked(new_index);
+                if marked(new_index) != take_new {
+                    out.extend((old_index..old_index + old_len).map(Pick::Old));
+                }
+            }
+            DiffOp::Replace { old_index, old_len, new_index, new_len } => {
+                let paired = old_len.min(new_len);
+                for k in 0..paired {
+                    any |= chosen(new_index + k);
+                    out.push(if chosen(new_index + k) == take_new { Pick::New(new_index + k) } else { Pick::Old(old_index + k) });
+                }
+                for line in new_index + paired..new_index + new_len {
+                    any |= chosen(line);
+                    if chosen(line) == take_new {
+                        out.push(Pick::New(line));
+                    }
+                }
+                // Old lines left over were taken out: that goes with the stretch's last line.
+                if old_len > paired {
+                    let last = chosen(new_index + new_len - 1);
+                    any |= last;
+                    if last != take_new {
+                        out.extend((old_index + paired..old_index + old_len).map(Pick::Old));
+                    }
+                }
+            }
+        }
     }
-    // The new contents become a blob, and the index points the file at it, keeping its mode.
-    let blob = run_with_input(root, &["hash-object", "-w", "--stdin"], text.as_bytes())?.trim().to_string();
+    any.then_some(out)
+}
+
+/// Stages a file as these lines, with the ending each has, without touching the file itself. It's written as
+/// bytes, so nothing is changed that wasn't asked: `core.autocrlf` is left alone too.
+pub fn stage_lines(root: &Path, relative: &str, lines: &Lines) -> Result<(), String> {
+    // The new contents become a blob, and the index points the file at it, keeping its mode. `--path` has Git treat
+    // them as `git add` would that file (`core.autocrlf`, `.gitattributes`' `text` and `eol`, filters), so where Git
+    // keeps a file with LF (Git for Windows' usual `core.autocrlf=true`) the lines taken from the working file don't
+    // bring their CRLFs in; with no conversion set, the bytes go in exactly as they are.
+    let path = format!("--path={relative}");
+    let blob = run_with_input(root, &["hash-object", "-w", "--stdin", &path], &lines.to_bytes())?.trim().to_string();
     let mode = run(root, &["ls-files", "--stage", "--", relative]).ok().and_then(|line| line.split_whitespace().next().map(str::to_string)).unwrap_or_else(|| "100644".into());
     run(root, &["update-index", "--add", "--cacheinfo", &format!("{mode},{blob},{relative}")]).map(|_| ())
+}
+
+/// Where Limoniter keeps its own things for this repository, inside Git's own folder so that Git never lists them.
+pub fn own_folder(root: &Path) -> Option<PathBuf> {
+    let said = run(root, &["rev-parse", "--git-path", "limoniter"]).ok()?;
+    let said = said.trim();
+    let path = Path::new(said);
+    Some(if path.is_absolute() { path.to_path_buf() } else { root.join(path) })
+}
+
+/// Three-way merges `other`'s changes from `base` into `current`, all as files; the result, and whether any change
+/// clashed (the result then holds Git's conflict marks).
+pub fn merge_files(root: &Path, current: &Path, base: &Path, other: &Path) -> Result<(Vec<u8>, bool), String> {
+    let output = command(Some(root)).args(["merge-file", "-p"]).arg(current).arg(base).arg(other).output().map_err(|e| crate::i18n::tf!("Git couldn't be started: {e}"))?;
+    match output.status.code() {
+        Some(0) => Ok((output.stdout, false)),
+        Some(n) if (1..128).contains(&n) => Ok((output.stdout, true)),
+        _ => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),
+    }
 }
 
 // ---------- Conflicts ----------

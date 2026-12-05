@@ -20,6 +20,11 @@ import urllib.request
 ARGS = sys.argv[1:]
 LOG = ARGS[ARGS.index("--log") + 1] if "--log" in ARGS else None
 REFUSE_CONTEXT = "--refuse-context" in ARGS
+SIGNED_OUT = "--signed-out" in ARGS
+# The MCP servers of the thread, in the shapes `mcpServerStatus/list` answers in codex-cli 0.172.0.
+MCP = [{"name": "limoniter", "authStatus": "bearerToken", "runtimeStatus": "connected", "tools": {"add_task": {}}, "resources": [], "resourceTemplates": []},
+       {"name": "notes", "authStatus": "unsupported", "runtimeStatus": "failed", "tools": {}, "resources": [], "resourceTemplates": [], "toolsError": "connection refused"},
+       {"name": "crm", "authStatus": "notLoggedIn", "runtimeStatus": "authenticationRequired", "tools": {}, "resources": [], "resourceTemplates": []}]
 THREAD = "thread-fake-1"
 def mcp_call(name, arguments):
     """Calls one of Limoniter's tools over MCP, with the server and headers the thread was started with."""
@@ -119,6 +124,9 @@ def command_item(turn, cid, command, status="inProgress", output=None, code=None
 
 
 def run_turn(turn, text):
+    if SIGNED_OUT:
+        finish(turn, "failed", {"message": "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses"})
+        return
     words = text.split()
     first = words[0] if words else ""
     if first == "say":
@@ -233,7 +241,37 @@ def run_turn(turn, text):
         finish(turn)
 
 
+def login():
+    """`codex login --device-auth`, `codex login status` and `codex logout`, as they print: the device code comes with the
+    colour codes the real program puts in, and it waits a moment as the real one waits for the person."""
+    if LOG:
+        with open(LOG, "a") as log:
+            log.write(json.dumps({"login": ARGS[ARGS.index("login"):] if "login" in ARGS else ["logout"]}) + "\n")
+    if "logout" in ARGS:
+        print("Successfully logged out")
+    elif "status" in ARGS:
+        print("Not logged in" if SIGNED_OUT else "Logged in using ChatGPT")
+    elif "--device-auth" in ARGS:
+        print("\x1b[90mWelcome to Codex [v0.172.0]\x1b[0m")
+        print("OpenAI's command-line coding agent\n")
+        print("Follow these steps to sign in with ChatGPT using device code authorization:\n")
+        print("1. Open this link in your browser and sign in to your account")
+        print("   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\n")
+        print("2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m")
+        print("   \x1b[94mABCD-12345\x1b[0m\n")
+        print("\x1b[90mDevice codes are a common phishing target. Never share this code.\x1b[0m")
+        sys.stdout.flush()
+        time.sleep(0.3 if "--fail" not in ARGS else 0.1)
+        if "--fail" in ARGS:
+            sys.stderr.write("Error logging in with device code: timed out\n")
+            sys.exit(1)
+        print("Successfully logged in")
+
+
 def main():
+    if "login" in ARGS or "logout" in ARGS:
+        login()
+        return
     while True:
         message = read()
         method = message.get("method")
@@ -244,6 +282,16 @@ def main():
         elif method == "model/list":
             result(id, {"data": [model("gpt-6.2-sol", "GPT-6.2-Sol", True, efforts=("low", "medium", "high", "xhigh", "max", "ultra")),
                                  model("gpt-5.6-luna", "GPT-5.6-Luna", False), model("gpt-reserve", "GPT-Reserve", False, hidden=True)]})
+        elif method == "account/read":
+            result(id, {"account": None, "requiresOpenaiAuth": True} if SIGNED_OUT else {"account": {"type": "chatgpt", "email": "ann@example.com", "planType": "pro"}, "requiresOpenaiAuth": True})
+        elif method == "mcpServerStatus/list":
+            result(id, {"data": MCP, "nextCursor": None})
+        elif method == "config/mcpServer/reload":
+            for server in MCP:
+                if server["name"] == "notes":
+                    server["runtimeStatus"] = "connected"
+                    server["toolsError"] = None
+            result(id, {})
         elif method == "account/rateLimits/read":
             result(id, {"rateLimits": {"limitId": "codex", "primary": {"usedPercent": 11, "windowDurationMins": 300, "resetsAt": 1795839145},
                                        "secondary": {"usedPercent": 59, "windowDurationMins": 10080, "resetsAt": 1796252461}}})

@@ -13,6 +13,14 @@ pub enum Act {
     OpenFile(PathBuf),
     /// Bring this request's review tab to the front.
     ShowReview(String),
+    // flow20
+    /// Open a plan (the request's id, and its text) in a tab to edit.
+    PlanInTab(String, String),
+    /// Put the project's files back as they were before the message at this place in the transcript; with the
+    /// conversation too if asked.
+    Rewind { item: usize, conversation: bool },
+    // account20: sign in or out.
+    Account(crate::agent_account_ui::Ask),
 }
 
 /// A session and what's remembered of how it's drawn.
@@ -25,11 +33,22 @@ pub struct Tab {
     pub stick: bool,
     /// The separate copy of the project this session works in, if it has one.
     pub worktree: Option<crate::agent_worktree::Worktree>,
+    /// What this session changes goes in a changelist of its own, named for it.
+    pub own_list: bool,
+    /// Forms and plans being filled in or edited.
+    pub flow: crate::agent_flow::Drafts,
+    /// The thumbnails of the pictures waiting to be sent, one for each of the session's `pictures` (None for one that
+    /// can't be drawn, such as a GIF).
+    pub(crate) thumbs: Vec<Option<egui::TextureHandle>>,
+    /// The list of commands was closed with Esc, until what's typed changes.
+    pub(crate) slash_closed: Option<String>,
+    /// What was last typed after the `/`, so the choice goes back to the top when it changes.
+    pub(crate) slash_last: String,
 }
 
 impl Tab {
     pub fn new(session: Session, number: u64) -> Self {
-        Tab { session, number, markdown: HashMap::new(), stick: true, worktree: None }
+        Tab { session, number, markdown: HashMap::new(), stick: true, worktree: None, own_list: false, flow: Default::default(), thumbs: Vec::new(), slash_closed: None, slash_last: String::new() }
     }
 }
 
@@ -106,7 +125,7 @@ fn top(ui: &mut Ui, tab: &mut Tab) {
         }
         let mut mode = None;
         egui::ComboBox::from_id_salt(("agent-mode", tab.number)).selected_text(crate::i18n::tr(session.mode.label_for(session.tool))).width(140.0).show_ui(ui, |ui| {
-            for candidate in session.tool.modes() {
+            for candidate in session.tool.modes().iter().copied() {
                 let response = ui.selectable_label(session.mode == candidate, crate::i18n::tr(candidate.label_for(session.tool)));
                 if response.on_hover_text(crate::i18n::tr(candidate.explain_for(session.tool))).clicked() {
                     mode = Some(candidate);
@@ -266,17 +285,34 @@ fn permission_box(ui: &mut Ui, permission: &Permission, decided: Decided, review
 
 /// The transcript.
 fn transcript(ui: &mut Ui, tab: &mut Tab, reviewing: &dyn Fn(&str) -> bool, acts: &mut Vec<Act>) {
-    let Tab { session, number, markdown, stick, .. } = tab;
+    let Tab { session, number, markdown, stick, flow, .. } = tab;
     let mut answers = Vec::new();
+    let mut asked = Vec::new();
+    let mut plans = Vec::new();
+    let (busy, tool, marks) = (session.busy, session.tool, session.marks.clone());
     egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(*stick).id_salt(("agent-transcript", *number)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
-        for item in &session.items {
+        for (place, item) in session.items.iter().enumerate() {
             match item {
                 Item::You(text) => {
                     egui::Frame::new().fill(theme::hover()).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(RichText::new(text).color(theme::text()));
+                        if let Some(mark) = marks.iter().find(|m| m.item == place) {
+                            rewind_row(ui, mark, tool, busy, place, acts);
+                        }
                     });
+                }
+                Item::Ask { ask, state } => {
+                    if let Some(act) = crate::agent_flow::draw_ask(ui, ask, state, flow) {
+                        asked.push((ask.id.clone(), act));
+                    }
+                }
+                Item::Permission { permission, decided: Decided::Waiting } if permission.tool == "ExitPlanMode" && !reviewing(&permission.id) => {
+                    plan_box(ui, permission, flow, &mut plans);
+                }
+                Item::Sent(text) => {
+                    ui.label(RichText::new(crate::i18n::tf!("Sent with it: {}", text)).color(theme::text_faint()).size(11.0));
                 }
                 Item::Text { id, text, .. } => {
                     if text.trim().is_empty() {
@@ -317,6 +353,76 @@ fn transcript(ui: &mut Ui, tab: &mut Tab, reviewing: &dyn Fn(&str) -> bool, acts
     for (id, answer) in answers {
         session.answer(&id, answer);
     }
+    for (id, act) in asked {
+        flow.asks.remove(&id);
+        session.answer_ask(&id, match act {
+            crate::agent_flow::AskAct::Submit(replies) => Some(replies),
+            crate::agent_flow::AskAct::Cancel => None,
+        });
+    }
+    for (id, act) in plans {
+        use crate::agent_flow::PlanAct;
+        match act {
+            PlanAct::Start(Some(plan)) => {
+                flow.plans.remove(&id);
+                session.start_plan(&id, &plan);
+            }
+            PlanAct::Start(None) => session.answer(&id, Answer::Allow { text: None, for_session: false }),
+            PlanAct::Refuse => {
+                flow.plans.remove(&id);
+                session.answer(&id, Answer::Refuse(crate::i18n::tr("The person refused this plan.").to_string()));
+            }
+            PlanAct::InTab(plan) => {
+                flow.plan_tabs.push(id.clone());
+                acts.push(Act::PlanInTab(id, plan));
+            }
+        }
+    }
+}
+
+/// The plan waiting to be agreed to: all of it, and the buttons, with Edit to change it first.
+fn plan_box(ui: &mut Ui, permission: &Permission, flow: &mut crate::agent_flow::Drafts, plans: &mut Vec<(String, crate::agent_flow::PlanAct)>) {
+    egui::Frame::new().stroke(egui::Stroke::new(1.0, theme::border())).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new(&permission.title).strong().color(theme::strong_text()).size(12.5));
+        if !flow.plans.contains_key(&permission.id) && !permission.detail.is_empty() {
+            egui::ScrollArea::vertical().max_height(300.0).id_salt(("agent-plan", &permission.id)).show(ui, |ui| {
+                ui.label(RichText::new(&permission.detail).monospace().size(11.0).color(theme::text_dim()));
+            });
+        }
+        if let Some(act) = crate::agent_flow::draw_plan(ui, &permission.id, &permission.detail, flow) {
+            plans.push((permission.id.clone(), act));
+        }
+    });
+}
+
+/// Under the person's message: put the project back as it was before it (and the conversation too).
+fn rewind_row(ui: &mut Ui, mark: &crate::agent_flow::TurnMark, tool: crate::agent_session::Tool, busy: bool, place: usize, acts: &mut Vec<Act>) {
+    use crate::agent_flow::Snap;
+    // Claude Code can be started again from before any turn it has named; Codex takes its conversation back itself.
+    let conversation = mark.prompt.is_some() && (tool == crate::agent_session::Tool::Codex || mark.kept.is_some() || mark.item == 0);
+    ui.horizontal_wrapped(|ui| {
+        match &mark.files {
+            Snap::Made(_) => {
+                if ui.add_enabled(!busy, egui::Button::new(RichText::new(crate::i18n::tr("Rewind to here")).size(11.0)).small()).clicked() {
+                    acts.push(Act::Rewind { item: place, conversation: false });
+                }
+            }
+            Snap::Pending => {
+                ui.label(RichText::new(crate::i18n::tr("Keeping a checkpoint of the files...")).color(theme::text_faint()).size(11.0));
+            }
+            Snap::Skipped(why) if !why.is_empty() => {
+                ui.label(RichText::new(why).color(theme::text_faint()).size(11.0));
+            }
+            Snap::Skipped(_) => {}
+        }
+        if conversation {
+            let label = if matches!(mark.files, Snap::Made(_)) { crate::i18n::tr("Rewind files and conversation") } else { crate::i18n::tr("Rewind the conversation") };
+            if ui.add_enabled(!busy, egui::Button::new(RichText::new(label).size(11.0)).small()).clicked() {
+                acts.push(Act::Rewind { item: place, conversation: true });
+            }
+        }
+    });
 }
 
 /// The `@name` the caret is at the end of, if the draft ends in one.
@@ -355,9 +461,9 @@ fn input(ui: &mut Ui, tab: &mut Tab, files: &[String]) {
         ui.label(RichText::new(why).color(theme::rainbow_mistake()).size(11.5));
     }
     let mut unqueue = None;
-    for (n, text) in session.queue.iter().enumerate() {
+    for (n, prompt) in session.queue.iter().enumerate() {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(crate::i18n::tf!("Waiting to be sent: {}", crate::agent_session::title_from(text))).color(theme::text_faint()).size(11.5));
+            ui.label(RichText::new(crate::i18n::tf!("Waiting to be sent: {}", crate::agent_session::title_from(&prompt.text))).color(theme::text_faint()).size(11.5));
             if ui.small_button("\u{D7}").on_hover_text(crate::i18n::tr("Don't send this")).clicked() {
                 unqueue = Some(n);
             }
@@ -380,24 +486,44 @@ fn input(ui: &mut Ui, tab: &mut Tab, files: &[String]) {
     }
     let id = egui::Id::unique(("agent-input", tab.number));
     let focused = ui.ctx().memory(|m| m.has_focus(id));
+    // A picture on the clipboard comes in on Ctrl+V (text pastes as it always did).
+    let paste_asked = focused && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::V, pressed: true, modifiers, .. } if modifiers.command)) && !i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+    if paste_asked {
+        crate::agent_prompt_ui::paste_picture(&mut tab.session);
+    }
+    crate::agent_prompt_ui::pictures_row(ui, tab);
+    crate::agent_prompt_ui::context_row(ui, &mut tab.session);
+    // The list of commands takes the arrows, Enter, Tab and Esc while it is open.
+    let slash = crate::agent_prompt_ui::slash_keys(ui, tab, focused);
+    let list_open = crate::agent_prompt_ui::list_open(tab);
+    crate::agent_prompt_ui::slash_list(ui, tab);
+    if slash.chosen {
+        crate::agent_prompt_ui::caret_to_end(ui.ctx(), id, &tab.session.draft);
+    }
     // Enter sends and Shift+Enter makes a new line, so Enter is taken before the box sees it.
     // (A key matches a pattern without Shift even with Shift held, so Shift is asked about first.)
-    let send = focused
-        && ui.input_mut(|i| {
-            let shifted = i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, modifiers, .. } if modifiers.shift));
-            !shifted && !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::Enter)
-        });
+    let send = slash.send
+        || (focused
+            && !slash.chosen
+            && ui.input_mut(|i| {
+                let shifted = i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, modifiers, .. } if modifiers.shift));
+                !shifted && !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::Enter)
+            }));
+    let session = &mut tab.session;
     let ended = session.finished.is_some();
     ui.add_enabled_ui(!ended, |ui| {
-        ui.add(egui::TextEdit::multiline(&mut session.draft).id(id).desired_rows(3).desired_width(f32::INFINITY).hint_text(crate::i18n::tr("Ask for something. Enter sends, Shift+Enter starts a new line, @ names a file.")));
+        ui.add(egui::TextEdit::multiline(&mut session.draft).id(id).desired_rows(3).desired_width(f32::INFINITY).event_filter(crate::agent_prompt_ui::event_filter(list_open)).hint_text(crate::i18n::tr("Ask for something. Enter sends, Shift+Enter starts a new line, @ names a file, / lists commands.")));
     });
     ui.horizontal(|ui| {
-        let can_send = !session.draft.trim().is_empty() && !ended;
+        let can_send = (!session.draft.trim().is_empty() || !session.pictures.is_empty()) && !ended;
         let label = if session.busy { crate::i18n::tr("Queue") } else { crate::i18n::tr("Send") };
         if (ui.add_enabled(can_send, egui::Button::new(label)).clicked() || (send && can_send)) && can_send {
-            let text = std::mem::take(&mut session.draft);
-            session.say(&text);
+            let prompt = session.take_prompt();
+            session.say_prompt(prompt);
             tab.stick = true;
+        }
+        if ui.add_enabled(!ended, egui::Button::new("\u{1F4CE}")).on_hover_text(crate::i18n::tr("Add pictures to send (you can also paste or drop them here)")).clicked() {
+            crate::agent_prompt_ui::choose_pictures(session);
         }
         if session.busy && ui.button(crate::i18n::tr("Stop")).clicked() {
             session.stop();
@@ -412,10 +538,11 @@ fn input(ui: &mut Ui, tab: &mut Tab, files: &[String]) {
 pub fn draw(ui: &mut Ui, tab: &mut Tab, files: &[String], reviewing: &dyn Fn(&str) -> bool) -> Vec<Act> {
     let mut acts = Vec::new();
     top(ui, tab);
+    crate::agent_account_ui::bar(ui, tab, &mut acts);
     ui.separator();
     let height = ui.available_height();
     // The box at the bottom keeps its room; the transcript has the rest.
-    let input_height = 110.0 + 20.0 * tab.session.queue.len() as f32;
+    let input_height = 110.0 + 20.0 * tab.session.queue.len() as f32 + crate::agent_prompt_ui::extra_height(tab);
     egui::Frame::new().show(ui, |ui| {
         ui.set_height((height - input_height).max(60.0));
         transcript(ui, tab, reviewing, &mut acts);
@@ -524,5 +651,72 @@ mod tests {
         frame(&ctx, &mut tab, vec![enter(false)]);
         assert!(commands.try_recv().is_err());
         assert!(tab.session.items.is_empty());
+    }
+
+    fn type_into(ctx: &egui::Context, tab: &mut Tab, text: &str) {
+        frame(ctx, tab, vec![egui::Event::Text(text.into())]);
+    }
+
+    fn key(key: Key) -> egui::Event {
+        egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }
+    }
+
+    fn focused_box() -> (egui::Context, Tab, std::sync::mpsc::Receiver<crate::agent_session::Command>) {
+        let ctx = egui::Context::default();
+        let (mut tab, commands) = tab();
+        let one = |name: &str, description: &str| crate::agent_prompt::SlashCommand { name: name.into(), description: description.into(), ..Default::default() };
+        tab.session.slash_commands = vec![one("compact", "Clear history"), one("context", "Show the context"), one("review", "Review a pull request")];
+        frame(&ctx, &mut tab, Vec::new());
+        ctx.memory_mut(|m| m.request_focus(egui::Id::unique(("agent-input", 7u64))));
+        frame(&ctx, &mut tab, Vec::new());
+        (ctx, tab, commands)
+    }
+
+    #[test]
+    fn the_slash_list_is_filtered_as_you_type_and_arrows_and_enter_choose() {
+        let (ctx, mut tab, commands) = focused_box();
+        type_into(&ctx, &mut tab, "/co");
+        assert_eq!(tab.session.draft, "/co");
+        frame(&ctx, &mut tab, vec![key(Key::ArrowDown)]);
+        assert_eq!(tab.session.command_pick, 1, "the second of compact and context");
+        frame(&ctx, &mut tab, vec![key(Key::Enter)]);
+        assert_eq!(tab.session.draft, "/context ", "Enter chose it instead of sending");
+        assert!(commands.try_recv().is_err());
+        // With a command typed in full, Enter sends it.
+        tab.session.draft = "/compact".into();
+        frame(&ctx, &mut tab, Vec::new());
+        frame(&ctx, &mut tab, vec![key(Key::Enter)]);
+        assert_eq!(commands.try_recv(), Ok(crate::agent_session::Command::Prompt("/compact".into())));
+    }
+
+    #[test]
+    fn tab_chooses_and_escape_closes_the_list() {
+        let (ctx, mut tab, commands) = focused_box();
+        type_into(&ctx, &mut tab, "/rev");
+        // A frame later, as a person's next key is, the box has learnt that the list is open and keeps Tab and Esc.
+        frame(&ctx, &mut tab, Vec::new());
+        frame(&ctx, &mut tab, vec![key(Key::Tab)]);
+        assert_eq!(tab.session.draft, "/review ");
+        tab.session.draft = "/co".into();
+        frame(&ctx, &mut tab, Vec::new());
+        frame(&ctx, &mut tab, vec![key(Key::Escape)]);
+        assert_eq!(tab.slash_closed.as_deref(), Some("/co"));
+        assert!(!crate::agent_prompt_ui::list_open(&tab), "no list while it's closed");
+        // Enter now sends what's there, since the list isn't taking it.
+        frame(&ctx, &mut tab, vec![key(Key::Enter)]);
+        assert_eq!(commands.try_recv(), Ok(crate::agent_session::Command::Prompt("/co".into())));
+    }
+
+    #[test]
+    fn a_picture_alone_can_be_sent_from_the_box() {
+        let (ctx, mut tab, commands) = focused_box();
+        tab.session.pictures.push(crate::agent_prompt::Image { mime: "image/png", data: vec![1], name: "a.png".into() });
+        frame(&ctx, &mut tab, Vec::new());
+        assert_eq!(tab.thumbs.len(), 1, "a thumbnail slot for it");
+        frame(&ctx, &mut tab, vec![key(Key::Enter)]);
+        let Ok(crate::agent_session::Command::Prompt(prompt)) = commands.try_recv() else { panic!("not sent") };
+        assert_eq!((prompt.text.as_str(), prompt.images.len()), ("", 1));
+        assert!(tab.session.pictures.is_empty());
+        assert!(matches!(&tab.session.items[..], [Item::You(_), Item::Sent(t)] if t == "1 picture"), "{:?}", tab.session.items);
     }
 }

@@ -6,7 +6,7 @@
 //! What's known of the lines comes from Claude Code 2.1.332's own schemas and from running it; where that differs
 //! from what the research notes guessed, it's said in the comments.
 
-use crate::agent_session::{Answer, Command, Context, Event, Handle, Limit, Limits, Mode, ModelChoice, Permission, PermissionKind, Task, TaskState, Tokens, ToolKind};
+use crate::agent_session::{Answer, Command, Context, Event, Handle, Limit, Limits, Mode, ModelChoice, Permission, PermissionKind, SlashCommand, Task, TaskState, Tokens, ToolKind};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -23,15 +23,17 @@ pub fn mode_name(mode: Mode) -> &'static str {
         Mode::Ask => "default",
         Mode::AcceptEdits => "acceptEdits",
         Mode::Plan => "plan",
+        Mode::Auto => "auto",
         Mode::Bypass => "bypassPermissions",
     }
 }
 
-/// A mode as Claude Code names it. One that Limoniter has no word for (`dontAsk`, `auto`) is taken as asking.
+/// A mode as Claude Code names it. One that Limoniter has no word for (`dontAsk`) is taken as asking.
 pub fn mode_from(name: &str) -> Mode {
     match name {
         "acceptEdits" => Mode::AcceptEdits,
         "plan" => Mode::Plan,
+        "auto" => Mode::Auto,
         "bypassPermissions" => Mode::Bypass,
         _ => Mode::Ask,
     }
@@ -232,6 +234,10 @@ enum Asked {
     Model(Option<String>),
     Effort(String),
     Mode(Mode),
+    /// The list of MCP servers.
+    Mcp,
+    /// Switching or reconnecting the MCP server of this name.
+    McpAction(String),
     Other,
 }
 
@@ -263,6 +269,12 @@ pub struct State {
     interrupting: bool,
     /// Tokens added up from each turn's own count, for when the CLI doesn't give its running total.
     tokens: Tokens,
+    // flow20: where the conversation stands, for rewinding it to before a turn.
+    /// The last entry of the conversation (by Claude Code's id for it).
+    last_entry: Option<String>,
+    prompts: u64,
+    /// Events that come from what the person asked, to be sent on with the lines.
+    outbox: Vec<Event>,
 }
 
 fn text_content(content: &Value) -> String {
@@ -283,6 +295,27 @@ pub fn models_from(response: &Value) -> Vec<ModelChoice> {
             let name = m.get("displayName").and_then(Value::as_str).unwrap_or(&value).to_string();
             let efforts = m.get("supportedEffortLevels").and_then(Value::as_array).map(|levels| levels.iter().filter_map(|l| l.as_str().map(str::to_string)).collect()).unwrap_or_default();
             Some(ModelChoice { value, name, efforts })
+        })
+        .collect()
+}
+
+/// Commands the terminal's own screens run (pickers and dialogs), which have nothing to show in a session like this
+/// one. The program's `init` message names the ones it takes and narrows the list further.
+const TERMINAL_ONLY: [&str; 14] = ["agents", "color", "config", "doctor", "focus", "heapdump", "mcp", "output-style", "import", "rename", "insights", "auto-mode-setup", "list-agents", "team-onboarding"];
+
+/// The slash commands and skills in an `initialize` answer, with their descriptions.
+pub fn commands_from(response: &Value) -> Vec<SlashCommand> {
+    let Some(commands) = response.get("commands").and_then(Value::as_array) else { return Vec::new() };
+    commands
+        .iter()
+        .filter_map(|c| {
+            let name = c.get("name")?.as_str()?.to_string();
+            if name.starts_with("__") || TERMINAL_ONLY.contains(&name.as_str()) {
+                return None;
+            }
+            let text = |key: &str| c.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+            let aliases = c.get("aliases").and_then(Value::as_array).map(|a| a.iter().filter_map(|n| n.as_str().map(str::to_string)).collect()).unwrap_or_default();
+            Some(SlashCommand { name, description: text("description"), hint: text("argumentHint"), aliases })
         })
         .collect()
 }
@@ -332,9 +365,13 @@ impl State {
     /// What the person asked, as lines to send.
     pub fn command(&mut self, command: Command) -> Vec<String> {
         match command {
-            Command::Prompt(text) => {
+            Command::Prompt(prompt) => {
                 self.interrupting = false;
-                vec![json!({"type": "user", "message": {"role": "user", "content": text}}).to_string()]
+                // The message is given an id of Limoniter's, so that the conversation can be taken back to before it.
+                self.prompts += 1;
+                let uuid = new_uuid(self.prompts);
+                self.outbox.push(Event::TurnMark { prompt: uuid.clone(), kept: self.last_entry.replace(uuid.clone()) });
+                vec![json!({"type": "user", "uuid": uuid, "message": {"role": "user", "content": prompt.claude_content(&self.folder)}}).to_string()]
             }
             Command::Interrupt => {
                 self.interrupting = true;
@@ -347,7 +384,17 @@ impl State {
             Command::StopTask(id) => vec![self.request(Asked::Other, json!({"subtype": "stop_task", "task_id": id}))],
             Command::AskContext => vec![self.request(Asked::Context, json!({"subtype": "get_context_usage"}))],
             Command::AskUsage => vec![self.request(Asked::Usage, json!({"subtype": "get_usage"}))],
+            // account20: `mcp_status`, `mcp_toggle` and `mcp_reconnect` are the control requests Claude Code's own SDK
+            // sends for these (found in the 2.1.336 program). The account comes with `initialize`, so it isn't asked for.
+            Command::McpList => vec![self.request(Asked::Mcp, json!({"subtype": "mcp_status"}))],
+            Command::McpToggle { name, enabled } => vec![self.request(Asked::McpAction(name.clone()), json!({"subtype": "mcp_toggle", "serverName": name, "enabled": enabled}))],
+            Command::McpReconnect(name) => vec![self.request(Asked::McpAction(name.clone()), json!({"subtype": "mcp_reconnect", "serverName": name}))],
+            Command::AskAccount => Vec::new(),
             Command::Answer { id, answer } => self.answer(&id, answer),
+            Command::AnswerAsk { id, ask, replies } => self.answer_ask(&id, &ask, replies.as_deref()),
+            Command::StartPlan { id, plan } => self.start_plan(&id, &plan),
+            // The conversation is taken back by starting Claude Code again from an earlier entry (the window does).
+            Command::Rewind { .. } => Vec::new(),
             Command::Close => Vec::new(),
         }
     }
@@ -371,6 +418,33 @@ impl State {
         vec![json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": response}}).to_string()]
     }
 
+    // flow20
+
+    /// The events waiting to be sent on, which came from what the person asked.
+    pub fn take_outbox(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.outbox)
+    }
+
+    fn reply(id: &str, response: Value) -> Vec<String> {
+        vec![json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": response}}).to_string()]
+    }
+
+    /// The form's answers go back as `answers` in the tool's own input, which is how Claude Code's own screen
+    /// gives them to the tool.
+    fn answer_ask(&mut self, id: &str, ask: &crate::agent_flow::Ask, replies: Option<&[crate::agent_flow::Reply]>) -> Vec<String> {
+        let Some(pending) = self.pending.remove(id) else { return Vec::new() };
+        let response = match replies {
+            Some(replies) => json!({"behavior": "allow", "updatedInput": crate::agent_flow::claude_input(&pending.input, ask, replies)}),
+            None => json!({"behavior": "deny", "message": "The person closed the questions without answering. Carry on as best you can, or ask in plain words if you must know."}),
+        };
+        Self::reply(id, response)
+    }
+
+    fn start_plan(&mut self, id: &str, plan: &str) -> Vec<String> {
+        let Some(pending) = self.pending.remove(id) else { return Vec::new() };
+        Self::reply(id, json!({"behavior": "allow", "updatedInput": crate::agent_flow::claude_plan_input(&pending.input, plan)}))
+    }
+
     /// What one line from the program means: the events, and any lines that must be sent back at once.
     pub fn line(&mut self, line: &str) -> (Vec<Event>, Vec<String>) {
         let line = line.trim();
@@ -385,19 +459,26 @@ impl State {
         match kind {
             "system" => (self.system(&message), Vec::new()),
             "stream_event" => (self.stream(&message), Vec::new()),
-            "assistant" => (self.assistant(&message), Vec::new()),
-            "user" => (self.user(&message), Vec::new()),
+            "assistant" | "user" => {
+                // Each entry of the main conversation (not a subagent's) is where it could be taken back to.
+                if message.get("parent_tool_use_id").and_then(Value::as_str).is_none()
+                    && let Some(uuid) = message.get("uuid").and_then(Value::as_str)
+                {
+                    self.last_entry = Some(uuid.to_string());
+                }
+                (if kind == "assistant" { self.assistant(&message) } else { self.user(&message) }, Vec::new())
+            }
             "result" => (self.result(&message), Vec::new()),
             "rate_limit_event" => {
                 let limits = limits_from_event(&message);
                 (if limits.any() { vec![Event::Limits(limits)] } else { Vec::new() }, Vec::new())
             }
             "control_request" => self.control_request(&message),
-            "control_response" => (self.control_response(&message), Vec::new()),
+            "control_response" => self.control_response(&message),
             "control_cancel_request" => {
                 let id = message.get("request_id").and_then(Value::as_str).unwrap_or("").to_string();
-                self.pending.remove(&id);
-                (vec![Event::PermissionGone { id }], Vec::new())
+                let was_a_form = self.pending.remove(&id).is_some_and(|p| p.tool == "AskUserQuestion");
+                (vec![if was_a_form { Event::AskGone { id } } else { Event::PermissionGone { id } }], Vec::new())
             }
             _ => (Vec::new(), Vec::new()),
         }
@@ -407,7 +488,26 @@ impl State {
         let subtype = message.get("subtype").and_then(Value::as_str).unwrap_or("");
         let text = |key: &str| message.get(key).and_then(Value::as_str).unwrap_or("").to_string();
         match subtype {
-            "init" => vec![Event::Started { session_id: text("session_id"), model: text("model"), mode: mode_from(&text("permissionMode")) }],
+            "init" => {
+                let mut events = vec![Event::Started { session_id: text("session_id"), model: text("model"), mode: mode_from(&text("permissionMode")) }];
+                // The servers it has, with how each began; nothing if the message doesn't list them.
+                if message.get("mcp_servers").is_some_and(|s| s.as_array().is_some_and(|a| !a.is_empty())) {
+                    events.push(Event::McpServers(crate::agent_account::claude_servers(message)));
+                }
+                // What `-p` takes: its own list of commands, less the ones it says belong to the terminal, and its skills.
+                let names = |key: &str| -> Vec<String> { message.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(|n| n.as_str().map(str::to_string)).collect()).unwrap_or_default() };
+                let (terminal, skills) = (names("terminal_slash_commands"), names("skills"));
+                let mut offered: Vec<String> = names("slash_commands").into_iter().filter(|n| !terminal.contains(n)).collect();
+                if message.get("slash_commands").is_some() {
+                    for skill in skills {
+                        if !offered.contains(&skill) {
+                            offered.push(skill);
+                        }
+                    }
+                    events.push(Event::CommandNames(offered));
+                }
+                events
+            }
             "status" => match message.get("permissionMode").and_then(Value::as_str) {
                 Some(mode) => vec![Event::ModeChanged(mode_from(mode))],
                 None => Vec::new(),
@@ -602,8 +702,12 @@ impl State {
         let tool = text_of(request, "tool_name").to_string();
         let input = request.get("input").cloned().unwrap_or(Value::Null);
         let suggestions = request.get("permission_suggestions").and_then(Value::as_array).cloned().unwrap_or_default();
-        // Asking a question of the person needs a form this panel doesn't have yet: the agent is told to ask in words.
+        // Questions with choices are a form in the transcript. If they can't be read, the agent is told to ask in words.
         if tool == "AskUserQuestion" {
+            if let Some(ask) = crate::agent_flow::from_claude(&id, &input) {
+                self.pending.insert(id, Pending { tool, input, suggestions: Vec::new(), current: None, proposed: None });
+                return (vec![Event::Ask(ask)], Vec::new());
+            }
             let reply = json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": {"behavior": "deny", "message": "This editor can't show multiple-choice questions. Ask the question in plain text instead and wait for the answer."}}}).to_string();
             return (vec![Event::Notice(crate::i18n::tr("Claude Code tried to ask a question with choices, which this panel can't show yet. It was told to ask in plain words.").to_string())], vec![reply]);
         }
@@ -647,20 +751,41 @@ impl State {
         (vec![Event::Permission(Permission { id, tool, title, detail, kind: permission_kind, can_remember })], Vec::new())
     }
 
-    fn control_response(&mut self, message: &Value) -> Vec<Event> {
+    fn control_response(&mut self, message: &Value) -> (Vec<Event>, Vec<String>) {
         let response = message.get("response").cloned().unwrap_or(Value::Null);
         let id = text_of(&response, "request_id");
-        let Some(asked) = self.asked.remove(id) else { return Vec::new() };
+        let Some(asked) = self.asked.remove(id) else { return (Vec::new(), Vec::new()) };
         if text_of(&response, "subtype") == "error" {
             let why = text_of(&response, "error");
-            return match asked {
-                Asked::Other => Vec::new(),
-                _ => vec![Event::Error(why.to_string())],
-            };
+            return (
+                match asked {
+                    Asked::Other | Asked::Mcp => Vec::new(),
+                    Asked::McpAction(name) => vec![Event::Notice(crate::i18n::tf!("Claude Code couldn't change the MCP server {}: {}", name, why))],
+                    _ => vec![Event::Error(why.to_string())],
+                },
+                Vec::new(),
+            );
         }
         let body = response.get("response").cloned().unwrap_or(Value::Null);
+        if matches!(asked, Asked::Initialize) {
+            // Once it's up: who it's signed in as, and its MCP servers.
+            let mut events = vec![Event::Ready { models: models_from(&body), mode: mode_from(text_of(&body, "current_permission_mode")) }];
+            // The commands it takes, for what `/` offers.
+            let commands = commands_from(&body);
+            if !commands.is_empty() {
+                events.push(Event::Commands(commands));
+            }
+            events.extend(body.get("account").and_then(crate::agent_account::claude_account).map(Event::Account));
+            return (events, vec![self.request(Asked::Mcp, json!({"subtype": "mcp_status"}))]);
+        }
+        (self.answered(asked, &body), Vec::new())
+    }
+
+    fn answered(&mut self, asked: Asked, body: &Value) -> Vec<Event> {
         match asked {
-            Asked::Initialize => vec![Event::Ready { models: models_from(&body), mode: mode_from(text_of(&body, "current_permission_mode")) }],
+            Asked::Initialize => Vec::new(),
+            Asked::Mcp => vec![Event::McpServers(crate::agent_account::claude_servers(body))],
+            Asked::McpAction(_) => Vec::new(),
             Asked::Context => {
                 let max = body.get("maxTokens").and_then(Value::as_u64).unwrap_or(0);
                 match body.get("totalTokens").and_then(Value::as_u64) {
@@ -670,7 +795,7 @@ impl State {
             }
             Asked::Usage => {
                 // Only said when the CLI has them: a plan with limits, and a first answer from the service.
-                let limits = limits_from_usage(&body);
+                let limits = limits_from_usage(body);
                 if limits.any() { vec![Event::Limits(limits)] } else { Vec::new() }
             }
             Asked::Model(model) => vec![Event::ModelChanged(body.get("model").and_then(Value::as_str).map(str::to_string).or(model).unwrap_or_else(|| "default".into()))],
@@ -718,11 +843,34 @@ impl Drop for Running {
     }
 }
 
+/// An id in the form Claude Code uses for its entries (a version 4 UUID), made from the time and a count. It only
+/// has to be one nothing else has.
+fn new_uuid(count: u64) -> String {
+    use sha1::{Digest, Sha1};
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let hash = Sha1::digest(format!("{nanos}-{count}-{}", std::process::id()).as_bytes());
+    let h: String = hash.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    format!("{}-{}-4{}-a{}-{}", &h[0..8], &h[8..12], &h[13..16], &h[17..20], &h[20..32])
+}
+
 /// Starts `claude` and gives the session its two channels.
+#[cfg_attr(not(test), allow(dead_code))] // The window starts it with more arguments; tests start it plain.
 pub fn start(options: Options) -> Result<Handle, String> {
+    start_with(options, &[])
+}
+
+/// The arguments that start Claude Code from an earlier point of a conversation: resumed up to the entry `kept`
+/// (the conversation's last before the turn), and told which turn is dropped. It's a copy of the conversation
+/// (`--fork-session`), so the one it came from is left as it was.
+pub fn rewind_arguments(kept: &str, dropped: &str) -> Vec<String> {
+    ["--resume-session-at", kept, "--resume-drops-turn", dropped, "--fork-session"].iter().map(|s| s.to_string()).collect()
+}
+
+/// [`start`], with more arguments for the program.
+pub fn start_with(options: Options, more: &[String]) -> Result<Handle, String> {
     let mut command = crate::platform::command(&options.program);
     let mcp_file = options.mcp.as_ref().and_then(write_mcp_config);
-    command.args(arguments(&options));
+    command.args(arguments(&options)).args(more);
     if let Some(file) = &mcp_file {
         // Its own tools are allowed without asking each time: they only touch the board, which the person sees.
         command.arg("--mcp-config").arg(file).args(["--allowedTools", "mcp__limoniter"]);
@@ -814,13 +962,19 @@ pub fn start(options: Options) -> Result<Handle, String> {
 
     // Writing: what the person tells it.
     {
-        let (state, running, stdin) = (state.clone(), running.clone(), stdin.clone());
+        let (state, running, stdin, event_tx, wake) = (state.clone(), running.clone(), stdin.clone(), event_tx.clone(), wake.clone());
         std::thread::spawn(move || {
             while let Ok(command) = command_rx.recv() {
                 if command == Command::Close {
                     break;
                 }
-                let lines = state.lock().map(|mut s| s.command(command)).unwrap_or_default();
+                let (lines, said) = state.lock().map(|mut s| (s.command(command), s.take_outbox())).unwrap_or_default();
+                if !said.is_empty() {
+                    for event in said {
+                        let _ = event_tx.send(event);
+                    }
+                    wake();
+                }
                 if !lines.is_empty() && !send_lines(lines) {
                     break;
                 }

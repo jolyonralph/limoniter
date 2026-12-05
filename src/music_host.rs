@@ -278,7 +278,7 @@ impl Limoniter {
         };
         if module
             && ui.button(crate::i18n::tr("Save the samples…")).on_hover_text(crate::i18n::tr("Save each of the module's samples as an IFF 8SVX sound, with its loop, in a folder")).clicked()
-            && let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Where to put the samples")).pick_folder()
+            && let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Where to put the samples")).pick_folder()
         {
             self.music_note = Some(match crate::music_export::samples(&self.front_bytes(), &name) {
                 Ok(files) => {

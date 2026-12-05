@@ -25,6 +25,16 @@ slow = False
 totals = {"inputTokens": 0, "outputTokens": 0, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0}
 counter = [0]
 
+# The MCP servers it has, as the recorded `mcp_status` answers of Claude Code 2.1.336 give them: a name, a status
+# (connected, failed, needs-auth, pending, disabled) and the scope it's set in. Limoniter's own is there when the
+# session was given its settings file.
+MCP = [{"name": "github", "status": "connected", "scope": "user", "serverInfo": {"name": "github", "version": "1.0"}, "tools": [{"name": "search"}, {"name": "open"}]},
+       {"name": "docs", "status": "failed", "scope": "project", "error": "spawn docs-server ENOENT"},
+       {"name": "crm", "status": "needs-auth", "scope": "local"}]
+if "--mcp-config" in ARGS:
+    MCP.insert(0, {"name": "limoniter", "status": "connected", "scope": "dynamic"})
+SIGNED_OUT = "--signed-out" in ARGS
+
 
 def out(message):
     sys.stdout.write((message if isinstance(message, str) else json.dumps(message)) + "\n")
@@ -59,7 +69,7 @@ def result(subtype="success", is_error=False, text="done"):
 
 def assistant(blocks, parent=None, message_id=None):
     counter[0] += 1
-    out({"type": "assistant", "parent_tool_use_id": parent, "session_id": SESSION,
+    out({"type": "assistant", "parent_tool_use_id": parent, "session_id": SESSION, "uuid": "entry-%d" % counter[0],
          "message": {"id": message_id or "msg_%d" % counter[0], "role": "assistant", "model": MODEL, "content": blocks}})
 
 
@@ -159,16 +169,62 @@ def agent_scenario():
     finish("msg_agent_done", "The files hold alpha and beta.")
 
 
+def question_scenario():
+    tool_input = {"questions": [
+        {"question": "Which library?", "header": "Library", "multiSelect": False, "options": [{"label": "serde", "description": "Fast"}, {"label": "miniserde", "description": "Small"}]},
+        {"question": "Which extras?", "header": "Extras", "multiSelect": True, "options": [{"label": "logging", "description": "Log it"}, {"label": "tests", "description": "Test it"}]},
+    ]}
+
+    def then(tool_id, response):
+        body = response.get("response", {})
+        if body.get("behavior") == "allow":
+            answers = body.get("updatedInput", {}).get("answers", {})
+            tool_result(tool_id, "User has answered: " + json.dumps(answers, sort_keys=True))
+            finish("msg_q_done", "Answers: " + json.dumps(answers, sort_keys=True))
+        else:
+            tool_result(tool_id, "The user closed the questions.", True)
+            finish("msg_q_closed", "No answers.")
+
+    ask("AskUserQuestion", tool_input, then)
+
+
+def plan_scenario():
+    def then(tool_id, response):
+        body = response.get("response", {})
+        if body.get("behavior") == "allow":
+            plan = body.get("updatedInput", {}).get("plan", "")
+            tool_result(tool_id, "Plan approved.")
+            finish("msg_plan_done", "Plan: " + plan)
+        else:
+            tool_result(tool_id, "The user doesn't want the plan.", True)
+            finish("msg_plan_refused", "No plan.")
+
+    ask("ExitPlanMode", {"plan": "1. Read\n2. Write"}, then)
+
+
 def user_message(content):
     global slow
-    text = content if isinstance(content, str) else "".join(p.get("text", "") for p in content)
+    # The words are the last text block: the editor's context and pictures come before them.
+    text = content if isinstance(content, str) else [p.get("text", "") for p in content if p.get("type") == "text"][-1]
     word, _, rest = text.partition(" ")
-    out({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL, "permissionMode": mode, "cwd": os.getcwd(), "tools": [], "mcp_servers": []})
+    out({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL, "permissionMode": mode, "cwd": os.getcwd(), "tools": [],
+         "mcp_servers": [{"name": m["name"], "status": m["status"], "source": m["scope"]} for m in MCP],
+         "slash_commands": ["compact", "context", "review", "config", "my-skill"], "terminal_slash_commands": ["config"], "skills": ["my-skill"]})
+    if SIGNED_OUT:
+        # As the real program does when it has no login: the reply is the one line, as an error.
+        assistant([{"type": "text", "text": "Not logged in \u00b7 Please run /login"}])
+        out({"type": "result", "subtype": "success", "is_error": True, "result": "Not logged in \u00b7 Please run /login", "session_id": SESSION,
+             "total_cost_usd": 0, "usage": {"input_tokens": 0, "output_tokens": 0}, "terminal_reason": "completed"})
+        return
     if word == "hello":
         stream_text("msg_hello", ["Hel", "lo ", "there"])
         result()
     elif word in ("edit", "write"):
         edit_scenario(rest.strip(), word)
+    elif word == "question":
+        question_scenario()
+    elif word == "plan":
+        plan_scenario()
     elif word == "bash":
         bash_scenario()
     elif word == "run":
@@ -209,7 +265,30 @@ def control(message):
     request = message["request"]
     kind = request["subtype"]
     if kind == "initialize":
-        reply(request_id, {"models": models(), "current_permission_mode": mode, "account": {}})
+        account = {} if SIGNED_OUT else {"email": "ann@example.com", "subscriptionType": "max", "tokenSource": "claude.ai", "apiProvider": "firstParty"}
+        reply(request_id, {"models": models(), "current_permission_mode": mode, "account": account, "commands": [
+            {"name": "compact", "description": "Clear history but keep a summary", "argumentHint": "<optional instructions>"},
+            {"name": "context", "description": "Show what fills the context", "argumentHint": ""},
+            {"name": "review", "description": "Review a pull request", "argumentHint": "[pr]", "aliases": ["pr-review"]},
+            {"name": "config", "description": "Open the settings", "argumentHint": ""},
+            {"name": "my-skill", "description": "A skill of the project's", "argumentHint": ""},
+            {"name": "__internal", "description": "Not for people", "argumentHint": ""}]})
+    elif kind == "mcp_status":
+        reply(request_id, {"mcpServers": MCP})
+    elif kind in ("mcp_toggle", "mcp_reconnect"):
+        found = [m for m in MCP if m["name"] == request.get("serverName")]
+        if not found:
+            reply(request_id, error="No MCP server found with name: " + str(request.get("serverName")))
+        else:
+            server = found[0]
+            if kind == "mcp_reconnect":
+                server["status"] = "connected"
+                server.pop("error", None)
+            elif request.get("enabled"):
+                server["status"] = "needs-auth" if server["name"] == "crm" else "connected"
+            else:
+                server["status"] = "disabled"
+            reply(request_id, {})
     elif kind == "get_context_usage":
         reply(request_id, {"categories": [], "totalTokens": 250000, "maxTokens": 1000000, "percentage": 25})
     elif kind == "get_usage":
@@ -240,7 +319,24 @@ def control(message):
         reply(request_id, error="unknown request " + kind)
 
 
+def auth():
+    """`claude auth status|login|logout`, as the real ones answer (the login would open a browser, so it only says so)."""
+    word = ARGS[ARGS.index("auth") + 1]
+    if LOG:
+        with open(LOG, "a") as log:
+            log.write(json.dumps({"auth": ARGS[ARGS.index("auth"):]}) + "\n")
+    if word == "status":
+        print(json.dumps({"loggedIn": not SIGNED_OUT, "authMethod": "claude.ai", "email": "ann@example.com", "subscriptionType": "max"}))
+    elif word == "login":
+        print("Opening browser to sign in\u2026")
+    elif word == "logout":
+        print("Successfully logged out from your Anthropic account.")
+
+
 def main():
+    if "auth" in ARGS:
+        auth()
+        return
     if LOG:
         with open(LOG, "a") as log:
             log.write(json.dumps({"argv": ARGS}) + "\n")

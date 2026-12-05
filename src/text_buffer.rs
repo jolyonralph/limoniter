@@ -11,6 +11,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Find and Replace on text with its line ends in it, for a pattern that can match a line break.
+mod across;
+mod screenplay;
+
 /// The tab size when none has been set.
 pub const DEFAULT_TAB_SIZE: usize = 8;
 pub const MIN_TAB_SIZE: usize = 1;
@@ -27,10 +31,12 @@ pub struct EditPrefs {
     pub nulls_open_in_hex: bool,
     /// Pasting over a selection puts what was selected on the clipboard.
     pub copy_before_paste: bool,
+    /// In a screenplay (Fountain), Tab and Enter move between its elements, and headings and names are typed in capitals.
+    pub screenplay_keys: bool,
 }
 
 impl EditPrefs {
-    const STARTING: Self = Self { spaces_for_tab: false, auto_indent: true, lock_insert: false, home_to_start: false, whole_line_copy: false, nulls_open_in_hex: true, copy_before_paste: false };
+    const STARTING: Self = Self { spaces_for_tab: false, auto_indent: true, lock_insert: false, home_to_start: false, whole_line_copy: false, nulls_open_in_hex: true, copy_before_paste: false, screenplay_keys: true };
 }
 
 impl Default for EditPrefs {
@@ -318,6 +324,11 @@ pub struct TextBuffer {
     pub markdown: bool,
     /// Song lyrics: a section, from its `[Tag]` line to the next, folds as a block of code does (see `lyrics`).
     pub song: bool,
+    /// A screenplay in Fountain: Enter and Tab move between its elements, and headings and names are typed in
+    /// capitals (see `fountain`).
+    pub screenplay: bool,
+    /// The line of a script where a character's name (or a transition) is being typed, which comes out in capitals.
+    pub cue_line: Option<usize>,
     /// A language a VS Code extension gives: the brackets that close themselves, and when lines indent.
     pub rules: Option<Arc<crate::vsix::LanguageRules>>,
     /// Where a closer was last put in by itself (line, character), so typing it there steps over it.
@@ -340,6 +351,8 @@ pub struct SearchCursor {
     step: usize,
     /// For a search of the code alone: each line's comments and strings, which matches are skipped in.
     not_code: Option<Vec<Vec<(usize, usize)>>>,
+    /// Where a search that can match a line break has got to; it looks at stretches of lines, not one line at a time.
+    across: Option<across::Find>,
 }
 
 pub enum SearchStep {
@@ -362,6 +375,10 @@ pub struct ReplaceCursor {
     pub too_large: bool,
     /// For a replace in the code alone: whether the next line begins inside a block comment.
     in_block: bool,
+    /// Lines a replacement split in two or more: the line, and the lines that come after it, each with its ending.
+    splits: Vec<(usize, Vec<(Arc<str>, Eol)>)>,
+    /// Where a replace that can match a line break has got to.
+    across: Option<Box<across::ReplaceAll>>,
 }
 
 /// The most text a Replace All on a file kept on disk will hold in memory until it's saved.
@@ -439,6 +456,8 @@ impl Default for TextBuffer {
             delimited: None,
             markdown: false,
             song: false,
+            screenplay: false,
+            cue_line: None,
             rules: None,
             auto_closed: None,
             markdown_checked: None,
@@ -482,6 +501,45 @@ pub enum SpotMove {
     Down,
     Home,
     End,
+    WordLeft,
+    WordRight,
+}
+
+/// Where a move by a word to the right ends, along one line.
+fn word_after(chars: &[char], from: usize) -> usize {
+    let mut i = from.min(chars.len());
+    if i >= chars.len() {
+        return i;
+    }
+    if is_word_char(chars[i]) {
+        while i < chars.len() && is_word_char(chars[i]) {
+            i += 1;
+        }
+    } else if !chars[i].is_whitespace() {
+        i += 1;
+    }
+    while i < chars.len() && chars[i].is_whitespace() {
+        i += 1;
+    }
+    i
+}
+
+/// Where a move by a word to the left ends, along one line.
+fn word_before(chars: &[char], from: usize) -> usize {
+    let mut i = from.min(chars.len());
+    if i == 0 {
+        return 0;
+    }
+    i -= 1;
+    while i > 0 && chars[i].is_whitespace() {
+        i -= 1;
+    }
+    if is_word_char(chars[i]) {
+        while i > 0 && is_word_char(chars[i - 1]) {
+            i -= 1;
+        }
+    }
+    i
 }
 
 /// A line's indent in columns, or None for a line with nothing on it.
@@ -1184,6 +1242,34 @@ impl TextBuffer {
         self.recalc_max();
     }
 
+    /// The lines a whole-line command should be worked through in the background, for a file kept on disk: the
+    /// whole file when nothing is selected (if `whole_file` says the command means that), or the selected lines when
+    /// there are more than can be held. None for a file in memory, a block, or a selection small enough to edit here.
+    pub fn rows_for_background(&self, whole_file: bool) -> Option<(usize, usize)> {
+        if !self.lines.is_disk_backed() || self.is_block() || (!self.has_selection() && !whole_file) {
+            return None;
+        }
+        let (top, bottom) = self.convert_bounds();
+        (!self.has_selection() || bottom - top + 1 > MAX_ROWS_ON_DISK).then_some((top, bottom))
+    }
+
+    /// Every line but an empty last one, which is only how the file ends.
+    pub fn whole_file_rows(&self) -> (usize, usize) {
+        let last = self.lines.len() - 1;
+        (0, if last > 0 && self.lines.get(last).is_empty() { last - 1 } else { last })
+    }
+
+    /// A case change that goes a line at a time, for working through a file kept on disk. Sentences and words carry
+    /// on from one line to the next, as they do in memory.
+    pub fn case_changer(change: CaseChange) -> impl FnMut(&str) -> String + Send + 'static {
+        let mut state = CaseState::new();
+        move |line| {
+            let changed = convert_case(line, change, &mut state);
+            state.end_row(line.trim().is_empty());
+            changed
+        }
+    }
+
     /// Refuses a command that would touch too many lines of a file kept on disk.
     fn too_many_rows(&mut self, rows: usize) -> bool {
         if self.lines.is_disk_backed() && rows > MAX_ROWS_ON_DISK {
@@ -1364,7 +1450,11 @@ impl TextBuffer {
     pub fn position_text(&self) -> String {
         let mut s = crate::i18n::tf!("Line {}, Column {}", self.caret_line + 1 + self.line_offset, self.caret_col + 1);
         if self.has_multi() {
-            s += &crate::i18n::tf!("   {} selections", self.multi.len());
+            if self.multi.iter().any(|spot| spot.anchor != spot.head) {
+                s += &crate::i18n::tf!("   {} selections", self.multi.len());
+            } else {
+                s += &crate::i18n::tf!("   {} cursors", self.multi.len());
+            }
         } else if self.has_selection() {
             if self.is_block() {
                 s += &crate::i18n::tf!(
@@ -1683,6 +1773,12 @@ impl TextBuffer {
     /// Puts these lines in place of some others, as one undoable step. Either can be none. Returns false if nothing
     /// changed.
     pub fn splice_lines(&mut self, start: usize, end: usize, rows: Vec<Arc<str>>) -> bool {
+        self.splice_lines_ended(start, end, rows, &[])
+    }
+
+    /// The same, with the ending each new line is to have (a line without one given takes the usual): so a file of
+    /// mixed endings keeps each line's own when some lines are put back.
+    pub fn splice_lines_ended(&mut self, start: usize, end: usize, rows: Vec<Arc<str>>, endings: &[Eol]) -> bool {
         let end = end.min(self.lines.len());
         let start = start.min(end);
         if self.lines.range_vec(start, end) == rows {
@@ -1693,6 +1789,12 @@ impl TextBuffer {
         let rows = if rows.is_empty() && start == 0 && end == self.lines.len() { vec![Arc::from("")] } else { rows };
         let count = rows.len();
         self.lines.replace_lines(start, end, rows);
+        // The last line of the document has no ending to give.
+        for (k, eol) in endings.iter().enumerate().take(count) {
+            if start + k + 1 < self.lines.len() && *eol != Eol::None {
+                self.lines.set_terminator(start + k, *eol);
+            }
+        }
         self.alt_block = false;
         // What went in is selected, so it can be seen.
         let last = self.lines.len().saturating_sub(1);
@@ -1983,6 +2085,9 @@ impl TextBuffer {
                 if let Some(close) = closing {
                     self.set_line(self.caret_line, splice(&line, at, at, &close));
                 }
+            }
+            if self.screenplay && text.chars().count() == 1 {
+                self.screenplay_typed();
             }
         }
         self.edited();
@@ -2349,6 +2454,13 @@ impl TextBuffer {
             self.set_desired_col();
             return;
         }
+        if self.has_multi() {
+            self.multi_new_line();
+            return;
+        }
+        if self.screenplay_enter() {
+            return;
+        }
         self.push_undo(None);
         if self.is_block() {
             self.collapse_to_caret();
@@ -2520,6 +2632,9 @@ impl TextBuffer {
     pub fn tab_key(&mut self, shift: bool) {
         if self.has_multi() {
             self.multi_tab(shift);
+            return;
+        }
+        if !shift && self.screenplay_tab() {
             return;
         }
         if !shift && let Some(syntax) = self.emmet && !self.has_selection() && !self.is_block() && self.expand_abbreviation(syntax) {
@@ -2883,6 +2998,25 @@ impl TextBuffer {
         true
     }
 
+    /// Puts text in place of what lies between two places (each a line and a character along it), as one undoable
+    /// step. Only those lines change, the cursor stays where it is, and the lines after keep their endings. Returns
+    /// false if nothing changed.
+    pub fn replace_text_span(&mut self, from: (usize, usize), to: (usize, usize), text: &str) -> bool {
+        let last = self.lines.len().saturating_sub(1);
+        let (top, bottom) = (from.0.min(last), to.0.min(last));
+        let head: String = self.lines.get(top).chars().take(from.1).collect();
+        let tail: String = self.lines.get(bottom).chars().skip(to.1).collect();
+        let rows: Vec<Arc<str>> = format!("{head}{text}{tail}").split('\n').map(Arc::from).collect();
+        if self.lines.range_vec(top, bottom + 1) == rows {
+            return false;
+        }
+        self.push_undo(None);
+        self.lines.replace_lines(top, bottom + 1, rows);
+        self.settle_cursor();
+        self.edited();
+        true
+    }
+
     /// Selects from one place to another, each given as a line and a character along it.
     pub fn select_chars(&mut self, from: (usize, usize), to: (usize, usize)) {
         let places = [from, to].map(|(line, index)| (line, visual_of(&self.lines.get(line), index)));
@@ -3108,9 +3242,34 @@ impl TextBuffer {
         self.multi.len()
     }
 
-    /// Back to one cursor, on the last of them.
+    /// Back to one cursor, the first of them (as Esc does), with whatever it had selected.
     pub fn end_multi(&mut self) {
+        let first = self.multi.first().copied();
         self.multi.clear();
+        if let Some(spot) = first {
+            self.focus_spot(&spot);
+        }
+        self.last_kind = None;
+    }
+
+    /// Makes one of the cursors the main one, where the caret is drawn and the view follows.
+    fn focus_spot(&mut self, spot: &Spot) {
+        let s = self.lines.get(spot.line).clone();
+        self.caret_line = spot.line;
+        self.anchor_line = spot.line;
+        self.caret_col = visual_of(&s, spot.head);
+        self.anchor_col = visual_of(&s, spot.anchor);
+        self.desired_col = self.caret_col;
+        self.reveal = true;
+    }
+
+    /// The caret and its selection as a spot, if they fit on one line.
+    fn main_spot(&self) -> Option<Spot> {
+        if self.column_mode || self.is_block() || self.caret_line != self.anchor_line {
+            return None;
+        }
+        let s = self.lines.get(self.caret_line);
+        Some(Spot { line: self.caret_line, anchor: index_at_or_before(&s, self.anchor_col), head: index_at_or_before(&s, self.caret_col) })
     }
 
     /// The selections and cursors on a line, as screen columns: from, to, and where the cursor is.
@@ -3127,17 +3286,37 @@ impl TextBuffer {
     fn sync_main_to_multi(&mut self) {
         self.multi.sort_by_key(|spot| (spot.line, spot.start()));
         self.multi.dedup_by_key(|spot| (spot.line, spot.start()));
+        // Cursors that meet become one: a cursor inside another's selection joins it.
+        let mut merged: Vec<Spot> = Vec::with_capacity(self.multi.len());
+        for spot in self.multi.drain(..) {
+            match merged.last_mut() {
+                Some(last) if last.line == spot.line && spot.start() < last.end() => {
+                    let end = last.end().max(spot.end());
+                    *last = Spot { line: last.line, anchor: last.start(), head: end };
+                }
+                _ => merged.push(spot),
+            }
+        }
+        self.multi = merged;
         if let Some(last) = self.multi.last().copied() {
             let col = visual_of(&self.lines.get(last.line), last.head);
             (self.caret_line, self.caret_col) = (last.line, col);
             (self.anchor_line, self.anchor_col) = (last.line, col);
             self.desired_col = col;
         }
+        // One cursor on its own is just the cursor.
+        if self.multi.len() < 2 {
+            self.multi.clear();
+        }
         self.reveal = true;
     }
 
     /// Selects every copy of the selected text, line by line. Says why not if it can't.
     pub fn make_selections(&mut self) -> Result<usize, String> {
+        // With nothing selected, the word at the cursor stands in for the selection.
+        if !self.has_selection() && !self.column_mode && !self.is_block() {
+            self.select_word_at_caret();
+        }
         if self.column_mode || self.is_block() || !self.has_selection() || self.caret_line != self.anchor_line {
             return Err(crate::i18n::tr("Select some text on one line first. Every copy of it will be selected too.").to_string());
         }
@@ -3196,6 +3375,171 @@ impl TextBuffer {
             self.multi.clear();
         }
         self.last_kind = None;
+    }
+
+    /// The text a spot has selected.
+    fn spot_text(&self, spot: &Spot) -> String {
+        self.lines.get(spot.line).chars().skip(spot.start()).take(spot.end() - spot.start()).collect()
+    }
+
+    /// The next copy of `needle` after the character `from` on `line`, going on round the file to where it began.
+    /// Copies in `taken` don't count.
+    fn find_next_copy(&self, needle: &str, line: usize, from: usize, taken: &[Spot]) -> Option<Spot> {
+        let count = self.lines.len();
+        let length = needle.chars().count();
+        for step in 0..=count {
+            let number = (line + step) % count;
+            let text = self.lines.get(number);
+            for (byte, _) in text.match_indices(needle) {
+                let start = char_of_byte(&text, byte);
+                // The first line is looked at twice: after the start the first time, and before it the last.
+                if (step == 0 && start < from) || (step == count && start >= from) {
+                    continue;
+                }
+                if taken.iter().any(|spot| spot.line == number && spot.start() == start) {
+                    continue;
+                }
+                return Some(Spot { line: number, anchor: start, head: start + length });
+            }
+        }
+        None
+    }
+
+    /// Why several cursors can't be made here, if they can't.
+    fn multi_refused(&self) -> Option<String> {
+        if self.lines.is_disk_backed() {
+            return Some(crate::i18n::tr("This file is too large for that. It is being kept on disk so that it opens quickly.").to_string());
+        }
+        if self.column_mode || self.is_block() {
+            return Some(crate::i18n::tr("Several cursors don't mix with column mode. Turn column mode off first.").to_string());
+        }
+        None
+    }
+
+    /// Ctrl+D: adds the next copy of the selection as another selection, going round to the start of the file
+    /// after the last. With nothing selected, it selects the word at the cursor first. With `skip`, the one
+    /// added last is dropped for the next copy (Ctrl+K Ctrl+D). Says why not if it can't.
+    pub fn add_next_copy(&mut self, skip: bool) -> Result<(), String> {
+        if let Some(problem) = self.multi_refused() {
+            return Err(problem);
+        }
+        let main = if self.has_multi() { self.multi.iter().copied().find(|spot| self.is_main(spot)).or(self.multi.last().copied()) } else { self.main_spot() };
+        let Some(mut main) = main else {
+            return Err(crate::i18n::tr("Select some text on one line first. The next copy of it will be selected too.").to_string());
+        };
+        if main.anchor == main.head && !self.has_multi() {
+            self.select_word_at_caret();
+            return match self.main_spot() {
+                Some(spot) if spot.anchor != spot.head => Ok(()),
+                _ => Err(crate::i18n::tr("Put the cursor on a word, or select some text, first.").to_string()),
+            };
+        }
+        if main.anchor == main.head {
+            // Several empty cursors: the text to look for is whichever other selection there is.
+            match self.multi.iter().copied().find(|spot| spot.anchor != spot.head) {
+                Some(other) => main = other,
+                None => return Err(crate::i18n::tr("Select some text on one line first. The next copy of it will be selected too.").to_string()),
+            }
+        }
+        let needle = self.spot_text(&main);
+        let mut all = self.multi.clone();
+        if all.is_empty() {
+            all.push(main);
+        }
+        let Some(found) = self.find_next_copy(&needle, main.line, main.end(), &all) else {
+            return Err(crate::i18n::tr("There are no other copies of that text.").to_string());
+        };
+        self.reveal_line(found.line);
+        if skip {
+            all.retain(|spot| *spot != main);
+        }
+        all.push(found);
+        if all.len() < 2 {
+            // Skipping with only the one selection: it simply moves on.
+            self.multi.clear();
+            self.focus_spot(&found);
+            return Ok(());
+        }
+        self.multi = all;
+        self.sync_main_to_multi();
+        self.focus_spot(&found);
+        self.last_kind = None;
+        Ok(())
+    }
+
+    /// Whether a spot is where the caret is.
+    fn is_main(&self, spot: &Spot) -> bool {
+        let s = self.lines.get(spot.line);
+        spot.line == self.caret_line && visual_of(&s, spot.head) == self.caret_col
+    }
+
+    /// Ctrl+Alt+Up and Down: another cursor on the line above or below the main one, in the same column.
+    pub fn add_cursor_beside(&mut self, down: bool) -> Result<(), String> {
+        if let Some(problem) = self.multi_refused() {
+            return Err(problem);
+        }
+        let wanted = self.desired_col;
+        let from = if self.has_multi() { self.caret_line } else { self.caret_line.min(self.anchor_line) };
+        let line = if down { from + 1 } else { from.wrapping_sub(1) };
+        // Going past the first or last line adds nothing.
+        if line >= self.lines.len() {
+            return Ok(());
+        }
+        let text = self.lines.get(line).clone();
+        let at = index_at_or_before(&text, wanted);
+        if self.multi.is_empty() {
+            let Some(first) = self.main_spot() else {
+                return Ok(());
+            };
+            self.multi.push(first);
+        }
+        if !self.multi.iter().any(|spot| spot.line == line && spot.start() == at) {
+            self.multi.push(Spot { line, anchor: at, head: at });
+        }
+        self.reveal_line(line);
+        self.sync_main_to_multi();
+        self.focus_spot(&Spot { line, anchor: at, head: at });
+        self.desired_col = wanted;
+        self.last_kind = None;
+        Ok(())
+    }
+
+    /// Enter at every cursor: each line is split there, and the new line keeps the indent of the one it came from.
+    fn multi_new_line(&mut self) {
+        let spots = std::mem::take(&mut self.multi);
+        self.push_undo(None);
+        let auto = edit_prefs().auto_indent;
+        let mut moved = Vec::with_capacity(spots.len());
+        let mut added = 0;
+        let mut place = 0;
+        while place < spots.len() {
+            let line = spots[place].line;
+            // Lines made above by earlier cursors have moved this one down.
+            let chars: Vec<char> = self.lines.get(line + added).chars().collect();
+            let lead = if auto { chars.iter().take_while(|c| **c == ' ' || **c == '\t').count() } else { 0 };
+            let base = line + added;
+            let mut rows: Vec<String> = Vec::new();
+            let mut current = String::new();
+            let mut done = 0;
+            while place < spots.len() && spots[place].line == line {
+                let spot = &spots[place];
+                let start = spot.start().clamp(done, chars.len());
+                current.extend(&chars[done..start]);
+                rows.push(std::mem::take(&mut current));
+                let indent = lead.min(start);
+                current.extend(&chars[..indent]);
+                moved.push(Spot { line: base + rows.len(), anchor: indent, head: indent });
+                done = spot.end().clamp(start, chars.len());
+                place += 1;
+            }
+            current.extend(&chars[done..]);
+            rows.push(current);
+            added += rows.len() - 1;
+            self.lines.replace_lines(base, base + 1, rows.into_iter().map(Arc::from).collect());
+        }
+        self.multi = moved;
+        self.sync_main_to_multi();
+        self.edited();
     }
 
     /// Makes an edit at every selection, as one undoable action. The edit says which characters of the line
@@ -3306,7 +3650,16 @@ impl TextBuffer {
                 SpotMove::Right if !extend && spot.anchor != spot.head => spot.head = spot.end(),
                 SpotMove::Left => spot.head = spot.head.saturating_sub(1),
                 SpotMove::Right => spot.head = (spot.head + 1).min(length(spot.line)),
-                SpotMove::Home => spot.head = 0,
+                SpotMove::WordLeft | SpotMove::WordRight => {
+                    let chars: Vec<char> = self.lines.get(spot.line).chars().collect();
+                    spot.head = if how == SpotMove::WordRight { word_after(&chars, spot.head) } else { word_before(&chars, spot.head) };
+                }
+                SpotMove::Home => {
+                    // As Home does for one cursor: to the first character that isn't a space, then to the very start.
+                    let text = self.lines.get(spot.line);
+                    let first = text.chars().take_while(|c| *c == ' ' || *c == '\t').count();
+                    spot.head = if spot.head == first || edit_prefs().home_to_start { 0 } else { first };
+                }
                 SpotMove::End => spot.head = length(spot.line),
                 SpotMove::Up | SpotMove::Down => {
                     spot.line = if how == SpotMove::Up { spot.line.saturating_sub(1) } else { (spot.line + 1).min(last) };
@@ -3532,6 +3885,20 @@ impl TextBuffer {
         self.edited();
     }
 
+    /// Duplicates the selected lines as above, the cursor staying on the upper copy.
+    pub fn duplicate_lines_up(&mut self) {
+        let (top, bottom) = self.selected_rows();
+        if self.too_many_rows(bottom - top + 1) {
+            return;
+        }
+        let count = bottom - top + 1;
+        self.duplicate_lines();
+        if self.caret_line >= count && self.anchor_line >= count {
+            self.caret_line -= count;
+            self.anchor_line -= count;
+        }
+    }
+
     /// Joins the selected lines into one (or this line with the next), with a single space between.
     pub fn join_lines(&mut self) {
         let (top, mut bottom) = self.selected_rows();
@@ -3723,12 +4090,37 @@ impl TextBuffer {
         self.edited();
     }
 
+    /// What each whole-line command does to one line, so a file kept on disk can be worked through the same way.
+    pub fn trim_leading_line(s: &str) -> String {
+        s.trim_start_matches([' ', '\t']).to_string()
+    }
+
+    pub fn trim_trailing_line(s: &str) -> String {
+        s.trim_end_matches([' ', '\t']).to_string()
+    }
+
+    pub fn tabs_to_spaces_line(s: &str) -> String {
+        expand_tabs(s)
+    }
+
+    pub fn leading_tabs_to_spaces_line(s: &str) -> String {
+        let body = s.trim_start_matches([' ', '\t']);
+        let indent = &s[..s.len() - body.len()];
+        format!("{}{body}", expand_tabs(indent))
+    }
+
+    pub fn spaces_to_tabs_line(s: &str) -> String {
+        let body = s.trim_start_matches([' ', '\t']);
+        let width = visual_len(&s[..s.len() - body.len()]);
+        format!("{}{}{body}", "\t".repeat(width / tab_size()), " ".repeat(width % tab_size()))
+    }
+
     pub fn trim_leading(&mut self) {
-        self.rewrite_rows(|s| s.trim_start_matches([' ', '\t']).to_string());
+        self.rewrite_rows(Self::trim_leading_line);
     }
 
     pub fn trim_trailing(&mut self) {
-        self.rewrite_rows(|s| s.trim_end_matches([' ', '\t']).to_string());
+        self.rewrite_rows(Self::trim_trailing_line);
     }
 
     /// Trailing spaces and tabs off as the file's saved: every line, or only those changed since it was opened, so
@@ -3757,25 +4149,17 @@ impl TextBuffer {
     }
 
     pub fn tabs_to_spaces(&mut self) {
-        self.rewrite_rows(expand_tabs);
+        self.rewrite_rows(Self::tabs_to_spaces_line);
     }
 
     /// Turns the tabs in each line's indent into spaces, leaving any after the first other character alone.
     pub fn leading_tabs_to_spaces(&mut self) {
-        self.rewrite_rows(|s| {
-            let body = s.trim_start_matches([' ', '\t']);
-            let indent = &s[..s.len() - body.len()];
-            format!("{}{body}", expand_tabs(indent))
-        });
+        self.rewrite_rows(Self::leading_tabs_to_spaces_line);
     }
 
     /// Turns the spaces that indent each line into tabs, leaving the rest of the line alone.
     pub fn spaces_to_tabs(&mut self) {
-        self.rewrite_rows(|s| {
-            let body = s.trim_start_matches([' ', '\t']);
-            let width = visual_len(&s[..s.len() - body.len()]);
-            format!("{}{}{body}", "\t".repeat(width / tab_size()), " ".repeat(width % tab_size()))
-        });
+        self.rewrite_rows(Self::spaces_to_tabs_line);
     }
 
     /// The counts for the selection, or for the whole file.
@@ -3903,16 +4287,24 @@ impl TextBuffer {
     // ---------- Search ----------
 
     pub fn build_regex(o: &SearchOptions) -> Result<Regex, String> {
-        let mut pattern = if o.regex { crate::regex_syntax::translate(o.syntax, &o.pattern).map_err(|problem| problem.said())? } else { regex::escape(&o.pattern) };
-        // Replace works a line at a time, so a replacement can't hold a line break, and a mistake in it is said now.
+        let translated = if o.regex { crate::regex_syntax::translate(o.syntax, &o.pattern).map_err(|problem| problem.said())? } else { String::new() };
+        // Only a pattern that can match a line break is searched in text with its line ends; the rest a line at a time.
+        let across = if o.regex { crate::across_lines::can_span(&translated) } else { o.pattern.contains(['\n', '\r']) };
+        let mut pattern = match (o.regex, across) {
+            (true, false) => translated,
+            (true, true) => crate::across_lines::prepare(&translated),
+            (false, false) => regex::escape(&o.pattern),
+            (false, true) => crate::across_lines::literal(&o.pattern),
+        };
+        // A mistake in a replacement is said now, rather than when the first match is replaced.
         if o.regex && o.syntax != crate::regex_syntax::Syntax::Perl && !o.replacement.is_empty() {
-            let template = crate::regex_syntax::translate_replacement(o.syntax, &o.replacement).map_err(|problem| problem.said())?;
-            if template.contains(['\n', '\r']) {
-                return Err(crate::i18n::tr("A replacement can't hold a line break, because Replace works a line at a time.").to_string());
-            }
+            crate::regex_syntax::translate_replacement(o.syntax, &o.replacement).map_err(|problem| problem.said())?;
         }
         if o.whole_word {
             pattern = format!(r"\b(?:{pattern})\b");
+        }
+        if across {
+            pattern = format!("{}{pattern}", crate::across_lines::MARK);
         }
         RegexBuilder::new(&pattern)
             .case_insensitive(!o.match_case)
@@ -3949,11 +4341,15 @@ impl TextBuffer {
             let mut in_block = false;
             (0..self.lines.len()).map(|r| crate::tools::not_code(&self.lines.get(r), &marks, &mut in_block)).collect()
         });
-        Ok(Some(SearchCursor { re, backward: o.backward, line, byte, step: 0, not_code }))
+        let across = across::Find::begin(&re, self, o.backward, (line, byte));
+        Ok(Some(SearchCursor { re, backward: o.backward, line, byte, step: 0, not_code, across }))
     }
 
     /// Searches for up to the given time, selecting the match if it finds one.
     pub fn find_step(&mut self, c: &mut SearchCursor, budget: Duration) -> SearchStep {
+        if c.across.is_some() {
+            return self.find_step_across(c, budget);
+        }
         let began = Instant::now();
         let count = self.lines.len();
         while c.step <= count {
@@ -4000,6 +4396,9 @@ impl TextBuffer {
             return Ok(false);
         }
         let re = Self::build_regex(o)?;
+        if crate::across_lines::is_across(&re) {
+            return self.replace_current_across(&re, o);
+        }
         if self.has_selection() && self.caret_line == self.anchor_line {
             let s = self.lines.get(self.caret_line).clone();
             let a = index_at_or_before(&s, self.caret_col.min(self.anchor_col));
@@ -4014,12 +4413,17 @@ impl TextBuffer {
                     } else {
                         with.push_str(&o.replacement);
                     }
-                    self.push_undo(None);
-                    self.set_line(self.caret_line, splice(&s, a, b, &with));
-                    let end = a + with.chars().count();
-                    self.caret_col = visual_of(&self.lines.get(self.caret_line), end);
-                    self.anchor_col = self.caret_col;
-                    self.edited();
+                    if with.contains(['\n', '\r']) {
+                        // A line break in what goes in makes the line two or more.
+                        self.put_replacement_in_line(self.caret_line, ba, bb, &with);
+                    } else {
+                        self.push_undo(None);
+                        self.set_line(self.caret_line, splice(&s, a, b, &with));
+                        let end = a + with.chars().count();
+                        self.caret_col = visual_of(&self.lines.get(self.caret_line), end);
+                        self.anchor_col = self.caret_col;
+                        self.edited();
+                    }
                 }
             }
         }
@@ -4041,11 +4445,15 @@ impl TextBuffer {
         }
         let re = Self::build_regex(o)?;
         let most_held = if self.lines.is_disk_backed() { MOST_REPLACED_IN_MEMORY } else { usize::MAX };
-        Ok(Some(ReplaceCursor { re, options: o.clone(), next: 0, count: 0, edits: Vec::new(), held: 0, most_held, too_large: false, in_block: false }))
+        let across = across::ReplaceAll::begin(&re, self, o);
+        Ok(Some(ReplaceCursor { re, options: o.clone(), next: 0, count: 0, edits: Vec::new(), held: 0, most_held, too_large: false, in_block: false, splits: Vec::new(), across }))
     }
 
     /// Works through lines for up to the given time. Returns the share done, or None when finished.
     pub fn replace_step(&mut self, c: &mut ReplaceCursor, budget: Duration) -> Option<f32> {
+        if c.across.is_some() {
+            return self.replace_step_across(c, budget);
+        }
         let began = Instant::now();
         while c.next < self.lines.len() {
             let line = self.lines.get(c.next);
@@ -4054,12 +4462,23 @@ impl TextBuffer {
                 c.held += replaced.len();
                 if c.held > c.most_held {
                     c.edits = Vec::new();
+                    c.splits = Vec::new();
                     c.count = 0;
                     c.too_large = true;
                     return None;
                 }
                 c.count += here;
-                c.edits.push((c.next, Arc::from(replaced), self.lines.terminator(c.next)));
+                let own = self.lines.terminator(c.next);
+                if replaced.contains(['\n', '\r']) {
+                    // A line break in the replacement splits the line: the first part stays, and the rest go in after it.
+                    let eol = self.break_eol_of(c.next);
+                    let parts = crate::across_lines::split_breaks(&replaced);
+                    c.edits.push((c.next, Arc::from(parts[0]), eol));
+                    let rest = parts[1..].iter().enumerate().map(|(k, part)| (Arc::from(*part), if k + 2 == parts.len() { own } else { eol })).collect();
+                    c.splits.push((c.next, rest));
+                } else {
+                    c.edits.push((c.next, Arc::from(replaced), own));
+                }
             }
             c.next += 1;
             if c.next.is_multiple_of(64) && began.elapsed() >= budget {
@@ -4069,6 +4488,7 @@ impl TextBuffer {
         if c.count > 0 {
             self.push_undo(None);
             self.lines.set_many(std::mem::take(&mut c.edits));
+            self.put_splits(std::mem::take(&mut c.splits));
             self.snap_caret();
             self.collapse_to_caret();
             self.edited();

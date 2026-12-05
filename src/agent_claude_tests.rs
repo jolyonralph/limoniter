@@ -36,6 +36,8 @@ fn the_modes_have_claude_codes_names() {
         assert_eq!(mode_from(mode_name(mode)), mode);
     }
     assert_eq!(mode_from("dontAsk"), Mode::Ask);
+    assert_eq!(mode_from("auto"), Mode::Auto, "Claude Code's auto mode, for long work left running");
+    assert!(Tool::Claude.modes().contains(&Mode::Auto) && !Tool::Codex.modes().contains(&Mode::Auto));
 }
 
 #[test]
@@ -592,4 +594,66 @@ fn the_models_can_be_asked_for_without_a_conversation() {
     let models = probe_models(&options.program, &options.prefix, &dir).unwrap();
     assert_eq!(models.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(), vec!["default", "haiku"]);
     assert!(log_lines(&dir).iter().all(|l| l["type"] != "user"), "nothing was said to it");
+}
+
+// ---------- prompt20: what goes into a prompt ----------
+
+fn picture() -> crate::agent_prompt::Image {
+    crate::agent_prompt::Image { mime: "image/png", data: vec![1, 2, 3], name: "a.png".into() }
+}
+
+fn editor() -> crate::agent_prompt::EditorContext {
+    use crate::agent_prompt::{Problem, Selected, Severity};
+    crate::agent_prompt::EditorContext {
+        file: Some("/p/src/a.rs".into()),
+        selection: Some(Selected { first: 3, last: 4, text: "let x = 1;".into() }),
+        problems: vec![Problem { line: 3, severity: Severity::Error, message: "oops".into() }],
+    }
+}
+
+#[test]
+fn a_prompt_with_a_picture_and_context_is_a_user_message_of_content_blocks() {
+    let mut s = state();
+    let prompt = crate::agent_prompt::Prompt { text: "what is this".into(), images: vec![picture()], context: Some(editor()) };
+    let lines = s.command(Command::Prompt(prompt));
+    assert_eq!(lines.len(), 1);
+    let message: Value = serde_json::from_str(&lines[0]).unwrap();
+    assert_eq!((message["type"].as_str(), message["message"]["role"].as_str()), (Some("user"), Some("user")));
+    let blocks = message["message"]["content"].as_array().unwrap();
+    assert_eq!(blocks.len(), 4, "the selection, the problems, the picture, the words: {blocks:?}");
+    assert!(blocks[0]["text"].as_str().unwrap().starts_with("<ide_selection>The user selected the lines 3 to 4 from src/a.rs:\nlet x = 1;"));
+    assert!(blocks[1]["text"].as_str().unwrap().contains("line 3: error: oops"));
+    assert_eq!(blocks[2], json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AQID"}}));
+    assert_eq!(blocks[3], json!({"type": "text", "text": "what is this"}));
+}
+
+#[test]
+fn a_prompt_sent_to_the_stand_in_carries_everything_and_is_answered() {
+    let dir = folder("run-blocks");
+    let Some(mut s) = fake_session(&dir, &[]) else { return };
+    let prompt = s.take_prompt_with("describe it", vec![picture()], Some(editor()));
+    s.say_prompt(prompt);
+    wait_for(&mut s, "the reply", |s| !s.busy);
+    assert_eq!(texts(&s), vec!["You said: describe it".to_string()], "the words are the last block");
+    let sent: Vec<Value> = log_lines(&dir).into_iter().filter(|l| l["type"] == "user").collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["message"]["content"].as_array().unwrap().len(), 4);
+    // The transcript shows what was sent with the message.
+    assert!(s.items.iter().any(|i| matches!(i, Item::Sent(t) if t == "a.rs \u{B7} lines 3\u{2013}4 \u{B7} 1 problem \u{B7} 1 picture")), "{:?}", s.items);
+}
+
+#[test]
+fn the_slash_list_is_what_the_tool_takes_in_this_kind_of_session() {
+    let dir = folder("run-commands");
+    let Some(mut s) = fake_session(&dir, &[]) else { return };
+    wait_for(&mut s, "the commands", |s| !s.slash_commands.is_empty());
+    let names = |s: &Session| s.offered_commands().iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+    // From the answer to `initialize`: with descriptions and hints, less the program's own internal ones.
+    assert_eq!(names(&s), vec!["compact", "context", "review", "my-skill"], "the terminal's own (config) and internal (__internal) ones are left out");
+    let compact = s.slash_commands.iter().find(|c| c.name == "compact").unwrap();
+    assert_eq!((compact.description.as_str(), compact.hint.as_str()), ("Clear history but keep a summary", "<optional instructions>"));
+    s.say("hello");
+    wait_for(&mut s, "the init message", |s| s.command_names.is_some());
+    assert_eq!(s.command_names.as_ref().unwrap(), &["compact", "context", "review", "my-skill"], "what `-p` takes, less the terminal's own");
+    assert_eq!(names(&s), vec!["compact", "context", "review", "my-skill"]);
 }

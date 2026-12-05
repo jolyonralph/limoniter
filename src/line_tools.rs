@@ -168,6 +168,28 @@ impl Value {
     }
 }
 
+/// The keys of one line, worked out once, for putting lines in order a few at a time (as a file too large to hold is).
+pub struct Keys(Vec<Value>);
+
+impl Keys {
+    pub fn of(line: &str, spec: &SortSpec) -> Keys {
+        let whole = [Part::Whole];
+        let keys: &[Part] = if spec.keys.is_empty() { &whole } else { &spec.keys };
+        Keys(keys.iter().map(|key| Value::make(key.of(line), spec.compare)).collect())
+    }
+
+    /// How two lines are put in order by the spec, as `sort` would, with the sort being reversed if it says so.
+    pub fn order(&self, other: &Keys, spec: &SortSpec) -> Ordering {
+        let result = self.same_keys(other);
+        if spec.reversed { result.reverse() } else { result }
+    }
+
+    /// The order without the spec's reversing, which is also whether two lines count as the same.
+    pub fn same_keys(&self, other: &Keys) -> Ordering {
+        self.0.iter().zip(&other.0).map(|(a, b)| a.order(b)).find(|o| o.is_ne()).unwrap_or(Ordering::Equal)
+    }
+}
+
 /// The lines in the order the spec asks for, which is stable: lines that tie keep the order they had.
 pub fn sort(lines: Vec<String>, spec: &SortSpec) -> Vec<String> {
     let whole = [Part::Whole];

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Limoniter sample" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>Morning run</name></metadata>
+  <wpt lat="47.3769" lon="8.5417"><ele>408</ele><name>Start</name><sym>Flag</sym></wpt>
+  <wpt lat="47.3912" lon="8.5120"><name>Water</name></wpt>
+  <trk>
+    <name>Lake loop</name>
+    <type>running</type>
+    <trkseg>
+      <trkpt lat="47.3769" lon="8.5417"><ele>408</ele><time>2026-12-01T06:00:00Z</time></trkpt>
+      <trkpt lat="47.3801" lon="8.5352"><ele>410</ele><time>2026-12-01T06:02:00Z</time></trkpt>
+      <trkpt lat="47.3860" lon="8.5231"><ele>415</ele><time>2026-12-01T06:05:00Z</time></trkpt>
+      <trkpt lat="47.3912" lon="8.5120"><ele>421</ele><time>2026-12-01T06:08:00Z</time></trkpt>
+      <trkpt lat="47.3985" lon="8.5086"><ele>430</ele><time>2026-12-01T06:11:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

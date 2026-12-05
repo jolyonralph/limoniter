@@ -6,7 +6,10 @@
 //! what a [`Command`] asks. A driver gives a [`Handle`], the two ends of a pair of channels, and the session does
 //! the rest. Claude Code's is in `agent_claude.rs`; Codex's will be another.
 
+use crate::agent_flow::{Ask, AskState, Reply, Snap, TurnMark};
 use std::collections::HashMap;
+pub use crate::agent_prompt::SlashCommand;
+use crate::agent_prompt::{EditorContext, Image, LeftOut, Prompt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -26,10 +29,11 @@ impl Tool {
     }
 
     /// The modes in the order the tool's own settings list them.
-    pub fn modes(self) -> [Mode; 4] {
+    pub fn modes(self) -> &'static [Mode] {
         match self {
-            Tool::Claude => Mode::ALL,
-            Tool::Codex => [Mode::Plan, Mode::Ask, Mode::AcceptEdits, Mode::Bypass],
+            Tool::Claude => &Mode::ALL,
+            // Codex has no auto mode.
+            Tool::Codex => &[Mode::Plan, Mode::Ask, Mode::AcceptEdits, Mode::Bypass],
         }
     }
 }
@@ -44,18 +48,21 @@ pub enum Mode {
     AcceptEdits,
     /// Only looks and plans; changes nothing.
     Plan,
+    /// Claude Code's auto mode: it decides what's safe to do without asking, and asks about the rest.
+    Auto,
     /// Asks nothing at all.
     Bypass,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 4] = [Mode::Ask, Mode::AcceptEdits, Mode::Plan, Mode::Bypass];
+    pub const ALL: [Mode; 5] = [Mode::Ask, Mode::AcceptEdits, Mode::Plan, Mode::Auto, Mode::Bypass];
 
     pub fn label(self) -> &'static str {
         match self {
             Mode::Ask => "Ask before edits",
             Mode::AcceptEdits => "Accept edits",
             Mode::Plan => "Plan only",
+            Mode::Auto => "Auto",
             Mode::Bypass => "Bypass permissions",
         }
     }
@@ -88,6 +95,7 @@ impl Mode {
             Mode::Ask => "Each edit is shown to you first, and each command asked about.",
             Mode::AcceptEdits => "Edits to files go ahead without asking. Commands are still asked about.",
             Mode::Plan => "The agent reads and makes a plan, and changes nothing until you agree to the plan.",
+            Mode::Auto => "Claude Code decides what it can safely do without asking, and asks you about the rest. It's the mode for long work you leave running.",
             Mode::Bypass => "Warning: the agent may change or delete any file and run any command, without asking you. Only use this in a folder you could lose.",
         }
     }
@@ -109,7 +117,7 @@ pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// Something for the agent to do. The driver is only sent one while it's idle.
-    Prompt(String),
+    Prompt(crate::agent_prompt::Prompt),
     /// Stops what it's doing now.
     Interrupt,
     /// A model by its `value`, or None for the tool's own choice.
@@ -117,12 +125,28 @@ pub enum Command {
     SetEffort(String),
     SetMode(Mode),
     Answer { id: String, answer: Answer },
+    // flow20: questions with choices, an edited plan, and taking a turn back.
+    /// The person's replies to a form of questions (None: they closed it without answering).
+    AnswerAsk { id: String, ask: Ask, replies: Option<Vec<Reply>> },
+    /// Start on the plan, as the person edited it.
+    StartPlan { id: String, plan: String },
+    /// Takes the tool's own conversation back to before this turn (by the name the tool gave it in `TurnMark`).
+    Rewind { prompt: String },
     /// Stops a subagent or task.
     StopTask(String),
     /// Asks how full the context is.
     AskContext,
     /// Asks what's left of the plan's limits.
     AskUsage,
+    // account20: MCP servers and the account.
+    /// Asks for the MCP servers and how each is.
+    McpList,
+    /// Turns an MCP server on or off for this session.
+    McpToggle { name: String, enabled: bool },
+    /// Connects a server again.
+    McpReconnect(String),
+    /// Asks which account the tool is signed in with.
+    AskAccount,
     /// Ends the session.
     Close,
 }
@@ -246,6 +270,12 @@ impl Context {
 pub enum Event {
     /// The tool is up: the models it offers, and the mode it's in.
     Ready { models: Vec<ModelChoice>, mode: Mode },
+    // ---- prompt20: what `/` offers ----
+    /// The slash commands and skills the tool offers, with what it says of each. A newer list replaces the older.
+    Commands(Vec<SlashCommand>),
+    /// The names the tool says it takes in this kind of session. Only these are offered, whichever of the commands it
+    /// has described.
+    CommandNames(Vec<String>),
     /// A conversation has begun (or been taken up again) under this name, with this model.
     Started { session_id: String, model: String, mode: Mode },
     /// All the text of one message from the agent so far. The same `id` again replaces it.
@@ -260,9 +290,21 @@ pub enum Event {
     Permission(Permission),
     /// A request is no longer waiting (the tool took it back).
     PermissionGone { id: String },
+    // flow20
+    /// The agent asks the person questions with choices.
+    Ask(Ask),
+    /// A form is no longer waiting.
+    AskGone { id: String },
+    /// The tool's name for the turn the person's last message began, and where its conversation stood before.
+    TurnMark { prompt: String, kept: Option<String> },
     Task(Task),
     /// What's been used in the whole session so far, and what it cost if the tool says.
     Usage { tokens: Tokens, cost: Option<f64> },
+    // account20
+    /// The session's MCP servers as they are now (all of them: it replaces the list).
+    McpServers(Vec<crate::agent_account::McpServer>),
+    /// The account the tool is signed in with, or that it isn't.
+    Account(crate::agent_account::Account),
     Context(Context),
     Limits(Limits),
     ModeChanged(Mode),
@@ -302,10 +344,14 @@ pub struct ToolResult {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     You(String),
+    /// What went with the message above: the editor's context and pictures, in words.
+    Sent(String),
     Text { id: String, text: String, done: bool },
     Thinking { id: String, text: String },
     Tool { id: String, name: String, summary: String, kind: ToolKind, parent: Option<String>, result: Option<ToolResult> },
     Permission { permission: Permission, decided: Decided },
+    // flow20
+    Ask { ask: Ask, state: AskState },
     Notice(String),
     Error(String),
 }
@@ -329,14 +375,35 @@ pub struct Session {
     pub cost: Option<f64>,
     pub context: Option<Context>,
     pub limits: Limits,
+    /// The MCP servers it has, and the account it's using (account20).
+    pub mcp: Vec<crate::agent_account::McpServer>,
+    pub account: Option<crate::agent_account::Account>,
+    /// What the tool said means it isn't signed in: the panel offers to sign in.
+    pub sign_in_needed: bool,
+    /// Which WSL distribution it runs in, if one (so signing in or out is done there too).
+    pub place: Option<String>,
     /// At work on something now.
     pub busy: bool,
     /// What was typed while it worked, to be sent as it's free.
-    pub queue: Vec<String>,
+    pub queue: Vec<Prompt>,
     /// The tool has gone; why.
     pub finished: Option<String>,
     /// The text box's content.
     pub draft: String,
+    // ---- prompt20 ----
+    /// Pictures waiting to go with the next prompt.
+    pub pictures: Vec<Image>,
+    /// What the editor shows now, which the window keeps up to date.
+    pub editor: Option<EditorContext>,
+    /// The parts of it the person has left out of the next prompt.
+    pub left_out: LeftOut,
+    /// Whether what the editor shows goes with prompts unless left out (the setting).
+    pub send_context: bool,
+    /// What the tool offers when `/` is typed, and the names it says it takes here.
+    pub slash_commands: Vec<SlashCommand>,
+    pub command_names: Option<Vec<String>>,
+    /// Which of the offered commands is chosen in the list.
+    pub command_pick: usize,
     commands: Sender<Command>,
     events: Receiver<Event>,
     /// Whether the title is the tool's, which the first message mustn't replace.
@@ -350,6 +417,11 @@ pub struct Session {
     held: Vec<Held>,
     /// What the files claimed by others looked like when a command began, by the command's tool use.
     prints: HashMap<String, (Vec<PathBuf>, crate::agent_team::Prints)>,
+    // flow20: where each of the person's messages began, for rewinding.
+    pub marks: Vec<TurnMark>,
+    /// Checkpoints of the project's files, made at the start of each turn; none until the window gives the session some.
+    pub checkpoints: Option<std::sync::Arc<crate::agent_checkpoint::Checkpoints>>,
+    snapshots: (Sender<(usize, Result<String, crate::agent_checkpoint::Skip>)>, Receiver<(usize, Result<String, crate::agent_checkpoint::Skip>)>),
 }
 
 /// An answer to a build or test, waiting its turn.
@@ -390,10 +462,21 @@ impl Session {
             cost: None,
             context: None,
             limits: Limits::default(),
+            mcp: Vec::new(),
+            account: None,
+            sign_in_needed: false,
+            place: None,
             busy: false,
             queue: Vec::new(),
             finished: None,
             draft: String::new(),
+            pictures: Vec::new(),
+            editor: None,
+            left_out: LeftOut::default(),
+            send_context: true,
+            slash_commands: Vec::new(),
+            command_names: None,
+            command_pick: 0,
             commands: handle.commands,
             events: handle.events,
             titled: false,
@@ -401,6 +484,9 @@ impl Session {
             building: false,
             held: Vec::new(),
             prints: HashMap::new(),
+            marks: Vec::new(),
+            checkpoints: None,
+            snapshots: channel(),
         }
     }
 
@@ -419,24 +505,75 @@ impl Session {
 
     /// What the person typed: sent now if the agent is free, otherwise kept to send as it is.
     pub fn say(&mut self, text: &str) {
-        let text = text.trim();
-        if text.is_empty() || self.finished.is_some() {
+        self.say_prompt(Prompt::text(text.trim()));
+    }
+
+    /// A prompt with more than words: pictures, and the editor's context.
+    pub fn say_prompt(&mut self, mut prompt: Prompt) {
+        prompt.text = prompt.text.trim().to_string();
+        if prompt.is_empty() || self.finished.is_some() {
             return;
         }
         if self.busy {
-            self.queue.push(text.to_string());
+            self.queue.push(prompt);
         } else {
-            self.prompt(text);
+            self.prompt(prompt);
         }
     }
 
-    fn prompt(&mut self, text: &str) {
+    /// What's typed and attached in the box, as a prompt: the pictures, and the editor's context unless it's turned
+    /// off or left out. The box is emptied of all of it, and what was left out is back in for the next one.
+    pub fn take_prompt(&mut self) -> Prompt {
+        let context = if self.send_context { self.editor.as_ref().and_then(|editor| editor.without(self.left_out)) } else { None };
+        self.left_out = LeftOut::default();
+        Prompt { text: std::mem::take(&mut self.draft), images: std::mem::take(&mut self.pictures), context }
+    }
+
+    /// A prompt of the words, pictures and context given, with the person's own choices about the context (the
+    /// setting, and what's left out) applied as they are to what's typed in the box.
+    #[cfg(test)]
+    pub fn take_prompt_with(&mut self, text: &str, pictures: Vec<Image>, editor: Option<EditorContext>) -> Prompt {
+        self.draft = text.to_string();
+        self.pictures = pictures;
+        self.editor = editor;
+        self.take_prompt()
+    }
+
+    fn prompt(&mut self, prompt: Prompt) {
         if !self.titled && !self.items.iter().any(|item| matches!(item, Item::You(_))) {
-            self.title = title_from(text);
+            self.title = title_from(if prompt.text.is_empty() { crate::i18n::tr("Picture") } else { &prompt.text });
         }
-        self.items.push(Item::You(text.to_string()));
+        self.items.push(Item::You(prompt.text.clone()));
+        // The turn's mark is the message's place in the transcript.
+        let item = self.items.len() - 1;
+        let sent = prompt.sent_with(&self.folder);
+        if !sent.is_empty() {
+            self.items.push(Item::Sent(sent));
+        }
         self.busy = true;
-        self.send_command(Command::Prompt(text.to_string()));
+        match self.checkpoints.clone() {
+            // The files are kept as they are before the agent is told anything, on a thread so that a big project
+            // doesn't hold the window up.
+            Some(checkpoints) => {
+                self.marks.push(TurnMark::new(item, Snap::Pending));
+                let (commands, done) = (self.commands.clone(), self.snapshots.0.clone());
+                let label = title_from(if prompt.text.is_empty() { crate::i18n::tr("Picture") } else { &prompt.text });
+                let prompt = Command::Prompt(prompt);
+                std::thread::spawn(move || {
+                    let _ = done.send((item, checkpoints.snapshot(&label)));
+                    let _ = commands.send(prompt);
+                });
+            }
+            None => {
+                self.marks.push(TurnMark::new(item, Snap::Skipped(String::new())));
+                self.send_command(Command::Prompt(prompt));
+            }
+        }
+    }
+
+    /// The commands to offer for what's typed after a `/` at the start of the box: what the tool takes here.
+    pub fn offered_commands(&self) -> Vec<&SlashCommand> {
+        self.slash_commands.iter().filter(|c| self.command_names.as_ref().is_none_or(|names| names.iter().any(|n| n == &c.name || c.aliases.contains(n)))).collect()
     }
 
     /// Stops the agent's work. What was queued still goes when it has stopped.
@@ -484,6 +621,70 @@ impl Session {
         self.send_command(Command::Answer { id: id.to_string(), answer });
     }
 
+    // flow20
+
+    /// The person's replies to a form (or closing it: `None`).
+    pub fn answer_ask(&mut self, id: &str, replies: Option<Vec<Reply>>) {
+        let mut found = None;
+        for item in &mut self.items {
+            if let Item::Ask { ask, state } = item
+                && ask.id == id
+                && *state == AskState::Waiting
+            {
+                *state = match &replies {
+                    Some(replies) => AskState::Answered(crate::agent_flow::summary(ask, replies)),
+                    None => AskState::Cancelled,
+                };
+                found = Some(ask.clone());
+            }
+        }
+        if let Some(ask) = found {
+            self.send_command(Command::AnswerAsk { id: id.to_string(), ask, replies });
+        }
+    }
+
+    /// Starts on a plan the person changed.
+    pub fn start_plan(&mut self, id: &str, plan: &str) {
+        for item in &mut self.items {
+            if let Item::Permission { permission, decided } = item
+                && permission.id == id
+                && *decided == Decided::Waiting
+            {
+                *decided = Decided::Allowed { for_session: false };
+            }
+        }
+        self.send_command(Command::StartPlan { id: id.to_string(), plan: plan.to_string() });
+    }
+
+    /// Takes in what the checkpoint threads have made.
+    fn take_snapshots(&mut self) {
+        while let Ok((item, result)) = self.snapshots.1.try_recv() {
+            if let Some(mark) = self.marks.iter_mut().find(|m| m.item == item) {
+                mark.files = match result {
+                    Ok(commit) => Snap::Made(commit),
+                    Err(skip) => Snap::Skipped(skip.words().to_string()),
+                };
+            }
+        }
+    }
+
+    /// The mark of the person's message at this place in the transcript.
+    pub fn mark_at(&self, item: usize) -> Option<&TurnMark> {
+        self.marks.iter().find(|m| m.item == item)
+    }
+
+    /// Takes the transcript back to before the person's message at `item`, and says what they had written. The
+    /// tool's own conversation is a matter for the window (Claude Code is started again from earlier) or, for
+    /// Codex, a `Rewind` command.
+    pub fn forget_from(&mut self, item: usize) -> Option<String> {
+        let Some(Item::You(text)) = self.items.get(item).cloned() else { return None };
+        self.items.truncate(item);
+        self.marks.retain(|m| m.item < item);
+        self.queue.clear();
+        self.busy = false;
+        Some(text)
+    }
+
     /// The requests waiting for the person.
     pub fn waiting(&self) -> Vec<&Permission> {
         self.items
@@ -508,6 +709,25 @@ impl Session {
         self.send_command(Command::SetMode(mode));
     }
 
+    /// Turns an MCP server on or off for the session. The list is shown as it will be at once, and asked for again.
+    pub fn mcp_switch(&mut self, name: &str, enabled: bool) {
+        if let Some(server) = self.mcp.iter_mut().find(|s| s.name == name && !s.is_own()) {
+            server.state = if enabled { crate::agent_account::McpState::Starting } else { crate::agent_account::McpState::Off };
+        }
+        self.send_command(Command::McpToggle { name: name.to_string(), enabled });
+        self.send_command(Command::McpList);
+    }
+
+    /// Connects a server again, and asks how it went.
+    pub fn mcp_reconnect(&mut self, name: &str) {
+        if let Some(server) = self.mcp.iter_mut().find(|s| s.name == name) {
+            server.state = crate::agent_account::McpState::Starting;
+            server.error = None;
+        }
+        self.send_command(Command::McpReconnect(name.to_string()));
+        self.send_command(Command::McpList);
+    }
+
     pub fn stop_task(&mut self, id: &str) {
         self.send_command(Command::StopTask(id.to_string()));
     }
@@ -526,6 +746,7 @@ impl Session {
     /// (open a review, label a file as the agent's).
     pub fn pump(&mut self) -> Vec<Event> {
         let mut seen = Vec::new();
+        self.take_snapshots();
         while let Ok(event) = self.events.try_recv() {
             self.apply(&event);
             if !self.referee(&event) {
@@ -626,6 +847,14 @@ impl Session {
 
     /// Does what one event says to the session's state.
     pub fn apply(&mut self, event: &Event) {
+        // The agent can carry on by itself after a turn has ended, when something it left running in the background
+        // finishes: that's a turn too, so the panel shows it working and can stop it.
+        if !self.busy
+            && self.finished.is_none()
+            && matches!(event, Event::Text { .. } | Event::TextDelta { .. } | Event::Thinking { .. } | Event::ToolUse { .. })
+        {
+            self.busy = true;
+        }
         match event {
             Event::Ready { models, mode } => {
                 self.models.clone_from(models);
@@ -635,6 +864,13 @@ impl Session {
                 self.session_id = Some(session_id.clone());
                 self.model = Some(model.clone());
                 self.mode = *mode;
+                // Up: how its MCP servers are, and (Codex says it only when asked) who it's signed in as.
+                if self.finished.is_none() {
+                    self.send_command(Command::McpList);
+                    if self.tool == Tool::Codex {
+                        self.send_command(Command::AskAccount);
+                    }
+                }
             }
             Event::Text { id, text, done } => {
                 if let Some(Item::Text { text: old, done: was, .. }) = self.items.iter_mut().rev().find(|item| matches!(item, Item::Text { id: i, .. } if i == id)) {
@@ -683,6 +919,27 @@ impl Session {
                     }
                 }
             }
+            Event::Ask(ask) => {
+                if !self.items.iter().any(|item| matches!(item, Item::Ask { ask: a, .. } if a.id == ask.id)) {
+                    self.items.push(Item::Ask { ask: ask.clone(), state: AskState::Waiting });
+                }
+            }
+            Event::AskGone { id } => {
+                for item in &mut self.items {
+                    if let Item::Ask { ask, state } = item
+                        && ask.id == *id
+                        && *state == AskState::Waiting
+                    {
+                        *state = AskState::Cancelled;
+                    }
+                }
+            }
+            Event::TurnMark { prompt, kept } => {
+                if let Some(mark) = self.marks.iter_mut().rev().find(|m| m.prompt.is_none()) {
+                    mark.prompt = Some(prompt.clone());
+                    mark.kept.clone_from(kept);
+                }
+            }
             Event::Task(task) => match self.tasks.iter_mut().find(|t| t.id == task.id) {
                 // An update may say only what changed: what it leaves empty is kept, and the counts only grow.
                 Some(old) => {
@@ -707,7 +964,22 @@ impl Session {
                     self.cost = *cost;
                 }
             }
+            Event::McpServers(servers) => self.mcp.clone_from(servers),
+            Event::Account(account) => {
+                self.account = Some(account.clone());
+                self.sign_in_needed = !account.signed_in;
+            }
             Event::Context(context) => self.context = Some(*context),
+            Event::Commands(commands) => self.slash_commands.clone_from(commands),
+            Event::CommandNames(names) => {
+                // A command that was only named still gets a place in the list.
+                for name in names {
+                    if !self.slash_commands.iter().any(|c| &c.name == name || c.aliases.contains(name)) {
+                        self.slash_commands.push(SlashCommand { name: name.clone(), ..SlashCommand::default() });
+                    }
+                }
+                self.command_names = Some(names.clone());
+            }
             Event::Limits(limits) => self.limits.merge(*limits),
             Event::ModeChanged(mode) => self.mode = *mode,
             Event::ModelChanged(model) => self.model = Some(model.clone()),
@@ -719,7 +991,12 @@ impl Session {
                 }
             }
             Event::Notice(text) => self.items.push(Item::Notice(text.clone())),
-            Event::Error(text) => self.items.push(Item::Error(text.clone())),
+            Event::Error(text) => {
+                if crate::agent_account::signed_out(self.tool, text) {
+                    self.sign_in_needed = true;
+                }
+                self.items.push(Item::Error(text.clone()));
+            }
             Event::TurnFinished => {
                 self.busy = false;
                 if self.queue.is_empty() {
@@ -727,10 +1004,13 @@ impl Session {
                 } else {
                     let next = self.queue.remove(0);
                     self.ask_after_turn();
-                    self.prompt(&next);
+                    self.prompt(next);
                 }
             }
             Event::Finished(why) => {
+                if crate::agent_account::signed_out(self.tool, why) {
+                    self.sign_in_needed = true;
+                }
                 self.busy = false;
                 self.finished = Some(why.clone());
                 for item in &mut self.items {
@@ -738,6 +1018,11 @@ impl Session {
                         && *decided == Decided::Waiting
                     {
                         *decided = Decided::Refused;
+                    }
+                    if let Item::Ask { state, .. } = item
+                        && *state == AskState::Waiting
+                    {
+                        *state = AskState::Cancelled;
                     }
                 }
             }
@@ -819,6 +1104,21 @@ mod tests {
         assert_eq!(s.items, vec![Item::Text { id: "m1".into(), text: "Hello there".into(), done: true }]);
     }
 
+    /// After a turn has ended the agent can start another by itself (Claude Code does when a command it left running
+    /// in the background finishes): the session shows it working until that turn ends too.
+    #[test]
+    fn a_turn_the_agent_starts_by_itself_shows_it_working() {
+        let (mut s, _e, _rx) = session();
+        assert!(!s.busy);
+        s.apply(&Event::Text { id: "m9".into(), text: "FINISHED".into(), done: true });
+        assert!(s.busy, "working again");
+        s.apply(&Event::TurnFinished);
+        assert!(!s.busy);
+        s.apply(&Event::Finished("ended".into()));
+        s.apply(&Event::Text { id: "m10".into(), text: "late".into(), done: true });
+        assert!(!s.busy, "not once the session has ended");
+    }
+
     #[test]
     fn a_tool_use_gets_its_result_once() {
         let (mut s, _e, _rx) = session();
@@ -890,5 +1190,47 @@ mod tests {
         assert_eq!(Context { used: 250, max: 1000 }.percent(), 25.0);
         assert_eq!(Context { used: 5, max: 0 }.percent(), 0.0);
         assert_eq!(Context { used: 2000, max: 1000 }.percent(), 100.0);
+    }
+
+    #[test]
+    fn the_prompt_taken_from_the_box_has_what_isnt_left_out() {
+        use crate::agent_prompt::{Problem, Selected, Severity};
+        let (mut s, _e, rx) = session();
+        let editor = EditorContext { file: Some("/p/a.rs".into()), selection: Some(Selected { first: 1, last: 2, text: "x".into() }), problems: vec![Problem { line: 1, severity: Severity::Error, message: "m".into() }] };
+        let image = Image { mime: "image/png", data: vec![9], name: "a.png".into() };
+        s.draft = "do it".into();
+        s.pictures = vec![image.clone()];
+        s.editor = Some(editor.clone());
+        s.left_out = LeftOut { selection: true, ..LeftOut::default() };
+        let prompt = s.take_prompt();
+        assert_eq!(prompt, Prompt { text: "do it".into(), images: vec![image], context: Some(EditorContext { selection: None, ..editor.clone() }) });
+        assert!(s.draft.is_empty() && s.pictures.is_empty(), "the box is emptied");
+        assert_eq!(s.left_out, LeftOut::default(), "what was left out is back for the next one");
+        // The setting turns it all off.
+        s.send_context = false;
+        s.draft = "again".into();
+        assert_eq!(s.take_prompt().context, None);
+        // A picture alone is a prompt; and nothing at all isn't.
+        s.say_prompt(Prompt { images: vec![Image { mime: "image/png", data: vec![9], name: "a.png".into() }], ..Prompt::default() });
+        assert!(matches!(commands(&rx)[..], [Command::Prompt(ref p)] if p.images.len() == 1));
+        assert_eq!(s.title, "Picture");
+        s.busy = false;
+        s.say_prompt(Prompt::default());
+        assert!(commands(&rx).is_empty());
+    }
+
+    #[test]
+    fn commands_are_offered_as_named_and_replaced_by_a_newer_list() {
+        let (mut s, events, _rx) = session();
+        let one = |name: &str| SlashCommand { name: name.into(), description: "d".into(), ..SlashCommand::default() };
+        events.send(Event::Commands(vec![one("a"), one("b"), one("c")])).unwrap();
+        s.pump();
+        assert_eq!(s.offered_commands().len(), 3, "all until it says which it takes");
+        events.send(Event::CommandNames(vec!["a".into(), "c".into(), "d".into()])).unwrap();
+        s.pump();
+        assert_eq!(s.offered_commands().iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), vec!["a", "c", "d"], "d was only named, and is still offered");
+        events.send(Event::Commands(vec![one("a"), one("b")])).unwrap();
+        s.pump();
+        assert_eq!(s.offered_commands().iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), vec!["a"]);
     }
 }

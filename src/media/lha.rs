@@ -36,6 +36,8 @@ impl Seek for Reader {
 struct Member {
     path: String,
     size: u64,
+    packed: u64,
+    crc: u16,
     method: String,
     date: String,
     supported: bool,
@@ -66,6 +68,8 @@ impl Lha {
             members.push(Member {
                 path,
                 size: header.original_size,
+                packed: header.compressed_size,
+                crc: header.file_crc,
                 method: String::from_utf8_lossy(&header.compression).into_owned(),
                 date: header.parse_last_modified().to_string(),
                 supported: reader.is_decoder_supported(),
@@ -115,6 +119,13 @@ impl Lha {
             .collect();
         out.extend(files);
         out
+    }
+}
+
+impl Lha {
+    /// Every member as its header lists it.
+    pub fn rows(&self) -> Vec<super::ArchiveRow> {
+        self.members.iter().map(|m| super::ArchiveRow { path: m.path.clone(), size: m.size, packed: m.packed, method: m.method.clone(), date: m.date.clone(), encrypted: false, crc: Some(u32::from(m.crc)) }).collect()
     }
 }
 

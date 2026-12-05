@@ -47,6 +47,8 @@ pub struct Prefs {
     pub eslint: Option<bool>,
     /// The colour tags this project has of its own, shown ahead of the person's.
     pub tags: Vec<crate::own_tags::Def>,
+    /// The profile (by its id: all, retro, modern or writer) used while this project is open, over the person's own.
+    pub profile: Option<String>,
 }
 
 impl Prefs {
@@ -78,6 +80,7 @@ impl Prefs {
         put("follow_vscode", self.follow_vscode.map(Value::from));
         put("python", self.python.clone().map(Value::from));
         put("eslint", self.eslint.map(Value::from));
+        put("profile", self.profile.clone().map(Value::from));
         if !self.formatters.is_empty() {
             value.insert("formatters".into(), json!(self.formatters));
         }
@@ -113,6 +116,7 @@ impl Prefs {
             python: text("python"),
             eslint: flag("eslint"),
             tags: crate::own_tags::from_json(value.get("tags")),
+            profile: text("profile").filter(|id| crate::profiles::Profile::from_id(id).is_some_and(|p| p != crate::profiles::Profile::Custom)),
         }
     }
 
@@ -139,6 +143,7 @@ impl Prefs {
             python: self.python.clone().or_else(|| under.python.clone()),
             eslint: self.eslint.or(under.eslint),
             tags: if self.tags.is_empty() { under.tags.clone() } else { self.tags.clone() },
+            profile: self.profile.clone().or_else(|| under.profile.clone()),
         }
     }
 
@@ -201,6 +206,7 @@ mod tests {
             templates_folder: Some("tpl".into()),
             follow_vscode: Some(false),
             python: Some(".venv/bin/python".into()),
+            profile: Some("writer".into()),
             eslint: Some(false),
             tags: vec![crate::own_tags::Def { id: 130, name: "Release".into(), colour: Some([1, 2, 3]), key: String::new() }],
         };

@@ -52,6 +52,7 @@ const fn big_drop(label: &'static str, icon: Icon, entries: &'static [Entry]) ->
 }
 
 /// Buttons that belong together, with a name under them.
+#[derive(Clone, Copy)]
 pub(super) struct Group {
     pub name: &'static str,
     pub controls: &'static [Control],
@@ -655,7 +656,7 @@ fn hover_words(control: &Control, found: &[menus::Found]) -> (String, String) {
         What::Drop(_) => None,
     };
     let entry = command.and_then(|command| found.iter().find(|f| f.command == command && !f.shortcut.is_empty()).or_else(|| found.iter().find(|f| f.command == command)));
-    let keys = entry.map_or_else(String::new, |f| menus::shown_shortcut(f.shortcut));
+    let keys = entry.map_or_else(String::new, |f| menus::shown_shortcut(&super::keys_host::shown_for(f.command, f.shortcut)));
     let place = entry.map_or_else(String::new, |f| f.path.clone());
     (keys, place)
 }
@@ -686,10 +687,15 @@ impl Limoniter {
         }
     }
 
+    /// The groups of a tab that the profile shows.
+    pub(super) fn ribbon_groups(&self, tab: Tab) -> Vec<Group> {
+        tab.groups().iter().copied().filter(|group| self.profile_shows(crate::profiles::Part::RibbonGroup, &format!("{}/{}", tab.name(), group.name))).collect()
+    }
+
     /// The ribbon's tabs as they are now: the usual eight, and one for the kind of file in front.
     pub(super) fn ribbon_tabs(&self) -> Vec<Tab> {
-        let mut tabs = Tab::FIXED.to_vec();
-        tabs.extend(self.ribbon_kind().map(Tab::Kind));
+        let mut tabs: Vec<Tab> = Tab::FIXED.into_iter().filter(|tab| self.profile_shows(crate::profiles::Part::RibbonTab, tab.name())).collect();
+        tabs.extend(self.ribbon_kind().map(Tab::Kind).filter(|tab| self.profile_shows(crate::profiles::Part::RibbonTab, tab.name())));
         tabs
     }
 
@@ -697,6 +703,7 @@ impl Limoniter {
     pub(super) fn ribbon_tab(&self) -> Tab {
         match self.ribbon.tab {
             Tab::Kind(kind) if self.ribbon_kind() != Some(kind) => Tab::Home,
+            tab if !self.profile_shows(crate::profiles::Part::RibbonTab, tab.name()) => Tab::Home,
             tab => tab,
         }
     }
@@ -784,7 +791,8 @@ impl Limoniter {
             }
             Tips::Buttons => {
                 let tab = self.ribbon_tab();
-                let controls: Vec<(usize, usize, &Control)> = tab.groups().iter().enumerate().flat_map(|(g, group)| group.controls.iter().enumerate().map(move |(c, control)| (g, c, control))).collect();
+                let shown_groups = self.ribbon_groups(tab);
+                let controls: Vec<(usize, usize, &Control)> = shown_groups.iter().enumerate().flat_map(|(g, group)| group.controls.iter().enumerate().map(move |(c, control)| (g, c, control))).collect();
                 let labels: Vec<String> = controls.iter().map(|(_, _, control)| crate::i18n::tr(control.label).to_string()).collect();
                 let letters = key_letters(&labels);
                 let Some(found) = letters.iter().position(|l| *l == Some(letter)) else { return };
@@ -906,7 +914,7 @@ impl Limoniter {
     /// The groups of the tab shown, laid out to fit: in full if there's room, else smaller, else scrolled.
     fn ribbon_buttons(&mut self, ui: &mut Ui) -> Option<Command> {
         let tab = self.ribbon_tab();
-        let groups = tab.groups();
+        let groups = &self.ribbon_groups(tab);
         let available = ui.available_width();
         let painter = ui.painter().clone();
         let fits = fit_groups(&painter, groups, available);
@@ -923,7 +931,7 @@ impl Limoniter {
     }
 
     fn draw_groups(&mut self, ui: &mut Ui, tab: Tab, fits: &[Fit], found: &[menus::Found]) -> Option<Command> {
-        let groups = tab.groups();
+        let groups = &self.ribbon_groups(tab);
         let origin = ui.cursor().min;
         let (placed, spans) = lay_out(ui.painter(), groups, fits, origin.x, origin.y);
         let total = spans.last().map_or(0.0, |(_, end)| end - origin.x);

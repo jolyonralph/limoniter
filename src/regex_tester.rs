@@ -1,7 +1,7 @@
 //! The regular expression tester, and JSON and YAML checked against a JSON Schema.
 //!
 //! The tester shows every match of a pattern in some text, where it is, and what each group took, with a
-//! replacement worked out beside it. The schema check takes the JSON or YAML in front and a schema, and lists each
+//! replacement worked out beside it. The schema check takes the JSON, TOML or YAML in front and a schema, and lists each
 //! place the one doesn't keep to the other, by its path. It knows the parts of JSON Schema most schemas use: type,
 //! properties, required, additionalProperties, items, enum and const, the number and length limits, pattern,
 //! uniqueItems, allOf, anyOf, oneOf and not, and $ref to a definition in the same schema.
@@ -46,16 +46,24 @@ pub fn matches(re: &regex::Regex, text: &str) -> Vec<Found> {
 
 // ---------- Schemas ----------
 
-/// Reads JSON, or YAML as JSON would have it.
+/// Reads JSON, or TOML, or YAML as JSON would have it.
 pub fn read_data(text: &str) -> Result<Value, String> {
     if let Ok(value) = serde_json::from_str::<Value>(text) {
         return Ok(value);
     }
-    let docs = yaml_rust::YamlLoader::load_from_str(text).map_err(|e| crate::i18n::tf!("It's neither JSON nor YAML that can be read: {e}"))?;
-    Ok(docs.first().map_or(Value::Null, yaml_to_json))
+    // TOML before YAML: a line such as `a = 1` is a whole string to YAML, so the other order would take it for one.
+    let toml = crate::convert_data::read_toml(text);
+    if let Ok(value) = toml {
+        return Ok(value);
+    }
+    let docs = yaml_rust::YamlLoader::load_from_str(text).map_err(|e| crate::i18n::tf!("It's neither JSON, TOML nor YAML that can be read: {e}"))?;
+    match docs.first() {
+        Some(yaml_rust::Yaml::String(_)) if text.contains('=') => toml.map(|_| Value::Null),
+        first => Ok(first.map_or(Value::Null, yaml_to_json)),
+    }
 }
 
-fn yaml_to_json(yaml: &yaml_rust::Yaml) -> Value {
+pub(crate) fn yaml_to_json(yaml: &yaml_rust::Yaml) -> Value {
     use yaml_rust::Yaml;
     match yaml {
         Yaml::Real(text) => text.parse::<f64>().ok().and_then(serde_json::Number::from_f64).map_or(Value::Null, Value::Number),
@@ -279,6 +287,8 @@ pub struct Tester {
     /// The schema's file, and what the check last found, or why it couldn't.
     pub schema_path: Option<std::path::PathBuf>,
     pub schema_result: Option<Result<Vec<Problem>, String>>,
+    /// The part of the pattern clicked in the words beside it, by its number.
+    pub marked: Option<usize>,
 }
 
 /// What the window asks the editor for.
@@ -292,11 +302,48 @@ pub enum Asked {
 }
 
 impl Tester {
+    /// The pattern said in words, a part to a row; a row clicked is marked in the pattern shown above them.
+    fn in_words(&mut self, ui: &mut Ui) {
+        egui::CollapsingHeader::new(crate::i18n::tr("The pattern in words")).id_salt("regex-words").default_open(true).show(ui, |ui| {
+            let parts = crate::regex_explain::explain(&self.pattern);
+            if parts.is_empty() {
+                return;
+            }
+            for line in crate::regex_explain::flags(self.ignore_case, self.multi_line, self.dot_all) {
+                ui.label(RichText::new(line).small().color(crate::theme::text_dim()));
+            }
+            let marked = self.marked.filter(|n| *n < parts.len());
+            // The pattern, with the part chosen marked.
+            let mut job = egui::text::LayoutJob::default();
+            let font = egui::FontId::monospace(13.0);
+            let (from, to) = marked.map_or((0, 0), |n| (parts[n].start, parts[n].end));
+            job.append(&self.pattern[..from], 0.0, egui::TextFormat::simple(font.clone(), crate::theme::text()));
+            let mut mark = egui::TextFormat::simple(font.clone(), crate::theme::text());
+            mark.background = ui.visuals().selection.bg_fill;
+            job.append(&self.pattern[from..to], 0.0, mark);
+            job.append(&self.pattern[to..], 0.0, egui::TextFormat::simple(font, crate::theme::text()));
+            ui.add(egui::Label::new(job).wrap());
+            egui::ScrollArea::vertical().id_salt("regex-words-list").max_height(180.0).show(ui, |ui| {
+                for (n, part) in parts.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.add_space(part.depth as f32 * 14.0);
+                        let shown = &self.pattern[part.start..part.end];
+                        let shown = if shown.chars().count() > 24 { format!("{}\u{2026}", shown.chars().take(24).collect::<String>()) } else { shown.to_string() };
+                        if ui.selectable_label(marked == Some(n), RichText::new(shown).monospace()).clicked() {
+                            self.marked = if marked == Some(n) { None } else { Some(n) };
+                        }
+                        ui.label(&part.words);
+                    });
+                }
+            });
+        });
+    }
+
     pub fn draw(&mut self, ui: &mut Ui) -> Option<Asked> {
         let mut asked = None;
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.tab, Tab::Pattern, crate::i18n::tr("Regular expression"));
-            ui.selectable_value(&mut self.tab, Tab::Schema, crate::i18n::tr("JSON or YAML against a schema"));
+            ui.selectable_value(&mut self.tab, Tab::Schema, crate::i18n::tr("JSON, TOML or YAML against a schema"));
         });
         ui.separator();
         match self.tab {
@@ -310,6 +357,7 @@ impl Tester {
                         asked = Some(Asked::ToFind(self.pattern.clone()));
                     }
                 });
+                self.in_words(ui);
                 ui.label(RichText::new(crate::i18n::tr("Text to try it on:")).small().color(crate::theme::text_dim()));
                 egui::ScrollArea::vertical().id_salt("regex-text").max_height(140.0).show(ui, |ui| {
                     ui.add(egui::TextEdit::multiline(&mut self.text).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY).desired_rows(5));
@@ -368,7 +416,7 @@ impl Tester {
                 }
             }
             Tab::Schema => {
-                ui.label(crate::i18n::tr("The JSON or YAML in front is checked against a JSON Schema."));
+                ui.label(crate::i18n::tr("The JSON, TOML or YAML in front is checked against a JSON Schema."));
                 ui.horizontal(|ui| {
                     let name = self.schema_path.as_ref().and_then(|p| p.file_name()).map_or_else(|| crate::i18n::tr("No schema chosen").to_string(), |n| n.to_string_lossy().into_owned());
                     ui.label(RichText::new(name).strong());
@@ -451,5 +499,8 @@ mod tests {
         assert_eq!(value, json!({"name": "box", "size": 3, "scale": 1.5, "tags": ["a", "b"]}));
         assert!(read_data("{\"a\": [1, 2]}").is_ok());
         assert!(read_data("a: [unclosed").is_err());
+        let toml = read_data("name = \"box\"\nsize = 3\n[inner]\nk = true\n").unwrap();
+        assert_eq!(toml["inner"]["k"], true);
+        assert!(read_data("name = \"box\n").is_err(), "broken TOML is an error, not a string");
     }
 }

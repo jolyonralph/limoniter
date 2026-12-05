@@ -985,7 +985,7 @@ impl Limoniter {
         }
         let doc = &self.docs[self.active];
         if doc.hex_mode {
-            self.message("Snippets", crate::i18n::tr("Snippets go into text. Press Ctrl+H to go back to it first.").into());
+            self.message("Snippets", crate::i18n::tr("Snippets go into text. Press Ctrl+Shift+Alt+H to go back to it first.").into());
             return;
         }
         if doc.text.read_only {

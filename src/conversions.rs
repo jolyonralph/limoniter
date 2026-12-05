@@ -1,10 +1,12 @@
-//! Format, Convert: Base64 to and from text, and JSON to XML and back.
+//! Format, Convert: Base64 to and from text, and JSON to XML and back (JSON, YAML and TOML, URL encoding and HTML
+//! entities are in `convert_data`).
 //!
 //! JSON becomes XML the way most converters do it: an object's members become elements named after them, an array
 //! becomes the same element repeated, a member whose name starts with `@` becomes an attribute and one named `#text`
 //! the element's text. XML comes back the same way, with text that reads as a number, `true`, `false` or nothing
 //! becoming that in JSON. An array of one comes back as a single value, since XML can't tell the two apart.
 
+use crate::convert_data;
 use serde_json::{Map, Value};
 
 /// One of the conversions in Format, Convert.
@@ -14,6 +16,20 @@ pub enum Conversion {
     Base64Decode,
     JsonToXml,
     XmlToJson,
+    JsonToYaml,
+    YamlToJson,
+    JsonToToml,
+    TomlToJson,
+    YamlToToml,
+    TomlToYaml,
+    JsonSortKeys,
+    UrlEncode,
+    UrlDecode,
+    FormEncode,
+    FormDecode,
+    HtmlEncode,
+    HtmlEncodeAll,
+    HtmlDecode,
 }
 
 impl Conversion {
@@ -23,6 +39,20 @@ impl Conversion {
             Conversion::Base64Decode => "Base64 decode",
             Conversion::JsonToXml => "JSON to XML",
             Conversion::XmlToJson => "XML to JSON",
+            Conversion::JsonToYaml => "JSON to YAML",
+            Conversion::YamlToJson => "YAML to JSON",
+            Conversion::JsonToToml => "JSON to TOML",
+            Conversion::TomlToJson => "TOML to JSON",
+            Conversion::YamlToToml => "YAML to TOML",
+            Conversion::TomlToYaml => "TOML to YAML",
+            Conversion::JsonSortKeys => "JSON, keys sorted",
+            Conversion::UrlEncode => "URL encode",
+            Conversion::UrlDecode => "URL decode",
+            Conversion::FormEncode => "URL encode, space as +",
+            Conversion::FormDecode => "URL decode, + as space",
+            Conversion::HtmlEncode => "HTML entities encode",
+            Conversion::HtmlEncodeAll => "HTML entities encode, all non-ASCII",
+            Conversion::HtmlDecode => "HTML entities decode",
         }
     }
 
@@ -33,6 +63,20 @@ impl Conversion {
             Conversion::Base64Decode => base64_decode_text(text),
             Conversion::JsonToXml => json_to_xml(text),
             Conversion::XmlToJson => xml_to_json(text),
+            Conversion::JsonToYaml => convert_data::json_to_yaml_text(text),
+            Conversion::YamlToJson => convert_data::yaml_to_json_text(text),
+            Conversion::JsonToToml => convert_data::json_to_toml_text(text),
+            Conversion::TomlToJson => convert_data::toml_to_json_text(text),
+            Conversion::YamlToToml => convert_data::yaml_to_toml_text(text),
+            Conversion::TomlToYaml => convert_data::toml_to_yaml_text(text),
+            Conversion::JsonSortKeys => convert_data::json_sorted_text(text),
+            Conversion::UrlEncode => Ok(convert_data::url_encode(text, false)),
+            Conversion::UrlDecode => convert_data::url_decode(text, false),
+            Conversion::FormEncode => Ok(convert_data::url_encode(text, true)),
+            Conversion::FormDecode => convert_data::url_decode(text, true),
+            Conversion::HtmlEncode => Ok(convert_data::html_encode(text, false)),
+            Conversion::HtmlEncodeAll => Ok(convert_data::html_encode(text, true)),
+            Conversion::HtmlDecode => Ok(convert_data::html_decode(text)),
         }
     }
 }

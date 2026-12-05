@@ -114,8 +114,7 @@ fn place_row(ui: &mut Ui, label: &str, hint: &str, value: &mut Option<String>, b
             *value = Some(text.trim().to_string()).filter(|t| !t.is_empty());
         }
         if ui.button(crate::i18n::tr("Choose\u{2026}")).clicked() {
-            let picker = crate::sys_dialogs::file_dialog().set_directory(base);
-            let chosen = if folder { picker.pick_folder() } else { picker.pick_file() };
+            let chosen = if folder { crate::sys_dialogs::folder_dialog().set_directory(base).pick_folder() } else { crate::sys_dialogs::file_dialog().set_directory(base).pick_file() };
             if let Some(chosen) = chosen {
                 *value = Some(project::stored(base, &chosen));
             }
@@ -404,11 +403,26 @@ impl Draft {
     }
 
     fn look(&mut self, ui: &mut Ui, base: &Path) {
+        self.project_profile(ui);
         self.project_theme(ui);
         file_colours_host::rules_list(ui, &mut self.colours);
         heading(ui, "File templates");
         place_row(ui, "The templates folder:", "templates beside the project", &mut self.prefs.templates_folder, base, true);
         self.panel_pictures(ui);
+    }
+
+    /// The profile used while this project is open, over the person's own.
+    fn project_profile(&mut self, ui: &mut Ui) {
+        use crate::profiles::Profile;
+        heading(ui, "Profile for this project");
+        note(ui, "Which menus, ribbon tabs and groups, New as lists and start page sections are shown while this project is open. Every command is still found by the command box and its keys.");
+        let shown = self.prefs.profile.as_deref().and_then(Profile::from_id).map_or_else(|| crate::i18n::tr("None (use my own)"), |p| crate::i18n::tr(p.name()));
+        egui::ComboBox::from_id_salt("project-profile").selected_text(shown).width(260.0).show_ui(ui, |ui| {
+            ui.selectable_value(&mut self.prefs.profile, None, crate::i18n::tr("None (use my own)"));
+            for profile in Profile::FOR_PROJECTS {
+                ui.selectable_value(&mut self.prefs.profile, Some(profile.id().to_string()), crate::i18n::tr(profile.name()));
+            }
+        });
     }
 
     /// The document theme the project's files are drawn in, unless a file has a theme of its own.

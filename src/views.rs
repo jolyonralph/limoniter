@@ -228,6 +228,20 @@ pub struct ViewOptions {
     pub trim_only_changed: bool,
     /// How tall each row is, as a multiple of the font's own line height: 1 is as close as the font sets them.
     pub line_spacing: f32,
+    /// Typewriter scrolling: the line being written is kept this far down the view (0.5 is the middle). Not kept
+    /// in the settings file: the window sets it from its own writing options.
+    pub typewriter: Option<f32>,
+    /// What's dimmed in distraction-free writing: all but the paragraph or the sentence being written.
+    pub focus: Focus,
+}
+
+/// How much of the text is kept at full strength while writing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Focus {
+    #[default]
+    Off,
+    Paragraph,
+    Sentence,
 }
 
 /// The line spacings offered, from as close as the font allows to twice that.
@@ -277,7 +291,7 @@ impl std::fmt::Display for MarkerColumns {
 
 impl Default for ViewOptions {
     fn default() -> Self {
-        Self { ruler: false, line_numbers: true, active_line: true, active_col: false, whitespace: false, line_endings: false, document_map: true, bookmark_gutter: true, rainbow_parentheses: false, source_view: true, word_wrap: false, highlight_selected: false, highlight_word: true, complete_words: false, fold_lines: true, line_change: true, tab_size: DEFAULT_TAB_SIZE, font_size: 14.0, column_markers: false, marker_columns: MarkerColumns::default(), breadcrumbs: true, sticky_scroll: true, hints_below: false, focus_follows_mouse: false, indent_guides: true, indent_rainbow: false, rainbow_csv: true, problems_at_line_end: true, colour_swatches: true, comment_kinds: true, hide_comments: false, fold_closer: true, learn_keys: true, panels_hide: false, track_time: false, trim_on_save: false, trim_only_changed: true, line_spacing: 1.0, ribbon: false, ribbon_folded: false, start_page: true }
+        Self { ruler: false, line_numbers: true, active_line: true, active_col: false, whitespace: false, line_endings: false, document_map: true, bookmark_gutter: true, rainbow_parentheses: false, source_view: true, word_wrap: false, highlight_selected: false, highlight_word: true, complete_words: false, fold_lines: true, line_change: true, tab_size: DEFAULT_TAB_SIZE, font_size: 14.0, column_markers: false, marker_columns: MarkerColumns::default(), breadcrumbs: true, sticky_scroll: true, hints_below: false, focus_follows_mouse: false, indent_guides: true, indent_rainbow: false, rainbow_csv: true, problems_at_line_end: true, colour_swatches: true, comment_kinds: true, hide_comments: false, fold_closer: true, learn_keys: true, panels_hide: false, track_time: false, trim_on_save: false, trim_only_changed: true, line_spacing: 1.0, ribbon: false, ribbon_folded: false, start_page: true, typewriter: None, focus: Focus::Off }
     }
 }
 
@@ -453,6 +467,10 @@ pub struct ViewState {
     explain: Option<String>,
     /// The misspelt word under the pointer when the menu was opened, which the menu offers to add to the project's.
     misspelt: Option<String>,
+    /// The line whose change mark in the margin was clicked, for the window to show that change's quick view.
+    pub git_click: Option<usize>,
+    /// Whether the file is Markdown, set by the window before drawing: its markup isn't prose.
+    pub markdown: bool,
 }
 
 /// The list of words offered to finish the one being typed.
@@ -604,6 +622,17 @@ pub enum ContextCommand {
     SendRequest(usize),
     /// A `package.json` script, by its name, run under the debugger from the link above it.
     DebugScript(String),
+    /// What the word at the caret is, in code: where it's defined, shown there or in place, where it's used, and
+    /// renaming it.
+    GoToDefinition,
+    PeekDefinition,
+    FindUses,
+    Rename,
+    /// The selected lines' changes put in the next commit, or put back as they were at the last commit.
+    StageSelection,
+    UndoSelection,
+    /// The selected lines' changes moved to another changelist.
+    MoveToList,
 }
 
 /// A text cell made taller for line spacing, and how far down it the text then sits.
@@ -915,7 +944,9 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     let rows_with = |h_bar: bool| (((outer.height() - if h_bar { BAR } else { 0.0 } - ruler_h) / cell.y).floor() as usize).max(1);
     let cols_with = |v_bar: bool| (((outer.width() - map_width - if v_bar { BAR } else { 0.0 } - gutter) / cell.x).floor() as usize).max(1);
     // Under word wrap the bar is always kept, so that the row width doesn't depend on what fits.
-    let mut need_v = (wrapping && has_text) || total_lines > rows_with(false);
+    let typewriter = options.typewriter.filter(|_| pane.filter.is_none() && pane.active);
+    // Typewriter scrolling can take the last line up the view, past where the end of the text would be at the foot.
+    let mut need_v = (wrapping && has_text) || total_lines > rows_with(false) || (typewriter.is_some() && has_text);
     let need_h = total_cols > cols_with(need_v);
     need_v = need_v || (need_h && total_lines > rows_with(true));
     let need_h = need_h || total_cols > cols_with(need_v);
@@ -943,7 +974,14 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
 
     if let Some(width) = wrap_width {
         if buffer.reveal && pane.active {
-            reveal_wrapped(buffer, state, rows, width);
+            match typewriter {
+                Some(fraction) => {
+                    let at = |i: usize| buffer.line(i).to_string();
+                    let sub = wrap::sub_of(&at(buffer.caret_line), width, buffer.caret_col);
+                    (state.top, state.top_sub) = wrap::step(&at, total_lines, width, buffer.caret_line, sub, -(typewriter_row(rows, fraction) as isize));
+                }
+                None => reveal_wrapped(buffer, state, rows, width),
+            }
             buffer.reveal = false;
             ui.ctx().request_repaint();
         }
@@ -952,7 +990,9 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
         apply_wrapped_wheel(ui, Rect::from_min_max(outer.min, outer.max - vec2(v_space, 0.0)), state, cell, &at, total_lines, width);
     } else if buffer.reveal && pane.active {
         let caret_row = pane.filter.map_or(buffer.caret_line, |lines| lines.row_of(buffer.caret_line));
-        if caret_row < state.top {
+        if let Some(fraction) = typewriter {
+            state.top = caret_row.saturating_sub(typewriter_row(rows, fraction));
+        } else if caret_row < state.top {
             state.top = caret_row;
         } else if caret_row >= state.top + rows {
             state.top = caret_row + 1 - rows;
@@ -984,6 +1024,8 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
         if state.top != before {
             state.top_sub = 0;
         }
+    } else if need_v && typewriter.is_some() {
+        scrollbar_with_thumb(ui, vbar, vbar_salt, true, &mut state.top, 1, rows.min(total_lines), total_lines);
     } else if need_v {
         scrollbar(ui, vbar, vbar_salt, true, &mut state.top, rows, total_lines);
     } else {
@@ -1001,7 +1043,7 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
         Some(width) => {
             let at = |i: usize| buffer.line(i).to_string();
             let mut found = wrap::slots(&at, total_lines, state.top, state.top_sub, rows, width);
-            if found.len() < rows && (state.top > 0 || state.top_sub > 0) {
+            if found.len() < rows && (state.top > 0 || state.top_sub > 0) && typewriter.is_none() {
                 let short = (rows - found.len()) as isize;
                 let (line, sub) = wrap::step(&at, total_lines, width, state.top, state.top_sub, -short);
                 state.top = line;
@@ -1060,6 +1102,12 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
                 }
                 None => buffer.toggle_bookmark(line),
             }
+        } else if input_on && pressed && response.hovered() && git_space > 0.0 && p.y >= view.min.y + ruler_h && p.x >= view.min.x + gutter - cell.x * 0.75 - git_space - 2.0 && p.x < view.min.x + gutter - cell.x * 0.75 + 2.0 && {
+            // Clicking a change's mark in the margin asks for a closer look at that change.
+            let (line, _) = to_position(p);
+            buffer.git_marks.as_ref().is_some_and(|marks| marks.get(line).copied().flatten().is_some())
+        } {
+            state.git_click = Some(to_position(p).0);
         } else if input_on && pressed && response.hovered() && fold_width > 0.0 && p.x < view.min.x + mark_width + fold_width && p.y >= view.min.y + ruler_h {
             // Clicking a marker folds or opens that line's stretch. Anywhere else in the strip does nothing.
             let (line, _) = to_position(p);
@@ -1071,6 +1119,11 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
             state.wrap_goal = None;
             if modifiers.command && !modifiers.alt {
                 buffer.add_cursor(line, col);
+            } else if modifiers.alt && !modifiers.shift && (wrapping || buffer.has_multi()) {
+                // Alt+click starts a column block, which can't be had in wrapped text and which would end the
+                // cursors already made, so there it adds one instead (where Ctrl+click is taken, as on a Mac's
+                // trackpad, where it's a right-click).
+                buffer.add_cursor(line, col);
             } else if modifiers.alt && !wrapping {
                 buffer.press_for_block(line, col, modifiers.shift);
             } else {
@@ -1080,11 +1133,18 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
                 buffer.move_caret(line, col, modifiers.shift);
                 buffer.set_desired_col();
             }
+            // A click doesn't move the page under the pointer.
+            if typewriter.is_some() {
+                buffer.reveal = false;
+            }
             state.last_activity = ui.input(|i| i.time);
         } else if response.dragged_by(egui::PointerButton::Primary) {
             let (line, col) = to_position(p);
             buffer.move_caret(line, col, true);
             buffer.set_desired_col();
+            if typewriter.is_some() {
+                buffer.reveal = false;
+            }
         }
     }
     if response.double_clicked() && !modifiers.command {
@@ -1095,6 +1155,19 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     if response.secondary_clicked() {
         state.explain = None;
         state.misspelt = None;
+        // A right-click outside the selection puts the caret where it was clicked, as VS Code does, so Go to
+        // definition and the rest in the menu work on the word that was clicked.
+        if let Some(p) = response.interact_pointer_pos()
+            && view.contains(p)
+            && p.x > view.min.x + gutter
+        {
+            let (line, col) = to_position(p);
+            if !within_selection(buffer, line, col) {
+                buffer.end_temporary_block();
+                buffer.move_caret(line, col, false);
+                buffer.set_desired_col();
+            }
+        }
         // A misspelt word under the pointer can go into the project's own words.
         if crate::spelling::is_on()
             && crate::code_spelling::project_open()
@@ -1122,7 +1195,9 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
             }
         }
     }
-    crate::fit::context_menu(&response, |ui| command = context_menu(ui, true, state.explain.as_deref(), state.misspelt.as_deref()));
+    let code = state.colours.is_code();
+    let git = (buffer.git_marks.is_some() && buffer.has_selection()).then_some(!buffer.read_only);
+    crate::fit::context_menu(&response, |ui| command = context_menu(ui, true, code, git, state.explain.as_deref(), state.misspelt.as_deref()));
 
     let caret_on = caret_is_on(ui, state, focused);
     if let Some(engine) = highlight::engine() {
@@ -1210,7 +1285,7 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     };
     // The Words tools' marks: syllable counts down the right, and underlines under repeated words, filler words and adverbs.
     let word_marks = match (slots.iter().map(|s| s.line).min(), slots.iter().map(|s| s.line).max()) {
-        (Some(first), Some(last)) => crate::app::words_host::marks_for(buffer, state.colours.is_code(), first, last),
+        (Some(first), Some(last)) => crate::app::words_host::marks_for(buffer, state.colours.is_code(), state.markdown, first, last),
         _ => Default::default(),
     };
     if !word_marks.lines.is_empty()
@@ -1228,6 +1303,9 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     }
     let layout = TextLayout { font: font.clone(), cell, gutter, git_space, ruler_h, pad, options, marker, caret_on, left, cols, rainbow, columns, slots, mark_width, fold_width, diff: state.diff.clone(), diff_space };
     paint_text(ui, buffer, view, &layout, &state.colours, start_state, &word_marks);
+    if options.focus != Focus::Off && pane.filter.is_none() {
+        dim_all_but_focus(ui, buffer, view, &layout, state.markdown);
+    }
     paint_cell_links(ui, view, &cell_links, pointer);
     // Sticky scroll: the function or label scrolled past, kept along the top; a click goes to it.
     if let Some(line) = state.sticky.filter(|line| pane.filter.is_none() && *line < state.top && *line < buffer.line_count()) {
@@ -1454,6 +1532,49 @@ fn paint_cell_links(ui: &Ui, view: Rect, links: &[CellLink], pointer: Option<Pos
 const MAX_SWATCH_LINE: usize = 2000;
 
 /// Scrolls so that the cursor's row is on screen, doing nothing if it already is.
+/// Distraction-free writing's focus: everything but the paragraph (or sentence) the cursor is in is dimmed, by a veil
+/// of the page's colour over it.
+fn dim_all_but_focus(ui: &Ui, buffer: &TextBuffer, view: Rect, l: &TextLayout, markdown: bool) {
+    let (line, col) = buffer.caret_char_position();
+    let at = |i: usize| buffer.format.readable_text(&buffer.line(i));
+    let Some(focus) = crate::app::zen_host::focus_range(&at, buffer.line_count(), (line, col), l.options.focus == Focus::Sentence, markdown) else { return };
+    let painter = ui.painter_at(view);
+    let veil = theme::editor_back().gamma_multiply(0.72);
+    let x0 = view.min.x + l.gutter;
+    for (row, slot) in l.slots.iter().enumerate() {
+        let top = view.min.y + l.ruler_h + row as f32 * l.cell.y;
+        // The part of the row that stays clear, in columns.
+        let (clear_from, clear_to) = if slot.line < (focus.0).0 || slot.line > (focus.1).0 {
+            (0, 0)
+        } else {
+            let from = if slot.line == (focus.0).0 { (focus.0).1 } else { 0 };
+            let to = if slot.line == (focus.1).0 { (focus.1).1 } else { usize::MAX };
+            (from.max(slot.start), to.min(slot.end.max(slot.start) + usize::from(slot.last) * 4096))
+        };
+        let x_of = |c: usize| x0 + c.saturating_sub(slot.start).min(l.cols + 2) as f32 * l.cell.x;
+        let row_rect = |a: f32, b: f32| Rect::from_min_max(pos2(a, top), pos2(b, top + l.cell.y));
+        let (left_edge, right_edge) = (view.min.x, view.max.x);
+        if clear_to <= clear_from {
+            painter.rect_filled(row_rect(left_edge, right_edge), 0.0, veil);
+        } else {
+            let (a, b) = (x_of(clear_from), x_of(clear_to).max(x_of(clear_from) + 1.0));
+            if clear_from > slot.start {
+                painter.rect_filled(row_rect(left_edge, a), 0.0, veil);
+            } else {
+                painter.rect_filled(row_rect(left_edge, x0), 0.0, veil);
+            }
+            if clear_to < slot.end || (!slot.last && clear_to == slot.end) {
+                painter.rect_filled(row_rect(b, right_edge), 0.0, veil);
+            }
+        }
+    }
+}
+
+/// The row of the view the line being written is kept on, for typewriter scrolling.
+fn typewriter_row(rows: usize, fraction: f32) -> usize {
+    ((rows as f32 * fraction.clamp(0.0, 1.0)).floor() as usize).min(rows.saturating_sub(1))
+}
+
 fn reveal_wrapped(buffer: &TextBuffer, state: &mut ViewState, rows: usize, width: usize) {
     let at = |i: usize| buffer.line(i).to_string();
     let total = buffer.line_count();
@@ -1798,10 +1919,12 @@ fn multi_key(b: &mut TextBuffer, key: Key, m: Modifiers) -> bool {
         b.end_multi();
         return true;
     }
-    if m.ctrl || m.alt {
+    if m.alt || (m.ctrl && !matches!(key, Key::ArrowLeft | Key::ArrowRight)) {
         return false;
     }
     let how = match key {
+        Key::ArrowLeft if m.ctrl => SpotMove::WordLeft,
+        Key::ArrowRight if m.ctrl => SpotMove::WordRight,
         Key::ArrowLeft => SpotMove::Left,
         Key::ArrowRight => SpotMove::Right,
         Key::Home => SpotMove::Home,
@@ -1821,7 +1944,8 @@ fn handle_text_key(b: &mut TextBuffer, key: Key, m: Modifiers, rows: isize, wrap
     }
     let arrow = matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown);
     // Column selection and word wrap don't go together, as in the original.
-    if m.alt && m.shift && arrow && !b.is_block() && !wrapping {
+    // Shift+Alt with Up or Down duplicates lines (as VS Code has it), so those need Ctrl too; Left and Right don't.
+    if m.alt && m.shift && arrow && (m.ctrl || matches!(key, Key::ArrowLeft | Key::ArrowRight)) && !b.is_block() && !wrapping {
         b.begin_block();
     }
     if b.read_only && matches!(key, Key::Backspace | Key::Delete | Key::Enter | Key::Tab) {
@@ -1847,8 +1971,42 @@ fn handle_text_key(b: &mut TextBuffer, key: Key, m: Modifiers, rows: isize, wrap
     }
 }
 
-fn context_menu(ui: &mut Ui, text: bool, explain: Option<&str>, misspelt: Option<&str>) -> Option<ContextCommand> {
+/// Whether a place in the text is inside the selection (a block selection counts as all of it).
+fn within_selection(buffer: &TextBuffer, line: usize, col: usize) -> bool {
+    if !buffer.has_selection() {
+        return false;
+    }
+    if buffer.is_block() {
+        return true;
+    }
+    let start = (buffer.anchor_line, buffer.anchor_col).min((buffer.caret_line, buffer.caret_col));
+    let end = (buffer.anchor_line, buffer.anchor_col).max((buffer.caret_line, buffer.caret_col));
+    (line, col) >= start && (line, col) <= end
+}
+
+/// The editor's right-click menu. `code` adds what works on the word at the caret in source code; `git`, for a
+/// selection in a file Git keeps, putting its lines in the next commit, and (when it's true, the file being
+/// editable) undoing their changes.
+fn context_menu(ui: &mut Ui, text: bool, code: bool, git: Option<bool>, explain: Option<&str>, misspelt: Option<&str>) -> Option<ContextCommand> {
     let mut command = None;
+    if text && code {
+        let keyed = |ui: &mut Ui, label: &str, key: &str| {
+            ui.add(egui::Button::new(crate::i18n::tr(label)).shortcut_text(egui::RichText::new(crate::app::menus::shown_shortcut(key)).color(crate::theme::text_faint()))).clicked()
+        };
+        if keyed(ui, "Go to definition", "F12") {
+            command = Some(ContextCommand::GoToDefinition);
+        }
+        if keyed(ui, "Peek definition", "Alt+F12") {
+            command = Some(ContextCommand::PeekDefinition);
+        }
+        if keyed(ui, "Find all uses", "Shift+F12") {
+            command = Some(ContextCommand::FindUses);
+        }
+        if keyed(ui, "Rename\u{2026}", "F2") {
+            command = Some(ContextCommand::Rename);
+        }
+        ui.separator();
+    }
     if let Some(word) = misspelt {
         if ui.button(crate::i18n::tf!("Add \u{201C}{word}\u{201D} to the project's words")).on_hover_text(crate::i18n::tr("Spell checking accepts it in this project from now on. The list is kept with the project, and in a folder's .limoniter/words.txt, so Git has it")).clicked() {
             command = Some(ContextCommand::AddProjectWord(word.to_string()));
@@ -1876,6 +2034,15 @@ fn context_menu(ui: &mut Ui, text: bool, explain: Option<&str>, misspelt: Option
     }
     if text {
         ui.separator();
+        if git.is_some() && ui.button(crate::i18n::tr("Put the selected lines in the next commit")).on_hover_text(crate::i18n::tr("Only the changes on these lines go in the next commit; the file's other changes stay as they are")).clicked() {
+            command = Some(ContextCommand::StageSelection);
+        }
+        if git == Some(true) && ui.button(crate::i18n::tr("Undo the changes on the selected lines")).on_hover_text(crate::i18n::tr("These lines go back to how they were at the last commit; the file's other changes stay. Undo takes it back")).clicked() {
+            command = Some(ContextCommand::UndoSelection);
+        }
+        if git.is_some() && ui.button(crate::i18n::tr("Move the changes on the selected lines to another list\u{2026}")).on_hover_text(crate::i18n::tr("Changelists keep the changes for different jobs apart, so one can be committed on its own")).clicked() {
+            command = Some(ContextCommand::MoveToList);
+        }
         crate::fit::menu_button(ui, crate::i18n::tr("Colour tag"), |ui| {
             for tag in crate::own_tags::all() {
                 let swatch = egui::RichText::new(crate::i18n::tr("\u{25A0} ")).color(tag.colour);
@@ -2172,10 +2339,13 @@ fn squiggle(painter: &egui::Painter, from: f32, to: f32, y: f32) {
 /// kinds can be told apart without the colours.
 fn word_underline(painter: &egui::Painter, kind: crate::words_prose::Kind, from: f32, to: f32, y: f32) {
     let stroke = Stroke::new(1.5, crate::app::words_host::colour(kind));
+    // A sentence's mark sits a pixel lower, so that it can't hide the word marks that are inside it.
+    let y = if kind == crate::words_prose::Kind::HardSentence { y + 2.0 } else { y };
     let (on, off): (f32, f32) = match kind {
         crate::words_prose::Kind::Repeat => (to - from, 0.0),
         crate::words_prose::Kind::Filler => (4.0, 2.5),
         crate::words_prose::Kind::Adverb => (1.5, 2.0),
+        crate::words_prose::Kind::HardSentence => (7.0, 1.0),
     };
     let mut x = from;
     while x < to {
@@ -2835,7 +3005,7 @@ pub fn hex_view(ui: &mut Ui, buffer: &mut HexBuffer, state: &mut ViewState, form
         }
     }
     let mut command = None;
-    crate::fit::context_menu(&response, |ui| command = context_menu(ui, false, None, None));
+    crate::fit::context_menu(&response, |ui| command = context_menu(ui, false, false, None, None, None));
     let caret_on = caret_is_on(ui, state, focused);
     paint_hex(ui, buffer, view, top, left, rows, cell, header, caret_on, &font, format, fields);
     command
@@ -3106,6 +3276,37 @@ mod tests {
         }
     }
 
+    /// A right-click: pressed and let go with the second button.
+    fn right_click(bench: &mut Bench, at: Pos2) {
+        bench.frame(vec![Event::PointerMoved(at)]);
+        bench.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE }]);
+        bench.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE }]);
+        bench.frame(Vec::new());
+    }
+
+    #[test]
+    fn a_right_click_puts_the_caret_there_unless_its_in_the_selection() {
+        let mut bench = Bench::new(40);
+        bench.settle();
+        // Where a left-click at this point puts the caret, so the right-click can be compared with it.
+        let at = pos2(300.0, 200.0);
+        bench.press_and_release(at, 1);
+        let clicked = (bench.buffer.caret_line, bench.buffer.caret_col);
+        assert!(clicked.0 > 0 && clicked.1 > 0, "{clicked:?}");
+        bench.buffer.move_caret(0, 0, false);
+        right_click(&mut bench, at);
+        assert_eq!((bench.buffer.caret_line, bench.buffer.caret_col), clicked, "the caret goes where the right-click was");
+        assert!(!bench.buffer.has_selection());
+        // Inside a selection, it's kept, so the menu's Cut and Copy work on it.
+        bench.buffer.move_caret(clicked.0 - 1, 0, false);
+        bench.buffer.move_caret(clicked.0 + 1, 0, true);
+        right_click(&mut bench, at);
+        assert!(bench.buffer.has_selection(), "the selection is kept");
+        assert_eq!((bench.buffer.anchor_line, bench.buffer.caret_line), (clicked.0 - 1, clicked.0 + 1));
+        assert!(within_selection(&bench.buffer, clicked.0, clicked.1));
+        assert!(!within_selection(&bench.buffer, clicked.0 + 2, 0));
+    }
+
     fn folded_bench() -> Bench {
         let mut bench = Bench::new(0);
         bench.buffer.set_content((0..30).flat_map(|i| [format!("block {i}"), format!("    inside {i}"), format!("    more {i}")]).collect());
@@ -3183,6 +3384,57 @@ mod tests {
         assert!(bench.buffer.line(2).starts_with('#'));
         bench.frame(vec![key(Key::ArrowRight)]);
         assert_eq!(bench.buffer.multi_count(), 2, "moving keeps them");
+        bench.frame(vec![key(Key::Escape)]);
+        assert!(!bench.buffer.has_multi());
+    }
+
+    /// A click with a modifier held, as a person would make it.
+    fn click_with(bench: &mut Bench, at: Pos2, modifiers: Modifiers) {
+        bench.frame(vec![Event::ModifiersChanged(modifiers), Event::PointerMoved(at)]);
+        bench.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers }]);
+        bench.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers }]);
+        bench.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    }
+
+    #[test]
+    fn ctrl_click_adds_a_cursor_and_takes_it_away_again() {
+        let mut bench = Bench::new(40);
+        bench.settle();
+        bench.press_and_release(pos2(300.0, 100.0), 1);
+        click_with(&mut bench, pos2(300.0, 200.0), Modifiers::COMMAND);
+        assert_eq!(bench.buffer.multi_count(), 2);
+        click_with(&mut bench, pos2(300.0, 300.0), Modifiers::COMMAND);
+        assert_eq!(bench.buffer.multi_count(), 3);
+        click_with(&mut bench, pos2(300.0, 300.0), Modifiers::COMMAND);
+        assert_eq!(bench.buffer.multi_count(), 2, "the same place again takes it away");
+    }
+
+    #[test]
+    fn alt_click_makes_a_column_block_but_adds_a_cursor_where_that_cannot_be() {
+        let mut bench = Bench::new(40);
+        bench.settle();
+        click_with(&mut bench, pos2(300.0, 100.0), Modifiers::ALT);
+        assert!(!bench.buffer.has_multi(), "Alt+click starts a column selection, as it did");
+        bench.options.word_wrap = true;
+        bench.settle();
+        bench.buffer.end_temporary_block();
+        bench.press_and_release(pos2(300.0, 100.0), 1);
+        click_with(&mut bench, pos2(300.0, 200.0), Modifiers::ALT);
+        assert_eq!(bench.buffer.multi_count(), 2, "under word wrap there is no column block, so it adds one");
+    }
+
+    #[test]
+    fn ctrl_d_adds_the_next_copy_from_the_keyboard() {
+        let mut bench = Bench::new(3);
+        bench.buffer.set_content(vec!["fig and fig".into(), "fig".into()]);
+        bench.buffer.move_caret(0, 1, false);
+        bench.settle();
+        assert!(bench.buffer.add_next_copy(false).is_ok());
+        assert!(bench.buffer.add_next_copy(false).is_ok());
+        assert_eq!(bench.buffer.multi_count(), 2);
+        bench.frame(vec![Event::Text("pear".into())]);
+        assert_eq!(&*bench.buffer.line(0), "pear and pear");
+        assert_eq!(&*bench.buffer.line(1), "fig");
         bench.frame(vec![key(Key::Escape)]);
         assert!(!bench.buffer.has_multi());
     }

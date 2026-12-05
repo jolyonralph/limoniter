@@ -741,6 +741,28 @@ pub struct Filters {
     pub gitignore: bool,
     /// How files are compared by name, and which are always left out.
     pub rules: crate::compare_rules::Rules,
+    /// When a side is a Git working folder, only the files Git says have changed are compared (see `compare_git`).
+    pub git_first: bool,
+    /// Files that differ only in their line endings (CRLF or LF) count as the same.
+    pub ignore_endings: bool,
+}
+
+impl Filters {
+    /// The rules files are compared by: the rules as set, with line endings left out of text if that's switched on.
+    pub fn effective_rules(&self) -> std::borrow::Cow<'_, crate::compare_rules::Rules> {
+        if !self.ignore_endings {
+            return std::borrow::Cow::Borrowed(&self.rules);
+        }
+        let mut rules = self.rules.clone();
+        for rule in rules.list.iter_mut().filter(|rule| rule.kind == crate::compare_rules::RuleKind::Text) {
+            rule.text.ignore_line_endings = true;
+        }
+        // Every file no rule matches is compared as text too, so it can be the same for its endings.
+        let mut rest = crate::compare_rules::Rule::new(crate::compare_rules::RuleKind::Text, "*");
+        rest.text.ignore_line_endings = true;
+        rules.list.push(rest);
+        std::borrow::Cow::Owned(rules)
+    }
 }
 
 /// The patterns in a list typed as "*.rs; *.toml, docs/**".
@@ -1082,6 +1104,8 @@ pub struct FolderResult {
     pub rows: Vec<Row>,
     pub left_tree: Arc<dyn Tree>,
     pub right_tree: Arc<dyn Tree>,
+    /// Whether every file was compared, or just those Git named.
+    pub scope: crate::compare_git::Scope,
 }
 
 impl FolderResult {
@@ -1130,7 +1154,7 @@ pub fn walk_below(tree: &dyn Tree, filters: &Filters, start: &str, rules_above: 
 }
 
 /// With only some files taken, a folder with none of them in it is left out too.
-fn drop_empty_folders(found: &mut BTreeMap<String, Item>) {
+pub(crate) fn drop_empty_folders(found: &mut BTreeMap<String, Item>) {
     let mut wanted = std::collections::HashSet::new();
     for (path, item) in found.iter() {
         if !item.is_dir {
@@ -1418,18 +1442,26 @@ pub fn compare_folders(left: &Side, right: &Side, mode: Mode, filters: &Filters,
 
 /// Compares two trees already open.
 pub fn compare_trees(left: Side, right: Side, left_tree: Arc<dyn Tree>, right_tree: Arc<dyn Tree>, mode: Mode, filters: &Filters, progress: &Progress, cancel: &AtomicBool) -> Result<FolderResult, String> {
+    let mut scope = crate::compare_git::Scope::Full;
+    if filters.git_first {
+        match crate::compare_git::candidates(&left, &right, progress) {
+            Some(Ok(found)) => return crate::compare_git::compare_candidates(left, right, left_tree, right_tree, mode, filters, found, progress, cancel),
+            Some(Err(problem)) => scope = crate::compare_git::Scope::GitFailed(problem),
+            None => {}
+        }
+    }
     progress.set_phase("Listing the left side");
     let left_items = walk(&*left_tree, filters, progress, cancel)?;
     progress.set_phase("Listing the right side");
     let right_items = walk(&*right_tree, filters, progress, cancel)?;
     let mut rows = build_rows(&left_items, &right_items);
     progress.set_phase(if mode == Mode::Thorough { "Comparing contents" } else { "Comparing" });
-    compare_files(&mut rows, &*left_tree, &*right_tree, mode, &filters.rules, progress, cancel)?;
-    Ok(FolderResult { left, right, mode, filters: filters.clone(), rows, left_tree, right_tree })
+    compare_files(&mut rows, &*left_tree, &*right_tree, mode, &filters.effective_rules(), progress, cancel)?;
+    Ok(FolderResult { left, right, mode, filters: filters.clone(), rows, left_tree, right_tree, scope })
 }
 
 /// What a tree has now at a path, with the folders above it, if the filters keep it; and, for a folder, all that's in it.
-fn fresh_items(tree: &dyn Tree, filters: &Filters, path: &str, lists: &mut HashMap<String, Vec<Item>>, progress: &Progress, cancel: &AtomicBool) -> Result<BTreeMap<String, Item>, String> {
+pub(crate) fn fresh_items(tree: &dyn Tree, filters: &Filters, path: &str, lists: &mut HashMap<String, Vec<Item>>, progress: &Progress, cancel: &AtomicBool) -> Result<BTreeMap<String, Item>, String> {
     let (include, exclude) = (patterns(&filters.include), patterns(&filters.exclude));
     let mut out = BTreeMap::new();
     let parts: Vec<&str> = path.split('/').collect();
@@ -1518,7 +1550,7 @@ pub fn refresh_paths(result: &FolderResult, changed: &[String], progress: &Progr
             _ => to_compare.push(i),
         }
     }
-    compare_pairs(&mut rows, to_compare, &**result.tree(true), &**result.tree(false), result.mode, &filters.rules, progress, cancel)?;
+    compare_pairs(&mut rows, to_compare, &**result.tree(true), &**result.tree(false), result.mode, &filters.effective_rules(), progress, cancel)?;
     settle_folders(&mut rows);
     Ok(Some(rows))
 }

@@ -1,0 +1,26 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    { "type": "Feature", "properties": { "name": "France (roughly)", "fill": "#3b82f6", "fill-opacity": 0.45, "stroke": "#1d4ed8", "stroke-width": 2 },
+      "geometry": { "type": "Polygon", "coordinates": [[[-4.7, 48.4], [2.5, 51.0], [8.2, 49.0], [7.5, 43.8], [3.2, 42.4], [-1.8, 43.4], [-1.2, 46.2], [-4.7, 48.4]],
+        [[1.0, 46.5], [3.0, 47.8], [4.5, 46.0], [2.5, 45.0], [1.0, 46.5]]] } },
+    { "type": "Feature", "properties": { "name": "Germany (roughly)", "fill": "#f59e0b", "fill-opacity": 0.5, "stroke": "#b45309" },
+      "geometry": { "type": "Polygon", "coordinates": [[[6.0, 51.0], [7.0, 53.5], [14.2, 54.0], [14.8, 51.0], [13.0, 48.5], [10.0, 47.6], [7.6, 47.6], [6.0, 51.0]]] } },
+    { "type": "Feature", "properties": { "name": "Italy and Sicily", "fill": "#10b981", "stroke": "#047857" },
+      "geometry": { "type": "MultiPolygon", "coordinates": [
+        [[[7.0, 44.0], [12.5, 44.8], [14.0, 42.0], [18.4, 40.2], [16.0, 38.0], [15.6, 40.0], [12.0, 41.5], [9.0, 44.3], [7.0, 44.0]]],
+        [[[12.4, 38.0], [15.6, 38.3], [15.1, 36.7], [12.4, 38.0]]] ] } },
+    { "type": "Feature", "properties": { "name": "The Rhine, roughly", "stroke": "#dc2626", "stroke-width": 4, "stroke-opacity": 0.8 },
+      "geometry": { "type": "LineString", "coordinates": [[9.5, 46.6], [9.0, 47.5], [7.6, 47.6], [7.8, 49.0], [8.4, 50.0], [6.9, 51.0], [6.0, 51.9], [4.5, 52.0]] } },
+    { "type": "Feature", "properties": { "name": "Ferry routes", "stroke": "#7c3aed", "stroke-width": 2 },
+      "geometry": { "type": "MultiLineString", "coordinates": [[[-5.5, 36.0], [-2.0, 35.5], [2.0, 36.5]], [[10.0, 56.0], [12.5, 55.7], [14.5, 55.0]]] } },
+    { "type": "Feature", "properties": { "name": "Paris", "marker-color": "#ef4444", "marker-size": "large", "population": 2102650 },
+      "geometry": { "type": "Point", "coordinates": [2.3522, 48.8566] } },
+    { "type": "Feature", "properties": { "name": "Berlin", "marker-color": "#111827", "marker-size": "medium" },
+      "geometry": { "type": "Point", "coordinates": [13.405, 52.52] } },
+    { "type": "Feature", "properties": { "name": "Rome" },
+      "geometry": { "type": "Point", "coordinates": [12.4964, 41.9028] } },
+    { "type": "Feature", "properties": { "name": "Alpine huts", "marker-color": "#0ea5e9", "marker-size": "small" },
+      "geometry": { "type": "MultiPoint", "coordinates": [[7.66, 45.93], [8.0, 46.1], [10.1, 46.5], [11.3, 46.9]] } }
+  ]
+}

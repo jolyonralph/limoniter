@@ -121,7 +121,7 @@ pub const SCHEMES: [EmbeddedThemeName; 29] = [
 ];
 
 /// Grammars written for Limoniter, added to the ones from two-face.
-const OWN_GRAMMARS: [(&str, &str); 53] = [
+const OWN_GRAMMARS: [(&str, &str); 56] = [
     (HTTP_REQUESTS, include_str!("../data/syntaxes/http-requests.sublime-syntax")),
     (ASM_80X86, include_str!("../data/syntaxes/assembly-80x86.sublime-syntax")),
     (ASM_680X0, include_str!("../data/syntaxes/assembly-680x0.sublime-syntax")),
@@ -159,6 +159,7 @@ const OWN_GRAMMARS: [(&str, &str); 53] = [
     (BASIC_BLITZ, include_str!("../data/syntaxes/basic-blitz.sublime-syntax")),
     (BASIC_STOS, include_str!("../data/syntaxes/basic-stos.sublime-syntax")),
     (AMIGAGUIDE, include_str!("../data/syntaxes/amigaguide.sublime-syntax")),
+    (MINDAT_MARKUP, include_str!("../data/syntaxes/mindat-markup.sublime-syntax")),
     (AMIGA_INSTALLER, include_str!("../data/syntaxes/amiga-installer.sublime-syntax")),
     (AMIGA_CATALOG, include_str!("../data/syntaxes/amiga-catalog.sublime-syntax")),
     (AMIGA_SHELL, include_str!("../data/syntaxes/amiga-shell.sublime-syntax")),
@@ -175,7 +176,13 @@ const OWN_GRAMMARS: [(&str, &str); 53] = [
     (TURBO_RASCAL, include_str!("../data/syntaxes/turbo-rascal.sublime-syntax")),
     (BASIC_RGC, include_str!("../data/syntaxes/basic-rgc.sublime-syntax")),
     (SONG_LYRICS, include_str!("../data/syntaxes/song-lyrics.sublime-syntax")),
+    (FOUNTAIN, include_str!("../data/syntaxes/fountain.sublime-syntax")),
+    (GEOJSON, include_str!("../data/syntaxes/geojson.sublime-syntax")),
 ];
+/// GeoJSON: coloured as JSON, and shown as a map (see `geo_host`).
+pub const GEOJSON: &str = "GeoJSON";
+/// Screenplays in Fountain (see `fountain`).
+pub const FOUNTAIN: &str = "Fountain";
 /// Song lyrics, with their sections' tags coloured (see `lyrics`).
 pub const SONG_LYRICS: &str = crate::lyrics::LANGUAGE;
 /// TRSE's language, Turbo Rascal, which F9 builds with TRSE (see `compilers`).
@@ -219,6 +226,7 @@ pub const BASIC_AMOS: &str = "BASIC (AMOS)";
 const BASIC_BLITZ: &str = "BASIC (Blitz Basic)";
 pub const BASIC_STOS: &str = "BASIC (STOS)";
 const AMIGAGUIDE: &str = "AmigaGuide";
+const MINDAT_MARKUP: &str = "Mindat Markup (MML)";
 const AMIGA_INSTALLER: &str = "Amiga Installer";
 pub const AMIGA_CATALOG: &str = "Amiga catalog (.cd and .ct)";
 pub const AMIGA_SHELL: &str = "AmigaShell script";
@@ -1580,10 +1588,96 @@ mod tests {
         assert_ne!(colour_of_word(&colours, &buffer, 1, "MSG_BYE"), colour_of_word(&colours, &buffer, 2, "Tsch"));
     }
 
+    /// Mindat Markup: its tags and options, link text, <f> formulas (only inside <f>), comments, escapes, citations,
+    /// and a < before a number left alone.
+    #[test]
+    fn mindat_markup_is_coloured() {
+        let (colours, buffer) = assembler_colours("article.mindatml", &[
+            "<m>galena</m> and <l id=939>Wheal Gorland</l> plain",
+            "<f>CaF^2</f> or Fe#3+# <!-- hidden note -->",
+            "a < 3 mm <\\b> [[123|Smith 2001]]",
+            "<src><m>shown</m></src> after",
+        ]);
+        let plain = colour_of_word(&colours, &buffer, 0, "plain");
+        let tag = colour_of_word(&colours, &buffer, 0, "m>");
+        assert_ne!(tag, plain, "a tag");
+        assert_ne!(colour_of_word(&colours, &buffer, 0, "id="), plain, "an option");
+        assert_eq!(colour_of_word(&colours, &buffer, 0, "and"), plain);
+        assert_ne!(colour_of_word(&colours, &buffer, 1, "^2"), colour_of_word(&colours, &buffer, 1, " or"), "a subscript in a formula");
+        assert_eq!(colour_of_word(&colours, &buffer, 1, "#3+#"), colour_of_word(&colours, &buffer, 1, " or"), "formula notation only inside <f>");
+        assert_ne!(colour_of_word(&colours, &buffer, 1, "hidden"), colour_of_word(&colours, &buffer, 1, " or"), "a comment");
+        assert_eq!(colour_of_word(&colours, &buffer, 2, "3"), colour_of_word(&colours, &buffer, 2, "mm"), "< 3 is text");
+        assert_ne!(colour_of_word(&colours, &buffer, 2, "\\b"), colour_of_word(&colours, &buffer, 2, "mm"), "an escaped tag");
+        assert_ne!(colour_of_word(&colours, &buffer, 2, "123"), colour_of_word(&colours, &buffer, 2, "mm"), "a citation");
+        assert_ne!(colour_of_word(&colours, &buffer, 3, "m>shown"), tag, "tags inside <src> are text");
+        assert_eq!(colour_of_word(&colours, &buffer, 3, "after"), colour_of_word(&colours, &buffer, 0, "plain"), "and the text after it is plain again");
+    }
+
+    /// Fountain: each element has a colour of its own, a line of capitals under a blank line is a character with its
+    /// dialogue after it, notes and the boneyard go across lines, and the scene headings and sections are the outline.
+    #[test]
+    fn fountain_is_coloured_by_element_and_its_scenes_listed() {
+        let script = [
+            "Title: Big Fish",                    // 0
+            "",                                   // 1
+            "INT. KITCHEN - DAY #1#",             // 2
+            "",                                   // 3
+            "Mary pours *tea* slowly.",           // 4
+            "",                                   // 5
+            "MARY (V.O.)",                        // 6
+            "(quietly)",                          // 7
+            "It always is cold.",                 // 8
+            "",                                   // 9
+            "CUT TO:",                            // 10
+            "",                                   // 11
+            "> THE END <",                        // 12
+            "",                                   // 13
+            "~la la la",                          // 14
+            "",                                   // 15
+            "# Act Two",                          // 16
+            "= a summary",                        // 17
+            "[[a note",                           // 18
+            "over two lines]] after",             // 19
+            "/* boneyard",                        // 20
+            "INT. NOT A SCENE",                   // 21
+            "*/ visible",                         // 22
+            ".FLASHBACK",                         // 23
+            "",                                   // 24
+            "More action here.",                  // 25
+        ];
+        let (colours, buffer) = assembler_colours("script.fountain", &script);
+        let action = colour_of_word(&colours, &buffer, 4, "pours");
+        let colours_of = [
+            ("scene heading", colour_of_word(&colours, &buffer, 2, "KITCHEN")),
+            ("character", colour_of_word(&colours, &buffer, 6, "MARY")),
+            ("parenthetical", colour_of_word(&colours, &buffer, 7, "quietly")),
+            ("dialogue", colour_of_word(&colours, &buffer, 8, "always")),
+            ("transition", colour_of_word(&colours, &buffer, 10, "CUT")),
+            ("centred", colour_of_word(&colours, &buffer, 12, "THE END")),
+            ("lyrics", colour_of_word(&colours, &buffer, 14, "la")),
+            ("section", colour_of_word(&colours, &buffer, 16, "Act")),
+            ("note", colour_of_word(&colours, &buffer, 18, "a note")),
+            ("title", colour_of_word(&colours, &buffer, 0, "Big")),
+        ];
+        for (name, colour) in &colours_of {
+            assert_ne!(*colour, action, "{name} isn't coloured as action");
+        }
+        let distinct: std::collections::HashSet<_> = colours_of.iter().map(|(_, c)| *c).collect();
+        assert!(distinct.len() >= 7, "elements are told apart: {colours_of:?}");
+        assert_ne!(colour_of_word(&colours, &buffer, 8, "always"), colour_of_word(&colours, &buffer, 6, "MARY"), "a name isn't its dialogue");
+        assert_ne!(colour_of_word(&colours, &buffer, 4, "tea"), action, "emphasis");
+        assert_eq!(colour_of_word(&colours, &buffer, 19, "over"), colours_of[8].1, "a note goes on to the next line");
+        assert_eq!(colour_of_word(&colours, &buffer, 21, "NOT"), colours_of[8].1, "the boneyard crosses lines");
+        assert_eq!(colour_of_word(&colours, &buffer, 25, "More"), action, "and the action after it is plain");
+        let found = functions_in(FOUNTAIN, &script);
+        let names: Vec<(usize, &str)> = found.iter().map(|(l, n)| (*l, n.as_str())).collect();
+        assert_eq!(names, [(2, "INT. KITCHEN - DAY #1#"), (16, "Act Two"), (23, ".FLASHBACK")]);
+    }
+
     #[test]
     fn the_older_languages_are_found_by_their_file_names() {
         for (file, name) in [("words.fth", FORTH), ("Storage.mod", MODULA2), ("Storage.def", MODULA2), ("Kernel.st", SMALLTALK), ("family.pro", PROLOG), ("life.apl", APL), ("XUSER.mumps", MUMPS), ("invoice.prg", XBASE), ("std.ch", XBASE), ("flower.lgo", LOGO),
-                             ("payroll.pli", PLI), ("orders.rpgle", RPG), ("game.bi", BASIC_QBASIC), ("game.amos", BASIC_AMOS), ("shooter.bb2", BASIC_BLITZ), ("demo.stos", BASIC_STOS), ("help.guide", AMIGAGUIDE), ("Install", AMIGA_INSTALLER), ("hello.cd", AMIGA_CATALOG), ("deutsch.ct", AMIGA_CATALOG), ("CONFIG.SYS", CONFIG_SYS),
+                             ("payroll.pli", PLI), ("orders.rpgle", RPG), ("game.bi", BASIC_QBASIC), ("game.amos", BASIC_AMOS), ("shooter.bb2", BASIC_BLITZ), ("demo.stos", BASIC_STOS), ("help.guide", AMIGAGUIDE), ("article.mindatml", MINDAT_MARKUP), ("Big Fish.fountain", FOUNTAIN), ("map.geojson", GEOJSON), ("draft.spmd", FOUNTAIN), ("Install", AMIGA_INSTALLER), ("hello.cd", AMIGA_CATALOG), ("deutsch.ct", AMIGA_CATALOG), ("CONFIG.SYS", CONFIG_SYS),
                              ("letter.rtf", RTF), ("page.ps", POSTSCRIPT), ("figure.eps", POSTSCRIPT), ("game.i6", INFORM6), ("zork1.zil", ZIL)] {
             assert_eq!(syntax_for(file).map(|s| test_engine().name_of(s)), Some(name), "{file}");
         }

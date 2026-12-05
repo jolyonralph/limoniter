@@ -178,6 +178,8 @@ pub enum Act {
     Unclaim(PathBuf),
     Terminal(PathBuf),
     FindIn(PathBuf),
+    /// Look for what uses this file or folder.
+    FindUsages(PathBuf),
     CompareWith(PathBuf),
     CompareFolder(PathBuf),
     CompareWithHead(PathBuf),
@@ -1005,6 +1007,7 @@ impl Explorer {
         }
         ui.separator();
         item(ui, "Find in this folder\u{2026}", Act::FindIn(folder.clone()));
+        item(ui, "Find usages", Act::FindUsages(path.clone()));
         item(ui, "Open a terminal here", Act::Terminal(folder.clone()));
         if self.on_server {
             item(ui, "Open a terminal on the server here", Act::ServerTerminal(folder.clone()));

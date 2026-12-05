@@ -61,7 +61,7 @@ fn a_shortcut_selects_inside_then_around_then_further_out() {
     frame(&mut app, &ctx, Vec::new());
     frame(&mut app, &ctx, Vec::new());
     app.doc().text.move_caret(0, 12, false);
-    let shortcut = pressed(Key::B, Modifiers::CTRL | Modifiers::SHIFT);
+    let shortcut = pressed(Key::B, Modifiers::CTRL | Modifiers::SHIFT | Modifiers::ALT);
     frame(&mut app, &ctx, vec![shortcut.clone()]);
     assert_eq!(selected(&app), "two");
     frame(&mut app, &ctx, vec![shortcut.clone()]);
@@ -81,17 +81,20 @@ fn typing_over_what_a_shortcut_selected_replaces_it() {
     frame(&mut app, &ctx, Vec::new());
     frame(&mut app, &ctx, Vec::new());
     app.doc().text.move_caret(0, 6, false);
-    frame(&mut app, &ctx, vec![pressed(Key::Q, Modifiers::CTRL | Modifiers::SHIFT)]);
+    frame(&mut app, &ctx, vec![pressed(Key::Q, Modifiers::CTRL | Modifiers::SHIFT | Modifiers::ALT)]);
     frame(&mut app, &ctx, vec![egui::Event::Text("new".into())]);
     assert_eq!(lines(&app), ["say \"new\" now"]);
 }
 
 #[test]
-fn ctrl_shift_w_selects_a_word_and_never_closes_the_tab() {
+fn ctrl_shift_alt_w_selects_a_word_and_ctrl_shift_w_never_closes_the_tab() {
     let (mut app, ctx) = app_with_text(&["one two"]);
     frame(&mut app, &ctx, Vec::new());
     frame(&mut app, &ctx, Vec::new());
     frame(&mut app, &ctx, vec![pressed(Key::W, Modifiers::CTRL | Modifiers::SHIFT)]);
+    assert_eq!(selected(&app), "", "Ctrl+Shift+W does nothing now, and mustn't close the tab either");
+    assert!(!app.no_file());
+    frame(&mut app, &ctx, vec![pressed(Key::W, Modifiers::CTRL | Modifiers::SHIFT | Modifiers::ALT)]);
     assert_eq!(selected(&app), "one");
     assert!(!app.no_file());
     // With a box open it can't act, but it still mustn't reach Ctrl+W.

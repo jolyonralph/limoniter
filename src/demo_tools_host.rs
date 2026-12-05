@@ -9,6 +9,8 @@ pub(super) struct DemoTools {
     pub blitter: Option<Box<crate::blitter::Blitter>>,
     pub tables: Option<Box<crate::table_gen::Generator>>,
     pub raster: Option<Box<crate::raster_designer::Designer>>,
+    pub gradient: Option<Box<crate::gradient_maker::Maker>>,
+    pub web: super::web_tools_host::WebTools,
 }
 
 impl Limoniter {
@@ -66,6 +68,7 @@ impl Limoniter {
     }
 
     pub(super) fn demo_tools_windows(&mut self, ctx: &Context) {
+        self.gradient_window(ctx);
         if let Some(mut blitter) = self.demo_tools.blitter.take() {
             let mut open = true;
             let mut asked = None;

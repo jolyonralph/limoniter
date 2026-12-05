@@ -735,7 +735,7 @@ impl PaintTab {
                     });
                 }
                 if ui.button(tr("Binary files\u{2026}")).on_hover_text(tr("Each part as a file of its own, into a folder")).clicked()
-                    && let Some(folder) = crate::sys_dialogs::file_dialog().set_title(tr("Save the binary files into a folder")).pick_folder()
+                    && let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(tr("Save the binary files into a folder")).pick_folder()
                 {
                     note = Some(match write_binaries(&project, &tm.label, &tm.parts, tm.big_endian, &folder) {
                         Ok(n) => tf!("Saved {n} files in {}.", folder.display()),

@@ -171,7 +171,7 @@ impl Limoniter {
                 }
             }
             NextAct::SaveAll => {
-                if let Some(folder) = crate::sys_dialogs::file_dialog().set_title(tr("Save everything into a folder")).pick_folder() {
+                if let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(tr("Save everything into a folder")).pick_folder() {
                     for (file, bytes) in screen.everything(&name) {
                         write(&folder.join(file), &bytes)?;
                     }

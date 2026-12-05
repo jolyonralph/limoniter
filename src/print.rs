@@ -122,6 +122,18 @@ pub struct Job {
     pub selection: Option<Rows>,
     pub header: bool,
     pub line_numbers: bool,
+    /// A screenplay's pages, which are printed as they are laid out rather than as plain text.
+    pub script: Option<ScriptPrint>,
+}
+
+/// A screenplay ready for the printer: its rows, one page after another with `page_rows` to a page, are what's sent
+/// to Windows (in Courier, at ten characters to the inch); the PDF is what's sent to CUPS elsewhere, which keeps the
+/// bold, italic and underlined text.
+#[allow(dead_code)]
+pub struct ScriptPrint {
+    pub pdf: Vec<u8>,
+    pub page_rows: usize,
+    pub pages: usize,
 }
 
 /// How a job that's been sent came out: the pages sent, or what went wrong.
@@ -236,7 +248,7 @@ mod windows {
     }
 
     /// Sets the font on the device and works out the layout. The margins are three quarters of an inch.
-    pub(super) fn set_up(dc: isize, header: bool) -> Result<(Layout, isize), String> {
+    pub(super) fn set_up(dc: isize, header: bool, script_rows: Option<usize>) -> Result<(Layout, isize), String> {
         // SAFETY: the device context is valid, and these only read its details.
         let (width, height, dpi_x, dpi_y, offset_x, offset_y) = unsafe {
             (GetDeviceCaps(dc, HORZRES), GetDeviceCaps(dc, VERTRES), GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY), GetDeviceCaps(dc, PHYSICALOFFSETX), GetDeviceCaps(dc, PHYSICALOFFSETY))
@@ -247,8 +259,9 @@ mod windows {
         const FF_MODERN: u32 = 0x30;
         const FIXED_PITCH: u32 = 1;
         const DEFAULT_CHARSET: u32 = 1;
-        let face = wide("Consolas");
-        let font_height = -(10 * dpi_y / 72);
+        // A screenplay is typed in Courier 12, which is ten characters to the inch.
+        let face = wide(if script_rows.is_some() { "Courier New" } else { "Consolas" });
+        let font_height = -(if script_rows.is_some() { 12 } else { 10 } * dpi_y / 72);
         // SAFETY: the face name is terminated and outlives the call.
         let font = unsafe { CreateFontW(font_height, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, FF_MODERN | FIXED_PITCH, face.as_ptr()) };
         if font == 0 {
@@ -268,6 +281,10 @@ mod windows {
                 DeleteObject(font);
             }
             return Err(crate::i18n::tr("That printer couldn't measure the text.").to_string());
+        }
+        // A screenplay's rows are placed from the paper's own corner, with its margins already in them.
+        if let Some(rows) = script_rows {
+            return Ok((Layout { left: -offset_x, top: -offset_y, line_height: cell.y, columns: 100, per_page: rows, header_rows: 0 }, font));
         }
         let left = (dpi_x * 3 / 4 - offset_x).max(0);
         let top = (dpi_y * 3 / 4 - offset_y).max(0);
@@ -299,7 +316,7 @@ mod windows {
     }
 
     fn send(dc: isize, job: &Job, rows: &Rows, range: Option<(usize, usize)>) -> Result<usize, String> {
-        let (layout, font) = set_up(dc, job.header)?;
+        let (layout, font) = set_up(dc, job.header, job.script.as_ref().map(|script| script.page_rows))?;
         let total = count_pages(rows, layout.columns, layout.per_page, job.line_numbers);
         let (from, to) = range.unwrap_or((1, usize::MAX));
         if from > total {
@@ -456,7 +473,7 @@ mod windows {
                 assert_ne!(picture, 0);
                 let earlier = SelectObject(dc, picture);
                 PatBlt(dc, 0, 0, 800, 800, WHITENESS);
-                let (layout, font) = set_up(dc, true).unwrap();
+                let (layout, font) = set_up(dc, true, None).unwrap();
                 assert!(layout.columns > 1 && layout.per_page >= 1);
                 let dark_dots = |from_y: i32, to_y: i32| {
                     let mut dark = 0;
@@ -544,7 +561,14 @@ pub fn ask_and_print(job: Job) -> Result<Option<Outcome>, String> {
     std::thread::spawn(move || {
         let result = (|| -> Result<usize, String> {
             let mut input = std::io::BufWriter::new(child.stdin.take().ok_or(crate::i18n::tr("The printer system wouldn't take the pages."))?);
-            let pages = write_text_pages(&job, 80, 62, &mut input).map_err(|e| e.to_string())?;
+            let pages = match &job.script {
+                // CUPS reads the PDF as it is, so the emphasis comes out.
+                Some(script) => {
+                    std::io::Write::write_all(&mut input, &script.pdf).map_err(|e| e.to_string())?;
+                    script.pages
+                }
+                None => write_text_pages(&job, 80, 62, &mut input).map_err(|e| e.to_string())?,
+            };
             drop(input.into_inner().map_err(|e| e.to_string())?);
             let output = child.wait_with_output().map_err(|e| e.to_string())?;
             if !output.status.success() {
@@ -561,7 +585,7 @@ pub fn ask_and_print(job: Job) -> Result<Option<Outcome>, String> {
 mod tests {
     #[test]
     fn text_pages_have_headers_and_breaks() {
-        let job = super::Job { title: "notes.txt".into(), rows: Rows::Ready((1..=7).map(|n| format!("row {n}")).collect()), selection: None, header: true, line_numbers: false };
+        let job = super::Job { title: "notes.txt".into(), rows: Rows::Ready((1..=7).map(|n| format!("row {n}")).collect()), selection: None, header: true, line_numbers: false, script: None };
         let text = super::text_pages(&job, 30, 5);
         let pages: Vec<&str> = text.split('\u{c}').collect();
         assert_eq!(pages.len(), 3);

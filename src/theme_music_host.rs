@@ -582,7 +582,7 @@ pub(super) fn music_list(ui: &mut Ui, music: &mut Music, state: &mut MusicEditor
                 changed |= music.add_all(&paths) > 0;
             }
             if ui.button(crate::i18n::tr("Add a folder\u{2026}")).on_hover_text(crate::i18n::tr("Adds the music files in it, sorted by name")).clicked()
-                && let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Choose a folder of music")).pick_folder()
+                && let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Choose a folder of music")).pick_folder()
             {
                 changed |= music.add_folder(&folder) > 0;
             }

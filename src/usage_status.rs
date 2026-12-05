@@ -43,6 +43,11 @@ impl Target {
         format!("{} {FLAG} --config {}", quote(&self.exe, self.posix), quote(&self.config_arg, self.posix))
     }
 
+    /// The command for a project's settings: the same, and told where its own original status line is kept.
+    pub fn command_for_project(&self, backup: &Path) -> String {
+        format!("{} --backup {}", self.command(), quote(&backup.display().to_string().replace('\\', "/"), self.posix))
+    }
+
     /// For the `claude` on this computer, with its own settings folder.
     pub fn here(config: &Path, exe: &Path) -> Target {
         let slashes = |p: &Path| if cfg!(windows) { p.display().to_string().replace('\\', "/") } else { p.display().to_string() };
@@ -69,7 +74,11 @@ struct Backup {
 
 impl Backup {
     fn read(config: &Path) -> Option<Backup> {
-        let value: Value = serde_json::from_str(&std::fs::read_to_string(config.join(BACKUP)).ok()?).ok()?;
+        Backup::read_at(&config.join(BACKUP))
+    }
+
+    fn read_at(file: &Path) -> Option<Backup> {
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
         Some(Backup {
             original_text: value.get("original_text").and_then(Value::as_str).map(str::to_string),
             written_text: value.get("written_text")?.as_str()?.to_string(),
@@ -77,9 +86,12 @@ impl Backup {
         })
     }
 
-    fn write(&self, config: &Path) -> Result<(), String> {
+    fn write_at(&self, file: &Path) -> Result<(), String> {
         let value = json!({ "original_text": self.original_text, "written_text": self.written_text, "original_status_line": self.original });
-        std::fs::write(config.join(BACKUP), serde_json::to_string_pretty(&value).unwrap_or_default()).map_err(|e| e.to_string())
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(file, serde_json::to_string_pretty(&value).unwrap_or_default()).map_err(|e| e.to_string())
     }
 
     /// The command that was there before, which is still to be run.
@@ -89,7 +101,7 @@ impl Backup {
 }
 
 /// Whether a `statusLine` setting is ours.
-fn is_ours(status_line: &Value) -> bool {
+pub fn is_ours(status_line: &Value) -> bool {
     status_line.get("command").and_then(Value::as_str).is_some_and(|c| c.contains(FLAG))
 }
 
@@ -105,8 +117,12 @@ fn render(settings: &Value, trailing_newline: bool) -> String {
 /// Adds the status line command to the settings in `target`. Whatever status line is there is kept to be run.
 /// Settings that can't be read are left alone, and the reason given.
 pub fn install(target: &Target) -> Result<(), String> {
-    let path = target.config.join("settings.json");
-    let existing = match std::fs::read(&path) {
+    install_file(&target.config.join("settings.json"), &target.config.join(BACKUP), &target.command())
+}
+
+/// `install` for any settings file: the user's, or a project's (`usage_project.rs`). The original is kept in `backup`.
+pub fn install_file(path: &Path, backup_file: &Path, command: &str) -> Result<(), String> {
+    let existing = match std::fs::read(path) {
         Ok(bytes) => Some(String::from_utf8(bytes).map_err(|_| crate::i18n::tf!("{} isn't text Limoniter can read, so it was left as it is.", path.display()))?),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(format!("{}: {e}", path.display())),
@@ -118,9 +134,8 @@ pub fn install(target: &Target) -> Result<(), String> {
     let Some(object) = settings.as_object_mut() else {
         return Err(crate::i18n::tf!("{} isn't in the form Claude Code writes, so it was left as it is.", path.display()));
     };
-    let command = target.command();
     let current = object.get("statusLine").cloned();
-    let mut backup = match (Backup::read(&target.config), &current) {
+    let mut backup = match (Backup::read_at(backup_file), &current) {
         // Ours already (an earlier run, perhaps of another copy of Limoniter): keep what that kept.
         (Some(backup), Some(now)) if is_ours(now) => backup,
         _ => Backup { original_text: existing.clone(), written_text: String::new(), original: current.clone() },
@@ -135,22 +150,30 @@ pub fn install(target: &Target) -> Result<(), String> {
     object.insert("statusLine".into(), Value::Object(line));
     let text = render(&settings, existing.as_deref().is_none_or(|t| t.ends_with('\n')));
     backup.written_text.clone_from(&text);
-    std::fs::create_dir_all(&target.config).map_err(|e| e.to_string())?;
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    }
     // The backup first: with it kept, whatever happens next can be undone.
-    backup.write(&target.config)?;
-    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
+    backup.write_at(backup_file)?;
+    std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Puts the settings in `config` back as they were before `install`: byte for byte if nothing else has changed
 /// them since, and otherwise only the status line setting, if it is still ours. Nothing to undo is not a failure.
 pub fn remove(config: &Path) -> Result<(), String> {
-    let Some(backup) = Backup::read(config) else { return Ok(()) };
-    let path = config.join("settings.json");
-    let current = std::fs::read_to_string(&path).ok();
+    remove_file(&config.join("settings.json"), &config.join(BACKUP))?;
+    let _ = std::fs::remove_dir_all(config.join(RECORDS));
+    Ok(())
+}
+
+/// `remove` for any settings file, whose original is kept in `backup_file`.
+pub fn remove_file(path: &Path, backup_file: &Path) -> Result<(), String> {
+    let Some(backup) = Backup::read_at(backup_file) else { return Ok(()) };
+    let current = std::fs::read_to_string(path).ok();
     if current.as_deref() == Some(backup.written_text.as_str()) {
         match &backup.original_text {
-            Some(text) => std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?,
-            None => std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?,
+            Some(text) => std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?,
+            None => std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?,
         }
     } else if let Some(text) = current {
         // Changed since: only the one setting, and only if it's still ours, is put back.
@@ -161,11 +184,10 @@ pub fn remove(config: &Path) -> Result<(), String> {
                 Some(original) => settings.insert("statusLine".into(), original),
                 None => settings.shift_remove("statusLine"),
             };
-            std::fs::write(&path, render(&Value::Object(settings), text.ends_with('\n'))).map_err(|e| format!("{}: {e}", path.display()))?;
+            std::fs::write(path, render(&Value::Object(settings), text.ends_with('\n'))).map_err(|e| format!("{}: {e}", path.display()))?;
         }
     }
-    let _ = std::fs::remove_file(config.join(BACKUP));
-    let _ = std::fs::remove_dir_all(config.join(RECORDS));
+    let _ = std::fs::remove_file(backup_file);
     Ok(())
 }
 
@@ -182,6 +204,11 @@ pub fn wanted(args: &[std::ffi::OsString]) -> bool {
     args.first().is_some_and(|a| a == FLAG)
 }
 
+/// The file named after `--backup`, where a project's original status line is kept.
+fn backup_from(args: &[std::ffi::OsString]) -> Option<PathBuf> {
+    args.iter().position(|a| a == "--backup").and_then(|at| args.get(at + 1)).map(PathBuf::from)
+}
+
 /// The settings folder named after `--config`.
 fn config_from(args: &[std::ffi::OsString]) -> Option<PathBuf> {
     args.iter().position(|a| a == "--config").and_then(|at| args.get(at + 1)).map(PathBuf::from)
@@ -194,7 +221,8 @@ pub fn run_cli(args: &[std::ffi::OsString]) -> i32 {
     let _ = std::io::stdin().read_to_string(&mut input);
     let config = config_from(args).or_else(crate::claude_ide::config_dir);
     let now = chrono::Utc::now().timestamp();
-    let line = config.map(|config| respond(&config, &input, now)).unwrap_or_default();
+    let backup = backup_from(args);
+    let line = config.map(|config| respond_with(&config, backup.as_deref(), &input, now)).unwrap_or_default();
     let mut out = std::io::stdout();
     let _ = out.write_all(line.as_bytes());
     let _ = out.flush();
@@ -202,11 +230,17 @@ pub fn run_cli(args: &[std::ffi::OsString]) -> i32 {
 }
 
 /// What the status line says, having kept what it was passed.
+#[cfg(test)]
 pub fn respond(config: &Path, input: &str, now: i64) -> String {
+    respond_with(config, None, input, now)
+}
+
+/// `respond` where the original status line is kept somewhere else than the settings folder (a project's is).
+pub fn respond_with(config: &Path, backup: Option<&Path>, input: &str, now: i64) -> String {
     if let Ok(value) = serde_json::from_str::<Value>(input) {
         keep(config, &value, now);
     }
-    let original = Backup::read(config).and_then(|b| b.original_command());
+    let original = backup.map_or_else(|| Backup::read(config), Backup::read_at).and_then(|b| b.original_command());
     if let Some(command) = original
         && let Some(output) = run_original(&command, input)
     {

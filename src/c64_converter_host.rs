@@ -132,14 +132,14 @@ impl Limoniter {
                     Asked::SaveSource => save_one("Save the source", pick(".asm"), ("ACME source", &["asm", "a", "s"]))?,
                     Asked::SaveViewer => save_one("Save the viewer", pick(".prg"), ("Commodore 64 program", &["prg"]))?,
                     Asked::SaveRaw => {
-                        if let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save the raw data into a folder")).pick_folder() {
+                        if let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Save the raw data into a folder")).pick_folder() {
                             for (file, bytes) in all.iter().filter(|(n, _)| n.ends_with(".bin")) {
                                 write(&folder.join(file), bytes)?;
                             }
                         }
                     }
                     Asked::SaveAll => {
-                        if let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save everything into a folder")).pick_folder() {
+                        if let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Save everything into a folder")).pick_folder() {
                             for (file, bytes) in &all {
                                 write(&folder.join(file), bytes)?;
                             }

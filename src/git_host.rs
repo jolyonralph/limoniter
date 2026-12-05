@@ -4,9 +4,10 @@
 //! runs in the background, so a slow network never holds up the window.
 
 use super::*;
-use crate::git::{self, Change, Keep, Status};
+use crate::git::{self, Change, Keep, Lines, Status};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
+use super::compare_host::git_diff_host::GitDiffKind;
 
 /// Something git is doing in the background, and what it says when it's done.
 pub(super) struct Job {
@@ -30,6 +31,9 @@ impl Job {
     }
 }
 
+/// Set by the status bar when the branch and its arrows are clicked, to open the Source control panel.
+pub(super) const STATUS_CLICKED: &str = "git-status-clicked";
+
 /// A file's history, in its own box: the commits that changed it.
 pub(super) struct HistoryBox {
     pub root: PathBuf,
@@ -49,8 +53,23 @@ pub(super) struct GitState {
     pub repo: Option<PathBuf>,
     pub repo_of: Option<PathBuf>,
     pub status: Option<Status>,
-    reading: Option<(PathBuf, Arc<Mutex<Option<Result<Status, String>>>>)>,
-    read_at: Option<Instant>,
+    /// A status read under way, in the background; the list in `status` stays on show meanwhile.
+    reading: Option<(PathBuf, Arc<Mutex<Option<Read>>>)>,
+    /// When the last read finished and how long it took, which together say when the next is due.
+    read_done: Option<(Instant, Duration)>,
+    /// Something has happened (a file saved, the window back in front, a Git command done): read again at once.
+    asked: bool,
+    /// Whether untracked files are named one by one; a repository that's slow to read has them by folder.
+    pub every_untracked_file: bool,
+    /// Whether the repository has a remote, as the last read found.
+    pub has_remote: bool,
+    /// The window was in front at the last look, and the open files that had unsaved changes.
+    was_focused: bool,
+    was_modified: HashSet<u64>,
+    /// A fetch in the background, and when the last one ended (or the repository was opened).
+    fetching: Option<Arc<Mutex<Option<Result<(), String>>>>>,
+    fetch_clock: Option<Instant>,
+    fetched: bool,
     pub job: Option<Job>,
     /// What git last said about something done, whether it was a problem, and when.
     pub said: Option<(String, bool, Instant)>,
@@ -76,21 +95,46 @@ pub(super) struct GitState {
     pub push_tag: bool,
     /// What the status bar says about the line the cursor's on, while that's on.
     pub blame_line: Option<String>,
+    /// The changelists (changelists20).
+    pub(super) lists: super::changelists_host::ListsState,
+}
+
+/// What a background read brings back.
+struct Read {
+    status: Result<Status, String>,
+    took: Duration,
+    has_remote: bool,
 }
 
 impl GitState {
     pub(super) fn from_settings(settings: &str) -> Self {
         let never = settings.lines().filter_map(|line| line.strip_prefix("git_never=")).map(PathBuf::from).collect();
-        GitState { never, ..GitState::default() }
+        GitState { never, every_untracked_file: true, ..GitState::default() }
     }
 
     pub(super) fn to_settings(&self) -> String {
         self.never.iter().map(|folder| format!("git_never={}\n", folder.display())).collect()
     }
 
-    /// Reads the status again soon.
+    /// Reads the status again at once (or, if a read is under way, as soon as it's done, as it may have missed what
+    /// just happened).
     pub(super) fn refresh(&mut self) {
-        self.read_at = None;
+        self.asked = true;
+    }
+
+    /// Whether a status read or a background fetch is going on, for the quiet "reading" mark.
+    pub(super) fn reading_now(&self) -> bool {
+        self.reading.is_some()
+    }
+
+    /// Whether the branch in the status bar was clicked since the last look.
+    fn status_bar_clicked(&self, ctx: &Context) -> bool {
+        ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(STATUS_CLICKED))).unwrap_or(false)
+    }
+
+    /// Whether git is doing anything in the background, a command of the person's included.
+    fn anything_running(&self) -> bool {
+        self.job.is_some() || self.reading.is_some() || self.fetching.is_some()
     }
 }
 
@@ -109,6 +153,10 @@ impl Limoniter {
             if repo != self.git.repo {
                 self.git.repo = repo;
                 self.git.status = None;
+                self.git.read_done = None;
+                self.git.every_untracked_file = true;
+                self.git.has_remote = false;
+                self.git.fetch_clock = Some(Instant::now());
                 self.git.refresh();
             }
             self.consider_offering_git();
@@ -119,6 +167,7 @@ impl Limoniter {
             match job.take() {
                 Some(outcome) => {
                     let title = job.title.clone();
+                    self.lists_job_done(outcome.is_err());
                     self.git.job = None;
                     match outcome {
                         Ok(said) => {
@@ -135,13 +184,40 @@ impl Limoniter {
                 None => busy = true,
             }
         }
-        // The status, read again every few seconds while the panel shows, and now and then otherwise.
+        // Things that mean the status has probably changed: the window coming back to the front, and a file in the
+        // repository being saved.
+        let focused = ctx.input(|i| i.focused);
+        if focused && !self.git.was_focused {
+            self.git.refresh();
+        }
+        self.git.was_focused = focused;
+        if let Some(root) = self.git.repo.clone() {
+            let modified: HashSet<u64> = self.docs.iter().filter(|doc| doc.is_modified() && doc.path.as_deref().is_some_and(|path| path.starts_with(&root))).map(|doc| doc.id).collect();
+            if self.git.was_modified.iter().any(|id| !modified.contains(id) && self.docs.iter().any(|doc| doc.id == *id)) {
+                self.git.refresh();
+            }
+            self.git.was_modified = modified;
+        }
+        if self.git.status_bar_clicked(ctx) {
+            self.git.open = true;
+            self.git.refresh();
+        }
+        // The status, read in the background: never two reads at once, and a long one is followed by a long wait.
         if let Some((root, reading)) = &self.git.reading {
             let done = reading.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-            if let Some(result) = done {
+            if let Some(read) = done {
                 if Some(root) == self.git.repo.as_ref() {
-                    self.git.status = result.ok();
+                    // A read that failed (a lock, a moment's trouble) leaves the list as it was.
+                    if let Ok(status) = read.status {
+                        self.git.status = Some(status);
+                        self.lists_after_status();
+                    }
+                    self.git.has_remote = read.has_remote;
+                    if !crate::git_schedule::name_every_untracked_file(read.took) {
+                        self.git.every_untracked_file = false;
+                    }
                 }
+                self.git.read_done = Some((Instant::now(), read.took));
                 self.git.reading = None;
             } else {
                 busy = true;
@@ -149,21 +225,29 @@ impl Limoniter {
         } else if let Some(root) = self.git.repo.clone() {
             // Often while the Source control panel, or a folder's Explorer, shows what's changed.
             let showing = self.git.open || self.project.as_ref().is_some_and(|p| p.root.is_some());
-            let every = if showing { Duration::from_secs(3) } else { Duration::from_secs(15) };
-            if self.git.read_at.is_none_or(|at| at.elapsed() > every) && self.git.job.is_none() {
+            let due = self.git.asked || self.git.read_done.is_none_or(|(at, took)| at.elapsed() >= crate::git_schedule::read_spacing(took, showing));
+            if due && self.git.job.is_none() {
                 let reading = Arc::new(Mutex::new(None));
                 let to = reading.clone();
                 let at = root.clone();
+                let every = self.git.every_untracked_file;
                 std::thread::spawn(move || {
-                    let status = git::status(&at);
-                    *to.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status);
+                    let began = Instant::now();
+                    let status = git::status_with(&at, every);
+                    let has_remote = !git::remotes(&at).is_empty();
+                    *to.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Read { status, took: began.elapsed(), has_remote });
                 });
                 self.git.reading = Some((root, reading));
-                self.git.read_at = Some(Instant::now());
+                self.git.asked = false;
                 busy = true;
             }
         }
+        busy |= self.background_fetch();
         self.mark_git_changes();
+        // A change's mark clicked in the margin opens that change's quick view.
+        if let Some(line) = self.docs.get_mut(self.active).and_then(|doc| doc.text_state.git_click.take()) {
+            self.open_quick_diff(line);
+        }
         self.git.blame_line = self.blame_text();
         if busy {
             ctx.request_repaint_after(Duration::from_millis(200));
@@ -171,6 +255,39 @@ impl Limoniter {
             ctx.request_repaint_after(Duration::from_secs(3));
         }
         busy
+    }
+
+    /// Fetches now and then in the background, quietly, while a repository is open: so the status bar knows how far
+    /// behind the branch is. Never while another git command or status read is going. True while one is going.
+    fn background_fetch(&mut self) -> bool {
+        if let Some(fetching) = &self.git.fetching {
+            let done = fetching.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+            if done.is_none() {
+                return true;
+            }
+            // A failed fetch (no network, a sign-in that's needed) says nothing: it would only nag.
+            self.git.fetching = None;
+            self.git.fetch_clock = Some(Instant::now());
+            self.git.fetched = true;
+            self.git.refresh();
+            return false;
+        }
+        let minutes = self.prefs.git.fetch_minutes;
+        let (Some(root), Some(status), Some(clock)) = (self.git.repo.clone(), self.git.status.clone(), self.git.fetch_clock) else {
+            return false;
+        };
+        // The first fetch of a repository comes a little after it's opened, not at the same moment as the first read.
+        let head_start = if self.git.fetched { Duration::ZERO } else { Duration::from_secs(u64::from(minutes) * 60).saturating_sub(Duration::from_secs(20)) };
+        if !self.git.has_remote || !crate::git_schedule::fetch_due(minutes, Some(clock.elapsed() + head_start), self.git.anything_running()) {
+            return false;
+        }
+        let result = Arc::new(Mutex::new(None));
+        let to = result.clone();
+        std::thread::spawn(move || {
+            *to.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(git::fetch_quietly(&root, &status));
+        });
+        self.git.fetching = Some(result);
+        true
     }
 
     /// The marks in the margin for the file in front: its lines against the last commit's.
@@ -211,8 +328,8 @@ impl Limoniter {
     }
 
     /// Starts git doing something in the background, unless it's already doing something.
-    fn git_job(&mut self, title: &str, work: impl FnOnce() -> Result<String, String> + Send + 'static) {
-        if self.git.job.is_some() {
+    pub(super) fn git_job(&mut self, title: &str, work: impl FnOnce() -> Result<String, String> + Send + 'static) {
+        if self.git.job.is_some() || self.git.fetching.is_some() {
             self.git.said = Some((crate::i18n::tr("Git is still busy with the last thing asked.").into(), true, Instant::now()));
             return;
         }
@@ -229,6 +346,9 @@ impl Limoniter {
         Panel::right("git-panel").default_size(320.0).size_range(220.0..=700.0).resizable(true).frame(egui::Frame::new().fill(theme::window()).inner_margin(egui::Margin::symmetric(6, 4))).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(crate::i18n::tr("Source control")).color(theme::text()).size(12.5));
+                if self.git.reading_now() && self.git.status.is_some() {
+                    ui.label(RichText::new(crate::i18n::tr("reading\u{2026}")).color(theme::text_faint()).size(11.0));
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::access::called(ui.add(Button::new(RichText::new(crate::i18n::tr("\u{D7}")).color(theme::text_dim())).frame(false)), "Close").on_hover_text(crate::i18n::tr("Close")).clicked() {
                         open = false;
@@ -291,7 +411,11 @@ impl Limoniter {
                 });
             });
             let busy = self.git.job.is_some();
-            if status.upstream.is_some() || !git::remotes(&root).is_empty() {
+            if status.upstream.is_some() || self.git.has_remote {
+                let sync = if status.ahead > 0 || status.behind > 0 { format!("Sync \u{2193}{} \u{2191}{}", status.behind, status.ahead) } else { "Sync".into() };
+                if ui.add_enabled(!busy && status.born, Button::new(crate::i18n::tr(&sync)).small()).on_hover_text(crate::i18n::tr("Pulls what's new from online (only if it simply follows on), then pushes your commits, as Sync does in VS Code")).clicked() {
+                    act.push(PanelAct::Sync);
+                }
                 let pull = if status.behind > 0 { format!("Pull \u{2193}{}", status.behind) } else { "Pull".into() };
                 let push = if status.ahead > 0 { format!("Push \u{2191}{}", status.ahead) } else { "Push".into() };
                 if ui.add_enabled(!busy, Button::new(pull).small()).on_hover_text(crate::i18n::tr("Brings in what's been pushed from elsewhere")).clicked() {
@@ -382,14 +506,18 @@ impl Limoniter {
                     Some(Change::Conflicted) => "!",
                     _ => "M",
                 };
+                let diff_kind = if staged_list { GitDiffKind::Staged } else { GitDiffKind::Changes };
                 ui.label(RichText::new(letter).monospace().color(theme::text_dim()));
                 let name = entry.path.rsplit('/').next().unwrap_or(&entry.path);
-                let hover = format!("{} ({})", entry.path, change.map_or("", Change::word));
+                let hover = format!("{} ({}). {}", entry.path, change.map_or("", Change::word), if change == Some(Change::Conflicted) { crate::i18n::tr("Click to open it") } else { crate::i18n::tr("Click to see what changed, and to put changes in or out a few lines at a time") });
                 if crate::access::clickable(ui.add(egui::Label::new(name).sense(egui::Sense::click()).truncate())).on_hover_text(hover).clicked() {
-                    act.push(PanelAct::Open(open_folder.join(&entry.path)));
+                    act.push(if change == Some(Change::Conflicted) { PanelAct::Open(open_folder.join(&entry.path)) } else { PanelAct::Diff(entry.path.clone(), diff_kind) });
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if staged_list {
+                        if change != Some(Change::Deleted) && ui.small_button(crate::i18n::tr("Open")).on_hover_text(crate::i18n::tr("The file itself, in a tab")).clicked() {
+                            act.push(PanelAct::Open(open_folder.join(&entry.path)));
+                        }
                         if ui.small_button(crate::i18n::tr("\u{2212}")).on_hover_text(crate::i18n::tr("Leave it out of the next commit")).clicked() {
                             act.push(PanelAct::Unstage(entry.path.clone()));
                         }
@@ -399,6 +527,9 @@ impl Limoniter {
                         }
                         if ui.small_button(crate::i18n::tr("+")).on_hover_text(crate::i18n::tr("Put it in the next commit")).clicked() {
                             act.push(PanelAct::Stage(entry.path.clone()));
+                        }
+                        if change != Some(Change::Deleted) && change != Some(Change::Conflicted) && ui.small_button(crate::i18n::tr("Open")).on_hover_text(crate::i18n::tr("The file itself, in a tab")).clicked() {
+                            act.push(PanelAct::Open(open_folder.join(&entry.path)));
                         }
                         if change != Some(Change::Untracked) && ui.small_button(crate::i18n::tr("\u{21B6}")).on_hover_text(crate::i18n::tr("Throw away its changes, back to the last commit")).clicked() {
                             act.push(PanelAct::Discard(entry.path.clone()));
@@ -417,21 +548,33 @@ impl Limoniter {
             ui.add_space(4.0);
         }
         let staged_entries: Vec<git::Entry> = status.staged().cloned().collect();
-        if !staged_entries.is_empty() {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(crate::i18n::tf!("Ready to commit ({})", staged_entries.len())).strong());
-                if ui.small_button(crate::i18n::tr("Leave all out")).clicked() {
-                    act.push(PanelAct::UnstageAll);
-                }
-            });
-            for entry in &staged_entries {
-                row(ui, entry, true, act);
-            }
-            ui.add_space(4.0);
-        }
         let changed_entries: Vec<git::Entry> = status.unstaged().cloned().collect();
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(crate::i18n::tf!("Changes ({})", changed_entries.len())).strong());
+        // The two lists, each with a coloured edge and a line saying what it is, so which is which is never in doubt.
+        let heading = |ui: &mut Ui, colour: egui::Color32, title: String, what: &str, buttons: &mut dyn FnMut(&mut Ui)| {
+            egui::Frame::new().fill(colour.gamma_multiply(0.16)).stroke(egui::Stroke::new(1.0, colour.gamma_multiply(0.6))).inner_margin(egui::Margin::symmetric(6, 3)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(title).strong());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| buttons(ui));
+                });
+                ui.label(faint(what).size(12.0));
+            });
+        };
+        self.changelists_section(ui, act);
+        ui.add_space(6.0);
+        heading(ui, theme::git_added(), crate::i18n::tf!("Staged ({})", staged_entries.len()), "What will be committed", &mut |ui| {
+            if !staged_entries.is_empty() && ui.small_button(crate::i18n::tr("Leave all out")).clicked() {
+                act.push(PanelAct::UnstageAll);
+            }
+        });
+        if staged_entries.is_empty() {
+            ui.label(faint("Nothing yet: press + beside a file below."));
+        }
+        for entry in &staged_entries {
+            row(ui, entry, true, act);
+        }
+        ui.add_space(6.0);
+        heading(ui, theme::git_changed(), crate::i18n::tf!("Changes ({})", changed_entries.len()), "What stays behind, not in this commit", &mut |ui| {
             if !changed_entries.is_empty() && ui.small_button(crate::i18n::tr("Put all in")).clicked() {
                 act.push(PanelAct::StageAll);
             }
@@ -530,12 +673,14 @@ impl Limoniter {
             state.refresh();
         };
         match action {
+            PanelAct::Lists(action) => self.list_act(action),
             PanelAct::Wizard => self.open_git_wizard(),
             PanelAct::Open(path) => {
                 if path.is_file() {
                     self.open_path(&path);
                 }
             }
+            PanelAct::Diff(relative, kind) => self.open_git_diff(&root, &relative, kind),
             PanelAct::Merge(relative) => {
                 self.resolve_git_conflict(&root, &relative);
             }
@@ -570,6 +715,14 @@ impl Limoniter {
                 self.git_job("Pull", move || git::pull(&root));
             }
             PanelAct::Fetch => self.git_job("Fetch", move || git::fetch(&root)),
+            PanelAct::Sync => {
+                let status = self.git.status.clone().unwrap_or_default();
+                if status.behind > 0 && self.docs.iter().any(|doc| doc.is_modified() && doc.path.as_deref().is_some_and(|p| p.starts_with(&root))) {
+                    self.git.said = Some((crate::i18n::tr("Save your open files first: a pull can change them.").into(), true, Instant::now()));
+                    return;
+                }
+                self.git_job("Sync", move || git::sync(&root, &status));
+            }
             PanelAct::Switch(branch) => {
                 if self.docs.iter().any(|doc| doc.is_modified() && doc.path.as_deref().is_some_and(|p| p.starts_with(&root))) {
                     self.git.said = Some((crate::i18n::tr("Save your open files first: switching branch changes them.").into(), true, Instant::now()));
@@ -757,15 +910,21 @@ impl Limoniter {
         true
     }
 
+    /// A version of the open file's repository copy, read as the document reads files, with each line's ending.
+    pub(super) fn version_lines(&self, root: &Path, revision: &str, relative: &str) -> Lines {
+        let mut format = self.docs[self.active].text.format.clone();
+        let decoded = git::file_at(root, revision, relative).map(|bytes| codec::decode(&bytes, &mut format));
+        decoded.map_or_else(|| Lines::from_bytes(&[]), |decoded| Lines::from_decoded(&decoded, format.has_bom))
+    }
+
     /// The stretch of changes the cursor is in, against a version of the file: the version's lines, and the stretch.
-    fn hunk_at_cursor(&self, revision: &str) -> Option<(PathBuf, String, Vec<String>, git::Hunk)> {
+    fn hunk_at_cursor(&self, revision: &str) -> Option<(PathBuf, String, Lines, git::Hunk)> {
         let (root, relative) = self.git_file()?;
         let doc = &self.docs[self.active];
-        let mut format = doc.text.format.clone();
-        let old: Vec<String> = git::file_at(&root, revision, &relative).map(|bytes| codec::decode(&bytes, &mut format).lines).unwrap_or_default();
+        let old = self.version_lines(&root, revision, &relative);
         let now = doc.text.all_lines();
         let caret = doc.text.caret_line;
-        let hunk = git::hunks(&old, &now).into_iter().find(|h| (h.new_start..h.new_start + h.new_lines.len().max(1)).contains(&caret))?;
+        let hunk = git::hunks(&old.text, &now).into_iter().find(|h| (h.new_start..h.new_start + h.new_lines.len().max(1)).contains(&caret))?;
         Some((root, relative, old, hunk))
     }
 
@@ -774,40 +933,96 @@ impl Limoniter {
         let Some((root, relative, staged, hunk)) = self.hunk_at_cursor("") else {
             return self.message("Put this change in the next commit", crate::i18n::tr("The cursor isn't in a change that isn't in the next commit already.").into());
         };
-        let doc = &self.docs[self.active];
-        // The staged version is made as text, so only a file in UTF-8 (or plain ASCII) can be staged a part at a time.
-        if !matches!(doc.text.format.charset.id.as_str(), "utf-8" | "us-ascii") {
-            return self.message("Put this change in the next commit", crate::i18n::tr("Only a UTF-8 file can be committed a change at a time. Press + beside it in Source control to put the whole file in.").into());
+        if !self.can_stage_in_parts("Put this change in the next commit") {
+            return;
         }
-        // The staged version keeps the line endings it has, whatever the editor puts at the end of a new line.
-        let staged_bytes = git::file_at(&root, "", &relative).unwrap_or_default();
-        let ending = if staged_bytes.windows(2).any(|pair| pair == b"\r\n") {
-            "\r\n"
-        } else if staged_bytes.is_empty() {
-            match doc.text.insert_eol() {
-                codec::Eol::CrLf => "\r\n",
-                _ => "\n",
-            }
-        } else {
-            "\n"
-        };
-        let ends = staged_bytes.is_empty() || staged_bytes.ends_with(b"\n");
-        match git::stage_hunk(&root, &relative, &staged, &hunk, ending, ends) {
+        let working = Lines::from_document(&self.docs[self.active].text, staged.bom);
+        match git::stage_hunk(&root, &relative, &staged, &working, &hunk) {
             Ok(()) => self.git.said = Some((crate::i18n::tf!("Put the change at line {} in the next commit", hunk.new_start + 1), false, Instant::now())),
             Err(problem) => self.message("Put this change in the next commit", explain(&problem)),
         }
         self.git.refresh();
     }
 
+    /// Whether the open file can be staged a part at a time; if not, says why.
+    fn can_stage_in_parts(&mut self, what: &str) -> bool {
+        // The staged version is made as text, so only a file in UTF-8 (or plain ASCII) can be staged a part at a time.
+        if matches!(self.docs[self.active].text.format.charset.id.as_str(), "utf-8" | "us-ascii") {
+            return true;
+        }
+        self.message(what, crate::i18n::tr("Only a UTF-8 file can be committed a change at a time. Press + beside it in Source control to put the whole file in.").into());
+        false
+    }
+
+    /// Puts just the changes on the selected lines into the next commit, line by line, leaving the file's other
+    /// changes out of it; with nothing selected, the change the cursor is in.
+    pub(super) fn stage_selected_lines(&mut self) {
+        const WHAT: &str = "Put the selected lines in the next commit";
+        let doc = &self.docs[self.active];
+        if !doc.text.has_selection() {
+            return self.stage_change_at_cursor();
+        }
+        let (from, to) = selected_lines(&doc.text);
+        let Some((root, relative)) = self.git_file() else {
+            return self.message(WHAT, crate::i18n::tr("This file isn't in a Git repository.").into());
+        };
+        let staged = self.version_lines(&root, "", &relative);
+        let working = Lines::from_document(&doc.text, staged.bom);
+        let Some(picks) = git::pick_lines(&staged.text, &working.text, from, to, true) else {
+            return self.message(WHAT, crate::i18n::tr("None of the selected lines has a change that isn't in the next commit already.").into());
+        };
+        if !self.can_stage_in_parts(WHAT) {
+            return;
+        }
+        match git::stage_lines(&root, &relative, &Lines::picked(&picks, &staged, &working).ending_like(&staged)) {
+            Ok(()) => self.git.said = Some((crate::i18n::tf!("Put the changes on lines {} to {} in the next commit", from + 1, to + 1), false, Instant::now())),
+            Err(problem) => self.message(WHAT, explain(&problem)),
+        }
+        self.git.refresh();
+    }
+
+    /// Puts the changes on the selected lines back as they were at the last commit, line by line, leaving the file's
+    /// other changes: one edit, which Undo takes back. With nothing selected, the change the cursor is in.
+    pub(super) fn undo_selected_lines(&mut self) {
+        const WHAT: &str = "Undo the changes on the selected lines";
+        let doc = &self.docs[self.active];
+        if !doc.text.has_selection() {
+            return self.undo_change_at_cursor();
+        }
+        let (from, to) = selected_lines(&doc.text);
+        let Some((root, relative)) = self.git_file() else {
+            return self.message(WHAT, crate::i18n::tr("This file isn't in a Git repository.").into());
+        };
+        let committed = self.version_lines(&root, "HEAD", &relative);
+        let now = Lines::from_document(&doc.text, committed.bom);
+        let Some(picks) = git::pick_lines(&committed.text, &now.text, from, to, false) else {
+            return self.message(WHAT, crate::i18n::tr("None of the selected lines has changed since the last commit.").into());
+        };
+        let wanted = Lines::picked(&picks, &committed, &now);
+        // Only the part that differs is replaced, and each line put in keeps the ending it had where it came from;
+        // lines left alone keep theirs.
+        let same_start = now.text.iter().zip(&wanted.text).take_while(|(a, b)| a == b).count();
+        let same_end = now.text[same_start..].iter().rev().zip(wanted.text[same_start..].iter().rev()).take_while(|(a, b)| a == b).count();
+        let end = wanted.text.len() - same_end;
+        let lines: Vec<Arc<str>> = wanted.text[same_start..end].iter().map(|s| Arc::from(s.as_str())).collect();
+        let endings = wanted.endings[same_start..end].to_vec();
+        let text = &mut self.doc().text;
+        text.splice_lines_ended(same_start, now.text.len() - same_end, lines, &endings);
+        text.move_caret(from.min(text.line_count().saturating_sub(1)), 0, false);
+        text.reveal = true;
+        self.pending_focus = true;
+    }
+
     /// Puts the lines the cursor is in back as they were at the last commit: an edit, which Undo takes back.
     pub(super) fn undo_change_at_cursor(&mut self) {
-        let Some((_, _, _, hunk)) = self.hunk_at_cursor("HEAD") else {
+        let Some((_, _, committed, hunk)) = self.hunk_at_cursor("HEAD") else {
             return self.message("Undo this change", crate::i18n::tr("The cursor isn't in a change since the last commit.").into());
         };
         let text = &mut self.doc().text;
         let at = hunk.new_start;
-        let old: Vec<Arc<str>> = hunk.old_lines.into_iter().map(Arc::from).collect();
-        text.splice_lines(at, at + hunk.new_lines.len(), old);
+        let old: Vec<Arc<str>> = hunk.old_lines.iter().map(|line| Arc::from(line.as_str())).collect();
+        let endings = &committed.endings[hunk.old_start..hunk.old_start + hunk.old_lines.len()];
+        text.splice_lines_ended(at, at + hunk.new_lines.len(), old, endings);
         text.move_caret(at, 0, false);
         text.reveal = true;
         self.pending_focus = true;
@@ -964,9 +1179,14 @@ impl Limoniter {
 }
 
 /// What the Source control panel asks for.
-enum PanelAct {
+pub(super) enum PanelAct {
+    /// Something in the changelists.
+    Lists(super::changelists_host::ListAct),
+    Sync,
     Wizard,
     Open(PathBuf),
+    /// A file's comparison to stage from, as in the list it was clicked in.
+    Diff(String, GitDiffKind),
     /// A file in conflict, to resolve in the merge tab.
     Merge(String),
     UseForGit,
@@ -1018,3 +1238,12 @@ pub(super) fn explain(said: &str) -> String {
         None => said.trim().to_string(),
     }
 }
+/// The lines a selection covers, first and last: a selection ending at the start of a line leaves that line out,
+/// as when whole lines are selected.
+pub(super) fn selected_lines(text: &crate::text_buffer::TextBuffer) -> (usize, usize) {
+    let start = (text.anchor_line, text.anchor_col).min((text.caret_line, text.caret_col));
+    let end = (text.anchor_line, text.anchor_col).max((text.caret_line, text.caret_col));
+    let last = if end.1 == 0 && end.0 > start.0 { end.0 - 1 } else { end.0 };
+    (start.0, last)
+}
+

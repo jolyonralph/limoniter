@@ -1144,7 +1144,7 @@ pub(super) fn is_table_name(path: &Path) -> bool {
 }
 
 /// Whether a file ending says the file is delimited data, to open as a table at once if that's asked for.
-fn is_table_ending(ending: &str) -> bool {
+pub(crate) fn is_table_ending(ending: &str) -> bool {
     matches!(ending.to_ascii_lowercase().as_str(), "csv" | "tsv" | "tab" | "psv")
 }
 

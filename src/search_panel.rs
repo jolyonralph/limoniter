@@ -352,7 +352,10 @@ impl Limoniter {
                             job.append(&text[end..], 0.0, plain);
                             let galley = ui.painter().layout_job(job);
                             ui.painter().with_clip_rect(rect).galley(egui::pos2(rect.min.x + 18.0, rect.center().y - galley.size().y / 2.0), galley, theme::text());
-                            let response = response.on_hover_text(crate::i18n::tf!("Line {}", hit.line + 1));
+                            let response = response.on_hover_text(match hit.ends_at {
+                                Some((last, _)) => crate::i18n::tf!("Lines {} to {}", hit.line + 1, last + 1),
+                                None => crate::i18n::tf!("Line {}", hit.line + 1),
+                            });
                             crate::access::button(&response, &format!("{}: {}", hit.line + 1, text.trim()));
                             if response.clicked() {
                                 acts.push(Act::Open(hit.clone()));

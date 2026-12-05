@@ -337,6 +337,22 @@ impl Scanner {
     }
 }
 
+impl Scanner {
+    /// The last seven days, the oldest first, each with what was used that day by tool and model. A day with
+    /// nothing is there with no rows, so the days of a graph never go missing.
+    pub fn daily(&self, now: i64) -> Vec<(NaiveDate, Vec<(Which, String, Counts)>)> {
+        let today = (self.day_of)(now);
+        (0..7u64)
+            .rev()
+            .map(|back| {
+                let day = today - chrono::Days::new(back);
+                let rows = self.totals.iter().filter(|((_, _, d), _)| *d == day).map(|((which, model, _), counts)| (*which, model.clone(), *counts)).collect();
+                (day, rows)
+            })
+            .collect()
+    }
+}
+
 fn parse_time(text: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(text).ok().map(|t| t.timestamp())
 }
@@ -618,6 +634,32 @@ mod tests {
     }
 
     #[test]
+    fn the_week_by_day_follows_midnight_and_keeps_empty_days() {
+        let text = [
+            claude_line("a", "2026-11-26T23:30:00Z", "m", 0, 100, 0, 0),
+            claude_line("b", "2026-11-27T09:00:00Z", "m", 0, 10, 0, 0),
+            claude_line("c", "2026-11-21T12:00:00Z", "m", 0, 5, 0, 0),
+            claude_line("d", "2026-11-20T12:00:00Z", "m", 0, 1000, 0, 0),
+        ]
+        .concat();
+        let now = epoch("2026-11-27T12:00:00Z");
+        let (root, _) = claude_root("daily", &text);
+        let outputs = |scanner: &Scanner| scanner.daily(now).iter().map(|(_, rows)| rows.iter().map(|r| r.2.output).sum::<u64>()).collect::<Vec<_>>();
+        let mut greenwich = scanner_at(0);
+        greenwich.scan(std::slice::from_ref(&root), now);
+        let days = greenwich.daily(now);
+        assert_eq!(days.len(), 7);
+        assert_eq!(days[0].0.to_string(), "2026-11-21");
+        assert_eq!(days[6].0.to_string(), "2026-11-27");
+        // The 20th is out of the week; the days between with nothing are still there.
+        assert_eq!(outputs(&greenwich), vec![5, 0, 0, 0, 0, 100, 10]);
+        // Two hours east, the 23:30 reply falls after midnight, on the 27th.
+        let mut east = scanner_at(2);
+        east.scan(&[root], now);
+        assert_eq!(outputs(&east), vec![5, 0, 0, 0, 0, 0, 110]);
+    }
+
+    #[test]
     fn codex_totals_become_what_each_report_adds() {
         let lines = [
             r#"{"timestamp":"2026-11-27T09:00:00Z","type":"session_meta","payload":{"cwd":"/work/app"}}"#.to_string() + "\n",
@@ -661,18 +703,19 @@ mod tests {
 
     #[test]
     fn a_claude_session_running_is_listed_with_its_tokens_and_helpers_add_to_the_total_only() {
-        let (root, log) = claude_root("running", &claude_line("m1", "2026-11-27T10:00:00Z", "claude-opus-5-5", 5, 6, 700, 80));
+        // Written moments ago, so they're today's whenever the test runs.
+        let ago = |seconds: i64| (chrono::Utc::now() - chrono::Duration::seconds(seconds)).format("%Y-%m-%dT%H:%M:%SZ").to_string();
+        let (root, log) = claude_root("running", &claude_line("m1", &ago(10), "claude-opus-5-5", 5, 6, 700, 80));
         let helpers = log.with_extension("").join("subagents");
         std::fs::create_dir_all(&helpers).unwrap();
-        std::fs::write(helpers.join("agent-1.jsonl"), claude_line("h1", "2026-11-27T10:01:00Z", "claude-haiku-4-5", 1, 1, 1, 1)).unwrap();
+        std::fs::write(helpers.join("agent-1.jsonl"), claude_line("h1", &ago(5), "claude-haiku-4-5", 1, 1, 1, 1)).unwrap();
         let mut scanner = scanner_at(0);
         scanner.scan(&[root], modified(&log));
         assert_eq!(scanner.running.len(), 1);
         let session = &scanner.running[0];
         assert_eq!((session.id.as_str(), session.folder.as_deref(), session.counts.output), ("s1", Some("/work/app"), 6));
         assert_eq!(session.context, Some((785, None)));
-        let now = epoch("2026-11-27T12:00:00Z");
-        assert_eq!(scanner.totals(Range::Today, now).len(), 2, "the helper's own model is counted");
+        assert_eq!(scanner.totals(Range::Today, modified(&log)).len(), 2, "the helper's own model is counted");
     }
 
     #[test]

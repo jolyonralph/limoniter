@@ -133,7 +133,7 @@ fn the_panel_draws_and_closes_and_needs_text() {
     app.doc().text.move_caret(1, 0, false);
     frame(&mut app, &ctx, vec![egui::Event::Key { key: Key::H, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::CTRL | Modifiers::COMMAND | Modifiers::ALT }]);
     assert!(app.region.is_some(), "Ctrl+Alt+H opens it");
-    assert!(!app.docs[app.active].hex_mode, "and not hex mode, which is Ctrl+H");
+    assert!(!app.docs[app.active].hex_mode, "and not hex mode, which is Ctrl+Shift+Alt+H");
     if let Some(state) = &mut app.region {
         state.chosen = Some(0);
     }
@@ -152,12 +152,12 @@ fn the_panel_draws_and_closes_and_needs_text() {
 }
 
 #[test]
-fn ctrl_shift_v_is_swap_with_clipboard() {
+fn ctrl_shift_alt_v_is_swap_with_clipboard() {
     let (mut app, ctx) = app_with_text(&["text"]);
     app.doc().text.select_chars((0, 0), (0, 4));
     app.doc().set_read_only(true);
-    frame(&mut app, &ctx, vec![egui::Event::Key { key: Key::V, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::CTRL | Modifiers::COMMAND | Modifiers::SHIFT }]);
+    frame(&mut app, &ctx, vec![egui::Event::Key { key: Key::V, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::CTRL | Modifiers::COMMAND | Modifiers::SHIFT | Modifiers::ALT }]);
     assert!(matches!(&app.dialog, Dialog::Message { body, .. } if body.contains("read-only")), "it reached Swap, which a read-only file refuses");
     let found = menus::every_command().into_iter().find(|each| each.command == Command::SwapClipboard).unwrap();
-    assert_eq!(found.shortcut, "Ctrl+Shift+V");
+    assert_eq!(found.shortcut, "Ctrl+Shift+Alt+V");
 }

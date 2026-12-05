@@ -344,7 +344,8 @@ impl Limoniter {
         let address = deploy::local_address().unwrap_or_else(|| crate::i18n::tr("this computer's address").into());
         if !self.sends.told_next && self.screenshot.is_none() && !cfg!(test) {
             self.sends.told_next = true;
-            self.message("Waiting for the Next", crate::i18n::tf!("{path} is ready for the Next to fetch.\n\nOn the Next, type\n\n    .sync {address}\n\nthe first time, and after that just .sync. Limoniter keeps the file ready until it's fetched, and anything else sent meanwhile goes too.\n\nThe Next needs NextSync's .sync command, and its Wi-Fi set up."));
+            let url = deploy::NEXTSYNC_URL;
+            self.message("Waiting for the Next", crate::i18n::tf!("{path} is ready for the Next to fetch.\n\nOn the Next, type\n\n    .sync {address}\n\nthe first time, and after that just .sync. Limoniter keeps the file ready until it's fetched, and anything else sent meanwhile goes too.\n\nThe Next needs NextSync's .sync command (1.1 or later, from {url}), and its Wi-Fi set up."));
         }
     }
 
@@ -928,7 +929,7 @@ fn device_editor(ui: &mut Ui, device: &mut Device, drives: &[deploy::Drive], pas
                         *path = PathBuf::from(text);
                     }
                     if ui.button(crate::i18n::tr("Browse\u{2026}")).clicked()
-                        && let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Send to this folder")).pick_folder()
+                        && let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Send to this folder")).pick_folder()
                     {
                         *path = folder;
                     }
@@ -984,6 +985,10 @@ fn device_editor(ui: &mut Ui, device: &mut Device, drives: &[deploy::Drive], pas
                     deploy::local_address().unwrap_or_else(|| crate::i18n::tr("this computer's address").into()),
                     deploy::NEXTSYNC_PORT
                 )));
+                ui.end_row();
+                ui.label(crate::i18n::tr(""));
+                ui.hyperlink_to(crate::i18n::tr("Get NextSync's .sync (NextSync 1.1 or later), from Jari Komppa's page"), deploy::NEXTSYNC_URL)
+                    .on_hover_text(crate::i18n::tr("Copy the .sync file from its download into C:/dot on the Next's card"));
                 ui.end_row();
             }
             Place::Ultimate { host } => {

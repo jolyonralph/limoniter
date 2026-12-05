@@ -29,10 +29,16 @@ pub enum Machine {
     Atari8,
     Atari2600,
     Nes,
+    /// The Super Nintendo: five bits a colour, written `%0bbbbbgggggrrrrr` (BGR555).
+    Snes,
+    /// The Mega Drive: three bits a colour, in the even bits of each nibble of `$0BGR`.
+    MegaDrive,
+    /// The PC's VGA: six bits a colour in each DAC entry, written to $3C9 as three bytes.
+    Vga,
 }
 
 impl Machine {
-    pub const ALL: [Machine; 13] = [
+    pub const ALL: [Machine; 16] = [
         Machine::Amiga,
         Machine::AmigaAga,
         Machine::Spectrum,
@@ -46,6 +52,9 @@ impl Machine {
         Machine::Atari8,
         Machine::Atari2600,
         Machine::Nes,
+        Machine::Snes,
+        Machine::MegaDrive,
+        Machine::Vga,
     ];
 
     pub fn name(self) -> &'static str {
@@ -63,13 +72,16 @@ impl Machine {
             Machine::Atari8 => "Atari 8-bit",
             Machine::Atari2600 => "Atari 2600 (NTSC)",
             Machine::Nes => "NES",
+            Machine::Snes => "Super Nintendo (15-bit BGR)",
+            Machine::MegaDrive => "Mega Drive (9-bit)",
+            Machine::Vga => "VGA (18-bit DAC)",
         }
     }
 
     /// The colours there are to see side by side: none for the machines with too many.
     pub fn grid(self) -> Vec<Rgb> {
         match self {
-            Machine::Amiga | Machine::AmigaAga | Machine::AtariSte => Vec::new(),
+            Machine::Amiga | Machine::AmigaAga | Machine::AtariSte | Machine::Snes | Machine::Vga => Vec::new(),
             _ => palette(self),
         }
     }
@@ -127,6 +139,7 @@ impl Notation {
             Notation::Machine(Machine::AmigaAga, _) => "AGA high nibbles $0RGB",
             Notation::Machine(Machine::Amiga, _) => "$0RGB",
             Notation::Machine(Machine::AtariSt | Machine::AtariSte, _) => "$0RGB",
+            Notation::Machine(Machine::MegaDrive, Style::Dollar(_)) => "$0BGR",
             Notation::Machine(_, Style::Decimal) => "A number",
             Notation::Machine(_, Style::Dollar(_)) => "A $ hex number",
             Notation::Machine(_, Style::Ampersand(_)) => "An & hex number",
@@ -139,6 +152,9 @@ fn default_style(m: Machine) -> Style {
     match m {
         Machine::Amiga | Machine::AmigaAga | Machine::AtariSt | Machine::AtariSte => Style::Dollar(4),
         Machine::Next | Machine::Atari8 | Machine::Atari2600 | Machine::Nes => Style::Dollar(2),
+        Machine::Snes => Style::Dollar(4),
+        Machine::MegaDrive => Style::Dollar(4),
+        Machine::Vga => Style::Dollar(5),
         Machine::Spectrum | Machine::C64 | Machine::Cpc | Machine::Bbc | Machine::Msx => Style::Decimal,
     }
 }
@@ -164,6 +180,15 @@ pub fn detect(language: &str, file_name: &str, text: &str) -> Context {
     let amiga = |lower: &str| {
         if has_word(lower, "aga") || lower.contains("fmode") || lower.contains("loct") { Machine::AmigaAga } else { Machine::Amiga }
     };
+    if lang.contains("65816") {
+        return Context::Machine(Machine::Snes);
+    }
+    if lang.contains("80x86") && any(&["0x3c8", "$3c8", "3c8h", "0x3c9", "3c9h"]) {
+        return Context::Machine(Machine::Vga);
+    }
+    if (lang.contains("680x0") || lang.contains("68000")) && any(&["$c00004", "$c00000", "0xc00004"]) {
+        return Context::Machine(Machine::MegaDrive);
+    }
     if lang.contains("680x0") || lang.contains("68000") {
         if any(&["$ff8240", "$ffff8240", "$ffff 8240", "$ff8250"]) {
             return Context::Machine(if has_word(&lower, "ste") || any(&["$ff8e", "$ffff8e"]) { Machine::AtariSte } else { Machine::AtariSt });
@@ -234,6 +259,29 @@ pub const NES: [u32; 64] = [
 /// The CPC's hardware colour numbers (the Gate Array's five bits) for each firmware number 0 to 26.
 pub const CPC_HARDWARE: [u8; 27] = [0x14, 0x04, 0x15, 0x1C, 0x18, 0x1D, 0x0C, 0x05, 0x0D, 0x16, 0x06, 0x17, 0x1E, 0x00, 0x1F, 0x0E, 0x07, 0x0F, 0x12, 0x02, 0x13, 0x1A, 0x19, 0x1B, 0x0A, 0x03, 0x0B];
 
+/// The Mega Drive's video chip's eight levels of each colour, as measured on the hardware (the DAC isn't linear;
+/// these are the figures usually given for the normal brightness: 0, 52, 87, 116, 144, 172, 206, 255).
+pub const MEGA_LEVELS: [u8; 8] = [0, 52, 87, 116, 144, 172, 206, 255];
+
+fn mega_level(n: u16) -> u8 {
+    MEGA_LEVELS[usize::from(n & 7)]
+}
+
+/// The level (0 to 7) of the Mega Drive's nearest a channel value.
+fn mega_nearest(v: u8) -> u32 {
+    (0..8u32).min_by_key(|n| (i32::from(MEGA_LEVELS[*n as usize]) - i32::from(v)).abs()).unwrap_or(0)
+}
+
+/// Five bits of a Super Nintendo colour out to eight.
+fn five_to_eight(n: u32) -> u8 {
+    ((n << 3) | (n >> 2)) as u8
+}
+
+/// Six bits of a VGA DAC value out to eight.
+fn six_to_eight(n: u32) -> u8 {
+    ((n << 2) | (n >> 4)) as u8
+}
+
 fn from_u32(c: u32) -> Rgb {
     [(c >> 16) as u8, (c >> 8) as u8, c as u8]
 }
@@ -242,7 +290,9 @@ fn from_u32(c: u32) -> Rgb {
 pub fn palette(m: Machine) -> Vec<Rgb> {
     use crate::{pictures, retro_convert, retro_screens, st_planar};
     match m {
-        Machine::Amiga | Machine::AmigaAga | Machine::AtariSte => Vec::new(),
+        Machine::Amiga | Machine::AmigaAga | Machine::AtariSte | Machine::Snes | Machine::Vga => Vec::new(),
+        // In the order of blue, then green, then red, each from 0 to 7.
+        Machine::MegaDrive => (0..512u16).map(|i| [mega_level(i & 7), mega_level(i >> 3 & 7), mega_level(i >> 6 & 7)]).collect(),
         Machine::Spectrum => retro_convert::SPECTRUM.to_vec(),
         Machine::Next => (0..512u16).map(crate::next_screen::rgb).collect(),
         Machine::C64 => retro_screens::C64.iter().map(|c| [c.r(), c.g(), c.b()]).collect(),
@@ -278,6 +328,20 @@ pub fn snap(m: Machine, rgb: Rgb) -> Snapped {
             Snapped { value, rgb: rgb.map(|v| ((u32::from(v) * 15 + 127) / 255 * 17) as u8) }
         }
         Machine::AmigaAga => Snapped { value: u32::from(rgb[0]) << 16 | u32::from(rgb[1]) << 8 | u32::from(rgb[2]), rgb },
+        Machine::Snes => {
+            let n = |v: u8| (u32::from(v) * 31 + 127) / 255;
+            let (r, g, b) = (n(rgb[0]), n(rgb[1]), n(rgb[2]));
+            Snapped { value: b << 10 | g << 5 | r, rgb: [five_to_eight(r), five_to_eight(g), five_to_eight(b)] }
+        }
+        Machine::MegaDrive => {
+            let (r, g, b) = (mega_nearest(rgb[0]), mega_nearest(rgb[1]), mega_nearest(rgb[2]));
+            Snapped { value: b << 9 | g << 5 | r << 1, rgb: [mega_level(r as u16), mega_level(g as u16), mega_level(b as u16)] }
+        }
+        Machine::Vga => {
+            let n = |v: u8| (u32::from(v) * 63 + 127) / 255;
+            let (r, g, b) = (n(rgb[0]), n(rgb[1]), n(rgb[2]));
+            Snapped { value: r << 12 | g << 6 | b, rgb: [six_to_eight(r), six_to_eight(g), six_to_eight(b)] }
+        }
         Machine::Next => {
             let value = crate::next_screen::nearest_value(rgb);
             Snapped { value: u32::from(value), rgb: crate::next_screen::rgb(value) }
@@ -303,6 +367,10 @@ pub fn decode(m: Machine, value: u32) -> Option<Rgb> {
         Machine::Amiga => (value <= 0xFFF).then(|| [(value >> 8 & 15) as u8 * 17, (value >> 4 & 15) as u8 * 17, (value & 15) as u8 * 17]),
         Machine::AmigaAga => (value <= 0xFF_FFFF).then(|| from_u32(value)),
         Machine::Next => (value <= 0x1FF).then(|| crate::next_screen::rgb(value as u16)),
+        Machine::Snes => (value <= 0x7FFF).then(|| [five_to_eight(value & 31), five_to_eight(value >> 5 & 31), five_to_eight(value >> 10 & 31)]),
+        // Only the even bits of each nibble are colour.
+        Machine::MegaDrive => (value <= 0xEEE && value & 0x111 == 0).then(|| [mega_level((value >> 1 & 7) as u16), mega_level((value >> 5 & 7) as u16), mega_level((value >> 9 & 7) as u16)]),
+        Machine::Vga => (value <= 0x3_FFFF).then(|| [six_to_eight(value >> 12 & 63), six_to_eight(value >> 6 & 63), six_to_eight(value & 63)]),
         Machine::AtariSt | Machine::AtariSte => (value <= 0xFFF).then(|| colour_of_word(value as u16, m == Machine::AtariSte)),
         Machine::Atari2600 => (value <= 255).then(|| crate::atari2600_gfx::Tv::Ntsc.rgb(value as u8)),
         _ => palette(m).get(value as usize).copied(),
@@ -315,6 +383,9 @@ fn most(m: Machine) -> u32 {
         Machine::Amiga | Machine::AtariSt | Machine::AtariSte => 0xFFF,
         Machine::AmigaAga => 0xFF_FFFF,
         Machine::Next => 0x1FF,
+        Machine::Snes => 0x7FFF,
+        Machine::MegaDrive => 0xEEE,
+        Machine::Vga => 0x3_FFFF,
         Machine::Atari8 | Machine::Atari2600 => 255,
         Machine::Spectrum | Machine::C64 | Machine::Msx => 15,
         Machine::Cpc => 26,
@@ -385,6 +456,21 @@ pub fn code_lines(m: Machine, value: u32) -> Vec<(&'static str, String)> {
         Machine::Msx => vec![("Colour number", value.to_string()), ("BASIC", format!("COLOR {value}"))],
         Machine::Atari8 => vec![("Colour byte", format!("${value:02X}")), ("BASIC", format!("SETCOLOR 2,{},{}", value >> 4, value & 15))],
         Machine::Atari2600 => vec![("Colour byte", format!("${value:02X}")), ("Assembly", format!("lda #${value:02X}"))],
+        Machine::Snes => vec![
+            ("BGR555 word", format!("${value:04X}")),
+            ("Binary", format!("%0{:05b}{:05b}{:05b}", value >> 10 & 31, value >> 5 & 31, value & 31)),
+            ("Fixed colour (COLDATA $2132: red, green, blue)", format!("${:02X}, ${:02X}, ${:02X}", 0x20 | (value & 31), 0x40 | (value >> 5 & 31), 0x80 | (value >> 10 & 31))),
+            ("CGRAM colour 0", format!("stz $2121 / lda #${:02X} / sta $2122 / lda #${:02X} / sta $2122", value & 0xFF, value >> 8)),
+        ],
+        Machine::MegaDrive => vec![
+            ("CRAM word", format!("${value:04X}")),
+            ("Assembly", format!("move.w #${value:04X},(a0)")),
+            ("Control word for CRAM entry 0", "$C0000000".to_string()),
+        ],
+        Machine::Vga => vec![
+            ("DAC bytes (red, green, blue)", format!("{}, {}, {}", value >> 12 & 63, value >> 6 & 63, value & 63)),
+            ("Assembly", format!("mov al,{}", value >> 12 & 63)),
+        ],
         Machine::Nes => vec![("Palette byte", format!("${value:02X}")), ("Assembly", format!("lda #${value:02X}"))],
     }
 }
@@ -961,6 +1047,39 @@ mod tests {
         assert_eq!(seen.len(), 27);
         assert_eq!(lines(Machine::Atari2600, 0x1E)[0], "$1E");
         assert_eq!(lines(Machine::Next, 0x1FF)[2], "$1FF");
+    }
+
+    #[test]
+    fn the_snes_mega_drive_and_vga_have_their_own_colours() {
+        let lines = |m, v| code_lines(m, v).into_iter().map(|(_, t)| t).collect::<Vec<_>>();
+        assert_eq!(detect("Assembly 65816", "x.s", "lda #$20"), Context::Machine(Machine::Snes));
+        assert_eq!(detect("Assembly 680x0", "x.s", "move.l #$c00004,a0"), Context::Machine(Machine::MegaDrive));
+        assert_eq!(detect("Assembly 80x86", "x.asm", "mov dx,0x3c8"), Context::Machine(Machine::Vga));
+        // The SNES: five bits a channel, blue highest.
+        let s = snap(Machine::Snes, [255, 0, 0]);
+        assert_eq!((s.value, s.rgb), (0x001F, [255, 0, 0]));
+        assert_eq!(snap(Machine::Snes, [0, 0, 255]).value, 0x7C00);
+        assert_eq!(decode(Machine::Snes, 0x7FFF), Some([255; 3]));
+        assert_eq!(decode(Machine::Snes, 0x8000), None);
+        assert_eq!(write_number(Machine::Snes, 0x03E0, Style::Dollar(4)), "$03E0");
+        assert_eq!(lines(Machine::Snes, 0x03E0)[2], "$20, $5F, $80");
+        // The Mega Drive: $0BGR in the even bits.
+        let m = snap(Machine::MegaDrive, [255, 0, 0]);
+        assert_eq!((m.value, m.rgb), (0x00E, [255, 0, 0]));
+        assert_eq!(snap(Machine::MegaDrive, [255; 3]).value, 0xEEE);
+        assert_eq!(snap(Machine::MegaDrive, [0, 0, 100]).value, 0x400, "100 is nearer the level 87 (the third) than 116");
+        assert_eq!(decode(Machine::MegaDrive, 0xEEE), Some([255; 3]));
+        assert_eq!(decode(Machine::MegaDrive, 0x001), None, "odd bits aren't colour");
+        assert_eq!(palette(Machine::MegaDrive).len(), 512);
+        // The VGA: six bits a channel.
+        let v = snap(Machine::Vga, [255, 128, 0]);
+        assert_eq!(v.value, 63 << 12 | 32 << 6);
+        assert_eq!(decode(Machine::Vga, 63 << 12 | 63 << 6 | 63), Some([255; 3]));
+        assert_eq!(lines(Machine::Vga, v.value)[0], "63, 32, 0");
+        for m in [Machine::Snes, Machine::MegaDrive, Machine::Vga] {
+            let c = snap(m, [200, 100, 50]);
+            assert_eq!(snap(m, c.rgb), c, "a machine's own colour comes back as itself");
+        }
     }
 
     #[test]

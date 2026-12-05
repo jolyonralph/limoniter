@@ -1,0 +1,271 @@
+%YAML 1.2
+---
+# Mindat Markup Language (MML), as mindat.org formats articles, locality and mineral descriptions, member pages and
+# message board posts (its guide: mindat.org/guides/mindat_markup.php). Plain text with tags in angle brackets, in
+# pairs, with name=value options (<m>galena</m>, <pic id=18513 float=right>caption</pic>, <url=https://…>text</url>);
+# <f> formulas with ^ subscripts, #…# charges and @ decimal points; <mi> Miller indices with _ bars; <!-- comments -->;
+# <\b> showing a tag as text; the --> and [] shortcuts; [[123|text]] citations; web addresses and doi: links. The
+# ordinary HTML formatting it allows is coloured as tags too, and the HTML it removes (scripts, frames, <font>,
+# <center>, <marquee>, raw <img>) is marked as not allowed. MML's own tags are only recognised in lower case.
+name: Mindat Markup (MML)
+file_extensions: ["mindatml"]
+scope: text.html.mindat
+variables:
+  end: '(?=[\s=>/])'
+  # Tags whose text is a link, and takes plain text only.
+  link_tags: '(?:m|l|e|age|geoevent|article|url|a|mail|ref|g)'
+  # MML's other tags (h, f, mi, src, data and the styles have contexts of their own).
+  mml_tags: '(?:toc|quote|hide|footnote|listfootnotes|c|color|pic|pbox|vid|xtl|map|maplabel|diag|graph|minbox|book|reffile|question|answer|score|set|user|auction|googleads)'
+  html_tags: '(?:sup|sub|hr|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|caption|br|p|div|span|strong|em|small|big|blockquote|pre|code|s|strike|del|ins|abbr|h[1-6])'
+  removed_tags: '(?:script|noscript|iframe|frame|frameset|font|center|marquee|img|object|embed|applet|style|form|input|button|select|textarea|link|meta|base)'
+contexts:
+  main:
+    - include: inline
+
+  inline:
+    - match: '<!--'
+      scope: punctuation.definition.comment.begin.mindat
+      push: comment
+    # <\b> and <\/b> show a tag as text.
+    - match: '<\\/?[A-Za-z][^>]*>'
+      scope: constant.character.escape.mindat
+    - match: '(<)(src){{end}}'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+      push: [src-body, attributes]
+    - match: '(<)(f){{end}}'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+      push: [formula-body, attributes]
+    - match: '(<)(mi){{end}}'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+      push: [miller-body, attributes]
+    - match: '(<)(h){{end}}'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+      push: [heading-body, attributes]
+    - match: '(<)(data){{end}}'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+      push: [data-body, attributes]
+    - match: '(?i)(<)(b|strong){{end}}'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.html.mindat
+      push: [bold-body, attributes]
+    - match: '(?i)(<)(i|em){{end}}'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.html.mindat
+      push: [italic-body, attributes]
+    - match: '(?i)(<)(u){{end}}'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.html.mindat
+      push: [underline-body, attributes]
+    # A link's text: <m>galena</m>, <m=opal>opalized</m>, <l id=939>…</l>, <url=https://…>…</url>.
+    - match: '(<)({{link_tags}})(=)("[^"]*"|[^\s>]*)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+        3: punctuation.separator.key-value.mindat
+        4: string.unquoted.mindat
+      push: [link-body, attributes]
+    - match: '(<)({{link_tags}}){{end}}'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+      push: [link-body, attributes]
+    - match: '(<)({{mml_tags}})(=)("[^"]*"|[^\s>]*)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+        3: punctuation.separator.key-value.mindat
+        4: string.unquoted.mindat
+      push: attributes
+    - match: '(<)({{mml_tags}}){{end}}'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+      push: attributes
+    - match: '(?i)(<)({{html_tags}}){{end}}'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.html.mindat
+      push: attributes
+    - match: '(?i)(<)({{removed_tags}}){{end}}'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: invalid.deprecated.removed.mindat
+      push: attributes
+    - match: '(</)({{link_tags}}|{{mml_tags}}|h|f|mi|src|data)(>)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+        3: punctuation.definition.tag.end.mindat
+    - match: '(?i)(</)({{html_tags}}|b|strong|i|em|u)(>)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.html.mindat
+        3: punctuation.definition.tag.end.mindat
+    - match: '(?i)(</)({{removed_tags}})(>)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: invalid.deprecated.removed.mindat
+        3: punctuation.definition.tag.end.mindat
+    - include: shortcuts
+
+  # What MML turns into something else wherever it is: citations, addresses, the arrow and the vacancy.
+  shortcuts:
+    - match: '(\[\[)(\d+)(?:(\|)([^\]]*))?(\]\])'
+      captures:
+        1: punctuation.definition.reference.begin.mindat
+        2: constant.numeric.reference.mindat
+        3: punctuation.separator.mindat
+        4: string.unquoted.reference.mindat
+        5: punctuation.definition.reference.end.mindat
+    - match: '\bhttps?://[^\s<>"]+'
+      scope: markup.underline.link.mindat
+    - match: '\bdoi:10\.[^\s<>"]+'
+      scope: markup.underline.link.mindat
+    - match: '-->'
+      scope: keyword.operator.arrow.mindat
+    - match: '\[\]'
+      scope: constant.character.vacancy.mindat
+
+  # A tag's options, to its closing > (or /> for <set … />).
+  attributes:
+    - meta_scope: meta.tag.mindat
+    - match: '/?>'
+      scope: punctuation.definition.tag.end.mindat
+      pop: true
+    - match: '([A-Za-z][\w-]*)(=)("[^"]*"|''[^'']*'')'
+      captures:
+        1: entity.other.attribute-name.mindat
+        2: punctuation.separator.key-value.mindat
+        3: string.quoted.mindat
+    - match: '([A-Za-z][\w-]*)(=)([^\s>"'']*)'
+      captures:
+        1: entity.other.attribute-name.mindat
+        2: punctuation.separator.key-value.mindat
+        3: string.unquoted.mindat
+    - match: '[A-Za-z][\w-]*'
+      scope: entity.other.attribute-name.mindat
+
+  comment:
+    - meta_scope: comment.block.mindat
+    - match: '-->'
+      scope: punctuation.definition.comment.end.mindat
+      pop: true
+
+  # <src>: shown as it is, tags and all.
+  src-body:
+    - meta_content_scope: markup.raw.mindat
+    - match: '(</)(src)(>)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+        3: punctuation.definition.tag.end.mindat
+      pop: true
+
+  # <f>: mindat's formula notation.
+  formula-body:
+    - meta_content_scope: constant.other.formula.mindat
+    - match: '(</)(f)(>)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+        3: punctuation.definition.tag.end.mindat
+      pop: true
+    # ^ a subscript: the digits (and x, y, n, + and −) after it, @ a decimal point in one.
+    - match: '\^[0-9xyn+\-−@]*'
+      scope: constant.numeric.subscript.mindat
+    # #3+# a superscript, such as a charge.
+    - match: '#[^#<]*#'
+      scope: keyword.operator.charge.mindat
+    - match: '\[\]'
+      scope: constant.character.vacancy.mindat
+    # The dot of a hydrate.
+    - match: '\.'
+      scope: punctuation.separator.hydrate.mindat
+
+  # <mi>: Miller indices, _ putting a bar over the next character.
+  miller-body:
+    - meta_content_scope: constant.other.miller.mindat
+    - match: '(</)(mi)(>)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+        3: punctuation.definition.tag.end.mindat
+      pop: true
+    - match: '_.'
+      scope: keyword.operator.bar.mindat
+
+  heading-body:
+    - meta_content_scope: markup.heading.mindat
+    - match: '(</)(h)(>)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+        3: punctuation.definition.tag.end.mindat
+      pop: true
+    - include: inline
+
+  # <data>: lines of comma-separated values.
+  data-body:
+    - meta_content_scope: meta.table.mindat
+    - match: '(</)(data)(>)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+        3: punctuation.definition.tag.end.mindat
+      pop: true
+    - match: ','
+      scope: punctuation.separator.sequence.mindat
+    - include: inline
+
+  # A link's text, which is plain text only.
+  link-body:
+    - meta_content_scope: markup.underline.link.mindat
+    - match: '(</)({{link_tags}})(>)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.mindat
+        3: punctuation.definition.tag.end.mindat
+      pop: true
+
+  bold-body:
+    - meta_content_scope: markup.bold.mindat
+    - match: '(?i)(</)(b|strong)(>)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.html.mindat
+        3: punctuation.definition.tag.end.mindat
+      pop: true
+    - include: inline
+
+  italic-body:
+    - meta_content_scope: markup.italic.mindat
+    - match: '(?i)(</)(i|em)(>)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.html.mindat
+        3: punctuation.definition.tag.end.mindat
+      pop: true
+    - include: inline
+
+  underline-body:
+    - meta_content_scope: markup.underline.mindat
+    - match: '(?i)(</)(u)(>)'
+      captures:
+        1: punctuation.definition.tag.begin.mindat
+        2: entity.name.tag.html.mindat
+        3: punctuation.definition.tag.end.mindat
+      pop: true
+    - include: inline
