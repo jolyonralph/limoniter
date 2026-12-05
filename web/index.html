@@ -50,10 +50,10 @@
     <section class="hero">
       <div class="wrap hero-inner">
         <div class="hero-text">
-          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.19: Limonite Paint and Audioscapes</a> · Free and open source · Windows, macOS and Linux</p>
+          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.20: profiles, your own keys, screenplays and maps</a> · Free and open source · Windows, macOS and Linux</p>
           <h1>A full IDE for today's code, and one that speaks <span class="speaks-line"><span class="speaks">PETSCII</span><span class="cursor" aria-hidden="true"></span></span></h1>
           <p class="lead">Limoniter is a full-strength text and hex editor, and now <a href="#ide">a full IDE</a>. Open a folder and you get an Explorer with Git's status, Go to file and symbol, a Search panel that shows every replacement before it's made, language servers it installs for you, and debugging for Python, C, C++ and Rust. It has column editing, an undo tree, Find in Files, <a href="#compare">folder and file compare with three-way merge</a>, code layout, macros, scripts and add-ons, and files of 10 GB open in milliseconds.</p>
-          <p class="lead">It's also the only editor that knows the files of older computers, and a workshop for making new software for them. It edits their text byte for byte in the machine's own character set, opens their disks and tapes, and lists their BASIC. It <a href="#develop">assembles and disassembles</a> Z80, 6502, the Game Boy's SM83, 6809, 6309, 68000, x86 and ARM code, compiles BASIC and C for them, runs it on a built-in machine or in an emulator with <kbd>F9</kbd>, debugs it there at your source line, and sends your work back to the machine. <a href="#new">Limonite Paint</a> draws their pictures, within each machine's own limits.</p>
+          <p class="lead">It's also the only editor that knows the files of older computers, and a workshop for making new software for them. It edits their text byte for byte in the machine's own character set, opens their disks and tapes, and lists their BASIC. It <a href="#develop">assembles and disassembles</a> Z80, 6502, the Game Boy's SM83, 6809, 6309, 68000, x86 and ARM code, compiles BASIC and C for them, runs it on a built-in machine or in an emulator with <kbd>F9</kbd>, debugs it there at your source line, and sends your work back to the machine. <a href="#paint">Limonite Paint</a> draws their pictures, within each machine's own limits.</p>
           <div class="actions">
             <a class="button primary" href="#get">Download</a>
             <a class="button" href="https://github.com/jolyonralph/limoniter">Source on GitHub</a>
@@ -117,7 +117,7 @@
     <section class="numbers" aria-label="Limoniter in numbers">
       <div class="wrap numbers-grid">
         <div><strong>10 GB</strong><span>files opened in milliseconds, edited and searched</span></div>
-        <div><strong>4,000+</strong><span>automated tests, on Windows, macOS and Linux</span></div>
+        <div><strong>5,500+</strong><span>automated tests, on Windows, macOS and Linux</span></div>
         <div><strong>201</strong><span>single-byte character sets, from CP437 to Mode 7</span></div>
         <div><strong>50+</strong><span>disk, tape and archive formats</span></div>
       </div>
@@ -125,7 +125,55 @@
 
     <section id="new" class="section">
       <div class="wrap">
-        <p class="eyebrow">New in 0.19</p>
+        <p class="eyebrow">New in 0.20</p>
+        <h2>The modern coders' release</h2>
+        <p class="section-lead">Limoniter shows what you work with and keeps the keys you know, takes its agents further, handles large repositories as a JetBrains IDE does, writes screenplays and novels, edits maps and explains every picture. <a href="whats-new.html">Everything that's new</a>.</p>
+        <div class="cards">
+          <article class="card">
+            <h3>Make it yours</h3>
+            <p>Pick a profile, Retro, Modern, Writer or All, and the menus, ribbon, File › New as and start page show only what you use; the command box still finds everything. <strong>Coming from…</strong> brings across your VS Code, UltraEdit or JetBrains settings, keys, themes and snippets, and the Keyboard shortcuts box takes any key you like, or UltraEdit's, Notepad++'s, Sublime Text's or IntelliJ's. <kbd>F9</kbd> still runs it.</p>
+          </article>
+          <article class="card">
+            <h3>An agent panel to build in</h3>
+            <p>Claude Code and Codex with checkpoints that take the files and the conversation back to any turn, questions answered in a form, a plan you can edit before it starts, MCP servers switched and reconnected, sign-in from the panel, pictures in prompts, and what each session would cost at API prices.</p>
+          </article>
+          <article class="card">
+            <h3>Large repositories, line by line</h3>
+            <p>Changelists as JetBrains' editors have them, staging or undoing just the selected lines, Sync and ahead/behind in the status bar for a repository of tens of thousands of files. In the editor: multiple carets with <kbd>Ctrl+D</kbd>, find and replace across lines, Go to definition and Rename from a right-click, and multi-gigabyte files sorted and trimmed in the background.</p>
+          </article>
+          <article class="card">
+            <h3>Screenplays and novels</h3>
+            <p>Fountain screenplays coloured as you type and laid out beside the text as industry-standard pages, printed or saved as PDF, Final Draft files read and written. A novel as a folder of Markdown chapters with a corkboard, an outline, characters, places and word-count goals; distraction-free writing, readability scores and a name maker.</p>
+          </article>
+          <article class="card">
+            <h3>Maps, data and the web</h3>
+            <p>GeoJSON opens as a map you can draw on, as geojson.io allows, with union, buffer and more, imported from or exported to KML, GPX and Shapefiles, over OpenStreetMap or Macrostrat geology if you turn them on. JSON as a tree you can edit, a gradient maker from CSS to the Amiga's copper, and tools for shadows, easing, CSS units, JWTs, hashes and QR codes.</p>
+          </article>
+          <article class="card">
+            <h3>Every file explained</h3>
+            <p>Under a picture, its whole structure and every piece of metadata (EXIF, maker notes, IPTC, XMP, ICC, content credentials), with an <strong>AI Generated</strong> or <strong>AI Edited</strong> badge when the metadata says so. File properties now knows sound files, music modules, animations, disk images and archives too.</p>
+          </article>
+        </div>
+        <div class="gallery">
+          <figure>
+            <button class="shot" data-full="images/geojson.webp" aria-label="Enlarge: a GeoJSON map being edited"><img src="images/geojson-close.webp" alt="A GeoJSON file shown as a map of Europe, with France selected for editing, its points and a hole as handles, and the feature editor beside it" loading="lazy" width="1280" height="720"></button>
+            <figcaption>GeoJSON edited on the map, every change a small edit to the text.</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" data-full="images/screenplay.webp" aria-label="Enlarge: a screenplay and its pages"><img src="images/screenplay-close.webp" alt="A screenplay in Fountain on the left and its first page in industry-standard layout on the right" loading="lazy" width="1280" height="720"></button>
+            <figcaption>A Fountain screenplay beside its pages, with the length in pages and minutes.</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" data-full="images/picture-details.webp" aria-label="Enlarge: a picture's details with an AI badge"><img src="images/picture-details-close.webp" alt="A picture of mountains at sunset with a red AI Generated badge and its details below, from the Stable Diffusion settings kept in the file" loading="lazy" width="1280" height="720"></button>
+            <figcaption>A picture's details, and the badge its metadata earns it.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="paint" class="section alt">
+      <div class="wrap">
+        <p class="eyebrow">Since 0.19</p>
         <h2>Limonite Paint, and themes you can see and hear</h2>
         <p class="section-lead">A pixel editor in the style of the classic Amiga paint programs, with modern layers, that paints for each machine within that machine's limits. Themes get a picture behind the text and music of their own. <a href="whats-new.html">Everything that's new</a>.</p>
         <div class="cards">
@@ -168,7 +216,7 @@
       </div>
     </section>
 
-    <section id="modern" class="section alt">
+    <section id="modern" class="section">
       <div class="wrap">
         <h2>For modern coding</h2>
         <p class="section-lead">Claude Code and Codex in a panel beside your files, with each edit a diff to accept or change. Jupyter notebooks, Python and R as their users expect them, Node and React, PHP's own tools, a data viewer and a database browser, each built on the language servers, debugger and tasks Limoniter already has. <a href="features.html">Everything Limoniter can do</a>.</p>
@@ -202,7 +250,7 @@
       </div>
     </section>
 
-    <section id="ide" class="section">
+    <section id="ide" class="section alt">
       <div class="wrap">
         <h2>A full IDE for your projects</h2>
         <p class="section-lead">Open a folder with <strong>File › Open folder</strong> and Limoniter works across all of it, the way VS Code does. Thousands of files are indexed in the background, following <code>.gitignore</code>, and nothing is written into the folder unless you ask. Everything you'd reach for in VS Code is a familiar shortcut away, and the retro tools are still right there.</p>
@@ -249,7 +297,7 @@
       </div>
     </section>
 
-    <section id="features" class="section alt">
+    <section id="features" class="section">
       <div class="wrap">
         <h2>For everyday work</h2>
         <p class="section-lead">Everything you'd expect of a serious editor, and some things you wouldn't. Every command is in the menus, grouped by what it's for. Press <kbd>F1</kbd> and describe what you want to find any of them. <a href="features.html">See everything it can do</a>, <a href="formats.html">every file format it reads and writes</a>, and <a href="compare.html">how it compares</a> with Notepad++, VS Code, UltraEdit, Sublime Text and others.</p>
@@ -294,7 +342,7 @@
       </div>
     </section>
 
-    <section id="compare" class="section">
+    <section id="compare" class="section alt">
       <div class="wrap">
         <div class="split">
           <div>
@@ -340,7 +388,7 @@
       </div>
     </section>
 
-    <section id="retro" class="section alt">
+    <section id="retro" class="section">
       <div class="wrap">
         <h2>For older computers</h2>
         <p class="section-lead">This is where no other editor comes close. Limoniter knows the machines themselves: their character sets, screens, disks, programs and pictures.</p>
@@ -351,7 +399,7 @@
           </article>
           <article class="card">
             <h3>Their screens and pictures</h3>
-            <p>PC ANSI art, PETSCII streams, teletext pages and Spectrum screens shown as the machine showed them. Amiga HAM with colour cycling, Degas, Koala, MacPaint and Photo CD are drawn at the machine's own pixel shape and saved as PNG. <a href="#new">Limonite Paint</a> makes new ones, as IFF and more.</p>
+            <p>PC ANSI art, PETSCII streams, teletext pages and Spectrum screens shown as the machine showed them. Amiga HAM with colour cycling, Degas, Koala, MacPaint and Photo CD are drawn at the machine's own pixel shape and saved as PNG. <a href="#paint">Limonite Paint</a> makes new ones, as IFF and more.</p>
           </article>
           <article class="card">
             <h3>Their disks, tapes and archives</h3>
@@ -373,7 +421,7 @@
       </div>
     </section>
 
-    <section id="develop" class="section">
+    <section id="develop" class="section alt">
       <div class="wrap">
         <h2>For writing new software for them</h2>
         <p class="section-lead">The demo scene and homebrew games are still going strong, and Limoniter is built for them. The assemblers are built in, <kbd>F9</kbd> runs the program in an emulator, and the debugger stops it at your source line. You don't need to install anything to begin.</p>
@@ -436,7 +484,7 @@
       </div>
     </section>
 
-    <section id="machines" class="section alt">
+    <section id="machines" class="section">
       <div class="wrap">
         <h2>Pick your machine</h2>
         <p class="section-lead">Here's what Limoniter knows about each one.</p>
@@ -446,7 +494,7 @@
       </div>
     </section>
 
-    <section id="send" class="section">
+    <section id="send" class="section alt">
       <div class="wrap split">
         <div>
           <h2>From the editor to the real machine</h2>
@@ -473,7 +521,7 @@
       </div>
     </section>
 
-    <section id="screens" class="section alt">
+    <section id="screens" class="section">
       <div class="wrap">
         <h2>Screenshots</h2>
         <div class="gallery">
@@ -513,7 +561,7 @@
       </div>
     </section>
 
-    <section id="get" class="section">
+    <section id="get" class="section alt">
       <div class="wrap">
         <h2>Get Limoniter</h2>
         <p class="section-lead">Free, for Windows, Linux and macOS. See <a href="whats-new.html">what's new</a> in each release.</p>
@@ -549,7 +597,7 @@ cargo build --release</code></pre>
         </div>
       </div>
     </section>
-    <section id="name" class="section alt">
+    <section id="name" class="section">
       <div class="wrap">
         <h2>Why is it called Limoniter?</h2>
         <p class="section-lead">Limonite is natural rust. The name nods to the language Limoniter is written in, and to the rust-brown iron oxide that older computers kept their data in.</p>

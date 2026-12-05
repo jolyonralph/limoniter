@@ -37,6 +37,9 @@ CLOSE = {
     "ide-beside": (330, 40),
     "paint": None,
     "backdrop": (0, 40),
+    "geojson": None,
+    "screenplay": None,
+    "picture-details": (640, 40),
 }
 THEMES = ["t-c64", "t-solar", "t-nord", "t-amber"]
 
