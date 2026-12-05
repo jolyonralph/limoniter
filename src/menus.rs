@@ -137,6 +137,8 @@ pub(super) enum Live {
     Devices,
     Machines,
     RecentFiles,
+    /// The last ten tabs closed that had a file.
+    RecentlyClosed,
     NewAs,
     Tasks,
     RecentProjects,
@@ -630,7 +632,7 @@ pub(super) const TASKS: &[Entry] = &[
             Entry::Live("Run", Live::Tasks),
             Line,
             Keyed("Build", Command::BuildTask, "Ctrl+Shift+B"),
-            Keyed("Test", Command::TestTask, "Ctrl+Shift+T"),
+            Keyed("Test", Command::TestTask, "Ctrl+; A"),
             Item("Test the assembly routines (Z80, 6502)", Command::AssemblyTests),
             Item("Outdated packages\u{2026}", Command::OutdatedPackages),
             Keyed("Send the HTTP request at the cursor", Command::SendRequest, "Ctrl+Alt+R"),
@@ -826,6 +828,7 @@ pub(super) const RUN_ON: &[Entry] = &[
             Item("Make a bootable ST floppy\u{2026}", Command::StFloppy),
             Item("Devices and emulators\u{2026}", Command::ManageDevices),
             Item("Set up the Amiga\u{2026}", Command::AmigaSetup),
+            Item("Install NextSync on the Next's SD card\u{2026}", Command::NextInstall),
         ];
 
 pub(super) const SEND_TO: &[Entry] = &[Entry::Live("Devices", Live::Devices), Line, Keyed("Send again", Command::SendAgain, "Ctrl+Alt+S"), Item("Manage devices\u{2026}", Command::ManageDevices)];
@@ -1124,6 +1127,8 @@ pub(super) const FILE: &[Entry] = &[
     Item("Open folder\u{2026}", Command::OpenFolder),
     Keyed("Go to file\u{2026}", Command::GoToFile, "Ctrl+P"),
     Entry::Live("Open recent", Live::RecentFiles),
+    Keyed("Reopen closed tab", Command::ReopenClosed, "Ctrl+Shift+T"),
+    Entry::Live("Recently closed", Live::RecentlyClosed),
     Item("Open a file from the web (http/https)\u{2026}", Command::OpenUrl),
     Item("Open a remote file (SFTP or FTP)\u{2026}", Command::OpenRemote),
     Item("Open from a floppy disk (Greaseweazle)\u{2026}", Command::GwRead),
@@ -1134,6 +1139,7 @@ pub(super) const FILE: &[Entry] = &[
     Line,
     Keyed("Save", Command::Save, "Ctrl+S"),
     Keyed("Save as\u{2026}", Command::SaveAs, "Ctrl+Shift+S"),
+    Keyed("Save all", Command::SaveAll, "Ctrl+K S"),
     Item("Save the selection as\u{2026}", Command::SaveSelection),
     Item("Save a copy in another encoding\u{2026}", Command::SaveCopyAs),
     Item("Save to a server (SFTP or FTP)\u{2026}", Command::SaveRemote),
@@ -1938,12 +1944,15 @@ impl Limoniter {
             Command::MarkdownToc | Command::MarkdownTable => text && t.markdown,
             Command::Upper | Command::Lower | Command::SentenceCase | Command::TitleCase => text && t.has_selection(),
             Command::PreviousTab | Command::NextTab => self.all_tabs().len() > 1,
+            Command::SaveAll => self.docs.iter().any(|d| !d.placeholder && d.is_modified()),
+            Command::ReopenClosed => !self.closed_tabs.is_empty(),
+            Command::ReopenClosedAt(n) => n < self.closed_tabs.len(),
             Command::ProjectClose | Command::ProjectSettings | Command::ProjectAddFiles | Command::ProjectAddFolder | Command::ProjectBackup | Command::ProjectRestore => has_project,
             Command::ProjectAddActive => has_project && doc.path.is_some(),
             Command::NewFromTemplate(_) | Command::ProjectAutosave(_) => has_project,
             Command::SaveAsTemplate => has_project && !no_file && text && !doc.placeholder,
             Command::RemoteProjectFetch | Command::RemoteProjectSync => self.remote_project.is_some(),
-            Command::RemoteProjectTerminal => self.remote_project.as_ref().is_some_and(|p| !p.origin.site.scheme.is_ftp()),
+            Command::RemoteProjectTerminal => self.remote_project.as_ref().is_some_and(|p| p.origin.site.scheme.is_ssh()),
             Command::Corkboard | Command::ScenesOutline => self.manuscript.book.is_some(),
             Command::PlayMacro | Command::PlayMacroTimes => self.current_macro.is_some(),
             Command::ZoomIn => self.view.font_size < 40.0,
@@ -2012,6 +2021,7 @@ impl Limoniter {
             | Command::OpenWebProject
             | Command::ManageDevices
             | Command::AmigaSetup
+            | Command::NextInstall
             | Command::Themes
             | Command::ThemeFromPicture
             | Command::NextBackdrop
@@ -2278,6 +2288,19 @@ impl Limoniter {
                             ui.close();
                         }
                     });
+                }
+            }
+            Live::RecentlyClosed => {
+                if self.closed_tabs.is_empty() {
+                    empty(ui, crate::i18n::tr("Tabs you close will be listed here."));
+                }
+                for (n, tab) in self.closed_tabs.iter().rev().enumerate() {
+                    let folder = tab.path.parent().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                    let button = Button::new(tab.name()).shortcut_text(RichText::new(folder).color(theme::text_faint()));
+                    if ui.add(button).on_hover_text(tab.path.display().to_string()).clicked() {
+                        picks.push(Pick::Command(Command::ReopenClosedAt(n)));
+                        ui.close();
+                    }
                 }
             }
             Live::Tasks => {

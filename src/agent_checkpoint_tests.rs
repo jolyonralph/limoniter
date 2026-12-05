@@ -68,14 +68,20 @@ fn the_projects_own_git_is_never_touched() {
     let run = |args: &[&str]| crate::platform::command(crate::git::program().unwrap()).args(args).current_dir(&project).output().unwrap();
     assert!(run(&["init", "-q"]).status.success());
     run(&["add", "-A"]);
-    run(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "mine"]);
+    // Git's own background upkeep after a commit (newer Gits, on macOS especially) would come and go in .git while the
+    // test looks, so it's off here, and Git's lock files aren't compared.
+    run(&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-qm", "mine"]);
     let list = |dir: &Path| {
         let mut all = Vec::new();
         let mut stack = vec![dir.to_path_buf()];
         while let Some(d) = stack.pop() {
             for e in std::fs::read_dir(&d).unwrap().flatten() {
                 let p = e.path();
-                if p.is_dir() { stack.push(p) } else { all.push((p.clone(), std::fs::read(&p).unwrap(), std::fs::metadata(&p).unwrap().modified().unwrap())) }
+                if p.is_dir() {
+                    stack.push(p)
+                } else if p.extension().is_none_or(|x| x != "lock") {
+                    all.push((p.clone(), std::fs::read(&p).unwrap(), std::fs::metadata(&p).unwrap().modified().unwrap()))
+                }
             }
         }
         all.sort();

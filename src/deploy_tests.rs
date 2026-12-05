@@ -18,7 +18,7 @@ fn devices_are_kept_in_the_settings_and_read_back() {
         Device { name: "Share".into(), place: Place::Folder { path: PathBuf::from("/srv/tnfs") }, preset: Some("atari-8bit".into()), eject: false },
         Device { name: "MiSTer".into(), place: Place::Sftp { address: "sftp://root@mister/media/fat".into(), key_file: String::new() }, preset: None, eject: false },
         Device { name: "U64 FTP".into(), place: Place::Ftp { host: "u64".into(), port: 21, user: String::new(), folder: "/Usb0/wip".into() }, preset: Some("commodore".into()), eject: false },
-        Device { name: "Next".into(), place: Place::NextSync { folder: "/dot".into() }, preset: None, eject: false },
+        Device { name: "Next".into(), place: Place::NextSync { folder: "/dot".into(), inbox: String::new() }, preset: None, eject: false },
         Device { name: "U64".into(), place: Place::Ultimate { host: "192.168.1.64".into() }, preset: None, eject: false },
         Device { name: "VICE".into(), place: Place::Command { line: "x64sc -autostart {file}".into() }, preset: None, eject: false },
     ];

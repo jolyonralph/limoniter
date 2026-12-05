@@ -76,7 +76,7 @@ Both breadcrumbs and sticky scroll can be turned off under **View › Show**.
 
 ## Building and testing
 
-- **Tools › Tasks** finds build, run and test commands from Cargo, a Makefile, package.json, Go and CMake. [[Ctrl+Shift+B]] builds and [[Ctrl+Shift+T]] tests.
+- **Tools › Tasks** finds build, run and test commands from Cargo, a Makefile, package.json, Go and CMake. [[Ctrl+Shift+B]] builds and [[Ctrl+;]] then [[A]] tests.
 - Where the compiler says there's a problem is a click away in the Output panel, and marked beside its line.
 - A test task's results are listed test by test, with **Run again** and **Run only this** for one that fails.
 

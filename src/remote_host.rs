@@ -361,7 +361,8 @@ impl Limoniter {
             "Open a remote file"
         };
         // FTP signs in with a password only.
-        let ftp = state.address.trim_start().get(..3).is_some_and(|start| start.eq_ignore_ascii_case("ftp"));
+        let ftp = state.address.trim_start().get(..3).is_some_and(|start| start.eq_ignore_ascii_case("ftp") || start.eq_ignore_ascii_case("nex"));
+        let next_listening = self.sends.nextsync.as_ref().is_some_and(|server| server.hub().is_listening());
         let mut open_project = None;
         let mut open_terminal = None;
         let sites = self.remote_sites.clone();
@@ -373,6 +374,12 @@ impl Limoniter {
                     ui.horizontal(|ui| {
                         let field = ui.add(egui::TextEdit::singleline(&mut state.address).hint_text(crate::i18n::tr("sftp://user@host:port/folder, or ftp://, ftpes://, ftps://")).desired_width(380.0));
                         connect |= field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                        if next_listening
+                            && ui.button(crate::i18n::tr("The Next")).on_hover_text(crate::i18n::tr("A Spectrum Next is listening (.sync5): browse its card")).clicked()
+                        {
+                            state.address = "next://next/".to_string();
+                            state.key_file.clear();
+                        }
                         if !sites.is_empty() || !recent.is_empty() || !state.ssh_hosts.is_empty() {
                             egui::ComboBox::from_id_salt("remote-sites").selected_text(crate::i18n::tr("Recent")).width(90.0).show_ui(ui, |ui| {
                                 for saved in &sites {

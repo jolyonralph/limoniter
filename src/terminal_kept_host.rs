@@ -295,7 +295,7 @@ impl Limoniter {
         let name = if kept.name.is_empty() { crate::i18n::tr("a terminal").to_string() } else { kept.name.clone() };
         let extras = kept.extras();
         if let Some(saved) = &kept.ssh {
-            let Some(site) = self.remote_sites.iter().find(|s| &s.name == saved && !s.site.scheme.is_ftp()).map(|s| s.site.clone()) else {
+            let Some(site) = self.remote_sites.iter().find(|s| &s.name == saved && s.site.scheme.is_ssh()).map(|s| s.site.clone()) else {
                 notes.push(crate::i18n::tf!("The server \"{saved}\" isn't saved on this computer, so {name} wasn't opened."));
                 return None;
             };

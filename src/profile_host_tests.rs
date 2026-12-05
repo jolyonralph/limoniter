@@ -301,3 +301,22 @@ fn the_box_chooses_a_profile_and_the_welcome_offers_coming_from() {
     app.open_profile_box(false);
     assert!(matches!(&app.dialog, Dialog::Profile(state) if !state.welcome && state.state.profile == Profile::All));
 }
+
+#[test]
+fn the_ribbons_more_drop_downs_follow_the_profile() {
+    let (mut app, _ctx) = app_with("");
+    let all = app.ribbon_drop_entries(menus::TOOLS);
+    assert_eq!(all.len(), menus::TOOLS.len());
+    app.profile = State::of(Profile::Modern);
+    let modern = app.ribbon_drop_entries(menus::TOOLS);
+    assert!(modern.len() < all.len());
+    assert!(!modern.iter().any(|entry| matches!(entry, Entry::Sub("Words", _))));
+    assert!(modern.iter().any(|entry| matches!(entry, Entry::Sub("Developer", _))));
+    assert!(!matches!(modern.last(), Some(Entry::Line)) && !matches!(modern.first(), Some(Entry::Line)));
+    app.profile = State::of(Profile::Writer);
+    let writer = app.ribbon_drop_entries(menus::TOOLS);
+    assert!(writer.iter().any(|entry| matches!(entry, Entry::Sub("Words", _))));
+    assert!(!writer.iter().any(|entry| matches!(entry, Entry::Sub("Developer", _))));
+    // A list that is not a menu's own is left whole.
+    assert_eq!(app.ribbon_drop_entries(menus::SELECT).len(), menus::SELECT.len());
+}

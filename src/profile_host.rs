@@ -24,6 +24,15 @@ pub(super) fn is_first_run(settings_file: Option<&Path>) -> bool {
     settings_file.is_some_and(|path| !path.exists() && !path.with_file_name(FILE_NAME).exists())
 }
 
+/// Whether two lists are the one menu: the same words in the same order (a const may be copied where it's used).
+fn same_entries(a: &[Entry], b: &[Entry]) -> bool {
+    let word = |entry: &Entry| match entry {
+        Entry::Item(label, _) | Entry::Keyed(label, _, _) | Entry::Check(label, _) | Entry::Sub(label, _) | Entry::Live(label, _) => *label,
+        Entry::Line => "\u{0}",
+    };
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| word(x) == word(y))
+}
+
 impl Limoniter {
     /// The profile in force: the open project's, if it names one, else the person's own.
     pub(super) fn profile_now(&self) -> Profile {
@@ -55,6 +64,16 @@ impl Limoniter {
     pub(super) fn profile_entries(&self, menu: &str, entries: &'static [Entry]) -> Vec<Entry> {
         let kept: Vec<Entry> = entries.iter().copied().filter(|entry| !matches!(entry, Entry::Sub(label, _) if !self.profile_shows(Part::SubMenu, &format!("{menu}/{label}")))).collect();
         profiles::tidy(kept, |entry| matches!(entry, Entry::Line))
+    }
+
+    /// What a ribbon drop-down lists: a menu's own entries (the big "More" buttons) as the profile filters that
+    /// menu, anything else as it is.
+    pub(super) fn ribbon_drop_entries(&self, entries: &'static [Entry]) -> Vec<Entry> {
+        match menus::MENUS.iter().find(|(_, own)| same_entries(own, entries)) {
+            Some((title, own)) if self.profile_shows(Part::Menu, title) => self.profile_entries(title, own),
+            Some(_) => Vec::new(),
+            None => entries.to_vec(),
+        }
     }
 
     pub(super) fn open_profile_box(&mut self, welcome: bool) {

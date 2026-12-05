@@ -112,7 +112,13 @@ enum Command {
     New,
     Open,
     Save,
+    /// File, Save all (Ctrl+K S): every changed document, each as Save would.
+    SaveAll,
     SaveAs,
+    /// File, Reopen closed tab (Ctrl+Shift+T): the last tab closed that had a file, then the one before.
+    ReopenClosed,
+    /// File, Recently closed: one of the last ten closed tabs, 0 being the latest.
+    ReopenClosedAt(usize),
     CloseTab,
     /// File, Close all: every open file, asking about each unsaved one.
     CloseAll,
@@ -381,6 +387,8 @@ enum Command {
     AutoDocs,
     AmigaTools,
     AmigaSetup,
+    /// Puts NextSync's dot commands on the Next's SD card (see `next_install_host`).
+    NextInstall,
     AmigaIcon,
     /// A new Amiga C project from a template, in a folder of its own.
     AmigaNewProject,
@@ -604,6 +612,8 @@ impl Command {
             || matches!(
             self,
             Command::New
+                | Command::ReopenClosed
+                | Command::ReopenClosedAt(_)
                 | Command::NewTag
                 | Command::EditTags
                 | Command::FoldRibbon
@@ -627,6 +637,7 @@ impl Command {
                 | Command::ColourPicker
                 | Command::AmigaTools
                 | Command::AmigaSetup
+                | Command::NextInstall
                 | Command::StTools
                 | Command::C64Tools
                 | Command::CheckOpticos
@@ -1991,6 +2002,10 @@ pub struct Limoniter {
     editor_config: Option<(PathBuf, crate::editorconfig::Settings)>,
     /// When Ctrl+K was pressed, while the second key of a two-key shortcut (Ctrl+K Ctrl+D) is awaited.
     chord_started: Option<f64>,
+    /// When Ctrl+; was pressed, while the second key of the chord (Ctrl+; A, Test) is awaited.
+    semi_started: Option<f64>,
+    /// The tabs closed with a file, the latest last: what Reopen closed tab brings back.
+    closed_tabs: Vec<closed_tabs_host::ClosedTab>,
     /// The first key of a chord of your own (Ctrl+K Ctrl+C), and when it was pressed.
     user_chord: Option<(crate::user_keys::Stroke, f64)>,
     /// The revision of the keys last written to their file.
@@ -2645,6 +2660,8 @@ impl Limoniter {
             symbols: Default::default(),
             editor_config: None,
             chord_started: None,
+            semi_started: None,
+            closed_tabs: Vec::new(),
             user_chord: None,
             keys_saved: 0,
             demo_tools: Default::default(),
@@ -3357,7 +3374,7 @@ impl Limoniter {
             return false;
         }
         let name = self.docs[index].name();
-        match crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save As")).set_file_name(name).save_file() {
+        match Self::ask_save_path(name) {
             Some(path) => self.write_to(index, &path),
             None => false,
         }
@@ -4351,6 +4368,7 @@ impl Limoniter {
         if !self.confirm_close(index) {
             return;
         }
+        self.remember_closed(index);
         self.remove_tab(index);
     }
 
@@ -4368,6 +4386,7 @@ impl Limoniter {
             if !self.confirm_close(index) {
                 break;
             }
+            self.remember_closed(index);
             self.remove_tab(index);
         }
         if let Some(kept) = keep {
@@ -5291,6 +5310,9 @@ impl Limoniter {
             Command::New => self.new_document(),
             Command::Open => self.open_dialog(),
             Command::Save => self.save_with_hooks(self.active),
+            Command::SaveAll => self.save_all(),
+            Command::ReopenClosed => self.reopen_closed(0),
+            Command::ReopenClosedAt(n) => self.reopen_closed(n),
             Command::SaveAs => {
                 self.save_as(self.active);
             }
@@ -5399,6 +5421,7 @@ impl Limoniter {
             Command::ColourPicker => self.open_colour_picker(),
             Command::AmigaTools => self.open_amiga_tools(),
             Command::AmigaSetup => self.open_amiga_setup(),
+            Command::NextInstall => self.open_next_install(),
             Command::AmigaIcon => self.open_amiga_icon(ui.ctx()),
             Command::HatariProfile => self.profile_in_hatari(),
             Command::StFloppy => self.make_st_floppy(),
@@ -6182,6 +6205,8 @@ impl Limoniter {
         // Ctrl+K Z (distraction-free writing) and Esc out of it, in `zen_host`. Looked at here, before the Ctrl+K Ctrl+D
         // chord further down lets go of its Ctrl+K at the next key.
         self.zen_keys(&ctx, in_editor);
+        // Ctrl+K S (Save all) and Ctrl+; A (Test), in `save_all_host`.
+        self.chord_keys(&ctx, in_editor, ui);
         // Keys given to tags of your own come first: a shorter key with fewer modifiers (Ctrl+J) also matches
         // Ctrl+Alt+J, and would take it.
         if in_editor {
@@ -6303,7 +6328,7 @@ impl Limoniter {
             (Modifiers::NONE, Key::F9, Command::RunOnMachine),
             (Modifiers::CTRL, Key::Backtick, Command::ToggleTerminal),
             (ctrl_shift, Key::B, Command::BuildTask),
-            (ctrl_shift, Key::T, Command::TestTask),
+            (ctrl_shift, Key::T, Command::ReopenClosed),
             (Modifiers::NONE, Key::F12, Command::GoToDefinition),
             (Modifiers::ALT, Key::F12, Command::PeekDefinition),
             (Modifiers::CTRL, Key::F5, Command::RunTool),
@@ -8927,6 +8952,7 @@ impl Limoniter {
         self.addon_panels_ui(ctx);
         self.manuscript_frame(ctx);
         self.amiga_setup_dialog(ctx);
+        self.next_install_dialog(ctx);
         if self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
             return;
         }
@@ -9542,6 +9568,7 @@ impl Limoniter {
                 "new-image" => self.open_new_image_box(),
                 // Set up the Amiga, as it opens or when it has said it's ready.
                 "amiga-setup" => self.amiga_setup_screenshot_step(value),
+                "next-install" => self.next_install_screenshot_step(value),
                 // The Workbench icon window, for the icon in front.
                 "amiga-icon" => self.pending_command = Some(Command::AmigaIcon),
                 "amiga-project" => {
@@ -10329,7 +10356,7 @@ impl Limoniter {
                     use crate::deploy::{Device, Place};
                     self.sends.devices = vec![
                         Device { name: "Gotek".into(), place: Place::Card { label: "GOTEK".into(), folder: "GAMES/WIP".into() }, preset: None, eject: true },
-                        Device { name: "Spectrum Next".into(), place: Place::NextSync { folder: "/home/me".into() }, preset: None, eject: false },
+                        Device { name: "Spectrum Next".into(), place: Place::NextSync { folder: "/home/me".into(), inbox: String::new() }, preset: None, eject: false },
                         Device { name: "Ultimate 64".into(), place: Place::Ultimate { host: "192.168.1.64".into() }, preset: None, eject: false },
                         Device { name: "MiSTer".into(), place: Place::Sftp { address: "sftp://root@mister/media/fat/games/C64".into(), key_file: String::new() }, preset: None, eject: false },
                         Device { name: "VICE".into(), place: Place::Command { line: "x64sc -autostart {file}".into() }, preset: Some("commodore".into()), eject: false },
@@ -10360,6 +10387,21 @@ impl Limoniter {
                         state.entries = vec![entry("archive", true, 0), entry("website", true, 0), entry("notes.txt", false, 2_310), entry("server.conf", false, 18_204), entry("trip-log.csv", false, 4_812_331)];
                         state.file_name = "notes.txt".into();
                     }
+                }
+                "remote-next" => {
+                    // A Next running .sync5, played by a program outside, listening to the card's folder.
+                    use crate::deploy::{Device, Place};
+                    self.sends.devices = vec![Device { name: "Spectrum Next".into(), place: Place::NextSync { folder: "/dot".into(), inbox: String::new() }, preset: None, eject: false }];
+                    self.listen_for_the_next();
+                    let began = std::time::Instant::now();
+                    while !self.sends.nextsync.as_ref().is_some_and(|server| server.hub().is_listening()) && began.elapsed() < Duration::from_secs(8) {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    self.open_remote_box(None);
+                    if let Dialog::Remote(state) = &mut self.dialog {
+                        state.address = "next://next/C:/games".into();
+                    }
+                    self.remote_connect(None);
                 }
                 "remote-folder" => {
                     self.open_remote_folder_box();
@@ -11786,6 +11828,8 @@ mod st_host;
 mod amiga_tools_host;
 #[path = "amiga_setup_host.rs"]
 mod amiga_setup_host;
+#[path = "next_install_host.rs"]
+mod next_install_host;
 #[path = "amiga_icon_host.rs"]
 mod amiga_icon_host;
 #[path = "amiga_vamos_host.rs"]
@@ -12043,6 +12087,10 @@ mod tab_row_tests;
 mod toolbar_host;
 #[path = "keys_host.rs"]
 mod keys_host;
+#[path = "save_all_host.rs"]
+mod save_all_host;
+#[path = "closed_tabs_host.rs"]
+mod closed_tabs_host;
 #[path = "coming_from_host.rs"]
 mod coming_from_host;
 #[path = "profile_host.rs"]

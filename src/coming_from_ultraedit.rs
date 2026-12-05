@@ -253,7 +253,12 @@ pub struct Language {
     pub words: Vec<(String, Vec<String>)>,
 }
 
-const OPTION_KEYS: [&str; 17] = ["Line Comment Num", "Line Comment Alt", "Line Comment", "Block Comment On Alt", "Block Comment Off Alt", "Block Comment On", "Block Comment Off", "Escape Char", "String Chars", "File Extensions", "Nocase", "Noquote", "Marker Characters", "Open Fold Strings", "Close Fold Strings", "Indent Strings", "Unindent Strings"];
+/// The options of a language's /L line that take a value ("Key = value"). Real wordfiles also have "Line Comment
+/// Preceding Chars", "Line Comment Valid Columns" and "File Names"; they are listed so they end the value before.
+const OPTION_KEYS: [&str; 21] = ["Line Comment Num", "Line Comment Alt", "Line Comment Preceding Chars", "Line Comment Valid Columns", "Line Comment", "Block Comment On Alt", "Block Comment Off Alt", "Block Comment On", "Block Comment Off", "Escape Char", "String Chars", "File Extensions", "File Names", "Marker Characters", "Open Fold Strings", "Close Fold Strings", "Indent Strings", "Unindent Strings", "Open Brace Strings", "Close Brace Strings", "Function String"];
+
+/// Options with no value, that only end the one before: "DisableMLS", "EnableMLS", "FORTRAN_LANG", "Nocase".
+const BARE_KEYS: [&str; 5] = ["Nocase", "Noquote", "DisableMLS", "EnableMLS", "FORTRAN_LANG"];
 
 pub fn parse_wordfile(text: &str) -> Vec<Language> {
     let mut languages: Vec<Language> = Vec::new();
@@ -291,15 +296,20 @@ pub fn parse_wordfile(text: &str) -> Vec<Language> {
 
 fn read_options(options: &str, language: &mut Language) {
     let mut hits: Vec<(usize, &str)> = Vec::new();
-    for key in OPTION_KEYS {
+    // The names are matched whatever their case ("NoCASE" is in a real wordfile), and may follow a "/" (some
+    // wordfiles write "/Line Comment = //" on the one line).
+    let lower = options.to_ascii_lowercase();
+    for key in OPTION_KEYS.iter().chain(BARE_KEYS.iter()) {
+        let needle = key.to_ascii_lowercase();
         let mut from = 0;
-        while let Some(at) = options[from..].find(key) {
+        while let Some(at) = lower[from..].find(&needle) {
             let start = from + at;
             let end = start + key.len();
-            let boundary_before = start == 0 || options[..start].ends_with(' ');
+            let boundary_before = start == 0 || options[..start].ends_with([' ', '/', '\t']);
             let after = options[end..].trim_start();
+            let bare = BARE_KEYS.contains(key);
             // "Line Comment" is a prefix of "Line Comment Alt": the longer was listed first and took the place.
-            if boundary_before && !hits.iter().any(|(s, _)| *s == start) && (after.starts_with('=') || key == "Nocase" || key == "Noquote") {
+            if boundary_before && !hits.iter().any(|(s, _)| *s == start) && (after.starts_with('=') || (bare && !options[end..].starts_with(|c: char| c.is_alphanumeric() || c == '_'))) {
                 hits.push((start, key));
             }
             from = end;
@@ -310,7 +320,12 @@ fn read_options(options: &str, language: &mut Language) {
     let mut pending_alt: Option<String> = None;
     for (n, (start, key)) in hits.iter().enumerate() {
         let end = hits.get(n + 1).map_or(options.len(), |(s, _)| *s);
-        let value = options[start + key.len()..end].trim().trim_start_matches('=').trim().to_string();
+        let mut value = options[start + key.len()..end].trim().trim_start_matches('=').trim().to_string();
+        // The "/" that begins the next option, when each is written with one.
+        if end < options.len() && options[..end].ends_with(" /") {
+            value.pop();
+            value = value.trim_end().to_string();
+        }
         match *key {
             "Line Comment" | "Line Comment Alt" if !value.is_empty() => language.line_comments.push(value),
             "Block Comment On" if !value.is_empty() => pending_on = Some(value),
@@ -447,6 +462,45 @@ mod tests {
     use super::*;
 
     const WORDFILE: &str = "/L1\"Demo\" Nocase Line Comment = // Block Comment On = /* Block Comment Off = */ Escape Char = \\ String Chars = \"' File Extensions = dem demo\n/Delimiters = ~!@%^&*()-+=|\\/{}[]:;\"'<> ,\t.?\n/C1\"Keywords\"\nif else while\nreturn\n/C2\"Types\"\nint string\n/L2\"Other\" Line Comment = #\n/C1\"K\"\nbegin end\n";
+
+    /// Wordfiles from IDM's public repository (MIT; see data/testmedia/ultraedit-wordfiles/LICENSE-MIT-IDM).
+    fn real(name: &str) -> Vec<Language> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/testmedia/ultraedit-wordfiles").join(name);
+        parse_wordfile(&crate::coming_from::decode(&std::fs::read(path).unwrap()))
+    }
+
+    #[test]
+    fn wordfiles_from_idms_repository_are_read() {
+        let ahk = &real("ahk.uew")[0];
+        assert_eq!(ahk.name, "AutoHotkey");
+        assert_eq!(ahk.line_comments, [";"]);
+        assert_eq!(ahk.blocks, [("/*".to_string(), "*/".to_string())]);
+        assert_eq!(ahk.escape, Some('`'));
+        assert_eq!(ahk.strings, ['"']);
+        assert_eq!(ahk.extensions, ["ahk"]);
+        assert!(ahk.words[0].1.iter().any(|w| w == "ClipWait"));
+        let ada = &real("ada.uew")[0];
+        assert_eq!((ada.name.as_str(), ada.nocase, ada.line_comments.as_slice()), ("Ada95", true, ["--".to_string()].as_slice()));
+        assert_eq!(ada.extensions, ["ada", "ads", "adb"]);
+        let batch = &real("UEBatchCmd.uew")[0];
+        assert_eq!(batch.line_comments, ["REM", "::"]);
+        assert_eq!(batch.extensions, ["bat", "cmd"]);
+        let abap = &real("abap.uew")[0];
+        assert_eq!(abap.line_comments, ["\""]);
+        assert_eq!(abap.escape, Some('@'));
+        // Every option written with a "/" in front.
+        let script = &real("actionscript.uew")[0];
+        assert_eq!(script.line_comments, ["//"]);
+        assert_eq!(script.blocks, [("/*".to_string(), "*/".to_string())]);
+        assert_eq!(script.escape, Some('\\'));
+        assert_eq!(script.extensions, ["as"]);
+        assert_eq!(real("Logstash.uew")[0].extensions, ["ls", "logstash"]);
+        for name in ["ahk", "ada", "abap", "actionscript", "UEBatchCmd", "Logstash", "Purebasic"] {
+            for language in real(&format!("{name}.uew")) {
+                assert!(grammar_for(&language).contains("contexts:"), "{name}");
+            }
+        }
+    }
 
     #[test]
     fn a_wordfile_is_read_language_by_language() {

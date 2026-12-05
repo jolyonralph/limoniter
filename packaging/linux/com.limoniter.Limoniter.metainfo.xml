@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.20.1" date="2026-12-05">
+      <description>
+        <p>The Spectrum Next as a live remote drive over .sync5, NextSync installed onto the Next's SD card, Save all and Reopen closed tab, keymap presets checked against the real editors' keys, and fixes.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.20.1</url>
+    </release>
     <release version="0.20.0" date="2026-12-05">
       <description>
         <p>The modern coders' release: profiles for retro coders, modern coders and writers; Coming from VS Code, UltraEdit or a JetBrains IDE; your own keys with keymap presets; an agent panel to build in; source control for large repositories with changelists and line-by-line staging; multiple carets and find across lines; screenplays and novels; web and data tools with a gradient maker; GeoJSON maps edited on the map; picture metadata with AI badges; and File properties that know each kind of file.</p>

@@ -81,6 +81,23 @@ fn a_chord_of_your_own_runs_on_its_second_key() {
 }
 
 #[test]
+fn a_chord_of_your_own_can_begin_with_ctrl_semicolon_and_the_built_in_one_still_works() {
+    let (mut app, ctx) = app_with_text(&["a", "b"]);
+    app.doc().text.move_caret(0, 0, false);
+    user_keys::change(|layer| layer.assign(DUPLICATE, "Ctrl+; D")).unwrap();
+    frame(&mut app, &ctx, vec![press(Key::Semicolon, CTRL)]);
+    assert_eq!(lines(&app), ["a", "b"]);
+    frame(&mut app, &ctx, vec![press(Key::D, Modifiers::NONE)]);
+    assert_eq!(lines(&app), ["a", "a", "b"]);
+    // Ctrl+; A is still Test beside it.
+    frame(&mut app, &ctx, vec![press(Key::Semicolon, CTRL)]);
+    frame(&mut app, &ctx, vec![press(Key::A, Modifiers::NONE)]);
+    assert!(matches!(&app.dialog, Dialog::Message { title, .. } if title == "Tests"));
+    app.dialog = Dialog::None;
+    user_keys::load("");
+}
+
+#[test]
 fn a_preset_moves_keys_and_f9_stays_run() {
     let (mut app, ctx) = app_with_text(&["one"]);
     user_keys::change(|layer| layer.choose_preset(Preset::UltraEdit));

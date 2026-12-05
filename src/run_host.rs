@@ -113,6 +113,8 @@ pub(super) struct Running {
     pub install: super::retro_host::Install,
     /// The Set up the Amiga box, when it's open (see `amiga_setup_host`).
     pub amiga_setup: Option<Box<super::amiga_setup_host::SetupBox>>,
+    /// The Install NextSync box, when it's open (see `next_install_host`).
+    pub next_install: Option<Box<super::next_install_host::InstallBox>>,
 }
 
 impl Running {
@@ -544,7 +546,7 @@ impl Limoniter {
     /// Sends it to a real machine, or a card or folder, as Send to device would.
     fn deliver(&mut self, device: Device, run: &Runnable) {
         let payload = Payload::Bytes(run.bytes.clone());
-        if let Place::NextSync { folder } = &device.place {
+        if let Place::NextSync { folder, .. } = &device.place {
             self.offer_to_next(folder, &run.name, payload);
             return;
         }

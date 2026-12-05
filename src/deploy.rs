@@ -28,7 +28,7 @@ pub const NEXTSYNC_PORT: u16 = 2048;
 /// Where NextSync's `.sync` dot command comes from: its author's page, which links the current release (1.2 in Dec 2026;
 /// 1.1 and 1.2 speak protocols NextSync3 and NextSync4, which Limoniter serves).
 pub const NEXTSYNC_URL: &str = "https://solhsa.com/specnext.html";
-const TEMP_ENDING: &str = ".limoniter-tmp";
+pub const TEMP_ENDING: &str = ".limoniter-tmp";
 
 // ---------- Devices ----------
 
@@ -42,7 +42,8 @@ pub enum Place {
     Sftp { address: String, key_file: String },
     Ftp { host: String, port: u16, user: String, folder: String },
     /// A folder on the Next's card, such as /dot or /games/mine.
-    NextSync { folder: String },
+    /// And a folder on this computer for what the Next sends here ('' for the default).
+    NextSync { folder: String, inbox: String },
     Ultimate { host: String },
     /// Run with the file written to a folder of its own: {file} is its full path, {name} its name, {folder} its folder.
     Command { line: String },
@@ -77,7 +78,7 @@ impl Place {
             1 => Place::Folder { path: PathBuf::new() },
             2 => Place::Sftp { address: "sftp://".into(), key_file: String::new() },
             3 => Place::Ftp { host: String::new(), port: 21, user: String::new(), folder: String::new() },
-            4 => Place::NextSync { folder: "/".into() },
+            4 => Place::NextSync { folder: "/".into(), inbox: String::new() },
             5 => Place::Ultimate { host: String::new() },
             7 => Place::Emulator { emulator: crate::emulators::KNOWN[0].id.into(), program: PathBuf::new(), options: String::new() },
             8 => Place::NextCable { port: String::new() },
@@ -92,7 +93,7 @@ impl Place {
             Place::Folder { path } => path.display().to_string(),
             Place::Sftp { address, .. } => address.clone(),
             Place::Ftp { host, port, user, folder } => format!("ftp://{}{host}{}/{}", if user.is_empty() { String::new() } else { format!("{user}@") }, if *port == 21 { String::new() } else { format!(":{port}") }, folder.trim_start_matches('/')),
-            Place::NextSync { folder } => crate::i18n::tf!("Next, {folder} (by .sync)"),
+            Place::NextSync { folder, .. } => crate::i18n::tf!("Next, {folder} (by .sync)"),
             Place::Ultimate { host } => crate::i18n::tf!("Ultimate at {host}"),
             Place::Command { line } => line.clone(),
             Place::Emulator { emulator, program, .. } => format!("{}, {}", crate::emulators::by_id(emulator).map_or(emulator.as_str(), |e| e.name), program.display()),
@@ -130,7 +131,7 @@ impl Device {
             Place::Folder { path } => vec!["folder".into(), path.display().to_string()],
             Place::Sftp { address, key_file } => vec!["sftp".into(), address.clone(), key_file.clone()],
             Place::Ftp { host, port, user, folder } => vec!["ftp".into(), host.clone(), port.to_string(), user.clone(), folder.clone()],
-            Place::NextSync { folder } => vec!["nextsync".into(), folder.clone()],
+            Place::NextSync { folder, inbox } => vec!["nextsync".into(), folder.clone(), inbox.clone()],
             Place::Ultimate { host } => vec!["ultimate".into(), host.clone()],
             Place::Command { line } => vec!["command".into(), line.clone()],
             Place::Emulator { emulator, program, options } => vec!["emulator".into(), emulator.clone(), program.display().to_string(), options.clone()],
@@ -152,7 +153,7 @@ impl Device {
             "folder" => Place::Folder { path: PathBuf::from(text(0)) },
             "sftp" => Place::Sftp { address: text(0), key_file: text(1) },
             "ftp" => Place::Ftp { host: text(0), port: text(1).parse().unwrap_or(21), user: text(2), folder: text(3) },
-            "nextsync" => Place::NextSync { folder: text(0) },
+            "nextsync" => Place::NextSync { folder: text(0), inbox: text(1) },
             "ultimate" => Place::Ultimate { host: text(0) },
             "command" => Place::Command { line: text(0) },
             "emulator" => Place::Emulator { emulator: text(0), program: PathBuf::from(text(1)), options: text(2) },
@@ -717,6 +718,12 @@ pub struct NextShared {
     pub fetched: Vec<String>,
     pub problem: Option<String>,
     pub connected: bool,
+    /// The Next as a remote drive, while it's listening (`.sync5`).
+    pub hub: Arc<crate::next_listen::Hub>,
+    /// Where files the Next sends go; empty for a folder of Limoniter's own.
+    pub inbox: PathBuf,
+    /// Files received from the Next since the window last looked, or why one failed.
+    pub received: Vec<PathBuf>,
 }
 
 pub struct NextSync {
@@ -733,6 +740,7 @@ impl NextSync {
         let listener = TcpListener::bind(("0.0.0.0", port)).map_err(|e| crate::i18n::tf!("Couldn't listen for the Next on port {port}. Is NextSync's own server running?\n\n{e}"))?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let shared = Arc::new(Mutex::new(NextShared::default()));
+        crate::next_listen::set_current(&lock(&shared).hub);
         let stop = Arc::new(AtomicBool::new(false));
         let (worker_shared, worker_stop) = (shared.clone(), stop.clone());
         let port = listener.local_addr().map_or(port, |a| a.port());
@@ -757,6 +765,11 @@ impl NextSync {
         Ok(NextSync { shared, port, stop })
     }
 
+    /// The Next as a remote drive.
+    pub fn hub(&self) -> Arc<crate::next_listen::Hub> {
+        lock(&self.shared).hub.clone()
+    }
+
     /// Puts a file in line for the Next, in place of an older send of the same file.
     pub fn offer(&self, waiting: Waiting) {
         let mut shared = lock(&self.shared);
@@ -775,7 +788,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn next_packet(payload: &[u8], number: u8) -> Vec<u8> {
+pub(crate) fn next_packet(payload: &[u8], number: u8) -> Vec<u8> {
     let (mut sum0, mut sum1) = (0u8, 0u8);
     for &b in payload {
         sum0 ^= b;
@@ -887,6 +900,26 @@ fn serve_next(mut stream: TcpStream, shared: &Mutex<NextShared>, stop: &AtomicBo
                 next_packet(b"NextSync4", 0)
             }
             b"Sync" | b"Sync1" | b"Sync2" => next_packet(b"Nextsync 0.8 or later needed", 0),
+            // `.sync5`'s listen mode: the Next as a remote drive, until it goes.
+            b"Listen" => {
+                let hub = lock(shared).hub.clone();
+                lock(shared).status = crate::i18n::tr("The Next is listening").into();
+                crate::next_listen::serve(&mut stream, &hub, stop);
+                lock(shared).status = String::new();
+                return Ok(());
+            }
+            // Files the Next sends here, after Sync4: `.sync -send`.
+            b"Send" => {
+                let inbox = lock(shared).inbox.clone();
+                let inbox = if inbox.as_os_str().is_empty() { std::env::temp_dir().join("limoniter-from-the-next") } else { inbox };
+                lock(shared).status = crate::i18n::tr("The Next is sending files").into();
+                let mut made = Vec::new();
+                let outcome = crate::next_listen::receive(&mut stream, &inbox, stop, &mut made);
+                let mut shared = lock(shared);
+                shared.status = String::new();
+                shared.received.extend(made);
+                return outcome;
+            }
             // "Neex" and "Gee" are how the Next's Wi-Fi module often garbles "Next" and "Get".
             b"Next" | b"Neex" => match files.get(next_file) {
                 None => {

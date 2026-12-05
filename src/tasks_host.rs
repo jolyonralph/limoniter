@@ -375,7 +375,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(folder);
     }
 
-    /// Z80 source with tests in its comments and in a tests file beside it: Ctrl+Shift+T runs them on the built-in
+    /// Z80 source with tests in its comments and in a tests file beside it: Ctrl+; A runs them on the built-in
     /// Z80 into the Tests panel, failures first with what differed, each with its T-states, and Run only this
     /// runs one again.
     #[test]

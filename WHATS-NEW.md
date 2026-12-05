@@ -2,6 +2,28 @@
 
 Every release since 0.5.0, newest first. The latest five are described in full; older ones in short, each with a link to its full notes.
 
+## 0.20.1
+
+Released 5 December 2026.
+
+Limoniter 0.20.1 makes the Spectrum Next a live drive on your desktop, installs NextSync onto the Next's SD card for you, adds Save all and Reopen closed tab, checks the keymap presets against the real editors' keys, and fixes a handful of things found in 0.20.0.
+
+**The Spectrum Next**
+- **Install NextSync on the Next's SD card** (Run menu, or the Next's device in Manage devices): with the Next's card in this computer, Limoniter downloads Jari Komppa's `.sync` (NextSync 1.2, its checksum checked) and Julien Clauzel's `.sync5` (the newest ZX-Next-Unite release), writes them to the card's `dot` folder, and puts this computer's address in `nextsync.cfg`, so `.sync` and `.sync5` find Limoniter without typing it. Files already there are kept as `.bak`; Eject afterwards.
+- **The Next as a live remote drive**: with `.sync5` running on the Next, its card appears in Limoniter as a remote folder: browse it, open a file, edit it and save it back, checked by CRC-32, make, rename and delete. Send to device puts a file straight onto the card and checks it; files sent from the Next with `.sync5 -send` arrive in a folder you choose and open in tabs. The classic `.sync` fetch works as before.
+- The NextSync device box links to where `.sync` comes from.
+
+**Editing**
+- **Save all** (File, Ctrl+K S) saves every changed file, asking for a name for each new one.
+- **Reopen closed tab** (File, Ctrl+Shift+T), with a list of recently closed tabs: each comes back at the same place, in the same view.
+- **Test** moves to Ctrl+; A, VS Code's Run all tests, so Ctrl+Shift+T can reopen tabs as it does there.
+- **Keymap presets checked** against UltraEdit's, Notepad++'s, Sublime Text's and IntelliJ's published default keys, with Delete line, Save all and Reopen closed tab where each editor has them; F9 stays Run in every one.
+
+**Fixes**
+- The ribbon's More drop-downs now follow your profile.
+- Coming from UltraEdit reads real wordfiles properly.
+- The GeoJSON feature editor's property boxes show their text whole.
+
 ## 0.20.0
 
 Released 5 December 2026.

@@ -30,6 +30,9 @@ pub enum Scheme {
     Ftpes,
     /// FTP with TLS from the start (ftps://), usually on port 990.
     Ftps,
+    /// A Spectrum Next listening with `.sync5`: next://next/C:/dot. It comes to this computer, so there's no
+    /// address to reach and nobody to sign in as.
+    Next,
 }
 
 impl Scheme {
@@ -40,11 +43,12 @@ impl Scheme {
             Scheme::Ftp => "ftp",
             Scheme::Ftpes => "ftpes",
             Scheme::Ftps => "ftps",
+            Scheme::Next => "next",
         }
     }
 
     pub fn from_prefix(prefix: &str) -> Option<Self> {
-        [Scheme::Sftp, Scheme::Ftp, Scheme::Ftpes, Scheme::Ftps].into_iter().find(|scheme| scheme.prefix().eq_ignore_ascii_case(prefix))
+        [Scheme::Sftp, Scheme::Ftp, Scheme::Ftpes, Scheme::Ftps, Scheme::Next].into_iter().find(|scheme| scheme.prefix().eq_ignore_ascii_case(prefix))
     }
 
     pub fn default_port(self) -> u16 {
@@ -52,16 +56,22 @@ impl Scheme {
             Scheme::Sftp => 22,
             Scheme::Ftp | Scheme::Ftpes => 21,
             Scheme::Ftps => 990,
+            Scheme::Next => crate::deploy::NEXTSYNC_PORT,
         }
     }
 
     pub fn is_ftp(self) -> bool {
-        self != Scheme::Sftp
+        matches!(self, Scheme::Ftp | Scheme::Ftpes | Scheme::Ftps)
+    }
+
+    /// Whether there's an SSH server to open a terminal on.
+    pub fn is_ssh(self) -> bool {
+        self == Scheme::Sftp
     }
 
     fn security(self) -> crate::ftp::Security {
         match self {
-            Scheme::Sftp | Scheme::Ftp => crate::ftp::Security::Plain,
+            Scheme::Sftp | Scheme::Ftp | Scheme::Next => crate::ftp::Security::Plain,
             Scheme::Ftpes => crate::ftp::Security::Explicit,
             Scheme::Ftps => crate::ftp::Security::Implicit,
         }
@@ -83,14 +93,19 @@ impl Site {
     /// user@host:port, which names the site and its stored password; ftp:user@host:port for an FTP server,
     /// as a device sent to over FTP names it, so the one password does for both.
     pub fn key(&self) -> String {
-        let kind = if self.scheme.is_ftp() { "ftp:" } else { "" };
+        let kind = match self.scheme {
+            Scheme::Next => "next:",
+            _ if self.scheme.is_ftp() => "ftp:",
+            _ => "",
+        };
         format!("{kind}{}@{}:{}", self.user, self.host, self.port)
     }
 
     pub fn url(&self, path: &str) -> String {
         let port = if self.port == self.scheme.default_port() { String::new() } else { format!(":{}", self.port) };
         let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
-        format!("{}://{}@{host}{port}{}", self.scheme.prefix(), self.user, if path.starts_with('/') { path.to_string() } else { format!("/{path}") })
+        let user = if self.scheme == Scheme::Next { String::new() } else { format!("{}@", self.user) };
+        format!("{}://{user}{host}{port}{}", self.scheme.prefix(), if path.starts_with('/') { path.to_string() } else { format!("/{path}") })
     }
 }
 
@@ -108,6 +123,7 @@ pub fn parse_url(url: &str) -> Result<(Site, String), String> {
     let (user, host_port) = match place.rsplit_once('@') {
         Some(found) => found,
         None if scheme.is_ftp() => ("anonymous", place),
+        None if scheme == Scheme::Next => ("next", place),
         None => return Err(crate::i18n::tr("Say who to sign in as: sftp://user@host/path.").into()),
     };
     let (host, port) = match host_port.rsplit_once(':') {
@@ -201,6 +217,8 @@ fn failed(e: impl std::fmt::Display) -> Refused {
 pub enum Connection {
     Sftp { _session: ssh2::Session, sftp: ssh2::Sftp },
     Ftp(Mutex<crate::ftp::Client>),
+    /// A Spectrum Next that's listening; its one session takes one command at a time.
+    Next(crate::next_listen::Remote),
 }
 
 /// A file or folder in a remote listing.
@@ -241,6 +259,12 @@ pub(crate) fn fingerprint(raw: &[u8]) -> String {
 
 /// Connects and signs in. The server's key is checked against those trusted before; see `Refused`.
 pub fn connect(site: &Site, secret: &Secret, known: &KnownHosts) -> Result<Connection, Refused> {
+    if site.scheme == Scheme::Next {
+        return match crate::next_listen::current().filter(|hub| hub.is_listening()) {
+            Some(hub) => Ok(Connection::Next(crate::next_listen::Remote { hub })),
+            None => Err(Refused::Failed(crate::i18n::tr("The Next isn't listening. Run .sync5 on it, with Limoniter's NextSync device set up.").into())),
+        };
+    }
     if site.scheme.is_ftp() {
         // Anonymous FTP takes anything as a password; anyone else's has to have been typed or kept.
         let anonymous = site.user.is_empty() || site.user.eq_ignore_ascii_case("anonymous") || site.user.eq_ignore_ascii_case("ftp");
@@ -316,6 +340,7 @@ impl Connection {
         match self {
             Connection::Sftp { sftp, .. } => sftp.realpath(path(".")).map(|p| p.to_string_lossy().replace('\\', "/")).map_err(|e| e.to_string()),
             Connection::Ftp(ftp) => Self::ftp(ftp).home(),
+            Connection::Next(next) => Ok(next.home()),
         }
     }
 
@@ -324,6 +349,7 @@ impl Connection {
         let sftp = match self {
             Connection::Sftp { sftp, .. } => sftp,
             Connection::Ftp(ftp) => return Self::ftp(ftp).list(folder),
+            Connection::Next(next) => return next.list(folder),
         };
         let mut entries: Vec<Entry> = sftp
             .readdir(path(folder))
@@ -342,6 +368,7 @@ impl Connection {
         match self {
             Connection::Sftp { sftp, .. } => sftp.stat(path(remote)).map(|stat| stamp_of(&stat)).map_err(|e| e.to_string()),
             Connection::Ftp(ftp) => Self::ftp(ftp).look(remote)?.map(|(_, stamp)| stamp).ok_or_else(|| crate::i18n::tf!("{remote} couldn't be found.")),
+            Connection::Next(next) => next.look(remote)?.map(|(_, stamp)| stamp).ok_or_else(|| crate::i18n::tf!("{remote} couldn't be found.")),
         }
     }
 
@@ -355,6 +382,7 @@ impl Connection {
                 Err(e) => Err(crate::i18n::tf!("{remote} couldn't be looked at: {e}")),
             },
             Connection::Ftp(ftp) => Self::ftp(ftp).look(remote),
+            Connection::Next(next) => next.look(remote),
         }
     }
 
@@ -363,6 +391,8 @@ impl Connection {
         match self {
             Connection::Sftp { sftp, .. } => sftp.setstat(path(remote), ssh2::FileStat { size: None, uid: None, gid: None, perm: None, atime: Some(time), mtime: Some(time) }).map_err(|e| e.to_string()),
             Connection::Ftp(ftp) => Self::ftp(ftp).set_modified(remote, time),
+            // The Next's files keep the times its own card gives them.
+            Connection::Next(_) => Ok(()),
         }
     }
 
@@ -370,6 +400,7 @@ impl Connection {
         match self {
             Connection::Sftp { sftp, .. } => sftp.rename(path(from), path(to), None).map_err(|e| crate::i18n::tf!("{from} couldn't be renamed: {e}")),
             Connection::Ftp(ftp) => Self::ftp(ftp).rename(from, to),
+            Connection::Next(next) => next.rename(from, to),
         }
     }
 
@@ -377,6 +408,7 @@ impl Connection {
         match self {
             Connection::Sftp { sftp, .. } => sftp.mkdir(path(remote), 0o755).map_err(|e| crate::i18n::tf!("{remote} couldn't be made: {e}")),
             Connection::Ftp(ftp) => Self::ftp(ftp).make_folder(remote),
+            Connection::Next(next) => next.make_folder(remote),
         }
     }
 
@@ -384,6 +416,7 @@ impl Connection {
         match self {
             Connection::Sftp { sftp, .. } => sftp.unlink(path(remote)).map_err(|e| crate::i18n::tf!("{remote} couldn't be taken away: {e}")),
             Connection::Ftp(ftp) => Self::ftp(ftp).remove_file(remote),
+            Connection::Next(next) => next.remove_file(remote),
         }
     }
 
@@ -392,6 +425,7 @@ impl Connection {
         match self {
             Connection::Sftp { sftp, .. } => sftp.rmdir(path(remote)).map_err(|e| crate::i18n::tf!("{remote} couldn't be taken away: {e}")),
             Connection::Ftp(ftp) => Self::ftp(ftp).remove_folder(remote),
+            Connection::Next(next) => next.remove_folder(remote),
         }
     }
 
@@ -400,6 +434,7 @@ impl Connection {
         let sftp = match self {
             Connection::Sftp { sftp, .. } => sftp,
             Connection::Ftp(ftp) => return Self::ftp(ftp).download(remote, local, done, stop),
+            Connection::Next(next) => return next.download(remote, local),
         };
         let stat = sftp.stat(path(remote)).map_err(|e| crate::i18n::tf!("{remote} couldn't be found: {e}"))?;
         if stat.is_dir() {
@@ -435,6 +470,7 @@ impl Connection {
         let sftp = match self {
             Connection::Sftp { sftp, .. } => sftp,
             Connection::Ftp(ftp) => return Self::ftp(ftp).upload(local, remote, expected, force, done, stop),
+            Connection::Next(next) => return next.upload(local, remote, expected, force),
         };
         let before = sftp.stat(path(remote)).ok();
         if !force

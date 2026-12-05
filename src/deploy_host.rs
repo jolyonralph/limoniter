@@ -46,6 +46,10 @@ pub(super) struct Sends {
     /// What the status bar says about the last send, and since when.
     pub note: Option<(String, String, Instant)>,
     told_next: bool,
+    /// Files put straight onto a listening Next, by where, waiting to be checked.
+    pub next_puts: Vec<(String, Arc<crate::next_listen::Slot>)>,
+    /// Whether the server for a Next has been tried at start, for a device that has one.
+    next_tried: bool,
 }
 
 impl Sends {
@@ -67,7 +71,7 @@ impl Sends {
                 Some((key, Stamp { size: parts.next()?.parse().ok()?, modified: parts.next()?.parse().ok()? }))
             })
             .collect();
-        let sends = Sends { devices, jobs: Vec::new(), nextsync: None, next_port: deploy::NEXTSYNC_PORT, number: 0, last, stamps, passwords: HashMap::new(), drives: scan, note: None, told_next: false };
+        let sends = Sends { devices, jobs: Vec::new(), nextsync: None, next_port: deploy::NEXTSYNC_PORT, number: 0, last, stamps, passwords: HashMap::new(), drives: scan, note: None, told_next: false, next_puts: Vec::new(), next_tried: false };
         // A first look, so the menu knows which cards are in by the time it's opened.
         if sends.devices.iter().any(|device| matches!(device.place, Place::Card { .. })) {
             let _ = sends.drives();
@@ -100,6 +104,11 @@ impl Sends {
             });
         }
         scan.found.clone()
+    }
+
+    /// Forgets the last look at the drives, so the next one is made at once.
+    pub(super) fn look_again(&self) {
+        self.drives.lock().unwrap_or_else(std::sync::PoisonError::into_inner).when = None;
     }
 
     /// Whether a card is plugged in: None if that isn't known yet.
@@ -245,7 +254,7 @@ impl Limoniter {
             }
             Err(None) => return,
         };
-        if let Place::NextSync { folder } = &pending.device.place {
+        if let Place::NextSync { folder, .. } = &pending.device.place {
             self.offer_to_next(folder, &pending.name, payload);
             return;
         }
@@ -327,6 +336,14 @@ impl Limoniter {
             self.message("Send to device", crate::i18n::tr("That's far too large for a Spectrum Next.").into());
             return;
         }
+        // A Next that's listening takes it straight away, and it's read back to check.
+        let path = deploy::next_path(folder, name);
+        if let Some(server) = &self.sends.nextsync
+            && let Ok(slot) = server.hub().submit(crate::next_listen::Command::Put { path: path.clone(), data: data.clone() })
+        {
+            self.sends.next_puts.push((path, slot));
+            return;
+        }
         if self.sends.nextsync.is_none() {
             match deploy::NextSync::start(self.sends.next_port) {
                 Ok(server) => self.sends.nextsync = Some(server),
@@ -336,7 +353,6 @@ impl Limoniter {
                 }
             }
         }
-        let path = deploy::next_path(folder, name);
         self.sends.number += 1;
         if let Some(server) = &self.sends.nextsync {
             server.offer(deploy::Waiting { path: path.clone(), data, number: self.sends.number });
@@ -349,8 +365,92 @@ impl Limoniter {
         }
     }
 
+    /// Starts the server for the Next once, when there's a device for one, so a Next running `.sync5` can find it.
+    pub(super) fn listen_for_the_next(&mut self) {
+        if self.sends.next_tried || self.sends.nextsync.is_some() {
+            return;
+        }
+        // A test that doesn't choose a port of its own doesn't take the real one.
+        if cfg!(test) && self.sends.next_port == deploy::NEXTSYNC_PORT {
+            return;
+        }
+        let inbox = self.sends.devices.iter().find_map(|device| match &device.place {
+            Place::NextSync { inbox, .. } => Some(inbox.clone()),
+            _ => None,
+        });
+        let Some(inbox) = inbox else {
+            return;
+        };
+        self.sends.next_tried = true;
+        // Said nothing of if the port is taken: sending says so.
+        if let Ok(server) = deploy::NextSync::start(self.sends.next_port) {
+            server.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner).inbox = PathBuf::from(inbox);
+            self.sends.nextsync = Some(server);
+        }
+    }
+
+    /// What a listening Next has done since last looked: come, gone, files put, files sent here. True while it listens.
+    fn check_next_listening(&mut self) -> bool {
+        let Some(server) = &self.sends.nextsync else {
+            return false;
+        };
+        // The folder for what the Next sends follows its device.
+        if let Some(Place::NextSync { inbox, .. }) = self.sends.devices.iter().map(|d| &d.place).find(|p| matches!(p, Place::NextSync { .. })) {
+            let mut shared = server.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if shared.inbox.as_os_str() != inbox.as_str() {
+                shared.inbox = PathBuf::from(inbox);
+            }
+        }
+        let hub = server.hub();
+        let received = std::mem::take(&mut server.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner).received);
+        let mut say: Option<(String, String)> = None;
+        for event in hub.take_events() {
+            say = Some(match event {
+                crate::next_listen::Event::Joined(address) => {
+                    let version = hub.version().map(|v| v.describe()).unwrap_or_default();
+                    (crate::i18n::tf!("The Next is listening ({address})"), version)
+                }
+                crate::next_listen::Event::Left(why) => (crate::i18n::tr("The Next went away").to_string(), why),
+            });
+        }
+        let mut index = 0;
+        while index < self.sends.next_puts.len() {
+            let Some(result) = self.sends.next_puts[index].1.take() else {
+                index += 1;
+                continue;
+            };
+            let (path, _) = self.sends.next_puts.remove(index);
+            use crate::next_listen::{Check, Reply};
+            say = Some(match result {
+                Ok(Reply::Put(Check::Matches(crc))) => (crate::i18n::tf!("Sent {path} to the Next"), crate::i18n::tf!("Read back from the Next and checked: CRC-32 {crc:08X}.")),
+                Ok(Reply::Put(Check::Differs(theirs, ours))) => {
+                    self.message("Send to device", crate::i18n::tf!("{path} reached the Next, but the copy there isn't what was sent: its CRC-32 is {theirs:08X}, and what was sent has {ours:08X}. Send it again."));
+                    (crate::i18n::tf!("{path} on the Next differs from what was sent"), String::new())
+                }
+                Ok(Reply::Put(Check::Unchecked(why))) => (crate::i18n::tf!("Sent {path} to the Next"), crate::i18n::tf!("Not checked: {why}.")),
+                Ok(_) => (crate::i18n::tf!("Sent {path} to the Next"), String::new()),
+                Err(e) => {
+                    self.message("Send to device", crate::i18n::tf!("{path} wasn't sent to the Next.\n\n{}", e.describe()));
+                    (crate::i18n::tf!("{path} wasn't sent to the Next"), e.describe())
+                }
+            });
+        }
+        if !received.is_empty() && self.screenshot.is_none() {
+            let names: Vec<String> = received.iter().map(|p| p.display().to_string()).collect();
+            for path in received.iter().take(5) {
+                self.open_path(path);
+            }
+            say = Some((crate::i18n::tf!("Received {} file(s) from the Next", received.len()), names.join("\n")));
+        }
+        if let Some((words, more)) = say {
+            self.sends.note = Some((words, more, Instant::now()));
+        }
+        hub.is_listening()
+    }
+
     /// Follows sends under way, and the Next fetching. True while anything is going on.
     pub(super) fn check_sends(&mut self) -> bool {
+        self.listen_for_the_next();
         let mut index = 0;
         while index < self.sends.jobs.len() {
             let Some(outcome) = self.sends.jobs[index].take() else {
@@ -360,7 +460,7 @@ impl Limoniter {
             let job = self.sends.jobs.remove(index);
             self.send_finished(job, outcome);
         }
-        let mut waiting = false;
+        let mut waiting = self.check_next_listening();
         if let Some(server) = &self.sends.nextsync {
             let mut shared = server.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             waiting = !shared.waiting.is_empty() || shared.connected;
@@ -456,8 +556,13 @@ impl Limoniter {
             return Some((crate::i18n::tf!("Sending {} to {}: {:.0}%", job.sending.name, job.sending.device.name, (job.share() * 100.0).min(100.0)), job.sending.device.place.describe()));
         }
         if let Some(server) = &self.sends.nextsync {
+            let listening = server.hub().is_listening();
             let shared = server.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if shared.connected {
+                // A Next that's listening is there all the time; what's just happened to it is worth more.
+                if listening && let Some((words, more, when)) = &self.sends.note && when.elapsed() < NOTE_FOR {
+                    return Some((words.clone(), more.clone()));
+                }
                 return Some((shared.status.clone(), String::new()));
             }
             if !shared.waiting.is_empty() {
@@ -603,6 +708,7 @@ impl Limoniter {
         let mut get_wanted: Option<(&'static crate::emulators::Emulator, crate::emulator_get::Way)> = None;
         let mut choose_helper = false;
         let mut set_up_amiga = false;
+        let mut install_next = false;
         // A download that's finished: the emulator goes in the list, as Find emulators would add it.
         if let Some((emulator, result)) = state.download.as_ref().and_then(|(e, r)| r.try_recv().ok().map(|result| (*e, result))) {
             state.download = None;
@@ -727,6 +833,9 @@ impl Limoniter {
                             return;
                         };
                         device_editor(ui, device, &drives, &mut state.password, &mut state.keep, &mut forget, &mut state.told);
+                        if matches!(device.place, Place::NextSync { .. }) && ui.button(crate::i18n::tr("Install NextSync on the Next's SD card\u{2026}")).on_hover_text(crate::i18n::tr("Downloads .sync and .sync5 and puts them on the Next's SD card, which is in this computer")).clicked() {
+                            install_next = true;
+                        }
                     });
                 });
                 if let Some(list) = &state.getting {
@@ -798,6 +907,9 @@ impl Limoniter {
         }
         if set_up_amiga {
             self.open_amiga_setup();
+        }
+        if install_next {
+            self.open_next_install();
         }
         if choose_helper
             && let Some(said) = self.choose_retro_helper()
@@ -976,12 +1088,22 @@ fn device_editor(ui: &mut Ui, device: &mut Device, drives: &[deploy::Drive], pas
                 note(ui, hint("Plain FTP sends the password unprotected, so use it only on your own network."));
                 ui.end_row();
             }
-            Place::NextSync { folder } => {
+            Place::NextSync { folder, inbox } => {
                 ui.label(crate::i18n::tr("Folder on the Next:"));
                 ui.add(egui::TextEdit::singleline(folder).hint_text(crate::i18n::tr("/dot, or /games/mine")).desired_width(320.0));
                 ui.end_row();
+                ui.label(crate::i18n::tr("Files from the Next go to:"));
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(inbox).hint_text(crate::i18n::tr("A folder here, for .sync -send")).desired_width(240.0));
+                    if ui.button(crate::i18n::tr("Browse\u{2026}")).clicked()
+                        && let Some(found) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Folder for files from the Next")).pick_folder()
+                    {
+                        *inbox = found.display().to_string();
+                    }
+                });
+                ui.end_row();
                 ui.label(crate::i18n::tr(""));
-                note(ui, hint(&crate::i18n::tf!("Sending makes the file ready, and the Next fetches it over Wi-Fi when .sync is run on it: .sync {} the first time, and then just .sync. The Next needs NextSync's .sync dot command. Port {} on this computer has to be reachable.",
+                note(ui, hint(&crate::i18n::tf!("Sending makes the file ready, and the Next fetches it over Wi-Fi when .sync is run on it: .sync {} the first time, and then just .sync. With .sync5 (from ZX-Next-Unite) listening, the Next's card is a remote folder here (Open remote file, next://next/) and sending goes straight to it. Limoniter listens on port {} while this device exists, and it has to be reachable.",
                     deploy::local_address().unwrap_or_else(|| crate::i18n::tr("this computer's address").into()),
                     deploy::NEXTSYNC_PORT
                 )));

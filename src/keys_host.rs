@@ -28,6 +28,9 @@ fn works_anywhere(command: Command) -> bool {
             | Command::Open
             | Command::Save
             | Command::SaveAs
+            | Command::SaveAll
+            | Command::ReopenClosed
+            | Command::ReopenClosedAt(_)
             | Command::CloseTab
             | Command::Find
             | Command::Replace
@@ -171,8 +174,8 @@ impl Limoniter {
                 state.by_key = Some(stroke.text());
                 state.waiting = Waiting::No;
             }
-            // Ctrl+K begins chords: wait for the second key.
-            Waiting::Key if stroke.ctrl && !stroke.shift && !stroke.alt && stroke.key == Key::K => {
+            // Ctrl+K and Ctrl+; begin chords: wait for the second key.
+            Waiting::Key if stroke.ctrl && !stroke.shift && !stroke.alt && matches!(stroke.key, Key::K | Key::Semicolon) => {
                 state.typed = stroke.text();
                 state.waiting = Waiting::Second(stroke);
             }
@@ -232,8 +235,8 @@ impl Limoniter {
                     }
                 }
                 [first, second] => {
-                    // Ctrl+K is left for the built-in chords too, which begin with it.
-                    let begun = if first.ctrl && !first.shift && !first.alt && first.key == Key::K { pressed(ctx, *first) } else { take(ctx, *first) };
+                    // Ctrl+K and Ctrl+; are left for the built-in chords too, which begin with them.
+                    let begun = if first.ctrl && !first.shift && !first.alt && matches!(first.key, Key::K | Key::Semicolon) { pressed(ctx, *first) } else { take(ctx, *first) };
                     if begun {
                         // Both keys in one frame, as a test or a fast typist sends them.
                         if take(ctx, *second) {

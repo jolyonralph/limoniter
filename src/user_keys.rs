@@ -87,7 +87,10 @@ const ULTRAEDIT: &[(&str, &str)] = &[
     ("File › New", "Ctrl+N"),
     ("File › Open…", "Ctrl+O"),
     ("File › Save", "Ctrl+S"),
+    ("File › Save as…", "F12"),
+    ("File › Save all", "Alt+F12"),
     ("File › Close", "Ctrl+F4"),
+    ("File › Close all", "Ctrl+Shift+F4"),
     ("File › Print…", "Ctrl+P"),
     ("Edit › Undo", "Ctrl+Z"),
     ("Edit › Redo", "Ctrl+Y"),
@@ -95,17 +98,23 @@ const ULTRAEDIT: &[(&str, &str)] = &[
     ("Edit › Copy", "Ctrl+C"),
     ("Edit › Paste", "Ctrl+V"),
     ("Edit › Select all", "Ctrl+A"),
+    ("Edit › Delete › Around › Line", "Ctrl+E"),
     ("Edit › Lines › Join", "Ctrl+J"),
+    ("Edit › Change case › lower case", "Ctrl+F5"),
+    ("Edit › Change case › UPPER CASE", "Alt+F5"),
+    ("Edit › Insert › Date and time", "F7"),
     ("Search › Find…", "Ctrl+F"),
     ("Search › Replace…", "Ctrl+R"),
     ("Search › Find next", "F3"),
-    ("Search › Find in files…", "Ctrl+Shift+I"),
+    ("Search › Find previous", "Ctrl+F3"),
+    ("Search › Find in files…", "Ctrl+Shift+F"),
     ("Search › Go to line…", "Ctrl+G"),
     ("Search › Go to the matching bracket", "Ctrl+B"),
     ("Search › Bookmarks › Set or clear", "Ctrl+F2"),
     ("Search › Bookmarks › Next", "F2"),
-    ("Search › Bookmarks › Previous", "Shift+F2"),
+    ("View › Word wrap", "Ctrl+W"),
     ("View › Hex › As hex", "Ctrl+H"),
+    ("Tools › Macros › Play", "Ctrl+M"),
     ("Window › Next tab", "Ctrl+F6"),
     ("Window › Previous tab", "Ctrl+Shift+F6"),
 ];
@@ -115,6 +124,8 @@ const NOTEPAD_PLUS_PLUS: &[(&str, &str)] = &[
     ("File › Open…", "Ctrl+O"),
     ("File › Save", "Ctrl+S"),
     ("File › Save as…", "Ctrl+Alt+S"),
+    ("File › Save all", "Ctrl+Shift+S"),
+    ("File › Reopen closed tab", "Ctrl+Shift+T"),
     ("File › Close", "Ctrl+W"),
     ("File › Close all", "Ctrl+Shift+W"),
     ("File › Print…", "Ctrl+P"),
@@ -124,6 +135,8 @@ const NOTEPAD_PLUS_PLUS: &[(&str, &str)] = &[
     ("Edit › Copy", "Ctrl+C"),
     ("Edit › Paste", "Ctrl+V"),
     ("Edit › Select all", "Ctrl+A"),
+    ("Edit › Delete › Around › Line", "Ctrl+Shift+L"),
+    ("Edit › Select › To the matching bracket", "Ctrl+Alt+B"),
     ("Edit › Lines › Duplicate", "Ctrl+D"),
     ("Edit › Lines › Move up", "Ctrl+Shift+Up"),
     ("Edit › Lines › Move down", "Ctrl+Shift+Down"),
@@ -157,6 +170,7 @@ const SUBLIME_TEXT: &[(&str, &str)] = &[
     ("File › Go to file…", "Ctrl+P"),
     ("File › Save", "Ctrl+S"),
     ("File › Save as…", "Ctrl+Shift+S"),
+    ("File › Reopen closed tab", "Ctrl+Shift+T"),
     ("File › Close", "Ctrl+W"),
     ("Edit › Undo", "Ctrl+Z"),
     ("Edit › Redo", "Ctrl+Y"),
@@ -169,10 +183,10 @@ const SUBLIME_TEXT: &[(&str, &str)] = &[
     ("Edit › Select › Every copy of the selection", "Alt+F3"),
     ("Edit › Select › Cursor on the line above", "Ctrl+Alt+Up"),
     ("Edit › Select › Cursor on the line below", "Ctrl+Alt+Down"),
+    ("Edit › Delete › Around › Line", "Ctrl+Shift+K"),
     ("Edit › Lines › Duplicate", "Ctrl+Shift+D"),
     ("Edit › Lines › Move up", "Ctrl+Shift+Up"),
     ("Edit › Lines › Move down", "Ctrl+Shift+Down"),
-    ("Edit › Lines › Join", "Ctrl+J"),
     ("Edit › Lines › Indent", "Ctrl+]"),
     ("Edit › Lines › Outdent", "Ctrl+["),
     ("Edit › Change case › UPPER CASE", "Ctrl+K Ctrl+U"),
@@ -203,9 +217,9 @@ const SUBLIME_TEXT: &[(&str, &str)] = &[
 ];
 
 const JETBRAINS: &[(&str, &str)] = &[
-    ("File › New", "Alt+Insert"),
     ("File › Go to file…", "Ctrl+Shift+N"),
-    ("File › Save", "Ctrl+S"),
+    // IntelliJ saves everything on Ctrl+S.
+    ("File › Save all", "Ctrl+S"),
     ("File › Close", "Ctrl+F4"),
     ("Edit › Undo", "Ctrl+Z"),
     ("Edit › Redo", "Ctrl+Shift+Z"),
@@ -215,6 +229,7 @@ const JETBRAINS: &[(&str, &str)] = &[
     ("Edit › Select all", "Ctrl+A"),
     ("Edit › Select › Next copy of the selection", "Alt+J"),
     ("Edit › Select › Every copy of the selection", "Ctrl+Shift+Alt+J"),
+    ("Edit › Delete › Around › Line", "Ctrl+Y"),
     ("Edit › Lines › Duplicate", "Ctrl+D"),
     ("Edit › Lines › Move up", "Shift+Alt+Up"),
     ("Edit › Lines › Move down", "Shift+Alt+Down"),
@@ -243,7 +258,6 @@ const JETBRAINS: &[(&str, &str)] = &[
     ("View › Terminal", "Alt+F12"),
     ("Tools › Settings…", "Ctrl+Alt+S"),
     ("Code › Tasks › Build", "Ctrl+F9"),
-    ("Code › Run › Run a command…", "Shift+F10"),
     ("Code › Run › Debug (Python, PHP, C, C++, Rust)", "Shift+F9"),
     ("Code › Run › Stop it", "Ctrl+F2"),
     ("Window › Next tab", "Alt+Right"),
@@ -861,10 +875,14 @@ mod tests {
         assert_eq!(layer.key_of("View › Hex › As hex").as_deref(), Some("Ctrl+H"));
         assert_eq!(layer.key_of("Search › Replace…").as_deref(), Some("Ctrl+R"));
         assert_eq!(layer.key_of("File › Print…").as_deref(), Some("Ctrl+P"));
-        // Go to file lost Ctrl+P to Print but still has its second key.
-        assert_eq!(layer.key_of("File › Go to file…").as_deref(), Some("Ctrl+E"));
+        // Go to file lost Ctrl+P to Print, and its second key Ctrl+E to UltraEdit's Delete line.
+        assert_eq!(layer.key_of("File › Go to file…"), None);
+        assert_eq!(layer.holder("Ctrl+E").as_deref(), Some("Edit › Delete › Around › Line"));
         // Not named: its own key stays.
-        assert_eq!(layer.key_of("Search › Go to definition").as_deref(), Some("F12"));
+        assert_eq!(layer.key_of("Search › Find all uses").as_deref(), Some("Shift+F12"));
+        // Save as takes F12 from Go to definition.
+        assert_eq!(layer.key_of("File › Save as…").as_deref(), Some("F12"));
+        assert_eq!(layer.key_of("Search › Go to definition"), None);
         // Bookmarks are UltraEdit's.
         assert_eq!(layer.key_of("Search › Bookmarks › Next").as_deref(), Some("F2"));
         assert_eq!(layer.holder("F2").as_deref(), Some("Search › Bookmarks › Next"));
@@ -872,6 +890,48 @@ mod tests {
         layer.choose_preset(Preset::Limoniter);
         assert!(layer.is_plain());
         assert_eq!(layer.key_of("Search › Replace…").as_deref(), Some("Ctrl+H"));
+    }
+
+    #[test]
+    fn each_editors_best_known_keys_are_where_it_puts_them() {
+        let key = |preset: Preset, command: &str| {
+            let mut layer = Layer::default();
+            layer.choose_preset(preset);
+            layer.key_of(command)
+        };
+        let line = "Edit › Delete › Around › Line";
+        assert_eq!(key(Preset::NotepadPlusPlus, "Edit › Lines › Duplicate").as_deref(), Some("Ctrl+D"));
+        assert_eq!(key(Preset::NotepadPlusPlus, "Search › Replace…").as_deref(), Some("Ctrl+H"));
+        assert_eq!(key(Preset::NotepadPlusPlus, line).as_deref(), Some("Ctrl+Shift+L"));
+        assert_eq!(key(Preset::SublimeText, line).as_deref(), Some("Ctrl+Shift+K"));
+        assert_eq!(key(Preset::SublimeText, "Edit › Lines › Duplicate").as_deref(), Some("Ctrl+Shift+D"));
+        assert_eq!(key(Preset::SublimeText, "Help › Find a command…").as_deref(), Some("Ctrl+Shift+P"));
+        assert_eq!(key(Preset::JetBrains, line).as_deref(), Some("Ctrl+Y"));
+        assert_eq!(key(Preset::JetBrains, "Edit › Lines › Duplicate").as_deref(), Some("Ctrl+D"));
+        assert_eq!(key(Preset::JetBrains, "Edit › Redo").as_deref(), Some("Ctrl+Shift+Z"));
+        assert_eq!(key(Preset::UltraEdit, line).as_deref(), Some("Ctrl+E"));
+        assert_eq!(key(Preset::UltraEdit, "File › Save as…").as_deref(), Some("F12"));
+        assert_eq!(key(Preset::UltraEdit, "View › Word wrap").as_deref(), Some("Ctrl+W"));
+        assert_eq!(key(Preset::UltraEdit, "Search › Find in files…").as_deref(), Some("Ctrl+Shift+F"));
+        // Save all and Reopen closed tab, where each editor really has them.
+        assert_eq!(key(Preset::NotepadPlusPlus, "File › Save all").as_deref(), Some("Ctrl+Shift+S"));
+        assert_eq!(key(Preset::NotepadPlusPlus, "File › Reopen closed tab").as_deref(), Some("Ctrl+Shift+T"));
+        assert_eq!(key(Preset::SublimeText, "File › Reopen closed tab").as_deref(), Some("Ctrl+Shift+T"));
+        assert_eq!(key(Preset::JetBrains, "File › Save all").as_deref(), Some("Ctrl+S"));
+        assert_eq!(key(Preset::UltraEdit, "File › Save all").as_deref(), Some("Alt+F12"));
+        // Limoniter's own: VS Code's.
+        assert_eq!(key(Preset::Limoniter, "File › Save all").as_deref(), Some("Ctrl+K S"));
+        assert_eq!(key(Preset::Limoniter, "File › Reopen closed tab").as_deref(), Some("Ctrl+Shift+T"));
+        assert_eq!(key(Preset::Limoniter, "Code › Tasks › Test").as_deref(), Some("Ctrl+; A"));
+    }
+
+    #[test]
+    fn ctrl_semicolon_reads_and_writes_as_a_chord_start() {
+        assert_eq!(normalise("ctrl+; a").as_deref(), Some("Ctrl+; A"));
+        assert_eq!(normalise("Ctrl+K S").as_deref(), Some("Ctrl+K S"));
+        let first = parse_chord("Ctrl+; A").unwrap()[0];
+        assert_eq!(first.key, Key::Semicolon);
+        assert_eq!(first.modifiers(), Modifiers::COMMAND);
     }
 
     #[test]

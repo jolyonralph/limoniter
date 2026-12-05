@@ -58,7 +58,7 @@ impl Guide {
                 "- The Search panel (Ctrl+Shift+F) searches every file as you type, and can replace in all of them.",
                 "- F12 goes to a definition, Alt+F12 shows it without leaving your place, and Shift+F12 finds every use. Alt+Left goes back.",
                 "## Building, running and testing",
-                "- Tools, Tasks finds the folder's own commands for Cargo, Make, npm, Go and CMake. Ctrl+Shift+B builds and Ctrl+Shift+T tests.",
+                "- Tools, Tasks finds the folder's own commands for Cargo, Make, npm, Go and CMake. Ctrl+Shift+B builds and Ctrl+; A tests.",
                 "- The terminal (Ctrl+`) opens in the folder. Ctrl+F5 runs a command, and F5 debugs Python, C, C++ and Rust.",
                 "## Git",
                 "- Tools, Git, Source control (Ctrl+Shift+G) shows what's changed, ready to commit. New to Git? The Git wizard takes you through it a step at a time.",

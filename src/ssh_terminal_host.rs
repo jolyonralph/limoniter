@@ -9,7 +9,7 @@ use remote_host::SavedSite;
 /// The saved servers a terminal can open on: those reached over SSH (SFTP's own), by the names they were saved
 /// under. An FTP server has no shell.
 pub(super) fn ssh_servers(sites: &[SavedSite]) -> Vec<(String, Site)> {
-    sites.iter().filter(|saved| !saved.site.scheme.is_ftp()).map(|saved| (saved.name.clone(), saved.site.clone())).collect()
+    sites.iter().filter(|saved| saved.site.scheme.is_ssh()).map(|saved| (saved.name.clone(), saved.site.clone())).collect()
 }
 
 /// Where on a server a folder of a remote project's mirror is: the project's own folder, with the way down to it.
@@ -58,7 +58,7 @@ impl Limoniter {
     /// Opens a terminal on the server of the open remote project, in the folder given (a folder of its mirror
     /// here), or in the project's own folder.
     pub(super) fn open_server_terminal_here(&mut self, local: Option<&Path>) {
-        let Some(project) = self.remote_project.as_ref().filter(|p| !p.origin.site.scheme.is_ftp()) else { return };
+        let Some(project) = self.remote_project.as_ref().filter(|p| p.origin.site.scheme.is_ssh()) else { return };
         let inside = local.filter(|local| !same_path(local, &project.places.files)).and_then(|local| project.relative(local));
         let (site, folder) = (project.origin.site.clone(), server_path(&project.origin.folder, inside.as_deref()));
         self.open_ssh_terminal(&site, Some(folder));

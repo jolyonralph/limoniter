@@ -168,6 +168,7 @@ const HOME: &[Group] = &[
             big("Open\u{2026}", Icon::Open, Command::Open),
             small("Save", Icon::Save, Command::Save),
             small("Save as\u{2026}", Icon::SaveAs, Command::SaveAs),
+            small("Save all", Icon::Save, Command::SaveAll),
             drop("New as", Icon::New, NEW_AS),
             drop("Open recent", Icon::Clock, OPEN_RECENT),
             small("Open folder\u{2026}", Icon::Open, Command::OpenFolder),
@@ -1050,6 +1051,8 @@ impl Limoniter {
             What::Tick(flag) if response.clicked() => Some(Command::Toggle(flag)),
             What::Drop(entries) => {
                 let mut chosen = None;
+                let listed = self.ribbon_drop_entries(entries);
+                let entries: &[Entry] = &listed;
                 // Open recent's tabs change what it lists without closing it.
                 if matches!(entries, [Entry::Live(_, Live::RecentFiles)]) {
                     crate::fit::popup_menu_kept_open(&response, |ui| chosen = self.drop_down_list(ui, entries));

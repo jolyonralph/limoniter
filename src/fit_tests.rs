@@ -33,6 +33,7 @@ const BOXES: &[(&str, Command)] = &[
     ("Assemblers", Command::ChooseAssembler),
     ("Amiga crunchers and music", Command::AmigaTools),
     ("Set up the Amiga", Command::AmigaSetup),
+    ("Install NextSync", Command::NextInstall),
     ("New Amiga C project", Command::AmigaNewProject),
     ("Amiga NDK", Command::AmigaNdk),
     ("ST music and packers", Command::StTools),

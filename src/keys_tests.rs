@@ -52,9 +52,13 @@ fn ctrl_shift_b_builds_and_does_not_select_inside_brackets() {
 }
 
 #[test]
-fn ctrl_shift_t_tests_and_ctrl_shift_g_opens_source_control() {
+fn ctrl_semicolon_a_tests_and_ctrl_shift_g_opens_source_control() {
     let (mut app, ctx) = app_with_text(&["word"]);
+    // Ctrl+Shift+T is Reopen closed tab now, and says nothing in a box.
     frame(&mut app, &ctx, vec![press(Key::T, CTRL | SHIFT)]);
+    assert_eq!(title(&app), "");
+    frame(&mut app, &ctx, vec![press(Key::Semicolon, CTRL)]);
+    frame(&mut app, &ctx, vec![press(Key::A, Modifiers::NONE)]);
     assert_eq!(title(&app), "Tests");
     app.dialog = Dialog::None;
     assert!(!app.git.open);

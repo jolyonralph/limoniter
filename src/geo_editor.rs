@@ -31,7 +31,8 @@ pub struct EditorState {
 fn field(ui: &mut Ui, state: &mut HashMap<egui::Id, String>, source: impl std::hash::Hash + std::fmt::Debug, current: &str, width: f32) -> Option<String> {
     let id = egui::Id::unique((ui.scope_id(), source));
     let mut buf = state.get(&id).cloned().unwrap_or_else(|| current.to_string());
-    let response = ui.add(TextEdit::singleline(&mut buf).id(id).desired_width(width));
+    // add_sized, so the width holds inside a Grid, whose column would otherwise shrink the box to its content.
+    let response = ui.add_sized([width, ui.spacing().interact_size.y], TextEdit::singleline(&mut buf).id(id).desired_width(width));
     if response.has_focus() {
         state.insert(id, buf.clone());
     }
@@ -103,10 +104,14 @@ fn one(ui: &mut Ui, st: &mut EditorState, geo: &Geo, props: &[Vec<Prop>], draw: 
     // ----- Properties -----
     ui.label(RichText::new(tr("Properties")).strong());
     let mut remove: Option<String> = None;
+    // The name box fits a usual property name; the value box takes the rest of the panel, less the remove button.
+    let room = ui.available_width();
+    let name_width = (room * 0.32).clamp(90.0, 150.0);
+    let value_width = (room - name_width - 72.0).max(80.0);
     egui::Grid::new(("geo-props", i)).num_columns(3).spacing([4.0, 3.0]).show(ui, |ui| {
         for p in mine {
             let key = p.key.clone();
-            if let Some(to) = field(ui, &mut st.edits, ("k", i, &key), &key, 110.0)
+            if let Some(to) = field(ui, &mut st.edits, ("k", i, &key), &key, name_width)
                 && !to.is_empty()
             {
                 out.push(Action::RenameProp { features: vec![i], key: key.clone(), to });
@@ -119,7 +124,7 @@ fn one(ui: &mut Ui, st: &mut EditorState, geo: &Geo, props: &[Vec<Prop>], draw: 
                     }
                 }
                 _ => {
-                    if let Some(new) = field(ui, &mut st.edits, ("v", i, &key), &p.text, 140.0) {
+                    if let Some(new) = field(ui, &mut st.edits, ("v", i, &key), &p.text, value_width) {
                         match ed::literal_typed(p.ty, &new) {
                             Ok(literal) => out.push(Action::SetProp { features: vec![i], key: key.clone(), literal }),
                             Err(message) => {

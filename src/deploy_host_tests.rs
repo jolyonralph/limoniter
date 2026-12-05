@@ -97,7 +97,7 @@ fn a_file_waits_for_the_next_to_fetch_it() {
     std::fs::write(&file, "10 PRINT 1\n").unwrap();
     let (mut app, ctx) = app_with("");
     app.sends.next_port = 0;
-    app.sends.devices = vec![Device { name: "Next".into(), place: Place::NextSync { folder: "/home/me".into() }, preset: None, eject: false }];
+    app.sends.devices = vec![Device { name: "Next".into(), place: Place::NextSync { folder: "/home/me".into(), inbox: String::new() }, preset: None, eject: false }];
     assert!(app.open_path(&file));
     app.begin_send(app.active, app.sends.devices[0].clone(), "hello.bas".into());
     settle(&mut app, &ctx);
@@ -164,4 +164,45 @@ fn the_devices_box_lists_emulators_to_get_and_adds_one_downloaded() {
     assert!(state.download.is_none());
     assert!(state.get_note.contains("VICE is installed"));
     assert!(state.devices.iter().any(|d| matches!(&d.place, Place::Emulator { emulator, .. } if emulator == "vice")));
+}
+
+#[test]
+fn a_file_goes_straight_to_a_listening_next_and_is_checked() {
+    use crate::next_listen::tests::Fake;
+    let dir = scratch("next-live");
+    let file = dir.join("hello.bas");
+    std::fs::write(&file, "10 PRINT 1\n").unwrap();
+    let (mut app, ctx) = app_with("");
+    app.sends.next_port = 0;
+    app.sends.devices = vec![Device { name: "Next".into(), place: Place::NextSync { folder: "/home/me".into(), inbox: dir.join("inbox").display().to_string() }, preset: None, eject: false }];
+    // The server is there for the Next to find as soon as there is a device for one.
+    draw(&mut app, &ctx, Vec::new());
+    let port = app.sends.nextsync.as_ref().expect("listening for the Next").port;
+    let fake = Fake::new(Some(("sync", "5.9.17")));
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let _handle = fake.clone().connect(port, stop.clone());
+    let began = Instant::now();
+    while !app.sends.nextsync.as_ref().unwrap().hub().is_listening() {
+        draw(&mut app, &ctx, Vec::new());
+        assert!(began.elapsed() < Duration::from_secs(10), "the Next never came");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(app.open_path(&file));
+    app.begin_send(app.active, app.sends.devices[0].clone(), "hello.bas".into());
+    let began = Instant::now();
+    loop {
+        draw(&mut app, &ctx, Vec::new());
+        if app.sends.next_puts.is_empty() && app.send_pending.is_none() && app.send_status().is_some_and(|(words, _)| words.contains("Sent")) {
+            break;
+        }
+        assert!(began.elapsed() < Duration::from_secs(30), "the file never reached the Next: {:?}", app.send_status());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // On the card at once, checked by its CRC-32, and nothing left waiting for .sync.
+    assert_eq!(fake.card.lock().unwrap().files["/home/me/hello.bas"], b"10 PRINT 1\n");
+    let (words, more) = app.send_status().unwrap();
+    assert!(words.contains("/home/me/hello.bas") && more.contains("checked"), "{words} / {more}");
+    assert!(app.sends.nextsync.as_ref().unwrap().shared.lock().unwrap().waiting.is_empty());
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = std::fs::remove_dir_all(&dir);
 }
