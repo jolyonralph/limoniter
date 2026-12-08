@@ -14,6 +14,9 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  # deploy-pages finds the run's github-pages artifact through the Actions API, which no longer shows a token without
+  # this the run's artifacts ("No artifacts named github-pages were found", December 2026).
+  actions: read
 
 # One publish at a time, and a newer one waits rather than cutting an older one short.
 concurrency:
