@@ -14,9 +14,6 @@ permissions:
   contents: read
   pages: write
   id-token: write
-  # deploy-pages finds the run's github-pages artifact through the Actions API, which no longer shows a token without
-  # this the run's artifacts ("No artifacts named github-pages were found", December 2026).
-  actions: read
 
 # One publish at a time, and a newer one waits rather than cutting an older one short.
 concurrency:
@@ -24,11 +21,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  # Made and uploaded in one job, deployed in another: deploy-pages run straight after the upload in the same job
+  # sometimes can't find the artifact yet (actions/deploy-pages, "Deployments intermittently failing", Nov 2026).
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      changed: ${{ steps.changed.outputs.list }}
     steps:
       - uses: actions/checkout@v7
 
@@ -48,7 +46,10 @@ jobs:
           rm -rf _site/tools _site/README.md _site/guide/src
 
       - name: Note which pages changed, to tell search engines once they're up
-        run: python3 web/tools/indexnow.py changed _site _changed.txt
+        id: changed
+        run: |
+          python3 web/tools/indexnow.py changed _site _changed.txt
+          echo "list=$(base64 -w0 _changed.txt)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/configure-pages@v6
 
@@ -56,8 +57,21 @@ jobs:
         with:
           path: _site
 
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v5
 
+      - uses: actions/checkout@v7
+
       - name: Tell search engines (IndexNow) of the pages that changed
-        run: python3 web/tools/indexnow.py submit _changed.txt
+        env:
+          CHANGED: ${{ needs.build.outputs.changed }}
+        run: |
+          echo "$CHANGED" | base64 -d > _changed.txt
+          python3 web/tools/indexnow.py submit _changed.txt
