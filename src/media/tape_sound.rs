@@ -339,6 +339,33 @@ fn tzx_blocks(bytes: &[u8]) -> Result<Vec<TzxBlock>, String> {
     Ok(blocks)
 }
 
+/// A CSW recording's pulses, as numbers of samples: run-length coded (compression 1: a byte each, or 0 and four bytes
+/// for a long one), or the same packed with zlib (2).
+fn csw_pulses(data: &[u8], compression: u8) -> Option<Vec<u32>> {
+    let unpacked;
+    let data = match compression {
+        1 => data,
+        2 => {
+            unpacked = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, 256 * 1024 * 1024).ok()?;
+            &unpacked[..]
+        }
+        _ => return None,
+    };
+    let mut pulses = Vec::new();
+    let mut at = 0;
+    while at < data.len() {
+        if data[at] != 0 {
+            pulses.push(u32::from(data[at]));
+            at += 1;
+        } else {
+            let long = data.get(at + 1..at + 5)?;
+            pulses.push(u32::from_le_bytes([long[0], long[1], long[2], long[3]]));
+            at += 5;
+        }
+    }
+    Some(pulses)
+}
+
 fn tzx(signal: &mut Signal, bytes: &[u8], notes: &mut Vec<String>) -> Result<(), String> {
     let blocks = tzx_blocks(bytes)?;
     let mut loops: Vec<(usize, u32)> = Vec::new();
@@ -377,6 +404,24 @@ fn tzx(signal: &mut Signal, bytes: &[u8], notes: &mut Vec<String>) -> Result<(),
                 signal.pause(f64::from(w(2)) / 1000.0);
             }
             0x19 => generalised(signal, b),
+            0x18 => {
+                // A CSW recording: its pulses, each so many samples long at its rate, run-length coded and zlib-packed
+                // or not; then its pause.
+                let rate = b.get(6..9).map_or(0, |r| u32::from(r[0]) | u32::from(r[1]) << 8 | u32::from(r[2]) << 16);
+                match (rate, b.get(14..).and_then(|data| csw_pulses(data, b[9]))) {
+                    (1.., Some(pulses)) => {
+                        for samples in pulses {
+                            signal.pulse(f64::from(samples) / f64::from(rate));
+                        }
+                    }
+                    _ => {
+                        if !skipped.contains(&id) {
+                            skipped.push(id);
+                        }
+                    }
+                }
+                signal.pause(f64::from(w(4)) / 1000.0);
+            }
             // A pause of 0 is "stop the tape": a few seconds' quiet gives time to stop it.
             0x20 => signal.pause(if w(0) == 0 { 3.0 } else { f64::from(w(0)) / 1000.0 }),
             0x24 => loops.push((i, w(0))),

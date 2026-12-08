@@ -170,10 +170,12 @@ Pictures are shown at the machine's own pixel shape beside their bytes, and any 
 | HIP picture | `.hip` | ✓ | ✗ | image + hex | Atari 8-bit Graphics 9 and 10 screens mixed. |
 | Amiga raw bitplanes, sprites and bobs | `.raw`, `.bpl`, `.bin` | ✓ | ✓ | image | Read and made by the Amiga bitplane converter, given width, planes, layout and palette. |
 | Atari ST raw screen and planes | `.raw`, `.bin` | ✓ | ✓ | image | Read and made by the ST converter, for the ST, STE, TT and Falcon. |
-| Spectrum UDGs and fonts | `.udg`, `.chr` | ✓ | ✓ | image | Opened and saved in the character and sprite editor. |
+| ZX Spectrum UDGs (raw) | `.udg` (also `.bin`, `.chr`, `.ch8` through Open as) | ✓ | ✓ | image | 8 bytes a character, top row first, top bit leftmost, no header: N×8 bytes is N characters (21 UDGs, A to U, or sets of 96, CHR$ 32 first). Opens in the character and sprite editor and saves back byte for byte, spare bytes after the last whole character kept; Save as also writes a TAP with one CODE block at the load address (65368 for UDGs). CODE blocks open from a tape in the browser too. |
 | ZX Spectrum Next sprites | `.spr` | ✓ | ✓ | image | 16×16 in 256 colours, in the character and sprite editor. |
 | Commodore 64 character set | `.64c`, `.bin`, `.prg` | ✓ | ✓ | image | Hires or multicolour, in the character and sprite editor. |
 | Commodore 64 sprites (SpritePad) | `.spd`, `.bin`, `.prg` | ✓ | ✓ | image | Hires or multicolour, in the character and sprite editor and the C64 converter. |
+| Limoniter font | `.lfont` | ✓ | ✓ | text | A character set keyed by Unicode character or name, not position (see Fonts and mapping); opens in Limonite Paint as a sheet of glyphs. |
+| Linux console font (PSF 1 and 2), X bitmap font (BDF) | `.psf`, `.bdf` | ✓ | ✓ | text + hex | 1-bit fonts with their Unicode tables; opened and saved by Limonite Paint's character set mode. |
 | PC ANSI art | `.ans`, `.ice`, `.diz`, `.nfo`, `.pcb`, `.avt`, `.xb` | ✓ | ✓ | text + image | ANSI.SYS and iCE colours, SAUCE, PCBoard and Avatar codes; also BinaryText and XBin. |
 | Amiga console text | — | ✓ | ✓ | text + image | Amiga ANSI colour codes drawn as the Amiga draws them, with pens you can set. |
 | Commodore PETSCII stream | `.seq` | ✓ | ✓ | text + image | Drawn with colour codes, reverse and cursor movement. |

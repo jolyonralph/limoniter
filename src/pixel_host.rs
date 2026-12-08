@@ -22,6 +22,15 @@ fn load_into(editor: &mut Editor, path: &Path, bytes: &[u8]) -> Result<(), Strin
             let kind = if kind.c64() { kind } else { Kind::C64Characters };
             (kind, &bytes[2..], Some(u16::from_le_bytes([bytes[0], bytes[1]])))
         }
+        _ if kind == Kind::Characters && !bytes.is_empty() => {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let layout = crate::zx_udg::guess_layout(&name, bytes.len());
+            let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let output = editor.output;
+            *editor = crate::zx_udg::editor_from(Some(path), bytes, None, layout, &stem)?;
+            editor.output = output;
+            return Ok(());
+        }
         _ => (kind, bytes, None),
     };
     *editor = Editor::new(kind);
@@ -41,9 +50,15 @@ impl Limoniter {
         let spectrum_basic = !self.no_file() && self.docs[self.active].text.zx.is_some();
         let mut open = true;
         let mut asked = None;
-        crate::fit::Dialog::new(crate::i18n::tr("Characters and sprites")).open(&mut open).resizable(false).default_pos([200.0, 120.0]).show(ctx, |ui| {
+        let shown = crate::fit::Dialog::new(crate::i18n::tr("Characters and sprites")).open(&mut open).resizable(false).default_pos([200.0, 120.0]).show(ctx, |ui| {
             asked = editor.draw(ui, spectrum_basic);
         });
+        // Ctrl+S saves the raw file when the editor's the last thing clicked in.
+        if let Some(shown) = shown
+            && let Some(pos) = ctx.input(|i| i.pointer.press_origin())
+        {
+            self.pixel_hot = shown.response.rect.contains(pos);
+        }
         if !open {
             asked = Some(Asked::Close);
         }
@@ -52,7 +67,15 @@ impl Limoniter {
             return;
         };
         match asked {
-            Asked::Close => return,
+            Asked::Close => {
+                if !self.pixel_confirm_close(&mut editor) {
+                    self.pixel_editor = Some(editor);
+                }
+                return;
+            }
+            Asked::SaveFile => {
+                self.pixel_save_file(&mut editor);
+            }
             Asked::Load => {
                 if let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Open characters or sprites")).add_filter(crate::i18n::tr("UDGs, fonts and sprites"), &["udg", "chr", "ch8", "fnt", "spr", "bin", "prg", "64c", "spd"]).add_filter(crate::i18n::tr("Any file"), &["*"]).pick_file() {
                     match std::fs::read(&path) {
@@ -65,6 +88,7 @@ impl Limoniter {
                     }
                 }
             }
+            Asked::Save if editor.zx.is_some() => self.pixel_save_zx_as(&mut editor),
             Asked::Save => {
                 let kind = editor.sheet.kind;
                 let (filter, endings): (&str, &[&str]) = match kind {
@@ -117,7 +141,170 @@ impl Limoniter {
     }
 }
 
+/// Where the animation settings of the raw Spectrum files are kept, unless this is a test or a screenshot.
+fn sequences_folder() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    crate::settings::data_folder().map(|f| f.join("udg-sequences"))
+}
+
 impl Limoniter {
+    /// Opens a raw ZX Spectrum UDG or font file in the Character and sprite editor, remembered for Save. `layout`
+    /// is what the person chose, or None to let the file's name and size say.
+    pub(super) fn open_zx_raw(&mut self, path: &Path, layout: Option<crate::zx_udg::Layout>) -> bool {
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                self.message("Characters and sprites", crate::i18n::tf!("Couldn't read {}.\n\n{e}", path.display()));
+                return false;
+            }
+        };
+        // A tape's first CODE block opens with its address.
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tap") || e.eq_ignore_ascii_case("tzx")) {
+            return match crate::zx_udg::tap_codes(&bytes).into_iter().find(|c| c.bytes.len() >= 8) {
+                Some(code) => self.open_zx_code(&code.name, code.address, &code.bytes),
+                None => {
+                    self.message("Characters and sprites", crate::i18n::tf!("{} has no CODE block of 8 bytes or more.", path.display()));
+                    false
+                }
+            };
+        }
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let layout = layout.unwrap_or_else(|| crate::zx_udg::guess_layout(&name, bytes.len()));
+        match crate::zx_udg::editor_from(Some(path), &bytes, None, layout, &stem) {
+            Ok(mut editor) => {
+                if let (Some(zx), Some(root)) = (editor.zx.as_mut(), sequences_folder())
+                    && let Some(anim) = crate::zx_udg::recall(&root, path)
+                {
+                    zx.anim = anim;
+                }
+                if let Some(old) = self.pixel_editor.take() {
+                    let mut old = old;
+                    if !self.pixel_confirm_close(&mut old) {
+                        self.pixel_editor = Some(old);
+                        return false;
+                    }
+                }
+                self.pixel_editor = Some(Box::new(editor));
+                self.pixel_hot = true;
+                self.note_recent_file(path);
+                true
+            }
+            Err(problem) => {
+                self.message("Characters and sprites", problem);
+                false
+            }
+        }
+    }
+
+    /// Opens bytes taken from a tape's CODE block in the editor, keeping where they load.
+    pub(super) fn open_zx_code(&mut self, name: &str, address: u16, bytes: &[u8]) -> bool {
+        let layout = if bytes.len() >= crate::zx_udg::SET_BYTES && bytes.len().is_multiple_of(crate::zx_udg::SET_BYTES) { crate::zx_udg::Layout::Sets } else { crate::zx_udg::Layout::Udgs };
+        match crate::zx_udg::editor_from(None, bytes, Some(address), layout, name.trim_end_matches(".code")) {
+            Ok(editor) => {
+                if let Some(mut old) = self.pixel_editor.take()
+                    && !self.pixel_confirm_close(&mut old)
+                {
+                    self.pixel_editor = Some(old);
+                    return false;
+                }
+                self.pixel_editor = Some(Box::new(editor));
+                self.pixel_hot = true;
+                true
+            }
+            Err(problem) => {
+                self.message("Characters and sprites", problem);
+                false
+            }
+        }
+    }
+
+    /// File, Save and Save as go to the editor when it holds a raw file and was the last thing clicked in, or there's no file open.
+    pub(super) fn pixel_save_wanted(&self) -> bool {
+        self.pixel_editor.as_ref().and_then(|e| e.zx.as_ref()).is_some_and(|zx| zx.path.is_some() || self.pixel_hot) && (self.pixel_hot || self.no_file())
+    }
+
+    pub(super) fn pixel_save_command(&mut self, as_new: bool) {
+        let Some(mut editor) = self.pixel_editor.take() else { return };
+        if as_new || editor.zx.as_ref().is_some_and(|zx| zx.path.is_none()) {
+            self.pixel_save_zx_as(&mut editor);
+        } else {
+            self.pixel_save_file(&mut editor);
+        }
+        self.pixel_editor = Some(editor);
+    }
+
+    /// Writes a raw file back to where it came from: exactly its bytes.
+    fn pixel_save_file(&mut self, editor: &mut Editor) -> bool {
+        let Some(path) = editor.zx.as_ref().and_then(|zx| zx.path.clone()) else {
+            self.pixel_save_zx_as(editor);
+            return editor.zx.as_ref().is_some_and(|zx| zx.path.is_some()) && !editor.zx_modified();
+        };
+        match codec::write_file(&path, &editor.zx_bytes()) {
+            Ok(()) => {
+                editor.zx_saved(None);
+                self.keep_sequence(editor);
+                true
+            }
+            Err(e) => {
+                self.message("Characters and sprites", crate::i18n::tf!("Couldn't save {}.\n\n{e}", path.display()));
+                false
+            }
+        }
+    }
+
+    fn keep_sequence(&self, editor: &Editor) {
+        if let (Some(zx), Some(root)) = (editor.zx.as_ref(), sequences_folder())
+            && let Some(path) = &zx.path
+        {
+            crate::zx_udg::keep(&root, path, &zx.anim);
+        }
+    }
+
+    /// Save as for a raw Spectrum file: raw bytes (which the editor then keeps as its file), or a TAP.
+    fn pixel_save_zx_as(&mut self, editor: &mut Editor) {
+        let Some(zx) = editor.zx.as_ref() else { return };
+        let first = zx.path.as_ref().and_then(|p| p.extension()).map_or_else(|| "udg".to_string(), |e| e.to_string_lossy().into_owned());
+        let mut picker = crate::sys_dialogs::file_dialog()
+            .set_title(crate::i18n::tr("Save the UDGs or font"))
+            .set_file_name(format!("{}.{first}", zx.name))
+            .add_filter(crate::i18n::tr("Raw ZX Spectrum bytes"), &["udg", "bin", "chr"])
+            .add_filter(crate::i18n::tr("TAP tape with one CODE block"), &["tap"]);
+        if let Some(folder) = zx.path.as_deref().and_then(Path::parent) {
+            picker = picker.set_directory(folder);
+        }
+        let Some(path) = picker.save_file() else { return };
+        let tap = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tap"));
+        let bytes = if tap { editor.zx_tap().unwrap_or_default() } else { editor.zx_bytes() };
+        match codec::write_file(&path, &bytes) {
+            Ok(()) => {
+                if !tap {
+                    editor.zx_saved(Some(&path));
+                    self.keep_sequence(editor);
+                }
+                self.note_recent_file(&path);
+            }
+            Err(e) => self.message("Characters and sprites", crate::i18n::tf!("Couldn't save {}.\n\n{e}", path.display())),
+        }
+    }
+
+    /// Whether the editor may go: a raw file with changes asks first.
+    pub(super) fn pixel_confirm_close(&mut self, editor: &mut Editor) -> bool {
+        self.keep_sequence(editor);
+        if !editor.zx_modified() || editor.zx.as_ref().is_none_or(|zx| zx.path.is_none() && zx.saved.is_empty()) {
+            return true;
+        }
+        let name = editor.zx.as_ref().and_then(|zx| zx.path.as_ref()).and_then(|p| p.file_name()).map_or_else(|| editor.label.clone(), |n| n.to_string_lossy().into_owned());
+        let answer = crate::sys_dialogs::message_dialog().set_title(crate::i18n::tr("Characters and sprites")).set_level(MessageLevel::Warning).set_description(crate::i18n::tf!("Save changes to {name}?")).set_buttons(MessageButtons::YesNoCancel).show();
+        match answer {
+            MessageDialogResult::Yes => self.pixel_save_file(editor),
+            MessageDialogResult::No => true,
+            _ => false,
+        }
+    }
+
     /// Shows or puts away the Terminal panel, its shells running on; with none yet, starts one.
     pub(super) fn toggle_terminal(&mut self) {
         if self.terminal.is_some() {
@@ -363,7 +550,7 @@ mod tests {
         app.new_terminal(None);
         assert_eq!((app.terminal_number, app.terminals_behind.len()), (3, 2));
         // Drawn with its three tabs.
-        let _ = ctx.run_ui(Default::default(), |ui| app.terminal_panel(ui));
+        ctx.run_ui(Default::default(), |ui| app.terminal_panel(ui)).textures_delta.clear();
         app.switch_terminal(2);
         assert_eq!(app.terminal_number, 2);
         assert_eq!(app.terminal.as_ref().unwrap().folder, std::env::temp_dir());

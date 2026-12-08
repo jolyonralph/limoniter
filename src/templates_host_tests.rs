@@ -76,11 +76,11 @@ fn a_template_chosen_for_a_folder_fills_in_new_files_made_in_the_explorer() {
     std::fs::write(templates.join("controller.php"), "<?php\nnamespace ${namespace};\nclass ${name} {}\n").unwrap();
     crate::file_templates::set_rule(&templates, "src/Controller", Some("controller.php")).unwrap();
     let made = dir.join("src").join("Controller").join("Home.php");
-    let _ = ctx.clone().run_ui(Default::default(), |ui| app.explorer_act(crate::explorer::Act::Create { path: made.clone(), folder: false }, ui));
+    ctx.clone().run_ui(Default::default(), |ui| app.explorer_act(crate::explorer::Act::Create { path: made.clone(), folder: false }, ui)).textures_delta.clear();
     assert_eq!(std::fs::read_to_string(&made).unwrap(), "<?php\nnamespace Controller;\nclass Home {}\n");
     // Elsewhere, the file is empty as before.
     let other = dir.join("src").join("Other.php");
-    let _ = ctx.clone().run_ui(Default::default(), |ui| app.explorer_act(crate::explorer::Act::Create { path: other.clone(), folder: false }, ui));
+    ctx.clone().run_ui(Default::default(), |ui| app.explorer_act(crate::explorer::Act::Create { path: other.clone(), folder: false }, ui)).textures_delta.clear();
     assert_eq!(std::fs::read_to_string(&other).unwrap(), "");
     let _ = std::fs::remove_dir_all(&dir);
 }

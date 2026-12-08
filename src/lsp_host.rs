@@ -1288,7 +1288,7 @@ mod tests {
         assert!(app.open_path(&file));
         app.doc().update_syntax();
         app.lsp.on = false;
-        let _ = ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui));
+        ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui)).textures_delta.clear();
         assert_eq!(app.lsp.offer, Some(Offer { language: "Python".into(), program: "pylsp".into(), install: None, trouble: None }));
         app.lsp.never.insert("Python".into());
         assert!(LspState::from_settings(&app.lsp.to_settings()).never.contains("Python"));
@@ -1296,7 +1296,7 @@ mod tests {
         app.lsp.never.clear();
         app.lsp.failed.insert("Python".into());
         app.lsp.considered = None;
-        let _ = ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui));
+        ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui)).textures_delta.clear();
         assert!(app.lsp.offer.as_ref().is_some_and(|o| o.trouble.is_some()), "{:?}", app.lsp.offer);
         let _ = std::fs::remove_file(file);
     }
@@ -1317,21 +1317,21 @@ mod tests {
         if !lsp::on_path("pylsp") && lsp::install_command("pylsp").is_some() {
             app.lsp.settings = vec![ServerSetting { language: "Python".into(), command: "pylsp".into() }];
             app.lsp.considered = None;
-            let _ = ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui));
+            ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui)).textures_delta.clear();
             let offer = app.lsp.offer.clone().expect("offered to install");
             assert!(offer.install.is_some() && offer.trouble.is_none());
         }
         // Installed, and off.
         app.lsp.settings = vec![ServerSetting { language: "Python".into(), command: here.clone() }];
         app.lsp.considered = None;
-        let _ = ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui));
+        ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui)).textures_delta.clear();
         let offer = app.lsp.offer.clone().expect("offered to use");
         assert!(offer.install.is_none() && offer.trouble.is_none());
         // Installed, and failed: it says why, and Try again starts it afresh.
         app.lsp.failed.insert("Python".into());
         app.lsp.failed_why.insert("Python".into(), (false, "no module named pylsp".into()));
         app.lsp.considered = None;
-        let _ = ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui));
+        ctx.run_ui(Default::default(), |ui| app.lsp_offer_bar(ui)).textures_delta.clear();
         let offer = app.lsp.offer.clone().expect("offered to try again");
         assert_eq!(offer.trouble, Some((false, "no module named pylsp".to_string())));
         assert!(offer.install.is_none());

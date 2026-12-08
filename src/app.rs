@@ -383,6 +383,8 @@ enum Command {
     SaveDecrunched,
     NewImage,
     OpenUrl,
+    /// File, Open a module from Modland: the module archive searched, the module chosen opened in a tab.
+    OpenModuleOnline,
     AmigaNdk,
     AutoDocs,
     AmigaTools,
@@ -414,9 +416,17 @@ enum Command {
     StFloppy,
     StTools,
     C64Tools,
+    /// Tools, Music: restore 8-bit samples to 16 bits.
+    RestoreSamples,
     Clambers,
     /// Limonite Paint: the New picture box, and what its menus do.
     Paint(paint_host::PaintAct),
+    /// The tracker: a new song, or the module in front opened in it.
+    Tracker(tracker_host::TrackerCmd),
+    /// The sound editor: its commands.
+    Sound(sound_edit_host::SoundCmd),
+    /// The game kit: a new platform game.
+    Gamekit(gamekit_host::GamekitCmd),
     CheckOpticos,
     CleanRecent,
     ClearRecent,
@@ -429,6 +439,10 @@ enum Command {
     StPictures,
     C64Pictures,
     RetroPictures,
+    /// File, Open from audio: a recording from a sound file or a microphone read into a tape image.
+    OpenFromAudio,
+    /// Tools, Retro: Read a tape recording (the sound in front, if there is one).
+    ReadTape,
     NextPainter,
     Atari2600Graphics,
     CartView,
@@ -506,6 +520,9 @@ enum Command {
     NextBackdrop,
     /// Theme music: pause or resume it, go to the next track, turn it off.
     ThemeMusic(theme_music_host::Act),
+    /// LimAmp, the music player: show it, play, pause, and the rest.
+    LimAmp(limamp_host::Act),
+    Spotify(spotify_host::Act),
     Website,
     ToggleTable,
     /// View, Open in the data viewer: the delimited text in front, as a table to sort, filter and sum up.
@@ -516,6 +533,8 @@ enum Command {
     /// Something to do with databases: run the SQL at the cursor, stop it, add a connection.
     Database(database_host::Act),
     SendAgain,
+    /// Sends the file in front to a Spectrum Next, with a launcher that starts it (see `next_run`).
+    SendAndRun,
     ManageDevices,
     /// A command an add-on adds, by its place in the list of every add-on's commands.
     AddOn(usize),
@@ -558,6 +577,8 @@ enum Command {
     DecryptFile,
     ShowInExplorer,
     OpenWithDefault,
+    /// Opens the file in front as raw ZX Spectrum UDGs or a character set, in the Character and sprite editor.
+    OpenAsUdgs,
     Snippets,
     RunTool,
     StopTool,
@@ -605,6 +626,9 @@ impl Command {
     fn works_without_file(self) -> bool {
         // The PHP tools that work on a whole project.
         matches!(self, Command::Paint(act) if act.works_without_file())
+            || matches!(self, Command::Tracker(cmd) if cmd.works_without_file())
+            || matches!(self, Command::Sound(cmd) if cmd.works_without_file())
+            || matches!(self, Command::Gamekit(_))
             || matches!(self, Command::Php(action) if action.works_without_file())
             || matches!(self, Command::Assets(action) if action.works_without_file())
             || matches!(self, Command::Database(act) if act.works_without_file())
@@ -640,6 +664,7 @@ impl Command {
                 | Command::NextInstall
                 | Command::StTools
                 | Command::C64Tools
+                | Command::RestoreSamples
                 | Command::CheckOpticos
                 | Command::Open
                 | Command::OpenFolder
@@ -673,6 +698,7 @@ impl Command {
                 | Command::AmigaBootDisk
                 | Command::NewImage
                 | Command::OpenUrl
+                | Command::OpenModuleOnline
                 | Command::UseClipboard(_)
                 | Command::Features
                 | Command::Disassemble
@@ -713,6 +739,8 @@ impl Command {
                 | Command::StPictures
                 | Command::C64Pictures
                 | Command::RetroPictures
+                | Command::OpenFromAudio
+                | Command::ReadTape
                 | Command::NextPainter
                 | Command::Atari2600Graphics
                 | Command::CartView
@@ -778,6 +806,7 @@ impl Command {
                 | Command::ThemeFromPicture
                 | Command::NextBackdrop
                 | Command::ThemeMusic(_)
+                | Command::LimAmp(_)
                 | Command::Website
                 | Command::AddOn(_)
                 | Command::ShowScripts
@@ -1127,6 +1156,14 @@ struct Document {
     compare: Option<Box<compare_host::CompareTab>>,
     /// A Limonite Paint picture, being painted in the text's place.
     paint: Option<Box<paint_screen::PaintTab>>,
+    /// A song in the tracker, being edited in the text's place.
+    tracker: Option<Box<tracker_screen::TrackerTab>>,
+    /// A sound in the sound editor, being edited in the text's place.
+    sound: Option<Box<sound_edit_screen::SoundTab>>,
+    /// A chip song in the tracker, being edited in the text's place.
+    chip: Option<Box<chip_screen::ChipTab>>,
+    /// A game in the game kit's designer, being edited or played in the text's place.
+    gamekit: Option<Box<crate::gamekit::tab::GameTab>>,
 }
 
 /// Anything that changes what a recovery copy would hold.
@@ -1238,6 +1275,10 @@ impl Document {
             merge: None,
             compare: None,
             paint: None,
+            tracker: None,
+            sound: None,
+            chip: None,
+            gamekit: None,
         }
     }
 
@@ -1539,9 +1580,33 @@ impl Document {
         }
     }
 
+    /// What its tab's icon is chosen by: its name, or the tracker's own icon for a module or chip song open in the
+    /// tracker, so it can be told from the same file open as itself.
+    fn icon_name(&self) -> String {
+        if self.tracker.is_some() || self.chip.is_some() {
+            return crate::file_icons::TRACKER.to_string();
+        }
+        if self.gamekit.is_some() {
+            return "game.lgame".to_string();
+        }
+        self.name()
+    }
+
     fn is_modified(&self) -> bool {
         if let Some(paint) = &self.paint {
             return paint.editor.modified();
+        }
+        if let Some(tracker) = &self.tracker {
+            return tracker.editor.is_modified();
+        }
+        if let Some(sound) = &self.sound {
+            return sound.sound.is_modified() || sound.tags_changed();
+        }
+        if let Some(chip) = &self.chip {
+            return chip.editor.is_modified();
+        }
+        if let Some(game) = &self.gamekit {
+            return game.is_modified();
         }
         if let Some(compare) = &self.compare {
             return compare.unsaved();
@@ -1617,7 +1682,7 @@ impl Document {
     }
 
     fn is_blank(&self) -> bool {
-        self.placeholder || self.path.is_none() && self.compare.is_none() && self.paint.is_none() && self.data.is_none() && !self.is_modified() && !self.hex_mode && self.text.line_count() == 1 && self.text.line(0).is_empty()
+        self.placeholder || self.path.is_none() && self.compare.is_none() && self.paint.is_none() && self.tracker.is_none() && self.sound.is_none() && self.chip.is_none() && self.gamekit.is_none() && self.data.is_none() && !self.is_modified() && !self.hex_mode && self.text.line_count() == 1 && self.text.line(0).is_empty()
     }
 }
 
@@ -1702,12 +1767,17 @@ fn open_links(ctx: &Context) {
 }
 
 /// The About box's page. Gives whether OK, What Limoniter can do and Licence information were pressed.
-fn about_page(ui: &mut Ui, notices: Option<&Path>) -> (bool, bool, bool) {
+fn about_page(ui: &mut Ui, notices: Option<&Path>, sae: Option<(f64, crate::about_sae::Levels)>, dim: f32) -> (bool, bool, bool) {
     let (mut ok, mut features) = (false, false);
     ui.set_width(560.0);
     ui.add_space(4.0);
     // An 80s demo screen: the logo, copper bars and a scroller saying what Limoniter is.
-    crate::about_demo::show(ui, crate::i18n::tr("A full IDE for today's code and yesterday's computers. Write, build and debug in Python, C, Rust and the rest, with language servers and Git. Assemble for the Amiga, the ZX Spectrum, the Commodore 64, the Atari ST and more, and run it on a built-in machine or an emulator Limoniter installs for you. Edit text and bytes of any size, and explore the disks, tapes and archives of classic computers."));
+    // Typing S A E shows the other intro instead (see `about_sae`), at its place in the music.
+    if let Some((position, levels)) = sae {
+        crate::about_sae::show(ui, position, &levels);
+    } else {
+        crate::about_demo::show_dimmed(ui, crate::i18n::tr("A full IDE for today's code and yesterday's computers. Write, build and debug in Python, C, Rust and the rest, with language servers and Git. Assemble for the Amiga, the ZX Spectrum, the Commodore 64, the Atari ST and more, and run it on a built-in machine or an emulator Limoniter installs for you. Edit text and bytes of any size, and explore the disks, tapes and archives of classic computers."), dim);
+    }
     ui.add_space(6.0);
     ui.vertical_centered(|ui| ui.label(RichText::new(crate::i18n::tf!("Version {}", env!("CARGO_PKG_VERSION"))).size(12.5).color(theme::text_dim())));
     // A portable copy says where it keeps everything, since that's beside it rather than in the usual place.
@@ -1748,10 +1818,25 @@ fn about_page(ui: &mut Ui, notices: Option<&Path>) -> (bool, bool, bool) {
         }
     });
     ui.add_space(14.0);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(crate::i18n::tr("Created by")).size(14.0).color(theme::text_dim()));
-        ui.label(RichText::new(crate::i18n::tr("Jolyon Ralph")).size(14.0).strong().color(theme::strong_text()));
-    });
+    // The credit as one sentence to translate, the names in it picked out in the stronger colour.
+    let credit = crate::i18n::tr("Conducted by {conductor}, engineered by {engineer}");
+    let font = egui::FontId::proportional(14.0);
+    let (dim, strong) = (egui::TextFormat::simple(font.clone(), theme::text_dim()), egui::TextFormat::simple(font, theme::strong_text()));
+    let mut job = egui::text::LayoutJob::default();
+    let mut rest = credit;
+    while let Some(open) = rest.find('{') {
+        let Some(close) = rest[open..].find('}').map(|c| open + c) else { break };
+        job.append(&rest[..open], 0.0, dim.clone());
+        let name = match &rest[open + 1..close] {
+            "conductor" => "Jolyon Ralph",
+            "engineer" => "Claude",
+            other => other,
+        };
+        job.append(name, 0.0, strong.clone());
+        rest = &rest[close + 1..];
+    }
+    job.append(rest, 0.0, dim);
+    ui.label(job);
     ui.hyperlink_to(RichText::new(crate::i18n::tr("github.com/jolyonralph/limoniter")).size(13.0), "https://github.com/jolyonralph/limoniter");
     ui.add_space(10.0);
     ui.add(egui::Label::new(RichText::new(crate::i18n::tr("Limoniter is free software under the Apache License 2.0.")).size(11.5).color(theme::text_faint())).wrap());
@@ -1885,6 +1970,8 @@ enum Dialog {
     Disassemble(Box<disasm_host::DisasmBox>),
     NewImage(Box<image_browser::NewImageBox>),
     OpenUrl(Box<web_host::WebBox>),
+    /// File, Open a module from Modland.
+    ModuleOpen(Box<module_archive_host::ModuleBox>),
     WebProject(Box<project_import_host::WebProjectBox>),
     AmigaNdk(Box<ndk_host::NdkBox>),
     Toolbar(Box<toolbar_host::ToolbarBox>),
@@ -1898,6 +1985,8 @@ enum Dialog {
     AmigaIcon(Box<amiga_icon_host::IconBox>),
     StTools(Box<st_tools_host::StToolsBox>),
     C64Tools(Box<c64_music_host::C64ToolsBox>),
+    RestoreSamples(Box<sample_restore_host::RestoreBox>),
+    AudioOut(Box<audio_out_host::AudioOutBox>),
     LanguageServers(Vec<crate::lsp::ServerSetting>),
     Tasks(Vec<crate::tasks::Task>),
     Spelling { found: crate::spelling::Found, chosen: usize },
@@ -1936,6 +2025,8 @@ pub struct Limoniter {
     intel_wait: Option<(u64, u64, std::time::Instant)>,
     /// The character and sprite editor, while it's open.
     pixel_editor: Option<Box<crate::pixel_editor::Editor>>,
+    /// Whether the character editor was the last thing clicked in, for Ctrl+S.
+    pixel_hot: bool,
     tile_map: Option<Box<crate::tile_map_editor::Editor>>,
     /// Merges: the one a run from the command line is waiting on, and the offer for files with conflict markers.
     merges: merge_host::MergeState,
@@ -1944,11 +2035,33 @@ pub struct Limoniter {
     colour_picker: Option<Box<colour_picker_host::PickerWindow>>,
     /// Paint's switches, the pictures chosen last in its New picture box, whether it has told about PNG, and the box.
     paint_prefs: paint_host::PaintPrefs,
+    /// The tracker's Convert box.
+    tracker_convert: Option<Box<tracker_host::ConvertBox>>,
+    /// What the sound editor's Copy and Cut hold, and its boxes that aren't a tab's own.
+    sound_clip: Option<crate::sound_edit::Clip>,
+    sound_new: Option<sound_edit_host::NewBox>,
+    sound_send: Option<sound_edit_host::SendBox>,
+    /// The sample library's box, and the box that saves an instrument into it.
+    inslib: Option<Box<instrument_library_host::LibraryBox>>,
+    inslib_save: Option<Box<instrument_library_host::SaveBox>>,
+    /// The box that sets the library up on first use, and the box that says where SAVE ALL put things.
+    inslib_setup: Option<Box<instrument_library_host::SetupBox>>,
+    inslib_done: Option<(String, PathBuf)>,
+    /// The frame the library last did a one-shot action in, and the frame now (egui may replay a frame).
+    inslib_acted: Option<u64>,
+    inslib_frame: u64,
+    /// A folder to use as the library while testing, so no test touches the real one.
+    inslib_root: Option<PathBuf>,
+    sound_convert: Option<Box<sound_edit_host::ConvertFiles>>,
+    /// The Open raw sound box.
+    raw_open: Option<Box<raw_sound_host::RawBox>>,
     paint_recent: Vec<String>,
     paint_png_told: bool,
     paint_new: Option<Box<paint_new_host::NewBox>>,
     /// The New tile map box.
     paint_new_tiles: Option<Box<paint_tiles_host::NewTilesBox>>,
+    paint_new_charset: Option<Box<paint_charset_host::NewCharsetBox>>,
+    charset_ui: paint_charset_host::CharsetUi,
     /// The titles of the menus the bar drew last, so a test can see which bar it was.
     bar_drawn: Vec<&'static str>,
     /// Paint's file boxes: the JPEG and WebP options, and the raw image data export.
@@ -1983,6 +2096,8 @@ pub struct Limoniter {
     c64_pictures: Option<Box<crate::c64_converter::Converter>>,
     /// The 8-bit picture converter (Spectrum, Next, CPC, MSX, BBC), while it's open.
     retro_pictures: Option<Box<crate::retro_converter::Converter>>,
+    /// The Read a tape recording box, when it's open.
+    tape_reader: Option<Box<crate::tape_in::TapeReader>>,
     atari2600_graphics: Option<Box<crate::atari2600_painter::Editor>>,
     cart_view: Option<Box<fantasy_carts_host::CartView>>,
     /// The AutoDoc reader, while it's open.
@@ -2151,11 +2266,13 @@ pub struct Limoniter {
     script_followed: Option<(u64, usize)>,
     /// A module or sound file playing, and why the last one couldn't be.
     music: Option<music_host::Music>,
+    /// The tags of the sound file in front, as the preview edits them (see `sound_tags_host`).
+    sound_tags: Option<Box<sound_tags_host::DocTags>>,
     music_note: Option<String>,
     /// Music being saved as a WAV, in the background: what's said when it's done.
-    music_saving: Option<std::sync::mpsc::Receiver<String>>,
     /// Whether a document (by id and version) is a module rather than a sound file, worked out once.
     music_is_module: Option<(u64, u64, bool)>,
+    midi_seen: midi_host::Seen,
     project: Option<Project>,
     recent_projects: Vec<PathBuf>,
     /// The project open when the settings were last saved, opened again at start if Settings asks for it.
@@ -2192,6 +2309,20 @@ pub struct Limoniter {
     themes: theme_host::Themes,
     /// Theme music: the speakers, the places and what the status bar shows.
     theme_music: theme_music_host::Runtime,
+    /// Which sound is the newest, so that only it is heard (see `one_sound`).
+    one_sound: crate::one_sound::Arbiter,
+    /// The About box's other intro, and its music (see `about_sae_host`).
+    about_sae: about_sae_host::AboutSae,
+    /// What another program is playing, read from the system's media controls (see `now_playing`).
+    now_playing: crate::now_playing::NowPlaying,
+    /// Whether Limoniter has paused that program's music, to play it again afterwards.
+    courtesy: crate::now_playing::Courtesy,
+    /// What each player is playing of a whole file, so that views of one file in several places are one playback.
+    play_link: play_link_host::Links,
+    /// LimAmp, the music player in the style of Winamp: its windows, playlists and state.
+    limamp: limamp_host::Runtime,
+    /// The Spotify panel, the account's thread and the Audioscape that is a playlist (see `spotify_host`).
+    spotify: spotify_host::Runtime,
     /// A document theme shown in the editor while a box makes or changes it, before it's kept.
     theme_preview: Option<std::rc::Rc<theme::DocumentTheme>>,
     /// The window theme being made from a picture, when one is asked for: the window shows it while the box is open.
@@ -2480,7 +2611,15 @@ impl Limoniter {
             control_editor: None,
             palette_editor: Default::default(),
             themes: theme_host::Themes::from_settings(&settings, Prefs::from_settings(&settings).light),
+            sound_tags: None,
             theme_music: theme_music_host::Runtime::default(),
+            one_sound: crate::one_sound::Arbiter::default(),
+            about_sae: Default::default(),
+            now_playing: crate::now_playing::NowPlaying::idle(),
+            courtesy: crate::now_playing::Courtesy::default(),
+            play_link: Default::default(),
+            limamp: limamp_host::Runtime::default(),
+            spotify: spotify_host::Runtime::default(),
             theme_preview: None,
             window_preview: None,
             send_pending: None,
@@ -2618,15 +2757,31 @@ impl Limoniter {
             compare_sessions_file,
             intel_wait: None,
             pixel_editor: None,
+            pixel_hot: false,
             tile_map: None,
             merges: merge_host::MergeState::default(),
             amiga_hw: None,
             colour_picker: None,
             paint_prefs: paint_host::PaintPrefs::from_settings(&settings),
+            tracker_convert: None,
+            sound_clip: None,
+            sound_new: None,
+            sound_send: None,
+            inslib: None,
+            inslib_save: None,
+            inslib_setup: None,
+            inslib_done: None,
+            inslib_acted: None,
+            inslib_frame: 0,
+            inslib_root: None,
+            sound_convert: None,
+            raw_open: None,
             paint_recent: list_setting(&settings, "paint_recent"),
             paint_png_told: false,
             paint_new: None,
             paint_new_tiles: None,
+            paint_new_charset: None,
+            charset_ui: Default::default(),
             bar_drawn: Vec::new(),
             paint_box: None,
             paint_import: None,
@@ -2647,6 +2802,7 @@ impl Limoniter {
             st_pictures: None,
             c64_pictures: None,
             retro_pictures: None,
+            tape_reader: None,
             atari2600_graphics: None,
             cart_view: None,
             autodoc_reader: None,
@@ -2753,8 +2909,8 @@ impl Limoniter {
             json_trees: std::collections::HashMap::new(),
             music: None,
             music_note: None,
-            music_saving: None,
             music_is_module: None,
+            midi_seen: Default::default(),
             project: None,
             recent_projects,
             last_project,
@@ -2811,7 +2967,7 @@ impl Limoniter {
     fn keep_for_next_start(&mut self, index: usize) -> bool {
         let doc = &self.docs[index];
         // An encrypted file's plain text is never kept in a recovery copy, so it's asked about instead.
-        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.saving.is_some() || doc.password.is_some() {
+        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.saving.is_some() || doc.password.is_some() {
             return false;
         }
         let kept = self.recovery.as_mut().is_some_and(|session| session.write_now(&doc.snapshot()).is_ok());
@@ -2833,6 +2989,14 @@ impl Limoniter {
             let id = self.docs[index].id;
             if let Some(session) = self.recovery.as_mut() {
                 session.remove(id);
+            }
+        }
+        // An unsaved raw UDG or font file in the character editor is asked about as a tab is.
+        if let Some(mut editor) = self.pixel_editor.take() {
+            let keep = !self.pixel_confirm_close(&mut editor);
+            self.pixel_editor = Some(editor);
+            if keep {
+                return false;
             }
         }
         true
@@ -3051,7 +3215,7 @@ impl Limoniter {
         if doc.hex_mode && crate::st_music::recognised(&doc.hex.read(0, 64), &doc.name()) {
             return Some(preview::Kind::Module);
         }
-        if doc.hex_mode && crate::tracker::pc_format(&doc.hex.read(0, 64)).is_some() {
+        if doc.hex_mode && (crate::tracker::pc_format(&doc.hex.read(0, 64)).is_some() || crate::midi_file::looks_like(&doc.hex.read(0, 16))) {
             return Some(preview::Kind::Module);
         }
         if doc.hex_mode && crate::sound::recognised(&doc.hex.read(0, 64), &doc.name()) {
@@ -3100,6 +3264,39 @@ impl Limoniter {
             self.pending_focus = false;
             return true;
         }
+        // A Limoniter chip song opens in the tracker.
+        if full.extension().is_some_and(|e| e.eq_ignore_ascii_case("lcs"))
+            && let Ok(bytes) = std::fs::read(&full)
+            && crate::chiptrack::file::looks_like(&bytes)
+        {
+            return match self.open_chip_bytes(&bytes, Some(full.clone())) {
+                Ok(()) => {
+                    self.note_recent_file(&full);
+                    true
+                }
+                Err(why) => {
+                    self.music_note = Some(why);
+                    false
+                }
+            };
+        }
+        // A game of the game kit opens in its designer.
+        if full.extension().is_some_and(|e| e.eq_ignore_ascii_case("lgame")) && full.is_file() {
+            return match std::fs::read(&full).map_err(|e| e.to_string()).and_then(|bytes| self.open_gamekit_bytes(&bytes, full.clone())) {
+                Ok(()) => {
+                    self.note_recent_file(&full);
+                    true
+                }
+                Err(why) => {
+                    self.message("Game", why);
+                    false
+                }
+            };
+        }
+        // LimAmp skins open in Limonite Paint as skins, to paint.
+        if paint_skin_host::is_wsz(&full) && full.is_file() {
+            return self.open_skin_file(&full);
+        }
         // OpenRaster pictures open in Limonite Paint.
         if full.extension().is_some_and(|e| e.eq_ignore_ascii_case("ora")) && full.is_file() {
             return self.open_paint_file(&full);
@@ -3107,6 +3304,14 @@ impl Limoniter {
         // Tile maps (Limoniter's own, and CharPad's) open in Limonite Paint too, as a picture of their map.
         if paint_tiles_host::is_tile_map_name(&full) && full.is_file() {
             return self.open_tile_page(&full);
+        }
+        // Raw ZX Spectrum UDG files open in the Character and sprite editor, and are saved back as they are.
+        if crate::zx_udg::is_udg_name(&full.to_string_lossy()) && full.is_file() {
+            return self.open_zx_raw(&full, None);
+        }
+        // Limoniter's fonts (and Linux's PSF and X's BDF) open in Limonite Paint as a sheet of their glyphs.
+        if paint_charset_host::is_font_name(&full) && full.is_file() {
+            return self.open_font_page(&full);
         }
         // A picture file of a cell machine opened while Paint is in front is a picture of that machine, in a tab of its own.
         if !self.paint_import_skip && self.paint_front() && crate::paint::cell_files::is_cell_name(&full.to_string_lossy()) && std::fs::read(&full).is_ok_and(|b| crate::paint::cell_files::looks_like(&full.to_string_lossy(), &b)) {
@@ -3327,6 +3532,18 @@ impl Limoniter {
         if self.docs[index].paint.is_some() {
             return self.paint_save(index);
         }
+        if self.docs[index].tracker.is_some() {
+            return self.tracker_save(index);
+        }
+        if self.docs[index].sound.is_some() {
+            return self.sound_save(index);
+        }
+        if self.docs[index].chip.is_some() {
+            return self.chip_save(index);
+        }
+        if self.docs[index].gamekit.is_some() {
+            return self.gamekit_save(index);
+        }
         if self.docs[index].data.is_some() {
             return self.save_data_csv(index);
         }
@@ -3362,6 +3579,18 @@ impl Limoniter {
     fn save_as(&mut self, index: usize) -> bool {
         if self.docs[index].paint.is_some() {
             return self.paint_save_as(index);
+        }
+        if self.docs[index].tracker.is_some() {
+            return self.tracker_save_as(index);
+        }
+        if self.docs[index].sound.is_some() {
+            return self.sound_save_as(index);
+        }
+        if self.docs[index].chip.is_some() {
+            return self.chip_save_as(index);
+        }
+        if self.docs[index].gamekit.is_some() {
+            return self.gamekit_save_as(index);
         }
         if self.docs[index].data.is_some() {
             return self.save_data_csv(index);
@@ -4398,6 +4627,9 @@ impl Limoniter {
     /// Takes a document away, with any windows it has, without asking about unsaved changes.
     fn remove_tab(&mut self, index: usize) {
         let closed = self.docs.remove(index);
+        if let Some(path) = &closed.path {
+            self.limamp_forget_retitle(path);
+        }
         self.jumps.forget_doc(closed.id);
         self.merge_closed(&closed);
         drop(closed);
@@ -5222,6 +5454,7 @@ impl Limoniter {
                 | Command::ThemeFromPicture
                 | Command::NextBackdrop
                 | Command::ThemeMusic(_)
+                | Command::LimAmp(_)
                 | Command::Website
                 | Command::SendTo(_)
                 | Command::RunOnMachine
@@ -5265,6 +5498,7 @@ impl Limoniter {
                 | Command::UsedFileForward
                 | Command::ShowInExplorer
                 | Command::OpenWithDefault
+                | Command::OpenAsUdgs
                 | Command::OpenBasicListing
                 | Command::SavePictureAsPng
                 | Command::TapeSound
@@ -5309,6 +5543,8 @@ impl Limoniter {
         match command {
             Command::New => self.new_document(),
             Command::Open => self.open_dialog(),
+            Command::Save if self.pixel_save_wanted() => self.pixel_save_command(false),
+            Command::SaveAs if self.pixel_save_wanted() => self.pixel_save_command(true),
             Command::Save => self.save_with_hooks(self.active),
             Command::SaveAll => self.save_all(),
             Command::ReopenClosed => self.reopen_closed(0),
@@ -5403,8 +5639,12 @@ impl Limoniter {
             Command::SaveDecrunched => self.save_decrunched(),
             Command::NewImage => self.open_new_image_box(),
             Command::OpenUrl => self.open_web_box(),
+            Command::OpenModuleOnline => self.open_module_online_box(),
             Command::Clambers => self.open_clambers(),
             Command::Paint(act) => self.paint_act(act),
+            Command::Tracker(cmd) => self.tracker_command(cmd),
+            Command::Sound(cmd) => self.sound_command(cmd),
+            Command::Gamekit(cmd) => self.gamekit_command(cmd),
             Command::AmigaNdk => self.open_ndk_box(),
             Command::AmigaNewProject => self.open_amiga_project_box(),
             Command::NewManuscript => self.open_new_manuscript_box(),
@@ -5427,6 +5667,7 @@ impl Limoniter {
             Command::StFloppy => self.make_st_floppy(),
             Command::StTools => self.open_st_tools(),
             Command::C64Tools => self.open_c64_tools(),
+            Command::RestoreSamples => self.open_restore_samples(None),
             Command::CheckOpticos => self.check_opticos_now(),
             Command::CheckUpdates => self.check_updates_now(),
             Command::GoBackVersion => self.go_back_version(ui.ctx()),
@@ -5468,6 +5709,8 @@ impl Limoniter {
             Command::StPictures => self.open_st_converter(),
             Command::C64Pictures => self.open_c64_converter(),
             Command::RetroPictures => self.open_retro_converter(),
+            Command::OpenFromAudio => self.open_tape_reader(false),
+            Command::ReadTape => self.open_tape_reader(true),
             Command::NextPainter => self.open_next_in_paint(),
             Command::Atari2600Graphics => self.open_atari2600_graphics(),
             Command::CartView => self.open_cart_view(),
@@ -5581,12 +5824,15 @@ impl Limoniter {
                 }
             }
             Command::ThemeMusic(act) => self.theme_music_run(act),
+            Command::LimAmp(act) => self.limamp_run(act),
+            Command::Spotify(act) => self.spotify_run(ui.ctx(), act),
             Command::Website => {
                 if let Err(problem) = crate::platform::open_web_page("https://limoniter.com") {
                     warn(&problem);
                 }
             }
             Command::SendAgain => self.send_again(),
+            Command::SendAndRun => self.send_and_run_command(),
             Command::ManageDevices => self.open_devices_box(),
             Command::OpenFolder => self.choose_folder_to_open(),
             Command::GoToFile => self.open_go_to_file(),
@@ -5828,6 +6074,11 @@ impl Limoniter {
             Command::MoveToBin => self.move_file_to_bin(),
             Command::ShowInExplorer => self.show_in_explorer(),
             Command::OpenWithDefault => self.open_with_usual_program(),
+            Command::OpenAsUdgs => {
+                if let Some(path) = self.docs[self.active].path.clone() {
+                    self.open_zx_raw(&path, None);
+                }
+            }
             Command::Snippets => self.dialog = Dialog::Snippets(file_tools::SnippetBox { focus: true, ..Default::default() }),
             Command::NewTag | Command::EditTags => self.open_tag_editor(command == Command::NewTag),
             Command::RunTool => self.begin_run_tool(),
@@ -6301,6 +6552,10 @@ impl Limoniter {
         if in_editor && !self.no_file() && http_host::is_http_doc(&self.docs[self.active]) && consume_ctrl_alt(&ctx, ctrl | Modifiers::ALT, Key::R) {
             self.run(Command::SendRequest, ui);
         }
+        // Before Ctrl+Alt+S, which would take it otherwise.
+        if consume_ctrl_alt(&ctx, ctrl | Modifiers::ALT | Modifiers::SHIFT, Key::S) && in_editor && !self.no_file() {
+            self.run(Command::SendAndRun, ui);
+        }
         // Before Ctrl+S, likewise.
         if consume_ctrl_alt(&ctx, ctrl | Modifiers::ALT, Key::S) && in_editor && !self.no_file() {
             self.run(Command::SendAgain, ui);
@@ -6551,6 +6806,7 @@ impl Limoniter {
         }
         self.save_profile_if_changed();
         self.themes.save_audioscapes();
+        self.themes.save_skins();
         self.themes.save_backdrops();
         self.themes.save_folders();
         let settings = self.current_settings();
@@ -6750,6 +7006,8 @@ impl Limoniter {
         self.containers_panel(ui);
         self.files_changing_panel(ui);
         self.agents_panel(ui);
+        self.limamp_panel(ui);
+        self.spotify_panel(ui);
         self.http_panel(ui);
         let mut explorer_acts = Vec::new();
         for action in project_actions {
@@ -6822,7 +7080,7 @@ impl Limoniter {
         let mut note = None;
         match kind {
             _ if doc.placeholder => note = Some(crate::i18n::tr("No file open").to_string()),
-            None => note = Some(crate::i18n::tr("There's no preview for this kind of file yet. There are previews for Markdown, web pages, SVG drawings, PC ANSI art, PETSCII, Commodore screens, teletext, ZX Spectrum text, tokenised BASIC, tracker music modules (MOD, S3M, XM and IT), sound files (MP3, WAV, FLAC, Ogg, AIFF, 8SVX, VOC and AU), and pictures from the Amiga, Atari ST, Commodore 64, Mac, RISC OS, PC (PCX, GEM IMG), ZX Spectrum and Kodak Photo CD.").to_string()),
+            None => note = Some(crate::i18n::tr("There's no preview for this kind of file yet. There are previews for Markdown, web pages, SVG drawings, PC ANSI art, PETSCII, Commodore screens, teletext, ZX Spectrum text, tokenised BASIC, tracker music modules (MOD, S3M, XM and IT), MIDI files (made into a module), sound files (MP3, WAV, FLAC, Ogg, AIFF, 8SVX, VOC and AU), and pictures from the Amiga, Atari ST, Commodore 64, Mac, RISC OS, PC (PCX, GEM IMG), ZX Spectrum and Kodak Photo CD.").to_string()),
             // A screenplay's pages are laid out by the window itself as it draws them.
             Some(preview::Kind::Script | preview::Kind::Json) if !doc.hex_mode && !doc.text.is_disk_backed() => {}
             // A map is drawn by the window itself, from the text.
@@ -7028,6 +7286,8 @@ impl Limoniter {
         let folder = self.docs[self.active].path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
         match (&self.preview_screen, kind) {
             (Some(screen), Some(kind)) if kind.is_screen() => crate::screen::draw(ui, screen),
+            // A sound file: under the player, what the file says of itself, then its tags to edit.
+            (_, Some(preview::Kind::Sound)) => self.draw_sound_preview(ui),
             _ => preview::draw_in(ui, &self.preview_blocks, folder.as_deref()),
         }
         // A link to a file beside this one: opened here, in the same view.
@@ -7131,7 +7391,7 @@ impl Limoniter {
     fn draw_beside_in_its_colours(&mut self, ui: &mut Ui, index: usize, view: ViewOptions) {
         let shown_as_notebook = self.notebook_shown(index);
         let doc = &mut self.docs[index];
-        let plain = !doc.hex_mode && !doc.placeholder && doc.browser.is_none() && doc.paint.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && doc.table.is_none() && doc.data.is_none() && !shown_as_notebook;
+        let plain = !doc.hex_mode && !doc.placeholder && doc.browser.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && doc.table.is_none() && doc.data.is_none() && !shown_as_notebook;
         if plain {
             doc.update_syntax();
             views::text_pane(ui, &mut doc.text, &mut doc.text_state, &mut self.clip, view, false, Pane { number: 2, active: false, ..Pane::default() });
@@ -7176,6 +7436,22 @@ impl Limoniter {
         }
         if self.docs[index].paint.is_some() {
             self.paint_view(ui, input_on);
+            return None;
+        }
+        if self.docs[index].chip.is_some() {
+            self.chip_view(ui, input_on);
+            return None;
+        }
+        if self.docs[index].gamekit.is_some() {
+            self.gamekit_view(ui, input_on);
+            return None;
+        }
+        if self.docs[index].tracker.is_some() {
+            self.tracker_view(ui, input_on);
+            return None;
+        }
+        if self.docs[index].sound.is_some() {
+            self.sound_view(ui, input_on);
             return None;
         }
         if self.docs[index].browser.is_some() {
@@ -7606,6 +7882,7 @@ impl Limoniter {
     fn encoding_dialog(&mut self, ctx: &Context) -> bool {
         let index = self.active;
         let current = self.docs[index].text.format.clone();
+        let (account, name, trouble) = self.spotify_account_facts();
         match &mut self.dialog {
             Dialog::Picker(picker) => match encoding_ui::picker_window(ctx, picker, &current) {
                 Outcome::Open => {}
@@ -7912,6 +8189,7 @@ impl Limoniter {
                 let wrap_before = self.view.word_wrap;
                 let markdown_before = self.prefs.markdown_view;
                 let mut target = settings::Target {
+                    spotify: crate::spotify_settings::View { client_id: &mut self.spotify.saved.client_id, account, name, trouble },
                     view: &mut self.view,
                     prefs: &mut self.prefs,
                     file_tabs: &mut self.show_file_tabs,
@@ -7941,6 +8219,7 @@ impl Limoniter {
                     Some(settings::Outcome::ClearRecent) => self.panels.recent.clear(),
                     Some(settings::Outcome::Themes) => self.open_theme_box(theme_host::ThemePage::Window),
                     Some(settings::Outcome::Assemblers) => self.open_assembler_box(),
+                    Some(settings::Outcome::InstrumentLibrary) => self.ask_library_setup(instrument_library_host::Then::Nothing),
                     Some(settings::Outcome::AmigaNdk) => self.open_ndk_box(),
                     Some(settings::Outcome::AmigaTools) => self.open_amiga_tools(),
                     Some(settings::Outcome::RetroHelper) => {
@@ -7954,6 +8233,7 @@ impl Limoniter {
                     Some(settings::Outcome::KeyboardShortcuts) => self.open_keys_box(),
                     Some(settings::Outcome::Profile) => self.open_profile_box(false),
                     Some(settings::Outcome::Welcome) => self.open_profile_box(true),
+                    Some(outcome @ (settings::Outcome::SpotifySignIn | settings::Outcome::SpotifyCancel | settings::Outcome::SpotifySignOut)) => self.spotify_settings_outcome(ctx, outcome),
                     Some(settings::Outcome::LanguageServers) => self.dialog = Dialog::LanguageServers(self.lsp.settings.clone()),
                     Some(settings::Outcome::SetFileTypes | settings::Outcome::RemoveFileTypes | settings::Outcome::OpenWindowsPage) | None => {}
                 }
@@ -8326,7 +8606,7 @@ impl Limoniter {
                 let doc = &self.docs[i];
                 let name = if several { format!("{}:{number}", doc.name()) } else { doc.name() };
                 let name = if doc.merge.is_some() { format!("Merge: {name}") } else { name };
-                let (file_name, modified, selected) = (doc.name(), doc.is_modified(), i == self.active && number == doc.window_number);
+                let (file_name, modified, selected) = (doc.icon_name(), doc.is_modified(), i == self.active && number == doc.window_number);
                 let stripe = self.doc_look(i).tint.map(crate::file_colours::Tint::mark);
                 let (chosen, closing, response) = tabs::file_tab(ui, &name, &file_name, modified, selected, stripe);
                 if selected {
@@ -8430,16 +8710,20 @@ impl Limoniter {
 
     fn status_bar(&self, ui: &mut Ui) -> (Option<MenuAction>, bool) {
         if self.no_file() {
-            ui.label(RichText::new(crate::i18n::tr("No file open. Open a file, or a folder of code (File, Open folder), or drop one here.")).color(theme::text_faint()));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(crate::i18n::tr("No file open. Open a file, or a folder of code (File, Open folder), or drop one here.")).color(theme::text_faint()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.now_playing_strip(ui, 0.0));
+            });
             return (None, false);
         }
         // A comparison's or a picture's own words, with the Audioscape's note, which plays whatever the tab.
-        let own = self.docs[self.active].compare.as_ref().map(|tab| tab.status_words()).or_else(|| self.docs[self.active].paint.as_ref().map(|tab| tab.status_words()));
+        let own = self.docs[self.active].compare.as_ref().map(|tab| tab.status_words()).or_else(|| self.docs[self.active].paint.as_ref().map(|tab| tab.status_words())).or_else(|| self.docs[self.active].tracker.as_ref().map(|tab| tab.status_words())).or_else(|| self.docs[self.active].sound.as_ref().map(|tab| tab.status_words())).or_else(|| self.docs[self.active].chip.as_ref().map(|tab| tab.status_words())).or_else(|| self.docs[self.active].gamekit.as_ref().map(|tab| crate::gamekit::ui::status_words(tab)));
         if let Some(words) = own {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 18.0;
                 self.theme_music_note(ui);
                 ui.label(RichText::new(words).color(theme::text_faint()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.now_playing_strip(ui, 0.0));
             });
             return (None, false);
         }
@@ -8575,6 +8859,9 @@ impl Limoniter {
                 ui.colored_label(theme::accent(), crate::i18n::tf!("Showing lines with \"{}\": {} of {}", filter.needle, filter.lines.len(), doc.text.line_count()));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 18.0;
+                // What another program is playing, farthest right; it shrinks, then goes, before it crowds the rest.
+                self.now_playing_strip(ui, now_playing_host::RESERVE);
                 ui.spacing_mut().item_spacing.x = 18.0;
                 let (modified, size, read_only) = doc.status_file_parts();
                 // The notes that come and go by themselves, at the far right.
@@ -8953,7 +9240,9 @@ impl Limoniter {
         self.manuscript_frame(ctx);
         self.amiga_setup_dialog(ctx);
         self.next_install_dialog(ctx);
-        if self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
+        self.sound_boxes(ctx);
+        self.library_boxes(ctx);
+        if self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.module_open_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.restore_samples_dialog(ctx) || self.audio_out_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
             return;
         }
         let mut close = false;
@@ -8982,6 +9271,7 @@ impl Limoniter {
             _ => return,
         };
         let hex = self.docs[self.active].hex_mode;
+        let picture = self.screenshot.is_some();
         let enter = ctx.input(|i| i.key_pressed(Key::Enter));
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             close = true;
@@ -9100,7 +9390,11 @@ impl Limoniter {
                 });
             }
             Dialog::About { notices } => {
-                let (ok, features, licence) = about_page(ui, notices.as_deref());
+                // A hidden extra: S A E typed here switches the intro (see the "Easter egg" notes in `about_sae`).
+                let now = ui.ctx().input(|i| i.time);
+                self.about_sae.keys(ui.ctx());
+                self.about_sae.advance(now, picture);
+                let (ok, features, licence) = about_page(ui, notices.as_deref(), self.about_sae.look(now), self.about_sae.fade(now).unwrap_or(0.0));
                 close |= ok || enter;
                 show_features |= features;
                 if licence {
@@ -9259,10 +9553,11 @@ impl Limoniter {
         // A picture shows text in its colours, so it waits for the grammars too.
         highlight::engine().is_none()
             || self.busy.waiting()
+            || self.limamp.museum.working()
             || crate::backdrop::busy()
             || crate::backdrop::panels_busy()
             || self.debug_busy_for_picture()
-            || self.big_job.is_some() || self.retro_pictures.as_ref().is_some_and(|c| c.working()) || self.docs.iter().any(|doc| doc.is_busy() || doc.table.as_deref().is_some_and(|table| table.working()) || doc.notebook.as_deref().is_some_and(|n| n.busy()) || doc.data.as_deref().is_some_and(|d| d.busy())) || self.database.busy()
+            || self.big_job.is_some() || self.retro_pictures.as_ref().is_some_and(|c| c.working()) || self.tape_reader.as_ref().is_some_and(|t| t.working()) || self.docs.iter().any(|doc| doc.is_busy() || doc.table.as_deref().is_some_and(|table| table.working()) || doc.notebook.as_deref().is_some_and(|n| n.busy()) || doc.data.as_deref().is_some_and(|d| d.busy())) || self.database.busy()
     }
 
     /// A picture can show the app partway through something: LIMONITER_SHOT_STEPS lists what to do first. Steps
@@ -9281,7 +9576,86 @@ impl Limoniter {
                 // The preview written to a PDF at a path, with no box to choose where.
                 "save-pdf" => self.diagram_screenshot_step(name, value),
                 // The music in front played from so many seconds in, and paused there so the picture is still.
+                // The same with no speakers, the window mixing the sound itself, so it plays in a picture.
+                "about-sae-fade" => {
+                    self.about();
+                    self.about_sae.frozen_fade = Some(value.parse().unwrap_or(0.5));
+                }
+                "about-sae" => {
+                    self.about();
+                    self.about_sae.start(0.0, true);
+                    if let Some(music) = self.about_sae.music.as_mut() {
+                        // Seconds into the whole intro, whichever song that is in.
+                        let place = crate::about_sae::locate(value.parse().unwrap_or(0.0));
+                        music.seek_queue(place.finished, place.t);
+                    }
+                }
+                "play-music-silent" => self.play_silent_at(value.parse().unwrap_or(0.0)),
                 "play-music" => self.play_music_at(value.parse().unwrap_or(0.0)),
+                // The Save as audio box (or Convert to audio, with "convert") for the music in front.
+                "audio-out" => self.open_audio_out(value == "convert", Vec::new(), None),
+                // The music in front converted at once to the format named (ogg, mp3, flac, 8svx...) and opened as a new tab.
+                "audio-out-now" => self.audio_out_now(value),
+                // The Restore 8-bit samples box with a file (a module, 8SVX, WAV or raw bytes) open in it.
+                "restore-samples" => match std::fs::read(value) {
+                    Ok(bytes) => self.open_restore_samples(Some((value.rsplit('/').next().unwrap_or(value).to_string(), bytes))),
+                    Err(_) => self.open_restore_samples(None),
+                },
+                // A LimAmp skin in Paint: "new", "use" (from the skin in use) or a `.wsz`'s path, then ";sheet" (a file name
+                // such as eqmain.bmp) to have it in hand.
+                "paint-skin" => self.paint_skin_screenshot_step(value),
+                // A picture file placed on the picture in front, held in Free transform, as `file;fill` or `file;at=x,y`.
+                "paint-place" => self.paint_place_screenshot_step(value),
+                // A picture file shown as the reference picture: `file;under;opacity=40;at=x,y,w,h;adjust`.
+                "paint-reference" => self.paint_reference_screenshot_step(value),
+                // A file made out to be playing in LimAmp, so that the views of it follow: `seconds/order/row[/edit][;path]`.
+                "link-demo" => self.link_demo_step(value),
+                // LimAmp, the music player, opened and set up for a picture.
+                "limamp" => self.limamp_screenshot_step(value),
+                // The Spotify panel (with LIMONITER_FAKE_SPOTIFY=1): `panel=right|left|bottom|float`, `list=liked|ID`.
+                "spotify" => self.spotify_screenshot_step(value),
+                // A module at a path opened in the tracker, with the cursor at a row.
+                "tracker-sampler" => {
+                    if let Some(tab) = self.tracker_tab() {
+                        tab.sampler = true;
+                        tab.editor.sample = value.parse().unwrap_or(1);
+                    }
+                }
+                // The tracker's look for a picture: "1990" or "new" (not remembered).
+                "tracker-look" => {
+                    if let Some(tab) = self.tracker_tab() {
+                        tab.prefs.modern = value != "1990";
+                    }
+                }
+                // The tracker's meters and scopes as at a moment of playing, held still for a picture.
+                "tracker-vu" => {
+                    if let Some(tab) = self.tracker_tab() {
+                        tab.hold = true;
+                        tab.playing = Some(tracker_screen::PlayKind::Song);
+                        let levels = [0.9, 0.55, 0.3, 0.75, 0.15, 0.6, 0.4, 0.95, 0.5, 0.25, 0.8, 0.35, 0.65, 0.1, 0.7, 0.45];
+                        for (i, v) in tab.vu.iter_mut().enumerate() {
+                            *v = levels[i % levels.len()] * value.parse::<f32>().unwrap_or(1.0);
+                        }
+                        for s in tab.scope.iter_mut() {
+                            *s = 1;
+                        }
+                    }
+                }
+                // A demo chip song for a machine (its number) opened in the tracker; a trailing i shows the instruments.
+                "chip-tracker" => self.chip_screenshot_step(value),
+                // The game kit: "sample", then ";play", ";kinds", ";rules" and the like.
+                "gamekit" => self.gamekit_screenshot_step(value),
+                // The sound editor: a sound file opened in it; then a selection (seconds, as "a-b"), a zoom, a box or a song's sample.
+                // The tags of the sound file in front: its first picture in Paint (`edit`), a new one (`new`), or a tag typed in.
+                "sound-tags" => self.sound_tags_screenshot_step(value),
+                "sound" | "sound-sel" | "sound-zoom" | "sound-box" | "sound-sample" | "raw-guess" => self.sound_screenshot_step(name, value),
+                // The sample library: a made-up one in a folder ("inslib-demo"), its box open at a folder with an
+                // instrument chosen ("inslib" as `folder;instrument;search`), and the box that saves the sound's selection.
+                "inslib-demo" | "inslib" | "inslib-save" | "inslib-song" | "inslib-starters" | "inslib-setup" | "inslib-edit" => self.library_screenshot_step(name, value),
+                "tracker" => {
+                    let (path, row) = value.rsplit_once('@').map_or((value, 0), |(p, r)| (p, r.parse().unwrap_or(0)));
+                    self.tracker_screenshot_step(std::path::Path::new(path), row);
+                }
                 // The box that makes a theme from a picture, with the picture at this path taken in.
                 "picture-theme" => {
                     self.open_picture_theme();
@@ -9907,6 +10281,19 @@ impl Limoniter {
                     }
                     self.tile_map = Some(Box::new(editor));
                 }
+                // A raw UDG or font file in the character editor, with ";anim" a 1x2 sequence playing.
+                "udg-editor" => {
+                    let (path, how) = value.split_once(';').unwrap_or((value, ""));
+                    if self.open_zx_raw(Path::new(path), None)
+                        && how == "anim"
+                        && let Some(zx) = self.pixel_editor.as_mut().and_then(|e| e.zx.as_mut())
+                    {
+                        zx.anim.text = "A B D F\n_ C E G".into();
+                        zx.anim.playing = true;
+                        zx.anim.frame = 1;
+                        zx.anim.rate = 0.2;
+                    }
+                }
                 "pixel-editor" => {
                     // A few invaders, or a sprite, for a picture.
                     let kind = if value == "sprites" { crate::pixel_editor::Kind::Sprites } else { crate::pixel_editor::Kind::Characters };
@@ -10008,6 +10395,14 @@ impl Limoniter {
                 }
                 // File, Make its tape sound, on the file in front.
                 "tape-sound" => self.tape_sound(),
+                // The Read a tape recording box, with a recording (a path to a sound file) read in it.
+                "tape-read" => {
+                    self.open_tape_reader(false);
+                    if let (Some(reader), Ok(bytes)) = (self.tape_reader.as_mut(), std::fs::read(value)) {
+                        let name = Path::new(value).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        let _ = reader.set_file(&name, &bytes);
+                    }
+                }
                 // A Vectrex cartridge, or source that builds one, run on the built-in Vectrex for a number of frames;
                 // nobios/frames runs it without the BIOS even when one has been chosen.
                 "run-vectrex" => {
@@ -10356,7 +10751,7 @@ impl Limoniter {
                     use crate::deploy::{Device, Place};
                     self.sends.devices = vec![
                         Device { name: "Gotek".into(), place: Place::Card { label: "GOTEK".into(), folder: "GAMES/WIP".into() }, preset: None, eject: true },
-                        Device { name: "Spectrum Next".into(), place: Place::NextSync { folder: "/home/me".into(), inbox: String::new() }, preset: None, eject: false },
+                        Device { name: "Spectrum Next".into(), place: Place::NextSync { folder: "/home/me".into(), inbox: String::new(), run: true }, preset: None, eject: false },
                         Device { name: "Ultimate 64".into(), place: Place::Ultimate { host: "192.168.1.64".into() }, preset: None, eject: false },
                         Device { name: "MiSTer".into(), place: Place::Sftp { address: "sftp://root@mister/media/fat/games/C64".into(), key_file: String::new() }, preset: None, eject: false },
                         Device { name: "VICE".into(), place: Place::Command { line: "x64sc -autostart {file}".into() }, preset: Some("commodore".into()), eject: false },
@@ -10391,7 +10786,7 @@ impl Limoniter {
                 "remote-next" => {
                     // A Next running .sync5, played by a program outside, listening to the card's folder.
                     use crate::deploy::{Device, Place};
-                    self.sends.devices = vec![Device { name: "Spectrum Next".into(), place: Place::NextSync { folder: "/dot".into(), inbox: String::new() }, preset: None, eject: false }];
+                    self.sends.devices = vec![Device { name: "Spectrum Next".into(), place: Place::NextSync { folder: "/dot".into(), inbox: String::new(), run: false }, preset: None, eject: false }];
                     self.listen_for_the_next();
                     let began = std::time::Instant::now();
                     while !self.sends.nextsync.as_ref().is_some_and(|server| server.hub().is_listening()) && began.elapsed() < Duration::from_secs(8) {
@@ -10527,6 +10922,12 @@ impl Limoniter {
             if now.is_none() || now == doc.disk_stamp {
                 continue;
             }
+            // A tab given its file without the file's size and time noted has nothing to compare with: what's there
+            // now is what it opened, so note it rather than calling it a change.
+            if doc.disk_stamp.is_none() {
+                doc.disk_stamp = now;
+                continue;
+            }
             // Asking once per change, whatever the answer, so that it doesn't keep coming back.
             doc.disk_stamp = now;
             let modified = doc.is_modified();
@@ -10578,7 +10979,7 @@ impl Limoniter {
             }
             let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
             // Files dropped on an image that can be changed are put on it; anywhere else they open.
-            if !self.drop_on_agent_panel(ctx, &dropped) && !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) {
+            if !self.drop_on_agent_panel(ctx, &dropped) && !self.drop_on_limamp(ctx, &dropped) && !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) && !self.drop_on_paint(ctx, &dropped) {
                 for path in dropped {
                     // A folder dropped on the window is opened as a project, as File, Open folder opens one.
                     if path.is_dir() {
@@ -10611,7 +11012,16 @@ impl Limoniter {
 
 impl eframe::App for Limoniter {
     /// A picture shows the window as it would be with nobody at it: wherever the real mouse happens to be is ignored.
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        // Files carried in from another program: Windows doesn't move egui's pointer while they're dragged over the
+        // window, so the mouse's real place is put in, for a drop to land where it was let go (on LimAmp's playlist,
+        // the agent panel, a picture) rather than wherever the mouse last was.
+        if (!raw_input.hovered_files.is_empty() || !raw_input.dropped_files.is_empty())
+            && let Some(inner) = raw_input.viewports.get(&raw_input.viewport_id).and_then(|v| v.inner_rect)
+            && let Some(pixels) = crate::platform::mouse_on_screen()
+        {
+            raw_input.events.push(egui::Event::PointerMoved(crate::platform::screen_to_window(pixels, inner, ctx.pixels_per_point())));
+        }
         if self.screenshot.is_some() {
             raw_input.events.retain(|event| !matches!(event, egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::MouseWheel { .. }));
             raw_input.events.push(egui::Event::PointerGone);
@@ -10666,6 +11076,7 @@ impl eframe::App for Limoniter {
 
 impl Limoniter {
     fn draw_frame(&mut self, ui: &mut Ui) {
+        self.inslib_frame = ui.ctx().cumulative_frame_nr();
         let ctx = ui.ctx().clone();
         // The window at the size chosen; the text's own size is kept apart (see `text_view_options`).
         if (ctx.zoom_factor() - self.window_scale).abs() > 0.001 {
@@ -10676,7 +11087,14 @@ impl Limoniter {
         NO_FILE.set(self.no_file());
         self.follow_extensions(&ctx);
         self.apply_themes(&ctx);
+        self.about_sae_tick();
+        self.one_sound_tick(&ctx);
+        self.limamp_tick(&ctx);
+        self.play_link_tick();
         self.theme_music_tick(&ctx);
+        self.limamp_windows(&ctx);
+        self.spotify_window(&ctx);
+        self.limamp_museum_box(&ctx);
         self.poll_opticos_check();
         self.poll_update_check(&ctx);
         self.music_housekeeping();
@@ -10760,6 +11178,10 @@ impl Limoniter {
         self.debug_keys(&ctx);
         // A picture being painted has its own keys, which come before the editor's (even F1 and F10).
         self.paint_keys(ui);
+        self.tracker_keys(ui);
+        self.sound_keys(ui);
+        self.chip_keys(ui);
+        self.gamekit_keys(ui);
         // Alt's letters for the ribbon take their keys before anything else.
         self.ribbon_keys(&ctx);
         self.keyboard_routes(&ctx);
@@ -10768,7 +11190,7 @@ impl Limoniter {
         let mut chosen = None;
         // Distraction-free writing draws the text and nothing else: no menus, ribbon, tabs, panels or status bar.
         let zen = self.zen.active;
-        let ribbon_open = self.view.ribbon && !self.view.ribbon_folded && !self.paint_front();
+        let ribbon_open = self.view.ribbon && !self.view.ribbon_folded && !self.paint_front() && !self.sound_front();
         if !zen {
             Panel::top("menu-bar").show_separator_line(!ribbon_open).frame(egui::Frame::new().fill(theme::ribbon()).inner_margin(egui::Margin { left: 10, right: 10, top: 5, bottom: if ribbon_open { 0 } else { 5 } })).show(ui, |ui| {
                 chosen = self.top_bar(ui);
@@ -10931,6 +11353,7 @@ impl Limoniter {
                     ContextCommand::Rename => Command::RenameLabel,
                     ContextCommand::StageSelection => Command::GitStageSelection,
                     ContextCommand::UndoSelection => Command::GitUndoSelection,
+                    ContextCommand::OpenRawSound => Command::Sound(sound_edit_host::SoundCmd::OpenRawHex),
                     ContextCommand::MoveToList => Command::GitMoveToList,
                     ContextCommand::Explain(_) | ContextCommand::DebugScript(_) | ContextCommand::AddProjectWord(_) => Command::AutoDocs,
                     ContextCommand::RunCell(line) => Command::PyR(python_host::PyAction::RunCellAt(line)),
@@ -10958,9 +11381,12 @@ impl Limoniter {
         self.paint_new_box(&ctx);
         self.paint_file_box(&ctx);
         self.paint_import_window(&ctx);
+        self.paint_reference_sync();
         self.paint_reduce_window(&ctx);
         self.paint_resize_window(&ctx);
         self.paint_new_tiles_window(&ctx);
+        self.paint_new_charset_window(&ctx);
+        self.charset_window(&ctx);
         self.paint_effects_window(&ctx);
         self.paint_ham_ask_window(&ctx);
         self.paint_shared_window(&ctx);
@@ -10973,6 +11399,7 @@ impl Limoniter {
         self.st_converter_window(&ctx);
         self.c64_converter_window(&ctx);
         self.retro_converter_window(&ctx);
+        self.tape_reader_window(&ctx);
         self.atari2600_graphics_window(&ctx);
         self.cart_view_window(&ctx);
         self.autodocs_window(&ctx);
@@ -11141,7 +11568,7 @@ fn offer_changes(session: &mut recovery::Session, docs: &mut [Document]) -> Opti
             continue;
         }
         // A comparison's own text is nothing; its sides are its own files.
-        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.password.is_some() {
+        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.password.is_some() {
             doc.recovery_key = None;
             session.remove(doc.id);
             continue;
@@ -11171,7 +11598,7 @@ fn offer_changes(session: &mut recovery::Session, docs: &mut [Document]) -> Opti
 fn save_everything_now(session: &mut recovery::Session, docs: &[Document]) {
     for doc in docs {
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if doc.scanning.is_none() && doc.compare.is_none() && doc.paint.is_none() && doc.password.is_none() && doc.is_modified() {
+            if doc.scanning.is_none() && doc.compare.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.password.is_none() && doc.is_modified() {
                 let _ = session.write_now(&doc.snapshot());
             }
         }));
@@ -11834,10 +12261,30 @@ mod next_install_host;
 mod amiga_icon_host;
 #[path = "amiga_vamos_host.rs"]
 mod amiga_vamos_host;
+#[path = "midi_host.rs"]
+mod midi_host;
 #[path = "music_host.rs"]
 mod music_host;
+#[path = "sound_tags_host.rs"]
+mod sound_tags_host;
 #[path = "theme_music_host.rs"]
 mod theme_music_host;
+#[path = "one_sound_host.rs"]
+mod one_sound_host;
+#[path = "about_sae_host.rs"]
+mod about_sae_host;
+#[path = "now_playing_host.rs"]
+mod now_playing_host;
+#[path = "play_link_host.rs"]
+mod play_link_host;
+#[path = "limamp_host.rs"]
+mod limamp_host;
+#[path = "spotify_host.rs"]
+mod spotify_host;
+#[path = "limamp_museum_host.rs"]
+mod limamp_museum_host;
+#[path = "limamp_skin_menu.rs"]
+mod limamp_skin_menu;
 #[path = "ambient_host.rs"]
 mod ambient_host;
 #[path = "audioscape_page_host.rs"]
@@ -11848,6 +12295,10 @@ mod module_archive_host;
 mod st_tools_host;
 #[path = "c64_music_host.rs"]
 mod c64_music_host;
+#[path = "sample_restore_host.rs"]
+mod sample_restore_host;
+#[path = "audio_out_host.rs"]
+mod audio_out_host;
 
 #[path = "deploy_host.rs"]
 mod deploy_host;
@@ -11948,6 +12399,12 @@ mod paint_more_files_host;
 mod paint_import;
 #[path = "paint_import_host.rs"]
 mod paint_import_host;
+#[path = "paint_place.rs"]
+mod paint_place;
+#[path = "paint_place_host.rs"]
+mod paint_place_host;
+#[path = "paint_reference_host.rs"]
+mod paint_reference_host;
 #[path = "paint_reduce.rs"]
 mod paint_reduce;
 #[path = "paint_reduce_host.rs"]
@@ -11956,6 +12413,10 @@ mod paint_reduce_host;
 mod paint_resize_host;
 #[path = "paint_tiles_host.rs"]
 mod paint_tiles_host;
+#[path = "paint_charset_host.rs"]
+mod paint_charset_host;
+#[path = "paint_skin_host.rs"]
+mod paint_skin_host;
 #[path = "paint_effects_host.rs"]
 mod paint_effects_host;
 #[path = "paint_dither_host.rs"]
@@ -11980,6 +12441,33 @@ mod paint_cells_host;
 mod paint_zx_host;
 #[path = "paint_screen.rs"]
 mod paint_screen;
+#[path = "tracker_screen.rs"]
+mod tracker_screen;
+#[path = "tracker_host.rs"]
+mod tracker_host;
+#[path = "sound_edit_screen.rs"]
+mod sound_edit_screen;
+#[path = "sound_edit_host.rs"]
+mod sound_edit_host;
+#[path = "raw_sound_host.rs"]
+mod raw_sound_host;
+#[path = "instrument_library_host.rs"]
+mod instrument_library_host;
+#[path = "chip_screen.rs"]
+mod chip_screen;
+#[path = "chip_host.rs"]
+mod chip_host;
+#[path = "gamekit_host.rs"]
+mod gamekit_host;
+#[cfg(test)]
+#[path = "chip_host_tests.rs"]
+mod chip_host_tests;
+#[cfg(test)]
+#[path = "tracker_host_tests.rs"]
+mod tracker_host_tests;
+#[cfg(test)]
+#[path = "sound_edit_host_tests.rs"]
+mod sound_edit_host_tests;
 #[path = "paint_masksel_host.rs"]
 mod paint_masksel_host;
 #[path = "paint_ham_host.rs"]
@@ -11994,6 +12482,8 @@ mod st_converter_host;
 mod c64_converter_host;
 #[path = "retro_converter_host.rs"]
 mod retro_converter_host;
+#[path = "tape_in_host.rs"]
+mod tape_in_host;
 #[path = "retro_host.rs"]
 mod retro_host;
 #[path = "trainer_host.rs"]
@@ -12303,6 +12793,12 @@ mod file_tools_tests;
 #[path = "paint_import_tests.rs"]
 mod paint_import_tests;
 #[cfg(test)]
+#[path = "paint_place_tests.rs"]
+mod paint_place_tests;
+#[cfg(test)]
+#[path = "paint_reference_tests.rs"]
+mod paint_reference_tests;
+#[cfg(test)]
 #[path = "paint_banks_tests.rs"]
 mod paint_banks_tests;
 #[cfg(test)]
@@ -12324,6 +12820,9 @@ mod paint_palfile_tests;
 #[cfg(test)]
 #[path = "paint_tiles_tests.rs"]
 mod paint_tiles_tests;
+#[cfg(test)]
+#[path = "paint_charset_tests.rs"]
+mod paint_charset_tests;
 #[cfg(test)]
 #[path = "paint_cells_host_tests.rs"]
 mod paint_cells_host_tests;
@@ -12598,11 +13097,11 @@ mod tests {
         assert_eq!(app.find.status, "No file is open.");
         for action in [Action::Paste("text".into()), Action::InsertCharacter('x'), Action::InsertBytes(vec![1]), Action::AskInsertByte, Action::GoToLine(3)] {
             let mut action = Some(action);
-            let _ = ctx.run_ui(input(Vec::new()), |ui| {
+            ctx.run_ui(input(Vec::new()), |ui| {
                 if let Some(action) = action.take() {
                     app.run_panel_action(action, ui);
                 }
-            });
+            }).textures_delta.clear();
         }
         assert!(app.no_file());
         assert!(!app.docs[0].is_modified());
@@ -13447,7 +13946,6 @@ mod tests {
         let last = app.docs[index].text.line_count() - 1;
         app.docs[index].text.move_caret(last, 0, false);
         std::fs::write(&log, "one\ntwo\nthree\nfour\n").unwrap();
-        app.docs[index].disk_stamp = None;
         app.screenshot = None;
         app.check_for_changed_files();
         let text = &app.docs[index].text;
@@ -13585,10 +14083,10 @@ mod tests {
         let drawn = |app: &mut Limoniter, ctx: &Context, id: &str| {
             let mut found = false;
             for _ in 0..3 {
-                let _ = ctx.run_ui(input(Vec::new()), |ui| {
+                ctx.run_ui(input(Vec::new()), |ui| {
                     app.draw_frame(ui);
                     found = egui::containers::panel::PanelState::load(ui.ctx(), ui.scope_id().with_salt(egui::IdSalt::new(id))).is_some();
-                });
+                }).textures_delta.clear();
             }
             found
         };
@@ -14053,6 +14551,46 @@ mod tests {
     }
 
     #[test]
+    fn a_udg_file_opens_in_the_character_editor_and_saves_back_byte_for_byte() {
+        let (mut app, _ctx) = app_with("");
+        let bytes: Vec<u8> = (0..175u32).map(|i| (i * 29 + 3) as u8).collect();
+        let path = temp_file("udgs.tmp", &bytes).with_extension("udg");
+        std::fs::write(&path, &bytes).unwrap();
+        let tabs = app.docs.len();
+        assert!(app.open_path(&path));
+        assert_eq!(app.docs.len(), tabs, "no text tab: the editor has it");
+        let editor = app.pixel_editor.as_mut().expect("the character editor opened");
+        assert_eq!(editor.sheet.items.len(), 21);
+        assert!(!editor.zx_modified());
+        editor.sheet.items[0][0] ^= 1;
+        assert!(editor.zx_modified());
+        app.pixel_hot = true;
+        assert!(app.pixel_save_wanted());
+        app.pixel_save_command(false);
+        let written = std::fs::read(&path).unwrap();
+        assert_eq!(written.len(), 175, "8 bytes a character and the spare bytes, nothing else");
+        assert_eq!(written[1..], bytes[1..]);
+        assert_eq!(written[0], bytes[0] ^ 0x80);
+        assert!(!app.pixel_editor.as_ref().unwrap().zx_modified());
+        // A CODE block from a tape opens with its address.
+        let tape = crate::zx_udg::tap_code("viscode5", 65368, &bytes[..168]);
+        let tape_path = temp_file("code.tmp", &tape).with_extension("tap");
+        std::fs::write(&tape_path, &tape).unwrap();
+        assert!(app.open_path(&tape_path));
+        let browser = app.docs[app.active].browser.as_ref().expect("a tape browser");
+        assert_eq!(browser.load_address(0), Some(65368));
+        let code = &crate::zx_udg::tap_codes(&tape)[0];
+        assert!(app.open_zx_code(&code.name, code.address, &code.bytes));
+        let zx = app.pixel_editor.as_ref().unwrap().zx.as_ref().unwrap();
+        assert_eq!((zx.address, zx.name.as_str()), (65368, "viscode5"));
+        assert!(crate::file_kinds::report(&path, "udgs.udg").is_some());
+        // Quitting asks about nothing while the raw file is saved.
+        app.pixel_editor.as_mut().unwrap().zx_saved(None);
+        assert!(app.settle_unsaved_for_quit());
+        assert!(!app.pixel_editor.as_ref().unwrap().zx_modified());
+    }
+
+    #[test]
     fn a_spectrum_tape_previews_as_a_listing_and_opens_as_basic_text() {
         let (mut app, ctx) = app_with("");
         let program = basic::tokenise_spectrum(&["10 PRINT \"hello\"", "20 GO TO 10"], basic::ZxDialect::Spectrum).unwrap();
@@ -14468,10 +15006,11 @@ mod tests {
     #[test]
     fn links_are_opened_by_limoniter_itself() {
         let ctx = Context::default();
-        let output = ctx.run_ui(Default::default(), |ui| {
+        let mut output = ctx.run_ui(Default::default(), |ui| {
             ui.ctx().open_url(egui::OpenUrl::new_tab("https://example.com/"));
             open_links(ui.ctx());
         });
+        output.textures_delta.clear();
         assert!(!output.platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::OpenUrl(_))), "taken, not left for eframe, which can't open it");
     }
 
@@ -14820,7 +15359,7 @@ mod tests {
         let (mut app, ctx) = app_with("");
         command(&mut app, &ctx, Command::ViewEbcdic);
         app.doc().hex.ascii_pane = true;
-        let _ = ctx.run_ui(input(Vec::new()), |ui| app.run_panel_action(Action::Paste("\u{20AC}".into()), ui));
+        ctx.run_ui(input(Vec::new()), |ui| app.run_panel_action(Action::Paste("\u{20AC}".into()), ui)).textures_delta.clear();
         draw(&mut app, &ctx, Vec::new());
         assert!(matches!(&app.dialog, Dialog::Message { body, .. } if body.contains("EBCDIC")));
     }

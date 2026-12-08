@@ -100,6 +100,13 @@ pub(super) enum PaintAct {
     New,
     /// File, New tile map: the box, then a tile map opened as a picture.
     NewTileMap,
+    NewCharset,
+    /// File, New, LimAmp skin: LimAmp's own skin as a skin to paint (see `paint_skin_host`).
+    NewSkin,
+    /// The same, starting from the skin LimAmp is using.
+    NewSkinFromUse,
+    /// File, Put back into the tags: the picture of a sound file's tags this tab is joined to goes back there.
+    PutBackTags,
     /// File, Export, Tile map source: a tile map's Export box.
     ExportTiles,
     /// File, Convert to: the New picture box, then the convert box, making a new picture of the format chosen from this one.
@@ -223,6 +230,14 @@ pub(super) enum PaintAct {
     Cut,
     Copy,
     Paste,
+    /// Edit: the clipboard's picture placed as a new layer, held in Free transform.
+    PasteAsLayer,
+    /// Layer: a picture file placed on the page in Free transform; with a selection, inside it or filling it.
+    PlacePicture,
+    PlacePictureFill,
+    /// View: the Reference picture box; and turning the reference picture off and on.
+    ReferencePicture,
+    ReferenceToggle,
     SelectAll,
     Deselect,
     InvertSelection,
@@ -236,7 +251,7 @@ pub(super) enum PaintAct {
 
 impl PaintAct {
     pub(super) fn works_without_file(self) -> bool {
-        matches!(self, PaintAct::New | PaintAct::NewTileMap | PaintAct::SharedPalette | PaintAct::Palettes)
+        matches!(self, PaintAct::New | PaintAct::NewTileMap | PaintAct::NewCharset | PaintAct::NewSkin | PaintAct::NewSkinFromUse | PaintAct::SharedPalette | PaintAct::Palettes)
     }
 }
 
@@ -263,10 +278,12 @@ impl Limoniter {
         let name = crate::i18n::tf!("Picture {n}");
         let mut doc = Document::new(name);
         doc.text.read_only = true;
+        doc.disk_stamp = path.as_deref().and_then(super::file_stamp);
         doc.path = path;
         let mut editor = Editor::new(page);
         editor.be_square = self.paint_prefs.be_square;
         editor.dither = self.paint_dither.clone();
+        let restore = doc.path.clone();
         doc.paint = Some(Box::new(PaintTab::new(editor)));
         // A blank, untouched tab gives way to it.
         if self.docs.len() == 1 && self.docs[0].is_blank() {
@@ -275,6 +292,9 @@ impl Limoniter {
         self.docs.push(doc);
         self.active = self.docs.len() - 1;
         self.pending_focus = true;
+        if let Some(file) = restore {
+            self.paint_reference_restore(&file);
+        }
     }
 
     /// A new picture of this format, with Paint's own palette.
@@ -339,6 +359,10 @@ impl Limoniter {
 
     /// Saves the picture over its file, or asks where when it has none yet.
     pub(super) fn paint_save(&mut self, index: usize) -> bool {
+        // A picture joined to a sound file's tags is put back there.
+        if self.docs[index].paint.as_deref().is_some_and(|t| t.tag_link.is_some()) {
+            return self.paint_put_back_tags(index);
+        }
         match self.docs[index].path.clone() {
             Some(path) => self.paint_write_asking(index, &path, false),
             None => self.paint_save_as(index),
@@ -420,7 +444,13 @@ impl Limoniter {
     }
 
     pub(super) fn paint_save_as(&mut self, index: usize) -> bool {
+        if self.paint_is_skin(index) {
+            return self.paint_skin_save_as(index);
+        }
         if let Some(done) = self.paint_save_tiles_as(index) {
+            return done;
+        }
+        if let Some(done) = self.paint_save_charset_as(index) {
             return done;
         }
         let machine = self.docs[index].paint.as_deref().map_or("", |t| t.editor.page.format.id);
@@ -434,12 +464,19 @@ impl Limoniter {
     /// Saves, but first puts up the small options box for JPEG (its quality) and WebP (that it is lossless) when
     /// that is asked for: always from Save As, and once for a picture when saved with Save. The save follows the box.
     pub(super) fn paint_write_asking(&mut self, index: usize, path: &Path, force: bool) -> bool {
+        // A skin is saved as a skin (a classic skin's file).
+        if self.paint_is_skin(index) && super::paint_skin_host::is_wsz(path) {
+            return self.paint_skin_write(index, path);
+        }
         // A tile open on its own goes back to the map first: the map is what's saved.
         if let Some(tab) = self.docs[index].paint.as_deref_mut() {
             tab.close_tile_view();
         }
         // A tile map saved as a tile map.
         if let Some(done) = self.paint_write_tiles(index, path) {
+            return done;
+        }
+        if let Some(done) = self.paint_write_charset(index, path) {
             return done;
         }
         // A picture with see-through places is asked what to do with them first.
@@ -525,6 +562,7 @@ impl Limoniter {
                     tab.editor.mark_saved();
                 }
                 self.docs[index].path = Some(path.clone());
+                self.docs[index].disk_stamp = super::file_stamp(&path);
                 self.note_recent_file(&path);
                 if (kind.is_flat() || machine.is_some()) && layered && !self.paint_png_told {
                     self.paint_png_told = true;
@@ -562,7 +600,11 @@ impl Limoniter {
             self.paint_dither = tab.editor.dither.clone();
         }
         let adjust = std::mem::take(&mut tab.adjust_wanted);
+        let skin_ask = tab.skin.as_deref_mut().and_then(|s| s.ask.take());
         self.docs[index].paint = Some(tab);
+        if let Some(ask) = skin_ask {
+            self.paint_skin_ask(index, ask);
+        }
         if adjust && self.paint_adjust.is_none() {
             self.open_paint_adjust();
         }
@@ -695,6 +737,10 @@ impl Limoniter {
                 }
                 Key::E if !m.shift => {
                     commands.push(Command::Paint(PaintAct::Effects));
+                    true
+                }
+                Key::R if m.shift => {
+                    commands.push(Command::Paint(PaintAct::ReferenceToggle));
                     true
                 }
                 Key::A if !m.shift => {
@@ -854,20 +900,23 @@ impl Limoniter {
     pub(super) fn paint_can(&self, act: PaintAct) -> bool {
         let doc = &self.docs[self.active];
         match act {
-            PaintAct::New | PaintAct::NewTileMap | PaintAct::SharedPalette | PaintAct::Palettes => true,
+            PaintAct::New | PaintAct::NewTileMap | PaintAct::NewCharset | PaintAct::NewSkin | PaintAct::NewSkinFromUse | PaintAct::SharedPalette | PaintAct::Palettes => true,
+            PaintAct::PutBackTags => doc.paint.as_deref().is_some_and(|t| t.tag_link.is_some()),
             PaintAct::OpenThis => !doc.hex_mode && doc.paint.is_none() && doc.path.as_deref().is_some_and(|p| files::is_paint_name(&p.to_string_lossy())) || (doc.paint.is_none() && doc.picture.is_some() && doc.path.is_some()),
             _ => {
                 let Some(tab) = doc.paint.as_deref() else { return false };
                 let page = &tab.editor.page;
                 // A tile map's layers are its map's, and its size its map's and tiles'.
                 if page.tiles.is_some()
-                    && matches!(act, PaintAct::NewLayer | PaintAct::DuplicateLayer | PaintAct::DeleteLayer | PaintAct::MergeDown | PaintAct::MergeVisible | PaintAct::Flatten | PaintAct::CropSelection | PaintAct::CropPicture | PaintAct::Resize | PaintAct::CanvasSize | PaintAct::Reduce | PaintAct::Increase | PaintAct::Mask(_) | PaintAct::Select(super::paint_masksel_host::SelectAct::ToLayer(_)))
+                    && matches!(act, PaintAct::NewLayer | PaintAct::PlacePicture | PaintAct::PlacePictureFill | PaintAct::PasteAsLayer | PaintAct::DuplicateLayer | PaintAct::DeleteLayer | PaintAct::MergeDown | PaintAct::MergeVisible | PaintAct::Flatten | PaintAct::CropSelection | PaintAct::CropPicture | PaintAct::Resize | PaintAct::CanvasSize | PaintAct::Reduce | PaintAct::Increase | PaintAct::Mask(_) | PaintAct::Select(super::paint_masksel_host::SelectAct::ToLayer(_)))
                 {
                     return false;
                 }
                 match act {
                     PaintAct::ExportTiles => page.tiles.is_some(),
                     PaintAct::DeleteLayer => page.layers.len() > 1,
+                    PaintAct::PlacePicture | PaintAct::PasteAsLayer => tab.can_place(),
+                    PaintAct::PlacePictureFill => tab.can_place() && tab.editor.selection.is_some(),
                     PaintAct::ExportMachine => !cell_files::CellFile::for_format(page.format.id).is_empty() || crate::paint::bsave::supports(page.format.id),
                     PaintAct::ExportSprites => crate::paint::sprite_out::supports(page),
                     PaintAct::ExportSham => crate::paint::sham::supports(page),
@@ -903,6 +952,12 @@ impl Limoniter {
         match act {
             PaintAct::New => self.paint_new = Some(Box::new(paint_new_host::NewBox::new(&self.paint_recent))),
             PaintAct::NewTileMap => self.open_new_tiles_box(),
+            PaintAct::NewCharset => self.open_new_charset_box(),
+            PaintAct::NewSkin => self.paint_new_skin(false),
+            PaintAct::NewSkinFromUse => self.paint_new_skin(true),
+            PaintAct::PutBackTags => {
+                self.paint_put_back_tags(self.active);
+            }
             PaintAct::ExportTiles => {
                 if let Some(tab) = self.paint_tab() {
                     tab.tiles_view.export_open = true;
@@ -1010,6 +1065,21 @@ impl Limoniter {
             PaintAct::SavePalette => self.save_paint_palette_file(),
             PaintAct::AdjustColours => self.open_paint_adjust(),
             PaintAct::LoadBrush => self.paint_load_brush(),
+            PaintAct::PlacePicture => self.paint_place_dialog(super::paint_place::Fitting::Inside),
+            PaintAct::PlacePictureFill => self.paint_place_dialog(super::paint_place::Fitting::Fill),
+            PaintAct::PasteAsLayer => {
+                self.paint_paste_as_layer(system_clipboard_get());
+            }
+            PaintAct::ReferencePicture => {
+                if let Some(tab) = self.paint_tab() {
+                    tab.refs.open = !tab.refs.open;
+                }
+            }
+            PaintAct::ReferenceToggle => {
+                if let Some(tab) = self.paint_tab() {
+                    tab.reference_toggle();
+                }
+            }
             PaintAct::SaveBrush | PaintAct::SaveBrushPng => self.paint_save_brush(act == PaintAct::SaveBrushPng),
             other => {
                 let Some(tab) = self.paint_tab() else { return };

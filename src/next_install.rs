@@ -22,9 +22,11 @@ pub const SYNCFAST: &str = "dot/syncfast";
 pub const SYNCSLOW: &str = "dot/syncslow";
 pub const SYNC5: &str = "dot/sync5";
 pub const CONFIG: &str = "sys/config/nextsync.cfg";
+/// The program that does `.sync` and then starts what was sent (see `next_run`).
+pub const SYNCRUN: &str = crate::next_run::SYNCRUN_ON_CARD;
 
-/// The five files, in the order they're listed.
-pub const FILES: [&str; 5] = [SYNC, SYNCFAST, SYNCSLOW, SYNC5, CONFIG];
+/// The six files, in the order they're listed.
+pub const FILES: [&str; 6] = [SYNC, SYNCFAST, SYNCSLOW, SYNC5, CONFIG, SYNCRUN];
 
 /// The dot commands, as downloaded and checked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -164,7 +166,7 @@ pub struct Done {
 
 /// Writes the ticked files onto the card (a folder holding its root). A file already there is moved to `name.bak`
 /// (an older .bak goes), and the new one is written under a temporary name, flushed, and renamed.
-pub fn write_all(root: &Path, dots: &Dots, address: &str, tick: &[bool; 5]) -> Result<Vec<Done>, String> {
+pub fn write_all(root: &Path, dots: &Dots, address: &str, tick: &[bool; 6]) -> Result<Vec<Done>, String> {
     let config = if tick[4] { Some(config_bytes(address)?) } else { None };
     let mut done = Vec::new();
     for (index, file) in FILES.iter().enumerate() {
@@ -176,7 +178,8 @@ pub fn write_all(root: &Path, dots: &Dots, address: &str, tick: &[bool; 5]) -> R
             1 => dots.syncfast.clone(),
             2 => dots.syncslow.clone(),
             3 => dots.sync5.clone(),
-            _ => config.clone().unwrap_or_default(),
+            4 => config.clone().unwrap_or_default(),
+            _ => crate::next_run::syncrun(),
         };
         let (folder, name) = file.rsplit_once('/').unwrap_or(("", file));
         let folder = root.join(folder);

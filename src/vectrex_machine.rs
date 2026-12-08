@@ -620,6 +620,18 @@ impl Vectrex {
         (0..=0xFFFFu16).map(|a| self.sys.peek(a)).collect()
     }
 
+    /// Whether it's being heard: it has a speaker, which isn't muted, hushed by a newer sound, or its machine paused.
+    pub fn heard(&self) -> bool {
+        !self.muted && !self.paused && self.stopped.is_none() && self.speaker.as_ref().is_some_and(|s| !s.hushed())
+    }
+
+    /// Lets a newer sound have the speakers (it keeps running), or takes them up again.
+    pub fn hush(&self, on: bool) {
+        if let Some(speaker) = &self.speaker {
+            speaker.hush(on);
+        }
+    }
+
     pub fn has_speaker(&self) -> bool {
         self.speaker.is_some()
     }

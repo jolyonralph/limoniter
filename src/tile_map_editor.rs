@@ -1028,9 +1028,9 @@ mod tests {
                 let mut editor = Editor::new(project);
                 editor.project.add_layer();
                 for _ in 0..2 {
-                    let _ = ctx.run_ui(Default::default(), |ui| {
+                    ctx.run_ui(Default::default(), |ui| {
                         crate::fit::Dialog::new("t").show(ui.ctx(), |ui| editor.draw(ui));
-                    });
+                    }).textures_delta.clear();
                 }
                 assert!(editor.pictures.is_some(), "{mode:?}");
             }

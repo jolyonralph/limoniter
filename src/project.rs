@@ -1040,7 +1040,8 @@ mod tests {
         let run = |events: Vec<egui::Event>, state: &mut PanelState| {
             let mut actions = Vec::new();
             let input = egui::RawInput { events, screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 400.0))), ..Default::default() };
-            let output = ctx.run_ui(input, |ui| actions = panel(ui, state, None, None));
+            let mut output = ctx.run_ui(input, |ui| actions = panel(ui, state, None, None));
+            output.textures_delta.clear();
             (actions, output.shapes)
         };
         let (actions, shapes) = run(Vec::new(), &mut state);

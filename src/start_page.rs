@@ -277,7 +277,7 @@ impl Limoniter {
         let mut asked = None;
         egui::ScrollArea::vertical().id_salt("start-page").auto_shrink([false, false]).show(ui, |ui| {
             let width = ui.available_width();
-            let content = width.min(980.0) - 48.0;
+            let content = (width.min(980.0) - 48.0).max(0.0);
             let side = ((width - content) / 2.0).max(16.0);
             ui.add_space(28.0);
             ui.horizontal(|ui| {

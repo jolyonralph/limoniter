@@ -85,3 +85,26 @@ fn a_preview_is_kept_out_of_the_modules_folder_and_left_to_be_played() {
     assert!(found.take_added().is_empty() && !dir.join("modules").exists());
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+#[test]
+fn opened_from_the_file_menu_it_opens_modules_rather_than_adding_them() {
+    let opening = ModuleBox::for_opening(None, Some("http://127.0.0.1:9/none".into()));
+    assert!(opening.opening, "Open, not Add");
+    assert!(opening.target.is_empty(), "no Audioscape");
+    let themes = ModuleBox::new("Space".into(), None, Some("http://127.0.0.1:9/none".into()));
+    assert!(!themes.opening);
+}
+
+#[test]
+fn opening_a_module_from_modland_is_there_whatever_tab_is_in_front() {
+    use super::super::Command;
+    let (mut app, ctx) = super::super::tests::app_with("");
+    assert!(app.can(Command::OpenModuleOnline), "with a text tab in front");
+    // A picture in front (not text): the File menu's ways in from elsewhere are all still there.
+    app.paint_act(super::super::paint_host::PaintAct::NewSkin);
+    super::super::tests::draw(&mut app, &ctx, Vec::new());
+    assert!(app.paint_is_skin(app.active));
+    for (name, command) in [("Modland", Command::OpenModuleOnline), ("web", Command::OpenUrl), ("audio", Command::OpenFromAudio), ("new image", Command::NewImage), ("open", Command::Open), ("Clambers", Command::Clambers), ("PHP", Command::DebugPhpListen)] {
+        assert!(app.can(command), "{name} with a picture in front");
+    }
+}

@@ -271,9 +271,9 @@ fn the_explorer_menu_and_the_tab_menu_offer_the_themes_with_a_tick_and_the_rules
     app.set_theme_of_path(&file, Some("Nord".into()));
     draw(&mut app, &ctx, Vec::new());
     assert!(crate::file_colours::theme_groups().folders.iter().any(|(_, l)| l.iter().any(|n| n == "Nord")), "the Explorer's menu can list the themes");
-    let _ = ctx.run_ui(Default::default(), |ui| {
+    ctx.run_ui(Default::default(), |ui| {
         let _ = app.tab_menu(ui, app.active);
-    });
+    }).textures_delta.clear();
     // The rules page lists the file with its name, and its Use the usual theme button takes it away.
     app.open_theme_box(theme_host::ThemePage::Rules);
     draw(&mut app, &ctx, Vec::new());
@@ -292,14 +292,14 @@ fn the_open_picture_button_asks_for_the_kept_file_and_is_greyed_when_it_is_gone(
     let mut click_at = None;
     for (file, expect) in [("picture-1.png", true), ("picture-2.png", false), ("builtin:sunset", false)] {
         state.open = None;
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        ctx.run_ui(Default::default(), |ui| {
             open_picture_button(ui, &mut state, file, Some(&folder));
             click_at = Some(ui.min_rect().center());
-        });
+        }).textures_delta.clear();
         let at = click_at.unwrap();
         let click = |pressed| eframe::egui::Event::PointerButton { pos: at, button: eframe::egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         let events = vec![eframe::egui::Event::PointerMoved(at), click(true), click(false)];
-        let _ = ctx.run_ui(eframe::egui::RawInput { events, ..Default::default() }, |ui| open_picture_button(ui, &mut state, file, Some(&folder)));
+        ctx.run_ui(eframe::egui::RawInput { events, ..Default::default() }, |ui| open_picture_button(ui, &mut state, file, Some(&folder))).textures_delta.clear();
         assert_eq!(state.open.is_some(), expect, "{file}");
         if expect {
             assert_eq!(state.open.as_deref(), Some(folder.join(file).as_path()));

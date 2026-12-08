@@ -260,12 +260,12 @@ mod tests {
         app.dragon_disk.as_mut().unwrap().disk.add("old", "BIN", &crate::dragon_dos::binary(0x3000, 0x3000, &[0x39])).unwrap();
         // As if Rename was pressed and a new name typed; Enter isn't pressed, so it's kept as typed.
         app.dragon_disk.as_mut().unwrap().renaming = Some((0, "NEWNAME.BIN".into()));
-        let _ = ctx.run_ui(Default::default(), |ui| app.dragon_disk_window(ui.ctx()));
+        ctx.run_ui(Default::default(), |ui| app.dragon_disk_window(ui.ctx())).textures_delta.clear();
         assert_eq!(app.dragon_disk.as_ref().unwrap().renaming.as_ref().map(|r| r.1.as_str()), Some("NEWNAME.BIN"));
         // Enter keeps it.
         let mut input = egui::RawInput::default();
         input.events.push(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
-        let _ = ctx.run_ui(input, |ui| app.dragon_disk_window(ui.ctx()));
+        ctx.run_ui(input, |ui| app.dragon_disk_window(ui.ctx())).textures_delta.clear();
         let state = app.dragon_disk.as_ref().unwrap();
         assert!(state.renaming.is_none(), "{}", state.said);
         assert_eq!(state.disk.files().iter().map(|f| format!("{}.{}", f.name, f.ending)).collect::<Vec<_>>(), ["NEWNAME.BIN"]);
@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(crate::dragon_dos::binary_header(&bytes), Some((0x3F00, 7, 0x3F00)), "{stem}");
         app.open_dragon_disk();
         app.dragon_disk.as_mut().unwrap().disk.add(&stem, "BIN", &bytes).unwrap();
-        let _ = ctx.run_ui(Default::default(), |ui| app.dragon_disk_window(ui.ctx()));
+        ctx.run_ui(Default::default(), |ui| app.dragon_disk_window(ui.ctx())).textures_delta.clear();
         assert_eq!(app.dragon_disk.as_ref().unwrap().disk.files()[0].bytes, bytes);
     }
 }

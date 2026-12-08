@@ -107,6 +107,7 @@ impl NewKind {
             Self::new("ZX81 machine code (Z80)", "asm", "utf-8", line, "Assembly Z80", Program::None, crate::zx81_program::STARTER),
             Self::new("Jupiter Ace Forth", "fth", "utf-8", line, "Forth", Program::JupiterAce, ": HELLO\n  .\" HELLO FROM LIMONITER\" CR ;\nHELLO"),
             Self::new("ZX Spectrum demo (Z80, How To Code)", "asm", "utf-8", line, "Assembly Z80", Program::None, &crate::howtocode_spectrum::single_file_demo()),
+            Self::new("ZX Spectrum game kit demo (Z80)", "asm", "utf-8", line, "Assembly Z80", Program::None, &crate::gamekit_zx::demo_source(4)),
             Self::new("Z80 assembler", "asm", "utf-8", line, "Assembly Z80", Program::None, "        org 32768\nstart:  ld a,2\n        out (254),a         ; a red border\n        ret"),
             Self::new("6502 assembler", "a65", "utf-8", line, "Assembly 6502", Program::None, "        * = $c000\nstart:  lda #2\n        sta $d020           ; a red border\n        rts"),
             Self::new("6809 assembler", "asm", "utf-8", line, "Assembly 6809", Program::None, "        org $3000\nstart:  lda #1\n        rts\n        end start"),
@@ -206,12 +207,14 @@ impl NewKind {
 /// How many of the kinds last chosen New as offers at its top.
 pub(super) const MOST_RECENT_KINDS: usize = 3;
 
-pub(super) const GROUPS: [&str; 21] = [
+pub(super) const GROUPS: [&str; 23] = [
     "Modern languages",
     "Web",
     "Data",
     "Text",
     "Creative writing",
+    "Music",
+    "Games",
     "ZX Spectrum, ZX80, ZX81 and Jupiter Ace",
     "Sinclair QL",
     "Amstrad CPC",

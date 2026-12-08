@@ -222,7 +222,7 @@ impl Limoniter {
     /// Whether the file in front is one that distraction-free writing can show: text, not a picture or a table.
     fn zen_can_show(&self) -> bool {
         let Some(doc) = self.docs.get(self.active) else { return false };
-        !doc.hex_mode && !doc.placeholder && doc.table.is_none() && doc.paint.is_none() && doc.picture.is_none() && doc.browser.is_none() && doc.data.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && !self.notebook_shown(self.active)
+        !doc.hex_mode && !doc.placeholder && doc.table.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.chip.is_none() && doc.picture.is_none() && doc.browser.is_none() && doc.data.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && !self.notebook_shown(self.active)
     }
 
     /// Distraction-free writing on, or off again.

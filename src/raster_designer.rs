@@ -1547,9 +1547,9 @@ mod tests {
             let mut designer = Designer::for_machine(machine);
             for chosen in [Some(Chosen::Bar(0)), Some(Chosen::Split(0)), None] {
                 designer.chosen = chosen;
-                let _ = ctx.run_ui(Default::default(), |ui| {
+                ctx.run_ui(Default::default(), |ui| {
                     crate::fit::Dialog::new("t").show(ui.ctx(), |ui| designer.draw(ui));
-                });
+                }).textures_delta.clear();
             }
         }
     }

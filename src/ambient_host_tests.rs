@@ -39,9 +39,9 @@ fn with_no_list_address_it_says_the_tracks_arent_published() {
     let ctx = Context::default();
     let mut state = AmbientBox::new(None, None);
     let mut shown = String::new();
-    let _ = ctx.run_ui(input(Vec::new()), |ui| {
+    ctx.run_ui(input(Vec::new()), |ui| {
         let _ = show(ui.ctx(), &mut state, true);
-    });
+    }).textures_delta.clear();
     if let Listing::Failed(why) = &state.listing {
         shown.clone_from(why);
     }
@@ -81,7 +81,7 @@ fn ticked_tracks_download_to_the_sounds_folder_and_then_add_to_a_theme() {
     // Drawn, it shows them, marked as downloaded, and Add to this theme hands them over.
     let ctx = Context::default();
     let mut outcome = Outcome::default();
-    let _ = ctx.run_ui(input(Vec::new()), |ui| outcome = show(ui.ctx(), &mut state, true));
+    ctx.run_ui(input(Vec::new()), |ui| outcome = show(ui.ctx(), &mut state, true)).textures_delta.clear();
     assert!(outcome.add.is_empty() && !outcome.close, "nothing is added until it's asked for");
 }
 
@@ -145,9 +145,9 @@ fn an_audioscape_is_made_of_each_style_among_the_ticked_downloaded_tracks() {
     // The button hands them over.
     let ctx = Context::default();
     let mut got = Vec::new();
-    let _ = ctx.run_ui(input(Vec::new()), |ui| {
+    ctx.run_ui(input(Vec::new()), |ui| {
         got = show(ui.ctx(), &mut state, true).add_by_style;
-    });
+    }).textures_delta.clear();
     assert!(got.is_empty(), "nothing is handed over until the button is pressed");
 }
 

@@ -188,6 +188,8 @@ impl Limoniter {
         }
         let mut doc = Document::new(name.to_string());
         doc.load_bytes(bytes, Path::new(name), None, None);
+        // Sound and music are shown in the preview, as an opened file of the kind is.
+        doc.preview_view = self.opening_view(Some(Path::new(name)), doc.picture.is_some() || matches!(Self::preview_kind(&doc), Some(crate::preview::Kind::Module | crate::preview::Kind::Sound | crate::preview::Kind::Document)));
         self.docs.push(doc);
         self.active = self.docs.len() - 1;
         self.pending_focus = true;

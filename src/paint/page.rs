@@ -13,6 +13,7 @@ use super::palette::{Matcher, Palette, Rgb};
 use super::raster::{self, Pt, Shape, Style};
 
 mod cell_ops;
+mod charset;
 mod cells;
 mod ham;
 mod mask;
@@ -449,6 +450,8 @@ pub struct Page {
     pub masking: MaskView,
     /// The tile map the picture shows, when it is one (see `page::tiles`): the layers are its map layers.
     pub tiles: Option<Box<TileMap>>,
+    /// The character set the picture shows, when it is one (see `font_sheet`): the first layer is its sheet.
+    pub charset: Option<Box<crate::font_sheet::SheetInfo>>,
     history: History,
     stroke: Option<Stroke>,
 }
@@ -501,6 +504,7 @@ impl Page {
             ham,
             masking: MaskView::default(),
             tiles: None,
+            charset: None,
             history: History { undo: Vec::new(), redo: Vec::new(), budget: UNDO_BUDGET },
             stroke: None,
         }
@@ -1141,6 +1145,13 @@ impl Page {
         }
         edits.push(Edit::Insert { at, layer: Box::new(layer) });
         self.commit("Import picture", edits, at);
+        at
+    }
+
+    /// Puts a layer made elsewhere (a picture placed on the page) in above the current one, as one step with this name.
+    pub fn place_layer(&mut self, layer: Layer, name: &str) -> usize {
+        let at = self.current + 1;
+        self.commit(name, vec![Edit::Insert { at, layer: Box::new(layer) }], at);
         at
     }
 

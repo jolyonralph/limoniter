@@ -178,7 +178,7 @@ mod tests {
         assert!(matches!(app.dialog, Dialog::None));
         // Every box opened by a command: something in it takes the keyboard, and Escape closes it.
         for (name, command) in [("Go to line", Command::GoTo), ("About", Command::About), ("Devices", Command::ManageDevices), ("Themes", Command::Themes), ("Settings", Command::Settings)] {
-            let _ = ctx.run_ui(Default::default(), |ui| app.run(command, ui));
+            ctx.run_ui(Default::default(), |ui| app.run(command, ui)).textures_delta.clear();
             for _ in 0..3 {
                 draw(&mut app, &ctx, Vec::new());
             }

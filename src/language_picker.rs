@@ -482,10 +482,10 @@ mod tests {
         app.new_document();
         app.open_language_picker();
         app.language_picker.as_mut().unwrap().query = "asm6809".into();
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        ctx.run_ui(Default::default(), |ui| {
             ui.input_mut(|i| i.events.push(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }));
             app.language_picker_window(ui.ctx());
-        });
+        }).textures_delta.clear();
         assert!(app.language_picker.is_none());
         app.doc().update_syntax();
         assert_eq!(app.doc().language_name(), "Assembly 6809");
@@ -493,16 +493,16 @@ mod tests {
         // A machine's name finds its languages.
         app.open_language_picker();
         app.language_picker.as_mut().unwrap().query = "amiga".into();
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        ctx.run_ui(Default::default(), |ui| {
             ui.input_mut(|i| for _ in 0..2 { i.events.push(egui::Event::Key { key: Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }) });
             app.language_picker_window(ui.ctx());
-        });
+        }).textures_delta.clear();
         assert!(app.language_picker.is_some());
         // Drawn in each view.
         for view in View::ALL {
             app.open_language_picker();
             app.language_picker.as_mut().unwrap().view = view;
-            let _ = ctx.run_ui(Default::default(), |ui| app.language_picker_window(ui.ctx()));
+            ctx.run_ui(Default::default(), |ui| app.language_picker_window(ui.ctx())).textures_delta.clear();
             assert!(app.language_picker.is_some());
         }
     }

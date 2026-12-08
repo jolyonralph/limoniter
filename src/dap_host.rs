@@ -1595,7 +1595,7 @@ net.createServer((sock) => {
             assert_eq!(asked("evaluate")["arguments"]["expression"], "a0");
         }
         // Step back, as Shift+F10 or the menu's Step back asks.
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run(Command::DebugStepBack, ui));
+        ctx.run_ui(egui::RawInput::default(), |ui| app.run(Command::DebugStepBack, ui)).textures_delta.clear();
         wait(&mut app, &|app| app.debugging.as_ref().is_some_and(|d| d.state == State::Paused && d.memory.before.is_some() && d.memory.now.as_ref().is_some_and(|(_, b)| b[0] == 3)));
         assert_eq!(app.doc().text.code.as_ref().unwrap().stopped, Some(2), "back to line 3");
         assert!(heard.lock().unwrap().iter().any(|r| r["command"] == "stepBack" && r["arguments"]["threadId"] == 1));

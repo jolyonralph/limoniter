@@ -224,6 +224,29 @@ pub fn from_store() -> bool {
     cfg!(windows) && std::env::current_exe().is_ok_and(|exe| exe.to_string_lossy().to_lowercase().contains("\\windowsapps\\"))
 }
 
+/// Where the mouse is on the screen, in pixels, asked of the system. Windows doesn't tell a window where the mouse is
+/// while files from another program are dragged over it, so a drop asks this instead. None where it can't be asked.
+pub fn mouse_on_screen() -> Option<(i32, i32)> {
+    #[cfg(windows)]
+    {
+        let mut at = windows::Win32::Foundation::POINT::default();
+        // SAFETY: GetCursorPos only writes the POINT it's given, which lives on this stack for the whole call.
+        unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut at) }.ok()?;
+        Some((at.x, at.y))
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// A place on the screen in pixels as a place in the window, in egui's points: the window's inside starts at `inner`
+/// (points on the screen, as egui keeps it) and there are `pixels_per_point` pixels to a point.
+pub fn screen_to_window(pixels: (i32, i32), inner: eframe::egui::Rect, pixels_per_point: f32) -> eframe::egui::Pos2 {
+    let ppp = pixels_per_point.max(0.01);
+    eframe::egui::pos2(pixels.0 as f32 / ppp - inner.min.x, pixels.1 as f32 / ppp - inner.min.y)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -232,6 +255,16 @@ mod tests {
         assert_eq!(super::without_verbatim(Path::new(r"\\?\C:\Users\a\x")), PathBuf::from(r"C:\Users\a\x"));
         assert_eq!(super::without_verbatim(Path::new(r"\\?\UNC\server\share\x")), PathBuf::from(r"\\server\share\x"));
         assert_eq!(super::without_verbatim(Path::new("/home/a/x")), PathBuf::from("/home/a/x"));
+    }
+
+    #[test]
+    fn a_place_on_the_screen_is_found_in_the_window_at_any_scale() {
+        // The window's inside at (100, 50) points; at 1.5 pixels a point, pixel (300, 150) is point (200, 100) on the
+        // screen, so (100, 50) in the window.
+        use eframe::egui::{Rect, pos2, vec2};
+        let inner = Rect::from_min_size(pos2(100.0, 50.0), vec2(800.0, 600.0));
+        assert_eq!(super::screen_to_window((300, 150), inner, 1.5), pos2(100.0, 50.0));
+        assert_eq!(super::screen_to_window((100, 50), inner, 1.0), pos2(0.0, 0.0));
     }
 
     #[cfg(windows)]

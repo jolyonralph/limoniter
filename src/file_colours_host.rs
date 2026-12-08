@@ -341,9 +341,9 @@ mod tests {
         assert_eq!(app.own_theme(app.active).as_deref(), Some("Dracula"));
         assert_eq!(app.document_theme_of(app.active).name, "Dracula");
         // The menu draws, with its two sub-menus, and a new document can't be coloured until it's saved.
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        ctx.run_ui(Default::default(), |ui| {
             let _ = app.tab_menu(ui, app.active);
-        });
+        }).textures_delta.clear();
         app.new_document();
         app.tab_pick(app.active, TabPick::Theme(Some("Nord".into())));
         assert_eq!(app.docs[app.active].theme_override.as_deref(), Some("Nord"), "for as long as it's open");

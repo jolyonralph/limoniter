@@ -38,6 +38,7 @@ const BOXES: &[(&str, Command)] = &[
     ("Amiga NDK", Command::AmigaNdk),
     ("ST music and packers", Command::StTools),
     ("C64 SID music", Command::C64Tools),
+    ("Restore 8-bit samples", Command::RestoreSamples),
     ("Dragon DOS disk", Command::DragonDisk),
     ("About", Command::About),
     ("Themes", Command::Themes),

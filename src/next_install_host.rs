@@ -18,9 +18,9 @@ pub(super) struct InstallBox {
     /// The root of the card chosen.
     chosen: Option<PathBuf>,
     address: String,
-    tick: [bool; 5],
+    tick: [bool; 6],
     /// What's on the card for each of the files, as last looked.
-    present: [Option<deploy::Stamp>; 5],
+    present: [Option<deploy::Stamp>; 6],
     /// The card `present` and the ticks were worked out for.
     looked_at: Option<PathBuf>,
     job: Option<Receiver<Finished>>,
@@ -35,13 +35,14 @@ fn what(index: usize) -> String {
         1 => crate::i18n::tr(".syncfast: the same, at a faster speed").into(),
         2 => crate::i18n::tr(".syncslow: the same, at the standard speed, if the fast one doesn't work").into(),
         3 => crate::i18n::tr(".sync5 (the newest ZX-Next-Unite): the live connection").into(),
-        _ => crate::i18n::tr("This computer's address, for them to find Limoniter by").into(),
+        4 => crate::i18n::tr("This computer's address, for them to find Limoniter by").into(),
+        _ => crate::i18n::tr("syncrun: LOAD \"/limoniter/syncrun\" does .sync and then starts what Send and run sent").into(),
     }
 }
 
 /// Downloads (through `fetch`) and writes: what the job does once Install is pressed. The download is given in so
 /// a test can stand in for it.
-fn install_job(root: &std::path::Path, address: &str, tick: &[bool; 5], fetch: impl FnOnce() -> Result<Dots, String>) -> Finished {
+fn install_job(root: &std::path::Path, address: &str, tick: &[bool; 6], fetch: impl FnOnce() -> Result<Dots, String>) -> Finished {
     // The address is looked at first, so a bad one doesn't cost two downloads.
     if tick[4] {
         install::config_bytes(address)?;
@@ -56,7 +57,7 @@ impl Limoniter {
         self.sends.look_again();
         let _ = self.sends.drives();
         let address = deploy::local_address().unwrap_or_default();
-        self.running.next_install = Some(Box::new(InstallBox { folder: None, chosen: None, address, tick: [true; 5], present: Default::default(), looked_at: None, job: None, done: None, note: String::new() }));
+        self.running.next_install = Some(Box::new(InstallBox { folder: None, chosen: None, address, tick: [true; 6], present: Default::default(), looked_at: None, job: None, done: None, note: String::new() }));
     }
 
     pub(super) fn next_install_dialog(&mut self, ctx: &Context) {
@@ -89,7 +90,7 @@ impl Limoniter {
             if let Some(root) = &state.chosen {
                 for (i, file) in FILES.iter().enumerate() {
                     state.present[i] = install::there(root, file);
-                    state.tick[i] = i == 4 || state.present[i].is_none();
+                    state.tick[i] = i == 4 || i == 5 || state.present[i].is_none();
                 }
             } else {
                 state.present = Default::default();
@@ -156,7 +157,7 @@ impl Limoniter {
                     Some(Ok((version, done))) => {
                         let names: Vec<&str> = done.iter().map(|d| d.file).collect();
                         ui.add(egui::Label::new(RichText::new(crate::i18n::tf!("Written to the card: {}. .sync5 is {version}.", names.join(", "))).color(theme::text_dim())).wrap());
-                        ui.add(egui::Label::new(crate::i18n::tr("Put the card back in the Next. Set up its Wi-Fi once (run /demos/esp/wifi.bas). Then type .sync5 for the live connection, or .sync to fetch what Limoniter sends.")).wrap());
+                        ui.add(egui::Label::new(crate::i18n::tr("Put the card back in the Next. Set up its Wi-Fi once (run /demos/esp/wifi.bas). Then type .sync5 for the live connection, or .sync to fetch what Limoniter sends. For Send and run, type LOAD \"/limoniter/syncrun\" instead of .sync.")).wrap());
                     }
                     Some(Err(problem)) => {
                         ui.add(egui::Label::new(RichText::new(problem.as_str()).color(theme::problem_mark())).wrap());
@@ -245,11 +246,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&card);
         std::fs::create_dir_all(card.join("nextzxos")).unwrap();
         let dots = || Ok(Dots { sync: vec![1; 9], syncfast: vec![2; 9], syncslow: vec![3; 9], sync5: vec![4; 9], version: "NextSync 5.9.19".into() });
-        assert!(install_job(&card, "1.2.3.4:2048", &[true; 5], || panic!("not downloaded")).is_err());
-        let (version, done) = install_job(&card, "10.1.1.7", &[true; 5], dots).unwrap();
-        assert_eq!((version.as_str(), done.len()), ("NextSync 5.9.19", 5));
+        assert!(install_job(&card, "1.2.3.4:2048", &[true; 6], || panic!("not downloaded")).is_err());
+        let (version, done) = install_job(&card, "10.1.1.7", &[true; 6], dots).unwrap();
+        assert_eq!((version.as_str(), done.len()), ("NextSync 5.9.19", 6));
         assert_eq!(std::fs::read(card.join("sys/config/nextsync.cfg")).unwrap(), b"10.1.1.7");
-        assert!(install_job(&card, "10.1.1.7", &[true; 5], || Err("offline".into())).is_err());
+        assert!(install_job(&card, "10.1.1.7", &[true; 6], || Err("offline".into())).is_err());
         let _ = std::fs::remove_dir_all(card);
     }
 }

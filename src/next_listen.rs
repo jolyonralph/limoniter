@@ -340,15 +340,23 @@ struct Wire<'a> {
 
 impl Wire<'_> {
     fn send(&mut self, payload: &[u8], number: u8) -> Result<(), String> {
-        self.stream.write_all(&next_packet(payload, number)).map_err(lost)
+        let packet = next_packet(payload, number);
+        crate::deploy::wire_log("-> Next (listen)", &packet);
+        self.stream.write_all(&packet).map_err(lost)
     }
 
     fn read_some(&mut self, buffer: &mut [u8], limit: Duration) -> Result<usize, String> {
         let mut waited = Duration::ZERO;
         loop {
             match self.stream.read(buffer) {
-                Ok(0) => return Err(crate::i18n::tr("The Next closed the connection.").into()),
-                Ok(n) => return Ok(n),
+                Ok(0) => {
+                    crate::deploy::wire_log("Next closed (listen)", &[]);
+                    return Err(crate::i18n::tr("The Next closed the connection.").into());
+                }
+                Ok(n) => {
+                    crate::deploy::wire_log("Next -> (listen)", &buffer[..n]);
+                    return Ok(n);
+                }
                 Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
                     waited += TICK;
                     if self.stop.load(Ordering::Relaxed) {
@@ -501,6 +509,7 @@ pub fn serve(stream: &mut TcpStream, hub: &Hub, stop: &AtomicBool) {
         Err(problem) => problem,
     };
     let why = if reason.is_empty() { crate::i18n::tr("The Next left.").to_string() } else { reason };
+    crate::deploy::wire_log(&format!("session ended: {why}"), &[]);
     session.abandon(&why);
     hub.end(&why);
 }

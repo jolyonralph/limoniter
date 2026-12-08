@@ -3,7 +3,7 @@
 //! into SNA); the Spectrum ROMs come with rustzx, as Amstrad allows for emulators.
 
 use crate::running::{Format, Machine, Runnable};
-use rustzx_core::host::{BufferCursor, FrameBuffer, FrameBufferSource, Host, HostContext, Snapshot, SnapshotRecorder, Stopwatch, StubIoExtender, Tape};
+use rustzx_core::host::{BufferCursor, FrameBuffer, FrameBufferSource, Host, HostContext, Snapshot, SnapshotRecorder, Stopwatch, Tape};
 use rustzx_core::zx::keys::{CompoundKey, ZXKey};
 use rustzx_core::zx::machine::ZXMachine;
 use rustzx_core::zx::video::colors::{ZXBrightness, ZXColor};
@@ -18,6 +18,13 @@ const SCREEN_LEFT: usize = 32;
 const SCREEN_TOP: usize = 24;
 const FRAMES_PER_SECOND: f64 = 50.08;
 
+/// The ports beyond the Spectrum's own: none, except in the tests, where the game kit's Next release runs on a model of
+/// the Next's (switched on by the harness; off, it takes no port).
+#[cfg(not(test))]
+type Ports = rustzx_core::host::StubIoExtender;
+#[cfg(test)]
+pub(crate) type Ports = crate::gamekit_next::model::Ports;
+
 struct LimoniterHost;
 
 impl Host for LimoniterHost {
@@ -25,7 +32,7 @@ impl Host for LimoniterHost {
     type TapeAsset = BufferCursor<Vec<u8>>;
     type FrameBuffer = Pixels;
     type EmulationStopwatch = Watch;
-    type IoExtender = StubIoExtender;
+    type IoExtender = Ports;
     type DebugInterface = Breaks;
 }
 
@@ -407,6 +414,8 @@ impl BuiltIn {
         };
         let mut emulator = Emulator::<LimoniterHost>::new(settings, Context).map_err(|e| crate::i18n::tf!("The built-in Spectrum couldn't start: {e:?}"))?;
         emulator.set_debug_interface(Breaks::default());
+        #[cfg(test)]
+        emulator.set_io_extender(Ports::default());
         if machine == Machine::OpticOs {
             emulator.load_rom(RomBytes(Some(crate::opticos_rom::current().bytes))).map_err(|e| crate::i18n::tf!("The OpticOS ROM couldn't be loaded: {e:?}"))?;
             return Self::start_opticos(emulator, run, snapshot, speaker);
@@ -473,6 +482,12 @@ impl BuiltIn {
         }
         built.speaker = speaker;
         Ok(built)
+    }
+
+    /// The model of the Next's ports the tests run a program on.
+    #[cfg(test)]
+    pub(crate) fn ports(&mut self) -> &mut Ports {
+        self.emulator.io_extender().expect("the test Spectrum has its ports")
     }
 
     /// Runs the frames due since last time: at the Spectrum's own speed, catching up at most a few frames, so a
@@ -812,6 +827,18 @@ impl BuiltIn {
             }
         }
         Ok(())
+    }
+
+    /// Whether it's being heard: it has a speaker, which isn't muted, hushed by a newer sound, or its machine paused.
+    pub fn heard(&self) -> bool {
+        !self.muted && !self.paused && self.stopped.is_none() && self.speaker.as_ref().is_some_and(|s| !s.hushed())
+    }
+
+    /// Lets a newer sound have the speakers (it keeps running), or takes them up again.
+    pub fn hush(&self, on: bool) {
+        if let Some(speaker) = &self.speaker {
+            speaker.hush(on);
+        }
     }
 
     /// Whether it makes sound at all.

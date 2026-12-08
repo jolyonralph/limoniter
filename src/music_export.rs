@@ -12,12 +12,20 @@ const LONGEST: f64 = 60.0 * 60.0;
 
 /// Whether bytes play as a module (rather than as a sound file).
 pub fn is_module(bytes: &[u8], name: &str) -> bool {
-    crate::tracker::pc_format(bytes).is_some() || (!crate::sound::recognised(bytes, name) && (crate::protracker::has_module_tag(bytes) || crate::protracker::named_as_module(name)))
+    crate::midi_file::looks_like(bytes) || crate::tracker::pc_format(bytes).is_some() || (!crate::sound::recognised(bytes, name) && (crate::protracker::has_module_tag(bytes) || crate::protracker::named_as_module(name)))
 }
 
 /// A module or sound file played through once, left and right one after the other, at `RATE`. Channels marked
 /// in `silenced` are left out, as they're switched off in the player.
 pub fn render(bytes: &[u8], name: &str, silenced: &[bool]) -> Result<Vec<f32>, String> {
+    let head = &bytes[..bytes.len().min(0x80)];
+    if crate::chiptune::is_sndh(name) {
+        return Err(crate::chiptune::sndh_says());
+    }
+    if crate::chiptune::recognised(head, name) || crate::chiptune::is_vgm_or_ay(head, name) {
+        crate::chiptune::use_kept_songlengths();
+        return crate::chiptune::render_whole(bytes, name, None, Default::default(), RATE);
+    }
     let mut out = Vec::new();
     let mut block = vec![0f32; 2 * 4096];
     // How long it played, to cut the last block's silence after its end.
@@ -43,6 +51,47 @@ pub fn render(bytes: &[u8], name: &str, silenced: &[bool]) -> Result<Vec<f32>, S
         player.time()
     };
     out.truncate(((seconds * f64::from(RATE)).round() as usize * 2).min(out.len()));
+    Ok(out)
+}
+
+/// The same, for how long it's to play: a module can go round again (a number of times, or for some seconds), a
+/// chip song or sound file is cut at the time if it's longer. `chip` is the song and options chosen in the player.
+pub fn render_for(bytes: &[u8], name: &str, silenced: &[bool], chip: Option<(usize, crate::chiptune::Options)>, length: crate::audio_out::Length) -> Result<Vec<f32>, String> {
+    use crate::audio_out::Length;
+    let head = &bytes[..bytes.len().min(0x80)];
+    let chip_music = chip.is_some() || crate::chiptune::recognised(head, name) || crate::chiptune::is_vgm_or_ay(head, name);
+    let mut out = if let Some((song, options)) = chip {
+        crate::chiptune::use_kept_songlengths();
+        crate::chiptune::render_whole(bytes, name, Some(song), options, RATE)?
+    } else if !chip_music && length != Length::Once && is_module(bytes, name) {
+        let song = Arc::new(crate::tracker::load(bytes, name)?);
+        let mut player = Player::new(song, RATE);
+        player.looping = true;
+        for (c, &off) in silenced.iter().enumerate() {
+            if let Some(s) = player.silenced.get_mut(c) {
+                *s = off;
+            }
+        }
+        let (restarts, seconds) = match length {
+            Length::Loops(n) => (n.max(1), LONGEST),
+            Length::Seconds(t) => (u32::MAX, t.clamp(0.1, LONGEST)),
+            Length::Once => (1, LONGEST),
+        };
+        let mut out = Vec::new();
+        let mut block = vec![0f32; 2 * 4096];
+        while player.restarts < restarts && player.time < seconds && !player.ended {
+            player.render(&mut block);
+            out.extend_from_slice(&block);
+        }
+        let end = if player.restarts >= restarts { player.last_restart } else { player.time };
+        out.truncate(((end * f64::from(RATE)).round() as usize * 2).min(out.len()));
+        out
+    } else {
+        render(bytes, name, silenced)?
+    };
+    if let Length::Seconds(t) = length {
+        out.truncate(((t * f64::from(RATE)).round() as usize * 2).min(out.len()));
+    }
     Ok(out)
 }
 

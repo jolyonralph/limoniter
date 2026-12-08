@@ -1133,7 +1133,7 @@ fn module_sections<'a>(cache: &'a mut Option<((u64, u64, bool), Vec<crate::media
             crate::sid::read(&doc.hex.read(0, doc.hex.len())).map(|t| t.sections()).unwrap_or_default()
         } else if st {
             crate::st_music::read(&doc.hex.read(0, doc.hex.len()), &doc.name).map(|m| m.sections()).unwrap_or_default()
-        } else if doc.hex_mode && crate::tracker::pc_format(&doc.hex.read(0, 64)).is_some() && doc.hex.len() <= 256 << 20 {
+        } else if doc.hex_mode && (crate::tracker::pc_format(&doc.hex.read(0, 64)).is_some() || crate::midi_file::looks_like(&doc.hex.read(0, 16))) && doc.hex.len() <= 256 << 20 {
             crate::tracker::load(&doc.hex.read(0, doc.hex.len()), &doc.name).map(|m| m.sections()).unwrap_or_default()
         } else if doc.hex_mode && crate::sound::recognised(&doc.hex.read(0, 64), &doc.name) && doc.hex.len() <= 512 << 20 {
             crate::sound::info(&doc.hex.read(0, doc.hex.len()), &doc.name).map(|i| i.sections()).unwrap_or_default()

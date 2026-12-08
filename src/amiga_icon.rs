@@ -1093,7 +1093,7 @@ fn newicons_chars(bits: &[bool]) -> Vec<u8> {
     bits.chunks(7)
         .map(|chunk| {
             let value = (0..7).fold(0u8, |v, i| v << 1 | u8::from(chunk.get(i).copied().unwrap_or(false)));
-            if value < 0x50 { 0x20 + value } else { 0xA1 + value - 0x50 }
+            if value < 0x50 { 0x20 + value } else { value + (0xA1 - 0x50) }
         })
         .collect()
 }

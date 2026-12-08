@@ -84,7 +84,7 @@ fn places_that_cant_take_a_program_say_why() {
     let (mut app, _ctx) = app_with("");
     app.sends.devices = vec![
         Device { name: "VICE".into(), place: Place::Emulator { emulator: "vice".into(), program: "x64sc".into(), options: String::new() }, preset: None, eject: false },
-        Device { name: "Next".into(), place: Place::NextSync { folder: "/".into(), inbox: String::new() }, preset: None, eject: false },
+        Device { name: "Next".into(), place: Place::NextSync { folder: "/".into(), inbox: String::new(), run: false }, preset: None, eject: false },
         Device { name: "Card".into(), place: Place::Folder { path: "/tmp".into() }, preset: None, eject: false },
     ];
     let next = crate::running::Runnable::from_listing(&["10 LAYER 2,1"], basic::Machine::Next, "n").unwrap();

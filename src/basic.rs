@@ -819,6 +819,13 @@ fn block_places(data: &[u8], generalised: bool) -> (Vec<(usize, usize, usize)>, 
             0x13 => (None, body + 1 + 2 * count(body)),
             0x15 => (None, body + 8 + three(body + 5)),
             0x19 => (generalised.then_some((body, 4 + four(body))), body + 4 + four(body)),
+            // A CSW recording (a stretch kept as its pulses, as a tape reader keeps a custom loader), the old C64 blocks
+            // and the Kansas City block: each says its own length.
+            0x16 | 0x17 | 0x18 | 0x4B => (None, body + 4 + four(body)),
+            0x26 => (None, body + 2 + 2 * word(body)),
+            0x28 => (None, body + 2 + word(body)),
+            0x34 => (None, body + 8),
+            0x40 => (None, body + 4 + three(body + 1)),
             0x20 | 0x23 | 0x24 => (None, body + 2),
             0x21 | 0x30 => (None, body + 1 + count(body)),
             0x22 | 0x25 | 0x27 => (None, body),

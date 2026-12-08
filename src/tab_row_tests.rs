@@ -25,10 +25,10 @@ fn state(ctx: &Context) -> RowState {
 fn bar_height(app: &mut Limoniter, ctx: &Context) -> f32 {
     let mut height = 0.0;
     for _ in 0..3 {
-        let _ = ctx.run_ui(input(Vec::new()), |ui| {
+        ctx.run_ui(input(Vec::new()), |ui| {
             app.draw_frame(ui);
             height = egui::containers::panel::PanelState::load(ui.ctx(), ui.scope_id().with_salt(egui::IdSalt::new("tabs"))).map_or(0.0, |s| s.size().y);
-        });
+        }).textures_delta.clear();
     }
     height
 }

@@ -136,7 +136,7 @@ fn a_backup_is_kept_the_first_time_a_file_is_saved() {
 fn focus(app: &mut Limoniter, ctx: &Context, has: bool) {
     let mut input = super::tests::input(Vec::new());
     input.focused = has;
-    let _ = ctx.run_ui(input, |ui| app.draw_frame(ui));
+    ctx.run_ui(input, |ui| app.draw_frame(ui)).textures_delta.clear();
 }
 
 fn typed_in(app: &mut Limoniter, ctx: &Context, path: &Path) {

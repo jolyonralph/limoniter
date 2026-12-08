@@ -97,7 +97,7 @@ fn a_file_waits_for_the_next_to_fetch_it() {
     std::fs::write(&file, "10 PRINT 1\n").unwrap();
     let (mut app, ctx) = app_with("");
     app.sends.next_port = 0;
-    app.sends.devices = vec![Device { name: "Next".into(), place: Place::NextSync { folder: "/home/me".into(), inbox: String::new() }, preset: None, eject: false }];
+    app.sends.devices = vec![Device { name: "Next".into(), place: Place::NextSync { folder: "/home/me".into(), inbox: String::new(), run: false }, preset: None, eject: false }];
     assert!(app.open_path(&file));
     app.begin_send(app.active, app.sends.devices[0].clone(), "hello.bas".into());
     settle(&mut app, &ctx);
@@ -174,7 +174,7 @@ fn a_file_goes_straight_to_a_listening_next_and_is_checked() {
     std::fs::write(&file, "10 PRINT 1\n").unwrap();
     let (mut app, ctx) = app_with("");
     app.sends.next_port = 0;
-    app.sends.devices = vec![Device { name: "Next".into(), place: Place::NextSync { folder: "/home/me".into(), inbox: dir.join("inbox").display().to_string() }, preset: None, eject: false }];
+    app.sends.devices = vec![Device { name: "Next".into(), place: Place::NextSync { folder: "/home/me".into(), inbox: dir.join("inbox").display().to_string(), run: false }, preset: None, eject: false }];
     // The server is there for the Next to find as soon as there is a device for one.
     draw(&mut app, &ctx, Vec::new());
     let port = app.sends.nextsync.as_ref().expect("listening for the Next").port;
@@ -205,4 +205,60 @@ fn a_file_goes_straight_to_a_listening_next_and_is_checked() {
     assert!(app.sends.nextsync.as_ref().unwrap().shared.lock().unwrap().waiting.is_empty());
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn waiting_of(app: &Limoniter) -> Vec<(String, Vec<u8>)> {
+    app.sends.nextsync.as_ref().expect("listening for the Next").shared.lock().unwrap().waiting.iter().map(|w| (w.path.clone(), w.data.to_vec())).collect()
+}
+
+#[test]
+fn send_and_run_queues_a_listings_program_and_then_the_launcher() {
+    let dir = scratch("sendrun-listing");
+    let file = dir.join("stars.bas");
+    let program = crate::basic::tokenise_spectrum(&["  10 BORDER 1", "  20 PRINT \"hi\""], crate::basic::ZxDialect::Next).unwrap();
+    std::fs::write(&file, crate::basic::plus3dos_file(&program, None)).unwrap();
+    let (mut app, ctx) = app_with("");
+    app.sends.next_port = 0;
+    app.sends.devices = vec![Device { name: "Next".into(), place: Place::NextSync { folder: "/games".into(), inbox: String::new(), run: false }, preset: None, eject: false }];
+    assert!(app.open_path(&file));
+    app.open_basic_listing();
+    app.send_and_run_command();
+    settle(&mut app, &ctx);
+    let waiting = waiting_of(&app);
+    assert_eq!(waiting.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["/games/stars listing.bas", "/limoniter/run.bas"], "the launcher comes after the program");
+    assert_eq!(u16::from_le_bytes([waiting[0].1[18], waiting[0].1[19]]), 10, "autostart at the first line");
+    assert_eq!(waiting[1].1, crate::next_run::launcher(crate::next_run::Kind::Basic, "/games/stars listing.bas").unwrap());
+    assert!(!app.sends.force_run, "only the one send");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_device_with_send_and_run_ticked_runs_a_nex_and_refuses_what_it_cannot_start() {
+    let dir = scratch("sendrun-nex");
+    let (mut app, ctx) = app_with("");
+    app.sends.next_port = 0;
+    app.sends.devices = vec![Device { name: "Next".into(), place: Place::NextSync { folder: "/".into(), inbox: String::new(), run: true }, preset: None, eject: false }];
+    let nex = dir.join("game.nex");
+    std::fs::write(&nex, b"Next\x00\x01\x02").unwrap();
+    assert!(app.open_path(&nex));
+    app.begin_send(app.active, app.sends.devices[0].clone(), "game.nex".into());
+    settle(&mut app, &ctx);
+    let waiting = waiting_of(&app);
+    assert_eq!(waiting[0], ("/game.nex".to_string(), b"Next\x00\x01\x02".to_vec()));
+    assert_eq!(waiting[1].0, "/limoniter/run.bas");
+    // Something it can't start goes as a plain copy, with a word, and no launcher.
+    let other = dir.join("notes.txt");
+    std::fs::write(&other, b"hello").unwrap();
+    assert!(app.open_path(&other));
+    app.begin_send(app.active, app.sends.devices[0].clone(), "notes.txt".into());
+    settle(&mut app, &ctx);
+    assert!(waiting_of(&app).iter().any(|(p, _)| p == "/notes.txt"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_send_and_run_tick_is_kept_in_the_settings() {
+    let device = Device { name: "Next".into(), place: Place::NextSync { folder: "/".into(), inbox: String::new(), run: true }, preset: None, eject: false };
+    let line = device.to_setting();
+    assert_eq!(Device::from_setting(line.trim_end().strip_prefix("send_device=").unwrap()), Some(device));
 }

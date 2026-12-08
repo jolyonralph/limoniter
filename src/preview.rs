@@ -124,7 +124,7 @@ pub fn kind_for_file(path: Option<&Path>, language: &str, format: &crate::codec:
     if path.and_then(Path::file_name).is_some_and(|n| crate::protracker::named_as_module(&n.to_string_lossy()) || crate::sid::named_as_sid(&n.to_string_lossy())) && language != "Modula-2" {
         return Some(Kind::Module);
     }
-    if path.and_then(Path::file_name).is_some_and(|n| crate::st_music::named_as_sndh(&n.to_string_lossy()) || crate::st_music::named_as_ym(&n.to_string_lossy()) || crate::tracker::named_as_pc_module(&n.to_string_lossy())) {
+    if path.and_then(Path::file_name).is_some_and(|n| crate::chiptune::is_vgm_or_ay(&[], &n.to_string_lossy()) || crate::st_music::named_as_sndh(&n.to_string_lossy()) || crate::st_music::named_as_ym(&n.to_string_lossy()) || crate::tracker::named_as_pc_module(&n.to_string_lossy()) || crate::midi_file::named_as_midi(&n.to_string_lossy())) {
         return Some(Kind::Module);
     }
     if extension.as_deref().is_some_and(|e| crate::sound::ENDINGS.contains(&e) && e != "snd") {
@@ -247,6 +247,19 @@ pub fn render_bytes(kind: Kind, bytes: &[u8], format: &crate::codec::TextFormat,
     }
     if kind == Kind::Module {
         let name = path.and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        // A MIDI file is read into a song, as the player plays it.
+        if crate::midi_file::looks_like(bytes) {
+            return match crate::tracker::load(bytes, &name) {
+                Ok(song) => FromBytes::Blocks(song.blocks()),
+                Err(why) => FromBytes::Nothing(why),
+            };
+        }
+        if crate::chiptune::is_vgm_or_ay(&bytes[..bytes.len().min(16)], &name) {
+            return match crate::chiptune::open(bytes, &name) {
+                Ok(file) => FromBytes::Blocks(file.info.blocks()),
+                Err(why) => FromBytes::Nothing(why),
+            };
+        }
         if crate::sid::looks_like(bytes) || crate::sid::named_as_sid(&name) {
             return match crate::sid::read(bytes) {
                 Ok(tune) => FromBytes::Blocks(tune.blocks()),

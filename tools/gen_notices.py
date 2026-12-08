@@ -91,6 +91,9 @@ def main():
     with open(os.path.join(folder, 'data', 'words', 'wordnet-licence.txt'), encoding='utf-8') as file:
         wordnet = file.read().strip()
 
+    with open(os.path.join(folder, 'data', 'vorbis-notice.txt'), encoding='utf-8') as file:
+        vorbis = file.read().strip()
+
     with open(os.path.join(folder, 'data', 'theme-pictures', 'CREDITS.txt'), encoding='utf-8') as file:
         pictures = file.read().strip()
 
@@ -154,6 +157,12 @@ def main():
         RULE,
         '',
         pictures,
+        '',
+        RULE,
+        'Part 3c: Ogg Vorbis saving',
+        RULE,
+        '',
+        vorbis,
         '',
         RULE,
         'Part 4: the grammars used for colouring code',

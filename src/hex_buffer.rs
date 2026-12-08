@@ -108,6 +108,36 @@ pub struct HexBuffer {
     merge_nibble: bool,
     /// Set when the view should scroll the caret into sight.
     pub reveal: bool,
+    /// The stretches a tool just rewrote, for the view to light up for a moment.
+    pub flash: Option<Flash>,
+    /// The version the last rewrite left the bytes at, so that the next can take its place in the undo list.
+    rewrite_version: Option<u64>,
+}
+
+/// Bytes a tool changed, for the view to light and let fade.
+#[derive(Clone, Debug)]
+pub struct Flash {
+    /// The changed stretches as (start, end), in order along the file, as the file now is.
+    pub ranges: Vec<(usize, usize)>,
+    /// How many bytes everything after the change moved by, when it did.
+    pub moved_by: Option<i64>,
+    pub at: std::time::Instant,
+}
+
+/// How long a rewrite stays lit, in seconds.
+pub const FLASH_SECONDS: f32 = 3.0;
+
+impl Flash {
+    /// How lit the change is, 1 to 0.
+    pub fn strength(&self) -> f32 {
+        (1.0 - self.at.elapsed().as_secs_f32() / FLASH_SECONDS).clamp(0.0, 1.0)
+    }
+
+    /// Whether a byte is in a changed stretch.
+    pub fn covers(&self, position: usize) -> bool {
+        let i = self.ranges.partition_point(|r| r.1 <= position);
+        self.ranges.get(i).is_some_and(|r| r.0 <= position)
+    }
 }
 
 /// Reads "4A 6F" or "4a6f"; returns None if it isn't a whole number of hex bytes.
@@ -220,6 +250,16 @@ impl HexBuffer {
         self.caret = caret.min(self.len());
         self.anchor = anchor.min(self.len());
         self.reveal = false;
+    }
+
+    /// The selected bytes, or all of them when nothing is selected.
+    pub fn selected_or_all(&self) -> Vec<u8> {
+        if self.has_selection() {
+            let start = self.caret.min(self.anchor);
+            self.data.read(start, self.caret.max(self.anchor) - start)
+        } else {
+            self.bytes()
+        }
     }
 
     pub fn has_selection(&self) -> bool {
@@ -449,6 +489,84 @@ impl HexBuffer {
         self.merge_nibble = false;
         let remove = if self.insert_mode { 0 } else { bytes.len().min(self.data.len() - self.caret) };
         self.apply(self.caret, remove, bytes.to_vec(), self.caret + bytes.len(), 0, false);
+    }
+
+    /// Whether the last thing done was a rewrite, which the next can take the place of.
+    pub fn can_merge_rewrite(&self) -> bool {
+        self.rewrite_version == Some(self.version) && self.undo.last().is_some_and(|e| e.version_after == self.version)
+    }
+
+    /// Stretches replaced as one undoable action: (where, how many bytes go, what goes in), in order along the file and
+    /// not overlapping, as a tool that rewrites part of a file plans them. With `same_action`, a rewrite that was the last
+    /// thing done is taken back first, so that a tag typed in letter by letter is one step of undo, not one for each.
+    /// The changed bytes are lit by the view for a moment.
+    pub fn rewrite(&mut self, splices: &[(usize, usize, &[u8])], same_action: bool) {
+        if same_action
+            && self.can_merge_rewrite()
+            && let Some(e) = self.undo.pop()
+        {
+            self.data.replace(e.position, e.new_len, &e.old);
+            self.version = e.version_before;
+        }
+        self.rewrite_version = None;
+        let (Some(first), Some(last)) = (splices.first(), splices.last()) else { return };
+        let (start, end) = (first.0, last.0 + last.1);
+        if end > self.data.len() {
+            return;
+        }
+        let mut pieces = Vec::new();
+        let mut ranges: Vec<(usize, usize)> = Vec::new();
+        let mut at = start;
+        let mut shift = 0i64;
+        let mut moved = 0i64;
+        for &(position, remove, insert) in splices {
+            if position > at {
+                pieces.extend(self.data.pieces_of(at, position - at));
+            }
+            let new_start = (position as i64 + shift) as usize;
+            let old = self.data.read(position, remove);
+            if remove == insert.len() {
+                // Only the bytes that differ are lit.
+                let mut i = 0;
+                while i < insert.len() {
+                    if old[i] != insert[i] {
+                        let from = i;
+                        while i < insert.len() && old[i] != insert[i] {
+                            i += 1;
+                        }
+                        ranges.push((new_start + from, new_start + i));
+                    } else {
+                        i += 1;
+                    }
+                }
+            } else if !insert.is_empty() {
+                // A stretch that grew or shrank: what is the same at its start and (leaving out the zeros that pad it) at
+                // its end is not lit, so a changed field is lit and the fields after it, only moved, are not.
+                let prefix = old.iter().zip(insert).take_while(|(a, b)| a == b).count();
+                let trimmed = |b: &[u8]| b.iter().rposition(|&x| x != 0).map_or(0, |i| i + 1).max(prefix);
+                let (old_end, new_end) = (trimmed(&old), trimmed(insert));
+                let suffix = old[prefix..old_end].iter().rev().zip(insert[prefix..new_end].iter().rev()).take_while(|(a, b)| a == b).count();
+                if new_end - suffix > prefix {
+                    ranges.push((new_start + prefix, new_start + new_end - suffix));
+                }
+            }
+            shift += insert.len() as i64 - remove as i64;
+            if insert.len() != remove && position + remove < self.data.len() {
+                moved += insert.len() as i64 - remove as i64;
+            }
+            pieces.extend(self.data.add(insert));
+            at = position + remove;
+        }
+        ranges.truncate(4096);
+        let (caret, nibble) = (self.caret, self.nibble);
+        self.merge_nibble = false;
+        let anchor = self.anchor;
+        self.apply_pieces(start, end - start, pieces, caret.min(self.data.len() + 1), nibble, false);
+        self.caret = caret.min(self.data.len());
+        self.anchor = anchor.min(self.data.len());
+        self.reveal = false;
+        self.rewrite_version = Some(self.version);
+        self.flash = Some(Flash { ranges, moved_by: (moved != 0).then_some(moved), at: std::time::Instant::now() });
     }
 
     /// Every byte replaced with these, as one undoable action, the cursor kept where it was: for a tool that

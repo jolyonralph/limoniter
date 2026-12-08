@@ -49,6 +49,13 @@ pub fn report_of(head: &[u8], name: &str, size: u64, open: crate::file_kinds_med
             None => unread("Atari ST music", &t("The file couldn't be read.")),
         });
     }
+    if crate::chiptune::is_vgm_or_ay(head, name) {
+        return Some(match whole(open).map(|b| crate::chiptune::open(&b, name)) {
+            Some(Ok(file)) => from_sections("Chip music", file.info.sections()),
+            Some(Err(e)) => unread("Chip music", &e),
+            None => unread("Chip music", &t("The file couldn't be read.")),
+        });
+    }
     if crate::sid::looks_like(head) || crate::sid::named_as_sid(name) {
         return Some(match whole(open).map(|b| crate::sid::read(&b)) {
             Some(Ok(tune)) => from_sections("SID tune", tune.sections()),
@@ -56,8 +63,8 @@ pub fn report_of(head: &[u8], name: &str, size: u64, open: crate::file_kinds_med
             None => unread("SID tune", &t("The file couldn't be read.")),
         });
     }
-    let by_name = crate::protracker::named_as_module(name) || crate::tracker::named_as_pc_module(name);
-    if by_name || crate::tracker::pc_format(head).is_some() || crate::protracker::has_module_tag(head) {
+    let by_name = crate::protracker::named_as_module(name) || crate::tracker::named_as_pc_module(name) || crate::midi_file::named_as_midi(name);
+    if by_name || crate::midi_file::looks_like(head) || crate::tracker::pc_format(head).is_some() || crate::protracker::has_module_tag(head) {
         if size > MOST_WHOLE {
             return Some(unread("Music module", &t("The file is too big to read as a module.")));
         }

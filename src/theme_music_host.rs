@@ -92,7 +92,7 @@ impl Limoniter {
             self.theme_music_run(act);
         }
         // The keyboard's media keys, while Limoniter has the keyboard and an Audioscape is playing.
-        if self.prefs.theme_music.on && self.theme_music.engine.is_open() {
+        if (self.prefs.theme_music.on || self.limamp.is_active()) && self.theme_music.engine.is_open() {
             use egui::Key;
             let pressed = ctx.input(|i| [Key::MediaPlayPause, Key::MediaTrackNext, Key::MediaTrackPrevious, Key::MediaStop].map(|k| i.key_pressed(k)));
             for (on, act) in pressed.into_iter().zip([Act::Pause, Act::Next, Act::Previous, Act::Stop]) {
@@ -138,15 +138,18 @@ impl Limoniter {
             self.theme_music.preview = None;
         }
         let preview = self.theme_music.preview.clone();
+        // LimAmp, playing, has the speakers: the theme's music gives way to it, fading.
+        let limamp_music = self.limamp_music().filter(|_| preview.is_none() && (self.screenshot.is_none() || cfg!(test)));
         let theme: Rc<DocumentTheme> = self.document_theme_of(self.active);
         // The music is found through the theme's link, and kept by the Audioscape's name: two themes linked to one
         // Audioscape then share it, and it carries on playing as one gives way to the other.
         let wanted = self.themes.audioscapes.for_theme(&theme.name).filter(|(_, m)| m.files.iter().any(|f| !f.is_empty())).filter(|_| prefs.on && (self.screenshot.is_none() || cfg!(test)));
         // A preview is heard even with Audioscapes off, and the theme's own Audioscape gives way to it, fading, and
         // carries on from where it was after.
-        let wanted: Option<(&str, &Music)> = match &preview {
-            Some(p) => Some((PREVIEW_LANE, &p.music)),
-            None => wanted,
+        let wanted: Option<(&str, &Music)> = match (&preview, &limamp_music) {
+            (Some(p), _) => Some((PREVIEW_LANE, &p.music)),
+            (None, Some(m)) => Some((crate::theme_audio::LIMAMP_LANE, m)),
+            (None, None) => wanted,
         };
         if wanted.is_some()
             && !self.theme_music.engine.is_open()
@@ -161,11 +164,15 @@ impl Limoniter {
             }
         }
         let playing = wanted.is_some() && self.theme_music.engine.is_open();
-        let ducked = prefs.duck && playing && (crate::speaker::recently_played() || self.music.as_ref().is_some_and(|m| m.is_sounding()));
-        let behind = self.theme_music.pause_behind_now.unwrap_or(prefs.pause_behind) && !ctx.input(|i| i.focused);
-        // Another sound being heard first (an ambient track or a module from the boxes) has the Audioscape pause,
-        // fading, and carry on from where it was once the preview stops or ends.
-        let other_preview = self.previewing();
+        // Behind another program's window an Audioscape waits, as the setting says, whether LimAmp is showing it or not;
+        // LimAmp playing one of its own playlists is music being listened to, and carries on as a music player does.
+        let limamp_own = limamp_music.is_some() && matches!(self.limamp.prefs.list, crate::limamp::ListRef::Own(_));
+        let behind = !limamp_own && self.theme_music.pause_behind_now.unwrap_or(prefs.pause_behind) && !ctx.input(|i| i.focused);
+        // Paused is LimAmp's own when it's what's playing.
+        let paused_now = if limamp_music.is_some() { self.limamp.state == super::limamp_host::Transport::Paused } else { self.theme_music.paused };
+        // Another sound being heard (see `one_sound`) has the Audioscape pause, fading, and carry on from where it
+        // was once nothing else has been heard for a moment.
+        let other_preview = self.one_sound.others_heard();
         // A theme whose pictures follow the Audioscape's tracks is told which track is heard.
         if let Some(backdrop) = theme.backdrop.as_ref().filter(|b| b.turn == crate::backdrop::Turn::Tracks && !b.more.is_empty())
             && preview.is_none()
@@ -176,7 +183,7 @@ impl Limoniter {
         }
         let idle = {
             let mut mixer = lock(&self.theme_music.engine.mixer);
-            mixer.configure(Settings { volume: f32::from(prefs.volume) / 100.0, fade: prefs.fade_seconds(), ducked, paused: held(other_preview, preview.is_some(), self.theme_music.paused || behind) });
+            mixer.configure(Settings { volume: f32::from(prefs.volume) / 100.0, fade: prefs.fade_seconds(), ducked: false, paused: held(other_preview, preview.is_some(), paused_now || behind) });
             match (wanted, playing) {
                 (Some((name, music)), true) => mixer.set_front(Some((name, music))),
                 _ => mixer.set_front(None),
@@ -212,6 +219,7 @@ impl Limoniter {
         let Some(file) = crate::theme_music::places_file() else { return };
         let mut places = lock(&self.theme_music.engine.mixer).places();
         places.remove(PREVIEW_LANE);
+        places.remove(crate::theme_audio::LIMAMP_LANE);
         let text = crate::theme_music::places_to_text(&places);
         if text != self.theme_music.saved_text {
             if let Some(dir) = file.parent() {
@@ -247,6 +255,20 @@ impl Limoniter {
     }
 
     pub(super) fn theme_music_run(&mut self, act: Act) {
+        // While LimAmp is what's playing, the status bar's player and the media keys are LimAmp's.
+        if self.limamp.is_active() {
+            use super::limamp_host::Act as L;
+            match act {
+                Act::Pause => return self.limamp_run(L::Pause),
+                Act::Next => return self.limamp_run(L::Next),
+                Act::Previous => return self.limamp_run(L::Previous),
+                Act::Stop => return self.limamp_run(L::Stop),
+                Act::LoopMode => return self.limamp_run(L::Repeat),
+                Act::Shuffle => return self.limamp_run(L::Shuffle),
+                Act::Seek(tenths) => return lock(&self.theme_music.engine.mixer).seek(f64::from(tenths) / 10.0),
+                _ => {}
+            }
+        }
         match act {
             Act::Pause => self.theme_music.paused = !self.theme_music.paused,
             Act::Next => lock(&self.theme_music.engine.mixer).skip(),
@@ -293,18 +315,22 @@ impl Limoniter {
     /// picture, name and maker, a bar to move about in it with the time, back, pause or play, and next, and the way to
     /// the theme's Audioscape. The act chosen is left for the next frame.
     pub(super) fn theme_music_note(&self, ui: &mut Ui) {
-        if !self.prefs.theme_music.on || !self.theme_music.engine.is_open() {
+        // LimAmp's own button: it shows or puts away the player.
+        if ui.add(egui::Button::new(RichText::new(crate::i18n::tr("LimAmp")).color(if self.limamp.prefs.open { theme::accent() } else { theme::text_faint() })).frame(false)).on_hover_text(crate::i18n::tr("Show or hide LimAmp, the music player")).clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(super::limamp_host::ACT_KEY), super::limamp_host::Act::Toggle));
+        }
+        if (!self.prefs.theme_music.on && !self.limamp.is_active()) || !self.theme_music.engine.is_open() {
             return;
         }
         let Some(now) = lock(&self.theme_music.engine.mixer).now_playing() else { return };
         let title = now.about.title.clone();
-        let paused = self.theme_music.paused;
+        let paused = if self.limamp.is_active() { self.limamp.state == super::limamp_host::Transport::Paused } else { self.theme_music.paused };
         let label = if paused { crate::i18n::tf!("\u{266A} {title} (paused)") } else { format!("\u{266A} {title}") };
         let note = ui.add(egui::Button::new(RichText::new(label).color(theme::accent())).frame(false));
         #[cfg(test)]
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("test-theme-music-note"), note.rect));
         let mut chosen = None;
-        let (repeat, shuffle) = self.themes.audioscapes.for_theme(&self.document_theme_of(self.active).name).map_or((Repeat::List, false), |(_, m)| (m.repeat(), m.shuffle));
+        let (repeat, shuffle) = if self.limamp.is_active() { (self.limamp.prefs.repeat, self.limamp.prefs.shuffle) } else { self.themes.audioscapes.for_theme(&self.document_theme_of(self.active).name).map_or((Repeat::List, false), |(_, m)| (m.repeat(), m.shuffle)) };
         let keep_playing = !self.theme_music.pause_behind_now.unwrap_or(self.prefs.theme_music.pause_behind);
         crate::fit::popup_above(&note, |ui| chosen = player(ui, &now, paused, repeat, shuffle, keep_playing));
         if let Some(act) = chosen {
@@ -380,9 +406,9 @@ pub(super) fn preview_box_open(dialog: &Dialog) -> bool {
     matches!(dialog, Dialog::Themes(state) if state.ambient.is_some() || state.modules.is_some())
 }
 
-/// Whether the Audioscape is held (paused, fading): while another sound is previewed from the ambient tracks or
-/// modules boxes, always; otherwise when it's been paused or Limoniter is behind, unless an Audioscape is being
-/// previewed, which is heard regardless.
+/// Whether the Audioscape is held (paused, fading): while another sound is heard (or was a moment ago), always;
+/// otherwise when it's been paused or Limoniter is behind, unless an Audioscape is being previewed, which is heard
+/// regardless.
 pub(super) fn held(other_preview: bool, audioscape_preview: bool, paused: bool) -> bool {
     other_preview || (!audioscape_preview && paused)
 }
@@ -653,7 +679,7 @@ const SMALL_BUTTON: egui::Vec2 = egui::vec2(32.0, 24.0);
 
 /// What a player button shows. They're drawn, not written in a font, so that they look the same everywhere.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Icon {
+pub(super) enum Icon {
     Previous,
     Play,
     Pause,
@@ -716,7 +742,7 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, colour: egu
 
 /// A button of a given size with a drawn icon on it. It has the theme's colours for hovering and pressing; the main
 /// one is filled with the accent, and `on` shows a toggle that's on.
-fn transport_button(ui: &mut Ui, size: egui::Vec2, icon: Icon, main: bool, on: bool) -> egui::Response {
+pub(super) fn transport_button(ui: &mut Ui, size: egui::Vec2, icon: Icon, main: bool, on: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let visuals = *ui.style().interact(&response);

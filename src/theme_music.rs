@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The endings of the files a theme's music can be made of.
-pub const ENDINGS: [&str; 12] = ["mp3", "ogg", "oga", "flac", "wav", "aif", "aiff", "aifc", "mod", "s3m", "xm", "it"];
+pub const ENDINGS: [&str; 17] = ["mp3", "ogg", "oga", "flac", "wav", "aif", "aiff", "aifc", "mod", "s3m", "xm", "it", "sid", "ym", "vgm", "vgz", "ay"];
 
 /// Whether a file's name says it's music a theme can play.
 pub fn is_music_file(path: &Path) -> bool {
@@ -16,6 +16,11 @@ pub fn is_music_file(path: &Path) -> bool {
 /// Whether a file is a tracker module, which is played by Limoniter's own player and kept at an order and a row.
 pub fn is_module(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mod" | "s3m" | "xm" | "it"))
+}
+
+/// Whether a file is chip music (SID, YM, VGM, VGZ or AY), played by Limoniter's own chip players.
+pub fn is_chip(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "sid" | "ym" | "vgm" | "vgz" | "ay"))
 }
 
 /// The music files in a folder, sorted by name (not going into folders inside it).
@@ -429,8 +434,6 @@ pub struct MusicPrefs {
     pub volume: u8,
     /// How long a crossfade takes, in tenths of a second.
     pub fade_tenths: u8,
-    /// Quieter while Limoniter's own players and emulators are making sound.
-    pub duck: bool,
     /// Paused while Limoniter's window isn't the one in front.
     pub pause_behind: bool,
     /// Paused by the person, which lasts until they play it again, closing Limoniter in between.
@@ -438,19 +441,25 @@ pub struct MusicPrefs {
     /// How tracker modules are played, here and in the module player (see `tracker::enhance`): each enhancement
     /// on unless turned off.
     pub modules: crate::tracker::enhance::Options,
+    /// The text spectrum over music in the preview: on unless turned off.
+    pub text_spectrum: bool,
+    /// The Now playing strip in the status bar, while another program has a session: on unless turned off.
+    pub now_playing: bool,
+    /// Other programs' music paused while Limoniter plays, and played again after: on unless turned off.
+    pub pause_others: bool,
 }
 
 pub const MOST_FADE_TENTHS: u8 = 100;
 
 impl Default for MusicPrefs {
     fn default() -> Self {
-        MusicPrefs { on: false, volume: 60, fade_tenths: 20, duck: true, pause_behind: true, paused: false, modules: crate::tracker::enhance::Options::ALL }
+        MusicPrefs { on: false, volume: 60, fade_tenths: 20, pause_behind: true, paused: false, modules: crate::tracker::enhance::Options::ALL, text_spectrum: true, now_playing: true, pause_others: true }
     }
 }
 
 impl MusicPrefs {
     pub fn to_settings(self) -> String {
-        format!("theme_music={}\ntheme_music_volume={}\ntheme_music_fade={}\ntheme_music_duck={}\ntheme_music_pause_behind={}\ntheme_music_paused={}\n{}", self.on, self.volume, self.fade_tenths, self.duck, self.pause_behind, self.paused, self.modules.to_settings())
+        format!("theme_music={}\ntheme_music_volume={}\ntheme_music_fade={}\ntheme_music_pause_behind={}\ntheme_music_paused={}\ntext_spectrum={}\nnow_playing={}\npause_others_music={}\n{}", self.on, self.volume, self.fade_tenths, self.pause_behind, self.paused, self.text_spectrum, self.now_playing, self.pause_others, self.modules.to_settings())
     }
 
     /// Takes in one line of the settings if it's one of these; false if it isn't.
@@ -459,9 +468,13 @@ impl MusicPrefs {
             "theme_music" => self.on = value.parse().unwrap_or(self.on),
             "theme_music_volume" => self.volume = value.parse::<u8>().map_or(self.volume, |v| v.min(100)),
             "theme_music_fade" => self.fade_tenths = value.parse::<u8>().map_or(self.fade_tenths, |v| v.clamp(1, MOST_FADE_TENTHS)),
-            "theme_music_duck" => self.duck = value.parse().unwrap_or(self.duck),
+            // Kept in older settings files: the Audioscape is held, not ducked, under any other sound now.
+            "theme_music_duck" => {}
             "theme_music_pause_behind" => self.pause_behind = value.parse().unwrap_or(self.pause_behind),
             "theme_music_paused" => self.paused = value.parse().unwrap_or(self.paused),
+            "text_spectrum" => self.text_spectrum = value.parse().unwrap_or(self.text_spectrum),
+            "now_playing" => self.now_playing = value.parse().unwrap_or(self.now_playing),
+            "pause_others_music" => self.pause_others = value.parse().unwrap_or(self.pause_others),
             _ => return self.modules.read(name, value),
         }
         true
@@ -563,7 +576,7 @@ mod tests {
     #[test]
     fn the_prefs_are_kept_and_off_by_default() {
         assert!(!MusicPrefs::default().on, "sound starting by itself must be chosen");
-        let prefs = MusicPrefs { on: true, volume: 30, fade_tenths: 45, duck: false, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: true, narrow: false, soften: true, room: false } };
+        let prefs = MusicPrefs { on: true, volume: 30, fade_tenths: 45, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: true, narrow: false, soften: true, room: false }, text_spectrum: false, now_playing: false, pause_others: false };
         let mut back = MusicPrefs::default();
         for line in prefs.to_settings().lines() {
             let (name, value) = line.split_once('=').unwrap();

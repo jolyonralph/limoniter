@@ -4,6 +4,9 @@
 //! come in from `press`, `drag` and `release` in the parent module.
 
 use super::*;
+use crate::paint::editor::PlacedPicture;
+use crate::paint::format::{self, Clash, Kind};
+use crate::paint::page::{Layer, Surface};
 use crate::paint::brush::{CBrush, Grid, PaintMode, Spacing, next_random, spray};
 use crate::paint::select::{Join, Selection};
 use crate::paint::transform::{Floating, Handle};
@@ -605,6 +608,10 @@ impl Editor {
     pub fn place_transform(&mut self) -> bool {
         let Some(f) = self.float.take() else { return false };
         let (b, at) = f.result();
+        if let Some(placed) = self.placed.take() {
+            self.keep_placed(&placed.name, &b, at);
+            return true;
+        }
         if f.lifted {
             let cells = b.stamp(at, PaintMode::Matte, self.fg_ink());
             let cells: Vec<(Pt, Ink)> = cells.into_iter().filter(|(p, _)| self.page.rect().contains(p.0, p.1)).collect();
@@ -623,6 +630,55 @@ impl Editor {
         true
     }
 
+    /// Layer, Place a picture: `brush` (the picture, its handle in its middle) is held in Free transform with its handle
+    /// at `at`, to be moved, scaled and turned. Keeping it makes a layer named `name`; giving it up leaves no trace.
+    pub fn begin_placed(&mut self, name: &str, brush: CBrush, at: Pt) {
+        self.cancel();
+        self.float = Some(Floating::new(brush, at, false));
+        self.placed = Some(PlacedPicture { name: name.to_string() });
+    }
+
+    /// The pixels of the picture being placed as the page will have them, for a preview made elsewhere (a skin's
+    /// windows). None when no picture is being placed.
+    pub fn placed_pixels(&self) -> Option<Vec<(Pt, Ink)>> {
+        self.placed.as_ref()?;
+        let (b, at) = self.float.as_ref()?.result();
+        Some(b.stamp(at, PaintMode::Replace, self.fg_ink()))
+    }
+
+    /// The placed picture made a new layer above the current one: one step.
+    fn keep_placed(&mut self, name: &str, b: &CBrush, at: Pt) {
+        let (w, h) = (self.page.width, self.page.height);
+        let mut layer = Layer::transparent(w, h, self.page.is_indexed(), name);
+        for ((x, y), ink) in b.stamp(at, PaintMode::Replace, self.fg_ink()) {
+            if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
+                continue;
+            }
+            let i = y as usize * w + x as usize;
+            match (&mut layer.surface, ink) {
+                (Surface::Indexed(v), Ink::Index(c)) => v[i] = c,
+                (Surface::Rgb(v), Ink::Rgb(c)) => v[i] = c,
+                (Surface::Rgb(v), Ink::Index(c)) => v[i] = self.page.palette.get(c),
+                (Surface::Indexed(_), Ink::Rgb(_)) => continue,
+            }
+            layer.mask[i] = 255;
+        }
+        // On a machine with cells the colours the layer's cells hold are made to follow the machine's rule.
+        if let Some(rule) = self.page.format.cells.filter(|_| self.page.format.kind != Kind::TrueColour)
+            && let Surface::Indexed(v) = &mut layer.surface
+        {
+            for (c, &m) in v.iter_mut().zip(&layer.mask) {
+                if m == 0 {
+                    *c = self.page.background;
+                }
+            }
+            let before = vec![self.page.background; w * h];
+            format::enforce(&rule, Clash::Recolour, &self.page.palette, self.page.background, (w, h), &before, v, Rect::new(0, 0, w as i32, h as i32));
+        }
+        self.page.place_layer(layer, "Place a picture");
+        self.layers_changed();
+    }
+
     fn float_point(p: Pt) -> (f32, f32) {
         (p.0 as f32, p.1 as f32)
     }
@@ -635,8 +691,13 @@ impl Editor {
         let radius = self.snap as f32 + 1.0;
         let Some(f) = &mut self.float else { return false };
         let at = Self::float_point(p);
-        if let Some(h) = f.hit(at, radius) {
-            f.begin_drag(h, at, m.ctrl, m.shift);
+        match f.hit(at, radius) {
+            Some(h) => f.begin_drag(h, at, m.ctrl, m.shift),
+            // A click outside a picture being placed keeps it.
+            None if self.placed.is_some() => {
+                self.place_transform();
+            }
+            None => {}
         }
         true
     }

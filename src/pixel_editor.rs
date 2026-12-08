@@ -367,6 +367,8 @@ pub struct Editor {
     pub output: Output,
     /// Where a C64 .prg of them loads.
     pub load_address: u16,
+    /// For a raw ZX Spectrum UDG or font file: where it's from, its load address, the animation.
+    pub zx: Option<Box<crate::zx_udg::ZxFile>>,
     /// What it was before each change, to undo.
     undo: Vec<Sheet>,
     stroke: bool,
@@ -377,6 +379,8 @@ pub struct Editor {
 pub enum Asked {
     Load,
     Save,
+    /// Writes a raw Spectrum file back to where it came from.
+    SaveFile,
     Insert,
     FromSelection,
     UseAsUdgs,
@@ -402,7 +406,7 @@ impl Editor {
             _ => 1,
         };
         let output = Output::Table(if kind.c64() { crate::table_gen::Form::Acme } else { crate::table_gen::Form::Z80 });
-        Editor { sheet: Sheet::new(kind, count), current: 0, colour, label: label.into(), output, load_address: 0x2000, undo: Vec::new(), stroke: false }
+        Editor { sheet: Sheet::new(kind, count), current: 0, colour, label: label.into(), output, load_address: 0x2000, zx: None, undo: Vec::new(), stroke: false }
     }
 
     fn remember(&mut self) {
@@ -444,12 +448,22 @@ impl Editor {
             // The list of them, small.
             ui.vertical(|ui| {
                 ui.set_width(150.0);
-                egui::ScrollArea::vertical().id_salt("pixel-list").max_height(380.0).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("pixel-list").max_height(if self.zx.is_some() { 290.0 } else { 380.0 }).show(ui, |ui| {
                     egui::Grid::new("pixel-thumbs").num_columns(3).spacing([4.0, 4.0]).show(ui, |ui| {
-                        for index in 0..self.sheet.items.len() {
+                        let shown = self.zx.as_ref().map_or(0..self.sheet.items.len(), |zx| zx.shown(self.sheet.items.len()));
+                        let first = shown.start;
+                        let sets = self.zx.as_ref().is_some_and(|zx| zx.layout == crate::zx_udg::Layout::Sets);
+                        let lettered = self.zx.is_some() && !sets;
+                        for index in shown {
                             let (rect, response) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::click());
                             paint(ui, rect, &self.sheet, index);
-                            let label = if kind == Kind::Characters && self.sheet.items.len() == 21 { char::from(b'A' + index as u8).to_string() } else { index.to_string() };
+                            let label = if sets {
+                                format!("{}", 32 + (index - first) % crate::zx_udg::SET_CHARS)
+                            } else if (kind == Kind::Characters && self.sheet.items.len() == 21) || (lettered && index < 26) {
+                                char::from(b'A' + index as u8).to_string()
+                            } else {
+                                index.to_string()
+                            };
                             ui.painter().text(rect.right_bottom() - vec2(2.0, 1.0), egui::Align2::RIGHT_BOTTOM, label, egui::FontId::proportional(9.0), theme::text_faint());
                             if index == self.current {
                                 ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
@@ -457,13 +471,14 @@ impl Editor {
                             if response.clicked() {
                                 self.current = index;
                             }
-                            if index % 3 == 2 {
+                            if (index - first) % 3 == 2 {
                                 ui.end_row();
                             }
                         }
                     });
                 });
-                ui.horizontal(|ui| {
+                let fixed = self.zx.as_ref().is_some_and(|zx| zx.layout == crate::zx_udg::Layout::Sets);
+                ui.add_enabled_ui(!fixed, |ui| ui.horizontal(|ui| {
                     if ui.small_button(crate::i18n::tr("Add")).clicked() {
                         self.remember();
                         let ink = self.sheet.ink(self.current);
@@ -482,7 +497,7 @@ impl Editor {
                         self.sheet.insert(self.current + 1, copy, ink);
                         self.current += 1;
                     }
-                });
+                }));
             });
             ui.add_space(12.0);
             // The one being drawn, big: left button draws, right button rubs out.
@@ -581,6 +596,9 @@ impl Editor {
                 }
             });
         });
+        if self.zx.is_some() && crate::zx_udg::draw_panel(ui, self) {
+            asked = Some(Asked::SaveFile);
+        }
         ui.separator();
         ui.horizontal(|ui| {
             egui::ComboBox::from_id_salt("pixel-output").selected_text(crate::i18n::tr(self.output.name())).width(230.0).show_ui(ui, |ui| {
@@ -605,7 +623,7 @@ impl Editor {
             if ui.button(crate::i18n::tr("Open a file\u{2026}")).on_hover_text(crate::i18n::tr(hint)).clicked() {
                 asked = Some(Asked::Load);
             }
-            if ui.button(crate::i18n::tr("Save as\u{2026}")).on_hover_text(if kind.c64() { crate::i18n::tr(".bin raw, .prg with the load address, or .spd for sprites") } else { crate::i18n::tr("") }).clicked() {
+            if ui.button(crate::i18n::tr("Save as\u{2026}")).on_hover_text(if kind.c64() { crate::i18n::tr(".bin raw, .prg with the load address, or .spd for sprites") } else { if self.zx.is_some() { crate::i18n::tr("Raw bytes (.udg, .bin, .chr), or a TAP with one CODE block at the load address") } else { crate::i18n::tr("") } }).clicked() {
                 asked = Some(Asked::Save);
             }
             if kind.c64() {

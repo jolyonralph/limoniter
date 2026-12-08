@@ -2827,7 +2827,7 @@ dependencies = [
 
 [[package]]
 name = "limoniter"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "aes-gcm",
  "arboard",
@@ -2870,6 +2870,7 @@ dependencies = [
  "rustls",
  "rustzx-core",
  "rustzx-z80",
+ "serde",
  "serde_json",
  "serialport",
  "sha1 0.10.7",
@@ -2892,6 +2893,7 @@ dependencies = [
  "yaml-rust",
  "yaxpeax-arch",
  "yaxpeax-arm",
+ "zbus 5.19.0",
  "zune-jpeg",
 ]
 

@@ -23,6 +23,8 @@ pub(super) struct PendingSend {
     pub doc_id: u64,
     pub device: Device,
     pub name: String,
+    /// "Send and run" was asked for: the Next gets a launcher too.
+    pub run: bool,
 }
 
 /// Everything about sending, kept by the window.
@@ -50,6 +52,8 @@ pub(super) struct Sends {
     pub next_puts: Vec<(String, Arc<crate::next_listen::Slot>)>,
     /// Whether the server for a Next has been tried at start, for a device that has one.
     next_tried: bool,
+    /// The next send is "Send and run".
+    pub force_run: bool,
 }
 
 impl Sends {
@@ -71,7 +75,7 @@ impl Sends {
                 Some((key, Stamp { size: parts.next()?.parse().ok()?, modified: parts.next()?.parse().ok()? }))
             })
             .collect();
-        let sends = Sends { devices, jobs: Vec::new(), nextsync: None, next_port: deploy::NEXTSYNC_PORT, number: 0, last, stamps, passwords: HashMap::new(), drives: scan, note: None, told_next: false, next_puts: Vec::new(), next_tried: false };
+        let sends = Sends { devices, jobs: Vec::new(), nextsync: None, next_port: deploy::NEXTSYNC_PORT, number: 0, last, stamps, passwords: HashMap::new(), drives: scan, note: None, told_next: false, next_puts: Vec::new(), next_tried: false, force_run: false };
         // A first look, so the menu knows which cards are in by the time it's opened.
         if sends.devices.iter().any(|device| matches!(device.place, Place::Card { .. })) {
             let _ = sends.drives();
@@ -199,6 +203,26 @@ impl Limoniter {
         self.dialog = Dialog::Send(Box::new(SendBox { doc_id: doc.id, device, name, password: String::new(), remember: true, ask_password, problem: String::new(), focus: true }));
     }
 
+    /// Send and run on the Next: sends the file in front to a NextSync device, with a launcher that starts it. The
+    /// device it was last sent to if that's a Next, else the first Next there is.
+    pub(super) fn send_and_run_command(&mut self) {
+        let doc = &self.docs[self.active];
+        let key = file_key(doc);
+        let last = self.sends.last.iter().find(|(file, ..)| *file == key).map(|(_, device, name)| (device.clone(), name.clone()));
+        let is_next = |d: &Device| matches!(d.place, Place::NextSync { .. });
+        let found = last.as_ref().and_then(|(device, name)| self.sends.devices.iter().position(|d| d.name == *device && is_next(d)).map(|n| (n, Some(name.clone())))).or_else(|| self.sends.devices.iter().position(is_next).map(|n| (n, None)));
+        let Some((n, name)) = found else {
+            return self.message("Send and run", crate::i18n::tr("Send and run is for a Spectrum Next that fetches with NextSync. Add one under File, Send to device, Manage devices, as the kind ZX Spectrum Next (NextSync).").into());
+        };
+        let device = self.sends.devices[n].clone();
+        let name = name.unwrap_or_else(|| match &self.docs[self.active].listing_of {
+            Some((machine, stem)) => format!("{stem}.{}", machine.ending()),
+            None => self.docs[self.active].name(),
+        });
+        self.sends.force_run = true;
+        self.begin_send(self.active, device, name);
+    }
+
     /// Sends the file in front where it was last sent, under the same name; or asks where, the first time.
     pub(super) fn send_again(&mut self) {
         let doc = &self.docs[self.active];
@@ -225,7 +249,8 @@ impl Limoniter {
         let text_view = !doc.hex_mode && doc.browser.is_none();
         self.sends.remember(&key, &device.name, &name);
         self.save_settings_if_changed();
-        self.send_pending = Some(PendingSend { doc_id: id, device, name });
+        let run = std::mem::take(&mut self.sends.force_run);
+        self.send_pending = Some(PendingSend { doc_id: id, device, name, run });
         if self.script.is_none() && text_view && self.queue_hooks(Event::Send, id) {
             if let Some(last) = self.addon_queue.back_mut() {
                 last.after = Some(After::Send(id));
@@ -254,8 +279,12 @@ impl Limoniter {
             }
             Err(None) => return,
         };
-        if let Place::NextSync { folder, .. } = &pending.device.place {
-            self.offer_to_next(folder, &pending.name, payload);
+        if let Place::NextSync { folder, run, .. } = &pending.device.place {
+            if *run || pending.run {
+                self.send_and_run(index, folder, &pending.name, payload);
+            } else {
+                self.offer_to_next(folder, &pending.name, payload);
+            }
             return;
         }
         self.start_send(doc_id, pending.device, pending.name, payload, false);
@@ -320,29 +349,76 @@ impl Limoniter {
         }
     }
 
-    /// Puts a file in line for a Spectrum Next to fetch with `.sync`, listening for it if that hasn't started.
-    pub(super) fn offer_to_next(&mut self, folder: &str, name: &str, payload: Payload) {
-        let data = match &payload {
-            Payload::Bytes(bytes) => bytes.clone(),
+    /// The bytes of a payload, or why they can't be had.
+    fn payload_bytes(payload: &Payload) -> Option<Arc<Vec<u8>>> {
+        match payload {
+            Payload::Bytes(bytes) => Some(bytes.clone()),
             Payload::File(path) => match std::fs::read(path) {
-                Ok(bytes) => Arc::new(bytes),
+                Ok(bytes) => Some(Arc::new(bytes)),
                 Err(e) => {
                     warn(&crate::i18n::tf!("Couldn't read {}.\n\n{e}", path.display()));
-                    return;
+                    None
                 }
             },
+        }
+    }
+
+    /// Puts a file in line for a Spectrum Next to fetch with `.sync`, listening for it if that hasn't started.
+    pub(super) fn offer_to_next(&mut self, folder: &str, name: &str, payload: Payload) {
+        let Some(data) = Self::payload_bytes(&payload) else {
+            return;
         };
         if data.len() > u32::MAX as usize / 2 {
             self.message("Send to device", crate::i18n::tr("That's far too large for a Spectrum Next.").into());
             return;
         }
+        self.offer_files(vec![(deploy::next_path(folder, name), data)], false);
+    }
+
+    /// Send and run: the program, and after it a launcher that starts it, in line for `.sync`; or put straight on
+    /// the card when the Next is listening. A kind of file Limoniter can't start is sent as a plain copy, with a word.
+    pub(super) fn send_and_run(&mut self, index: usize, folder: &str, name: &str, payload: Payload) {
+        let doc = &self.docs[index];
+        let text_basic = !doc.hex_mode && doc.browser.is_none() && (matches!(doc.listing_of, Some((basic::Machine::Spectrum | basic::Machine::Next, _))) || doc.language_name() == highlight::BASIC_SINCLAIR);
+        let lines = text_basic.then(|| doc.text.all_lines());
+        let name = if text_basic && crate::next_run::kind_of(name) != Some(crate::next_run::Kind::Basic) { format!("{}.bas", name.rsplit_once('.').map_or(name, |(stem, _)| stem)) } else { name.to_string() };
+        let source = match &lines {
+            Some(lines) => crate::next_run::Source::Text(lines),
+            None => match Self::payload_bytes(&payload) {
+                Some(bytes) => crate::next_run::Source::Bytes(bytes.to_vec()),
+                None => return,
+            },
+        };
+        match crate::next_run::plan(folder, &name, source) {
+            Ok(Some(files)) => self.offer_files(files.into_iter().map(|(path, data)| (path, Arc::new(data))).collect(), true),
+            Ok(None) => {
+                self.message("Send and run", crate::i18n::tf!("Limoniter doesn't know how to start {name} on the Next, so it was sent as a plain copy. It can start a .bas, .nex, .tap, .sna, .snx or .z80."));
+                self.offer_to_next(folder, &name, payload);
+            }
+            Err(problem) => self.message("Send and run", crate::i18n::tf!("Nothing was sent.\n\n{problem}")),
+        }
+    }
+
+    /// Puts files in line for the Next, or straight onto its card when it's listening. `run` says they're a program
+    /// and its launcher, so the person is told what to type.
+    fn offer_files(&mut self, files: Vec<(String, Arc<Vec<u8>>)>, run: bool) {
         // A Next that's listening takes it straight away, and it's read back to check.
-        let path = deploy::next_path(folder, name);
         if let Some(server) = &self.sends.nextsync
-            && let Ok(slot) = server.hub().submit(crate::next_listen::Command::Put { path: path.clone(), data: data.clone() })
+            && server.hub().is_listening()
         {
-            self.sends.next_puts.push((path, slot));
-            return;
+            let mut all = true;
+            for (path, data) in &files {
+                match server.hub().submit(crate::next_listen::Command::Put { path: path.clone(), data: data.clone() }) {
+                    Ok(slot) => self.sends.next_puts.push((path.clone(), slot)),
+                    Err(_) => all = false,
+                }
+            }
+            if all {
+                if run && self.screenshot.is_none() {
+                    self.message("Send and run", crate::i18n::tf!("Sent; on the Next, BREAK, then LOAD \"{}\"", crate::next_run::LAUNCHER));
+                }
+                return;
+            }
         }
         if self.sends.nextsync.is_none() {
             match deploy::NextSync::start(self.sends.next_port) {
@@ -353,15 +429,23 @@ impl Limoniter {
                 }
             }
         }
-        self.sends.number += 1;
+        let paths: Vec<String> = files.iter().map(|(path, _)| path.clone()).collect();
         if let Some(server) = &self.sends.nextsync {
-            server.offer(deploy::Waiting { path: path.clone(), data, number: self.sends.number });
+            for (path, data) in files {
+                self.sends.number += 1;
+                server.offer(deploy::Waiting { path, data, number: self.sends.number });
+            }
         }
         let address = deploy::local_address().unwrap_or_else(|| crate::i18n::tr("this computer's address").into());
         if !self.sends.told_next && self.screenshot.is_none() && !cfg!(test) {
             self.sends.told_next = true;
             let url = deploy::NEXTSYNC_URL;
-            self.message("Waiting for the Next", crate::i18n::tf!("{path} is ready for the Next to fetch.\n\nOn the Next, type\n\n    .sync {address}\n\nthe first time, and after that just .sync. Limoniter keeps the file ready until it's fetched, and anything else sent meanwhile goes too.\n\nThe Next needs NextSync's .sync command (1.1 or later, from {url}), and its Wi-Fi set up."));
+            let path = paths.first().cloned().unwrap_or_default();
+            if run {
+                self.message("Waiting for the Next", crate::i18n::tf!("{path} and a launcher are ready for the Next to fetch.\n\nOn the Next, type\n\n    .sync {address}\n\nthe first time, and after that just .sync, then LOAD \"{}\" to start it. Or run LOAD \"/limoniter/syncrun\" instead of .sync: it fetches and starts what was sent (Install NextSync on the Next's SD card puts it there).\n\nThe Next needs NextSync's .sync command (1.1 or later, from {url}), and its Wi-Fi set up.", crate::next_run::LAUNCHER));
+            } else {
+                self.message("Waiting for the Next", crate::i18n::tf!("{path} is ready for the Next to fetch.\n\nOn the Next, type\n\n    .sync {address}\n\nthe first time, and after that just .sync. Limoniter keeps the file ready until it's fetched, and anything else sent meanwhile goes too.\n\nThe Next needs NextSync's .sync command (1.1 or later, from {url}), and its Wi-Fi set up."));
+            }
         }
     }
 
@@ -1088,7 +1172,7 @@ fn device_editor(ui: &mut Ui, device: &mut Device, drives: &[deploy::Drive], pas
                 note(ui, hint("Plain FTP sends the password unprotected, so use it only on your own network."));
                 ui.end_row();
             }
-            Place::NextSync { folder, inbox } => {
+            Place::NextSync { folder, inbox, run } => {
                 ui.label(crate::i18n::tr("Folder on the Next:"));
                 ui.add(egui::TextEdit::singleline(folder).hint_text(crate::i18n::tr("/dot, or /games/mine")).desired_width(320.0));
                 ui.end_row();
@@ -1107,6 +1191,12 @@ fn device_editor(ui: &mut Ui, device: &mut Device, drives: &[deploy::Drive], pas
                     deploy::local_address().unwrap_or_else(|| crate::i18n::tr("this computer's address").into()),
                     deploy::NEXTSYNC_PORT
                 )));
+                ui.end_row();
+                ui.label(crate::i18n::tr(""));
+                ui.checkbox(run, crate::i18n::tr("Send and run")).on_hover_text(crate::i18n::tr("Every send to this device also sends a launcher that starts the program"));
+                ui.end_row();
+                ui.label(crate::i18n::tr(""));
+                note(ui, hint(&crate::i18n::tf!("Nothing on the Next starts what .sync fetches, so Send and run sends two files: the program, and a small BASIC launcher, {launcher}, that loads and starts it (a BASIC program, a .nex, a .tap, or a .sna, .snx or .z80 snapshot; anything else is sent as a plain copy). On the Next, type LOAD \"/limoniter/syncrun\" instead of .sync: it fetches what's waiting and then starts it. Install NextSync on the Next's SD card puts syncrun there. Once per change. .sync5 in its live mode can't start programs: press BREAK first and LOAD \"{launcher}\", or use the classic .sync for this. A Next on the debug cable (DeZog's dezogif) runs and debugs programs directly, with Run on machine (F9) instead.", launcher = crate::next_run::LAUNCHER)));
                 ui.end_row();
                 ui.label(crate::i18n::tr(""));
                 ui.hyperlink_to(crate::i18n::tr("Get NextSync's .sync (NextSync 1.1 or later), from Jari Komppa's page"), deploy::NEXTSYNC_URL)

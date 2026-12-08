@@ -147,11 +147,11 @@ fn grid_shapes(app: &mut Limoniter, ctx: &Context) -> usize {
     let tab = tab(app);
     let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0))), ..Default::default() };
     let mut count = 0;
-    let _ = ctx.run_ui(input, |ui| {
+    ctx.run_ui(input, |ui| {
         let painter = ui.ctx().layer_painter(layer);
         tab.paint_aids(&painter, &xf);
         count = ui.ctx().graphics(|g| g.get(layer).map_or(0, |l| l.all_entries().len()));
-    });
+    }).textures_delta.clear();
     count
 }
 

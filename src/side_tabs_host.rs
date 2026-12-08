@@ -40,7 +40,7 @@ impl Limoniter {
                     doc: i,
                     number: number as u32,
                     name,
-                    file_name: doc.name(),
+                    file_name: doc.icon_name(),
                     modified: doc.is_modified(),
                     selected: i == self.active && number == doc.window_number,
                     stripe: self.doc_look(i).tint.map(crate::file_colours::Tint::mark),

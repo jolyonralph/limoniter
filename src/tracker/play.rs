@@ -55,6 +55,8 @@ const RAMP: usize = 64;
 
 #[derive(Clone, Default)]
 struct Voice {
+    /// The channel that started it, for that channel's tap.
+    channel: usize,
     sample: usize,
     instrument: Option<usize>,
     position: f64,
@@ -176,6 +178,9 @@ pub struct Player {
     pub ended: bool,
     /// Whether it starts again from its restart position when it ends.
     pub looping: bool,
+    /// How many times it has started over, and when it last did (in seconds played).
+    pub restarts: u32,
+    pub last_restart: f64,
     /// Seconds played.
     pub time: f64,
     /// Channels switched off by whoever's listening.
@@ -183,6 +188,20 @@ pub struct Player {
     /// Enhanced playback (see `enhance`): smoother samples, stereo brought in, a small room. None plays the song
     /// as the tracker did.
     enhance: Option<Box<super::enhance::Enhance>>,
+    /// Each channel's last stretch of sound, kept when `tapping` (for a display of it).
+    taps: Vec<ChannelTap>,
+    /// Whether the channels' taps are kept. Off until asked for, so playing for a file or the theme costs nothing.
+    pub tapping: bool,
+}
+
+/// How many samples of a channel's sound are kept.
+pub const TAP_LEN: usize = 1024;
+
+/// A ring of a channel's last `TAP_LEN` samples, after its volume and before its panning.
+#[derive(Clone)]
+struct ChannelTap {
+    ring: Vec<f32>,
+    head: usize,
 }
 
 /// A ProTracker note's period: its place from C-4 here (ProTracker's C-2, period 428) and finetune in 128ths of a
@@ -222,9 +241,13 @@ impl Player {
             visited,
             ended: false,
             looping: false,
+            restarts: 0,
+            last_restart: 0.0,
             time: 0.0,
             silenced: vec![false; song.channels],
             enhance: None,
+            taps: vec![ChannelTap { ring: vec![0.0; TAP_LEN], head: 0 }; song.channels],
+            tapping: false,
             song,
         };
         player.skip_markers();
@@ -238,6 +261,14 @@ impl Player {
         if options != now {
             self.enhance = options.any().then(|| Box::new(super::enhance::Enhance::for_song(self.song.format, self.song.channels, self.rate, options)));
         }
+    }
+
+    /// A channel's last `TAP_LEN` samples, oldest first (only filled while `tapping`).
+    pub fn channel_tap(&self, channel: usize) -> Vec<f32> {
+        let Some(tap) = self.taps.get(channel) else { return vec![0.0; TAP_LEN] };
+        let mut out = tap.ring[tap.head..].to_vec();
+        out.extend_from_slice(&tap.ring[..tap.head]);
+        out
     }
 
     pub fn place(&self) -> Place {
@@ -321,6 +352,17 @@ impl Player {
         // is kept from clipping by the limiter below rather than turned down.
         let gain = if song.format == Format::Mod && song.channels == 4 { 0.34 } else { 0.28 };
         let smooth = self.enhance.as_ref().is_some_and(|e| e.options.smooth);
+        // Only the last TAP_LEN frames of a long stretch are kept: the ones before are left out.
+        let frames = out.len() / 2;
+        let tapping = self.tapping;
+        let first = frames.saturating_sub(TAP_LEN);
+        if tapping {
+            for tap in &mut self.taps {
+                for i in first..frames {
+                    tap.ring[(tap.head + i) % TAP_LEN] = 0.0;
+                }
+            }
+        }
         for voice in self.voices.iter_mut().filter(|v| v.on) {
             let Some(sample) = song.samples.get(voice.sample) else {
                 voice.on = false;
@@ -338,7 +380,8 @@ impl Player {
             let looping = loop_kind != Loop::None && end > start;
             let length = if looping { end } else { data.len() };
             let step = voice.rate / self.rate;
-            for frame in out.as_chunks_mut::<2>().0 {
+            let mut tap = if tapping { self.taps.get_mut(voice.channel) } else { None };
+            for (i, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                 let at = voice.position as usize;
                 if at >= length && !looping {
                     voice.on = false;
@@ -375,6 +418,11 @@ impl Player {
                 }
                 frame[0] += value * voice.left * gain;
                 frame[1] += value * voice.right * gain;
+                if i >= first
+                    && let Some(tap) = &mut tap
+                {
+                    tap.ring[(tap.head + i) % TAP_LEN] += value * voice.left.abs().max(voice.right.abs()) * gain;
+                }
                 if voice.backwards {
                     voice.position -= step;
                     if voice.position < start as f64 {
@@ -396,6 +444,11 @@ impl Player {
             }
             if voice.vanishing && voice.ramp == 0 {
                 voice.on = false;
+            }
+        }
+        if tapping {
+            for tap in &mut self.taps {
+                tap.head = (tap.head + frames) % TAP_LEN;
             }
         }
         if let Some(enhance) = &mut self.enhance {
@@ -427,6 +480,8 @@ impl Player {
 
     fn end_or_restart(&mut self) {
         if self.looping {
+            self.restarts += 1;
+            self.last_restart = self.time;
             self.position = self.song.restart;
             self.row = 0;
         } else {
@@ -690,6 +745,7 @@ impl Player {
         }
         let length = song.samples[sample].data.len();
         let voice = Voice {
+            channel: c,
             sample,
             instrument,
             position: if offset < length { offset as f64 } else if song.format == Format::It || song.samples[sample].loop_kind != Loop::None { 0.0 } else { length as f64 },

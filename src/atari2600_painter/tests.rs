@@ -7,10 +7,10 @@ fn mouse(e: &mut Editor, frames: &[&[(i32, i32, Option<bool>)]]) {
     let run = |events: Vec<egui::Event>, e: &mut Editor| -> egui::Pos2 {
         let input = egui::RawInput { events, screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1600.0, 1000.0))), ..Default::default() };
         let mut origin = egui::Pos2::ZERO;
-        let _ = ctx.run_ui(input, |ui| {
+        ctx.run_ui(input, |ui| {
             origin = ui.cursor().min;
             e.canvas(ui);
-        });
+        }).textures_delta.clear();
         origin
     };
     let origin = run(Vec::new(), e);
@@ -97,8 +97,8 @@ fn frames_are_taken_from_a_cartridge() {
     // The whole window drawn, looking through the cartridge.
     let ctx = egui::Context::default();
     for _ in 0..2 {
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        ctx.run_ui(Default::default(), |ui| {
             e.draw(ui);
-        });
+        }).textures_delta.clear();
     }
 }

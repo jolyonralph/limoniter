@@ -413,7 +413,7 @@ mod tests {
         let mut rect = egui::Rect::NOTHING;
         let mut title = 0.0f32;
         for _ in 0..6 {
-            let out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
                 let dialog = Dialog::new("Probe").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]);
                 let dialog = match size { Some(s) => dialog.fixed_size(s), None => dialog };
                 if let Some(shown) = dialog.show_with_buttons(ui.ctx(), |ui, part| if part == Part::Body { body(ui) } else { let _ = ui.button("Close"); }) {
@@ -421,6 +421,7 @@ mod tests {
                 }
             });
             title = 0.0;
+            out.textures_delta.clear();
             for clipped in &out.shapes {
                 if let egui::Shape::Rect(r) = &clipped.shape
                     && r.fill.a() > 0
@@ -475,11 +476,11 @@ mod tests {
         let input = |events: Vec<egui::Event>| egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
         let mut rect = egui::Rect::NOTHING;
         let draw = |events: Vec<egui::Event>, rect: &mut egui::Rect| {
-            let _ = ctx.run_ui(input(events), |ui| {
+            ctx.run_ui(input(events), |ui| {
                 if let Some(shown) = Dialog::new("Box").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ui.ctx(), |ui| ui.label("Something in it")) {
                     *rect = shown.response.rect;
                 }
-            });
+            }).textures_delta.clear();
         };
         draw(Vec::new(), &mut rect);
         draw(Vec::new(), &mut rect);
@@ -509,7 +510,7 @@ mod tests {
         let mut seen = Vec::new();
         for _ in 0..6 {
             seen = vec![false; 2];
-            let _ = ctx.run_ui(screen(size.x, size.y), |ui| {
+            ctx.run_ui(screen(size.x, size.y), |ui| {
                 let ctx = ui.ctx().clone();
                 let dialog = Dialog::new("Tall").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]);
                 let shown = if buttons {
@@ -535,7 +536,7 @@ mod tests {
                     })
                 };
                 rect = shown.map_or(egui::Rect::NOTHING, |shown| shown.response.rect);
-            });
+            }).textures_delta.clear();
         }
         (rect, seen)
     }
@@ -596,7 +597,7 @@ mod tests {
         let ctx = Context::default();
         let mut menu_rect = egui::Rect::NOTHING;
         for frame in 0..8 {
-            let _ = ctx.run_ui(screen(600.0, 300.0), |ui| {
+            ctx.run_ui(screen(600.0, 300.0), |ui| {
                 ui.data_mut(|data| data.insert_temp(opened_menus_key(), vec!["Long".to_string()]));
                 let shown = menu_button(ui, "Long", |ui| {
                     for row in 0..80 {
@@ -606,7 +607,7 @@ mod tests {
                 if frame > 0 {
                     assert!(egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&shown.response)), "opened by its name");
                 }
-            });
+            }).textures_delta.clear();
             menu_rect = ctx.memory(|memory| {
                 memory.areas().visible_layer_ids().into_iter().filter(|layer| layer.order == egui::Order::Foreground).filter_map(|layer| memory.area_rect(layer.id)).fold(egui::Rect::NOTHING, |all, rect| all.union(rect))
             });
@@ -619,14 +620,14 @@ mod tests {
     fn menu_after(ctx: &Context, height: f32, items: usize, frames: usize) -> egui::Rect {
         let mut menu_rect = egui::Rect::NOTHING;
         for _ in 0..frames {
-            let _ = ctx.run_ui(screen(600.0, height), |ui| {
+            ctx.run_ui(screen(600.0, height), |ui| {
                 ui.data_mut(|data| data.insert_temp(opened_menus_key(), vec!["Long".to_string()]));
                 let _ = menu_button(ui, "Long", |ui| {
                     for row in 0..items {
                         let _ = ui.button(format!("Item {row}"));
                     }
                 });
-            });
+            }).textures_delta.clear();
             menu_rect = ctx.memory(|memory| {
                 memory.areas().visible_layer_ids().into_iter().filter(|layer| layer.order == egui::Order::Foreground).filter_map(|layer| memory.area_rect(layer.id)).fold(egui::Rect::NOTHING, |all, rect| all.union(rect))
             });
@@ -656,12 +657,12 @@ mod tests {
         assert!(small.height() <= 300.5);
         egui::Popup::close_all(&ctx);
         for _ in 0..3 {
-            let _ = ctx.run_ui(screen(600.0, 1200.0), |ui| {
+            ctx.run_ui(screen(600.0, 1200.0), |ui| {
                 ui.data_mut(|data| data.remove_temp::<Vec<String>>(opened_menus_key()));
                 let _ = menu_button(ui, "Long", |ui| {
                     let _ = ui.button("Item");
                 });
-            });
+            }).textures_delta.clear();
         }
         let big = menu_after(&ctx, 1200.0, 30, 8);
         assert!(big.height() > small.height() + 200.0, "shows every item when opened again: {small:?} {big:?}");
@@ -671,7 +672,7 @@ mod tests {
     fn sub_menu_after(ctx: &Context, height: f32, frames: usize) -> egui::Rect {
         let mut sub_rect = egui::Rect::NOTHING;
         for _ in 0..frames {
-            let _ = ctx.run_ui(screen(600.0, height), |ui| {
+            ctx.run_ui(screen(600.0, height), |ui| {
                 ui.data_mut(|data| data.insert_temp(opened_menus_key(), vec!["Top".to_string(), "Sub".to_string()]));
                 let _ = menu_button(ui, "Top", |ui| {
                     let _ = ui.button("First");
@@ -681,7 +682,7 @@ mod tests {
                         }
                     });
                 });
-            });
+            }).textures_delta.clear();
             // The sub-menu is the tallest of the menus shown.
             sub_rect = ctx.memory(|memory| {
                 memory.areas().visible_layer_ids().into_iter().filter(|layer| layer.order == egui::Order::Foreground).filter_map(|layer| memory.area_rect(layer.id)).max_by(|a, b| a.height().total_cmp(&b.height())).unwrap_or(egui::Rect::NOTHING)

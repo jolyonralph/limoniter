@@ -6,9 +6,9 @@ fn mouse(e: &mut Editor, steps: &[(usize, f32, Option<bool>)]) {
     let ctx = egui::Context::default();
     let run = |events: Vec<egui::Event>, e: &mut Editor| {
         let input = egui::RawInput { events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1000.0))), ..Default::default() };
-        let _ = ctx.run_ui(input, |ui| {
+        ctx.run_ui(input, |ui| {
             e.draw(ui);
-        });
+        }).textures_delta.clear();
     };
     run(Vec::new(), e);
     for &(frame, height, press) in steps {

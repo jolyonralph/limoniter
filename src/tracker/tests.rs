@@ -159,7 +159,7 @@ fn a_scream_tracker_module_is_read_and_played() {
 /// libopenmpt's own lengths (from ffprobe).
 #[test]
 fn real_modules_last_as_long_as_libopenmpt_says() {
-    let folder = std::path::Path::new("../testmedia/trackers");
+    let folder = std::path::Path::new("/mnt/h/Limoniter/testmedia/trackers");
     if !folder.exists() {
         return;
     }
@@ -182,7 +182,7 @@ fn real_modules_last_as_long_as_libopenmpt_says() {
 #[test]
 #[ignore]
 fn render_every_module() {
-    let folder = std::path::Path::new("../testmedia/trackers");
+    let folder = std::path::Path::new("/mnt/h/Limoniter/testmedia/trackers");
     let out_dir = std::env::var_os("LIMONITER_RENDER").map(std::path::PathBuf::from);
     let mut names: Vec<_> = std::fs::read_dir(folder).unwrap().flatten().map(|e| e.path()).collect();
     names.sort();
@@ -228,7 +228,7 @@ fn trace_rows() {
     let spec = std::env::var("LIMONITER_TRACE").unwrap();
     let parts: Vec<&str> = spec.split(' ').collect();
     let (file, from, to): (&str, f64, f64) = (parts[0], parts[1].parse().unwrap(), parts[2].parse().unwrap());
-    let bytes = std::fs::read(std::path::Path::new("../testmedia/trackers").join(file)).unwrap();
+    let bytes = std::fs::read(std::path::Path::new("/mnt/h/Limoniter/testmedia/trackers").join(file)).unwrap();
     let song = Arc::new(load(&bytes, file).unwrap());
     let mut player = Player::new(song.clone(), 44_100);
     let mut out = vec![0.0f32; 2 * 441];
@@ -244,4 +244,36 @@ fn trace_rows() {
             println!("{:7.2} {:3} {:02X} {:3} {level:.3} | {}", player.time, place.position, place.pattern, place.row, cells.join(" | "));
         }
     }
+}
+
+#[test]
+fn each_channel_keeps_its_own_last_sound() {
+    let song = Arc::new(load(&module(&[0], &[(0, 0, 0, 428, 1, 0, 0)]), "x.mod").unwrap());
+    let mut player = Player::new(song.clone(), 48_000);
+    // Off until asked for.
+    let mut out = vec![0.0; 9600];
+    player.render(&mut out);
+    assert!(player.channel_tap(0).iter().all(|s| *s == 0.0));
+    player.tapping = true;
+    // More than the ring holds at once (a long stretch), then a short one.
+    let mut out = vec![0.0; 6000 * 2];
+    player.render(&mut out);
+    let tap = player.channel_tap(0);
+    assert_eq!(tap.len(), super::play::TAP_LEN);
+    let peak = tap.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!(peak > 0.1 && peak < 0.4, "{peak}");
+    // It matches what was mixed (channel 0 alone is the only sound; panned left at full, so left is the sound).
+    let tail: Vec<f32> = out.as_chunks::<2>().0.iter().rev().take(super::play::TAP_LEN).rev().map(|f| f[0]).collect();
+    let (a, b): (f32, f32) = tap.iter().zip(&tail).fold((0.0, 0.0), |(a, b), (t, m)| (a + t.abs(), b + m.abs()));
+    assert!((a - b).abs() < 0.2 * a, "{a} {b}");
+    assert!(player.channel_tap(1).iter().all(|s| *s == 0.0));
+    let mut out = vec![0.0; 100 * 2];
+    player.render(&mut out);
+    assert!(player.channel_tap(0).iter().any(|s| s.abs() > 0.1));
+    // A channel switched off is silent in its ring.
+    player.silenced[0] = true;
+    for _ in 0..10 {
+        player.render(&mut vec![0.0; 2400 * 2]);
+    }
+    assert!(player.channel_tap(0).iter().all(|s| s.abs() < 1e-3));
 }

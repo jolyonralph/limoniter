@@ -344,12 +344,12 @@ fn the_themes_box_and_the_menus_draw_with_folders() {
         app.open_theme_box(page);
         draw(&mut app, &ctx, Vec::new());
     }
-    let _ = ctx.run_ui(Default::default(), |ui| {
+    ctx.run_ui(Default::default(), |ui| {
         let groups = app.themes.groups(Kind::Document);
         let mut seen = Vec::new();
         crate::theme_folders::grouped_menu(ui, &groups, |_, name| seen.push(name.to_string()));
         assert_eq!(seen, vec!["Other".to_string()], "the root themes are listed in the menu itself; the others sit in submenus");
-    });
+    }).textures_delta.clear();
     draw(&mut app, &ctx, Vec::new());
     assert_eq!(crate::file_colours::theme_groups().folders[1], ("Work".to_string(), vec!["Mine".to_string()]));
 }

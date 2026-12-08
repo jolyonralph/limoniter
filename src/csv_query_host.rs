@@ -128,12 +128,12 @@ mod tests {
     }
 
     fn give(app: &mut Limoniter, ctx: &Context, command: Command) {
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run(command, ui));
+        ctx.run_ui(egui::RawInput::default(), |ui| app.run(command, ui)).textures_delta.clear();
     }
 
     fn frame(app: &mut Limoniter, ctx: &Context) {
         let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))), ..Default::default() };
-        let _ = ctx.run_ui(input, |ui| app.draw_frame(ui));
+        ctx.run_ui(input, |ui| app.draw_frame(ui)).textures_delta.clear();
     }
 
     /// Draws frames until the background query has finished, giving how many it took.

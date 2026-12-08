@@ -1219,12 +1219,12 @@ mod tests {
             let mut id = Id::NULL;
             let mut button = Rect::NOTHING;
             let (mut adjusting_now, mut closed_now) = (false, false);
-            let _ = self.ctx.run_ui(input, |ui| {
+            self.ctx.run_ui(input, |ui| {
                 let response = colour_button_full(ui, colour, &options, |c| changes.push(c));
                 button = response.rect;
                 id = response.id;
                 (adjusting_now, closed_now) = (adjusting(ui.ctx()), just_closed(ui.ctx()));
-            });
+            }).textures_delta.clear();
             (self.adjusting, self.closed) = (adjusting_now, closed_now);
             self.button = button;
             self.id = id;

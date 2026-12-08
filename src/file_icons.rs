@@ -3,6 +3,36 @@
 
 use eframe::egui::{self, Color32, Painter, Rect};
 
+/// Given in place of a file name, the tracker's own icon: a module or chip song open in the tracker, told apart from
+/// the same file open as itself (its preview). No file can be called this.
+pub const TRACKER: &str = "\u{0}tracker";
+
+/// The tracker's icon: a dark pattern of three tracks of notes, with the playing row lit across it.
+fn paint_tracker(painter: &Painter, square: Rect) {
+    let dark = Color32::from_rgb(0x30, 0x34, 0x3a);
+    painter.rect_filled(square, 3.0, dark);
+    let inner = square.shrink(square.width() * 0.16);
+    let (rows, columns) = (5, 3);
+    let row_h = inner.height() / rows as f32;
+    let col_w = inner.width() / columns as f32;
+    // A few notes in each track, as a pattern has: not every row filled.
+    const NOTES: [[bool; 3]; 5] = [[true, false, true], [false, true, false], [true, true, true], [false, false, true], [true, true, false]];
+    for (r, row) in NOTES.iter().enumerate() {
+        let y = inner.min.y + row_h * (r as f32 + 0.5);
+        if r == 2 {
+            let band = Rect::from_min_max(egui::pos2(square.min.x + 1.0, y - row_h * 0.5), egui::pos2(square.max.x - 1.0, y + row_h * 0.5));
+            painter.rect_filled(band, 0.0, Color32::from_rgb(0xef, 0x53, 0x50));
+        }
+        for (c, &on) in row.iter().enumerate() {
+            if on {
+                let x = inner.min.x + col_w * c as f32;
+                let bar = Rect::from_min_max(egui::pos2(x + col_w * 0.12, y - row_h * 0.22), egui::pos2(x + col_w * 0.82, y + row_h * 0.22));
+                painter.rect_filled(bar, 0.0, if r == 2 { Color32::WHITE } else { Color32::from_rgb(0xc8, 0xcc, 0xd2) });
+            }
+        }
+    }
+}
+
 /// The letters and colour for a file, by its name.
 pub fn badge(name: &str) -> (&'static str, Color32) {
     let lower = name.to_lowercase();
@@ -142,6 +172,10 @@ fn png_image(bytes: &[u8]) -> Option<egui::ColorImage> {
 pub fn paint(painter: &Painter, rect: Rect, name: &str, size: f32) {
     let side = width(size) - 2.0;
     let square = Rect::from_center_size(egui::pos2(rect.min.x + side / 2.0 + 1.0, rect.center().y), egui::vec2(side, side));
+    if name == TRACKER {
+        paint_tracker(painter, square);
+        return;
+    }
     if let Some(path) = icon_path(name, crate::theme::is_light())
         && let Some(texture) = picture(painter.ctx(), &path)
     {

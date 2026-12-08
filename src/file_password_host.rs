@@ -37,6 +37,9 @@ impl Limoniter {
         let doc = &self.docs[self.active];
         doc.browser.is_none()
             && doc.paint.is_none()
+            && doc.tracker.is_none()
+            && doc.chip.is_none()
+            && doc.gamekit.is_none()
             && doc.data.is_none()
             && doc.compare.is_none()
             && doc.merge.is_none()

@@ -359,12 +359,22 @@ pub struct Editor {
     pub select_aids: SelectAids,
     /// Free transform: the pixels held with their handles.
     pub float: Option<Floating>,
+    /// When the transform in hand is a picture just placed (Layer, Place a picture): keeping it makes a layer of it.
+    pub placed: Option<PlacedPicture>,
     /// The brush held still (its top left corner here) while a click chooses its handle.
     pub placing: Option<Pt>,
     /// What the clipboard last took: the exact brush and the picture that went to the system's clipboard.
     clip: Option<(CBrush, Vec<u8>)>,
     /// The Spectrum screen designer's ways with cells: the Select cells tool, cells copied, and FLASH (`cell_edit`).
     pub cell_edit: CellEdit,
+}
+
+/// A picture placed on the page, held in Free transform: Enter or a click outside keeps it as a new layer, Esc takes it
+/// away again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacedPicture {
+    /// The new layer's name (the file's).
+    pub name: String,
 }
 
 /// The first 32 colours of Paint's own palette, and more in the same style for pictures with more colours.
@@ -493,6 +503,7 @@ impl Editor {
             wand_contiguous: true,
             select_aids: SelectAids::default(),
             float: None,
+            placed: None,
             placing: None,
             clip: None,
             cell_edit: CellEdit::default(),
@@ -1510,6 +1521,7 @@ impl Editor {
         self.sizing = false;
         self.origin = None;
         self.float = None;
+        self.placed = None;
         self.placing = None;
     }
 

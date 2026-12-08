@@ -474,3 +474,63 @@ fn write_wavs_for_comparing() {
         println!("{path}: {} for {:.1} s {:?}", made.machine, made.signal.seconds(), made.notes);
     }
 }
+
+/// A TZX that starts with a CSW recording (as the tape reader writes a custom loader's stretch), then a standard
+/// header and its data, then a Z-RLE packed recording.
+fn tzx_with_csw() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    let header: Vec<u8> = {
+        let mut h = vec![0u8, 3];
+        h.extend_from_slice(b"viscode1  ");
+        h.extend_from_slice(&[4, 0, 0, 0x80, 0, 0x80]);
+        let sum = h.iter().fold(0u8, |a, b| a ^ b);
+        h.push(sum);
+        h
+    };
+    let data: Vec<u8> = vec![0xFF, 1, 2, 3, 4, 0xFF ^ 1 ^ 2 ^ 3 ^ 4];
+    let csw = |pulses: &[u32], packed: bool| {
+        let mut rle = Vec::new();
+        for &p in pulses {
+            if (1..=255).contains(&p) {
+                rle.push(p as u8);
+            } else {
+                rle.push(0);
+                rle.extend_from_slice(&p.to_le_bytes());
+            }
+        }
+        let body = if packed { miniz_oxide::deflate::compress_to_vec_zlib(&rle, 6) } else { rle };
+        let mut b = vec![0x18];
+        b.extend_from_slice(&((10 + body.len()) as u32).to_le_bytes());
+        b.extend_from_slice(&250u16.to_le_bytes());
+        b.extend_from_slice(&[0x80, 0xBB, 0x00]); // 48 000 samples a second
+        b.push(if packed { 2 } else { 1 });
+        b.extend_from_slice(&(pulses.len() as u32).to_le_bytes());
+        b.extend_from_slice(&body);
+        b
+    };
+    let mut tzx = b"ZXTape!\x1A\x01\x14".to_vec();
+    tzx.extend(csw(&[48, 96, 300, 48], false));
+    for block in [&header, &data] {
+        tzx.push(0x10);
+        tzx.extend_from_slice(&1000u16.to_le_bytes());
+        tzx.extend_from_slice(&(block.len() as u16).to_le_bytes());
+        tzx.extend_from_slice(block);
+    }
+    tzx.extend(csw(&[24, 24, 24], true));
+    (tzx, header, data)
+}
+
+#[test]
+fn a_csw_recording_in_a_tzx_plays_and_the_blocks_after_it_are_found() {
+    let (tzx, header, data) = tzx_with_csw();
+    // The tape browser and listings read past it to the files after it.
+    let (blocks, problem) = crate::basic::tape_blocks(&tzx);
+    assert_eq!(problem, None);
+    assert_eq!(blocks, vec![&header[..], &data[..]]);
+    // And it's heard: its pulses at their lengths (1 ms, 2 ms, 6.25 ms at 48 kHz), then the ROM blocks.
+    let made = make(&tzx, "tape.tzx").unwrap();
+    let lengths = made.signal.lengths();
+    assert!((lengths[0] - 0.001).abs() < 1e-6 && (lengths[1] - 0.002).abs() < 1e-6 && (lengths[2] - 0.00625).abs() < 1e-6, "{:?}", &lengths[..4]);
+    let heard = spectrum_blocks_heard(&made.signal);
+    assert_eq!(heard.iter().map(|(_, b)| b.clone()).collect::<Vec<_>>(), vec![header, data]);
+    assert!(!made.notes.iter().any(|n| n.contains("&18")), "nothing left out: {:?}", made.notes);
+}

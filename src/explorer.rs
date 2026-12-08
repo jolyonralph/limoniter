@@ -1381,9 +1381,11 @@ mod tests {
                 let mut last = None;
                 for _ in 0..3 {
                     let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 400.0))), ..Default::default() };
-                    last = Some(ctx.run_ui(input, |ui| {
+                    let mut out = ctx.run_ui(input, |ui| {
                         explorer.draw(ui, &root, None, &kept, &colours);
-                    }));
+                    });
+                    out.textures_delta.clear();
+                    last = Some(out);
                 }
                 let texts = texts(&last.unwrap().shapes);
                 let title = texts.iter().find(|(text, _)| text.starts_with("A-FOLDER")).expect("the folder's name is drawn");

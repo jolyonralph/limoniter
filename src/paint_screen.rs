@@ -269,10 +269,10 @@ impl Xf {
 /// One Paint tab: the picture being edited and what is showing of it.
 pub(super) struct PaintTab {
     pub(super) editor: Editor,
-    flat: Flat,
-    texture: Option<egui::TextureHandle>,
+    pub(super) flat: Flat,
+    pub(super) texture: Option<egui::TextureHandle>,
     preview_texture: Option<egui::TextureHandle>,
-    name: String,
+    pub(super) name: String,
     /// Where each thing was drawn this frame, for finding what a click lands on.
     pub(super) hits: Vec<(Hit, Rect)>,
     pub(super) views: Vec<Xf>,
@@ -280,7 +280,7 @@ pub(super) struct PaintTab {
     /// The page's area on the screen, last drawn.
     pub(super) area: Rect,
     gesture_view: usize,
-    active: Option<Pen>,
+    pub(super) active: Option<Pen>,
     panning: bool,
     scroll: f32,
     layer_drag: Option<usize>,
@@ -322,6 +322,12 @@ pub(super) struct PaintTab {
     pub(super) cell_menu: Option<(Pt, Pos2)>,
     /// A tile map's Tiles panel (see `paint_tiles_host`).
     pub(super) tiles_view: super::paint_tiles_host::TilesView,
+    /// A LimAmp skin's Sheets panel and sheets, when the tab is a skin (see `paint_skin_host`).
+    pub(super) skin: Option<Box<super::paint_skin_host::SkinEdit>>,
+    /// The picture in a sound file's tags this tab is joined to: Save puts it back there.
+    pub(super) tag_link: Option<super::sound_tags_host::TagLink>,
+    /// The reference picture shown over or under the page (see `paint_reference_host`).
+    pub(super) refs: super::paint_reference_host::RefState,
 }
 
 #[cfg(test)]
@@ -381,6 +387,9 @@ impl PaintTab {
             box_rect: None,
             cell_menu: None,
             tiles_view: Default::default(),
+            skin: None,
+            tag_link: None,
+            refs: Default::default(),
         }
     }
 
@@ -583,7 +592,7 @@ impl PaintTab {
         self.hits.clear();
         self.chrome.clear();
         let (title, toolbox, side) = self.chrome_rects(full);
-        let tiles = self.tiles_rect(full, toolbox, side);
+        let tiles = self.tiles_rect(full, toolbox, side).or_else(|| self.skin_rect(full, toolbox, side));
         for r in [title, toolbox, side, tiles].into_iter().flatten() {
             self.chrome.push(r);
         }
@@ -626,6 +635,8 @@ impl PaintTab {
         self.refresh(&ctx);
         self.paint_page(ui, full, visible);
         self.tile_overlay(ui, full);
+        self.skin_overlay(ui, full);
+        self.reference_overlay(ui, full);
         self.tile_close_button(ui, close_tile);
         if let Some(t) = title {
             self.paint_title(ui, t, prefs);
@@ -637,7 +648,11 @@ impl PaintTab {
             self.paint_side(ui, s);
         }
         if let Some(r) = tiles {
-            self.tiles_panel(ui, r);
+            if self.skin.is_some() {
+                self.skin_panel(ui, r);
+            } else {
+                self.tiles_panel(ui, r);
+            }
         }
         self.tile_export_window(&ctx);
         self.tile_set_window(&ctx);
@@ -645,6 +660,7 @@ impl PaintTab {
         self.cell_menu_window(&ctx);
         self.brush_boxes(&ctx);
         self.dither_boxes(&ctx);
+        self.reference_window(&ctx);
         if self.editor.busy() || self.active.is_some() {
             ctx.request_repaint();
         }
@@ -773,6 +789,12 @@ impl PaintTab {
         if self.tile_pointer(tile_at, tile_pointer, pressed, down, self.active.is_some(), mods.alt) {
             return;
         }
+        if self.skin_pointer(tile_pointer, pressed, mods.alt) {
+            return;
+        }
+        if self.reference_pointer(hover, pos, pressed[0], down[0], mods.shift) {
+            return;
+        }
         // Presses.
         for (n, pen) in [Pen::Left, Pen::Right].into_iter().enumerate() {
             if pressed[n]
@@ -828,6 +850,7 @@ impl PaintTab {
                 None => self.preview_texture = Some(ui.ctx().load_texture(format!("{}-preview", self.name), image.clone(), egui::TextureOptions::NEAREST)),
             }
         }
+        let ref_tex = self.reference_texture(ui.ctx());
         for (n, xf) in self.views.iter().enumerate() {
             let p = painter.with_clip_rect(xf.clip.intersect(full));
             let page = Rect::from_min_size(xf.origin, vec2(pw * xf.sx, ph * xf.sy));
@@ -835,9 +858,11 @@ impl PaintTab {
             if see_through {
                 Self::paint_checkerboard(&p, page, xf);
             }
+            self.reference_draw(ref_tex, &p, xf, page, true);
             if let Some(id) = tex {
                 p.image(id, page, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
+            self.reference_draw(ref_tex, &p, xf, page, false);
             if let (Some((r, _)), Some(t)) = (&preview_image, &self.preview_texture) {
                 let at = Rect::from_min_size(pos2(xf.origin.x + r.x0 as f32 * xf.sx, xf.origin.y + r.y0 as f32 * xf.sy), vec2(r.width() as f32 * xf.sx, r.height() as f32 * xf.sy));
                 p.image(t.id(), at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);

@@ -116,6 +116,9 @@ pub(super) struct Themes {
     /// The Audioscapes, and which theme is linked to which. They have a file of their own.
     pub audioscapes: crate::theme_music::Audioscapes,
     audioscapes_saved: String,
+    /// The LimAmp skins the themes bring, and the file they were last written as.
+    pub skins: crate::theme_skins::ThemeSkins,
+    skins_saved: String,
     /// The folders the themes are grouped in: one set for the document themes and the window themes.
     pub folders: Folders,
     folders_saved: String,
@@ -150,10 +153,14 @@ impl Themes {
             .collect();
         // Rules that have been looked at are kept as they are, even none at all.
         let rules = if settings.lines().any(|l| l.starts_with("theme_rules_set=")) { saved } else { suggested_rules() };
-        let mut themes = Themes { windows, documents, window: String::new(), document: String::new(), rules, from_extensions: Vec::new(), loose: crate::file_colours::Colours::from_settings(&list_setting(settings, "file_colour")), audioscapes: Default::default(), audioscapes_saved: String::new(), folders: Folders::default(), folders_saved: String::new(), backdrops_saved: String::new() };
+        let mut themes = Themes { windows, documents, window: String::new(), document: String::new(), rules, from_extensions: Vec::new(), loose: crate::file_colours::Colours::from_settings(&list_setting(settings, "file_colour")), audioscapes: Default::default(), audioscapes_saved: String::new(), skins: Default::default(), skins_saved: String::new(), folders: Folders::default(), folders_saved: String::new(), backdrops_saved: String::new() };
         if let Some(text) = crate::theme_music::audioscapes_file().and_then(|f| std::fs::read_to_string(f).ok()) {
             themes.audioscapes = crate::theme_music::Audioscapes::from_text(&text);
             themes.audioscapes_saved = text;
+        }
+        if let Some(text) = crate::theme_skins::skins_file().and_then(|f| std::fs::read_to_string(f).ok()) {
+            themes.skins = crate::theme_skins::ThemeSkins::from_text(&text);
+            themes.skins_saved = text;
         }
         if let Some(text) = backdrops_file().and_then(|f| std::fs::read_to_string(f).ok()) {
             restore_backdrops(&mut themes.documents, &text);
@@ -199,6 +206,20 @@ impl Themes {
         // Audioscapes that can't be kept are only lost when Limoniter closes; nothing else depends on them.
         let _ = std::fs::write(file, &text);
         self.audioscapes_saved = text;
+    }
+
+    /// Writes the skins the themes bring down if they've changed.
+    pub(super) fn save_skins(&mut self) {
+        let Some(file) = crate::theme_skins::skins_file() else { return };
+        let text = self.skins.to_text();
+        if text == self.skins_saved {
+            return;
+        }
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(file, &text);
+        self.skins_saved = text;
     }
 
     /// Writes down which picture each theme has behind its text, if that's changed.
@@ -785,6 +806,7 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
                         let mut copy = (*original).clone();
                         copy.name = Themes::free_name(|n| themes.documents.iter().any(|t| t.name == n), &name);
                         themes.audioscapes.copy_link(&name, &copy.name);
+                        themes.skins.copy(crate::theme_skins::Kind::Document, &name, &copy.name);
                         let folder = themes.target_folder(Kind::Document, state.folder.as_deref(), &name);
                         themes.folders.assign(Kind::Document, &copy.name, folder.as_deref());
                         state.document.clone_from(&copy.name);
@@ -813,6 +835,7 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
                     let mut copy = (*current).clone();
                     copy.name = Themes::free_name(|n| themes.documents.iter().any(|t| t.name == n), &current.name);
                     themes.audioscapes.copy_link(&current.name, &copy.name);
+                    themes.skins.copy(crate::theme_skins::Kind::Document, &current.name, &copy.name);
                     let folder = themes.target_folder(Kind::Document, state.folder.as_deref(), &current.name);
                     themes.folders.assign(Kind::Document, &copy.name, folder.as_deref());
                     state.document.clone_from(&copy.name);
@@ -828,6 +851,7 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
                             themes.documents.remove(index);
                             themes.folders.forget(Kind::Document, &current.name);
                             themes.audioscapes.remove_theme(&current.name);
+                            themes.skins.remove(crate::theme_skins::Kind::Document, &current.name);
                             if themes.document == current.name {
                                 themes.document = "Limoniter Dark".into();
                             }
@@ -958,6 +982,7 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
                         }
                     }
                     themes.audioscapes.rename_theme(&old_name, &new_name);
+                    themes.skins.rename(crate::theme_skins::Kind::Document, &old_name, &new_name);
                     themes.folders.rename_theme(Kind::Document, &old_name, &new_name);
                     state.document.clone_from(&new_name);
                     changed = true;
@@ -1000,6 +1025,8 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
             ui.add_space(4.0);
             // The Audioscape linked to the theme, which any theme can have, one that comes with Limoniter too.
             changed |= super::theme_music_host::audioscape_section(ui, &mut themes.audioscapes, &state.document, &mut state.music);
+            ui.add_space(4.0);
+            changed |= super::limamp_museum_host::skin_section(ui, &mut themes.skins, crate::theme_skins::Kind::Document, &state.document);
             ui.add_space(4.0);
             let Some(index) = themes.documents.iter().position(|t| t.name == state.document) else {
                 return;
@@ -1045,6 +1072,7 @@ fn window_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
                     if let Some(original) = themes.windows.iter().find(|t| t.name == name).cloned() {
                         let mut copy = (*original).clone();
                         copy.name = Themes::free_name(|n| themes.windows.iter().any(|t| t.name == n), &name);
+                        themes.skins.copy(crate::theme_skins::Kind::Window, &name, &copy.name);
                         let folder = themes.target_folder(Kind::Window, state.folder.as_deref(), &name);
                         themes.folders.assign(Kind::Window, &copy.name, folder.as_deref());
                         state.window.clone_from(&copy.name);
@@ -1072,6 +1100,7 @@ fn window_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
                 if ui.button(crate::i18n::tr("Make a copy to change")).clicked() {
                     let mut copy = (*current).clone();
                     copy.name = Themes::free_name(|n| themes.windows.iter().any(|t| t.name == n), &current.name);
+                    themes.skins.copy(crate::theme_skins::Kind::Window, &current.name, &copy.name);
                     let folder = themes.target_folder(Kind::Window, state.folder.as_deref(), &current.name);
                     themes.folders.assign(Kind::Window, &copy.name, folder.as_deref());
                     state.window.clone_from(&copy.name);
@@ -1086,6 +1115,7 @@ fn window_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
                         Some(true) => {
                             themes.windows.remove(index);
                             themes.folders.forget(Kind::Window, &current.name);
+                            themes.skins.remove(crate::theme_skins::Kind::Window, &current.name);
                             if themes.window == current.name {
                                 themes.window = "Limoniter Dark".into();
                             }
@@ -1178,6 +1208,7 @@ fn window_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
                         }
                     }
                     themes.folders.rename_theme(Kind::Window, &old_name, &new_name);
+                    themes.skins.rename(crate::theme_skins::Kind::Window, &old_name, &new_name);
                     state.window.clone_from(&new_name);
                     changed = true;
                 }
@@ -1185,6 +1216,9 @@ fn window_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox) -> bool {
             let Some(index) = themes.windows.iter().position(|t| t.name == state.window) else {
                 return;
             };
+            ui.add_space(4.0);
+            changed |= super::limamp_museum_host::skin_section(ui, &mut themes.skins, crate::theme_skins::Kind::Window, &state.window);
+            ui.add_space(4.0);
             {
                 let theme = Rc::make_mut(&mut themes.windows[index]);
                 let snapshot = theme.clone();

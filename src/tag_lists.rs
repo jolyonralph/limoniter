@@ -587,7 +587,7 @@ mod tests {
         let mut state = PanelState::default();
         let mut actions = Vec::new();
         for _ in 0..3 {
-            let _ = ctx.run_ui(egui::RawInput::default(), |ui| panel(ui, &mut state, &view, None, &mut actions));
+            ctx.run_ui(egui::RawInput::default(), |ui| panel(ui, &mut state, &view, None, &mut actions)).textures_delta.clear();
         }
         assert_eq!(state.chosen, HTML_TAGS, "the first list is chosen");
         assert!(state.lists.len() >= 4);

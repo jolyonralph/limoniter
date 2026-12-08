@@ -45,8 +45,11 @@ pub(super) struct ModuleBox {
     pub open: Option<PathBuf>,
     /// The module a preview is playing, for its button to say Stop.
     pub playing: Option<PathBuf>,
-    /// Modules added, to be put in the Audioscape.
+    /// Modules added, to be put in the Audioscape (or, when `opening`, opened in tabs).
     added: Vec<PathBuf>,
+    /// Opened from File, Open a module from Modland: each module chosen is kept and opened in a tab, which plays it, so
+    /// there's no Audioscape and no preview here.
+    pub opening: bool,
 }
 
 /// Where a preview is kept: Limoniter's own folder in the system's temporary files, not the modules folder.
@@ -62,7 +65,7 @@ impl ModuleBox {
     /// Opens the box. A list kept from before is read (no web); otherwise the person is asked.
     pub fn new(target: String, folder: Option<PathBuf>, address: Option<String>) -> ModuleBox {
         let address = address.filter(|a| !a.trim().is_empty()).unwrap_or_else(|| archive::INDEX_URL.to_string());
-        let mut found = ModuleBox { index: Index::NotAsked, query: String::new(), results: Vec::new(), folder: folder.clone(), address, url: Arc::new(archive::url_of), job: None, problems: HashMap::new(), target, open: None, playing: None, added: Vec::new() };
+        let mut found = ModuleBox { index: Index::NotAsked, query: String::new(), results: Vec::new(), folder: folder.clone(), address, url: Arc::new(archive::url_of), job: None, problems: HashMap::new(), target, open: None, playing: None, added: Vec::new(), opening: false };
         if let Some(folder) = folder.filter(|f| f.join("modland-index.txt").is_file()) {
             found.load(move |_, _| archive::cached(&folder).ok_or_else(|| crate::i18n::tr("The list kept from before couldn't be read.").to_string()));
         }
@@ -72,7 +75,7 @@ impl ModuleBox {
     /// A box with the list already read (the tests).
     #[cfg(test)]
     pub fn with_entries(entries: Vec<Entry>, folder: Option<PathBuf>) -> ModuleBox {
-        ModuleBox { index: Index::Ready(entries), query: String::new(), results: Vec::new(), folder, address: String::new(), url: Arc::new(archive::url_of), job: None, problems: HashMap::new(), target: String::new(), open: None, playing: None, added: Vec::new() }
+        ModuleBox { index: Index::Ready(entries), query: String::new(), results: Vec::new(), folder, address: String::new(), url: Arc::new(archive::url_of), job: None, problems: HashMap::new(), target: String::new(), open: None, playing: None, added: Vec::new(), opening: false }
     }
 
     fn load(&mut self, work: impl FnOnce(&AtomicU64, &AtomicBool) -> Result<Vec<Entry>, String> + Send + 'static) {
@@ -166,6 +169,11 @@ impl ModuleBox {
         }
     }
 
+    /// The box for File, Open a module from Modland: a module chosen is kept in the modules folder and opened in a tab.
+    pub fn for_opening(folder: Option<PathBuf>, address: Option<String>) -> ModuleBox {
+        ModuleBox { opening: true, ..ModuleBox::new(String::new(), folder, address) }
+    }
+
     /// The modules added since last asked.
     pub fn take_added(&mut self) -> Vec<PathBuf> {
         std::mem::take(&mut self.added)
@@ -188,10 +196,13 @@ pub(super) fn show(ctx: &Context, state: &mut ModuleBox) -> Outcome {
     let mut want: Option<(usize, bool)> = None;
     let (mut ask_list, mut refresh, mut stop, mut searched) = (false, false, false, false);
     let most = (ctx.content_rect().height() - 120.0).max(300.0);
-    crate::fit::Dialog::new(crate::i18n::tr("Find modules online")).id(egui::Id::unique("modules-box")).collapsible(false).resizable(true).default_width(680.0).max_height(most).show(ctx, |ui| {
+    let title = if state.opening { crate::i18n::tr("Open a module from Modland") } else { crate::i18n::tr("Find modules online") };
+    crate::fit::Dialog::new(title).id(egui::Id::unique("modules-box")).collapsible(false).resizable(true).default_width(680.0).max_height(most).show(ctx, |ui| {
         ui.label(RichText::new(crate::i18n::tf!("Modules are the work of their authors, shared by {}.", archive::ARCHIVE_NAME)).color(theme::text_dim()));
         ui.hyperlink_to(archive::ARCHIVE_SITE, archive::ARCHIVE_SITE);
-        if !state.target.is_empty() {
+        if state.opening {
+            ui.label(RichText::new(crate::i18n::tr("The one you open is kept in Limoniter's modules folder and opens in a tab, where it plays, goes into the tracker or LimAmp.")).color(theme::text_faint()).small());
+        } else if !state.target.is_empty() {
             ui.label(RichText::new(crate::i18n::tf!("They're added to the Audioscape {}.", state.target)).color(theme::text_faint()).small());
         }
         ui.separator();
@@ -285,6 +296,12 @@ fn rows(ui: &mut egui::Ui, state: &ModuleBox, entries: &[Entry], want: &mut Opti
                     }
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if state.opening {
+                        if ui.add_enabled(idle && can_keep, egui::Button::new(crate::i18n::tr("Open"))).on_hover_text(crate::i18n::tr("Saves it in Limoniter's modules folder and opens it in a tab")).clicked() {
+                            *want = Some((i, false));
+                        }
+                        return;
+                    }
                     if ui.add_enabled(idle && can_keep && !state.target.is_empty(), egui::Button::new(crate::i18n::tr("Add"))).on_hover_text(crate::i18n::tr("Saves it in Limoniter's modules folder and puts it in the Audioscape")).clicked() {
                         *want = Some((i, false));
                     }
@@ -305,3 +322,30 @@ fn rows(ui: &mut egui::Ui, state: &ModuleBox, entries: &[Entry], want: &mut Opti
 #[cfg(test)]
 #[path = "module_archive_host_tests.rs"]
 mod tests;
+
+impl super::Limoniter {
+    /// File, Open a module from Modland: the archive's box, whose Open keeps a module and opens it in a tab.
+    pub(super) fn open_module_online_box(&mut self) {
+        let modules = ModuleBox::for_opening(archive::folder(), std::env::var("LIMONITER_MODULES_INDEX").ok());
+        self.dialog = super::Dialog::ModuleOpen(Box::new(modules));
+    }
+
+    pub(super) fn module_open_dialog(&mut self, ctx: &Context) -> bool {
+        let super::Dialog::ModuleOpen(state) = &mut self.dialog else {
+            return false;
+        };
+        let outcome = show(ctx, state);
+        let close = outcome.close;
+        if close && state.busy() {
+            state.stop();
+        }
+        let done = close && !state.busy();
+        for path in outcome.add {
+            self.open_path(&path);
+        }
+        if done && matches!(self.dialog, super::Dialog::ModuleOpen(_)) {
+            self.dialog = super::Dialog::None;
+        }
+        true
+    }
+}

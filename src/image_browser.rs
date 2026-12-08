@@ -60,6 +60,8 @@ enum BrowserAction {
     Up,
     SaveCopy(usize),
     SavePng(usize),
+    /// Opens a Spectrum tape's CODE block in the Character and sprite editor, at its address.
+    OpenAsUdgs(usize),
     /// Saves what a crunched Amiga file decrunches to.
     SaveDecrunched(usize),
     ImageInHex,
@@ -198,7 +200,7 @@ impl ImageBrowser {
     }
 
     /// Where a file loads, if the image says ("N bytes at ADDR").
-    fn load_address(&self, index: usize) -> Option<u16> {
+    pub(super) fn load_address(&self, index: usize) -> Option<u16> {
         let detail = &self.level().entries.get(index)?.detail;
         detail.split(" at ").nth(1)?.trim().parse().ok()
     }
@@ -268,6 +270,16 @@ impl ImageBrowser {
                 && ui.button(crate::i18n::tr("Save as PNG\u{2026}")).on_hover_text(crate::i18n::tf!("Save this {} as a PNG, pixel for pixel", format.name())).clicked()
             {
                 action = Some(BrowserAction::SavePng(i));
+            }
+            if let Some(i) = chosen
+                && let Some(entry) = level.entries.get(i).filter(|e| !e.is_dir && e.kind == "Code" && e.size > 0 && e.size.is_multiple_of(8) && e.size <= 65536)
+                && self.load_address(i).is_some()
+            {
+                let sets = entry.size.is_multiple_of(crate::zx_udg::SET_BYTES as u64);
+                let label = if sets { crate::i18n::tr("Open as characters\u{2026}") } else { crate::i18n::tr("Open as UDGs\u{2026}") };
+                if ui.button(label).on_hover_text(crate::i18n::tr("Open this CODE block in the Character and sprite editor, 8 bytes a character, keeping the address it loads at")).clicked() {
+                    action = Some(BrowserAction::OpenAsUdgs(i));
+                }
             }
             if let (Some(i), Some(found)) = (chosen, &crunched) {
                 let label = if found.program { crate::i18n::tr("Save the decrunched program\u{2026}") } else { crate::i18n::tr("Save the decrunched file\u{2026}") };
@@ -530,6 +542,15 @@ impl Limoniter {
                 },
                 Err(problem) => self.message("Save the decrunched program", problem),
             },
+            Some(BrowserAction::OpenAsUdgs(i)) => {
+                let address = browser.load_address(i);
+                match browser.take(i) {
+                    Ok((name, bytes)) => {
+                        self.open_zx_code(&name, address.unwrap_or(crate::zx_udg::UDG_ADDRESS), &bytes);
+                    }
+                    Err(problem) => self.message("Open as UDGs", problem),
+                }
+            }
             Some(BrowserAction::SavePng(i)) => {
                 let png = browser.take(i).and_then(|(name, bytes)| {
                     let bytes = unpacked(&bytes);

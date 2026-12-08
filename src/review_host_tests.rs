@@ -400,7 +400,7 @@ fn a_file_changed_by_claude_is_reloaded_without_asking_while_it_is_connected() {
     }
     std::fs::write(&file, "one\nwritten by the CLI after Accept\n").unwrap();
     let index = app.active;
-    app.docs[index].disk_stamp = None;
+    // The file's size has changed, so it's seen as changed (a missing stamp would be taken as the start, not a change).
     app.screenshot = None;
     app.check_for_changed_files();
     assert_eq!(app.docs[index].text.line(1).as_ref(), "written by the CLI after Accept", "reloaded with no question");

@@ -92,7 +92,7 @@ mod tests {
 
     fn page(width: usize, height: usize, colours: usize, f: impl Fn(usize, usize) -> u8) -> Page {
         let mut format = Format::custom(width, height, colours);
-        format.palette = (0..colours).map(|i| [(i * 16) as u8, (i * 8) as u8, (255 - i * 10) as u8]).collect();
+        format.palette = (0..colours).map(|i| [(i * 16) as u8, (i * 8) as u8, 255u8.wrapping_sub((i * 10) as u8)]).collect();
         let mut page = Page::new(format);
         page.layers[0].surface = Surface::Indexed((0..width * height).map(|i| f(i % width, i / width)).collect());
         page

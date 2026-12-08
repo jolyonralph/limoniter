@@ -631,6 +631,8 @@ pub enum ContextCommand {
     /// The selected lines' changes put in the next commit, or put back as they were at the last commit.
     StageSelection,
     UndoSelection,
+    /// The hex view's selection opened as a raw sound.
+    OpenRawSound,
     /// The selected lines' changes moved to another changelist.
     MoveToList,
 }
@@ -2032,6 +2034,9 @@ fn context_menu(ui: &mut Ui, text: bool, code: bool, git: Option<bool>, explain:
     if ui.button(crate::i18n::tr("Select All")).clicked() {
         command = Some(ContextCommand::SelectAll);
     }
+    if !text && ui.button(crate::i18n::tr("Open the selection as a raw sound\u{2026}")).clicked() {
+        command = Some(ContextCommand::OpenRawSound);
+    }
     if text {
         ui.separator();
         if git.is_some() && ui.button(crate::i18n::tr("Put the selected lines in the next commit")).on_hover_text(crate::i18n::tr("Only the changes on these lines go in the next commit; the file's other changes stay as they are")).clicked() {
@@ -3119,6 +3124,11 @@ fn paint_hex(ui: &Ui, b: &HexBuffer, view: Rect, top: usize, left: usize, rows: 
 
     let divider = cell_x(hex_cell(bytes_per_row())) + cell.x / 2.0;
     painter.vline(divider, view.y_range(), Stroke::new(1.0, theme::strong_line()));
+    // Bytes a tool has just rewritten are lit, and fade.
+    let flash = b.flash.as_ref().filter(|f| f.strength() > 0.0);
+    if flash.is_some() {
+        ui.ctx().request_repaint();
+    }
 
     for r in top..last_row {
         let y = row_y(r);
@@ -3135,6 +3145,11 @@ fn paint_hex(ui: &Ui, b: &HexBuffer, view: Rect, top: usize, left: usize, rows: 
             let ascii_rect = Rect::from_min_size(pos2(ax, y), vec2(cell.x, cell.y));
             if let Some(tree) = fields {
                 crate::structure_panel::paint_byte(&painter, tree, p, hex_rect, ascii_rect);
+            }
+            if let Some(flash) = flash.filter(|f| f.covers(p)) {
+                let lit = Color32::from_rgba_unmultiplied(255, 170, 40, (flash.strength() * 190.0) as u8);
+                painter.rect_filled(hex_rect, 0.0, lit);
+                painter.rect_filled(ascii_rect, 0.0, lit);
             }
             if p >= sel_start && p < sel_end {
                 painter.rect_filled(hex_rect, 0.0, theme::selection());
@@ -3172,6 +3187,19 @@ fn paint_hex(ui: &Ui, b: &HexBuffer, view: Rect, top: usize, left: usize, rows: 
         painter.text(pos2(cell_x(ascii_cell(i)), strip.min.y + 2.0), Align2::LEFT_TOP, format!("{:X}", i % 16), f.clone(), theme::ruler_text());
     }
     painter.hline(strip.x_range(), strip.max.y - 1.0, Stroke::new(1.0, theme::strong_line()));
+    // A change that moved the rest of the file says so.
+    if let Some((flash, by)) = flash.and_then(|f| f.moved_by.map(|by| (f, by))) {
+        let text = crate::i18n::tf!("The rest of the file moved {} bytes {}", by.unsigned_abs(), if by > 0 { crate::i18n::tr("later") } else { crate::i18n::tr("earlier") });
+        let alpha = (flash.strength().sqrt() * 255.0) as u8;
+        // In a box of its own just under the column numbers, at the right, so it covers neither them nor the bytes'
+        // numbers' header.
+        let galley = painter.layout_no_wrap(text, f.clone(), theme::ruler_text().gamma_multiply(f32::from(alpha) / 255.0));
+        let at = pos2((strip.max.x - 8.0 - galley.size().x).max(strip.min.x + 4.0), strip.max.y + 4.0);
+        let back = Rect::from_min_size(at - vec2(6.0, 3.0), galley.size() + vec2(12.0, 6.0));
+        painter.rect_filled(back, 4.0, theme::ruler_back().gamma_multiply(f32::from(alpha) / 255.0));
+        painter.rect_stroke(back, 4.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 170, 40, alpha)), egui::StrokeKind::Inside);
+        painter.galley(at, galley, theme::ruler_text());
+    }
 }
 
 #[cfg(test)]

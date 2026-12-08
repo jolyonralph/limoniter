@@ -37,8 +37,6 @@ fn quiet_app() -> (Limoniter, Context) {
     let (mut app, ctx) = app_with("");
     app.prefs.fade_window_theme = false;
     app.prefs.window_follows_document = false;
-    // Other tests running at the same time make sound through the speaker module, which would duck these.
-    app.prefs.theme_music.duck = false;
     (app, ctx)
 }
 
@@ -302,9 +300,9 @@ fn the_time_is_minutes_and_seconds_or_hours_past_an_hour() {
 /// Draws the player once and gives what's chosen in it.
 fn draw_player(ctx: &Context, now: &crate::theme_audio::Now) -> Option<Act> {
     let mut chosen = None;
-    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+    ctx.run_ui(egui::RawInput::default(), |ui| {
         chosen = player(ui, now, false, Repeat::List, false, false);
-    });
+    }).textures_delta.clear();
     chosen
 }
 
@@ -319,6 +317,7 @@ fn the_player_draws_with_a_picture_without_one_and_without_a_length() {
             seconds: Some(296.0),
             cover: Some(crate::sound::Picture { media_type: "image/png".into(), bytes: png.into() }),
             file: "/m/a.mp3".into(),
+            ..Default::default()
         },
         heard: 83.0,
     };
@@ -531,10 +530,10 @@ fn a_tracks_open_asks_open_path_for_the_kept_file_and_a_missing_one_is_greyed() 
     // The menu of a missing track is greyed: nothing it could ask for is asked for.
     let mut state = MusicEditor::default();
     let mut ran = false;
-    let _ = ctx.run_ui(Default::default(), |ui| {
+    ctx.run_ui(Default::default(), |ui| {
         track_menu(ui, "/no/such/track.mp3", false, &mut state);
         ran = true;
-    });
+    }).textures_delta.clear();
     assert!(ran && state.want_open.is_none() && state.want_show.is_none());
 }
 

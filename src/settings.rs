@@ -468,6 +468,8 @@ pub struct Target<'a> {
     pub language_servers: &'a mut bool,
     /// The profile chosen, by its name.
     pub profile: &'a str,
+    /// The Spotify section: the Client ID being typed, and the account's state.
+    pub spotify: crate::spotify_settings::View<'a>,
 }
 
 /// What the window asks the app to do, beyond changing a value.
@@ -482,6 +484,8 @@ pub enum Outcome {
     OpenWindowsPage,
     Themes,
     Assemblers,
+    /// Set up the sample library (first use asks for a location).
+    InstrumentLibrary,
     AmigaNdk,
     AmigaTools,
     RetroHelper,
@@ -492,6 +496,9 @@ pub enum Outcome {
     KeyboardShortcuts,
     Profile,
     Welcome,
+    SpotifySignIn,
+    SpotifyCancel,
+    SpotifySignOut,
 }
 
 /// What's being chosen on the File types page, and what Windows has now.
@@ -588,10 +595,12 @@ enum Special {
     FileTypes,
     CompareRules,
     ToolbarButtons,
+    InstrumentFolder,
     KeyboardShortcuts,
     Profile,
     ThemeMusicVolume,
     ThemeMusicFade,
+    Spotify,
 }
 
 #[derive(Clone, Copy)]
@@ -770,13 +779,19 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Flag("Play Audioscapes", "A document theme can have an Audioscape, music of its own (under Themes, Document themes, Audioscape). It plays while the theme is in front, carries on from where it was when you come back, and fades into the next theme's. Off until you choose it, so nothing makes a sound by itself", |t| &mut t.prefs.theme_music.on),
             Row::Special("Audioscape volume", Special::ThemeMusicVolume),
             Row::Special("Audioscape crossfade", Special::ThemeMusicFade),
-            Row::Flag("Quieter while other sound plays", "The Audioscape drops to a fifth of its volume while Limoniter's own music player, tracker or emulators are making sound", |t| &mut t.prefs.theme_music.duck),
             Row::Flag("Pause when Limoniter isn't in front", "The Audioscape waits, fading out, while another program's window is in front, and fades back in when you return", |t| &mut t.prefs.theme_music.pause_behind),
+            Row::Heading("Other programs' music"),
+            Row::Flag("Show what's playing in the status bar", "When another program (Spotify, a browser, a media player) is playing or paused, its track, with back, play or pause and next buttons, shows at the right of the status bar. It reads the system's media controls and asks nothing of the internet", |t| &mut t.prefs.theme_music.now_playing),
+            Row::Flag("Pause other apps' music while Limoniter plays", "When Limoniter starts a sound (LimAmp, a preview, a tab's music, the sound editor, a machine or game), another program's music that was playing is paused, and played again when Limoniter falls silent, if it's still paused then. Pausing or changing it yourself in between means it isn't started again", |t| &mut t.prefs.theme_music.pause_others),
+            Row::Heading("Spotify"),
+            Row::Special("Spotify account", Special::Spotify),
             Row::Heading("Module playback"),
             Row::Flag("Smoother samples", "Tracker modules (MOD, S3M, XM, IT), in an Audioscape and in the module player, have their samples read with a curve rather than a straight line, so high notes from small samples ring less. With all four of these off, modules play exactly as the tracker played them", |t| &mut t.prefs.theme_music.modules.smooth),
             Row::Flag("Stereo brought in", "An Amiga module's channels, panned hard left and right, are moved towards the middle, keeping some width; other modules' stereo is narrowed a little", |t| &mut t.prefs.theme_music.modules.narrow),
             Row::Flag("Soften 8-bit hiss", "A gentle roll-off of the highest treble for MOD files, whose 8-bit samples carry hiss and edge", |t| &mut t.prefs.theme_music.modules.soften),
             Row::Flag("A small room", "A quiet reverb around the sound, so dry samples don't sit in a vacuum", |t| &mut t.prefs.theme_music.modules.room),
+            Row::Heading("Sample library"),
+            Row::Special("Sample library folder", Special::InstrumentFolder),
         ],
     ),
 ];
@@ -941,6 +956,8 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                     target.prefs.theme_music.volume = volume as u8;
                 }
             }
+            // Drawn as a block of its own (see `draw_row`).
+            Special::Spotify => {}
             Special::ThemeMusicFade => {
                 let mut seconds = f32::from(target.prefs.theme_music.fade_tenths) / 10.0;
                 if ui.add(egui::Slider::new(&mut seconds, 0.1..=10.0).suffix(" s")).changed() {
@@ -1036,6 +1053,25 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                     *outcome = Some(Outcome::AmigaTools);
                 }
             }
+            Special::InstrumentFolder => {
+                if !crate::instrument_library::is_set_up() {
+                    ui.label(RichText::new(crate::i18n::tr("Not set up yet: the library asks where to keep its folders the first time it's used")).color(theme::text_dim()));
+                    if ui.button(crate::i18n::tr("Set up\u{2026}")).on_hover_text(crate::i18n::tr("Choose where the sample library keeps its folders and instruments, and whether to start it with Limoniter's own starter instruments")).clicked() {
+                        *outcome = Some(Outcome::InstrumentLibrary);
+                    }
+                } else {
+                let root = crate::instrument_library::configured_root();
+                ui.label(RichText::new(root.display().to_string()).color(theme::text_dim()));
+                if ui.button(crate::i18n::tr("Choose folder\u{2026}")).on_hover_text(crate::i18n::tr("Where the sample library keeps its folders and instruments (Tools, Music, Sample library). A folder in a synced place lets it follow you from one computer to another")).clicked()
+                    && let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("The sample library's folder")).pick_folder()
+                {
+                    crate::instrument_library::set_root(Some(&folder));
+                }
+                if ui.button(crate::i18n::tr("Use the usual folder")).clicked() {
+                    crate::instrument_library::set_root(Some(&crate::instrument_library::default_root(crate::app::settings_folder())));
+                }
+                }
+            }
             Special::RetroHelper => {
                 if ui.button(crate::i18n::tr("Choose helper\u{2026}")).on_hover_text(crate::i18n::tr("limoniter-retro, which runs libretro cores for machines in Limoniter's window. Without one chosen, it's looked for beside Limoniter and where Get an emulator puts it")).clicked() {
                     *outcome = Some(Outcome::RetroHelper);
@@ -1122,6 +1158,7 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
 fn draw_row(ui: &mut Ui, row: Row, target: &mut Target<'_>, types: &mut FileTypesState, outcome: &mut Option<Outcome>) {
     match row {
         Row::Special(label, Special::FileTypes) => draw_file_types(ui, label, types, outcome),
+        Row::Special(_, Special::Spotify) => crate::spotify_settings::draw(ui, &mut target.spotify, outcome),
         Row::Heading(text) => {
             ui.add_space(8.0);
             ui.label(RichText::new(crate::i18n::tr(text)).color(theme::text_dim()));
@@ -1289,7 +1326,7 @@ mod tests {
             tabs_scroll: false,
             agent_prompt: crate::agent_prompt::PromptPrefs { send_context: false },
             git: crate::git_schedule::GitPrefs { fetch_minutes: 30 },
-            theme_music: crate::theme_music::MusicPrefs { on: true, volume: 25, fade_tenths: 45, duck: false, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: false, narrow: true, soften: false, room: true } },
+            theme_music: crate::theme_music::MusicPrefs { on: true, volume: 25, fade_tenths: 45, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: false, narrow: true, soften: false, room: true }, text_spectrum: false, now_playing: false, pause_others: false },
             language: "fr",
         };
         assert_eq!(Prefs::from_settings(&prefs.to_settings()), prefs);
@@ -1335,7 +1372,7 @@ mod tests {
             let (mut view, mut prefs, mut tabs, mut status) = check_values();
             let before = snapshot(&view, &prefs, tabs, status);
             let mut servers = false;
-        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "", recent_files: 0, profile: "All" };
+        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "", recent_files: 0, profile: "All", spotify: crate::spotify_settings::View { client_id: &mut String::new(), account: crate::spotify::Account::SignedOut, name: String::new(), trouble: None } };
             let flag = value(&mut target);
             *flag = !*flag;
             let after = snapshot(&view, &prefs, tabs, status);
@@ -1456,7 +1493,7 @@ mod tests {
             theme::apply(&ctx);
             let (mut view, mut prefs, mut tabs, mut status) = check_values();
             let mut servers = false;
-        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "Windows", recent_files: 3, profile: "All" };
+        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "Windows", recent_files: 3, profile: "All", spotify: crate::spotify_settings::View { client_id: &mut String::new(), account: crate::spotify::Account::SignedOut, name: String::new(), trouble: None } };
             let states: Vec<WindowState> = (0..SECTIONS.len())
                 .map(|section| WindowState { section, ..WindowState::default() })
                 .chain(["size", "zzz"].map(|find| WindowState { find: find.to_string(), ..WindowState::default() }))
@@ -1479,7 +1516,7 @@ mod tests {
         let ctx = Context::default();
         let (mut view, mut prefs, mut tabs, mut status) = check_values();
         let mut servers = false;
-        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "", recent_files: 0, profile: "All" };
+        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "", recent_files: 0, profile: "All", spotify: crate::spotify_settings::View { client_id: &mut String::new(), account: crate::spotify::Account::SignedOut, name: String::new(), trouble: None } };
         let mut state = WindowState::default();
         let key = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
         let raw = RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1200.0, 800.0))), events: vec![key], ..RawInput::default() };

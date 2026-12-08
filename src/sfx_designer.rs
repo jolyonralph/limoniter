@@ -30,7 +30,8 @@ struct Shared {
 }
 
 pub struct Playing {
-    _stream: cpal::Stream,
+    /// None for a test's, which has no speakers.
+    _stream: Option<cpal::Stream>,
     shared: Arc<Mutex<Shared>>,
     rate: u32,
     /// The effect it's of, and the frames a second.
@@ -40,9 +41,8 @@ pub struct Playing {
 
 impl Playing {
     fn start(samples: Vec<f32>, looping: bool, effect: usize, frame_rate: f64) -> Result<Playing, String> {
-        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-        let device = cpal::default_host().default_output_device().ok_or(crate::i18n::tr("There's no sound device to play through."))?;
-        let config = device.default_output_config().map_err(|e| crate::i18n::tf!("The sound device can't be used ({e})."))?;
+        use cpal::traits::{DeviceTrait, StreamTrait};
+        let (device, config) = crate::sound_device::speakers(crate::i18n::tr("There's no sound device to play through."))?;
         let rate = config.sample_rate();
         let channels = usize::from(config.channels()).max(1);
         let shared = Arc::new(Mutex::new(Shared { samples, at: 0, looping }));
@@ -80,7 +80,13 @@ impl Playing {
         }
         .map_err(|e| crate::i18n::tf!("The sound device wouldn't play ({e})."))?;
         stream.play().map_err(|e| crate::i18n::tf!("The sound device wouldn't start ({e})."))?;
-        Ok(Playing { _stream: stream, shared, rate, effect, frame_rate })
+        Ok(Playing { _stream: Some(stream), shared, rate, effect, frame_rate })
+    }
+
+    /// A sound that plays to nowhere, for tests.
+    #[cfg(test)]
+    pub fn silent(samples: Vec<f32>, looping: bool, effect: usize) -> Playing {
+        Playing { _stream: None, shared: Arc::new(Mutex::new(Shared { samples, at: 0, looping })), rate: 44_100, effect, frame_rate: 50.0 }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
@@ -248,6 +254,19 @@ impl Editor {
 
     pub fn stop(&mut self) {
         self.playing = None;
+    }
+
+    /// Whether a sound is being heard: playing, and not yet at its end.
+    pub fn is_playing(&self) -> bool {
+        self.playing.as_ref().is_some_and(|p| {
+            let s = p.lock();
+            s.looping && !s.samples.is_empty() || s.at < s.samples.len()
+        })
+    }
+
+    #[cfg(test)]
+    pub fn play_silent(&mut self, samples: Vec<f32>) {
+        self.playing = Some(Playing::silent(samples, self.looping, self.chosen));
     }
 
     fn playing_frame(&self) -> Option<usize> {

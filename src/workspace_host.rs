@@ -789,7 +789,7 @@ mod tests {
         assert_eq!(app.project.as_ref().unwrap().files.len(), 5);
         let ui_ctx = ctx.clone();
         let act = |app: &mut Limoniter, act: crate::explorer::Act| {
-            let _ = ui_ctx.run_ui(Default::default(), |ui| app.explorer_act(act.clone(), ui));
+            ui_ctx.run_ui(Default::default(), |ui| app.explorer_act(act.clone(), ui)).textures_delta.clear();
         };
         act(&mut app, crate::explorer::Act::HideBuildFolders(vec!["node_modules".into()]));
         act(&mut app, crate::explorer::Act::Hide(crate::explorer_kept::Hide::Folder("build".into())));
@@ -893,10 +893,10 @@ mod tests {
         assert!(app.symbols.found.get(&util).is_some_and(|(_, s)| s.iter().any(|(_, n)| n == "util")), "{:?}", app.symbols.found);
         app.open_go_to_symbol(true);
         app.go_to_file.as_mut().unwrap().query = "#util".into();
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        ctx.run_ui(Default::default(), |ui| {
             ui.input_mut(|i| i.events.push(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }));
             app.go_to_file_window(ui.ctx());
-        });
+        }).textures_delta.clear();
         assert_eq!(app.docs[app.active].path.as_deref(), Some(util.as_path()), "Enter goes to the label's file");
         assert!(app.go_to_file.is_none());
         // From main.s, which doesn't INCLUDE it: peeked at and gone to by name.

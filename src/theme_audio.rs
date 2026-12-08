@@ -17,6 +17,10 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+/// The lane LimAmp plays in: no theme has this name, so it's never kept as a place.
+pub const LIMAMP_LANE: &str = "\u{1}limamp";
+/// How long LimAmp's own sound takes to come and go, in seconds: a player starts when its button is pressed.
+const LIMAMP_FADE: f32 = 0.12;
 /// How much of the volume is left while other sound plays.
 pub const DUCKED: f32 = 0.2;
 /// How long the theme music takes to stop and start when it's paused or resumed, in seconds.
@@ -44,6 +48,11 @@ pub struct About {
     pub cover: Option<crate::sound::Picture>,
     /// The file it is, which the picture is remembered by.
     pub file: String,
+    /// The track's own sample rate in hertz and number of channels, when it says (0 when not).
+    pub rate: u32,
+    pub channels: u8,
+    /// For chip music, the song of the file that plays (from 0).
+    pub song: Option<usize>,
 }
 
 /// The track that's playing for the theme in front, and how far into it the person has heard.
@@ -95,7 +104,7 @@ impl Source for SoundSource {
 
     fn about(&self) -> About {
         let tag = |name: &str| self.player.info.tags.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
-        About { title: self.title.clone(), artist: tag("Artist"), seconds: self.player.info.seconds, cover: self.player.info.cover.clone(), file: String::new() }
+        About { title: self.title.clone(), artist: tag("Artist"), seconds: self.player.info.seconds, cover: self.player.info.cover.clone(), file: String::new(), rate: self.player.info.rate, channels: self.player.info.channels.min(255) as u8, song: None }
     }
 
     fn seek(&mut self, seconds: f64) {
@@ -133,7 +142,7 @@ impl Source for ModuleSource {
     }
 
     fn about(&self) -> About {
-        About { title: self.title.clone(), seconds: self.seconds, ..About::default() }
+        About { title: self.title.clone(), seconds: self.seconds, rate: self.rate, channels: 2, ..About::default() }
     }
 
     fn seek(&mut self, seconds: f64) {
@@ -151,6 +160,45 @@ impl Source for ModuleSource {
     }
 }
 
+/// A chip tune (SID, YM, VGM, VGZ or AY), played by `chiptune`.
+struct ChipSource {
+    player: crate::chiptune::Player,
+    title: String,
+    author: String,
+    rate: u32,
+    song: usize,
+}
+
+impl Source for ChipSource {
+    fn render(&mut self, out: &mut [f32]) {
+        self.player.render(out);
+    }
+
+    fn place(&self) -> (f64, usize, usize) {
+        (self.player.time(), 0, 0)
+    }
+
+    fn ended(&self) -> bool {
+        self.player.ended()
+    }
+
+    fn title(&self) -> String {
+        self.title.clone()
+    }
+
+    fn about(&self) -> About {
+        About { title: self.title.clone(), artist: self.author.clone(), seconds: self.player.length(), rate: self.rate, channels: 2, song: Some(self.song), ..About::default() }
+    }
+
+    fn seek(&mut self, seconds: f64) {
+        self.player.seek(seconds);
+    }
+
+    fn loop_by_itself(&mut self, on: bool) {
+        self.player.set_looping(on);
+    }
+}
+
 fn stem(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
@@ -158,6 +206,23 @@ fn stem(path: &Path) -> String {
 /// Opens a file to play at the speakers' rate, from a place if it's given one. A sound file is read as it plays; a
 /// module (small) is read whole.
 pub fn open_file(path: &Path, rate: u32, at: Option<&Place>) -> Result<Box<dyn Source>, String> {
+    if crate::theme_music::is_chip(path) {
+        let size = std::fs::metadata(path).map_err(|e| crate::i18n::tf!("The file couldn't be read ({e})."))?.len();
+        if size > MOST_MODULE {
+            return Err(crate::i18n::tr("That file is too big to play.").into());
+        }
+        let bytes = std::fs::read(path).map_err(|e| crate::i18n::tf!("The file couldn't be read ({e})."))?;
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        crate::chiptune::use_kept_songlengths();
+        let file = crate::chiptune::open(&bytes, &name)?;
+        let song = file.info.start;
+        let mut player = file.player(song, rate, Default::default())?;
+        if let Some(at) = at.filter(|a| a.seconds > 0.5) {
+            player.seek(at.seconds);
+        }
+        let title = if file.info.title.is_empty() { stem(path) } else { file.info.title.clone() };
+        return Ok(Box::new(ChipSource { player, title, author: file.info.author.clone(), rate, song }));
+    }
     if crate::theme_music::is_module(path) {
         let size = std::fs::metadata(path).map_err(|e| crate::i18n::tf!("The file couldn't be read ({e})."))?.len();
         if size > MOST_MODULE {
@@ -549,11 +614,15 @@ pub struct Mixer {
     /// Whether each lane gets a thread; the tests turn this off and fill the queues themselves.
     threaded: bool,
     feeders: Vec<(String, Feeder)>,
+    /// LimAmp's equaliser and balance, applied to what its lane plays, and the sound the visualiser looks at.
+    eq: crate::limamp_eq::Equaliser,
+    balance: f32,
+    tap: Arc<Mutex<crate::limamp_vis::Tap>>,
 }
 
 impl Mixer {
     pub fn new(rate: u32, open: Opener) -> Mixer {
-        Mixer { rate: rate.max(8000), lanes: Vec::new(), settings: Settings::default(), pause_gain: 1.0, front: None, places: HashMap::new(), open, threaded: true, feeders: Vec::new() }
+        Mixer { rate: rate.max(8000), lanes: Vec::new(), settings: Settings::default(), pause_gain: 1.0, front: None, places: HashMap::new(), open, threaded: true, feeders: Vec::new(), eq: crate::limamp_eq::Equaliser::new(rate), balance: 0.0, tap: Arc::new(Mutex::new(crate::limamp_vis::Tap::default())) }
     }
 
     /// A mixer for the tests, with no threads: the queues are filled by `pump`.
@@ -564,6 +633,27 @@ impl Mixer {
 
     pub fn set_rate(&mut self, rate: u32) {
         self.rate = rate.max(8000);
+        self.eq.set_rate(self.rate);
+        lock(&self.tap).rate = self.rate;
+    }
+
+    /// LimAmp's equaliser and balance (-1 left to 1 right), which its lane's sound goes through.
+    pub fn set_limamp(&mut self, eq: &crate::limamp_eq::Settings, balance: f32) {
+        self.eq.set(eq);
+        self.balance = balance.clamp(-1.0, 1.0);
+    }
+
+    /// What the visualiser looks at.
+    pub fn tap(&self) -> Arc<Mutex<crate::limamp_vis::Tap>> {
+        self.tap.clone()
+    }
+
+    /// Plays the lane `name` again from `place`: the one playing (if any) leaves in a moment, a new one starts there.
+    pub fn restart_at(&mut self, name: &str, place: Place) {
+        if let Some(i) = self.lanes.iter().position(|l| l.name == name && !l.quick) {
+            self.retire_quickly(i);
+        }
+        self.places.insert(name.to_string(), place);
     }
 
     pub fn set_places(&mut self, places: HashMap<String, Place>) {
@@ -698,7 +788,7 @@ impl Mixer {
         {
             self.make_room();
             let resume = self.places.get(n).cloned();
-            let level = self.wanted_level(music);
+            let level = if n == LIMAMP_LANE { f32::from(music.volume) / 100.0 } else { self.wanted_level(music) };
             let (lane, feeder) = Lane::start(n, music, self.rate, resume, &self.open, level, self.threaded);
             if let Some(feeder) = feeder {
                 self.feeders.push((n.to_string(), feeder));
@@ -732,6 +822,11 @@ impl Mixer {
         self.settings.volume * f32::from(music.volume) / 100.0 * if self.settings.ducked { DUCKED } else { 1.0 }
     }
 
+    /// The volume a lane is to be at: LimAmp has its own volume, which the theme music's doesn't change.
+    fn lane_level(&self, lane: &Lane) -> f32 {
+        if lane.name == LIMAMP_LANE { f32::from(lane.spec.volume) / 100.0 } else { self.settings.volume * f32::from(lane.spec.volume) / 100.0 * if self.settings.ducked { DUCKED } else { 1.0 } }
+    }
+
     /// Fills each queue that isn't full, as its thread does (for the tests).
     #[cfg(test)]
     fn pump(&mut self) {
@@ -760,9 +855,15 @@ impl Mixer {
         let quick_step = 1.0 / (QUICK_SECONDS * rate);
         let slew = 1.0 / (LEVEL_SECONDS * rate);
         let pause_start = self.pause_gain;
-        for lane in &mut self.lanes {
-            let want = self.settings.volume * f32::from(lane.spec.volume) / 100.0 * if self.settings.ducked { DUCKED } else { 1.0 };
-            let step = if lane.quick { quick_step } else { fade_step };
+        let limamp_step = 1.0 / (LIMAMP_FADE * rate);
+        let wants: Vec<f32> = self.lanes.iter().map(|l| self.lane_level(l)).collect();
+        let eq_on = !self.eq.is_flat();
+        let balance = self.balance;
+        let (left_gain, right_gain) = ((1.0 - balance).min(1.0), (1.0 + balance).min(1.0));
+        let mut heard = Vec::new();
+        for (lane, want) in self.lanes.iter_mut().zip(wants) {
+            let is_limamp = lane.name == LIMAMP_LANE;
+            let step = if lane.quick { quick_step } else if is_limamp { limamp_step } else { fade_step };
             let mut ring = lock(&lane.ring);
             let mut pause = pause_start;
             for frame in out.as_chunks_mut::<2>().0 {
@@ -770,9 +871,22 @@ impl Mixer {
                 lane.presence = if lane.presence < lane.target { (lane.presence + step).min(lane.target) } else { (lane.presence - step).max(lane.target) };
                 lane.level += (want - lane.level) * slew.min(1.0);
                 let gain = (lane.presence * std::f32::consts::FRAC_PI_2).sin() * lane.level * pause;
-                let [left, right] = ring.frames.pop_front().unwrap_or([0.0, 0.0]);
-                frame[0] += left * gain;
-                frame[1] += right * gain;
+                let mut got = ring.frames.pop_front().unwrap_or([0.0, 0.0]);
+                if is_limamp {
+                    if eq_on {
+                        got = self.eq.process(got);
+                    }
+                    got = [got[0] * left_gain, got[1] * right_gain];
+                    heard.push(got);
+                }
+                frame[0] += got[0] * gain;
+                frame[1] += got[1] * gain;
+            }
+        }
+        if !heard.is_empty() {
+            let mut tap = lock(&self.tap);
+            for frame in heard {
+                tap.push(frame);
             }
         }
         // The pause moves the same way for every lane, so it's worked out once more for the next block.
@@ -829,10 +943,9 @@ impl Engine {
             self.open_for_tests = true;
             return Ok(());
         }
-        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+        use cpal::traits::{DeviceTrait, StreamTrait};
         use cpal::{SampleFormat, SizedSample};
-        let device = cpal::default_host().default_output_device().ok_or(crate::i18n::tr("There's no sound device to play theme music through."))?;
-        let supported = device.default_output_config().map_err(|e| crate::i18n::tf!("The sound device can't be used ({e})."))?;
+        let (device, supported) = crate::sound_device::speakers(crate::i18n::tr("There's no sound device to play theme music through."))?;
         let config = supported.config();
         lock(&self.mixer).set_rate(config.sample_rate);
         let mixer = self.mixer.clone();

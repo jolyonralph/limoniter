@@ -110,8 +110,9 @@ fn the_files_are_written_with_old_ones_kept_and_the_config_exactly_the_address()
     std::fs::create_dir_all(card.join("dot")).unwrap();
     std::fs::write(card.join("dot/sync"), b"old sync").unwrap();
     std::fs::write(card.join("dot/sync.bak"), b"older").unwrap();
-    let done = write_all(&card, &dots(), "192.168.1.20", &[true; 5]).unwrap();
-    assert_eq!(done.len(), 5);
+    let done = write_all(&card, &dots(), "192.168.1.20", &[true; 6]).unwrap();
+    assert_eq!(done.len(), 6);
+    assert_eq!(std::fs::read(card.join("limoniter/syncrun.bas")).unwrap(), crate::next_run::syncrun(), "syncrun is written, with its folder made");
     assert_eq!(std::fs::read(card.join("dot/sync")).unwrap(), vec![1; 300]);
     assert_eq!(std::fs::read(card.join("dot/sync.bak")).unwrap(), b"old sync", "the old one is kept, replacing an older .bak");
     assert_eq!(done[0].kept.as_deref(), Some("sync.bak"));
@@ -124,7 +125,7 @@ fn the_files_are_written_with_old_ones_kept_and_the_config_exactly_the_address()
     assert!(std::fs::read_dir(card.join("dot")).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains(deploy::TEMP_ENDING)));
     // Only what's ticked is written; a second go keeps the config's old one.
     std::fs::write(card.join("dot/syncfast"), b"mine").unwrap();
-    let done = write_all(&card, &dots(), "10.0.0.5", &[false, false, false, false, true]).unwrap();
+    let done = write_all(&card, &dots(), "10.0.0.5", &[false, false, false, false, true, false]).unwrap();
     assert_eq!(done.len(), 1);
     assert_eq!(std::fs::read(card.join("dot/syncfast")).unwrap(), b"mine");
     assert_eq!(std::fs::read(card.join("sys/config/nextsync.cfg")).unwrap(), b"10.0.0.5");

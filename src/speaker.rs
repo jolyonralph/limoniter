@@ -1,7 +1,7 @@
 //! Sound out of the computer's speakers, for the built-in Spectrum: samples are queued as the emulator makes
 //! them and played as the system asks for them. If there's no sound device, there's simply no sound.
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -9,28 +9,11 @@ use std::sync::{Arc, Mutex};
 /// At most this much sound waits to be played, so it never falls behind the picture.
 const MOST_WAITING_SECONDS: f32 = 0.15;
 
-/// When something was last queued for a speaker, in milliseconds since the first, so that other sound can tell the
-/// emulators are making noise (theme music is quieter then).
-static LAST_PUSH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-fn clock() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 1
-}
-
-/// Notes that sound was queued just now.
-fn note_push() {
-    LAST_PUSH.store(clock(), std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Whether an emulator's sound was queued in the last moment.
-pub fn recently_played() -> bool {
-    let last = LAST_PUSH.load(std::sync::atomic::Ordering::Relaxed);
-    last != 0 && clock().saturating_sub(last) < 400
-}
-
 pub struct Speaker {
-    _stream: cpal::Stream,
+    /// None for a fake one (a test's), which only keeps what's queued.
+    _stream: Option<cpal::Stream>,
+    /// Set while a newer sound has the speakers (see `one_sound`): what's pushed is let go of.
+    hushed: std::sync::atomic::AtomicBool,
     /// Left and right samples, one after the other.
     queue: Arc<Mutex<VecDeque<f32>>>,
     pub rate: u32,
@@ -39,8 +22,7 @@ pub struct Speaker {
 impl Speaker {
     /// The system's speakers, if it has any.
     pub fn open() -> Option<Speaker> {
-        let device = cpal::default_host().default_output_device()?;
-        let supported = device.default_output_config().ok()?;
+        let (device, supported) = crate::sound_device::speakers("").ok()?;
         let config = supported.config();
         let channels = usize::from(config.channels).max(1);
         let queue = Arc::new(Mutex::new(VecDeque::with_capacity(config.sample_rate as usize)));
@@ -52,12 +34,32 @@ impl Speaker {
             _ => None,
         }?;
         stream.play().ok()?;
-        Some(Speaker { _stream: stream, queue, rate: config.sample_rate })
+        Some(Speaker { _stream: Some(stream), hushed: std::sync::atomic::AtomicBool::new(false), queue, rate: config.sample_rate })
+    }
+
+    /// A speaker with no sound device behind it, for tests.
+    #[cfg(test)]
+    pub fn fake() -> Speaker {
+        Speaker { _stream: None, hushed: std::sync::atomic::AtomicBool::new(false), queue: Arc::new(Mutex::new(VecDeque::new())), rate: 44_100 }
+    }
+
+    /// Lets go of what's pushed (and what's waiting) while a newer sound is heard, or takes it up again.
+    pub fn hush(&self, on: bool) {
+        self.hushed.store(on, std::sync::atomic::Ordering::Relaxed);
+        if on {
+            self.clear();
+        }
+    }
+
+    pub fn hushed(&self) -> bool {
+        self.hushed.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Queues one stereo sample; the oldest go if too much is waiting.
     pub fn push(&self, left: f32, right: f32) {
-        note_push();
+        if self.hushed() {
+            return;
+        }
         let mut queue = self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let most = (self.rate as f32 * MOST_WAITING_SECONDS) as usize * 2;
         while queue.len() >= most {
@@ -96,10 +98,16 @@ fn play<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: &cpal::
 #[cfg(test)]
 mod tests {
     #[test]
-    fn sound_just_queued_is_noticed_and_then_forgotten() {
-        super::note_push();
-        assert!(super::recently_played());
-        std::thread::sleep(std::time::Duration::from_millis(450));
-        assert!(!super::recently_played());
+    fn a_hushed_speaker_lets_go_of_what_is_pushed() {
+        let s = super::Speaker::fake();
+        s.push(0.5, 0.5);
+        assert_eq!(s.queue.lock().unwrap().len(), 2);
+        s.hush(true);
+        assert!(s.queue.lock().unwrap().is_empty(), "what waited is let go of");
+        s.push(0.5, 0.5);
+        assert!(s.queue.lock().unwrap().is_empty());
+        s.hush(false);
+        s.push(0.5, 0.5);
+        assert_eq!(s.queue.lock().unwrap().len(), 2);
     }
 }

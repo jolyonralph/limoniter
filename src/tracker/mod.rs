@@ -5,7 +5,16 @@
 //! What a ProTracker module says about itself is still shown by `protracker`; the PC formats' own details come
 //! from here.
 
+pub mod convert;
+pub mod doc;
 pub mod enhance;
+pub mod font;
+pub mod font8;
+pub mod geo;
+pub mod prefs;
+pub mod import;
+pub mod ops;
+pub mod view;
 mod load_it;
 mod load_mod;
 mod load_s3m;
@@ -304,7 +313,8 @@ pub struct Song {
 }
 
 impl Song {
-    fn new(format: Format, channels: usize) -> Song {
+    /// An empty song with the player's defaults, for loaders to fill (`midi_song` makes its songs this way).
+    pub fn new(format: Format, channels: usize) -> Song {
         Song {
             format,
             title: String::new(),
@@ -511,6 +521,9 @@ pub fn named_as_pc_module(name: &str) -> bool {
 
 /// Reads a module of any of the kinds, to play.
 pub fn load(bytes: &[u8], name: &str) -> Result<Song, String> {
+    if crate::midi_file::looks_like(bytes) {
+        return crate::midi_song::import_chosen(bytes, name);
+    }
     match pc_format(bytes) {
         Some(Format::Xm) => load_xm::load(bytes),
         Some(Format::It) => load_it::load(bytes),
@@ -520,6 +533,12 @@ pub fn load(bytes: &[u8], name: &str) -> Result<Song, String> {
 }
 
 /// ProTracker's and FastTracker's numbered effects as one effect.
+/// An effect from its ProTracker or FastTracker number and parameter, with how the pattern view shows it: for what
+/// makes songs from something else.
+pub fn effect(effect: u8, param: u8, xm: bool) -> (Fx, [u8; 3]) {
+    (mod_fx(effect, param, xm), mod_shown(effect, param))
+}
+
 fn mod_fx(effect: u8, param: u8, xm: bool) -> Fx {
     let (x, y) = (param >> 4, param & 15);
     match effect {
@@ -650,5 +669,11 @@ fn widen16(bytes: &[u8], signed: bool) -> Vec<i16> {
     }).collect()
 }
 
+#[cfg(test)]
+mod doc_tests;
+#[cfg(test)]
+mod edit_tests;
+#[cfg(test)]
+mod geo_tests;
 #[cfg(test)]
 mod tests;

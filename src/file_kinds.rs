@@ -12,5 +12,5 @@ use std::path::Path;
 /// directory of an archive), so a large file isn't read whole. Called on the window's thread when File properties
 /// is shown or the file changes: keep it quick.
 pub fn report(path: &Path, name: &str) -> Option<crate::image_meta::Report> {
-    crate::file_kinds_media::report(path, name).or_else(|| crate::file_kinds_disks::report(path, name))
+    crate::file_kinds_media::report(path, name).or_else(|| crate::file_kinds_disks::report(path, name)).or_else(|| crate::zx_udg::report(path, name))
 }

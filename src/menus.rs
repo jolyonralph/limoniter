@@ -9,6 +9,7 @@ use crate::preview;
 use crate::line_tools::Tidy;
 use super::start_page::Guide;
 use super::paint_host::{PaintAct, PlaneAct};
+use super::sound_edit_host::SoundCmd;
 use super::paint_zx_host::CellAct;
 use super::paint_next_host::NextAct;
 use crate::next_screen::NextMode;
@@ -20,6 +21,8 @@ use super::php_host::PhpAction;
 use super::python_host::PyAction;
 use super::notebook_host::Act as NotebookAct;
 use super::theme_music_host::Act as ThemeMusicAct;
+use super::limamp_host::Act as LimAmpAct;
+use super::spotify_host::Act as SpotifyAct;
 use super::database_host::Act as DatabaseAct;
 use crate::text_objects::{Action as TextAction, Object as TextObject};
 use crate::app::words_host::{Action as WordsAction, Switch as WordsSwitch};
@@ -39,6 +42,10 @@ pub(super) enum Flag {
     PanelsHide,
     /// Project and Functions in one strip at the left.
     StackPanels,
+    /// LimAmp docked in a panel (and showing).
+    LimAmpPanel,
+    /// The Spotify panel docked (and showing).
+    SpotifyPanel,
     BookmarkGutter,
     FoldLines,
     LineChange,
@@ -84,10 +91,10 @@ pub(super) enum Flag {
 pub(super) enum AudioscapeFlag {
     /// Audioscapes play at all.
     On,
-    /// Quieter while other sound plays.
-    Duck,
     /// Paused while another program is in front.
     Behind,
+    /// What another program is playing, in the status bar.
+    NowPlaying,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,6 +162,8 @@ pub(super) enum Live {
     SurroundSnippets,
     Layouts,
     DeleteLayouts,
+    /// LimAmp's skins: its own three, the classic ones kept, and what to do with a skin.
+    LimAmpSkins,
 }
 
 #[derive(Clone, Copy)]
@@ -340,12 +349,48 @@ pub(super) const AUDIOSCAPE: &[Entry] = &[
             Item("Pause or resume", Command::ThemeMusic(ThemeMusicAct::Pause)),
             Item("Next track", Command::ThemeMusic(ThemeMusicAct::Next)),
             Line,
-            Check("Quieter while other sound plays", Flag::Audioscape(AudioscapeFlag::Duck)),
             Check("Pause when Limoniter isn't in front", Flag::Audioscape(AudioscapeFlag::Behind)),
             Line,
             Item("This theme's Audioscape\u{2026}", Command::ThemeMusic(ThemeMusicAct::OpenSection)),
             Item("Audioscape settings\u{2026}", Command::ThemeMusic(ThemeMusicAct::Settings)),
         ];
+
+/// Spotify's panel: where it is, and its settings.
+const SPOTIFY: &[Entry] = &[
+    Item("Show or hide Spotify", Command::Spotify(SpotifyAct::Toggle)),
+    Line,
+    Item("Dock at the left", Command::Spotify(SpotifyAct::DockLeft)),
+    Item("Dock at the right", Command::Spotify(SpotifyAct::DockRight)),
+    Item("Dock at the bottom", Command::Spotify(SpotifyAct::DockBottom)),
+    Item("Float in its own window", Command::Spotify(SpotifyAct::Float)),
+    Line,
+    Item("Spotify settings\u{2026}", Command::Spotify(SpotifyAct::Settings)),
+];
+
+/// LimAmp, the music player: the windows, the transport, the playlist and the skin.
+pub(super) const LIMAMP: &[Entry] = &[
+    Item("Show or hide LimAmp", Command::LimAmp(LimAmpAct::Toggle)),
+    Line,
+    Item("Play", Command::LimAmp(LimAmpAct::Play)),
+    Item("Pause or resume", Command::LimAmp(LimAmpAct::Pause)),
+    Item("Stop", Command::LimAmp(LimAmpAct::Stop)),
+    Item("Next track", Command::LimAmp(LimAmpAct::Next)),
+    Item("Previous track", Command::LimAmp(LimAmpAct::Previous)),
+    Line,
+    Item("Add files\u{2026}", Command::LimAmp(LimAmpAct::AddFiles)),
+    Item("Add a folder\u{2026}", Command::LimAmp(LimAmpAct::AddFolder)),
+    Line,
+    Item("Equaliser", Command::LimAmp(LimAmpAct::Equaliser)),
+    Item("Playlist editor", Command::LimAmp(LimAmpAct::Playlist)),
+    Item("Double size", Command::LimAmp(LimAmpAct::DoubleSize)),
+    Line,
+    Item("Dock at the left", Command::LimAmp(LimAmpAct::DockLeft)),
+    Item("Dock at the right", Command::LimAmp(LimAmpAct::DockRight)),
+    Item("Dock at the bottom", Command::LimAmp(LimAmpAct::DockBottom)),
+    Item("Float in its own windows", Command::LimAmp(LimAmpAct::Float)),
+    Line,
+    Entry::Live("Skin", Live::LimAmpSkins),
+];
 
 pub(super) const SHOW: &[Entry] = &[
             Check("Line numbers", Flag::LineNumbers),
@@ -384,6 +429,7 @@ pub(super) const HEX: &[Entry] = &[
             Line,
             Item("Insert or delete bytes\u{2026}", Command::HexInsertDelete),
             Item("Copy the selected rows", Command::HexCopySelected),
+            Item("Open the selection as a raw sound\u{2026}", Command::Sound(SoundCmd::OpenRawHex)),
             Line,
             Check("String explorer", Flag::Panel(PanelFlag::Strings)),
             Check("Value inspector", Flag::Panel(PanelFlag::Inspector)),
@@ -410,6 +456,8 @@ pub(super) const PANELS: &[Entry] = &[
             Check("Manuscript", Flag::Panel(PanelFlag::Manuscript)),
             Check("Files changing", Flag::Panel(PanelFlag::FilesChanging)),
             Check("AI agents", Flag::Panel(PanelFlag::Agents)),
+            Check("LimAmp", Flag::LimAmpPanel),
+            Check("Spotify", Flag::SpotifyPanel),
             Check("Tags", Flag::Panel(PanelFlag::Tags)),
             Check("Tag lists", Flag::Panel(PanelFlag::TagLists)),
             Check("Edit history", Flag::Panel(PanelFlag::History)),
@@ -536,6 +584,7 @@ pub(super) const GENERAL: &[Entry] = &[
             Item("Character and sprite editor", Command::PixelEditor),
             Item("Tile map and level editor", Command::TileMapEditor),
             Item("Picture converter: Spectrum, Next, CPC, MSX, BBC", Command::RetroPictures),
+            Item("Read a tape recording\u{2026}", Command::ReadTape),
             Item("Sound effects: AY, SID, 2600, beeper", Command::SoundEffects),
             Item("Ripper: music and graphics in any file", Command::Ripper),
             Item("Table generator (sine, ramps\u{2026})", Command::TableGenerator),
@@ -831,7 +880,7 @@ pub(super) const RUN_ON: &[Entry] = &[
             Item("Install NextSync on the Next's SD card\u{2026}", Command::NextInstall),
         ];
 
-pub(super) const SEND_TO: &[Entry] = &[Entry::Live("Devices", Live::Devices), Line, Keyed("Send again", Command::SendAgain, "Ctrl+Alt+S"), Item("Manage devices\u{2026}", Command::ManageDevices)];
+pub(super) const SEND_TO: &[Entry] = &[Entry::Live("Devices", Live::Devices), Line, Keyed("Send again", Command::SendAgain, "Ctrl+Alt+S"), Keyed("Send and run on the Next", Command::SendAndRun, "Ctrl+Shift+Alt+S"), Item("Manage devices\u{2026}", Command::ManageDevices)];
 
 pub(super) const THIS_FILE: &[Entry] = &[
             Item("Rename\u{2026}", Command::RenameFile),
@@ -839,6 +888,8 @@ pub(super) const THIS_FILE: &[Entry] = &[
             Item(crate::platform::SHOW_IN_FILE_MANAGER, Command::ShowInExplorer),
             Item("Open in its usual program", Command::OpenWithDefault),
             Item("Open with Limonite Paint", Command::Paint(PaintAct::OpenThis)),
+            Item("Open in the sound editor", Command::Sound(SoundCmd::OpenThis)),
+            Item("Open as ZX Spectrum UDGs or a font (raw bytes)", Command::OpenAsUdgs),
             Line,
             Item("Split into parts\u{2026}", Command::SplitFile),
             Line,
@@ -861,6 +912,9 @@ pub(super) const EXPORT: &[Entry] = &[
 pub(super) const PAINT_FILE: &[Entry] = &[
     Keyed("New picture\u{2026}", Command::Paint(PaintAct::New), "Ctrl+N"),
     Item("New tile map\u{2026}", Command::Paint(PaintAct::NewTileMap)),
+    Item("New character set\u{2026}", Command::Paint(PaintAct::NewCharset)),
+    Item("New LimAmp skin\u{2026}", Command::Paint(PaintAct::NewSkin)),
+    Item("New LimAmp skin from the one in use\u{2026}", Command::Paint(PaintAct::NewSkinFromUse)),
     Item("Convert to\u{2026}", Command::Paint(PaintAct::ConvertTo)),
     Keyed("Open\u{2026}", Command::Open, "Ctrl+O"),
     Entry::Live("Open recent", Live::RecentFiles),
@@ -868,6 +922,7 @@ pub(super) const PAINT_FILE: &[Entry] = &[
     Line,
     Keyed("Save", Command::Save, "Ctrl+S"),
     Keyed("Save as\u{2026}", Command::SaveAs, "Ctrl+Shift+S"),
+    Item("Put back into the tags", Command::Paint(PaintAct::PutBackTags)),
     Item("Save into a disk image\u{2026}", Command::Paint(PaintAct::SaveIntoDisk)),
     Sub("Export", PAINT_EXPORT),
     Line,
@@ -896,6 +951,7 @@ pub(super) const PAINT_EDIT: &[Entry] = &[
     Keyed("Cut", Command::Paint(PaintAct::Cut), "Ctrl+X"),
     Keyed("Copy", Command::Paint(PaintAct::Copy), "Ctrl+C"),
     Keyed("Paste as a brush", Command::Paint(PaintAct::Paste), "Ctrl+V"),
+    Item("Paste as a new layer", Command::Paint(PaintAct::PasteAsLayer)),
     Keyed("Clear the selection", Command::Paint(PaintAct::ClearSelection), "Delete"),
     Line,
     Keyed("Select all", Command::Paint(PaintAct::SelectAll), "Ctrl+A"),
@@ -1063,6 +1119,8 @@ pub(super) const PAINT_LAYER: &[Entry] = &[
     Keyed("Layers panel", Command::Paint(PaintAct::ToggleLayers), "Ctrl+L"),
     Line,
     Item("New layer", Command::Paint(PaintAct::NewLayer)),
+    Item("Place a picture\u{2026}", Command::Paint(PaintAct::PlacePicture)),
+    Item("Place a picture, filling the selection\u{2026}", Command::Paint(PaintAct::PlacePictureFill)),
     Item("Duplicate layer", Command::Paint(PaintAct::DuplicateLayer)),
     Item("Delete layer", Command::Paint(PaintAct::DeleteLayer)),
     Item("Merge down", Command::Paint(PaintAct::MergeDown)),
@@ -1105,6 +1163,9 @@ pub(super) const PAINT_VIEW: &[Entry] = &[
     Keyed("Toolbox and title bar", Command::Paint(PaintAct::ToggleToolbox), "F10"),
     Item("History panel", Command::Paint(PaintAct::ToggleHistory)),
     Line,
+    Item("Reference picture\u{2026}", Command::Paint(PaintAct::ReferencePicture)),
+    Keyed("Show the reference picture", Command::Paint(PaintAct::ReferenceToggle), "Ctrl+Shift+R"),
+    Line,
     Item("Cell grid", Command::Paint(PaintAct::CellGrid)),
     Item("Show cell colours", Command::Paint(PaintAct::CellColours)),
     Item("Show attributes only", Command::Paint(PaintAct::AttrsOnly)),
@@ -1129,7 +1190,9 @@ pub(super) const FILE: &[Entry] = &[
     Entry::Live("Open recent", Live::RecentFiles),
     Keyed("Reopen closed tab", Command::ReopenClosed, "Ctrl+Shift+T"),
     Entry::Live("Recently closed", Live::RecentlyClosed),
+    Item("Open from audio: a sound file or a microphone\u{2026}", Command::OpenFromAudio),
     Item("Open a file from the web (http/https)\u{2026}", Command::OpenUrl),
+    Item("Open a module from Modland\u{2026}", Command::OpenModuleOnline),
     Item("Open a remote file (SFTP or FTP)\u{2026}", Command::OpenRemote),
     Item("Open from a floppy disk (Greaseweazle)\u{2026}", Command::GwRead),
     Item("Open a remote folder as a project (SFTP or FTP)\u{2026}", Command::OpenRemoteFolder),
@@ -1221,6 +1284,8 @@ pub(super) const SEARCH: &[Entry] = &[
 ];
 
 pub(super) const VIEW: &[Entry] = &[
+    Item("LimAmp music player", Command::LimAmp(LimAmpAct::Toggle)),
+    Line,
     Item("Larger text", Command::ZoomIn),
     Item("Smaller text", Command::ZoomOut),
     Item("Font\u{2026}", Command::ChooseFont),
@@ -1253,6 +1318,7 @@ pub(super) const VIEW: &[Entry] = &[
     Item("Toolbar buttons\u{2026}", Command::ToolbarButtons),
     Item("Keyboard shortcuts\u{2026}", Command::KeyboardShortcuts),
     Check("Status bar", Flag::StatusBar),
+    Check("What's playing in the status bar", Flag::Audioscape(AudioscapeFlag::NowPlaying)),
     Check("Ribbon", Flag::Ribbon),
     Keyed("Fold the ribbon to its tabs", Command::FoldRibbon, "Ctrl+F1"),
     Line,
@@ -1405,6 +1471,8 @@ pub(super) const TOOLS: &[Entry] = &[
     Item("Fingerprint (SHA-256)", Command::ComputeHash),
     Item("Time spent\u{2026}", Command::TimeSpent),
     Item("Convert a number", Command::ConvertNumber),
+    Sub("LimAmp", LIMAMP),
+    Sub("Spotify", SPOTIFY),
     Sub("Developer", DEVELOPER),
     Item("Resize and convert pictures\u{2026}", Command::Assets(crate::app::assets_host::Action::ResizePictures)),
     Item("QR code maker\u{2026}", Command::Assets(crate::app::assets_host::Action::QrCode)),
@@ -1419,6 +1487,7 @@ pub(super) const TOOLS: &[Entry] = &[
     Sub("Words", WORDS),
     Sub("Song lyrics", LYRICS),
     Sub("Screenplay", FOUNTAIN_TOOLS),
+    Sub("Music", MUSIC_TOOLS),
     Sub("Web", WEB),
     Sub("Macros", MACROS),
     Sub("Scripts", SCRIPTS),
@@ -1428,6 +1497,182 @@ pub(super) const TOOLS: &[Entry] = &[
     Keyed("Settings\u{2026}", Command::Settings, "Ctrl+,"),
     Item("Save settings to a file\u{2026}", Command::SaveSettingsFile),
     Item("Restore settings from a file\u{2026}", Command::RestoreSettingsFile),
+];
+
+/// Tools, Music: for the sound of a module or an 8-bit sample.
+pub(super) const MUSIC_TOOLS: &[Entry] = &[Item("Restore 8-bit samples\u{2026}", Command::RestoreSamples), sound(SoundCmd::Library), Sub("Sound editor", SOUND_TOOLS)];
+
+/// Tools, Music, Sound editor: what the editor does, each of them also a command to find by name. The ones for the
+/// sound in front are enabled while a sound is being edited.
+const fn sound(cmd: super::sound_edit_host::SoundCmd) -> Entry {
+    Item(cmd.label(), Command::Sound(cmd))
+}
+
+/// The same with its key (as the editor has it while in front), for the bar a sound tab has.
+const fn sound_key(cmd: super::sound_edit_host::SoundCmd) -> Entry {
+    if cmd.key().is_empty() { Item(cmd.label(), Command::Sound(cmd)) } else { Keyed(cmd.label(), Command::Sound(cmd), cmd.key()) }
+}
+
+/// While a sound tab is in front the bar is the editor's: File, Edit, Effects, Convert, Pitch, Play, View, Window, Help.
+pub(super) const SOUND_FILE: &[Entry] = &[
+    sound_key(SoundCmd::New),
+    sound_key(SoundCmd::NewFromRecording),
+    Item("Open\u{2026}", Command::Open),
+    sound_key(SoundCmd::OpenRaw),
+    Line,
+    sound_key(SoundCmd::Save),
+    sound_key(SoundCmd::SaveAs),
+    sound_key(SoundCmd::SaveSelection),
+    sound_key(SoundCmd::Tags),
+    Line,
+    sound_key(SoundCmd::NewFromSelection),
+    sound_key(SoundCmd::SendToTracker),
+    sound_key(SoundCmd::PutBack),
+    Line,
+    sound_key(SoundCmd::Library),
+    sound_key(SoundCmd::LibraryOpen),
+    sound_key(SoundCmd::LibraryPutBack),
+    Line,
+    sound_key(SoundCmd::ConvertFiles),
+    Line,
+    Keyed("Close", Command::CloseTab, "Ctrl+W"),
+];
+pub(super) const SOUND_EDIT: &[Entry] = &[
+    sound_key(SoundCmd::Undo),
+    sound_key(SoundCmd::Redo),
+    Line,
+    sound_key(SoundCmd::Cut),
+    sound_key(SoundCmd::Copy),
+    sound_key(SoundCmd::Paste),
+    sound_key(SoundCmd::MixPaste),
+    sound_key(SoundCmd::Delete),
+    sound_key(SoundCmd::Crop),
+    sound_key(SoundCmd::InsertSilence),
+    Line,
+    sound_key(SoundCmd::LibrarySave),
+    Line,
+    sound_key(SoundCmd::SelectAll),
+    sound_key(SoundCmd::SelectNone),
+    Line,
+    sound_key(SoundCmd::Record),
+];
+pub(super) const SOUND_EFFECTS: &[Entry] = &[
+    sound_key(SoundCmd::Gain),
+    sound_key(SoundCmd::Normalise),
+    sound_key(SoundCmd::FadeIn),
+    sound_key(SoundCmd::FadeOut),
+    sound_key(SoundCmd::FadeInOut),
+    sound_key(SoundCmd::Reverse),
+    sound_key(SoundCmd::Invert),
+    sound_key(SoundCmd::RemoveDc),
+    sound_key(SoundCmd::Smooth),
+    sound_key(SoundCmd::Restore8),
+];
+pub(super) const SOUND_CONVERT: &[Entry] = &[
+    sound_key(SoundCmd::Resample),
+    sound_key(SoundCmd::Depth),
+    Line,
+    sound_key(SoundCmd::ToMono),
+    sound_key(SoundCmd::LeftOnly),
+    sound_key(SoundCmd::RightOnly),
+    sound_key(SoundCmd::MonoToStereo),
+    sound_key(SoundCmd::SwapChannels),
+];
+pub(super) const SOUND_PITCH: &[Entry] = &[sound_key(SoundCmd::Pitch), sound_key(SoundCmd::Autotune), sound_key(SoundCmd::Length)];
+pub(super) const SOUND_PLAY: &[Entry] = &[
+    sound_key(SoundCmd::PlayToggle),
+    sound_key(SoundCmd::Play),
+    sound_key(SoundCmd::PlaySelection),
+    sound_key(SoundCmd::PlayLoop),
+    sound_key(SoundCmd::Stop),
+];
+pub(super) const SOUND_VIEW: &[Entry] = &[
+    sound_key(SoundCmd::ZoomIn),
+    sound_key(SoundCmd::ZoomOut),
+    sound_key(SoundCmd::ZoomFit),
+    sound_key(SoundCmd::ZoomSelection),
+    Line,
+    sound_key(SoundCmd::Snap),
+    Line,
+    sound_key(SoundCmd::ToolSelect),
+    sound_key(SoundCmd::ToolPencil),
+    sound_key(SoundCmd::ToolLine),
+];
+
+pub(super) const SOUND_TOOLS: &[Entry] = &[
+    sound(SoundCmd::New),
+    sound(SoundCmd::NewFromRecording),
+    sound(SoundCmd::OpenThis),
+    sound(SoundCmd::ConvertFiles),
+    Line,
+    sound(SoundCmd::Save),
+    sound(SoundCmd::SaveAs),
+    sound(SoundCmd::SaveSelection),
+    Line,
+    sound(SoundCmd::Undo),
+    sound(SoundCmd::Redo),
+    sound(SoundCmd::Cut),
+    sound(SoundCmd::Copy),
+    sound(SoundCmd::Paste),
+    sound(SoundCmd::MixPaste),
+    sound(SoundCmd::Delete),
+    sound(SoundCmd::Crop),
+    sound(SoundCmd::SelectAll),
+    sound(SoundCmd::InsertSilence),
+    sound(SoundCmd::Record),
+    Line,
+    sound(SoundCmd::Gain),
+    sound(SoundCmd::Normalise),
+    sound(SoundCmd::FadeIn),
+    sound(SoundCmd::FadeOut),
+    sound(SoundCmd::FadeInOut),
+    sound(SoundCmd::Reverse),
+    sound(SoundCmd::Invert),
+    sound(SoundCmd::RemoveDc),
+    sound(SoundCmd::Smooth),
+    sound(SoundCmd::Restore8),
+    Line,
+    sound(SoundCmd::Resample),
+    sound(SoundCmd::Depth),
+    sound(SoundCmd::ToMono),
+    sound(SoundCmd::LeftOnly),
+    sound(SoundCmd::RightOnly),
+    sound(SoundCmd::MonoToStereo),
+    sound(SoundCmd::SwapChannels),
+    Line,
+    sound(SoundCmd::Pitch),
+    sound(SoundCmd::Autotune),
+    sound(SoundCmd::Length),
+    Line,
+    sound(SoundCmd::PlayToggle),
+    sound(SoundCmd::Play),
+    sound(SoundCmd::PlaySelection),
+    sound(SoundCmd::PlayLoop),
+    sound(SoundCmd::Stop),
+    sound(SoundCmd::ZoomIn),
+    sound(SoundCmd::ZoomOut),
+    sound(SoundCmd::ZoomFit),
+    sound(SoundCmd::ZoomSelection),
+    sound(SoundCmd::Snap),
+    sound(SoundCmd::ToolSelect),
+    sound(SoundCmd::ToolPencil),
+    sound(SoundCmd::ToolLine),
+    Line,
+    sound(SoundCmd::NewFromSelection),
+    sound(SoundCmd::SendToTracker),
+    sound(SoundCmd::TrackerEdit),
+    sound(SoundCmd::TrackerNewEmpty),
+    sound(SoundCmd::TrackerNewFile),
+    sound(SoundCmd::TrackerNewRecord),
+    sound(SoundCmd::PutBack),
+    sound(SoundCmd::Tags),
+    Line,
+    sound(SoundCmd::LibrarySave),
+    sound(SoundCmd::LibraryOpen),
+    sound(SoundCmd::LibraryPutBack),
+    sound(SoundCmd::TrackerFromLibrary),
+    sound(SoundCmd::TrackerToLibrary),
+    sound(SoundCmd::TrackerAllToLibrary),
 ];
 
 pub(super) const WINDOW: &[Entry] = &[
@@ -1512,6 +1757,8 @@ pub(super) enum Pick {
     Line(usize),
     UseLayout(usize),
     DeleteLayout(usize),
+    /// A skin for LimAmp, from its Skin menu.
+    LimAmpSkin(crate::limamp_look::Look),
 }
 
 /// One line in the command box.
@@ -1711,6 +1958,8 @@ impl Limoniter {
             Flag::HideComments => v.hide_comments,
             Flag::PanelsHide => v.panels_hide,
             Flag::StackPanels => self.panels.stacked,
+            Flag::LimAmpPanel => self.limamp.prefs.open && self.limamp.prefs.dock != crate::limamp::Dock::Floating,
+            Flag::SpotifyPanel => self.spotify_panel_on(),
             Flag::StickyScroll => v.sticky_scroll,
             Flag::BookmarkGutter => v.bookmark_gutter,
             Flag::FoldLines => v.fold_lines,
@@ -1743,8 +1992,8 @@ impl Limoniter {
             Flag::Ribbon => v.ribbon,
             Flag::PhpLintOnSave => self.php.lint_on_save,
             Flag::Audioscape(AudioscapeFlag::On) => self.prefs.theme_music.on,
-            Flag::Audioscape(AudioscapeFlag::Duck) => self.prefs.theme_music.duck,
             Flag::Audioscape(AudioscapeFlag::Behind) => self.prefs.theme_music.pause_behind,
+            Flag::Audioscape(AudioscapeFlag::NowPlaying) => self.prefs.theme_music.now_playing,
             Flag::Panel(panel) => self.panel_on(panel),
         }
     }
@@ -1790,6 +2039,16 @@ impl Limoniter {
                 crate::app::words_host::toggle(switch, &mut self.docs[self.active].text);
                 return;
             }
+            Flag::LimAmpPanel => {
+                let on = self.limamp.prefs.open && self.limamp.prefs.dock != crate::limamp::Dock::Floating;
+                self.limamp_run(if on { LimAmpAct::Toggle } else { LimAmpAct::DockPanel });
+                return;
+            }
+            Flag::SpotifyPanel => {
+                let on = self.spotify_panel_on();
+                self.spotify_run(ui.ctx(), if on { SpotifyAct::Toggle } else { SpotifyAct::DockPanel });
+                return;
+            }
             Flag::Audioscape(which) => {
                 let m = &mut self.prefs.theme_music;
                 match which {
@@ -1797,8 +2056,8 @@ impl Limoniter {
                         m.on = !m.on;
                         self.theme_music.paused = false;
                     }
-                    AudioscapeFlag::Duck => m.duck = !m.duck,
                     AudioscapeFlag::Behind => m.pause_behind = !m.pause_behind,
+                    AudioscapeFlag::NowPlaying => m.now_playing = !m.now_playing,
                 }
                 self.save_settings_if_changed();
                 return;
@@ -1864,7 +2123,7 @@ impl Limoniter {
         let has_project = self.project.is_some();
         // A file shown as something other than its text (a notebook, a table, the data viewer, a picture or a disk)
         // isn't offered what works on the text underneath: tokenising it as BASIC, or reformatting it.
-        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some();
+        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some();
         if shown_otherwise && works_on_text(command) {
             return false;
         }
@@ -1872,6 +2131,7 @@ impl Limoniter {
             Command::Undo if doc.paint.is_some() => doc.paint.as_ref().is_some_and(|p| p.editor.page.can_undo()),
             Command::Redo if doc.paint.is_some() => doc.paint.as_ref().is_some_and(|p| p.editor.page.can_redo()),
             Command::Paint(act) => self.paint_can(act),
+            Command::Sound(cmd) => self.sound_can(cmd),
             Command::Undo => if hex { doc.hex.can_undo() } else { t.can_undo() },
             Command::Redo => if hex { doc.hex.can_redo() } else { t.can_redo() },
             Command::Copy | Command::Cut => selected,
@@ -1881,9 +2141,9 @@ impl Limoniter {
             Command::NavForward => self.jumps.can_go_forward(),
             Command::LastChange | Command::NextChange => text && t.changed_line_count() > 0,
             Command::NextBookmark | Command::PreviousBookmark => text && !t.bookmarks().is_empty(),
-            Command::CopyPath | Command::RenameFile | Command::ShowInExplorer | Command::OpenWithDefault => doc.path.is_some(),
+            Command::CopyPath | Command::RenameFile | Command::ShowInExplorer | Command::OpenWithDefault | Command::OpenAsUdgs => doc.path.is_some(),
             Command::SendTo(n) if matches!(self.sends.devices.get(n).map(|d| &d.place), Some(crate::deploy::Place::Emulator { .. })) => !no_file,
-            Command::SendTo(_) | Command::SendAgain => !no_file && doc.browser.is_none(),
+            Command::SendTo(_) | Command::SendAgain | Command::SendAndRun => !no_file && doc.browser.is_none(),
             Command::SendRequest | Command::HttpClearCookies => !no_file && super::http_host::is_http_doc(doc),
             Command::RunOnMachine | Command::RunOnBuiltIn | Command::RunOnBuiltIn2600 | Command::RunOnBuiltInVectrex | Command::RunOn(_) | Command::RunInWindow(_) => !no_file,
             Command::FindUses | Command::RenameLabel => !no_file && (self.doc_cpu(self.active).is_some() || self.has_lsp()),
@@ -2026,6 +2286,8 @@ impl Limoniter {
             | Command::ThemeFromPicture
             | Command::NextBackdrop
             | Command::ThemeMusic(_)
+            | Command::LimAmp(_)
+            | Command::Spotify(_)
             | Command::Website
             | Command::AddOn(_)
             | Command::ShowScripts
@@ -2076,6 +2338,9 @@ impl Limoniter {
             | Command::ToggleTerminal
             | Command::NewImage
             | Command::OpenUrl
+            | Command::OpenModuleOnline
+            | Command::Clambers
+            | Command::DebugPhpListen
             | Command::UseClipboard(_)
             | Command::Features
             | Command::WslCommands
@@ -2094,6 +2359,8 @@ impl Limoniter {
             | Command::PixelEditor
             | Command::TileMapEditor
             | Command::RetroPictures
+            | Command::OpenFromAudio
+            | Command::ReadTape
             | Command::SoundEffects
             | Command::Ripper
             | Command::TableGenerator
@@ -2116,6 +2383,7 @@ impl Limoniter {
             | Command::C64RasterLines
             | Command::C64RasterIrqs
             | Command::C64Tools
+            | Command::RestoreSamples
             | Command::ScreenDesigner
             | Command::NextPainter
             // The early computers' first programs, each a new file.
@@ -2346,19 +2614,56 @@ impl Limoniter {
                     picks.push(Pick::Command(Command::Paint(PaintAct::NewTileMap)));
                     ui.close();
                 }
+                if ui.button(crate::i18n::tr("Character set\u{2026}")).on_hover_text(crate::i18n::tr("A font or character set for a machine, painted as a sheet of glyphs in Limonite Paint")).clicked() {
+                    picks.push(Pick::Command(Command::Paint(PaintAct::NewCharset)));
+                    ui.close();
+                }
+                if ui.button(crate::i18n::tr("LimAmp skin\u{2026}")).on_hover_text(crate::i18n::tr("A skin for the LimAmp music player, painted sheet by sheet in Limonite Paint")).clicked() {
+                    picks.push(Pick::Command(Command::Paint(PaintAct::NewSkin)));
+                    ui.close();
+                }
                 ui.separator();
                 // A sub-menu for each kind of machine, and the modern languages, so the list stays short.
                 for group in super::new_kinds::GROUPS {
                     let members: Vec<usize> = self.new_kinds.iter().enumerate().filter(|(_, kind)| kind.group() == group).map(|(index, _)| index).collect();
                     // Creative writing always has the manuscript, even if its file kinds were taken off the list.
                     let writing = group == "Creative writing";
-                    if members.is_empty() && !writing || !self.profile_shows(crate::profiles::Part::NewAs, group) {
+                    let music = group == "Music";
+                    let games = group == "Games";
+                    if members.is_empty() && !writing && !music && !games || !self.profile_shows(crate::profiles::Part::NewAs, group) {
                         continue;
                     }
                     crate::fit::menu_button(ui, crate::i18n::tr(group), |ui| {
                         if writing && ui.button(crate::i18n::tr("Manuscript (novel)\u{2026}")).on_hover_text(crate::i18n::tr("A folder of Markdown chapters with scenes, a corkboard, characters, places and word-count goals")).clicked() {
                             picks.push(Pick::Command(Command::NewManuscript));
                             ui.close();
+                        }
+                        if group == "Games" && ui.button(crate::i18n::tr("Platform game")).on_hover_text(crate::i18n::tr("A game made of rooms, tiles, actors and rules, designed here and played here, built as a release for each machine")).clicked() {
+                            picks.push(Pick::Command(Command::Gamekit(super::gamekit_host::GamekitCmd::New)));
+                            ui.close();
+                        }
+                        if group == "Games" && ui.button(crate::i18n::tr("Platform game: the example\u{2026}")).on_hover_text(crate::i18n::tr("An original three-room game with its Spectrum and Next pictures, put in a folder of its own: F5 plays it, F9 builds a release and runs it")).clicked() {
+                            picks.push(Pick::Command(Command::Gamekit(super::gamekit_host::GamekitCmd::Example)));
+                            ui.close();
+                        }
+                        if music {
+                            for target in crate::tracker::doc::Target::CHOICES {
+                                if ui.button(target.label()).on_hover_text(crate::i18n::tr("A song to write in Limoniter's tracker, saved as a .mod or an .xm")).clicked() {
+                                    picks.push(Pick::Command(Command::Tracker(super::tracker_host::TrackerCmd::New(target))));
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                            if ui.button(crate::i18n::tr("Sound")).on_hover_text(crate::i18n::tr("A sound to record, draw or edit in Limoniter's sound editor, saved as WAV, FLAC, MP3 and more")).clicked() {
+                                picks.push(Pick::Command(Command::Sound(SoundCmd::New)));
+                                ui.close();
+                            }
+                            for machine in crate::chiptrack::Machine::ALL {
+                                if ui.button(machine.label()).on_hover_text(crate::i18n::tr("A chip song to write in Limoniter's tracker, saved as a .lcs and exported as WAV or VGM")).clicked() {
+                                    picks.push(Pick::Command(Command::Tracker(super::tracker_host::TrackerCmd::NewChip(machine))));
+                                    ui.close();
+                                }
+                            }
                         }
                         for index in members {
                             let kind = &self.new_kinds[index];
@@ -2434,6 +2739,14 @@ impl Limoniter {
                         picks.push(Pick::Play(item.path.clone()));
                         ui.close();
                     }
+                }
+            }
+            Live::LimAmpSkins => {
+                let current = crate::limamp_look::Look::from_setting(self.limamp.prefs.skin.as_deref());
+                match super::limamp_skin_menu::skin_items(ui, &current, &super::limamp_skin_menu::listed()) {
+                    Some(super::limamp_skin_menu::Ask::Look(look)) => picks.push(Pick::LimAmpSkin(look)),
+                    Some(super::limamp_skin_menu::Ask::Act(act)) => *chosen = Some(Command::LimAmp(act)),
+                    None => {}
                 }
             }
             Live::WindowThemes => {
@@ -2674,6 +2987,7 @@ impl Limoniter {
             match pick {
                 Pick::RecentFile(path, project) => self.open_recent_file(path, project),
                 Pick::Project(path) => self.open_project_busy(&path),
+                Pick::LimAmpSkin(look) => self.limamp_set_look(&look),
                 Pick::Snippet(index) => self.insert_snippet(index),
                 Pick::UseLayout(index) => self.apply_layout(index),
                 Pick::DeleteLayout(index) => {
@@ -2721,7 +3035,11 @@ impl Limoniter {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.spacing_mut().button_padding = egui::vec2(9.0, 4.0);
             first_menu_left = ui.cursor().min.x;
-            if self.paint_front() {
+            if self.sound_front() {
+                // A sound being edited: the whole bar is the editor's.
+                let first = self.sound_menus(ui, &mut chosen, &mut picks);
+                ui.ctx().data_mut(|d| d.insert_temp(super::access_host::first_menu_key(), first));
+            } else if self.paint_front() {
                 // A picture being painted: the whole bar is Paint's, with the ribbon's tabs left out.
                 let first = self.paint_menus(ui, &mut chosen, &mut picks);
                 ui.ctx().data_mut(|d| d.insert_temp(super::access_host::first_menu_key(), first));

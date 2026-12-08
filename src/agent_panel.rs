@@ -609,9 +609,9 @@ mod tests {
 
     fn frame(ctx: &egui::Context, tab: &mut Tab, events: Vec<egui::Event>) {
         let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 800.0))), events, ..Default::default() };
-        let _ = ctx.run_ui(input, |ui| {
+        ctx.run_ui(input, |ui| {
             draw(ui, tab, &[], &|_| false);
-        });
+        }).textures_delta.clear();
     }
 
     fn enter(shift: bool) -> egui::Event {

@@ -139,9 +139,9 @@ mod tests {
         c.settings.mode = crate::retro_convert::Mode::Spectrum;
         let started = std::time::Instant::now();
         while !c.up_to_date() && started.elapsed().as_secs() < 60 {
-            let _ = ctx.run_ui(Default::default(), |ui| {
+            ctx.run_ui(Default::default(), |ui| {
                 c.draw(ui);
-            });
+            }).textures_delta.clear();
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         app.retro_converter_asked(&mut c, Asked::ToDesigner).unwrap();
@@ -165,9 +165,9 @@ mod tests {
         c.settings.sprites.down = 1;
         let started = std::time::Instant::now();
         while !c.up_to_date() && started.elapsed().as_secs() < 60 {
-            let _ = ctx.run_ui(Default::default(), |ui| {
+            ctx.run_ui(Default::default(), |ui| {
                 c.draw(ui);
-            });
+            }).textures_delta.clear();
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         app.retro_converter_asked(&mut c, Asked::ToDesigner).unwrap();

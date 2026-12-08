@@ -193,6 +193,14 @@ impl Limoniter {
     }
 
     fn runnable_reporting(&mut self, report: bool) -> Result<Option<Runnable>, String> {
+        // A game of the game kit runs as its 48K Spectrum release, built now.
+        if let Some(game) = self.gamekit_runnable(report) {
+            return game.map(Some);
+        }
+        // A chip song for an AY machine runs as a Spectrum 128 program that plays it.
+        if let Some(song) = self.chip_runnable(report) {
+            return song.map(Some);
+        }
         if let Some(runnable) = self.teaching_runnable() {
             return Ok(Some(runnable));
         }
@@ -411,6 +419,10 @@ impl Limoniter {
 
     /// Run on machine (F9): runs the file in front where its kind of program runs, asking the first time.
     pub(super) fn run_on_machine(&mut self) {
+        // A game of the game kit runs as one of its releases: which one may be asked.
+        if self.gamekit_before_run() {
+            return;
+        }
         // An AmigaShell script runs through vamos, with the Workbench's Execute.
         if self.run_script_in_vamos() {
             return;

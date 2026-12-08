@@ -408,7 +408,25 @@ pub fn info(bytes: &[u8], name: &str) -> Result<Info, String> {
         return pcm.map(|p| p.info);
     }
     let mut reader = open_symphonia(&Origin::Memory(bytes.into()), name)?;
-    symphonia_info(&mut reader).map(|(info, _)| info)
+    let mut info = symphonia_info(&mut reader).map(|(info, _)| info)?;
+    supplement(&mut info, bytes);
+    Ok(info)
+}
+
+/// What Symphonia leaves out (a WAV's or AIFF's tags, pictures it skips) added from Limoniter's own tag reader.
+fn supplement(info: &mut Info, bytes: &[u8]) {
+    use crate::sound_tags::Std;
+    let Ok(tags) = crate::sound_tags::read(bytes) else { return };
+    for (label, std) in [("Title", Std::Title), ("Artist", Std::Artist), ("Album", Std::Album), ("Composer", Std::Composer), ("Genre", Std::Genre), ("Date", Std::Date), ("Comment", Std::Comment), ("Copyright", Std::Copyright)] {
+        let value = tags.get(std);
+        if !value.trim().is_empty() && !info.tags.iter().any(|(l, _)| l == label) {
+            info.tags.push((label.to_string(), value.trim().to_string()));
+        }
+    }
+    if info.cover.is_none() {
+        let front = tags.pictures.iter().find(|p| p.kind == 3).or_else(|| tags.pictures.first());
+        info.cover = front.filter(|p| !p.bytes.is_empty() && p.bytes.len() <= MOST_COVER).map(|p| Picture { media_type: p.media_type.clone(), bytes: p.bytes.clone() });
+    }
 }
 
 /// Where a sound's frames come from as it plays.
@@ -473,7 +491,10 @@ impl SoundPlayer {
 
     fn streaming(origin: Origin, name: &str, out_rate: u32) -> Result<SoundPlayer, String> {
         let mut reader = open_symphonia(&origin, name)?;
-        let (info, track) = symphonia_info(&mut reader)?;
+        let (mut info, track) = symphonia_info(&mut reader)?;
+        if let Origin::Memory(bytes) = &origin {
+            supplement(&mut info, bytes);
+        }
         let params = reader.tracks().iter().find(|t| t.id == track).and_then(|t| t.codec_params.as_ref()).and_then(|p| p.audio()).cloned().ok_or(crate::i18n::tr("The sound's track has gone."))?;
         let time_base = reader.tracks().iter().find(|t| t.id == track).and_then(|t| t.time_base);
         let decoder = symphonia::default::get_codecs().make_audio_decoder(&params, &AudioDecoderOptions::default()).map_err(|e| crate::i18n::tf!("Limoniter can't decode this sound ({e})."))?;
@@ -569,7 +590,14 @@ impl SoundPlayer {
 
     /// Plays into `out`, left and right one after the other, at the speakers' rate.
     pub fn render(&mut self, out: &mut [f32]) {
+        let frames = self.render_part(out);
+        out[frames * 2..].fill(0.0);
+    }
+
+    /// Plays into `out` until the sound runs out, and says how many frames it made; the rest of `out` is left alone.
+    pub fn render_part(&mut self, out: &mut [f32]) -> usize {
         let step = f64::from(self.rate()) / self.out_rate;
+        let mut made = 0;
         for frame in out.as_chunks_mut::<2>().0 {
             while self.waiting.len() < 2 {
                 if !self.fill() {
@@ -577,9 +605,7 @@ impl SoundPlayer {
                 }
             }
             if self.waiting.len() < 2 {
-                frame[0] = 0.0;
-                frame[1] = 0.0;
-                continue;
+                break;
             }
             let (a, b) = (self.waiting[0], self.waiting[1]);
             let t = self.along as f32;
@@ -591,7 +617,9 @@ impl SoundPlayer {
                 self.waiting.pop_front();
                 self.taken += 1;
             }
+            made += 1;
         }
+        made
     }
 
     /// Goes to a time, in seconds from the start.

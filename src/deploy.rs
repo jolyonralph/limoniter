@@ -43,7 +43,12 @@ pub enum Place {
     Ftp { host: String, port: u16, user: String, folder: String },
     /// A folder on the Next's card, such as /dot or /games/mine.
     /// And a folder on this computer for what the Next sends here ('' for the default).
-    NextSync { folder: String, inbox: String },
+    NextSync {
+        folder: String,
+        inbox: String,
+        /// Sending also queues a launcher that starts the program (see `next_run`).
+        run: bool,
+    },
     Ultimate { host: String },
     /// Run with the file written to a folder of its own: {file} is its full path, {name} its name, {folder} its folder.
     Command { line: String },
@@ -78,7 +83,7 @@ impl Place {
             1 => Place::Folder { path: PathBuf::new() },
             2 => Place::Sftp { address: "sftp://".into(), key_file: String::new() },
             3 => Place::Ftp { host: String::new(), port: 21, user: String::new(), folder: String::new() },
-            4 => Place::NextSync { folder: "/".into(), inbox: String::new() },
+            4 => Place::NextSync { folder: "/".into(), inbox: String::new(), run: false },
             5 => Place::Ultimate { host: String::new() },
             7 => Place::Emulator { emulator: crate::emulators::KNOWN[0].id.into(), program: PathBuf::new(), options: String::new() },
             8 => Place::NextCable { port: String::new() },
@@ -131,7 +136,7 @@ impl Device {
             Place::Folder { path } => vec!["folder".into(), path.display().to_string()],
             Place::Sftp { address, key_file } => vec!["sftp".into(), address.clone(), key_file.clone()],
             Place::Ftp { host, port, user, folder } => vec!["ftp".into(), host.clone(), port.to_string(), user.clone(), folder.clone()],
-            Place::NextSync { folder, inbox } => vec!["nextsync".into(), folder.clone(), inbox.clone()],
+            Place::NextSync { folder, inbox, run } => vec!["nextsync".into(), folder.clone(), inbox.clone(), if *run { "run".into() } else { String::new() }],
             Place::Ultimate { host } => vec!["ultimate".into(), host.clone()],
             Place::Command { line } => vec!["command".into(), line.clone()],
             Place::Emulator { emulator, program, options } => vec!["emulator".into(), emulator.clone(), program.display().to_string(), options.clone()],
@@ -153,7 +158,7 @@ impl Device {
             "folder" => Place::Folder { path: PathBuf::from(text(0)) },
             "sftp" => Place::Sftp { address: text(0), key_file: text(1) },
             "ftp" => Place::Ftp { host: text(0), port: text(1).parse().unwrap_or(21), user: text(2), folder: text(3) },
-            "nextsync" => Place::NextSync { folder: text(0), inbox: text(1) },
+            "nextsync" => Place::NextSync { folder: text(0), inbox: text(1), run: text(2) == "run" },
             "ultimate" => Place::Ultimate { host: text(0) },
             "command" => Place::Command { line: text(0) },
             "emulator" => Place::Emulator { emulator: text(0), program: PathBuf::from(text(1)), options: text(2) },
@@ -788,6 +793,26 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// A line in `nextsync-log.txt` beside the settings: what went to or came from a Next, as text and hex, so a session
+/// with a real Next can be followed afterwards. Capped at about a megabyte (started again when bigger); never in tests.
+pub(crate) fn wire_log(direction: &str, bytes: &[u8]) {
+    if cfg!(test) {
+        return;
+    }
+    let Some(path) = crate::settings::data_folder().map(|d| d.join("nextsync-log.txt")) else { return };
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
+        let _ = std::fs::remove_file(&path);
+    }
+    let shown = &bytes[..bytes.len().min(64)];
+    let text: String = shown.iter().map(|&b| if (0x20..0x7F).contains(&b) { b as char } else { '.' }).collect();
+    let hex: Vec<String> = shown.iter().map(|b| format!("{b:02X}")).collect();
+    let more = if bytes.len() > shown.len() { "\u{2026}" } else { "" };
+    let line = format!("{} {direction} {} bytes  \"{text}\"{more}  {}{more}\n", chrono::Local::now().format("%H:%M:%S%.3f"), bytes.len(), hex.join(" "));
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
 pub(crate) fn next_packet(payload: &[u8], number: u8) -> Vec<u8> {
     let (mut sum0, mut sum1) = (0u8, 0u8);
     for &b in payload {
@@ -886,10 +911,17 @@ fn serve_next(mut stream: TcpStream, shared: &Mutex<NextShared>, stop: &AtomicBo
     lock(shared).status = crate::i18n::tr("The Next is fetching\u{2026}").into();
     while !stop.load(Ordering::Relaxed) {
         let n = match stream.read(&mut buffer) {
-            Ok(0) => break,
+            Ok(0) => {
+                wire_log("Next closed", &[]);
+                break;
+            }
             Ok(n) => n,
-            Err(e) => return Err(crate::i18n::tf!("The connection to the Next was lost.\n\n{e}")),
+            Err(e) => {
+                wire_log(&format!("lost ({e})"), &[]);
+                return Err(crate::i18n::tf!("The connection to the Next was lost.\n\n{e}"));
+            }
         };
+        wire_log("Next ->", &buffer[..n]);
         let packet = match &buffer[..n] {
             b"Sync3" => {
                 packed = false;
@@ -965,6 +997,7 @@ fn serve_next(mut stream: TcpStream, shared: &Mutex<NextShared>, stop: &AtomicBo
             }
             _ => next_packet(b"Error", 0),
         };
+        wire_log("-> Next", &packet);
         stream.write_all(&packet).map_err(|e| crate::i18n::tf!("The connection to the Next was lost.\n\n{e}"))?;
         last = packet;
     }

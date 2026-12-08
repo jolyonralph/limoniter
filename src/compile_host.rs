@@ -570,7 +570,7 @@ mod tests {
     fn the_compilers_box_lists_every_compiler() {
         let mut app = app_with("hello.c", "");
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run(Command::Compilers, ui));
+        ctx.run_ui(egui::RawInput::default(), |ui| app.run(Command::Compilers, ui)).textures_delta.clear();
         let Dialog::Compilers(found) = &app.dialog else { panic!("it opens") };
         assert_eq!(found.len(), compilers::KNOWN.len());
     }
@@ -586,9 +586,9 @@ mod tests {
             assert!(body.contains("github.com/boriel-basic/zxbasic"), "{body}");
             assert!(app.running.compiled.zxbc_way.is_some(), "worked out once, as the box opens");
             let ctx = egui::Context::default();
-            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ctx.run_ui(egui::RawInput::default(), |ui| {
                 assert!(app.compilers_dialog(ui.ctx()), "drawn");
-            });
+            }).textures_delta.clear();
         }
         // As the background thread tells it.
         let (send, receive) = std::sync::mpsc::channel();
