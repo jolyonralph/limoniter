@@ -1,4 +1,4 @@
-//! Paint's two small file boxes: the options of a JPEG (its quality) or a WebP (that it is lossless) before the
+//! Paint's two small file boxes: the options of a JPEG (its quality) or a WebP (lossless or lossy) before the
 //! picture is saved, and File, Export, Raw image data, which turns the picture into bit planes or chunky pixels
 //! (`paint::raw`) and shows how big they come out before saving them as a binary file or as source.
 
@@ -9,8 +9,8 @@ use crate::paint::raw::{self, Exported, Layout, MaskAt, MaskFrom, Options, Outpu
 
 /// Which box it is, and what it has chosen so far.
 enum Kind {
-    /// Before saving a JPEG (with a quality) or a WebP (nothing to choose).
-    Options { path: PathBuf, jpeg: bool, quality: u8, transparent: bool },
+    /// Before saving a JPEG (with a quality) or a WebP (lossless, or lossy with a quality).
+    Options { path: PathBuf, jpeg: bool, quality: u8, webp: crate::webp_lossy::Choice, transparent: bool },
     Raw(Box<RawState>),
     /// File, Export, Icon set.
     Icons(Box<paint_iconset_host::IconState>),
@@ -123,8 +123,8 @@ impl RawState {
 }
 
 impl FileBox {
-    pub(super) fn options(index: usize, path: PathBuf, jpeg: bool, quality: u8, transparent: bool) -> FileBox {
-        FileBox { index, kind: Kind::Options { path, jpeg, quality, transparent } }
+    pub(super) fn options(index: usize, path: PathBuf, jpeg: bool, quality: u8, webp: crate::webp_lossy::Choice, transparent: bool) -> FileBox {
+        FileBox { index, kind: Kind::Options { path, jpeg, quality, webp, transparent } }
     }
 
     pub(super) fn icons(index: usize, page: &Page, stem: &str) -> FileBox {
@@ -181,6 +181,14 @@ impl FileBox {
             _ => None,
         }
     }
+
+    #[cfg(test)]
+    pub(super) fn webp_choice(&mut self) -> Option<&mut crate::webp_lossy::Choice> {
+        match &mut self.kind {
+            Kind::Options { webp, jpeg: false, .. } => Some(webp),
+            _ => None,
+        }
+    }
 }
 
 fn layout_name(l: Layout) -> &'static str {
@@ -224,7 +232,7 @@ enum Reply {
     More(paint_more_files_host::MoreReply),
 }
 
-fn options_ui(ui: &mut egui::Ui, jpeg: bool, quality: &mut u8, transparent: bool) -> Reply {
+fn options_ui(ui: &mut egui::Ui, jpeg: bool, quality: &mut u8, webp: &mut crate::webp_lossy::Choice, transparent: bool) -> Reply {
     let mut reply = Reply::Stay;
     if jpeg {
         ui.label(tr("A JPEG is smaller the lower its quality, but loses fine detail."));
@@ -235,7 +243,7 @@ fn options_ui(ui: &mut egui::Ui, jpeg: bool, quality: &mut u8, transparent: bool
             ui.label(tr("A JPEG can't be see-through: the see-through parts will take the background colour."));
         }
     } else {
-        ui.label(tr("WebP pictures are saved lossless: every pixel comes back exactly, and the file is bigger than a lossy one. Transparency is kept."));
+        super::assets_host::webp_choice_ui(ui, webp);
     }
     ui.add_space(6.0);
     ui.horizontal(|ui| {
@@ -410,7 +418,7 @@ impl Limoniter {
         let Some(tab) = self.docs[index].paint.as_deref() else { return };
         let page = &tab.editor.page;
         crate::fit::Dialog::new(title).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| match &mut b.kind {
-            Kind::Options { jpeg, quality, transparent, .. } => reply = options_ui(ui, *jpeg, quality, *transparent),
+            Kind::Options { jpeg, quality, webp, transparent, .. } => reply = options_ui(ui, *jpeg, quality, webp, *transparent),
             Kind::Raw(r) => (reply, made) = raw_ui(ui, r, page),
             Kind::Icons(s) => {
                 if paint_iconset_host::icons_ui(ui, s, page) {
@@ -432,12 +440,17 @@ impl Limoniter {
             }
             Reply::Stay | Reply::Close => {}
             Reply::SaveOptions => {
-                if let Kind::Options { path, jpeg, quality, .. } = b.kind {
+                if let Kind::Options { path, jpeg, quality, webp, .. } = b.kind {
                     if let Some(tab) = self.docs[index].paint.as_deref_mut() {
                         if jpeg {
                             tab.jpeg_quality = quality;
+                        } else {
+                            tab.webp = Some(webp);
                         }
                         tab.options_asked = true;
+                    }
+                    if !jpeg {
+                        self.assets.webp = webp;
                     }
                     self.paint_write(index, &path);
                 }

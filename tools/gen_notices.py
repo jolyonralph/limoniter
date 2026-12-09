@@ -93,6 +93,8 @@ def main():
 
     with open(os.path.join(folder, 'data', 'vorbis-notice.txt'), encoding='utf-8') as file:
         vorbis = file.read().strip()
+    with open(os.path.join(folder, 'data', 'webp-notice.txt'), encoding='utf-8') as file:
+        webp = file.read().strip()
 
     with open(os.path.join(folder, 'data', 'theme-pictures', 'CREDITS.txt'), encoding='utf-8') as file:
         pictures = file.read().strip()
@@ -163,6 +165,12 @@ def main():
         RULE,
         '',
         vorbis,
+        '',
+        RULE,
+        'Part 3d: lossy WebP saving',
+        RULE,
+        '',
+        webp,
         '',
         RULE,
         'Part 4: the grammars used for colouring code',

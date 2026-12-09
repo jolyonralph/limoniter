@@ -145,6 +145,270 @@ pub fn json_sorted_text(text: &str) -> Result<String, String> {
     pretty_json(&sort_keys(&read_json(text)?))
 }
 
+// ---------- XML ----------
+//
+// XML goes through JSON by one convention, the same both ways:
+//
+// - an element is a member named after it; its attributes are members named `"@name"`;
+// - text is the member's value when the element has nothing else, and a member `"#text"` when it also has attributes
+//   or child elements (text pieces between children are joined with a space, so where they sat is lost);
+// - elements of one name beside each other become an array (an array of one comes back as the single element, as
+//   XML can't tell the two apart);
+// - namespace prefixes stay in the names (`"svg:rect"`, `"@xlink:href"`) and each `xmlns` declaration is an attribute
+//   (`"@xmlns:svg"`), so the namespaces survive the round trip;
+// - text that reads as a number, `true` or `false` becomes that in JSON (not `007`, `+5` or `1.50`, which would
+//   come back different), and an empty element is `null`;
+// - the XML declaration, comments and processing instructions have no place in JSON and are dropped, and the status
+//   line says so;
+// - going back, JSON needs one root: a document with one top-level member that isn't an array or an attribute uses
+//   it, and anything else gets a `<root>`, and the status line says so.
+
+/// What the XML had that JSON can't keep, for the status line.
+fn xml_dropped(text: &str, document: &roxmltree::Document) -> Option<String> {
+    let declaration = text.trim_start_matches('\u{FEFF}').trim_start().starts_with("<?xml");
+    let comments = document.descendants().any(|n| n.is_comment());
+    let instructions = document.descendants().any(|n| n.is_pi());
+    let mut left: Vec<String> = Vec::new();
+    if declaration {
+        left.push(crate::i18n::tr("the XML declaration").into());
+    }
+    if comments {
+        left.push(crate::i18n::tr("comments").into());
+    }
+    if instructions {
+        left.push(crate::i18n::tr("processing instructions").into());
+    }
+    (!left.is_empty()).then(|| crate::i18n::tf!("JSON has no place for {}, so they were left out.", left.join(", ")))
+}
+
+/// The element's or attribute's name with its namespace prefix, as written.
+fn prefixed(node: roxmltree::Node, namespace: Option<&str>, local: &str) -> String {
+    match namespace.and_then(|uri| node.lookup_prefix(uri)) {
+        Some(prefix) if !prefix.is_empty() => format!("{prefix}:{local}"),
+        _ => local.to_string(),
+    }
+}
+
+/// XML read as a value by the convention above, and what was dropped on the way.
+pub fn read_xml(text: &str) -> Result<(Value, Option<String>), String> {
+    let document = roxmltree::Document::parse_with_options(text, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).map_err(|e| crate::i18n::tf!("This isn't XML: {e}"))?;
+    let root = document.root_element();
+    let mut top = Map::new();
+    top.insert(prefixed(root, root.tag_name().namespace(), root.tag_name().name()), xml_element(root));
+    Ok((Value::Object(top), xml_dropped(text, &document)))
+}
+
+/// Text as the JSON value it reads as: a number, true, false, or else a string. Numbers that wouldn't come back
+/// written the same (leading zeros, a `+`, very long ones) stay strings.
+fn typed(text: &str) -> Value {
+    match text {
+        "true" => return Value::Bool(true),
+        "false" => return Value::Bool(false),
+        _ => {}
+    }
+    if let Ok(number) = serde_json::from_str::<Number>(text)
+        && number.to_string() == text
+    {
+        return Value::Number(number);
+    }
+    Value::String(text.to_string())
+}
+
+fn xml_element(node: roxmltree::Node) -> Value {
+    let mut map = Map::new();
+    // Namespaces declared here (not the ones inherited), so they can be declared again.
+    let inherited: Vec<(Option<&str>, &str)> = node.parent().filter(|p| p.is_element()).map(|p| p.namespaces().map(|n| (n.name(), n.uri())).collect()).unwrap_or_default();
+    for ns in node.namespaces() {
+        if ns.name() == Some("xml") || inherited.contains(&(ns.name(), ns.uri())) {
+            continue;
+        }
+        let key = ns.name().map_or_else(|| "@xmlns".to_string(), |p| format!("@xmlns:{p}"));
+        map.insert(key, Value::String(ns.uri().to_string()));
+    }
+    for attribute in node.attributes() {
+        map.insert(format!("@{}", prefixed(node, attribute.namespace(), attribute.name())), typed(attribute.value()));
+    }
+    let mut pieces: Vec<&str> = Vec::new();
+    for child in node.children() {
+        if child.is_element() {
+            let name = prefixed(child, child.tag_name().namespace(), child.tag_name().name());
+            let value = xml_element(child);
+            match map.get_mut(&name) {
+                Some(Value::Array(items)) => items.push(value),
+                Some(existing) => {
+                    let first = existing.take();
+                    *existing = Value::Array(vec![first, value]);
+                }
+                None => {
+                    map.insert(name, value);
+                }
+            }
+        } else if child.is_text() {
+            let piece = child.text().unwrap_or("").trim();
+            if !piece.is_empty() {
+                pieces.push(piece);
+            }
+        }
+    }
+    let text = pieces.join(" ");
+    if map.is_empty() {
+        return if text.is_empty() { Value::Null } else { typed(&text) };
+    }
+    if !text.is_empty() {
+        map.insert("#text".into(), Value::String(text));
+    }
+    Value::Object(map)
+}
+
+/// A value as XML, laid out with two spaces of indent, and a note if a `<root>` had to be made.
+pub fn write_xml(value: &Value) -> (String, Option<String>) {
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    let mut note = None;
+    match value {
+        // One member at the top, not an array or an attribute: that's the root element.
+        Value::Object(map) if map.len() == 1 && !map.keys().next().is_some_and(|k| k.starts_with('@') || k == "#text") && !map.values().any(Value::is_array) => {
+            let (name, inner) = map.iter().next().expect("one member");
+            write_element(&mut out, name, inner, 0);
+        }
+        Value::Array(items) => {
+            note = Some(crate::i18n::tr("A JSON list has no single root, so the items are inside a <root> element.").to_string());
+            out += "<root>\n";
+            for item in items {
+                write_element(&mut out, "item", item, 1);
+            }
+            out += "</root>\n";
+        }
+        Value::Object(map) => {
+            note = Some(crate::i18n::tr("XML needs one root element and this JSON doesn't have exactly one, so everything is inside a <root> element.").to_string());
+            // Attributes and text at the top belong to the root.
+            write_element(&mut out, "root", &Value::Object(map.clone()), 0);
+        }
+        other => write_element(&mut out, "root", other, 0),
+    }
+    (out, note)
+}
+
+/// A JSON member's name made into an XML name: letters, digits, `_`, `-`, `.` and `:`, not starting with a digit, a
+/// `-` or a `.`. `xmlns` and `xml:` names (namespaces) are kept for attributes.
+fn xml_name(name: &str, attribute: bool) -> String {
+    let mut out: String = name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | ':') { c } else { '_' }).collect();
+    let lower = out.to_ascii_lowercase();
+    let namespace_name = attribute && (lower == "xmlns" || lower.starts_with("xmlns:") || lower.starts_with("xml:"));
+    if out.is_empty() || out.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '.' || c == ':') || (lower.starts_with("xml") && !namespace_name) {
+        out.insert(0, '_');
+    }
+    out
+}
+
+fn xml_escape(text: &str, in_attribute: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out += "&amp;",
+            '<' => out += "&lt;",
+            '>' => out += "&gt;",
+            '"' if in_attribute => out += "&quot;",
+            '\n' if in_attribute => out += "&#10;",
+            '\t' if in_attribute => out += "&#9;",
+            '\r' => out += "&#13;",
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn scalar_text(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+fn is_attribute_key(key: &str) -> bool {
+    key.len() > 1 && key.starts_with('@')
+}
+
+fn write_element(out: &mut String, name: &str, value: &Value, depth: usize) {
+    let indent = "  ".repeat(depth);
+    let name = xml_name(name, false);
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                write_element(out, &name, item, depth);
+            }
+        }
+        Value::Object(map) => {
+            *out += &format!("{indent}<{name}");
+            for (key, inner) in map.iter().filter(|(k, _)| is_attribute_key(k)) {
+                *out += &format!(" {}=\"{}\"", xml_name(&key[1..], true), xml_escape(&scalar_text(inner), true));
+            }
+            let text = map.get("#text").map(scalar_text);
+            let children: Vec<(&String, &Value)> = map.iter().filter(|(k, _)| !is_attribute_key(k) && *k != "#text").collect();
+            if children.is_empty() {
+                match text {
+                    Some(text) if !text.is_empty() => *out += &format!(">{}</{name}>\n", xml_escape(&text, false)),
+                    _ => *out += "/>\n",
+                }
+                return;
+            }
+            *out += ">\n";
+            if let Some(text) = text {
+                *out += &format!("{indent}  {}\n", xml_escape(&text, false));
+            }
+            for (key, inner) in children {
+                write_element(out, key, inner, depth + 1);
+            }
+            *out += &format!("{indent}</{name}>\n");
+        }
+        Value::Null => *out += &format!("{indent}<{name}/>\n"),
+        scalar => *out += &format!("{indent}<{name}>{}</{name}>\n", xml_escape(&scalar_text(scalar), false)),
+    }
+}
+
+/// Empty elements are `null` in JSON, which TOML can't hold: they become empty text, and the note says so.
+fn nulls_to_empty(value: &Value, found: &mut bool) -> Value {
+    match value {
+        Value::Null => {
+            *found = true;
+            Value::String(String::new())
+        }
+        Value::Array(items) => Value::Array(items.iter().map(|v| nulls_to_empty(v, found)).collect()),
+        Value::Object(map) => Value::Object(map.iter().map(|(k, v)| (k.clone(), nulls_to_empty(v, found))).collect()),
+        other => other.clone(),
+    }
+}
+
+fn join_notes(notes: impl IntoIterator<Item = Option<String>>) -> Option<String> {
+    let all: Vec<String> = notes.into_iter().flatten().collect();
+    (!all.is_empty()).then(|| all.join(" "))
+}
+
+pub fn xml_to_json_text(text: &str) -> Result<(String, Option<String>), String> {
+    let (value, note) = read_xml(text)?;
+    Ok((pretty_json(&value)?, note))
+}
+pub fn json_to_xml_text(text: &str) -> Result<(String, Option<String>), String> {
+    Ok(write_xml(&read_json(text)?))
+}
+pub fn xml_to_yaml_text(text: &str) -> Result<(String, Option<String>), String> {
+    let (value, note) = read_xml(text)?;
+    Ok((write_yaml(&value)?, note))
+}
+pub fn yaml_to_xml_text(text: &str) -> Result<(String, Option<String>), String> {
+    Ok(write_xml(&read_yaml(text)?))
+}
+pub fn xml_to_toml_text(text: &str) -> Result<(String, Option<String>), String> {
+    let (value, note) = read_xml(text)?;
+    let mut emptied = false;
+    let value = nulls_to_empty(&value, &mut emptied);
+    let said = emptied.then(|| crate::i18n::tr("TOML has no null, so empty elements became empty text.").to_string());
+    Ok((write_toml(&value)?, join_notes([note, said])))
+}
+pub fn toml_to_xml_text(text: &str) -> Result<(String, Option<String>), String> {
+    Ok(write_xml(&read_toml(text)?))
+}
+
 // ---------- URL encoding ----------
 
 /// Percent-encodes the text's UTF-8 bytes, leaving the unreserved characters (letters, digits, `-` `.` `_` `~`). With
@@ -359,5 +623,111 @@ mod tests {
         assert_eq!(html_encode("<a href=\"x\">Tom & 'Jerry'</a>", false), "&lt;a href=&quot;x&quot;&gt;Tom &amp; &#39;Jerry&#39;&lt;/a&gt;");
         assert_eq!(html_encode("é€😀", true), "&eacute;&euro;&#128512;");
         assert_eq!(html_decode("&lt;b&gt; &amp; &eacute;&#233;&#xE9; &#x1F600; &bogus; & &amp"), "<b> & ééé 😀 &bogus; & &amp");
+    }
+
+    fn xml_json(xml: &str) -> Value {
+        read_xml(xml).unwrap().0
+    }
+
+    #[test]
+    fn xml_follows_the_stated_convention() {
+        let xml = "<library open=\"true\"><name>Central &amp; West</name><book id=\"1\">Dune</book><book id=\"2\">Emma</book><note/><code>007</code></library>";
+        assert_eq!(
+            xml_json(xml),
+            serde_json::json!({"library": {"@open": true, "name": "Central & West", "book": [{"@id": 1, "#text": "Dune"}, {"@id": 2, "#text": "Emma"}], "note": null, "code": "007"}})
+        );
+    }
+
+    #[test]
+    fn xml_round_trips_to_the_same_tree() {
+        let xml = "<a x=\"1\"><b>t</b><b k=\"v\">u<c/></b><d>1.50</d><e>false</e><f></f></a>";
+        let (json, _) = read_xml(xml).unwrap();
+        let (again, note) = write_xml(&json);
+        assert!(note.is_none());
+        assert_eq!(read_xml(&again).unwrap().0, json);
+        // And through the text forms and YAML and TOML.
+        let yaml = xml_to_yaml_text(xml).unwrap().0;
+        assert_eq!(read_xml(&yaml_to_xml_text(&yaml).unwrap().0).unwrap().0, json);
+    }
+
+    #[test]
+    fn an_array_of_one_comes_back_as_one_element() {
+        let (xml, _) = json_to_xml_text(r#"{"a": {"b": [1]}}"#).unwrap();
+        assert!(xml.contains("<b>1</b>"), "{xml}");
+        assert_eq!(xml_json(&xml), serde_json::json!({"a": {"b": 1}}));
+    }
+
+    #[test]
+    fn several_top_level_members_get_a_root_and_say_so() {
+        let (xml, note) = json_to_xml_text(r#"{"a": 1, "b": 2}"#).unwrap();
+        assert!(xml.contains("<root>\n  <a>1</a>\n  <b>2</b>\n</root>"), "{xml}");
+        assert!(note.unwrap().contains("<root>"));
+        let (xml, note) = json_to_xml_text("[1, 2]").unwrap();
+        assert!(xml.contains("<root>\n  <item>1</item>\n  <item>2</item>\n</root>"));
+        assert!(note.is_some());
+        // One member that is an array can't be the root either.
+        let (xml, note) = json_to_xml_text(r#"{"a": [1, 2]}"#).unwrap();
+        assert!(xml.contains("<root>\n  <a>1</a>\n  <a>2</a>\n</root>"), "{xml}");
+        assert!(note.is_some());
+        // One plain member is the root and nothing is said.
+        let (xml, note) = json_to_xml_text(r#"{"a": {"@x": 1}}"#).unwrap();
+        assert!(xml.ends_with("<a x=\"1\"/>\n") && note.is_none(), "{xml}");
+        assert!(json_to_xml_text("{").unwrap_err().starts_with("This isn't JSON"));
+    }
+
+    #[test]
+    fn mixed_content_keeps_its_text_together() {
+        let json = xml_json("<p id=\"1\">Hello <b>big</b> world <i>x</i>!</p>");
+        assert_eq!(json, serde_json::json!({"p": {"@id": 1, "b": "big", "i": "x", "#text": "Hello world !"}}));
+    }
+
+    #[test]
+    fn entities_and_cdata_are_read_and_written_back_escaped() {
+        let json = xml_json("<!DOCTYPE a [<!ENTITY me \"Mx\">]><a t=\"&lt;&quot;&#65;\">&amp;&#x42; &me; <![CDATA[<raw> & text]]></a>");
+        assert_eq!(json, serde_json::json!({"a": {"@t": "<\"A", "#text": "&B Mx <raw> & text"}}));
+        let (xml, _) = write_xml(&json);
+        assert!(xml.contains("t=\"&lt;&quot;A\"") && xml.contains("&amp;B Mx &lt;raw&gt; &amp; text"), "{xml}");
+        assert_eq!(read_xml(&xml).unwrap().0, json);
+    }
+
+    #[test]
+    fn empty_elements_are_null_and_come_back_empty() {
+        assert_eq!(xml_json("<a><b/><c></c><d>  </d></a>"), serde_json::json!({"a": {"b": null, "c": null, "d": null}}));
+        let (xml, _) = write_xml(&serde_json::json!({"a": {"b": null, "c": ""}}));
+        assert!(xml.contains("<b/>") && xml.contains("<c></c>"), "{xml}");
+    }
+
+    #[test]
+    fn namespaces_and_their_attributes_survive() {
+        let xml = "<svg:svg xmlns:svg=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns=\"urn:d\"><svg:use xlink:href=\"#a\" xml:lang=\"en\"/><svg:use/></svg:svg>";
+        let json = xml_json(xml);
+        let svg = &json["svg:svg"];
+        assert_eq!(svg["@xmlns:svg"], "http://www.w3.org/2000/svg");
+        assert_eq!(svg["@xmlns"], "urn:d");
+        assert_eq!(svg["svg:use"][0]["@xlink:href"], "#a");
+        assert_eq!(svg["svg:use"][0]["@xml:lang"], "en");
+        let (back, _) = write_xml(&json);
+        assert!(back.contains("xmlns:svg=\"http://www.w3.org/2000/svg\""), "{back}");
+        assert!(back.contains("xlink:href=\"#a\"") && back.contains("xml:lang=\"en\""), "{back}");
+        assert_eq!(read_xml(&back).unwrap().0, json);
+    }
+
+    #[test]
+    fn declaration_comments_and_instructions_are_dropped_and_said() {
+        let (json, note) = read_xml("<?xml version=\"1.0\"?>\n<!-- c --><a><!-- d --><b>1</b><?pi x?></a>").unwrap();
+        assert_eq!(json, serde_json::json!({"a": {"b": 1}}));
+        let note = note.unwrap();
+        assert!(note.contains("declaration") && note.contains("comments") && note.contains("instructions"), "{note}");
+        assert!(read_xml("<a/>").unwrap().1.is_none());
+        assert!(read_xml("<a>").unwrap_err().starts_with("This isn't XML"));
+    }
+
+    #[test]
+    fn xml_to_toml_makes_empty_elements_text_and_says_so() {
+        let (toml, note) = xml_to_toml_text("<a><b/><c>x</c></a>").unwrap();
+        assert_eq!(read_toml(&toml).unwrap(), serde_json::json!({"a": {"b": "", "c": "x"}}));
+        assert!(note.unwrap().contains("TOML has no null"));
+        let (xml, _) = toml_to_xml_text("[a]\nb = 1\n").unwrap();
+        assert!(xml.contains("<a>\n  <b>1</b>\n</a>"), "{xml}");
     }
 }

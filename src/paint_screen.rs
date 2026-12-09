@@ -311,6 +311,8 @@ pub(super) struct PaintTab {
     pub(super) template: Option<crate::paint::ilbm::Ilbm>,
     /// The JPEG quality chosen in the options box (1 to 100).
     pub(super) jpeg_quality: u8,
+    /// Lossless or lossy WebP, once chosen in the options box for this picture; until then the session's last choice.
+    pub(super) webp: Option<crate::webp_lossy::Choice>,
     /// The options box of JPEG and WebP has been answered for this picture, so that Save needn't ask again.
     pub(super) options_asked: bool,
     zoom_request: Option<bool>,
@@ -380,6 +382,7 @@ impl PaintTab {
             bend_box: false,
             template: None,
             jpeg_quality: 90,
+            webp: None,
             options_asked: false,
             zoom_request: None,
             centre_request: false,

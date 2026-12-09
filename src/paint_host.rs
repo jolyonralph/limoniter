@@ -380,7 +380,7 @@ impl Limoniter {
             .add_filter(tr("PNG picture"), &["png"])
             .add_filter(tr("JPEG picture"), &["jpg", "jpeg"])
             .add_filter(tr("BMP picture"), &["bmp"])
-            .add_filter(tr("WebP picture (lossless)"), &["webp"])
+            .add_filter(tr("WebP picture"), &["webp"])
             .add_filter(tr("Windows icon"), &["ico"])
             .add_filter(tr("PCX picture (PC Paintbrush)"), &["pcx"])
             .add_filter(tr("Photoshop picture (keeps layers)"), &["psd"])
@@ -461,7 +461,7 @@ impl Limoniter {
         }
     }
 
-    /// Saves, but first puts up the small options box for JPEG (its quality) and WebP (that it is lossless) when
+    /// Saves, but first puts up the small options box for JPEG (its quality) and WebP (lossless or lossy) when
     /// that is asked for: always from Save As, and once for a picture when saved with Save. The save follows the box.
     pub(super) fn paint_write_asking(&mut self, index: usize, path: &Path, force: bool) -> bool {
         // A skin is saved as a skin (a classic skin's file).
@@ -497,7 +497,8 @@ impl Limoniter {
             && (force || !tab.options_asked)
         {
             let transparent = files::has_transparency(&tab.editor.page);
-            self.paint_box = Some(Box::new(paint_files_host::FileBox::options(index, path.to_path_buf(), kind == Some(files::FileKind::Jpeg), tab.jpeg_quality, transparent)));
+            let webp = tab.webp.unwrap_or(self.assets.webp);
+            self.paint_box = Some(Box::new(paint_files_host::FileBox::options(index, path.to_path_buf(), kind == Some(files::FileKind::Jpeg), tab.jpeg_quality, webp, transparent)));
             return false;
         }
         self.paint_write(index, path)
@@ -506,6 +507,7 @@ impl Limoniter {
     /// Writes the picture as the name's ending says: OpenRaster keeps the layers; the rest are flat.
     pub(super) fn paint_write(&mut self, index: usize, path: &Path) -> bool {
         use files::FileKind;
+        let session_webp = self.assets.webp;
         let Some(tab) = self.docs[index].paint.as_deref_mut() else { return false };
         let kind = FileKind::of_name(&path.to_string_lossy()).unwrap_or(FileKind::OpenRaster);
         let layered = tab.editor.page.layers.len() > 1;
@@ -529,7 +531,7 @@ impl Limoniter {
             FileKind::Png => super::paint_seethrough_host::png_for(page, tab.see_through.as_ref().filter(|_| prepared.is_some())),
             FileKind::Jpeg => files::jpeg_bytes(page, tab.jpeg_quality, background),
             FileKind::Bmp => files::bmp_bytes(page),
-            FileKind::Webp => files::webp_bytes(page),
+            FileKind::Webp => files::webp_bytes(page, tab.webp.unwrap_or(session_webp)),
             FileKind::Ico => crate::paint::iconset::windows_icon(page),
             FileKind::Iff => files::iff_bytes(page, tab.template.as_ref()),
             FileKind::Pcx => crate::paint::pcx_file::pcx_bytes(page),

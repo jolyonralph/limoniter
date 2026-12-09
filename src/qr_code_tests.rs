@@ -80,10 +80,53 @@ fn read(qr: &Qr) -> Result<Vec<u8>, String> {
         assert_eq!(&rs_codewords(p, ecc_len), c, "a block's error correction");
         stream.extend_from_slice(p);
     }
-    // The bytes.
-    assert_eq!(stream[0] >> 4, 0b0100, "byte mode");
-    let (len, from) = if qr.version >= 10 { ((usize::from(stream[0] & 15) << 12) | usize::from(stream[1]) << 4 | usize::from(stream[2] >> 4), 2) } else { ((usize::from(stream[0] & 15) << 4) | usize::from(stream[1] >> 4), 1) };
-    Ok((0..len).map(|k| (stream[from + k] << 4) | (stream[from + k + 1] >> 4)).collect())
+    // The segments, each with its mode and count, until a terminator or the end.
+    let mut at = 0usize;
+    let mut take = |count: usize| -> Option<u32> {
+        if at + count > stream.len() * 8 {
+            return None;
+        }
+        let value = (0..count).fold(0u32, |n, i| n << 1 | u32::from(stream[(at + i) / 8] >> (7 - (at + i) % 8) & 1));
+        at += count;
+        Some(value)
+    };
+    let mut out = Vec::new();
+    while let Some(indicator) = take(4) {
+        let mode = match indicator {
+            0b0001 => Mode::Numeric,
+            0b0010 => Mode::Alphanumeric,
+            0b0100 => Mode::Byte,
+            0 => break,
+            other => return Err(format!("mode {other}")),
+        };
+        let len = take(mode.count_bits(qr.version)).ok_or("no count")? as usize;
+        match mode {
+            Mode::Byte => (0..len).for_each(|_| out.push(take(8).unwrap() as u8)),
+            Mode::Numeric => {
+                let mut left = len;
+                while left > 0 {
+                    let group = left.min(3);
+                    let value = take([0, 4, 7, 10][group]).unwrap();
+                    out.extend(format!("{value:0group$}").bytes());
+                    left -= group;
+                }
+            }
+            Mode::Alphanumeric => {
+                let mut left = len;
+                while left > 0 {
+                    if left >= 2 {
+                        let value = take(11).unwrap() as usize;
+                        out.extend([ALPHANUMERIC[value / 45], ALPHANUMERIC[value % 45]]);
+                        left -= 2;
+                    } else {
+                        out.push(ALPHANUMERIC[take(6).unwrap() as usize]);
+                        left -= 1;
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[test]
@@ -192,4 +235,113 @@ fn the_picture_and_the_svg_say_the_same_modules() {
     assert!(svg.contains("viewBox=\"0 0 29 29\"") && svg.contains("width=\"116\"") && svg.contains("M4,4h7v1h-7z"), "{svg}");
     let png = qr.png(2, 4, [0, 0, 0], [255, 255, 255]).unwrap();
     assert!(png.starts_with(b"\x89PNG"));
+}
+
+fn bit_string(bits: &[bool]) -> String {
+    bits.iter().map(|&b| if b { '1' } else { '0' }).collect()
+}
+
+fn modes(text: &str, version: usize) -> Vec<(Mode, usize)> {
+    segments(text.as_bytes(), version).iter().map(|s| (s.mode, s.len)).collect()
+}
+
+#[test]
+fn the_standards_numeric_example_has_its_bits() {
+    // "01234567": mode 0001, count 8 in ten bits, then 012, 345 and 67.
+    let bits = bit_string(&data_bits(b"01234567", 1));
+    assert_eq!(bits, "0001 0000001000 0000001100 0101011001 1000011".replace(' ', ""));
+}
+
+#[test]
+fn the_standards_alphanumeric_example_has_its_bits() {
+    // "AC-42": mode 0010, count 5 in nine bits, then AC, -4 and 2.
+    let bits = bit_string(&data_bits(b"AC-42", 1));
+    assert_eq!(bits, "0010 000000101 00111001110 11100111001 000010".replace(' ', ""));
+}
+
+#[test]
+fn text_is_cut_into_the_cheapest_segments() {
+    assert_eq!(modes("0123456789", 1), [(Mode::Numeric, 10)]);
+    assert_eq!(modes("HELLO WORLD", 1), [(Mode::Alphanumeric, 11)]);
+    assert_eq!(modes("hello", 1), [(Mode::Byte, 5)]);
+    // A short run of digits isn't worth a header of its own.
+    assert_eq!(modes("a1b", 1), [(Mode::Byte, 3)]);
+    assert_eq!(modes("", 1), [(Mode::Byte, 0)]);
+    // A long run is.
+    assert_eq!(modes("order-12345678901234567890", 1), [(Mode::Byte, 6), (Mode::Numeric, 20)]);
+    assert_eq!(modes("hello ABCDEFGHIJKLMNOP", 1), [(Mode::Byte, 5), (Mode::Alphanumeric, 17)]);
+    assert_eq!(modes("ABCDEFGH12345678901234567890", 1), [(Mode::Alphanumeric, 8), (Mode::Numeric, 20)]);
+    // Digits inside a capitals run go in the alphanumeric segment while they are few.
+    assert_eq!(modes("AB1CD", 1), [(Mode::Alphanumeric, 5)]);
+}
+
+#[test]
+fn the_cut_is_never_dearer_than_any_other() {
+    // Compared with plain byte mode and with one alphanumeric/numeric segment, whatever each can hold.
+    for text in ["ABC123def456", "https://example.com/A1B2C3?id=0000000000000042", "1234567890abcdefghij1234567890", "THE QUICK BROWN FOX 1234567890 jumps"] {
+        for version in [1, 12, 30] {
+            let cut = segments_bits(&segments(text.as_bytes(), version), version);
+            assert!(cut <= 4 + Mode::Byte.count_bits(version) + text.len() * 8, "{text}");
+            let from_scratch = bit_string(&data_bits(text.as_bytes(), version)).len();
+            assert_eq!(cut, from_scratch, "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_long_number_needs_a_smaller_code_than_in_byte_mode() {
+    let digits: String = (0..1000).map(|i| char::from(b'0' + (i * 7 % 10) as u8)).collect();
+    let numeric = encode(digits.as_bytes(), Ecc::M, 1, None).unwrap();
+    let byte_version = version_for(digits.len(), Ecc::M, 1).unwrap();
+    assert!(numeric.version < byte_version, "{} against {byte_version}", numeric.version);
+    assert_eq!(read(&numeric).unwrap().len(), 1000);
+    assert_eq!(read(&numeric).unwrap(), digits.as_bytes());
+}
+
+#[test]
+fn mixed_text_reads_back_at_every_level() {
+    let text = "ID: 12345678901234567890 / NAME: ANNA-LEE, city: M\u{fc}nchen, 2024-05-17 TOTAL $15.50";
+    for e in Ecc::ALL {
+        let qr = encode(text.as_bytes(), e, 1, None).unwrap();
+        assert_eq!(read(&qr).unwrap(), text.as_bytes(), "{e:?}");
+    }
+    // A long run of capitals fills a version 40 code with more than its byte capacity.
+    let caps = "A".repeat(3000);
+    let qr = encode(caps.as_bytes(), Ecc::L, 1, None).unwrap();
+    assert_eq!(read(&qr).unwrap(), caps.as_bytes());
+}
+
+#[test]
+fn byte_mode_codes_are_as_they_were() {
+    // The bit stream the encoder made before segments: byte mode, the count, the bytes.
+    let old = |data: &[u8], version: usize| {
+        let mut bits = vec![false, true, false, false];
+        let count = if version >= 10 { 16 } else { 8 };
+        bits.extend((0..count).rev().map(|i| (data.len() >> i) & 1 == 1));
+        for &b in data {
+            bits.extend((0..8).rev().map(|i| (b >> i) & 1 == 1));
+        }
+        bits
+    };
+    for data in [&b"hello, world"[..], b"https://example.com/path?q=1", b"", b"\xff\x00 binary", "caf\u{e9} \u{4e2d}".as_bytes()] {
+        for version in [1, 9, 10, 27] {
+            assert_eq!(data_bits(data, version), old(data, version), "{data:?} v{version}");
+        }
+    }
+}
+
+#[test]
+fn the_largest_numeric_and_alphanumeric_codes_match_the_standard() {
+    // The standard's table: version 40 holds 7089 digits or 4296 alphanumeric characters at level L, and version 1
+    // holds 41 digits at L and 34 at M.
+    assert_eq!(version_for_data("7".repeat(7089).as_bytes(), Ecc::L, 1), Some(40));
+    assert_eq!(version_for_data("7".repeat(7090).as_bytes(), Ecc::L, 1), None);
+    assert_eq!(version_for_data("A".repeat(4296).as_bytes(), Ecc::L, 1), Some(40));
+    assert_eq!(version_for_data("A".repeat(4297).as_bytes(), Ecc::L, 1), None);
+    assert_eq!(version_for_data("7".repeat(41).as_bytes(), Ecc::L, 1), Some(1));
+    assert_eq!(version_for_data("7".repeat(42).as_bytes(), Ecc::L, 1), Some(2));
+    assert_eq!(version_for_data("7".repeat(34).as_bytes(), Ecc::M, 1), Some(1));
+    assert_eq!(version_for_data("7".repeat(35).as_bytes(), Ecc::M, 1), Some(2));
+    assert_eq!(version_for_data("A".repeat(25).as_bytes(), Ecc::L, 1), Some(1));
+    assert_eq!(version_for_data("A".repeat(26).as_bytes(), Ecc::L, 1), Some(2));
 }

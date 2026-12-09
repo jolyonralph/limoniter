@@ -54,7 +54,7 @@ fn name_tabs<T: Copy + PartialEq>(ui: &mut Ui, value: &mut T, all: &[(T, &str)])
 
 // ---------- Shadows ----------
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ShadowOut {
     #[default]
     Css,
@@ -69,13 +69,21 @@ pub struct ShadowTool {
     pub element: Rgb,
     pub sample: String,
     pub out: ShadowOut,
+    /// The layer the preview drags (counted from 0).
+    pub selected: usize,
+    /// While the preview is being dragged: where the layer started and where the pointer did.
+    drag: Option<((f32, f32), Pos2)>,
+    /// The picture of the box, and what it was drawn from, so it is only drawn again when something changes.
+    picture: Option<(String, egui::TextureHandle)>,
 }
 
 impl Default for ShadowTool {
     fn default() -> ShadowTool {
-        ShadowTool { kind: Kind::Box, layers: Preset::Soft.layers(), background: [241, 245, 249], element: [255, 255, 255], sample: "Shadow".into(), out: ShadowOut::Css }
+        ShadowTool { kind: Kind::Box, layers: Preset::Soft.layers(), background: [241, 245, 249], element: [255, 255, 255], sample: "Shadow".into(), out: ShadowOut::Css, selected: 0, drag: None, picture: None }
     }
 }
+
+const PREVIEW: egui::Vec2 = egui::vec2(420.0, 170.0);
 
 impl ShadowTool {
     pub fn text(&self) -> String {
@@ -86,54 +94,66 @@ impl ShadowTool {
         }
     }
 
-    fn preview(&self, ui: &mut Ui) {
-        let (rect, _) = ui.allocate_exact_size(vec2(420.0, 170.0), Sense::hover());
+    /// The box's picture, as a browser would draw it, kept until something it depends on changes.
+    fn box_texture(&mut self, ui: &Ui) -> egui::TextureId {
+        let key = format!("{:?}{:?}{:?}", self.layers, self.background, self.element);
+        if self.picture.as_ref().is_none_or(|(made, _)| *made != key) {
+            let (w, h) = (PREVIEW.x as usize, PREVIEW.y as usize);
+            let body = shadow::Shape { x: (PREVIEW.x - 150.0) / 2.0, y: (PREVIEW.y - 80.0) / 2.0, width: 150.0, height: 80.0, radius: 8.0 };
+            let rgba = shadow::render_box(w, h, body, &self.layers, self.background, self.element);
+            let image = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+            let texture = ui.ctx().load_texture("shadow-preview", image, egui::TextureOptions::LINEAR);
+            self.picture = Some((key, texture));
+        }
+        self.picture.as_ref().map_or(egui::TextureId::default(), |(_, t)| t.id())
+    }
+
+    /// The preview, which can be dragged to set the selected layer's x and y (Shift keeps to one axis).
+    fn preview(&mut self, ui: &mut Ui) {
+        let (rect, response) = ui.allocate_exact_size(PREVIEW, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 4.0, c32(self.background));
         match self.kind {
             Kind::Box => {
-                let body = Rect::from_center_size(rect.center(), vec2(150.0, 80.0));
-                // Last layer first: the first is the top one.
-                for l in self.layers.iter().rev().filter(|l| !l.inset) {
-                    let s = egui::epaint::Shadow {
-                        offset: [l.x.round().clamp(-127.0, 127.0) as i8, l.y.round().clamp(-127.0, 127.0) as i8],
-                        blur: l.blur.round().clamp(0.0, 255.0) as u8,
-                        spread: l.spread.round().clamp(0.0, 255.0) as u8,
-                        color: Color32::from_rgba_unmultiplied(l.rgb[0], l.rgb[1], l.rgb[2], l.alpha),
-                    };
-                    painter.add(s.as_shape(body, 8.0));
-                }
-                painter.rect_filled(body, 8.0, c32(self.element));
-                // Inset layers: bands darkening towards the edge the light is away from, clipped to the box.
-                let inside = painter.with_clip_rect(body);
-                for l in self.layers.iter().rev().filter(|l| l.inset) {
-                    let bands = l.blur.round().clamp(1.0, 40.0) as usize;
-                    for k in 0..bands {
-                        let a = f32::from(l.alpha) * (1.0 - k as f32 / bands as f32) * 0.5;
-                        let ring = body.translate(vec2(l.x, l.y)).expand(-(k as f32) - l.spread.max(0.0));
-                        inside.rect_stroke(ring.expand(1.0), 8.0, Stroke::new(1.5, Color32::from_rgba_unmultiplied(l.rgb[0], l.rgb[1], l.rgb[2], a as u8)), StrokeKind::Outside);
-                    }
-                }
+                let texture = self.box_texture(ui);
+                painter.image(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
             Kind::Text => {
+                painter.rect_filled(rect, 4.0, c32(self.background));
                 let font = FontId::proportional(54.0);
                 for l in self.layers.iter().rev() {
                     let at = rect.center() + vec2(l.x, l.y);
-                    let radius = l.blur.max(0.0) / 2.0;
-                    if radius < 0.5 {
-                        painter.text(at, Align2::CENTER_CENTER, &self.sample, font.clone(), Color32::from_rgba_unmultiplied(l.rgb[0], l.rgb[1], l.rgb[2], l.alpha));
-                        continue;
-                    }
-                    // A blur as a ring of faint copies.
-                    let copies = 12;
-                    let a = (f32::from(l.alpha) * 0.22).max(4.0) as u8;
-                    for k in 0..copies {
-                        let angle = k as f32 / copies as f32 * std::f32::consts::TAU;
-                        painter.text(at + vec2(angle.cos(), angle.sin()) * radius, Align2::CENTER_CENTER, &self.sample, font.clone(), Color32::from_rgba_unmultiplied(l.rgb[0], l.rgb[1], l.rgb[2], a));
+                    // The blur as copies of the text, each as strong as the Gaussian's weight at its offset.
+                    for (dx, dy, weight) in shadow::text_blur_copies(l.blur) {
+                        let a = (f32::from(l.alpha) * weight).round().clamp(0.0, 255.0) as u8;
+                        if a > 0 {
+                            painter.text(at + vec2(dx, dy), Align2::CENTER_CENTER, &self.sample, font.clone(), Color32::from_rgba_unmultiplied(l.rgb[0], l.rgb[1], l.rgb[2], a));
+                        }
                     }
                 }
                 painter.text(rect.center(), Align2::CENTER_CENTER, &self.sample, font, c32(self.element));
             }
+        }
+        // Dragging moves the selected layer.
+        self.selected = self.selected.min(self.layers.len().saturating_sub(1));
+        if response.drag_started()
+            && let (Some(l), Some(at)) = (self.layers.get(self.selected), response.interact_pointer_pos())
+        {
+            self.drag = Some(((l.x, l.y), at));
+        }
+        if response.dragged()
+            && let (Some(((x, y), from)), Some(at)) = (self.drag, response.interact_pointer_pos())
+            && let Some(l) = self.layers.get_mut(self.selected)
+        {
+            let shift = ui.input(|i| i.modifiers.shift);
+            (l.x, l.y) = shadow::dragged_offset((x, y), (at.x - from.x, at.y - from.y), shift);
+            l.x = l.x.clamp(-200.0, 200.0);
+            l.y = l.y.clamp(-200.0, 200.0);
+        }
+        if response.drag_stopped() {
+            self.drag = None;
+        }
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
         }
     }
 
@@ -162,14 +182,17 @@ impl ShadowTool {
                 ui.add(egui::TextEdit::singleline(&mut self.sample).desired_width(120.0));
             }
         });
-        ui.label(RichText::new(tr("The preview is a close sketch: browsers blur a little differently.")).small().color(crate::theme::text_dim()));
+        ui.label(RichText::new(tr("Drag the preview to move the layer picked below (its number is lit); hold Shift to keep to one direction.")).small().color(crate::theme::text_dim()));
         ui.separator();
-        let (mut remove, mut up, mut down) = (None, None, None);
+        let (mut remove, mut up, mut down, mut picked) = (None, None, None, None);
+        let selected = self.selected;
         let count = self.layers.len();
         let kind = self.kind;
         for (n, l) in self.layers.iter_mut().enumerate() {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("{}", n + 1)).color(crate::theme::text_faint()));
+                if ui.selectable_label(n == selected, format!("{}", n + 1)).on_hover_text(tr("Pick this layer to drag it on the preview")).clicked() {
+                    picked = Some(n);
+                }
                 let value = |ui: &mut Ui, v: &mut f32, name: &str| {
                     ui.label(tr(name));
                     ui.add(egui::DragValue::new(v).speed(0.5).range(-200.0..=200.0).max_decimals(1));
@@ -198,14 +221,22 @@ impl ShadowTool {
                 }
             });
         }
+        if let Some(n) = picked {
+            self.selected = n;
+        }
         if let Some(n) = up {
             self.layers.swap(n, n - 1);
+            self.selected = if self.selected == n { n - 1 } else if self.selected == n - 1 { n } else { self.selected };
         }
         if let Some(n) = down {
             self.layers.swap(n, n + 1);
+            self.selected = if self.selected == n { n + 1 } else if self.selected == n + 1 { n } else { self.selected };
         }
         if let Some(n) = remove {
             self.layers.remove(n);
+            if self.selected >= n {
+                self.selected = self.selected.saturating_sub(1);
+            }
         }
         if ui.add_enabled(self.layers.len() < 16, egui::Button::new(tr("Add a layer"))).clicked() {
             self.layers.push(Layer::new(0.0, 4.0, 8.0, 0.0, [0, 0, 0], 60));
@@ -226,7 +257,7 @@ impl ShadowTool {
 
 // ---------- Easing ----------
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Mode {
     #[default]
     Bezier,
@@ -234,7 +265,7 @@ pub enum Mode {
     Linear,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum EasingOut {
     #[default]
     Css,
@@ -297,7 +328,7 @@ impl EasingTool {
     }
 
     fn graph(&mut self, ui: &mut Ui) {
-        let (rect, _) = ui.allocate_exact_size(GRAPH, Sense::hover());
+        let (rect, background) = ui.allocate_exact_size(GRAPH, Sense::click());
         let painter = ui.painter_at(rect.expand(8.0));
         painter.rect_filled(rect, 3.0, ui.visuals().extreme_bg_color);
         let faint = Stroke::new(1.0, crate::theme::text_faint());
@@ -334,10 +365,15 @@ impl EasingTool {
             Mode::Linear => {
                 painter.add(egui::Shape::line(line, Stroke::new(2.0, crate::theme::accent())));
                 let last = self.points.len().saturating_sub(1);
+                let mut remove = None;
                 for n in 0..self.points.len() {
                     let (x, y) = self.points[n];
                     let p = Self::to_screen(rect, x, y);
-                    let r = ui.interact(Rect::from_center_size(p, vec2(16.0, 16.0)), ui.make_persistent_id(("linear-point", n)), Sense::drag());
+                    let r = ui.interact(Rect::from_center_size(p, vec2(16.0, 16.0)), ui.make_persistent_id(("linear-point", n)), Sense::click_and_drag());
+                    // Right-click, or Delete with the pointer over it, takes a point away.
+                    if r.secondary_clicked() || ((r.hovered() || r.dragged()) && ui.input(|i| i.key_pressed(egui::Key::Delete))) {
+                        remove = Some(n);
+                    }
                     if r.dragged()
                         && let Some(at) = r.interact_pointer_pos()
                     {
@@ -346,7 +382,19 @@ impl EasingTool {
                         let high = if n == last { 1.0 } else { self.points[n + 1].0 };
                         self.points[n] = ((nx.clamp(low, high) * 100.0).round() / 100.0, (ny.clamp(LOW, HIGH) * 100.0).round() / 100.0);
                     }
-                    painter.circle(p, 5.0, crate::theme::accent(), Stroke::new(1.5, Color32::WHITE));
+                    painter.circle(p, if r.hovered() || r.dragged() { 7.0 } else { 5.0 }, crate::theme::accent(), Stroke::new(1.5, Color32::WHITE));
+                }
+                if let Some(n) = remove {
+                    easing::remove_point(&mut self.points, n);
+                } else if background.clicked()
+                    && let Some(at) = background.interact_pointer_pos()
+                {
+                    // A click on empty graph adds a point there. One within reach of a point is that point's click.
+                    let (x, y) = Self::from_screen(rect, at);
+                    let near = self.points.iter().any(|p| Self::to_screen(rect, p.0, p.1).distance(at) < 10.0);
+                    if !near {
+                        easing::add_point(&mut self.points, x, y, LOW, HIGH);
+                    }
                 }
             }
         }
@@ -454,7 +502,7 @@ impl EasingTool {
                             let y = Curve::Linear(self.points.clone()).at(x);
                             self.points.insert(at, (x, y));
                         }
-                        ui.label(RichText::new(tr("Drag the points on the graph.")).small().color(crate::theme::text_dim()));
+                        ui.label(RichText::new(tr("Click the graph to add a point, drag a point to move it, right-click it or press Delete over it to remove it.")).small().color(crate::theme::text_dim()));
                     }
                 }
             });

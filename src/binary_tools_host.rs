@@ -297,7 +297,8 @@ impl Limoniter {
             let text = &self.docs[self.active].text;
             if text.has_selection() { text.selection_or_all().unwrap_or_default() } else { (0..text.line_count().min(100)).map(|i| text.line(i).to_string()).collect::<Vec<_>>().join("\n") }
         };
-        let tester = self.regex_tester.get_or_insert_with(Box::default);
+        let remembered = Box::new(crate::regex_tester::Tester::recalled(self.web_memory()));
+        let tester = self.regex_tester.get_or_insert(remembered);
         tester.tab = tab;
         if tester.text.is_empty() {
             tester.text = sample;
@@ -347,6 +348,13 @@ impl Limoniter {
         }
         if open {
             self.regex_tester = Some(tester);
+        } else {
+            // Closed: its pattern, flags and text are kept for next time.
+            if self.screenshot.is_none() {
+                let memory = self.web_memory();
+                tester.remember(memory);
+                memory.save_if_changed();
+            }
         }
     }
 }

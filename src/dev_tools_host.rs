@@ -23,6 +23,8 @@ pub(super) struct DevTools {
     hash_of: String,
     hash_typed: String,
     hash_compare: String,
+    /// How far a huge file's hashes have got (0 to 1) while they're being worked out in the background.
+    hashing: Option<f32>,
     time: String,
     cron: String,
 }
@@ -33,6 +35,8 @@ enum Asked {
     UseCursor,
     Insert(String),
     Hash,
+    /// Stop the background hashing of a huge file.
+    StopHash,
 }
 
 impl Limoniter {
@@ -60,6 +64,7 @@ impl Limoniter {
         let Some(mut tools) = self.dev_tools.take() else { return };
         let mut open = true;
         let mut asked = None;
+        tools.hashing = self.big_job.as_ref().filter(|job| job.title == "Hashes").map(|job| job.share().min(1.0));
         crate::fit::Dialog::new(crate::i18n::tr("Developer tools")).open(&mut open).collapsible(false).resizable(true).default_width(560.0).default_pos([120.0, 60.0]).show(ctx, |ui| {
             asked = tools.draw(ui);
         });
@@ -70,6 +75,11 @@ impl Limoniter {
             },
             Some(Asked::Insert(text)) => self.insert_from_tool("Developer tools", &text),
             Some(Asked::Hash) => self.dev_hash(&mut tools),
+            Some(Asked::StopHash) => {
+                if let Some(job) = self.big_job.as_ref().filter(|job| job.title == "Hashes") {
+                    job.cancel();
+                }
+            }
             None => {}
         }
         if open {
@@ -78,7 +88,7 @@ impl Limoniter {
     }
 
     /// Hashes the selection or the file in front into the window; a file too large to hold is worked through in the
-    /// background (as Fingerprint does) and its hashes come in a message.
+    /// background (with a progress bar and Stop here) and its hashes come into the window as rows, with Copy.
     fn dev_hash(&mut self, tools: &mut DevTools) {
         tools.hashes.clear();
         if !tools.hash_typed.is_empty() {
@@ -113,6 +123,14 @@ impl Limoniter {
             }
             None => self.message("Hashes", crate::i18n::tr("This file is too large to hash as text.").into()),
         }
+    }
+
+    /// A huge file's hashes, finished in the background: shown on the Hashes page, which is opened if it was closed.
+    pub(super) fn show_big_hashes(&mut self, of: String, rows: Vec<(Kind, String)>) {
+        let tools = self.dev_tools.get_or_insert_with(|| Box::new(DevTools { uuid_count: 1, ..DevTools::default() }));
+        tools.tab = Tab::Hashes;
+        tools.hash_of = of;
+        tools.hashes = rows;
     }
 
     /// A page of the window, for a screenshot: `jwt`, `uuid`, `hashes`, `time` or `cron`, with the text to show on it
@@ -232,11 +250,20 @@ impl DevTools {
             if ui.button(crate::i18n::tr("Use the cursor's text")).clicked() {
                 *asked = Some(Asked::UseCursor);
             }
-            ui.label(crate::i18n::tr("Secret (HS256, HS384, HS512):"));
-            ui.add(egui::TextEdit::singleline(&mut self.secret).password(true).desired_width(180.0));
         });
         if self.jwt.trim().is_empty() {
             return;
+        }
+        // A shared secret is typed hidden; a public key is long, so it gets a box of its own.
+        let uses_secret = crate::dev_jwt::decode(&self.jwt, "").ok().and_then(|d| d.header.get("alg").and_then(|a| a.as_str().map(|a| a.starts_with("HS")))).unwrap_or(true);
+        if uses_secret {
+            ui.horizontal(|ui| {
+                ui.label(crate::i18n::tr("Secret (HS256, HS384, HS512):"));
+                ui.add(egui::TextEdit::singleline(&mut self.secret).password(true).desired_width(180.0));
+            });
+        } else {
+            Self::label(ui, "The sender's public key (a PEM public key or certificate, a JWK, or a JWKS):");
+            ui.add(egui::TextEdit::multiline(&mut self.secret).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY).desired_rows(4));
         }
         match crate::dev_jwt::decode(&self.jwt, &self.secret) {
             Ok(decoded) => {
@@ -295,7 +322,16 @@ impl DevTools {
     fn draw_hashes(&mut self, ui: &mut egui::Ui, asked: &mut Option<Asked>) {
         Self::label(ui, "Text to hash (leave empty to hash the selection, or the file in front):");
         ui.add(egui::TextEdit::multiline(&mut self.hash_typed).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY).desired_rows(3));
-        if ui.button(crate::i18n::tr("Work out the hashes")).clicked() {
+        if let Some(share) = self.hashing {
+            // A huge file is being read in the background.
+            ui.horizontal(|ui| {
+                ui.add(egui::ProgressBar::new(share).show_percentage().desired_width(300.0));
+                if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                    *asked = Some(Asked::StopHash);
+                }
+            });
+            ui.ctx().request_repaint();
+        } else if ui.button(crate::i18n::tr("Work out the hashes")).clicked() {
             *asked = Some(Asked::Hash);
         }
         if self.hashes.is_empty() {

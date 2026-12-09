@@ -341,8 +341,9 @@ pub struct Panels {
     /// Recently opened files, newest first. Kept in the settings file.
     pub recent: Vec<PathBuf>,
     properties: Properties,
-    json: TreeManager,
     xml: TreeManager,
+    /// The widths worked out for this frame's panels: properties, trees, character table, plain.
+    widths: (f32, f32, f32, f32),
     table: TableState,
     pub control_sequences: bool,
     clip_items: Vec<String>,
@@ -698,14 +699,23 @@ impl Panels {
         actions
     }
 
-    /// Draws every open panel. The ones on the right go in from the outside in.
+    /// Draws every open panel except the JSON manager, which needs the text to edit and so is drawn by the window
+    /// (`show_json`) between the two halves. (The window calls the halves itself; this is for the tests.)
+    #[cfg(test)]
     pub fn show(&mut self, ui: &mut Ui, doc: &DocView<'_>, tabs: &[TabInfo], active: usize, actions: &mut Vec<Action>) {
+        self.show_outer(ui, doc, tabs, active, actions);
+        self.show_inner(ui, doc, tabs, active, actions);
+    }
+
+    /// The panels on the right that go outside the JSON manager.
+    pub fn show_outer(&mut self, ui: &mut Ui, doc: &DocView<'_>, tabs: &[TabInfo], active: usize, actions: &mut Vec<Action>) {
         // First widths in the same proportions as the original, leaving the text room however many are open.
         let whole = ui.available_width();
         let squeeze = (0.56 / (self.right_count() as f32 * 0.112).max(0.56)).min(1.0);
         let share = |part: f32, least: f32, most: f32| (whole * part * squeeze).clamp(least, most);
         let (props_width, tree_width, ascii_width, plain_width) =
             (share(0.13, 215.0, 300.0), share(0.107, 120.0, 260.0), share(0.107, 200.0, 280.0), share(0.105, 110.0, 240.0));
+        self.widths = (props_width, tree_width, ascii_width, plain_width);
         if self.structure {
             let mut open = true;
             let panel = &mut self.structure_panel;
@@ -763,14 +773,22 @@ impl Panels {
             });
             self.xml_manager = open;
         }
-        if self.json_manager {
-            let mut open = true;
-            let tree = &mut self.json;
-            dock(ui, true, "json-panel", "JSON manager", tree_width, &mut open, |ui| {
-                tree_panel(ui, tree, doc, tabs, active, parse_json, &['{', '['], "Key", actions);
-            });
-            self.json_manager = open;
+    }
+
+    /// The JSON manager, drawn with whatever the window puts in it. Gives false when the person closes it.
+    pub fn show_json(&mut self, ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+        if !self.json_manager {
+            return;
         }
+        let mut open = true;
+        // The tree has a search box and buttons above it, so it's given more room than the XML manager.
+        dock(ui, true, "json-panel", "JSON manager", self.widths.1.max(280.0), &mut open, content);
+        self.json_manager = open;
+    }
+
+    /// The panels after the JSON manager, going in towards the text, and the ones on the left and bottom.
+    pub fn show_inner(&mut self, ui: &mut Ui, doc: &DocView<'_>, tabs: &[TabInfo], active: usize, actions: &mut Vec<Action>) {
+        let (props_width, _tree_width, _ascii_width, _plain_width) = self.widths;
         if self.file_properties {
             let mut open = true;
             let properties = &mut self.properties;
@@ -1582,49 +1600,6 @@ fn short_text(text: &str) -> String {
     out
 }
 
-fn json_short(value: &serde_json::Value) -> String {
-    use serde_json::Value;
-    match value {
-        Value::Object(map) => format!("{{{}}}", map.len()),
-        Value::Array(items) => format!("[{}]", items.len()),
-        Value::String(s) => short_text(s),
-        other => other.to_string(),
-    }
-}
-
-fn add_json(nodes: &mut Vec<Node>, key: &str, value: &serde_json::Value, depth: usize) {
-    use serde_json::Value;
-    let index = nodes.len();
-    let rows: Vec<(String, String)> = match value {
-        Value::Object(map) => map.iter().map(|(k, v)| (k.clone(), json_short(v))).collect(),
-        Value::Array(items) => items.iter().enumerate().map(|(i, v)| (i.to_string(), json_short(v))).collect(),
-        other => vec![(key.to_string(), json_short(other))],
-    };
-    let label = if key.is_empty() { json_short(value) } else { format!("{key}: {}", json_short(value)) };
-    nodes.push(Node { depth, label, end: index + 1, expanded: depth < 2, rows });
-    match value {
-        Value::Object(map) => {
-            for (k, v) in map {
-                add_json(nodes, k, v, depth + 1);
-            }
-        }
-        Value::Array(items) => {
-            for (i, v) in items.iter().enumerate() {
-                add_json(nodes, &i.to_string(), v, depth + 1);
-            }
-        }
-        _ => {}
-    }
-    nodes[index].end = nodes.len();
-}
-
-fn parse_json(text: &str) -> Result<Vec<Node>, String> {
-    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| crate::tools::json_error_text(&e))?;
-    let mut nodes = Vec::new();
-    add_json(&mut nodes, "", &value, 0);
-    Ok(nodes)
-}
-
 fn add_xml(nodes: &mut Vec<Node>, node: roxmltree::Node<'_, '_>, depth: usize) {
     let index = nodes.len();
     let rows: Vec<(String, String)> = node.attributes().map(|a| (a.name().to_string(), short_text(a.value()))).collect();
@@ -1644,6 +1619,25 @@ fn parse_xml(text: &str) -> Result<Vec<Node>, String> {
     let mut nodes = Vec::new();
     add_xml(&mut nodes, document.root_element(), 0);
     Ok(nodes)
+}
+
+/// The row at the top of a manager panel: which tab it reads (a drop-down of the open ones) and a button to open a
+/// file.
+pub(crate) fn tab_picker(ui: &mut Ui, shown: &str, salt: &str, tabs: &[TabInfo], active: usize, actions: &mut Vec<Action>) {
+    ui.horizontal(|ui| {
+        // Leaves more than the button needs: a row wider than its panel makes the panel grow every frame.
+        let width = (ui.available_width() - 48.0).max(30.0);
+        egui::ComboBox::from_id_salt(salt).width(width).selected_text(shown).show_ui(ui, |ui| {
+            for (i, tab) in tabs.iter().enumerate() {
+                if ui.selectable_label(i == active, &tab.title).clicked() {
+                    actions.push(Action::SwitchTab(i));
+                }
+            }
+        });
+        if ui.button(crate::i18n::tr("...")).on_hover_text(crate::i18n::tr("Open a file")).clicked() {
+            actions.push(Action::OpenDialog);
+        }
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1682,21 +1676,8 @@ fn tree_panel(
         }
     }
 
-    ui.horizontal(|ui| {
-        // Leaves more than the button needs: a row wider than its panel makes the panel grow every frame.
-        let width = (ui.available_width() - 48.0).max(30.0);
-        let shown = if tree.nodes.is_empty() && tree.problem.is_none() { String::new() } else { short_text(&doc.name) };
-        egui::ComboBox::from_id_salt(first_column).width(width).selected_text(shown).show_ui(ui, |ui| {
-            for (i, tab) in tabs.iter().enumerate() {
-                if ui.selectable_label(i == active, &tab.title).clicked() {
-                    actions.push(Action::SwitchTab(i));
-                }
-            }
-        });
-        if ui.button(crate::i18n::tr("...")).on_hover_text(crate::i18n::tr("Open a file")).clicked() {
-            actions.push(Action::OpenDialog);
-        }
-    });
+    let shown = if tree.nodes.is_empty() && tree.problem.is_none() { String::new() } else { short_text(&doc.name) };
+    tab_picker(ui, &shown, first_column, tabs, active, actions);
 
     let table_height = (ui.available_height() * 0.3).clamp(60.0, 260.0);
     let tree_height = (ui.available_height() - table_height - 8.0).max(30.0);
@@ -2391,12 +2372,7 @@ mod tests {
         text.set_content(vec!["just some notes".to_string()]);
         let mut panels = Panels { json_manager: true, xml_manager: true, ..Panels::default() };
         text_width_over_frames(&mut panels, &text, 3, vec2(1280.0, 720.0));
-        assert!(panels.json.nodes.is_empty() && panels.json.problem.is_none());
         assert!(panels.xml.nodes.is_empty() && panels.xml.problem.is_none());
-        text.set_content(vec!["{broken".to_string()]);
-        // Panels catch up with changes twice a second, so give it a second's worth of frames.
-        text_width_over_frames(&mut panels, &text, 60, vec2(1280.0, 720.0));
-        assert!(panels.json.problem.is_some(), "something that looks like JSON but isn't does get a message");
     }
 
     #[test]
@@ -2409,18 +2385,6 @@ mod tests {
         assert!(panels.json_manager && panels.ascii_table && !panels.xml_manager);
         panels.read_settings("xml_manager=maybe\nnonsense\nfile_properties=true");
         assert!(panels.file_properties && !panels.xml_manager);
-    }
-
-    #[test]
-    fn json_becomes_a_tree_with_key_value_rows() {
-        let nodes = parse_json(r#"{"name":"edit","list":[1,{"a":true}],"none":null}"#).unwrap();
-        assert_eq!(nodes[0].label, "{3}");
-        assert_eq!(nodes[0].rows[0], ("name".to_string(), "edit".to_string()));
-        assert_eq!(nodes[0].end, nodes.len());
-        let list = nodes.iter().position(|n| n.label == "list: [2]").unwrap();
-        assert_eq!(nodes[list].rows[1], ("1".to_string(), "{1}".to_string()));
-        assert_eq!(nodes[list].end, list + 4, "the list holds 1, the object, and a");
-        assert!(parse_json("{not json").unwrap_err().starts_with("JSON error (1, "));
     }
 
     #[test]

@@ -214,6 +214,32 @@ pub fn table(curve: &Curve, entries: usize, top: i64) -> (Vec<i64>, bool) {
     (values, negative)
 }
 
+/// The most points a `linear()` curve is kept to.
+pub const MOST_POINTS: usize = 64;
+
+/// Adds a point where the graph was clicked: its time (0 to 1) is kept to the graph and its progress to what the graph
+/// shows, both to two decimals, and it goes in among the others in order of time (after any at the same time).
+/// Gives where it went, or `None` when there are as many points as a curve is kept to.
+pub fn add_point(points: &mut Vec<(f64, f64)>, x: f64, y: f64, lowest: f64, highest: f64) -> Option<usize> {
+    if points.len() >= MOST_POINTS {
+        return None;
+    }
+    let round = |v: f64| (v * 100.0).round() / 100.0;
+    let (x, y) = (round(x.clamp(0.0, 1.0)), round(y.clamp(lowest, highest)));
+    let at = points.iter().position(|p| p.0 > x).unwrap_or(points.len());
+    points.insert(at, (x, y));
+    Some(at)
+}
+
+/// Takes a point away, unless that would leave fewer than the two a curve needs. Says if it did.
+pub fn remove_point(points: &mut Vec<(f64, f64)>, n: usize) -> bool {
+    if points.len() <= 2 || n >= points.len() {
+        return false;
+    }
+    points.remove(n);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +297,33 @@ mod tests {
     fn the_keyframes_stub_uses_the_curve_and_the_time() {
         let k = keyframes(&Curve::default(), "slide in", 600);
         assert!(k.starts_with("@keyframes slide-in {") && k.contains("animation: slide-in 600ms ease infinite alternate;"));
+    }
+
+    #[test]
+    fn a_clicked_point_goes_in_order_and_is_kept_on_the_graph() {
+        let mut points = vec![(0.0, 0.0), (0.5, 1.0), (1.0, 1.0)];
+        assert_eq!(add_point(&mut points, 0.25, 0.3333, -0.8, 1.8), Some(1));
+        assert_eq!(points, vec![(0.0, 0.0), (0.25, 0.33), (0.5, 1.0), (1.0, 1.0)]);
+        // Off the graph's sides and top it is kept on.
+        assert_eq!(add_point(&mut points, 1.7, 5.0, -0.8, 1.8), Some(4));
+        assert_eq!(points[4], (1.0, 1.8));
+        assert_eq!(add_point(&mut points, -3.0, -4.0, -0.8, 1.8), Some(1));
+        assert_eq!(points[1], (0.0, -0.8));
+        // The curve still reads: the whole of it is in order.
+        assert!(points.windows(2).all(|w| w[0].0 <= w[1].0));
+        assert!(rules(&Curve::Linear(points.clone())).contains("linear("));
+        // A full one takes no more.
+        let mut full: Vec<(f64, f64)> = (0..MOST_POINTS).map(|i| (i as f64 / 100.0, 0.0)).collect();
+        assert_eq!(add_point(&mut full, 0.9, 0.0, -0.8, 1.8), None);
+    }
+
+    #[test]
+    fn a_point_comes_away_but_two_stay() {
+        let mut points = vec![(0.0, 0.0), (0.5, 1.0), (1.0, 1.0)];
+        assert!(remove_point(&mut points, 1));
+        assert_eq!(points, vec![(0.0, 0.0), (1.0, 1.0)]);
+        assert!(!remove_point(&mut points, 0));
+        assert!(!remove_point(&mut points, 7));
+        assert_eq!(points.len(), 2);
     }
 }

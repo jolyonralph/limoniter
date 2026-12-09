@@ -442,11 +442,9 @@ pub fn jpeg_bytes(page: &Page, quality: u8, background: Rgb) -> Result<Vec<u8>, 
 }
 
 /// The picture as a lossless WebP, with its transparency.
-pub fn webp_bytes(page: &Page) -> Result<Vec<u8>, String> {
+pub fn webp_bytes(page: &Page, choice: crate::webp_lossy::Choice) -> Result<Vec<u8>, String> {
     let rgba = flatten::flatten(page).rgba(page.palette.transparent);
-    let mut out = Vec::new();
-    image_webp::WebPEncoder::new(&mut out).encode(&rgba, page.width as u32, page.height as u32, image_webp::ColorType::Rgba8).map_err(|e| tf!("The WebP picture couldn't be made: {e}"))?;
-    Ok(out)
+    crate::webp_lossy::encode_choice(&rgba, page.width, page.height, choice)
 }
 
 /// The picture as a BMP: indexed with the palette (1, 4 or 8 bits) when it is a solid picture of 256 colours or
@@ -1063,7 +1061,7 @@ mod tests {
     #[test]
     fn a_lossless_webp_round_trips_exactly_with_alpha() {
         let page = colourful();
-        let bytes = webp_bytes(&page).unwrap();
+        let bytes = webp_bytes(&page, Default::default()).unwrap();
         assert_eq!(&bytes[8..12], b"WEBP");
         let back = load("a.webp", bytes).unwrap();
         assert_eq!(pixels(&back), pixels(&page));
@@ -1073,7 +1071,7 @@ mod tests {
     #[test]
     fn a_few_colours_open_as_a_palette_picture_and_many_as_colours() {
         let page = small();
-        for (name, bytes) in [("a.bmp", bmp_bytes(&page).unwrap()), ("a.webp", webp_bytes(&page).unwrap())] {
+        for (name, bytes) in [("a.bmp", bmp_bytes(&page).unwrap()), ("a.webp", webp_bytes(&page, Default::default()).unwrap())] {
             let back = load(name, bytes).unwrap();
             assert!(back.is_indexed(), "{name}");
             assert_eq!(pixels(&back), pixels(&page), "{name}");

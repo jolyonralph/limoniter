@@ -1,7 +1,7 @@
-//! Resizing pictures and writing them again as PNG, JPEG, lossless WebP or AVIF. Reading is what Limoniter already
-//! does (`quantise::read_picture`: PNG, JPEG, WebP and the older machines' pictures); resizing is Lanczos (three
-//! lobes) on alpha-weighted colour, so edges stay clean. AVIF is written by `ravif` (rav1e, without its assembly, so
-//! no NASM is needed to build). The window is `assets_host`.
+//! Resizing pictures and writing them again as PNG, JPEG, WebP (lossless, or lossy through `webp_lossy`) or AVIF.
+//! Reading is what Limoniter already does (`quantise::read_picture`: PNG, JPEG, WebP and the older machines'
+//! pictures); resizing is Lanczos (three lobes) on alpha-weighted colour, so edges stay clean. AVIF is written by
+//! `ravif` (rav1e, without its assembly, so no NASM is needed to build). The window is `assets_host`.
 
 use crate::quantise::Image;
 
@@ -11,7 +11,7 @@ pub enum Format {
     #[default]
     Png,
     Jpeg,
-    /// Lossless only: that is all the WebP writer here makes.
+    /// Lossless, or lossy at a quality, as `Options::webp` says.
     WebP,
     /// AV1 in HEIF, at the quality chosen (see-through parts kept).
     Avif,
@@ -33,7 +33,7 @@ impl Format {
         match self {
             Format::Png => "PNG",
             Format::Jpeg => "JPEG",
-            Format::WebP => "WebP (lossless)",
+            Format::WebP => "WebP",
             Format::Avif => "AVIF",
         }
     }
@@ -99,8 +99,10 @@ pub struct Options {
     pub percent: f32,
     pub mode: Mode,
     pub format: Format,
-    /// 1 to 100, for JPEG.
+    /// 1 to 100, for JPEG and AVIF.
     pub quality: u8,
+    /// Lossless or lossy for WebP, and a lossy one's quality.
+    pub webp: crate::webp_lossy::Choice,
     /// What see-through parts become in a JPEG.
     pub background: [u8; 3],
     /// Leave a picture alone that is already smaller than asked.
@@ -109,7 +111,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { by: By::Width, width: 800, height: 600, percent: 50.0, mode: Mode::Fit, format: Format::Png, quality: 85, background: [255, 255, 255], never_enlarge: false }
+        Options { by: By::Width, width: 800, height: 600, percent: 50.0, mode: Mode::Fit, format: Format::Png, quality: 85, webp: Default::default(), background: [255, 255, 255], never_enlarge: false }
     }
 }
 
@@ -283,11 +285,7 @@ pub fn encode(img: &Image, o: &Options) -> Result<Vec<u8>, String> {
             jpeg_encoder::Encoder::new(&mut out, o.quality.clamp(1, 100)).encode(&rgb, img.width as u16, img.height as u16, jpeg_encoder::ColorType::Rgb).map_err(|e| crate::i18n::tf!("The JPEG couldn't be made: {e}"))?;
             Ok(out)
         }
-        Format::WebP => {
-            let mut out = Vec::new();
-            image_webp::WebPEncoder::new(&mut out).encode(&img.rgba, img.width as u32, img.height as u32, image_webp::ColorType::Rgba8).map_err(|e| crate::i18n::tf!("The WebP picture couldn't be made: {e}"))?;
-            Ok(out)
-        }
+        Format::WebP => crate::webp_lossy::encode_choice(&img.rgba, img.width, img.height, o.webp),
         Format::Avif => {
             let pixels: Vec<ravif::RGBA8> = img.rgba.as_chunks::<4>().0.iter().map(|p| ravif::RGBA8::new(p[0], p[1], p[2], p[3])).collect();
             let quality = f32::from(o.quality.clamp(1, 100));

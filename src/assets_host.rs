@@ -28,6 +28,9 @@ impl Action {
 
 #[derive(Default)]
 pub(super) struct AssetTools {
+    /// The last WebP choice (lossless or lossy, and the quality), kept for the session: Resize and convert and Paint's
+    /// Save as WebP both start from it and both change it.
+    pub(super) webp: crate::webp_lossy::Choice,
     tidy: Option<Tidy>,
     pictures: Option<Pictures>,
     qr: Option<QrTool>,
@@ -87,6 +90,25 @@ struct Refs {
     query: String,
 }
 
+/// Lossless or lossy for a WebP picture, and a lossy one's quality. Paint's Save as WebP box shows the same.
+pub(super) fn webp_choice_ui(ui: &mut egui::Ui, choice: &mut crate::webp_lossy::Choice) {
+    ui.horizontal(|ui| {
+        ui.radio_value(&mut choice.lossy, false, crate::i18n::tr("Lossless"));
+        ui.radio_value(&mut choice.lossy, true, crate::i18n::tr("Lossy"));
+        if choice.lossy {
+            ui.label(crate::i18n::tr("Quality"));
+            let mut q = u32::from(choice.quality);
+            ui.add(egui::Slider::new(&mut q, 0..=100));
+            choice.quality = q as u8;
+        }
+    });
+    ui.weak(if choice.lossy {
+        crate::i18n::tr("Lossy is much smaller for photographs, but loses fine detail. Transparency is kept exactly.")
+    } else {
+        crate::i18n::tr("Lossless keeps every pixel exactly, and suits drawings and pixel art.")
+    });
+}
+
 /// Where a file goes: the project's folder, else the folder the file in front is in.
 fn pick_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
@@ -104,7 +126,8 @@ impl Limoniter {
             }
             Action::ResizePictures => {
                 if self.assets.pictures.is_none() {
-                    let mut p = Pictures { options: Default::default(), front: None, files: Vec::new(), folder: None, said: Vec::new() };
+                    let options = pr::Options { webp: self.assets.webp, ..Default::default() };
+                    let mut p = Pictures { options, front: None, files: Vec::new(), folder: None, said: Vec::new() };
                     self.assets_front_picture(&mut p);
                     self.assets.pictures = Some(p);
                 }
@@ -278,6 +301,9 @@ impl Limoniter {
                     ui.selectable_value(&mut o.format, f, crate::i18n::tr(f.label()));
                 }
             });
+            if o.format == pr::Format::WebP {
+                webp_choice_ui(ui, &mut o.webp);
+            }
             if matches!(o.format, pr::Format::Jpeg | pr::Format::Avif) {
                 ui.horizontal(|ui| {
                     ui.label(crate::i18n::tr("Quality"));
@@ -335,6 +361,7 @@ impl Limoniter {
                 });
             }
         });
+        self.assets.webp = p.options.webp;
         if refresh {
             self.assets_front_picture(&mut p);
         }
@@ -672,12 +699,22 @@ impl Limoniter {
         }
     }
 
-    /// Each window at a setting, for a picture of it ("tidy", "pictures", "qr/H", "ignore", "licence", "status/404", "mime/png").
+    /// Each window at a setting, for a picture of it ("tidy", "pictures", "pictures/webp", "qr/H", "ignore", "licence",
+    /// "status/404", "mime/png").
     pub(super) fn assets_screenshot_step(&mut self, value: &str) {
         let (which, arg) = value.split_once('/').unwrap_or((value, ""));
         match which {
             "tidy" => self.assets_command(Action::TidySvg),
-            "pictures" => self.assets_command(Action::ResizePictures),
+            "pictures" => {
+                self.assets_command(Action::ResizePictures);
+                // "pictures/webp" shows the WebP choice, lossy with its quality.
+                if arg == "webp"
+                    && let Some(p) = self.assets.pictures.as_mut()
+                {
+                    p.options.format = pr::Format::WebP;
+                    p.options.webp.lossy = true;
+                }
+            }
             "qr" => {
                 self.assets_command(Action::QrCode);
                 if let Some(q) = self.assets.qr.as_mut() {

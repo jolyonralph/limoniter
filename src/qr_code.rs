@@ -1,6 +1,8 @@
 //! A QR code encoder written for Limoniter (no crate): text as bytes (UTF-8), versions 1 to 40, the four error
-//! correction levels, Reed-Solomon over GF(256), the eight masks and the format and version information. What it
-//! makes is a square of dark and light modules, drawn as a picture or as SVG. The window is `assets_host`.
+//! correction levels, Reed-Solomon over GF(256), the eight masks and the format and version information. The text is
+//! cut into numeric, alphanumeric and byte segments in the cheapest way (as ISO/IEC 18004 allows), so a code is as
+//! small as it can be. What it makes is a square of dark and light modules, drawn as a picture or as SVG. The
+//! window is `assets_host`.
 
 /// How much of the code can be lost and still be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -212,7 +214,167 @@ impl Qr {
     }
 }
 
-/// The smallest version that holds `len` bytes at this level, from `least` on.
+// ---- Segments ----
+
+/// How a stretch of the text is stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Digits only: ten bits for three of them.
+    Numeric,
+    /// Digits, capitals and ` $%*+-./:`: eleven bits for two of them.
+    Alphanumeric,
+    /// Anything: eight bits for each byte.
+    Byte,
+}
+
+impl Mode {
+    fn indicator(self) -> u32 {
+        match self {
+            Mode::Numeric => 0b0001,
+            Mode::Alphanumeric => 0b0010,
+            Mode::Byte => 0b0100,
+        }
+    }
+
+    /// Bits of the count of characters, for a version.
+    fn count_bits(self, version: usize) -> usize {
+        let class = if version <= 9 { 0 } else if version <= 26 { 1 } else { 2 };
+        match self {
+            Mode::Numeric => [10, 12, 14][class],
+            Mode::Alphanumeric => [9, 11, 13][class],
+            Mode::Byte => [8, 16, 16][class],
+        }
+    }
+
+    /// Bits the characters themselves take.
+    fn data_bits(self, len: usize) -> usize {
+        match self {
+            Mode::Numeric => len / 3 * 10 + [0, 4, 7][len % 3],
+            Mode::Alphanumeric => len / 2 * 11 + len % 2 * 6,
+            Mode::Byte => len * 8,
+        }
+    }
+}
+
+/// A stretch of the text and how it's stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Segment {
+    pub mode: Mode,
+    pub start: usize,
+    pub len: usize,
+}
+
+const ALPHANUMERIC: &[u8; 45] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+
+fn alphanumeric_value(byte: u8) -> Option<u32> {
+    ALPHANUMERIC.iter().position(|&c| c == byte).map(|i| i as u32)
+}
+
+/// The cheapest cut of the data into segments for a version (the count's width changes at versions 10 and 27, so
+/// the best cut can too). Found exactly: every position keeps the cheapest way to have got there in each mode, and
+/// for the numeric and alphanumeric ones how far through a group of three or two the segment is.
+pub fn segments(data: &[u8], version: usize) -> Vec<Segment> {
+    if data.is_empty() {
+        return vec![Segment { mode: Mode::Byte, start: 0, len: 0 }];
+    }
+    // States: 0 is byte; 1 and 2 are alphanumeric after an even or odd number of characters; 3, 4 and 5 are numeric
+    // after 0, 1 or 2 more than a whole group.
+    const NONE: usize = usize::MAX;
+    let n = data.len();
+    let header = |mode: Mode| 4 + mode.count_bits(version);
+    let mut cost = vec![[NONE; 6]; n + 1];
+    // For each state at each position: the state it came from, and whether it began a new segment.
+    let mut from = vec![[(0usize, false); 6]; n + 1];
+    // The cheapest state at each position, which a new segment can begin after.
+    let mut best = vec![(0usize, 0usize); n + 1];
+    for i in 0..n {
+        let c = data[i];
+        let (best_cost, best_state) = best[i];
+        let here = cost[i];
+        let mut offer = |to: usize, price: usize, source: usize, new: bool| {
+            if price < cost[i + 1][to] {
+                cost[i + 1][to] = price;
+                from[i + 1][to] = (source, new);
+            }
+        };
+        // Byte.
+        if here[0] != NONE {
+            offer(0, here[0] + 8, 0, false);
+        }
+        offer(0, best_cost + header(Mode::Byte) + 8, best_state, true);
+        if alphanumeric_value(c).is_some() {
+            for (k, next) in [(0usize, 2usize), (1, 1)] {
+                // From an even count a character begins a new pair (6 bits); from an odd one it completes it (5 more).
+                if here[1 + k] != NONE {
+                    offer(next, here[1 + k] + if k == 0 { 6 } else { 5 }, 1 + k, false);
+                }
+            }
+            offer(2, best_cost + header(Mode::Alphanumeric) + 6, best_state, true);
+        }
+        if c.is_ascii_digit() {
+            for (k, next, add) in [(0usize, 4usize, 4usize), (1, 5, 3), (2, 3, 3)] {
+                if here[3 + k] != NONE {
+                    offer(next, here[3 + k] + add, 3 + k, false);
+                }
+            }
+            offer(4, best_cost + header(Mode::Numeric) + 4, best_state, true);
+        }
+        best[i + 1] = (0..6).filter(|&s| cost[i + 1][s] != NONE).map(|s| (cost[i + 1][s], s)).min().unwrap_or((NONE, 0));
+    }
+    // Walk back, marking where each segment begins.
+    let mut modes = vec![Mode::Byte; n];
+    let mut begins = vec![false; n];
+    let mut state = best[n].1;
+    for i in (0..n).rev() {
+        modes[i] = match state {
+            0 => Mode::Byte,
+            1 | 2 => Mode::Alphanumeric,
+            _ => Mode::Numeric,
+        };
+        let (previous, new) = from[i + 1][state];
+        begins[i] = new;
+        state = previous;
+    }
+    let mut out: Vec<Segment> = Vec::new();
+    for i in 0..n {
+        if begins[i] || out.is_empty() {
+            out.push(Segment { mode: modes[i], start: i, len: 0 });
+        }
+        if let Some(last) = out.last_mut() {
+            last.len += 1;
+        }
+    }
+    // A count has only so many bits: a stretch too long for it goes in more than one segment.
+    let mut split = Vec::new();
+    for segment in out {
+        let most = (1usize << segment.mode.count_bits(version)) - 1;
+        let mut at = 0;
+        while at < segment.len {
+            let len = most.min(segment.len - at);
+            split.push(Segment { mode: segment.mode, start: segment.start + at, len });
+            at += len;
+        }
+    }
+    split
+}
+
+/// Bits the segments take, with their mode indicators and counts.
+fn segments_bits(segments: &[Segment], version: usize) -> usize {
+    segments.iter().map(|s| 4 + s.mode.count_bits(version) + s.mode.data_bits(s.len)).sum()
+}
+
+/// The smallest version, from `least` on, that holds the data cut the cheapest way at this level.
+pub fn version_for_data(data: &[u8], ecc: Ecc, least: usize) -> Option<usize> {
+    let mut by_class: [Option<Vec<Segment>>; 3] = [None, None, None];
+    (least.clamp(1, 40)..=40).find(|&v| {
+        let class = if v <= 9 { 0 } else if v <= 26 { 1 } else { 2 };
+        let cut = by_class[class].get_or_insert_with(|| segments(data, v));
+        segments_bits(cut, v) <= data_codewords(v, ecc) * 8
+    })
+}
+
+/// The smallest version that holds `len` bytes at this level, from `least` on (byte mode only; the tests compare with it).
+#[cfg(test)]
 pub fn version_for(len: usize, ecc: Ecc, least: usize) -> Option<usize> {
     (least.clamp(1, 40)..=40).find(|&v| len <= capacity(v, ecc))
 }
@@ -220,8 +382,8 @@ pub fn version_for(len: usize, ecc: Ecc, least: usize) -> Option<usize> {
 /// Makes the code for the bytes. `least` is the smallest version to use; `mask` fixes the mask (0 to 7), else the
 /// one with the lowest penalty is used.
 pub fn encode(data: &[u8], ecc: Ecc, least: usize, mask: Option<u8>) -> Result<Qr, String> {
-    let version = version_for(data.len(), ecc, least).ok_or_else(|| {
-        crate::i18n::tf!("That is too much for a QR code: {} bytes, and at most {} fit at this error correction.", data.len(), capacity(40, ecc))
+    let version = version_for_data(data, ecc, least).ok_or_else(|| {
+        crate::i18n::tf!("That is too much for a QR code: {} bytes, and at most {} fit at this error correction (more if it is only digits or capital letters).", data.len(), capacity(40, ecc))
     })?;
     let codewords = codewords_for(data, version, ecc);
     let size = size_of(version);
@@ -248,21 +410,51 @@ pub fn encode(data: &[u8], ecc: Ecc, least: usize, mask: Option<u8>) -> Result<Q
     Ok(Qr { version, ecc, mask, size, dark: grid.dark })
 }
 
-/// The data and error correction codewords, in the order they are placed (blocks interleaved).
-pub fn codewords_for(data: &[u8], version: usize, ecc: Ecc) -> Vec<u8> {
-    let total_data = data_codewords(version, ecc);
-    // The bit stream: byte mode, the count, the bytes, a terminator, padding.
+/// The bits of the segments, before the terminator and padding.
+fn data_bits(data: &[u8], version: usize) -> Vec<bool> {
     let mut bits: Vec<bool> = Vec::new();
     let put = |value: u32, count: usize, bits: &mut Vec<bool>| {
         for i in (0..count).rev() {
             bits.push((value >> i) & 1 == 1);
         }
     };
-    put(0b0100, 4, &mut bits);
-    put(data.len() as u32, if version >= 10 { 16 } else { 8 }, &mut bits);
-    for &b in data {
-        put(u32::from(b), 8, &mut bits);
+    for segment in segments(data, version) {
+        let text = &data[segment.start..segment.start + segment.len];
+        put(segment.mode.indicator(), 4, &mut bits);
+        put(segment.len as u32, segment.mode.count_bits(version), &mut bits);
+        match segment.mode {
+            Mode::Byte => {
+                for &b in text {
+                    put(u32::from(b), 8, &mut bits);
+                }
+            }
+            Mode::Numeric => {
+                for group in text.chunks(3) {
+                    let value = group.iter().fold(0u32, |n, &d| n * 10 + u32::from(d - b'0'));
+                    put(value, [0, 4, 7, 10][group.len()], &mut bits);
+                }
+            }
+            Mode::Alphanumeric => {
+                for pair in text.chunks(2) {
+                    let value = pair.iter().fold(0u32, |n, &c| n * 45 + alphanumeric_value(c).unwrap_or(0));
+                    put(value, if pair.len() == 2 { 11 } else { 6 }, &mut bits);
+                }
+            }
+        }
     }
+    bits
+}
+
+/// The data and error correction codewords, in the order they are placed (blocks interleaved).
+pub fn codewords_for(data: &[u8], version: usize, ecc: Ecc) -> Vec<u8> {
+    let total_data = data_codewords(version, ecc);
+    // The bit stream: each segment's mode and count and characters, a terminator, padding.
+    let mut bits = data_bits(data, version);
+    let put = |value: u32, count: usize, bits: &mut Vec<bool>| {
+        for i in (0..count).rev() {
+            bits.push((value >> i) & 1 == 1);
+        }
+    };
     let room = total_data * 8;
     let terminator = (room - bits.len()).min(4);
     put(0, terminator, &mut bits);

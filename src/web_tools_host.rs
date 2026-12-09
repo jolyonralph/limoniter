@@ -21,6 +21,8 @@ pub(super) struct WebTools {
     pub easing: Option<Box<EasingTool>>,
     pub units: Option<Box<UnitsTool>>,
     pub palette: Option<Box<PaletteTool>>,
+    /// What the windows remember, read from `web-tools.txt` when first needed.
+    pub memory: Option<crate::web_memory::Memory>,
 }
 
 /// One window: draws the tool in a box that scrolls if the screen is short, and says if it's still open.
@@ -53,13 +55,19 @@ impl Limoniter {
     pub(super) fn open_web_tool(&mut self, tool: WebTool) {
         match tool {
             WebTool::Shadow => {
-                self.demo_tools.web.shadow.get_or_insert_with(Box::default);
+                let memory = self.web_memory();
+                let tool = Box::new(ShadowTool::recalled(memory));
+                self.demo_tools.web.shadow.get_or_insert(tool);
             }
             WebTool::Easing => {
-                self.demo_tools.web.easing.get_or_insert_with(Box::default);
+                let memory = self.web_memory();
+                let tool = Box::new(EasingTool::recalled(memory));
+                self.demo_tools.web.easing.get_or_insert(tool);
             }
             WebTool::Units => {
-                self.demo_tools.web.units.get_or_insert_with(Box::default);
+                let memory = self.web_memory();
+                let tool = Box::new(UnitsTool::recalled(memory));
+                self.demo_tools.web.units.get_or_insert(tool);
             }
             WebTool::Palette => self.open_palette_tool(None),
         }
@@ -67,9 +75,44 @@ impl Limoniter {
 
     /// The palette window, for a colour when given (the colour picker's button).
     pub(super) fn open_palette_tool(&mut self, base: Option<crate::colour_picker::Rgb>) {
-        let tool = self.demo_tools.web.palette.get_or_insert_with(Box::default);
+        let memory = self.web_memory();
+        let remembered = Box::new(PaletteTool::recalled(memory));
+        let tool = self.demo_tools.web.palette.get_or_insert(remembered);
         if let Some(rgb) = base {
             tool.set_base(rgb);
+        }
+    }
+
+    /// What the web tools remember between runs, read from its file the first time.
+    pub(super) fn web_memory(&mut self) -> &mut crate::web_memory::Memory {
+        self.demo_tools.web.memory.get_or_insert_with(crate::web_memory::Memory::load)
+    }
+
+    /// Notes what the open windows hold and writes it down if it changed. Not while a mouse button is down (a drag
+    /// changes things every frame), and not in a screenshot run, which mustn't touch the person's notes.
+    fn remember_web_tools(&mut self, ctx: &Context, closing: bool) {
+        if self.screenshot.is_some() {
+            return;
+        }
+        let web = &mut self.demo_tools.web;
+        let Some(memory) = web.memory.as_mut() else { return };
+        if let Some(t) = &web.shadow {
+            t.remember(memory);
+        }
+        if let Some(t) = &web.easing {
+            t.remember(memory);
+        }
+        if let Some(t) = &web.units {
+            t.remember(memory);
+        }
+        if let Some(t) = &web.palette {
+            t.remember(memory);
+        }
+        if let Some(t) = &self.regex_tester {
+            t.remember(memory);
+        }
+        if closing || !ctx.input(|i| i.pointer.any_down()) {
+            memory.save_if_changed();
         }
     }
 
@@ -119,11 +162,18 @@ impl Limoniter {
     }
 
     pub(super) fn web_tools_windows(&mut self, ctx: &Context) {
+        let mut closing = false;
         if let Some(tool) = self.demo_tools.web.shadow.take() {
             let (tool, open, asked) = show(ctx, tool, "Shadow builder", [100.0, 50.0], ShadowTool::draw);
             self.web_asked(ctx, asked, "Shadow builder");
             if open {
                 self.demo_tools.web.shadow = Some(tool);
+            } else {
+                // A window being closed is noted one last time.
+                if let Some(memory) = self.demo_tools.web.memory.as_mut() {
+                    tool.remember(memory);
+                }
+                closing = true;
             }
         }
         if let Some(tool) = self.demo_tools.web.easing.take() {
@@ -135,6 +185,11 @@ impl Limoniter {
             }
             if open {
                 self.demo_tools.web.easing = Some(tool);
+            } else {
+                if let Some(memory) = self.demo_tools.web.memory.as_mut() {
+                    tool.remember(memory);
+                }
+                closing = true;
             }
         }
         if let Some(tool) = self.demo_tools.web.units.take() {
@@ -146,6 +201,11 @@ impl Limoniter {
             }
             if open {
                 self.demo_tools.web.units = Some(tool);
+            } else {
+                if let Some(memory) = self.demo_tools.web.memory.as_mut() {
+                    tool.remember(memory);
+                }
+                closing = true;
             }
         }
         if let Some(tool) = self.demo_tools.web.palette.take() {
@@ -153,8 +213,14 @@ impl Limoniter {
             self.web_asked(ctx, asked, "Palette from a colour");
             if open {
                 self.demo_tools.web.palette = Some(tool);
+            } else {
+                if let Some(memory) = self.demo_tools.web.memory.as_mut() {
+                    tool.remember(memory);
+                }
+                closing = true;
             }
         }
+        self.remember_web_tools(ctx, closing);
     }
 
     /// What the windows ask for in common: text at the cursor, a copy, a saved file.

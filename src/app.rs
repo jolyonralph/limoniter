@@ -2261,6 +2261,8 @@ pub struct Limoniter {
     geo: geo_host::GeoHost,
     /// The JSON tree's state for each document that has shown one, by document.
     json_trees: std::collections::HashMap<u64, crate::json_view::JsonState>,
+    /// What the last Format, Convert couldn't keep, with the tab and text version it was said for.
+    convert_note: Option<(String, u64, u64)>,
     /// The project's manuscript, if it is one: its chapters read, the panel, the corkboard.
     manuscript: manuscript_host::Host,
     script_followed: Option<(u64, usize)>,
@@ -2907,6 +2909,7 @@ impl Limoniter {
             manuscript: Default::default(),
             script_followed: None,
             json_trees: std::collections::HashMap::new(),
+            convert_note: None,
             music: None,
             music_note: None,
             music_is_module: None,
@@ -3997,13 +4000,16 @@ impl Limoniter {
             self.message(title, crate::i18n::tr("This file is too large to convert as a whole. Select the part you want instead.").into());
             return;
         };
-        match conversion.apply(&text) {
-            Ok(converted) => {
+        match conversion.apply_noted(&text) {
+            Ok((converted, note)) => {
                 let buffer = &mut self.doc().text;
                 buffer.replace_selection_or_all(&converted);
                 if whole {
                     buffer.move_caret(0, 0, false);
                 }
+                // What the other format couldn't keep is said in the status line until the text changes again.
+                let (id, version) = (self.docs[self.active].id, self.docs[self.active].text.version());
+                self.convert_note = note.map(|words| (words, id, version));
             }
             Err(problem) => self.message(title, problem),
         }
@@ -4523,6 +4529,7 @@ impl Limoniter {
                 return true;
             }
             crate::big_jobs::Outcome::Done(text) => self.message(title, text),
+            crate::big_jobs::Outcome::Hashes { of, rows } => self.show_big_hashes(of, rows),
             crate::big_jobs::Outcome::Failed(problem) => warn(&problem),
             crate::big_jobs::Outcome::Problems(problems, target) => {
                 if let Some(index) = self.docs.iter().position(|d| d.id == doc_id) {
@@ -6978,7 +6985,12 @@ impl Limoniter {
         let doc = &self.docs[active];
         let view = DocView { id: doc.id, text: &doc.text, hex: &doc.hex, format: &doc.text.format, path: doc.path.as_deref(), hex_mode: doc.hex_mode, name: doc.name(), language: doc.language_name(), no_file: doc.placeholder, syntax: doc.resolved_syntax.flatten(), image: doc.browser.as_ref().map(|b| b.view()) };
         self.panels.tag_lists_root = self.project.as_ref().and_then(|p| p.root.clone().or_else(|| p.path.parent().map(Path::to_path_buf)));
-        self.panels.show(ui, &view, &tabs, active, &mut actions);
+        self.panels.show_outer(ui, &view, &tabs, active, &mut actions);
+        // The JSON manager edits the text, so it can't share the view's borrow of it.
+        self.json_manager_panel(ui, &tabs, active, &mut actions);
+        let doc = &self.docs[active];
+        let view = DocView { id: doc.id, text: &doc.text, hex: &doc.hex, format: &doc.text.format, path: doc.path.as_deref(), hex_mode: doc.hex_mode, name: doc.name(), language: doc.language_name(), no_file: doc.placeholder, syntax: doc.resolved_syntax.flatten(), image: doc.browser.as_ref().map(|b| b.view()) };
+        self.panels.show_inner(ui, &view, &tabs, active, &mut actions);
         let code_acts = self.panels.show_code(ui, &view);
         let library_actions = self.panels.show_library(ui, &mut self.library);
         let history_rows = if self.panels.history && !doc.placeholder { doc.text.history_rows() } else { Vec::new() };
@@ -8743,6 +8755,12 @@ impl Limoniter {
                 let share = job.written.load(Ordering::Relaxed) as f32 / job.total.max(1) as f32;
                 ui.colored_label(theme::accent(), crate::i18n::tf!("Saving: {:.0}%", (share * 100.0).min(100.0)));
             }
+            if let Some((words, id, version)) = &self.convert_note
+                && *id == doc.id
+                && *version == doc.text.version()
+            {
+                ui.label(faint(words.clone()));
+            }
             if let Some(status) = self.remote_status() {
                 ui.colored_label(theme::accent(), status);
             }
@@ -8806,6 +8824,9 @@ impl Limoniter {
             if let Some(job) = &self.big_job {
                 ui.colored_label(theme::accent(), crate::i18n::tf!("{}: {:.0}%", job.title, (job.share() * 100.0).min(100.0)));
                 if job.title == "Query the rows" && ui.small_button(crate::i18n::tr("Stop")).on_hover_text(crate::i18n::tr("Stop the query")).clicked() {
+                    job.cancel();
+                }
+                if job.title == "Hashes" && ui.small_button(crate::i18n::tr("Stop")).on_hover_text(crate::i18n::tr("Stop working out the hashes")).clicked() {
                     job.cancel();
                 }
             }
@@ -10563,7 +10584,7 @@ impl Limoniter {
                     self.dialog = Dialog::Settings(settings::WindowState { section: 5, file_types, ..settings::WindowState::default() });
                 }
                 "preview" => self.doc().preview_view = settings::PreviewView::Split,
-                "json-tree" | "json-split" | "json-edit" => self.json_screenshot_step(step),
+                "json-tree" | "json-split" | "json-edit" | "json-panel" | "yaml-edit" => self.json_screenshot_step(step),
                 "geo-draw" | "geo-editor" | "geo-table" | "geo-op" | "geo-layers" | "geo-import" => self.geo_screenshot_step(step),
                 "call-graph" | "instructions" | "variables" => self.diagram_screenshot_step(step, ""),
                 "about" => self.about(),

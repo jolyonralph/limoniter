@@ -595,6 +595,40 @@ fn the_flat_formats_open_and_save_in_paint() {
 }
 
 #[test]
+fn webp_is_saved_lossless_or_lossy_as_chosen() {
+    use crate::webp_lossy::Choice;
+    let dir = std::env::temp_dir().join(format!("limoniter-paint-webp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut app, ctx) = app_on("amiga-lores-pal");
+    let index = app.active;
+    app.paint_demo(false);
+    let path = dir.join("a.webp");
+    let has = |bytes: &[u8], chunk: &[u8]| bytes.windows(4).any(|w| w == chunk);
+    // Save As asks, starting from the session's last choice, and Escape leaves it unsaved.
+    app.assets.webp = Choice { lossy: true, quality: 70 };
+    assert!(!app.paint_write_asking(index, &path, true));
+    frame(&mut app, &ctx, Vec::new());
+    assert_eq!(app.paint_box.as_mut().unwrap().webp_choice().copied(), Some(Choice { lossy: true, quality: 70 }));
+    key(&mut app, &ctx, egui::Key::Escape, Modifiers::NONE);
+    assert!(app.paint_box.is_none() && !path.exists());
+    // Until one is chosen for the picture, the session's choice is what Save writes.
+    assert!(app.paint_write(index, &path));
+    let lossy = std::fs::read(&path).unwrap();
+    assert!(has(&lossy, b"VP8 ") && !has(&lossy, b"VP8L"), "lossy");
+    let back = crate::paint::files::load("a.webp", lossy.clone()).unwrap();
+    assert_eq!((back.width, back.height), (tab(&mut app).editor.page.width, tab(&mut app).editor.page.height));
+    // Chosen for the picture, lossless keeps every pixel.
+    tab(&mut app).webp = Some(Choice::default());
+    assert!(app.paint_write(index, &path));
+    let lossless = std::fs::read(&path).unwrap();
+    assert!(has(&lossless, b"VP8L"));
+    let before = crate::paint::flatten::flatten(&tab(&mut app).editor.page).rgba(None);
+    let page = crate::paint::files::load("a.webp", lossless).unwrap();
+    assert_eq!(crate::paint::flatten::flatten(&page).rgba(None), before);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn the_raw_export_box_makes_the_bytes_raw_makes() {
     use crate::paint::raw::{self, Layout, MaskFrom, Output, Padding, PaletteForm};
     let (mut app, ctx) = app_on("amiga-lores-pal");

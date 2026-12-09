@@ -27,6 +27,8 @@ pub enum Outcome {
     /// A query over a delimited file's rows: the answer, or what was wrong with it; and what it was asked, to ask again.
     Queried { table: Result<Box<crate::data_table::DataTable>, crate::csv_query::QueryError>, query: String, delimiter: char, header: bool },
     Failed(String),
+    /// Hashes of a file too large to hold, and of what, for the Developer tools' Hashes page.
+    Hashes { of: String, rows: Vec<(crate::dev_hash::Kind, String)> },
 }
 
 pub struct BigJob {
@@ -317,7 +319,7 @@ pub fn fingerprint(store: LineStore, from: usize, to: usize, scope: &'static str
 }
 
 /// Every hash Tools, Developer, Hashes offers (MD5, SHA-1, SHA-256, SHA-512, CRC-32) of the lines from `from` up to
-/// (not including) `to`, joined as Fingerprint joins them.
+/// (not including) `to`, joined as Fingerprint joins them. The window takes the answer as rows, with Copy.
 pub fn hashes(store: LineStore, from: usize, to: usize, scope: &'static str, doc_id: u64) -> BigJob {
     use sha2::{Digest, Sha256, Sha512};
     let total = (to - from) as u64;
@@ -346,8 +348,16 @@ pub fn hashes(store: LineStore, from: usize, to: usize, scope: &'static str, doc
             at = end;
             done.store((at - from) as u64, Ordering::Relaxed);
         }
-        let hex = crate::dev_hash::hex;
-        Outcome::Done(crate::i18n::tf!("{scope}, as text:\n\nMD5: {}\nSHA-1: {}\nSHA-256: {}\nSHA-512: {}\nCRC-32: {:08x}", hex(&md5.finish()), hex(&sha1.finalize()), hex(&sha256.finalize()), hex(&sha512.finalize()), crc.finish()))
+        use crate::dev_hash::{hex, Kind};
+        // The same rows, in the same order, as a small file gets in the window.
+        let rows = vec![
+            (Kind::Md5, hex(&md5.finish())),
+            (Kind::Sha1, hex(&sha1.finalize())),
+            (Kind::Sha256, hex(&sha256.finalize())),
+            (Kind::Sha512, hex(&sha512.finalize())),
+            (Kind::Crc32, format!("{:08x}", crc.finish())),
+        ];
+        Outcome::Hashes { of: crate::i18n::tf!("{}, as text", crate::i18n::tr(scope)), rows }
     })
 }
 
@@ -958,5 +968,27 @@ mod tests {
         assert_eq!(problems.listed[0].line, 0);
         assert!(!copy.exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_big_files_hashes_come_as_the_rows_a_small_file_gets() {
+        let lines: Vec<Arc<str>> = (0..5000).map(|i| Arc::from(format!("line {i} of the file").as_str())).collect();
+        let text = lines.iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\r\n");
+        let store = LineStore::from_vec(lines);
+        let Outcome::Hashes { of, rows } = wait(&hashes(store, 0, 5000, "This document", 1)) else { panic!("not hashes") };
+        assert_eq!(of, "This document, as text");
+        let kinds: Vec<_> = rows.iter().map(|(k, _)| *k).collect();
+        assert_eq!(kinds, crate::dev_hash::KINDS);
+        for (kind, value) in &rows {
+            assert_eq!(*value, crate::dev_hash::hash(*kind, text.as_bytes()), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn hashing_a_big_file_can_be_cancelled() {
+        let lines: Vec<Arc<str>> = (0..2_000_000).map(|_| Arc::from("some line of text")).collect();
+        let job = hashes(LineStore::from_vec(lines), 0, 2_000_000, "This document", 1);
+        job.cancel();
+        assert!(matches!(wait(&job), Outcome::Failed(_) | Outcome::Hashes { .. }));
     }
 }

@@ -3,7 +3,9 @@
 //! reported with where in the text it is.
 //!
 //! As in Vixie cron, when both the day of the month and the day of the week are given, a day matching either runs.
-//! The `L`, `W`, `#` and `?`-only extensions of Quartz and others are not read; `?` is taken as `*`.
+//! The extensions of Quartz are read too: `L` (last day of the month), `L-3` (three days before it), `15W` (the weekday
+//! nearest the 15th, never leaving the month), `LW` (the last weekday), `5L` (the last Friday) and `5#3` (the third
+//! Friday). Weekdays are numbered as in cron here, Sunday 0 or 7 and Friday 5. `?` is taken as `*`.
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Timelike};
 
@@ -23,6 +25,60 @@ enum Item {
     Range(u32, u32),
     RangeStep(u32, u32, u32),
     From(u32, u32),
+    /// Day of the month: the last day (0), or that many days before it (`L-3`).
+    LastDay(u32),
+    /// Day of the month: the weekday nearest this day without leaving the month (`15W`).
+    NearestWeekday(u32),
+    /// Day of the month: the last weekday (`LW`).
+    LastWeekday,
+    /// Day of the week (0 is Sunday): its last one in the month (`5L`).
+    LastWeekdayOf(u32),
+    /// Day of the week: its nth one in the month (`5#3`).
+    NthWeekday(u32, u32),
+}
+
+impl Item {
+    /// Whether this is one of the forms that depend on the calendar, so they have no bit in `allowed`.
+    fn is_calendar(&self) -> bool {
+        matches!(self, Item::LastDay(_) | Item::NearestWeekday(_) | Item::LastWeekday | Item::LastWeekdayOf(_) | Item::NthWeekday(..))
+    }
+
+    /// Whether the calendar form picks this date.
+    fn picks(&self, date: NaiveDate) -> bool {
+        let day = date.day();
+        let last = last_day_of_month(date);
+        let is_weekday = |d: u32| d >= 1 && d <= last && date.with_day(d).is_some_and(|x| x.weekday().num_days_from_sunday() % 6 != 0);
+        let weekday_number = |n: u32| date.with_day(n).map_or(0, |d| d.weekday().num_days_from_sunday());
+        match *self {
+            Item::LastDay(before) => last > before && day == last - before,
+            Item::LastWeekday => match weekday_number(last) {
+                6 => day == last - 1,
+                0 => day == last - 2,
+                _ => day == last,
+            },
+            Item::NearestWeekday(n) => {
+                if n > last {
+                    return false;
+                }
+                let nearest = match weekday_number(n) {
+                    // A Saturday goes back to Friday, unless that leaves the month, and then on to Monday.
+                    6 => if n == 1 { 3 } else { n - 1 },
+                    // A Sunday goes on to Monday, unless that leaves the month, and then back to Friday.
+                    0 => if n == last { n - 2 } else { n + 1 },
+                    _ => n,
+                };
+                day == nearest && is_weekday(day)
+            }
+            Item::LastWeekdayOf(d) => date.weekday().num_days_from_sunday() == d && day + 7 > last,
+            Item::NthWeekday(d, n) => date.weekday().num_days_from_sunday() == d && (day - 1) / 7 + 1 == n,
+            _ => false,
+        }
+    }
+}
+
+fn last_day_of_month(date: NaiveDate) -> u32 {
+    let (y, m) = if date.month() == 12 { (date.year() + 1, 1) } else { (date.year(), date.month() + 1) };
+    NaiveDate::from_ymd_opt(y, m, 1).and_then(|first| first.pred_opt()).map_or(28, |d| d.day())
 }
 
 #[derive(Clone, Debug)]
@@ -40,6 +96,10 @@ impl Field {
     }
     fn matches(&self, value: u32) -> bool {
         self.allowed >> value & 1 == 1
+    }
+    /// Whether a date is picked by one of the calendar forms (`L`, `15W`, `5L`, `5#3`) in this field.
+    fn picks_date(&self, date: NaiveDate) -> bool {
+        self.items.iter().any(|i| i.picks(date))
     }
 }
 
@@ -118,6 +178,12 @@ fn parse_field(word: &str, offset: usize, spec: &Spec) -> Result<Field, Error> {
         if piece.is_empty() {
             return Err(fail(crate::i18n::tr("There's nothing between these commas.").into()));
         }
+        if (std::ptr::eq(spec, &DAY) || std::ptr::eq(spec, &WEEKDAY))
+            && let Some(special) = calendar_form(piece, spec)
+        {
+            items.push(special.map_err(fail)?);
+            continue;
+        }
         let (base, step) = match piece.split_once('/') {
             Some((base, step)) => {
                 let n: u32 = step.parse().map_err(|_| fail(crate::i18n::tf!("The step \u{201C}{step}\u{201D} after the / isn't a number.")))?;
@@ -164,6 +230,52 @@ fn parse_field(word: &str, offset: usize, spec: &Spec) -> Result<Field, Error> {
     Ok(Field { items, allowed })
 }
 
+/// A day field's `L`, `L-3`, `15W` or `LW`, or a weekday field's `5L` or `5#3`: `None` when the piece isn't one of those.
+fn calendar_form(piece: &str, spec: &Spec) -> Option<Result<Item, String>> {
+    let upper = piece.to_ascii_uppercase();
+    if upper.contains('/') && (upper.contains('L') || upper.contains('W') || upper.contains('#')) && !spec.names.iter().any(|n| upper.contains(n)) {
+        return Some(Err(crate::i18n::tr("A step can't go with L, W or #.").into()));
+    }
+    if std::ptr::eq(spec, &DAY) {
+        if upper == "L" {
+            return Some(Ok(Item::LastDay(0)));
+        }
+        if upper == "LW" {
+            return Some(Ok(Item::LastWeekday));
+        }
+        if let Some(back) = upper.strip_prefix("L-") {
+            return Some(match back.parse::<u32>() {
+                Ok(n) if (1..=30).contains(&n) => Ok(Item::LastDay(n)),
+                _ => Err(crate::i18n::tf!("After L- there should be a number of days from 1 to 30, not \u{201C}{back}\u{201D}.")),
+            });
+        }
+        if let Some(day) = upper.strip_suffix('W') {
+            return Some(match day.parse::<u32>() {
+                Ok(n) if (1..=31).contains(&n) => Ok(Item::NearestWeekday(n)),
+                _ => Err(crate::i18n::tf!("Before the W there should be a day of the month from 1 to 31, not \u{201C}{day}\u{201D}.")),
+            });
+        }
+        return None;
+    }
+    let weekday = |text: &str| -> Result<u32, String> {
+        let value = number(text, spec, (0, 0)).map_err(|e| e.message)?;
+        Ok(value % 7)
+    };
+    if let Some((day, nth)) = upper.split_once('#') {
+        return Some(weekday(day).and_then(|d| match nth.parse::<u32>() {
+            Ok(n) if (1..=5).contains(&n) => Ok(Item::NthWeekday(d, n)),
+            _ => Err(crate::i18n::tf!("After the # there should be which one in the month, 1 to 5, not \u{201C}{nth}\u{201D}.")),
+        }));
+    }
+    if let Some(day) = upper.strip_suffix('L') {
+        if day.is_empty() {
+            return Some(Err(crate::i18n::tr("In the day of the week field, L needs a day before it, such as 5L for the last Friday.").into()));
+        }
+        return Some(weekday(day).map(Item::LastWeekdayOf));
+    }
+    None
+}
+
 /// The expression read: its fields, or what's wrong and where.
 pub fn parse(text: &str) -> Result<Schedule, Error> {
     let found = words(text);
@@ -208,8 +320,8 @@ pub fn parse(text: &str) -> Result<Schedule, Error> {
 
 impl Schedule {
     fn day_matches(&self, date: NaiveDate) -> bool {
-        let dom = self.days.matches(date.day());
-        let dow = self.weekdays.matches(date.weekday().num_days_from_sunday());
+        let dom = self.days.matches(date.day()) || self.days.picks_date(date);
+        let dow = self.weekdays.matches(date.weekday().num_days_from_sunday()) || self.weekdays.picks_date(date);
         match (self.days.any(), self.weekdays.any()) {
             (true, true) => true,
             (false, true) => dom,
@@ -323,6 +435,19 @@ impl Schedule {
     fn day_words(&self) -> Option<String> {
         let stepped = self.days.items.iter().any(|i| matches!(i, Item::Step(_) | Item::RangeStep(..) | Item::From(..)));
         let dom = (!self.days.any()).then(|| {
+            if self.days.items.iter().any(Item::is_calendar) {
+                // Each item says its own "of the month", and plain days get the word "day" in front.
+                let said: Vec<String> = self
+                    .days
+                    .items
+                    .iter()
+                    .map(|item| {
+                        let one = list(std::slice::from_ref(item), "day", None, 0);
+                        if item.is_calendar() { one } else { crate::i18n::tf!("day {one}") }
+                    })
+                    .collect();
+                return crate::i18n::tf!("on {} of the month", join_and(&said));
+            }
             let said = list(&self.days.items, "day", None, 0);
             if stepped { crate::i18n::tf!("{said} of the month") } else { crate::i18n::tf!("on day {said} of the month") }
         });
@@ -367,6 +492,16 @@ fn list(items: &[Item], unit: &str, names: Option<&[&str]>, base: u32) -> String
             Item::Range(a, b) => crate::i18n::tf!("{} through {}", name(a), name(b)),
             Item::RangeStep(a, b, n) => crate::i18n::tf!("every {n} {unit}s from {} through {}", name(a), name(b)),
             Item::From(a, n) => crate::i18n::tf!("every {n} {unit}s starting at {}", name(a)),
+            Item::LastDay(0) => crate::i18n::tr("the last day").to_string(),
+            Item::LastDay(1) => crate::i18n::tr("the day before the last day").to_string(),
+            Item::LastDay(n) => crate::i18n::tf!("{n} days before the last day"),
+            Item::NearestWeekday(n) => crate::i18n::tf!("the weekday nearest day {n}"),
+            Item::LastWeekday => crate::i18n::tr("the last weekday").to_string(),
+            Item::LastWeekdayOf(d) => crate::i18n::tf!("the last {}", name(d)),
+            Item::NthWeekday(d, n) => {
+                let which = crate::i18n::tr(["first", "second", "third", "fourth", "fifth"][n as usize - 1]);
+                crate::i18n::tf!("the {which} {}", name(d))
+            }
         })
         .collect();
     join_and(&said)
@@ -476,5 +611,82 @@ mod tests {
         assert_eq!(find_expression("0 0 * * *").as_deref(), Some("0 0 * * *"));
         assert_eq!(find_expression("@daily run.sh").as_deref(), Some("@daily"));
         assert_eq!(find_expression("hello world"), None);
+    }
+
+    fn runs(expression: &str, from: &str, count: usize) -> Vec<String> {
+        parse(expression).unwrap().next_runs(at(from), count).iter().map(|t| t.format("%Y-%m-%d").to_string()).collect()
+    }
+
+    #[test]
+    fn the_last_day_follows_the_month_and_leap_years() {
+        assert_eq!(runs("0 0 L * *", "2023-01-01 00:00:00", 4), ["2023-01-31", "2023-02-28", "2023-03-31", "2023-04-30"]);
+        assert_eq!(runs("0 0 L 2 *", "2023-01-01 00:00:00", 3), ["2023-02-28", "2024-02-29", "2025-02-28"]);
+        // 1900 was not a leap year, 2000 was.
+        assert_eq!(runs("0 0 L 2 *", "1899-12-01 00:00:00", 3), ["1900-02-28", "1901-02-28", "1902-02-28"]);
+        assert_eq!(runs("0 0 L 2 *", "1999-12-01 00:00:00", 2), ["2000-02-29", "2001-02-28"]);
+    }
+
+    #[test]
+    fn days_before_the_last_day() {
+        assert_eq!(runs("0 0 L-3 * *", "2024-01-01 00:00:00", 3), ["2024-01-28", "2024-02-26", "2024-03-28"]);
+        assert_eq!(runs("0 0 L-1 2 *", "2023-01-01 00:00:00", 2), ["2023-02-27", "2024-02-28"]);
+        assert!(parse("0 0 L-0 * *").is_err());
+        assert!(parse("0 0 L-31 * *").is_err());
+    }
+
+    #[test]
+    fn the_nearest_weekday_never_leaves_the_month() {
+        // The 15th of June 2024 is a Saturday: the Friday before.
+        assert_eq!(runs("0 0 15W 6 *", "2024-01-01 00:00:00", 1), ["2024-06-14"]);
+        // The 15th of March 2024 is a Friday: itself.
+        assert_eq!(runs("0 0 15W 3 *", "2024-01-01 00:00:00", 1), ["2024-03-15"]);
+        // The 1st of July 2023 is a Saturday: the Friday would be in June, so the Monday the 3rd.
+        assert_eq!(runs("0 0 1W 7 *", "2023-01-01 00:00:00", 1), ["2023-07-03"]);
+        // The 1st of October 2023 is a Sunday: the Monday the 2nd.
+        assert_eq!(runs("0 0 1W 10 *", "2023-01-01 00:00:00", 1), ["2023-10-02"]);
+        // The 31st of August 2025 is a Sunday and the last day: back to Friday the 29th.
+        assert_eq!(runs("0 0 31W 8 *", "2025-01-01 00:00:00", 1), ["2025-08-29"]);
+        // A 31st that a month lacks gives no run that month.
+        assert_eq!(runs("0 0 31W 4,5 *", "2025-01-01 00:00:00", 1), ["2025-05-30"]);
+    }
+
+    #[test]
+    fn the_last_weekday() {
+        // 30 June 2024 is a Sunday, 30 September 2023 a Saturday, 28 February 2025 a Friday.
+        assert_eq!(runs("0 0 LW 6 *", "2024-01-01 00:00:00", 1), ["2024-06-28"]);
+        assert_eq!(runs("0 0 LW 9 *", "2023-01-01 00:00:00", 1), ["2023-09-29"]);
+        assert_eq!(runs("0 0 LW 2 *", "2025-01-01 00:00:00", 1), ["2025-02-28"]);
+    }
+
+    #[test]
+    fn the_last_and_nth_weekday_of_the_month() {
+        assert_eq!(runs("0 0 * * 5L", "2024-03-01 00:00:00", 2), ["2024-03-29", "2024-04-26"]);
+        assert_eq!(runs("0 0 * * FRIL", "2024-03-01 00:00:00", 1), ["2024-03-29"]);
+        assert_eq!(runs("0 0 * * 5#3", "2024-03-01 00:00:00", 3), ["2024-03-15", "2024-04-19", "2024-05-17"]);
+        assert_eq!(runs("0 0 * * 0#1", "2024-03-01 00:00:00", 1), ["2024-03-03"]);
+        assert_eq!(runs("0 0 * * 7#1", "2024-03-01 00:00:00", 1), ["2024-03-03"]);
+        // Only some months have a fifth Friday.
+        assert_eq!(runs("0 0 * * 5#5", "2024-01-01 00:00:00", 2), ["2024-03-29", "2024-05-31"]);
+    }
+
+    #[test]
+    fn calendar_forms_in_words() {
+        assert_eq!(words_of("0 0 L * *"), "At 00:00, on the last day of the month");
+        assert_eq!(words_of("0 0 L-3 * *"), "At 00:00, on 3 days before the last day of the month");
+        assert_eq!(words_of("0 0 15W * *"), "At 00:00, on the weekday nearest day 15 of the month");
+        assert_eq!(words_of("0 0 LW * *"), "At 00:00, on the last weekday of the month");
+        assert_eq!(words_of("0 0 * * 5L"), "At 00:00, on the last Friday");
+        assert_eq!(words_of("30 9 * * 5#3"), "At 09:30, on the third Friday");
+        assert_eq!(words_of("0 0 1,L * *"), "At 00:00, on day 1 and the last day of the month");
+    }
+
+    #[test]
+    fn calendar_form_mistakes_are_said() {
+        assert!(parse("0 0 * * L").unwrap_err().message.contains("needs a day"));
+        assert!(parse("0 0 * * 5#6").unwrap_err().message.contains("1 to 5"));
+        assert!(parse("0 0 32W * *").unwrap_err().message.contains("1 to 31"));
+        assert!(parse("0 0 L/2 * *").unwrap_err().message.contains("step"));
+        let e = parse("0 0 * * 9L").unwrap_err();
+        assert!(e.message.contains("outside"), "{}", e.message);
     }
 }

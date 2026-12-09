@@ -6,6 +6,7 @@
 use crate::i18n::{tf, tr};
 use crate::json_edit::{self as je, Edit, Kind, PathStyle, Seg, Tree};
 use crate::json_spans::{self as spans, NONE, Parsed, Ty};
+use crate::src_map::{self, Ctx, Format, Lock, SrcMap};
 use crate::text_buffer::TextBuffer;
 use crate::theme;
 use eframe::egui::{self, Align2, Color32, FontId, Key, Rect, RichText, Sense, Ui, pos2, vec2};
@@ -76,6 +77,12 @@ pub struct JsonState {
     scroll_to: Option<usize>,
     pub message: Option<String>,
     focus_tree: bool,
+    /// What the text is written in.
+    source: Source,
+    /// For YAML and TOML: where the values are in the real text, so they can be edited (None if they can't).
+    src: Option<Arc<SrcMap>>,
+    /// The real text of a YAML or TOML file (the tree is drawn from JSON made from it).
+    real: Arc<String>,
 }
 
 fn joined(buf: &TextBuffer) -> String {
@@ -178,12 +185,15 @@ impl JsonState {
             return;
         }
         self.seen = Some(key);
+        self.source = source;
         self.readonly = source != Source::Json;
+        self.src = None;
         if buf.is_disk_backed() {
             self.error = Some(Problem { line: 0, col: 0, message: tr("This file is too large to show as a tree. It is being kept on disk.").to_string() });
             return;
         }
         let mut text = joined(buf);
+        let real = (source != Source::Json).then(|| text.clone());
         if text.len() > MOST_BYTES {
             self.error = Some(Problem { line: 0, col: 0, message: tr("This file is too large to show as a tree.").to_string() });
             return;
@@ -213,9 +223,33 @@ impl JsonState {
         }
         self.job = None;
         match spans::parse(&text) {
-            Ok(parsed) => self.accept(buf.version(), text, parsed),
+            Ok(parsed) => {
+                self.accept(buf.version(), text, parsed);
+                if let Some(real) = real {
+                    self.attach_map(real);
+                }
+            }
             Err(e) => self.error = Some(problem_at(&text, &e)),
         }
+    }
+
+    /// Finds where the values of a YAML or TOML file are in its text, which lets the tree edit them. Without that
+    /// (the file is too big, or has something the scanners don't read) the tree stays read-only.
+    fn attach_map(&mut self, real: String) {
+        let format = match self.source {
+            Source::Json => return,
+            Source::Yaml => Format::Yaml,
+            Source::Toml => Format::Toml,
+        };
+        let Some(tree) = self.tree.clone() else { return };
+        self.src = SrcMap::build(format, &real, &self.text, &tree.nodes).map(Arc::new);
+        self.real = Arc::new(if self.src.is_some() { real } else { String::new() });
+        self.readonly = self.src.is_none();
+    }
+
+    /// Why a value can't be changed from the tree, if it can't.
+    pub fn lock_of(&self, node: usize) -> Option<Lock> {
+        self.src.as_ref().and_then(|m| m.lock_of(node))
     }
 
     fn accept(&mut self, version: u64, text: String, parsed: Parsed) {
@@ -346,7 +380,11 @@ impl JsonState {
         }
         let (Some(node), Some(tree)) = (self.sel_node, self.tree_view()) else { return Err(tr("Nothing is selected.").to_string()) };
         let adds_inside = matches!(op, Op::AddChild);
-        let (edits, select): (Vec<Edit>, Option<Vec<Seg>>) = match op {
+        let mapped = self.src.clone();
+        let (edits, select): (Vec<Edit>, Option<Vec<Seg>>) = if let Some(map) = &mapped {
+            src_map::change(&Ctx { format: map.format, text: &self.real, json: tree, infos: &map.infos }, node, &op)?
+        } else {
+            match op {
             Op::SetValue(kind, input) => {
                 if tree.nodes[node].is_container() {
                     return Err(tr("Only a string, number, true, false or null can be set this way.").to_string());
@@ -367,8 +405,9 @@ impl JsonState {
             Op::AddChild => tree.add_child(node)?,
             Op::Duplicate => tree.duplicate(node)?,
             Op::Move(delta) => tree.move_by(node, delta)?,
+            }
         };
-        let old = self.text.clone();
+        let old = if mapped.is_some() { self.real.clone() } else { self.text.clone() };
         let new = je::apply(&old, &edits);
         let change = je::minimal(&old, &new);
         let (from, to) = (je::line_col(&old, change.start), je::line_col(&old, change.end));
@@ -378,7 +417,8 @@ impl JsonState {
         self.selected = select;
         self.seen = None;
         let doc = self.doc;
-        self.refresh(buf, doc, Source::Json);
+        let source = self.source;
+        self.refresh(buf, doc, source);
         self.resolve_selection();
         if let Some(parent) = reveal {
             self.toggled.insert(self.tree.as_ref().map_or(0, |t| t.nodes[parent.min(t.nodes.len() - 1)].phash), true);
@@ -399,6 +439,18 @@ impl JsonState {
             self.reveal(n);
             self.scroll_to = Some(n);
         }
+    }
+
+    /// The index of the selected value in the tree.
+    #[cfg(test)]
+    pub fn selected_node(&self) -> Option<usize> {
+        self.sel_node
+    }
+
+    /// Where the values are in the real text (YAML and TOML that can be edited).
+    #[cfg(test)]
+    pub fn map(&self) -> Option<&SrcMap> {
+        self.src.as_deref()
     }
 
     pub fn selected_path(&self) -> Option<&[Seg]> {
@@ -422,6 +474,12 @@ impl JsonState {
         }
         let (Some(node), Some(tree)) = (self.sel_node, self.tree_view()) else { return };
         let n = &tree.nodes[node];
+        if let Some(lock) = self.lock_of(node)
+            && lock.blocks(if field == Field::Key { src_map::Kind::Rename } else { src_map::Kind::Value })
+        {
+            self.message = Some(lock.why());
+            return;
+        }
         let (text, kind) = match field {
             Field::Key if n.has_key() => (tree.key_text(node), Kind::Text),
             Field::Value if !n.is_container() => (je::edit_text(&tree, node), Kind::of(n.ty)),
@@ -435,7 +493,13 @@ impl JsonState {
         if self.good_version != buf.version() || self.readonly {
             return;
         }
-        let (line, col) = je::line_col(tree.text, tree.nodes[node].start());
+        let (line, col) = match &self.src {
+            Some(map) => {
+                let Some(at) = map.start_of(node) else { return };
+                je::line_col(&self.real, at)
+            }
+            None => je::line_col(tree.text, tree.nodes[node].start()),
+        };
         buf.move_caret_to_char(line, col);
         self.followed = Some((buf.caret_char_position(), buf.version()));
     }
@@ -457,8 +521,11 @@ impl JsonState {
         }
         self.followed = Some(now);
         let Some(tree) = self.tree_view() else { return };
-        let off = je::offset_of(tree.text, pos.0, pos.1);
-        if let Some(node) = tree.at_offset(off) {
+        let found = match &self.src {
+            Some(map) => map.node_at(je::offset_of(&self.real, pos.0, pos.1)),
+            None => tree.at_offset(je::offset_of(tree.text, pos.0, pos.1)),
+        };
+        if let Some(node) = found {
             if self.sel_node != Some(node) {
                 self.select(node);
                 self.reveal(node);
@@ -567,10 +634,14 @@ pub fn show(ui: &mut Ui, state: &mut JsonState, buf: &mut TextBuffer, doc: u64, 
     let selected = state.sel_node;
     let mut finished: Option<(Option<String>, bool)> = None;
     let visible = std::mem::take(&mut state.visible);
+    let base_opacity = ui.opacity();
     area.show_rows(ui, row_h, visible.len(), |ui, range| {
         for &node_index in &visible[range] {
             let i = node_index as usize;
             let n = &tree.nodes[i];
+            // A value the tree won't change (an anchor, block text...) is greyed, and says why when pointed at.
+            let lock = state.lock_of(i);
+            ui.set_opacity(if lock.is_some() { base_opacity * 0.6 } else { base_opacity });
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(200.0), row_h), Sense::hover());
             let painter = ui.painter_at(rect);
             let is_sel = selected == Some(i);
@@ -674,7 +745,10 @@ pub fn show(ui: &mut Ui, state: &mut JsonState, buf: &mut TextBuffer, doc: u64, 
                 continue;
             }
             // Clicks.
-            let resp = ui.interact(rect, ui.scope_id().with(("json-row", i)), Sense::click());
+            let mut resp = ui.interact(rect, ui.scope_id().with(("json-row", i)), Sense::click());
+            if let Some(l) = lock {
+                resp = resp.on_hover_text(l.why());
+            }
             if resp.secondary_clicked() {
                 acts.push(Act::Select(i));
             }
@@ -682,10 +756,10 @@ pub fn show(ui: &mut Ui, state: &mut JsonState, buf: &mut TextBuffer, doc: u64, 
                 let pos = resp.interact_pointer_pos().unwrap_or(rect.min);
                 if n.children > 0 && pos.x < x0 + 16.0 {
                     acts.push(Act::Toggle(i, alt));
-                } else if editable && n.has_key() && key_rect.expand2(vec2(4.0, 0.0)).contains(pos) {
+                } else if editable && n.has_key() && !lock.is_some_and(|l| l.blocks(src_map::Kind::Rename)) && key_rect.expand2(vec2(4.0, 0.0)).contains(pos) {
                     acts.push(Act::Select(i));
                     acts.push(Act::Edit(i, Field::Key));
-                } else if editable && !n.is_container() && pos.x >= value_rect.min.x - 2.0 && pos.x <= value_rect.max.x + 6.0 {
+                } else if editable && !n.is_container() && !lock.is_some_and(|l| l.blocks(src_map::Kind::Value)) && pos.x >= value_rect.min.x - 2.0 && pos.x <= value_rect.max.x + 6.0 {
                     acts.push(Act::Select(i));
                     acts.push(Act::Edit(i, Field::Value));
                 } else if n.children > 0 && value_rect.expand(2.0).contains(pos) {
@@ -697,7 +771,7 @@ pub fn show(ui: &mut Ui, state: &mut JsonState, buf: &mut TextBuffer, doc: u64, 
             if resp.double_clicked() && n.children > 0 {
                 acts.push(Act::Toggle(i, alt));
             }
-            crate::fit::context_menu(&resp, |ui| row_menu(ui, &tree, &text, i, editable, &mut acts));
+            crate::fit::context_menu(&resp, |ui| row_menu(ui, &tree, &text, i, editable, lock, &mut acts));
         }
     });
     state.visible = visible;
@@ -832,20 +906,25 @@ fn keys(ui: &mut Ui, state: &mut JsonState, buf: &mut TextBuffer, acts: &mut Vec
     let _ = buf;
 }
 
-fn row_menu(ui: &mut Ui, tree: &Parsed, text: &str, i: usize, editable: bool, acts: &mut Vec<Act>) {
+fn row_menu(ui: &mut Ui, tree: &Parsed, text: &str, i: usize, editable: bool, lock: Option<Lock>, acts: &mut Vec<Act>) {
     let n = &tree.nodes[i];
     let view = Tree { text, nodes: &tree.nodes };
     let path = view.path_of(i);
     let item = |ui: &mut Ui, label: &str, enabled: bool| ui.add_enabled(enabled, egui::Button::new(tr(label)).frame(false)).clicked();
-    if !n.is_container() && item(ui, "Edit value", editable) {
+    let allowed = |what: src_map::Kind| editable && !lock.is_some_and(|l| l.blocks(what));
+    if let Some(l) = lock {
+        ui.label(RichText::new(l.why()).color(theme::text_faint()).size(11.5));
+        ui.separator();
+    }
+    if !n.is_container() && item(ui, "Edit value", allowed(src_map::Kind::Value)) {
         acts.push(Act::Edit(i, Field::Value));
         ui.close();
     }
-    if n.has_key() && item(ui, "Rename key", editable) {
+    if n.has_key() && item(ui, "Rename key", allowed(src_map::Kind::Rename)) {
         acts.push(Act::Edit(i, Field::Key));
         ui.close();
     }
-    ui.add_enabled_ui(editable, |ui| {
+    ui.add_enabled_ui(allowed(src_map::Kind::Value), |ui| {
         crate::fit::menu_button(ui, tr("Change type"), |ui| {
             for (label, op) in [("String", Op::SetValue(Kind::Text, if n.is_container() { String::new() } else { je::edit_text(&view, i) })), ("Number", Op::SetValue(Kind::Number, "0".into())), ("true", Op::SetValue(Kind::Bool, "true".into())), ("false", Op::SetValue(Kind::Bool, "false".into())), ("null", Op::SetValue(Kind::Null, String::new())), ("Empty object {}", Op::Empty(Ty::Object)), ("Empty array []", Op::Empty(Ty::Array))] {
                 if ui.button(tr(label)).clicked() {
@@ -861,17 +940,17 @@ fn row_menu(ui: &mut Ui, tree: &Parsed, text: &str, i: usize, editable: bool, ac
         });
     });
     ui.separator();
-    if n.parent != NONE && item(ui, "Add after", editable) {
+    if n.parent != NONE && item(ui, "Add after", allowed(src_map::Kind::Structure)) {
         acts.push(Act::Do(i, Op::AddAfter));
         ui.close();
     }
-    if n.is_container() && item(ui, "Add inside", editable) {
+    if n.is_container() && item(ui, "Add inside", allowed(src_map::Kind::Inside)) {
         acts.push(Act::Do(i, Op::AddChild));
         ui.close();
     }
     if n.parent != NONE {
         for (label, op) in [("Duplicate", Op::Duplicate), ("Move up", Op::Move(-1)), ("Move down", Op::Move(1)), ("Delete", Op::Delete)] {
-            if item(ui, label, editable) {
+            if item(ui, label, allowed(src_map::Kind::Structure)) {
                 acts.push(Act::Do(i, op));
                 ui.close();
             }
@@ -1070,21 +1149,26 @@ mod tests {
     }
 
     #[test]
-    fn yaml_shows_read_only() {
+    fn yaml_shows_as_a_tree_and_is_read_only_only_when_it_cant_be_lined_up() {
         let b = buffer("a: 1\nb:\n  - x\n  - true\n");
         let mut s = JsonState::default();
         s.refresh(&b, 1, Source::Yaml);
-        assert!(s.tree.is_some() && !s.editable(&b));
+        assert!(s.tree.is_some() && s.editable(&b));
         assert_eq!(s.tree.as_ref().unwrap().nodes.len(), 5);
+        // Several documents show as a list of them, and can't be edited.
+        let b = buffer("a: 1\n---\nb: 2\n");
+        let mut s = JsonState::default();
+        s.refresh(&b, 1, Source::Yaml);
+        assert!(s.tree.is_some() && !s.editable(&b));
     }
 
     #[test]
-    fn toml_shows_read_only_with_tables_as_objects_and_arrays_of_tables_as_arrays() {
+    fn toml_shows_tables_as_objects_and_arrays_of_tables_as_arrays() {
         let b = buffer("title = \"x\"\nwhen = 1979-05-27T07:32:00Z\n[owner]\nname = \"Tom\"\n[[items]]\nid = 1\n[[items]]\nid = 2\n");
         let mut s = JsonState::default();
         s.refresh(&b, 1, Source::Toml);
         assert!(s.error.is_none(), "{:?}", s.error.as_ref().map(|e| &e.message));
-        assert!(s.tree.is_some() && !s.editable(&b));
+        assert!(s.tree.is_some() && s.editable(&b));
         let shown: serde_json::Value = serde_json::from_str(&s.text).unwrap();
         assert_eq!(shown["owner"]["name"], "Tom");
         assert_eq!(shown["items"][1]["id"], 2);

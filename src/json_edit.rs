@@ -163,7 +163,7 @@ impl<'a> Tree<'a> {
     }
 
     /// A key not yet used among this object's members.
-    fn fresh_key(&self, object: usize) -> String {
+    pub fn fresh_key(&self, object: usize) -> String {
         let used: Vec<String> = self.children(object).into_iter().map(|c| self.key_text(c)).collect();
         let base = "new_key";
         let mut name = base.to_string();

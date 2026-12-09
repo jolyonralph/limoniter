@@ -86,3 +86,25 @@ fn gitignore_and_licence_files_are_written_to_the_folder_without_clobbering() {
     assert_eq!(app.assets_folder().as_deref(), Some(dir.as_path()));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn the_webp_choice_draws_and_is_remembered_for_the_session() {
+    let (mut app, ctx) = app_with("");
+    app.assets_command(Action::ResizePictures);
+    let p = app.assets.pictures.as_mut().unwrap();
+    assert_eq!(p.options.webp, crate::webp_lossy::Choice { lossy: false, quality: 80 }, "lossless at first, with 80 ready");
+    p.options.format = pr::Format::WebP;
+    p.options.webp = crate::webp_lossy::Choice { lossy: true, quality: 65 };
+    run(&mut app, &ctx);
+    // Closed and opened again, it starts from the last choice; Paint's Save as WebP box starts from it too.
+    app.assets.pictures = None;
+    app.assets_command(Action::ResizePictures);
+    assert_eq!(app.assets.pictures.as_ref().unwrap().options.webp, crate::webp_lossy::Choice { lossy: true, quality: 65 });
+    assert_eq!(app.assets.webp, crate::webp_lossy::Choice { lossy: true, quality: 65 });
+    // And what it makes is a lossy WebP.
+    let img = crate::quantise::Image { width: 40, height: 30, rgba: (0..40 * 30).flat_map(|i| [(i % 256) as u8, 90, 200, 255]).collect() };
+    let options = pr::Options { format: pr::Format::WebP, ..app.assets.pictures.as_ref().unwrap().options.clone() };
+    let made = pr::encode(&img, &options).unwrap();
+    assert_eq!(&made[12..16], b"VP8 ");
+    assert_eq!(crate::quantise::read_picture("a.webp", &made).unwrap().width, 40);
+}
