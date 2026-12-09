@@ -50,10 +50,10 @@
     <section class="hero">
       <div class="wrap hero-inner">
         <div class="hero-text">
-          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.20: profiles, your own keys, screenplays and maps</a> · Free and open source · Windows, macOS and Linux</p>
+          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.21: trackers, LimAmp and a game kit</a> · Free and open source · Windows, macOS and Linux</p>
           <h1>A full IDE for today's code, and one that speaks <span class="speaks-line"><span class="speaks">PETSCII</span><span class="cursor" aria-hidden="true"></span></span></h1>
           <p class="lead">Limoniter is a full-strength text and hex editor, and now <a href="#ide">a full IDE</a>. Open a folder and you get an Explorer with Git's status, Go to file and symbol, a Search panel that shows every replacement before it's made, language servers it installs for you, and debugging for Python, C, C++ and Rust. It has column editing, an undo tree, Find in Files, <a href="#compare">folder and file compare with three-way merge</a>, code layout, macros, scripts and add-ons, and files of 10 GB open in milliseconds.</p>
-          <p class="lead">It's also the only editor that knows the files of older computers, and a workshop for making new software for them. It edits their text byte for byte in the machine's own character set, opens their disks and tapes, and lists their BASIC. It <a href="#develop">assembles and disassembles</a> Z80, 6502, the Game Boy's SM83, 6809, 6309, 68000, x86 and ARM code, compiles BASIC and C for them, runs it on a built-in machine or in an emulator with <kbd>F9</kbd>, debugs it there at your source line, and sends your work back to the machine. <a href="#paint">Limonite Paint</a> draws their pictures, within each machine's own limits.</p>
+          <p class="lead">It's also the only editor that knows the files of older computers, and a workshop for making new software for them. It edits their text byte for byte in the machine's own character set, opens their disks and tapes, and lists their BASIC. It <a href="#develop">assembles and disassembles</a> Z80, 6502, the Game Boy's SM83, 6809, 6309, 68000, x86 and ARM code, compiles BASIC and C for them, runs it on a built-in machine or in an emulator with <kbd>F9</kbd>, debugs it there at your source line, and sends your work back to the machine. <a href="#paint">Limonite Paint</a> draws their pictures within each machine's own limits, <a href="#new">a tracker</a> writes music for their sound chips, and a game kit makes platform games for the ZX Spectrum and the Spectrum Next.</p>
           <div class="actions">
             <a class="button primary" href="#get">Download</a>
             <a class="button" href="https://github.com/jolyonralph/limoniter">Source on GitHub</a>
@@ -117,7 +117,7 @@
     <section class="numbers" aria-label="Limoniter in numbers">
       <div class="wrap numbers-grid">
         <div><strong>10 GB</strong><span>files opened in milliseconds, edited and searched</span></div>
-        <div><strong>5,500+</strong><span>automated tests, on Windows, macOS and Linux</span></div>
+        <div><strong>6,400+</strong><span>automated tests, on Windows, macOS and Linux</span></div>
         <div><strong>201</strong><span>single-byte character sets, from CP437 to Mode 7</span></div>
         <div><strong>50+</strong><span>disk, tape and archive formats</span></div>
       </div>
@@ -125,7 +125,56 @@
 
     <section id="new" class="section">
       <div class="wrap">
-        <p class="eyebrow">New in 0.20</p>
+        <p class="eyebrow">New in 0.21</p>
+        <h2>The retro music and games release</h2>
+        <p class="section-lead">Limoniter writes music for the old machines' sound chips and plays what they made, edits sounds down to the sample, plays your music in a Winamp-style player that loads classic skins, and makes platform games released for the ZX Spectrum and the Spectrum Next. <a href="whats-new.html">Everything that's new</a>.</p>
+        <div class="cards">
+          <article class="card">
+            <h3>Trackers, old and new</h3>
+            <p>A module editor in the look of the later ProTrackers, made for a large window: Amiga <code>.mod</code> and FastTracker 2 <code>.xm</code>, with any <code>.s3m</code> or <code>.it</code> opening in it, every track side by side with its scope and VU meter, and every change heard at once. A chip tracker writes songs for the sound chips of nine machines, from the Spectrum 128 and the Atari ST to the BBC Micro and the Atari 2600, and saves an AY song as a Spectrum 128 program.</p>
+          </article>
+          <article class="card">
+            <h3>Sounds, samples and MIDI</h3>
+            <p>A sound editor down to single samples, with fades and envelopes drawn as curves, <strong>Correct to a key</strong> and <strong>Tune to a note</strong>. A sample library kept as ordinary WAV files in folders. MIDI files open and play as modules, and an old module's 8-bit samples can be made 16-bit without inventing anything.</p>
+          </article>
+          <article class="card">
+            <h3>Chip music, played and saved</h3>
+            <p>C64 SID tunes on Limoniter's own 6502, Atari ST YM files, VGM logs and Spectrum and CPC <code>.ay</code> files play in the preview. <strong>Save as audio</strong> writes WAV, AIFF, IFF 8SVX, FLAC, MP3, Ogg Vorbis, VOC and more, with presets for Paula, the ST, the SoundBlaster and the C64's digis; the MP3 and Vorbis encoders are Limoniter's own.</p>
+          </article>
+          <article class="card">
+            <h3>LimAmp</h3>
+            <p>A music player in the style of Winamp 2: the main window, a playlist and a ten-band equaliser that really filters, shade modes, double size and docking at a side. It draws the classic <code>.wsz</code> skins you already have pixel for pixel, finds more in the Winamp Skin Museum, and Paint edits them. Another program's music, Spotify's included, shows in the status bar with its controls.</p>
+          </article>
+          <article class="card">
+            <h3>A platform game kit</h3>
+            <p>Rooms of tiles, a player with moves from presets and every number editable, enemies, lifts, keys, doors and pickups, played at once with <kbd>F5</kbd>. The rules are written in words, checked as you type, and <strong>Why it happened</strong> steps through each tick. <kbd>F9</kbd> makes a 48K <code>.tap</code> or a Next <code>.nex</code> from Z80 source you keep, with music from the chip tracker.</p>
+          </article>
+          <article class="card">
+            <h3>Tapes and character sets</h3>
+            <p>A cassette recording, from a sound file or live from a line input, read into a tape image for the Spectrum, CPC, ZX81, C64, VIC-20, BBC Micro, Electron and MSX, with every block checked. Fonts drawn in Paint as sheets of glyphs and made for each machine's codes, and Commodore 64 characters and sprites beside the Spectrum's.</p>
+          </article>
+        </div>
+        <div class="gallery">
+          <figure>
+            <button class="shot" data-full="images/tracker.webp" aria-label="Enlarge: the tracker"><img src="images/tracker-close.webp" alt="A module open in the tracker, every track side by side with its scope and VU meter, the sample list and its wave beside the pattern" loading="lazy" width="1280" height="720"></button>
+            <figcaption>A module in the tracker, every track with its scope and meter.</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" data-full="images/limamp.webp" aria-label="Enlarge: LimAmp"><img src="images/limamp-close.webp" alt="LimAmp at double size, docked beside the tracker, with its equaliser and playlist, playing the module the tracker follows" loading="lazy" width="1280" height="720"></button>
+            <figcaption>LimAmp playing a module, with the tracker following along.</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" data-full="images/gamekit.webp" aria-label="Enlarge: the game kit"><img src="images/gamekit-close.webp" alt="A platform game's room being played in the game kit in the Spectrum Next's look, with Why it happened listing each rule as it fires" loading="lazy" width="1280" height="720"></button>
+            <figcaption>A platform game played in the designer, each rule shown as it fires.</figcaption>
+          </figure>
+        </div>
+        <p class="section-lead">And every new piece of text is in German, French, Italian and Spanish.</p>
+      </div>
+    </section>
+
+    <section id="since-020" class="section alt">
+      <div class="wrap">
+        <p class="eyebrow">Since 0.20</p>
         <h2>The modern coders' release</h2>
         <p class="section-lead">Limoniter shows what you work with and keeps the keys you know, takes its agents further, handles large repositories as a JetBrains IDE does, writes screenplays and novels, edits maps and explains every picture. <a href="whats-new.html">Everything that's new</a>.</p>
         <div class="cards">
@@ -171,7 +220,7 @@
       </div>
     </section>
 
-    <section id="paint" class="section alt">
+    <section id="paint" class="section">
       <div class="wrap">
         <p class="eyebrow">Since 0.19</p>
         <h2>Limonite Paint, and themes you can see and hear</h2>
@@ -216,7 +265,7 @@
       </div>
     </section>
 
-    <section id="modern" class="section">
+    <section id="modern" class="section alt">
       <div class="wrap">
         <h2>For modern coding</h2>
         <p class="section-lead">Claude Code and Codex in a panel beside your files, with each edit a diff to accept or change. Jupyter notebooks, Python and R as their users expect them, Node and React, PHP's own tools, a data viewer and a database browser, each built on the language servers, debugger and tasks Limoniter already has. <a href="features.html">Everything Limoniter can do</a>.</p>
@@ -250,7 +299,7 @@
       </div>
     </section>
 
-    <section id="ide" class="section alt">
+    <section id="ide" class="section">
       <div class="wrap">
         <h2>A full IDE for your projects</h2>
         <p class="section-lead">Open a folder with <strong>File › Open folder</strong> and Limoniter works across all of it, the way VS Code does. Thousands of files are indexed in the background, following <code>.gitignore</code>, and nothing is written into the folder unless you ask. Everything you'd reach for in VS Code is a familiar shortcut away, and the retro tools are still right there.</p>
@@ -297,7 +346,7 @@
       </div>
     </section>
 
-    <section id="features" class="section">
+    <section id="features" class="section alt">
       <div class="wrap">
         <h2>For everyday work</h2>
         <p class="section-lead">Everything you'd expect of a serious editor, and some things you wouldn't. Every command is in the menus, grouped by what it's for. Press <kbd>F1</kbd> and describe what you want to find any of them. <a href="features.html">See everything it can do</a>, <a href="formats.html">every file format it reads and writes</a>, and <a href="compare.html">how it compares</a> with Notepad++, VS Code, UltraEdit, Sublime Text and others.</p>
@@ -342,7 +391,7 @@
       </div>
     </section>
 
-    <section id="compare" class="section alt">
+    <section id="compare" class="section">
       <div class="wrap">
         <div class="split">
           <div>
@@ -388,7 +437,7 @@
       </div>
     </section>
 
-    <section id="retro" class="section">
+    <section id="retro" class="section alt">
       <div class="wrap">
         <h2>For older computers</h2>
         <p class="section-lead">This is where no other editor comes close. Limoniter knows the machines themselves: their character sets, screens, disks, programs and pictures.</p>
@@ -421,7 +470,7 @@
       </div>
     </section>
 
-    <section id="develop" class="section alt">
+    <section id="develop" class="section">
       <div class="wrap">
         <h2>For writing new software for them</h2>
         <p class="section-lead">The demo scene and homebrew games are still going strong, and Limoniter is built for them. The assemblers are built in, <kbd>F9</kbd> runs the program in an emulator, and the debugger stops it at your source line. You don't need to install anything to begin.</p>
@@ -484,7 +533,7 @@
       </div>
     </section>
 
-    <section id="machines" class="section">
+    <section id="machines" class="section alt">
       <div class="wrap">
         <h2>Pick your machine</h2>
         <p class="section-lead">Here's what Limoniter knows about each one.</p>
@@ -494,7 +543,7 @@
       </div>
     </section>
 
-    <section id="send" class="section alt">
+    <section id="send" class="section">
       <div class="wrap split">
         <div>
           <h2>From the editor to the real machine</h2>
@@ -521,7 +570,7 @@
       </div>
     </section>
 
-    <section id="screens" class="section">
+    <section id="screens" class="section alt">
       <div class="wrap">
         <h2>Screenshots</h2>
         <div class="gallery">
@@ -561,7 +610,7 @@
       </div>
     </section>
 
-    <section id="get" class="section alt">
+    <section id="get" class="section">
       <div class="wrap">
         <h2>Get Limoniter</h2>
         <p class="section-lead">Free, for Windows, Linux and macOS. See <a href="whats-new.html">what's new</a> in each release.</p>
@@ -597,7 +646,7 @@ cargo build --release</code></pre>
         </div>
       </div>
     </section>
-    <section id="name" class="section">
+    <section id="name" class="section alt">
       <div class="wrap">
         <h2>Why is it called Limoniter?</h2>
         <p class="section-lead">Limonite is natural rust. The name nods to the language Limoniter is written in, and to the rust-brown iron oxide that older computers kept their data in.</p>

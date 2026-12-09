@@ -40,6 +40,9 @@ CLOSE = {
     "geojson": None,
     "screenplay": None,
     "picture-details": (640, 40),
+    "tracker": (0, 40),
+    "limamp": (640, 0),
+    "gamekit": None,
 }
 THEMES = ["t-c64", "t-solar", "t-nord", "t-amber"]
 
