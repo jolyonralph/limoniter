@@ -4,3 +4,10 @@ not subject to copyright in the United States (17 U.S.C. 105).
 First names: United States Social Security Administration, national baby names data. A work of the United States
 government, not subject to copyright in the United States (17 U.S.C. 105). Taken from the R package babynames
 (Hadley Wickham), whose data is released under CC0 1.0.
+
+First names of other countries (first-gb.bin, first-fr.bin, first-ie.bin, first-no.bin):
+England and Wales: Office for National Statistics, "Baby names in England and Wales", contains public sector information
+licensed under the Open Government Licence v3.0 (https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+France: INSEE, "Fichier des prénoms", Licence Ouverte 2.0 (Etalab), https://www.insee.fr/fr/statistiques/2540004.
+Ireland: Central Statistics Office Ireland, tables VSA50 and VSA60, Creative Commons Attribution 4.0 (CC BY 4.0).
+Norway: Statistics Norway (SSB), table 10467, Creative Commons Attribution 4.0 (CC BY 4.0).

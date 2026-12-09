@@ -29,6 +29,8 @@ const CAPABILITIES: &str = r"Software\Limoniter\Capabilities";
 const APP_KEY: &str = r"Software\Limoniter";
 const REGISTERED_APPLICATIONS: &str = r"Software\RegisteredApplications";
 const CLASSES: &str = r"Software\Classes";
+/// limoniter:// links (mindat.org's Edit with Limoniter): a key of Limoniter's own, so nobody else's is touched.
+const SCHEME_KEY: &str = r"Software\Classes\limoniter";
 
 fn clean_type(text: &str) -> Result<Option<String>, String> {
     let name = text.trim().trim_start_matches("*.").trim_start_matches('.').to_lowercase();
@@ -98,6 +100,17 @@ fn plan(exe: &str, exe_name: &str, types: &[String]) -> Vec<Entry> {
         entries.push(entry(format!(r"{CAPABILITIES}\FileAssociations"), Some(&dotted), PROG_ID));
     }
     entries
+}
+
+/// What registering limoniter:// links writes, for this Windows user only. The browser runs the command with the
+/// whole link in place of %1, and Limoniter hands it to the window already open.
+fn link_plan(exe: &str) -> Vec<Entry> {
+    vec![
+        entry(SCHEME_KEY, None, "URL:Limoniter link"),
+        entry(SCHEME_KEY, Some("URL Protocol"), ""),
+        entry(format!(r"{SCHEME_KEY}\DefaultIcon"), None, format!("\"{exe}\",0")),
+        entry(format!(r"{SCHEME_KEY}\shell\open\command"), None, format!("\"{exe}\" \"%1\"")),
+    ]
 }
 
 #[cfg(windows)]
@@ -318,12 +331,70 @@ fn command_runs(command: &str, exe: &str) -> bool {
 /// Takes away what's registered, but only if it's this copy of the program that registered it, and says if it did.
 #[cfg(windows)]
 fn remove_if_mine_under(root: &str, exe: &str, exe_name: &str) -> Result<bool, String> {
+    let mut removed = false;
+    if links_command_under(root).is_some_and(|command| command_runs(&command, exe)) {
+        remove_links_under(root)?;
+        removed = true;
+    }
     let command = registry::value(&format!(r"{root}{CLASSES}\{PROG_ID}\shell\open\command"), None);
     if !command.is_some_and(|command| command_runs(&command, exe)) {
-        return Ok(false);
+        return Ok(removed);
     }
     remove_under(root, exe_name)?;
     Ok(true)
+}
+
+#[cfg(windows)]
+fn register_links_under(root: &str, exe: &str) -> Result<(), String> {
+    for item in link_plan(exe) {
+        registry::create(&format!("{root}{}", item.key))?.set(item.name.as_deref(), &item.data)?;
+    }
+    Ok(())
+}
+
+/// The command limoniter:// links run now, if any program has them.
+#[cfg(windows)]
+fn links_command_under(root: &str) -> Option<String> {
+    registry::value(&format!(r"{root}{SCHEME_KEY}\shell\open\command"), None)
+}
+
+#[cfg(windows)]
+fn remove_links_under(root: &str) -> Result<(), String> {
+    registry::delete_tree(&format!("{root}{SCHEME_KEY}"))
+}
+
+/// Makes limoniter:// links open in this copy of Limoniter, for this Windows user.
+#[cfg(windows)]
+pub fn register_links() -> Result<(), String> {
+    let (exe, _) = this_program()?;
+    register_links_under("", &exe)
+}
+
+/// Takes limoniter:// links away from Limoniter.
+#[cfg(windows)]
+pub fn remove_links() -> Result<(), String> {
+    remove_links_under("")
+}
+
+/// Whether limoniter:// links open in this copy of Limoniter.
+#[cfg(windows)]
+pub fn links_registered() -> bool {
+    this_program().is_ok_and(|(exe, _)| links_command_under("").is_some_and(|command| command_runs(&command, &exe)))
+}
+
+#[cfg(not(windows))]
+pub fn register_links() -> Result<(), String> {
+    Err(crate::i18n::tr("This only works on Windows.").to_string())
+}
+
+#[cfg(not(windows))]
+pub fn remove_links() -> Result<(), String> {
+    Err(crate::i18n::tr("This only works on Windows.").to_string())
+}
+
+#[cfg(not(windows))]
+pub fn links_registered() -> bool {
+    false
 }
 
 /// For uninstalling: Windows shouldn't be left offering a program that's gone. Another copy's registration, such as
@@ -492,6 +563,35 @@ mod tests {
     }
 
     #[test]
+    fn limoniter_links_run_this_program_with_the_link_and_stay_in_a_key_of_their_own() {
+        let entries = link_plan(r"C:\Program Files\EC\limoniter.exe");
+        assert!(entries.iter().any(|item| item.key == r"Software\Classes\limoniter" && item.name.as_deref() == Some("URL Protocol") && item.data.is_empty()), "what makes it a link's scheme");
+        let command = entries.iter().find(|item| item.key == r"Software\Classes\limoniter\shell\open\command").unwrap();
+        assert_eq!(command.data, r#""C:\Program Files\EC\limoniter.exe" "%1""#, "the whole link, quoted, as one argument");
+        assert!(command_runs(&command.data, r"C:\Program Files\EC\limoniter.exe"), "so uninstalling knows it as this copy's");
+        assert!(entries.iter().all(|item| item.key.starts_with(SCHEME_KEY)), "nothing outside its own key");
+        assert!(entries.iter().all(|item| item.key.starts_with(r"Software\")), "only this user's part of the registry");
+    }
+
+    /// The Linux desktop file, as packaged (the Flatpak installs the same file): it takes limoniter:// links, and
+    /// is given links (%U), not only files.
+    #[test]
+    fn the_linux_desktop_file_takes_limoniter_links() {
+        let desktop = include_str!("../packaging/linux/com.limoniter.Limoniter.desktop");
+        let line = |key: &str| desktop.lines().find_map(|l| l.strip_prefix(key)).unwrap_or_default().to_string();
+        assert!(line("MimeType=").split(';').any(|t| t == "x-scheme-handler/limoniter"));
+        assert_eq!(line("Exec="), "limoniter %U");
+        let flatpak = include_str!("../packaging/flatpak/com.limoniter.Limoniter.yml");
+        assert!(flatpak.contains("packaging/linux/com.limoniter.Limoniter.desktop"), "the Flatpak installs that file");
+        let store = include_str!("../packaging/windows-store/AppxManifest.xml");
+        assert!(store.contains(r#"<uap:Protocol Name="limoniter""#), "the Store package declares the links");
+        let installer = include_str!("../installer/limoniter.iss");
+        assert!(installer.contains(r#"Subkey: "Software\Classes\limoniter\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\limoniter.exe"" ""%1""""#), "the installer registers them as Limoniter itself would");
+        let plist = include_str!("../packaging/macos/make-app.sh");
+        assert!(plist.contains("<string>limoniter</string>"), "the Mac app declares the scheme");
+    }
+
+    #[test]
     fn only_this_exact_program_counts_as_this_one() {
         let exe = r"C:\Users\Someone\AppData\Local\Programs\Limoniter\limoniter.exe";
         assert!(command_runs(&format!("\"{exe}\" \"%1\""), exe));
@@ -587,6 +687,21 @@ mod tests {
                 assert!(registry::open(&key).unwrap().is_none(), "{key}");
             }
             remove_under(root, "limoniter.exe").unwrap();
+        }
+
+        #[test]
+        #[ignore = "writes to this computer's registry"]
+        fn links_register_read_back_and_go_with_uninstalling() {
+            let root = TestRoot::new("links");
+            let root = root.0.as_str();
+            register_links_under(root, EXE).unwrap();
+            for item in link_plan(EXE) {
+                assert_eq!(registry::value(&format!("{root}{}", item.key), item.name.as_deref()).as_deref(), Some(item.data.as_str()), "{item:?}");
+            }
+            assert!(!remove_if_mine_under(root, r"D:\Other\limoniter.exe", "limoniter.exe").unwrap(), "another copy's are left alone");
+            assert!(links_command_under(root).is_some());
+            assert!(remove_if_mine_under(root, EXE, "limoniter.exe").unwrap());
+            assert!(links_command_under(root).is_none());
         }
 
         #[test]

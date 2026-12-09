@@ -151,7 +151,18 @@ impl Frame {
 /// pointer, double click zooms in, click picks a feature). `view` is where it looks (and is moved by the mouse),
 /// `geo` and `scene` the data (`Scene::new(&geo)`), `highlight` the feature the caret is in, `osm` the tiles if
 /// the setting has them. What happened is in the `Output`.
-pub fn show(ui: &mut Ui, view: &mut View, geo: &Geo, scene: &mut Scene, highlight: Option<usize>, osm: Option<&mut Tiles>, mut draw: Option<&mut crate::geo_draw::Draw>) -> Output {
+/// What's drawn on a map that isn't the file's own.
+#[derive(Default)]
+pub struct Extras<'a> {
+    /// An outline to work against (a mindat.org locality's parent, while its boundary is edited): drawn dashed under
+    /// the features, never picked, selected or edited.
+    pub reference: Option<&'a mut Scene>,
+    /// Credits for where the data came from, shown with the layers' own.
+    pub credits: Vec<&'static crate::geo_layers::Layer>,
+}
+
+#[allow(clippy::too_many_arguments, reason = "the map's data, its view and what's drawn with it, none worth a struct of its own")]
+pub fn show(ui: &mut Ui, view: &mut View, geo: &Geo, scene: &mut Scene, highlight: Option<usize>, osm: Option<&mut Tiles>, mut draw: Option<&mut crate::geo_draw::Draw>, extras: Extras<'_>) -> Output {
     let size = ui.available_size().max(vec2(80.0, 80.0));
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let mut out = Output::default();
@@ -228,6 +239,10 @@ pub fn show(ui: &mut Ui, view: &mut View, geo: &Geo, scene: &mut Scene, highligh
     let mut credits: Vec<&'static crate::geo_layers::Layer> = Vec::new();
     if let Some(osm) = osm {
         credits = draw_tiles(ui, &painter, &frame, view.zoom, osm);
+    }
+    credits.extend(extras.credits);
+    if let Some(outline_scene) = extras.reference {
+        draw_reference(&painter, &frame, view.zoom, outline_scene, &ink);
     }
     draw_features(&painter, &frame, view.zoom, &data, geo, scene, &ink, highlight, hovered);
     if let Some(d) = draw.as_deref() {
@@ -429,6 +444,96 @@ fn draw_credits(ui: &Ui, painter: &egui::Painter, rect: Rect, layers: &[&'static
     }
 }
 
+/// An outline only to work against: dashed, unfilled, in the text's colour so it reads on any base map, and drawn
+/// under the features so they're always on top.
+fn draw_reference(painter: &egui::Painter, frame: &Frame, zoom: f64, scene: &mut Scene, ink: &Ink) {
+    let data = scene.at_zoom(zoom);
+    let stroke = Stroke::new(2.0, ink.text.gamma_multiply(0.85));
+    let clip = frame.rect.expand(4.0);
+    for items in &data.features {
+        for item in items {
+            if !frame.sees(&item.bounds, 12.0) {
+                continue;
+            }
+            match &item.part {
+                Part::Polygon(rings) => {
+                    for ring in rings {
+                        let mut points: Vec<Pos2> = ring.iter().map(|p| frame.to_screen(*p)).collect();
+                        if let (Some(first), Some(last)) = (points.first().copied(), points.last().copied())
+                            && first != last
+                        {
+                            points.push(first);
+                        }
+                        dashed(painter, &points, stroke, clip);
+                    }
+                }
+                Part::Line(points) => {
+                    let points: Vec<Pos2> = points.iter().map(|p| frame.to_screen(*p)).collect();
+                    dashed(painter, &points, stroke, clip);
+                }
+                Part::Point(p) => {
+                    painter.circle_stroke(frame.to_screen(*p), 5.0, stroke);
+                }
+            }
+        }
+    }
+}
+
+/// The part of a segment inside a box, as the share of the way along it where it goes in and comes out
+/// (Liang and Barsky's clipping). None if it misses the box.
+fn clip_segment(a: Pos2, b: Pos2, r: Rect) -> Option<(f32, f32)> {
+    let d = b - a;
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for (p, q) in [(-d.x, a.x - r.min.x), (d.x, r.max.x - a.x), (-d.y, a.y - r.min.y), (d.y, r.max.y - a.y)] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let t = q / p;
+            if p < 0.0 {
+                t0 = t0.max(t);
+            } else {
+                t1 = t1.min(t);
+            }
+            if t0 > t1 {
+                return None;
+            }
+        }
+    }
+    Some((t0, t1))
+}
+
+/// A dashed line, drawn only where it's on screen: a large outline seen close up has most of its length far off
+/// the screen, and dashing all of it would be hundreds of thousands of dashes a frame.
+fn dashed(painter: &egui::Painter, points: &[Pos2], stroke: Stroke, clip: Rect) {
+    const DASH: f32 = 9.0;
+    const PERIOD: f32 = 14.0;
+    let mut travelled = 0.0f32;
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let length = a.distance(b);
+        if !length.is_finite() || length <= 0.0 {
+            continue;
+        }
+        if let Some((t0, t1)) = clip_segment(a, b, clip) {
+            let (from, to) = (t0 * length, t1 * length);
+            let mut at = from;
+            while at < to {
+                let phase = (travelled + at).rem_euclid(PERIOD);
+                if phase < DASH {
+                    let end = (at + DASH - phase).min(to);
+                    painter.line_segment([a + (b - a) * (at / length), a + (b - a) * (end / length)], stroke);
+                    at = end.max(at + 0.01);
+                } else {
+                    at += PERIOD - phase;
+                }
+            }
+        }
+        travelled = (travelled + length).rem_euclid(PERIOD);
+    }
+}
+
 fn marker_radius(size: Option<MarkerSize>) -> f32 {
     match size {
         Some(MarkerSize::Small) => 4.0,
@@ -494,5 +599,20 @@ fn draw_features(painter: &egui::Painter, frame: &Frame, zoom: f64, data: &Proje
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_part_of_a_segment_on_screen_is_dashed() {
+        let screen = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(100.0, 100.0));
+        assert_eq!(clip_segment(Pos2::new(10.0, 10.0), Pos2::new(90.0, 90.0), screen), Some((0.0, 1.0)), "all on screen");
+        let (t0, t1) = clip_segment(Pos2::new(-100.0, 50.0), Pos2::new(1e6, 50.0), screen).unwrap();
+        assert!((t0 * 1_000_100.0 - 100.0).abs() < 1.0 && (t1 * 1_000_100.0 - 200.0).abs() < 1.0, "a long line across: only the 100 px seen");
+        assert_eq!(clip_segment(Pos2::new(-50.0, -50.0), Pos2::new(-10.0, 200.0), screen), None, "off to the left");
+        assert_eq!(clip_segment(Pos2::new(150.0, 0.0), Pos2::new(150.0, 100.0), screen), None);
     }
 }

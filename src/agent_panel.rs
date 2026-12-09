@@ -21,6 +21,8 @@ pub enum Act {
     Rewind { item: usize, conversation: bool },
     // account20: sign in or out.
     Account(crate::agent_account_ui::Ask),
+    // agent22: add or remove an MCP server, switch one for Codex.
+    Mcp(crate::agent_mcp::Ask),
 }
 
 /// A session and what's remembered of how it's drawn.
@@ -44,11 +46,22 @@ pub struct Tab {
     pub(crate) slash_closed: Option<String>,
     /// What was last typed after the `/`, so the choice goes back to the top when it changes.
     pub(crate) slash_last: String,
+    /// agent22: the pictures named in each message or tool result, by its id, with the length of text they were found in.
+    pub(crate) shots: HashMap<String, (usize, Vec<Shot>)>,
+    /// How many items of the transcript are finished and have been looked at for pictures to open, and which were.
+    pub(crate) auto_seen: usize,
+    pub(crate) auto_opened: std::collections::HashSet<PathBuf>,
+}
+
+/// A picture the agent named, and its thumbnail when it can be read.
+pub struct Shot {
+    pub path: PathBuf,
+    pub thumb: Option<egui::TextureHandle>,
 }
 
 impl Tab {
     pub fn new(session: Session, number: u64) -> Self {
-        Tab { session, number, markdown: HashMap::new(), stick: true, worktree: None, own_list: false, flow: Default::default(), thumbs: Vec::new(), slash_closed: None, slash_last: String::new() }
+        Tab { session, number, markdown: HashMap::new(), stick: true, worktree: None, own_list: false, flow: Default::default(), thumbs: Vec::new(), slash_closed: None, slash_last: String::new(), shots: HashMap::new(), auto_seen: 0, auto_opened: Default::default() }
     }
 }
 
@@ -283,9 +296,41 @@ fn permission_box(ui: &mut Ui, permission: &Permission, decided: Decided, review
     });
 }
 
+/// Under a message: each picture it names that exists, as a link and a small thumbnail, either of which opens it in
+/// a tab. Found once for each length of the text, so a message that is streaming in is looked at again as it grows.
+fn shots_row(ui: &mut Ui, shots: &mut HashMap<String, (usize, Vec<Shot>)>, id: &str, text: &str, folder: &std::path::Path, acts: &mut Vec<Act>) {
+    if !text.contains('.') {
+        return;
+    }
+    if shots.get(id).is_none_or(|(len, _)| *len != text.len()) {
+        let found = crate::agent_pictures::existing(text, folder);
+        let old = shots.remove(id).map(|(_, v)| v).unwrap_or_default();
+        let list = found.into_iter().map(|path| match old.iter().position(|s| s.path == path) {
+            Some(n) => Shot { thumb: old[n].thumb.clone(), path },
+            None => Shot { thumb: crate::agent_pictures::thumbnail(ui.ctx(), &path), path },
+        });
+        shots.insert(id.to_string(), (text.len(), list.collect()));
+    }
+    let Some((_, list)) = shots.get(id) else { return };
+    for shot in list {
+        ui.horizontal_wrapped(|ui| {
+            if ui.link(shot.path.display().to_string()).on_hover_text(crate::i18n::tr("Open the picture in a tab")).clicked() {
+                acts.push(Act::OpenFile(shot.path.clone()));
+            }
+        });
+        if let Some(thumb) = &shot.thumb {
+            let response = ui.add(egui::Image::new(thumb).max_height(110.0).sense(egui::Sense::click())).on_hover_text(crate::i18n::tr("Open the picture in a tab"));
+            if response.clicked() {
+                acts.push(Act::OpenFile(shot.path.clone()));
+            }
+        }
+    }
+}
+
 /// The transcript.
 fn transcript(ui: &mut Ui, tab: &mut Tab, reviewing: &dyn Fn(&str) -> bool, acts: &mut Vec<Act>) {
-    let Tab { session, number, markdown, stick, flow, .. } = tab;
+    let Tab { session, number, markdown, stick, flow, shots, .. } = tab;
+    let folder = session.folder.clone();
     let mut answers = Vec::new();
     let mut asked = Vec::new();
     let mut plans = Vec::new();
@@ -325,6 +370,7 @@ fn transcript(ui: &mut Ui, tab: &mut Tab, reviewing: &dyn Fn(&str) -> bool, acts
                     if let Some((_, blocks)) = markdown.get(id) {
                         crate::preview::draw_inline(ui, blocks);
                     }
+                    shots_row(ui, shots, id, text, &folder, acts);
                 }
                 Item::Thinking { id, text } => {
                     egui::CollapsingHeader::new(RichText::new(crate::i18n::tr("Thinking")).italics().color(theme::text_faint()).size(12.0)).id_salt(("agent-think", id)).show(ui, |ui| {
@@ -335,6 +381,12 @@ fn transcript(ui: &mut Ui, tab: &mut Tab, reviewing: &dyn Fn(&str) -> bool, acts
                     // What a subagent does is told in the list of subagents, not here.
                     if parent.is_none() {
                         tool_line(ui, id, summary, kind, result.as_ref(), acts);
+                        // A picture the tool names or wrote (a screenshot it took).
+                        let mut said = format!("{summary}\n{}", result.as_ref().map_or("", |r| r.text.as_str()));
+                        if let ToolKind::FileChange(path) = kind {
+                            said.push_str(&format!("\n{}", path.display()));
+                        }
+                        shots_row(ui, shots, id, &said, &folder, acts);
                     }
                 }
                 Item::Permission { permission, decided } => {
@@ -535,10 +587,10 @@ fn input(ui: &mut Ui, tab: &mut Tab, files: &[String]) {
 }
 
 /// Draws a whole session. `reviewing` says whether a request has its review open.
-pub fn draw(ui: &mut Ui, tab: &mut Tab, files: &[String], reviewing: &dyn Fn(&str) -> bool) -> Vec<Act> {
+pub fn draw(ui: &mut Ui, tab: &mut Tab, files: &[String], reviewing: &dyn Fn(&str) -> bool, accounts: &crate::agent_profile::Profiles) -> Vec<Act> {
     let mut acts = Vec::new();
     top(ui, tab);
-    crate::agent_account_ui::bar(ui, tab, &mut acts);
+    crate::agent_account_ui::bar(ui, tab, accounts, &mut acts);
     ui.separator();
     let height = ui.available_height();
     // The box at the bottom keeps its room; the transcript has the rest.
@@ -610,7 +662,7 @@ mod tests {
     fn frame(ctx: &egui::Context, tab: &mut Tab, events: Vec<egui::Event>) {
         let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 800.0))), events, ..Default::default() };
         ctx.run_ui(input, |ui| {
-            draw(ui, tab, &[], &|_| false);
+            draw(ui, tab, &[], &|_| false, &Default::default());
         }).textures_delta.clear();
     }
 

@@ -12,6 +12,12 @@ pub enum Action {
     Characters,
     /// Copies the characters as rows with tabs between, for a spreadsheet.
     CopyCharacters,
+    /// Locks the script: its scenes are numbered and its pages numbered, and they stay so.
+    Lock,
+    /// Unlocks it: the page numbers go, the scene numbers stay.
+    Unlock,
+    /// Asks for a revision (a colour and a date) to be issued, marking what changed since the last one.
+    Revise,
 }
 
 /// The most lines of a script that are read to copy out its characters.
@@ -42,6 +48,7 @@ impl Limoniter {
             return;
         }
         match action {
+            Action::Lock | Action::Unlock | Action::Revise => self.revision_command(action),
             Action::Scenes => self.panels.show_screenplay(false),
             Action::Characters => self.panels.show_screenplay(true),
             Action::CopyCharacters => {
@@ -51,6 +58,16 @@ impl Limoniter {
                 doc.text.notice = Some(crate::i18n::tf!("Copied {count} characters, with their lines and words."));
                 ctx.copy_text(crate::screenplay_panel::characters_text(&speakers));
             }
+        }
+    }
+
+    /// For a picture of a script: the panel with its scenes cut down to one character's.
+    pub(super) fn fountain_character_screenshot_step(&mut self) {
+        self.fountain_tick();
+        let text = self.docs[self.active].text.all_lines().iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
+        let name = crate::fountain::speakers(&crate::screenplay::parse(&text)).first().map(|s| s.name.clone());
+        if let Some(name) = name {
+            self.panels.show_screenplay_character(&name);
         }
     }
 

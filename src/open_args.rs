@@ -56,6 +56,28 @@ pub fn extract(args: Vec<OsString>) -> Result<(Options, Vec<OsString>), String> 
     Ok((options, rest))
 }
 
+/// A `file://` address made back into the file's path, as a Linux desktop hands files over to a program that can take
+/// links too (its .desktop file says `%U`, for limoniter:// links). Anything else is left as it was.
+pub fn from_file_uri(written: &Path) -> PathBuf {
+    let Some(text) = written.to_str() else {
+        return written.to_path_buf();
+    };
+    let Some(rest) = text.get(..7).filter(|s| s.eq_ignore_ascii_case("file://")).map(|_| &text[7..]) else {
+        return written.to_path_buf();
+    };
+    // file:///home/x or file://localhost/home/x: another computer's files aren't this one's.
+    let path = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !path.starts_with('/') {
+        return written.to_path_buf();
+    }
+    let path = crate::mindat_web::decode(&path.replace('+', "%2B"));
+    // On Windows, file:///C:/x is C:/x.
+    if cfg!(windows) && path.len() > 2 && path.as_bytes()[2] == b':' {
+        return PathBuf::from(&path[1..]);
+    }
+    PathBuf::from(path)
+}
+
 /// A file as written on the command line, perhaps with `:LINE` or `:LINE:COLUMN` after it. A file that exists
 /// under its whole name is that file, even if the name ends in `:12`; a server's address and a Windows drive
 /// (`C:\\x`, or a bare `C:`) are never cut.
@@ -64,7 +86,7 @@ pub fn split_place(written: &Path, line: Option<usize>) -> Opening {
     let Some(text) = written.to_str() else {
         return whole();
     };
-    if crate::remote::is_address(text) || written.exists() {
+    if crate::remote::is_address(text) || crate::mindat_edit::is_link(text) || written.exists() {
         return whole();
     }
     let mut rest = text;
@@ -126,11 +148,24 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn a_file_address_from_the_desktop_is_the_files_path() {
+        assert_eq!(from_file_uri(Path::new("file:///home/me/My%20Notes/a+b.txt")), PathBuf::from("/home/me/My Notes/a+b.txt"));
+        assert_eq!(from_file_uri(Path::new("file://localhost/tmp/x")), PathBuf::from("/tmp/x"));
+        assert_eq!(from_file_uri(Path::new("file://server/share/x")), PathBuf::from("file://server/share/x"), "another computer's");
+        assert_eq!(from_file_uri(Path::new("/plain/path")), PathBuf::from("/plain/path"));
+        let link = "limoniter://mindat-edit?host=www.mindat.org&token=x";
+        assert_eq!(from_file_uri(Path::new(link)), PathBuf::from(link));
+    }
+
+    #[test]
     fn drives_addresses_and_real_names_are_not_cut() {
         assert_eq!(split_place(Path::new(r"C:\x\a.txt"), None).path, PathBuf::from(r"C:\x\a.txt"));
         assert_eq!(split_place(Path::new("C:12"), None).path, PathBuf::from("C:12"), "a drive letter isn't a file");
         assert_eq!(split_place(Path::new(r"C:\x\a.txt:3"), None).line, Some(3));
         assert_eq!(split_place(Path::new("sftp://me@host:22"), None).line, None);
+        let link = "limoniter://mindat-edit?token=0123456789abcdef0123456789abcdef0123456789abcdef&host=127.0.0.1:8123";
+        assert_eq!(split_place(Path::new(link), None).path, PathBuf::from(link), "a mindat link's port isn't a line");
         let dir = std::env::temp_dir().join(format!("limoniter-args-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let real = dir.join("notes:12");

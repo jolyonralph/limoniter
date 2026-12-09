@@ -6,13 +6,15 @@ use eframe::egui::{self, Align2, CornerRadius, FontId, Sense, Stroke, Ui, pos2, 
 /// One open file's tab. Returns (chosen, close asked for, the tab, for its right-click menu). Unsaved changes show
 /// as a dot, which becomes the close button when the pointer is over the tab. A file given a colour has a stripe of
 /// it along the top.
-pub fn file_tab(ui: &mut Ui, title: &str, file_name: &str, modified: bool, selected: bool, stripe: Option<egui::Color32>) -> (bool, bool, egui::Response) {
+/// Someone else in the team flagged the file: a small coloured initial after its name (see `team_view`).
+pub fn file_tab(ui: &mut Ui, title: &str, file_name: &str, modified: bool, selected: bool, stripe: Option<egui::Color32>, flag: Option<&crate::team_view::Badge>) -> (bool, bool, egui::Response) {
     let font = FontId::proportional(13.0);
     let text_colour = if selected { theme::text() } else { theme::text_dim() };
     let galley = ui.painter().layout_no_wrap(title.to_string(), font, text_colour);
     // The file's badge before its name.
     let icon = crate::file_icons::width(13.0) + 4.0;
-    let size = vec2(galley.size().x + 46.0 + icon, 30.0);
+    let flag_room = if flag.is_some() { 16.0 } else { 0.0 };
+    let size = vec2(galley.size().x + 46.0 + icon + flag_room, 30.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let top_corners = CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 };
     let hovered = response.hovered();
@@ -28,7 +30,11 @@ pub fn file_tab(ui: &mut Ui, title: &str, file_name: &str, modified: bool, selec
         ui.painter().rect_filled(band, 1.5, colour);
     }
     crate::file_icons::paint(ui.painter(), egui::Rect::from_min_size(pos2(rect.min.x + 11.0, rect.min.y), vec2(icon, rect.height())), file_name, 13.0);
+    let title_width = galley.size().x;
     ui.painter().galley(pos2(rect.min.x + 11.0 + icon, rect.center().y - galley.size().y / 2.0), galley, text_colour);
+    if let Some(flag) = flag {
+        crate::team_view::paint_badge(ui.painter(), pos2(rect.min.x + 11.0 + icon + title_width + 10.0, rect.center().y), 6.5, flag);
+    }
 
     let close_rect = egui::Rect::from_center_size(pos2(rect.max.x - 17.0, rect.center().y), vec2(18.0, 18.0));
     let close = ui.interact(close_rect, response.id.with("close"), Sense::click());
@@ -48,7 +54,12 @@ pub fn file_tab(ui: &mut Ui, title: &str, file_name: &str, modified: bool, selec
     let closing = close.on_hover_text(if modified { crate::i18n::tr("Close (it has unsaved changes)") } else { crate::i18n::tr("Close") }).clicked();
     let name = if modified { crate::i18n::tf!("{title}, with unsaved changes") } else { title.to_string() };
     crate::access::chosen(&response, egui::Role::Tab, selected, &name);
-    let response = if modified { response.on_hover_text(name) } else { response };
+    let response = match flag {
+        Some(flag) if modified => response.on_hover_text(format!("{name}\n{}", flag.tip)),
+        Some(flag) => response.on_hover_text(&flag.tip),
+        None if modified => response.on_hover_text(name),
+        None => response,
+    };
     let _ = Align2::CENTER_CENTER;
     (response.clicked() && !closing, closing, response)
 }

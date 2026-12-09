@@ -54,6 +54,67 @@ pub fn to_rows(pages: &Pages) -> Vec<String> {
     pages.pages.iter().flat_map(|page| page.rows_text(rows, 90)).collect()
 }
 
+/// A stretch of text in one style, put at a row and column of a page (counted in character cells), for printers that
+/// are told where to draw each piece, as Windows' are. The styles are the same as the PDF has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DrawnRun {
+    pub row: usize,
+    pub col: usize,
+    pub text: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+}
+
+impl DrawnRun {
+    /// Which of the eight fonts (`font_style`) the run is drawn in.
+    #[cfg_attr(not(windows), allow(dead_code, reason = "Windows draws each piece itself"))]
+    pub fn font(&self) -> usize {
+        font_index(self.bold, self.italic, self.underline)
+    }
+}
+
+/// The pages as pieces of styled text, a list for each page. Blank pieces aren't kept (the PDF underlines them
+/// neither).
+pub fn to_drawn(pages: &Pages) -> Vec<Vec<DrawnRun>> {
+    pages
+        .pages
+        .iter()
+        .map(|page| {
+            let mut runs = Vec::new();
+            for line in &page.lines {
+                let mut col = line.col;
+                for run in &line.runs {
+                    if !run.text.trim().is_empty() {
+                        runs.push(DrawnRun { row: line.row, col, text: run.text.clone(), bold: run.style.bold, italic: run.style.italic, underline: run.style.underline });
+                    }
+                    col += run.text.chars().count();
+                }
+            }
+            runs
+        })
+        .collect()
+}
+
+/// Which of eight fonts a style is: plain, bold, italic, bold italic, then those underlined.
+#[cfg_attr(not(windows), allow(dead_code, reason = "Windows draws each piece itself"))]
+pub fn font_index(bold: bool, italic: bool, underline: bool) -> usize {
+    usize::from(bold) + 2 * usize::from(italic) + 4 * usize::from(underline)
+}
+
+/// The other way round: bold, italic and underline of the nth font.
+#[cfg_attr(not(windows), allow(dead_code, reason = "Windows draws each piece itself"))]
+pub fn font_style(index: usize) -> (bool, bool, bool) {
+    (index & 1 != 0, index & 2 != 0, index & 4 != 0)
+}
+
+/// Where a cell of the page is on a printer that has this many dots to the inch: ten characters and six rows to the
+/// inch, counted from the paper's corner, less how far the printer can't print from that corner.
+#[cfg_attr(not(windows), allow(dead_code, reason = "Windows draws each piece itself"))]
+pub fn dots(col: usize, row: usize, dpi_x: i32, dpi_y: i32, offset_x: i32, offset_y: i32) -> (i32, i32) {
+    (col as i32 * dpi_x / 10 - offset_x, row as i32 * dpi_y / 6 - offset_y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -71,6 +132,39 @@ mod tests {
         assert!(text.contains("/Type /Outlines") || text.contains("/Outlines"));
         assert!(text.contains("Courier-Oblique"));
         assert_eq!(pages.scenes.len(), 2);
+    }
+
+    #[test]
+    fn styled_pieces_keep_their_emphasis_and_places_for_a_printer() {
+        let pages = layout(&parse("INT. A - DAY\n\nA **bold** and *slanted* and _lined_ word, then ***all***.\n"), &Options::default());
+        let drawn = to_drawn(&pages);
+        let page = &drawn[0];
+        let find = |text: &str| page.iter().find(|r| r.text == text).unwrap_or_else(|| panic!("{text}: {page:?}"));
+        assert!(find("bold").bold && !find("bold").italic && !find("bold").underline);
+        assert!(find("slanted").italic && !find("slanted").bold);
+        assert!(find("lined").underline && !find("lined").bold);
+        let all = find("all");
+        assert!(all.bold && all.italic);
+        assert_eq!((find("bold").font(), find("slanted").font(), find("lined").font(), all.font()), (1, 2, 4, 3));
+        // Each piece is where the pieces before it end: "A " is two cells, then "bold".
+        let first = page.iter().find(|r| r.text == "A ").unwrap();
+        assert_eq!(find("bold").col, first.col + 2);
+        assert_eq!(find("bold").row, first.row);
+        // Nothing blank is drawn.
+        assert!(page.iter().all(|r| !r.text.trim().is_empty()));
+    }
+
+    #[test]
+    fn the_fonts_are_the_eight_ways_to_style_courier_and_dots_are_a_tenth_and_a_sixth_of_an_inch() {
+        for n in 0..8 {
+            let (b, i, u) = font_style(n);
+            assert_eq!(font_index(b, i, u), n);
+        }
+        assert_eq!(font_style(5), (true, false, true));
+        // At 600 dots to the inch: column 15 is an inch and a half over, row 6 an inch down.
+        assert_eq!(dots(15, 6, 600, 600, 0, 0), (900, 600));
+        assert_eq!(dots(15, 6, 600, 600, 25, 30), (875, 570));
+        assert_eq!(dots(0, 0, 300, 300, 0, 0), (0, 0));
     }
 
     #[test]

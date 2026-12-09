@@ -16,16 +16,18 @@ pub(super) enum Guide {
     GettingStarted,
     Folder,
     Assembling,
+    Writing,
 }
 
 impl Guide {
-    pub const ALL: [Self; 3] = [Self::GettingStarted, Self::Folder, Self::Assembling];
+    pub const ALL: [Self; 4] = [Self::GettingStarted, Self::Folder, Self::Assembling, Self::Writing];
 
     pub fn title(self) -> &'static str {
         match self {
             Self::GettingStarted => "Getting started",
             Self::Folder => "Working on a folder of code",
             Self::Assembling => "Assembling and running",
+            Self::Writing => "Writing a novel or other long work",
         }
     }
 
@@ -46,7 +48,7 @@ impl Guide {
                 "- File, Save (Ctrl+S) keeps the file's own encoding and line endings, as it was opened. Format, Encoding changes them.",
                 "- If Limoniter ever stops unexpectedly, your unsaved edits are offered again when it next starts.",
                 "## Going further",
-                "- Help, Guide has two more pages: Working on a folder of code, and Assembling and running. Help, How things work covers everything in short.",
+                "- Help, Guide has three more pages: Working on a folder of code, Assembling and running, and Writing a novel or other long work. Help, How things work covers everything in short.",
             ],
             Self::Folder => &[
                 "Any folder can be worked on as a whole, as it is in VS Code: every file in it a few keys away, searched and changed together.",
@@ -76,6 +78,23 @@ impl Guide {
                 "## Pictures and sound",
                 "- Tools has editors for characters and sprites, tile maps and sound effects, and converters for pictures, each for the machine you're writing for.",
                 "- Help, How To Code is a whole guide to writing Amiga demos, with examples that run.",
+            ],
+            Self::Writing => &[
+                "Limoniter keeps a novel as a folder of plain Markdown chapters, and has the tools a writer wants beside them.",
+                "## A novel as a folder of chapters",
+                "- File, New as, Manuscript (novel) makes the folder, with a first chapter and places for notes on characters and places. The Manuscript panel (View, Manuscript) lists the chapters in order with their words; drag a row to move a chapter.",
+                "- A line of three asterisks (* * *) starts a new scene in a chapter. A ## heading starts one too, and names it.",
+                "## The corkboard and the outline",
+                "- Each scene can carry a synopsis, a status (to do, first draft, revised, done) and a coloured label, written as comments that don't print.",
+                "- View, Corkboard (Ctrl+K B) shows the scenes as index cards you can drag to move their text. View, Outline of scenes (Ctrl+K L) lists them in rows.",
+                "## Characters, places and goals",
+                "- New character and New place in the Manuscript panel make a note for each, in the Characters and Places folders.",
+                "- Goals sets the words wanted in the draft, its date, and the words a day. The status bar shows how today and the draft are doing.",
+                "## Writing in peace",
+                "- View, Distraction-free writing (Ctrl+K Z) hides everything but the text, in a quiet column with the line you're on kept in the middle. Esc comes back.",
+                "- Tools, Words, Readability measures how easy the writing is to read, and finds the longest and hardest sentences.",
+                "## Names",
+                "- Tools, Words, Name maker thinks of first names, surnames and full names from real lists (first names also for England and Wales, France, Ireland and Norway), or invents names for fantasy and science fiction.",
             ],
         }
     }

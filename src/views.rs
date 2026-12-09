@@ -635,6 +635,8 @@ pub enum ContextCommand {
     OpenRawSound,
     /// The selected lines' changes moved to another changelist.
     MoveToList,
+    /// The selection sent to someone in the team (see `team_host`).
+    TeamSendSelection,
 }
 
 /// A text cell made taller for line spacing, and how far down it the text then sits.
@@ -1199,7 +1201,8 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     }
     let code = state.colours.is_code();
     let git = (buffer.git_marks.is_some() && buffer.has_selection()).then_some(!buffer.read_only);
-    crate::fit::context_menu(&response, |ui| command = context_menu(ui, true, code, git, state.explain.as_deref(), state.misspelt.as_deref()));
+    let selected = buffer.has_selection();
+    crate::fit::context_menu(&response, |ui| command = context_menu(ui, true, code, git, state.explain.as_deref(), state.misspelt.as_deref(), selected));
 
     let caret_on = caret_is_on(ui, state, focused);
     if let Some(engine) = highlight::engine() {
@@ -1989,7 +1992,7 @@ fn within_selection(buffer: &TextBuffer, line: usize, col: usize) -> bool {
 /// The editor's right-click menu. `code` adds what works on the word at the caret in source code; `git`, for a
 /// selection in a file Git keeps, putting its lines in the next commit, and (when it's true, the file being
 /// editable) undoing their changes.
-fn context_menu(ui: &mut Ui, text: bool, code: bool, git: Option<bool>, explain: Option<&str>, misspelt: Option<&str>) -> Option<ContextCommand> {
+fn context_menu(ui: &mut Ui, text: bool, code: bool, git: Option<bool>, explain: Option<&str>, misspelt: Option<&str>, selected: bool) -> Option<ContextCommand> {
     let mut command = None;
     if text && code {
         let keyed = |ui: &mut Ui, label: &str, key: &str| {
@@ -2071,6 +2074,10 @@ fn context_menu(ui: &mut Ui, text: bool, code: bool, git: Option<bool>, explain:
         // Only when a Claude Code in the terminal is there to be told.
         if crate::claude_ide::connected() && ui.button(crate::i18n::tr("Mention in Claude Code")).on_hover_text(crate::i18n::tr("Puts this file, and the lines selected, into Claude Code's prompt")).clicked() {
             command = Some(ContextCommand::MentionInClaude);
+        }
+        // Only when the repository is in a team, and something is selected.
+        if crate::team_view::in_team() && selected && ui.button(crate::i18n::tr("Send selection to\u{2026}")).on_hover_text(crate::i18n::tr("Sends the lines selected to someone in the team, or to all of them")).clicked() {
+            command = Some(ContextCommand::TeamSendSelection);
         }
     }
     command
@@ -2823,6 +2830,13 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
                 }
             }
         }
+        // Someone else in the team has uncommitted changes here that overlap mine: their colour down the edge.
+        for &(first, last, rgb) in &b.team_marks {
+            if slot.line >= first && slot.line <= last {
+                let colour = Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+                painter.rect_filled(Rect::from_min_size(pos2(view.min.x + TAG_BLOCK + 1.0, row_y(index)), vec2(3.0, cell.y)), 0.0, colour);
+            }
+        }
         // A changed line's mark runs down all of its rows.
         if l.options.line_change
             && let Some(saved) = b.change_at(slot.line)
@@ -3010,7 +3024,7 @@ pub fn hex_view(ui: &mut Ui, buffer: &mut HexBuffer, state: &mut ViewState, form
         }
     }
     let mut command = None;
-    crate::fit::context_menu(&response, |ui| command = context_menu(ui, false, false, None, None, None));
+    crate::fit::context_menu(&response, |ui| command = context_menu(ui, false, false, None, None, None, false));
     let caret_on = caret_is_on(ui, state, focused);
     paint_hex(ui, buffer, view, top, left, rows, cell, header, caret_on, &font, format, fields);
     command

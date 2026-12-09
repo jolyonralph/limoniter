@@ -323,9 +323,10 @@ fn serve(listener: &TcpListener, token: &str, sender: &mpsc::Sender<Handed>, wak
     }
 }
 
-/// Whether a "file" is a server's address (sftp://user@host/path, or ftp://), passed on as it is.
+/// Whether a "file" is a server's address (sftp://user@host/path, or ftp://), or a limoniter:// link from mindat.org,
+/// passed on as it is.
 fn is_address(path: &Path) -> bool {
-    path.to_str().is_some_and(crate::remote::is_address)
+    path.to_str().is_some_and(|text| crate::remote::is_address(text) || crate::mindat_edit::is_link(text))
 }
 
 #[cfg(test)]
@@ -379,6 +380,14 @@ mod tests {
         let two = request_in(&format!("LIMONITER-OPEN-2\nsecret\n@line 7\n{}\n{}\n\n", full("x").display(), full("y").display()), "secret").unwrap();
         assert_eq!((two.files[0].line, two.files[1].line, two.wait), (Some(7), None, false));
         assert_eq!(request_in(&format!("LIMONITER-OPEN-2\nsecret\n@line 0\n@line x\n{}\n\n", full("x").display()), "secret").unwrap().files[0].line, None, "nonsense is no place");
+    }
+
+    #[test]
+    fn a_mindat_link_is_handed_over_as_it_is() {
+        let link = PathBuf::from("limoniter://mindat-edit?host=127.0.0.1%3A8123&token=0123456789abcdef0123456789abcdef0123456789abcdef");
+        let asked = request_in(&request("secret", &plain(vec![link.clone()])), "secret").unwrap();
+        assert_eq!(asked.files[0].path, link);
+        assert!(request_in("LIMONITER-OPEN-1\nsecret\nrelative/name\n\n", "secret").is_none(), "other names that aren't paths still aren't taken");
     }
 
     #[test]

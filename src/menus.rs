@@ -26,6 +26,7 @@ use super::spotify_host::Act as SpotifyAct;
 use super::database_host::Act as DatabaseAct;
 use crate::text_objects::{Action as TextAction, Object as TextObject};
 use crate::app::words_host::{Action as WordsAction, Switch as WordsSwitch};
+use super::team_host::{TeamAct, TeamSwitch};
 
 /// A switch that's simply on or off, toggled from a menu or the command box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +86,8 @@ pub(super) enum Flag {
     Panel(PanelFlag),
     /// The marks of the Words tools: syllable counts, repeated words, filler words and adverbs.
     Words(crate::app::words_host::Switch),
+    /// The team's switches: automatic flags, sharing the file in front, the others' agents' tasks.
+    Team(TeamSwitch),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +118,10 @@ pub(super) enum PanelFlag {
     Manuscript,
     FilesChanging,
     Agents,
+    /// The team: people, flags, messages, what's been sent.
+    Team,
+    /// The team's shared memory.
+    Memory,
     FileProperties,
     Json,
     Xml,
@@ -456,6 +463,8 @@ pub(super) const PANELS: &[Entry] = &[
             Check("Manuscript", Flag::Panel(PanelFlag::Manuscript)),
             Check("Files changing", Flag::Panel(PanelFlag::FilesChanging)),
             Check("AI agents", Flag::Panel(PanelFlag::Agents)),
+            Check("Team", Flag::Panel(PanelFlag::Team)),
+            Check("Shared memory", Flag::Panel(PanelFlag::Memory)),
             Check("LimAmp", Flag::LimAmpPanel),
             Check("Spotify", Flag::SpotifyPanel),
             Check("Tags", Flag::Panel(PanelFlag::Tags)),
@@ -1196,6 +1205,7 @@ pub(super) const FILE: &[Entry] = &[
     Entry::Live("Recently closed", Live::RecentlyClosed),
     Item("Open from audio: a sound file or a microphone\u{2026}", Command::OpenFromAudio),
     Item("Open a file from the web (http/https)\u{2026}", Command::OpenUrl),
+    Item("Open mindat link\u{2026}", Command::OpenMindatLink),
     Item("Open a module from Modland\u{2026}", Command::OpenModuleOnline),
     Item("Open a remote file (SFTP or FTP)\u{2026}", Command::OpenRemote),
     Item("Open from a floppy disk (Greaseweazle)\u{2026}", Command::GwRead),
@@ -1437,6 +1447,9 @@ pub(super) const FOUNTAIN_TOOLS: &[Entry] = &[
     Item("Scenes", Command::Fountain(crate::app::fountain_host::Action::Scenes)),
     Item("Characters", Command::Fountain(crate::app::fountain_host::Action::Characters)),
     Item("Copy the characters, with their lines and words", Command::Fountain(crate::app::fountain_host::Action::CopyCharacters)),
+    Item("Lock the script (scene and page numbers)", Command::Fountain(crate::app::fountain_host::Action::Lock)),
+    Item("Unlock the script", Command::Fountain(crate::app::fountain_host::Action::Unlock)),
+    Item("Issue a revision\u{2026}", Command::Fountain(crate::app::fountain_host::Action::Revise)),
 ];
 
 pub(super) const DEVELOPER: &[Entry] = &[
@@ -1458,6 +1471,30 @@ pub(super) const WEB: &[Entry] = &[
 pub(super) const REFERENCES: &[Entry] = &[
     Item("HTTP status codes\u{2026}", Command::Assets(crate::app::assets_host::Action::HttpStatus)),
     Item("MIME types\u{2026}", Command::Assets(crate::app::assets_host::Action::MimeTypes)),
+];
+
+/// Tools, Team: people working on this repository from different places, each in their own copy (see `team_host`).
+pub(super) const TEAM: &[Entry] = &[
+    Item("New team\u{2026}", Command::Team(TeamAct::New)),
+    Item("Join a team\u{2026}", Command::Team(TeamAct::Join)),
+    Item("Invite someone\u{2026}", Command::Team(TeamAct::Invite)),
+    Item("Leave team\u{2026}", Command::Team(TeamAct::Leave)),
+    Line,
+    Check("Team panel", Flag::Panel(PanelFlag::Team)),
+    Check("Shared memory panel", Flag::Panel(PanelFlag::Memory)),
+    Line,
+    Item("Flag this file as working on\u{2026}", Command::Team(TeamAct::FlagThis)),
+    Item("Unflag this file", Command::Team(TeamAct::UnflagThis)),
+    Item("Send this file to\u{2026}", Command::Team(TeamAct::SendFile)),
+    Item("Send the selection to\u{2026}", Command::Team(TeamAct::SendSelection)),
+    Item("Send my uncommitted changes\u{2026}", Command::Team(TeamAct::SendChanges)),
+    Line,
+    Item("Remember something for the team\u{2026}", Command::Team(TeamAct::NewMemory)),
+    Item("Let Claude Code and Codex read the shared memory", Command::Team(TeamAct::ImportMemory)),
+    Line,
+    Check("Flag the files I change, and warn of overlaps", Flag::Team(TeamSwitch::AutoFlags)),
+    Check("Share the file I'm in", Flag::Team(TeamSwitch::ShareFile)),
+    Check("Let the others' agents give mine tasks", Flag::Team(TeamSwitch::AcceptAgentTasks)),
 ];
 
 pub(super) const TOOLS: &[Entry] = &[
@@ -1485,6 +1522,7 @@ pub(super) const TOOLS: &[Entry] = &[
     Sub("References", REFERENCES),
     Item("New AI agent session\u{2026}", Command::AgentNew),
     Item("Usage of AI tools\u{2026}", Command::Usage),
+    Sub("Team", TEAM),
     Item("Copy the file's path", Command::CopyPath),
     Line,
     Sub("Spelling", &[Keyed("Next mistake", Command::NextMistake, "F7"), Check("Underline mistakes", Flag::Spelling)]),
@@ -1695,7 +1733,7 @@ pub(super) const WINDOW: &[Entry] = &[
 pub(super) const HELP_MENU: &[Entry] = &[Keyed("Find a command\u{2026}", Command::CommandPalette, "Ctrl+Shift+P"), Item("How things work", Command::Help), Sub("Guide", GUIDE), Item("What's new in this version", Command::WhatsNew), Item("What Limoniter can do", Command::Features), Item("How To Code: writing Amiga demos", Command::HowToCode), Item("How To Code: the ZX Spectrum", Command::HowToCodeSpectrum), Item("Limoniter website", Command::Website), Item("Check for a newer Limoniter", Command::CheckUpdates), Item("Go back to the previous version", Command::GoBackVersion), Item("Check for a newer OpticOS ROM", Command::CheckOpticos), Line, Item("About Limoniter", Command::About)];
 
 /// The guide's pages, each a short walk through one kind of work.
-pub(super) const GUIDE: &[Entry] = &[Item("Getting started", Command::Guide(Guide::GettingStarted)), Item("Working on a folder of code", Command::Guide(Guide::Folder)), Item("Assembling and running", Command::Guide(Guide::Assembling))];
+pub(super) const GUIDE: &[Entry] = &[Item("Getting started", Command::Guide(Guide::GettingStarted)), Item("Working on a folder of code", Command::Guide(Guide::Folder)), Item("Assembling and running", Command::Guide(Guide::Assembling)), Item("Writing a novel or other long work", Command::Guide(Guide::Writing))];
 
 pub(super) const MENUS: [(&str, &[Entry]); 10] = [("File", FILE), ("Edit", EDIT), ("Search", SEARCH), ("View", VIEW), ("Format", FORMAT), ("Code", CODE), ("Retro", RETRO), ("Tools", TOOLS), ("Window", WINDOW), ("Help", HELP_MENU)];
 
@@ -1889,6 +1927,8 @@ impl Limoniter {
             PanelFlag::Manuscript => p.manuscript,
             PanelFlag::FilesChanging => p.files_changing,
             PanelFlag::Agents => p.agents,
+            PanelFlag::Team => p.team,
+            PanelFlag::Memory => p.memory,
             PanelFlag::FileProperties => p.file_properties,
             PanelFlag::Json => p.json_manager,
             PanelFlag::Xml => p.xml_manager,
@@ -1929,6 +1969,8 @@ impl Limoniter {
             PanelFlag::Manuscript => &mut p.manuscript,
             PanelFlag::FilesChanging => &mut p.files_changing,
             PanelFlag::Agents => &mut p.agents,
+            PanelFlag::Team => &mut p.team,
+            PanelFlag::Memory => &mut p.memory,
             PanelFlag::FileProperties => &mut p.file_properties,
             PanelFlag::Json => &mut p.json_manager,
             PanelFlag::Xml => &mut p.xml_manager,
@@ -1999,6 +2041,7 @@ impl Limoniter {
             Flag::Audioscape(AudioscapeFlag::Behind) => self.prefs.theme_music.pause_behind,
             Flag::Audioscape(AudioscapeFlag::NowPlaying) => self.prefs.theme_music.now_playing,
             Flag::Panel(panel) => self.panel_on(panel),
+            Flag::Team(switch) => self.team_switch_on(switch),
         }
     }
 
@@ -2041,6 +2084,10 @@ impl Limoniter {
             }
             Flag::Words(switch) => {
                 crate::app::words_host::toggle(switch, &mut self.docs[self.active].text);
+                return;
+            }
+            Flag::Team(switch) => {
+                self.team_toggle(switch);
                 return;
             }
             Flag::LimAmpPanel => {
@@ -2171,6 +2218,8 @@ impl Limoniter {
             Command::Notebook(super::notebook_host::Act::AsText) => !no_file && super::notebook_host::is_notebook_name(&doc.path_or_name()) && !hex && doc.table.is_none() && doc.browser.is_none(),
             Command::Notebook(_) => self.notebook_shown(self.active),
             Command::Database(act) => self.database_can(act),
+            Command::Team(act) => self.team_can(act),
+            Command::Toggle(Flag::Team(TeamSwitch::AcceptAgentTasks)) => self.team.is_some(),
             Command::SwapClipboard | Command::SaveSelection => if hex { doc.hex.has_selection() } else { t.has_selection() },
             Command::SavePictureAsPng => doc.picture.is_some(),
             Command::TapeSound => !no_file && ((doc.listing_of.is_some() && !hex) || crate::media::tape_sound::may_make(&doc.path_or_name().to_string_lossy())),
@@ -2342,6 +2391,7 @@ impl Limoniter {
             | Command::ToggleTerminal
             | Command::NewImage
             | Command::OpenUrl
+            | Command::OpenMindatLink
             | Command::OpenModuleOnline
             | Command::Clambers
             | Command::DebugPhpListen

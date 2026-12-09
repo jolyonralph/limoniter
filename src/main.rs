@@ -348,6 +348,9 @@ mod todo_panel;
 mod agent_checkpoint;
 mod agent_account;
 mod agent_account_ui;
+mod agent_mcp;
+mod agent_pictures;
+mod agent_profile;
 mod agent_claude;
 mod agent_codex;
 mod agent_codex_logs;
@@ -359,6 +362,31 @@ mod agent_prompt_ui;
 mod agent_session;
 mod agent_worktree;
 mod agent_team;
+// Teams across computers: the contract between the engine (team_*.rs) and the window.
+#[allow(dead_code)]
+mod team;
+#[allow(dead_code)]
+mod team_engine;
+#[allow(dead_code)]
+mod team_envelope;
+#[allow(dead_code)]
+mod team_git;
+#[allow(dead_code)]
+mod team_invite;
+#[allow(dead_code)]
+mod team_keys;
+#[allow(dead_code)]
+mod team_link;
+#[allow(dead_code)]
+mod team_roster;
+#[allow(dead_code)]
+mod team_store;
+// The window's side of teams that isn't the window itself: the copy of the team the Explorer, tabs and agents' tools
+// read, the agents' team tools, my changes as line ranges, and the shared memory (`team_host.rs` is the window).
+mod team_view;
+mod team_tools;
+mod team_changes;
+mod team_memory;
 mod agent_wsl;
 mod usage_logs;
 mod usage_prices;
@@ -485,8 +513,13 @@ mod geo_layers;
 mod geo_layer_view;
 mod geo_search;
 mod geo_view;
+mod mindat;
+mod mindat_edit;
+mod mindat_web;
 mod geojson;
 mod screenplay_pages;
+mod screenplay_revise;
+mod page_range;
 mod screenplay_out;
 mod fdx;
 mod screenplay_panel;
@@ -669,7 +702,8 @@ fn main() -> eframe::Result {
         } else if arg == "--" || arg.to_string_lossy().starts_with("-psn_") {
             // The end of the options; or macOS's own, which is no file.
         } else {
-            files.push(std::path::PathBuf::from(arg));
+            // A Linux desktop gives files as file:// addresses, since the .desktop file takes links too.
+            files.push(open_args::from_file_uri(std::path::Path::new(&arg)));
         }
     }
     let files: Vec<instance::Opening> = files.iter().map(|file| open_args::split_place(file, open_options.line)).collect();

@@ -27,6 +27,8 @@ pub struct Element {
     pub dual: bool,
     /// A scene heading's number, as written (`#12A#`), if it has one.
     pub scene_number: Option<String>,
+    /// The name of the revision that last changed this element (`Blue`), if one did: see `crate::screenplay_revise`.
+    pub revision: Option<String>,
 }
 
 /// The kinds of element a screenplay has.
@@ -60,7 +62,7 @@ impl Kind {
 
 impl Element {
     pub fn new(kind: Kind, text: impl Into<String>, line: usize) -> Element {
-        Element { kind, text: text.into(), line, dual: false, scene_number: None }
+        Element { kind, text: text.into(), line, dual: false, scene_number: None, revision: None }
     }
 }
 

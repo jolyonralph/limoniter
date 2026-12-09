@@ -57,6 +57,8 @@ pub struct Options {
     pub mcp: Option<crate::agent_codex::Mcp>,
     /// Set when the program runs in WSL: how the paths in what's said each way are translated.
     pub wsl: Option<crate::agent_wsl::Paths>,
+    /// Environment for the program on this computer (an account's folder). In WSL it goes in what runs the program.
+    pub env: Vec<(String, String)>,
     /// Called when there's something new for the window to look at.
     pub wake: Arc<dyn Fn() + Send + Sync>,
 }
@@ -226,6 +228,16 @@ pub fn reviewed_input(tool: &str, input: &Value, current: Option<&str>, reviewed
 
 // ---------- The lines ----------
 
+/// What `mcp_authenticate` answers: the address to sign in on (and whether the program waits to be told where the
+/// browser ended up), or that nothing is needed (`requiresUserAction` false: it was signed in already).
+fn auth_from(name: String, body: &Value) -> crate::agent_mcp::AuthEvent {
+    use crate::agent_mcp::AuthEvent;
+    match body.get("authUrl").and_then(Value::as_str).filter(|u| !u.is_empty()) {
+        Some(url) if body.get("requiresUserAction").and_then(Value::as_bool).unwrap_or(true) => AuthEvent::Address { name, url: url.to_string(), callback: body.get("callbackExpected").and_then(Value::as_bool).unwrap_or(false) },
+        _ => AuthEvent::Done { name, result: Ok(()) },
+    }
+}
+
 /// What was asked by a control request of ours, to know what its answer is.
 enum Asked {
     Initialize,
@@ -238,6 +250,9 @@ enum Asked {
     Mcp,
     /// Switching or reconnecting the MCP server of this name.
     McpAction(String),
+    /// agent22: the sign-in to this server, and handing it the address the browser ended on.
+    McpAuth(String),
+    McpCallback(String),
     Other,
 }
 
@@ -390,6 +405,10 @@ impl State {
             Command::McpToggle { name, enabled } => vec![self.request(Asked::McpAction(name.clone()), json!({"subtype": "mcp_toggle", "serverName": name, "enabled": enabled}))],
             Command::McpReconnect(name) => vec![self.request(Asked::McpAction(name.clone()), json!({"subtype": "mcp_reconnect", "serverName": name}))],
             Command::AskAccount => Vec::new(),
+            // Claude Code's own settings are switched with its own commands, not written from here.
+            Command::McpWriteConfig { .. } => Vec::new(),
+            Command::McpSignIn(name) => vec![self.request(Asked::McpAuth(name.clone()), json!({"subtype": "mcp_authenticate", "serverName": name}))],
+            Command::McpCallback { name, url } => vec![self.request(Asked::McpCallback(name.clone()), json!({"subtype": "mcp_oauth_callback_url", "serverName": name, "callbackUrl": url}))],
             Command::Answer { id, answer } => self.answer(&id, answer),
             Command::AnswerAsk { id, ask, replies } => self.answer_ask(&id, &ask, replies.as_deref()),
             Command::StartPlan { id, plan } => self.start_plan(&id, &plan),
@@ -761,6 +780,8 @@ impl State {
                 match asked {
                     Asked::Other | Asked::Mcp => Vec::new(),
                     Asked::McpAction(name) => vec![Event::Notice(crate::i18n::tf!("Claude Code couldn't change the MCP server {}: {}", name, why))],
+                    Asked::McpAuth(name) => vec![Event::McpAuth(crate::agent_mcp::AuthEvent::Done { name, result: Err(why.to_string()) })],
+                    Asked::McpCallback(name) => vec![Event::Notice(crate::i18n::tf!("Claude Code didn't take that address for {}: {}", name, why))],
                     _ => vec![Event::Error(why.to_string())],
                 },
                 Vec::new(),
@@ -785,7 +806,8 @@ impl State {
         match asked {
             Asked::Initialize => Vec::new(),
             Asked::Mcp => vec![Event::McpServers(crate::agent_account::claude_servers(body))],
-            Asked::McpAction(_) => Vec::new(),
+            Asked::McpAction(_) | Asked::McpCallback(_) => Vec::new(),
+            Asked::McpAuth(name) => vec![Event::McpAuth(auth_from(name, body))],
             Asked::Context => {
                 let max = body.get("maxTokens").and_then(Value::as_u64).unwrap_or(0);
                 match body.get("totalTokens").and_then(Value::as_u64) {
@@ -879,6 +901,9 @@ pub fn start_with(options: Options, more: &[String]) -> Result<Handle, String> {
     // `wsl.exe` is given the folder to work in (in WSL's form), and a folder only WSL can reach can't be its own.
     if options.wsl.is_none() {
         command.current_dir(&options.folder);
+    }
+    for (name, value) in &options.env {
+        command.env(name, value);
     }
     if let Some(port) = options.ide_port {
         command.env("CLAUDE_CODE_SSE_PORT", port.to_string()).env("CLAUDE_CODE_AUTO_CONNECT_IDE", "true");

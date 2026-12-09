@@ -32,6 +32,12 @@
       </uap:VisualElements>
       <Extensions>
 {{FILE_TYPES}}
+        <!-- limoniter:// links, from mindat.org's Edit with Limoniter: Windows starts Limoniter with the link. -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="limoniter" Parameters="&quot;%1&quot;">
+            <uap:DisplayName>Limoniter links</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
       </Extensions>
     </Application>
   </Applications>

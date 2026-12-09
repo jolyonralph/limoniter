@@ -63,6 +63,18 @@ cat > "$app/Contents/Info.plist" <<PLIST
       </array>
     </dict>
   </array>
+  <!-- limoniter:// links, from mindat.org's Edit with Limoniter. The link arrives as an Apple event, which Limoniter
+       doesn't take in yet (File, Open mindat link works meanwhile). -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>com.limoniter.Limoniter.link</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>limoniter</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>
 PLIST

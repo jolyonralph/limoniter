@@ -147,6 +147,14 @@ pub enum Command {
     McpReconnect(String),
     /// Asks which account the tool is signed in with.
     AskAccount,
+    // agent22: signing in to an MCP server.
+    /// Starts the tool's own sign-in to the MCP server of this name.
+    McpSignIn(String),
+    /// Turns an MCP server off or on in the person's own Codex config.toml, for every session (Codex's app server
+    /// has no other way). Only sent after asking.
+    McpWriteConfig { name: String, enabled: bool },
+    /// Gives Claude Code the address the browser ended on, to finish a sign-in it couldn't be told of itself.
+    McpCallback { name: String, url: String },
     /// Ends the session.
     Close,
 }
@@ -303,6 +311,8 @@ pub enum Event {
     // account20
     /// The session's MCP servers as they are now (all of them: it replaces the list).
     McpServers(Vec<crate::agent_account::McpServer>),
+    /// agent22: how a sign-in to one of them goes.
+    McpAuth(crate::agent_mcp::AuthEvent),
     /// The account the tool is signed in with, or that it isn't.
     Account(crate::agent_account::Account),
     Context(Context),
@@ -382,6 +392,12 @@ pub struct Session {
     pub sign_in_needed: bool,
     /// Which WSL distribution it runs in, if one (so signing in or out is done there too).
     pub place: Option<String>,
+    /// agent22: the account it runs on, by its name in the list of accounts; empty for the person's usual one.
+    pub profile: String,
+    /// MCP servers it was started with switched off (Codex: switching one restarts it).
+    pub mcp_off: Vec<String>,
+    /// A sign-in to one of its MCP servers that is under way, or has just ended.
+    pub mcp_auth: Option<crate::agent_mcp::SignIn>,
     /// At work on something now.
     pub busy: bool,
     /// What was typed while it worked, to be sent as it's free.
@@ -466,6 +482,9 @@ impl Session {
             account: None,
             sign_in_needed: false,
             place: None,
+            profile: String::new(),
+            mcp_off: Vec::new(),
+            mcp_auth: None,
             busy: false,
             queue: Vec::new(),
             finished: None,
@@ -718,6 +737,57 @@ impl Session {
         self.send_command(Command::McpList);
     }
 
+    /// Starts the tool's sign-in to a server that wants one.
+    pub fn mcp_sign_in(&mut self, name: &str) {
+        self.mcp_auth = Some(crate::agent_mcp::SignIn::new(name));
+        self.send_command(Command::McpSignIn(name.to_string()));
+    }
+
+    /// Gives up waiting for a sign-in (the person's browser page is left as it is).
+    pub fn mcp_sign_in_cancel(&mut self) {
+        self.mcp_auth = None;
+    }
+
+    /// Hands Claude Code the address the browser ended up at.
+    pub fn mcp_callback(&mut self, url: &str) {
+        if let Some(auth) = &self.mcp_auth {
+            let name = auth.name.clone();
+            self.send_command(Command::McpCallback { name, url: url.trim().to_string() });
+        }
+    }
+
+    fn mcp_auth_event(&mut self, event: &crate::agent_mcp::AuthEvent) {
+        use crate::agent_mcp::{AuthEvent, SignIn, SignInStep};
+        // What a late word about a sign-in that was cancelled, or about another server, is: ignored.
+        let wanted = |name: &String, auth: &Option<SignIn>| auth.as_ref().is_some_and(|a| &a.name == name);
+        match event {
+            AuthEvent::Address { name, url, callback } if wanted(name, &self.mcp_auth) => {
+                if let Some(auth) = self.mcp_auth.as_mut() {
+                    auth.url = Some(url.clone());
+                    auth.callback = *callback;
+                    auth.step = SignInStep::Waiting;
+                }
+            }
+            AuthEvent::Done { name, result } if wanted(name, &self.mcp_auth) => {
+                let ok = result.is_ok();
+                if let Some(auth) = self.mcp_auth.as_mut() {
+                    auth.step = match result {
+                        Ok(()) => SignInStep::Done,
+                        Err(why) => SignInStep::Failed(why.clone()),
+                    };
+                }
+                if ok {
+                    // The program connects the server itself; Codex is also told to read its settings again.
+                    if self.tool == Tool::Codex {
+                        self.send_command(Command::McpReconnect(name.clone()));
+                    }
+                    self.send_command(Command::McpList);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Connects a server again, and asks how it went.
     pub fn mcp_reconnect(&mut self, name: &str) {
         if let Some(server) = self.mcp.iter_mut().find(|s| s.name == name) {
@@ -964,7 +1034,18 @@ impl Session {
                     self.cost = *cost;
                 }
             }
-            Event::McpServers(servers) => self.mcp.clone_from(servers),
+            Event::McpServers(servers) => {
+                self.mcp.clone_from(servers);
+                // Claude Code doesn't say when a sign-in is done: the server is connected, when it is.
+                if let Some(auth) = self.mcp_auth.as_mut()
+                    && auth.running()
+                    && auth.step == crate::agent_mcp::SignInStep::Waiting
+                    && servers.iter().any(|s| s.name == auth.name && s.state == crate::agent_account::McpState::Connected)
+                {
+                    auth.step = crate::agent_mcp::SignInStep::Done;
+                }
+            }
+            Event::McpAuth(event) => self.mcp_auth_event(event),
             Event::Account(account) => {
                 self.account = Some(account.clone());
                 self.sign_in_needed = !account.signed_in;

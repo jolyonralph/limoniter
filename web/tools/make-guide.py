@@ -33,6 +33,7 @@ PAGES = [
     "assembling-and-running",
     "debugging",
     "git",
+    "writing",
     "remote-files",
     "settings",
 ]

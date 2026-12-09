@@ -484,23 +484,29 @@ pub fn complete_command(draft: &mut String, command: &SlashCommand) {
 pub struct PromptPrefs {
     /// Whether what the editor shows goes with each prompt unless the person leaves it out of that one.
     pub send_context: bool,
+    /// agent22: a picture the agent writes or names opens as a tab in the background, once (off unless asked for).
+    pub open_pictures: bool,
 }
 
 impl Default for PromptPrefs {
     fn default() -> Self {
-        PromptPrefs { send_context: true }
+        PromptPrefs { send_context: true, open_pictures: false }
     }
 }
 
 impl PromptPrefs {
     pub fn to_settings(self) -> String {
-        format!("agent_send_context={}\n", self.send_context)
+        format!("agent_send_context={}\nagent_open_pictures={}\n", self.send_context, self.open_pictures)
     }
 
     /// Takes one line of the settings file if it's this group's.
     pub fn read(&mut self, name: &str, value: &str) -> bool {
         if name == "agent_send_context" {
             self.send_context = value == "true";
+            return true;
+        }
+        if name == "agent_open_pictures" {
+            self.open_pictures = value == "true";
             return true;
         }
         false

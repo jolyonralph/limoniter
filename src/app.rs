@@ -383,6 +383,8 @@ enum Command {
     SaveDecrunched,
     NewImage,
     OpenUrl,
+    /// File, Open mindat link: a limoniter:// link pasted, for Edit with Limoniter on mindat.org.
+    OpenMindatLink,
     /// File, Open a module from Modland: the module archive searched, the module chosen opened in a tab.
     OpenModuleOnline,
     AmigaNdk,
@@ -523,6 +525,8 @@ enum Command {
     /// LimAmp, the music player: show it, play, pause, and the rest.
     LimAmp(limamp_host::Act),
     Spotify(spotify_host::Act),
+    /// Teams: making, joining, inviting, flagging, sending (see `team_host`).
+    Team(team_host::TeamAct),
     Website,
     ToggleTable,
     /// View, Open in the data viewer: the delimited text in front, as a table to sort, filter and sum up.
@@ -629,6 +633,7 @@ impl Command {
             || matches!(self, Command::Tracker(cmd) if cmd.works_without_file())
             || matches!(self, Command::Sound(cmd) if cmd.works_without_file())
             || matches!(self, Command::Gamekit(_))
+            || matches!(self, Command::Team(act) if act.works_without_file())
             || matches!(self, Command::Php(action) if action.works_without_file())
             || matches!(self, Command::Assets(action) if action.works_without_file())
             || matches!(self, Command::Database(act) if act.works_without_file())
@@ -698,6 +703,7 @@ impl Command {
                 | Command::AmigaBootDisk
                 | Command::NewImage
                 | Command::OpenUrl
+                | Command::OpenMindatLink
                 | Command::OpenModuleOnline
                 | Command::UseClipboard(_)
                 | Command::Features
@@ -2434,6 +2440,8 @@ pub struct Limoniter {
     hold_cycle: bool,
     snippets: Vec<file_tools::Snippet>,
     run_job: Option<file_tools::RunJob>,
+    /// Whether the command last run in the Output panel ended well (exit code 0), for a task that goes on after it.
+    run_succeeded: bool,
     run_history: Vec<String>,
     split_job: Option<file_tools::SplitJob>,
     speller: Option<crate::spelling::Speller>,
@@ -2458,6 +2466,10 @@ pub struct Limoniter {
     claude_ide: claude_ide_host::State,
     agents: agent_host::State,
     usage: usage_host::State,
+    /// The team this repository's copy belongs to, if it's in one (see `team.rs`), opened when a project opens.
+    team: Option<crate::team::Team>,
+    /// What the window keeps about the team besides: its panels, boxes, notices and settings (`team_host.rs`).
+    teams: team_host::TeamHost,
 }
 
 /// A run started with --screenshot: draw for a while, save the window as a picture, and exit.
@@ -2725,6 +2737,7 @@ impl Limoniter {
             hold_cycle: false,
             snippets: file_tools::snippets_from_settings(&settings),
             run_job: None,
+            run_succeeded: false,
             run_history: list_setting(&settings, "run_command"),
             split_job: None,
             speller: None,
@@ -2747,6 +2760,8 @@ impl Limoniter {
             claude_ide: claude_ide_host::State::default(),
             agents: agent_host::State::default(),
             usage: usage_host::State::default(),
+            team: None,
+            teams: team_host::TeamHost::new(),
             update_waiting: None,
             update_download: None,
             opticos_started: false,
@@ -3242,6 +3257,11 @@ impl Limoniter {
     }
 
     fn open_path(&mut self, path: &Path) -> bool {
+        // A limoniter:// link from mindat.org's Edit with Limoniter, handed over by the browser.
+        if let Some(link) = path.to_str().filter(|p| crate::mindat_edit::is_link(p)) {
+            self.take_mindat_link(link);
+            return true;
+        }
         // A file on a server, by its address.
         if let Some(address) = path.to_str().filter(|p| crate::remote::is_address(p)) {
             return self.open_sftp_address(address);
@@ -5552,10 +5572,15 @@ impl Limoniter {
             Command::Open => self.open_dialog(),
             Command::Save if self.pixel_save_wanted() => self.pixel_save_command(false),
             Command::SaveAs if self.pixel_save_wanted() => self.pixel_save_command(true),
+            // A boundary being edited for mindat.org goes back to mindat, while it has no file of its own.
+            Command::Save if self.sends_to_mindat(self.active) => self.mindat_send(self.active),
             Command::Save => self.save_with_hooks(self.active),
             Command::SaveAll => self.save_all(),
             Command::ReopenClosed => self.reopen_closed(0),
             Command::ReopenClosedAt(n) => self.reopen_closed(n),
+            Command::SaveAs if self.is_mindat_edit(self.active) => {
+                self.mindat_save_copy(self.active);
+            }
             Command::SaveAs => {
                 self.save_as(self.active);
             }
@@ -5646,6 +5671,7 @@ impl Limoniter {
             Command::SaveDecrunched => self.save_decrunched(),
             Command::NewImage => self.open_new_image_box(),
             Command::OpenUrl => self.open_web_box(),
+            Command::OpenMindatLink => self.open_mindat_link_box(),
             Command::OpenModuleOnline => self.open_module_online_box(),
             Command::Clambers => self.open_clambers(),
             Command::Paint(act) => self.paint_act(act),
@@ -5833,6 +5859,7 @@ impl Limoniter {
             Command::ThemeMusic(act) => self.theme_music_run(act),
             Command::LimAmp(act) => self.limamp_run(act),
             Command::Spotify(act) => self.spotify_run(ui.ctx(), act),
+            Command::Team(act) => self.team_run(act),
             Command::Website => {
                 if let Err(problem) = crate::platform::open_web_page("https://limoniter.com") {
                     warn(&problem);
@@ -7018,6 +7045,8 @@ impl Limoniter {
         self.containers_panel(ui);
         self.files_changing_panel(ui);
         self.agents_panel(ui);
+        self.team_panel(ui);
+        self.memory_panel(ui);
         self.limamp_panel(ui);
         self.spotify_panel(ui);
         self.http_panel(ui);
@@ -8215,6 +8244,7 @@ impl Limoniter {
                 let outcome = settings::window(ctx, state, &mut target);
                 if let Some(outcome) = outcome {
                     state.file_types.carry_out(outcome, associations::register, associations::remove, associations::open_windows_page);
+                    state.file_types.carry_out_links(outcome, associations::register_links, associations::remove_links);
                 }
                 if self.prefs.markdown_view != markdown_before {
                     self.apply_markdown_view();
@@ -8247,7 +8277,7 @@ impl Limoniter {
                     Some(settings::Outcome::Welcome) => self.open_profile_box(true),
                     Some(outcome @ (settings::Outcome::SpotifySignIn | settings::Outcome::SpotifyCancel | settings::Outcome::SpotifySignOut)) => self.spotify_settings_outcome(ctx, outcome),
                     Some(settings::Outcome::LanguageServers) => self.dialog = Dialog::LanguageServers(self.lsp.settings.clone()),
-                    Some(settings::Outcome::SetFileTypes | settings::Outcome::RemoveFileTypes | settings::Outcome::OpenWindowsPage) | None => {}
+                    Some(settings::Outcome::SetFileTypes | settings::Outcome::RemoveFileTypes | settings::Outcome::OpenWindowsPage | settings::Outcome::RegisterLinks | settings::Outcome::RemoveLinks) | None => {}
                 }
             }
             Dialog::ColumnRemove { cut, count, error, focus } => {
@@ -8620,7 +8650,8 @@ impl Limoniter {
                 let name = if doc.merge.is_some() { format!("Merge: {name}") } else { name };
                 let (file_name, modified, selected) = (doc.icon_name(), doc.is_modified(), i == self.active && number == doc.window_number);
                 let stripe = self.doc_look(i).tint.map(crate::file_colours::Tint::mark);
-                let (chosen, closing, response) = tabs::file_tab(ui, &name, &file_name, modified, selected, stripe);
+                let flag = doc.path.as_deref().and_then(crate::team_view::badge_for);
+                let (chosen, closing, response) = tabs::file_tab(ui, &name, &file_name, modified, selected, stripe, flag.as_ref());
                 if selected {
                     front = Some(response.rect);
                 }
@@ -8800,6 +8831,7 @@ impl Limoniter {
             }
             self.database_status(ui);
             self.http_status(ui);
+            self.team_status(ui);
             if let Some((words, tip)) = self.claude_ide_status() {
                 ui.colored_label(theme::accent(), words).on_hover_text(tip);
             }
@@ -9263,6 +9295,7 @@ impl Limoniter {
         self.next_install_dialog(ctx);
         self.sound_boxes(ctx);
         self.library_boxes(ctx);
+        self.mindat_windows(ctx);
         if self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.module_open_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.restore_samples_dialog(ctx) || self.audio_out_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
             return;
         }
@@ -10085,6 +10118,8 @@ impl Limoniter {
                 "taglists" => self.panels.tag_lists = true,
                 // The Files changing panel, with files made and changed in the project's folder first: "make".
                 "files-changing" => self.files_changing_screenshot_step(value),
+                // A loopback team with Pavel and made-up activity: "panel", "flagged", "overlap" or "memory".
+                "team-demo" => self.team_demo_step(value),
                 // The AI agents panel with a made-up conversation: "top" for the bar of subagents and use, else with a request waiting.
                 "agents" => self.agents_screenshot_step(value),
                 // The Usage window with made-up figures.
@@ -10586,6 +10621,7 @@ impl Limoniter {
                 "preview" => self.doc().preview_view = settings::PreviewView::Split,
                 "json-tree" | "json-split" | "json-edit" | "json-panel" | "yaml-edit" => self.json_screenshot_step(step),
                 "geo-draw" | "geo-editor" | "geo-table" | "geo-op" | "geo-layers" | "geo-import" => self.geo_screenshot_step(step),
+                "mindat-search" | "mindat-confirm" | "mindat-handoff" | "mindat-yes" | "mindat-send" | "mindat-link" => self.mindat_screenshot_step(step),
                 "call-graph" | "instructions" | "variables" => self.diagram_screenshot_step(step, ""),
                 "about" => self.about(),
                 "welcome" => self.open_profile_box(true),
@@ -10619,11 +10655,12 @@ impl Limoniter {
                 step if step.starts_with("window-theme=") => self.themes.window = step["window-theme=".len()..].to_string(),
                 step if step.starts_with("document-theme=") => self.doc().theme_override = Some(step["document-theme=".len()..].to_string()),
                 "lyrics-tags" => self.lyrics_screenshot_step(),
+                "screenplay-scenes-character" => self.fountain_character_screenshot_step(),
                 "screenplay-scenes" | "screenplay-characters" => self.fountain_screenshot_step(step == "screenplay-characters"),
                 "words-rhymes" | "words-thesaurus" | "words-verse" | "words-prose" => self.words_screenshot_step(step),
                 "zen" | "zen-focus" => self.zen_screenshot_step(step),
                 "readability" | "readability-marks" => self.readability_screenshot_step(step),
-                "name-maker" | "name-maker-invented" => self.name_maker_screenshot_step(step),
+                "name-maker" | "name-maker-invented" | "name-maker-france" | "name-maker-norway" => self.name_maker_screenshot_step(step),
                 "themes" => self.open_theme_box(theme_host::ThemePage::Documents),
                 // The ambient tracks box, over the Themes box.
                 "ambient" => {
@@ -11123,6 +11160,8 @@ impl Limoniter {
         self.words_window(&ctx);
         self.readability_window(&ctx);
         self.name_maker_window(&ctx);
+        self.script_pages_window(&ctx);
+        self.revision_window(&ctx);
         self.zen_foot(&ctx);
         self.lyrics_tick();
         self.fountain_tick();
@@ -11180,6 +11219,7 @@ impl Limoniter {
         }
         self.note_file_use(&ctx);
         self.check_background_work(&ctx);
+        self.team_frame(&ctx);
         self.continue_pending(&ctx);
         self.start_pending_play(ui);
         self.start_queued_addon(ui);
@@ -11300,6 +11340,7 @@ impl Limoniter {
             self.vscode_offer_bar(ui);
             self.env_bar(ui);
             self.conflict_bar(ui);
+            self.team_bars(ui);
         }
         if !zen {
             if self.terminal.is_some() && !self.terminal_hidden {
@@ -11376,6 +11417,7 @@ impl Limoniter {
                     ContextCommand::UndoSelection => Command::GitUndoSelection,
                     ContextCommand::OpenRawSound => Command::Sound(sound_edit_host::SoundCmd::OpenRawHex),
                     ContextCommand::MoveToList => Command::GitMoveToList,
+                    ContextCommand::TeamSendSelection => Command::Team(team_host::TeamAct::SendSelection),
                     ContextCommand::Explain(_) | ContextCommand::DebugScript(_) | ContextCommand::AddProjectWord(_) => Command::AutoDocs,
                     ContextCommand::RunCell(line) => Command::PyR(python_host::PyAction::RunCellAt(line)),
                     ContextCommand::SendRequest(number) => Command::SendRequestNumber(number),
@@ -11428,6 +11470,7 @@ impl Limoniter {
         self.ripper_window(&ctx);
         self.boot_disk_window(&ctx);
         self.agent_dialog(&ctx);
+        self.team_windows(&ctx);
         self.worktree_dialogs(&ctx);
         self.usage_window(&ctx);
         self.project_index_tick(&ctx);
@@ -12386,10 +12429,16 @@ mod diagrams_host;
 
 #[path = "screenplay_host.rs"]
 mod screenplay_host;
+
+#[path = "screenplay_revise_host.rs"]
+mod screenplay_revise_host;
+
 #[path = "geo_host.rs"]
 mod geo_host;
 #[path = "geo_io_host.rs"]
 mod geo_io_host;
+#[path = "mindat_host.rs"]
+mod mindat_host;
 #[path = "json_host.rs"]
 mod json_host;
 #[path = "manuscript_host.rs"]
@@ -12581,6 +12630,8 @@ mod lsp_host;
 
 #[path = "tasks_host.rs"]
 mod tasks_host;
+#[path = "cargo_run_host.rs"]
+mod cargo_run_host;
 #[path = "compose_host.rs"]
 mod compose_host;
 #[path = "files_changing_host.rs"]
@@ -12641,8 +12692,19 @@ mod agent_worktree_host;
 mod agent_flow_host;
 #[path = "agent_team_host.rs"]
 mod agent_team_host;
+#[path = "team_host.rs"]
+mod team_host;
+#[path = "team_panel.rs"]
+mod team_panel;
+#[path = "team_memory_panel.rs"]
+mod team_memory_panel;
+#[cfg(test)]
+#[path = "team_host_tests.rs"]
+mod team_host_tests;
 #[path = "agent_account_host.rs"]
 mod agent_account_host;
+#[path = "agent_mcp_host.rs"]
+mod agent_mcp_host;
 #[path = "usage_host.rs"]
 mod usage_host;
 

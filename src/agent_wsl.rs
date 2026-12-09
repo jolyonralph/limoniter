@@ -58,9 +58,33 @@ pub fn choose<'a>(places: &'a [Place], remembered: Option<&str>) -> Option<&'a P
 /// What is run to start a tool in a distribution, in the folder given in WSL's form: `wsl.exe` with the program
 /// and what goes before the tool's own arguments. The tool is started through a login shell, which is what makes
 /// node (and so a tool installed by npm or nvm) findable. `exec "$@"` hands the arguments over as they are.
+#[cfg_attr(not(test), allow(dead_code))] // The window passes an environment; tests start it plain.
 pub fn runner(wsl: &(String, Vec<String>), distribution: &str, linux_folder: &str, tool: &str) -> (String, Vec<String>) {
+    runner_with_env(wsl, distribution, linux_folder, tool, &[])
+}
+
+/// The script the login shell runs before it hands over to the tool: the environment the tool is to have (an
+/// account's folder, which the distribution keeps), each made by `mkdir -p` first when it's a folder in the person's
+/// home (written `~/...`, which the shell here expands, since Windows can't know the home).
+pub fn wsl_script(env: &[(String, String)]) -> String {
+    let mut script = String::new();
+    for (name, value) in env {
+        if let Some(rest) = value.strip_prefix("~/") {
+            script.push_str(&format!("export {name}=\"$HOME/{rest}\"; mkdir -p \"${name}\"; "));
+        } else {
+            script.push_str(&format!("export {name}={}; ", crate::terminal::shell_quote(value)));
+        }
+    }
+    script.push_str("exec \"$@\"");
+    script
+}
+
+/// [`runner`], with environment for the tool.
+pub fn runner_with_env(wsl: &(String, Vec<String>), distribution: &str, linux_folder: &str, tool: &str, env: &[(String, String)]) -> (String, Vec<String>) {
     let mut prefix = wsl.1.clone();
-    prefix.extend(["-d", distribution, "--cd", linux_folder, "--exec", "sh", "-lc", "exec \"$@\"", "sh", tool].map(String::from));
+    prefix.extend(["-d", distribution, "--cd", linux_folder, "--exec", "sh", "-lc"].map(String::from));
+    prefix.push(wsl_script(env));
+    prefix.extend(["sh", tool].map(String::from));
     (wsl.0.clone(), prefix)
 }
 

@@ -1242,7 +1242,7 @@ mod tests {
         let listed = next_message(&mut socket);
         let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names[..5], ["openDiff", "getDiagnostics", "close_tab", "openFile", "closeAllDiffTabs"], "executeCode is a Jupyter tool, which Limoniter has no use for");
-        assert_eq!(names[5..].len(), 8, "and the task board's tools");
+        assert_eq!(names[5..].len(), 8 + crate::team_tools::tools().as_array().unwrap().len(), "and the task board's tools, and the team's");
         for tool in listed["result"]["tools"].as_array().unwrap() {
             assert_eq!(tool["inputSchema"]["type"], "object");
         }

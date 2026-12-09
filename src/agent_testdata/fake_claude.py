@@ -34,6 +34,8 @@ MCP = [{"name": "github", "status": "connected", "scope": "user", "serverInfo": 
 if "--mcp-config" in ARGS:
     MCP.insert(0, {"name": "limoniter", "status": "connected", "scope": "dynamic"})
 SIGNED_OUT = "--signed-out" in ARGS
+# A sign-in to a server that is waiting for the browser, and whether the browser "finishes" by itself (--auth-auto).
+AUTH = {"waiting": None}
 
 
 def out(message):
@@ -274,7 +276,34 @@ def control(message):
             {"name": "my-skill", "description": "A skill of the project's", "argumentHint": ""},
             {"name": "__internal", "description": "Not for people", "argumentHint": ""}]})
     elif kind == "mcp_status":
-        reply(request_id, {"mcpServers": MCP})
+        # A sign-in that the "browser" finishes by itself connects the server by the time it's next asked about.
+        if AUTH["waiting"] and "--auth-auto" in ARGS:
+            for server in MCP:
+                if server["name"] == AUTH["waiting"]:
+                    server["status"] = "connected"
+            AUTH["waiting"] = None
+        reply(request_id, {"mcpServers": MCP + added_servers()})
+    elif kind == "mcp_authenticate":
+        found = [m for m in MCP if m["name"] == request.get("serverName")]
+        if not found:
+            reply(request_id, error="Server not found: " + str(request.get("serverName")))
+        elif found[0]["status"] != "needs-auth":
+            reply(request_id, {"requiresUserAction": False, "callbackExpected": False})
+        else:
+            AUTH["waiting"] = found[0]["name"]
+            reply(request_id, {"authUrl": "https://auth.example/authorize?server=" + found[0]["name"] + "&state=abc", "requiresUserAction": True,
+                               "callbackExpected": True, "redirectScheme": "localhost", "state": "abc", "callbackPort": 5555})
+    elif kind == "mcp_oauth_callback_url":
+        if not AUTH["waiting"]:
+            reply(request_id, error='No OAuth flow in progress for "%s" \u2014 call mcp_authenticate first' % request.get("serverName"))
+        elif "code=" not in request.get("callbackUrl", ""):
+            reply(request_id, error="Invalid callback URL \u2014 no authorization code, or it belongs to a different sign-in attempt (state mismatch).")
+        else:
+            for server in MCP:
+                if server["name"] == AUTH["waiting"]:
+                    server["status"] = "connected"
+            AUTH["waiting"] = None
+            reply(request_id, {})
     elif kind in ("mcp_toggle", "mcp_reconnect"):
         found = [m for m in MCP if m["name"] == request.get("serverName")]
         if not found:
@@ -333,13 +362,52 @@ def auth():
         print("Successfully logged out from your Anthropic account.")
 
 
+def calls_file():
+    """Where `mcp add` and `mcp remove` are kept: the file named by --log, or one in the folder it was run in."""
+    return LOG or os.path.join(os.getcwd(), "fake-claude-calls.log")
+
+
+def added_servers():
+    """The servers `claude mcp add` was told to make, as the folder it ran in keeps them."""
+    path = os.path.join(os.getcwd(), ".fake-mcp-added")
+    if not os.path.exists(path):
+        return []
+    return [{"name": line.split()[0], "status": "connected", "scope": line.split()[1]} for line in open(path).read().splitlines() if line.strip()]
+
+
+def mcp_command():
+    """`claude mcp add|remove`, which keep what they were run with and the account folder they ran on."""
+    words = ARGS[ARGS.index("mcp") + 1:]
+    with open(calls_file(), "a") as log:
+        log.write(json.dumps({"mcp": words, "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"), "cwd": os.getcwd()}) + "\n")
+    if "--refuse" in ARGS:
+        sys.stderr.write("error: the server already exists\n")
+        sys.exit(1)
+    scope = words[words.index("--scope") + 1] if "--scope" in words else "local"
+    kept = os.path.join(os.getcwd(), ".fake-mcp-added")
+    lines = open(kept).read().splitlines() if os.path.exists(kept) else []
+    if words[0] == "add":
+        name = [w for i, w in enumerate(words[1:], 1) if not w.startswith("-") and words[i - 1] not in ("--scope", "--transport", "-e", "--header")][0]
+        lines.append(name + " " + scope)
+        print("Added MCP server " + name)
+    else:
+        name = words[-1]
+        lines = [l for l in lines if l.split()[0] != name]
+        print("Removed MCP server " + name)
+    with open(kept, "w") as handle:
+        handle.write("\n".join(lines) + "\n")
+
+
 def main():
     if "auth" in ARGS:
         auth()
         return
+    if "mcp" in ARGS:
+        mcp_command()
+        return
     if LOG:
         with open(LOG, "a") as log:
-            log.write(json.dumps({"argv": ARGS}) + "\n")
+            log.write(json.dumps({"argv": ARGS, "config_dir": os.environ.get("CLAUDE_CONFIG_DIR")}) + "\n")
     for line in sys.stdin:
         if LOG:
             with open(LOG, "a") as log:

@@ -725,7 +725,7 @@ pub fn team() -> MutexGuard<'static, Team> {
 pub fn tools() -> Value {
     let object = |properties: Value, required: &[&str]| json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false });
     let tool = |name: &str, description: &str, schema: Value, read_only: bool| json!({ "name": name, "description": description, "inputSchema": schema, "annotations": { "readOnlyHint": read_only, "destructiveHint": false, "openWorldHint": false } });
-    json!([
+    let mut listed = json!([
         tool("list_tasks", "List the tasks on the shared task board (who has which, and what is done). Several agents and the person share this board.", object(json!({ "status": { "type": "string", "enum": ["open", "taken", "done"] } }), &[]), true),
         tool("claim_task", "Take a task from the board for yourself, so the others leave it alone.", object(json!({ "id": { "type": "integer" } }), &["id"]), false),
         tool("finish_task", "Mark your task done, with notes on what you did for whoever reads the board next.", object(json!({ "id": { "type": "integer" }, "notes": { "type": "string" } }), &["id"]), false),
@@ -734,12 +734,17 @@ pub fn tools() -> Value {
         tool("release_paths", "Let go of files or folders you claimed.", object(json!({ "paths": { "type": "array", "items": { "type": "string" } } }), &["paths"]), false),
         tool("leave_note", "Leave a note for another session (by name, or a tool's name such as Codex, or all) or for the person (to: You).", object(json!({ "to": { "type": "string" }, "text": { "type": "string" } }), &["to", "text"]), false),
         tool("read_notes", "Read the notes left for you that you haven't read yet.", object(json!({}), &[]), false),
-    ])
+    ]);
+    // The team across computers (`team_tools.rs`): its members, flags, messages, tasks and shared memory.
+    if let (Some(list), Some(more)) = (listed.as_array_mut(), crate::team_tools::tools().as_array()) {
+        list.extend(more.iter().cloned());
+    }
+    listed
 }
 
 /// Whether a tool name is one of the board's.
 pub fn is_team_tool(name: &str) -> bool {
-    matches!(name, "list_tasks" | "claim_task" | "finish_task" | "add_task" | "claim_paths" | "release_paths" | "leave_note" | "read_notes")
+    matches!(name, "list_tasks" | "claim_task" | "finish_task" | "add_task" | "claim_paths" | "release_paths" | "leave_note" | "read_notes") || crate::team_tools::is_tool(name)
 }
 
 /// The name of whoever has claimed this path, as the Explorer shows it, if anyone has.
@@ -758,6 +763,9 @@ pub fn planner_prompt(goal: &str) -> String {
 
 /// What the MCP server does for one of the board's tools; `who` is the session's name from the request.
 pub fn call(who: Option<&str>, tool: &str, args: &Value) -> (String, bool) {
+    if crate::team_tools::is_tool(tool) {
+        return crate::team_tools::call(who.filter(|w| !w.is_empty()).unwrap_or("Claude Code (terminal)"), tool, args);
+    }
     team().call(who.filter(|w| !w.is_empty()).unwrap_or("Claude Code (terminal)"), tool, args)
 }
 
@@ -938,7 +946,8 @@ mod tests {
         for tool in tools().as_array().unwrap() {
             assert!(is_team_tool(tool["name"].as_str().unwrap()));
         }
-        assert_eq!(tools().as_array().unwrap().len(), 8);
+        // The board's eight, and the team's across computers.
+        assert_eq!(tools().as_array().unwrap().len(), 8 + crate::team_tools::tools().as_array().unwrap().len());
     }
 }
 

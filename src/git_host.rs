@@ -492,6 +492,9 @@ impl Limoniter {
             if (staged > 0 || changed > 0) && ui.add_enabled(self.assist_job.is_none(), Button::new(crate::i18n::tr("Write it for me")).small()).on_hover_text(crate::i18n::tf!("{} writes a message from the changes, for you to read over. It's in the Assistant's history", self.assistant.tool.name())).clicked() {
                 act.push(PanelAct::WriteMessage);
             }
+            if (staged > 0 || changed > 0) && self.team.is_some() && ui.small_button(crate::i18n::tr("Send my uncommitted changes\u{2026}")).on_hover_text(crate::i18n::tr("To someone in the team, as a patch they look over before applying it to their copy")).clicked() {
+                act.push(PanelAct::TeamSendChanges);
+            }
         });
         ui.add_space(4.0);
         let open_folder = root.clone();
@@ -751,6 +754,7 @@ impl Limoniter {
                     self.after_restore();
                 }
             }
+            PanelAct::TeamSendChanges => self.team_run(super::team_host::TeamAct::SendChanges),
             PanelAct::Stash => {
                 let message = std::mem::take(&mut self.git.stash_message);
                 if self.docs.iter().any(|doc| doc.is_modified() && doc.path.as_deref().is_some_and(|p| p.starts_with(&root))) {
@@ -1213,6 +1217,8 @@ pub(super) enum PanelAct {
     Tag(String),
     PushTag(String),
     WriteMessage,
+    /// My uncommitted changes sent to someone in the team, as a patch.
+    TeamSendChanges,
 }
 
 /// What git said, with a word about what to do for the problems people meet most.

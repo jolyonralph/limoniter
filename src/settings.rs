@@ -499,6 +499,8 @@ pub enum Outcome {
     SpotifySignIn,
     SpotifyCancel,
     SpotifySignOut,
+    RegisterLinks,
+    RemoveLinks,
 }
 
 /// What's being chosen on the File types page, and what Windows has now.
@@ -509,13 +511,36 @@ pub struct FileTypesState {
     pub registered: Vec<String>,
     pub status: String,
     pub program: String,
+    /// Whether limoniter:// links (mindat.org's Edit with Limoniter) open in this copy.
+    pub links: bool,
 }
 
 impl FileTypesState {
     /// Starts from what's registered with Windows now.
     pub fn from_registered(registered: Vec<String>, program: String) -> Self {
         let (ticked, others) = associations::split_registered(&registered);
-        Self { ticked, others, registered, status: String::new(), program }
+        Self { ticked, others, registered, status: String::new(), program, links: associations::links_registered() }
+    }
+
+    /// Carries out the buttons for limoniter:// links. The Windows calls are passed in, as for file types.
+    pub fn carry_out_links(&mut self, outcome: Outcome, register: impl FnOnce() -> Result<(), String>, remove: impl FnOnce() -> Result<(), String>) {
+        match outcome {
+            Outcome::RegisterLinks => match register() {
+                Ok(()) => {
+                    self.links = true;
+                    self.status = crate::i18n::tr("limoniter:// links now open in Limoniter: Edit with Limoniter on mindat.org can start it.").to_string();
+                }
+                Err(problem) => self.status = problem,
+            },
+            Outcome::RemoveLinks => match remove() {
+                Ok(()) => {
+                    self.links = false;
+                    self.status = crate::i18n::tr("limoniter:// links no longer open in Limoniter.").to_string();
+                }
+                Err(problem) => self.status = problem,
+            },
+            _ => {}
+        }
     }
 
     /// Carries out one of the page's buttons. The Windows calls are passed in, so that testing this changes nothing in Windows.
@@ -580,6 +605,7 @@ enum Special {
     Preset,
     ClearRecent,
     MapKeys,
+    MindatTestServer,
     MarkdownView,
     ZxNotation,
     M68kProcessor,
@@ -709,6 +735,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Flag("Keep the OpticOS ROM up to date", "Once a day, Limoniter asks github.com/brixham99/OpticOS for a newer release and runs its ROM in the built-in Spectrum. A ROM whose OpticBASIC keywords differ waits for a newer Limoniter. Help, Check for a newer OpticOS ROM asks at once", |t| &mut t.prefs.opticos_updates),
             Row::Flag("Let Claude Code and Codex work with Limoniter", "When you run claude in Limoniter's terminal, it shows its proposed changes here to accept, reject or edit, sees what you've selected and the problems the language servers found, and can be told about a file with Mention in Claude Code. Codex sessions in the AI agents panel are offered the same through a small tool server. Limoniter listens only on this computer, and only for a program that has the key it keeps for it", |t| &mut t.prefs.claude_ide),
             Row::Flag("Send what the editor shows with each AI agent prompt", "With each prompt in the AI agents panel, the agent is told which file is open, what is selected in it (its lines and text) and the problems the language servers found in it. A row above the box shows what will go, and each part has a × to leave it out of that prompt", |t| &mut t.prefs.agent_prompt.send_context),
+            Row::Flag("Open pictures the agent makes as tabs", "When an AI agent writes a picture file, or names one that exists (a screenshot it took), it opens as a tab in the background, once, without taking the focus from the panel. Off, a picture is shown under the message as a link and a small thumbnail, which open it when clicked", |t| &mut t.prefs.agent_prompt.open_pictures),
             Row::Flag("Show Claude's limits for terminal sessions too", "Adds a status line command to Claude Code's user settings file, .claude/settings.json in your home folder (or in the folder CLAUDE_CONFIG_DIR names; on Windows also in the home folder of each WSL distribution where Claude Code is). Claude Code passes it the session's model, context and plan limits, and Limoniter's Usage window then shows the five-hour and weekly limits for claude run in a terminal. A status line you already have keeps working, and turning this off puts the file back as it was", |t| &mut t.prefs.claude_limits),
             Row::Special("Language servers", Special::LanguageServers),
             Row::Special("Your own highlighting grammars", Special::OwnGrammars),
@@ -761,6 +788,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Heading("Maps"),
             Row::Flag("Online map services", "Off by default. On, a GeoJSON map can show map layers (OpenStreetMap, Macrostrat geology and others, chosen in its Layers menu) and search for places with Nominatim. It fetches only the tiles in view and the searches you make, telling the servers only that this is Limoniter, its version and website, and keeps what it gets on disk for a week or more. Off, nothing is fetched and the built-in coastlines are used", |t| &mut t.prefs.geo_osm),
             Row::Special("Keys for map layers", Special::MapKeys),
+            Row::Special("mindat.org test server", Special::MindatTestServer),
             Row::Heading("Projects"),
             Row::Flag("Ask about closing a project's tabs", "Closing a project (or opening another in its place) asks whether to close the tabs that belong to it and whether to open them again next time. Off, what you chose last is done without asking", |t| &mut t.prefs.close_project_ask),
             Row::Flag("Closing a project closes its tabs", "Its files, comparisons, Paint pictures and terminals. Other tabs stay. Anything unsaved is asked about first", |t| &mut t.prefs.close_project_tabs),
@@ -847,6 +875,18 @@ fn draw_file_types(ui: &mut Ui, label: &str, types: &mut FileTypesState, outcome
     if !types.program.is_empty() {
         ui.label(RichText::new(crate::i18n::tf!("This copy of the program: {}. If it moves, press Set as default again.", types.program)).color(theme::text_faint()));
     }
+    ui.add_space(8.0);
+    ui.label(crate::i18n::tr("Links from mindat.org"));
+    ui.label(RichText::new(crate::i18n::tr("Edit with Limoniter, on a mindat.org locality's edit page, starts Limoniter with a limoniter:// link. The installer sets this up; a copy run from anywhere else can do it here.")).color(theme::text_dim()));
+    ui.horizontal_wrapped(|ui| {
+        if ui.add_enabled(!types.links, Button::new(crate::i18n::tr("Open limoniter:// links in Limoniter"))).on_hover_text(crate::i18n::tr("For this Windows user only")).clicked() {
+            *outcome = Some(Outcome::RegisterLinks);
+        }
+        if ui.add_enabled(types.links, Button::new(crate::i18n::tr("Stop"))).on_hover_text(crate::i18n::tr("limoniter:// links will no longer open Limoniter")).clicked() {
+            *outcome = Some(Outcome::RemoveLinks);
+        }
+        ui.label(RichText::new(if types.links { crate::i18n::tr("They open in this copy.") } else { crate::i18n::tr("They don't open in this copy yet.") }).color(theme::text_faint()));
+    });
     if !types.status.is_empty() {
         ui.add_space(4.0);
         ui.label(types.status.as_str());
@@ -997,6 +1037,12 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                     if ui.add(edit).on_hover_text(crate::i18n::tr("Kept in a file beside the settings. Never sent anywhere but to the layer that needs it")).changed() {
                         crate::geo_layers::Keys::edit(|k| k.set(need.name, &value));
                     }
+                }
+            }
+            Special::MindatTestServer => {
+                let mut on = crate::mindat_web::test_server_allowed();
+                if ui.checkbox(&mut on, crate::i18n::tr("Allow 127.0.0.1:8123")).on_hover_text(crate::i18n::tr("Off by default. For mindat.org's own developers: Edit with Limoniter links and locality searches may go to mindat's test server on this computer, as well as to www.mindat.org. Nothing else is ever allowed")).changed() {
+                    crate::mindat_web::set_test_server(on);
                 }
             }
             Special::MarkdownView => {
@@ -1324,7 +1370,7 @@ mod tests {
             window_follows_document: false,
             fade_window_theme: false,
             tabs_scroll: false,
-            agent_prompt: crate::agent_prompt::PromptPrefs { send_context: false },
+            agent_prompt: crate::agent_prompt::PromptPrefs { send_context: false, open_pictures: true },
             git: crate::git_schedule::GitPrefs { fetch_minutes: 30 },
             theme_music: crate::theme_music::MusicPrefs { on: true, volume: 25, fade_tenths: 45, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: false, narrow: true, soften: false, room: true }, text_spectrum: false, now_playing: false, pause_others: false },
             language: "fr",

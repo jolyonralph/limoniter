@@ -419,6 +419,10 @@ impl Limoniter {
 
     /// Run on machine (F9): runs the file in front where its kind of program runs, asking the first time.
     pub(super) fn run_on_machine(&mut self) {
+        // A Rust file in a Cargo project: the project is built in release and its program started.
+        if self.run_cargo_project() {
+            return;
+        }
         // A game of the game kit runs as one of its releases: which one may be asked.
         if self.gamekit_before_run() {
             return;

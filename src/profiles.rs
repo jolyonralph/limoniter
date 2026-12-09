@@ -196,6 +196,8 @@ pub const ITEMS: &[Item] = &[
     // Tools' sub-menus.
     item(Sub, "Tools/LimAmp", E),
     item(Sub, "Tools/Spotify", E),
+    // People working on one repository from different places: retro, modern and writing projects alike.
+    item(Sub, "Tools/Team", E),
     item(Sub, "Tools/Developer", M),
     item(Sub, "Tools/References", M),
     item(Sub, "Tools/Spelling", E),

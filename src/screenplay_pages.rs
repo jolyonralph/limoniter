@@ -19,6 +19,8 @@ pub const TOP_ROWS: usize = 6;
 pub const NUMBER_ROW: usize = 3;
 /// Where the right margin is, in columns (7.5 inches).
 pub const RIGHT_EDGE: usize = 75;
+/// Where a revision's `*` goes: 7.75 inches from the left, in the margin.
+pub const STAR_COL: usize = 77;
 
 /// The paper.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -101,6 +103,10 @@ impl Placed {
 pub struct Page {
     /// The number printed at the top right: none on the title page and the first page.
     pub number: Option<usize>,
+    /// The page's number as a locked script gives it (`12`, `12A`), when it has one.
+    pub label: Option<String>,
+    /// The latest revision that changed something on the page, if any did: its colour and date head the page.
+    pub revision: Option<crate::screenplay_revise::Revision>,
     pub title_page: bool,
     pub lines: Vec<Placed>,
 }
@@ -110,6 +116,26 @@ impl Page {
     pub fn rows_text(&self, rows: usize, width: usize) -> Vec<String> {
         let mut grid: Vec<Vec<char>> = vec![vec![' '; width]; rows];
         for line in &self.lines {
+            let Some(row) = grid.get_mut(line.row) else { continue };
+            for (i, c) in line.text().chars().enumerate() {
+                if let Some(slot) = row.get_mut(line.col + i) {
+                    *slot = c;
+                }
+            }
+        }
+        grid.into_iter().map(|row| row.into_iter().collect::<String>().trim_end().to_string()).collect()
+    }
+}
+
+/// A place on the pages: the page (an index into `Pages::pages`), the row and the column of a character cell.
+pub type Spot = (usize, usize, usize);
+
+impl Page {
+    /// The page as rows of plain characters like `rows_text`, without what the program added round the script (the
+    /// page's number, a revision's heading, the stars in the margin), which isn't the script's text.
+    pub fn script_rows(&self, rows: usize, width: usize) -> Vec<String> {
+        let mut grid: Vec<Vec<char>> = vec![vec![' '; width]; rows];
+        for line in self.lines.iter().filter(|l| l.element.is_some() || self.title_page) {
             let Some(row) = grid.get_mut(line.row) else { continue };
             for (i, c) in line.text().chars().enumerate() {
                 if let Some(slot) = row.get_mut(line.col + i) {
@@ -173,6 +199,75 @@ impl Pages {
     /// The running time in minutes, at a page a minute.
     pub fn minutes(&self) -> usize {
         self.script_pages()
+    }
+
+    /// Only the pages that `keep` says yes to, with the scenes that are on them (for printing a range). The title page
+    /// is kept if `keep` says yes to it.
+    pub fn select(&self, keep: impl Fn(&Page) -> bool) -> Pages {
+        let offset = usize::from(self.has_title_page);
+        let mut at: Vec<Option<usize>> = vec![None; self.pages.len()];
+        let mut pages = Vec::new();
+        for (i, page) in self.pages.iter().enumerate() {
+            if keep(page) {
+                at[i] = Some(pages.len());
+                pages.push(page.clone());
+            }
+        }
+        let has_title_page = self.has_title_page && at.first().copied().flatten().is_some();
+        let scenes = self
+            .scenes
+            .iter()
+            .filter_map(|scene| {
+                let now = at.get(scene.page.checked_sub(1)? + offset).copied().flatten()?;
+                Some(SceneSpan { page: now + 1 - usize::from(has_title_page), ..scene.clone() })
+            })
+            .collect();
+        Pages { paper: self.paper, pages, scenes, has_title_page, placed: Vec::new() }
+    }
+
+    /// Whether a page is one a range asks for. The title page goes with the first page of the script.
+    pub fn in_range(page: &Page, spans: &crate::page_range::Spans) -> bool {
+        let key = match &page.label {
+            Some(label) => crate::page_range::key_of_label(label),
+            None => (page.number.map_or(1, |n| n as u64), 0),
+        };
+        spans.includes(key)
+    }
+
+    /// The text between two places on the pages (in either order, both ends included), as plain text: each row
+    /// as it is on the page, pages apart by a blank line. Blank rows at the start and the end are left off.
+    pub fn text_between(&self, a: Spot, b: Spot) -> String {
+        let (from, to) = if a <= b { (a, b) } else { (b, a) };
+        let rows = self.paper.rows();
+        let mut out: Vec<String> = Vec::new();
+        for (page, sheet) in self.pages.iter().enumerate().take(to.0 + 1).skip(from.0) {
+            let grid = sheet.script_rows(rows, 90);
+            let first = if page == from.0 { from.1 } else { 0 };
+            let last = if page == to.0 { to.1 } else { grid.len().saturating_sub(1) };
+            if page > from.0 {
+                out.push(String::new());
+            }
+            for (row, text) in grid.iter().enumerate().take(last + 1).skip(first) {
+                let chars: Vec<char> = text.chars().collect();
+                let start = if page == from.0 && row == from.1 { from.2.min(chars.len()) } else { 0 };
+                let end = if page == to.0 && row == to.1 { (to.2 + 1).min(chars.len()) } else { chars.len() };
+                let piece: String = chars[start.min(end)..end].iter().collect();
+                out.push(piece.trim_end().to_string());
+            }
+        }
+        out.join("\n").trim_matches('\n').to_string()
+    }
+
+    /// The word at a place, as the start and end columns of the run of letters, digits and marks round it.
+    pub fn word_at(&self, (page, row, col): Spot) -> Option<(usize, usize)> {
+        let text: Vec<char> = self.pages.get(page)?.script_rows(self.paper.rows(), 90).get(row)?.chars().collect();
+        let word = |c: char| c.is_alphanumeric() || c == '\'' || c == '-';
+        if !text.get(col).is_some_and(|c| word(*c)) {
+            return None;
+        }
+        let start = (0..col).rev().take_while(|i| word(text[*i])).last().unwrap_or(col);
+        let end = (col..text.len()).take_while(|i| word(text[*i])).last().unwrap_or(col);
+        Some((start, end))
     }
 
     /// The index in `pages` of the page that holds the element at or before a line of the source.
@@ -550,6 +645,8 @@ enum Unit {
     Speech { scene: Option<usize>, speech: Speech },
     Dual { scene: Option<usize>, left: Speech, right: Speech },
     Break,
+    /// A locked page's number: a new page begins here, with that number.
+    Mark(String),
 }
 
 fn dual_rows(left: &Speech, right: &Speech) -> Vec<Row> {
@@ -591,6 +688,12 @@ fn build(script: &Script, options: &Options) -> (Vec<Unit>, Vec<SceneSpan>) {
     while i < els.len() {
         let e = &els[i];
         let scene = scenes.len().checked_sub(1);
+        if let Some(label) = crate::screenplay_revise::page_label(e) {
+            flush(&mut speeches, &mut units);
+            units.push(Unit::Mark(label));
+            i += 1;
+            continue;
+        }
         if !e.kind.printed() {
             i += 1;
             continue;
@@ -674,6 +777,16 @@ struct Builder {
     element_page: Vec<(usize, usize)>,
     lines: Vec<usize>,
     seen: Vec<bool>,
+    /// The numbers of the pages already made, parallel to `pages`; set only in a locked script.
+    labels: Vec<Option<String>>,
+    /// The number of the page being filled.
+    cur_label: Option<String>,
+    /// The number the last mark gave, which pages that run on from it are lettered after.
+    base: Option<String>,
+    /// How many pages have run on from `base`.
+    extra: usize,
+    /// Whether anything has been put on the page of the last mark.
+    since_mark: bool,
 }
 
 enum Outcome {
@@ -689,11 +802,40 @@ impl Builder {
     fn flip(&mut self) {
         if !self.cur.is_empty() || self.used > 0 {
             self.pages.push(std::mem::take(&mut self.cur));
+            self.labels.push(self.cur_label.take());
+            // In a locked script the page that follows a full one is its A-page.
+            if let Some(base) = &self.base {
+                self.extra += 1;
+                self.cur_label = Some(format!("{base}{}", crate::screenplay_revise::extra_page_letters(self.extra)));
+            }
         }
         self.used = 0;
     }
 
+    /// A locked page's own number starts a new page. A page whose text has all gone is kept, as OMITTED.
+    fn mark(&mut self, label: &str) {
+        if self.base.is_some() && !self.since_mark {
+            self.omit();
+        }
+        self.flip();
+        self.base = Some(label.to_string());
+        self.cur_label = Some(label.to_string());
+        self.extra = 0;
+        self.since_mark = false;
+    }
+
+    /// Makes a page of the number being filled that says OMITTED.
+    fn omit(&mut self) {
+        let text = "OMITTED";
+        self.pages.push(vec![Placed { row: TOP_ROWS + 2, col: 15 + (60 - text.len()) / 2, runs: plain(text, Style::default()), element: None }]);
+        self.labels.push(self.cur_label.take());
+        self.cur_label = None;
+        self.used = 0;
+        self.cur.clear();
+    }
+
     fn put(&mut self, before: usize, rows: &[Row], scene: Option<usize>) {
+        self.since_mark = true;
         let before = if self.used == 0 { 0 } else { before };
         self.used += before;
         let mut counted = before;
@@ -731,7 +873,7 @@ impl Builder {
             Unit::Action { cells, .. } => 1 + action_splits(cells).first().map_or_else(|| wrap(cells, ACTION.width).len(), |(h, _)| wrap(h, ACTION.width).len()),
             Unit::Speech { speech, .. } => 1 + speech.splits(&NORMAL).first().map_or_else(|| speech.rows(&NORMAL, false).len(), |(h, _)| h.rows(&NORMAL, true).len()),
             Unit::Dual { left, right, .. } => 1 + dual_rows(left, right).len(),
-            Unit::Break => 0,
+            Unit::Break | Unit::Mark(_) => 0,
         }
     }
 
@@ -740,6 +882,10 @@ impl Builder {
         match unit {
             Unit::Break => {
                 self.flip();
+                Outcome::Done
+            }
+            Unit::Mark(label) => {
+                self.mark(&label);
                 Outcome::Done
             }
             Unit::Block { scene, before, rows, keep_next } => {
@@ -825,11 +971,12 @@ fn plain(text: &str, style: Style) -> Vec<Run> {
 
 /// The title page, from the script's title keys.
 fn title_page(script: &Script, options: &Options) -> Option<Page> {
-    if script.title.is_empty() {
+    // The keys that hold the script's books (revisions, locking) aren't part of the page.
+    if script.title.iter().all(|(k, _)| crate::screenplay_revise::is_hidden_key(k)) {
         return None;
     }
     let rows_total = options.paper.rows();
-    let mut page = Page { number: None, title_page: true, lines: Vec::new() };
+    let mut page = Page { title_page: true, ..Page::default() };
     let find = |names: &[&str]| script.title.iter().find(|(k, _)| names.iter().any(|n| k.eq_ignore_ascii_case(n))).map(|(_, v)| v.clone());
     let centred = |page: &mut Page, row: &mut usize, text: &str, style: Style| {
         for line in text.lines() {
@@ -860,7 +1007,7 @@ fn title_page(script: &Script, options: &Options) -> Option<Page> {
     let mut foot: Vec<String> = Vec::new();
     for (key, value) in &script.title {
         let k = key.to_lowercase();
-        if matches!(k.as_str(), "title" | "credit" | "author" | "authors" | "source" | "draft date" | "format") || value.trim().is_empty() {
+        if matches!(k.as_str(), "title" | "credit" | "author" | "authors" | "source" | "draft date" | "format") || value.trim().is_empty() || crate::screenplay_revise::is_hidden_key(&k) {
             continue;
         }
         foot.extend(value.lines().map(|l| l.trim().to_string()));
@@ -883,6 +1030,9 @@ fn title_page(script: &Script, options: &Options) -> Option<Page> {
 
 /// Lays a script out as pages.
 pub fn layout(script: &Script, options: &Options) -> Pages {
+    // A locked script's new scenes are numbered, and the ones that were deleted show as OMITTED.
+    let numbered = crate::screenplay_revise::numbered(script);
+    let script = &numbered;
     let (units, mut scenes) = build(script, options);
     let mut b = Builder {
         body: options.paper.body_rows(),
@@ -894,6 +1044,11 @@ pub fn layout(script: &Script, options: &Options) -> Pages {
         element_page: Vec::new(),
         lines: script.elements.iter().map(|e| e.line).collect(),
         seen: vec![false; script.elements.len()],
+        labels: Vec::new(),
+        cur_label: None,
+        base: None,
+        extra: 0,
+        since_mark: false,
     };
     let mut units: Vec<Unit> = units;
     let mut queue: std::collections::VecDeque<Unit> = units.drain(..).collect();
@@ -905,22 +1060,53 @@ pub fn layout(script: &Script, options: &Options) -> Pages {
             }
         }
     }
+    if b.base.is_some() && !b.since_mark {
+        b.omit();
+    }
     b.flip();
     let mut body_pages = std::mem::take(&mut b.pages);
+    let labels = std::mem::take(&mut b.labels);
     if body_pages.is_empty() {
         body_pages.push(Vec::new());
     }
     let title = title_page(script, options);
     let offset = usize::from(title.is_some());
     let mut pages: Vec<Page> = title.into_iter().collect();
+    let revisions = crate::screenplay_revise::revisions(script);
     for (n, lines) in body_pages.into_iter().enumerate() {
+        let label = labels.get(n).cloned().flatten();
         let number = (n >= 1).then_some(n + 1);
         let mut lines = lines;
-        if let Some(number) = number {
-            let text = format!("{number}.");
+        // The page's revision is the latest of those that touched it; its changes are starred.
+        let page_rank = lines.iter().filter_map(|l| l.element).filter_map(|e| script.elements[e].revision.as_deref()).filter_map(|name| crate::screenplay_revise::rank(&revisions, name)).max();
+        let mut stars: Vec<Placed> = Vec::new();
+        if let Some(rank) = page_rank {
+            for line in &lines {
+                let revised = line.element.and_then(|e| script.elements[e].revision.as_deref()).is_some_and(|name| crate::screenplay_revise::rank(&revisions, name) == Some(rank));
+                if revised && !stars.iter().any(|s| s.row == line.row) {
+                    stars.push(Placed { row: line.row, col: STAR_COL, runs: plain("*", Style::default()), element: None });
+                }
+            }
+        }
+        lines.extend(stars);
+        // A locked page's number is its label; the first page has none printed, as ever.
+        let shown = match (&label, number) {
+            (Some(label), _) if !(n == 0 && label == "1") => Some(label.clone()),
+            (Some(_), _) => None,
+            (None, number) => number.map(|n| n.to_string()),
+        };
+        let mut head_end = RIGHT_EDGE;
+        if let Some(shown) = shown {
+            let text = format!("{shown}.");
+            head_end = RIGHT_EDGE - text.len() - 2;
             lines.insert(0, Placed { row: NUMBER_ROW, col: RIGHT_EDGE - text.len(), runs: plain(&text, Style::default()), element: None });
         }
-        pages.push(Page { number, title_page: false, lines });
+        let revision = page_rank.map(|r| revisions[r].clone());
+        if let Some(revision) = &revision {
+            let text = revision.header();
+            lines.insert(0, Placed { row: NUMBER_ROW, col: head_end.saturating_sub(text.chars().count()).max(15), runs: plain(&text, Style::default()), element: None });
+        }
+        pages.push(Page { number, label, revision, title_page: false, lines });
     }
     let eighth = options.paper.body_rows() as f32 / 8.0;
     for (s, scene) in scenes.iter_mut().enumerate() {
@@ -952,6 +1138,54 @@ mod tests {
     /// A long speech: sentences of known length, so the break falls where a test expects it.
     fn long_speech(sentences: usize) -> String {
         (1..=sentences).map(|n| format!("This is sentence number {n} of the speech.")).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn text_is_copied_from_between_two_places_without_the_pages_own_marks() {
+        let script = parse("INT. KITCHEN - DAY\n\nMary pours the tea.\n\nMARY\nIt is cold.\n\nCUT TO:\n");
+        let pages = layout(&script, &Options::default());
+        let rows = body(&pages, 0);
+        let at = |needle: &str| rows.iter().position(|r| r.contains(needle)).unwrap();
+        let (heading, tea, cold) = (at("INT. KITCHEN"), at("Mary pours"), at("It is cold."));
+        // Whole rows, from the first character of one to past the end of another.
+        let all = pages.text_between((0, heading, 0), (0, cold, 89));
+        assert_eq!(all, format!("{}\n\n{}\n\n{}\n{}", rows[heading].trim_end(), rows[tea].trim_end(), rows[at("MARY")].trim_end(), rows[cold].trim_end()));
+        // The ends can be partial and the order doesn't matter.
+        let col = rows[tea].find("pours").unwrap();
+        assert_eq!(pages.text_between((0, tea, col), (0, tea, col + 4)), "pours");
+        assert_eq!(pages.text_between((0, tea, col + 4), (0, tea, col)), "pours");
+        assert_eq!(pages.word_at((0, tea, col + 2)), Some((col, col + 4)));
+        assert_eq!(pages.word_at((0, tea, 3)), None, "no word in the margin");
+        // A second page's number is not part of the text.
+        let mut long = Script::default();
+        for n in 0..80 {
+            long.elements.push(el(Kind::Action, &format!("Action {n}."), n));
+        }
+        let many = layout(&long, &Options::default());
+        assert!(many.pages.len() >= 2);
+        let copied = many.text_between((0, 0, 0), (many.pages.len() - 1, many.paper.rows() - 1, 89));
+        assert!(!copied.lines().any(|l| l.trim() == "2."), "{copied}");
+        assert!(copied.contains("Action 0.") && copied.contains("Action 79."));
+    }
+
+    #[test]
+    fn a_range_of_pages_keeps_its_scenes_and_the_title_page_only_if_asked() {
+        let mut text = String::from("Title: T\n\n");
+        for n in 1..=60 {
+            text += &format!("INT. ROOM {n} - DAY\n\nSomething happens in room {n}.\n\n");
+        }
+        let pages = layout(&parse(&text), &Options::default());
+        assert!(pages.has_title_page && pages.script_pages() >= 4);
+        let spans = crate::page_range::Spans::parse("2-3").unwrap().unwrap();
+        let some = pages.select(|p| Pages::in_range(p, &spans));
+        assert_eq!(some.pages.len(), 2);
+        assert!(!some.has_title_page, "the title page goes with page 1");
+        let from_one = crate::page_range::Spans::parse("1").unwrap().unwrap();
+        assert!(pages.select(|p| Pages::in_range(p, &from_one)).has_title_page);
+        assert!(!some.scenes.is_empty() && some.scenes.iter().all(|s| s.page >= 1 && s.page <= 2));
+        let with = pages.select(|p| p.title_page || p.number == Some(2));
+        assert!(with.has_title_page && with.pages.len() == 2);
+        assert!(with.scenes.iter().all(|s| s.page == 1));
     }
 
     #[test]

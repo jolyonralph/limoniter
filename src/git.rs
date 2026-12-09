@@ -106,6 +106,23 @@ pub(crate) fn run_with_input(root: &Path, args: &[&str], input: &[u8]) -> Result
     if output.status.success() { Ok(String::from_utf8_lossy(&output.stdout).into_owned()) } else { Err(String::from_utf8_lossy(&output.stderr).trim().to_string()) }
 }
 
+/// Runs git with something on its standard input and gives back the bytes it printed, as `cat-file --batch` needs.
+/// The input is written from a thread of its own, so a long answer can't fill its pipe while git waits for the rest of
+/// the question.
+pub(crate) fn run_bytes_with_input(root: &Path, args: &[&str], input: Vec<u8>) -> Result<Vec<u8>, String> {
+    use std::io::Write;
+    let mut child = command(Some(root)).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| crate::i18n::tf!("Git couldn't be started: {e}"))?;
+    let stdin = child.stdin.take();
+    let writer = std::thread::spawn(move || {
+        if let Some(mut stdin) = stdin {
+            let _ = stdin.write_all(&input);
+        }
+    });
+    let output = child.wait_with_output().map_err(|e| e.to_string())?;
+    let _ = writer.join();
+    if output.status.success() { Ok(output.stdout) } else { Err(String::from_utf8_lossy(&output.stderr).trim().to_string()) }
+}
+
 /// A file's path in the repository, with forward slashes, as git names it.
 pub fn relative(root: &Path, path: &Path) -> Option<String> {
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());

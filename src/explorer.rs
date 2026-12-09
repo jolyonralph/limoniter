@@ -176,6 +176,8 @@ pub enum Act {
     Claim { path: PathBuf, holder: String },
     /// A claim on this taken back.
     Unclaim(PathBuf),
+    /// Flagged for the team, unflagged, or sent to someone in it (see `team_view`).
+    Team(crate::team_view::FileAct),
     Terminal(PathBuf),
     FindIn(PathBuf),
     /// Look for what uses this file or folder.
@@ -916,8 +918,18 @@ impl Explorer {
             }
             // Whose it is, when an AI agent (or you) has claimed it.
             let claimed = crate::agent_team::holder_name(&entry.path);
-            if let Some(holder) = &claimed {
-                ui.painter().text(egui::pos2(right - 16.0, rect.center().y), egui::Align2::RIGHT_CENTER, holder, egui::FontId::proportional(10.5), crate::theme::git_changed());
+            let claim_width = claimed.as_ref().map_or(0.0, |holder| {
+                let galley = ui.painter().layout_no_wrap(holder.clone(), egui::FontId::proportional(10.5), crate::theme::git_changed());
+                let width = galley.size().x;
+                ui.painter().galley(egui::pos2(right - 16.0 - width, rect.center().y - galley.size().y / 2.0), galley, crate::theme::git_changed());
+                width + 4.0
+            });
+            // A small coloured initial when someone else in the team has flagged it, just after its name.
+            let flagged = if entry.folder { None } else { crate::team_view::badge_for(&entry.path) };
+            if let Some(badge) = &flagged {
+                let after_name = name_at.x + name_width + if recent.is_some() { 18.0 } else { 9.0 };
+                let x = after_name.min(right - 24.0 - claim_width);
+                crate::team_view::paint_badge(ui.painter(), egui::pos2(x, rect.center().y), 6.5, badge);
             }
             if let Some(change) = change {
                 let (letter, tint) = git_mark(change);
@@ -933,6 +945,10 @@ impl Explorer {
             };
             let hover = match claimed {
                 Some(ref holder) => format!("{hover}\n{}", crate::i18n::tf!("Claimed by {holder}")),
+                None => hover,
+            };
+            let hover = match &flagged {
+                Some(badge) => format!("{hover}\n{}", badge.tip),
                 None => hover,
             };
             let response = response.on_hover_text(hover);
@@ -1078,6 +1094,8 @@ impl Explorer {
         // Kept for an AI agent session, or for you, so no other session changes it.
         let mut claimed = Vec::new();
         claim_menu(ui, &path, &mut claimed);
+        // Flagged for the team, or sent to someone in it, when the repository is in a team.
+        claimed.extend(crate::team_view::file_menu(ui, &path).map(Act::Team));
         ui.separator();
         if ui.button(crate::i18n::tr("Rename\u{2026}")).clicked() {
             self.start_rename(&path);

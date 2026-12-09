@@ -12,14 +12,18 @@ use std::sync::mpsc::Receiver;
 #[derive(Default)]
 pub(super) struct AccountState {
     /// A Codex sign-in that's running, and the code it has given.
-    login: Option<DeviceLogin>,
-    code: Option<DeviceCode>,
+    pub(super) login: Option<DeviceLogin>,
+    pub(super) code: Option<DeviceCode>,
     /// How it went, when it ended, until the person has seen it.
-    login_said: Option<String>,
+    pub(super) login_said: Option<String>,
     /// A sign-out waiting to be confirmed.
-    confirm_out: Option<Tool>,
+    pub(super) confirm_out: Option<Tool>,
     /// A sign-out that's running.
-    signing_out: Option<(Tool, Receiver<Result<String, String>>)>,
+    pub(super) signing_out: Option<(Tool, Receiver<Result<String, String>>)>,
+    /// The box asking the name of a new account: the tool, what's typed, and what's wrong with it.
+    pub(super) adding: Option<(Tool, String, Option<String>)>,
+    /// An account waiting to be forgotten, once agreed to.
+    pub(super) forget: Option<(Tool, String)>,
 }
 
 /// What to type to a shell to run a tool's own command: its name if that's plain, otherwise quoted.
@@ -36,39 +40,74 @@ pub(super) fn typed_command(program: &str, args: &str) -> String {
 
 impl Limoniter {
     /// The session in front, for where the tool runs and the folder it works in.
-    fn account_session(&self, tool: Tool) -> (Option<String>, PathBuf) {
+    fn account_session(&self, tool: Tool) -> (Option<String>, PathBuf, String) {
         let tab = self.agents.tabs.get(self.agents.active).filter(|t| t.session.tool == tool).or_else(|| self.agents.tabs.iter().find(|t| t.session.tool == tool));
         let folder = tab.map(|t| t.session.folder.clone()).or_else(|| self.agent_folder()).unwrap_or_else(|| PathBuf::from("."));
-        (tab.and_then(|t| t.session.place.clone()), folder)
+        (tab.and_then(|t| t.session.place.clone()), folder, tab.map(|t| t.session.profile.clone()).unwrap_or_default())
     }
 
     /// Does what the panel's account menu or its offer to sign in asked.
     pub(super) fn account_ask(&mut self, ctx: &Context, ask: Ask) {
         match ask {
             Ask::SignOut(tool) => self.agents.account.confirm_out = Some(tool),
-            Ask::SignIn(Tool::Claude) => self.claude_sign_in(),
-            Ask::SignIn(Tool::Codex) => self.codex_sign_in(ctx),
+            Ask::SignIn(tool) => {
+                let (_, _, profile) = self.account_session(tool);
+                self.account_sign_in(ctx, tool, &profile);
+            }
+            Ask::AddAccount(tool) => self.agents.account.adding = Some((tool, String::new(), None)),
+            Ask::UseForNew(tool, name) => {
+                self.agents.profiles.choose(tool, &name);
+                self.agents.profiles.save();
+            }
+            Ask::Forget(tool, name) => self.agents.account.forget = Some((tool, name)),
+            Ask::StartWith(tool, name) => {
+                self.agent_new_session_box();
+                if let Some(choice) = self.agents.dialog.as_mut() {
+                    if choice.tool != tool {
+                        choice.tool = tool;
+                        choice.model = "default".into();
+                        choice.effort = String::new();
+                        choice.place = None;
+                    }
+                    choice.profile = name;
+                }
+            }
         }
     }
 
-    fn claude_sign_in(&mut self) {
-        let (place, folder) = self.account_session(Tool::Claude);
+    /// Signs in to the tool on an account (a profile, or "" for the usual one).
+    pub(super) fn account_sign_in(&mut self, ctx: &Context, tool: Tool, profile: &str) {
+        match tool {
+            Tool::Claude => self.claude_sign_in(profile),
+            Tool::Codex => self.codex_sign_in(ctx, profile),
+        }
+    }
+
+    fn claude_sign_in(&mut self, profile: &str) {
+        let (place, folder, _) = self.account_session(Tool::Claude);
         let (shell, program) = match &place {
             Some(distribution) => (crate::terminal::Shell::Wsl(distribution.clone()), self.agent_places(Tool::Claude).into_iter().find(|p| p.distribution.as_deref() == Some(distribution)).map(|p| p.program).unwrap_or_else(|| "claude".to_string())),
             None => (crate::terminal::Shell::from_id(&self.terminal_shell), self.agents.program.0.clone()),
         };
-        let extras = crate::terminal_kept::Extras { start: typed_command(&program, "auth login"), run: true, ..Default::default() };
+        // A new account is signed in to in its own folder, which the variable names; the person's usual one isn't set.
+        let env = self.profile_env(Tool::Claude, place.as_deref(), profile);
+        let extras = crate::terminal_kept::Extras { start: format!("{}{}", crate::agent_profile::typed_prefix(&shell, &env), typed_command(&program, "auth login")), run: true, ..Default::default() };
         self.new_terminal_full(Some(folder), &shell, &extras);
     }
 
-    fn codex_sign_in(&mut self, ctx: &Context) {
+    fn codex_sign_in(&mut self, ctx: &Context, profile: &str) {
         if self.agents.account.login.is_some() {
             return;
         }
-        let (place, folder) = self.account_session(Tool::Codex);
+        let (place, folder, _) = self.account_session(Tool::Codex);
+        let env = self.profile_env(Tool::Codex, place.as_deref(), profile);
         let wake = ctx.clone();
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || wake.request_repaint());
-        let started = self.agent_command(Tool::Codex, place.as_deref(), &folder).and_then(|(program, prefix, _)| agent_account::start_device_login(&program, &prefix, &["login", "--device-auth"], wake));
+        let started = self.agent_command_env(Tool::Codex, place.as_deref(), &folder, &env).and_then(|(program, prefix, wsl)| {
+            let env = if wsl.is_some() { Vec::new() } else { env };
+            crate::agent_profile::prepare(&env);
+            agent_account::start_device_login_with(&program, &prefix, &["login", "--device-auth"], &env, wake)
+        });
         match started {
             Ok(login) => {
                 self.agents.account.login = Some(login);
@@ -125,6 +164,7 @@ impl Limoniter {
             ctx.request_repaint_after(std::time::Duration::from_millis(300));
         }
         self.account_confirm(ctx);
+        self.account_names(ctx);
     }
 
     /// "Sign out of Claude Code?", before it's done.
@@ -144,14 +184,16 @@ impl Limoniter {
             });
         });
         if yes {
-            let (place, folder) = self.account_session(tool);
-            match self.agent_command(tool, place.as_deref(), &folder) {
-                Ok((program, prefix, _)) => {
+            let (place, folder, profile) = self.account_session(tool);
+            let env = self.profile_env(tool, place.as_deref(), &profile);
+            match self.agent_command_env(tool, place.as_deref(), &folder, &env) {
+                Ok((program, prefix, wsl)) => {
+                    let env = if wsl.is_some() { Vec::new() } else { env };
                     let (tx, rx) = std::sync::mpsc::channel();
                     let args: Vec<&'static str> = if tool == Tool::Claude { vec!["auth", "logout"] } else { vec!["logout"] };
                     let wake = ctx.clone();
                     std::thread::spawn(move || {
-                        let _ = tx.send(agent_account::run_short(&program, &prefix, &args));
+                        let _ = tx.send(agent_account::run_short_in(&program, &prefix, &args, None, &env));
                         wake.request_repaint();
                     });
                     self.agents.account.signing_out = Some((tool, rx));
@@ -161,6 +203,71 @@ impl Limoniter {
         }
         if yes || no || !open {
             self.agents.account.confirm_out = None;
+        }
+    }
+
+    /// The boxes of the accounts: the name of a new one, and forgetting one.
+    fn account_names(&mut self, ctx: &Context) {
+        if let Some((tool, mut name, _)) = self.agents.account.adding.clone() {
+            let (mut open, mut go, mut cancel) = (true, false, false);
+            let problem = if name.trim().is_empty() { None } else { crate::agent_profile::Profiles::default().add(tool, &name).err().or_else(|| self.agents.profiles.list(tool).iter().any(|n| n.eq_ignore_ascii_case(name.trim())).then(|| crate::i18n::tf!("There is an account called {} already.", name.trim()))) };
+            crate::fit::Dialog::new(crate::i18n::tf!("Add a {} account", tool.name())).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                ui.label(crate::i18n::tf!("Give the account a short name. It gets a folder of its own, and you sign in to it with {}'s own sign-in.", tool.name()));
+                ui.horizontal(|ui| {
+                    ui.label(crate::i18n::tr("Name:"));
+                    let edit = ui.add(egui::TextEdit::singleline(&mut name).desired_width(200.0));
+                    edit.request_focus();
+                });
+                if let Some(problem) = &problem {
+                    ui.label(RichText::new(problem).color(theme::rainbow_mistake()).size(12.0));
+                }
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(problem.is_none() && !name.trim().is_empty(), egui::Button::new(crate::i18n::tr("Add and sign in"))).clicked() {
+                        go = true;
+                    }
+                    if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+            if go {
+                let name = name.trim().to_string();
+                match self.agents.profiles.add(tool, &name) {
+                    Ok(()) => {
+                        self.agents.profiles.save();
+                        self.agents.account.adding = None;
+                        self.account_sign_in(ctx, tool, &name);
+                    }
+                    Err(why) => self.agents.account.adding = Some((tool, name, Some(why))),
+                }
+            } else if open && !cancel {
+                self.agents.account.adding = Some((tool, name, None));
+            } else {
+                self.agents.account.adding = None;
+            }
+        }
+        if let Some((tool, name)) = self.agents.account.forget.clone() {
+            let (mut open, mut yes, mut no) = (true, false, false);
+            crate::fit::Dialog::new(crate::i18n::tr("Forget an account")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                ui.label(crate::i18n::tf!("Forget the {} account {}? It is only taken off this list. Its folder, with its sign-in and conversations, is left where it is, and sessions already running on it carry on.", tool.name(), name));
+                ui.horizontal(|ui| {
+                    if ui.button(crate::i18n::tr("Forget it")).clicked() {
+                        yes = true;
+                    }
+                    if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                        no = true;
+                    }
+                });
+            });
+            if yes {
+                self.agents.profiles.remove(tool, &name);
+                self.agents.profiles.save();
+            }
+            if yes || no || !open {
+                self.agents.account.forget = None;
+            }
         }
     }
 

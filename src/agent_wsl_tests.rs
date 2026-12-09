@@ -95,7 +95,7 @@ fn the_command_runs_the_tool_through_a_login_shell_in_the_folder() {
     let (program, prefix) = runner(&("python".to_string(), vec!["fake.py".to_string()]), "D", "/x", "/t");
     assert_eq!((program.as_str(), prefix[0].as_str(), prefix[1].as_str()), ("python", "fake.py", "-d"));
     // With the tool's own arguments after, as `arguments` puts them, it is what the tool was given.
-    let args = crate::agent_codex::arguments(&crate::agent_codex::Options { program, prefix, folder: "/x".into(), mode: crate::agent_session::Mode::Ask, model: None, effort: None, resume: None, mcp: None, wsl: None, wake: std::sync::Arc::new(|| {}) });
+    let args = crate::agent_codex::arguments(&crate::agent_codex::Options { program, prefix, folder: "/x".into(), mode: crate::agent_session::Mode::Ask, model: None, effort: None, resume: None, mcp: None, wsl: None, env: Vec::new(), mcp_off: Vec::new(), wake: std::sync::Arc::new(|| {}) });
     assert_eq!(args.last().map(String::as_str), Some("app-server"));
     assert_eq!(args[args.len() - 2], "/t");
 }

@@ -141,7 +141,7 @@ fn a_prompt_is_given_an_id_and_the_conversation_before_it_is_remembered() {
 }
 
 fn codex() -> crate::agent_codex::State {
-    let options = crate::agent_codex::Options { program: "codex".into(), prefix: Vec::new(), folder: "/p".into(), mode: crate::agent_session::Mode::Ask, model: None, effort: None, resume: None, mcp: None, wsl: None, wake: std::sync::Arc::new(|| {}) };
+    let options = crate::agent_codex::Options { program: "codex".into(), prefix: Vec::new(), folder: "/p".into(), mode: crate::agent_session::Mode::Ask, model: None, effort: None, resume: None, mcp: None, wsl: None, env: Vec::new(), mcp_off: Vec::new(), wake: std::sync::Arc::new(|| {}) };
     let mut s = crate::agent_codex::State::new(&options);
     s.initialize();
     s.line(r#"{"id":1,"result":{"userAgent":"x","codexHome":"/h","platformFamily":"unix","platformOs":"linux"}}"#);

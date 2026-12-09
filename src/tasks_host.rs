@@ -12,6 +12,8 @@ pub(super) struct TaskRun {
     pub folder: PathBuf,
     /// Where its output starts in the Output panel.
     pub from: usize,
+    /// A program to start once it has finished well (F9 on a Cargo project: the program it built).
+    pub then: Option<super::cargo_run_host::Start>,
 }
 
 /// A test task's results.
@@ -69,6 +71,11 @@ impl Limoniter {
         let Some(folder) = self.task_folder() else {
             return self.message("Tasks", crate::i18n::tr("Open a file in the project first: tasks run in its folder.").into());
         };
+        self.run_task_in(task, folder, None);
+    }
+
+    /// Runs a task in a folder of its own choosing, and when it has finished well, starts `then` if there is one.
+    pub(super) fn run_task_in(&mut self, task: Task, folder: PathBuf, then: Option<super::cargo_run_host::Start>) {
         // What was marked from the last build goes.
         for doc in &mut self.docs {
             if let Some(intel) = doc.text.intel.as_mut() {
@@ -88,7 +95,7 @@ impl Limoniter {
         match self.run_tool_in(&task.command, false, Some(folder.clone())) {
             Ok(()) => {
                 let from = if self.script_output.len() <= from { 0 } else { from };
-                self.task_run = Some(TaskRun { task, folder, from });
+                self.task_run = Some(TaskRun { task, folder, from, then });
             }
             Err(problem) => self.message("Tasks", problem),
         }
@@ -153,6 +160,13 @@ impl Limoniter {
         }
         if marked > 0 {
             self.script_print(if marked == 1 { crate::i18n::tf!("{marked} problem marked in the files open.") } else { crate::i18n::tf!("{marked} problems marked in the files open.") }, false);
+        }
+        if let Some(start) = run.then {
+            if self.run_succeeded {
+                self.start_built_program(&start);
+            } else {
+                self.script_print(crate::i18n::tf!("{} wasn't started, as the build didn't succeed.", start.program.display()), false);
+            }
         }
         if run.task.kind == Kind::Test {
             let mut results = crate::tasks::test_results(&lines);

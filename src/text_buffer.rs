@@ -301,6 +301,9 @@ pub struct TextBuffer {
     pub notice: Option<String>,
     /// Each line's change since the last commit, for the margin, when the file is in a Git repository.
     pub git_marks: Option<std::sync::Arc<Vec<Option<crate::git::Mark>>>>,
+    /// Lines (from, to, 0-based and inclusive) someone else in the team has changed where I have too, in their
+    /// colour (0xRRGGBB), for the margin.
+    pub team_marks: Vec<(usize, usize, u32)>,
     /// For assembler source: its breakpoints, the assembler's problems, and the line a stopped program is at.
     pub code: Option<Box<CodeMarks>>,
     /// For Spectrum BASIC: GRAPH mode, and the pictures its UDGs were given.
@@ -445,6 +448,7 @@ impl Default for TextBuffer {
             max_visual: 0,
             reveal: false,
             git_marks: None,
+            team_marks: Vec::new(),
             code: None,
             zx: None,
             intel: None,

@@ -14,3 +14,15 @@ first.bin     First names by decade of birth and sex, 1880s to 2010s (the 2010s 
               tools/gen_names.py as its third argument.
 
 Built by tools/gen_names.py. Nothing is invented: every name in the packed files is in the source.
+
+first-gb.bin  England and Wales: the top 100 boys' and girls' names (the top 50 for 2019 and 2020) of 2019 to 2025, Office for
+              National Statistics (https://www.ons.gov.uk/peoplepopulationandcommunity/birthsdeathsandmarriages/livebirths/
+              datasets/babynamesenglandandwalesbabynamesstatisticsboys and ...girls), Open Government Licence v3.0.
+              Only the 2010s and 2020s: the earlier years are .xls files with the same top lists.
+first-fr.bin  France: INSEE, Fichier des prénoms (nat2021.csv, 1900 to 2021), Licence Ouverte 2.0.
+first-ie.bin  Ireland: Central Statistics Office, Irish Babies' Names (VSA50 boys, VSA60 girls, 1964 to the latest year; names given
+              to three or more babies), CC BY 4.0.
+first-no.bin  Norway: Statistics Norway, table 10467 (names given to four or more babies a year, 1880 onwards; the lists begin in
+              the 1940s), CC BY 4.0.
+              All four in the same line format as first.bin, built by tools/gen_first_names.py, which says what to give it.
+              Only first names: surnames are packed for the United States alone.

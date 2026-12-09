@@ -29,6 +29,8 @@ struct Ln {
     text: String,
     /// The note, if the line is only a note with blank lines round it.
     note: Option<String>,
+    /// The revision named in a `[[rev: Blue]]` note on the line (see `screenplay_revise`).
+    rev: Option<String>,
 }
 
 /// Takes the boneyard out. A line that is nothing but boneyard disappears altogether, so that a boneyard between two
@@ -89,7 +91,7 @@ fn without_notes(lines: Vec<(usize, String)>) -> Vec<Ln> {
     while i < lines.len() {
         let (no, line) = (&lines[i].0, lines[i].1.clone());
         if !line.contains("[[") {
-            out.push(Ln { no: *no, text: line, note: None });
+            out.push(Ln { no: *no, text: line, note: None, rev: None });
             i += 1;
             continue;
         }
@@ -143,8 +145,11 @@ fn without_notes(lines: Vec<(usize, String)>) -> Vec<Ln> {
             rest = inner;
         }
         i = last + 1;
+        // A revision's mark is a note of its own kind: it belongs to the line, and isn't a note to read.
+        let rev = notes.iter().rev().find_map(|n| n.strip_prefix("rev:")).map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+        notes.retain(|n| !n.starts_with("rev:"));
         let note = (!notes.is_empty() && text.trim().is_empty()).then(|| notes.join("\n"));
-        out.push(Ln { no: *no, text: if note.is_some() { String::new() } else { text }, note });
+        out.push(Ln { no: *no, text: if note.is_some() { String::new() } else { text }, note, rev });
     }
     out
 }
@@ -361,6 +366,13 @@ pub fn parse(text: &str) -> Script {
         }
         i += 1;
     }
+    // A revision's mark belongs to the element that is on its line, or that began above it.
+    for (no, name) in ls.iter().filter_map(|l| l.rev.as_ref().map(|r| (l.no, r))) {
+        let at = script.elements.partition_point(|e| e.line <= no);
+        if let Some(element) = at.checked_sub(1).and_then(|k| script.elements.get_mut(k)) {
+            element.revision = Some(name.clone());
+        }
+    }
     script
 }
 
@@ -448,6 +460,11 @@ pub fn to_fountain(script: &Script) -> String {
             Kind::Section(depth) => out.push_str(&format!("{} {}", "#".repeat(depth.max(1) as usize), e.text)),
             Kind::Synopsis => out.push_str(&format!("= {}", e.text)),
             Kind::Note => out.push_str(&format!("[[{}]]", e.text)),
+        }
+        if let Some(revision) = &e.revision
+            && !matches!(e.kind, Kind::PageBreak | Kind::Note)
+        {
+            out.push_str(&format!(" [[rev: {revision}]]"));
         }
         out.push('\n');
         previous = Some(e);

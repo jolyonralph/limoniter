@@ -24,8 +24,8 @@ pub struct State {
     read_at: f64,
     places: Vec<Place>,
     speakers: Vec<Speaker>,
-    /// Each scene's page and length (`p. 3, 5/8`), by its heading's line.
-    lengths: Vec<(usize, String)>,
+    /// Each scene's page and length (`p. 3, 5/8`), by its heading's line and number.
+    lengths: Vec<(usize, Option<String>, String)>,
     /// The paper and breaks the lengths are counted with (Settings, Printing).
     pub options: crate::screenplay_pages::Options,
     options_read: Option<crate::screenplay_pages::Options>,
@@ -33,12 +33,19 @@ pub struct State {
     /// The character whose scenes are shown.
     chosen: Option<String>,
     filter: String,
+    /// The character the Scenes list is cut down to, if one is chosen.
+    scene_character: Option<String>,
 }
 
 impl State {
     /// Shows the characters, or the scenes (Tools, Screenplay).
     pub fn show_tab(&mut self, characters: bool) {
         self.tab = if characters { Tab::Characters } else { Tab::Scenes };
+    }
+
+    /// Cuts the Scenes list down to the scenes a character is in.
+    pub fn show_character(&mut self, name: &str) {
+        self.scene_character = Some(name.to_string());
     }
 
     fn refresh(&mut self, doc: &DocView<'_>, now: f64) {
@@ -51,12 +58,13 @@ impl State {
             return;
         }
         let text = doc.text.all_lines().iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
-        let script = crate::screenplay::parse(&text);
+        // A locked script's numbers are shown as locked, with OMITTED where a scene was.
+        let script = crate::screenplay_revise::numbered(&crate::screenplay::parse(&text));
         self.places = fountain::navigator(&script);
         self.speakers = fountain::speakers(&script);
         self.lengths = crate::screenplay_pages::scene_spans(&script, &self.options)
             .iter()
-            .map(|span| (span.line, crate::i18n::tf!("p. {}, {}", span.page, span.length_text())))
+            .map(|span| (span.line, span.number.clone(), crate::i18n::tf!("p. {}, {}", span.page, span.length_text())))
             .collect();
         self.options_read = Some(self.options);
         self.key = Some(key);
@@ -82,11 +90,39 @@ pub fn show(ui: &mut Ui, state: &mut State, doc: &DocView<'_>, actions: &mut Vec
     }
 }
 
+/// The places the Scenes list shows: those matching the filter, and, if a character is chosen, only the scenes they
+/// speak in (their sections and synopses are left out, since the list is of scenes).
+fn visible<'a>(places: &'a [Place], speakers: &[Speaker], character: Option<&str>, filter: &str) -> Vec<&'a Place> {
+    let filter = filter.to_lowercase();
+    // A scene is told by its number and line together: the heading that stands for an omitted scene has the line of
+    // the scene after it.
+    let theirs: Option<Vec<(Option<&str>, usize)>> = character.map(|name| speakers.iter().find(|s| s.name == name).map(|s| s.scenes.iter().map(|(number, _, line)| (number.as_deref(), *line)).collect()).unwrap_or_default());
+    places
+        .iter()
+        .filter(|p| filter.is_empty() || p.text.to_lowercase().contains(&filter))
+        .filter(|p| theirs.as_ref().is_none_or(|scenes| p.entry == Entry::Scene && scenes.contains(&(p.number.as_deref(), p.line))))
+        .collect()
+}
+
 fn scenes(ui: &mut Ui, state: &mut State, actions: &mut Vec<Action>) {
+    ui.horizontal(|ui| {
+        ui.label(crate::i18n::tr("Character:"));
+        let shown = state.scene_character.clone().unwrap_or_else(|| crate::i18n::tr("Everyone").to_string());
+        egui::ComboBox::from_id_salt("screenplay-scene-character").selected_text(shown).width(ui.available_width() - 4.0).show_ui(ui, |ui| {
+            ui.selectable_value(&mut state.scene_character, None, crate::i18n::tr("Everyone"));
+            for speaker in &state.speakers {
+                ui.selectable_value(&mut state.scene_character, Some(speaker.name.clone()), &speaker.name);
+            }
+        });
+    });
     ui.add(egui::TextEdit::singleline(&mut state.filter).hint_text(crate::i18n::tr("Filter")).desired_width(f32::INFINITY));
     ui.add_space(2.0);
-    let filter = state.filter.to_lowercase();
-    let shown: Vec<&Place> = state.places.iter().filter(|p| filter.is_empty() || p.text.to_lowercase().contains(&filter)).collect();
+    if let Some(name) = &state.scene_character {
+        let total = state.places.iter().filter(|p| p.entry == Entry::Scene && p.text != "OMITTED").count();
+        let theirs = state.speakers.iter().find(|s| &s.name == name).map_or(0, |s| s.scenes.len());
+        ui.label(RichText::new(crate::i18n::tf!("{name} is in {theirs} of {total} scenes.")).color(theme::text_faint()).size(12.0));
+    }
+    let shown = visible(&state.places, &state.speakers, state.scene_character.as_deref(), &state.filter);
     if shown.is_empty() {
         let empty = if state.places.is_empty() { crate::i18n::tr("No scenes yet. A scene heading starts with INT. or EXT.") } else { crate::i18n::tr("Nothing matches.") };
         ui.label(RichText::new(empty).color(theme::text_faint()).size(12.5));
@@ -102,8 +138,8 @@ fn scenes(ui: &mut Ui, state: &mut State, actions: &mut Vec<Action>) {
                     Entry::Synopsis => (RichText::new(&place.text).italics().size(12.0).color(theme::text_dim()), 22.0),
                 };
                 ui.add_space(indent);
-                let length = (place.entry == Entry::Scene).then(|| state.lengths.iter().find(|(line, _)| *line == place.line)).flatten();
-                if let Some((_, length)) = length {
+                let length = (place.entry == Entry::Scene).then(|| state.lengths.iter().find(|(line, number, _)| *line == place.line && *number == place.number)).flatten();
+                if let Some((_, _, length)) = length {
                     // The length at the right, the heading truncated before it.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(RichText::new(length).size(11.5).color(theme::text_faint()));
@@ -128,7 +164,7 @@ fn characters(ui: &mut Ui, state: &mut State, actions: &mut Vec<Action>) {
         ui.label(RichText::new(crate::i18n::tr("Nobody speaks yet. A name in capitals with dialogue under it is a character.")).color(theme::text_faint()).size(12.5));
         return;
     }
-    let State { speakers, chosen, .. } = state;
+    let State { speakers, chosen, scene_character, tab, .. } = state;
     egui::ScrollArea::vertical().id_salt("screenplay-characters").auto_shrink([false, false]).show(ui, |ui| {
         for speaker in speakers.iter() {
             let open = chosen.as_deref() == Some(speaker.name.as_str());
@@ -138,6 +174,10 @@ fn characters(ui: &mut Ui, state: &mut State, actions: &mut Vec<Action>) {
                 *chosen = if open { None } else { Some(speaker.name.clone()) };
             }
             if open {
+                if ui.small_button(crate::i18n::tr("Show only their scenes in the Scenes list")).clicked() {
+                    *scene_character = Some(speaker.name.clone());
+                    *tab = Tab::Scenes;
+                }
                 for (number, heading, line) in &speaker.scenes {
                     ui.horizontal(|ui| {
                         ui.add_space(14.0);
@@ -161,6 +201,24 @@ pub fn characters_text(speakers: &[Speaker]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_scenes_list_can_be_cut_down_to_one_character() {
+        let script = crate::screenplay::parse("# Act\n\nINT. A - DAY\n\n= Summary\n\nMARY\nOne.\n\nTOM\nTwo.\n\nINT. B - DAY\n\nTOM\nHi.\n\nINT. C - DAY\n\nMARY\nBye.\n");
+        let places = fountain::navigator(&script);
+        let speakers = fountain::speakers(&script);
+        assert_eq!(visible(&places, &speakers, None, "").len(), 5, "section, three scenes and a synopsis");
+        let mary = visible(&places, &speakers, Some("MARY"), "");
+        assert_eq!(mary.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["INT. A - DAY", "INT. C - DAY"]);
+        assert_eq!(visible(&places, &speakers, Some("TOM"), "").len(), 2);
+        assert_eq!(visible(&places, &speakers, Some("TOM"), "b").len(), 1, "the filter still works on top");
+        assert!(visible(&places, &speakers, Some("NOBODY"), "").is_empty());
+        // The stand-in for a deleted scene of a locked script isn't a scene anyone is in.
+        let locked = crate::screenplay_revise::numbered(&crate::screenplay::parse("Locked: yes\n\nINT. A - DAY #1#\n\nTOM\nHi.\n\nINT. C - DAY #3#\n\nTOM\nHo.\n"));
+        let (places, speakers) = (fountain::navigator(&locked), fountain::speakers(&locked));
+        assert_eq!(places.len(), 3, "an omitted scene stands between them");
+        assert_eq!(visible(&places, &speakers, Some("TOM"), "").iter().map(|p| p.number.clone().unwrap()).collect::<Vec<_>>(), ["1", "3"]);
+    }
 
     #[test]
     fn the_characters_copy_out_as_rows_with_tabs() {

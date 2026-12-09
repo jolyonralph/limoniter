@@ -4,7 +4,10 @@
 //! `Text` runs whose `Style` is some of Bold, Italic and Underline joined with `+`, and a `TitlePage` of centred
 //! paragraphs. Dual dialogue is a `Paragraph` holding a `DualDialogue` of the two speakers' paragraphs.
 //!
-//! What Limoniter has no place for (headers and footers, revisions, page layout, script notes, fonts) is left out and
+//! Revisions are kept: each `Text` carries a `RevisionID` that names one of the file's `Revisions` (Blue, Pink…), which
+//! become the script's revisions (see `crate::screenplay_revise`) and are written back the same way.
+//!
+//! What Limoniter has no place for (headers and footers, page layout, script notes, fonts) is left out and
 //! listed in what `read` gives back, so the person is told. Things Limoniter has that Final Draft hasn't (sections,
 //! synopses, lyrics) are written as `General` paragraphs marked with a `LimoniterKind` attribute, which Final
 //! Draft ignores, and read back from it.
@@ -75,6 +78,8 @@ fn merge(runs: Vec<Run>) -> Vec<Run> {
 struct Reader {
     elements: Vec<Element>,
     odd: std::collections::BTreeMap<String, usize>,
+    /// The file's revisions: the number each is given in the text's `RevisionID`, and its name.
+    revisions: Vec<(u32, String, String)>,
 }
 
 impl Reader {
@@ -118,11 +123,19 @@ impl Reader {
         };
         let number = (kind == Kind::SceneHeading).then(|| node.attribute("Number").filter(|n| !n.is_empty()).map(str::to_string)).flatten();
         let title = node.children().find(|c| c.has_tag_name("SceneProperties")).and_then(|p| p.attribute("Title")).filter(|t| !t.trim().is_empty()).map(str::to_string);
+        // The latest revision that touched any of its text.
+        let revision = node.children().filter(|c| c.has_tag_name("Text")).filter_map(|t| t.attribute("RevisionID")?.parse::<u32>().ok()).filter(|id| *id > 0).max().and_then(|id| self.revisions.iter().find(|(n, _, _)| *n == id)).map(|(_, name, _)| name.clone());
+        // A scene's summary, which Final Draft keeps with its heading.
+        let summary: Vec<String> = node.children().find(|c| c.has_tag_name("SceneProperties")).and_then(|p| p.children().find(|c| c.has_tag_name("Summary"))).map(|s| s.children().filter(|c| c.has_tag_name("Paragraph")).map(paragraph_text).filter(|t| !t.trim().is_empty()).collect()).unwrap_or_default();
         let element = self.push(kind, text);
         element.dual = dual && matches!(kind, Kind::Character | Kind::Parenthetical | Kind::Dialogue);
         element.scene_number = number;
+        element.revision = revision;
         if let Some(title) = title {
             self.push(Kind::Synopsis, title);
+        }
+        for line in summary {
+            self.push(Kind::Synopsis, line);
         }
     }
 
@@ -158,13 +171,26 @@ pub fn read(bytes: &[u8]) -> Result<Read, String> {
     if !root.has_tag_name("FinalDraft") {
         return Err(crate::i18n::tr("This isn't a Final Draft file: its first tag isn't FinalDraft.").to_string());
     }
-    let mut reader = Reader { elements: Vec::new(), odd: std::collections::BTreeMap::new() };
+    let mut reader = Reader { elements: Vec::new(), odd: std::collections::BTreeMap::new(), revisions: Vec::new() };
+    if let Some(sets) = root.children().find(|c| c.has_tag_name("Revisions")) {
+        for set in sets.children().filter(|c| c.has_tag_name("Revision")) {
+            if let (Some(id), Some(name)) = (set.attribute("ID").and_then(|i| i.parse().ok()), set.attribute("Name")) {
+                reader.revisions.push((id, name.to_string(), set.attribute("LimoniterDate").unwrap_or("").to_string()));
+            }
+        }
+    }
     if let Some(content) = root.children().find(|c| c.has_tag_name("Content")) {
         reader.content(content);
     }
+    // The revisions that were used, oldest first, are the script's.
+    let mut used: Vec<(u32, String, String)> = reader.revisions.iter().filter(|(_, name, _)| reader.elements.iter().any(|e| e.revision.as_deref() == Some(name.as_str()))).cloned().collect();
+    used.sort();
     let mut script = Script { title: Vec::new(), elements: reader.elements };
     if let Some(page) = root.children().find(|c| c.has_tag_name("TitlePage")).and_then(|t| t.children().find(|c| c.has_tag_name("Content"))) {
         script.title = title_keys(page);
+    }
+    if !used.is_empty() {
+        script.title.push(("Revisions".to_string(), used.iter().map(|(_, name, date)| if date.is_empty() { name.clone() } else { format!("{name}, {date}") }).collect::<Vec<_>>().join("\n")));
     }
     let mut lost = Vec::new();
     for (name, count) in &reader.odd {
@@ -172,7 +198,6 @@ pub fn read(bytes: &[u8]) -> Result<Read, String> {
     }
     for (tag, what) in [
         ("HeaderAndFooter", "the header and footer"),
-        ("Revisions", "the revision marks and colours"),
         ("PageLayout", "the page layout"),
         ("ElementSettings", "the settings for how each kind of paragraph looks"),
         ("ScriptNotes", "the script notes"),
@@ -184,8 +209,8 @@ pub fn read(bytes: &[u8]) -> Result<Read, String> {
             lost.push(crate::i18n::tf!("Not kept: {what}."));
         }
     }
-    if root.descendants().any(|n| n.has_tag_name("Text") && (n.has_attribute("Font") || n.has_attribute("Color") || n.has_attribute("RevisionID"))) {
-        lost.push(crate::i18n::tr("Not kept: fonts, colours and revision marks on the text.").to_string());
+    if root.descendants().any(|n| n.has_tag_name("Text") && (n.has_attribute("Font") || n.has_attribute("Color")) && !n.ancestors().any(|a| a.has_tag_name("HeaderAndFooter"))) {
+        lost.push(crate::i18n::tr("Not kept: fonts and colours on the text.").to_string());
     }
     Ok(Read { script, lost })
 }
@@ -266,21 +291,32 @@ fn style_name(style: Style) -> String {
 }
 
 fn text_runs(text: &str) -> String {
+    text_runs_revised(text, None)
+}
+
+/// A paragraph's text as `Text` runs, each marked with the revision it belongs to, if it has one.
+fn text_runs_revised(text: &str, revision: Option<usize>) -> String {
     let runs = runs_of(&cells_all(text));
+    let id = revision.map_or_else(String::new, |n| format!(" RevisionID=\"{n}\""));
     if runs.is_empty() {
-        return "<Text></Text>".to_string();
+        return format!("<Text{id}></Text>");
     }
     runs.iter()
-        .map(|r| if r.style == Style::default() { format!("<Text>{}</Text>", escape(&r.text)) } else { format!("<Text Style=\"{}\">{}</Text>", style_name(r.style), escape(&r.text)) })
+        .map(|r| if r.style == Style::default() { format!("<Text{id}>{}</Text>", escape(&r.text)) } else { format!("<Text{id} Style=\"{}\">{}</Text>", style_name(r.style), escape(&r.text)) })
         .collect()
 }
 
-fn paragraph(out: &mut String, kind: &str, attributes: &str, text: &str, inner: &str) {
-    out.push_str(&format!("<Paragraph Type=\"{kind}\"{attributes}>{inner}{}</Paragraph>\n", text_runs(text)));
+/// A paragraph of a script's element, its text marked with the element's revision.
+fn element_paragraph(out: &mut String, kind: &str, attributes: &str, element: &Element, inner: &str, revisions: &[crate::screenplay_revise::Revision]) {
+    let id = element.revision.as_deref().and_then(|name| crate::screenplay_revise::rank(revisions, name)).map(|r| r + 1);
+    out.push_str(&format!("<Paragraph Type=\"{kind}\"{attributes}>{inner}{}</Paragraph>\n", text_runs_revised(&element.text, id)));
 }
 
 /// A script as Final Draft's file.
 pub fn write(script: &Script) -> String {
+    // A locked script's added scenes have their numbers, and its deleted ones are there as OMITTED.
+    let script = &crate::screenplay_revise::numbered(script);
+    let revisions = crate::screenplay_revise::revisions(script);
     let pages = layout(script, &Options::default());
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\" ?>\n<FinalDraft DocumentType=\"Script\" Template=\"No\" Version=\"5\">\n<Content>\n");
     let mut pending_break = false;
@@ -318,13 +354,13 @@ pub fn write(script: &Script) -> String {
                             Kind::Parenthetical => "Parenthetical",
                             _ => "Dialogue",
                         };
-                        paragraph(&mut out, kind, "", &els[n].text, "");
+                        element_paragraph(&mut out, kind, "", &els[n], "", &revisions);
                     }
                     out.push_str("</DualDialogue>\n</Paragraph>\n");
                     i = second_end;
                     continue;
                 }
-                paragraph(&mut out, "Character", &attributes, &e.text, "");
+                element_paragraph(&mut out, "Character", &attributes, e, "", &revisions);
             }
             Kind::SceneHeading => {
                 if let Some(number) = &e.scene_number {
@@ -332,31 +368,31 @@ pub fn write(script: &Script) -> String {
                 }
                 let span = pages.scenes.iter().find(|s| s.element == i);
                 let props = span.map_or_else(String::new, |s| format!("<SceneProperties Length=\"{}\" Page=\"{}\" Title=\"\"/>", s.length_text(), s.page));
-                paragraph(&mut out, "Scene Heading", &attributes, &e.text, &props);
+                element_paragraph(&mut out, "Scene Heading", &attributes, e, &props, &revisions);
             }
-            Kind::Action => paragraph(&mut out, "Action", &attributes, &e.text, ""),
+            Kind::Action => element_paragraph(&mut out, "Action", &attributes, e, "", &revisions),
             Kind::Centered => {
                 attributes.push_str(" Alignment=\"Center\"");
-                paragraph(&mut out, "Action", &attributes, &e.text, "");
+                element_paragraph(&mut out, "Action", &attributes, e, "", &revisions);
             }
-            Kind::Parenthetical => paragraph(&mut out, "Parenthetical", &attributes, &e.text, ""),
-            Kind::Dialogue => paragraph(&mut out, "Dialogue", &attributes, &e.text, ""),
-            Kind::Transition => paragraph(&mut out, "Transition", &attributes, &e.text, ""),
+            Kind::Parenthetical => element_paragraph(&mut out, "Parenthetical", &attributes, e, "", &revisions),
+            Kind::Dialogue => element_paragraph(&mut out, "Dialogue", &attributes, e, "", &revisions),
+            Kind::Transition => element_paragraph(&mut out, "Transition", &attributes, e, "", &revisions),
             Kind::Lyrics => {
                 attributes.push_str(" LimoniterKind=\"Lyrics\"");
-                paragraph(&mut out, "General", &attributes, &e.text, "");
+                element_paragraph(&mut out, "General", &attributes, e, "", &revisions);
             }
             Kind::Synopsis => {
                 attributes.push_str(" LimoniterKind=\"Synopsis\"");
-                paragraph(&mut out, "General", &attributes, &e.text, "");
+                element_paragraph(&mut out, "General", &attributes, e, "", &revisions);
             }
             Kind::Note => {
                 attributes.push_str(" LimoniterKind=\"Note\"");
-                paragraph(&mut out, "General", &attributes, &e.text, "");
+                element_paragraph(&mut out, "General", &attributes, e, "", &revisions);
             }
             Kind::Section(depth) => {
                 attributes.push_str(&format!(" LimoniterKind=\"Section{depth}\""));
-                paragraph(&mut out, "General", &attributes, &e.text, "");
+                element_paragraph(&mut out, "General", &attributes, e, "", &revisions);
             }
         }
         i += 1;
@@ -365,13 +401,28 @@ pub fn write(script: &Script) -> String {
         out.push_str("<Paragraph Type=\"Action\" StartsNewPage=\"Yes\"><Text></Text></Paragraph>\n");
     }
     out.push_str("</Content>\n");
-    if !script.title.is_empty() {
+    let visible: Vec<&(String, String)> = script.title.iter().filter(|(k, _)| !crate::screenplay_revise::is_hidden_key(k)).collect();
+    if !visible.is_empty() {
         out.push_str("<TitlePage>\n<Content>\n");
-        for (key, value) in &script.title {
+        for (key, value) in visible {
             let alignment = if matches!(key.to_lowercase().as_str(), "contact" | "copyright" | "notes") { "Left" } else { "Center" };
             out.push_str(&format!("<Paragraph Alignment=\"{alignment}\" LimoniterKey=\"{}\">{}</Paragraph>\n", escape(key), text_runs(value)));
         }
         out.push_str("</Content>\n</TitlePage>\n");
+    }
+    if !revisions.is_empty() {
+        out.push_str(&format!("<Revisions ActiveSet=\"{}\" Location=\"7.75\" RevisionMode=\"No\" RevisionsShown=\"All\" ShowPageColor=\"Yes\">\n", revisions.len()));
+        for (n, revision) in revisions.iter().enumerate() {
+            out.push_str(&format!(
+                "<Revision Color=\"{}\" FullRevision=\"No\" ID=\"{}\" LimoniterDate=\"{}\" Mark=\"*\" Name=\"{}\" PageColor=\"{}\" Style=\"\"/>\n",
+                crate::screenplay_revise::mark_colour(&revision.name),
+                n + 1,
+                escape(&revision.date),
+                escape(&revision.name),
+                crate::screenplay_revise::page_colour_text(&revision.name)
+            ));
+        }
+        out.push_str("</Revisions>\n");
     }
     out.push_str("</FinalDraft>\n");
     out
@@ -498,6 +549,87 @@ mod tests {
         assert!(read.lost.iter().any(|l| l.contains("Shot")));
         assert!(read.lost.iter().any(|l| l.contains("header and footer")));
         assert!(read.lost.iter().any(|l| l.contains("settings")));
+    }
+
+    #[test]
+    fn revisions_in_a_final_draft_file_are_read_and_written_back() {
+        // The shape Final Draft writes: a Revisions list of the sets (ID, name, mark) and each Text naming its set.
+        let xml = r##"<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<FinalDraft DocumentType="Script" Template="No" Version="5">
+  <Content>
+    <Paragraph Type="Scene Heading" Number="1"><Text RevisionID="0">INT. LAB - DAY</Text></Paragraph>
+    <Paragraph Type="Action"><Text RevisionID="0">Plain, </Text><Text RevisionID="1" Style="Bold">changed in blue</Text></Paragraph>
+    <Paragraph Type="Action"><Text RevisionID="2">Changed in pink.</Text></Paragraph>
+    <Paragraph Type="Action"><Text>Never changed.</Text></Paragraph>
+  </Content>
+  <Revisions ActiveSet="2" Location="7.75" RevisionMode="No" RevisionsShown="All" ShowPageColor="Yes">
+    <Revision Color="#00000000FFFF" FullRevision="No" ID="1" Mark="*" Name="Blue" PageColor="#C6C6EDEDFEFE" Style=""/>
+    <Revision Color="#FFFF0000FFFF" FullRevision="No" ID="2" Mark="*" Name="Pink" PageColor="#FDFDCCCCD4D4" Style=""/>
+    <Revision Color="#A0A0A0A00000" FullRevision="No" ID="3" Mark="*" Name="Yellow" PageColor="#FDFDFFFFABAB" Style=""/>
+  </Revisions>
+</FinalDraft>"##;
+        let read = read(xml.as_bytes()).unwrap();
+        assert!(read.lost.is_empty(), "{:?}", read.lost);
+        let revisions: Vec<Option<&str>> = read.script.elements.iter().map(|e| e.revision.as_deref()).collect();
+        assert_eq!(revisions, [None, Some("Blue"), Some("Pink"), None]);
+        assert_eq!(crate::screenplay_revise::revisions(&read.script).iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Blue", "Pink"], "only the sets that were used");
+        // Written back: the same marks, the sets with their colours as Final Draft writes them.
+        let mut dated = read.script.clone();
+        dated.title = vec![("Revisions".to_string(), "Blue, 9 Dec 2026\nPink, 12 Dec 2026".to_string())];
+        let out = write(&dated);
+        assert!(out.contains("<Revisions ActiveSet=\"2\""));
+        assert!(out.contains("Name=\"Pink\"") && out.contains("PageColor=\"#FDFDCCCCD4D4\"") && out.contains("Color=\"#FFFF0000FFFF\""));
+        assert!(out.contains("<Text RevisionID=\"1\" Style=\"Bold\">changed in blue</Text>"), "{out}");
+        assert!(!out.contains("<TitlePage>"), "the books aren't a title page");
+        let again = super::read(out.as_bytes()).unwrap();
+        let marks: Vec<Option<&str>> = again.script.elements.iter().map(|e| e.revision.as_deref()).collect();
+        assert_eq!(marks, [None, Some("Blue"), Some("Pink"), None]);
+        assert_eq!(crate::screenplay_revise::revisions(&again.script)[1].date, "12 Dec 2026");
+        // And through Fountain text, as an opened .fdx is shown.
+        let text = to_fountain(&again.script);
+        assert!(text.contains("[[rev: Pink]]"), "{text}");
+        assert_eq!(crate::screenplay::parse(&text).elements.iter().filter(|e| e.revision.is_some()).count(), 2);
+    }
+
+    #[test]
+    fn a_locked_scripts_new_scenes_and_omitted_ones_are_written_with_their_numbers() {
+        let script = parse("Locked: yes\n\nINT. A - DAY #1#\n\nx\n\nINT. NEW - DAY\n\ny\n\nINT. C - DAY #3#\n\nz\n");
+        let out = write(&script);
+        let back = read(out.as_bytes()).unwrap().script;
+        let headings: Vec<(Option<&str>, &str)> = back.elements.iter().filter(|e| e.kind == Kind::SceneHeading).map(|e| (e.scene_number.as_deref(), e.text.as_str())).collect();
+        assert_eq!(headings, [(Some("1"), "INT. A - DAY"), (Some("1A"), "INT. NEW - DAY"), (Some("2"), "OMITTED"), (Some("3"), "INT. C - DAY")]);
+    }
+
+    /// Real Final Draft files can't be kept in the tests, so this runs over the `.fdx` files in the folder named by
+    /// the environment variable LIMONITER_FDX_SAMPLES, if it's set: each must open, lay out as pages, and survive being
+    /// written and read again.
+    #[test]
+    fn files_from_a_folder_open_show_and_save_back() {
+        let Some(folder) = std::env::var_os("LIMONITER_FDX_SAMPLES") else { return };
+        let mut seen = 0;
+        for entry in std::fs::read_dir(folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("fdx") {
+                continue;
+            }
+            let bytes = std::fs::read(&path).unwrap();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let Ok(opened) = read(&bytes) else {
+                eprintln!("{name}: refused");
+                continue;
+            };
+            let pages = layout(&opened.script, &Options::default());
+            let again = read(write(&opened.script).as_bytes()).unwrap();
+            let kinds = |s: &Script| s.elements.iter().map(|e| e.kind).collect::<Vec<_>>();
+            eprintln!("{name}: {} elements, {} pages, lost {:?}", opened.script.elements.len(), pages.script_pages(), opened.lost);
+            assert!(!opened.script.elements.is_empty() || bytes.len() < 2000, "{name} has nothing in it");
+            assert_eq!(kinds(&opened.script), kinds(&again.script), "{name}");
+            assert!(same(&opened.script, &again.script), "{name} changed when saved");
+            let text = to_fountain(&opened.script);
+            assert_eq!(!kinds(&crate::screenplay::parse(&text)).is_empty(), !opened.script.elements.is_empty(), "{name}");
+            seen += 1;
+        }
+        eprintln!("{seen} files checked");
     }
 
     #[test]

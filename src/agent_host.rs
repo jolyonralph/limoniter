@@ -26,11 +26,15 @@ pub(super) struct Choice {
     pub carry: crate::agent_worktree::Carry,
     /// What the copy's branch is named after.
     pub task: String,
+    /// agent22: the account it runs on (a name from the list of accounts), empty for the person's usual one.
+    pub profile: String,
+    /// agent22: MCP servers started switched off (Codex, where that means starting it again).
+    pub mcp_off: Vec<String>,
 }
 
 impl Default for Choice {
     fn default() -> Self {
-        Choice { tool: Tool::Claude, mode: Mode::Ask, model: "default".into(), effort: String::new(), place: None, separate: false, carry: Default::default(), task: String::new() }
+        Choice { tool: Tool::Claude, mode: Mode::Ask, model: "default".into(), effort: String::new(), place: None, separate: false, carry: Default::default(), task: String::new(), profile: String::new(), mcp_off: Vec::new() }
     }
 }
 
@@ -93,6 +97,12 @@ pub(super) struct State {
     pub(super) flow: super::agent_flow_host::FlowState,
     /// Signing in and out (account20).
     pub(super) account: super::agent_account_host::AccountState,
+    /// Adding and removing MCP servers, and Codex's restarts (agent22).
+    pub(super) mcp: super::agent_mcp_host::McpHostState,
+    /// The accounts, as named profiles (agent22).
+    pub profiles: crate::agent_profile::Profiles,
+    /// Where the accounts' folders are made, in place of Limoniter's data folder (a test's own).
+    pub profile_root: Option<PathBuf>,
 }
 
 /// What looking in the WSL distributions found.
@@ -135,6 +145,9 @@ impl Default for State {
             team_ui: Default::default(),
             flow: Default::default(),
             account: Default::default(),
+            mcp: Default::default(),
+            profiles: crate::agent_profile::Profiles::load(),
+            profile_root: None,
         }
     }
 }
@@ -188,7 +201,9 @@ impl Limoniter {
     /// Opens the box for a new session.
     pub(super) fn agent_new_session_box(&mut self) {
         self.panels.agents = true;
-        self.agents.dialog = Some(self.agents.last.clone());
+        let mut choice = self.agents.last.clone();
+        choice.profile = self.agents.profiles.chosen(choice.tool).to_string();
+        self.agents.dialog = Some(choice);
         self.worktree_forget_offer();
     }
 
@@ -200,14 +215,18 @@ impl Limoniter {
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || wake.request_repaint());
         let model = Some(choice.model.clone()).filter(|m| m != "default");
         let effort = Some(choice.effort.clone()).filter(|e| !e.is_empty());
-        let (program, prefix, wsl) = self.agent_command(choice.tool, choice.place.as_deref(), folder)?;
+        let env = self.profile_env(choice.tool, choice.place.as_deref(), &choice.profile);
+        let (program, prefix, wsl) = self.agent_command_env(choice.tool, choice.place.as_deref(), folder, &env)?;
+        // In WSL the variable is set by what runs the program; here it is the program's own environment.
+        let env = if wsl.is_some() { Vec::new() } else { env };
+        crate::agent_profile::prepare(&env);
         let name = self.team_new_handle(choice.tool);
         let (handle, known) = match choice.tool {
             Tool::Claude => {
                 // Tried with Claude Code 2.1.332 and Limoniter's own IDE server: a `claude -p` session didn't connect to it,
                 // with `--ide`, the port in CLAUDE_CODE_SSE_PORT and a matching lock file, so no port is passed (see NOTES).
                 let ide_port = None;
-                let options = crate::agent_claude::Options { program, prefix, folder: folder.to_path_buf(), mode: choice.mode, model, effort, resume: resume.map(|p| p.id.clone()), ide_port, mcp: self.team_mcp("127.0.0.1", &name).filter(|_| wsl.is_none()), wsl, wake };
+                let options = crate::agent_claude::Options { program, prefix, folder: folder.to_path_buf(), mode: choice.mode, model, effort, resume: resume.map(|p| p.id.clone()), ide_port, mcp: self.team_mcp("127.0.0.1", &name).filter(|_| wsl.is_none()), wsl, env, wake };
                 (crate::agent_claude::start_with(options, &self.flow_more_arguments())?, self.agents.models.clone())
             }
             Tool::Codex => {
@@ -218,7 +237,7 @@ impl Limoniter {
                     _ => "127.0.0.1".to_string(),
                 };
                 let mcp = self.team_mcp(&host, &name);
-                let options = crate::agent_codex::Options { program, prefix, folder: folder.to_path_buf(), mode: choice.mode, model, effort, resume: resume.map(|p| p.id.clone()), mcp, wsl, wake };
+                let options = crate::agent_codex::Options { program, prefix, folder: folder.to_path_buf(), mode: choice.mode, model, effort, resume: resume.map(|p| p.id.clone()), mcp, wsl, env, mcp_off: choice.mcp_off.clone(), wake };
                 (crate::agent_codex::start(options)?, self.agents.codex_models.clone())
             }
         };
@@ -230,6 +249,8 @@ impl Limoniter {
         session.effort = Some(choice.effort.clone()).filter(|e| !e.is_empty());
         session.models = known;
         session.place = choice.place.clone();
+        session.profile = choice.profile.clone();
+        session.mcp_off = choice.mcp_off.clone();
         if let Some(past) = resume {
             session.items = match past.tool {
                 // A log from WSL names its files as WSL does, so they're shortened against the folder in that form.
@@ -248,6 +269,7 @@ impl Limoniter {
         self.agents.active = self.agents.tabs.len() - 1;
         self.agents.last = choice.clone();
         self.agents.last.task.clear();
+        self.agents.last.mcp_off.clear();
         self.agents.last.carry = Default::default();
         let place = Some(choice.place.clone().unwrap_or_default());
         match choice.tool {
@@ -281,6 +303,12 @@ impl Limoniter {
     /// What to run to start a tool in a place, in `folder`: the program, what goes before its arguments, and for
     /// WSL how paths are translated.
     pub(super) fn agent_command(&self, tool: Tool, distribution: Option<&str>, folder: &Path) -> Result<(String, Vec<String>, Option<Paths>), String> {
+        self.agent_command_env(tool, distribution, folder, &[])
+    }
+
+    /// [`Self::agent_command`], with environment for the tool. In WSL it is made part of what runs the tool; on this
+    /// computer the caller sets it on the process.
+    pub(super) fn agent_command_env(&self, tool: Tool, distribution: Option<&str>, folder: &Path, env: &[(String, String)]) -> Result<(String, Vec<String>, Option<Paths>), String> {
         let (program, prefix) = match tool {
             Tool::Claude => self.agents.program.clone(),
             Tool::Codex => self.agents.codex_program.clone(),
@@ -288,8 +316,13 @@ impl Limoniter {
         let Some(distribution) = distribution else { return Ok((program, prefix, None)) };
         let place = self.agent_places(tool).into_iter().find(|p| p.distribution.as_deref() == Some(distribution)).ok_or_else(|| crate::i18n::tf!("{} wasn't found in WSL: {}", tool.name(), distribution))?;
         let paths = Paths::new(distribution, folder);
-        let (program, prefix) = agent_wsl::runner(&self.agents.wsl_program, distribution, paths.linux_folder(), &place.program);
+        let (program, prefix) = agent_wsl::runner_with_env(&self.agents.wsl_program, distribution, paths.linux_folder(), &place.program, env);
         Ok((program, prefix, Some(paths)))
+    }
+
+    /// The environment that puts a tool on an account (a profile): none for the usual one.
+    pub(super) fn profile_env(&self, tool: Tool, distribution: Option<&str>, profile: &str) -> Vec<(String, String)> {
+        crate::agent_profile::environment(tool, profile, distribution.is_some(), self.agents.profile_root.clone().or_else(crate::settings::data_folder).as_deref())
     }
 
     /// Looks for the tools in WSL, once, on a thread of their own (only on Windows, where WSL is).
@@ -339,6 +372,8 @@ impl Limoniter {
     pub(super) fn agents_tick(&mut self, ctx: &Context) {
         self.team_tick();
         self.account_tick(ctx);
+        self.mcp_tick(ctx);
+        self.pictures_tick();
         if let Some(locating) = &self.agents.locating {
             match locating.try_recv() {
                 Ok(found) => {
@@ -606,9 +641,9 @@ impl Limoniter {
                     break 'draw;
                 }
                 let active = self.agents.active.min(self.agents.tabs.len() - 1);
-                let State { tabs, reviews, .. } = &mut self.agents;
+                let State { tabs, reviews, profiles, .. } = &mut self.agents;
                 let reviewing = |id: &str| reviews.iter().any(|r| r.request == id);
-                acts = agent_panel::draw(ui, &mut tabs[active], &files, &reviewing);
+                acts = agent_panel::draw(ui, &mut tabs[active], &files, &reviewing, profiles);
             }
             outer.allocate_rect(room, egui::Sense::hover());
             panel_rect = Some(room);
@@ -621,7 +656,7 @@ impl Limoniter {
         if let Some(past) = resume {
             self.agents.showing_past = false;
             let choice = self.agents.last.clone();
-            if let Err(why) = self.agent_start(&ctx, &folder, &Choice { tool: past.tool, place: past.wsl.clone(), model: if choice.tool == past.tool { choice.model.clone() } else { "default".into() }, effort: if choice.tool == past.tool { choice.effort.clone() } else { String::new() }, ..choice }, Some(&past)) {
+            if let Err(why) = self.agent_start(&ctx, &folder, &Choice { tool: past.tool, place: past.wsl.clone(), model: if choice.tool == past.tool { choice.model.clone() } else { "default".into() }, effort: if choice.tool == past.tool { choice.effort.clone() } else { String::new() }, profile: String::new(), ..choice }, Some(&past)) {
                 self.message("AI agents", why);
             }
         }
@@ -633,6 +668,7 @@ impl Limoniter {
                 Act::PlanInTab(request, text) => self.flow_plan_in_tab(request, text),
                 Act::Rewind { item, conversation } => self.flow_rewind_ask(item, conversation),
                 Act::Account(ask) => self.account_ask(&ctx, ask),
+                Act::Mcp(ask) => self.mcp_ask(&ctx, ask),
                 Act::ShowReview(request) => {
                     let tab = self.agents.reviews.iter().find(|r| r.request == request).map(|r| r.tab);
                     if let Some(index) = tab.and_then(|tab| self.docs.iter().position(|d| d.id == tab)) {
@@ -724,6 +760,7 @@ impl Limoniter {
                         choice.model = "default".into();
                         choice.effort = String::new();
                         choice.place = None;
+                        choice.profile = self.agents.profiles.chosen(candidate).to_string();
                     }
                 }
             });
@@ -738,6 +775,19 @@ impl Limoniter {
                 });
             } else if let Some(place) = places.first().filter(|p| p.distribution.is_some()) {
                 ui.label(egui::RichText::new(place.describe(tool.name())).color(theme::text_dim()).size(12.0));
+            }
+            let accounts = self.agents.profiles.list(tool).to_vec();
+            if !accounts.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.label(crate::i18n::tr("Account:"));
+                    let shown = if choice.profile.is_empty() { crate::i18n::tr("Usual account").to_string() } else { choice.profile.clone() };
+                    egui::ComboBox::from_id_salt("agent-new-account").selected_text(shown).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut choice.profile, String::new(), crate::i18n::tr("Usual account"));
+                        for name in &accounts {
+                            ui.selectable_value(&mut choice.profile, name.clone(), name);
+                        }
+                    });
+                });
             }
             if looking {
                 ui.label(egui::RichText::new(crate::i18n::tr("Looking for Claude Code and Codex in WSL...")).color(theme::text_faint()).size(12.0));
@@ -874,6 +924,9 @@ impl Limoniter {
         self.agents.active = 0;
         if value.contains("prompt") {
             self.prompt_screenshot_step();
+        }
+        if value.contains("mcp") || value.contains("accounts") {
+            self.mcp_screenshot_step(value);
         }
     }
 }

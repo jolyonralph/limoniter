@@ -431,6 +431,10 @@ impl Limoniter {
                 }
                 false
             }
+            Act::Team(act) => {
+                self.team_file_act(act);
+                false
+            }
             Act::Unclaim(path) => {
                 let mut team = crate::agent_team::team();
                 if let Some(holder) = team.holder_of(&path) {
@@ -569,6 +573,8 @@ impl Limoniter {
         };
         // Each file's colour, shown as a small square at the end of its row.
         let tints: Vec<Option<crate::file_colours::Tint>> = found.iter().map(|(path, line, ..)| if line.is_none() { self.file_look(path).tint } else { None }).collect();
+        // The others' flags, as a small coloured initial before the colour's square.
+        let flags: Vec<Option<crate::team_view::Badge>> = found.iter().map(|(path, line, ..)| if line.is_none() { crate::team_view::badge_for(path) } else { None }).collect();
         let (mut open, mut close, mut beside) = (None, false, false);
         ctx.input_mut(|i| {
             if i.consume_key(egui::Modifiers::NONE, Key::ArrowDown) {
@@ -633,6 +639,13 @@ impl Limoniter {
                         let square = egui::Rect::from_center_size(egui::pos2(rect.max.x - 10.0, rect.center().y), egui::vec2(9.0, 9.0));
                         crate::file_colours::swatch(ui, square, tint);
                     }
+                    let response = match &flags[n] {
+                        Some(flag) => {
+                            crate::team_view::paint_badge(ui.painter(), egui::pos2(rect.max.x - 28.0, rect.center().y), 6.5, flag);
+                            response.on_hover_text(&flag.tip)
+                        }
+                        None => response,
+                    };
                     if n == state.chosen {
                         response.scroll_to_me(None);
                     }

@@ -69,6 +69,14 @@ impl Limoniter {
                         let entry = &entries[at];
                         let row = side_tabs::Row { title: &entry.name, file_name: &entry.file_name, modified: entry.modified, selected: entry.selected, stripe: entry.stripe };
                         let (clicked, closing, response) = side_tabs::tab_row(ui, &row);
+                        // Someone else in the team flagged it: their initial, at the row's right.
+                        let response = match self.docs[entry.doc].path.as_deref().and_then(crate::team_view::badge_for) {
+                            Some(flag) => {
+                                crate::team_view::paint_badge(ui.painter(), egui::pos2(response.rect.max.x - 34.0, response.rect.center().y), 6.0, &flag);
+                                response.on_hover_text(flag.tip)
+                            }
+                            None => response,
+                        };
                         crate::fit::context_menu(&response, |ui| {
                             if let Some(choice) = self.tab_menu(ui, entry.doc) {
                                 pick = Some((entry.doc, choice));

@@ -15,6 +15,8 @@ pub(super) enum TabPick {
     Theme(Option<String>),
     /// Look for what uses the file.
     Usages,
+    /// Flagged for the team, unflagged, or sent to someone in it.
+    Team(crate::team_view::FileAct),
     Close,
     /// Every other tab.
     CloseOthers,
@@ -160,6 +162,12 @@ impl Limoniter {
             pick = Some(TabPick::Usages);
             ui.close();
         }
+        // Flagging the file for the team, or sending it, when its repository is in one.
+        if let Some(path) = self.docs.get(index).and_then(|doc| doc.path.clone())
+            && let Some(act) = crate::team_view::file_menu(ui, &path)
+        {
+            pick = Some(TabPick::Team(act));
+        }
         ui.separator();
         for (label, choice) in [("Close", TabPick::Close), ("Close the others", TabPick::CloseOthers), ("Close all", TabPick::CloseAll)] {
             if ui.button(crate::i18n::tr(label)).clicked() {
@@ -186,6 +194,7 @@ impl Limoniter {
                     self.find_usages(&path);
                 }
             }
+            TabPick::Team(act) => self.team_file_act(act),
             TabPick::Close => self.close_tab(index),
             TabPick::CloseOthers => self.close_all(Some(index)),
             TabPick::CloseAll => self.close_all(None),

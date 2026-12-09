@@ -73,6 +73,10 @@ pub struct Options {
     pub mcp: Option<Mcp>,
     /// Set when the program runs in WSL: how the paths in what's said each way are translated.
     pub wsl: Option<crate::agent_wsl::Paths>,
+    /// Environment for the program on this computer (an account's folder). In WSL it goes in what runs the program.
+    pub env: Vec<(String, String)>,
+    /// MCP servers to start the program with switched off, for this thread only (`-c mcp_servers.NAME.enabled=false`).
+    pub mcp_off: Vec<String>,
     /// Called when there's something new for the window to look at.
     pub wake: Arc<dyn Fn() + Send + Sync>,
 }
@@ -80,6 +84,12 @@ pub struct Options {
 pub fn arguments(options: &Options) -> Vec<String> {
     let mut args = options.prefix.clone();
     args.push("app-server".to_string());
+    // A server switched off for this thread only: Codex is started with it off, so config.toml is left as it is. The
+    // name is a bare key, which is all Codex lets a server be called (a quoted one it can't take here).
+    for name in options.mcp_off.iter().filter(|n| crate::agent_mcp::good_name(n)) {
+        args.push("-c".to_string());
+        args.push(format!("mcp_servers.{name}.enabled=false"));
+    }
     args
 }
 
@@ -255,6 +265,8 @@ enum Asked {
     /// account20: who is signed in, and the MCP servers.
     Account,
     Mcp,
+    /// agent22: the sign-in to this MCP server.
+    McpAuth(String),
     /// prompt20: the skills it has, for what `/` offers.
     Skills,
     Other,
@@ -385,6 +397,9 @@ mod method {
     pub const ACCOUNT_READ: &str = "account/read";
     pub const MCP_LIST: &str = "mcpServerStatus/list";
     pub const MCP_RELOAD: &str = "config/mcpServer/reload";
+    pub const CONFIG_WRITE: &str = "config/value/write";
+    pub const MCP_LOGIN: &str = "mcpServer/oauth/login";
+    pub const MCP_LOGIN_DONE: &str = "mcpServer/oauthLogin/completed";
     pub const SKILLS_LIST: &str = "skills/list";
 }
 
@@ -539,6 +554,16 @@ impl State {
                 lines.push(self.request(Asked::Other, method::MCP_RELOAD, json!({})));
             }
             Command::McpToggle { name, .. } => events.push(Event::Notice(crate::i18n::tf!("Codex can't switch {} off for just this session; to turn it off, set enabled = false for it in Codex's config.toml.", name))),
+            Command::McpSignIn(name) => {
+                let mut params = json!({"name": name});
+                if let Some(thread) = &self.thread {
+                    params["threadId"] = json!(thread);
+                }
+                lines.push(self.request(Asked::McpAuth(name), method::MCP_LOGIN, params));
+            }
+            Command::McpWriteConfig { name, enabled } => lines.push(self.request(Asked::Other, method::CONFIG_WRITE, json!({"keyPath": format!("mcp_servers.{name}.enabled"), "value": enabled, "mergeStrategy": "upsert"}))),
+            // Codex waits for its own browser redirect: there is no address to hand it.
+            Command::McpCallback { .. } => {}
             Command::AskAccount => lines.push(self.request(Asked::Account, method::ACCOUNT_READ, json!({"refreshToken": false}))),
             Command::Answer { id, answer } => lines.extend(self.answer(&id, answer)),
             Command::AnswerAsk { id, ask, replies } => {
@@ -759,6 +784,15 @@ impl State {
                 }
                 (if commands.is_empty() { Vec::new() } else { vec![Event::Commands(commands)] }, Vec::new())
             }
+            Asked::McpAuth(name) => {
+                use crate::agent_mcp::AuthEvent;
+                let event = match (failed, result.get("authorizationUrl").and_then(Value::as_str)) {
+                    (Some(why), _) => AuthEvent::Done { name, result: Err(why) },
+                    (None, Some(url)) => AuthEvent::Address { name, url: url.to_string(), callback: false },
+                    (None, None) => AuthEvent::Done { name, result: Err(crate::i18n::tr("Codex gave no address to sign in on.").to_string()) },
+                };
+                (vec![Event::McpAuth(event)], Vec::new())
+            }
             Asked::Other => (Vec::new(), Vec::new()),
         }
     }
@@ -872,6 +906,11 @@ impl State {
         let mine = self.thread.as_deref().is_none_or(|t| t == thread || thread.is_empty());
         match method {
             "thread/tokenUsage/updated" => self.token_usage(thread, mine, params),
+            method::MCP_LOGIN_DONE => {
+                let name = text_of(params, "name").to_string();
+                let result = if params.get("success").and_then(Value::as_bool).unwrap_or(false) { Ok(()) } else { Err(Some(text_of(params, "error")).filter(|e| !e.is_empty()).map_or_else(|| crate::i18n::tr("The sign-in didn't finish.").to_string(), str::to_string)) };
+                vec![Event::McpAuth(crate::agent_mcp::AuthEvent::Done { name, result })]
+            }
             "account/rateLimits/updated" => {
                 let limits = limits_from(params.get("rateLimits").unwrap_or(&Value::Null));
                 if limits.any() {
@@ -1146,9 +1185,9 @@ struct Running {
 }
 
 /// Runs the program with its error output kept (the last of it), and its input and output taken.
-fn spawn(program: &str, args: &[String], folder: Option<&Path>) -> Result<(Running, std::process::ChildStdin, std::process::ChildStdout), String> {
+fn spawn(program: &str, args: &[String], folder: Option<&Path>, env: &[(String, String)]) -> Result<(Running, std::process::ChildStdin, std::process::ChildStdout), String> {
     let mut command = crate::platform::command(program);
-    command.args(args).env("RUST_LOG", "warn").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command.args(args).env("RUST_LOG", "warn").envs(env.iter().map(|(k, v)| (k, v))).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(folder) = folder {
         command.current_dir(folder);
     }
@@ -1176,7 +1215,7 @@ fn spawn(program: &str, args: &[String], folder: Option<&Path>) -> Result<(Runni
 
 /// Starts `codex app-server` and gives the session its two channels.
 pub fn start(options: Options) -> Result<Handle, String> {
-    let (running, stdin, stdout) = spawn(&options.program, &arguments(&options), options.wsl.is_none().then_some(options.folder.as_path()))?;
+    let (running, stdin, stdout) = spawn(&options.program, &arguments(&options), options.wsl.is_none().then_some(options.folder.as_path()), &options.env)?;
     let running = Arc::new(running);
     let state = Arc::new(Mutex::new(State::new(&options)));
     let stdin = Arc::new(Mutex::new(Some(stdin)));
@@ -1269,8 +1308,8 @@ pub fn start(options: Options) -> Result<Handle, String> {
 
 /// Asks a `codex` which models it has, without starting a conversation (nothing is sent to the service).
 pub fn probe_models(program: &str, prefix: &[String], folder: &Path) -> Result<Vec<ModelChoice>, String> {
-    let options = Options { program: program.to_string(), prefix: prefix.to_vec(), folder: folder.to_path_buf(), mode: Mode::Ask, model: None, effort: None, resume: None, mcp: None, wsl: None, wake: Arc::new(|| {}) };
-    let (running, mut stdin, stdout) = spawn(program, &arguments(&options), Some(folder))?;
+    let options = Options { program: program.to_string(), prefix: prefix.to_vec(), folder: folder.to_path_buf(), mode: Mode::Ask, model: None, effort: None, resume: None, mcp: None, wsl: None, env: Vec::new(), mcp_off: Vec::new(), wake: Arc::new(|| {}) };
+    let (running, mut stdin, stdout) = spawn(program, &arguments(&options), Some(folder), &[])?;
     let mut state = State::new(&options);
     state.probe = true;
     let first = state.initialize();

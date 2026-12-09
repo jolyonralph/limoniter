@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Writing a novel or other long work · Limoniter user guide</title>
+  <meta name="description" content="Write a novel or other long work in Limoniter: a folder of chapters, the corkboard and outline, characters and places, word-count goals, distraction-free writing, readability and the name maker.">
+  <link rel="canonical" href="https://limoniter.com/guide/writing.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/guide/writing.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="Writing a novel or other long work · Limoniter user guide">
+  <meta property="og:description" content="Write a novel or other long work in Limoniter: a folder of chapters, the corkboard and outline, characters and places, word-count goals, distraction-free writing, readability and the name maker.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from guide/src/writing.md by tools/make-guide.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">In this guide</p>
+        <ol>
+<li><a href="index.html">User guide</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="working-on-a-folder.html">Working on a folder of code</a></li>
+<li><a href="editing.html">Editing text and hex</a></li>
+<li><a href="character-sets.html">Character sets and old machines&#x27; text</a></li>
+<li><a href="disks-and-tapes.html">The disk and tape browser</a></li>
+<li><a href="basic.html">BASIC listings</a></li>
+<li><a href="assembling-and-running.html">Assembling and running</a></li>
+<li><a href="debugging.html">Debugging</a></li>
+<li><a href="git.html">Git</a></li>
+<li><a href="writing.html" aria-current="page">Writing a novel or other long work</a></li>
+<li><a href="remote-files.html">Remote files</a></li>
+<li><a href="settings.html">Settings</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>Writing a novel or other long work</h1>
+        <div class="article-lead">
+<p>Limoniter keeps a long piece of writing as a folder of plain Markdown chapters, which any other editor can open, and gives you the tools a novelist wants beside it: an outline and a corkboard, notes on your characters and places, word-count goals, a quiet screen to write on, and help with names. This page shows you how.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#a-novel-as-a-folder-of-chapters">A novel as a folder of chapters</a></li>
+<li><a href="#the-outline-and-the-corkboard">The outline and the corkboard</a></li>
+<li><a href="#characters-and-places">Characters and places</a></li>
+<li><a href="#goals">Goals</a></li>
+<li><a href="#writing-without-distractions">Writing without distractions</a></li>
+<li><a href="#readability">Readability</a></li>
+<li><a href="#the-name-maker">The name maker</a></li>
+<li><a href="#screenplays">Screenplays</a></li>
+</ul>
+</nav>
+<h2 id="a-novel-as-a-folder-of-chapters">A novel as a folder of chapters</h2>
+<p>A manuscript is an ordinary folder. Each chapter is a Markdown file, and a small file called <code>manuscript.json</code> keeps their order.</p>
+<ol class="steps"><li>Choose <strong>File › New as › Manuscript (novel)…</strong>, give it a title and choose where to keep it.</li><li>Limoniter makes the folder with a first chapter in <code>Chapters</code>, and empty <code>Characters</code> and <code>Places</code> folders for your notes.</li><li>The <strong>Manuscript</strong> panel opens beside your files. It lists the chapters in order, each with its words.</li></ol>
+<p>In the panel, <strong>+</strong> adds a chapter, and dragging a row moves it. Right-click a chapter to open it, rename it, move it up or down, or put it in the Bin. A chapter's title is its first <code># </code> heading.</p>
+<p>A folder you already have works the same way once it holds a <code>manuscript.json</code>. Chapters that are in the folder but not in the order are listed under <strong>Not in the order</strong>, with <strong>+</strong> to add each, or <strong>Add all</strong>, so none is ever lost.</p>
+<p>Inside a chapter, a line of three or more asterisks (<code>* * *</code>), or a <code>#</code> on its own, starts a new scene. A <code>## </code> heading starts one too, and names it.</p>
+<div class="note"><p>Everything is plain text. If you stop using Limoniter, your chapters are still ordinary Markdown files, in order by name.</p></div>
+<h2 id="the-outline-and-the-corkboard">The outline and the corkboard</h2>
+<p>Each scene can carry notes that don't print, written as comments on the lines right after its break:</p>
+<div class="code-block"><pre><code>* * *
+&lt;!-- synopsis: Mara finds the letter. --&gt;
+&lt;!-- status: first draft --&gt;
+&lt;!-- label: blue --&gt;</code></pre></div>
+<ul><li>A <strong>synopsis</strong> is a line about what happens, and <strong>note</strong> is anything you want to remember.</li><li><strong>Status</strong> is one of *to do*, *first draft*, *revised* and *done*, and <strong>label</strong> one of red, orange, yellow, green, blue and purple, to sort scenes any way you like.</li></ul>
+<p>Two views show them all at once:</p>
+<ul><li><strong>View › Corkboard</strong> (<kbd>Ctrl+K</kbd> <kbd>B</kbd>) lays the scenes out as index cards, each with its title, synopsis, status colour and words. Drag a card to move that scene's text, within a chapter or into another.</li><li><strong>View › Outline of scenes</strong> (<kbd>Ctrl+K</kbd> <kbd>L</kbd>) lists chapter, scene and synopsis in rows, and you change a synopsis, status or label in place.</li></ul>
+<p>Click a card or a row to go to the scene. Right-click it to set its status and label. Choose the whole book, or just one chapter.</p>
+<h2 id="characters-and-places">Characters and places</h2>
+<p>In the Manuscript panel, <strong>New character…</strong> and <strong>New place…</strong> make a short note in <code>Characters</code> or <code>Places</code>, with a start for a name, a role (or kind, for a place), a description and where it first appears. They're Markdown files like the chapters, so write as much as you want.</p>
+<h2 id="goals">Goals</h2>
+<p>Open <strong>Goals</strong> in the Manuscript panel to set:</p>
+<ul><li>the number of words you want in the draft, and the date it's due;</li><li>the words you want to write each day.</li></ul>
+<p>With a draft goal and a date, Limoniter says how many words a day finish it on time. The panel shows bars for today and for the draft, and the days of the last month. While you work on a chapter, the status bar says, for example, <code>1,240 of 2,000 today, 48,300 of 90,000</code>. What counts as a word leaves out headings, scene breaks, comments, links' addresses and code.</p>
+<h2 id="writing-without-distractions">Writing without distractions</h2>
+<p><strong>View › Distraction-free writing</strong> (<kbd>Ctrl+K</kbd> <kbd>Z</kbd>) hides the menus, panels and bars, and puts your text in a quiet column on the theme's page. The line you're on stays in the middle of the screen, as it does on a typewriter. Move the mouse and a strip at the foot shows the word count and a button to leave; so does <kbd>Esc</kbd>.</p>
+<p>From <strong>View › Writing</strong> you can turn the typewriter scrolling on for ordinary editing too, keep the line a third of the way down instead of the middle, and choose whether the paragraph or the sentence you're on stays bright while the rest fades.</p>
+<h2 id="readability">Readability</h2>
+<p><strong>Tools › Words › Readability…</strong> measures the file, or just what's selected: how easy it is to read (the Flesch reading ease and the school grade it suits), the words, sentences and paragraphs, how long it takes to read, and the longest and hardest sentences, each a click from its place. It's for English.</p>
+<p><strong>Tools › Words › Mark very hard sentences</strong> underlines them as you write, if you'd like to be told.</p>
+<h2 id="the-name-maker">The name maker</h2>
+<p><strong>Tools › Words › Name maker…</strong> thinks of names for characters.</p>
+<ul><li><strong>First names</strong>, <strong>Surnames</strong> and <strong>Full names</strong> come from real lists of names people were given, so they sound like people. Choose men, women or anyone, the decade of birth, and how rare a name can be. Full names are US names; first names can also be of England and Wales, France, Ireland and Norway, which you choose under <strong>Country</strong>.</li><li><strong>Invented names</strong> make up names that were nobody's: soft, harsh, elvish-sounding, stony, science fiction, or like real surnames, with a family name too if you'd like one.</li></ul>
+<p><strong>Make more</strong> gives a new list. <strong>Copy</strong> and <strong>Insert</strong> take a name, or <strong>Copy all</strong> and <strong>Insert all</strong> the whole list, to the clipboard or into your text at the cursor.</p>
+<h2 id="screenplays">Screenplays</h2>
+<p>A film or a play is written in Fountain, a plain-text format: <strong>File › New as › Screenplay (Fountain)</strong> starts one. <strong>Tools › Screenplay</strong> lists its scenes and characters (cut down to the scenes one character is in, if you choose), and <strong>View › Preview</strong> shows it as industry-standard pages, which can be printed or saved as a PDF or a Final Draft file. <strong>Tools › Screenplay › Lock the script</strong> fixes the scene and page numbers, so new scenes become 12A and nothing is renumbered, and <strong>Issue a revision…</strong> marks what changed since with the revision's colour, the date and a <code>*</code> in the margin.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="git.html"><span>Back</span>Git</a>
+<a class="pager-next" href="remote-files.html"><span>Next</span>Remote files</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

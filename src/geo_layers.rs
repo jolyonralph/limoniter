@@ -65,6 +65,10 @@ const fn layer(id: &'static str, name: &'static str, kind: Kind, url: &'static s
     Layer { id, name, kind, url, subdomains: &[], min_zoom: zooms.0, max_zoom: zooms.1, bounds: WORLD, credit, credit_link, extra_link: None, licence, need: None }
 }
 
+/// Not a layer of tiles: the credit shown on a map holding mindat.org's locality outlines (fetched with the locality
+/// search, or a boundary being edited for mindat). Never offered in the Layers menu.
+pub const MINDAT_LOCALITIES: Layer = layer("mindat-localities", "mindat.org localities", Kind::Overlay, "", (0, 0), "\u{A9} mindat.org", "https://www.mindat.org/", "mindat.org's own data");
+
 /// Every layer, bases first. The data is from mindat.org's map code (4 Dec 2026) and Macrostrat's own page.
 pub const LAYERS: &[Layer] = &[
     Layer { extra_link: Some(("Report a map issue", "https://www.openstreetmap.org/fixthemap")), ..layer("osm", "OpenStreetMap", Kind::Base, "https://tile.openstreetmap.org/{z}/{x}/{y}.png", (1, 18), OSM_CREDIT, OSM_COPYRIGHT, "Data ODbL; OSMF tile usage policy") },

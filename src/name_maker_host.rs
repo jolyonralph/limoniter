@@ -2,7 +2,7 @@
 //! surnames, full names and invented names; each can be copied, or put in the text at the cursor.
 
 use super::*;
-use crate::name_maker::{self as names, Book, Kind, Rng, Sex, Style, Variety, Wanted};
+use crate::name_maker::{self as names, Book, Country, Kind, Rng, Sex, Style, Variety, Wanted};
 use std::sync::Mutex;
 
 struct Window {
@@ -18,7 +18,7 @@ struct Window {
 
 impl Window {
     const fn new() -> Self {
-        Window { open: false, wanted: Wanted { kind: Kind::Surname, sex: Sex::Either, decade: None, variety: Variety::Varied, style: Style::Soft, family: false, count: 10 }, list: Vec::new(), rng: None, again: true, note: String::new() }
+        Window { open: false, wanted: Wanted { kind: Kind::Surname, sex: Sex::Either, decade: None, variety: Variety::Varied, style: Style::Soft, country: Country::UnitedStates, family: false, count: 10 }, list: Vec::new(), rng: None, again: true, note: String::new() }
     }
 }
 
@@ -69,11 +69,24 @@ impl Limoniter {
                     }
                 });
                 ui.horizontal(|ui| {
+                    ui.label(crate::i18n::tr("Country:"));
+                    egui::ComboBox::from_id_salt("name-country").selected_text(crate::i18n::tr(wanted.country.label())).show_ui(ui, |ui| {
+                        for country in Country::ALL {
+                            ui.selectable_value(&mut wanted.country, country, crate::i18n::tr(country.label()));
+                        }
+                    });
+                });
+                // A decade the country has no names for would leave the list empty.
+                let decades = book.decades(wanted.country);
+                if wanted.decade.is_some_and(|d| !decades.contains(&d)) {
+                    wanted.decade = None;
+                }
+                ui.horizontal(|ui| {
                     ui.label(crate::i18n::tr("Born in the:"));
                     let shown = wanted.decade.map_or_else(|| crate::i18n::tr("any decade").to_string(), |d| format!("{d}s"));
                     egui::ComboBox::from_id_salt("name-decade").selected_text(shown).show_ui(ui, |ui| {
                         ui.selectable_value(&mut wanted.decade, None, crate::i18n::tr("any decade"));
-                        for d in names::FIRST_DECADES.step_by(10) {
+                        for d in decades {
                             ui.selectable_value(&mut wanted.decade, Some(d), format!("{d}s"));
                         }
                     });
@@ -107,7 +120,9 @@ impl Limoniter {
             ui.separator();
             if let Some(reason) = names::unavailable(book, wanted) {
                 ui.label(egui::RichText::new(crate::i18n::tr(reason)).color(theme::rainbow_mistake()));
-                ui.label(egui::RichText::new(crate::i18n::tr("The Social Security Administration's list wasn't available when they were packed. Surnames and invented names work.")).color(theme::text_faint()));
+                if !book.has_first() {
+                    ui.label(egui::RichText::new(crate::i18n::tr("The Social Security Administration's list wasn't available when they were packed. Surnames and invented names work.")).color(theme::text_faint()));
+                }
             }
             egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(ui.available_height() - 60.0).show(ui, |ui| {
                 for name in &state.list {
@@ -143,7 +158,13 @@ impl Limoniter {
                     ui.label(egui::RichText::new(state.note.as_str()).color(theme::text_faint()));
                 }
             });
-            let source = if book.has_first() { crate::i18n::tr("Real names: US Social Security Administration (first names) and US Census Bureau (surnames), both public domain.") } else { crate::i18n::tr("Real surnames: US Census Bureau, public domain.") };
+            let source = if matches!(wanted.kind, Kind::First) && wanted.country != Country::UnitedStates {
+                crate::i18n::tf!("Real first names: {source}.", source = wanted.country.source())
+            } else if book.has_first() {
+                crate::i18n::tr("Real names: US Social Security Administration (first names) and US Census Bureau (surnames), both public domain.").to_string()
+            } else {
+                crate::i18n::tr("Real surnames: US Census Bureau, public domain.").to_string()
+            };
             ui.label(egui::RichText::new(source).size(11.5).color(theme::text_faint()));
         });
         if !open {
@@ -185,6 +206,8 @@ impl Limoniter {
         w.open = true;
         w.rng = Some(Rng::new(2026));
         w.wanted = match step {
+            "name-maker-france" => Wanted { kind: Kind::First, country: Country::France, decade: Some(1960), count: 10, ..w.wanted },
+            "name-maker-norway" => Wanted { kind: Kind::First, country: Country::Norway, count: 10, ..w.wanted },
             "name-maker-invented" => Wanted { kind: Kind::Invented, style: Style::Elvish, family: true, count: 8, ..w.wanted },
             _ => Wanted { kind: Kind::Surname, count: 10, ..w.wanted },
         };

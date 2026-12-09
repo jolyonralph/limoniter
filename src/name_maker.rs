@@ -14,8 +14,13 @@ use std::sync::OnceLock;
 
 const SURNAMES_PACKED: &[u8] = include_bytes!("../data/names/surnames.bin");
 const FIRST_PACKED: &[u8] = include_bytes!("../data/names/first.bin");
+const FIRST_GB: &[u8] = include_bytes!("../data/names/first-gb.bin");
+const FIRST_FR: &[u8] = include_bytes!("../data/names/first-fr.bin");
+const FIRST_IE: &[u8] = include_bytes!("../data/names/first-ie.bin");
+const FIRST_NO: &[u8] = include_bytes!("../data/names/first-no.bin");
 
 /// The decades first names are packed for (the 2010s only to 2017: see data/names/README-sources.txt).
+#[cfg(test)]
 pub const FIRST_DECADES: std::ops::RangeInclusive<u32> = 1880..=2010;
 
 fn unpack(bytes: &[u8]) -> String {
@@ -23,6 +28,42 @@ fn unpack(bytes: &[u8]) -> String {
         return String::new();
     }
     String::from_utf8(miniz_oxide::inflate::decompress_to_vec(bytes).unwrap_or_default()).unwrap_or_default()
+}
+
+/// The country a first name was given in. Surnames are only packed for the United States.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Country {
+    UnitedStates,
+    UnitedKingdom,
+    France,
+    Ireland,
+    Norway,
+}
+
+impl Country {
+    pub const ALL: [Country; 5] = [Country::UnitedStates, Country::UnitedKingdom, Country::France, Country::Ireland, Country::Norway];
+
+    /// The country's name, for the list the person chooses from.
+    pub fn label(self) -> &'static str {
+        match self {
+            Country::UnitedStates => "United States",
+            Country::UnitedKingdom => "England and Wales",
+            Country::France => "France",
+            Country::Ireland => "Ireland",
+            Country::Norway => "Norway",
+        }
+    }
+
+    /// Who counted them, for the line under the list.
+    pub fn source(self) -> &'static str {
+        match self {
+            Country::UnitedStates => "US Social Security Administration (public domain)",
+            Country::UnitedKingdom => "Office for National Statistics (Open Government Licence v3.0)",
+            Country::France => "INSEE (Licence Ouverte 2.0)",
+            Country::Ireland => "Central Statistics Office Ireland (CC BY 4.0)",
+            Country::Norway => "Statistics Norway (CC BY 4.0)",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,7 +142,25 @@ struct FirstEntry {
 pub struct Book {
     surnames: Vec<(String, u64)>,
     first: Vec<FirstEntry>,
+    /// First names of the other countries, each list in the same shape as the United States'.
+    abroad: Vec<(Country, Vec<FirstEntry>)>,
     chain: OnceLock<Chain>,
+}
+
+fn first_entries(text: &str) -> Vec<FirstEntry> {
+    text.lines()
+        .filter_map(|l| {
+            let mut parts = l.split(' ');
+            let decade = parts.next()?.parse().ok()?;
+            let female = match parts.next()? {
+                "F" => true,
+                "M" => false,
+                _ => return None,
+            };
+            let name = parts.next()?.to_string();
+            Some(FirstEntry { decade, female, name, count: parts.next()?.parse().ok()? })
+        })
+        .collect()
 }
 
 impl Book {
@@ -114,27 +173,41 @@ impl Book {
                 Some((name.to_string(), count.parse().ok()?))
             })
             .collect();
-        let first = first
-            .lines()
-            .filter_map(|l| {
-                let mut parts = l.split(' ');
-                let decade = parts.next()?.parse().ok()?;
-                let female = match parts.next()? {
-                    "F" => true,
-                    "M" => false,
-                    _ => return None,
-                };
-                let name = parts.next()?.to_string();
-                Some(FirstEntry { decade, female, name, count: parts.next()?.parse().ok()? })
-            })
-            .collect();
-        Book { surnames, first, chain: OnceLock::new() }
+        let first = first_entries(first);
+        Book { surnames, first, abroad: Vec::new(), chain: OnceLock::new() }
     }
 
     /// The names packed into the program.
     pub fn packed() -> &'static Book {
         static BOOK: OnceLock<Book> = OnceLock::new();
-        BOOK.get_or_init(|| Book::from_texts(&unpack(SURNAMES_PACKED), &unpack(FIRST_PACKED)))
+        BOOK.get_or_init(|| {
+            let mut book = Book::from_texts(&unpack(SURNAMES_PACKED), &unpack(FIRST_PACKED));
+            for (country, bytes) in [(Country::UnitedKingdom, FIRST_GB), (Country::France, FIRST_FR), (Country::Ireland, FIRST_IE), (Country::Norway, FIRST_NO)] {
+                book.abroad.push((country, first_entries(&unpack(bytes))));
+            }
+            book
+        })
+    }
+
+    /// The first names of a country.
+    fn entries(&self, country: Country) -> &[FirstEntry] {
+        match country {
+            Country::UnitedStates => &self.first,
+            other => self.abroad.iter().find(|(c, _)| *c == other).map_or(&[], |(_, e)| e),
+        }
+    }
+
+    /// Whether first names of the country are packed.
+    pub fn has_first_in(&self, country: Country) -> bool {
+        !self.entries(country).is_empty()
+    }
+
+    /// The decades there are first names for in a country, earliest first.
+    pub fn decades(&self, country: Country) -> Vec<u32> {
+        let mut decades: Vec<u32> = self.entries(country).iter().map(|e| e.decade).collect();
+        decades.sort_unstable();
+        decades.dedup();
+        decades
     }
 
     pub fn has_surnames(&self) -> bool {
@@ -158,7 +231,12 @@ impl Book {
 
     /// A first name for someone born in a decade (any if None): as many as were given that decade.
     pub fn first_name(&self, rng: &mut Rng, sex: Sex, decade: Option<u32>, variety: Variety) -> Option<String> {
-        let pool: Vec<&FirstEntry> = self.first.iter().filter(|e| decade.is_none_or(|d| e.decade == d) && (sex == Sex::Either || (sex == Sex::Female) == e.female)).collect();
+        self.first_name_in(rng, Country::UnitedStates, sex, decade, variety)
+    }
+
+    /// A first name given in a country.
+    pub fn first_name_in(&self, rng: &mut Rng, country: Country, sex: Sex, decade: Option<u32>, variety: Variety) -> Option<String> {
+        let pool: Vec<&FirstEntry> = self.entries(country).iter().filter(|e| decade.is_none_or(|d| e.decade == d) && (sex == Sex::Either || (sex == Sex::Female) == e.female)).collect();
         // Over several decades a name's counts add up, so it can't be picked as two different names.
         let mut totals: Vec<(&str, u64)> = Vec::new();
         for e in pool {
@@ -375,6 +453,8 @@ pub struct Wanted {
     pub decade: Option<u32>,
     pub variety: Variety,
     pub style: Style,
+    /// Where the first names were given (surnames and full names are the United States' only).
+    pub country: Country,
     /// For invented names: a second, family name in the same style.
     pub family: bool,
     pub count: usize,
@@ -382,14 +462,15 @@ pub struct Wanted {
 
 impl Default for Wanted {
     fn default() -> Self {
-        Wanted { kind: Kind::Surname, sex: Sex::Either, decade: None, variety: Variety::Varied, style: Style::Soft, family: false, count: 10 }
+        Wanted { kind: Kind::Surname, sex: Sex::Either, decade: None, variety: Variety::Varied, style: Style::Soft, country: Country::UnitedStates, family: false, count: 10 }
     }
 }
 
 /// Why names can't be made, if they can't.
 pub fn unavailable(book: &Book, wanted: &Wanted) -> Option<&'static str> {
     match wanted.kind {
-        Kind::First | Kind::Full if !book.has_first() => Some("First names aren't packed into this copy of Limoniter."),
+        Kind::Full if wanted.country != Country::UnitedStates => Some("Surnames are only packed for the United States, so full names can't be made for this country. Choose first names."),
+        Kind::First | Kind::Full if !book.has_first_in(wanted.country) => Some("First names aren't packed into this copy of Limoniter."),
         Kind::Surname | Kind::Full if !book.has_surnames() => Some("Surnames aren't packed into this copy of Limoniter."),
         Kind::Invented if wanted.style == Style::Surname && !book.has_surnames() => Some("Surnames aren't packed into this copy of Limoniter."),
         _ => None,
@@ -406,7 +487,7 @@ pub fn make(book: &Book, rng: &mut Rng, wanted: &Wanted) -> Vec<String> {
     while out.len() < wanted.count && tries < wanted.count * 30 + 30 {
         tries += 1;
         let name = match wanted.kind {
-            Kind::First => book.first_name(rng, wanted.sex, wanted.decade, wanted.variety),
+            Kind::First => book.first_name_in(rng, wanted.country, wanted.sex, wanted.decade, wanted.variety),
             Kind::Surname => book.surname(rng, wanted.variety),
             Kind::Full => book.full_name(rng, wanted.sex, wanted.decade, wanted.variety),
             Kind::Invented => invented(rng, wanted.style, book).and_then(|first| if wanted.family { invented(rng, wanted.style, book).map(|family| format!("{first} {family}")) } else { Some(first) }),
@@ -454,6 +535,41 @@ mod tests {
             }
         }
         assert!(b.first.iter().any(|e| e.decade == 1880 && e.female && e.name == "Mary"));
+    }
+
+    #[test]
+    fn every_country_has_names_for_both_sexes_and_says_which_decades() {
+        let b = Book::packed();
+        for country in Country::ALL {
+            assert!(b.has_first_in(country), "{country:?}");
+            let decades = b.decades(country);
+            assert!(decades.len() >= 2, "{country:?}");
+            let mut rng = Rng::new(4);
+            for sex in [Sex::Female, Sex::Male] {
+                let list = make(b, &mut rng, &Wanted { kind: Kind::First, sex, country, count: 12, ..Wanted::default() });
+                assert_eq!(list.len(), 12, "{country:?}");
+                assert!(list.iter().all(|n| n.chars().all(|c| c.is_alphabetic() || c == '-' || c == '\'')), "{list:?}");
+            }
+        }
+        assert!(b.decades(Country::France).contains(&1950));
+        // Known names: Marie leads French girls of 1900, and Norway's list has its own letters.
+        let marie = b.entries(Country::France).iter().find(|e| e.decade == 1900 && e.female).unwrap();
+        assert_eq!(marie.name, "Marie");
+        assert!(b.entries(Country::Norway).iter().any(|e| e.name.contains('ø') || e.name.contains('å') || e.name.contains('æ')));
+        assert!(b.entries(Country::UnitedKingdom).iter().any(|e| e.name == "Olivia" && e.female));
+        assert!(b.entries(Country::Ireland).iter().any(|e| e.decade == 1960 && e.name == "Mary" && e.female));
+    }
+
+    #[test]
+    fn a_country_gives_only_its_own_decades_and_surnames_stay_american() {
+        let b = Book::packed();
+        let mut rng = Rng::new(8);
+        assert!(b.first_name_in(&mut rng, Country::UnitedKingdom, Sex::Female, Some(1950), Variety::Typical).is_none());
+        let full = Wanted { kind: Kind::Full, country: Country::France, ..Wanted::default() };
+        assert!(unavailable(b, &full).is_some());
+        assert!(make(b, &mut rng, &full).is_empty());
+        let us = Wanted { kind: Kind::Full, ..Wanted::default() };
+        assert!(unavailable(b, &us).is_none());
     }
 
     #[test]

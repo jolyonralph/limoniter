@@ -199,6 +199,8 @@ pub(super) struct RunJob {
     process: u32,
     finished: Arc<Mutex<Option<String>>>,
     stopped: Arc<AtomicBool>,
+    /// Set once it has ended with exit code 0 (and wasn't stopped), for what waits on it to go on.
+    succeeded: Arc<AtomicBool>,
 }
 
 fn read_into(stream: impl std::io::Read, lines: Arc<Mutex<Vec<String>>>, dropped: Arc<AtomicUsize>) {
@@ -252,14 +254,17 @@ pub(super) fn start_run_with(line: &str, folder: Option<&Path>, env_file: Option
         .collect();
     let finished = Arc::new(Mutex::new(None));
     let stopped = Arc::new(AtomicBool::new(false));
+    let succeeded = Arc::new(AtomicBool::new(false));
     let process = child.id();
-    let (done, was_stopped) = (finished.clone(), stopped.clone());
+    let (done, was_stopped, went_well) = (finished.clone(), stopped.clone(), succeeded.clone());
     std::thread::spawn(move || {
         let status = child.wait();
         for reader in readers {
             let _ = reader.join();
         }
         let extra = dropped.load(Ordering::Relaxed);
+        let ok = !was_stopped.load(Ordering::Relaxed) && status.as_ref().is_ok_and(std::process::ExitStatus::success);
+        went_well.store(ok, Ordering::Relaxed);
         let mut summary = match status {
             _ if was_stopped.load(Ordering::Relaxed) => "Stopped.".to_string(),
             Ok(status) => match status.code() {
@@ -275,7 +280,7 @@ pub(super) fn start_run_with(line: &str, folder: Option<&Path>, env_file: Option
         *done.lock().unwrap() = Some(summary);
         wake();
     });
-    Ok(RunJob { lines, taken: 0, process, finished, stopped })
+    Ok(RunJob { lines, taken: 0, process, finished, stopped, succeeded })
 }
 
 impl RunJob {
@@ -1215,12 +1220,14 @@ impl Limoniter {
             fresh
         };
         let finished = job.finished.lock().unwrap().take();
+        let ok = job.succeeded.load(Ordering::Relaxed);
         for line in fresh {
             self.script_print(line, false);
         }
         match finished {
             Some(summary) => {
                 self.script_print(summary, false);
+                self.run_succeeded = ok;
                 self.run_job = None;
                 false
             }

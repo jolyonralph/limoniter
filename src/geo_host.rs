@@ -138,11 +138,13 @@ pub(super) struct GeoHost {
     /// The tab (document id) whose search is running.
     search_tab: Option<u64>,
     /// Only for the screenshot step that shows layers: nothing goes to the network.
-    pretend_online: bool,
+    pub(super) pretend_online: bool,
     /// New GeoJSON tabs asked for by an import (name, text, notes), made when the drawing is done.
     opens: Vec<(String, String, Vec<String>)>,
     /// What an import said, to show in the tab it made (by the tab's id).
     pub(super) notes: HashMap<u64, String>,
+    /// mindat.org's locality search on each map, and boundaries being edited for mindat.
+    pub(super) mindat: super::mindat_host::MindatHost,
 }
 
 impl GeoHost {
@@ -268,7 +270,7 @@ impl Limoniter {
     }
 
     /// The text as GeoJSON would be read from it: None if it's too large.
-    fn geo_source(doc: &Document) -> Option<String> {
+    pub(super) fn geo_source(doc: &Document) -> Option<String> {
         if doc.text.is_disk_backed() {
             return None;
         }
@@ -333,7 +335,9 @@ impl Limoniter {
             self.geo.tiles_for(tiles_on, web_tiles);
             self.geo.searcher_for(tiles_on, web_search);
         }
-        let GeoHost { tabs, tiles, prefs: host_prefs, shot, layer_prefs, searcher, search_tab, opens, notes: carried_notes, .. } = &mut self.geo;
+        self.geo.mindat.finder_for(id, tiles_on);
+        self.geo.mindat.tick(id, ui.ctx());
+        let GeoHost { tabs, tiles, prefs: host_prefs, shot, layer_prefs, searcher, search_tab, opens, notes: carried_notes, mindat, .. } = &mut self.geo;
         let mut tiles = tiles.as_mut();
         let Some(tab) = tabs.get_mut(&id) else { return };
         if let Some(said) = carried_notes.remove(&id) {
@@ -394,6 +398,14 @@ impl Limoniter {
             let state = self.json_trees.entry(id).or_default();
             crate::json_view::show(ui, state, &mut doc.text, id, crate::json_view::Source::Json, split);
             return;
+        }
+        // A boundary being edited for mindat.org says so, with Send to mindat, above the map or the table.
+        let mut mindat_asks = super::mindat_host::BarAsks::default();
+        if let Some(edit) = mindat.edits.get_mut(&id) {
+            mindat_asks = super::mindat_host::edit_bar(ui, edit);
+            if let Some(b) = edit.take_fit() {
+                tab.view.fit = Some(b);
+            }
         }
         let (caret_line, caret_col) = (doc.text.caret_line, doc.text.caret_col);
         let mut select: Option<((usize, usize), (usize, usize))> = None;
@@ -594,6 +606,9 @@ impl Limoniter {
                                 None => tab.status = Some(crate::i18n::tr("That isn't a place I can read.").to_string()),
                             }
                         }
+                        if let Some(f) = mindat.finder(id) {
+                            super::mindat_host::search_box(ui, f);
+                        }
                         if let Some(crate::geo_coords::Found::Point(p)) = found
                             && ui.button(crate::i18n::tr("Add point")).on_hover_text(crate::i18n::tr("Add this place as a point feature")).clicked()
                         {
@@ -653,6 +668,21 @@ impl Limoniter {
                             *search_tab = None;
                         }
                     }
+                    // ----- What the mindat.org locality search found, and an outline that has come -----
+                    if let Some(f) = mindat.finder(id) {
+                        match super::mindat_host::search_results(ui, f) {
+                            Some(super::mindat_host::Choice::Fetch(locality, purpose)) => f.fetch(locality, purpose),
+                            Some(super::mindat_host::Choice::Show(b)) => tab.view.fit = Some(b),
+                            None => {}
+                        }
+                        if let Some((locality, purpose, result)) = f.take_fetched() {
+                            match super::mindat_host::outline_came(&locality, purpose, result) {
+                                super::mindat_host::Came::Said(said) => tab.status = Some(said),
+                                super::mindat_host::Came::NewTab(name, text, notes) => opens.push((name, text, notes)),
+                                super::mindat_host::Came::Add(feats, notes) => io_done.push(super::geo_io_host::Done::Add(feats, notes)),
+                            }
+                        }
+                    }
                     // ----- The feature editor beside the map -----
                     if tab.show_editor {
                         let (src, table) = (tab.source.clone(), tab.table.clone());
@@ -667,7 +697,9 @@ impl Limoniter {
                             actions.extend(crate::geo_editor::show(ui, &mut tab.editor, geo, &table.rows, &mut tab.draw, places, version, &raw_of, &id_of));
                         });
                     }
-                    let out = crate::geo_view::show(ui, &mut tab.view, geo, scene, under_caret, tiles, Some(&mut tab.draw));
+                    let from_mindat = geo.features.iter().any(|f| crate::mindat::from_mindat(&f.props));
+                    let extras = crate::geo_view::Extras { credits: mindat.credits(id, from_mindat), reference: mindat.reference(id) };
+                    let out = crate::geo_view::show(ui, &mut tab.view, geo, scene, under_caret, tiles, Some(&mut tab.draw), extras);
                     if let Some(index) = out.clicked {
                         let f = &geo.features[index];
                         // The caret goes to the start, which is what comes into view, with the feature selected.
@@ -736,6 +768,12 @@ impl Limoniter {
             self.open_geojson_tab(name, text, &notes);
         }
         self.prefs.geo_osm = online;
+        if mindat_asks.send {
+            self.mindat_send(self.active);
+        }
+        if mindat_asks.copy {
+            self.mindat_save_copy(self.active);
+        }
         if more_settings {
             self.dialog = Dialog::Settings(settings::WindowState { focus: true, section: settings::section_with("Maps"), ..settings::WindowState::default() });
         }

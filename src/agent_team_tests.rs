@@ -301,8 +301,8 @@ fn real_claude_and_codex_share_one_folder_through_the_board() {
         team.set_folder(&d);
         team.tasks.clear();
     }
-    let claude_options = crate::agent_claude::Options { program: "claude".into(), prefix: Vec::new(), folder: d.clone(), mode: Mode::Ask, model: Some("haiku".into()), effort: Some("low".into()), resume: None, ide_port: None, mcp: Some(mcp_for(&server, ck)), wsl: None, wake: Arc::new(|| {}) };
-    let codex_options = crate::agent_codex::Options { program: "codex".into(), prefix: Vec::new(), folder: d.clone(), mode: Mode::Ask, model: std::env::var("LIMONITER_REAL_CODEX_MODEL").ok(), effort: Some("low".into()), resume: None, mcp: Some(mcp_for(&server, xk)), wsl: None, wake: Arc::new(|| {}) };
+    let claude_options = crate::agent_claude::Options { program: "claude".into(), prefix: Vec::new(), folder: d.clone(), mode: Mode::Ask, model: Some("haiku".into()), effort: Some("low".into()), resume: None, ide_port: None, mcp: Some(mcp_for(&server, ck)), wsl: None, env: Vec::new(), wake: Arc::new(|| {}) };
+    let codex_options = crate::agent_codex::Options { program: "codex".into(), prefix: Vec::new(), folder: d.clone(), mode: Mode::Ask, model: std::env::var("LIMONITER_REAL_CODEX_MODEL").ok(), effort: Some("low".into()), resume: None, mcp: Some(mcp_for(&server, xk)), wsl: None, env: Vec::new(), mcp_off: Vec::new(), wake: Arc::new(|| {}) };
     let mut c = Session::new(Tool::Claude, &d, crate::agent_claude::start(claude_options).unwrap());
     let mut x = Session::new(Tool::Codex, &d, crate::agent_codex::start(codex_options).unwrap());
     c.key = ck.into();

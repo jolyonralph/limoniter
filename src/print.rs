@@ -132,6 +132,8 @@ pub struct Job {
 #[allow(dead_code)]
 pub struct ScriptPrint {
     pub pdf: Vec<u8>,
+    /// The pages as styled pieces of text (bold, italic, underlined), which Windows draws itself.
+    pub drawn: Vec<Vec<crate::screenplay_out::DrawnRun>>,
     pub page_rows: usize,
     pub pages: usize,
 }
@@ -141,7 +143,7 @@ pub type Outcome = std::sync::Arc<std::sync::Mutex<Option<Result<usize, String>>
 
 #[cfg(windows)]
 mod windows {
-    use super::{Job, Outcome, Rows, count_pages, each_page};
+    use super::{Job, Outcome, Rows, ScriptPrint, count_pages, each_page};
     use std::ffi::c_void;
     use std::sync::{Arc, Mutex};
 
@@ -382,6 +384,107 @@ mod windows {
         }
     }
 
+    /// The eight styles of Courier New a screenplay is typed in (see `screenplay_out::font_index`), at 12 points.
+    fn script_fonts(dpi_y: i32) -> Result<Vec<isize>, String> {
+        const FF_MODERN: u32 = 0x30;
+        const FIXED_PITCH: u32 = 1;
+        const DEFAULT_CHARSET: u32 = 1;
+        let face = wide("Courier New");
+        let height = -(12 * dpi_y / 72);
+        let mut fonts: Vec<isize> = Vec::with_capacity(8);
+        for index in 0..8 {
+            let (bold, italic, underline) = crate::screenplay_out::font_style(index);
+            // SAFETY: the face name is terminated and outlives the call.
+            let font = unsafe { CreateFontW(height, 0, 0, 0, if bold { 700 } else { 400 }, u32::from(italic), u32::from(underline), 0, DEFAULT_CHARSET, 0, 0, 0, FF_MODERN | FIXED_PITCH, face.as_ptr()) };
+            if font == 0 {
+                for made in &fonts {
+                    // SAFETY: each of these was made just above and isn't in use.
+                    unsafe {
+                        DeleteObject(*made);
+                    }
+                }
+                return Err(crate::i18n::tr("Windows couldn't make a font for printing.").to_string());
+            }
+            fonts.push(font);
+        }
+        Ok(fonts)
+    }
+
+    /// Prints a screenplay's pages, each piece of text in its own style (Courier New, bold, italic and underlined)
+    /// at the place the pages say, a tenth of an inch for each character and a sixth for each row.
+    fn send_script(dc: isize, job: &Job, script: &ScriptPrint, range: Option<(usize, usize)>) -> Result<usize, String> {
+        // SAFETY: the device context is valid, and these only read its details.
+        let (dpi_x, dpi_y, offset_x, offset_y) = unsafe { (GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY), GetDeviceCaps(dc, PHYSICALOFFSETX), GetDeviceCaps(dc, PHYSICALOFFSETY)) };
+        if dpi_x <= 0 || dpi_y <= 0 {
+            return Err(crate::i18n::tr("That printer didn't say how big its page is.").to_string());
+        }
+        let total = script.drawn.len();
+        let (from, to) = range.unwrap_or((1, usize::MAX));
+        if from > total {
+            return Err(if total == 1 { crate::i18n::tf!("It has only {total} page, so those pages don't exist.") } else { crate::i18n::tf!("It has only {total} pages, so those pages don't exist.") });
+        }
+        let fonts = script_fonts(dpi_y)?;
+        let name = wide(&job.title);
+        let info = DocInfo { size: std::mem::size_of::<DocInfo>() as i32, name: name.as_ptr(), output: std::ptr::null(), datatype: std::ptr::null(), kind: 0 };
+        // SAFETY: the name outlives the document, and the rest of the structure may be null.
+        let started = unsafe { StartDocW(dc, &raw const info) } > 0;
+        // The font the device had, which is put back before the fonts are let go.
+        // SAFETY: the device and the first font are valid.
+        let original = unsafe { SelectObject(dc, fonts[0]) };
+        let (mut sent, mut problem) = (0, (!started).then_some("The printer wouldn't start the document."));
+        for (index, page) in script.drawn.iter().enumerate() {
+            let number = index + 1;
+            if problem.is_some() || number > to {
+                break;
+            }
+            if number < from {
+                continue;
+            }
+            // SAFETY: the document was started above and is still open.
+            if unsafe { StartPage(dc) } <= 0 {
+                problem = Some("The printer wouldn't start a page.");
+                break;
+            }
+            // SAFETY: the device is valid.
+            unsafe {
+                SetBkMode(dc, TRANSPARENT);
+            }
+            for run in page {
+                let (x, y) = crate::screenplay_out::dots(run.col, run.row, dpi_x, dpi_y, offset_x, offset_y);
+                // SAFETY: the font is one of the eight made above, which are all still valid.
+                unsafe {
+                    SelectObject(dc, fonts[run.font()]);
+                }
+                put_text(dc, x, y, &run.text);
+            }
+            // SAFETY: the page was started above.
+            if unsafe { EndPage(dc) } <= 0 {
+                problem = Some("The printer stopped partway through.");
+                break;
+            }
+            sent += 1;
+        }
+        // SAFETY: the document is open if it started, and is ended once, one way or the other; the fonts are this
+        // function's own and are let go after the device has been given its own font back.
+        unsafe {
+            if started {
+                if problem.is_some() {
+                    AbortDoc(dc);
+                } else {
+                    EndDoc(dc);
+                }
+            }
+            SelectObject(dc, original);
+            for font in fonts {
+                DeleteObject(font);
+            }
+        }
+        match problem {
+            Some(text) => Err(text.to_string()),
+            None => Ok(sent),
+        }
+    }
+
     /// Asks with Windows' print dialog, then prints on another thread. None if the person cancelled.
     pub fn ask_and_print(job: Job) -> Result<Option<Outcome>, String> {
         let mut dialog = PrintDialog {
@@ -429,6 +532,9 @@ mod windows {
         let report = outcome.clone();
         std::thread::spawn(move || {
             let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if let Some(script) = job.script.as_ref().filter(|script| !script.drawn.is_empty()) {
+                    return send_script(dc, &job, script, range);
+                }
                 let rows = if selection_only { job.selection.as_ref().unwrap_or(&job.rows) } else { &job.rows };
                 send(dc, &job, rows, range)
             }));

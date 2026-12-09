@@ -26,6 +26,12 @@ MCP = [{"name": "limoniter", "authStatus": "bearerToken", "runtimeStatus": "conn
        {"name": "notes", "authStatus": "unsupported", "runtimeStatus": "failed", "tools": {}, "resources": [], "resourceTemplates": [], "toolsError": "connection refused"},
        {"name": "crm", "authStatus": "notLoggedIn", "runtimeStatus": "authenticationRequired", "tools": {}, "resources": [], "resourceTemplates": []}]
 THREAD = "thread-fake-1"
+# Servers switched off on the command line (-c mcp_servers.NAME.enabled=false), as the real program takes them.
+for position, word in enumerate(ARGS):
+    if word == "-c" and position + 1 < len(ARGS) and ARGS[position + 1].startswith("mcp_servers.") and ARGS[position + 1].endswith(".enabled=false"):
+        for server in MCP:
+            if server["name"] == ARGS[position + 1][len("mcp_servers."):-len(".enabled=false")]:
+                server["runtimeStatus"] = "disabled"
 def mcp_call(name, arguments):
     """Calls one of Limoniter's tools over MCP, with the server and headers the thread was started with."""
     config = state["mcp"]
@@ -246,7 +252,7 @@ def login():
     colour codes the real program puts in, and it waits a moment as the real one waits for the person."""
     if LOG:
         with open(LOG, "a") as log:
-            log.write(json.dumps({"login": ARGS[ARGS.index("login"):] if "login" in ARGS else ["logout"]}) + "\n")
+            log.write(json.dumps({"login": ARGS[ARGS.index("login"):] if "login" in ARGS else ["logout"], "codex_home": os.environ.get("CODEX_HOME")}) + "\n")
     if "logout" in ARGS:
         print("Successfully logged out")
     elif "status" in ARGS:
@@ -268,7 +274,25 @@ def login():
         print("Successfully logged in")
 
 
+def mcp_command():
+    """`codex mcp add|remove`: kept, with the account folder they ran on, in the file named by --log (or one in the
+    folder they ran in)."""
+    words = ARGS[ARGS.index("mcp") + 1:]
+    with open((LOG or os.path.join(os.getcwd(), "fake-codex-calls.log")) + ".mcp", "a") as log:
+        log.write(json.dumps({"mcp": words, "codex_home": os.environ.get("CODEX_HOME"), "cwd": os.getcwd()}) + "\n")
+    if "--refuse" in ARGS:
+        sys.stderr.write("Error: duplicate server\n")
+        sys.exit(1)
+    print("Added global MCP server" if words[0] == "add" else "Removed global MCP server")
+
+
 def main():
+    if LOG:
+        with open(LOG + ".argv", "a") as log:
+            log.write(json.dumps({"argv": ARGS, "codex_home": os.environ.get("CODEX_HOME")}) + "\n")
+    if "mcp" in ARGS and ("add" in ARGS or "remove" in ARGS):
+        mcp_command()
+        return
     if "login" in ARGS or "logout" in ARGS:
         login()
         return
@@ -286,6 +310,17 @@ def main():
             result(id, {"account": None, "requiresOpenaiAuth": True} if SIGNED_OUT else {"account": {"type": "chatgpt", "email": "ann@example.com", "planType": "pro"}, "requiresOpenaiAuth": True})
         elif method == "mcpServerStatus/list":
             result(id, {"data": MCP, "nextCursor": None})
+        elif method == "mcpServer/oauth/login":
+            result(id, {"authorizationUrl": "https://auth.example/codex?server=" + params.get("name", ""), "loginId": "login-1"})
+            failed = "--oauth-fail" in ARGS
+            if not failed:
+                for server in MCP:
+                    if server["name"] == params.get("name"):
+                        server["runtimeStatus"] = "connected"
+                        server["authStatus"] = "oAuth"
+            note("mcpServer/oauthLogin/completed", {"name": params.get("name"), "success": not failed, "error": "denied" if failed else None, "loginId": "login-1"})
+        elif method == "config/value/write":
+            result(id, {"status": "ok", "version": "1"})
         elif method == "config/mcpServer/reload":
             for server in MCP:
                 if server["name"] == "notes":

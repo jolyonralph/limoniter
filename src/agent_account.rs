@@ -283,8 +283,15 @@ impl Drop for DeviceLogin {
 }
 
 /// Starts the program with the arguments (a tool's sign-in), reading what it prints for the device code and its end.
+#[cfg_attr(not(test), allow(dead_code))] // The window passes an environment; tests start it plain.
 pub fn start_device_login(program: &str, prefix: &[String], args: &[&str], wake: std::sync::Arc<dyn Fn() + Send + Sync>) -> Result<DeviceLogin, String> {
+    start_device_login_with(program, prefix, args, &[], wake)
+}
+
+/// [`start_device_login`] with environment for the program (an account's folder).
+pub fn start_device_login_with(program: &str, prefix: &[String], args: &[&str], env: &[(String, String)], wake: std::sync::Arc<dyn Fn() + Send + Sync>) -> Result<DeviceLogin, String> {
     let mut command = crate::platform::command(program);
+    command.envs(env.iter().map(|(k, v)| (k, v)));
     command.args(prefix).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|e| crate::i18n::tf!("Couldn't start {}: {}", program, e))?;
     let (tx, events) = channel::<LoginEvent>();
@@ -332,8 +339,20 @@ pub fn start_device_login(program: &str, prefix: &[String], args: &[&str], wake:
 }
 
 /// Runs a tool's sign-out, or anything else short, and gives what it printed.
+#[cfg_attr(not(test), allow(dead_code))] // The window passes a folder and an environment; tests run it plain.
 pub fn run_short(program: &str, prefix: &[String], args: &[&str]) -> Result<String, String> {
-    let output = crate::platform::command(program).args(prefix).args(args).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    run_short_in(program, prefix, args, None, &[])
+}
+
+/// [`run_short`] in a folder (for a program that works by the folder it's in, as `claude mcp add` does) and with
+/// environment for it.
+pub fn run_short_in<S: AsRef<std::ffi::OsStr>>(program: &str, prefix: &[String], args: &[S], folder: Option<&std::path::Path>, env: &[(String, String)]) -> Result<String, String> {
+    let mut command = crate::platform::command(program);
+    command.args(prefix).args(args).envs(env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null());
+    if let Some(folder) = folder {
+        command.current_dir(folder);
+    }
+    let output = command.output().map_err(|e| e.to_string())?;
     let text = strip_ansi(&String::from_utf8_lossy(&output.stdout)).trim().to_string();
     if output.status.success() { Ok(text) } else { Err(format!("{} {}", text, strip_ansi(&String::from_utf8_lossy(&output.stderr)).trim()).trim().to_string()) }
 }
