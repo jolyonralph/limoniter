@@ -53,3 +53,7 @@ jobs:
 
       - name: Tests
         run: cargo test --release --locked
+
+      # The team relay (relay/), a crate of its own in the same workspace, which the two steps above leave out.
+      - name: The relay's clippy and tests
+        run: cargo clippy -p limoniter-relay --all-targets --release --locked -- -D warnings && cargo test -p limoniter-relay --release --locked

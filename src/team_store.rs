@@ -1,7 +1,8 @@
 //! What a team keeps on this computer, beside the settings and never in the repository: `teams.json` says which
 //! repository copy belongs to which team; `teams/<team>/state.json` holds the roster, the sequence numbers seen and
-//! my own; `teams/<team>/inbox/` holds the files the others sent. None of it is secret: the keys live in the system's
-//! secret store (`team_keys`).
+//! my own; `teams/<team>/relay.json` how far the relay's mailbox has been read; `teams/<team>/inbox/` holds the
+//! files the others sent. None of it is secret: the keys and the relay pass live in the system's secret store
+//! (`team_keys`, `team_relay`, `team_direct`).
 
 use crate::team_keys::{SecretStore, SystemSecrets};
 use crate::team_roster::Entry;
@@ -112,6 +113,13 @@ pub struct Saved {
     /// Whether the host refused hidden refs, so this copy goes through a branch.
     #[serde(default)]
     pub branch: bool,
+    /// The sequence numbers taken from each member within the hour below their newest, so that an envelope coming
+    /// again by another link, even in a later run, is known for one taken already.
+    #[serde(default)]
+    pub lately: BTreeMap<String, Vec<u64>>,
+    /// The team's relay, as invites carry it: its address and certificate, never a pass (that's in the secret store).
+    #[serde(default)]
+    pub relay: Option<String>,
 }
 
 pub fn load_saved(home: &Home, team: &str) -> Option<Saved> {

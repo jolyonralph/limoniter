@@ -1,10 +1,12 @@
 //! The Team panel (Tools › Team, or View › Panels): who's in the team and what they're doing, the files flagged,
 //! the team's channel and direct messages (an agent's marked as such), what's been sent here, tasks given, and how
-//! the links to the others are doing. Unread counts show on the panel's title and in the status bar.
+//! the links to the others are doing (Git, the relay and direct links, each with a "Check now"). Unread counts show
+//! on the panel's title and in the status bar.
 
 use super::team_host::{TeamHost, conversation_of, local_time, their_time, visible_to_me};
 use super::*;
 use crate::team::{Action, CodeLink, LinkState, ParcelKind, Status, Team};
+use crate::team_link::LinkKind;
 use crate::team_view;
 use std::time::SystemTime;
 
@@ -23,9 +25,10 @@ pub(super) enum PanelAct {
     TaskToBoard(String),
     TaskDismiss(String),
     GiveTask,
-    /// Look for news now, or every so many seconds.
-    PollNow,
+    /// Look for news every so many seconds; try one way of reaching the others again now.
     PollSeconds(u32),
+    CheckNow(LinkKind),
+    UseRelay,
 }
 
 fn status_word(status: Status) -> &'static str {
@@ -328,18 +331,34 @@ fn draw(ui: &mut Ui, team: Option<&Team>, host: &mut TeamHost) -> Vec<PanelAct> 
             ui.add(egui::Label::new(RichText::new(problem).color(theme::rainbow_mistake()).size(12.0)).wrap());
         }
         let links = &state.links;
-        ui.add(egui::Label::new(faint([link_words("Git", &links.git), link_words(crate::i18n::tr("Relay"), &links.relay), link_words(crate::i18n::tr("Direct"), &links.direct)].join(" \u{B7} "))).wrap());
+        let rows = [
+            (LinkKind::Git, "Git".to_string(), &links.git, crate::i18n::tr("Fetches the others' news from the repository's remote now")),
+            (LinkKind::Relay, crate::i18n::tr("Relay").to_string(), &links.relay, crate::i18n::tr("Asks the team's relay again now")),
+            (LinkKind::Direct, crate::i18n::tr("Direct").to_string(), &links.direct, crate::i18n::tr("Tries again now to reach the others directly")),
+        ];
+        for (kind, name, link, tip) in rows {
+            ui.horizontal(|ui| {
+                ui.add(egui::Label::new(faint(link_words(&name, link))).wrap());
+                if *link == LinkState::Off {
+                    if kind == LinkKind::Relay && ui.small_button(crate::i18n::tr("Use a relay\u{2026}")).clicked() {
+                        acts.push(PanelAct::UseRelay);
+                    }
+                } else if ui.small_button(crate::i18n::tr("Check now")).on_hover_text(tip).clicked() {
+                    acts.push(PanelAct::CheckNow(kind));
+                }
+            });
+        }
+        if links.relay == LinkState::Off {
+            ui.label(faint(crate::i18n::tr("Direct links come with the team's relay. Without either, files up to 2 MB can be sent.").to_string()));
+        }
         if state.dropped > 0 {
             ui.label(faint(crate::i18n::tf!("{} refused: not from the team, tampered with, or sent twice", state.dropped))).on_hover_text(crate::i18n::tr("Anything that doesn't check out is dropped without being read; this is how many"));
         }
         ui.horizontal(|ui| {
             ui.label(faint(crate::i18n::tr("Look for news every").to_string()));
             let mut seconds = team.poll_seconds();
-            if ui.add(egui::DragValue::new(&mut seconds).range(15..=300).suffix(crate::i18n::tr(" s"))).changed() {
+            if ui.add(egui::DragValue::new(&mut seconds).range(15..=300).suffix(crate::i18n::tr(" s"))).on_hover_text(crate::i18n::tr("How often Git is asked; the relay and direct links bring news as soon as it's sent")).changed() {
                 acts.push(PanelAct::PollSeconds(seconds));
-            }
-            if ui.small_button(crate::i18n::tr("Check now")).on_hover_text(crate::i18n::tr("Looks for what the others have sent now, rather than at the next look")).clicked() {
-                acts.push(PanelAct::PollNow);
             }
         });
     });
@@ -390,11 +409,12 @@ impl Limoniter {
                 }
             }
             PanelAct::TaskDismiss(id) => self.team_seen(|seen| seen.handled.insert(id)),
-            PanelAct::PollNow => {
+            PanelAct::CheckNow(kind) => {
                 if let Some(team) = &mut self.team {
-                    team.poll_now();
+                    team.check_now(kind);
                 }
             }
+            PanelAct::UseRelay => self.team_run(TeamAct::UseRelay),
             PanelAct::PollSeconds(seconds) => {
                 if let Some(team) = &mut self.team {
                     team.set_poll_seconds(seconds.clamp(15, 300));

@@ -219,3 +219,19 @@ fn the_equaliser_levels_come_from_the_music_and_with_no_sound_from_the_position(
     expected.update(&crate::about_sae::bands(&tap.0, tap.1), 1.0 / 60.0);
     assert_eq!(heard.bars, expected.bars);
 }
+
+#[test]
+fn s_u_n_o_opens_the_two_songs_as_tabs_to_save_and_closes_the_box() {
+    let (mut app, ctx) = about_open();
+    let before = app.docs.len();
+    for k in [Key::S, Key::U, Key::N, Key::O] {
+        draw(&mut app, &ctx, tap(k));
+    }
+    draw(&mut app, &ctx, vec![]);
+    assert!(!matches!(app.dialog, Dialog::About { .. }), "the box closes, so the tabs are in view");
+    let names: Vec<String> = app.docs.iter().map(|d| d.untitled.clone()).collect();
+    assert!(names.iter().any(|n| n == "Share and Enjoy.mp3"), "{names:?}");
+    assert!(names.iter().any(|n| n == "High as the Aces.mp3"), "{names:?}");
+    assert!(app.docs.len() > before);
+    assert!(!app.about_sae.on, "the intro isn't started by it");
+}

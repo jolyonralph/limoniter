@@ -17,3 +17,6 @@
 __pycache__/
 *.pyc
 .claude/
+
+# The relay programs the Release workflow puts in its container image.
+/relay/dist/

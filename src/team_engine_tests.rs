@@ -4,7 +4,10 @@
 
 use super::*;
 use crate::team::{CodeLink, ParcelKind};
+use crate::team_direct::tests::IrohRelay;
 use crate::team_keys::FolderSecrets;
+use crate::team_relay::tests::{FakeRelay, test_cert};
+use std::sync::atomic::AtomicBool;
 
 fn scratch(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("limoniter-team-{}-{tag}", std::process::id()));
@@ -147,9 +150,14 @@ fn envelopes_travel_through_git_and_bad_ones_are_dropped_and_counted() {
     assert_eq!(arrived(ea.poll(), &b_id).len(), 1);
     assert_eq!(eb.dropped(), 0);
 
-    // The message put back: a replay.
+    // The message put back, as another link would bring it: taken once only, without a word.
     let message = ea.recent[1].text.clone();
     let events = eb.take(vec![Received { place: a_id.clone(), text: message.clone().into_bytes() }], Mode::Live);
+    assert!(arrived(events, &a_id).is_empty());
+    assert_eq!(eb.dropped(), 0);
+    // One of Jolyon's from well before the newest he's sent, never taken: a replay.
+    let old = ea.shared().seal(now_ms() - LATE_MS - 60_000, now_ms(), &Body::Act(Action::Unflag { path: "x".into() })).unwrap();
+    let events = eb.take(vec![Received { place: a_id.clone(), text: old.text.into_bytes() }], Mode::Live);
     assert!(arrived(events, &a_id).is_empty());
     assert_eq!((eb.dropped(), eb.refusals().last()), (1, Some(&Refusal::Replayed)));
     // A later number written into it, to get past that: the signature no longer matches.
@@ -346,4 +354,262 @@ fn copies_that_cant_share_say_why() {
     assert!(prepare_join(&home, &lonely, "limoniter-team:nonsense", who("Pavel")).is_err());
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(elsewhere.parent().unwrap());
+}
+
+/// A link of the tests' own, in memory: what one side publishes lands in the other's inbox, unless it's told to lose
+/// the next lot (as a link that's down would).
+struct MemLink {
+    me: String,
+    sent: u64,
+    presence: Option<u64>,
+    out: Arc<Mutex<Vec<Received>>>,
+    inbox: Arc<Mutex<Vec<Received>>>,
+    lose: Arc<AtomicBool>,
+}
+
+impl Link for MemLink {
+    fn kind(&self) -> LinkKind {
+        LinkKind::Relay
+    }
+
+    fn publish(&mut self, outbox: &Outbox<'_>) -> Result<(), String> {
+        let lose = self.lose.swap(false, Ordering::SeqCst);
+        let mut out = self.out.lock().unwrap();
+        if let Some(p) = outbox.presence.filter(|p| self.presence != Some(p.seq)) {
+            self.presence = Some(p.seq);
+            if !lose {
+                out.push(Received { place: self.me.clone(), text: p.text.clone().into_bytes() });
+            }
+        }
+        let before = self.sent;
+        for p in outbox.recent.iter().filter(|p| p.seq > before) {
+            self.sent = p.seq;
+            if !lose {
+                out.push(Received { place: self.me.clone(), text: p.text.clone().into_bytes() });
+            }
+        }
+        Ok(())
+    }
+
+    fn collect(&mut self) -> Result<Vec<Received>, String> {
+        Ok(std::mem::take(&mut *self.inbox.lock().unwrap()))
+    }
+
+    fn local(&mut self) -> Vec<Received> {
+        Vec::new()
+    }
+
+    fn state(&self) -> LinkState {
+        LinkState::Up { last: None }
+    }
+}
+
+/// Two in-memory links joined to each other, for `a` and `b`, and the switch that makes `a`'s lose its next lot.
+fn mem_pair(a: &str, b: &str, start: u64) -> (MemLink, MemLink, Arc<AtomicBool>, Arc<Mutex<Vec<Received>>>) {
+    let (to_b, to_a) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
+    let lose = Arc::new(AtomicBool::new(false));
+    let la = MemLink { me: a.into(), sent: start, presence: None, out: to_b.clone(), inbox: to_a.clone(), lose: lose.clone() };
+    let lb = MemLink { me: b.into(), sent: start, presence: None, out: to_a, inbox: to_b.clone(), lose: Arc::new(AtomicBool::new(false)) };
+    (la, lb, lose, to_b)
+}
+
+/// Two people in a team through Git, each with an engine.
+fn pair_of_engines(tag: &str) -> (PathBuf, Vec<Person>, Engine, Engine) {
+    let (bare, people) = world(tag, &["a", "b"]);
+    let (mut ea, _) = engine(&people[0], prepare_create(&people[0].home, &people[0].repo, "Limoniter", who("Jolyon")).unwrap());
+    ea.begin(None);
+    ea.publish();
+    let code = ea.shared().invite("Pavel").unwrap();
+    let (mut eb, join) = engine(&people[1], prepare_join(&people[1].home, &people[1].repo, &code, who("Pavel")).unwrap());
+    eb.begin(join);
+    eb.publish();
+    ea.poll();
+    eb.poll();
+    (bare, people, ea, eb)
+}
+
+fn texts(got: &[(Action, Option<PathBuf>)]) -> Vec<String> {
+    got.iter().filter_map(|(a, _)| if let Action::Message { text, .. } = a { Some(text.clone()) } else { None }).collect()
+}
+
+fn say(engine: &mut Engine, text: &str) {
+    post(engine, Action::Message { to: None, text: text.into(), links: Vec::new(), agent: None });
+}
+
+#[test]
+fn each_envelope_is_taken_once_whichever_links_carry_it() {
+    let (bare, people, mut ea, mut eb) = pair_of_engines("once");
+    let (a_id, b_id) = (ea.shared().me.clone(), eb.shared().me.clone());
+    let start = ea.shared().seq.load(Ordering::SeqCst);
+    let (la, lb, lose, to_b) = mem_pair(&a_id, &b_id, start);
+    ea.add_link(Box::new(la));
+    eb.add_link(Box::new(lb));
+    eb.collect_quick();
+
+    // By the quick link first, then by Git: taken once, and nothing counted as refused.
+    say(&mut ea, "One");
+    ea.publish();
+    assert_eq!(texts(&arrived(eb.collect_quick(), &a_id)), ["One"]);
+    assert!(texts(&arrived(eb.poll(), &a_id)).is_empty(), "Git brings it again, and it's passed over");
+    assert_eq!(eb.dropped(), 0);
+
+    // Two lost by the quick link while it was down, then a third by it: the two come late by Git, and are taken.
+    lose.store(true, Ordering::SeqCst);
+    say(&mut ea, "Two");
+    say(&mut ea, "Three");
+    ea.publish();
+    say(&mut ea, "Four");
+    ea.publish();
+    assert_eq!(texts(&arrived(eb.collect_quick(), &a_id)), ["Four"]);
+    assert_eq!(texts(&arrived(eb.poll(), &a_id)), ["Two", "Three"], "late, by another way, but taken");
+    assert_eq!(eb.dropped(), 0);
+
+    // Taken by the quick link only (Git not yet fetched); after a restart, the same again is passed over quietly.
+    say(&mut ea, "Five");
+    ea.publish();
+    let five = to_b.lock().unwrap().clone();
+    assert_eq!(texts(&arrived(eb.collect_quick(), &a_id)), ["Five"]);
+    drop(eb);
+    let (mut again, _) = engine(&people[1], prepare_open(&people[1].home, &people[1].repo).unwrap().unwrap());
+    let (_, lb, _, to_again) = mem_pair(&a_id, &b_id, u64::MAX);
+    again.add_link(Box::new(lb));
+    again.begin(None);
+    again.collect_quick();
+    to_again.lock().unwrap().extend(five);
+    assert!(texts(&arrived(again.collect_quick(), &a_id)).is_empty(), "taken in the last run");
+    assert_eq!(again.dropped(), 0, "and not counted as refused");
+    let saved = team_store::load_saved(&people[1].home, &again.shared().team).unwrap();
+    assert!(saved.lately.get(&a_id).is_some_and(|l| !l.is_empty()), "what was taken lately is kept between runs");
+    let _ = std::fs::remove_dir_all(bare.parent().unwrap());
+}
+
+/// Gives each engine's links a moment, and gathers what they brought.
+fn pump(engines: &mut [&mut Engine], events: &mut [Vec<Event>]) {
+    for (engine, seen) in engines.iter_mut().zip(events.iter_mut()) {
+        seen.extend(engine.publish());
+        seen.extend(engine.collect_quick());
+    }
+    std::thread::sleep(Duration::from_millis(50));
+}
+
+fn pump_until(engines: &mut [&mut Engine], events: &mut [Vec<Event>], what: &str, done: impl Fn(&[&mut Engine], &[Vec<Event>]) -> bool) {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(40) {
+        pump(engines, events);
+        if done(engines, events) {
+            return;
+        }
+    }
+    panic!("timed out waiting for {what}");
+}
+
+fn link_state(events: &[Event], kind: LinkKind) -> Option<&LinkState> {
+    events.iter().rev().find_map(|e| if let Event::Link(k, state) = e && *k == kind { Some(state) } else { None })
+}
+
+/// The messages from `from` among the events, in order.
+fn heard(events: &[Event], from: &str) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Arrived { from: who, action: Action::Message { text, .. }, .. } if who == from => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Where the parcels among the events were saved.
+fn saved_parcels(events: &[Event]) -> Vec<PathBuf> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Arrived { action: Action::Send { .. }, saved: Some(path), .. } => Some(path.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_relay_and_direct_links_carry_the_team_and_git_carries_on_when_the_relay_goes() {
+    let (bare, people, mut ea, mut eb) = pair_of_engines("relay");
+    let (a_id, b_id, team) = (ea.shared().me.clone(), eb.shared().me.clone(), ea.shared().team.clone());
+    // One server, as the team's relay is: the mailbox and the iroh relay, with the same self-signed certificate.
+    let (cert, key, fp) = test_cert();
+    let mailbox = FakeRelay::start_with(&["pass-a", "pass-b"], &cert, &key, fp);
+    let mut iroh = IrohRelay::start(&cert, &key, &["pass-a", "pass-b"]);
+    mailbox.set_iroh_relay(&iroh.url);
+    for engine in [&mut ea, &mut eb] {
+        // Direct links only through the relay, so that when it goes, they go too.
+        engine.direct_options = DirectOptions { loopback: true, relay_only: true };
+    }
+    let mut events = vec![Vec::new(), Vec::new()];
+    events[0].extend(ea.use_relay(Some(RelayPass::parse(&mailbox.pass("pass-a")).unwrap())));
+    events[1].extend(eb.use_relay(Some(RelayPass::parse(&mailbox.pass("pass-b")).unwrap())));
+
+    // Invites carry the team's relay, never anyone's pass.
+    let invite = team_invite::read(&ea.shared().invite("Dana").unwrap()).unwrap();
+    assert_eq!(invite.relay, Some(format!("limoniter-relay://127.0.0.1:{}/?fp={}", mailbox.addr.port(), hex(&fp))));
+
+    // Each hears the other's presence through the relay, with the endpoint id their direct link is reached at.
+    pump_until(&mut [&mut ea, &mut eb], &mut events, "both links up and both presences in", |e, ev| {
+        e[0].presences.get(&b_id).is_some_and(|p| p.3.is_some())
+            && e[1].presences.get(&a_id).is_some_and(|p| p.3.is_some())
+            && ev.iter().all(|ev| link_state(ev, LinkKind::Relay).is_some_and(LinkState::is_up) && link_state(ev, LinkKind::Direct).is_some_and(LinkState::is_up))
+    });
+
+    // A message, there at once with no Git fetch; when Git brings it too, it's passed over.
+    events.iter_mut().for_each(Vec::clear);
+    say(&mut ea, "Quickly");
+    pump_until(&mut [&mut ea, &mut eb], &mut events, "the message", |_, ev| heard(&ev[1], &a_id) == ["Quickly"]);
+    assert!(heard(&eb.poll(), &a_id).is_empty(), "Git's copy is passed over");
+
+    // With the mailbox refusing posts, a 5 MB parcel and a message can only go directly.
+    mailbox.refuse_posts(true);
+    events.iter_mut().for_each(Vec::clear);
+    let big: Vec<u8> = (0..5 * 1024 * 1024u32).map(|i| (i % 251) as u8).collect();
+    let said = post(&mut ea, Action::Send { to: Some(b_id.clone()), kind: ParcelKind::File, name: "big.bin".into(), path: None, bytes: big.clone() });
+    assert!(said.is_empty(), "5 MB may go while the relay or a direct link works: {said:?}");
+    pump_until(&mut [&mut ea, &mut eb], &mut events, "the parcel, directly", |_, ev| !saved_parcels(&ev[1]).is_empty());
+    assert!(std::fs::read(&saved_parcels(&events[1])[0]).unwrap() == big, "the parcel arrives whole");
+    say(&mut ea, "Directly");
+    pump_until(&mut [&mut ea, &mut eb], &mut events, "the message, directly", |_, ev| heard(&ev[1], &a_id) == ["Directly"]);
+    assert!(heard(&eb.poll(), &a_id).is_empty());
+    assert_eq!((ea.dropped(), eb.dropped()), (0, 0), "nothing that came twice was counted as refused");
+    mailbox.refuse_posts(false);
+
+    // The relay goes away, the mailbox and the iroh relay both. Git carries on alone.
+    mailbox.stop();
+    iroh.stop();
+    events.iter_mut().for_each(Vec::clear);
+    pump_until(&mut [&mut ea, &mut eb], &mut events, "the relay and direct links down", |_, ev| {
+        ev.iter().all(|ev| link_state(ev, LinkKind::Relay).is_some_and(|s| !s.is_up()) && link_state(ev, LinkKind::Direct).is_some_and(|s| !s.is_up()))
+    });
+    say(&mut ea, "Through Git");
+    ea.publish();
+    assert_eq!(heard(&eb.poll(), &a_id), ["Through Git"]);
+    let said = post(&mut ea, Action::Send { to: None, kind: ParcelKind::File, name: "big.bin".into(), path: None, bytes: vec![0; 3 * 1024 * 1024] });
+    assert!(said.iter().any(|e| matches!(e, Event::Problem(p) if p.contains("Git alone"))), "big parcels wait for the relay again: {said:?}");
+
+    // The passes are only ever in the secret store: never in teams.json, the team's state, or anything said.
+    for person in &people {
+        for file in [person.home.data.join("teams.json"), person.home.team_folder(&team).join("state.json"), person.home.team_folder(&team).join("relay.json")] {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            assert!(!text.contains("pass-a") && !text.contains("pass-b"), "{} holds a pass", file.display());
+        }
+    }
+    assert!(person_secrets_hold(&people[0], "pass-a"));
+    assert!(!format!("{events:?}").contains("pass-"), "no event mentions a pass");
+
+    // Stopping: the links go, and so does the pass.
+    let said = ea.use_relay(None);
+    assert!(said.iter().any(|e| matches!(e, Event::Link(LinkKind::Relay, LinkState::Off))));
+    assert!(crate::team_relay::load_pass(&*people[0].home.secrets, &team).is_none());
+    assert!(!person_secrets_hold(&people[0], "pass-a"));
+    let _ = std::fs::remove_dir_all(bare.parent().unwrap());
+}
+
+/// Whether anything in a person's secret store holds these words.
+fn person_secrets_hold(person: &Person, words: &str) -> bool {
+    let folder = person.home.data.parent().unwrap().join(format!("{}-secrets", person.repo.file_name().unwrap().to_string_lossy()));
+    std::fs::read_dir(folder).map(|d| d.flatten().any(|f| std::fs::read_to_string(f.path()).is_ok_and(|t| t.contains(words)))).unwrap_or(false)
 }

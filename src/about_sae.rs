@@ -21,6 +21,9 @@
 //!   three keys are taken, so they reach nothing else. Typing S A E again (even in the middle of the fade) switches
 //!   back to the usual intro and stops the music. Closing the box ends it too; the next opening is the usual intro.
 //!   The keys are watched by `Trigger`, and `app::about_sae_host` holds the state and the music.
+//! - S U N O typed the same way (asked 9 Dec 2026) opens the two songs as new, unsaved tabs ("Share and Enjoy.mp3"
+//!   and "High as the Aces.mp3"), for the person to save and use as they wish, and closes the About box so they're
+//!   in view. The tabs hold the songs' own bytes, so Save as writes the MP3s exactly.
 //! - What it shows, in order: the usual intro (logo, bars, scroller) fades out to black over `FADE_OUT_SECONDS`; the
 //!   screen is black and the music starts; the copper bars fade up from black over `FADE_IN_SECONDS` at `BARS_IN`; the
 //!   logo drops in with a bounce at `LOGO_DROPS` and then ripples; the vector bobs come in at `BOBS_IN` and change
@@ -818,51 +821,64 @@ pub fn show(ui: &mut Ui, t: f64, levels: &Levels) {
     ui.ctx().request_repaint();
 }
 
-/// Watches for S, A, E typed in order (either case) while no text field has the keyboard.
+/// A word typed in the About box that does something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Word {
+    /// S A E: the SAE intro on, or off again.
+    Sae,
+    /// S U N O: the two songs opened as tabs.
+    Suno,
+}
+
+/// The words watched for, with their keys. They may share letters (both start with S), so each is followed apart.
+const WORDS: [(Word, &[Key]); 2] = [(Word::Sae, &[Key::S, Key::A, Key::E]), (Word::Suno, &[Key::S, Key::U, Key::N, Key::O])];
+
+/// Watches for the words typed in order (either case) while no text field has the keyboard.
 #[derive(Default)]
 pub struct Trigger {
-    progress: usize,
+    progress: [usize; WORDS.len()],
     /// The frame it last looked in: egui can replay a frame's keys in another pass, which mustn't count twice.
     frame: Option<u64>,
 }
 
 impl Trigger {
-    /// Looks at this frame's keys; true when S A E has just been completed. With `typing` (a text field has the
-    /// keyboard: the keys are someone's typing) nothing is looked at or taken. The About box has no text field of its
-    /// own, and the editor behind it takes no keys while the box is open, so the window passes false. The S, A and E keys are taken, so they
-    /// reach nothing else.
-    pub fn feed(&mut self, ctx: &Context, typing: bool) -> bool {
+    /// Looks at this frame's keys; the word just completed, if one was. With `typing` (a text field has the keyboard:
+    /// the keys are someone's typing) nothing is looked at or taken. The About box has no text field of its own, and
+    /// the editor behind it takes no keys while the box is open, so the window passes false. The words' keys are
+    /// taken, so they reach nothing else.
+    pub fn feed(&mut self, ctx: &Context, typing: bool) -> Option<Word> {
         let frame = ctx.cumulative_frame_nr();
         // A pass with no keys in it (egui can make a first pass to lay things out) leaves the frame to be looked at.
         if self.frame == Some(frame) || !ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Key { .. } | Event::Text(_)))) {
-            return false;
+            return None;
         }
         self.frame = Some(frame);
         if typing {
-            self.progress = 0;
-            return false;
+            self.progress = [0; WORDS.len()];
+            return None;
         }
-        let mut done = false;
+        let mut done = None;
         ctx.input_mut(|input| {
             input.events.retain(|event| match event {
                 Event::Key { key, pressed: true, repeat: false, modifiers, .. } => {
-                    let word = [Key::S, Key::A, Key::E];
                     if modifiers.ctrl || modifiers.alt || modifiers.command || modifiers.mac_cmd {
-                        self.progress = 0;
+                        self.progress = [0; WORDS.len()];
                         return true;
                     }
-                    if *key == word[self.progress] {
-                        self.progress += 1;
-                        if self.progress == word.len() {
-                            self.progress = 0;
-                            done = true;
+                    for ((word, keys), progress) in WORDS.iter().zip(self.progress.iter_mut()) {
+                        if *key == keys[*progress] {
+                            *progress += 1;
+                            if *progress == keys.len() {
+                                *progress = 0;
+                                done = Some(*word);
+                            }
+                        } else {
+                            *progress = usize::from(*key == keys[0]);
                         }
-                    } else {
-                        self.progress = usize::from(*key == Key::S);
                     }
-                    !word.contains(key)
+                    !WORDS.iter().any(|(_, keys)| keys.contains(key))
                 }
-                Event::Text(text) => !text.chars().all(|c| "sSaAeE".contains(c)),
+                Event::Text(text) => !text.chars().all(|c| "sSaAeEuUnNoO".contains(c)),
                 _ => true,
             });
         });

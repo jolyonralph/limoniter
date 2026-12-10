@@ -1,0 +1,10 @@
+# What the relay's image needs from the repository is its source and Cargo.lock; never the build's output.
+target
+.git
+.claude
+web
+data
+packaging
+installer
+examples
+tools

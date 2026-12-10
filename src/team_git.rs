@@ -12,14 +12,14 @@
 
 use crate::git;
 use crate::team::LinkState;
-use crate::team_envelope::MAX_LEN;
+use crate::team_envelope::GIT_MAX_LEN;
 use crate::team_keys::is_id;
 use crate::team_link::{Link, LinkKind, Outbox, Received, RECENT_MAX};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// The largest parcel Git carries; bigger ones need the team's relay.
+/// The largest parcel Git carries; bigger ones need the team's relay or a direct link.
 pub const PARCEL_LIMIT: usize = 2 * 1024 * 1024;
 
 pub struct GitLink {
@@ -94,8 +94,10 @@ impl GitLink {
         if let Some(join) = outbox.join {
             add("join.json".into(), &self.hash(&join.text)?);
         }
-        let start = outbox.recent.len().saturating_sub(RECENT_MAX);
-        for posted in &outbox.recent[start..] {
+        // Envelopes too big for Git (large parcels) go only by the relay or directly.
+        let fits: Vec<&crate::team_link::Posted> = outbox.recent.iter().filter(|p| p.text.len() <= GIT_MAX_LEN).collect();
+        let start = fits.len().saturating_sub(RECENT_MAX);
+        for posted in &fits[start..] {
             let sha = match self.blobs.get(&posted.seq) {
                 Some(sha) => sha.clone(),
                 None => {
@@ -106,7 +108,7 @@ impl GitLink {
             };
             add(format!("e-{:013}-{}.json", posted.time, posted.seq), &sha);
         }
-        let kept: HashSet<u64> = outbox.recent[start..].iter().map(|p| p.seq).collect();
+        let kept: HashSet<u64> = fits[start..].iter().map(|p| p.seq).collect();
         self.blobs.retain(|seq, _| kept.contains(seq));
         let tree = git::run_with_input(&self.repo, &["mktree"], lines.as_bytes())?.trim().to_string();
         if self.pushed_tree.as_deref() == Some(tree.as_str()) {
@@ -183,7 +185,7 @@ impl GitLink {
             .filter_map(|line| {
                 let mut parts = line.split(' ');
                 let (sha, kind, size) = (parts.next()?, parts.next()?, parts.next()?.parse::<usize>().ok()?);
-                (kind == "blob" && size <= MAX_LEN).then_some(sha)
+                (kind == "blob" && size <= GIT_MAX_LEN).then_some(sha)
             })
             .collect();
         let wanted: Vec<&(String, String)> = wanted.iter().filter(|(_, sha)| small.contains(sha.as_str())).collect();

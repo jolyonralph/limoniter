@@ -44,6 +44,10 @@ pub struct Presence {
     /// so someone who joins later learns it too.
     #[serde(default)]
     pub accepts_agent_tasks: bool,
+    /// Their iroh endpoint id, for direct links, when they use the team's relay. Filled in by the engine: the
+    /// window leaves it empty.
+    #[serde(default)]
+    pub direct: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -277,7 +281,7 @@ pub struct Team {
 }
 
 enum Kind {
-    Loopback { sent: Vec<Action> },
+    Loopback { sent: Vec<Action>, relay: Option<String> },
     /// The engine's own handle: its thread, its channels, and the keys invites are made with.
     Engine(Box<crate::team_engine::Handle>),
 }
@@ -348,6 +352,45 @@ impl Team {
         }
     }
 
+    /// Tries one way of reaching the others again now: Git fetches, the relay asks at once, direct links dial again.
+    pub fn check_now(&mut self, kind: crate::team_link::LinkKind) {
+        if let Kind::Engine(handle) = &mut self.kind {
+            handle.check_now(kind);
+        }
+    }
+
+    /// Uses my pass for the team's relay from now on (kept in the system's secret store), or, given None, stops
+    /// using the relay. The relay link and direct links start (or stop) at once; Git carries on regardless.
+    pub fn use_relay(&mut self, pass: Option<&str>) -> Result<(), String> {
+        let pass = pass.map(crate::team_relay::RelayPass::parse).transpose()?;
+        match &mut self.kind {
+            Kind::Engine(handle) => handle.use_relay(pass),
+            Kind::Loopback { relay, .. } => {
+                let up = if pass.is_some() { LinkState::Up { last: None } } else { LinkState::Off };
+                self.state.links.relay = up.clone();
+                self.state.links.direct = up;
+                *relay = pass.map(|p| p.address.shown());
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether I have a pass for the team's relay.
+    pub fn relay_in_use(&self) -> bool {
+        match &self.kind {
+            Kind::Engine(handle) => handle.relay_on(),
+            Kind::Loopback { relay, .. } => relay.is_some(),
+        }
+    }
+
+    /// The team's relay, as "host:port", if the team has one (from my pass, or from the invite I joined with).
+    pub fn relay_address(&self) -> Option<String> {
+        match &self.kind {
+            Kind::Engine(handle) => handle.relay_address(),
+            Kind::Loopback { relay, .. } => relay.clone(),
+        }
+    }
+
     /// A team with no network: I'm `me`, the others are listed, and everything I send is applied as if delivered.
     pub fn loopback(name: &str, me: Member, others: Vec<Member>) -> Team {
         let mut state = TeamState { name: name.to_string(), me: me.id.clone(), ..TeamState::default() };
@@ -356,14 +399,14 @@ impl Team {
             state.members.insert(member.id.clone(), member);
         }
         state.links.git = LinkState::Up { last: None };
-        Team { state, kind: Kind::Loopback { sent: Vec::new() } }
+        Team { state, kind: Kind::Loopback { sent: Vec::new(), relay: None } }
     }
 
     /// Asks the engine to do something. It shows in the state at once, and goes to the others in the background.
     /// In a loopback team it's kept for tests too.
     pub fn act(&mut self, action: Action) {
         match &mut self.kind {
-            Kind::Loopback { sent } => {
+            Kind::Loopback { sent, .. } => {
                 sent.push(action.clone());
                 let me = self.state.me.clone();
                 apply(&mut self.state, &me, action, SystemTime::now());
@@ -375,7 +418,7 @@ impl Team {
     /// What a loopback team was asked to send, for tests.
     pub fn sent(&self) -> &[Action] {
         match &self.kind {
-            Kind::Loopback { sent } => sent,
+            Kind::Loopback { sent, .. } => sent,
             Kind::Engine(_) => &[],
         }
     }

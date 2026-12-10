@@ -1,6 +1,7 @@
 //! Invite codes: `limoniter-team:` and Base64 (URL-safe) of a small JSON object holding the team's id and name, its
-//! content key, the inviter's id and public key, the roster, the Git remote's address, and a one-time token with the
-//! inviter's signature of it. A code is a secret: whoever has it can read everything the team sends, and can join once.
+//! content key, the inviter's id and public key, the roster, the Git remote's address, the team's relay's address (if
+//! it has one: never anyone's pass for it), and a one-time token with the inviter's signature of it. A code is a
+//! secret: whoever has it can read everything the team sends, and can join once.
 
 use crate::conversions::{base64_decode, base64_encode};
 use crate::spotify_auth::base64url;
@@ -24,6 +25,9 @@ struct Code {
     ticket: String,
     #[serde(default, rename = "for")]
     for_name: String,
+    /// The team's relay, `limoniter-relay://HOST:PORT/?fp=…`, without a pass.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    relay: String,
 }
 
 /// An invite, read and checked.
@@ -39,10 +43,14 @@ pub struct Invite {
     pub ticket: String,
     /// Who the inviter had in mind, as a suggestion for the name to join under.
     pub for_name: String,
+    /// The team's relay's address, for the person joining to use with a pass of their own.
+    pub relay: Option<String>,
 }
 
 /// A new invite code for `for_name`, from `inviter`, who must be in `roster`.
-pub fn make(team: &str, name: &str, key: &ContentKey, inviter: &Identity, roster: &Roster, remote: &str, for_name: &str) -> Result<String, String> {
+pub fn make(team: &str, name: &str, key: &ContentKey, inviter: &Identity, roster: &Roster, remote: &str, relay: Option<&str>, for_name: &str) -> Result<String, String> {
+    // Only ever the address: a pass that came this far by mistake stays behind.
+    let relay = relay.and_then(|text| crate::team_relay::RelayAddress::parse(text).ok()).map(|a| a.to_text()).unwrap_or_default();
     let token = base64url(&random(18)?);
     let code = Code {
         v: 1,
@@ -56,6 +64,7 @@ pub fn make(team: &str, name: &str, key: &ContentKey, inviter: &Identity, roster
         ticket: ticket(team, inviter, &token),
         token,
         for_name: for_name.to_string(),
+        relay,
     };
     let json = serde_json::to_vec(&code).map_err(|e| e.to_string())?;
     Ok(format!("{PREFIX}{}", base64url(&json)))
@@ -84,7 +93,17 @@ pub fn read(code: &str) -> Result<Invite, String> {
     if roster.used_by(&code.token).is_some() {
         return Err(crate::i18n::tr("That invite has been used already. Ask for a new one.").to_string());
     }
-    Ok(Invite { team: code.team, name: code.name, key, inviter: code.inviter, roster, remote: code.remote, token: code.token, ticket: code.ticket, for_name: code.for_name })
+    let relay = Some(code.relay).filter(|r| !r.is_empty());
+    Ok(Invite { team: code.team, name: code.name, key, inviter: code.inviter, roster, remote: code.remote, token: code.token, ticket: code.ticket, for_name: code.for_name, relay })
+}
+
+/// The team's relay an invite code names, as "host:port", without checking the rest of the code: for the box that
+/// joins, which asks for a pass when there's a relay.
+pub fn relay_of(code: &str) -> Option<String> {
+    let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    let json = base64_decode(compact.strip_prefix(PREFIX)?).ok()?;
+    let code: Code = serde_json::from_slice(&json).ok()?;
+    crate::team_relay::RelayAddress::parse(&code.relay).ok().map(|a| a.shown())
 }
 
 /// A remote's address without a password (or, for web addresses, a user name) in it, which mustn't travel in an
@@ -134,13 +153,16 @@ mod tests {
         let maker = Identity::generate().unwrap();
         let roster = Roster::founded(team, Entry::signed(team, &maker, &NewMember { name: "Jolyon".into(), colour: 1, utc_offset: 0 }, None));
         let key = ContentKey::generate().unwrap();
-        let code = make(team, "Limoniter", &key, &maker, &roster, "https://jolyon:secret@example.com/team/repo.git", "Pavel").unwrap();
+        let code = make(team, "Limoniter", &key, &maker, &roster, "https://jolyon:secret@example.com/team/repo.git", Some("limoniter-relay://relay.example.com:7457/?pass=sneaky&fp=4f1a00000000000000000000000000000000000000000000000000000000009c"), "Pavel").unwrap();
         assert!(code.starts_with(PREFIX));
         let spaced = format!("  {}\n{}  ", &code[..40], &code[40..]);
         let invite = read(&spaced).unwrap();
         assert_eq!((invite.team.as_str(), invite.name.as_str(), invite.for_name.as_str()), (team, "Limoniter", "Pavel"));
         assert!(invite.key == key);
         assert_eq!(invite.remote, "https://example.com/team/repo.git", "no password travels");
+        assert_eq!(invite.relay.as_deref(), Some("limoniter-relay://relay.example.com:7457/?fp=4f1a00000000000000000000000000000000000000000000000000000000009c"), "the relay's address travels, never a pass");
+        assert!(!String::from_utf8(base64_decode(code.strip_prefix(PREFIX).unwrap()).unwrap()).unwrap().contains("sneaky"));
+        assert_eq!(relay_of(&code).as_deref(), Some("relay.example.com:7457"));
         assert_eq!(invite.roster, roster);
 
         // A token changed by hand no longer matches the inviter's signature of it.

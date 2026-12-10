@@ -8,15 +8,23 @@
 //!
 //! What arrived in earlier runs is read again at the start, from this copy's own refs, so the messages are back
 //! without asking the network; it's taken as history (no parcel saved again), and only once.
+//!
+//! Besides Git, a team may have its relay (`team_relay`) and direct links between members (`team_direct`), both
+//! started from my relay pass. Every envelope goes on every link that's up, and each is taken once, by its sender and
+//! sequence number, whichever way it comes first: the same one again by another link is passed over without a word.
+//! One that comes late (sent while a link was down, arriving after its successors came another way) is still taken,
+//! if it's no more than an hour older than the newest from its sender and hasn't been taken already.
 
 use crate::git;
 use crate::i18n::{tf, tr};
-use crate::team::{Action, LinkState, Member, NewMember, Presence, Team, TeamState, apply};
-use crate::team_envelope::{self, Body, Opened, Refusal};
+use crate::team::{Action, LinkState, Links, Member, NewMember, Presence, Team, TeamState, apply};
+use crate::team_direct::{DirectLink, DirectOptions};
+use crate::team_envelope::{self, Body, GIT_MAX_LEN, Opened, Refusal};
 use crate::team_git::{GitLink, PARCEL_LIMIT};
 use crate::team_invite::{self, same_repository, without_password};
 use crate::team_keys::{ContentKey, Identity, TeamSecrets, hex, random};
-use crate::team_link::{Link, LinkKind, Outbox, Posted, RECENT_DAYS, RECENT_MAX, Received};
+use crate::team_link::{BIG_PARCEL, Link, LinkKind, Outbox, Posted, RECENT_DAYS, RECENT_MAX, Received, Wake, no_wake};
+use crate::team_relay::{Hello, OnHello, RelayAddress, RelayLink, RelayPass};
 use crate::team_roster::{Entry, Refused, Roster};
 use crate::team_store::{self, Home, POLL_RANGE, RepoCopy, Saved};
 use std::collections::{BTreeMap, HashSet};
@@ -72,6 +80,8 @@ pub struct Shared {
     /// Held while a sequence number is taken and its envelope queued, so the engine never sends a higher number
     /// before a lower one the window has already taken (the others would then refuse the lower one as a replay).
     order: Mutex<()>,
+    /// The team's relay, as invites carry it (an address and certificate, never a pass).
+    relay: Mutex<Option<String>>,
 }
 
 impl Shared {
@@ -95,7 +105,17 @@ impl Shared {
 
     pub fn invite(&self, for_name: &str) -> Result<String, String> {
         let roster = self.roster().clone();
-        team_invite::make(&self.team, &self.name, &self.secrets.key, &self.secrets.identity, &roster, &self.remote_url, for_name)
+        let relay = self.relay();
+        team_invite::make(&self.team, &self.name, &self.secrets.key, &self.secrets.identity, &roster, &self.remote_url, relay.as_deref(), for_name)
+    }
+
+    /// The team's relay's address, if it has one.
+    pub fn relay(&self) -> Option<String> {
+        self.relay.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn set_relay(&self, address: Option<String>) {
+        *self.relay.lock().unwrap_or_else(|e| e.into_inner()) = address;
     }
 
     fn seal(&self, seq: u64, time: u64, body: &Body) -> Result<Posted, String> {
@@ -129,12 +149,52 @@ enum Mode {
     Live,
 }
 
-/// Why a parcel is refused before it goes anywhere, if it is.
-fn parcel_refusal(name: &str, size: usize) -> Option<String> {
-    (size > PARCEL_LIMIT).then(|| {
-        let megabytes = format!("{:.1}", size as f64 / (1024.0 * 1024.0));
-        tf!("\u{201C}{name}\u{201D} is {megabytes} MB, too big to send through Git (2 MB at most). Sending it needs the team's relay.")
-    })
+/// The largest parcel that can be sent now: 50 MB when the relay or a direct link is working, 2 MB through Git alone.
+pub fn most_sent(links: &Links) -> usize {
+    if links.relay.is_up() || links.direct.is_up() { BIG_PARCEL } else { PARCEL_LIMIT }
+}
+
+/// Why a parcel is refused before it goes anywhere, if it is: `big` when the relay or a direct link is working.
+pub fn parcel_refusal(name: &str, size: usize, big: bool) -> Option<String> {
+    let megabytes = format!("{:.1}", size as f64 / (1024.0 * 1024.0));
+    if size > BIG_PARCEL {
+        Some(tf!("\u{201C}{name}\u{201D} is {megabytes} MB, too big to send to the team (50 MB at most)."))
+    } else if size > PARCEL_LIMIT && !big {
+        Some(tf!("\u{201C}{name}\u{201D} is {megabytes} MB, too big to send through Git alone (2 MB at most). Up to 50 MB can be sent while the team's relay or a direct link is working: Tools, Team, Use a relay."))
+    } else {
+        None
+    }
+}
+
+/// How far below a member's newest sequence number an envelope may still be taken (they're times in milliseconds,
+/// near enough): one sent while a link was down may come by another way after its successors did.
+pub const LATE_MS: u64 = 60 * 60 * 1000;
+/// How long since a member's last presence before the direct link stops trying to reach them.
+const PEER_QUIET_MS: u64 = 15 * 60 * 1000;
+/// How long an envelope too big for Git is kept for the links to send, before it's let go (the relay keeps it).
+const BIG_KEPT_MS: u64 = 60 * 60 * 1000;
+
+/// Whether an envelope's number is news, history, or one taken already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fresh {
+    New,
+    History,
+    /// Taken already, this run or lately: the same envelope by another link.
+    Again,
+}
+
+/// A link, and what the engine knows of it.
+struct Linked {
+    link: Box<dyn Link>,
+    /// Whether it has given anything yet: its first batch may hold what was seen in earlier runs.
+    fetched: bool,
+    up: bool,
+}
+
+impl Linked {
+    fn new(link: Box<dyn Link>) -> Linked {
+        Linked { link, fetched: false, up: false }
+    }
 }
 
 /// The engine, without its thread.
@@ -142,7 +202,7 @@ pub struct Engine {
     home: Home,
     shared: Arc<Shared>,
     saved: Saved,
-    links: Vec<Box<dyn Link>>,
+    links: Vec<Linked>,
     presence: Option<Posted>,
     my_presence: Presence,
     join: Option<Posted>,
@@ -151,11 +211,23 @@ pub struct Engine {
     taken: HashSet<(String, u64)>,
     /// The highest sequence numbers seen as this run began: what's at or below them is history.
     earlier: BTreeMap<String, u64>,
-    catching_up: bool,
     dropped: u32,
     refusals: Vec<Refusal>,
     /// Events found along the way, given with the next batch.
     notes: Vec<Event>,
+    /// The others' latest presence, as the direct link needs it: its number, when it was sent, whether they're
+    /// online, and their endpoint id.
+    presences: BTreeMap<String, (u64, u64, bool, Option<String>)>,
+    /// My relay pass, to start the relay and direct links with at the beginning.
+    relay_pass: Option<RelayPass>,
+    /// Called by the links when they have news.
+    wake: Wake,
+    /// How the direct link's endpoint is set up (tests hold it to this computer).
+    pub direct_options: DirectOptions,
+    /// An iroh relay to use rather than the one the relay's hello names (tests).
+    pub direct_relay: Option<String>,
+    /// A link has come up again, so what waited should be published.
+    push_wanted: bool,
 }
 
 impl Engine {
@@ -165,17 +237,127 @@ impl Engine {
             home,
             shared,
             saved,
-            links,
+            links: links.into_iter().map(Linked::new).collect(),
             presence: None,
             my_presence: Presence { online: true, ..Presence::default() },
             join: None,
             recent: Vec::new(),
             taken: HashSet::new(),
             earlier,
-            catching_up: true,
             dropped: 0,
             refusals: Vec::new(),
             notes: Vec::new(),
+            presences: BTreeMap::new(),
+            relay_pass: None,
+            wake: no_wake(),
+            direct_options: DirectOptions::default(),
+            direct_relay: None,
+            push_wanted: false,
+        }
+    }
+
+    /// What the links call when they have news (the engine's thread sets it before they start).
+    pub fn set_wake(&mut self, wake: Wake) {
+        self.wake = wake;
+    }
+
+    /// Adds a link (tests give engines links of their own).
+    pub fn add_link(&mut self, link: Box<dyn Link>) {
+        self.links.push(Linked::new(link));
+    }
+
+    /// The direct link's endpoint id, if there's one: it goes in my presence.
+    fn my_address(&self) -> Option<String> {
+        self.links.iter().find_map(|l| l.link.address())
+    }
+
+    /// Whether the relay or a direct link is working, so big parcels can go.
+    fn big_links_up(&self) -> bool {
+        self.links.iter().any(|l| l.link.kind() != LinkKind::Git && l.link.state().is_up())
+    }
+
+    /// Whether a link has come up again since the last look, so what waited should go now.
+    pub fn take_push_wanted(&mut self) -> bool {
+        std::mem::take(&mut self.push_wanted)
+    }
+
+    /// Starts (or stops) the relay and direct links for my pass. Git carries on as it was.
+    fn start_relay(&mut self, pass: Option<&RelayPass>) -> Vec<Event> {
+        self.links.retain(|l| l.link.kind() == LinkKind::Git);
+        let mut events = Vec::new();
+        let Some(pass) = pass else {
+            events.push(Event::Link(LinkKind::Relay, LinkState::Off));
+            events.push(Event::Link(LinkKind::Direct, LinkState::Off));
+            return events;
+        };
+        let start = self.shared.seq.load(Ordering::SeqCst);
+        let team = self.shared.team.clone();
+        let direct = match crate::team_direct::endpoint_key(&*self.home.secrets, &team) {
+            Ok(key) => Some(DirectLink::new(key, pass, start, self.wake.clone(), self.direct_options, self.direct_relay.clone())),
+            Err(why) => {
+                events.push(Event::Problem(why));
+                None
+            }
+        };
+        // The direct link starts once the relay has said where its iroh relay is (usually its own address).
+        let on_hello: Option<OnHello> = direct.as_ref().filter(|_| self.direct_relay.is_none()).map(|direct| {
+            let set = direct.relay_setter();
+            let base = pass.address.base();
+            Box::new(move |hello: &Hello| set(hello.iroh_relay.as_deref().unwrap_or(&base))) as OnHello
+        });
+        let relay = RelayLink::new(pass, &team, &self.shared.me, self.home.team_folder(&team), start, self.wake.clone(), on_hello);
+        self.links.push(Linked::new(Box::new(relay)));
+        if let Some(direct) = direct {
+            self.links.push(Linked::new(Box::new(direct)));
+        }
+        for linked in self.links.iter().filter(|l| l.link.kind() != LinkKind::Git) {
+            events.push(Event::Link(linked.link.kind(), linked.link.state()));
+        }
+        self.give_peers();
+        events
+    }
+
+    /// Uses my pass for the team's relay from now on (kept in the secret store), or stops using one. Says so to the
+    /// others with my presence, which carries my endpoint id for direct links.
+    pub fn use_relay(&mut self, pass: Option<RelayPass>) -> Vec<Event> {
+        let team = self.shared.team.clone();
+        match &pass {
+            Some(pass) => {
+                if let Err(why) = crate::team_relay::save_pass(&*self.home.secrets, &team, pass) {
+                    return vec![Event::Problem(why)];
+                }
+                let address = pass.address.to_text();
+                self.saved.relay = Some(address.clone());
+                self.shared.set_relay(Some(address));
+            }
+            None => crate::team_relay::forget_pass(&*self.home.secrets, &team),
+        }
+        self.relay_pass = pass.clone();
+        let mut events = self.start_relay(pass.as_ref());
+        events.extend(self.persist());
+        events.extend(self.heartbeat());
+        events
+    }
+
+    /// Tells the direct link who's online and where: members whose latest presence, recent enough, says they're on.
+    fn give_peers(&mut self) {
+        let now = now_ms();
+        let me = self.shared.me.clone();
+        let peers: BTreeMap<String, String> = self
+            .presences
+            .iter()
+            .filter(|(id, (_, time, online, _))| **id != me && *online && now.saturating_sub(*time) < PEER_QUIET_MS)
+            .filter_map(|(id, (_, _, _, direct))| direct.clone().map(|d| (id.clone(), d)))
+            .collect();
+        for linked in &mut self.links {
+            linked.link.peers(&peers);
+        }
+    }
+
+    /// Asks a link to try again now.
+    pub fn check_now(&mut self, kind: LinkKind) {
+        for linked in self.links.iter_mut().filter(|l| l.link.kind() == kind) {
+            linked.link.check_now();
         }
     }
 
@@ -192,13 +374,17 @@ impl Engine {
         self.dropped
     }
 
-    /// Reads what this copy already has, then sends how I joined (if I just did) and that I'm here.
+    /// Reads what this copy already has, starts the relay and direct links if I have a pass, then sends how I
+    /// joined (if I just did) and that I'm here.
     pub fn begin(&mut self, join: Option<Entry>) -> Vec<Event> {
         let mut received = Vec::new();
-        for link in &mut self.links {
-            received.extend(link.local());
+        for linked in &mut self.links {
+            received.extend(linked.link.local());
         }
         let mut events = self.take(received, Mode::Start);
+        if let Some(pass) = self.relay_pass.clone() {
+            events.extend(self.start_relay(Some(&pass)));
+        }
         if let Some(entry) = join {
             let seq = self.shared.next_seq();
             match self.shared.seal(seq, now_ms(), &Body::Join(entry)) {
@@ -218,10 +404,15 @@ impl Engine {
     /// Seals one of my actions into the outbox; the next publish sends it.
     pub fn post(&mut self, seq: u64, time: u64, action: Action) -> Vec<Event> {
         if let Action::Send { name, bytes, .. } = &action
-            && let Some(why) = parcel_refusal(name, bytes.len())
+            && let Some(why) = parcel_refusal(name, bytes.len(), self.big_links_up())
         {
             return vec![Event::Problem(why)];
         }
+        // My presence carries my endpoint id, so the others' direct links can find me.
+        let action = match action {
+            Action::Presence(p) => Action::Presence(Presence { direct: self.my_address(), ..p }),
+            other => other,
+        };
         let presence = if let Action::Presence(p) = &action { Some(p.clone()) } else { None };
         match self.shared.seal(seq, time, &Body::Act(action)) {
             Ok(posted) if presence.is_some() => self.presence = Some(posted),
@@ -259,11 +450,17 @@ impl Engine {
         self.recent.drain(..excess);
         let outbox = Outbox { presence: self.presence.as_ref(), join: self.join.as_ref(), recent: &self.recent };
         let mut events = Vec::new();
-        for link in &mut self.links {
-            let _ = link.publish(&outbox);
-            events.push(Event::Link(link.kind(), link.state()));
+        for linked in &mut self.links {
+            let _ = linked.link.publish(&outbox);
+            events.push(Event::Link(linked.link.kind(), linked.link.state()));
+            if let Some(problem) = linked.link.take_problem() {
+                events.push(Event::Problem(problem));
+            }
         }
-        let branch = self.links.iter().any(|l| matches!(l.state(), LinkState::Branch { .. }));
+        // Envelopes too big for Git have gone to the links that take them; after an hour they're let go.
+        let old = now_ms().saturating_sub(BIG_KEPT_MS);
+        self.recent.retain(|p| p.text.len() <= GIT_MAX_LEN || p.time >= old);
+        let branch = self.links.iter().any(|l| matches!(l.link.state(), LinkState::Branch { .. }));
         if branch && !self.saved.branch {
             self.saved.branch = true;
             events.extend(self.persist());
@@ -273,20 +470,38 @@ impl Engine {
 
     /// Fetches from every link and takes in what's new.
     pub fn poll(&mut self) -> Vec<Event> {
+        self.collect_from(|_| true)
+    }
+
+    /// Takes in what the relay and direct links have already brought (no fetching: they bring it themselves).
+    pub fn collect_quick(&mut self) -> Vec<Event> {
+        self.collect_from(|kind| kind != LinkKind::Git)
+    }
+
+    fn collect_from(&mut self, which: impl Fn(LinkKind) -> bool) -> Vec<Event> {
         let mut events = Vec::new();
-        let mut fetched = false;
-        let mode = if self.catching_up { Mode::CatchingUp } else { Mode::Live };
         for index in 0..self.links.len() {
-            let result = self.links[index].collect();
-            events.push(Event::Link(self.links[index].kind(), self.links[index].state()));
+            let kind = self.links[index].link.kind();
+            if !which(kind) {
+                continue;
+            }
+            let result = self.links[index].link.collect();
+            let state = self.links[index].link.state();
+            let up = state.is_up();
+            // A link that has come up again, or a relay that answers again while what I sent hasn't all gone up:
+            // what waited goes now.
+            if (up && !self.links[index].up && kind != LinkKind::Git) || (kind == LinkKind::Relay && result.is_ok() && !up) {
+                self.push_wanted = true;
+            }
+            self.links[index].up = up;
+            events.push(Event::Link(kind, state));
             if let Ok(received) = result {
-                fetched = true;
+                let mode = if self.links[index].fetched { Mode::Live } else { Mode::CatchingUp };
+                self.links[index].fetched = true;
                 events.extend(self.take(received, mode));
             }
         }
-        if fetched {
-            self.catching_up = false;
-        }
+        self.give_peers();
         events
     }
 
@@ -294,6 +509,12 @@ impl Engine {
         self.taken.insert((from.to_string(), seq));
         let mark = self.saved.seen.entry(from.to_string()).or_insert(0);
         *mark = (*mark).max(seq);
+        let newest = *mark;
+        let lately = self.saved.lately.entry(from.to_string()).or_default();
+        if !lately.contains(&seq) {
+            lately.push(seq);
+        }
+        lately.retain(|s| s.saturating_add(LATE_MS) > newest);
         if from == self.shared.me {
             self.shared.seq.fetch_max(seq, Ordering::SeqCst);
         }
@@ -314,16 +535,24 @@ impl Engine {
         }
     }
 
-    /// Whether an envelope's number is news (false), history (true), or a replay.
-    fn fresh(&self, from: &str, seq: u64, mode: Mode) -> Result<bool, Refusal> {
+    /// Whether an envelope's number is news, history, one taken already (by another link, say), or a replay.
+    fn fresh(&self, from: &str, seq: u64, mode: Mode) -> Result<Fresh, Refusal> {
         if self.taken.contains(&(from.to_string(), seq)) {
-            return Err(Refusal::Replayed);
+            return Ok(Fresh::Again);
         }
-        if seq > self.saved.seen.get(from).copied().unwrap_or(0) {
-            return Ok(false);
+        let seen = self.saved.seen.get(from).copied().unwrap_or(0);
+        if seq > seen {
+            return Ok(Fresh::New);
         }
         if mode != Mode::Live && seq <= self.earlier.get(from).copied().unwrap_or(0) {
-            return Ok(true);
+            return Ok(Fresh::History);
+        }
+        if self.saved.lately.get(from).is_some_and(|lately| lately.contains(&seq)) {
+            return Ok(Fresh::Again);
+        }
+        // Late, by another way than its successors came, but not long after them.
+        if seq.saturating_add(LATE_MS) > seen {
+            return Ok(Fresh::New);
         }
         Err(Refusal::Replayed)
     }
@@ -401,7 +630,9 @@ impl Engine {
 
     fn take_join(&mut self, o: &Opened, r: &Received, mode: Mode) -> Result<Option<Event>, Refusal> {
         let Body::Join(entry) = &o.body else { return Err(Refusal::Malformed) };
-        self.fresh(&o.from, o.seq, mode)?;
+        if self.fresh(&o.from, o.seq, mode)? == Fresh::Again {
+            return Ok(None);
+        }
         let me = self.shared.me.clone();
         let admitted = {
             let mut roster = self.shared.roster();
@@ -430,9 +661,22 @@ impl Engine {
 
     fn take_act(&mut self, o: Opened, r: &Received, mode: Mode) -> Result<Vec<Event>, Refusal> {
         let Body::Act(action) = o.body else { return Err(Refusal::Malformed) };
-        let history = self.fresh(&o.from, o.seq, mode)?;
+        let history = match self.fresh(&o.from, o.seq, mode)? {
+            Fresh::Again => return Ok(Vec::new()),
+            Fresh::History => true,
+            Fresh::New => false,
+        };
         self.mark(&o.from, o.seq);
         let me = self.shared.me.clone();
+        if let Action::Presence(presence) = &action
+            && o.from != me
+        {
+            // Only the latest presence counts: an older one that came late by another link is passed over.
+            if self.presences.get(&o.from).is_some_and(|(seq, ..)| *seq > o.seq) {
+                return Ok(Vec::new());
+            }
+            self.presences.insert(o.from.clone(), (o.seq, o.time, presence.online, presence.direct.clone()));
+        }
         if o.from == me {
             if matches!(action, Action::Presence(_)) {
                 // My own presence is shown as it is now, not as an earlier run left it.
@@ -517,6 +761,10 @@ enum Command {
     Post { seq: u64, time: u64, action: Action },
     Poll,
     SetPoll(Duration),
+    /// A link has news (the relay's long poll, or a direct connection): take it in now.
+    Collect,
+    UseRelay(Option<RelayPass>),
+    CheckNow(LinkKind),
     Stop,
 }
 
@@ -535,6 +783,10 @@ struct Runner {
     next_poll: Instant,
     next_beat: Instant,
     stopping: bool,
+    /// What the relay and direct links brought is to be taken in.
+    collect_due: bool,
+    /// A relay pass to use from now on (or None to stop using one), waiting for the loop.
+    relay_change: Option<Option<RelayPass>>,
 }
 
 impl Runner {
@@ -560,6 +812,17 @@ impl Runner {
             Command::SetPoll(every) => {
                 self.timing.poll = every;
                 self.next_poll = self.next_poll.min(Instant::now() + every);
+            }
+            Command::Collect => self.collect_due = true,
+            // Done in the loop, in order: it sends my presence again, with a number of its own.
+            Command::UseRelay(pass) => self.relay_change = Some(pass),
+            Command::CheckNow(kind) => {
+                self.engine.check_now(kind);
+                if kind == LinkKind::Git {
+                    self.next_poll = Instant::now();
+                } else {
+                    self.collect_due = true;
+                }
             }
             Command::Stop => self.stopping = true,
         }
@@ -588,7 +851,13 @@ impl Runner {
         self.send(events);
     }
 
-    fn run(mut self, join: Option<Entry>, done: Sender<()>) {
+    fn run(mut self, join: Option<Entry>, wake: Sender<Command>, done: Sender<()>) {
+        // The links call this from their own threads when something arrives; it may wake the engine many times, and
+        // each look is cheap.
+        let wake = Mutex::new(wake);
+        self.engine.set_wake(Arc::new(move || {
+            let _ = wake.lock().unwrap_or_else(|e| e.into_inner()).send(Command::Collect);
+        }));
         self.in_order(|engine| engine.begin(join));
         let mut caught_up = false;
         while !self.stopping {
@@ -605,6 +874,10 @@ impl Runner {
                 break;
             }
             let now = Instant::now();
+            if let Some(pass) = self.relay_change.take() {
+                self.in_order(move |engine| engine.use_relay(pass));
+                self.push_at = Some(now);
+            }
             if self.next_beat <= now {
                 self.in_order(Engine::heartbeat);
                 self.next_beat = now + self.timing.heartbeat;
@@ -623,6 +896,12 @@ impl Runner {
                     self.send(vec![Event::CaughtUp]);
                 }
                 self.next_poll = Instant::now() + self.timing.poll;
+            } else if std::mem::take(&mut self.collect_due) {
+                let events = self.engine.collect_quick();
+                self.send(events);
+            }
+            if self.engine.take_push_wanted() {
+                self.push_at = Some(Instant::now());
             }
         }
         // Whatever was queued before stopping goes out with my goodbye.
@@ -636,6 +915,8 @@ pub struct Handle {
     shared: Arc<Shared>,
     home: Home,
     copy: RepoCopy,
+    /// Whether I have a pass for the team's relay.
+    relay_on: bool,
     commands: Sender<Command>,
     events: Receiver<Event>,
     done: Receiver<()>,
@@ -660,7 +941,9 @@ impl Handle {
                     state.problem = Some(why);
                 }
             }
-            Action::Send { name, bytes, .. } if parcel_refusal(&name, bytes.len()).is_some() => state.problem = parcel_refusal(&name, bytes.len()),
+            Action::Send { name, bytes, .. } if parcel_refusal(&name, bytes.len(), most_sent(&state.links) > PARCEL_LIMIT).is_some() => {
+                state.problem = parcel_refusal(&name, bytes.len(), most_sent(&state.links) > PARCEL_LIMIT);
+            }
             action => {
                 let _order = self.shared.order.lock().unwrap_or_else(|e| e.into_inner());
                 let seq = self.shared.next_seq();
@@ -715,6 +998,29 @@ impl Handle {
         let _ = self.commands.send(Command::Poll);
     }
 
+    /// Tries a link again now: Git fetches, the relay asks at once, the direct link dials again.
+    pub fn check_now(&mut self, kind: LinkKind) {
+        let _ = self.commands.send(Command::CheckNow(kind));
+    }
+
+    /// Uses my pass for the team's relay from now on, or (None) stops using one.
+    pub fn use_relay(&mut self, pass: Option<RelayPass>) {
+        self.relay_on = pass.is_some();
+        if let Some(pass) = &pass {
+            self.shared.set_relay(Some(pass.address.to_text()));
+        }
+        let _ = self.commands.send(Command::UseRelay(pass));
+    }
+
+    pub fn relay_on(&self) -> bool {
+        self.relay_on
+    }
+
+    /// The team's relay, as "host:port", if it has one.
+    pub fn relay_address(&self) -> Option<String> {
+        self.shared.relay().and_then(|text| RelayAddress::parse(&text).ok()).map(|a| a.shown())
+    }
+
     /// Asks the thread to stop, and waits for it up to `wait` (it says I've gone first, which takes a push).
     pub fn stop(&mut self, wait: Duration) {
         if self.thread.is_none() {
@@ -735,7 +1041,11 @@ impl Handle {
         self.stop(Duration::from_secs(3));
         team_store::remove_copy(&self.home, &self.copy.repo)?;
         TeamSecrets::forget(&*self.home.secrets, &self.shared.team);
-        let _ = std::fs::remove_file(self.home.team_folder(&self.shared.team).join("state.json"));
+        crate::team_relay::forget_pass(&*self.home.secrets, &self.shared.team);
+        crate::team_direct::forget_endpoint_key(&*self.home.secrets, &self.shared.team);
+        let folder = self.home.team_folder(&self.shared.team);
+        let _ = std::fs::remove_file(folder.join("state.json"));
+        let _ = std::fs::remove_file(folder.join("relay.json"));
         Ok(())
     }
 }
@@ -783,12 +1093,14 @@ pub struct Prepared {
     pub saved: Saved,
     secrets: TeamSecrets,
     pub join: Option<Entry>,
+    /// My pass for the team's relay, from the secret store.
+    pub relay: Option<RelayPass>,
 }
 
 impl Engine {
     /// The engine for a prepared copy, with its Git link.
     pub fn of(home: &Home, prepared: Prepared) -> Result<(Engine, RepoCopy, Option<Entry>), String> {
-        let Prepared { copy, saved, secrets, join } = prepared;
+        let Prepared { copy, saved, secrets, join, relay } = prepared;
         let roster = Roster::checked(&saved.team, saved.roster.clone());
         if roster.get(&saved.me).is_none() || secrets.identity.id() != saved.me {
             return Err(tr("This copy's place in the team couldn't be checked. Leave the team, and join again with a new invite.").to_string());
@@ -803,15 +1115,19 @@ impl Engine {
             roster: Mutex::new(roster),
             seq: AtomicU64::new(first_seq),
             order: Mutex::new(()),
+            relay: Mutex::new(saved.relay.clone()),
         });
         let link = GitLink::new(&copy.repo, &copy.remote, &saved.team, &saved.me, saved.branch);
-        Ok((Engine::new(home.clone(), shared, saved, vec![Box::new(link)]), copy, join))
+        let mut engine = Engine::new(home.clone(), shared, saved, vec![Box::new(link)]);
+        engine.relay_pass = relay;
+        Ok((engine, copy, join))
     }
 }
 
 /// Starts the engine for a prepared copy on its own thread, and gives the window's team.
 fn start(home: &Home, prepared: Prepared, timing: Option<Timing>) -> Result<Team, String> {
     let (engine, copy, join) = Engine::of(home, prepared)?;
+    let relay_on = engine.relay_pass.is_some();
     let timing = timing.unwrap_or_else(|| Timing::every(copy.poll_seconds));
     let shared = engine.shared().clone();
     let mut state = TeamState { name: shared.name.clone(), me: shared.me.clone(), accept_agent_tasks: copy.accept_agent_tasks, ..TeamState::default() };
@@ -821,19 +1137,35 @@ fn start(home: &Home, prepared: Prepared, timing: Option<Timing>) -> Result<Team
     }
     state.presence.insert(shared.me.clone(), Presence { online: true, last_seen: Some(SystemTime::now()), ..Presence::default() });
     state.links.git = LinkState::Connecting;
+    if relay_on {
+        state.links.relay = LinkState::Connecting;
+        state.links.direct = LinkState::Connecting;
+    }
 
     let (commands, command_rx) = mpsc::channel();
+    let wake = commands.clone();
     let (event_tx, events) = mpsc::channel();
     let (done_tx, done) = mpsc::channel();
     let thread = std::thread::Builder::new()
         .name("limoniter-team".into())
         .spawn(move || {
             let now = Instant::now();
-            let runner = Runner { engine, timing, commands: command_rx, events: event_tx, push_at: Some(now), next_poll: now, next_beat: now + timing.heartbeat, stopping: false };
-            runner.run(join, done_tx);
+            let runner = Runner {
+                engine,
+                timing,
+                commands: command_rx,
+                events: event_tx,
+                push_at: Some(now),
+                next_poll: now,
+                next_beat: now + timing.heartbeat,
+                stopping: false,
+                collect_due: false,
+                relay_change: None,
+            };
+            runner.run(join, wake, done_tx);
         })
         .map_err(|e| tf!("The team's engine couldn't be started: {e}"))?;
-    let handle = Handle { shared, home: home.clone(), copy, commands, events, done, thread: Some(thread), offline_after: timing.offline_after, checked: Instant::now() };
+    let handle = Handle { shared, home: home.clone(), copy, relay_on, commands, events, done, thread: Some(thread), offline_after: timing.offline_after, checked: Instant::now() };
     Ok(Team::with_engine(state, handle))
 }
 
@@ -842,7 +1174,8 @@ pub fn prepare_open(home: &Home, repo: &Path) -> Result<Option<Prepared>, String
     let Some(copy) = team_store::copy_of(home, repo) else { return Ok(None) };
     let saved = team_store::load_saved(home, &copy.team).ok_or_else(|| tr("This copy's team details are missing from Limoniter's data folder. Leave the team, and join again with a new invite.").to_string())?;
     let secrets = TeamSecrets::load(&*home.secrets, &copy.team)?;
-    Ok(Some(Prepared { copy, saved, secrets, join: None }))
+    let relay = crate::team_relay::load_pass(&*home.secrets, &copy.team);
+    Ok(Some(Prepared { copy, saved, secrets, join: None, relay }))
 }
 
 /// Makes a team with me in it, for this copy: my keys and the team's go into the secret store, the rest beside the
@@ -862,7 +1195,7 @@ pub fn prepare_create(home: &Home, repo: &Path, team_name: &str, me: NewMember) 
     team_store::save_saved(home, &saved)?;
     let copy = RepoCopy { repo: absolute(repo), team, remote, poll_seconds: team_store::DEFAULT_POLL, accept_agent_tasks: false };
     team_store::put_copy(home, &copy)?;
-    Ok(Prepared { copy, saved, secrets, join: None })
+    Ok(Prepared { copy, saved, secrets, join: None, relay: None })
 }
 
 /// Joins the team an invite is for, from this copy: makes my keys, takes the roster, and has my join ready to send.
@@ -881,11 +1214,13 @@ pub fn prepare_join(home: &Home, repo: &Path, code: &str, me: NewMember) -> Resu
     let mut roster = invite.roster;
     roster.admit(entry.clone()).map_err(|_| tr("That invite doesn't check out: it may have been changed. Ask for a new one.").to_string())?;
     secrets.save(&*home.secrets, &invite.team)?;
-    let saved = Saved { team: invite.team.clone(), name: invite.name, me: entry.id.clone(), remote_url: invite.remote, roster: roster.list(), ..Saved::default() };
+    // The team's relay comes with the invite, as an address; my own pass for it is asked for separately.
+    let relay = invite.relay.filter(|text| RelayAddress::parse(text).is_ok());
+    let saved = Saved { team: invite.team.clone(), name: invite.name, me: entry.id.clone(), remote_url: invite.remote, roster: roster.list(), relay, ..Saved::default() };
     team_store::save_saved(home, &saved)?;
     let copy = RepoCopy { repo: absolute(repo), team: invite.team, remote, poll_seconds: team_store::DEFAULT_POLL, accept_agent_tasks: false };
     team_store::put_copy(home, &copy)?;
-    Ok(Prepared { copy, saved, secrets, join: Some(entry) })
+    Ok(Prepared { copy, saved, secrets, join: Some(entry), relay: None })
 }
 
 /// The team this copy is in, if any, with its engine started.

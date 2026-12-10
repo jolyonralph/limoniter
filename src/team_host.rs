@@ -8,7 +8,9 @@
 //! - flags: flagging a file as being worked on, the others' flags beside names, and a notice when editing one;
 //! - sending a file, a selection or my uncommitted changes, and opening what arrives (a compare, a patch to apply);
 //! - tasks given to me, put on the task board (`agent_team.rs`) or kept for me to look at;
-//! - the shared memory arriving (`team_memory.rs`), and the offer to point Claude Code and Codex at it.
+//! - the shared memory arriving (`team_memory.rs`), and the offer to point Claude Code and Codex at it;
+//! - Tools › Team › Use a relay: my pass for the team's relay, tested and then used (the relay and direct links);
+//! - a short "while you were away" summary when the person comes back after an hour (`team_digest.rs`).
 //!
 //! The Team panel is in `team_panel.rs`, the Memory panel in `team_memory_panel.rs`, the agents' tools in
 //! `team_tools.rs`. Nothing here talks to the network: the engine behind `Team` does.
@@ -23,8 +25,8 @@ use std::time::{Instant, SystemTime};
 
 /// How often my changed lines are looked at again, besides each save.
 const CHANGES_EVERY: Duration = Duration::from_secs(60);
-/// The largest file sent: the Git link refuses more, and the relay that will carry larger ones comes later.
-pub(super) const MOST_SENT: usize = 2 * 1024 * 1024;
+/// How long without the person touching the window before what arrived meanwhile is summed up when they're back.
+pub(super) const AWAY_FOR: Duration = Duration::from_secs(60 * 60);
 /// How long the status bar says something has arrived.
 const ARRIVAL_SHOWN: Duration = Duration::from_secs(12);
 
@@ -49,11 +51,14 @@ pub(in crate::app) enum TeamAct {
     NewMemory,
     /// The line in CLAUDE.md and the block in AGENTS.md that point Claude Code and Codex at the shared memory.
     ImportMemory,
+    /// My pass for the team's relay: pasted, tested, then used.
+    UseRelay,
+    StopRelay,
 }
 
 impl TeamAct {
     pub(in crate::app) fn works_without_file(self) -> bool {
-        matches!(self, TeamAct::New | TeamAct::Join | TeamAct::Invite | TeamAct::Leave | TeamAct::SendChanges | TeamAct::NewMemory | TeamAct::ImportMemory)
+        matches!(self, TeamAct::New | TeamAct::Join | TeamAct::Invite | TeamAct::Leave | TeamAct::SendChanges | TeamAct::NewMemory | TeamAct::ImportMemory | TeamAct::UseRelay | TeamAct::StopRelay)
     }
 }
 
@@ -226,11 +231,15 @@ pub(super) struct Sending {
 #[derive(Clone, Debug)]
 pub(super) enum TeamDialog {
     New { team_name: String, my_name: String, colour: [u8; 3], accept: bool, problem: Option<String> },
-    Join { code: String, my_name: String, colour: [u8; 3], accept: bool, problem: Option<String> },
+    /// `pass`: my own pass for the team's relay, asked for when the invite names one.
+    Join { code: String, my_name: String, colour: [u8; 3], accept: bool, pass: String, problem: Option<String> },
     Invite { name: String, code: Option<String>, problem: Option<String> },
     Leave,
     Flag { path: String, note: String, until: Until },
     Send { sending: Sending, to: Option<String> },
+    Relay { pass: String },
+    /// What arrived while the person was away, in lines.
+    Digest { lines: Vec<String> },
 }
 
 /// The notice shown on editing a file someone else flagged.
@@ -306,6 +315,11 @@ pub(super) struct TeamHost {
     pub accepting: BTreeMap<String, bool>,
     pub panel: PanelState,
     pub memory: super::team_memory_panel::MemoryPanel,
+    /// A relay pass being tested (the text tested, and the answer to come), and the last answer, for that text.
+    relay_test: Option<(String, std::sync::mpsc::Receiver<Result<String, String>>)>,
+    pub relay_tested: Option<(String, Result<String, String>)>,
+    /// When the person last touched the window, for the "while you were away" summary.
+    pub active_at: Option<SystemTime>,
 }
 
 impl TeamHost {
@@ -549,6 +563,7 @@ impl Limoniter {
         self.team_presence();
         self.team_changes_tick();
         self.team_flag_notice();
+        self.team_away_digest(ctx);
         self.team_save_seen(false);
         if ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(STATUS_CLICKED))).unwrap_or(false) {
             self.panels.team = true;
@@ -560,6 +575,33 @@ impl Limoniter {
         }
         // The engine brings things in on a thread of its own; the window looks each second.
         ctx.request_repaint_after(Duration::from_secs(1));
+    }
+
+    /// Notes when the person touches the window; coming back after an hour or more, they're shown what arrived
+    /// meanwhile, briefly (from what's here: no AI is asked).
+    fn team_away_digest(&mut self, ctx: &Context) {
+        let active = ctx.input(|i| {
+            i.focused
+                && i.events.iter().any(|e| matches!(e, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::PointerButton { .. } | egui::Event::MouseWheel { .. } | egui::Event::PointerMoved(_)))
+        });
+        if !active {
+            return;
+        }
+        let now = SystemTime::now();
+        let Some(was) = self.teams.active_at.replace(now) else { return };
+        self.team_came_back(was, now);
+    }
+
+    /// Shows the summary of what arrived since `was`, if the person was away long enough and anything did.
+    pub(super) fn team_came_back(&mut self, was: SystemTime, now: SystemTime) {
+        if now.duration_since(was).unwrap_or(Duration::ZERO) < AWAY_FOR || self.teams.dialog.is_some() {
+            return;
+        }
+        let Some(team) = &self.team else { return };
+        let lines = crate::team_digest::digest(&team.state, was, self.team_waiting_tasks().len());
+        if !lines.is_empty() {
+            self.teams.dialog = Some(TeamDialog::Digest { lines });
+        }
     }
 
     /// Writes what was seen, when it has changed (at most every few seconds, unless `now`).
@@ -745,6 +787,8 @@ impl Limoniter {
             last_seen: None,
             // Sent with presence, so the others' give_task knows whether my agents take tasks from theirs.
             accepts_agent_tasks: self.team.as_ref().is_some_and(|t| t.state.accept_agent_tasks),
+            // The engine puts in my endpoint id for direct links.
+            direct: None,
         };
         if self.teams.sent_presence.as_ref() != Some(&presence) {
             self.teams.sent_presence = Some(presence.clone());
@@ -988,7 +1032,8 @@ impl Limoniter {
         let front_in_repo = self.team_front_relative().is_some();
         match act {
             TeamAct::New | TeamAct::Join => !in_team,
-            TeamAct::Invite | TeamAct::Leave | TeamAct::SendChanges | TeamAct::NewMemory | TeamAct::ImportMemory => in_team,
+            TeamAct::Invite | TeamAct::Leave | TeamAct::SendChanges | TeamAct::NewMemory | TeamAct::ImportMemory | TeamAct::UseRelay => in_team,
+            TeamAct::StopRelay => self.team.as_ref().is_some_and(|t| t.relay_in_use()),
             TeamAct::FlagThis | TeamAct::SendFile => in_team && front_in_repo,
             TeamAct::UnflagThis => {
                 let Some(team) = &self.team else { return false };
@@ -1030,7 +1075,7 @@ impl Limoniter {
                 let folder = self.teams.repo.clone().or_else(|| self.team_repo_wanted()).and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
                 self.teams.dialog = Some(TeamDialog::New { team_name: folder, my_name: self.team_default_name(), colour: rgb_of(COLOURS[0]), accept: true, problem: None });
             }
-            TeamAct::Join => self.teams.dialog = Some(TeamDialog::Join { code: String::new(), my_name: self.team_default_name(), colour: rgb_of(COLOURS[1]), accept: true, problem: None }),
+            TeamAct::Join => self.teams.dialog = Some(TeamDialog::Join { code: String::new(), my_name: self.team_default_name(), colour: rgb_of(COLOURS[1]), accept: true, pass: String::new(), problem: None }),
             TeamAct::Invite => self.teams.dialog = Some(TeamDialog::Invite { name: String::new(), code: None, problem: None }),
             TeamAct::Leave => self.teams.dialog = Some(TeamDialog::Leave),
             TeamAct::FlagThis => {
@@ -1055,7 +1100,28 @@ impl Limoniter {
                 self.teams.memory.start_new();
             }
             TeamAct::ImportMemory => self.team_import_memory(),
+            TeamAct::UseRelay => {
+                self.teams.relay_test = None;
+                self.teams.relay_tested = None;
+                self.teams.dialog = Some(TeamDialog::Relay { pass: String::new() });
+            }
+            TeamAct::StopRelay => {
+                if let Some(team) = &mut self.team {
+                    let _ = team.use_relay(None);
+                    self.teams.arrival = Some((crate::i18n::tr("No longer using the team's relay: Git carries the news").to_string(), Instant::now()));
+                }
+            }
         }
+    }
+
+    /// The largest file that can be sent now: more while the relay or a direct link is working.
+    pub(super) fn team_most_sent(&self) -> usize {
+        self.team.as_ref().map_or(crate::team_git::PARCEL_LIMIT, |t| crate::team_engine::most_sent(&t.state.links))
+    }
+
+    /// Why something of this size can't be sent now, in words, if it can't.
+    fn team_too_big(&self, name: &str, size: usize) -> Option<String> {
+        (size > self.team_most_sent()).then(|| crate::team_engine::parcel_refusal(name, size, self.team_most_sent() > crate::team_git::PARCEL_LIMIT)).flatten()
     }
 
     // ---------- Sending ----------
@@ -1070,14 +1136,14 @@ impl Limoniter {
             Some(doc) if doc.is_modified() => doc.text.encode(&doc.text.format, Lossy::Refuse).map_err(|_| crate::i18n::tr("Save it first: some of its characters can't be written in its encoding.").to_string())?,
             _ => {
                 let size = std::fs::metadata(path).map(|m| m.len()).map_err(|e| crate::i18n::tf!("Couldn't read {}: {e}", path.display()))?;
-                if size > MOST_SENT as u64 {
-                    return Err(crate::i18n::tf!("{name} is too large to send through Git (more than 2 MB). Larger files need the team's relay, which is to come."));
+                if let Some(why) = self.team_too_big(&name, usize::try_from(size).unwrap_or(usize::MAX)) {
+                    return Err(why);
                 }
                 std::fs::read(path).map_err(|e| crate::i18n::tf!("Couldn't read {}: {e}", path.display()))?
             }
         };
-        if bytes.len() > MOST_SENT {
-            return Err(crate::i18n::tf!("{name} is too large to send through Git (more than 2 MB). Larger files need the team's relay, which is to come."));
+        if let Some(why) = self.team_too_big(&name, bytes.len()) {
+            return Err(why);
         }
         let about = crate::i18n::tf!("{} ({} bytes)", relative.clone().unwrap_or_else(|| name.clone()), bytes.len());
         Ok(Sending { kind: ParcelKind::File, name, path: relative, bytes, about })
@@ -1112,8 +1178,8 @@ impl Limoniter {
         let file = doc.path.as_deref().and_then(Path::file_name).map_or_else(|| doc.name(), |n| n.to_string_lossy().into_owned());
         let name = if first == last { crate::i18n::tf!("{file}, line {}", first + 1) } else { crate::i18n::tf!("{file}, lines {}\u{2013}{}", first + 1, last + 1) };
         let bytes = text.into_bytes();
-        if bytes.len() > MOST_SENT {
-            return self.message("Send the selection", crate::i18n::tr("The selection is too large to send through Git (more than 2 MB).").to_string());
+        if let Some(why) = self.team_too_big(&name, bytes.len()) {
+            return self.message("Send the selection", why);
         }
         let about = crate::i18n::tf!("{name} ({} bytes)", bytes.len());
         self.teams.dialog = Some(TeamDialog::Send { sending: Sending { kind: ParcelKind::Selection, name, path: relative, bytes, about }, to: None });
@@ -1126,8 +1192,8 @@ impl Limoniter {
         if patch.trim().is_empty() {
             return Err(crate::i18n::tr("There are no uncommitted changes to send (new files are sent once Git knows them: put them in the next commit first).").to_string());
         }
-        if patch.len() > MOST_SENT {
-            return Err(crate::i18n::tr("Your changes are too large to send through Git (more than 2 MB as a patch).").to_string());
+        if let Some(why) = self.team_too_big(crate::i18n::tr("Your changes"), patch.len()) {
+            return Err(why);
         }
         let files = crate::team_changes::parse_diff(&patch);
         let branch = self.git.status.as_ref().and_then(|s| s.branch.clone()).unwrap_or_else(|| "changes".to_string());
@@ -1330,6 +1396,8 @@ impl Limoniter {
             TeamDialog::Leave => self.team_leave_box(ctx),
             TeamDialog::Flag { path, note, until } => self.team_flag_box(ctx, path, note, until),
             TeamDialog::Send { sending, to } => self.team_send_box(ctx, sending, to),
+            TeamDialog::Relay { pass } => self.team_relay_box(ctx, pass),
+            TeamDialog::Digest { lines } => self.team_digest_box(ctx, lines),
         };
         if keep && !escape && self.teams.dialog.is_none() {
             self.teams.dialog = Some(dialog);
@@ -1376,10 +1444,19 @@ impl Limoniter {
                     });
                     (my_name, colour, accept, problem)
                 }
-                TeamDialog::Join { code, my_name, colour, accept, problem } => {
+                TeamDialog::Join { code, my_name, colour, accept, pass, problem } => {
                     ui.label(RichText::new(crate::i18n::tr("Paste the invite code you were sent. Join from your own copy of the same repository.")).color(theme::text_dim()));
                     ui.add_space(4.0);
                     ui.add(egui::TextEdit::multiline(code).hint_text(crate::i18n::tr("limoniter-team:\u{2026}")).desired_rows(3).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
+                    // A team with a relay: my own pass for it, which the invite never carries.
+                    if let Some(relay) = crate::team_invite::relay_of(code) {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(crate::i18n::tf!("This team has a relay, at {relay}, for quicker news and bigger files. Paste your own pass for it (ask whoever runs the relay), or leave it empty: the team works through Git without it, and you can add it later in Tools, Team, Use a relay.")).color(theme::text_dim()));
+                        ui.horizontal(|ui| {
+                            ui.label(crate::i18n::tr("Relay pass:"));
+                            ui.add(egui::TextEdit::singleline(pass).password(true).hint_text("limoniter-relay://\u{2026}").desired_width(300.0));
+                        });
+                    }
                     (my_name, colour, accept, problem)
                 }
                 _ => return,
@@ -1413,9 +1490,19 @@ impl Limoniter {
                 let name = if team_name.trim().is_empty() { my_name.trim().to_string() } else { team_name.trim().to_string() };
                 Team::create(&repo, &name, me).map(|(team, code)| (team, Some(code), *accept))
             }
-            TeamDialog::Join { code, my_name, colour, accept, .. } => {
+            TeamDialog::Join { code, my_name, colour, accept, pass, .. } => {
                 let me = NewMember { name: my_name.trim().to_string(), colour: colour_from(*colour), utc_offset: my_utc_offset() };
-                Team::join(&repo, code.trim(), me).map(|team| (team, None, *accept))
+                // A pass that doesn't read is said before anything is joined.
+                let pass = if crate::team_invite::relay_of(code).is_some() { pass.trim().to_string() } else { String::new() };
+                match (pass.is_empty(), crate::team_relay::RelayPass::parse(&pass)) {
+                    (false, Err(why)) => Err(why),
+                    _ => Team::join(&repo, code.trim(), me).and_then(|mut team| {
+                        if !pass.is_empty() {
+                            team.use_relay(Some(&pass))?;
+                        }
+                        Ok((team, None, *accept))
+                    }),
+                }
             }
             _ => return false,
         };
@@ -1437,6 +1524,102 @@ impl Limoniter {
                 true
             }
         }
+    }
+
+    /// Tools › Team › Use a relay: my pass pasted, tested with the relay's hello, and then used.
+    fn team_relay_box(&mut self, ctx: &Context, pass: &mut String) -> bool {
+        if let Some((tested, job)) = &self.teams.relay_test
+            && let Ok(result) = job.try_recv()
+        {
+            self.teams.relay_tested = Some((tested.clone(), result));
+            self.teams.relay_test = None;
+        }
+        let typed = pass.trim().to_string();
+        let address = self.team.as_ref().and_then(|t| t.relay_address());
+        let in_use = self.team.as_ref().is_some_and(|t| t.relay_in_use());
+        let testing = self.teams.relay_test.is_some();
+        let answer = self.teams.relay_tested.as_ref().filter(|(text, _)| *text == typed).map(|(_, answer)| answer.clone());
+        let passed = matches!(answer, Some(Ok(_)));
+        let (mut test, mut use_it, mut cancel) = (false, false, false);
+        crate::fit::Dialog::new(crate::i18n::tr("Use a relay")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.set_width(480.0);
+            ui.label(RichText::new(crate::i18n::tr("A relay passes the team's news on as soon as it's sent, keeps it for whoever is offline, and lets members connect to each other directly, for files up to 50 MB. It only ever sees sealed envelopes, which it can't open. Git carries on as well, whatever happens to the relay.")).color(theme::text_dim()));
+            if let Some(address) = &address {
+                ui.label(RichText::new(crate::i18n::tf!("The team's relay: {address}")).color(theme::text_faint()).size(12.0));
+            }
+            ui.add_space(4.0);
+            ui.label(crate::i18n::tr("Your own pass for it, from whoever runs the relay:"));
+            ui.add(egui::TextEdit::singleline(pass).password(true).hint_text("limoniter-relay://\u{2026}").desired_width(f32::INFINITY));
+            if testing {
+                ui.label(RichText::new(crate::i18n::tr("Asking the relay\u{2026}")).color(theme::text_dim()));
+            } else if let Some(answer) = &answer {
+                match answer {
+                    Ok(words) => ui.label(RichText::new(words.as_str()).color(theme::accent())),
+                    Err(why) => ui.add(egui::Label::new(RichText::new(why.as_str()).color(theme::rainbow_mistake())).wrap()),
+                };
+            }
+            if in_use {
+                ui.label(RichText::new(crate::i18n::tr("You're using a relay now: a new pass takes the old one's place.")).color(theme::text_faint()).size(12.0));
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                test = ui.add_enabled(!testing && !typed.is_empty(), egui::Button::new(crate::i18n::tr("Test"))).on_hover_text(crate::i18n::tr("Asks the relay who it is, with your pass")).clicked();
+                use_it = ui.add_enabled(passed, egui::Button::new(crate::i18n::tr("Use this relay"))).on_disabled_hover_text(crate::i18n::tr("Test the pass first")).clicked();
+                cancel = ui.button(crate::i18n::tr("Cancel")).clicked();
+            });
+        });
+        if test {
+            match crate::team_relay::RelayPass::parse(&typed) {
+                Ok(parsed) => {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(crate::team_relay::hello(&parsed).map(|hello| hello.words()));
+                    });
+                    self.teams.relay_test = Some((typed.clone(), rx));
+                    self.teams.relay_tested = None;
+                }
+                Err(why) => self.teams.relay_tested = Some((typed.clone(), Err(why))),
+            }
+        }
+        if testing || test {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        if use_it && let Some(team) = &mut self.team {
+            match team.use_relay(Some(&typed)) {
+                Ok(()) => {
+                    self.teams.relay_tested = None;
+                    self.panels.team = true;
+                    return false;
+                }
+                Err(why) => self.teams.relay_tested = Some((typed, Err(why))),
+            }
+        }
+        if cancel {
+            self.teams.relay_test = None;
+            self.teams.relay_tested = None;
+            return false;
+        }
+        true
+    }
+
+    /// What arrived while the person was away, in a few lines.
+    fn team_digest_box(&mut self, ctx: &Context, lines: &[String]) -> bool {
+        let (mut close, mut open) = (false, false);
+        crate::fit::Dialog::new(crate::i18n::tr("While you were away")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.set_width(460.0);
+            for line in lines {
+                ui.add(egui::Label::new(format!("\u{2022} {line}")).wrap());
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                open = ui.button(crate::i18n::tr("Open the Team panel")).clicked();
+                close = ui.button(crate::i18n::tr("Close")).clicked();
+            });
+        });
+        if open {
+            self.panels.team = true;
+        }
+        !(open || close)
     }
 
     /// A team just made or joined, for this repository (followed as usual from now on).
@@ -1638,7 +1821,7 @@ impl Limoniter {
         self.team_act(Action::AcceptAgentTasks(true));
         self.teams.prefs.memory_offered.push(root.clone());
         let ago = |minutes: u64| SystemTime::now() - Duration::from_secs(minutes * 60);
-        self.team_pretend("pavel", Action::Presence(Presence { online: true, status: Status::Focused, branch: "parser-rewrite".into(), ahead: 3, behind: 1, file: Some("src/parser.rs".into()), last_seen: None, accepts_agent_tasks: true }));
+        self.team_pretend("pavel", Action::Presence(Presence { online: true, status: Status::Focused, branch: "parser-rewrite".into(), ahead: 3, behind: 1, file: Some("src/parser.rs".into()), last_seen: None, accepts_agent_tasks: true, direct: None }));
         self.team_pretend("maria", Action::Presence(Presence { online: false, status: Status::Away, branch: "main".into(), ..Presence::default() }));
         self.team_pretend("pavel", Action::Flag { path: "src/parser.rs".into(), note: "refactoring the parser".into(), until: None });
         self.team_pretend("maria", Action::Flag { path: "README.md".into(), note: "new install steps".into(), until: None });
@@ -1703,6 +1886,33 @@ impl Limoniter {
                 self.panels.memory = true;
                 self.teams.memory.selected = Some("build-needs-nasm-2-16.md".into());
                 self.open_path(&root.join("README.md"));
+            }
+            // Tools › Team › Use a relay, with a pass that has just answered its test.
+            "relay" => {
+                self.panels.team = true;
+                self.open_path(&parser_path);
+                let pass = "limoniter-relay://203.0.113.7:7457/?pass=k7Qx9fDemo&fp=4f1a00000000000000000000000000000000000000000000000000000000009c".to_string();
+                let hello = crate::team_relay::Hello { version: "0.22.0".into(), iroh_relay: None, limits: crate::team_relay::Limits { envelope: Some(96 << 20), days: Some(14) } };
+                self.teams.relay_tested = Some((pass.clone(), Ok(hello.words())));
+                self.teams.dialog = Some(TeamDialog::Relay { pass });
+            }
+            // The relay in use: the panel's footer with each link working.
+            "relay-on" => {
+                self.panels.team = true;
+                self.open_path(&parser_path);
+                if let Some(team) = &mut self.team {
+                    let _ = team.use_relay(Some("limoniter-relay://203.0.113.7:7457/?pass=k7Qx9fDemo"));
+                    // A quiet morning, so the footer fits in the picture.
+                    team.state.messages.clear();
+                    team.state.parcels.clear();
+                    team.state.tasks.clear();
+                }
+            }
+            // Back after three hours: what arrived meanwhile.
+            "digest" => {
+                self.panels.team = true;
+                self.open_path(&parser_path);
+                self.team_came_back(ago(180), SystemTime::now());
             }
             _ => {
                 self.panels.team = true;

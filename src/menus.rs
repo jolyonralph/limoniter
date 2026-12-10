@@ -1479,6 +1479,8 @@ pub(super) const TEAM: &[Entry] = &[
     Item("Join a team\u{2026}", Command::Team(TeamAct::Join)),
     Item("Invite someone\u{2026}", Command::Team(TeamAct::Invite)),
     Item("Leave team\u{2026}", Command::Team(TeamAct::Leave)),
+    Item("Use a relay\u{2026}", Command::Team(TeamAct::UseRelay)),
+    Item("Stop using the relay", Command::Team(TeamAct::StopRelay)),
     Line,
     Check("Team panel", Flag::Panel(PanelFlag::Team)),
     Check("Shared memory panel", Flag::Panel(PanelFlag::Memory)),
@@ -1495,6 +1497,8 @@ pub(super) const TEAM: &[Entry] = &[
     Check("Flag the files I change, and warn of overlaps", Flag::Team(TeamSwitch::AutoFlags)),
     Check("Share the file I'm in", Flag::Team(TeamSwitch::ShareFile)),
     Check("Let the others' agents give mine tasks", Flag::Team(TeamSwitch::AcceptAgentTasks)),
+    Line,
+    Item("Host the relay here\u{2026}", Command::HostRelay),
 ];
 
 pub(super) const TOOLS: &[Entry] = &[
@@ -2401,6 +2405,7 @@ impl Limoniter {
             | Command::WhatsNew
             | Command::AgentNew
             | Command::Usage
+            | Command::HostRelay
             | Command::Guide(_)
             | Command::GitClone
             | Command::ToolbarButtons

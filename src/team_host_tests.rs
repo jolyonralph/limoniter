@@ -529,3 +529,81 @@ fn what_comes_back_before_catching_up_is_taken_in_quietly() {
     assert!(app.teams.arrival.is_none());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_relay_pass_is_tested_then_used_and_the_footer_shows_each_link() {
+    let root = project("relay");
+    let (mut app, ctx) = in_team(&root);
+    let relay = crate::team_relay::tests::FakeRelay::start(&["pass-j"]);
+    app.panels.team = true;
+    assert!(says(&mut app, &ctx, "Relay: Off", ""), "the footer says how each link is doing");
+    assert!(shown(&mut app, &ctx, Role::Button, "Use a relay\u{2026}"));
+    assert!(!app.can(Command::Team(TeamAct::StopRelay)), "no relay to stop");
+
+    command(&mut app, &ctx, Command::Team(TeamAct::UseRelay));
+    let test = |app: &mut Limoniter, pass: String| {
+        if let Some(TeamDialog::Relay { pass: typed }) = &mut app.teams.dialog {
+            *typed = pass;
+        }
+        click(app, &ctx, Role::Button, "Test");
+        let start = std::time::Instant::now();
+        while app.teams.relay_tested.is_none() && start.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(20));
+            draw(app, &ctx, Vec::new());
+        }
+        app.teams.relay_tested.clone().map(|(_, answer)| answer).expect("an answer")
+    };
+    // A pass the relay doesn't know: said, and it can't be used.
+    let answer = test(&mut app, relay.pass("not-known"));
+    assert!(answer.unwrap_err().contains("isn't known"));
+    click(&mut app, &ctx, Role::Button, "Use this relay");
+    assert!(!app.team.as_ref().unwrap().relay_in_use(), "only a pass that answered is used");
+    // The right one.
+    let answer = test(&mut app, relay.pass("pass-j"));
+    assert!(answer.unwrap().contains("The relay answered"));
+    click(&mut app, &ctx, Role::Button, "Use this relay");
+    assert!(app.teams.dialog.is_none());
+    assert!(app.team.as_ref().unwrap().relay_in_use());
+    assert!(says(&mut app, &ctx, "Relay: Working", ""));
+    assert!(says(&mut app, &ctx, "Direct: Working", ""));
+    assert!(shown(&mut app, &ctx, Role::Button, "Check now"));
+
+    command(&mut app, &ctx, Command::Team(TeamAct::StopRelay));
+    assert!(!app.team.as_ref().unwrap().relay_in_use());
+    assert!(says(&mut app, &ctx, "Relay: Off", ""));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn joining_a_team_with_a_relay_asks_for_my_own_pass() {
+    let (mut app, ctx) = app_with("");
+    ctx.enable_accesskit();
+    command(&mut app, &ctx, Command::Team(TeamAct::Join));
+    let team = "0123456789abcdef";
+    let maker = crate::team_keys::Identity::generate().unwrap();
+    let roster = crate::team_roster::Roster::founded(team, crate::team_roster::Entry::signed(team, &maker, &crate::team::NewMember { name: "Jolyon".into(), colour: 1, utc_offset: 0 }, None));
+    let key = crate::team_keys::ContentKey::generate().unwrap();
+    let code = crate::team_invite::make(team, "Limoniter", &key, &maker, &roster, "https://example.com/r.git", Some("limoniter-relay://203.0.113.7:7457/"), "Pavel").unwrap();
+    assert!(!says(&mut app, &ctx, "This team has a relay", ""), "no relay, no question");
+    if let Some(TeamDialog::Join { code: typed, .. }) = &mut app.teams.dialog {
+        *typed = code;
+    }
+    assert!(says(&mut app, &ctx, "This team has a relay, at 203.0.113.7:7457", "your own pass"));
+}
+
+#[test]
+fn coming_back_after_an_hour_shows_what_arrived_meanwhile() {
+    let root = project("away");
+    let (mut app, ctx) = in_team(&root);
+    let was = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+    app.team_pretend("p", Action::Message { to: None, text: "The parser builds again".into(), links: Vec::new(), agent: None });
+    app.team_came_back(SystemTime::now() - Duration::from_secs(10 * 60), SystemTime::now());
+    assert!(app.teams.dialog.is_none(), "ten minutes away isn't away");
+    app.team_came_back(was, SystemTime::now());
+    let Some(TeamDialog::Digest { lines }) = &app.teams.dialog else { panic!("the summary is shown") };
+    assert!(lines.iter().any(|l| l.contains("Pavel wrote to the team") && l.contains("The parser builds again")), "{lines:?}");
+    assert!(says(&mut app, &ctx, "\u{2022} Pavel wrote to the team", ""));
+    click(&mut app, &ctx, Role::Button, "Open the Team panel");
+    assert!(app.teams.dialog.is_none() && app.panels.team);
+    let _ = std::fs::remove_dir_all(&root);
+}

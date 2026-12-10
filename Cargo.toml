@@ -89,6 +89,26 @@ argon2 = "0.5.3"
 getrandom = "0.3"
 ravif = { version = "0.13", default-features = false, features = ["threading"] }
 geo = "0.34.0"
+# Teams: direct links between members' Limoniters through the team's own relay (iroh, checked 9 Dec 2026). ring for
+# its TLS, as rustls already uses here; blake3, which iroh needs, in pure Rust rather than its C and assembly.
+iroh = { version = "1.6", default-features = false, features = ["tls-ring", "portmapper"] }
+blake3 = { version = "1", default-features = false, features = ["pure"] }
+# The team's own relay (relay/), which Team › Host the relay here runs inside Limoniter.
+limoniter-relay = { path = "relay" }
+# The runtime iroh needs, on a thread of the direct link's own (team_direct.rs): already in the build through iroh,
+# with the features for a runtime of several threads and for waiting on timers and channels.
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync", "time", "macros"] }
+
+[dev-dependencies]
+# Tests only: a team relay for iroh on this computer (the server half of iroh's own relay crate, no n0 servers), and
+# rcgen, which it uses already, for the self-signed certificates the tests pin.
+iroh-relay = { version = "1.6", default-features = false, features = ["server", "tls-ring"] }
+rcgen = "0.14"
+
+# The team relay server is a crate of its own beside Limoniter, sharing its Cargo.lock: Limoniter runs it in-process
+# (Team › Host the relay here), and it's also built alone as the `limoniter-relay` program for Linux servers.
+[workspace]
+members = [".", "macros", "relay"]
 
 [profile.dev.package."*"]
 opt-level = 2

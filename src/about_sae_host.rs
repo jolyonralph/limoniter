@@ -24,6 +24,8 @@ pub(super) struct AboutSae {
     /// The equaliser's levels, and when they were last updated (by the window's clock).
     levels: Levels,
     levels_at: Option<f64>,
+    /// S U N O was typed: the window opens the songs as tabs (see the "Easter egg" notes in `about_sae`).
+    pub songs_asked: bool,
 }
 
 impl AboutSae {
@@ -73,13 +75,17 @@ impl AboutSae {
 
     /// Looks for S A E typed in the About box: the usual intro starts to fade out, or the intro is switched off.
     pub fn keys(&mut self, ctx: &Context) {
-        if self.trigger.feed(ctx, false) {
-            if self.on || self.fade_from.is_some() {
-                // Typed again: back to the usual intro, from wherever it is.
-                self.off();
-            } else {
-                self.fade_from = Some(ctx.input(|i| i.time));
+        match self.trigger.feed(ctx, false) {
+            Some(about_sae::Word::Sae) => {
+                if self.on || self.fade_from.is_some() {
+                    // Typed again: back to the usual intro, from wherever it is.
+                    self.off();
+                } else {
+                    self.fade_from = Some(ctx.input(|i| i.time));
+                }
             }
+            Some(about_sae::Word::Suno) => self.songs_asked = true,
+            None => {}
         }
     }
 
@@ -107,6 +113,12 @@ impl AboutSae {
 impl Limoniter {
     /// Each frame: the About box being gone puts the intro and its music away.
     pub(super) fn about_sae_tick(&mut self) {
+        // S U N O in the About box: the two songs as new tabs, for the person to save as they wish.
+        if std::mem::take(&mut self.about_sae.songs_asked) {
+            for song in &crate::about_sae::SONGS {
+                self.open_bytes_as_new(&format!("{}.mp3", song.title), song.bytes.to_vec());
+            }
+        }
         if (self.about_sae.on || self.about_sae.fade(0.0).is_some()) && !matches!(self.dialog, super::Dialog::About { .. }) {
             self.about_sae.off();
         }

@@ -66,6 +66,8 @@ enum Command {
     /// Starts an AI agent session, in the panel.
     AgentNew,
     Usage,
+    /// Team › Host the relay here: the team's relay run inside Limoniter (see `relay_host`).
+    HostRelay,
     /// One of the guide's pages.
     Guide(start_page::Guide),
     /// The Git wizard, set to copy a project from online.
@@ -651,6 +653,7 @@ impl Command {
                 | Command::WhatsNew
                 | Command::AgentNew
                 | Command::Usage
+                | Command::HostRelay
                 | Command::Guide(_)
                 | Command::GitClone
                 | Command::Clambers
@@ -2470,6 +2473,8 @@ pub struct Limoniter {
     team: Option<crate::team::Team>,
     /// What the window keeps about the team besides: its panels, boxes, notices and settings (`team_host.rs`).
     teams: team_host::TeamHost,
+    /// The team's relay, when it's run here (Team › Host the relay here); it stops when Limoniter closes.
+    relay_host: relay_host::State,
 }
 
 /// A run started with --screenshot: draw for a while, save the window as a picture, and exit.
@@ -2762,6 +2767,7 @@ impl Limoniter {
             usage: usage_host::State::default(),
             team: None,
             teams: team_host::TeamHost::new(),
+            relay_host: relay_host::State::default(),
             update_waiting: None,
             update_download: None,
             opticos_started: false,
@@ -5410,6 +5416,7 @@ impl Limoniter {
                 | Command::WhatsNew
                 | Command::AgentNew
                 | Command::Usage
+                | Command::HostRelay
                 | Command::Guide(_)
                 | Command::GitClone
                 | Command::WordCount
@@ -5828,6 +5835,7 @@ impl Limoniter {
                 let ctx = ui.ctx().clone();
                 self.open_usage(&ctx);
             }
+            Command::HostRelay => self.open_relay_host(),
             Command::Guide(page) => self.open_guide(page),
             Command::Merge => self.merge_files_dialog(),
             Command::ApplyPatch => self.apply_patch_to(None, None),
@@ -9447,6 +9455,8 @@ impl Limoniter {
                 // A hidden extra: S A E typed here switches the intro (see the "Easter egg" notes in `about_sae`).
                 let now = ui.ctx().input(|i| i.time);
                 self.about_sae.keys(ui.ctx());
+                // S U N O: the box closes so the songs' tabs (opened by about_sae_tick) are in view.
+                close |= self.about_sae.songs_asked;
                 self.about_sae.advance(now, picture);
                 let (ok, features, licence) = about_page(ui, notices.as_deref(), self.about_sae.look(now), self.about_sae.fade(now).unwrap_or(0.0));
                 close |= ok || enter;
@@ -10118,12 +10128,15 @@ impl Limoniter {
                 "taglists" => self.panels.tag_lists = true,
                 // The Files changing panel, with files made and changed in the project's folder first: "make".
                 "files-changing" => self.files_changing_screenshot_step(value),
-                // A loopback team with Pavel and made-up activity: "panel", "flagged", "overlap" or "memory".
+                // A loopback team with Pavel and made-up activity: "panel", "flagged", "overlap", "memory",
+                // "relay" (the Use a relay box), "relay-on" (the links in the footer) or "digest" (while you were away).
                 "team-demo" => self.team_demo_step(value),
                 // The AI agents panel with a made-up conversation: "top" for the bar of subagents and use, else with a request waiting.
                 "agents" => self.agents_screenshot_step(value),
                 // The Usage window with made-up figures.
                 "usage" => self.usage_screenshot_step(value),
+                // Team › Host the relay here, running in a folder of its own with two passes.
+                "relay-host" => self.relay_host_screenshot_step(value),
                 // The New session box.
                 "agent-new" => self.agents_dialog_screenshot_step(value),
                 "agent-copy" => self.worktree_screenshot_step(value),
@@ -11473,6 +11486,7 @@ impl Limoniter {
         self.team_windows(&ctx);
         self.worktree_dialogs(&ctx);
         self.usage_window(&ctx);
+        self.relay_host_window(&ctx);
         self.project_index_tick(&ctx);
         self.outline_tick();
         self.debug_tick(&ctx);
@@ -12307,6 +12321,8 @@ mod clambers_host;
 mod opticos_host;
 #[path = "update_host.rs"]
 mod update_host;
+#[path = "relay_host.rs"]
+mod relay_host;
 #[path = "ndk_host.rs"]
 mod ndk_host;
 #[path = "amiga_project_host.rs"]

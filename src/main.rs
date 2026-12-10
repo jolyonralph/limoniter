@@ -377,6 +377,9 @@ mod team_invite;
 mod team_keys;
 #[allow(dead_code)]
 mod team_link;
+// The relay and direct links (phase 2): the team's own relay's mailbox, and iroh between members.
+mod team_relay;
+mod team_direct;
 #[allow(dead_code)]
 mod team_roster;
 #[allow(dead_code)]
@@ -387,6 +390,7 @@ mod team_view;
 mod team_tools;
 mod team_changes;
 mod team_memory;
+mod team_digest;
 mod agent_wsl;
 mod usage_logs;
 mod usage_prices;

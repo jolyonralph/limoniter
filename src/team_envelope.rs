@@ -13,8 +13,11 @@ use crate::team_roster::{Entry, Roster};
 use serde::{Deserialize, Serialize};
 
 pub const VERSION: u32 = 1;
-/// The largest envelope read: a 2 MB parcel in Base64, and room for the rest.
-pub const MAX_LEN: usize = 3 * 1024 * 1024;
+/// The largest envelope read: a 50 MB parcel (`team_link::BIG_PARCEL`), in Base64 twice over (once in the action,
+/// once more sealed), and room for the rest.
+pub const MAX_LEN: usize = 96 * 1024 * 1024;
+/// The largest envelope Git carries: a 2 MB parcel the same way. Bigger ones go only by the relay or directly.
+pub const GIT_MAX_LEN: usize = 3 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Envelope {

@@ -1,7 +1,10 @@
-//! The ways envelopes travel between members, behind one trait, so that adding the relay and direct links (phase 2)
-//! is new code rather than changed code. Today there's one: Git (`team_git`).
+//! The ways envelopes travel between members, behind one trait: Git (`team_git`), the team's relay (`team_relay`) and
+//! direct connections between members (`team_direct`). The engine sends each envelope on every link that's up, and
+//! takes each once, whichever way it comes.
 
 use crate::team::LinkState;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkKind {
@@ -42,6 +45,18 @@ pub struct Received {
     pub text: Vec<u8>,
 }
 
+/// Called by a link, from any thread, when something has arrived or its state has changed, so the engine looks at
+/// once rather than at its next poll.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// A wake that does nothing, for an engine driven step by step (tests).
+pub fn no_wake() -> Wake {
+    Arc::new(|| {})
+}
+
+/// The largest parcel the relay and direct links carry (Git's is `team_git::PARCEL_LIMIT`).
+pub const BIG_PARCEL: usize = 50 * 1024 * 1024;
+
 pub trait Link: Send {
     fn kind(&self) -> LinkKind;
     /// Sends my envelopes where the others can have them.
@@ -51,4 +66,16 @@ pub trait Link: Send {
     /// What's already on this computer from earlier runs, without the network: read once, at the start.
     fn local(&mut self) -> Vec<Received>;
     fn state(&self) -> LinkState;
+    /// How the others reach me on this link, if they need telling (the direct link's endpoint id), for my presence.
+    fn address(&self) -> Option<String> {
+        None
+    }
+    /// The members to keep in touch with, online now: their id, and the address their own signed presence gave.
+    fn peers(&mut self, _peers: &BTreeMap<String, String>) {}
+    /// Tries again now, rather than after the wait that follows a failure.
+    fn check_now(&mut self) {}
+    /// Something the person should know about what the link did (a parcel too big for the relay), given once.
+    fn take_problem(&mut self) -> Option<String> {
+        None
+    }
 }

@@ -33,7 +33,7 @@ fn with_releases(events: Vec<Event>) -> Vec<Event> {
 fn frame(ctx: &Context, trigger: &mut Trigger, events: Vec<Event>) -> bool {
     let mut done = false;
     let events = with_releases(events);
-    let _ = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| done |= trigger.feed(ui.ctx(), false));
+    let _ = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| done |= trigger.feed(ui.ctx(), false) == Some(Word::Sae));
     done
 }
 
@@ -340,7 +340,7 @@ fn s_a_e_in_order_in_either_case_switches_and_the_keys_are_taken() {
     assert!(!frame(&ctx, &mut trigger, vec![key(Key::A), Event::Text("A".into())]));
     let mut taken = Vec::new();
     let _ = ctx.run_ui(RawInput { events: vec![key(Key::E), Event::Text("e".into()), key(Key::Escape)], ..Default::default() }, |ui| {
-        assert!(trigger.feed(ui.ctx(), false));
+        assert_eq!(trigger.feed(ui.ctx(), false), Some(Word::Sae));
         taken = ui.ctx().input(|i| i.events.clone());
     });
     assert_eq!(taken, vec![key(Key::Escape)], "S, A and E don't go on to anything else");
@@ -361,7 +361,7 @@ fn nothing_happens_while_a_text_field_has_the_keyboard() {
     let mut trigger = Trigger::default();
     let mut left = 0;
     let _ = ctx.run_ui(RawInput { events: with_releases(vec![key(Key::S), key(Key::A), key(Key::E), Event::Text("e".into())]), ..Default::default() }, |ui| {
-        assert!(!trigger.feed(ui.ctx(), true));
+        assert_eq!(trigger.feed(ui.ctx(), true), None);
         left = ui.ctx().input(|i| i.events.len());
     });
     assert_eq!(left, 7, "and the keys are left for the text field");
@@ -690,4 +690,27 @@ fn the_restart_draws_exactly_what_the_first_round_drew() {
 fn the_poppledonger_picture_is_the_one_in_the_notes() {
     let (w, h, _) = crate::about_demo::rgba_png(POPPLEDONGER).expect("it decodes");
     assert_eq!((w as f32, h as f32), POPPLEDONGER_SIZE);
+}
+
+#[test]
+fn s_u_n_o_is_its_own_word_and_both_can_share_the_s() {
+    let ctx = Context::default();
+    let mut trigger = Trigger::default();
+    let mut got = Vec::new();
+    // S A, then S U N O, then S A E: the S that breaks one word starts the other.
+    for k in [Key::S, Key::A, Key::S, Key::U, Key::N, Key::O, Key::S, Key::A, Key::E] {
+        let _ = ctx.run_ui(RawInput { events: with_releases(vec![key(k)]), ..Default::default() }, |ui| {
+            if let Some(word) = trigger.feed(ui.ctx(), false) {
+                got.push(word);
+            }
+        });
+    }
+    assert_eq!(got, [Word::Suno, Word::Sae]);
+    // U, N and O are taken too, and their typed text with them.
+    let mut left = Vec::new();
+    let _ = Context::default().run_ui(RawInput { events: vec![key(Key::U), Event::Text("u".into()), key(Key::Escape)], ..Default::default() }, |ui| {
+        let _ = trigger.feed(ui.ctx(), false);
+        left = ui.ctx().input(|i| i.events.clone());
+    });
+    assert_eq!(left, vec![key(Key::Escape)]);
 }
