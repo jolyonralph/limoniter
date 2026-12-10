@@ -57,6 +57,7 @@ fn works_anywhere(command: Command) -> bool {
             | Command::KeyboardShortcuts
             | Command::PreviousTab
             | Command::NextTab
+            | Command::ProjectNext
             | Command::Print
     )
 }

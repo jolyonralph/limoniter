@@ -356,7 +356,7 @@ fn a_project_s_tabs_come_back_as_they_were_left_when_asked_to() {
 }
 
 #[test]
-fn opening_another_project_asks_about_the_first_ones_tabs_and_then_opens_it() {
+fn opening_another_project_keeps_the_first_open_behind_it_without_asking() {
     let (mut app, ctx) = app_with("");
     let first = folder_project(&mut app, "first");
     let a = write(&first, "a.txt");
@@ -365,13 +365,16 @@ fn opening_another_project_asks_about_the_first_ones_tabs_and_then_opens_it() {
     let _ = std::fs::remove_dir_all(&second);
     std::fs::create_dir_all(&second).unwrap();
     app.open_folder(&second);
-    assert!(matches!(app.dialog, Dialog::CloseProject(_)));
-    assert_eq!(app.project.as_ref().unwrap().root.as_deref(), Some(first.as_path()), "still the first");
+    assert!(matches!(app.dialog, Dialog::None), "nothing is asked");
+    assert_eq!(app.project.as_ref().unwrap().root.as_deref(), Some(second.as_path()), "the second is in front");
+    assert_eq!(app.open_project_count(), 2, "and the first is still open");
     draw(&mut app, &ctx, Vec::new());
-    let Dialog::CloseProject(ask) = std::mem::replace(&mut app.dialog, Dialog::None) else { panic!("asked") };
-    app.answered_close_project(*ask);
-    assert_eq!(app.project.as_ref().unwrap().root.as_deref(), Some(second.as_path()));
-    assert!(app.docs.iter().all(|d| d.path.is_none()));
+    assert!(app.docs.iter().all(|d| d.path.is_none()), "the first one's tab is out of sight");
+    // Closing the second brings the first back, with its tab.
+    command(&mut app, &ctx, Command::ProjectClose);
+    assert!(matches!(app.dialog, Dialog::None), "the second has no tabs to ask about");
+    assert_eq!(app.project.as_ref().unwrap().root.as_deref(), Some(first.as_path()));
+    assert_eq!(app.docs[app.active].path.as_deref(), Some(a.as_path()));
     let kept: Vec<PathBuf> = app.recent_projects.clone();
     app.close_project();
     for path in kept {

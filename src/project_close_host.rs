@@ -1,19 +1,14 @@
 //! The window's side of closing a project: asking whether its tabs go too, closing them (through the usual
 //! prompts for anything unsaved), and recording how they were so that opening the project again brings them
-//! back. Opening another project in a project's place asks the same.
+//! back. Closing acts on the project in front; another open project then comes forward (see `project_bar_host`).
 
 use super::*;
 
-/// What is done once the project that's open has been dealt with.
+/// What is done once the project that's open has been dealt with. Opening another project used to close the one
+/// open first; now it joins it, so nothing more is left to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum After {
     Nothing,
-    /// Open this project.
-    Open(PathBuf),
-    /// Make this project.
-    New(PathBuf),
-    /// Open this folder as a project.
-    Folder(PathBuf),
 }
 
 /// The question as it's on the screen.
@@ -78,24 +73,30 @@ impl Limoniter {
         }
     }
 
-    /// The tabs that belong to the open project, by their places.
+    /// The tabs that belong to the open project, by their places: in its folder, and not another open project's
+    /// (one whose folder is inside this one's, or showing beside it in All).
     pub(super) fn project_tab_places(&self) -> Vec<usize> {
         let Some(project) = &self.project else { return Vec::new() };
-        (0..self.docs.len()).filter(|&i| Self::doc_in_project(&self.docs[i], project)).collect()
+        let its_own = |doc: &Document| doc.owner == crate::project_bar::Owner::Unsettled || doc.owner.is(&project.path);
+        (0..self.docs.len()).filter(|&i| Self::doc_in_project(&self.docs[i], project) && its_own(&self.docs[i])).collect()
     }
 
-    /// The terminals that belong to the open project: those it keeps, and those working in its folder.
+    /// The terminals that belong to the open project: those it keeps, and those working in its folder (and not
+    /// another open project's).
     fn project_terminal_numbers(&self) -> Vec<u32> {
         let Some(project) = &self.project else { return Vec::new() };
         let root = project.root.clone();
         let belongs = |t: &crate::terminal::Terminal| t.extras.kept.is_some() || (t.ssh.is_none() && root.as_deref().is_some_and(|root| inside(root, &t.folder)));
-        let mut numbers: Vec<u32> = self.terminal.iter().filter(|t| belongs(t)).map(|_| self.terminal_number).collect();
-        numbers.extend(self.terminals_behind.iter().filter(|(_, t)| belongs(t)).map(|(n, _)| *n));
+        let its_own = |number: u32| self.terminal_owner(number).is_none_or(|owner| owner.is(&project.path));
+        let mut numbers: Vec<u32> = self.terminal.iter().filter(|t| belongs(t)).map(|_| self.terminal_number).filter(|&n| its_own(n)).collect();
+        numbers.extend(self.terminals_behind.iter().filter(|(n, t)| belongs(t) && its_own(*n)).map(|(n, _)| *n));
         numbers
     }
 
     /// Closes the project, or first asks about its tabs; then does `then`.
     pub(super) fn close_project_then(&mut self, then: After) {
+        // Which tabs are whose is settled first: those opened since the last frame are the project's too.
+        self.settle_owners();
         let Some(project) = &self.project else {
             return self.after_closing(then);
         };
@@ -132,12 +133,8 @@ impl Limoniter {
     }
 
     fn after_closing(&mut self, then: After) {
-        match then {
-            After::Nothing => {}
-            After::Open(path) => self.open_project_busy(&path),
-            After::New(path) => self.new_project(path),
-            After::Folder(root) => self.open_folder_busy(&root),
-        }
+        // Nothing follows now that another project opens beside the one in front rather than in its place.
+        let After::Nothing = then;
     }
 
     /// Closes the open project's tabs and terminals, from the last back, asking about anything unsaved as Close does.
@@ -159,20 +156,11 @@ impl Limoniter {
     /// scroll of each, and the one in front. Nothing when the project isn't to bring them back.
     fn note_open_tabs(&mut self, reopen: bool) {
         let places = if reopen { self.project_tab_places() } else { Vec::new() };
-        let front = self.docs.get(self.active).filter(|doc| places.iter().any(|&i| self.docs[i].id == doc.id)).and_then(|doc| doc.path.clone());
-        let state: Vec<crate::project_tabs::TabKept> = places
-            .iter()
-            .filter_map(|&i| {
-                let doc = &self.docs[i];
-                let path = doc.path.clone()?;
-                let (line, column) = if doc.hex_mode { (0, 0) } else { doc.text.caret_char_position() };
-                Some(crate::project_tabs::TabKept { path, line, column, top: doc.text_state.top })
-            })
-            .collect();
+        let docs: Vec<&Document> = places.iter().map(|&i| &self.docs[i]).collect();
+        let front = self.docs.get(self.active).map(|doc| doc.id);
+        let (state, front) = tabs_kept(&docs, front);
         if let Some(project) = &mut self.project {
-            project.open_files = state.iter().map(|t| t.path.clone()).collect();
-            project.tab_state = state;
-            project.front_file = front;
+            keep_tabs(project, state, front);
         }
     }
 
@@ -183,16 +171,26 @@ impl Limoniter {
         self.drop_project();
     }
 
-    /// Lets go of the project, saving it as it is.
+    /// Lets go of the project, saving it as it is. Another open project, the one most lately in front, comes
+    /// forward in its place.
     fn drop_project(&mut self) {
-        if self.project.is_some() {
-            for terminal in self.terminal.iter_mut().chain(self.terminals_behind.iter_mut().map(|(_, t)| t)) {
-                terminal.extras.kept = None;
+        let closing = self.project.as_ref().map(|project| project.path.clone());
+        if let Some(path) = &closing {
+            self.settle_owners();
+            let front = self.terminal.is_some().then_some(self.terminal_number);
+            let mine: Vec<u32> = front.into_iter().chain(self.terminals_behind.iter().map(|(n, _)| *n)).filter(|&n| self.terminal_owner(n).is_none_or(|owner| owner.is(path))).collect();
+            for (number, terminal) in self.terminal.iter_mut().map(|t| (front.unwrap_or_default(), t)).chain(self.terminals_behind.iter_mut().map(|(n, t)| (*n, t))) {
+                if mine.contains(&number) {
+                    terminal.extras.kept = None;
+                }
             }
             self.save_project();
             self.project = None;
         }
         self.remote_project = None;
+        if let Some(path) = closing {
+            self.project_left(&path);
+        }
     }
 
     /// Opens the files a project had open when it was closed, as they were left: one at a time behind the "Please
@@ -217,4 +215,26 @@ impl Limoniter {
             self.pending_focus = true;
         }
     }
+}
+
+/// How a project's tabs are left, for opening them again: each file's cursor and scroll, in the order given, and the
+/// file of `front` if that's one of them.
+pub(super) fn tabs_kept(docs: &[&Document], front: Option<u64>) -> (Vec<crate::project_tabs::TabKept>, Option<PathBuf>) {
+    let front = docs.iter().find(|doc| Some(doc.id) == front).and_then(|doc| doc.path.clone());
+    let state = docs
+        .iter()
+        .filter_map(|doc| {
+            let path = doc.path.clone()?;
+            let (line, column) = if doc.hex_mode { (0, 0) } else { doc.text.caret_char_position() };
+            Some(crate::project_tabs::TabKept { path, line, column, top: doc.text_state.top })
+        })
+        .collect();
+    (state, front)
+}
+
+/// Writes what `tabs_kept` found into the project, for it to keep.
+pub(super) fn keep_tabs(project: &mut Project, state: Vec<crate::project_tabs::TabKept>, front: Option<PathBuf>) {
+    project.open_files = state.iter().map(|t| t.path.clone()).collect();
+    project.tab_state = state;
+    project.front_file = front;
 }

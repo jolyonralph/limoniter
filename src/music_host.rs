@@ -104,6 +104,10 @@ pub struct Music {
     split: bool,
     /// How many characters wide the spectrum over other music is: as wide as the position bar, as last drawn.
     columns: usize,
+    /// The latest sound, left and right, for the Decade slider's looks (the scope, the waveform, the meters).
+    recent: [Vec<f32>; 2],
+    /// What those looks keep from frame to frame (see `decade_display`).
+    looks: crate::decade_display::State,
     /// The player it is: the preview's, or the tracker's (which plays a song being edited).
     pub(super) who: crate::play_link::Who,
     /// What plays is a whole file, so that it is one playback with the same file in another player (not a pattern, or
@@ -211,6 +215,7 @@ impl Music {
         let rate = speakers.as_ref().map_or(44_100, |(_, config)| config.sample_rate());
         let tracker = chip_file.is_none() && crate::music_export::is_module(&bytes, name);
         let mut chip = None;
+        let mut cover = None;
         let (source, length, song) = if let Some(file) = chip_file {
             let (song, options) = (file.info.start, chiptune::Options::default());
             let player = file.player(song, rate, options)?;
@@ -224,6 +229,8 @@ impl Music {
         } else {
             let player = SoundPlayer::new(bytes, name, rate)?;
             let length = player.info.seconds;
+            // Its cover, read with its tags, tints the 2010s look's glass.
+            cover = player.info.cover.clone();
             (Source::Sound(Box::new(player)), length, None)
         };
         let channels = song.as_ref().map_or(0, |s| s.channels);
@@ -244,7 +251,9 @@ impl Music {
             }
             None => None,
         };
-        Ok(Music { doc, shared, _stream: stream, rate, length, song, silenced: vec![false; channels], dragging: None, chip, channel_levels: Vec::new(), whole_levels: Default::default(), right_levels: Default::default(), split: false, columns: crate::text_spectrum::WIDE_BANDS, who: crate::play_link::Who::Preview, whole: true, file: None })
+        let mut music = Music { doc, shared, _stream: stream, rate, length, song, silenced: vec![false; channels], dragging: None, chip, channel_levels: Vec::new(), whole_levels: Default::default(), right_levels: Default::default(), split: false, columns: crate::text_spectrum::WIDE_BANDS, recent: Default::default(), looks: Default::default(), who: crate::play_link::Who::Preview, whole: true, file: None };
+        music.looks.set_cover(cover);
+        Ok(music)
     }
 
     /// Starts several sound files playing one after another, round and round, with no gap between them, but for `gap` seconds of silence after the last (and with
@@ -257,7 +266,7 @@ impl Music {
             Some((device, config)) => Self::open_stream(doc, device, config, source, rate)?,
             None => {
                 let shared = Arc::new(Mutex::new(Shared { source, paused: false, looping: false, spectrum_on: true, tap: Default::default() }));
-                Music { doc, shared, _stream: None, rate, length: None, song: None, silenced: Vec::new(), dragging: None, chip: None, channel_levels: Vec::new(), whole_levels: Default::default(), right_levels: Default::default(), split: false, columns: crate::text_spectrum::WIDE_BANDS, who: crate::play_link::Who::Preview, whole: true, file: None }
+                Music { doc, shared, _stream: None, rate, length: None, song: None, silenced: Vec::new(), dragging: None, chip: None, channel_levels: Vec::new(), whole_levels: Default::default(), right_levels: Default::default(), split: false, columns: crate::text_spectrum::WIDE_BANDS, recent: Default::default(), looks: Default::default(), who: crate::play_link::Who::Preview, whole: true, file: None }
             }
         };
         music.who = crate::play_link::Who::Preview;
@@ -429,7 +438,7 @@ impl Music {
             other => Err(crate::i18n::tf!("The sound device wants samples as {other}, which Limoniter doesn't make.")),
         }?;
         stream.play().map_err(|e| crate::i18n::tf!("The sound device wouldn't start ({e})."))?;
-        Ok(Music { doc, shared, _stream: Some(stream), rate, length: None, song: None, silenced: Vec::new(), dragging: None, chip: None, channel_levels: Vec::new(), whole_levels: Default::default(), right_levels: Default::default(), split: false, columns: crate::text_spectrum::WIDE_BANDS, who: crate::play_link::Who::Tracker, whole: false, file: None })
+        Ok(Music { doc, shared, _stream: Some(stream), rate, length: None, song: None, silenced: Vec::new(), dragging: None, chip: None, channel_levels: Vec::new(), whole_levels: Default::default(), right_levels: Default::default(), split: false, columns: crate::text_spectrum::WIDE_BANDS, recent: Default::default(), looks: Default::default(), who: crate::play_link::Who::Tracker, whole: false, file: None })
     }
 
     /// Goes to a time: a module is played again from the start without a sound up to it.
@@ -519,6 +528,29 @@ impl Limoniter {
                 self.music = Some(music);
             }
             Err(why) => self.music_note = Some(why),
+        }
+    }
+
+    /// For a picture: the display over music in a decade's look ("1970s" to "2020s"), over a made-up piece of music
+    /// played with no speakers in a tab of its own. "+scope" has the 1990s look show oscilloscopes, and "+dolphin"
+    /// has the 2000s look's dolphin leap at once.
+    pub(super) fn decade_screenshot_step(&mut self, value: &str) {
+        let mut parts = value.split('+');
+        let Some(decade) = parts.next().and_then(crate::decade_display::Decade::from_id) else { return };
+        let extras: Vec<&str> = parts.collect();
+        let prefs = &mut self.prefs.theme_music;
+        prefs.text_spectrum = true;
+        prefs.decade = decade;
+        prefs.decade_scope = extras.contains(&"scope");
+        if !self.music.as_ref().is_some_and(|m| m.doc == self.docs[self.active].id) {
+            self.open_bytes_as_new("Decades.wav", crate::decade_display::demo::sound());
+            // From a little way in, where every part is playing.
+            self.play_silent_at(2.0);
+        }
+        if extras.contains(&"dolphin")
+            && let Some(music) = &mut self.music
+        {
+            music.looks.leap_now();
         }
     }
 
@@ -669,10 +701,18 @@ impl Limoniter {
             }
             {
                 let text_spectrum = &mut self.prefs.theme_music.text_spectrum;
+                let decade = &mut self.prefs.theme_music.decade;
                 let modules = &mut self.prefs.theme_music.modules;
                 crate::fit::menu_button_kept_open(ui, crate::i18n::tr("Sound"), |ui| {
                     spectrum_changed |= ui.checkbox(text_spectrum, crate::i18n::tr("Text spectrum")).on_hover_text(crate::i18n::tr("Four rows of characters that rise and fall with the sound, split left and right for a stereo one, under each channel's number for a module")).changed();
                     if !is_module {
+                        // How that display looks, by decade. A module's spectra under its channels stay as text.
+                        ui.add_enabled_ui(*text_spectrum, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(crate::i18n::tr("Decade")).on_hover_text(crate::i18n::tr("How the display over the music looks: the 1980s is the text spectrum"));
+                                spectrum_changed |= crate::decade_display::slider(ui, decade).changed();
+                            });
+                        });
                         return;
                     }
                     ui.separator();
@@ -698,6 +738,8 @@ impl Limoniter {
             self.save_settings_if_changed();
         }
         let show_spectrum = self.prefs.theme_music.text_spectrum;
+        let (decade, scope) = (self.prefs.theme_music.decade, self.prefs.theme_music.decade_scope);
+        let mut toggle_scope = false;
         let Some(music) = &mut self.music else { return };
         lock(&music.shared).spectrum_on = show_spectrum;
         let moving = !paused && !ended;
@@ -707,7 +749,7 @@ impl Limoniter {
             fill(&mut lock(&music.shared), &mut scratch);
         }
         if show_spectrum {
-            music.update_spectra(moving);
+            music.update_spectra(moving, decade);
         }
         let silenced = music.silenced.clone();
         ui.horizontal(|ui| {
@@ -835,29 +877,48 @@ impl Limoniter {
             let lines: Vec<([String; crate::text_spectrum::ROWS], bool)> = if show_spectrum { music.channel_levels.iter().map(|l| (crate::text_spectrum::rows(&l.levels, &l.peaks), l.is_still())).collect() } else { Vec::new() };
             pattern_view(ui, &song, place, &mut music.silenced, &music.shared, &lines);
         } else if show_spectrum {
-            let (rows, still) = if music.split {
-                (crate::text_spectrum::stereo_rows(&music.whole_levels, &music.right_levels), music.whole_levels.is_still() && music.right_levels.is_still())
-            } else {
-                (crate::text_spectrum::rows(&music.whole_levels.levels, &music.whole_levels.peaks), music.whole_levels.is_still())
-            };
             let font = egui::FontId::monospace(12.0);
-            // As wide as the position bar above it.
+            // As wide as the position bar above it, in characters: the bands are worked out for that width whichever
+            // decade it's drawn as, so every look is drawn from the same sound.
             let char_width = ui.ctx().fonts_mut(|f| f.glyph_width(&font, '#')).max(1.0);
-            music.columns = ((ui.available_width() - 16.0).max(80.0) / char_width).floor() as usize;
-            let hover = if music.split { crate::i18n::tr("The sound's spectrum: the left channel, then the right") } else { crate::i18n::tr("The sound's spectrum") };
-            ui.scope(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for (row, text) in rows.into_iter().enumerate() {
-                    let colour = if still { theme::text_faint() } else { theme::tag_colour(crate::text_spectrum::ROW_COLOURS[row]) };
-                    ui.label(RichText::new(text).font(font.clone()).color(colour)).on_hover_text(hover);
-                }
-            });
+            let width = (ui.available_width() - 16.0).max(80.0);
+            music.columns = (width / char_width).floor() as usize;
+            if decade == crate::decade_display::Decade::Eighties {
+                let (rows, still) = if music.split {
+                    (crate::text_spectrum::stereo_rows(&music.whole_levels, &music.right_levels), music.whole_levels.is_still() && music.right_levels.is_still())
+                } else {
+                    (crate::text_spectrum::rows(&music.whole_levels.levels, &music.whole_levels.peaks), music.whole_levels.is_still())
+                };
+                let hover = if music.split { crate::i18n::tr("The sound's spectrum: the left channel, then the right") } else { crate::i18n::tr("The sound's spectrum") };
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for (row, text) in rows.into_iter().enumerate() {
+                        let colour = if still { theme::text_faint() } else { theme::tag_colour(crate::text_spectrum::ROW_COLOURS[row]) };
+                        ui.label(RichText::new(text).font(font.clone()).color(colour)).on_hover_text(hover);
+                    }
+                });
+            } else {
+                // The same strip the text's four rows take.
+                let height = (ui.ctx().fonts_mut(|f| f.row_height(&font)) * crate::text_spectrum::ROWS as f32).max(56.0);
+                let sense = if decade == crate::decade_display::Decade::Nineties { egui::Sense::click() } else { egui::Sense::hover() };
+                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), sense);
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(DECADE_STRIP), rect));
+                let inputs = decade_inputs(&music.whole_levels, &music.right_levels, music.split, &music.recent, music.rate, moving);
+                music.looks.paint(ui, rect, decade, &inputs, scope);
+                let response = response.on_hover_text(decade.hover(scope));
+                // In the 1990s look a click swaps spectra and oscilloscopes; elsewhere a click does nothing, as before.
+                toggle_scope = decade == crate::decade_display::Decade::Nineties && response.clicked();
+            }
         }
-        if moving || (show_spectrum && !(music.whole_levels.is_still() && music.channel_levels.iter().all(|l| l.is_still()))) {
+        if moving || (show_spectrum && (!(music.whole_levels.is_still() && music.channel_levels.iter().all(|l| l.is_still())) || (music.song.is_none() && music.looks.settling(decade)))) {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
         }
         if stop {
             self.music = None;
+        }
+        if toggle_scope {
+            self.prefs.theme_music.decade_scope = !scope;
+            self.save_settings_if_changed();
         }
         ui.add_space(4.0);
     }
@@ -866,7 +927,7 @@ impl Limoniter {
 impl Music {
     /// Works the text spectrum's levels from the latest sound: for a module each channel's own, for other music the
     /// whole mix. With nothing playing they fall.
-    fn update_spectra(&mut self, moving: bool) {
+    fn update_spectra(&mut self, moving: bool, decade: crate::decade_display::Decade) {
         use crate::text_spectrum::{CHANNEL_BANDS, bands, is_mono, widths};
         let rate = self.rate;
         let (wide_bands, side_bands) = widths(self.columns);
@@ -884,23 +945,39 @@ impl Music {
                 }
             }
         } else {
-            let (left, right) = if moving { lock(&self.shared).tap.latest_stereo(1024) } else { Default::default() };
-            if loud(&left) || loud(&right) {
-                self.split = !is_mono(&left, &right);
+            // The looks other than text are given more of the latest sound than the FFT's 1024 samples (the waveform
+            // and the meters look further back); the FFT takes the last of it, as before.
+            let (all_left, all_right) = if moving { lock(&self.shared).tap.latest_stereo(crate::limamp_vis::TAP_FRAMES) } else { Default::default() };
+            let (left, right) = (&all_left[all_left.len().saturating_sub(1024)..], &all_right[all_right.len().saturating_sub(1024)..]);
+            if loud(left) || loud(right) {
+                self.split = !is_mono(left, right);
             }
             if self.split {
-                let (l, r) = if loud(&left) || loud(&right) { (bands(&left, rate, side_bands), bands(&right, rate, side_bands)) } else { (Vec::new(), Vec::new()) };
+                let (l, r) = if loud(left) || loud(right) { (bands(left, rate, side_bands), bands(right, rate, side_bands)) } else { (Vec::new(), Vec::new()) };
                 self.whole_levels.update(&l, side_bands);
                 self.right_levels.update(&r, side_bands);
             } else {
-                let mixed: Vec<f32> = left.iter().zip(&right).map(|(l, r)| (l + r) * 0.5).collect();
+                let mixed: Vec<f32> = left.iter().zip(right).map(|(l, r)| (l + r) * 0.5).collect();
                 let now = if loud(&mixed) { bands(&mixed, rate, wide_bands) } else { Vec::new() };
                 self.whole_levels.update(&now, wide_bands);
                 self.right_levels.update(&[], side_bands);
             }
+            self.recent = [all_left, all_right];
+            let dt = self.looks.tick(self._stream.is_none());
+            let inputs = decade_inputs(&self.whole_levels, &self.right_levels, self.split, &self.recent, self.rate, moving);
+            self.looks.advance(decade, &inputs, dt);
         }
     }
 }
+
+/// What the Decade slider's looks are given: each channel's bands (the whole sound's for both, when it's mono), the
+/// latest sound, and whether it's playing. (Made from the player's fields, so its looks can be borrowed beside it.)
+fn decade_inputs<'a>(whole: &'a crate::text_spectrum::Smoothed, right: &'a crate::text_spectrum::Smoothed, split: bool, recent: &'a [Vec<f32>; 2], rate: u32, moving: bool) -> crate::decade_display::Inputs<'a> {
+    crate::decade_display::Inputs { bands: [whole, if split { right } else { whole }], samples: [&recent[0], &recent[1]], rate, playing: moving }
+}
+
+/// Where the Decade look's strip was last drawn, for the tests to click on.
+pub(super) const DECADE_STRIP: &str = "test-decade-strip";
 
 /// The rows around the one playing, with the channels' numbers to switch them off and on.
 fn pattern_view(ui: &mut Ui, song: &Song, place: crate::tracker::play::Place, silenced: &mut [bool], shared: &Mutex<Shared>, spectra: &[([String; crate::text_spectrum::ROWS], bool)]) {
@@ -965,3 +1042,7 @@ fn pattern_view(ui: &mut Ui, song: &Song, place: crate::tracker::play::Place, si
     });
     ui.add_space(4.0);
 }
+
+#[cfg(test)]
+#[path = "music_host_tests.rs"]
+mod tests;

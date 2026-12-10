@@ -160,11 +160,11 @@ impl Limoniter {
             return self.open_project(&kept);
         }
         let _ = std::fs::create_dir_all(kept.parent().unwrap_or(&root));
-        if self.project.is_some() {
-            return self.close_project_then(super::project_close_host::After::Folder(root));
-        }
+        // The project in front stays open, behind this one.
+        self.make_room_for_project();
         self.note_recent_project(&kept);
         self.project = Some(Project::of_folder(&kept, &root));
+        self.project_joined();
         self.panels.project = true;
         self.save_project();
         self.offer_to_hide_build_folders();

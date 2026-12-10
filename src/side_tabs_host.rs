@@ -69,6 +69,9 @@ impl Limoniter {
                         let entry = &entries[at];
                         let row = side_tabs::Row { title: &entry.name, file_name: &entry.file_name, modified: entry.modified, selected: entry.selected, stripe: entry.stripe };
                         let (clicked, closing, response) = side_tabs::tab_row(ui, &row);
+                        if let Some(colour) = self.tab_project_stripe(entry.doc) {
+                            Self::paint_project_stripe(ui, response.rect, colour);
+                        }
                         // Someone else in the team flagged it: their initial, at the row's right.
                         let response = match self.docs[entry.doc].path.as_deref().and_then(crate::team_view::badge_for) {
                             Some(flag) => {

@@ -147,8 +147,8 @@ impl Limoniter {
     }
 
     /// Opens the files a project had open when it was closed, and puts each back as it was left. When they'd take a
-    /// while, they're opened one a frame behind the box, with a bar; each step makes sure the project is still the
-    /// one open, should it have been closed meanwhile.
+    /// while, they're opened one a frame behind the box, with a bar; each step makes sure the project is still
+    /// open, should it have been closed meanwhile, and in front.
     pub(super) fn reopen_files_busy(&mut self, files: Vec<PathBuf>, then: impl FnOnce(&mut Self) + 'static) {
         let label = crate::i18n::tr("Opening the project's files\u{2026}");
         let estimate: Duration = files.iter().map(|file| opening_estimate(file).1).sum();
@@ -159,17 +159,17 @@ impl Limoniter {
             return then(self);
         }
         let project = self.project.as_ref().map(|p| p.path.clone());
-        let same = move |app: &Limoniter| app.project.as_ref().map(|p| p.path.clone()) == project;
         let last = files.len() - 1;
         let mut then: Option<Box<dyn FnOnce(&mut Self)>> = Some(Box::new(then));
         let steps = files
             .into_iter()
             .enumerate()
             .map(|(n, file)| {
-                let same = same.clone();
+                let project = project.clone();
                 let then = if n == last { then.take() } else { None };
                 Box::new(move |app: &mut Self| {
-                    if !same(app) {
+                    // Another project opened meanwhile (at start, when several open again) is put behind it.
+                    if !app.project_still_open(project.as_deref()) {
                         return;
                     }
                     app.open_path(&file);

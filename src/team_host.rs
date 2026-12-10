@@ -327,6 +327,12 @@ impl TeamHost {
     pub(super) fn new() -> Self {
         TeamHost { prefs: TeamPrefs::load(), ..TeamHost::default() }
     }
+
+    /// A fresh one with the person's own choices, for a project that has just opened beside another (whose team
+    /// waits behind with it: see `project_bar_host`).
+    pub(super) fn keeping_prefs(prefs: TeamPrefs) -> Self {
+        TeamHost { prefs, ..TeamHost::default() }
+    }
 }
 
 /// Set by the status bar's team note when it's clicked, to open the Team panel.
@@ -474,7 +480,7 @@ impl Limoniter {
 
     /// The team that was open is let go. Its engine says goodbye to the others as it stops, which can take a few
     /// seconds, so that's done away from the window.
-    fn team_let_go(&mut self) {
+    pub(super) fn team_let_go(&mut self) {
         if let Some(team) = self.team.take() {
             std::thread::spawn(move || drop(team));
         }
@@ -605,7 +611,7 @@ impl Limoniter {
     }
 
     /// Writes what was seen, when it has changed (at most every few seconds, unless `now`).
-    fn team_save_seen(&mut self, now: bool) {
+    pub(super) fn team_save_seen(&mut self, now: bool) {
         let due = now || self.teams.seen_saved.is_none_or(|at| at.elapsed() >= Duration::from_secs(3));
         if !(self.teams.seen_changed && due) {
             return;

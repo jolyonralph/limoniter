@@ -243,6 +243,12 @@ enum Command {
     /// The colour picker: hue, saturation and value, with the colour in the forms the file at the cursor uses.
     ColourPicker,
     ProjectClose,
+    /// projectbar22: the next open project along the bar comes to the front (Ctrl+Alt+O).
+    ProjectNext,
+    /// The box for choosing an open project to bring to the front.
+    ProjectSwitch,
+    /// Every open project's tabs showing, or only the front one's again.
+    ProjectAll,
     ProjectSettings,
     ProjectAddActive,
     ProjectAddFiles,
@@ -787,6 +793,9 @@ impl Command {
                 | Command::ProjectOpen
                 | Command::ProjectNew
                 | Command::ProjectClose
+                | Command::ProjectNext
+                | Command::ProjectSwitch
+                | Command::ProjectAll
                 | Command::ProjectSettings
                 | Command::ProjectAddFiles
                 | Command::ProjectAddFolder
@@ -1147,6 +1156,10 @@ struct Document {
     recovery_next: std::time::Instant,
     /// Stands in when no file is open, so there's always something to point at. Never shown or edited.
     placeholder: bool,
+    /// The open project the tab belongs to, and the path that was decided for: a tab saved under another name is
+    /// looked at again (see `project_bar_host`).
+    owner: crate::project_bar::Owner,
+    owner_for: Option<PathBuf>,
     split: Option<Split>,
     filter: Option<Filter>,
     /// The stretches hidden by folds, and what that was worked out from.
@@ -1273,6 +1286,8 @@ impl Document {
             recovery_key: None,
             recovery_next: std::time::Instant::now(),
             placeholder: false,
+            owner: crate::project_bar::Owner::Unsettled,
+            owner_for: None,
             split: None,
             filter: None,
             fold_view: Vec::new(),
@@ -1912,6 +1927,8 @@ enum Dialog {
     ProjectSettings(Box<project_settings_host::Draft>),
     /// Closing a project: whether its tabs go too and come back.
     CloseProject(Box<project_close_host::Ask>),
+    /// Renaming an open project, or choosing one to switch to (projectbar22).
+    ProjectBar(Box<project_bar_host::BarDialog>),
     /// A terminal's name, start command and environment.
     TerminalSettings(Box<terminal_kept_host::SettingsBox>),
     /// Closing a terminal the project keeps: whether it's still to be kept (by the terminal's number).
@@ -2284,7 +2301,9 @@ pub struct Limoniter {
     /// Whether a document (by id and version) is a module rather than a sound file, worked out once.
     music_is_module: Option<(u64, u64, bool)>,
     midi_seen: midi_host::Seen,
+    /// The project in front. Others open at the same time wait behind it, in `project_bar` (projectbar22).
     project: Option<Project>,
+    project_bar: project_bar_host::Bar,
     recent_projects: Vec<PathBuf>,
     /// The project open when the settings were last saved, opened again at start if Settings asks for it.
     last_project: Option<PathBuf>,
@@ -2527,6 +2546,10 @@ impl Limoniter {
         install_fonts(&cc.egui_ctx, font_file.as_deref());
         let mut app = Self::build(settings, font_file, screenshot);
         app.read_keys();
+        // The projects open last time, and their colours; a picture starts with none.
+        if app.screenshot.is_none() {
+            app.project_bar = project_bar_host::Bar::load();
+        }
         // A window for one diff or merge, as Git asks for, doesn't take files opened from elsewhere.
         let tool = launch.is_some();
         if files.is_empty() && !tool && app.screenshot.is_none() {
@@ -2936,6 +2959,7 @@ impl Limoniter {
             music_is_module: None,
             midi_seen: Default::default(),
             project: None,
+            project_bar: Default::default(),
             recent_projects,
             last_project,
             project_job: None,
@@ -2999,8 +3023,20 @@ impl Limoniter {
         kept
     }
 
-    /// The window is closing: every file with unsaved changes is kept or asked about. False if the person cancels.
+    /// The window is closing: every file with unsaved changes is kept or asked about, those of projects behind too.
+    /// False if the person cancels, when the tabs are put back as they were.
     fn settle_unsaved_for_quit(&mut self) -> bool {
+        self.bring_every_tab_back();
+        let settled = self.settle_unsaved_shown_for_quit();
+        if settled {
+            self.project_bar.quitting = true;
+        } else {
+            self.quit_cancelled();
+        }
+        settled
+    }
+
+    fn settle_unsaved_shown_for_quit(&mut self) -> bool {
         self.hot_exit_kept = false;
         for index in 0..self.docs.len() {
             if !self.docs[index].is_modified() || self.keep_for_next_start(index) {
@@ -3053,8 +3089,9 @@ impl Limoniter {
 
     /// Hands over a copy of anything that's changed. The writing happens on another thread.
     fn recovery_tick(&mut self, ctx: &Context) {
+        // The tabs of projects behind are kept as much as those showing.
         if let Some(session) = self.recovery.as_mut()
-            && let Some(wait) = offer_changes(session, &mut self.docs)
+            && let Some(wait) = offer_changes(session, self.docs.iter_mut().chain(self.project_bar.hidden_docs_mut()))
         {
             ctx.request_repaint_after(wait);
         }
@@ -3063,7 +3100,7 @@ impl Limoniter {
     /// The window is failing: writes the very latest of everything.
     fn emergency_save(&mut self) {
         if let Some(session) = self.recovery.as_mut() {
-            save_everything_now(session, &self.docs);
+            save_everything_now(session, self.docs.iter().chain(self.project_bar.hidden_docs()));
         }
     }
 
@@ -3148,6 +3185,13 @@ impl Limoniter {
                     doc.preview_view = self.opening_view(doc.path.as_deref(), doc.picture.is_some());
                     // The old copy only goes once a new one is safely on the disk.
                     let kept = self.recovery.as_mut().is_some_and(|session| session.write_now(&doc.snapshot()).is_ok());
+                    // A file a project behind has open goes back in its tab there, out of sight.
+                    let Some(doc) = self.recovered_into_hidden(doc) else {
+                        if kept {
+                            let _ = recovery::delete_copy(&file);
+                        }
+                        continue;
+                    };
                     if self.docs.len() == 1 && self.docs[0].is_blank() {
                         self.docs.clear();
                     }
@@ -3281,6 +3325,8 @@ impl Limoniter {
             return self.open_code_workspace(path);
         }
         let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        // Open already in a project behind: that project comes to the front, with it.
+        self.reveal_hidden_path(&full);
         if let Some(i) = self.docs.iter().position(|d| d.path.as_deref().is_some_and(|p| same_path(p, &full))) {
             self.active = i;
             self.pending_focus = true;
@@ -4093,31 +4139,35 @@ impl Limoniter {
         if path.extension().is_none() {
             path.set_extension(project::EXTENSION);
         }
-        if self.project.is_some() {
-            return self.close_project_then(project_close_host::After::New(path));
-        }
+        // The project in front stays open, behind the new one.
+        self.make_room_for_project();
         self.note_recent_project(&path);
         self.project = Some(Project::new(&path));
+        self.project_joined();
         self.panels.project = true;
         self.save_project();
     }
 
-    /// At start, with Settings, Files asking for it: the project open when Limoniter last closed, if it's still there.
+    /// At start, with Settings, Files asking for it: the project open when Limoniter last closed, if it's still there,
+    /// and the others that were open beside it.
     fn reopen_last_project(&mut self) {
         if let Some(path) = self.last_project.clone().filter(|path| self.prefs.reopen_project && path.exists()) {
-            self.open_project(&path);
+            self.reopen_last_projects(&path);
         }
     }
 
     fn open_project(&mut self, path: &Path) {
         match Project::load(path) {
             Ok(opened) => {
-                // Another project's tabs are asked about first; this comes back here once that's answered.
-                if self.project.is_some() {
-                    return self.close_project_then(project_close_host::After::Open(path.to_path_buf()));
+                // One that's open already comes to the front.
+                if self.project_is_open(&opened.path) {
+                    return self.switch_project(&opened.path, false, false);
                 }
+                // The project in front stays open, behind this one.
+                self.make_room_for_project();
                 self.note_recent_project(path);
                 self.project = Some(opened);
+                self.project_joined();
                 self.panels.project = true;
                 self.start_remote_project();
                 self.reopen_project_tabs();
@@ -5463,6 +5513,9 @@ impl Limoniter {
                 | Command::ProjectOpen
                 | Command::ProjectNew
                 | Command::ProjectClose
+                | Command::ProjectNext
+                | Command::ProjectSwitch
+                | Command::ProjectAll
                 | Command::ProjectSettings
                 | Command::ProjectAddActive
                 | Command::NewFromTemplate(_)
@@ -5899,6 +5952,9 @@ impl Limoniter {
                 }
             }
             Command::ProjectClose => self.close_project_then(project_close_host::After::Nothing),
+            Command::ProjectNext => self.next_project(),
+            Command::ProjectSwitch => self.ask_switch_project(),
+            Command::ProjectAll => self.toggle_all_projects(),
             Command::ProjectSettings => self.open_project_settings(),
             Command::ProjectAddActive => {
                 if let Some(path) = self.docs[self.active].path.clone() {
@@ -6550,6 +6606,10 @@ impl Limoniter {
                 if consume_ctrl_alt(&ctx, ctrl | Modifiers::ALT, Key::P) {
             self.run(Command::Print, ui);
         }
+        // The next open project, wherever the keyboard is (Ctrl+Alt+P is Print).
+        if consume_ctrl_alt(&ctx, ctrl | Modifiers::ALT, Key::O) {
+            self.run(Command::ProjectNext, ui);
+        }
         // Taken, though they do nothing, because Ctrl+Q quits, Ctrl+W closes the tab and Ctrl+D adds the next copy,
         // and these would match them.
         for key in [Key::Q, Key::W, Key::D] {
@@ -6847,6 +6907,7 @@ impl Limoniter {
             return;
         }
         self.save_profile_if_changed();
+        self.save_open_projects();
         self.themes.save_audioscapes();
         self.themes.save_skins();
         self.themes.save_backdrops();
@@ -8660,6 +8721,10 @@ impl Limoniter {
                 let stripe = self.doc_look(i).tint.map(crate::file_colours::Tint::mark);
                 let flag = doc.path.as_deref().and_then(crate::team_view::badge_for);
                 let (chosen, closing, response) = tabs::file_tab(ui, &name, &file_name, modified, selected, stripe, flag.as_ref());
+                // With every project's tabs showing, each has a stripe of its project's colour.
+                if let Some(colour) = self.tab_project_stripe(i) {
+                    Self::paint_project_stripe(ui, response.rect, colour);
+                }
                 if selected {
                     front = Some(response.rect);
                 }
@@ -9304,7 +9369,7 @@ impl Limoniter {
         self.sound_boxes(ctx);
         self.library_boxes(ctx);
         self.mindat_windows(ctx);
-        if self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.module_open_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.restore_samples_dialog(ctx) || self.audio_out_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
+        if self.project_bar_dialog(ctx) || self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.module_open_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.restore_samples_dialog(ctx) || self.audio_out_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
             return;
         }
         let mut close = false;
@@ -9632,6 +9697,8 @@ impl Limoniter {
                 "open-entry" => self.open_from_browser(self.active, value.parse().unwrap_or(0)),
                 // The "Please wait…" box on its own, saying what's given, with "|n/total" for a bar.
                 "busy-box" => self.busy_screenshot_step(value),
+                // Two made-up folder projects open, with the project bar: "two", "all", "menu" or "switch".
+                "projects" => self.project_bar_screenshot_step(value),
                 // The newer-version window at a stage: offered, downloading, ready or failed.
                 "update" => self.update_screenshot_step(value),
                 // Debugging in Copperline (see `dap_host`): the program in front run there with a breakpoint, and
@@ -9655,6 +9722,9 @@ impl Limoniter {
                     }
                 }
                 "play-music-silent" => self.play_silent_at(value.parse().unwrap_or(0.0)),
+                // The display over music in a decade's look (1970s to 2020s, "+scope", "+dolphin"), over a made-up
+                // sound playing with no speakers.
+                "decade" => self.decade_screenshot_step(value),
                 "play-music" => self.play_music_at(value.parse().unwrap_or(0.0)),
                 // The Save as audio box (or Convert to audio, with "convert") for the music in front.
                 "audio-out" => self.open_audio_out(value == "convert", Vec::new(), None),
@@ -11132,6 +11202,9 @@ impl eframe::App for Limoniter {
         // Its lock file goes, so that no `claude` looks for a Limoniter that's gone.
         self.claude_ide_stop();
         if self.allow_close {
+            self.project_bar.quitting = true;
+            // Those behind first, or closing the one in front would bring another forward.
+            self.close_projects_behind(self.prefs.reopen_project_tabs);
             self.close_project();
         }
         if self.allow_close {
@@ -11155,6 +11228,8 @@ impl Limoniter {
         }
         // Work put off behind the "Please wait…" box is done now that the box is on the screen.
         self.busy_tick(&ctx);
+        // Which project new tabs belong to, and which tabs show (projectbar22).
+        self.project_bar_tick();
         NO_FILE.set(self.no_file());
         self.follow_extensions(&ctx);
         self.apply_themes(&ctx);
@@ -11335,6 +11410,9 @@ impl Limoniter {
         // The text alone, even for a file that's usually shown as a page.
         let full_preview = !zen && self.docs[self.active].preview_view != settings::PreviewView::Text && self.preview_panel(ui);
         self.full_preview_shown = full_preview;
+        if !zen {
+            self.project_bar_panel(ui);
+        }
         if !zen && self.side_tabs_showing() {
             self.side_tabs_panel(ui);
         } else if !zen && self.show_file_tabs && !self.no_file() && !self.side_tabs.on {
@@ -11636,10 +11714,10 @@ const HELP: &str = "Finding things to do\n\
 
 /// Offers a copy of each document that's changed, and drops those no longer needed.
 /// Returns how long until a document held back for being costly to copy can be copied.
-fn offer_changes(session: &mut recovery::Session, docs: &mut [Document]) -> Option<Duration> {
+fn offer_changes<'a>(session: &mut recovery::Session, docs: impl IntoIterator<Item = &'a mut Document>) -> Option<Duration> {
     let now = std::time::Instant::now();
     let mut wake: Option<Duration> = None;
-    let mut open = std::collections::HashSet::with_capacity(docs.len());
+    let mut open = std::collections::HashSet::new();
     for doc in docs {
         open.insert(doc.id);
         if doc.scanning.is_some() {
@@ -11673,7 +11751,7 @@ fn offer_changes(session: &mut recovery::Session, docs: &mut [Document]) -> Opti
 }
 
 /// Writes each changed document straight away, each on its own, so that trouble with one can't cost the others.
-fn save_everything_now(session: &mut recovery::Session, docs: &[Document]) {
+fn save_everything_now<'a>(session: &mut recovery::Session, docs: impl IntoIterator<Item = &'a Document>) {
     for doc in docs {
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if doc.scanning.is_none() && doc.compare.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.password.is_none() && doc.is_modified() {
@@ -12592,6 +12670,11 @@ mod workspace_host;
 mod project_settings_host;
 #[path = "project_close_host.rs"]
 mod project_close_host;
+#[path = "project_bar_host.rs"]
+mod project_bar_host;
+#[cfg(test)]
+#[path = "project_bar_tests.rs"]
+mod project_bar_tests;
 #[path = "terminal_kept_host.rs"]
 mod terminal_kept_host;
 #[cfg(test)]

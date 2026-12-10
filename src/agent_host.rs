@@ -447,10 +447,22 @@ impl Limoniter {
         if let Some(models) = known_codex {
             self.agents.codex_models = models;
         }
+        // Changes asked for by a session of a project behind wait to be reviewed until it comes to the front.
+        // Those kept from before only while they're still waiting (the tool may have taken one back).
+        let mut deferred = std::mem::take(&mut self.project_bar.deferred);
+        deferred.retain(|(session, permission)| self.agents.tabs.iter().any(|t| t.number == *session && t.session.waiting().iter().any(|w| w.id == permission.id)));
+        let asked: Vec<(u64, crate::agent_session::Permission)> = deferred.into_iter().chain(asked).collect();
         for (session, permission) in asked {
             let PermissionKind::Edit { path, proposed } = &permission.kind else { continue };
+            if self.agent_session_hidden(session) {
+                self.project_bar.deferred.push((session, permission));
+                continue;
+            }
             match self.open_review(path, proposed, &permission.title) {
-                Ok((tab, decisions)) => self.agents.reviews.push(OpenReview { session, request: permission.id.clone(), tab, proposed: proposed.clone(), path: path.clone(), decisions }),
+                Ok((tab, decisions)) => {
+                    self.review_belongs_with(tab, session);
+                    self.agents.reviews.push(OpenReview { session, request: permission.id.clone(), tab, proposed: proposed.clone(), path: path.clone(), decisions });
+                }
                 // It can't be shown as a change (too large, or not text): the person is asked in the panel instead.
                 Err(why) => {
                     if let Some(tab) = self.agents.tabs.iter_mut().find(|t| t.number == session) {
@@ -527,8 +539,13 @@ impl Limoniter {
         let mut new = false;
         let mut closed = None;
         let mut usage = false;
+        // Only the sessions of the project in front (and those of no project) are listed; the others go on working.
+        let shown: Vec<bool> = self.agents.tabs.iter().map(|tab| self.agent_shown(tab.number)).collect();
         ui.horizontal_wrapped(|ui| {
             for (n, tab) in self.agents.tabs.iter().enumerate() {
+                if !shown[n] {
+                    continue;
+                }
                 let title = if tab.worktree.is_some() { crate::i18n::tf!("{} (copy)", tab.session.title) } else { tab.session.title.clone() };
                 let label = egui::RichText::new(title).color(agent_panel::tab_colour(tab));
                 let mut response = ui.selectable_label(n == self.agents.active, label);
@@ -631,7 +648,7 @@ impl Limoniter {
                     resume = self.agent_past_list(ui, &folder);
                     ui.separator();
                 }
-                if self.agents.tabs.is_empty() {
+                if !self.agent_front_shown() {
                     ui.add_space(8.0);
                     ui.label(egui::RichText::new(crate::i18n::tr("An AI agent works on this project beside you: it reads and changes files, runs commands, and asks before it does.")).color(theme::text_dim()));
                     ui.add_space(6.0);

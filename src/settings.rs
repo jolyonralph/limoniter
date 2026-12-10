@@ -176,6 +176,8 @@ pub struct Prefs {
     pub agent_prompt: crate::agent_prompt::PromptPrefs,
     /// How Git is kept up with (see git_schedule.rs).
     pub git: crate::git_schedule::GitPrefs,
+    /// When the project bar shows above the tabs (projectbar22).
+    pub bar: crate::project_bar::BarPrefs,
     /// The language the words are in, by its code (en, de, es, fr, it).
     pub language: &'static str,
 }
@@ -241,7 +243,7 @@ impl AutosaveWhen {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { light: true, edit: EditPrefs::default(), find_from_selection: true, find_in_file_folder: false, watch_files: true, watch_often: false, reload_quietly: false, hex_row: 16, print_header: true, print_line_numbers: false, script_a4: false, script_contd: true, geo_osm: false, paragraph: ParagraphSetup::default(), markdown_view: PreviewView::Text, keep_undo_history: true, new_window_per_file: false, spelling: false, code_spelling: crate::code_spelling::CodeSpelling::Comments, open_tables: false, autosave: false, autosave_seconds: 1, autosave_when: AutosaveWhen::AfterDelay, autosave_skip_errors: false, autosave_folder_only: false, hot_exit: true, reopen_project: false, close_project_ask: true, close_project_tabs: true, reopen_project_tabs: true, keep_new_terminals: false, backup_on_save: false, zx_notation: crate::zx_graphics::Notation::Limoniter, m68k_processor: crate::asm::m68k::Processor::M68000, m68k_fpu: crate::asm::m68k::Fpu::None, m68k_mmu: crate::asm::m68k::Mmu::None, opticos_updates: true, update_checks: true, update_download: false, claude_ide: true, claude_limits: false, window_follows_document: true, fade_window_theme: true, tabs_scroll: true, theme_music: crate::theme_music::MusicPrefs::default(), agent_prompt: crate::agent_prompt::PromptPrefs::default(), git: crate::git_schedule::GitPrefs::default(), language: "en" }
+        Self { light: true, edit: EditPrefs::default(), find_from_selection: true, find_in_file_folder: false, watch_files: true, watch_often: false, reload_quietly: false, hex_row: 16, print_header: true, print_line_numbers: false, script_a4: false, script_contd: true, geo_osm: false, paragraph: ParagraphSetup::default(), markdown_view: PreviewView::Text, keep_undo_history: true, new_window_per_file: false, spelling: false, code_spelling: crate::code_spelling::CodeSpelling::Comments, open_tables: false, autosave: false, autosave_seconds: 1, autosave_when: AutosaveWhen::AfterDelay, autosave_skip_errors: false, autosave_folder_only: false, hot_exit: true, reopen_project: false, close_project_ask: true, close_project_tabs: true, reopen_project_tabs: true, keep_new_terminals: false, backup_on_save: false, zx_notation: crate::zx_graphics::Notation::Limoniter, m68k_processor: crate::asm::m68k::Processor::M68000, m68k_fpu: crate::asm::m68k::Fpu::None, m68k_mmu: crate::asm::m68k::Mmu::None, opticos_updates: true, update_checks: true, update_download: false, claude_ide: true, claude_limits: false, window_follows_document: true, fade_window_theme: true, tabs_scroll: true, theme_music: crate::theme_music::MusicPrefs::default(), agent_prompt: crate::agent_prompt::PromptPrefs::default(), git: crate::git_schedule::GitPrefs::default(), bar: crate::project_bar::BarPrefs { shown: crate::project_bar::BarShown::WhenTwo }, language: "en" }
     }
 }
 
@@ -249,7 +251,7 @@ impl Prefs {
     /// One "name=value" per line, for the settings file.
     pub fn to_settings(self) -> String {
         format!(
-            "theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nscript_a4={}\nscript_contd={}\ngeo_osm={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\nscreenplay_keys={}\n{}{}{}",
+            "theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nscript_a4={}\nscript_contd={}\ngeo_osm={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\nscreenplay_keys={}\n{}{}{}{}",
             if self.light { "light" } else { "dark" },
             self.edit.spaces_for_tab,
             self.edit.auto_indent,
@@ -307,7 +309,8 @@ impl Prefs {
             self.edit.screenplay_keys,
             self.theme_music.to_settings(),
             self.agent_prompt.to_settings(),
-            self.git.to_settings()
+            self.git.to_settings(),
+            self.bar.to_settings()
         )
     }
 
@@ -396,6 +399,7 @@ impl Prefs {
                 name if prefs.theme_music.read(name, value) => continue,
                 name if prefs.agent_prompt.read(name, value) => continue,
                 name if prefs.git.read(name, value) => continue,
+                name if prefs.bar.read(name, value) => continue,
                 "hex_row" => {
                     if let Some(row) = value.parse().ok().filter(|row| HEX_ROWS.contains(row)) {
                         prefs.hex_row = row;
@@ -600,6 +604,7 @@ enum Special {
     HexRow,
     AutosaveTime,
     GitFetch,
+    ProjectBar,
     AutosaveWhen,
     CodeSpelling,
     Preset,
@@ -793,6 +798,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Flag("Ask about closing a project's tabs", "Closing a project (or opening another in its place) asks whether to close the tabs that belong to it and whether to open them again next time. Off, what you chose last is done without asking", |t| &mut t.prefs.close_project_ask),
             Row::Flag("Closing a project closes its tabs", "Its files, comparisons, Paint pictures and terminals. Other tabs stay. Anything unsaved is asked about first", |t| &mut t.prefs.close_project_tabs),
             Row::Flag("Open a project's tabs again next time", "The project remembers its open files, where the cursor and scroll were, and the one in front. Kept in your own project file, never in the folder", |t| &mut t.prefs.reopen_project_tabs),
+            Row::Special("Show the project bar", Special::ProjectBar),
             Row::Heading("Terminal"),
             Row::Flag("New terminals in a project are kept with it", "A terminal opened while a project is open is recorded in the project (in .limoniter/project.json for a folder, so Git has it) and opens again with it. A terminal's right-click menu can still stop keeping it", |t| &mut t.prefs.keep_new_terminals),
             Row::Heading("Source control"),
@@ -965,6 +971,12 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                     ui.radio_value(&mut target.prefs.git.fetch_minutes, minutes, crate::git_schedule::GitPrefs::label(minutes));
                 }
                 ui.label(RichText::new(crate::i18n::tr("A fetch only looks: nothing in your files changes. The status bar then shows how far behind the branch is")).color(theme::text_faint()));
+            }
+            Special::ProjectBar => {
+                for shown in crate::project_bar::BarShown::ALL {
+                    ui.radio_value(&mut target.prefs.bar.shown, shown, crate::i18n::tr(shown.label()));
+                }
+                ui.label(RichText::new(crate::i18n::tr("Above the tabs: a button for each open project, in its own colour, and All. Clicking one brings it to the front, showing its tabs and hiding the others' without closing them")).color(theme::text_faint()));
             }
             Special::AutosaveTime => {
                 ui.add_enabled_ui(target.prefs.autosave && target.prefs.autosave_when == AutosaveWhen::AfterDelay, |ui| {
@@ -1372,7 +1384,8 @@ mod tests {
             tabs_scroll: false,
             agent_prompt: crate::agent_prompt::PromptPrefs { send_context: false, open_pictures: true },
             git: crate::git_schedule::GitPrefs { fetch_minutes: 30 },
-            theme_music: crate::theme_music::MusicPrefs { on: true, volume: 25, fade_tenths: 45, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: false, narrow: true, soften: false, room: true }, text_spectrum: false, now_playing: false, pause_others: false },
+            bar: crate::project_bar::BarPrefs { shown: crate::project_bar::BarShown::Always },
+            theme_music: crate::theme_music::MusicPrefs { on: true, volume: 25, fade_tenths: 45, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: false, narrow: true, soften: false, room: true }, text_spectrum: false, decade: crate::decade_display::Decade::Seventies, decade_scope: true, now_playing: false, pause_others: false },
             language: "fr",
         };
         assert_eq!(Prefs::from_settings(&prefs.to_settings()), prefs);

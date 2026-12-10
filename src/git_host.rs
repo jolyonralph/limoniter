@@ -146,7 +146,8 @@ impl Limoniter {
         if !installed {
             return false;
         }
-        let path = self.docs.get(self.active).and_then(|doc| doc.path.clone()).filter(|_| !self.no_file());
+        // The file in front's repository; with no file in front, the project in front's (projectbar22).
+        let path = self.docs.get(self.active).and_then(|doc| doc.path.clone()).filter(|_| !self.no_file()).or_else(|| self.project.as_ref().map(|project| project.folder()));
         if self.git.repo_of != path {
             self.git.repo_of.clone_from(&path);
             let repo = path.as_deref().and_then(git::repository_of);
