@@ -30,11 +30,13 @@ jobs:
             os: ubuntu-26.04
           - name: macOS
             os: macos-latest
-          # The universal Mac app's Intel half, which Apple Silicon runners never run.
+          # The universal Mac app's Intel half, which Apple Silicon runners never run. The slowest runner: when new
+          # crates leave its cache behind, building for clippy and then for the tests takes most of an hour.
           - name: macOS (Intel)
             os: macos-15-intel
+            minutes: 100
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.minutes || 60 }}
     steps:
       - uses: actions/checkout@v7
 

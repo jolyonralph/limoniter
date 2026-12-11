@@ -343,6 +343,7 @@ fn bad_sizes_are_refused() {
 
 /// The seconds this thread has spent running, which a busy machine doesn't stretch as it does the time on the clock:
 /// from the kernel where it says (Linux), otherwise the clock's.
+#[cfg(not(debug_assertions))]
 fn busy_seconds(clock: std::time::Instant) -> f64 {
     #[cfg(target_os = "linux")]
     if let Some(ns) = std::fs::read_to_string("/proc/thread-self/schedstat").ok().and_then(|s| s.split_whitespace().next().and_then(|v| v.parse::<u64>().ok())) {

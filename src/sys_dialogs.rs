@@ -120,14 +120,11 @@ fn show_shell_folder_picker(title: &str, start: Option<&std::path::Path>) -> win
         {
             let _ = dialog.SetFolder(&item);
         }
-        // WSL's Linux files. Asking for file-system folders only hides the "Linux" entry in the left-hand list (it's a
-        // virtual folder), though what's inside it is ordinary \\wsl.localhost\… paths, so its root is put there as a
-        // place of its own (\\wsl$ on Windows before 11). Nothing is added where WSL isn't installed.
-        for root in ["\\\\wsl.localhost", "\\\\wsl$"] {
-            if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(root), None) {
-                let _ = dialog.AddPlace(&item, FDAP_TOP);
-                break;
-            }
+        // WSL's Linux files. Asking for file-system folders only hides the "Linux" entry in the left-hand list, and
+        // the same goes for it added as a place: it's a virtual folder. What's in it (\\wsl.localhost\Ubuntu, one
+        // per distribution) is ordinary folders, so each is put there as a place of its own, in Linux's own order.
+        for place in wsl_places().iter().rev() {
+            let _ = dialog.AddPlace(place, FDAP_TOP);
         }
         let owner = MAIN.get().and_then(|main| match main.window {
             RawWindowHandle::Win32(w) => Some(HWND(w.hwnd.get() as *mut core::ffi::c_void)),
@@ -141,6 +138,39 @@ fn show_shell_folder_picker(title: &str, start: Option<&std::path::Path>) -> win
         CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));
         Ok(path.ok().map(std::path::PathBuf::from))
     }
+}
+
+/// WSL's distributions as the shell lists them under "Linux" (\\wsl.localhost, or \\wsl$ before Windows 11), the
+/// ones that are ordinary folders. Empty where WSL isn't installed. COM must be set up on this thread.
+#[cfg(windows)]
+fn wsl_places() -> Vec<windows::Win32::UI::Shell::IShellItem> {
+    use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx};
+    use windows::Win32::UI::Shell::{BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH};
+    use windows::core::HSTRING;
+    let mut places = Vec::new();
+    for root in ["\\\\wsl.localhost", "\\\\wsl$"] {
+        // SAFETY: COM calls on a thread set up for it (see above), each result checked.
+        unsafe {
+            let Ok(linux) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(root), None) else { continue };
+            let Ok(items) = linux.BindToHandler::<Option<&IBindCtx>, IEnumShellItems>(None, &BHID_EnumItems) else { continue };
+            loop {
+                let mut next = [None];
+                if items.Next(&mut next, None).is_err() {
+                    break;
+                }
+                let Some(item) = next[0].take() else { break };
+                // Only an ordinary folder has a file-system path (the name is freed once seen).
+                if let Ok(name) = item.GetDisplayName(SIGDN_FILESYSPATH) {
+                    CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));
+                    places.push(item);
+                }
+            }
+        }
+        if !places.is_empty() {
+            break;
+        }
+    }
+    places
 }
 
 /// A file picker (open, save or choose a folder) over Limoniter's window.
@@ -170,5 +200,32 @@ mod tests {
         // Before the window exists (a message at startup, or in tests), a dialog is made with no parent.
         let _ = super::file_dialog().set_title("x");
         let _ = super::message_dialog().set_title("x");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_folder_picker_offers_each_wsl_distribution_as_an_ordinary_folder() {
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize};
+        use windows::Win32::UI::Shell::SIGDN_FILESYSPATH;
+        // SAFETY: COM set up for this test's thread and undone after; each name freed once copied.
+        let paths: Vec<String> = unsafe {
+            let started = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+            let paths = super::wsl_places()
+                .iter()
+                .map(|place| {
+                    let name = place.GetDisplayName(SIGDN_FILESYSPATH).expect("a place with a path");
+                    let path = name.to_string().unwrap_or_default();
+                    CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));
+                    path
+                })
+                .collect();
+            if started {
+                CoUninitialize();
+            }
+            paths
+        };
+        eprintln!("WSL places: {paths:?}");
+        // None where WSL isn't installed (as on CI); otherwise \\wsl.localhost\NAME, never the virtual root.
+        assert!(paths.iter().all(|p| p.starts_with("\\\\wsl") && p.trim_end_matches('\\').matches('\\').count() == 3), "{paths:?}");
     }
 }

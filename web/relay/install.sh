@@ -94,7 +94,7 @@ fetch SHA256SUMS.txt.minisig
 [ -n "$VERSION" ] || VERSION=$(sed -n "s/.*limoniter-relay-\([0-9.]*\)-$ARCH-linux\.tar\.gz\$/\1/p" "$WORK/SHA256SUMS.txt" | head -n 1)
 case $VERSION in ''|*[!0-9.]*) fail "the release's version, \"$VERSION\", isn't one." ;; esac
 TARBALL=limoniter-relay-$VERSION-$ARCH-linux.tar.gz
-say "Fetching Limoniter team relay $VERSION for $ARCH…"
+say "Fetching Limoniter team relay $VERSION for ${ARCH}…"
 fetch "$TARBALL"
 
 # The list's signature. minisign's files hold, in Base64: "Ed", the key's id (8 bytes) and the 32-byte Ed25519 key;
