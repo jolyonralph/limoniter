@@ -6,6 +6,7 @@
 //! number) takes it from `Keys`, typed into Settings and kept in a side file beside them, never in the source; a
 //! version can have a default, used until another is typed.
 
+use crate::geo_proj::Projection;
 use crate::geo_tiles::TileId;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -53,6 +54,8 @@ pub struct Layer {
     pub extra_link: Option<(&'static str, &'static str)>,
     pub licence: &'static str,
     pub need: Option<Need>,
+    /// The map it is laid out for: its tiles are cut for that projection, so it shows on no other.
+    pub proj: Projection,
 }
 
 const WORLD: Option<[f64; 4]> = None;
@@ -62,7 +65,7 @@ const OSM_COPYRIGHT: &str = "https://www.openstreetmap.org/copyright";
 const ESRI: &str = "https://www.esri.com/";
 
 const fn layer(id: &'static str, name: &'static str, kind: Kind, url: &'static str, zooms: (u32, u32), credit: &'static str, credit_link: &'static str, licence: &'static str) -> Layer {
-    Layer { id, name, kind, url, subdomains: &[], min_zoom: zooms.0, max_zoom: zooms.1, bounds: WORLD, credit, credit_link, extra_link: None, licence, need: None }
+    Layer { id, name, kind, url, subdomains: &[], min_zoom: zooms.0, max_zoom: zooms.1, bounds: WORLD, credit, credit_link, extra_link: None, licence, need: None, proj: Projection::Mercator }
 }
 
 /// Not a layer of tiles: the credit shown on a map holding mindat.org's locality outlines (fetched with the locality
@@ -77,6 +80,10 @@ pub const LAYERS: &[Layer] = &[
     layer("esri-natgeo", "Esri NatGeo", Kind::Base, "https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}", (0, 16), "\u{A9} Esri \u{2014} National Geographic, Esri, DeLorme, NAVTEQ, UNEP-WCMC, USGS, NASA, ESA, METI, NRCAN, GEBCO, NOAA, iPC", ESRI, "Esri terms; retired by Esri, may stop working"),
     Layer { subdomains: &["a", "b", "c"], ..layer("opentopomap", "OpenTopoMap", Kind::Base, "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", (0, 17), "Map data: \u{A9} OpenStreetMap contributors, SRTM (viewfinderpanoramas.org) | Map style: \u{A9} OpenTopoMap (CC-BY-SA)", "https://opentopomap.org/credits", "CC-BY-SA; fair use, no bulk fetching") },
     layer("esri-ocean", "Esri Ocean", Kind::Base, "https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}", (0, 13), "Tiles \u{A9} Esri \u{2014} Sources: GEBCO, NOAA, CHS, OSU, UNH, CSUMB, National Geographic, DeLorme, NAVTEQ, and Esri", ESRI, "Esri terms"),
+    Layer { proj: Projection::Moon, ..layer("moon-opm", "The Moon (OpenPlanetary)", Kind::Base, "https://cartocdn-gusc.global.ssl.fastly.net/opmbuilder/api/v1/map/named/opm-moon-basemap-v0-1/all/{z}/{x}/{y}.png", (0, 7), "Moon basemap: OpenPlanetary, from NASA's LRO cameras and laser altimeter", "https://www.openplanetary.org/opm-basemaps", "See OpenPlanetary's page for terms") },
+    Layer { proj: Projection::ArcticEsri, ..layer("esri-arctic-ocean", "Esri Arctic Ocean", Kind::Base, "https://server.arcgisonline.com/arcgis/rest/services/Polar/Arctic_Ocean_Base/MapServer/tile/{z}/{y}/{x}", (0, 16), "\u{A9} Esri, Garmin, GEBCO, NOAA NGDC, and other contributors", ESRI, "Esri terms") },
+    Layer { proj: Projection::ArcticEsri, ..layer("esri-arctic-imagery", "Esri Arctic Imagery", Kind::Base, "https://server.arcgisonline.com/arcgis/rest/services/Polar/Arctic_Imagery/MapServer/tile/{z}/{y}/{x}", (0, 13), "\u{A9} Esri \u{2014} Source: Earthstar Geographics", ESRI, "Esri terms") },
+    Layer { proj: Projection::Antarctic, ..layer("esri-antarctic-imagery", "Esri Antarctic Imagery", Kind::Base, "https://server.arcgisonline.com/arcgis/rest/services/Polar/Antarctic_Imagery/MapServer/tile/{z}/{y}/{x}", (0, 13), "\u{A9} Esri \u{2014} Source: Earthstar Geographics", ESRI, "Esri terms") },
     layer("macrostrat", "Macrostrat geology", Kind::Overlay, "https://tiles.macrostrat.org/carto/{z}/{x}/{y}.png", (0, 19), "Macrostrat", "https://macrostrat.org/", "CC-BY 4.0"),
     layer("esri-satellite", "Esri Satellite", Kind::Overlay, "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", (1, 19), "\u{A9} Esri \u{2014} Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community", ESRI, "Esri terms"),
     Layer { bounds: Some([-180.0, -75.0, 180.0, 81.0]), ..layer("geoportail", "G\u{E9}oportail France satellite", Kind::Overlay, "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/jpeg&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}", (4, 19), "Geoportail France", "https://www.geoportail.gouv.fr/", "Licence Ouverte 2.0") },
@@ -90,6 +97,10 @@ pub const LAYERS: &[Layer] = &[
     // mindat.org's own tiles are numbered by version: each build is kept under its own name and a page names the one it
     // shows (mindat's map.php names "v2", 4 Dec 2026; there's no "latest"). A newer one can be typed into Settings.
     Layer { need: Some(Need { name: "mindat-version", label: "a tile version", setting: "mindat.org locality density: tile version", secret: false, default: Some("v2") }), ..layer("mindat-density", "mindat.org locality density", Kind::Overlay, "https://www.mindat.org/tiles/locality-density/{key}/{z}/{x}/{y}.png", (2, 7), "Recorded locality density \u{A9} mindat.org", "https://www.mindat.org/", "mindat.org's own site") },
+    // The Moon, and the polar maps: tiles cut for their own projections (checked 10 Dec 2026: all served). Esri's Arctic
+    // tiles are laid out in EPSG:5936, not 3995, so they go with the map of that name; the Arctic of EPSG:3995 has the
+    // offline coastlines only. Esri's Antarctic is EPSG:3031.
+    Layer { proj: Projection::ArcticEsri, ..layer("esri-arctic-names", "Esri Arctic place names", Kind::Overlay, "https://server.arcgisonline.com/arcgis/rest/services/Polar/Arctic_Ocean_Reference/MapServer/tile/{z}/{y}/{x}", (0, 16), "\u{A9} Esri \u{2014} Sources: Esri, GEBCO, NOAA, National Geographic, Garmin, HERE, Geonames.org, and other contributors", ESRI, "Esri terms") },
 ];
 
 /// What a layer needs before it can be asked for.
@@ -216,16 +227,28 @@ impl Keys {
 pub struct Selection {
     pub base: Option<String>,
     pub overlays: Vec<(String, f32)>,
+    /// Which map: the Earth, the Moon or a polar one. Layers are for one of them.
+    pub map: Projection,
 }
 
 impl Default for Selection {
     /// OpenStreetMap, as before there was a choice.
     fn default() -> Self {
-        Selection { base: Some("osm".into()), overlays: Vec::new() }
+        Selection { base: Some("osm".into()), overlays: Vec::new(), map: Projection::Mercator }
     }
 }
 
 impl Selection {
+    /// Changes the map. The base layer becomes the first one made for it (or none), and overlays for other maps go.
+    pub fn set_map(&mut self, map: Projection) {
+        if self.map == map {
+            return;
+        }
+        self.map = map;
+        self.base = LAYERS.iter().find(|l| l.kind == Kind::Base && l.proj == map).map(|l| l.id.to_string());
+        self.overlays.retain(|(id, _)| find(id).is_some_and(|l| l.proj == map));
+    }
+
     pub fn has_overlay(&self, id: &str) -> bool {
         self.overlays.iter().any(|(o, _)| o == id)
     }
@@ -240,21 +263,23 @@ impl Selection {
 
     /// The layers to draw, bottom first, with their opacity: only ones in the table.
     pub fn visible(&self) -> Vec<(&'static Layer, f32)> {
-        let base = self.base.as_deref().and_then(find).filter(|l| l.kind == Kind::Base).map(|l| (l, 1.0));
-        let overlays = self.overlays.iter().filter_map(|(id, a)| find(id).filter(|l| l.kind == Kind::Overlay).map(|l| (l, a.clamp(0.0, 1.0))));
+        let base = self.base.as_deref().and_then(find).filter(|l| l.kind == Kind::Base && l.proj == self.map).map(|l| (l, 1.0));
+        let overlays = self.overlays.iter().filter_map(|(id, a)| find(id).filter(|l| l.kind == Kind::Overlay && l.proj == self.map).map(|l| (l, a.clamp(0.0, 1.0))));
         base.into_iter().chain(overlays).collect()
     }
 
     /// `base=osm;over=macrostrat:0.6,esri-hillshade:1`
     pub fn text(&self) -> String {
         let overlays: Vec<String> = self.overlays.iter().map(|(id, a)| format!("{id}:{a:.2}")).collect();
-        format!("base={};over={}", self.base.as_deref().unwrap_or("none"), overlays.join(","))
+        let map = if self.map == Projection::Mercator { String::new() } else { format!(";map={}", self.map.id()) };
+        format!("base={};over={}{map}", self.base.as_deref().unwrap_or("none"), overlays.join(","))
     }
 
     pub fn parse(text: &str) -> Selection {
-        let mut s = Selection { base: None, overlays: Vec::new() };
+        let mut s = Selection { base: None, overlays: Vec::new(), map: Projection::Mercator };
         for part in text.split(';') {
             match part.split_once('=') {
+                Some(("map", v)) => s.map = Projection::from_id(v).unwrap_or_default(),
                 Some(("base", v)) if v != "none" && !v.is_empty() => s.base = Some(v.to_string()),
                 Some(("over", v)) => {
                     for item in v.split(',').filter(|i| !i.is_empty()) {

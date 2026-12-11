@@ -664,3 +664,36 @@ fn exports_that_cant_make_sense_say_so() {
     assert!(export(Format::Photos, &sample(), "x").is_err());
     assert!(export(Format::Shapefile, &[Feat::default()], "x").is_err());
 }
+
+#[test]
+fn pasted_geojson_wkt_and_coordinates_become_features_and_comments_do_not_matter() {
+    // GeoJSON, with and without notes in it, and a feature alone, a bare geometry and a collection.
+    let plain = from_pasted(r#"{"type":"Feature","properties":{"name":"x"},"geometry":{"type":"Point","coordinates":[1,2,30]}}"#).unwrap();
+    assert_eq!(plain.feats.len(), 1);
+    assert_eq!(plain.feats[0].geom, Some(G::Point(P::xyz(1.0, 2.0, Some(30.0)))));
+    let noted = from_pasted("// copied from my notes\n{\"type\":\"FeatureCollection\", /* two */ \"features\":[\n {\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,2]}}, // one\n {\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[3,4]}}, // two, with a comma left over\n]}").unwrap();
+    assert_eq!(noted.feats.len(), 2);
+    assert_eq!(from_pasted(r#"{"type":"Point","coordinates":[5,6]}"#).unwrap().feats.len(), 1);
+    // WKT, several lines of places, a lone place and a box.
+    let wkt = from_pasted("POLYGON ((0 0, 4 0, 4 4, 0 0))").unwrap();
+    assert!(matches!(wkt.feats[0].geom, Some(G::Polygon(_))));
+    assert_eq!(from_pasted("52.52, 13.405\n48.85, 2.35").unwrap().feats.len(), 2);
+    let one = from_pasted("52.52, 13.405").unwrap();
+    assert_eq!(one.feats[0].geom, Some(G::Point(P::new(13.405, 52.52))), "latitude first, as people write it");
+    assert!(matches!(from_pasted("5,45,10,48").unwrap().feats[0].geom, Some(G::Polygon(_))));
+    // Rubbish is no places.
+    assert!(from_pasted("hello there, this is not a place").is_none());
+    assert!(from_pasted("   ").is_none());
+    assert!(from_pasted("{\"type\": \"person\"}").is_none());
+}
+
+#[test]
+fn comments_and_trailing_commas_come_out_of_json_without_touching_strings() {
+    let t = "{\n // a note\n \"url\": \"http://x.test/a//b\", /* gone */ \"s\": \"a /* kept */\",\n \"l\": [1, 2, ],\n}";
+    let v: serde_json::Value = serde_json::from_str(&strip_json_comments(t)).unwrap();
+    assert_eq!(v["url"], "http://x.test/a//b");
+    assert_eq!(v["s"], "a /* kept */");
+    assert_eq!(v["l"], serde_json::json!([1, 2]));
+    // Line breaks stay, so errors would still be on the right line.
+    assert_eq!(strip_json_comments("a /* x\ny */ b\n// c\nd").matches('\n').count(), 3);
+}

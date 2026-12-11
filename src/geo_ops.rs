@@ -445,16 +445,130 @@ pub fn boolean(op: Boolean, geoms: &[Geom]) -> Result<Option<Geom>, String> {
     Ok(from_multipolygon(&acc))
 }
 
-const R: f64 = geo_calc::EARTH_RADIUS;
+// ---------- Cutting a polygon along a line ----------
+
+/// Where a ray from `from` (inside the box) towards `dir` leaves the box (west, south, east, north).
+fn leaves(from: Pos, dir: [f64; 2], b: [f64; 4]) -> Pos {
+    let mut t = f64::INFINITY;
+    for (d, at, lo, hi) in [(dir[0], from[0], b[0], b[2]), (dir[1], from[1], b[1], b[3])] {
+        if d > 0.0 {
+            t = t.min((hi - at) / d);
+        } else if d < 0.0 {
+            t = t.min((lo - at) / d);
+        }
+    }
+    [from[0] + dir[0] * t, from[1] + dir[1] * t]
+}
+
+/// How far round the box's edge a point on it is, going the other way to the clock from its bottom left corner.
+fn along_edge(p: Pos, b: [f64; 4]) -> f64 {
+    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+    let eps = 1e-9 * (w + h);
+    if (p[1] - b[1]).abs() < eps {
+        p[0] - b[0]
+    } else if (p[0] - b[2]).abs() < eps {
+        w + (p[1] - b[1])
+    } else if (p[1] - b[3]).abs() < eps {
+        w + h + (b[2] - p[0])
+    } else {
+        2.0 * w + h + (b[3] - p[1])
+    }
+}
+
+/// The corners of the box met going round from one edge place to another.
+fn corners_between(from: f64, to: f64, b: [f64; 4]) -> Vec<Pos> {
+    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+    let total = 2.0 * (w + h);
+    let corners = [(0.0, [b[0], b[1]]), (w, [b[2], b[1]]), (w + h, [b[2], b[3]]), (2.0 * w + h, [b[0], b[3]])];
+    let span = (to - from).rem_euclid(total);
+    let mut found: Vec<(f64, Pos)> = corners.iter().filter_map(|(t, c)| {
+        let d = (t - from).rem_euclid(total);
+        (d > 1e-12 && d < span - 1e-12).then_some((d, *c))
+    }).collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|(_, c)| c).collect()
+}
+
+/// The two halves of the plane either side of a line, as polygons (each big enough to hold `around`). The line is
+/// carried on in a straight line at each end until it leaves the box. None for a line with no length.
+fn halves(cut: &[Pos], around: [f64; 4]) -> Option<(Vec<Pos>, Vec<Pos>)> {
+    let mut path: Vec<Pos> = Vec::new();
+    for p in cut {
+        if path.last().is_none_or(|l| (l[0] - p[0]).abs() > 1e-15 || (l[1] - p[1]).abs() > 1e-15) {
+            path.push(*p);
+        }
+    }
+    if path.len() < 2 {
+        return None;
+    }
+    let mut b = around;
+    for p in &path {
+        b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];
+    }
+    let pad = ((b[2] - b[0]) + (b[3] - b[1])).max(1e-6) * 0.25;
+    let b = [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad];
+    let (first, second) = (path[0], path[1]);
+    let (last, before) = (path[path.len() - 1], path[path.len() - 2]);
+    let a = leaves(first, [first[0] - second[0], first[1] - second[1]], b);
+    let z = leaves(last, [last[0] - before[0], last[1] - before[1]], b);
+    let mut line = vec![a];
+    line.extend(path.iter().copied());
+    line.push(z);
+    let (ta, tz) = (along_edge(a, b), along_edge(z, b));
+    // The left of the line: along it, then round the box from where it ends back to where it starts.
+    let mut left = line.clone();
+    left.extend(corners_between(tz, ta, b));
+    left.push(a);
+    let mut right: Vec<Pos> = line.iter().rev().copied().collect();
+    right.extend(corners_between(ta, tz, b));
+    right.push(z);
+    Some((left, right))
+}
+
+/// The polygons of a geometry cut along a line (positions in order; it should not cross itself). Each polygon the line
+/// crosses becomes two or more, each with its own holes; the rest are left as they were. None if nothing is cut.
+pub fn split_by_line(g: &Geom, cut: &[Pos]) -> Option<Vec<Geom>> {
+    use geo::BooleanOps;
+    let mut out: Vec<Geom> = Vec::new();
+    let mut cut_any = false;
+    for part in g.parts() {
+        let Geom::Polygon(rings) = &part else { continue };
+        let (Some(poly), Some(bbox)) = (geo_polygon(rings), part.bbox()) else { continue };
+        let (left, right) = halves(cut, bbox)?;
+        let mut pieces: Vec<Geom> = Vec::new();
+        for side in [left, right] {
+            let region = geo::MultiPolygon::new(vec![geo::Polygon::new(geo_ring(&side), Vec::new())]);
+            let inside = geo::MultiPolygon::new(vec![poly.clone()]).intersection(&region);
+            for p in inside.0.iter().filter(|p| p.exterior().0.len() >= 4) {
+                pieces.push(Geom::Polygon(std::iter::once(ring_of(p.exterior())).chain(p.interiors().iter().map(ring_of)).collect()));
+            }
+        }
+        if pieces.len() >= 2 {
+            cut_any = true;
+            out.extend(pieces);
+        } else {
+            out.push(part.clone());
+        }
+    }
+    cut_any.then_some(out)
+}
+
+/// Polygons as one geometry: a lone one stays a Polygon.
+pub fn join_polygons(pieces: &[Geom]) -> Geom {
+    let mut polys: Vec<Vec<Vec<Pos>>> = pieces.iter().filter_map(|g| if let Geom::Polygon(r) = g { Some(r.clone()) } else { None }).collect();
+    if polys.len() == 1 { Geom::Polygon(polys.remove(0)) } else { Geom::MultiPolygon(polys) }
+}
+
 
 /// Azimuthal equidistant projection about `c`: (lon, lat) to metres east and north.
 fn flat(c: Pos, p: Pos) -> [f64; 2] {
+    let r = geo_calc::radius();
     let (p0, l0, p1, l1) = (c[1].to_radians(), c[0].to_radians(), p[1].to_radians(), p[0].to_radians());
     let dl = l1 - l0;
     let cos_c = (p0.sin() * p1.sin() + p0.cos() * p1.cos() * dl.cos()).clamp(-1.0, 1.0);
     let ang = cos_c.acos();
     let k = if ang.abs() < 1e-12 { 1.0 } else { ang / ang.sin() };
-    [R * k * p1.cos() * dl.sin(), R * k * (p0.cos() * p1.sin() - p0.sin() * p1.cos() * dl.cos())]
+    [r * k * p1.cos() * dl.sin(), r * k * (p0.cos() * p1.sin() - p0.sin() * p1.cos() * dl.cos())]
 }
 
 /// The way back from `flat`.
@@ -464,7 +578,7 @@ fn unflat(c: Pos, xy: [f64; 2]) -> Pos {
     if rho < 1e-9 {
         return c;
     }
-    let ang = rho / R;
+    let ang = rho / geo_calc::radius();
     let lat = (ang.cos() * p0.sin() + xy[1] * ang.sin() * p0.cos() / rho).clamp(-1.0, 1.0).asin();
     let lon = l0 + (xy[0] * ang.sin()).atan2(rho * p0.cos() * ang.cos() - xy[1] * p0.sin() * ang.sin());
     [lon.to_degrees(), lat.to_degrees()]

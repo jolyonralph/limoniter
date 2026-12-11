@@ -145,3 +145,126 @@ fn property_actions_and_replacing_a_feature() {
     let rep = apply(FILE, &geo, &Action::ReplaceFeature { feature: 3, text: "{\"type\":\"Feature\",\"properties\":{},\"geometry\":null}".into() }, 6).unwrap();
     assert_eq!(geojson::parse(&rep.text).features.len(), 4);
 }
+
+const CUT: &str = "{\"type\":\"FeatureCollection\",\"features\":[\n{\"type\":\"Feature\",\"properties\":{\"name\":\"sq\"},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[10,0],[10,10],[0,10],[0,0]]]}},\n{\"type\":\"Feature\",\"properties\":{\"name\":\"far\"},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[30,0],[40,0],[40,10],[30,10],[30,0]]]}},\n{\"type\":\"Feature\",\"properties\":{\"name\":\"ring\"},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[100,0],[110,0],[110,10],[100,10],[100,0]],[[103,3],[103,7],[107,7],[107,3],[103,3]]]}}\n]}\n";
+
+fn area(ring: &[Pos]) -> f64 {
+    ring.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum::<f64>().abs() / 2.0
+}
+
+#[test]
+fn a_polygon_is_split_by_a_line_drawn_across_it_and_keeps_its_properties() {
+    let geo = geojson::parse(CUT);
+    // A line from outside the square straight down through the middle, past both edges.
+    let a = apply(CUT, &geo, &Action::Op(Op::SplitPolygon(vec![[5.0, -3.0], [5.0, 13.0]]), vec![0]), 6).unwrap();
+    let g = geojson::parse(&a.text);
+    assert_eq!(g.features.len(), 4, "the square became two features: {}", a.text);
+    let halves: Vec<f64> = g.features[..2].iter().map(|f| match &f.shapes[0] {
+        Shape::Polygon(r) => area(&r[0]),
+        _ => panic!(),
+    }).collect();
+    assert!((halves[0] - 50.0).abs() < 1e-6 && (halves[1] - 50.0).abs() < 1e-6, "{halves:?}");
+    assert!(g.features[..2].iter().all(|f| f.props.iter().any(|(k, v)| k == "name" && v.contains("sq"))), "both keep the name");
+    assert_eq!(g.features[2].props.iter().find(|(k, _)| k == "name").map(|(_, v)| v.as_str()), Some("far"), "others untouched");
+    assert_eq!(a.select, After::Clear);
+}
+
+#[test]
+fn a_bent_cut_makes_two_pieces_whose_areas_add_up_and_a_hole_goes_with_its_piece() {
+    let geo = geojson::parse(CUT);
+    // A cut with a bend: down from the top, then across to the right edge.
+    let cut = vec![[4.0, 12.0], [4.0, 5.0], [12.0, 5.0]];
+    let a = apply(CUT, &geo, &Action::Op(Op::SplitPolygon(cut), vec![0]), 6).unwrap();
+    let g = geojson::parse(&a.text);
+    let areas: Vec<f64> = g.features[..2].iter().map(|f| match &f.shapes[0] {
+        Shape::Polygon(r) => area(&r[0]),
+        _ => panic!(),
+    }).collect();
+    assert!((areas[0] + areas[1] - 100.0).abs() < 1e-6, "{areas:?}");
+    let mut sorted = areas.clone();
+    sorted.sort_by(f64::total_cmp);
+    assert!((sorted[0] - 30.0).abs() < 1e-6 && (sorted[1] - 70.0).abs() < 1e-6, "the corner past the bend is 6 by 5, the rest is what is left: {areas:?}");
+    // A polygon with a hole cut straight across the hole: the hole is cut as well, so no piece has a hole left.
+    let a = apply(CUT, &geo, &Action::Op(Op::SplitPolygon(vec![[105.0, -1.0], [105.0, 11.0]]), vec![2]), 6).unwrap();
+    let g = geojson::parse(&a.text);
+    assert_eq!(g.features.len(), 4, "{}", a.text);
+    let total: f64 = g.features[2..].iter().map(|f| match &f.shapes[0] {
+        Shape::Polygon(r) => area(&r[0]) - r[1..].iter().map(|h| area(h)).sum::<f64>(),
+        _ => panic!(),
+    }).sum();
+    assert!((total - (100.0 - 16.0)).abs() < 1e-6, "{total}");
+    // A line that misses the polygon cuts nothing, and says so.
+    assert!(apply(CUT, &geo, &Action::Op(Op::SplitPolygon(vec![[50.0, -1.0], [50.0, 11.0]]), vec![0]), 6).is_err());
+    // A line of no length is no cut.
+    assert!(apply(CUT, &geo, &Action::Op(Op::SplitPolygon(vec![[5.0, 5.0], [5.0, 5.0]]), vec![0]), 6).is_err());
+}
+
+#[test]
+fn a_multipolygon_split_stays_one_feature_of_more_parts() {
+    let text = "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"MultiPolygon\",\"coordinates\":[[[[0,0],[10,0],[10,10],[0,10],[0,0]]],[[[30,0],[40,0],[40,10],[30,10],[30,0]]]]}}";
+    let geo = geojson::parse(text);
+    let a = apply(text, &geo, &Action::Op(Op::SplitPolygon(vec![[5.0, -3.0], [5.0, 13.0]]), vec![0]), 6).unwrap();
+    let g = geojson::parse(&a.text);
+    assert_eq!(g.features.len(), 1);
+    assert_eq!(g.features[0].shapes.len(), 3, "the near square is two parts now and the far one is as it was");
+}
+
+#[test]
+fn moving_and_turning_are_done_on_the_map_that_is_shown() {
+    use crate::geo_proj::Projection;
+    let geo = geojson::parse(FILE);
+    // On the Arctic map a turn about the box's middle keeps every distance from it, as it looks on that map.
+    let proj = Projection::Arctic;
+    let line = "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[0,75],[0,80],[0,85]]}}";
+    let g = geojson::parse(line);
+    let turned = apply_in(line, &g, &Action::Op(Op::Rotate(90.0), vec![0]), 8, proj).unwrap();
+    let Shape::Line(pts) = &geojson::parse(&turned.text).features[0].shapes[0] else { panic!() };
+    let world: Vec<[f64; 2]> = pts.iter().map(|p| proj.world(p[0], p[1])).collect();
+    let before: Vec<[f64; 2]> = [[0.0, 75.0], [0.0, 80.0], [0.0, 85.0]].iter().map(|p| proj.world(p[0], p[1])).collect();
+    let d = |a: [f64; 2], b: [f64; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+    assert!((d(world[0], world[2]) - d(before[0], before[2])).abs() < 1e-7, "length kept on the map");
+    // The line ran along the 0 meridian, down the screen; turned a quarter it runs across the screen.
+    assert!((world[0][1] - world[2][1]).abs() < 1e-6 && (world[0][0] - world[2][0]).abs() > 0.01, "{world:?}");
+    // Moving by the same share of the map's square moves things by the same on the screen on any map.
+    let by = [0.01, 0.02];
+    for proj in [Projection::Mercator, Projection::Moon, Projection::Antarctic, Projection::ArcticEsri] {
+        let m = apply_in(FILE, &geo, &Action::Move { features: vec![3], by }, 9, proj).unwrap();
+        let Shape::Point(p) = &geojson::parse(&m.text).features[3].shapes[0] else { panic!() };
+        let (a, b) = (proj.world(20.0, 20.0), proj.world(p[0], p[1]));
+        assert!((b[0] - a[0] - 0.01).abs() < 1e-7 && (b[1] - a[1] - 0.02).abs() < 1e-7, "{proj:?}");
+    }
+}
+
+#[test]
+fn a_line_is_extended_and_a_vertex_gets_an_altitude_through_actions() {
+    let geo = geojson::parse(FILE);
+    let a = apply(FILE, &geo, &Action::ExtendLine { feature: 2, shape: 0, at_start: false, to: [14.0, 12.0] }, 6).unwrap();
+    let Shape::Line(l) = &geojson::parse(&a.text).features[2].shapes[0] else { panic!() };
+    assert_eq!(l.len(), 5);
+    assert_eq!(l[4], [14.0, 12.0]);
+    let b = apply(FILE, &geo, &Action::ExtendLine { feature: 2, shape: 0, at_start: true, to: [9.0, 9.0] }, 6).unwrap();
+    let Shape::Line(l) = &geojson::parse(&b.text).features[2].shapes[0] else { panic!() };
+    assert_eq!(l[0], [9.0, 9.0]);
+    assert_eq!(l[1], [10.0, 10.0]);
+    let c = apply(FILE, &geo, &Action::SetAltitude { feature: 2, shape: 0, ring: 0, index: 1, altitude: Some(250.0) }, 6).unwrap();
+    assert!(c.text.contains("[11,10,250]"), "{}", c.text);
+    let d = apply(&c.text, &geojson::parse(&c.text), &Action::SetAltitude { feature: 2, shape: 0, ring: 0, index: 1, altitude: None }, 6).unwrap();
+    assert_eq!(d.text, FILE);
+    assert!(apply(FILE, &geo, &Action::ExtendLine { feature: 0, shape: 0, at_start: false, to: [1.0, 1.0] }, 6).is_err(), "a polygon isn't a line");
+}
+
+#[test]
+fn lengths_on_the_moon_are_the_moons() {
+    use crate::geo_proj::Projection;
+    let line = "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0,0]}}";
+    let g = geojson::parse(line);
+    // A buffer of 100 km round a point: on the Moon it spans more degrees than on the Earth.
+    let width = |proj| {
+        let a = apply_in(line, &g, &Action::Op(Op::Buffer(100_000.0), vec![0]), 6, proj).unwrap();
+        geojson::parse(&a.text).features[0].bbox.unwrap()[2]
+    };
+    let (earth, moon) = (width(Projection::Mercator), width(Projection::Moon));
+    assert!((earth - 0.9).abs() < 0.05, "{earth}: about 0.9 degrees of longitude on the Earth");
+    assert!((moon / earth - 6_371_008.8 / 1_737_000.0).abs() < 0.05, "{moon} {earth}");
+    crate::geo_calc::set_radius(crate::geo_calc::EARTH_RADIUS);
+}

@@ -1,23 +1,34 @@
 //! A made-up piece of music for pictures of the looks, so they can be taken with no sound device and no file: ten
 //! seconds of stereo with a kick drum in the middle, hi-hats to the right, a chord pad to the left and a bleeping
-//! lead that moves between them, carrying a cover picture made here too.
+//! lead that moves between them, carrying a title, an artist and a cover picture made here too.
 
 /// The sound's rate.
 pub const RATE: u32 = 44_100;
 
 /// The music as a WAV file, with its cover in the tags.
 pub fn sound() -> Vec<u8> {
-    let wav = crate::music_export::wav(&frames(), RATE);
+    sound_lasting(10.0)
+}
+
+/// The same, `seconds` long (for a picture of the tape deck winding, which needs more tape).
+pub fn sound_lasting(seconds: f32) -> Vec<u8> {
+    let wav = crate::music_export::wav(&frames(seconds), RATE);
     let Some(picture) = crate::picture_resize::png_bytes(64, 64, &cover()).ok().and_then(|png| crate::sound_tags::Picture::from_bytes(3, png)) else { return wav };
     let mut tags = crate::sound_tags::Tags::empty(crate::sound_tags::Container::Wav);
+    tags.set(crate::sound_tags::Std::Title, "Decades");
+    tags.set(crate::sound_tags::Std::Artist, "The Made-Up Band");
     tags.pictures.push(picture);
     crate::sound_tags::write(&wav, &tags).unwrap_or(wav)
 }
 
+/// The same music with no cover, for the looks as they are without one.
+pub fn sound_without_cover() -> Vec<u8> {
+    crate::music_export::wav(&frames(10.0), RATE)
+}
+
 /// The music, left and right interleaved.
-fn frames() -> Vec<f32> {
+fn frames(seconds: f32) -> Vec<f32> {
     let tau = std::f32::consts::TAU;
-    let seconds = 10.0;
     let count = (RATE as f32 * seconds) as usize;
     let mut noise = 0x2545_F491_u32;
     let mut out = Vec::with_capacity(count * 2);

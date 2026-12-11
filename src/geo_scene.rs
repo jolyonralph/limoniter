@@ -3,6 +3,7 @@
 //! under a point. See `geo_view` for the drawing.
 
 use crate::geo_math::{self as gm, P, Triangles};
+use crate::geo_proj::Projection;
 use crate::geojson::{Geo, Shape};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,6 +28,7 @@ pub struct Item {
 /// Every feature's parts in the world square, in the order of `Geo::features`.
 pub struct Projected {
     pub features: Vec<Vec<Item>>,
+    pub proj: Projection,
 }
 
 fn bounds_of<'a>(points: impl Iterator<Item = &'a P>) -> [f64; 4] {
@@ -38,8 +40,14 @@ fn bounds_of<'a>(points: impl Iterator<Item = &'a P>) -> [f64; 4] {
 }
 
 impl Projected {
+    #[cfg(test)]
     pub fn new(geo: &Geo) -> Self {
-        let project = |p: &[f64; 2]| gm::world(p[0], p[1]);
+        Self::with(geo, Projection::Mercator)
+    }
+
+    /// The features laid on a map of this projection.
+    pub fn with(geo: &Geo, proj: Projection) -> Self {
+        let project = |p: &[f64; 2]| proj.world(p[0], p[1]);
         let features = geo
             .features
             .iter()
@@ -63,7 +71,7 @@ impl Projected {
                     .collect()
             })
             .collect();
-        Projected { features }
+        Projected { features, proj }
     }
 
     /// The same with every line and ring thinned to this tolerance (in world units).
@@ -85,7 +93,7 @@ impl Projected {
                     .collect()
             })
             .collect();
-        Projected { features }
+        Projected { features, proj: self.proj }
     }
 
     pub fn point_count(&self) -> usize {
@@ -115,7 +123,11 @@ pub fn level_of(zoom: f64) -> u32 {
 
 impl Scene {
     pub fn new(geo: &Geo) -> Self {
-        Scene { full: Arc::new(Projected::new(geo)), levels: HashMap::new(), fills: HashMap::new() }
+        Self::with(geo, Projection::Mercator)
+    }
+
+    pub fn with(geo: &Geo, proj: Projection) -> Self {
+        Scene { full: Arc::new(Projected::with(geo, proj)), levels: HashMap::new(), fills: HashMap::new() }
     }
 
     /// The data thinned so no pixel's worth of detail is lost at this zoom: lines are kept to within 0.4 pixel.
@@ -234,8 +246,15 @@ pub fn pick_vertex(data: &Projected, at: P, per_pixel: f64, reach: f64) -> Optio
 }
 
 /// A centre and zoom that show a box of longitudes and latitudes in a view of this many pixels, with some margin.
+#[cfg(test)]
 pub fn fit(bbox: [f64; 4], width: f64, height: f64) -> (P, f64) {
-    let (a, b) = (gm::world(bbox[0], bbox[3]), gm::world(bbox[2], bbox[1]));
+    fit_in(Projection::Mercator, bbox, width, height)
+}
+
+/// As `fit`, on a map of this projection.
+pub fn fit_in(proj: Projection, bbox: [f64; 4], width: f64, height: f64) -> (P, f64) {
+    let wb = proj.world_bounds(bbox);
+    let (a, b) = ([wb[0], wb[1]], [wb[2], wb[3]]);
     let centre = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
     let (w, h) = ((b[0] - a[0]).max(1e-9), (b[1] - a[1]).max(1e-9));
     let (usable_w, usable_h) = ((width - 40.0).max(50.0), (height - 40.0).max(50.0));

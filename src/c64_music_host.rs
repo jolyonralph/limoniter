@@ -1,4 +1,4 @@
-//! The window's side of the C64 tools (Tools, Commodore 64, SID music and packers): a SID tune's details, its
+//! The window's side of the C64 tools (Retro, Commodore 64, SID music and packers): a SID tune's details, its
 //! code opened as a program, the calls that play it put into 6502 source, and the tune played in vsid or sent to an
 //! Ultimate; packing the program in front, or the one chosen in a disk image's browser, with Exomizer, TSCrunch,
 //! pucrunch or ZX0; a plain cartridge made from a binary; and, when the setting is on, packing what F9 builds.
@@ -285,7 +285,7 @@ impl Limoniter {
                 self.docs.push(doc);
                 self.active = self.docs.len() - 1;
                 self.dialog = Dialog::None;
-                self.message("The tune's code", crate::i18n::tf!("{stem}.prg is the tune's code and data at its load address, as a C64 program. Tools, General, Disassemble\u{2026} turns it into 6502 source, starting from its init and play routines; File, Save as keeps it."));
+                self.message("The tune's code", crate::i18n::tf!("{stem}.prg is the tune's code and data at its load address, as a C64 program. Retro, General, Disassemble\u{2026} turns it into 6502 source, starting from its init and play routines; File, Save as keeps it."));
             }
             Act::Vsid => {
                 let Dialog::C64Tools(state) = &self.dialog else {
@@ -406,7 +406,7 @@ impl Limoniter {
             return;
         };
         let Some(program) = prefs.find(tool) else {
-            self.script_print(crate::i18n::tf!("Packing after building is on, but {} wasn't found, so the program wasn't packed (Tools, Commodore 64, SID music and packers).", tool.name()), false);
+            self.script_print(crate::i18n::tf!("Packing after building is on, but {} wasn't found, so the program wasn't packed (Retro, Commodore 64, SID music and packers).", tool.name()), false);
             return;
         };
         // A program packed after building always runs: it's the one F9 would run.
@@ -535,7 +535,7 @@ fn music_page(ui: &mut egui::Ui, state: &mut C64ToolsBox, target: Option<&str>, 
         }
     });
     if ultimates.is_empty() {
-        note(ui, "To play it on an Ultimate 64 or 1541 Ultimate, add one under File, Send to device, Manage devices.");
+        note(ui, "To play it on an Ultimate 64 or 1541 Ultimate, add one under Retro, Send to device, Manage devices.");
     }
     ui.add_space(6.0);
     ui.strong("Replay calls");

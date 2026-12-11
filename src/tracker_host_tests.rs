@@ -175,7 +175,7 @@ fn a_song_in_the_tracker_has_the_trackers_icon_not_its_files() {
     assert_eq!(app.docs[at].icon_name(), crate::file_icons::TRACKER);
     let mut plain = Document::new(String::new());
     plain.path = Some(PathBuf::from("song.mod"));
-    assert_eq!(plain.icon_name(), "song.mod", "the file open as itself keeps the music icon");
+    assert_eq!(plain.icon_name(), format!("{}song.mod", crate::file_icons::MODULE_FILE), "the file open as itself has the module-file icon");
 }
 
 // ---------- The new look ----------

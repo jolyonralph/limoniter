@@ -295,6 +295,9 @@ pub(super) const INSERT: &[Entry] = &[
             Item("Colour\u{2026}", Command::InsertColor),
             Item("A byte\u{2026}", Command::InsertByte),
             Item("Another file\u{2026}", Command::InsertFile),
+            Line,
+            Keyed("A snippet\u{2026}", Command::Snippets, "Ctrl+J"),
+            Entry::Live("Snippets", Live::Snippets),
         ];
 
 pub(super) const SURROUND: &[Entry] = &[
@@ -320,6 +323,19 @@ pub(super) const COLOUR_TAG: &[Entry] = &[
             Item("Edit tags\u{2026}", Command::EditTags),
             Line,
             Keyed("Remove the tag", Command::Untag, "Ctrl+Shift+0"),
+        ];
+
+/// Search, Colour tags: a tag put on, made or taken off, and the tagged sections gone to.
+pub(super) const COLOUR_TAGS: &[Entry] = &[
+            Entry::Live("", Live::TagList),
+            Line,
+            Item("New tag\u{2026}", Command::NewTag),
+            Item("Edit tags\u{2026}", Command::EditTags),
+            Keyed("Remove the tag", Command::Untag, "Ctrl+Shift+0"),
+            Line,
+            Keyed("Next", Command::NextTag, "F4"),
+            Keyed("Previous", Command::PreviousTag, "Shift+F4"),
+            Entry::Live("Go to", Live::Tags),
         ];
 
 pub(super) const BOOKMARKS: &[Entry] = &[
@@ -453,6 +469,8 @@ pub(super) const PANELS: &[Entry] = &[
             Check("Database", Flag::Panel(PanelFlag::Database)),
             Check("Tests", Flag::Panel(PanelFlag::Tests)),
             Check("Containers", Flag::Panel(PanelFlag::Containers)),
+            Check("Output", Flag::OutputWindow),
+            Keyed("Terminal", Command::ToggleTerminal, "Ctrl+`"),
             Line,
             Check("Functions", Flag::Panel(PanelFlag::Functions)),
             Check("Stack Project and Functions", Flag::StackPanels),
@@ -587,6 +605,8 @@ pub(super) const CONVERT: &[Entry] = &[
             Item("HTML entities encode", Command::Convert(Conversion::HtmlEncode)),
             Item("HTML entities encode, all non-ASCII", Command::Convert(Conversion::HtmlEncodeAll)),
             Item("HTML entities decode", Command::Convert(Conversion::HtmlDecode)),
+            Line,
+            Item("Tidy SVG\u{2026}", Command::Assets(crate::app::assets_host::Action::TidySvg)),
         ];
 
 pub(super) const TABLE: &[Entry] = &[Item("Comma-separated to fixed columns\u{2026}", Command::CsvToFixed), Item("Fixed columns to comma-separated\u{2026}", Command::FixedToCsv)];
@@ -742,6 +762,7 @@ pub(super) const RUN: &[Entry] = &[
             Keyed("Step back", Command::DebugStepBack, "Shift+F10"),
             Line,
             Item("Serve this folder in a browser (live server)", Command::ServeFolder),
+            Item("Limoniter command in WSL\u{2026}", Command::WslCommands),
             Line,
             Check("Output panel", Flag::OutputWindow),
         ];
@@ -861,6 +882,8 @@ pub(super) const PROJECT: &[Entry] = &[
             Item("Save this file as a template\u{2026}", Command::SaveAsTemplate),
             Item("Add files\u{2026}", Command::ProjectAddFiles),
             Item("Add a folder\u{2026}", Command::ProjectAddFolder),
+            Item("Add a .gitignore\u{2026}", Command::Assets(crate::app::assets_host::Action::AddGitignore)),
+            Item("Add a licence\u{2026}", Command::Assets(crate::app::assets_host::Action::AddLicence)),
             Line,
             Item("Fetch the server's changes", Command::RemoteProjectFetch),
             Item("Sync with the server\u{2026}", Command::RemoteProjectSync),
@@ -872,6 +895,7 @@ pub(super) const PROJECT: &[Entry] = &[
             Check("Files changing", Flag::Panel(PanelFlag::FilesChanging)),
         ];
 
+/// Retro, Run on: the machines to run the file in front on, and what can be done with one while it runs.
 pub(super) const RUN_ON: &[Entry] = &[
             Entry::Live("Machines", Live::Machines),
             Line,
@@ -885,28 +909,44 @@ pub(super) const RUN_ON: &[Entry] = &[
             Line,
             Item("Assemble and save", Command::AssembleAndSave),
             Item("Assemble and save as binary\u{2026}", Command::AssembleBinary),
-            Item("Assemblers\u{2026}", Command::ChooseAssembler),
-            Item("Compilers\u{2026}", Command::Compilers),
-            Item("Amiga NDK (code hints)\u{2026}", Command::AmigaNdk),
-            Item("Amiga crunchers and music\u{2026}", Command::AmigaTools),
             Item("Profile in Hatari", Command::HatariProfile),
             Item("Make a bootable ST floppy\u{2026}", Command::StFloppy),
+        ];
+
+/// Retro, Set up: the assemblers, compilers, emulators and devices, and the Amiga's and the Next's own setting up.
+pub(super) const SET_UP: &[Entry] = &[
+            Item("Assemblers\u{2026}", Command::ChooseAssembler),
+            Item("Compilers\u{2026}", Command::Compilers),
             Item("Devices and emulators\u{2026}", Command::ManageDevices),
+            Line,
+            Item("Amiga NDK (code hints)\u{2026}", Command::AmigaNdk),
+            Item("Amiga crunchers and music\u{2026}", Command::AmigaTools),
             Item("Set up the Amiga\u{2026}", Command::AmigaSetup),
+            Line,
             Item("Install NextSync on the Next's SD card\u{2026}", Command::NextInstall),
+            Item("Check for a newer OpticOS ROM", Command::CheckOpticos),
         ];
 
 pub(super) const SEND_TO: &[Entry] = &[Entry::Live("Devices", Live::Devices), Line, Keyed("Send again", Command::SendAgain, "Ctrl+Alt+S"), Keyed("Send and run on the Next", Command::SendAndRun, "Ctrl+Shift+Alt+S"), Item("Manage devices\u{2026}", Command::ManageDevices)];
 
+/// The two How To Code guides, in Retro and in Help.
+pub(super) const HOW_TO_CODE: &[Entry] = &[Item("Writing Amiga demos", Command::HowToCode), Item("The ZX Spectrum", Command::HowToCodeSpectrum)];
+
+/// File, This file: the file in front itself, rather than its text.
 pub(super) const THIS_FILE: &[Entry] = &[
             Item("Rename\u{2026}", Command::RenameFile),
             Item(crate::trash::MOVE_TO_BIN, Command::MoveToBin),
             Item(crate::platform::SHOW_IN_FILE_MANAGER, Command::ShowInExplorer),
+            Item("Copy the file's path", Command::CopyPath),
+            Line,
             Item("Open in its usual program", Command::OpenWithDefault),
             Item("Open with Limonite Paint", Command::Paint(PaintAct::OpenThis)),
             Item("Open in the sound editor", Command::Sound(SoundCmd::OpenThis)),
             Item("Open as ZX Spectrum UDGs or a font (raw bytes)", Command::OpenAsUdgs),
+            Item("Reopen with another encoding\u{2026}", Command::ReopenAs),
             Line,
+            Check("Read-only", Flag::ReadOnly),
+            Item("Recover unsaved edits\u{2026}", Command::RecoverEdits),
             Item("Split into parts\u{2026}", Command::SplitFile),
             Line,
             Item("Encrypt with a password\u{2026}", Command::EncryptFile),
@@ -915,13 +955,102 @@ pub(super) const THIS_FILE: &[Entry] = &[
 
 pub(super) const LAYOUTS: &[Entry] = &[Entry::Live("Use", Live::Layouts), Line, Item("Save this layout\u{2026}", Command::SaveLayout), Sub("Delete", &[Entry::Live("Delete a layout", Live::DeleteLayouts)])];
 
-/// File, Export: the open file made into something else, a picture, a tape's sound, or a tokenised program.
+/// File, Export: the open file made into something else: a picture, a PDF, a script for Final Draft, a document in
+/// another format, a compiled manuscript, a tape's sound, or a tokenised program and back.
 pub(super) const EXPORT: &[Entry] = &[
             Item("Code as a picture\u{2026}", Command::CodePicture),
-            Item("Make its tape sound (WAV)", Command::TapeSound),
+            Item("Picture as PNG\u{2026}", Command::SavePictureAsPng),
+            Item("Preview as PDF\u{2026}", Command::SavePreviewAsPdf),
+            Item("Script as PDF\u{2026}", Command::SaveScriptPdf),
+            Item("Script as Final Draft\u{2026}", Command::SaveScriptFdx),
+            Sub("Document as", SAVE_DOCUMENT_AS),
             Line,
+            Item("Compile manuscript\u{2026}", Command::CompileManuscript),
+            Item("Make its tape sound (WAV)", Command::TapeSound),
             Sub("Tokenised BASIC", TOKENISED_BASIC),
+            Item("Open the BASIC listing as text", Command::OpenBasicListing),
         ];
+
+/// File, Open recent: the recent projects and files, with their tabs, then the tabs closed lately.
+pub(super) const OPEN_RECENT: &[Entry] = &[
+            Entry::Live("Open recent", Live::RecentFiles),
+            Line,
+            Entry::Live("Recently closed", Live::RecentlyClosed),
+            Keyed("Reopen closed tab", Command::ReopenClosed, "Ctrl+Shift+T"),
+        ];
+
+/// File, Open remote: files, folders and terminals on other computers.
+pub(super) const OPEN_REMOTE: &[Entry] = &[
+            Item("A file from the web (http/https)\u{2026}", Command::OpenUrl),
+            Item("A file on a server (SFTP or FTP)\u{2026}", Command::OpenRemote),
+            Item("A folder on a server as a project\u{2026}", Command::OpenRemoteFolder),
+            Item("A project from a web address (ZIP or Git)\u{2026}", Command::OpenWebProject),
+            Item("A terminal on a server (SSH)\u{2026}", Command::OpenSshTerminal),
+        ];
+
+/// File, Open retro: what the older machines kept their files on, and their music.
+pub(super) const OPEN_RETRO: &[Entry] = &[
+            Item("From a sound file or a microphone (a tape)\u{2026}", Command::OpenFromAudio),
+            Item("From a floppy disk (Greaseweazle)\u{2026}", Command::GwRead),
+            Item("A module from Modland\u{2026}", Command::OpenModuleOnline),
+        ];
+
+/// File, Open a link: a link of a kind that Limoniter knows what to do with.
+pub(super) const OPEN_LINK: &[Entry] = &[
+            Item("A mindat.org link\u{2026}", Command::OpenMindatLink),
+            Item("Join a team with an invite\u{2026}", Command::Team(TeamAct::Join)),
+        ];
+
+/// File, Save elsewhere: the file in front put somewhere other than this computer's disks.
+pub(super) const SAVE_ELSEWHERE: &[Entry] = &[
+            Item("To a server (SFTP or FTP)\u{2026}", Command::SaveRemote),
+            Item("To a floppy disk (Greaseweazle)\u{2026}", Command::GwWrite),
+        ];
+
+/// View, Show as: the file in front shown as something other than plain text.
+pub(super) const SHOW_AS: &[Entry] = &[
+            Keyed("Table view (CSV, TSV)", Command::ToggleTable, "F6"),
+            Item("Data viewer", Command::OpenInDataViewer),
+            Item("Notebook as text", Command::Notebook(NotebookAct::AsText)),
+            Line,
+            Sub("Preview", PREVIEW),
+            Sub("Hex", HEX),
+        ];
+
+/// View, Tabs: how the open files are shown.
+pub(super) const TABS: &[Entry] = &[
+            Check("File tabs", Flag::FileTabs),
+            Check("Tabs on one row that scrolls", Flag::TabsScroll),
+            Check("Tabs down the side", Flag::SideTabs),
+            Check("Side tabs on the right", Flag::SideTabsRight),
+        ];
+
+/// View, Bars: the toolbar, the ribbon and the status bar.
+pub(super) const BARS: &[Entry] = &[
+            Check("Toolbar", Flag::Toolbar),
+            Item("Toolbar buttons\u{2026}", Command::ToolbarButtons),
+            Line,
+            Check("Ribbon", Flag::Ribbon),
+            Keyed("Fold the ribbon to its tabs", Command::FoldRibbon, "Ctrl+F1"),
+            Line,
+            Check("Status bar", Flag::StatusBar),
+            Check("What's playing in the status bar", Flag::Audioscape(AudioscapeFlag::NowPlaying)),
+        ];
+
+/// View, Writing: the views for writing, and typewriter scrolling and what distraction-free writing dims (see
+/// `zen_host`).
+pub(super) const WRITING: &[Entry] = &[
+    Keyed("Distraction-free writing", Command::Words(WordsAction::DistractionFree), "Ctrl+K Z"),
+    Keyed("Corkboard", Command::Corkboard, "Ctrl+K B"),
+    Keyed("Outline of scenes", Command::ScenesOutline, "Ctrl+K L"),
+    Line,
+    Check("Typewriter scrolling when editing", Flag::Words(WordsSwitch::Typewriter)),
+    Check("Typewriter line a third of the way down", Flag::Words(WordsSwitch::TypewriterThird)),
+    Check("Typewriter scrolling in distraction-free writing", Flag::Words(WordsSwitch::ZenTypewriter)),
+    Line,
+    Check("Focus on the paragraph being written", Flag::Words(WordsSwitch::FocusParagraph)),
+    Check("Focus on the sentence being written", Flag::Words(WordsSwitch::FocusSentence)),
+];
 
 /// While a Paint tab is in front the whole bar is Paint's: File, Edit, Picture, Layer, View, Prefs, Window and Help,
 /// each holding only what a picture can use. (Brush, Mode, Colour and Effect join when their steps are built.)
@@ -1200,38 +1329,24 @@ pub(super) const FILE: &[Entry] = &[
     Keyed("New", Command::New, "Ctrl+N"),
     Entry::Live("New as", Live::NewAs),
     Item("New disk or tape image\u{2026}", Command::NewImage),
+    Line,
     Keyed("Open\u{2026}", Command::Open, "Ctrl+O"),
     Item("Open folder\u{2026}", Command::OpenFolder),
-    Keyed("Go to file\u{2026}", Command::GoToFile, "Ctrl+P"),
-    Entry::Live("Open recent", Live::RecentFiles),
-    Keyed("Reopen closed tab", Command::ReopenClosed, "Ctrl+Shift+T"),
-    Entry::Live("Recently closed", Live::RecentlyClosed),
-    Item("Open from audio: a sound file or a microphone\u{2026}", Command::OpenFromAudio),
-    Item("Open a file from the web (http/https)\u{2026}", Command::OpenUrl),
-    Item("Open mindat link\u{2026}", Command::OpenMindatLink),
-    Item("Open a module from Modland\u{2026}", Command::OpenModuleOnline),
-    Item("Open a remote file (SFTP or FTP)\u{2026}", Command::OpenRemote),
-    Item("Open from a floppy disk (Greaseweazle)\u{2026}", Command::GwRead),
-    Item("Open a remote folder as a project (SFTP or FTP)\u{2026}", Command::OpenRemoteFolder),
-    Item("Open a terminal on a server (SSH)\u{2026}", Command::OpenSshTerminal),
     Item("Open a ZIP as a project\u{2026}", Command::OpenZipProject),
-    Item("Open a project from a web address (a ZIP or Git)\u{2026}", Command::OpenWebProject),
+    Sub("Open recent", OPEN_RECENT),
+    Sub("Open remote", OPEN_REMOTE),
+    Sub("Open retro", OPEN_RETRO),
+    Sub("Open a link", OPEN_LINK),
     Line,
     Keyed("Save", Command::Save, "Ctrl+S"),
     Keyed("Save as\u{2026}", Command::SaveAs, "Ctrl+Shift+S"),
     Keyed("Save all", Command::SaveAll, "Ctrl+K S"),
     Item("Save the selection as\u{2026}", Command::SaveSelection),
     Item("Save a copy in another encoding\u{2026}", Command::SaveCopyAs),
-    Item("Save to a server (SFTP or FTP)\u{2026}", Command::SaveRemote),
-    Item("Write to a floppy disk (Greaseweazle)\u{2026}", Command::GwWrite),
+    Sub("Save elsewhere", SAVE_ELSEWHERE),
     Sub("Export", EXPORT),
-    Sub("Send to device", SEND_TO),
-    Keyed("Run on machine", Command::RunOnMachine, "F9"),
-    Sub("Run on", RUN_ON),
     Line,
     Sub("This file", THIS_FILE),
-    Item("Reopen with another encoding\u{2026}", Command::ReopenAs),
-    Item("Recover unsaved edits\u{2026}", Command::RecoverEdits),
     Line,
     Keyed("Close", Command::CloseTab, "Ctrl+W"),
     Item("Close all", Command::CloseAll),
@@ -1264,10 +1379,8 @@ pub(super) const EDIT: &[Entry] = &[
     Sub("Columns", COLUMNS),
     Sub("Change case", CHANGE_CASE),
     Sub("Insert", INSERT),
-    Sub("Snippets", &[Keyed("Choose or make one\u{2026}", Command::Snippets, "Ctrl+J"), Line, Entry::Live("Insert", Live::Snippets)]),
     Sub("Surround with", SURROUND),
     Line,
-    Check("Read-only", Flag::ReadOnly),
     Entry::Live("Claude Code", Live::ClaudeCode),
 ];
 
@@ -1283,26 +1396,26 @@ pub(super) const SEARCH: &[Entry] = &[
     Item("Only show lines with the selection", Command::FilterSelection),
     Line,
     Keyed("Go to line\u{2026}", Command::GoTo, "Ctrl+G"),
+    Keyed("Go to file\u{2026}", Command::GoToFile, "Ctrl+P"),
     Keyed("Go to symbol in this file\u{2026}", Command::GoToSymbol(false), "Ctrl+Shift+O"),
     Keyed("Go to symbol in the folder\u{2026}", Command::GoToSymbol(true), "Ctrl+T"),
-    Keyed("Go to definition", Command::GoToDefinition, "F12"),
-    Keyed("Peek definition", Command::PeekDefinition, "Alt+F12"),
-    Keyed("Find all uses", Command::FindUses, "Shift+F12"),
-    Keyed("Quick fix\u{2026}", Command::QuickFix, "Ctrl+."),
-    Keyed("Rename\u{2026}", Command::RenameLabel, "F2"),
     Item("Go to the matching bracket", Command::GoToBrace),
     Keyed("Back", Command::NavBack, "Alt+Left"),
     Keyed("Forward", Command::NavForward, "Alt+Right"),
     Item("Previous change", Command::LastChange),
     Item("Next change", Command::NextChange),
     Line,
+    Keyed("Go to definition", Command::GoToDefinition, "F12"),
+    Keyed("Peek definition", Command::PeekDefinition, "Alt+F12"),
+    Keyed("Find all uses", Command::FindUses, "Shift+F12"),
+    Keyed("Rename\u{2026}", Command::RenameLabel, "F2"),
+    Keyed("Quick fix\u{2026}", Command::QuickFix, "Ctrl+."),
+    Line,
     Sub("Bookmarks", BOOKMARKS),
-    Sub("Colour tags", &[Keyed("Next", Command::NextTag, "F4"), Keyed("Previous", Command::PreviousTag, "Shift+F4"), Line, Entry::Live("Go to", Live::Tags)]),
+    Sub("Colour tags", COLOUR_TAGS),
 ];
 
 pub(super) const VIEW: &[Entry] = &[
-    Item("LimAmp music player", Command::LimAmp(LimAmpAct::Toggle)),
-    Line,
     Item("Larger text", Command::ZoomIn),
     Item("Smaller text", Command::ZoomOut),
     Item("Font\u{2026}", Command::ChooseFont),
@@ -1312,49 +1425,22 @@ pub(super) const VIEW: &[Entry] = &[
     Check("Word wrap", Flag::WordWrap),
     Sub("Show", SHOW),
     Sub("Folding", FOLDING),
+    Sub("Show as", SHOW_AS),
+    Sub("Split", SPLIT),
     Keyed("Narrow to the selection", Command::Narrow, "Ctrl+Shift+N"),
     Item("Show the whole file", Command::Widen),
-    Keyed("Table view (CSV, TSV)", Command::ToggleTable, "F6"),
-    Item("Open in the data viewer", Command::OpenInDataViewer),
-    Item("Notebook as text", Command::Notebook(NotebookAct::AsText)),
-    Line,
-    Sub("Preview", PREVIEW),
-    Sub("Hex", HEX),
-    Sub("Split", SPLIT),
     Line,
     Sub("Panels", PANELS),
-    Sub("Colour tag", COLOUR_TAG),
-    Check("Output", Flag::OutputWindow),
-    Keyed("Terminal", Command::ToggleTerminal, "Ctrl+`"),
-    Item("Limoniter command in WSL\u{2026}", Command::WslCommands),
-    Check("File tabs", Flag::FileTabs),
-    Check("Tabs on one row that scrolls", Flag::TabsScroll),
-    Check("Tabs down the side", Flag::SideTabs),
-    Check("Side tabs on the right", Flag::SideTabsRight),
-    Check("Toolbar", Flag::Toolbar),
-    Item("Toolbar buttons\u{2026}", Command::ToolbarButtons),
-    Item("Keyboard shortcuts\u{2026}", Command::KeyboardShortcuts),
-    Check("Status bar", Flag::StatusBar),
-    Check("What's playing in the status bar", Flag::Audioscape(AudioscapeFlag::NowPlaying)),
-    Check("Ribbon", Flag::Ribbon),
-    Keyed("Fold the ribbon to its tabs", Command::FoldRibbon, "Ctrl+F1"),
+    Sub("Tabs", TABS),
+    Sub("Bars", BARS),
+    Sub("Writing", WRITING),
     Line,
     Check("Always on top", Flag::AlwaysOnTop),
     Check("Full screen", Flag::FullScreen),
-    Keyed("Distraction-free writing", Command::Words(WordsAction::DistractionFree), "Ctrl+K Z"),
-    Keyed("Corkboard", Command::Corkboard, "Ctrl+K B"),
-    Keyed("Outline of scenes", Command::ScenesOutline, "Ctrl+K L"),
-    Sub("Writing", WRITING),
 ];
 
 pub(super) const FORMAT: &[Entry] = &[
     Sub("Encoding", ENCODING),
-    Item("Open the BASIC listing as text", Command::OpenBasicListing),
-    Item("Save the picture as PNG\u{2026}", Command::SavePictureAsPng),
-    Item("Save the preview as PDF\u{2026}", Command::SavePreviewAsPdf),
-    Item("Save the script as PDF\u{2026}", Command::SaveScriptPdf),
-    Item("Save the script as Final Draft\u{2026}", Command::SaveScriptFdx),
-    Sub("Save the document as", SAVE_DOCUMENT_AS),
     Line,
     Item("Reindent", Command::Reindent),
     Sub("Tabs and spaces", TABS_AND_SPACES),
@@ -1365,39 +1451,63 @@ pub(super) const FORMAT: &[Entry] = &[
     Sub("Lay out code", LAY_OUT_CODE),
     Sub("Compress", COMPRESS),
     Sub("Convert", CONVERT),
-    Item("Tidy SVG\u{2026}", Command::Assets(crate::app::assets_host::Action::TidySvg)),
     Sub("Table", TABLE),
     Line,
     Item("Comment out", Command::Comment),
     Item("Uncomment", Command::Uncomment),
     Item("Doc comment for this function", Command::DocComment),
     Line,
-    Item("Markdown: table of contents", Command::MarkdownToc),
-    Item("Markdown: line up the table", Command::MarkdownTable),
+    Sub("Markdown", MARKDOWN),
 ];
+
+/// Format, Markdown: a Markdown file's table of contents, and its tables lined up.
+pub(super) const MARKDOWN: &[Entry] = &[Item("Table of contents", Command::MarkdownToc), Item("Line up the table", Command::MarkdownTable)];
 
 /// Code: the tools for modern coding, as the ribbon's Code tab has them.
 pub(super) const CODE: &[Entry] = &[
     Sub("Tasks", TASKS),
     Sub("Run", RUN),
     Sub("Git", GIT),
-    Sub("Python and R", PYTHON_R),
-    Sub("Notebook", NOTEBOOK),
-    Sub("Database", DATABASE),
-    Sub("PHP", PHP),
-    Sub("Assistant", ASSISTANT),
     Sub("Project", PROJECT),
+    Sub("Assistant", ASSISTANT),
     Line,
-    Item("Query the rows\u{2026}", Command::QueryRows),
-    Item("Regular expression tester", Command::RegexTester),
-    Item("Check JSON, YAML or TOML against a schema", Command::SchemaCheck),
+    Sub("Languages", LANGUAGES),
+    Sub("Developer tools", DEVELOPER_TOOLS),
 ];
 
-/// Retro: the tools for the older machines, one sub-menu a machine, as the ribbon's Retro tab has them.
+/// Code, Languages: what each language needs beyond editing.
+pub(super) const LANGUAGES: &[Entry] = &[Sub("Python and R", PYTHON_R), Sub("Notebook", NOTEBOOK), Sub("PHP", PHP), Sub("Database", DATABASE)];
+
+/// Code, Developer tools: the small tools a developer reaches for, and the web's.
+pub(super) const DEVELOPER_TOOLS: &[Entry] = &[
+    Item("JWT decoder\u{2026}", Command::DevTools(crate::dev_tools::Tab::Jwt)),
+    Item("UUIDs\u{2026}", Command::DevTools(crate::dev_tools::Tab::Uuid)),
+    Item("Hashes: MD5, SHA-1, SHA-256, SHA-512, CRC-32\u{2026}", Command::DevTools(crate::dev_tools::Tab::Hashes)),
+    Item("Unix time and dates\u{2026}", Command::DevTools(crate::dev_tools::Tab::Time)),
+    Item("Cron in words\u{2026}", Command::DevTools(crate::dev_tools::Tab::Cron)),
+    Line,
+    Item("Regular expression tester", Command::RegexTester),
+    Item("Check JSON, YAML or TOML against a schema", Command::SchemaCheck),
+    Item("Query the rows\u{2026}", Command::QueryRows),
+    Line,
+    Item("Convert a number", Command::ConvertNumber),
+    Item("Fingerprint (SHA-256)", Command::ComputeHash),
+    Line,
+    Sub("Web", WEB),
+];
+
+/// Retro: running on the older machines, setting them up, and the tools for each, one sub-menu a machine, as the
+/// ribbon's Retro tab has them.
 pub(super) const RETRO: &[Entry] = &[
+    Keyed("Run on machine", Command::RunOnMachine, "F9"),
+    Sub("Run on", RUN_ON),
+    Sub("Send to device", SEND_TO),
+    Sub("Set up", SET_UP),
+    Line,
     Sub("General", GENERAL),
     Sub("Hardware", HARDWARE),
     Sub("Greaseweazle", GREASEWEAZLE),
+    Line,
     Sub("Amiga", AMIGA),
     Sub("Atari 2600", ATARI_2600),
     Sub("PICO-8 and TIC-80", FANTASY),
@@ -1406,6 +1516,8 @@ pub(super) const RETRO: &[Entry] = &[
     Sub("Dragon and Vectrex", DRAGON),
     Sub("ZX Spectrum and Next", SPECTRUM),
     Sub("Early computing", EARLY),
+    Line,
+    Sub("How To Code", HOW_TO_CODE),
 ];
 
 /// Rhymes, a thesaurus, metre and verse forms, and marks for prose (see `words_host`).
@@ -1428,16 +1540,6 @@ pub(super) const WORDS: &[Entry] = &[
     Item("Name maker\u{2026}", Command::Words(WordsAction::NameMaker)),
 ];
 
-/// Typewriter scrolling, and what distraction-free writing dims (see `zen_host`).
-pub(super) const WRITING: &[Entry] = &[
-    Check("Typewriter scrolling when editing", Flag::Words(WordsSwitch::Typewriter)),
-    Check("Typewriter line a third of the way down", Flag::Words(WordsSwitch::TypewriterThird)),
-    Check("Typewriter scrolling in distraction-free writing", Flag::Words(WordsSwitch::ZenTypewriter)),
-    Line,
-    Check("Focus on the paragraph being written", Flag::Words(WordsSwitch::FocusParagraph)),
-    Check("Focus on the sentence being written", Flag::Words(WordsSwitch::FocusSentence)),
-];
-
 /// What a song's file gives Suno and other song makers (see `lyrics_host`).
 pub(super) const LYRICS: &[Entry] = &[
     Item("Copy the lyrics for Suno (with their tags)", Command::Lyrics(crate::app::lyrics_host::Action::CopyLyrics)),
@@ -1455,14 +1557,7 @@ pub(super) const FOUNTAIN_TOOLS: &[Entry] = &[
     Item("Issue a revision\u{2026}", Command::Fountain(crate::app::fountain_host::Action::Revise)),
 ];
 
-pub(super) const DEVELOPER: &[Entry] = &[
-    Item("JWT decoder\u{2026}", Command::DevTools(crate::dev_tools::Tab::Jwt)),
-    Item("UUIDs\u{2026}", Command::DevTools(crate::dev_tools::Tab::Uuid)),
-    Item("Hashes: MD5, SHA-1, SHA-256, SHA-512, CRC-32\u{2026}", Command::DevTools(crate::dev_tools::Tab::Hashes)),
-    Item("Unix time and dates\u{2026}", Command::DevTools(crate::dev_tools::Tab::Time)),
-    Item("Cron in words\u{2026}", Command::DevTools(crate::dev_tools::Tab::Cron)),
-];
-
+/// Code, Developer tools, Web: the web designer's small tools (see `web_tools_host`).
 pub(super) const WEB: &[Entry] = &[
     Item("Shadow builder: box and text shadows\u{2026}", Command::WebTool(crate::app::web_tools_host::WebTool::Shadow)),
     Item("Easing curve builder: cubic-bezier, steps, linear\u{2026}", Command::WebTool(crate::app::web_tools_host::WebTool::Easing)),
@@ -1477,9 +1572,9 @@ pub(super) const REFERENCES: &[Entry] = &[
 ];
 
 /// Tools, Team: people working on this repository from different places, each in their own copy (see `team_host`).
+/// Joining one with an invite is in File, Open a link.
 pub(super) const TEAM: &[Entry] = &[
     Item("New team\u{2026}", Command::Team(TeamAct::New)),
-    Item("Join a team\u{2026}", Command::Team(TeamAct::Join)),
     Item("Invite someone\u{2026}", Command::Team(TeamAct::Invite)),
     Item("Leave team\u{2026}", Command::Team(TeamAct::Leave)),
     Item("Use a relay\u{2026}", Command::Team(TeamAct::UseRelay)),
@@ -1504,54 +1599,77 @@ pub(super) const TEAM: &[Entry] = &[
     Item("Host the relay here\u{2026}", Command::HostRelay),
 ];
 
+/// Tools: everything else, each kind in a group of its own.
 pub(super) const TOOLS: &[Entry] = &[
-    Item("Colour as\u{2026}", Command::ColourAs),
-    Keyed("Colour picker\u{2026}", Command::ColourPicker, "Ctrl+Shift+Alt+C"),
-    Item("Limonite Paint\u{2026}", Command::Paint(PaintAct::New)),
-    Item("Shared palette\u{2026}", Command::Paint(PaintAct::SharedPalette)),
+    Sub("AI agents", AI_AGENTS),
+    Sub("Team", TEAM),
+    Sub("Compare", COMPARE),
+    Sub("Pictures and colour", PICTURES_AND_COLOUR),
+    Sub("Music and sound", MUSIC_AND_SOUND),
+    Sub("Writing", WRITING_TOOLS),
+    Sub("Automate", AUTOMATE),
+    Sub("References", REFERENCES),
     Line,
+    Sub("Settings", SETTINGS),
+];
+
+/// Tools, AI agents: Claude Code and Codex working on the project, and what they've cost.
+pub(super) const AI_AGENTS: &[Entry] = &[Item("New AI agent session\u{2026}", Command::AgentNew), Item("Usage of AI tools\u{2026}", Command::Usage)];
+
+/// Tools, Compare: two files, two folders, or a file and a patch.
+pub(super) const COMPARE: &[Entry] = &[
     Item("Compare with\u{2026}", Command::Compare),
     Item("Compare files\u{2026}", Command::CompareFiles),
     Item("Compare folders\u{2026}", Command::CompareFolders),
     Item("Saved comparisons\u{2026}", Command::CompareSessions),
     Item("Apply a patch\u{2026}", Command::ApplyPatch),
-    Item("Count words", Command::WordCount),
-    Item("Fingerprint (SHA-256)", Command::ComputeHash),
-    Item("Time spent\u{2026}", Command::TimeSpent),
-    Item("Convert a number", Command::ConvertNumber),
-    Sub("LimAmp", LIMAMP),
-    Sub("Spotify", SPOTIFY),
-    Sub("Developer", DEVELOPER),
+];
+
+/// Tools, Pictures and colour: Limonite Paint, colours, and pictures made into other sizes or QR codes.
+pub(super) const PICTURES_AND_COLOUR: &[Entry] = &[
+    Item("Limonite Paint\u{2026}", Command::Paint(PaintAct::New)),
+    Keyed("Colour picker\u{2026}", Command::ColourPicker, "Ctrl+Shift+Alt+C"),
+    Item("Colour as\u{2026}", Command::ColourAs),
+    Item("Shared palette\u{2026}", Command::Paint(PaintAct::SharedPalette)),
+    Line,
     Item("Resize and convert pictures\u{2026}", Command::Assets(crate::app::assets_host::Action::ResizePictures)),
     Item("QR code maker\u{2026}", Command::Assets(crate::app::assets_host::Action::QrCode)),
-    Item("Add a .gitignore\u{2026}", Command::Assets(crate::app::assets_host::Action::AddGitignore)),
-    Item("Add a licence\u{2026}", Command::Assets(crate::app::assets_host::Action::AddLicence)),
-    Sub("References", REFERENCES),
-    Item("New AI agent session\u{2026}", Command::AgentNew),
-    Item("Usage of AI tools\u{2026}", Command::Usage),
-    Sub("Team", TEAM),
-    Item("Copy the file's path", Command::CopyPath),
+];
+
+/// Tools, Music and sound: for the sound of a module or an 8-bit sample, and the players.
+pub(super) const MUSIC_AND_SOUND: &[Entry] = &[
+    Item("Restore 8-bit samples\u{2026}", Command::RestoreSamples),
+    sound(SoundCmd::Library),
+    Sub("Sound editor", SOUND_TOOLS),
     Line,
-    Sub("Spelling", &[Keyed("Next mistake", Command::NextMistake, "F7"), Check("Underline mistakes", Flag::Spelling)]),
+    Sub("LimAmp", LIMAMP),
+    Sub("Spotify", SPOTIFY),
+];
+
+/// Tools, Writing: words, spelling, songs and screenplays, and how much has been written.
+pub(super) const WRITING_TOOLS: &[Entry] = &[
     Sub("Words", WORDS),
+    Sub("Spelling", &[Keyed("Next mistake", Command::NextMistake, "F7"), Check("Underline mistakes", Flag::Spelling)]),
     Sub("Song lyrics", LYRICS),
     Sub("Screenplay", FOUNTAIN_TOOLS),
-    Sub("Music", MUSIC_TOOLS),
-    Sub("Web", WEB),
-    Sub("Macros", MACROS),
-    Sub("Scripts", SCRIPTS),
-    Sub("Add-ons", ADD_ONS),
-    Item("VS Code extensions\u{2026}", Command::Extensions),
     Line,
+    Item("Count words", Command::WordCount),
+    Item("Time spent\u{2026}", Command::TimeSpent),
+];
+
+/// Tools, Automate: macros, scripts, add-ons and VS Code's extensions.
+pub(super) const AUTOMATE: &[Entry] = &[Sub("Macros", MACROS), Sub("Scripts", SCRIPTS), Sub("Add-ons", ADD_ONS), Item("VS Code extensions\u{2026}", Command::Extensions)];
+
+/// Tools, Settings: the settings, the keys, and the settings kept in a file.
+pub(super) const SETTINGS: &[Entry] = &[
     Keyed("Settings\u{2026}", Command::Settings, "Ctrl+,"),
+    Item("Keyboard shortcuts\u{2026}", Command::KeyboardShortcuts),
+    Line,
     Item("Save settings to a file\u{2026}", Command::SaveSettingsFile),
     Item("Restore settings from a file\u{2026}", Command::RestoreSettingsFile),
 ];
 
-/// Tools, Music: for the sound of a module or an 8-bit sample.
-pub(super) const MUSIC_TOOLS: &[Entry] = &[Item("Restore 8-bit samples\u{2026}", Command::RestoreSamples), sound(SoundCmd::Library), Sub("Sound editor", SOUND_TOOLS)];
-
-/// Tools, Music, Sound editor: what the editor does, each of them also a command to find by name. The ones for the
+/// Tools, Music and sound, Sound editor: what the editor does, each of them also a command to find by name. The ones for the
 /// sound in front are enabled while a sound is being edited.
 const fn sound(cmd: super::sound_edit_host::SoundCmd) -> Entry {
     Item(cmd.label(), Command::Sound(cmd))
@@ -1737,7 +1855,7 @@ pub(super) const WINDOW: &[Entry] = &[
     Item("New window", Command::NewInstance),
 ];
 
-pub(super) const HELP_MENU: &[Entry] = &[Keyed("Find a command\u{2026}", Command::CommandPalette, "Ctrl+Shift+P"), Item("How things work", Command::Help), Sub("Guide", GUIDE), Item("What's new in this version", Command::WhatsNew), Item("What Limoniter can do", Command::Features), Item("How To Code: writing Amiga demos", Command::HowToCode), Item("How To Code: the ZX Spectrum", Command::HowToCodeSpectrum), Item("Limoniter website", Command::Website), Item("Check for a newer Limoniter", Command::CheckUpdates), Item("Go back to the previous version", Command::GoBackVersion), Item("Check for a newer OpticOS ROM", Command::CheckOpticos), Line, Item("About Limoniter", Command::About)];
+pub(super) const HELP_MENU: &[Entry] = &[Keyed("Find a command\u{2026}", Command::CommandPalette, "Ctrl+Shift+P"), Item("How things work", Command::Help), Sub("Guide", GUIDE), Item("What's new in this version", Command::WhatsNew), Item("What Limoniter can do", Command::Features), Sub("How To Code", HOW_TO_CODE), Item("Limoniter website", Command::Website), Item("Check for a newer Limoniter", Command::CheckUpdates), Item("Go back to the previous version", Command::GoBackVersion), Line, Item("About Limoniter", Command::About)];
 
 /// The guide's pages, each a short walk through one kind of work.
 pub(super) const GUIDE: &[Entry] = &[Item("Getting started", Command::Guide(Guide::GettingStarted)), Item("Working on a folder of code", Command::Guide(Guide::Folder)), Item("Assembling and running", Command::Guide(Guide::Assembling)), Item("Writing a novel or other long work", Command::Guide(Guide::Writing))];
@@ -1815,8 +1933,12 @@ pub(super) struct Found {
     pub path: String,
     pub shortcut: &'static str,
     pub command: Command,
-    /// The menu it's in, and that menu's sub-menu it's in (both in English), for a profile to say it hides it.
-    pub under: (&'static str, &'static str),
+    /// The menu it's in, that menu's sub-menu it's in, and the sub-menu inside that (all in English), for a profile
+    /// to say it hides it.
+    pub under: (&'static str, &'static str, &'static str),
+    /// Where it was in the menus before they were tidied in 0.22, in English, if it moved: the command box finds it
+    /// by those words too.
+    pub was: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -1845,7 +1967,7 @@ impl PaletteState {
 /// Commands found only by typing their whole name, never listed.
 pub(super) fn hidden_commands(query: &str) -> Vec<Found> {
     if query.trim().eq_ignore_ascii_case("clambers") {
-        vec![Found { path: "Clambers".into(), shortcut: "", command: Command::Clambers, under: ("", "") }]
+        vec![Found { path: "Clambers".into(), shortcut: "", command: Command::Clambers, under: ("", "", ""), was: None }]
     } else {
         Vec::new()
     }
@@ -1853,13 +1975,24 @@ pub(super) fn hidden_commands(query: &str) -> Vec<Found> {
 
 /// Every command, with where it is in the menus, so the command box can find it by any of those words.
 pub(super) fn every_command() -> Vec<Found> {
-    commands_listed(true)
+    with_old_places(commands_listed(true))
 }
 
 /// The same list with every name in English, whatever language is chosen: what's kept in the settings to say which
 /// command a toolbar button is, so changing language doesn't lose the buttons.
 pub(super) fn every_command_in_english() -> Vec<Found> {
-    commands_listed(false)
+    with_old_places(commands_listed(false))
+}
+
+/// The list with each moved command's place before 0.22 filled in. The menus are the same tables whatever the
+/// language, so the nth command is the nth in English, and the places are worked out once.
+fn with_old_places(mut listed: Vec<Found>) -> Vec<Found> {
+    static WAS: std::sync::OnceLock<Vec<Option<String>>> = std::sync::OnceLock::new();
+    let was = WAS.get_or_init(|| commands_listed(false).iter().map(|found| crate::menus_moved::was(&found.path)).collect());
+    for (found, old) in listed.iter_mut().zip(was) {
+        found.was = old.as_deref();
+    }
+    listed
 }
 
 /// Every command in the menus, in English, as the keys layer knows them: its place, the key the menus show, and the
@@ -1874,33 +2007,63 @@ pub(crate) fn english_keys() -> Vec<(String, &'static str, String)> {
         .collect()
 }
 
+/// A place in the menus, in English, as it is now. A place an older Limoniter kept (a toolbar button, a key of the
+/// person's own) for a command that has moved since is read as the command's new place (see `crate::menus_moved`),
+/// so nothing chosen before is lost. Anything else is given back as it is.
+pub(crate) fn place_now(path: &str) -> String {
+    static NOW: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
+    let path = path.trim();
+    let now = NOW.get_or_init(|| every_command_in_english().into_iter().map(|found| found.path).collect());
+    if now.contains(path) {
+        return path.to_string();
+    }
+    crate::menus_moved::moved(path).unwrap_or_else(|| path.to_string())
+}
+
 fn commands_listed(translated: bool) -> Vec<Found> {
-    fn walk(entries: &[Entry], path: &str, translated: bool, under: (&'static str, &'static str), out: &mut Vec<Found>) {
+    type Under = (&'static str, &'static str, &'static str);
+    fn walk(entries: &[Entry], path: &str, translated: bool, under: Under, out: &mut Vec<Found>) {
         for entry in entries {
             let named = |label: &str| {
                 let label = if translated { crate::i18n::tr(label).to_string() } else { label.to_string() };
                 if path.is_empty() { label } else { format!("{path} \u{203A} {label}") }
             };
             match entry {
-                Item(label, command) => out.push(Found { path: named(label), shortcut: "", command: *command, under }),
-                Keyed(label, command, key) => out.push(Found { path: named(label), shortcut: key, command: *command, under }),
-                Check(label, flag) => out.push(Found { path: named(label), shortcut: "", command: Command::Toggle(*flag), under }),
-                Sub(label, inner) => walk(inner, &named(label), translated, if under.1.is_empty() { (under.0, label) } else { under }, out),
+                Item(label, command) => out.push(Found { path: named(label), shortcut: "", command: *command, under, was: None }),
+                Keyed(label, command, key) => out.push(Found { path: named(label), shortcut: key, command: *command, under, was: None }),
+                Check(label, flag) => out.push(Found { path: named(label), shortcut: "", command: Command::Toggle(*flag), under, was: None }),
+                Sub(label, inner) => {
+                    let inside = if under.1.is_empty() {
+                        (under.0, *label, "")
+                    } else if under.2.is_empty() {
+                        (under.0, under.1, *label)
+                    } else {
+                        under
+                    };
+                    walk(inner, &named(label), translated, inside, out);
+                }
                 Entry::Live(..) | Line => {}
             }
         }
     }
     let mut out = Vec::new();
     for (title, entries) in MENUS {
-        walk(entries, &if translated { crate::i18n::tr(title).to_string() } else { title.to_string() }, translated, (title, ""), &mut out);
+        walk(entries, &if translated { crate::i18n::tr(title).to_string() } else { title.to_string() }, translated, (title, "", ""), &mut out);
     }
     out
 }
 
-/// Which commands match what's typed. Every word has to be there, and those whose own name starts with it come first.
+/// Which commands match what's typed. Every word has to be there, in where the command is now or where it was before
+/// the menus were tidied, and those whose own name starts with it come first.
 pub(super) fn matching(query: &str, all: Vec<Found>) -> Vec<Found> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let mut found: Vec<Found> = all.into_iter().filter(|each| words.iter().all(|word| each.path.to_lowercase().contains(word.as_str()))).collect();
+    let has_all = |text: &str| {
+        let text = text.to_lowercase();
+        words.iter().all(|word| text.contains(word.as_str()))
+    };
+    // The old place in the language chosen, a part at a time, as the menus said it then.
+    let was_shown = |was: &str| was.split(" \u{203A} ").map(crate::i18n::tr).collect::<Vec<_>>().join(" \u{203A} ");
+    let mut found: Vec<Found> = all.into_iter().filter(|each| has_all(&each.path) || each.was.is_some_and(|was| has_all(&was_shown(was)))).collect();
     if let Some(first) = words.first() {
         found.sort_by_key(|each| !each.path.rsplit('\u{203A}').next().unwrap_or("").trim().to_lowercase().starts_with(first.as_str()));
     }
@@ -2274,7 +2437,7 @@ impl Limoniter {
             Command::SaveAsTemplate => has_project && !no_file && text && !doc.placeholder,
             Command::RemoteProjectFetch | Command::RemoteProjectSync => self.remote_project.is_some(),
             Command::RemoteProjectTerminal => self.remote_project.as_ref().is_some_and(|p| p.origin.site.scheme.is_ssh()),
-            Command::Corkboard | Command::ScenesOutline => self.manuscript.book.is_some(),
+            Command::Corkboard | Command::ScenesOutline | Command::CompileManuscript => self.manuscript.book.is_some(),
             Command::PlayMacro | Command::PlayMacroTimes => self.current_macro.is_some(),
             Command::ZoomIn => self.view.font_size < 40.0,
             Command::ZoomOut => self.view.font_size > 8.0,
@@ -2506,6 +2669,21 @@ impl Limoniter {
 
     /// Draws a menu's entries. Opened out, every sub-menu is drawn in place, for a picture of everything or a test.
     pub(super) fn draw_entries(&mut self, ui: &mut Ui, entries: &[Entry], opened_out: bool, chosen: &mut Option<Command>, picks: &mut Vec<Pick>) {
+        self.draw_entries_under(ui, entries, "", opened_out, chosen, picks);
+    }
+
+    /// Draws a menu's entries, as `draw_entries` does, knowing where they are in the menus ("Tools/Writing", in
+    /// English), so the sub-menus inside that the profile hides are left out, as `profile_entries` leaves out the
+    /// menu's own. A list that isn't a menu's (a ribbon drop-down of its own) has no place, and is drawn whole.
+    fn draw_entries_under(&mut self, ui: &mut Ui, entries: &[Entry], under: &str, opened_out: bool, chosen: &mut Option<Command>, picks: &mut Vec<Pick>) {
+        let kept;
+        let entries = if under.is_empty() {
+            entries
+        } else {
+            kept = self.profile_entries(under, entries);
+            &kept
+        };
+        let inside = |label: &str| if under.is_empty() { String::new() } else { format!("{under}/{label}") };
         for entry in entries {
             match entry {
                 Item(label, command) => self.menu_item(ui, label, "", *command, chosen),
@@ -2520,16 +2698,25 @@ impl Limoniter {
                 }
                 Sub(label, inner) if opened_out => {
                     ui.label(RichText::new(crate::i18n::tr(label)).color(theme::text_dim()));
-                    ui.indent(*label, |ui| self.draw_entries(ui, inner, true, chosen, picks));
+                    ui.indent(*label, |ui| self.draw_entries_under(ui, inner, &inside(label), true, chosen, picks));
                 }
                 // Laid open for a picture, a sub-menu shows as it does in a menu that's been clicked: a name and an arrow.
                 Sub(label, _) if self.drawing_open => {
                     ui.add(Button::new(crate::i18n::tr(label)).shortcut_text(RichText::new(crate::i18n::tr("\u{203A}")).color(theme::text_faint())).min_size(egui::vec2(MENU_WIDTH - 16.0, 0.0)));
                 }
+                // Open recent: its tabs at the top change what it lists without closing it, and the tabs closed
+                // lately follow the list.
+                Sub(label, [Entry::Live(_, live @ Live::RecentFiles), rest @ ..]) => {
+                    crate::fit::menu_button_kept_open(ui, crate::i18n::tr(label), |ui| {
+                        ui.set_min_width(MENU_WIDTH);
+                        self.live_entries(ui, *live, label, chosen, picks);
+                        self.draw_entries_under(ui, rest, &inside(label), false, chosen, picks);
+                    });
+                }
                 Sub(label, inner) => {
                     crate::fit::menu_button(ui, crate::i18n::tr(label), |ui| {
                         ui.set_min_width(MENU_WIDTH);
-                        self.draw_entries(ui, inner, false, chosen, picks);
+                        self.draw_entries_under(ui, inner, &inside(label), false, chosen, picks);
                     });
                 }
                 Entry::Live(label, live) if opened_out || matches!(*live, Live::TabSize | Live::TagList) => self.live_entries(ui, *live, label, chosen, picks),
@@ -2557,14 +2744,15 @@ impl Limoniter {
     }
 
     /// A list of the menus' entries in one of the ribbon's drop-downs, drawn as the menus draw it, with what's
-    /// picked from it done. A list that changes, such as the recent files, is drawn in place.
-    pub(super) fn drop_down_list(&mut self, ui: &mut Ui, entries: &[Entry]) -> Option<Command> {
+    /// picked from it done. A list that changes, such as the recent files, is drawn in place. `under` is the menu
+    /// the list is, in English, when it's a whole menu, so the profile's hidden sub-menus inside are left out.
+    pub(super) fn drop_down_list(&mut self, ui: &mut Ui, entries: &[Entry], under: &str) -> Option<Command> {
         let mut chosen = None;
         let mut picks = Vec::new();
         ui.set_min_width(MENU_WIDTH);
         match entries {
             [Entry::Live(label, live)] => self.live_entries(ui, *live, label, &mut chosen, &mut picks),
-            _ => self.draw_entries(ui, entries, false, &mut chosen, &mut picks),
+            _ => self.draw_entries_under(ui, entries, under, false, &mut chosen, &mut picks),
         }
         self.carry_out(picks);
         chosen
@@ -3114,11 +3302,10 @@ impl Limoniter {
                     if !self.profile_shows(crate::profiles::Part::Menu, title) {
                         continue;
                     }
-                    let entries = &self.profile_entries(title, entries);
                     self.bar_drawn.push(title);
                     let menu = crate::fit::menu_button(ui, crate::i18n::tr(title), |ui| {
                         ui.set_min_width(MENU_WIDTH);
-                        self.draw_entries(ui, entries, false, &mut chosen, &mut picks);
+                        self.draw_entries_under(ui, entries, title, false, &mut chosen, &mut picks);
                     });
                     if number == 0 {
                         ui.ctx().data_mut(|d| d.insert_temp(super::access_host::first_menu_key(), menu.response.id));
@@ -3139,7 +3326,6 @@ impl Limoniter {
         if let Some((index, opened_out)) = self.shown_menu
             && let Some((title, entries)) = MENUS.get(index)
         {
-            let entries = &self.profile_entries(title, entries);
             let top = ui.min_rect().max.y;
             egui::Area::new(ui.scope_id().with("shown-menu")).order(egui::Order::Foreground).fixed_pos(egui::pos2(first_menu_left + index as f32 * 52.0, top)).show(ui.ctx(), |ui| {
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
@@ -3147,7 +3333,7 @@ impl Limoniter {
                     ui.style_mut().visuals.button_frame = false;
                     ui.set_min_width(MENU_WIDTH);
                     self.drawing_open = true;
-                    crate::fit::menu_body(ui, |ui| self.draw_entries(ui, entries, opened_out, &mut chosen, &mut picks));
+                    crate::fit::menu_body(ui, |ui| self.draw_entries_under(ui, entries, title, opened_out, &mut chosen, &mut picks));
                     self.drawing_open = false;
                 });
             });
@@ -3167,12 +3353,12 @@ impl Limoniter {
         let query = state.query.clone();
         let mut all = every_command();
         self.addons.refresh_if_stale();
-        all.extend(self.sends.devices.iter().enumerate().map(|(number, device)| Found { path: crate::i18n::tf!("File \u{203A} Send to device \u{203A} {}", device.name), shortcut: "", command: Command::SendTo(number), under: ("File", "") }));
-        all.push(Found { path: crate::i18n::tf!("File \u{203A} Run on \u{203A} {}", super::run_host::BUILT_IN_NAME), shortcut: "", command: Command::RunOnBuiltIn, under: ("File", "") });
-        all.push(Found { path: crate::i18n::tf!("File \u{203A} Run on \u{203A} {}", super::run_host::BUILT_IN_2600_NAME), shortcut: "", command: Command::RunOnBuiltIn2600, under: ("File", "") });
-        all.push(Found { path: crate::i18n::tf!("File \u{203A} Run on \u{203A} {}", super::run_host::BUILT_IN_VECTREX_NAME), shortcut: "", command: Command::RunOnBuiltInVectrex, under: ("File", "") });
-        all.extend(self.sends.devices.iter().enumerate().map(|(number, device)| Found { path: crate::i18n::tf!("File \u{203A} Run on \u{203A} {}", device.name), shortcut: "", command: Command::RunOn(number), under: ("File", "") }));
-        all.extend(self.addons.commands().into_iter().enumerate().map(|(number, listed)| Found { path: crate::i18n::tf!("Tools \u{203A} Add-ons \u{203A} {} \u{203A} {}", listed.addon, listed.title), shortcut: "", command: Command::AddOn(number), under: ("Tools", "Add-ons") }));
+        all.extend(self.sends.devices.iter().enumerate().map(|(number, device)| Found { path: crate::i18n::tf!("Retro \u{203A} Send to device \u{203A} {}", device.name), shortcut: "", command: Command::SendTo(number), under: ("Retro", "Send to device", ""), was: None }));
+        all.push(Found { path: crate::i18n::tf!("Retro \u{203A} Run on \u{203A} {}", super::run_host::BUILT_IN_NAME), shortcut: "", command: Command::RunOnBuiltIn, under: ("Retro", "Run on", ""), was: None });
+        all.push(Found { path: crate::i18n::tf!("Retro \u{203A} Run on \u{203A} {}", super::run_host::BUILT_IN_2600_NAME), shortcut: "", command: Command::RunOnBuiltIn2600, under: ("Retro", "Run on", ""), was: None });
+        all.push(Found { path: crate::i18n::tf!("Retro \u{203A} Run on \u{203A} {}", super::run_host::BUILT_IN_VECTREX_NAME), shortcut: "", command: Command::RunOnBuiltInVectrex, under: ("Retro", "Run on", ""), was: None });
+        all.extend(self.sends.devices.iter().enumerate().map(|(number, device)| Found { path: crate::i18n::tf!("Retro \u{203A} Run on \u{203A} {}", device.name), shortcut: "", command: Command::RunOn(number), under: ("Retro", "Run on", ""), was: None }));
+        all.extend(self.addons.commands().into_iter().enumerate().map(|(number, listed)| Found { path: crate::i18n::tf!("Tools \u{203A} Automate \u{203A} Add-ons \u{203A} {} \u{203A} {}", listed.addon, listed.title), shortcut: "", command: Command::AddOn(number), under: ("Tools", "Automate", "Add-ons"), was: None }));
         let mut found = hidden_commands(&query);
         found.extend(matching(&query, all));
         let usable: Vec<bool> = found.iter().map(|each| self.can(each.command)).collect();
@@ -3334,3 +3520,6 @@ mod mac_tests {
     }
 }
 
+#[cfg(test)]
+#[path = "menus_tests.rs"]
+pub(super) mod tests;

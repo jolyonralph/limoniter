@@ -5,7 +5,7 @@ use crate::codec::{self, Eol, TextFormat};
 use crate::text_buffer::{SearchOptions, TextBuffer};
 use regex::Regex;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Stops at this many results, because more can't usefully be read.
@@ -32,6 +32,9 @@ pub struct SearchJob {
     pub finished: AtomicBool,
     pub cancel: AtomicBool,
     pub truncated: AtomicBool,
+    /// A match that has no longest length ran to the most lines (10,000) a huge file's search can follow, so it may have
+    /// been cut short.
+    pub capped: AtomicBool,
 }
 
 /// Matches a name against patterns like "*.rs;*.txt"; an empty list matches everything.
@@ -168,9 +171,34 @@ struct Reader<R: std::io::BufRead> {
     base: usize,
     finished: bool,
     failed: Option<std::io::Error>,
+    /// Bytes that aren't UTF-8 stop the reading with an error, instead of being turned into replacement characters. A
+    /// replace must not change what it doesn't mean to.
+    strict: bool,
+    /// How many bytes have been read so far, for progress.
+    bytes: u64,
 }
 
 impl<R: std::io::BufRead> Reader<R> {
+    fn new(reader: R, strict: bool) -> Self {
+        Reader { reader, lines: Default::default(), base: 0, finished: false, failed: None, strict, bytes: 0 }
+    }
+
+    fn push_line(&mut self, body: &[u8], eol: Eol) {
+        let text = if self.strict {
+            match std::str::from_utf8(body) {
+                Ok(text) => text.to_string(),
+                Err(_) => {
+                    self.failed = Some(std::io::Error::new(std::io::ErrorKind::InvalidData, "not UTF-8"));
+                    self.finished = true;
+                    return;
+                }
+            }
+        } else {
+            String::from_utf8_lossy(body).into_owned()
+        };
+        self.lines.push_back((text, eol));
+    }
+
     /// The lines from the first to before the second, as a stretch.
     fn stretch(&mut self, first: usize, last: usize) -> across::Stretch {
         while self.base < first && !self.lines.is_empty() {
@@ -182,16 +210,22 @@ impl<R: std::io::BufRead> Reader<R> {
             raw.clear();
             match self.reader.read_until(b'\n', &mut raw) {
                 Ok(0) => self.finished = true,
-                Ok(_) => {
-                    let eol = if raw.ends_with(b"\r\n") {
-                        Eol::CrLf
-                    } else if raw.ends_with(b"\n") {
-                        Eol::Lf
-                    } else {
-                        Eol::None
-                    };
-                    let body = String::from_utf8_lossy(&raw).trim_end_matches(['\r', '\n']).to_string();
-                    self.lines.push_back((body, eol));
+                Ok(read) => {
+                    self.bytes += read as u64;
+                    // A lone carriage return ends a line too, as it does when the file's opened.
+                    let mut rest = raw.as_slice();
+                    while let Some(at) = memchr::memchr2(b'\n', b'\r', rest) {
+                        let (size, eol) = match (rest[at], rest.get(at + 1)) {
+                            (b'\r', Some(b'\n')) => (2, Eol::CrLf),
+                            (b'\r', _) => (1, Eol::Cr),
+                            _ => (1, Eol::Lf),
+                        };
+                        self.push_line(&rest[..at], eol);
+                        rest = &rest[at + size..];
+                    }
+                    if !rest.is_empty() {
+                        self.push_line(rest, Eol::None);
+                    }
                 }
                 Err(e) => {
                     self.failed = Some(e);
@@ -211,7 +245,7 @@ impl<R: std::io::BufRead> Reader<R> {
 
 /// Searches a big file as it is read, for a pattern that can match a line break.
 fn search_big_file_across(reader: impl std::io::BufRead, path: &Path, re: &Regex, job: &SearchJob) -> std::io::Result<()> {
-    let mut source = Reader { reader, lines: Default::default(), base: 0, finished: false, failed: None };
+    let mut source = Reader::new(reader, false);
     let first = source.stretch(0, 1);
     if first.lines() > 0 && codec::looks_binary(first.line_text(0).as_bytes()) {
         return Ok(());
@@ -223,6 +257,9 @@ fn search_big_file_across(reader: impl std::io::BufRead, path: &Path, re: &Regex
             return Ok(());
         }
         let pass = across::forward(re, plan, pos, &|_, _| false, &mut |a, z| source.stretch(a, z));
+        if pass.capped {
+            job.capped.store(true, Ordering::Relaxed);
+        }
         add_hits(pass.found.iter().map(|&(s, e)| hit_across(path, &pass.stretch, s, e)).collect(), job);
         match pass.next {
             Some(next) => pos = next,
@@ -291,6 +328,9 @@ pub fn search_lines_ended<S: AsRef<str>>(path: &Path, lines: &[S], eol_of: &dyn 
                 return;
             }
             let pass = across::forward(re, plan, pos, &|_, _| false, &mut get);
+            if pass.capped {
+                job.capped.store(true, Ordering::Relaxed);
+            }
             add_hits(pass.found.iter().map(|&(s, e)| hit_across(path, &pass.stretch, s, e)).collect(), job);
             match pass.next {
                 Some(next) => pos = next,
@@ -348,6 +388,9 @@ pub struct ReplaceJob {
     pub total: AtomicUsize,
     pub finished: AtomicBool,
     pub report: Mutex<ReplaceReport>,
+    /// How far through the file being changed it has got, in bytes, when that file is a huge one (otherwise both are 0).
+    pub file_done: AtomicU64,
+    pub file_total: AtomicU64,
 }
 
 /// A name for a backup that isn't already in use, so that an earlier backup is never overwritten.
@@ -380,9 +423,85 @@ fn write_replaced(out: &mut impl std::io::Write, re: &Regex, options: &SearchOpt
     Ok(())
 }
 
+/// What Replace puts for a match: the replacement with its groups filled in.
+fn expansion(caps: &regex::Captures, o: &SearchOptions) -> String {
+    if o.regex {
+        let mut out = String::new();
+        caps.expand(&o.replacement_template(), &mut out);
+        out
+    } else {
+        o.replacement.clone()
+    }
+}
+
+/// Writes a huge file with a pattern that can match a line break replaced: a stretch of lines at a time, as the search does,
+/// so only a stretch is held. Text between matches is written as it was. A line break in a replacement is the file's own,
+/// as the line where the match starts has it. A match that may have been cut short by the 10,000-line limit stops it, so
+/// the file is left as it was rather than changed wrongly.
+fn write_across(mut reader: impl std::io::BufRead, out: &mut impl std::io::Write, re: &Regex, options: &SearchOptions, progress: Option<&ReplaceJob>) -> Result<usize, String> {
+    // A byte order mark isn't part of the text; it goes back as it was.
+    if reader.fill_buf().map_err(|e| e.to_string())?.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        reader.consume(3);
+        out.write_all(&[0xEF, 0xBB, 0xBF]).map_err(|e| e.to_string())?;
+    }
+    let mut source = Reader::new(reader, true);
+    let mut count = 0;
+    let plan = across::Plan::for_regex(re, usize::MAX, true);
+    let mut pos = (0, 0);
+    let stopped = || -> String { crate::i18n::tr("it holds bytes that aren't UTF-8, which can't be changed across line ends at this size").to_string() };
+    let mut first_pass = true;
+    loop {
+        let pass = across::forward(re, plan, pos, &|_, _| false, &mut |a, z| source.stretch(a, z));
+        if source.failed.is_some() {
+            return Err(source.failed.take().filter(|e| e.kind() != std::io::ErrorKind::InvalidData).map_or_else(stopped, |e| e.to_string()));
+        }
+        if pass.capped {
+            return Err(crate::i18n::tf!("a match ran over more than {} lines, which is as far as a file this large can follow", across::MOST_LINES));
+        }
+        let stretch = &pass.stretch;
+        if first_pass {
+            first_pass = false;
+            if stretch.lines() > 0 && codec::looks_binary(stretch.line_text(0).as_bytes()) {
+                return Err(crate::i18n::tr("it looks like a binary file").to_string());
+            }
+        }
+        let mut cursor = stretch.offset(pos.0, pos.1);
+        for &(s, e) in &pass.found {
+            let (line, byte) = stretch.position(e);
+            if stretch.offset(line, byte) != e {
+                return Err(crate::i18n::tr("a match ends between the two characters of a line end, which can't be changed at this size").to_string());
+            }
+            let (first, _) = stretch.position(s);
+            let with = re.captures_at(&stretch.text, s).map(|caps| expansion(&caps, options)).unwrap_or_default();
+            let eol = match stretch.eols[first - stretch.first] {
+                Eol::None => "\n",
+                other => across::break_text(other),
+            };
+            let with = if with.contains(['\n', '\r']) { across::split_breaks(&with).join(eol) } else { with };
+            out.write_all(&stretch.text.as_bytes()[cursor..s]).map_err(|e| e.to_string())?;
+            out.write_all(with.as_bytes()).map_err(|e| e.to_string())?;
+            cursor = e;
+            count += 1;
+        }
+        let upto = match pass.next {
+            Some(next) => stretch.offset(next.0, next.1).max(cursor),
+            None => stretch.text.len(),
+        };
+        out.write_all(&stretch.text.as_bytes()[cursor..upto]).map_err(|e| e.to_string())?;
+        if let Some(job) = progress {
+            job.file_done.store(source.bytes, Ordering::Relaxed);
+        }
+        match pass.next {
+            Some(next) => pos = next,
+            None => break,
+        }
+    }
+    Ok(count)
+}
+
 /// Replaces in a file too big to read in, a line at a time, writing the result beside it as it goes. So it holds no
 /// more than one line at a time, however big the file is. Every line without a match is copied byte for byte.
-fn replace_in_big_file(path: &Path, options: &SearchOptions, backup: bool) -> Result<(usize, bool), String> {
+pub(crate) fn replace_in_big_file(path: &Path, options: &SearchOptions, backup: bool, progress: Option<&ReplaceJob>) -> Result<(usize, bool), String> {
     use std::io::{BufRead, Read, Write};
     let stamp = |meta: &std::fs::Metadata| (meta.len(), meta.modified().ok());
     let before = stamp(&std::fs::metadata(path).map_err(|e| e.to_string())?);
@@ -406,8 +525,14 @@ fn replace_in_big_file(path: &Path, options: &SearchOptions, backup: bool) -> Re
         ..options.clone()
     };
     let re = TextBuffer::build_regex(&here)?;
-    if across::is_across(&re) {
-        return Err(crate::i18n::tr("it's too large to replace across line ends; open it in the editor, or use a pattern that stays on one line").to_string());
+    let spans_lines = across::is_across(&re);
+    if spans_lines && by_bytes {
+        return Err(crate::i18n::tf!("it's in {}, which can't be changed across line ends at this size", format.charset.name));
+    }
+    let total = std::fs::metadata(path).map_or(0, |m| m.len());
+    if let Some(job) = progress {
+        job.file_total.store(total, Ordering::Relaxed);
+        job.file_done.store(0, Ordering::Relaxed);
     }
     let mut temp_name = path.as_os_str().to_owned();
     temp_name.push(".limoniter-tmp");
@@ -416,6 +541,13 @@ fn replace_in_big_file(path: &Path, options: &SearchOptions, backup: bool) -> Re
         let mut reader = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(path).map_err(|e| e.to_string())?);
         let file = std::fs::File::create(&temp).map_err(|e| e.to_string())?;
         let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+        if spans_lines {
+            let count = write_across(&mut reader, &mut out, &re, &here, progress)?;
+            out.flush().map_err(|e| e.to_string())?;
+            out.get_ref().sync_all().map_err(|e| e.to_string())?;
+            return Ok(count);
+        }
+        let mut read_so_far = 0u64;
         let mut line = Vec::new();
         let mut count = 0;
         let mut first = true;
@@ -423,6 +555,10 @@ fn replace_in_big_file(path: &Path, options: &SearchOptions, backup: bool) -> Re
             line.clear();
             if reader.read_until(b'\n', &mut line).map_err(|e| e.to_string())? == 0 {
                 break;
+            }
+            read_so_far += line.len() as u64;
+            if let Some(job) = progress {
+                job.file_done.store(read_so_far, Ordering::Relaxed);
             }
             let mut rest = line.as_slice();
             if first && rest.starts_with(&[0xEF, 0xBB, 0xBF]) {
@@ -463,13 +599,22 @@ fn replace_in_big_file(path: &Path, options: &SearchOptions, backup: bool) -> Re
 /// Replaces every match in one file on disk, and says how many. Nothing's written unless something changed.
 /// The file is read as it is now, and has to come back byte for byte before it's touched, so the only
 /// differences in what's written are the replacements. The new file replaces the old only once it's safely written.
+#[cfg(test)]
 pub fn replace_in_file(path: &Path, options: &SearchOptions, backup: bool) -> Result<(usize, bool), String> {
+    replace_in_file_with(path, options, backup, None)
+}
+
+/// As `replace_in_file`, telling a job how far a huge file has got.
+fn replace_in_file_with(path: &Path, options: &SearchOptions, backup: bool, progress: Option<&ReplaceJob>) -> Result<(usize, bool), String> {
+    if let Some(job) = progress {
+        job.file_total.store(0, Ordering::Relaxed);
+    }
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if meta.permissions().readonly() {
         return Err(crate::i18n::tr("it's marked read-only").to_string());
     }
     if meta.len() > MOST_REPLACED_BYTES {
-        return replace_in_big_file(path, options, backup);
+        return replace_in_big_file(path, options, backup, progress);
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if codec::looks_binary(&bytes) {
@@ -514,7 +659,7 @@ pub fn start_replace(files: Vec<PathBuf>, options: SearchOptions, backup: bool, 
     std::thread::spawn(move || {
         for path in files {
             // Trouble with one file doesn't stop the rest.
-            let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| replace_in_file(&path, &options, backup)));
+            let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| replace_in_file_with(&path, &options, backup, Some(&worker))));
             let mut report = worker.report.lock().unwrap();
             match attempt.unwrap_or_else(|_| Err(crate::i18n::tr("something went wrong reading it").to_string())) {
                 Ok((0, _)) => {}
@@ -722,7 +867,7 @@ mod tests {
         let original: &[u8] = b"\xEF\xBB\xBFcat one\r\nplain\ncat\ttwo\rthree \xE9 cat\r\n\n\nlast cat";
         fs::write(&path, original).unwrap();
         let options = SearchOptions { match_case: true, ..swap("cat", "dog") };
-        assert_eq!(replace_in_big_file(&path, &options, false), Ok((4, false)));
+        assert_eq!(replace_in_big_file(&path, &options, false, None), Ok((4, false)));
         assert_eq!(fs::read(&path).unwrap(), b"\xEF\xBB\xBFdog one\r\nplain\ndog\ttwo\rthree \xE9 dog\r\n\n\nlast dog");
         assert!(!dir.join("log.txt.limoniter-tmp").exists());
         fs::remove_dir_all(&dir).unwrap();
@@ -734,7 +879,7 @@ mod tests {
         let path = dir.join("log.txt");
         fs::write(&path, "a=1\r\nb=2\rc=3\n").unwrap();
         let options = SearchOptions { pattern: "^(.)=(.)$".into(), replacement: "$2=$1".into(), regex: true, ..Default::default() };
-        assert_eq!(replace_in_big_file(&path, &options, false), Ok((3, false)), "a lone carriage return ends a line");
+        assert_eq!(replace_in_big_file(&path, &options, false, None), Ok((3, false)), "a lone carriage return ends a line");
         assert_eq!(fs::read(&path).unwrap(), b"1=a\r\n2=b\r3=c\n");
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -745,11 +890,11 @@ mod tests {
         let path = dir.join("log.txt");
         fs::write(&path, "cat\n").unwrap();
         let before = fs::metadata(&path).unwrap().modified().unwrap();
-        assert_eq!(replace_in_big_file(&path, &swap("absent", "x"), true), Ok((0, false)));
+        assert_eq!(replace_in_big_file(&path, &swap("absent", "x"), true, None), Ok((0, false)));
         assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), before);
         assert!(!dir.join("log.txt.bak").exists());
         assert!(!dir.join("log.txt.limoniter-tmp").exists());
-        assert_eq!(replace_in_big_file(&path, &swap("cat", "dog"), true), Ok((1, true)));
+        assert_eq!(replace_in_big_file(&path, &swap("cat", "dog"), true, None), Ok((1, true)));
         assert_eq!(fs::read(dir.join("log.txt.bak")).unwrap(), b"cat\n");
         assert_eq!(fs::read(&path).unwrap(), b"dog\n");
         fs::remove_dir_all(&dir).unwrap();
@@ -762,11 +907,11 @@ mod tests {
         let mut data = vec![0xFF, 0xFE];
         data.extend("cat\r\n".encode_utf16().flat_map(u16::to_le_bytes));
         fs::write(&wide, &data).unwrap();
-        assert!(replace_in_big_file(&wide, &swap("cat", "dog"), false).unwrap_err().contains("UTF-16"));
+        assert!(replace_in_big_file(&wide, &swap("cat", "dog"), false, None).unwrap_err().contains("UTF-16"));
         assert_eq!(fs::read(&wide).unwrap(), data);
         let binary = dir.join("b.bin");
         fs::write(&binary, b"cat\x00cat").unwrap();
-        assert!(replace_in_big_file(&binary, &swap("cat", "dog"), false).unwrap_err().contains("binary"));
+        assert!(replace_in_big_file(&binary, &swap("cat", "dog"), false, None).unwrap_err().contains("binary"));
         fs::remove_dir_all(&dir).unwrap();
     }
 

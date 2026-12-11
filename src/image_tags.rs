@@ -10,10 +10,14 @@
 
 mod ai;
 mod c2pa;
+mod c2pa_verify;
+#[cfg(test)]
+mod c2pa_test_keys;
 mod exif;
 mod icc;
 mod iptc;
 mod makernote;
+mod makernote_decode;
 mod names;
 mod photoshop;
 mod xmp;

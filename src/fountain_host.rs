@@ -44,7 +44,7 @@ impl Limoniter {
             return;
         }
         if doc.language_name() != crate::highlight::FOUNTAIN {
-            doc.text.notice = Some(crate::i18n::tr("This isn't a screenplay. Choose Fountain from Tools, Colour as, or start one from File, New as.").to_string());
+            doc.text.notice = Some(crate::i18n::tr("This isn't a screenplay. Choose Fountain from Tools, Pictures and colour, Colour as, or start one from File, New as.").to_string());
             return;
         }
         match action {

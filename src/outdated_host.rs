@@ -76,7 +76,7 @@ impl Limoniter {
         let table = DataTable {
             columns: vec![column("Package"), column("Manager"), column("Now"), column("Wanted"), column("Newest")],
             rows: found.iter().map(|p| vec![Cell::Text(p.package.clone()), Cell::Text(p.manager.label().to_string()), text(&p.now), text(&p.wanted), text(&p.newest)]).collect(),
-            note: Some(crate::i18n::tr("Wanted is the newest version the project's own limits allow. Tools, Tasks lists the updates.").to_string()),
+            note: Some(crate::i18n::tr("Wanted is the newest version the project's own limits allow. Code, Tasks lists the updates.").to_string()),
         };
         self.open_data_table(crate::i18n::tr("Outdated packages"), table);
         false

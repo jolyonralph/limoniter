@@ -13,6 +13,37 @@ pub const SCOPE_POINTS: usize = 75;
 /// How tall the visualiser is, in pixels.
 pub const HEIGHT: usize = 16;
 
+/// The classic players' visualiser colours, in the order a skin's `viscolor.txt` lists them: 0 the background, 1 its
+/// grid of dots, 2 to 17 the analyser's rows from the top (red, through orange and yellow, to green at the foot), 18
+/// to 22 the scope's from its middle outwards, and 23 the analyser's peaks. The Decade slider's 1990s look draws in
+/// these, as LimAmp draws in its skin's.
+pub const CLASSIC_COLOURS: [[u8; 3]; 24] = [
+    [0, 0, 0],
+    [24, 33, 41],
+    [239, 49, 16],
+    [206, 41, 16],
+    [214, 90, 0],
+    [214, 102, 0],
+    [214, 115, 0],
+    [198, 123, 8],
+    [222, 165, 24],
+    [214, 181, 33],
+    [189, 222, 41],
+    [148, 222, 33],
+    [41, 206, 16],
+    [50, 190, 16],
+    [57, 181, 16],
+    [49, 156, 8],
+    [41, 148, 0],
+    [24, 132, 8],
+    [255, 255, 255],
+    [214, 214, 222],
+    [181, 189, 189],
+    [160, 170, 175],
+    [148, 156, 165],
+    [150, 150, 150],
+];
+
 /// The latest sound played, the two channels kept apart, for the visualiser to look at.
 #[derive(Default)]
 pub struct Tap {

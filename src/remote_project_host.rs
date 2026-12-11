@@ -384,7 +384,7 @@ impl Limoniter {
     /// Project, Fetch the server's changes; or Sync with the server, which then shows what's left to decide.
     pub(super) fn remote_project_refresh(&mut self, ask: bool) {
         let Some(project) = &mut self.remote_project else {
-            return self.message("Sync with the server", crate::i18n::tr("The project open isn't a folder on a server. Open one with File, Open a remote folder.").into());
+            return self.message("Sync with the server", crate::i18n::tr("The project open isn't a folder on a server. Open one with File, Open remote, A folder on a server as a project.").into());
         };
         project.refused = false;
         project.queue.retain(|op| !matches!(op, Op::Refresh { .. }));

@@ -307,7 +307,7 @@ pub const PRESETS: [Preset; 22] = [
     preset("commodore", "Commodore PET / VIC-20 / C64", "petscii-c64", Eol::Cr, NewlinePolicy::CrOnly, Display::Petscii, "Choose the machine and starting character set in the Character table."),
     preset("atari-st", "Atari ST", "atari-st", Eol::CrLf, STD, Display::Plain, "Separate from Atari 8-bit."),
     preset("atari-8bit", "Atari 8-bit", "atascii", Eol::Atascii, NewlinePolicy::AtasciiEol, Display::Plain, "End of line is byte 0x9B. CR and LF bytes are ordinary data here."),
-    preset("zx-spectrum", "ZX Spectrum text", "zx-spectrum", Eol::Cr, NewlinePolicy::CrOnly, Display::Plain, "Plain text. Tokenised BASIC programs, 48K, 128K and Next, are listed and made under Format, Tokenised BASIC."),
+    preset("zx-spectrum", "ZX Spectrum text", "zx-spectrum", Eol::Cr, NewlinePolicy::CrOnly, Display::Plain, "Plain text. Tokenised BASIC programs, 48K, 128K and Next, are listed and made under File, Export, Tokenised BASIC."),
     preset("bbc-micro", "BBC Micro text", "bbc-micro", Eol::Cr, STD, Display::Plain, "Mode 7 is a separate display profile."),
     preset("teletext", "Teletext", "teletext-en", Eol::None, ROWS, Display::Teletext, "Raw rows of 40 cells with no line endings, English national set. Choose the national set in the Character table."),
     preset("ibm-mainframe", "IBM mainframe text (EBCDIC)", "ebcdic-037", Eol::Nl, STD, Display::Plain, "EBCDIC code page 037 with NL (0x15) line endings, as z/OS Unix text has. Other countries' code pages, and 1047, can be chosen under Reopen."),

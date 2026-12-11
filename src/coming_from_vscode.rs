@@ -384,7 +384,7 @@ fn snippet_items(folder: &Path) -> Vec<Item> {
             let becomes = snippet_body(&body);
             let mut item = Item::new(Group::Snippets, shown.clone(), Change::Snippet { name: shown, body: becomes.clone() }).becomes(String::new(), becomes.lines().next().unwrap_or("").to_string());
             if !prefix.is_empty() {
-                item = item.note(tf!("In VS Code it's typed as {prefix}; in Limoniter it's chosen by name (Edit, Snippets)."));
+                item = item.note(tf!("In VS Code it's typed as {prefix}; in Limoniter it's chosen by name (Edit, Insert, A snippet)."));
             }
             items.push(item);
         }

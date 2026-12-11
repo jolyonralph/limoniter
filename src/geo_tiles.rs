@@ -53,14 +53,24 @@ pub fn tile_in_bounds(id: TileId, bounds: [f64; 4]) -> bool {
 }
 
 /// As `visible_tiles`, each with the column it is drawn in (which runs on past the world's edge, where it repeats).
+#[cfg(test)]
 pub fn visible_placed(zoom: f64, centre: [f64; 2], width: f64, height: f64, max_zoom: u32, bounds: Option<[f64; 4]>) -> Vec<(TileId, i64)> {
+    visible_placed_in(zoom, centre, width, height, max_zoom, bounds, true)
+}
+
+/// As `visible_placed`; `wrap` is whether the world repeats sideways (Mercator maps do, polar ones don't: past the
+/// edge of the square there is nothing).
+pub fn visible_placed_in(zoom: f64, centre: [f64; 2], width: f64, height: f64, max_zoom: u32, bounds: Option<[f64; 4]>, wrap: bool) -> Vec<(TileId, i64)> {
     let z = (zoom.floor().max(0.0) as u32).min(max_zoom);
     let n = 2f64.powi(z as i32);
     // The view in tile units at that zoom.
     let scale = 2f64.powf(zoom - f64::from(z)) * 256.0;
     let (half_w, half_h) = (width / scale / 2.0, height / scale / 2.0);
     let (cx, cy) = (centre[0] * n, centre[1] * n);
-    let (x0, x1) = ((cx - half_w).floor(), (cx + half_w).floor());
+    let (mut x0, mut x1) = ((cx - half_w).floor(), (cx + half_w).floor());
+    if !wrap {
+        (x0, x1) = (x0.max(0.0), x1.min(n - 1.0));
+    }
     let (y0, y1) = ((cy - half_h).floor().max(0.0), (cy + half_h).floor().min(n - 1.0));
     let mut out = Vec::new();
     let mut y = y0;

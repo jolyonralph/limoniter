@@ -625,11 +625,30 @@ impl Limoniter {
         let mut asks: Vec<Ask> = Vec::new();
         let mut commands: Vec<Command> = Vec::new();
         let Some(tab) = self.docs[index].paint.as_deref_mut() else { return };
+        // The keys given to Paint's actions in the Keyboard shortcuts box, if any: a key typed is turned into the
+        // one the action has by default, which is what the handling below knows.
+        let remap = crate::user_keys::with(|layer| if layer.sections().is_empty() { crate::section_keys::Remap::default() } else { crate::section_keys::remap(layer.sections(), crate::section_keys::PAINT) });
         ctx.input_mut(|i| {
             let alt_down = i.modifiers.alt;
             let events = std::mem::take(&mut i.events);
             let mut keep = Vec::with_capacity(events.len());
             for event in events {
+                if !remap.is_empty() {
+                    match Self::paint_remapped(&remap, &event, tab.editor.text_editing()) {
+                        crate::section_keys::Mapped::Same => {}
+                        crate::section_keys::Mapped::Dropped => continue,
+                        crate::section_keys::Mapped::To(crate::section_keys::Key::Char(c)) => {
+                            if let Some(a) = tab.editor.key_char(c) {
+                                asks.push(a);
+                            }
+                            continue;
+                        }
+                        crate::section_keys::Mapped::To(crate::section_keys::Key::Stroke(stroke)) => {
+                            Self::paint_key(tab, stroke.key, stroke.modifiers(), &mut asks, &mut commands);
+                            continue;
+                        }
+                    }
+                }
                 match &event {
                     // Text being typed on the page takes what is typed, so its letters don't pick tools.
                     egui::Event::Text(t) if tab.editor.text_editing() => {
@@ -677,6 +696,30 @@ impl Limoniter {
         if let Some(c) = commands.into_iter().next() {
             self.pending_command = Some(c);
         }
+    }
+
+    /// What a changed key means to Paint: a character typed or a key pressed, looked up among the keys given.
+    fn paint_remapped(remap: &crate::section_keys::Remap, event: &egui::Event, text_editing: bool) -> crate::section_keys::Mapped {
+        use crate::section_keys::{Key, Mapped};
+        let key = match event {
+            egui::Event::Text(text) if !text_editing => {
+                let mut chars = text.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(c), None) => Key::Char(c),
+                    _ => return Mapped::Same,
+                }
+            }
+            egui::Event::Key { key, pressed: true, modifiers, .. } => {
+                let stroke = crate::user_keys::Stroke { ctrl: modifiers.command, shift: modifiers.shift, alt: modifiers.alt, key: *key };
+                // A letter or sign pressed on its own is the text event's: it is looked at there.
+                if text_editing && !stroke.ctrl && !stroke.alt {
+                    return Mapped::Same;
+                }
+                Key::Stroke(stroke)
+            }
+            _ => return Mapped::Same,
+        };
+        remap.map(key)
     }
 
     /// One key press with the picture in front. Gives whether Paint took it.

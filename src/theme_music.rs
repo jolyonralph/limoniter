@@ -441,12 +441,23 @@ pub struct MusicPrefs {
     /// How tracker modules are played, here and in the module player (see `tracker::enhance`): each enhancement
     /// on unless turned off.
     pub modules: crate::tracker::enhance::Options,
-    /// The text spectrum over music in the preview: on unless turned off.
-    pub text_spectrum: bool,
-    /// How that display looks: the Decade slider's choice, the 1980s (the text spectrum) unless another is chosen.
+    /// How the display over music in the preview looks: the Decade slider's choice, the 1980s (the text spectrum)
+    /// unless another is chosen.
     pub decade: crate::decade_display::Decade,
     /// The 1990s look shows oscilloscopes rather than spectra (a click on it swaps them).
     pub decade_scope: bool,
+    /// The 2000s look's display colour: one of its six presets (see `decade_display`).
+    pub car_colour: u8,
+    /// The 2000s look's display shows the playing time and the scrolling name rather than the skyline.
+    pub car_name: bool,
+    /// The 1990s look's time display shows the time left rather than the time played.
+    pub decade_remaining: bool,
+    /// The 1980s look's screen: 0 a colour CRT, 1 a green one, 2 an amber one (its [ … CRT ] link goes round them).
+    pub crt: u8,
+    /// The preview player's volume, in percent (the Sound menu's, and the 2000s look's knob).
+    pub preview_volume: u8,
+    /// The 2020s look's options (its pills).
+    pub spatial: crate::decade_display::SpatialPrefs,
     /// The Now playing strip in the status bar, while another program has a session: on unless turned off.
     pub now_playing: bool,
     /// Other programs' music paused while Limoniter plays, and played again after: on unless turned off.
@@ -457,13 +468,13 @@ pub const MOST_FADE_TENTHS: u8 = 100;
 
 impl Default for MusicPrefs {
     fn default() -> Self {
-        MusicPrefs { on: false, volume: 60, fade_tenths: 20, pause_behind: true, paused: false, modules: crate::tracker::enhance::Options::ALL, text_spectrum: true, decade: crate::decade_display::Decade::Eighties, decade_scope: false, now_playing: true, pause_others: true }
+        MusicPrefs { on: false, volume: 60, fade_tenths: 20, pause_behind: true, paused: false, modules: crate::tracker::enhance::Options::ALL, decade: crate::decade_display::Decade::Eighties, decade_scope: false, car_colour: 0, car_name: false, decade_remaining: false, crt: 0, preview_volume: 100, spatial: crate::decade_display::SpatialPrefs::default(), now_playing: true, pause_others: true }
     }
 }
 
 impl MusicPrefs {
     pub fn to_settings(self) -> String {
-        format!("theme_music={}\ntheme_music_volume={}\ntheme_music_fade={}\ntheme_music_pause_behind={}\ntheme_music_paused={}\ntext_spectrum={}\nspectrum_decade={}\nspectrum_decade_scope={}\nnow_playing={}\npause_others_music={}\n{}", self.on, self.volume, self.fade_tenths, self.pause_behind, self.paused, self.text_spectrum, self.decade.id(), self.decade_scope, self.now_playing, self.pause_others, self.modules.to_settings())
+        format!("theme_music={}\ntheme_music_volume={}\ntheme_music_fade={}\ntheme_music_pause_behind={}\ntheme_music_paused={}\nspectrum_decade={}\nspectrum_decade_scope={}\nspectrum_car_colour={}\nspectrum_car_name={}\nspectrum_remaining={}\nspectrum_crt={}\npreview_volume={}\nnow_playing={}\npause_others_music={}\n{}{}", self.on, self.volume, self.fade_tenths, self.pause_behind, self.paused, self.decade.id(), self.decade_scope, self.car_colour, self.car_name, self.decade_remaining, self.crt, self.preview_volume, self.now_playing, self.pause_others, self.modules.to_settings(), self.spatial.to_settings())
     }
 
     /// Takes in one line of the settings if it's one of these; false if it isn't.
@@ -476,11 +487,18 @@ impl MusicPrefs {
             "theme_music_duck" => {}
             "theme_music_pause_behind" => self.pause_behind = value.parse().unwrap_or(self.pause_behind),
             "theme_music_paused" => self.paused = value.parse().unwrap_or(self.paused),
-            "text_spectrum" => self.text_spectrum = value.parse().unwrap_or(self.text_spectrum),
+            // Kept in older settings files: the display over music is always shown now, and only its look is chosen.
+            "text_spectrum" => {}
             "spectrum_decade" => self.decade = crate::decade_display::Decade::from_id(value).unwrap_or(self.decade),
             "spectrum_decade_scope" => self.decade_scope = value.parse().unwrap_or(self.decade_scope),
+            "spectrum_car_colour" => self.car_colour = value.parse::<u8>().map_or(self.car_colour, |c| c.min(crate::decade_display::CAR_COLOURS as u8 - 1)),
+            "spectrum_car_name" => self.car_name = value.parse().unwrap_or(self.car_name),
+            "spectrum_remaining" => self.decade_remaining = value.parse().unwrap_or(self.decade_remaining),
+            "spectrum_crt" => self.crt = value.parse::<u8>().map_or(self.crt, |c| c.min(2)),
+            "preview_volume" => self.preview_volume = value.parse::<u8>().map_or(self.preview_volume, |v| v.min(100)),
             "now_playing" => self.now_playing = value.parse().unwrap_or(self.now_playing),
             "pause_others_music" => self.pause_others = value.parse().unwrap_or(self.pause_others),
+            name if self.spatial.read(name, value) => {}
             _ => return self.modules.read(name, value),
         }
         true
@@ -582,7 +600,7 @@ mod tests {
     #[test]
     fn the_prefs_are_kept_and_off_by_default() {
         assert!(!MusicPrefs::default().on, "sound starting by itself must be chosen");
-        let prefs = MusicPrefs { on: true, volume: 30, fade_tenths: 45, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: true, narrow: false, soften: true, room: false }, text_spectrum: false, decade: crate::decade_display::Decade::Tens, decade_scope: true, now_playing: false, pause_others: false };
+        let prefs = MusicPrefs { on: true, volume: 30, fade_tenths: 45, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: true, narrow: false, soften: true, room: false }, decade: crate::decade_display::Decade::Tens, decade_scope: true, car_colour: 4, car_name: true, decade_remaining: true, crt: 0, preview_volume: 35, spatial: crate::decade_display::SpatialPrefs { head_tracking: true, immersive: true, adaptive: false, energy: crate::decade_display::Energy::Energetic, aurora: true }, now_playing: false, pause_others: false };
         let mut back = MusicPrefs::default();
         for line in prefs.to_settings().lines() {
             let (name, value) = line.split_once('=').unwrap();

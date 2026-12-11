@@ -272,7 +272,7 @@ pub fn read(text: &str, _bytes: &[u8]) -> Result<Imported, String> {
             if feats.is_empty() {
                 return Err(tf!("No WKT geometry could be read (stopped at line {line_no})."));
             }
-            return Ok(Imported { notes: vec![tf!("Reading stopped at line {line_no}, which isn't WKT.")], feats });
+            return Ok(Imported { notes: vec![tf!("Reading stopped at line {line_no}, which isn't WKT.")], feats, ..Default::default() });
         };
         if !matches!(&g, G::Collection(c) if c.is_empty()) {
             feats.push(Feat::new(g));

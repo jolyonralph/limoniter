@@ -614,7 +614,7 @@ impl<'a> Pass<'a> {
             && self.last
             && self.depth == 1
         {
-            self.out.notes.push(crate::i18n::tf!("Read as {} source: Limoniter's assembler knows its everyday forms; for the rest, choose {} in File, Run on, Assemblers.", d.name(), d.name()));
+            self.out.notes.push(crate::i18n::tf!("Read as {} source: Limoniter's assembler knows its everyday forms; for the rest, choose {} in Retro, Set up, Assemblers.", d.name(), d.name()));
         }
         let text: &str = translated.as_deref().unwrap_or(&text);
         let mut joined: Option<(usize, String)> = None;

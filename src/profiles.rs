@@ -89,7 +89,7 @@ impl Profile {
 pub enum Part {
     /// A top-level menu.
     Menu,
-    /// A sub-menu of Code, Retro or Tools, as "Menu/Sub-menu".
+    /// A sub-menu of Code, Retro or Tools, as "Menu/Sub-menu", or one inside that, as "Menu/Sub-menu/Inner".
     SubMenu,
     /// A tab of the ribbon.
     RibbonTab,
@@ -175,13 +175,21 @@ pub const ITEMS: &[Item] = &[
     item(Sub, "Code/Tasks", R | M),
     item(Sub, "Code/Run", R | M),
     item(Sub, "Code/Git", R | M),
-    item(Sub, "Code/Python and R", M),
-    item(Sub, "Code/Notebook", M),
-    item(Sub, "Code/Database", M),
-    item(Sub, "Code/PHP", M),
-    item(Sub, "Code/Assistant", M),
     item(Sub, "Code/Project", R | M),
+    item(Sub, "Code/Assistant", M),
+    item(Sub, "Code/Languages", M),
+    item(Sub, "Code/Languages/Python and R", M),
+    item(Sub, "Code/Languages/Notebook", M),
+    item(Sub, "Code/Languages/PHP", M),
+    item(Sub, "Code/Languages/Database", M),
+    // The developer's small tools: converting a number and the regular expression tester are the retro coder's
+    // too, the web's tools are not.
+    item(Sub, "Code/Developer tools", R | M),
+    item(Sub, "Code/Developer tools/Web", M),
     // Retro's sub-menus: all for the retro.
+    item(Sub, "Retro/Run on", R),
+    item(Sub, "Retro/Send to device", R),
+    item(Sub, "Retro/Set up", R),
     item(Sub, "Retro/General", R),
     item(Sub, "Retro/Hardware", R),
     item(Sub, "Retro/Greaseweazle", R),
@@ -193,22 +201,28 @@ pub const ITEMS: &[Item] = &[
     item(Sub, "Retro/Dragon and Vectrex", R),
     item(Sub, "Retro/ZX Spectrum and Next", R),
     item(Sub, "Retro/Early computing", R),
-    // Tools' sub-menus.
-    item(Sub, "Tools/LimAmp", E),
-    item(Sub, "Tools/Spotify", E),
+    item(Sub, "Retro/How To Code", R),
+    // Tools' sub-menus, and the ones inside them that are only for some.
+    item(Sub, "Tools/AI agents", E),
     // People working on one repository from different places: retro, modern and writing projects alike.
     item(Sub, "Tools/Team", E),
-    item(Sub, "Tools/Developer", M),
+    item(Sub, "Tools/Compare", E),
+    item(Sub, "Tools/Pictures and colour", E),
+    item(Sub, "Tools/Music and sound", E),
+    item(Sub, "Tools/Music and sound/Sound editor", R | M),
+    item(Sub, "Tools/Music and sound/LimAmp", E),
+    item(Sub, "Tools/Music and sound/Spotify", E),
+    item(Sub, "Tools/Writing", E),
+    item(Sub, "Tools/Writing/Words", W),
+    item(Sub, "Tools/Writing/Spelling", E),
+    item(Sub, "Tools/Writing/Song lyrics", W),
+    item(Sub, "Tools/Writing/Screenplay", W),
+    item(Sub, "Tools/Automate", E),
+    item(Sub, "Tools/Automate/Macros", E),
+    item(Sub, "Tools/Automate/Scripts", E),
+    item(Sub, "Tools/Automate/Add-ons", E),
     item(Sub, "Tools/References", M),
-    item(Sub, "Tools/Spelling", E),
-    item(Sub, "Tools/Words", W),
-    item(Sub, "Tools/Song lyrics", W),
-    item(Sub, "Tools/Screenplay", W),
-    item(Sub, "Tools/Music", R | M),
-    item(Sub, "Tools/Web", M),
-    item(Sub, "Tools/Macros", E),
-    item(Sub, "Tools/Scripts", E),
-    item(Sub, "Tools/Add-ons", E),
+    item(Sub, "Tools/Settings", L),
     // Ribbon tabs.
     item(Tab, "Home", L),
     item(Tab, "Edit", L),
@@ -331,6 +345,32 @@ pub const ITEMS: &[Item] = &[
     item(Start, START_TIP, E),
 ];
 
+/// Sub-menus that moved when the menus were tidied in 0.22, by their names before and now, so a Custom choice kept
+/// by an older Limoniter goes on hiding what it hid. (Tools, Developer is no longer a sub-menu of its own: its tools
+/// are in Code, Developer tools, which a Custom choice that hid it doesn't hide.)
+const MOVED_SUB_MENUS: &[(&str, &str)] = &[
+    ("Code/Python and R", "Code/Languages/Python and R"),
+    ("Code/Notebook", "Code/Languages/Notebook"),
+    ("Code/PHP", "Code/Languages/PHP"),
+    ("Code/Database", "Code/Languages/Database"),
+    ("Tools/LimAmp", "Tools/Music and sound/LimAmp"),
+    ("Tools/Spotify", "Tools/Music and sound/Spotify"),
+    ("Tools/Music", "Tools/Music and sound/Sound editor"),
+    ("Tools/Web", "Code/Developer tools/Web"),
+    ("Tools/Spelling", "Tools/Writing/Spelling"),
+    ("Tools/Words", "Tools/Writing/Words"),
+    ("Tools/Song lyrics", "Tools/Writing/Song lyrics"),
+    ("Tools/Screenplay", "Tools/Writing/Screenplay"),
+    ("Tools/Macros", "Tools/Automate/Macros"),
+    ("Tools/Scripts", "Tools/Automate/Scripts"),
+    ("Tools/Add-ons", "Tools/Automate/Add-ons"),
+];
+
+/// A kept key as it is now: a sub-menu's from before 0.22 moved to its new name.
+fn key_now(kept: &str) -> String {
+    kept.strip_prefix("sub:").and_then(|name| MOVED_SUB_MENUS.iter().find(|(old, _)| *old == name)).map_or_else(|| kept.to_string(), |(_, new)| format!("sub:{new}"))
+}
+
 /// Where a thing is in the table.
 pub fn classified(part: Part, name: &str) -> Option<&'static Item> {
     ITEMS.iter().find(|i| i.part == part && i.name == name)
@@ -417,7 +457,7 @@ impl State {
             if let Some(id) = line.strip_prefix("profile=") {
                 state.profile = Profile::from_id(id).unwrap_or_default();
             } else if let Some(each) = line.strip_prefix("hidden=") {
-                hidden.insert(each.trim_end_matches('\r').to_string());
+                hidden.insert(key_now(each.trim_end_matches('\r')));
             }
         }
         if state.profile == Profile::Custom {
@@ -464,8 +504,8 @@ mod tests {
         assert!(!profile_shows(Profile::Modern, Part::Menu, "Retro"));
         assert!(profile_shows(Profile::Retro, Part::Menu, "Retro"));
         assert!(!profile_shows(Profile::Writer, Part::Menu, "Code"));
-        assert!(profile_shows(Profile::Writer, Part::SubMenu, "Tools/Words"));
-        assert!(!profile_shows(Profile::Modern, Part::SubMenu, "Tools/Words"));
+        assert!(profile_shows(Profile::Writer, Part::SubMenu, "Tools/Writing/Words"));
+        assert!(!profile_shows(Profile::Modern, Part::SubMenu, "Tools/Writing/Words"));
         assert!(profile_shows(Profile::Modern, Part::NewAs, "Web"));
         assert!(!profile_shows(Profile::Retro, Part::NewAs, "Web"));
         assert!(!profile_shows(Profile::Writer, Part::NewAs, "Amiga"));
@@ -496,7 +536,7 @@ mod tests {
         assert!(state.shows(Part::Menu, "Retro"));
         assert!(!state.shows(Part::Menu, "Format"));
         // Kept from Modern: the Words sub-menu is still hidden.
-        assert!(!state.shows(Part::SubMenu, "Tools/Words"));
+        assert!(!state.shows(Part::SubMenu, "Tools/Writing/Words"));
         let back = State::from_text(&state.to_text());
         assert_eq!(back, state);
         // Another profile picked afterwards forgets the ticks, but Custom picked again keeps them.
@@ -505,6 +545,25 @@ mod tests {
         assert!(!again.shows(Part::Menu, "Code"));
         again.choose(Profile::Custom);
         assert_eq!(again.profile, Profile::Custom);
+    }
+
+    #[test]
+    fn a_custom_choice_from_before_the_menus_were_tidied_hides_the_same_sub_menus() {
+        let kept = "profile=custom\nhidden=sub:Tools/Words\nhidden=sub:Code/PHP\nhidden=sub:Tools/Music\nhidden=menu:Retro\nhidden=sub:Tools/Developer\n";
+        let state = State::from_text(kept);
+        assert!(!state.shows(Part::SubMenu, "Tools/Writing/Words"));
+        assert!(!state.shows(Part::SubMenu, "Code/Languages/PHP"));
+        assert!(!state.shows(Part::SubMenu, "Tools/Music and sound/Sound editor"));
+        assert!(!state.shows(Part::Menu, "Retro"));
+        // The rest of Writing and Music and sound still show, as they did.
+        assert!(state.shows(Part::SubMenu, "Tools/Writing") && state.shows(Part::SubMenu, "Tools/Writing/Spelling"));
+        assert!(state.shows(Part::SubMenu, "Tools/Music and sound/LimAmp"));
+        // Kept under the new names from now on.
+        assert!(state.to_text().contains("hidden=sub:Tools/Writing/Words\n") && !state.to_text().contains("sub:Tools/Words\n"));
+        // Every new name is one the table knows.
+        for (_, new) in MOVED_SUB_MENUS {
+            assert!(classified(Part::SubMenu, new).is_some(), "{new}");
+        }
     }
 
     #[test]

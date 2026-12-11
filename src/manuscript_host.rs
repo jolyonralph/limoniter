@@ -352,6 +352,7 @@ impl Limoniter {
                 self.manuscript.board.show_mode(mode, active);
             }
             Act::NewManuscript => self.open_new_manuscript_box(),
+            Act::Compile => self.open_compile_box(),
         }
     }
 

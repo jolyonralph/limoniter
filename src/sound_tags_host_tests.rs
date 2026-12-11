@@ -355,3 +355,45 @@ fn a_title_and_artist_edited_here_show_at_once_in_limamps_list_and_go_when_close
     app.remove_tab(at);
     assert_ne!(app.limamp_list_title(&spelt), "New Ringers - Rung", "read from the file again");
 }
+
+// ---------- Tab icons ----------
+
+#[test]
+fn a_sound_file_wears_its_cover_on_its_tab_and_the_editor_and_a_module_have_icons_of_their_own() {
+    use crate::file_icons::{COVER, MODULE_FILE, SOUND_EDIT};
+    let (mut app, ctx, _) = app_with_mp3();
+    let at = app.active;
+    // The cover is found on another thread; frames go by until it's ready.
+    for _ in 0..300 {
+        frame(&mut app, &ctx);
+        if app.docs[at].icon_name().starts_with(COVER) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(app.docs[at].icon_name().starts_with(COVER), "the tagged cover is the icon");
+    assert!(crate::tab_cover::texture_for(&app.docs[at].icon_name()).is_some());
+    assert_eq!(app.docs[at].tab_cover.started, 1, "found once, not every frame");
+
+    // No picture in the tags: the standard sound-file icon, which is the name's own badge.
+    let bare = scratch("bare.mp3");
+    std::fs::write(&bare, crate::sound::tests::tagged_mp3("Bare", "Nobody", None)).unwrap();
+    assert!(app.open_path(&bare));
+    let b = app.active;
+    for _ in 0..30 {
+        frame(&mut app, &ctx);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(app.docs[b].icon_name(), "bare.mp3");
+
+    // The same kind of file in the sound editor.
+    let wav = crate::tab_cover::tests::wav_with(Vec::new());
+    app.sound_open_bytes(&wav, "tone.wav", Some(PathBuf::from("/music/tone.wav")));
+    assert_eq!(app.docs[app.active].icon_name(), SOUND_EDIT);
+
+    // A module open as a file has a badge of its own, not the tracker's.
+    let mut module = Document::new(String::new());
+    module.path = Some(PathBuf::from("song.xm"));
+    assert_eq!(module.icon_name(), format!("{MODULE_FILE}song.xm"));
+    assert_ne!(module.icon_name(), crate::file_icons::TRACKER);
+}

@@ -54,7 +54,7 @@ Limoniter opens almost anything. Text opens as text, in the character set it's i
 
 > Opening and saving give back the same file, byte for byte. Saving never changes bytes you didn't edit, so it's safe to open an old file just to look at it.
 
-To keep a file from being changed by accident, tick **Edit › Read-only**.
+To keep a file from being changed by accident, tick **File › This file › Read-only**.
 
 ## The window
 
@@ -62,14 +62,14 @@ To keep a file from being changed by accident, tick **Edit › Read-only**.
 
 From top to bottom, the window has:
 
-- **The menu bar**: File, Edit, Search, View, Format, Tools, Window and Help. Every command is in a menu, arranged by what it's for. On the right is the **Find a command…** box.
+- **The menu bar**: File, Edit, Search, View, Format, Code, Retro, Tools, Window and Help. Every command is in a menu, arranged by what it's for. On the right is the **Find a command…** box.
 - **The file tabs**, one for each open file.
 - **The text** of the file in front, with line numbers and the document map down the right.
 - **The status bar**, with the cursor's line and column, the file's character set and its line endings. Click the character set or line endings to change them.
 
-Panels open around the text under **View › Panels**: files on this computer, the open files, the functions in this file, bookmarks, the edit history, the character table and more. **View › Panels › Close every panel** puts them all away again. **View › Output** shows the Output panel, where commands, scripts and the assembler write what they have to say, and **View › Terminal** ([[Ctrl+`]]) opens your own shell in a panel under the text.
+Panels open around the text under **View › Panels**: files on this computer, the open files, the functions in this file, bookmarks, the edit history, the character table and more. **View › Panels › Close every panel** puts them all away again. **View › Panels › Output** shows the Output panel, where commands, scripts and the assembler write what they have to say, and **View › Panels › Terminal** ([[Ctrl+`]]) opens your own shell in a panel under the text.
 
-**View › Preview** shows a preview beside the text, or instead of it: Markdown, ANSI art, teletext pages, BASIC programs listed as the machine would list them, and pictures in older machines' formats.
+**View › Show as › Preview** shows a preview beside the text, or instead of it: Markdown, ANSI art, teletext pages, BASIC programs listed as the machine would list them, and pictures in older machines' formats.
 
 To make the text larger or smaller, use **View › Larger text** and **View › Smaller text**. **View › Full screen** fills the screen with Limoniter.
 
@@ -97,4 +97,4 @@ Each open file has a tab. Click a tab to bring its file to the front, and press 
 
 ## If something goes wrong
 
-Limoniter copies your unsaved edits to disk as you type. If it stops unexpectedly, or the power goes, it offers them back the next time it starts. If you chose to decide later, **File › Recover unsaved edits…** offers them again.
+Limoniter copies your unsaved edits to disk as you type. If it stops unexpectedly, or the power goes, it offers them back the next time it starts. If you chose to decide later, **File › This file › Recover unsaved edits…** offers them again.

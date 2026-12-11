@@ -370,7 +370,7 @@ impl Limoniter {
         let before = self.flashing.clone();
         let f = &mut self.flashing;
         crate::fit::Dialog::new(crate::i18n::tr("Microcontroller flashing")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.label(crate::i18n::tr("Once a .hex file has been built, Tools, Tasks, Run has a task that flashes it, made with these."));
+            ui.label(crate::i18n::tr("Once a .hex file has been built, Code, Tasks, Run has a task that flashes it, made with these."));
             ui.add_space(4.0);
             ui.label(RichText::new(crate::i18n::tr("AVR, with avrdude")).strong());
             egui::Grid::new("avr-flash").num_columns(2).show(ui, |ui| {

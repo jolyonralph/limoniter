@@ -177,3 +177,20 @@ fn spans_cover_the_feature_its_geometry_and_each_shape() {
     assert!(geo.features[5].geometry_span.is_none() && geo.features[5].shape_spans.is_empty());
     assert_eq!(geo.features.iter().map(|f| f.shape_spans.len()).sum::<usize>(), geo.features.iter().map(|f| f.shapes.len()).sum::<usize>());
 }
+
+#[test]
+fn comments_are_read_past_and_the_spans_still_line_up() {
+    let text = "// a header comment\n{\n  \"type\": \"FeatureCollection\", // note\n  \"features\": [\n    /* first */ {\"type\": \"Feature\", \"properties\": {\"name\": \"A\"}, \"geometry\": {\"type\": \"Point\", \"coordinates\": [1, 2]}}, // trailing\n    {\"type\": \"Feature\", \"properties\": {}, \"geometry\": {\"type\": \"LineString\", \"coordinates\": [[0, 0], // here\n      [1, 1]]}},\n  ]\n}\n// the end\n";
+    let geo = parse(text);
+    assert!(geo.problems.is_empty(), "{:?}", geo.problems);
+    assert_eq!(geo.features.len(), 2);
+    assert_eq!(geo.features[0].shapes, [Shape::Point([1.0, 2.0])]);
+    assert_eq!(geo.features[1].shapes, [Shape::Line(vec![[0.0, 0.0], [1.0, 1.0]])]);
+    // A feature's span is its own braces, comments left out of it.
+    let f = &geo.features[0];
+    assert!(text[f.span.bytes.clone()].starts_with("{\"type\": \"Feature\"") && text[f.span.bytes.clone()].ends_with("}}"));
+    assert_eq!(geo.features[1].start.0, 5, "line numbers count the comment lines");
+    // A bad feature next to a comment still costs only itself.
+    let broken = "{\"type\":\"FeatureCollection\",\"features\":[ // x\n {\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[5,]}}, /* y, */ {\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,2]}}]}";
+    assert_eq!(parse(broken).features.iter().filter(|f| !f.shapes.is_empty()).count(), 1);
+}

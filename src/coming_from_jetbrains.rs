@@ -227,6 +227,7 @@ fn preset_name(preset: Preset) -> String {
         Preset::NotepadPlusPlus => tr("Notepad++"),
         Preset::SublimeText => tr("Sublime Text"),
         Preset::JetBrains => tr("JetBrains"),
+        Preset::Vim => tr("Vim"),
     }
     .to_string()
 }
@@ -349,7 +350,7 @@ fn template_items(tree: &dyn Tree) -> Vec<Item> {
 
 fn template_note(template: &Node) -> String {
     let abbreviation = template.attribute("name").unwrap_or("");
-    tf!("In the IDE it's typed as {abbreviation}; in Limoniter it's chosen by name (Edit, Snippets).")
+    tf!("In the IDE it's typed as {abbreviation}; in Limoniter it's chosen by name (Edit, Insert, A snippet).")
 }
 
 /// A live template's text as a Limoniter snippet: `$END$` is the cursor, `$SELECTION$` the selection, and any other

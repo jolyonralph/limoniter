@@ -9,6 +9,7 @@ use crate::image_strip;
 use crate::theme;
 use eframe::egui::{self, vec2, Align, Align2, Color32, FontId, Rect, RichText, ScrollArea, Sense, Ui};
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 /// The pictures this is shown for, by file ending (for File properties, which reads the file itself).
 pub fn is_picture_name(name: &str) -> bool {
@@ -20,6 +21,12 @@ pub fn is_picture_name(name: &str) -> bool {
 /// The biggest file whose details are worked out.
 pub const MOST_BYTES: usize = 64 << 20;
 
+/// A file larger than this has its details worked out on another thread, so the window doesn't stop for them.
+pub const BACKGROUND_ABOVE: usize = 2 << 20;
+
+/// The most pixel data handed to the background thread for the colours counted (a picture of 8 megapixels).
+const MOST_PIXEL_BYTES: usize = 32 << 20;
+
 /// What the window has to do for the Details.
 pub enum Act {
     /// Open a map at this place (latitude, longitude, altitude).
@@ -28,6 +35,15 @@ pub enum Act {
     SaveJson(String),
     /// Open an embedded picture in a tab of its own, under this name.
     Open(String, Vec<u8>),
+}
+
+/// Everything about a picture file, with the colours counted if its pixels are known.
+fn make_report(name: &str, bytes: &[u8], rgba: Option<&[u8]>) -> Report {
+    let mut report = crate::image_meta::report(name, bytes);
+    if let Some(px) = rgba {
+        report.summary.extend(crate::image_format::pixel_facts(px));
+    }
+    report
 }
 
 pub struct ImageDetails {
@@ -39,22 +55,62 @@ pub struct ImageDetails {
     widths: HashMap<(usize, usize), Vec<f32>>,
     thumbs: Vec<Option<Option<egui::TextureHandle>>>,
     jump: Option<usize>,
+    /// The report being made on another thread, until it arrives.
+    loading: Option<Arc<Mutex<Option<Report>>>>,
 }
 
 impl ImageDetails {
     /// The details of a picture file. `rgba` is its decoded pixels, if known, for the colours counted.
     pub fn new(name: &str, bytes: &[u8], rgba: Option<&[u8]>) -> Self {
-        let mut report = crate::image_meta::report(name, bytes);
-        if let Some(px) = rgba {
-            report.summary.extend(crate::image_format::pixel_facts(px));
+        Self::from_report(make_report(name, bytes, rgba))
+    }
+
+    /// The details of a picture file, made on another thread when the file is big, so that a 64 MB TIFF doesn't stop the
+    /// window. Until they arrive `report` is empty and `poll` says when they have.
+    pub fn new_for(name: &str, bytes: Vec<u8>, rgba: Option<&[u8]>) -> Self {
+        if bytes.len() <= BACKGROUND_ABOVE {
+            return Self::new(name, &bytes, rgba);
         }
-        Self::from_report(report)
+        Self::start(name.to_string(), bytes, rgba.filter(|p| p.len() <= MOST_PIXEL_BYTES).map(<[u8]>::to_vec))
+    }
+
+    /// Starts making the details on another thread.
+    pub fn start(name: String, bytes: Vec<u8>, rgba: Option<Vec<u8>>) -> Self {
+        let slot: Arc<Mutex<Option<Report>>> = Arc::new(Mutex::new(None));
+        let handed = slot.clone();
+        std::thread::spawn(move || {
+            let report = std::panic::catch_unwind(|| make_report(&name, &bytes, rgba.as_deref())).unwrap_or_else(|_| Report {
+                summary: vec![(tr("Problem").to_string(), tr("Something went wrong reading this picture's details").to_string())],
+                ..Report::default()
+            });
+            if let Ok(mut held) = handed.lock() {
+                *held = Some(report);
+            }
+        });
+        let mut details = Self::from_report(Report::default());
+        details.loading = Some(slot);
+        details
+    }
+
+    /// Whether the details are still being made.
+    pub fn is_loading(&self) -> bool {
+        self.loading.is_some()
+    }
+
+    /// Takes the details in if they have arrived: true the one time that happens.
+    pub fn poll(&mut self) -> bool {
+        let Some(slot) = &self.loading else { return false };
+        let Some(report) = slot.lock().ok().and_then(|mut held| held.take()) else { return false };
+        self.thumbs = (0..report.embedded.len()).map(|_| None).collect();
+        self.report = report;
+        self.loading = None;
+        true
     }
 
     /// Details made from a report already made (another kind of file's, from `file_kinds`).
     pub fn from_report(report: crate::image_meta::Report) -> Self {
         let thumbs = (0..report.embedded.len()).map(|_| None).collect();
-        Self { report, status: None, search: String::new(), sorts: HashMap::new(), widths: HashMap::new(), thumbs, jump: None }
+        Self { report, status: None, search: String::new(), sorts: HashMap::new(), widths: HashMap::new(), thumbs, jump: None, loading: None }
     }
 
     pub fn set_search(&mut self, text: &str) {
@@ -96,6 +152,7 @@ impl ImageDetails {
     /// The AI badge, if the metadata says so, for the line with "Edit in Limonite Paint". Clicking it takes the Details to
     /// what said so.
     pub fn badge(&mut self, ui: &mut Ui) {
+        self.poll();
         let Some(ai) = self.report.ai.clone() else { return };
         let response = badge(ui, &ai);
         if response.clicked() {
@@ -105,8 +162,17 @@ impl ImageDetails {
 
     pub fn draw(&mut self, ui: &mut Ui, salt: &str) -> Vec<Act> {
         let mut acts = Vec::new();
+        self.poll();
         ui.add_space(6.0);
         ui.label(RichText::new(tr("Details")).strong().size(14.0));
+        if self.is_loading() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new(tr("Reading the details\u{2026}")).color(theme::text_dim()).size(12.5));
+            });
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+            return acts;
+        }
         ui.horizontal_wrapped(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tr("Search all details")).desired_width(200.0));
             if ui.button(tr("Copy as text")).on_hover_text(tr("Copy every detail as plain text")).clicked() {

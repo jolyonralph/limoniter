@@ -24,6 +24,7 @@ pub fn lon_lat(p: P) -> P {
 }
 
 /// Metres across one pixel at this latitude and zoom.
+#[cfg(test)]
 pub fn metres_per_pixel(lat: f64, zoom: f64) -> f64 {
     156_543.033_92 * lat.to_radians().cos().abs().max(0.01) / 2f64.powf(zoom)
 }

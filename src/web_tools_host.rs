@@ -148,7 +148,7 @@ impl Limoniter {
                 doc.text.end_undo_group();
                 tool.taken = Some((line, from, from + text.chars().count()));
             }
-            _ => self.insert_from_tool("Tools, Web", text),
+            _ => self.insert_from_tool("Code, Developer tools, Web", text),
         }
     }
 

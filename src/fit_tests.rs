@@ -137,11 +137,11 @@ fn tallest_menu(ctx: &Context) -> egui::Rect {
 /// As the person found it: the window made small, Tools opened (it scrolls), the window made big again, and Tools
 /// opened again uses the room there is, both when it was left open and when it was closed and opened again.
 #[test]
-fn the_tools_menu_uses_the_room_after_the_window_grows() {
+fn the_file_menu_uses_the_room_after_the_window_grows() {
     let big = egui::vec2(1400.0, 1000.0);
     for close_between in [false, true] {
         let (mut app, ctx) = app_with("");
-        ctx.data_mut(|data| data.insert_temp(crate::fit::opened_menus_key(), vec!["Tools".to_string()]));
+        ctx.data_mut(|data| data.insert_temp(crate::fit::opened_menus_key(), vec!["File".to_string()]));
         for _ in 0..10 {
             frame_sized(&mut app, &ctx, SMALL);
         }
@@ -153,12 +153,12 @@ fn the_tools_menu_uses_the_room_after_the_window_grows() {
             for _ in 0..5 {
                 frame_sized(&mut app, &ctx, big);
             }
-            ctx.data_mut(|data| data.insert_temp(crate::fit::opened_menus_key(), vec!["Tools".to_string()]));
+            ctx.data_mut(|data| data.insert_temp(crate::fit::opened_menus_key(), vec!["File".to_string()]));
         }
         for _ in 0..10 {
             frame_sized(&mut app, &ctx, big);
         }
         let grown = tallest_menu(&ctx);
-        assert!(grown.height() > small.height() + 150.0, "closed between: {close_between}; Tools should use the bigger window: {small:?} then {grown:?}");
+        assert!(grown.height() > small.height() + 150.0, "closed between: {close_between}; File should use the bigger window: {small:?} then {grown:?}");
     }
 }

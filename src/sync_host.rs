@@ -545,7 +545,7 @@ impl Limoniter {
                         ui.checkbox(&mut state.in_project, crate::i18n::tf!("Keep it in the project {project}")).on_hover_text(crate::i18n::tr("It's listed under Comparisons in the Project panel, and goes wherever the project goes"));
                     }
                     None => {
-                        ui.label(RichText::new(crate::i18n::tr("It's kept beside Limoniter's settings. Tools, Saved comparisons lists it.")).color(theme::text_dim()).size(12.5));
+                        ui.label(RichText::new(crate::i18n::tr("It's kept beside Limoniter's settings. Tools, Compare, Saved comparisons lists it.")).color(theme::text_dim()).size(12.5));
                     }
                 }
                 if !state.problem.is_empty() {

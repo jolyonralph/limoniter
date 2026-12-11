@@ -364,7 +364,7 @@ impl Tune {
         let mut rows = vec![["Song", "Played by"].map(|h| vec![strong(h.into())]).to_vec()];
         rows.extend(self.song_rows().into_iter().map(|(song, speed)| vec![vec![plain(song)], vec![plain(speed)]]));
         blocks.push(block(BlockKind::Table(rows), Vec::new()));
-        blocks.push(block(BlockKind::Paragraph, vec![Span { text: crate::i18n::tr("Tools, Commodore 64, SID music and packers opens its code as a C64 program to disassemble, and writes the calls that play it into 6502 source.").into(), italic: true, ..Span::default() }]));
+        blocks.push(block(BlockKind::Paragraph, vec![Span { text: crate::i18n::tr("Retro, Commodore 64, SID music and packers opens its code as a C64 program to disassemble, and writes the calls that play it into 6502 source.").into(), italic: true, ..Span::default() }]));
         blocks
     }
 }

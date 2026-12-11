@@ -330,7 +330,7 @@ fn draw_connection(ui: &mut Ui, window: &mut SerialWindow, prefs: &mut link::Pre
                         }
                     }
                     if ultimates.is_empty() {
-                        ui.label(crate::i18n::tr("An Ultimate set up in File, Send to device is offered here by name."));
+                        ui.label(crate::i18n::tr("An Ultimate set up in Retro, Send to device is offered here by name."));
                     }
                 });
             }

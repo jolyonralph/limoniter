@@ -41,7 +41,7 @@ pub fn single_file_demo() -> String {
     for (n, line) in example("startup_demo.asm").lines().enumerate() {
         if n == 0 {
             out.push_str("; One file: How To Code's startup_demo.asm for the ZX Spectrum, with startup.asm put in where it's\n");
-            out.push_str("; included. Help, How To Code: the ZX Spectrum explains every part; Tools, ZX Spectrum and Next copies its examples.\n");
+            out.push_str("; included. Help, How To Code, The ZX Spectrum explains every part; Retro, ZX Spectrum and Next copies its examples.\n");
         }
         let included = line.trim().strip_prefix("include").map(|rest| rest.trim().trim_matches('"').to_string()).filter(|name| name.ends_with(".asm"));
         match included {

@@ -12,15 +12,21 @@ fn classified(part: Part, name: &str) -> bool {
     profiles::classified(part, name).is_some()
 }
 
-/// Every menu, sub-menu, ribbon tab and group and New as group there is, as the table names them.
+/// Every menu, sub-menu, ribbon tab and group and New as group there is, as the table names them. The sub-menus
+/// are Code's, Retro's and Tools', and the sub-menus inside those.
 fn everything_there_is() -> Vec<(Part, String)> {
     let mut all = Vec::new();
     for (title, entries) in menus::MENUS {
         all.push((Part::Menu, title.to_string()));
         if ["Code", "Retro", "Tools"].contains(&title) {
             for entry in entries {
-                if let Entry::Sub(label, _) = entry {
+                if let Entry::Sub(label, inner) = entry {
                     all.push((Part::SubMenu, format!("{title}/{label}")));
+                    for inside in inner.iter() {
+                        if let Entry::Sub(name, _) = inside {
+                            all.push((Part::SubMenu, format!("{title}/{label}/{name}")));
+                        }
+                    }
                 }
             }
         }
@@ -115,28 +121,117 @@ fn hiding_a_menu_takes_no_command_away() {
     assert!(app.hidden_by_profile(retro_ones[0].under));
     app.profile = State::of(Profile::Retro);
     assert!(!app.hidden_by_profile(retro_ones[0].under));
-    // A sub-menu hidden, in a menu that shows.
+    // A sub-menu hidden, in a menu that shows, and one inside a sub-menu that shows.
     app.profile = State::of(Profile::Modern);
-    assert!(app.hidden_by_profile(("Tools", "Words")));
-    assert!(!app.hidden_by_profile(("Tools", "Developer")));
-    assert!(!app.hidden_by_profile(("File", "")));
+    assert!(app.hidden_by_profile(("Tools", "Writing", "Words")));
+    assert!(!app.hidden_by_profile(("Tools", "Writing", "Spelling")));
+    assert!(!app.hidden_by_profile(("Code", "Developer tools", "")));
+    assert!(!app.hidden_by_profile(("File", "", "")));
+    app.profile = State::of(Profile::Retro);
+    assert!(app.hidden_by_profile(("Code", "Developer tools", "Web")) && !app.hidden_by_profile(("Code", "Developer tools", "")));
+    assert!(app.hidden_by_profile(("Code", "Languages", "PHP")));
 }
 
 #[test]
 fn sub_menus_a_profile_hides_leave_the_menu_tidy() {
     let (mut app, _ctx) = app_with("");
-    let count = |app: &Limoniter| app.profile_entries("Tools", menus::TOOLS).len();
+    let count = |app: &Limoniter| app.profile_entries("Code", menus::CODE).len();
     let all = count(&app);
+    app.profile = State::of(Profile::Retro);
+    let retro = app.profile_entries("Code", menus::CODE);
+    assert!(retro.len() < all);
+    assert!(!retro.iter().any(|entry| matches!(entry, Entry::Sub("Languages", _))));
+    assert!(retro.iter().any(|entry| matches!(entry, Entry::Sub("Developer tools", _))));
+    assert!(!matches!(retro.last(), Some(Entry::Line)) && !matches!(retro.first(), Some(Entry::Line)));
+    // Inside a sub-menu: Tools, Writing for Modern keeps Spelling and the counts, without Words, Song lyrics and
+    // Screenplay, and without a line left at the top.
     app.profile = State::of(Profile::Modern);
-    let modern = app.profile_entries("Tools", menus::TOOLS);
-    assert!(modern.len() < all);
-    assert!(!modern.iter().any(|entry| matches!(entry, Entry::Sub("Words", _))));
-    assert!(modern.iter().any(|entry| matches!(entry, Entry::Sub("Developer", _))));
-    assert!(!matches!(modern.last(), Some(Entry::Line)) && !matches!(modern.first(), Some(Entry::Line)));
+    let modern = app.profile_entries("Tools/Writing", menus::WRITING_TOOLS);
+    assert!(!modern.iter().any(|entry| matches!(entry, Entry::Sub("Words" | "Song lyrics" | "Screenplay", _))));
+    assert!(matches!(modern.first(), Some(Entry::Sub("Spelling", _))));
+    assert!(modern.iter().any(|entry| matches!(entry, Entry::Item("Count words", _))));
     app.profile = State::of(Profile::Writer);
-    let writer = app.profile_entries("Tools", menus::TOOLS);
+    let writer = app.profile_entries("Tools/Writing", menus::WRITING_TOOLS);
     assert!(writer.iter().any(|entry| matches!(entry, Entry::Sub("Words", _))));
-    assert!(!writer.iter().any(|entry| matches!(entry, Entry::Sub("Developer", _))));
+    assert_eq!(app.profile_entries("Tools/Music and sound", menus::MUSIC_AND_SOUND).iter().filter(|entry| matches!(entry, Entry::Sub(..))).count(), 2, "LimAmp and Spotify, without the sound editor");
+}
+
+/// The menus as drawn, opened out, for a profile: every command drawn, by where it is.
+fn drawn_commands(app: &mut Limoniter, ctx: &Context) -> Vec<Command> {
+    let mut all = Vec::new();
+    for index in 0..menus::MENUS.len() {
+        if !app.profile_shows(Part::Menu, menus::MENUS[index].0) {
+            continue;
+        }
+        app.shown_menu = Some((index, true));
+        let take = || ctx.data_mut(|d| d.remove_temp::<Vec<ribbon_bar::Drawn>>(ribbon_bar::drawn_key())).unwrap_or_default();
+        take();
+        draw(app, ctx, Vec::new());
+        all.extend(take().into_iter().filter(|seen| !seen.ribbon).map(|seen| seen.command));
+    }
+    app.shown_menu = None;
+    all
+}
+
+/// What changed for a profile when the menus were tidied, on purpose: a 0.21 place (or the start of one), the
+/// profiles whose menus no longer show it, and those whose menus show it now.
+const CHANGED_ON_PURPOSE: &[(&str, &str, &str)] = &[
+    // Running on a machine and setting one up are in Retro now, which is the Retro profile's.
+    ("File \u{203A} Run on machine", "MW", ""),
+    ("File \u{203A} Run on \u{203A} ", "MW", ""),
+    ("File \u{203A} Send to device \u{203A} ", "MW", ""),
+    ("Help \u{203A} Check for a newer OpticOS ROM", "MW", ""),
+    // In Code now, which isn't the Writer's.
+    ("Tools \u{203A} Convert a number", "W", ""),
+    ("Tools \u{203A} Fingerprint (SHA-256)", "W", ""),
+    ("Tools \u{203A} Add a .gitignore\u{2026}", "W", ""),
+    ("Tools \u{203A} Add a licence\u{2026}", "W", ""),
+    ("View \u{203A} Limoniter command in WSL\u{2026}", "W", ""),
+    // The developer's tools are in Code, Developer tools, beside Convert a number, which the Retro profile has.
+    ("Tools \u{203A} Developer \u{203A} ", "", "R"),
+    // Beside LimAmp and Spotify in Tools, Music and sound, which every profile has.
+    ("Tools \u{203A} Music \u{203A} Restore 8-bit samples\u{2026}", "", "W"),
+    ("Tools \u{203A} Music \u{203A} Sample library\u{2026}", "", "W"),
+];
+
+#[test]
+fn each_profile_shows_what_it_showed_before_the_menus_were_tidied() {
+    let (mut app, _ctx) = app_with("");
+    let now = menus::every_command_in_english();
+    let mut wrong = Vec::new();
+    for (letter, profile) in [('R', Profile::Retro), ('M', Profile::Modern), ('W', Profile::Writer)] {
+        app.profile = State::of(profile);
+        for (place, shown_by) in menus::tests::places_0_21() {
+            let found = now.iter().find(|found| found.path == menus::place_now(place)).expect("checked in menus_tests");
+            let (before, after) = (shown_by.contains(letter), !app.hidden_by_profile(found.under));
+            let changed = CHANGED_ON_PURPOSE.iter().find(|(start, _, _)| place == *start || (start.ends_with(' ') && place.starts_with(start)));
+            let expected = match changed {
+                Some((_, lost, _)) if lost.contains(letter) => false,
+                Some((_, _, gained)) if gained.contains(letter) => true,
+                _ => before,
+            };
+            if after != expected {
+                wrong.push(format!("{profile:?}: {place} (now {}) was {}, is {}", found.path, if before { "shown" } else { "hidden" }, if after { "shown" } else { "hidden" }));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} changed:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn the_menus_drawn_for_each_profile_are_what_the_profile_shows() {
+    let (mut app, ctx) = app_with("");
+    let now = menus::every_command_in_english();
+    for profile in [Profile::All, Profile::Retro, Profile::Modern, Profile::Writer] {
+        app.profile = State::of(profile);
+        let drawn = drawn_commands(&mut app, &ctx);
+        for found in &now {
+            let shown = !app.hidden_by_profile(found.under);
+            // A command in two places is drawn if either shows.
+            let anywhere = now.iter().any(|other| other.command == found.command && !app.hidden_by_profile(other.under));
+            assert_eq!(drawn.contains(&found.command), anywhere, "{profile:?}: {} ({})", found.path, if shown { "shown" } else { "hidden" });
+        }
+    }
 }
 
 #[test]
@@ -223,7 +318,7 @@ fn a_project_names_its_profile_over_the_persons_own() {
     app.project = Some(read);
     assert_eq!(app.profile_now(), Profile::Writer);
     assert!(!app.profile_shows(Part::Menu, "Retro"));
-    assert!(app.profile_shows(Part::SubMenu, "Tools/Words"));
+    assert!(app.profile_shows(Part::SubMenu, "Tools/Writing/Words"));
     // The person's own is untouched, and back once the project's closed.
     assert_eq!(app.profile.profile, Profile::All);
     app.project = None;
@@ -253,7 +348,7 @@ fn a_custom_choice_is_kept_in_its_file_and_read_back() {
     let back = State::from_text(&std::fs::read_to_string(&file).unwrap());
     assert_eq!(back, app.profile);
     assert_eq!(back.profile, Profile::Custom);
-    assert!(back.shows(Part::Menu, "Retro") && !back.shows(Part::Start, START_TIP) && !back.shows(Part::SubMenu, "Tools/Words"));
+    assert!(back.shows(Part::Menu, "Retro") && !back.shows(Part::Start, START_TIP) && !back.shows(Part::SubMenu, "Tools/Writing/Words"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -309,14 +404,15 @@ fn the_ribbons_more_drop_downs_follow_the_profile() {
     assert_eq!(all.len(), menus::TOOLS.len());
     app.profile = State::of(Profile::Modern);
     let modern = app.ribbon_drop_entries(menus::TOOLS);
-    assert!(modern.len() < all.len());
-    assert!(!modern.iter().any(|entry| matches!(entry, Entry::Sub("Words", _))));
-    assert!(modern.iter().any(|entry| matches!(entry, Entry::Sub("Developer", _))));
-    assert!(!matches!(modern.last(), Some(Entry::Line)) && !matches!(modern.first(), Some(Entry::Line)));
+    assert!(modern.len() == all.len() && modern.iter().any(|entry| matches!(entry, Entry::Sub("References", _))));
     app.profile = State::of(Profile::Writer);
     let writer = app.ribbon_drop_entries(menus::TOOLS);
-    assert!(writer.iter().any(|entry| matches!(entry, Entry::Sub("Words", _))));
-    assert!(!writer.iter().any(|entry| matches!(entry, Entry::Sub("Developer", _))));
+    assert!(writer.len() < all.len());
+    assert!(!writer.iter().any(|entry| matches!(entry, Entry::Sub("References", _))));
+    assert!(!matches!(writer.last(), Some(Entry::Line)) && !matches!(writer.first(), Some(Entry::Line)));
+    // The sub-menus inside are left out as the menus leave them out: the drop-down knows which menu it is.
+    assert_eq!(app.ribbon_drop_menu(menus::TOOLS), "Tools");
+    assert_eq!(app.ribbon_drop_menu(menus::SELECT), "");
     // A list that is not a menu's own is left whole.
     assert_eq!(app.ribbon_drop_entries(menus::SELECT).len(), menus::SELECT.len());
 }

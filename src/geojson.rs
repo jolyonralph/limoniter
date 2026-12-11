@@ -141,9 +141,26 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    /// Skips what a comment is at `at` (`// ...` to the end of the line, `/* ... */`); the place after it, if there is one.
+    fn comment_end(&self, at: usize) -> Option<usize> {
+        match (self.src.get(at), self.src.get(at + 1)) {
+            (Some(b'/'), Some(b'/')) => Some(self.src[at..].iter().position(|c| *c == b'\n').map_or(self.src.len(), |n| at + n)),
+            (Some(b'/'), Some(b'*')) => Some(self.src[at + 2..].windows(2).position(|w| w == b"*/").map_or(self.src.len(), |n| at + 2 + n + 2)),
+            _ => None,
+        }
+    }
+
+    /// Spaces and comments. GeoJSON files written by hand often have `//` notes in them; they're read past, and the
+    /// editing keeps them (see `geo_edit`).
     fn blank(&mut self) {
-        while self.at < self.src.len() && matches!(self.src[self.at], b' ' | b'\t' | b'\n' | b'\r') {
-            self.at += 1;
+        loop {
+            while self.at < self.src.len() && matches!(self.src[self.at], b' ' | b'\t' | b'\n' | b'\r') {
+                self.at += 1;
+            }
+            match self.comment_end(self.at) {
+                Some(end) => self.at = end,
+                None => break,
+            }
         }
         // A byte order mark.
         if self.at == 0 && self.src.starts_with(&[0xEF, 0xBB, 0xBF]) {
@@ -286,6 +303,9 @@ impl Reader<'_> {
                         }
                         i += 1;
                     }
+                }
+                b'/' if self.comment_end(i).is_some() => {
+                    i = self.comment_end(i).unwrap_or(i).saturating_sub(1);
                 }
                 b'[' | b'{' => depth += 1,
                 b']' | b'}' if depth == 0 => {

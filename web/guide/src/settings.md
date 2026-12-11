@@ -6,7 +6,7 @@ Limoniter works without any setting up, but most of what it does can be changed 
 
 ## The Settings window
 
-Choose **Tools › Settings…**. Settings are in six sections down the left:
+Choose **Tools › Settings › Settings…**. Settings are in six sections down the left:
 
 - **Appearance**: the colour theme, the editor's font and text size, and what's shown in the editor and the window (line numbers, ruler, document map, the cursor's line and column, rainbow brackets, file tabs and the status bar).
 - **Editing**: tab size, whether the Tab key puts in spaces, word wrap, keeping the indent on new lines, what Home does, ignoring the Insert key, copying the whole line when nothing is selected, **Copy before paste**, how Spectrum BASIC listings write graphics, the assembler for each processor, language servers, and whether the undo history is kept after a file is closed.
@@ -25,9 +25,9 @@ Limoniter has two kinds of theme: a **window theme** for the menus, panels and b
 
 ![Four documents, each in a different document theme](themes "Each document can have its own theme, chosen by its ending, language or character set.")
 
-- **View › Theme › Window** chooses the window theme.
-- **View › Theme › Documents** chooses the usual document theme.
-- **View › Theme › This document only** gives the file in front a theme of its own.
+- **View › Theme › Window themes** chooses the window theme.
+- **View › Theme › Document themes** chooses the usual document theme.
+- **View › Theme › This document's theme** gives the file in front a theme of its own.
 
 ### Choosing themes by rules
 
@@ -65,7 +65,7 @@ For C, C++, Rust, Python, JavaScript, TypeScript, Go, Java, Lua, shell scripts a
 
 To make Limoniter the editor for some kinds of file on Windows:
 
-1. Open **Tools › Settings…** and choose **File types**.
+1. Open **Tools › Settings › Settings…** and choose **File types**.
 2. Tick the types you'd like Limoniter to open.
 3. Windows only lets you change a default yourself, so a Windows page opens: choose Limoniter for each type there.
 
@@ -75,5 +75,5 @@ This is only on Windows so far.
 
 - **View › Font…** chooses the editor's font, and **View › Larger text** and **Smaller text** its size.
 - **View › Always on top** keeps the window above others.
-- **Tools › Add-ons › Manage add-ons…** turns add-ons on and off. A new add-on is off until you turn it on.
-- **Tools › Run › Run a command…** ([[Ctrl+F5]]) runs a command in the file's folder, and **Tools › Tasks** runs a project's build and test commands.
+- **Tools › Automate › Add-ons › Manage add-ons…** turns add-ons on and off. A new add-on is off until you turn it on.
+- **Code › Run › Run a command…** ([[Ctrl+F5]]) runs a command in the file's folder, and **Code › Tasks** runs a project's build and test commands.

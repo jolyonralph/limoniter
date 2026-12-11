@@ -47,14 +47,35 @@ pub(super) struct ModuleBox {
     pub playing: Option<PathBuf>,
     /// Modules added, to be put in the Audioscape (or, when `opening`, opened in tabs).
     added: Vec<PathBuf>,
-    /// Opened from File, Open a module from Modland: each module chosen is kept and opened in a tab, which plays it, so
-    /// there's no Audioscape and no preview here.
+    /// Opened from File, Open a module from Modland: each module chosen is kept and opened in a tab, and there's no
+    /// Audioscape. A module can still be heard first with Preview; Open then keeps the copy already fetched.
     pub opening: bool,
 }
 
 /// Where a preview is kept: Limoniter's own folder in the system's temporary files, not the modules folder.
 fn preview_folder() -> PathBuf {
+    // Each test has its own (tests run side by side, and one clearing previews mustn't take another's).
+    if cfg!(test) {
+        let thread = format!("{:?}", std::thread::current().id()).chars().filter(char::is_ascii_digit).collect::<String>();
+        return std::env::temp_dir().join(format!("limoniter-module-preview-{}-{thread}", std::process::id()));
+    }
     std::env::temp_dir().join(format!("limoniter-module-preview-{}", std::process::id()))
+}
+
+/// Clears away every preview fetched, when the box closes (its preview stopped first, so nothing is still reading one).
+pub(super) fn clear_previews() {
+    let _ = std::fs::remove_dir_all(preview_folder());
+}
+
+/// A module already fetched to hear, kept by copying it into the modules folder rather than fetching it again.
+fn keep_preview(entry: &archive::Entry, folder: &std::path::Path) -> Option<Result<PathBuf, String>> {
+    let heard = archive::path_of(&preview_folder(), entry);
+    if !std::fs::metadata(&heard).is_ok_and(|m| m.is_file() && m.len() > 0) {
+        return None;
+    }
+    let target = archive::path_of(folder, entry);
+    let copied = std::fs::create_dir_all(folder).and_then(|()| std::fs::copy(&heard, &target));
+    Some(copied.map(|_| target).map_err(|e| crate::i18n::tf!("{} couldn't be saved: {e}", entry.file())))
 }
 
 fn size_words(bytes: u64) -> String {
@@ -150,6 +171,19 @@ impl ModuleBox {
         let Index::Ready(entries) = &self.index else { return };
         let (Some(entry), false) = (entries.get(i).cloned(), self.job.is_some()) else { return };
         let Some(folder) = (if preview { Some(preview_folder()) } else { self.folder.clone() }) else { return };
+        // Kept after being heard: the copy fetched for the preview, not a second download.
+        if !preview && let Some(kept) = keep_preview(&entry, &folder) {
+            match kept {
+                Ok(path) => {
+                    self.problems.remove(&i);
+                    self.added.push(path);
+                }
+                Err(why) => {
+                    self.problems.insert(i, why);
+                }
+            }
+            return;
+        }
         let address = (self.url)(&entry);
         let (send, events) = channel();
         let (stop, bytes) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
@@ -300,9 +334,7 @@ fn rows(ui: &mut egui::Ui, state: &ModuleBox, entries: &[Entry], want: &mut Opti
                         if ui.add_enabled(idle && can_keep, egui::Button::new(crate::i18n::tr("Open"))).on_hover_text(crate::i18n::tr("Saves it in Limoniter's modules folder and opens it in a tab")).clicked() {
                             *want = Some((i, false));
                         }
-                        return;
-                    }
-                    if ui.add_enabled(idle && can_keep && !state.target.is_empty(), egui::Button::new(crate::i18n::tr("Add"))).on_hover_text(crate::i18n::tr("Saves it in Limoniter's modules folder and puts it in the Audioscape")).clicked() {
+                    } else if ui.add_enabled(idle && can_keep && !state.target.is_empty(), egui::Button::new(crate::i18n::tr("Add"))).on_hover_text(crate::i18n::tr("Saves it in Limoniter's modules folder and puts it in the Audioscape")).clicked() {
                         *want = Some((i, false));
                     }
                     let this = Some(archive::path_of(&preview_folder(), entry));
@@ -340,11 +372,33 @@ impl super::Limoniter {
             state.stop();
         }
         let done = close && !state.busy();
+        let heard = state.open.take();
+        if outcome.stop_preview {
+            state.playing = None;
+        }
         for path in outcome.add {
             self.open_path(&path);
         }
+        // Preview: the module plays here, over the box, as in the Audioscape's box.
+        if outcome.stop_preview || done {
+            self.stop_preview();
+        }
+        if let Some(path) = heard.filter(|_| !done) {
+            let played = self.preview_sound(&path);
+            if let super::Dialog::ModuleOpen(state) = &mut self.dialog {
+                state.playing = played.is_ok().then_some(path);
+            }
+        }
+        // A preview that has come to its end lets its button say Preview again.
+        let previewing = self.previewing();
+        if let super::Dialog::ModuleOpen(state) = &mut self.dialog
+            && !previewing
+        {
+            state.playing = None;
+        }
         if done && matches!(self.dialog, super::Dialog::ModuleOpen(_)) {
             self.dialog = super::Dialog::None;
+            clear_previews();
         }
         true
     }

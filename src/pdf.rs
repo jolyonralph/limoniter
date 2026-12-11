@@ -19,10 +19,28 @@ pub enum Font {
     MonoBold,
     MonoItalic,
     MonoBoldItalic,
+    /// Times, for books: a serif face every PDF reader has.
+    Serif,
+    SerifBold,
+    SerifItalic,
+    SerifBoldItalic,
 }
 
 impl Font {
-    const ALL: [Font; 8] = [Font::Regular, Font::Bold, Font::Italic, Font::BoldItalic, Font::Mono, Font::MonoBold, Font::MonoItalic, Font::MonoBoldItalic];
+    const ALL: [Font; 12] = [
+        Font::Regular,
+        Font::Bold,
+        Font::Italic,
+        Font::BoldItalic,
+        Font::Mono,
+        Font::MonoBold,
+        Font::MonoItalic,
+        Font::MonoBoldItalic,
+        Font::Serif,
+        Font::SerifBold,
+        Font::SerifItalic,
+        Font::SerifBoldItalic,
+    ];
 
     fn base_name(self) -> &'static str {
         match self {
@@ -34,6 +52,10 @@ impl Font {
             Font::MonoBold => "Courier-Bold",
             Font::MonoItalic => "Courier-Oblique",
             Font::MonoBoldItalic => "Courier-BoldOblique",
+            Font::Serif => "Times-Roman",
+            Font::SerifBold => "Times-Bold",
+            Font::SerifItalic => "Times-Italic",
+            Font::SerifBoldItalic => "Times-BoldItalic",
         }
     }
 
@@ -48,6 +70,16 @@ impl Font {
             (true, false) => Font::MonoBold,
             (false, true) => Font::MonoItalic,
             (false, false) => Font::Mono,
+        }
+    }
+
+    /// Times in the style asked for.
+    pub fn serif(bold: bool, italic: bool) -> Font {
+        match (bold, italic) {
+            (true, true) => Font::SerifBoldItalic,
+            (true, false) => Font::SerifBold,
+            (false, true) => Font::SerifItalic,
+            (false, false) => Font::Serif,
         }
     }
 
@@ -97,6 +129,30 @@ const HELVETICA_BOLD: [u16; 224] = [
     556, 556, 556, 556, 556, 556, 889, 556, 556, 556, 556, 556, 278, 278, 278, 278, //
     611, 611, 611, 611, 611, 611, 611, 584, 611, 611, 611, 611, 611, 556, 611, 556, //
 ];
+
+/// Times Roman's widths for the characters from the space to the tilde. Its italic is within a few per cent of
+/// these, and its bold is a little wider (see `text_width`), which is near enough for fitting words to a line.
+const TIMES: [u16; 95] = [
+    250, 333, 408, 500, 500, 833, 778, 333, 333, 333, 500, 564, 250, 333, 250, 278, //
+    500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 278, 278, 564, 564, 564, 444, //
+    921, 722, 667, 667, 722, 611, 556, 722, 722, 333, 389, 722, 611, 889, 722, 722, //
+    556, 722, 667, 556, 611, 722, 722, 944, 722, 722, 611, 333, 278, 333, 469, 500, //
+    333, 444, 500, 444, 500, 444, 333, 500, 500, 278, 278, 500, 278, 778, 500, 500, //
+    500, 500, 333, 389, 278, 500, 500, 722, 500, 500, 444, 480, 200, 480, 541, //
+];
+
+/// A Windows-1252 byte's width in Times Roman, in thousandths.
+fn times_width(byte: u8) -> u32 {
+    match byte {
+        32..=126 => u32::from(TIMES[usize::from(byte) - 32]),
+        0x85 | 0x97 => 1000,
+        0x91 | 0x92 => 333,
+        0x93 | 0x94 => 444,
+        0x96 => 500,
+        0x95 => 350,
+        _ => 500,
+    }
+}
 
 /// Windows-1252's characters from $80 to $9F, which aren't Latin-1's.
 const WIN_ANSI_HIGH: [char; 32] = [
@@ -158,6 +214,8 @@ pub fn text_width(text: &str, font: Font, size: f32) -> f32 {
             Font::Mono | Font::MonoBold | Font::MonoItalic | Font::MonoBoldItalic => 600,
             Font::Bold | Font::BoldItalic => u32::from(HELVETICA_BOLD.get(usize::from(*byte).wrapping_sub(32)).copied().unwrap_or(556)),
             Font::Regular | Font::Italic => u32::from(HELVETICA.get(usize::from(*byte).wrapping_sub(32)).copied().unwrap_or(556)),
+            Font::Serif | Font::SerifItalic => times_width(*byte),
+            Font::SerifBold | Font::SerifBoldItalic => times_width(*byte) * 21 / 20,
         })
         .sum();
     thousandths as f32 * size / 1000.0

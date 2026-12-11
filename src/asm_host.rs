@@ -101,7 +101,7 @@ impl Limoniter {
             && path.as_os_str().is_empty()
         {
             let name = assemblers::external(id).map_or(*id, |e| e.name);
-            return Err(crate::i18n::tf!("This project's {} source is built with {name}, which wasn't found on this computer. Install it, or point to it in File, Run on, Assemblers.", cpu.name()));
+            return Err(crate::i18n::tf!("This project's {} source is built with {name}, which wasn't found on this computer. Install it, or point to it in Retro, Set up, Assemblers.", cpu.name()));
         }
         Ok(choice)
     }
@@ -543,7 +543,7 @@ impl Limoniter {
             return Err(None);
         }
         let (Some(low), Some(high)) = (assembly.lowest(), assembly.highest()) else {
-            return Err(Some(crate::i18n::tf!("{} gave back no bytes to save, only its own file. Choose Limoniter's own assembler, or sjasmplus, in File, Run on, Assemblers, to save them.", self.assembler_for(cpu).name())));
+            return Err(Some(crate::i18n::tf!("{} gave back no bytes to save, only its own file. Choose Limoniter's own assembler, or sjasmplus, in Retro, Set up, Assemblers, to save them.", self.assembler_for(cpu).name())));
         };
         Ok((assembly.image(low, high), low, assembly.start().unwrap_or(low)))
     }

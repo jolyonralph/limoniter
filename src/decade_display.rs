@@ -8,12 +8,16 @@
 use crate::text_spectrum::Smoothed;
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Response, Sense, Ui, pos2, vec2};
 
-mod car;
-mod chunky;
+pub(crate) mod car;
+pub(crate) mod chunky;
+pub(crate) mod deck;
 pub mod demo;
-mod pocket;
-mod spatial;
+mod field;
+pub(crate) mod pocket;
+pub(crate) mod spatial;
 mod tape;
+
+pub use spatial::{Energy, SpatialPrefs};
 
 /// The look of the display over music.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -85,7 +89,7 @@ impl Decade {
             Decade::Nineties => crate::i18n::tr("The left and right channels' spectra; click for oscilloscopes"),
             Decade::Noughties => crate::i18n::tr("The sound's spectrum as a city skyline, the left channel then the right"),
             Decade::Tens => crate::i18n::tr("The sound's waveform, scrolling away from the playhead"),
-            Decade::Twenties => crate::i18n::tr("The sound as a ribbon: bass billows it, treble ripples its edges, and stereo pulls it into two strands"),
+            Decade::Twenties => crate::i18n::tr("The sound as ribbons of light, one for each part of the spectrum: move the mouse over them, click, drag to turn them, scroll to push them back"),
         }
     }
 
@@ -106,22 +110,123 @@ pub struct Inputs<'a> {
     pub playing: bool,
 }
 
+/// What the looks' controls show and change: where the player is, and the choices kept for the looks.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Controls {
+    /// Seconds played, and how long the whole is (when it's known).
+    pub time: f64,
+    pub length: Option<f64>,
+    pub paused: bool,
+    pub looping: bool,
+    /// The preview's volume in percent, and whether it's muted.
+    pub volume: u8,
+    pub muted: bool,
+    /// The 1990s look's oscilloscopes rather than spectra.
+    pub scope: bool,
+    /// The 2000s look's display colour, one of [`CAR_COLOURS`].
+    pub car_colour: u8,
+    /// The 2020s look's options.
+    pub spatial: SpatialPrefs,
+    /// The 1970s deck's keys, as the player has them.
+    pub keys: deck::Keys,
+    /// The 2000s display shows the playing time and the scrolling name rather than the skyline.
+    pub car_name: bool,
+    /// The 1990s look's time display shows the time left rather than the time played.
+    pub remaining: bool,
+}
+
+/// What a click or a turn on a look asks the player to do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Action {
+    /// Swap the 1990s look's spectra and oscilloscopes.
+    Scope,
+    /// Go to so many seconds in.
+    Seek(f64),
+    PlayPause,
+    Loop,
+    /// The volume, in percent, turned to; it unmutes.
+    Volume(u8),
+    Mute,
+    /// The 2000s display's colour.
+    CarColour(u8),
+    /// The 2020s look's options, as a pill changed them.
+    Spatial(SpatialPrefs),
+    /// A key of the 1970s deck pressed.
+    Tape(deck::Key),
+    /// The 2000s display swapped between the skyline and the name.
+    CarName,
+    /// One of the 1990s look's transport buttons.
+    Transport(chunky::Button),
+    /// The 1990s look's time display swapped between the time played and the time left.
+    Remaining,
+}
+
+/// What showing a look gave: what its controls asked for, and whether the pointer is over one of them (so the
+/// strip's own tooltip stands aside).
+#[derive(Debug, Default)]
+pub struct Shown {
+    pub actions: Vec<Action>,
+    pub over_control: bool,
+}
+
+/// How many colours the 2000s display has, on its preset buttons.
+pub const CAR_COLOURS: usize = car::COLOURS.len();
+
+/// The volume's detents: the 2000s knob turns it in steps of this many percent.
+pub const VOLUME_STEP: u8 = 5;
+
+/// The volume `steps` detents on from `volume` (back, for negative steps), landing on whole steps.
+pub fn step_volume(volume: u8, steps: i32) -> u8 {
+    let step = i32::from(VOLUME_STEP);
+    let at = i32::from(volume.min(100));
+    // From between two detents, the first step goes to the next one along.
+    let base = if steps > 0 { at / step } else { (at + step - 1) / step };
+    ((base + steps).clamp(0, 100 / step) * step) as u8
+}
+
+/// The gain the preview plays at for a volume: a curve, so each step sounds about as big as the last.
+pub fn gain(volume: u8, muted: bool) -> f32 {
+    if muted {
+        return 0.0;
+    }
+    let v = f32::from(volume.min(100)) / 100.0;
+    v * v
+}
+
+/// The track's title and artist, from its tags (or its file's name), for the 2010s look.
+#[derive(Clone, Debug, Default)]
+pub struct Track {
+    pub title: String,
+    pub artist: String,
+    /// The title or the artist came from the file's tags (the title is otherwise its name).
+    pub tagged: bool,
+}
+
 /// What the looks keep from one frame to the next.
 pub struct State {
     meters: tape::Meters,
-    dolphin: car::Dolphin,
-    waveform: pocket::Waveform,
-    ribbon: spatial::Ribbon,
-    /// The file's cover picture, as stored, and made small for the 2010s glass once it's first wanted.
+    /// LimAmp's digits and buttons for the 1990s look, made once it's first shown.
+    limamp_art: Option<chunky::Art>,
+    deck: deck::Deck,
+    /// The deck's keys as last given, so it can tell whether its keys are still moving.
+    deck_keys: deck::Keys,
+    analysers: chunky::Analysers,
+    car: car::Car,
+    pocket: pocket::Pocket,
+    ribbons: spatial::Ribbons,
+    track: Track,
+    /// The file's cover picture, as stored; made into pictures for the 2010s look once it's first wanted.
     cover: Option<crate::sound::Picture>,
-    cover_texture: Option<egui::TextureHandle>,
-    cover_read: bool,
+    covers: Option<pocket::Covers>,
+    /// The cover's dominant colours, for the 2020s look's adaptive palette, worked out once it's first wanted.
+    cover_colours: Option<Vec<egui::ecolor::Hsva>>,
     last_frame: Option<std::time::Instant>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        // The dolphin's timetable is seeded from the clock, so it differs from one playing to the next.
+        // The dolphin's timetable and the sparkles are seeded from the clock, so they differ from one playing to
+        // the next.
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
         State::new(seed, None)
     }
@@ -129,13 +234,23 @@ impl Default for State {
 
 impl State {
     pub fn new(seed: u64, cover: Option<crate::sound::Picture>) -> State {
-        State { meters: Default::default(), dolphin: car::Dolphin::new(seed), waveform: Default::default(), ribbon: Default::default(), cover, cover_texture: None, cover_read: false, last_frame: None }
+        State { meters: Default::default(), limamp_art: None, deck: Default::default(), deck_keys: deck::Keys::default(), analysers: Default::default(), car: car::Car::new(seed), pocket: Default::default(), ribbons: spatial::Ribbons::new(seed), track: Track::default(), cover, covers: None, cover_colours: None, last_frame: None }
     }
 
     pub fn set_cover(&mut self, cover: Option<crate::sound::Picture>) {
         self.cover = cover;
-        self.cover_texture = None;
-        self.cover_read = false;
+        self.covers = None;
+        self.cover_colours = None;
+    }
+
+    pub fn set_track(&mut self, track: Track) {
+        self.track = track;
+    }
+
+    /// Keeps a sound file's bytes, so the 2010s look can draw its whole waveform, worked out in the background the
+    /// first time it's shown.
+    pub fn keep_for_overview(&mut self, bytes: std::sync::Arc<[u8]>, name: &str, seconds: f64) {
+        self.pocket.overview.keep(bytes, name, seconds);
     }
 
     /// The seconds since the last frame (none at the first, and never more than a tenth, so a stall doesn't fling
@@ -149,26 +264,32 @@ impl State {
     }
 
     /// Moves the chosen look on by `dt` seconds.
-    pub fn advance(&mut self, decade: Decade, inputs: &Inputs, dt: f32) {
+    pub fn advance(&mut self, decade: Decade, inputs: &Inputs, controls: &Controls, dt: f32) {
         match decade {
-            Decade::Seventies => self.meters.advance(inputs, dt),
-            Decade::Noughties => {
-                self.dolphin.advance(dt, inputs.playing);
+            Decade::Seventies => {
+                self.meters.advance(inputs, dt);
+                self.deck.advance(dt, controls.keys);
+                self.deck_keys = controls.keys;
             }
-            Decade::Tens => self.waveform.advance(inputs.samples, inputs.rate, dt, inputs.playing),
-            Decade::Twenties => self.ribbon.advance(inputs, dt),
-            Decade::Eighties | Decade::Nineties => {}
+            Decade::Nineties => self.analysers.advance(inputs),
+            Decade::Noughties => self.car.advance(dt, inputs.playing, controls.car_name),
+            Decade::Tens => self.pocket.advance(inputs, controls, dt),
+            Decade::Twenties => self.ribbons.advance(inputs, controls.spatial, dt),
+            Decade::Eighties => {}
         }
     }
 
-    /// Whether the look is still moving by itself (a needle falling back, the dolphin mid-leap, the ribbon calming),
-    /// so the window should be drawn again soon although nothing is playing.
+    /// Whether the look is still moving by itself (a needle falling back, the dolphin mid-leap, the faceplate
+    /// dropping, the ribbons calming, the waveform being worked out), so the window should be drawn again soon
+    /// although nothing is playing.
     pub fn settling(&self, decade: Decade) -> bool {
         match decade {
-            Decade::Seventies => self.meters.settling(),
-            Decade::Noughties => self.dolphin.leaping(),
-            Decade::Twenties => self.ribbon.settling(),
-            Decade::Eighties | Decade::Nineties | Decade::Tens => false,
+            Decade::Seventies => self.meters.settling() || self.deck.settling(self.deck_keys),
+            Decade::Nineties => self.analysers.settling(),
+            Decade::Noughties => self.car.settling(),
+            Decade::Tens => self.pocket.overview.working(),
+            Decade::Twenties => self.ribbons.settling(),
+            Decade::Eighties => false,
         }
     }
 
@@ -177,37 +298,99 @@ impl State {
         self.cover.is_some()
     }
 
+    #[cfg(test)]
+    pub fn car(&mut self) -> &mut car::Car {
+        &mut self.car
+    }
+
+    #[cfg(test)]
+    pub fn overview(&self) -> Option<std::sync::Arc<Vec<f32>>> {
+        self.pocket.overview.peaks.clone()
+    }
+
     /// For a picture: the dolphin leaps now.
+    /// For a picture: the 1970s counter set so it reads `reading` at `time`.
+    pub fn counter_reads(&mut self, reading: f64, time: f64) {
+        self.deck.reset = deck::reset_for(time, reading);
+    }
+
+    #[cfg(test)]
+    pub fn deck(&mut self) -> &mut deck::Deck {
+        &mut self.deck
+    }
+
     pub fn leap_now(&mut self) {
-        self.dolphin.leap_now();
+        self.car.dolphin.leap_now();
     }
 
-    /// Draws the look in `rect`. `scope` is the 1990s look's choice of oscilloscopes over spectra.
-    pub fn paint(&mut self, ui: &Ui, rect: Rect, decade: Decade, inputs: &Inputs, scope: bool) {
-        let painter = ui.painter_at(rect);
+    /// For a picture: the 2000s faceplate taken off, already fallen away.
+    /// For a picture: the 2020s look's pointer held at a place (fractions across and down the strip).
+    pub fn pointer_at(&mut self, across: f32, down: f32) {
+        self.ribbons.field.pinned = Some(egui::vec2(across, down));
+    }
+
+    /// For a picture: the 2020s field held turned, as if mid-drag.
+    pub fn turned(&mut self, yaw: f32, pitch: f32) {
+        self.ribbons.field.held_turn = Some((yaw, pitch));
+    }
+
+    #[cfg(test)]
+    pub fn ribbons(&mut self) -> &mut spatial::Ribbons {
+        &mut self.ribbons
+    }
+
+    pub fn faceplate_off(&mut self) {
+        self.car.detach();
+        self.car.off = 1.0;
+    }
+
+    /// Draws the look in `rect`, with its controls working.
+    pub fn show(&mut self, ui: &mut Ui, rect: Rect, decade: Decade, inputs: &Inputs, controls: &Controls) -> Shown {
+        let mut shown = Shown::default();
+        let id = egui::Id::unique("decade-look");
         match decade {
-            Decade::Seventies => tape::paint(&painter, rect, &self.meters),
+            // The whole deck when the strip was made tall enough for it, the meters alone otherwise.
+            Decade::Seventies if rect.height() >= deck::height(deck::NARROWEST) - 1.0 => deck::show(ui, id, rect, &self.meters, &mut self.deck, controls, &mut shown),
+            Decade::Seventies => tape::paint(&ui.painter_at(rect), rect, &self.meters),
             Decade::Eighties => {}
-            Decade::Nineties => chunky::paint(&painter, rect, inputs, scope),
-            Decade::Noughties => car::paint(&painter, rect, inputs, &self.dolphin),
-            Decade::Tens => {
-                self.read_cover(ui.ctx());
-                pocket::paint(&painter, rect, &self.waveform, self.cover_texture.as_ref());
+            Decade::Nineties => {
+                let panel = chunky::paint(&ui.painter_at(rect), rect, &self.analysers, inputs, controls.scope);
+                let response = ui.interact(rect, id.with("scope"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                if response.clicked() {
+                    shown.actions.push(Action::Scope);
+                }
+                // LimAmp's time and buttons between the displays, when there's room (made after, so they're on top).
+                if chunky::controls_scale(panel.size()).is_some() {
+                    let art = self.limamp_art.get_or_insert_with(|| chunky::Art::new(ui.ctx()));
+                    chunky::controls(ui, id, panel, art, controls, &mut shown);
+                }
             }
-            Decade::Twenties => spatial::paint(&painter, rect, &self.ribbon, inputs.playing),
+            Decade::Noughties => car::show(ui, id, rect, inputs, controls, &self.track, &mut self.car, &mut shown),
+            Decade::Tens => {
+                if self.covers.is_none() {
+                    self.covers = Some(pocket::Covers::make(ui.ctx(), self.cover.as_ref()));
+                }
+                self.pocket.overview.start_if_wanted();
+                let covers = self.covers.as_ref().expect("made just above");
+                pocket::show(ui, id, rect, &self.pocket, covers, &self.track, controls, &mut shown);
+            }
+            Decade::Twenties => {
+                if self.cover_colours.is_none() {
+                    let small = self.cover.as_ref().and_then(|p| crate::cover_art::small(p, 32));
+                    self.cover_colours = Some(small.map_or_else(Vec::new, |s| spatial::dominant_colours(&s.rgba)));
+                }
+                let colours = self.cover_colours.as_deref();
+                spatial::show(ui, id, rect, &mut self.ribbons, controls, colours, self.cover.is_some(), inputs.playing, &mut shown);
+            }
         }
+        shown
     }
+}
 
-    /// The cover made very small, so that stretched over the glass it's a soft wash of its colours.
-    fn read_cover(&mut self, ctx: &egui::Context) {
-        if !self.cover_read {
-            self.cover_read = true;
-            self.cover_texture = self.cover.as_ref().and_then(|p| crate::cover_art::small(p, 6)).map(|small| {
-                let image = egui::ColorImage::from_rgba_unmultiplied([small.width, small.height], &small.rgba);
-                ctx.load_texture("decade-cover", image, egui::TextureOptions::LINEAR)
-            });
-        }
-    }
+/// How tall the strip is for a look: the text's four rows (`usual`), or, for the 1970s look, the whole tape deck when
+/// the strip is wide enough and the preview has the `room` for it.
+pub fn strip_height(decade: Decade, width: f32, usual: f32, room: f32) -> f32 {
+    if decade == Decade::Seventies && deck::fits(width, room) { deck::height(width).max(usual) } else { usual }
 }
 
 /// The Decade slider: six stops, 1970s to 2020s, each with its look's name as a tooltip. Click or drag to choose;

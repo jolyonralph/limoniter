@@ -108,3 +108,24 @@ fn opening_a_module_from_modland_is_there_whatever_tab_is_in_front() {
         assert!(app.can(command), "{name} with a picture in front");
     }
 }
+
+#[test]
+fn opening_a_module_already_heard_keeps_the_previewed_copy_and_closing_clears_them() {
+    let entries = parse_index("5\tProtracker/Jester/elysium.mod\n");
+    let entry = entries[0].clone();
+    // Fetched for a preview: a whole file in the preview folder.
+    let heard = archive::path_of(&preview_folder(), &entry);
+    std::fs::create_dir_all(heard.parent().unwrap()).unwrap();
+    std::fs::write(&heard, b"M.K. a module heard first").unwrap();
+    let keep = temp("kept-preview");
+    let mut found = ModuleBox::for_opening(Some(keep.clone()), Some("http://127.0.0.1:9/none".into()));
+    found.index = Index::Ready(entries);
+    found.get(0, false);
+    assert!(!found.busy(), "nothing is fetched again");
+    let added = found.take_added();
+    assert_eq!(added, [archive::path_of(&keep, &entry)]);
+    assert_eq!(std::fs::read(&added[0]).unwrap(), b"M.K. a module heard first");
+    // Closing the box clears every preview away.
+    clear_previews();
+    assert!(!preview_folder().exists());
+}

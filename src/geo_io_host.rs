@@ -61,6 +61,8 @@ pub(super) enum Done {
     Add(Vec<Feat>, Vec<String>),
     NewTab { name: String, text: String, notes: Vec<String> },
     Said(String),
+    /// Pictures with a place, to lay on the map.
+    Rasters(Vec<crate::geo_tiff::GeoRaster>),
 }
 
 /// What the windows need to know about the file in front.
@@ -136,7 +138,7 @@ enum Pick {
 pub(super) fn menu(ui: &mut Ui, io: &mut IoState) -> Option<Done> {
     let mut pick = None;
     crate::fit::menu_button(ui, crate::i18n::tr("Import / Export"), |ui| {
-        if ui.button(crate::i18n::tr("Import files\u{2026}")).on_hover_text(crate::i18n::tr("KML, KMZ, GPX, TCX, CSV, TSV, XLSX, WKT, TopoJSON, GeoJSONL, polylines, OSM XML, Shapefiles (.shp with its .dbf and .prj, or zipped) and pictures with a location")).clicked() {
+        if ui.button(crate::i18n::tr("Import files\u{2026}")).on_hover_text(crate::i18n::tr("KML, KMZ, GPX, TCX, CSV, TSV, XLSX, WKT, TopoJSON, GeoJSONL, FlatGeobuf, polylines, OSM XML, Shapefiles (.shp with its .dbf and .prj, or zipped), GTFS transit feeds (a ZIP), GeoTIFF pictures (laid on the map) and pictures with a location")).clicked() {
             pick = Some(Pick::Files);
             ui.close();
         }
@@ -157,7 +159,7 @@ pub(super) fn menu(ui: &mut Ui, io: &mut IoState) -> Option<Done> {
     match pick? {
         Pick::Files => {
             let dialog = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Import"));
-            let dialog = dialog.add_filter(crate::i18n::tr("Map files"), &["kml", "kmz", "gpx", "tcx", "csv", "tsv", "xlsx", "wkt", "topojson", "json", "geojson", "geojsonl", "ndjson", "osm", "shp", "dbf", "prj", "zip", "txt", "jpg", "jpeg", "tif", "tiff", "heic", "png"]);
+            let dialog = dialog.add_filter(crate::i18n::tr("Map files"), &["kml", "kmz", "gpx", "tcx", "csv", "tsv", "xlsx", "wkt", "topojson", "json", "geojson", "geojsonl", "ndjson", "osm", "fgb", "shp", "dbf", "prj", "zip", "txt", "jpg", "jpeg", "tif", "tiff", "heic", "png"]);
             let paths = dialog.add_filter(crate::i18n::tr("All files"), &["*"]).pick_files()?;
             let files: Vec<(String, Vec<u8>)> = paths.iter().flat_map(|p| read_with_siblings(p)).collect();
             if files.is_empty() {
@@ -207,7 +209,13 @@ pub(super) fn windows(ctx: &egui::Context, io: &mut IoState, env: &Env) -> Vec<D
                 }
                 Ok(found) => {
                     let n = found.feats.len();
-                    ui.label(RichText::new(crate::i18n::tf!("{n} features found")).strong());
+                    if n > 0 || found.rasters.is_empty() {
+                        ui.label(RichText::new(crate::i18n::tf!("{n} features found")).strong());
+                    }
+                    for raster in &found.rasters {
+                        let (name, w, h) = (&raster.name, raster.width, raster.height);
+                        ui.label(RichText::new(crate::i18n::tf!("A picture of {w} by {h} pixels with a place: {name}")).strong());
+                    }
                     let kinds: std::collections::BTreeMap<&str, usize> = found.feats.iter().fold(Default::default(), |mut m, f| {
                         *m.entry(f.geom.as_ref().map_or("none", |g| g.type_name())).or_insert(0) += 1;
                         m
@@ -239,13 +247,19 @@ pub(super) fn windows(ctx: &egui::Context, io: &mut IoState, env: &Env) -> Vec<D
             ui.separator();
             ui.horizontal(|ui| {
                 let ok = d.result.is_ok();
-                if ui.add_enabled(ok, Button::new(crate::i18n::tr("Add to this file"))).on_hover_text(crate::i18n::tr("One change in the text: Undo takes it back")).clicked() {
+                if ui.add_enabled(ok, Button::new(crate::i18n::tr("Add to this file"))).on_hover_text(crate::i18n::tr("One change in the text: Undo takes it back. A picture with a place is laid on the map and isn't part of the text")).clicked() {
                     if let Ok(found) = &d.result {
-                        done.push(Done::Add(found.feats.clone(), found.notes.clone()));
+                        if !found.feats.is_empty() {
+                            done.push(Done::Add(found.feats.clone(), found.notes.clone()));
+                        }
+                        if !found.rasters.is_empty() {
+                            done.push(Done::Rasters(found.rasters.clone()));
+                        }
                     }
                     close_import = true;
                 }
-                if ui.add_enabled(ok, Button::new(crate::i18n::tr("Open in a new tab"))).on_hover_text(crate::i18n::tr("A new, unsaved GeoJSON tab; the files are not changed")).clicked() {
+                let has_features = d.result.as_ref().is_ok_and(|f| !f.feats.is_empty());
+                if ui.add_enabled(has_features, Button::new(crate::i18n::tr("Open in a new tab"))).on_hover_text(crate::i18n::tr("A new, unsaved GeoJSON tab; the files are not changed")).clicked() {
                     if let Ok(found) = &d.result {
                         done.push(Done::NewTab { name: format!("{}.geojson", d.name), text: gf::collection_text(&found.feats), notes: found.notes.clone() });
                     }

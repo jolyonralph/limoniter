@@ -8,12 +8,27 @@ use crate::geojson::Pos;
 /// The mean radius of the Earth, in metres.
 pub const EARTH_RADIUS: f64 = 6_371_008.8;
 
+thread_local! {
+    /// The sphere lengths and areas are worked out on: the Earth, unless the map being edited is the Moon's.
+    static BODY: std::cell::Cell<f64> = const { std::cell::Cell::new(EARTH_RADIUS) };
+}
+
+/// Measures on a sphere of this radius from now on (in this thread, which is the window's).
+pub fn set_radius(metres: f64) {
+    BODY.with(|b| b.set(metres));
+}
+
+/// The radius of the sphere being measured on.
+pub fn radius() -> f64 {
+    BODY.with(std::cell::Cell::get)
+}
+
 /// The great-circle distance between two positions, in metres.
 pub fn distance_m(a: Pos, b: Pos) -> f64 {
     let (p1, p2) = (a[1].to_radians(), b[1].to_radians());
     let (dp, dl) = ((b[1] - a[1]).to_radians(), (b[0] - a[0]).to_radians());
     let h = (dp / 2.0).sin().powi(2) + p1.cos() * p2.cos() * (dl / 2.0).sin().powi(2);
-    2.0 * EARTH_RADIUS * h.sqrt().min(1.0).asin()
+    2.0 * radius() * h.sqrt().min(1.0).asin()
 }
 
 /// The length of a line (or of a ring's outline), in metres.
@@ -38,7 +53,7 @@ pub fn ring_area_m2(ring: &[Pos]) -> f64 {
         }
         total += dl * (2.0 + a[1].to_radians().sin() + b[1].to_radians().sin());
     }
-    (total * EARTH_RADIUS * EARTH_RADIUS / 2.0).abs()
+    (total * radius() * radius() / 2.0).abs()
 }
 
 /// A polygon's area: the outer ring less the holes.
@@ -50,7 +65,7 @@ pub fn polygon_area_m2(rings: &[Vec<Pos>]) -> f64 {
 
 /// The position `metres` from `from` along a compass bearing (degrees clockwise from north).
 pub fn destination(from: Pos, bearing_deg: f64, metres: f64) -> Pos {
-    let (d, b) = (metres / EARTH_RADIUS, bearing_deg.to_radians());
+    let (d, b) = (metres / radius(), bearing_deg.to_radians());
     let (p1, l1) = (from[1].to_radians(), from[0].to_radians());
     let p2 = (p1.sin() * d.cos() + p1.cos() * d.sin() * b.cos()).asin();
     let l2 = l1 + (b.sin() * d.sin() * p1.cos()).atan2(d.cos() - p1.sin() * p2.sin());

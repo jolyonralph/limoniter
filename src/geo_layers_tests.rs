@@ -61,8 +61,9 @@ fn the_layers_asked_for_are_in_the_table_with_their_addresses() {
         assert!(find(left_out).is_none());
     }
     // The whole of the mindat table (six bases with OpenStreetMap, eleven overlays with Macrostrat).
-    assert_eq!(LAYERS.iter().filter(|l| l.kind == Kind::Base).count(), 6);
-    assert_eq!(LAYERS.iter().filter(|l| l.kind == Kind::Overlay).count(), 11);
+    let earth = |k: Kind| LAYERS.iter().filter(|l| l.kind == k && l.proj == crate::geo_proj::Projection::Mercator).count();
+    assert_eq!(earth(Kind::Base), 6);
+    assert_eq!(earth(Kind::Overlay), 11);
 }
 
 #[test]
@@ -170,4 +171,87 @@ fn choices_are_remembered_per_file_with_a_default() {
     }
     assert_eq!(p.files.len(), MOST_FILES);
     assert_eq!(p.files.last().unwrap().0, "/f299");
+}
+
+// ---------- The Moon and the polar maps ----------
+
+#[test]
+fn each_map_has_its_own_layers_and_a_selection_remembers_the_map() {
+    use crate::geo_proj::Projection;
+    let moon = find("moon-opm").unwrap();
+    assert_eq!((moon.proj, moon.kind), (Projection::Moon, Kind::Base));
+    assert_eq!(find("esri-arctic-imagery").unwrap().proj, Projection::ArcticEsri);
+    assert_eq!(find("esri-antarctic-imagery").unwrap().proj, Projection::Antarctic);
+    assert_eq!(find("osm").unwrap().proj, Projection::Mercator);
+    // Changing the map changes the base to the first made for it, and takes overlays that aren't for it.
+    let mut s = Selection::default();
+    s.set_overlay("macrostrat", true);
+    s.set_map(Projection::Moon);
+    assert_eq!(s.base.as_deref(), Some("moon-opm"));
+    assert!(s.overlays.is_empty());
+    assert_eq!(s.visible().iter().map(|(l, _)| l.id).collect::<Vec<_>>(), ["moon-opm"]);
+    s.set_map(Projection::Arctic);
+    assert_eq!(s.base, None, "no tiles are made for EPSG:3995: the coastlines show");
+    assert!(s.visible().is_empty());
+    s.set_map(Projection::ArcticEsri);
+    s.set_overlay("esri-arctic-names", true);
+    assert_eq!(s.visible().iter().map(|(l, _)| l.id).collect::<Vec<_>>(), ["esri-arctic-ocean", "esri-arctic-names"]);
+    // It is written and read back, and the old files with no map are the Earth's.
+    assert!(s.text().contains("map=arctic-esri"));
+    assert_eq!(Selection::parse(&s.text()), s);
+    assert_eq!(Selection::parse("base=osm;over=").map, Projection::Mercator);
+    assert!(!Selection::default().text().contains("map="), "an Earth selection is written as it always was");
+    // A layer left over from another map isn't drawn.
+    let stale = Selection { base: Some("osm".into()), overlays: vec![], map: Projection::Moon };
+    assert!(stale.visible().is_empty());
+}
+
+use crate::geo_tiles::Fetch;
+use std::sync::Arc;
+
+struct Moonlight {
+    asked: Mutex<Vec<String>>,
+}
+
+impl Fetch for Moonlight {
+    fn get(&self, url: &str, user_agent: &str, _: Option<&str>) -> Result<crate::geo_tiles::Reply, String> {
+        assert_eq!(user_agent, crate::geo_tiles::USER_AGENT);
+        self.asked.lock().unwrap().push(url.to_string());
+        Ok(crate::geo_tiles::Reply::Tile { bytes: vec![1, 2, 3], cache_control: None, etag: None })
+    }
+}
+
+#[test]
+fn moon_and_polar_tiles_are_asked_for_from_a_fake_server_at_their_own_addresses() {
+    use crate::geo_tiles::{Loader, TileKey, visible_placed_in};
+    let fake = Arc::new(Moonlight { asked: Mutex::new(Vec::new()) });
+    let dir = std::env::temp_dir().join(format!("limoniter-moon-tiles-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let loader = Loader::new(fake.clone(), &dir);
+    let keys = Keys::default();
+    // The Moon, whole, at zoom 2: tiles like the Earth's, with the Moon's address.
+    let moon = find("moon-opm").unwrap();
+    let placed = visible_placed_in(2.0, [0.5, 0.5], 1024.0, 1024.0, moon.max_zoom, moon.bounds, true);
+    let distinct: std::collections::HashSet<_> = placed.iter().map(|(id, _)| *id).collect();
+    assert_eq!(distinct.len(), 16, "every tile of zoom 2 is on screen (some are seen again past the world's edge)");
+    // Only two are asked for at once, as the policy has it; the map asks again as they arrive. Ask for the one wanted.
+    let wanted = crate::geo_tiles::TileId { z: 2, x: 1, y: 3 };
+    assert!(placed.iter().any(|(id, _)| *id == wanted));
+    loader.request(TileKey { layer: moon.id, id: wanted }, moon.tile_url(wanted, &keys).unwrap());
+    for _ in 0..500 {
+        if !loader.busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(4));
+    }
+    let asked = fake.asked.lock().unwrap().clone();
+    assert!(asked.contains(&"https://cartocdn-gusc.global.ssl.fastly.net/opmbuilder/api/v1/map/named/opm-moon-basemap-v0-1/all/2/1/3.png".to_string()), "{asked:?}");
+    // Esri's polar tiles are numbered level, row, column. A polar map never repeats sideways: the world has an edge.
+    let arctic = find("esri-arctic-imagery").unwrap();
+    assert_eq!(arctic.tile_url(crate::geo_tiles::TileId { z: 3, x: 5, y: 2 }, &keys).unwrap(), "https://server.arcgisonline.com/arcgis/rest/services/Polar/Arctic_Imagery/MapServer/tile/3/2/5");
+    let wide = visible_placed_in(1.0, [0.5, 0.5], 4000.0, 400.0, arctic.max_zoom, None, false);
+    assert!(wide.iter().all(|(id, column)| id.x < 2 && *column >= 0 && *column < 2), "{wide:?}");
+    let repeating = visible_placed_in(1.0, [0.5, 0.5], 4000.0, 400.0, arctic.max_zoom, None, true);
+    assert!(repeating.len() > wide.len());
+    let _ = std::fs::remove_dir_all(dir);
 }

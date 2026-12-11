@@ -33,7 +33,8 @@ pub fn menu(ui: &mut Ui, selection: &mut Selection, keys: &Keys) -> Chosen {
             selection.base = None;
             chosen.changed = true;
         }
-        for layer in LAYERS.iter().filter(|l| l.kind == Kind::Base) {
+        let map = selection.map;
+        for layer in LAYERS.iter().filter(|l| l.kind == Kind::Base && l.proj == map) {
             let ready = layer.ready(keys);
             let on = selection.base.as_deref() == Some(layer.id);
             let label = match needs_text(ready) {
@@ -48,7 +49,7 @@ pub fn menu(ui: &mut Ui, selection: &mut Selection, keys: &Keys) -> Chosen {
         }
         ui.separator();
         ui.label(RichText::new(tr("Overlays")).strong());
-        for layer in LAYERS.iter().filter(|l| l.kind == Kind::Overlay) {
+        for layer in LAYERS.iter().filter(|l| l.kind == Kind::Overlay && l.proj == map) {
             let ready = layer.ready(keys);
             let mut on = selection.has_overlay(layer.id);
             let label = match needs_text(ready) {

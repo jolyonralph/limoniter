@@ -883,3 +883,52 @@ fn the_clash_policy_is_kept_for_the_picture_and_as_the_machines_default() {
     app.open_paint_new(crate::paint::format::preset("zx-timex-hicolour").unwrap());
     assert_eq!(tab(&mut app).editor.page.format.clash, Clash::Lock);
 }
+
+/// A key given to one of Paint's actions in the Keyboard shortcuts box takes effect, and the key it had does nothing.
+#[test]
+fn paints_keys_can_be_changed_in_the_keyboard_shortcuts_box() {
+    use crate::user_keys;
+    let (mut app, ctx) = app_on("amiga-lores-pal");
+    user_keys::load("");
+    let rectangle = "Paint keys \u{203A} Rectangle, outline";
+    user_keys::change(|layer| layer.assign(rectangle, "w")).unwrap();
+    text(&mut app, &ctx, "s");
+    text(&mut app, &ctx, "w");
+    assert_eq!(tab(&mut app).editor.tool, Tool::Rectangle(Style::Outline), "the new key picks the tool");
+    text(&mut app, &ctx, "s");
+    text(&mut app, &ctx, "r");
+    assert_eq!(tab(&mut app).editor.tool, Tool::Dotted, "the old key does nothing now");
+    // The key that was `w`'s until now (nothing) and other tools are as they were.
+    text(&mut app, &ctx, "v");
+    assert_eq!(tab(&mut app).editor.tool, Tool::Line);
+    // A key with Ctrl: Layers on Ctrl+K.
+    let layers = "Paint keys \u{203A} Layers";
+    user_keys::change(|layer| layer.assign(layers, "Ctrl+K")).unwrap();
+    let open = tab(&mut app).editor.view.layers_open;
+    key(&mut app, &ctx, egui::Key::K, Modifiers::CTRL | Modifiers::COMMAND);
+    assert_ne!(tab(&mut app).editor.view.layers_open, open, "Ctrl+K opens or closes the layers");
+    let now = tab(&mut app).editor.view.layers_open;
+    key(&mut app, &ctx, egui::Key::L, Modifiers::CTRL | Modifiers::COMMAND);
+    assert_eq!(tab(&mut app).editor.view.layers_open, now, "Ctrl+L doesn't");
+    // A capital letter, and a function key.
+    let filled = "Paint keys \u{203A} Rectangle, filled";
+    user_keys::change(|layer| layer.assign(filled, "Shift+W")).unwrap();
+    text(&mut app, &ctx, "W");
+    assert_eq!(tab(&mut app).editor.tool, Tool::Rectangle(Style::Filled));
+    user_keys::change(|layer| layer.assign("Paint keys \u{203A} Mode: replace", "F4")).unwrap();
+    key(&mut app, &ctx, egui::Key::F4, Modifiers::NONE);
+    assert_eq!(tab(&mut app).editor.mode, crate::paint::brush::PaintMode::Replace);
+    // Two actions can swap keys.
+    user_keys::load("");
+    user_keys::change(|layer| {
+        layer.assign("Paint keys \u{203A} Line", "q").unwrap();
+        layer.assign("Paint keys \u{203A} Curve", "v").unwrap();
+    });
+    text(&mut app, &ctx, "q");
+    assert_eq!(tab(&mut app).editor.tool, Tool::Line);
+    text(&mut app, &ctx, "v");
+    assert_eq!(tab(&mut app).editor.tool, Tool::Curve);
+    user_keys::load("");
+    text(&mut app, &ctx, "r");
+    assert_eq!(tab(&mut app).editor.tool, Tool::Rectangle(Style::Outline), "back to its own keys");
+}

@@ -27,10 +27,12 @@ pub enum Preset {
     NotepadPlusPlus,
     SublimeText,
     JetBrains,
+    /// Limoniter's own keys, with Vim's modes for the text (see `vim`): normal, insert and visual.
+    Vim,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 5] = [Preset::Limoniter, Preset::UltraEdit, Preset::NotepadPlusPlus, Preset::SublimeText, Preset::JetBrains];
+    pub const ALL: [Preset; 6] = [Preset::Limoniter, Preset::UltraEdit, Preset::NotepadPlusPlus, Preset::SublimeText, Preset::JetBrains, Preset::Vim];
 
     /// What the side file calls it.
     pub fn id(self) -> &'static str {
@@ -40,6 +42,7 @@ impl Preset {
             Preset::NotepadPlusPlus => "notepad++",
             Preset::SublimeText => "sublime",
             Preset::JetBrains => "jetbrains",
+            Preset::Vim => "vim",
         }
     }
 
@@ -55,13 +58,15 @@ impl Preset {
             Preset::NotepadPlusPlus => "Notepad++",
             Preset::SublimeText => "Sublime Text",
             Preset::JetBrains => "JetBrains (IntelliJ)",
+            Preset::Vim => "Vim",
         }
     }
 
     /// The keys it gives, as (command, key).
     pub fn table(self) -> &'static [(&'static str, &'static str)] {
         match self {
-            Preset::Limoniter => &[],
+            // Vim's keys are the modes, which `vim` does: what is left in the box is Limoniter's own.
+            Preset::Limoniter | Preset::Vim => &[],
             Preset::UltraEdit => ULTRAEDIT,
             Preset::NotepadPlusPlus => NOTEPAD_PLUS_PLUS,
             Preset::SublimeText => SUBLIME_TEXT,
@@ -113,8 +118,8 @@ const ULTRAEDIT: &[(&str, &str)] = &[
     ("Search › Bookmarks › Set or clear", "Ctrl+F2"),
     ("Search › Bookmarks › Next", "F2"),
     ("View › Word wrap", "Ctrl+W"),
-    ("View › Hex › As hex", "Ctrl+H"),
-    ("Tools › Macros › Play", "Ctrl+M"),
+    ("View › Show as › Hex › As hex", "Ctrl+H"),
+    ("Tools › Automate › Macros › Play", "Ctrl+M"),
     ("Window › Next tab", "Ctrl+F6"),
     ("Window › Previous tab", "Ctrl+Shift+F6"),
 ];
@@ -125,7 +130,7 @@ const NOTEPAD_PLUS_PLUS: &[(&str, &str)] = &[
     ("File › Save", "Ctrl+S"),
     ("File › Save as…", "Ctrl+Alt+S"),
     ("File › Save all", "Ctrl+Shift+S"),
-    ("File › Reopen closed tab", "Ctrl+Shift+T"),
+    ("File › Open recent › Reopen closed tab", "Ctrl+Shift+T"),
     ("File › Close", "Ctrl+W"),
     ("File › Close all", "Ctrl+Shift+W"),
     ("File › Print…", "Ctrl+P"),
@@ -158,8 +163,8 @@ const NOTEPAD_PLUS_PLUS: &[(&str, &str)] = &[
     ("View › Folding › Fold everything", "Alt+0"),
     ("View › Folding › Unfold everything", "Shift+Alt+0"),
     ("View › Full screen", "F11"),
-    ("Tools › Macros › Record or stop", "Ctrl+Shift+R"),
-    ("Tools › Macros › Play", "Ctrl+Shift+P"),
+    ("Tools › Automate › Macros › Record or stop", "Ctrl+Shift+R"),
+    ("Tools › Automate › Macros › Play", "Ctrl+Shift+P"),
     ("Window › Next tab", "Ctrl+PageDown"),
     ("Window › Previous tab", "Ctrl+PageUp"),
 ];
@@ -167,10 +172,10 @@ const NOTEPAD_PLUS_PLUS: &[(&str, &str)] = &[
 const SUBLIME_TEXT: &[(&str, &str)] = &[
     ("File › New", "Ctrl+N"),
     ("File › Open…", "Ctrl+O"),
-    ("File › Go to file…", "Ctrl+P"),
+    ("Search › Go to file…", "Ctrl+P"),
     ("File › Save", "Ctrl+S"),
     ("File › Save as…", "Ctrl+Shift+S"),
-    ("File › Reopen closed tab", "Ctrl+Shift+T"),
+    ("File › Open recent › Reopen closed tab", "Ctrl+Shift+T"),
     ("File › Close", "Ctrl+W"),
     ("Edit › Undo", "Ctrl+Z"),
     ("Edit › Redo", "Ctrl+Y"),
@@ -187,6 +192,8 @@ const SUBLIME_TEXT: &[(&str, &str)] = &[
     ("Edit › Lines › Duplicate", "Ctrl+Shift+D"),
     ("Edit › Lines › Move up", "Ctrl+Shift+Up"),
     ("Edit › Lines › Move down", "Ctrl+Shift+Down"),
+    // Ctrl+J is only the first key of a chord in Sublime's own file; joining is Ctrl+Shift+J.
+    ("Edit › Lines › Join", "Ctrl+Shift+J"),
     ("Edit › Lines › Indent", "Ctrl+]"),
     ("Edit › Lines › Outdent", "Ctrl+["),
     ("Edit › Change case › UPPER CASE", "Ctrl+K Ctrl+U"),
@@ -203,6 +210,8 @@ const SUBLIME_TEXT: &[(&str, &str)] = &[
     ("Search › Go to the matching bracket", "Ctrl+M"),
     ("Search › Go to definition", "F12"),
     ("Search › Find all uses", "Shift+F12"),
+    ("Search › Back", "Alt+-"),
+    ("Search › Forward", "Shift+Alt+-"),
     ("Search › Bookmarks › Set or clear", "Ctrl+F2"),
     ("Search › Bookmarks › Next", "F2"),
     ("Search › Bookmarks › Previous", "Shift+F2"),
@@ -210,16 +219,17 @@ const SUBLIME_TEXT: &[(&str, &str)] = &[
     ("View › Full screen", "F11"),
     ("Help › Find a command…", "Ctrl+Shift+P"),
     ("Code › Tasks › Build", "Ctrl+B"),
-    ("Tools › Macros › Record or stop", "Ctrl+Q"),
-    ("Tools › Macros › Play", "Ctrl+Shift+Q"),
+    ("Tools › Automate › Macros › Record or stop", "Ctrl+Q"),
+    ("Tools › Automate › Macros › Play", "Ctrl+Shift+Q"),
     ("Window › Next tab", "Ctrl+PageDown"),
     ("Window › Previous tab", "Ctrl+PageUp"),
 ];
 
 const JETBRAINS: &[(&str, &str)] = &[
-    ("File › Go to file…", "Ctrl+Shift+N"),
+    ("Search › Go to file…", "Ctrl+Shift+N"),
     // IntelliJ saves everything on Ctrl+S.
     ("File › Save all", "Ctrl+S"),
+    ("File › Save as…", "Ctrl+Shift+S"),
     ("File › Close", "Ctrl+F4"),
     ("Edit › Undo", "Ctrl+Z"),
     ("Edit › Redo", "Ctrl+Shift+Z"),
@@ -254,9 +264,11 @@ const JETBRAINS: &[(&str, &str)] = &[
     ("Search › Back", "Ctrl+Alt+Left"),
     ("Search › Forward", "Ctrl+Alt+Right"),
     ("Search › Bookmarks › Set or clear", "F11"),
+    ("View › Folding › Fold everything", "Ctrl+Shift+-"),
+    ("View › Folding › Unfold everything", "Ctrl+Shift+="),
     ("Help › Find a command…", "Ctrl+Shift+A"),
-    ("View › Terminal", "Alt+F12"),
-    ("Tools › Settings…", "Ctrl+Alt+S"),
+    ("View › Panels › Terminal", "Alt+F12"),
+    ("Tools › Settings › Settings…", "Ctrl+Alt+S"),
     ("Code › Tasks › Build", "Ctrl+F9"),
     ("Code › Run › Debug (Python, PHP, C, C++, Rust)", "Shift+F9"),
     ("Code › Run › Stop it", "Ctrl+F2"),
@@ -269,14 +281,14 @@ const JETBRAINS: &[(&str, &str)] = &[
 const EXTRA_KEYS: &[(&str, &str)] = &[
     ("Edit › Redo", "Ctrl+Shift+Z"),
     ("Search › Replace…", "Ctrl+R"),
-    ("File › Go to file…", "Ctrl+E"),
+    ("Search › Go to file…", "Ctrl+E"),
     ("Help › Find a command…", "F1"),
     ("Search › Rename…", "Ctrl+F12"),
     ("Edit › Select › Every copy of the selection", "Ctrl+F2"),
 ];
 
 /// Keys that stay as they are in every keymap: the command, and its key.
-const RESERVED: &[(&str, &str)] = &[("File › Run on machine", "F9")];
+const RESERVED: &[(&str, &str)] = &[("Retro › Run on machine", "F9")];
 
 // ---------- Keys ----------
 
@@ -407,7 +419,12 @@ fn catalogue() -> &'static [Known] {
 
 /// The place in the menus that names a command, in the form the layer keeps it, if there is one.
 pub fn canonical(command: &str) -> Option<String> {
-    catalogue().iter().find(|known| known.path == command.trim()).map(|known| known.canon.clone())
+    if crate::section_keys::find(command).is_some() {
+        return Some(command.trim().to_string());
+    }
+    // A place from an older release (a key file brought from another computer, say) is the command's new place.
+    let command = crate::app::menus::place_now(command);
+    catalogue().iter().find(|known| known.path == command).map(|known| known.canon.clone())
 }
 
 /// Whether the menus have a command of that name.
@@ -438,6 +455,8 @@ fn reserved_key(chord: &str) -> Option<&'static str> {
 pub struct Layer {
     preset: Preset,
     given: Vec<Binding>,
+    /// The keys given to Paint's and the debugger's actions (see `section_keys`).
+    sections: Vec<Binding>,
     revision: u64,
 }
 
@@ -453,7 +472,17 @@ impl Layer {
 
     /// Whether the keys are Limoniter's own with nothing changed.
     pub fn is_plain(&self) -> bool {
-        self.preset == Preset::Limoniter && self.given.is_empty()
+        self.preset == Preset::Limoniter && self.given.is_empty() && self.sections.is_empty()
+    }
+
+    /// The keys given to the actions of Paint and the debugger.
+    pub fn sections(&self) -> &[Binding] {
+        &self.sections
+    }
+
+    /// Whether the text is edited as Vim does.
+    pub fn is_vim(&self) -> bool {
+        self.preset == Preset::Vim
     }
 
     /// Starts again from a preset: what the person changed on top of the old one goes.
@@ -466,6 +495,7 @@ impl Layer {
     /// Back to Limoniter's own keys.
     pub fn reset_all(&mut self) {
         self.choose_preset(Preset::Limoniter);
+        self.sections.clear();
     }
 
     /// The keys that work now through the layer, as (command, key). Commands the menus no longer have are kept in
@@ -494,6 +524,9 @@ impl Layer {
 
     /// The key a command has now, written as the menus write them.
     pub fn key_of(&self, command: &str) -> Option<String> {
+        if crate::section_keys::find(command).is_some() {
+            return crate::section_keys::key_of(&self.sections, command.trim());
+        }
         let command = canonical(command)?;
         let (entries, moved) = self.resolve();
         if let Some(entry) = entries.iter().find(|entry| entry.command == command) {
@@ -503,6 +536,15 @@ impl Layer {
             return None;
         }
         built_in(&command).into_iter().find(|key| !entries.iter().any(|entry| &entry.chord == key))
+    }
+
+    /// Who has a key, among what a command could have it taken from: the commands, or if it is one of Paint's or the
+    /// debugger's actions, the others of its part.
+    pub fn holder_for(&self, command: &str, chord: &str) -> Option<String> {
+        if crate::section_keys::find(command).is_some() {
+            return crate::section_keys::holder(&self.sections, command.trim(), chord);
+        }
+        self.holder(chord)
     }
 
     /// The command that has a key now, if any: through the layer, or built in and not moved.
@@ -521,6 +563,11 @@ impl Layer {
     /// Gives a command a key. Says which command had the key, if one did and it isn't this one (it loses it), or why
     /// the key can't be given.
     pub fn assign(&mut self, command: &str, chord: &str) -> Result<Option<String>, String> {
+        if crate::section_keys::find(command).is_some() {
+            let displaced = crate::section_keys::assign(&mut self.sections, command.trim(), chord)?;
+            self.revision += 1;
+            return Ok(displaced);
+        }
         let Some(command) = canonical(command) else {
             return Err(crate::i18n::tf!("There is no command called {command}"));
         };
@@ -546,6 +593,11 @@ impl Layer {
 
     /// Takes a command's keys away, built-in ones too.
     pub fn remove(&mut self, command: &str) -> Result<(), String> {
+        if crate::section_keys::find(command).is_some() {
+            crate::section_keys::remove(&mut self.sections, command.trim())?;
+            self.revision += 1;
+            return Ok(());
+        }
         let Some(command) = canonical(command) else {
             return Err(crate::i18n::tf!("There is no command called {command}"));
         };
@@ -560,6 +612,11 @@ impl Layer {
 
     /// Puts a command's key back to what the preset (or Limoniter) gives it.
     pub fn reset(&mut self, command: &str) {
+        if crate::section_keys::find(command).is_some() {
+            crate::section_keys::reset(&mut self.sections, command.trim());
+            self.revision += 1;
+            return;
+        }
         if let Some(command) = canonical(command) {
             self.given.retain(|each| canonical(&each.command).as_deref() != Some(command.as_str()));
             self.revision += 1;
@@ -568,6 +625,9 @@ impl Layer {
 
     /// Whether a command's key is different from what the preset gives it.
     pub fn is_changed(&self, command: &str) -> bool {
+        if crate::section_keys::find(command).is_some() {
+            return crate::section_keys::is_changed(&self.sections, command.trim());
+        }
         canonical(command).is_some_and(|command| self.given.iter().any(|each| canonical(&each.command).as_deref() == Some(command.as_str())))
     }
 
@@ -577,7 +637,7 @@ impl Layer {
     pub fn to_text(&self) -> String {
         let mut text = String::from("# Your keys for Limoniter: one `key = command` a line. `none = command` takes a command's keys away.\n");
         text += &format!("@preset = {}\n", self.preset.id());
-        for binding in &self.given {
+        for binding in self.given.iter().chain(&self.sections) {
             text += &format!("{} = {}\n", if binding.chord.is_empty() { "none" } else { binding.chord.as_str() }, binding.command);
         }
         text
@@ -590,10 +650,17 @@ impl Layer {
             let (left, right) = (left.trim(), right.trim());
             if left == "@preset" {
                 layer.preset = Preset::from_id(right).unwrap_or_default();
+            } else if crate::section_keys::find(right).is_some() {
+                // A key of Paint's or the debugger's (`r = Paint keys › Rectangle, outline`).
+                let chord = if left == "none" { String::new() } else { crate::section_keys::Key::parse(left).map(crate::section_keys::Key::text).unwrap_or_default() };
+                if left == "none" || !chord.is_empty() {
+                    layer.sections.push(Binding { command: right.to_string(), chord });
+                }
             } else if left == "none" {
-                layer.given.push(Binding { command: right.to_string(), chord: String::new() });
+                // A command kept by an older Limoniter that has moved since is kept at its new place.
+                layer.given.push(Binding { command: crate::app::menus::place_now(right), chord: String::new() });
             } else if let Some(chord) = normalise(left) {
-                layer.given.push(Binding { command: right.to_string(), chord });
+                layer.given.push(Binding { command: crate::app::menus::place_now(right), chord });
             }
         }
         layer
@@ -605,7 +672,7 @@ impl Layer {
     pub fn plan(&self) -> Plan {
         let (entries, moved) = self.resolve();
         let mut items: Vec<PlanItem> = entries.iter().filter_map(|entry| Some(PlanItem { strokes: parse_chord(&entry.chord)?, command: Some(entry.command.clone()) })).collect();
-        // Built-in single keys of commands that moved, and aren't given to anything: they do nothing now. A key
+        // Built-in keys of commands that moved, and aren't given to anything: they do nothing now. A key
         // another command that hasn't moved also has (Ctrl+Enter in a notebook and in SQL) is left alone.
         let mut dead: Vec<String> = Vec::new();
         for command in &moved {
@@ -616,8 +683,9 @@ impl Layer {
                 }
             }
         }
+        // The built-in chords of two keys (Ctrl+K S) are put out as well as the single ones.
         for key in dead {
-            if let Some(strokes) = parse_chord(&key).filter(|strokes| strokes.len() == 1) {
+            if let Some(strokes) = parse_chord(&key) {
                 items.push(PlanItem { strokes, command: None });
             }
         }
@@ -757,6 +825,20 @@ mod tests {
     }
 
     #[test]
+    fn keys_kept_by_an_older_limoniter_follow_their_commands_to_their_new_places() {
+        // As 0.21 kept them: Go to file was in File, distraction-free writing at View's top, Macros in Tools.
+        let layer = Layer::from_text("Ctrl+Alt+G = File \u{203A} Go to file\u{2026}\nnone = View \u{203A} Distraction-free writing\nCtrl+M = Tools \u{203A} Macros \u{203A} Play\n");
+        let commands: Vec<&str> = layer.given.iter().map(|binding| binding.command.as_str()).collect();
+        assert_eq!(commands, ["Search \u{203A} Go to file\u{2026}", "View \u{203A} Writing \u{203A} Distraction-free writing", "Tools \u{203A} Automate \u{203A} Macros \u{203A} Play"]);
+        assert_eq!(layer.key_of("Search \u{203A} Go to file\u{2026}").as_deref(), Some("Ctrl+Alt+G"));
+        assert_eq!(layer.key_of("View \u{203A} Writing \u{203A} Distraction-free writing"), None);
+        assert_eq!(layer.holder("Ctrl+M").as_deref(), Some("Tools \u{203A} Automate \u{203A} Macros \u{203A} Play"));
+        // Written back at the new places, and an old place asked for by name is the same command.
+        assert!(layer.to_text().contains("Ctrl+Alt+G = Search \u{203A} Go to file\u{2026}\n"));
+        assert_eq!(canonical("File \u{203A} Go to file\u{2026}").as_deref(), Some("Search \u{203A} Go to file\u{2026}"));
+    }
+
+    #[test]
     fn the_side_file_round_trips() {
         let mut layer = Layer::default();
         layer.choose_preset(Preset::SublimeText);
@@ -817,8 +899,8 @@ mod tests {
     fn f9_stays_run_and_typing_keys_are_kept_for_typing() {
         let mut layer = Layer::default();
         assert!(layer.assign("File › Print…", "F9").is_err());
-        assert!(layer.assign("File › Run on machine", "Ctrl+F9").is_err());
-        assert!(layer.remove("File › Run on machine").is_err());
+        assert!(layer.assign("Retro › Run on machine", "Ctrl+F9").is_err());
+        assert!(layer.remove("Retro › Run on machine").is_err());
         assert!(layer.assign("File › Print…", "A").is_err());
         assert!(layer.assign("File › Print…", "Enter").is_err());
         assert!(layer.assign("File › Print…", "Ctrl+Banana").is_err());
@@ -827,8 +909,8 @@ mod tests {
         for preset in Preset::ALL {
             let mut layer = Layer::default();
             layer.choose_preset(preset);
-            assert_eq!(layer.key_of("File › Run on machine").as_deref(), Some("F9"), "{preset:?}");
-            assert_eq!(layer.holder("F9").as_deref(), Some("File › Run on machine"));
+            assert_eq!(layer.key_of("Retro › Run on machine").as_deref(), Some("F9"), "{preset:?}");
+            assert_eq!(layer.holder("F9").as_deref(), Some("Retro › Run on machine"));
             assert!(layer.plan().items.iter().all(|item| item.strokes[0].text() != "F9"));
         }
     }
@@ -872,11 +954,11 @@ mod tests {
     fn a_preset_moves_the_keys_it_names_and_leaves_the_rest() {
         let mut layer = Layer::default();
         layer.choose_preset(Preset::UltraEdit);
-        assert_eq!(layer.key_of("View › Hex › As hex").as_deref(), Some("Ctrl+H"));
+        assert_eq!(layer.key_of("View › Show as › Hex › As hex").as_deref(), Some("Ctrl+H"));
         assert_eq!(layer.key_of("Search › Replace…").as_deref(), Some("Ctrl+R"));
         assert_eq!(layer.key_of("File › Print…").as_deref(), Some("Ctrl+P"));
         // Go to file lost Ctrl+P to Print, and its second key Ctrl+E to UltraEdit's Delete line.
-        assert_eq!(layer.key_of("File › Go to file…"), None);
+        assert_eq!(layer.key_of("Search › Go to file…"), None);
         assert_eq!(layer.holder("Ctrl+E").as_deref(), Some("Edit › Delete › Around › Line"));
         // Not named: its own key stays.
         assert_eq!(layer.key_of("Search › Find all uses").as_deref(), Some("Shift+F12"));
@@ -915,13 +997,13 @@ mod tests {
         assert_eq!(key(Preset::UltraEdit, "Search › Find in files…").as_deref(), Some("Ctrl+Shift+F"));
         // Save all and Reopen closed tab, where each editor really has them.
         assert_eq!(key(Preset::NotepadPlusPlus, "File › Save all").as_deref(), Some("Ctrl+Shift+S"));
-        assert_eq!(key(Preset::NotepadPlusPlus, "File › Reopen closed tab").as_deref(), Some("Ctrl+Shift+T"));
-        assert_eq!(key(Preset::SublimeText, "File › Reopen closed tab").as_deref(), Some("Ctrl+Shift+T"));
+        assert_eq!(key(Preset::NotepadPlusPlus, "File › Open recent › Reopen closed tab").as_deref(), Some("Ctrl+Shift+T"));
+        assert_eq!(key(Preset::SublimeText, "File › Open recent › Reopen closed tab").as_deref(), Some("Ctrl+Shift+T"));
         assert_eq!(key(Preset::JetBrains, "File › Save all").as_deref(), Some("Ctrl+S"));
         assert_eq!(key(Preset::UltraEdit, "File › Save all").as_deref(), Some("Alt+F12"));
         // Limoniter's own: VS Code's.
         assert_eq!(key(Preset::Limoniter, "File › Save all").as_deref(), Some("Ctrl+K S"));
-        assert_eq!(key(Preset::Limoniter, "File › Reopen closed tab").as_deref(), Some("Ctrl+Shift+T"));
+        assert_eq!(key(Preset::Limoniter, "File › Open recent › Reopen closed tab").as_deref(), Some("Ctrl+Shift+T"));
         assert_eq!(key(Preset::Limoniter, "Code › Tasks › Test").as_deref(), Some("Ctrl+; A"));
     }
 
@@ -955,7 +1037,7 @@ mod tests {
             b("File › Close", "Ctrl+Banana"),
             b("File › Print…", "F9"),
             b("File › Save", "S"),
-            b("Tools › Settings…", "Ctrl+K Ctrl+S"),
+            b("Tools › Settings › Settings…", "Ctrl+K Ctrl+S"),
         ];
         let (taken, problems) = import_into(&mut layer, Some(Preset::NotepadPlusPlus), &found);
         assert_eq!(taken, 3);
@@ -966,7 +1048,7 @@ mod tests {
         assert!(problems.iter().any(|line| line.contains("typing")));
         assert_eq!(layer.preset(), Preset::NotepadPlusPlus);
         assert_eq!(layer.key_of("Edit › Lines › Duplicate").as_deref(), Some("Ctrl+Shift+D"), "on top of the preset's Ctrl+D");
-        assert_eq!(layer.key_of("Tools › Settings…").as_deref(), Some("Ctrl+K Ctrl+S"));
+        assert_eq!(layer.key_of("Tools › Settings › Settings…").as_deref(), Some("Ctrl+K Ctrl+S"));
         // Without a preset, what's there stays.
         let (taken, problems) = import_into(&mut layer, None, &[b("File › Close", "Ctrl+F4")]);
         assert_eq!((taken, problems.len()), (1, 0));

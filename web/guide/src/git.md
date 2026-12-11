@@ -8,7 +8,7 @@ Git keeps the history of your work: every version you've committed, which you ca
 
 If you've never used Git, the Git wizard takes you from nothing to your first commit, and to your work online if you'd like:
 
-1. Choose **Tools › Git › Git wizard…**.
+1. Choose **Code › Git › Git wizard…**.
 2. Follow the steps. The wizard gets Git if you haven't got it, asks for your name and email (which go with each commit), and then either starts keeping the history of a folder, with a first commit, or copies a project from GitHub.
 3. If you'd like your work online, it connects your folder to a new GitHub repository.
 
@@ -18,7 +18,7 @@ When you open a folder that looks like a project but isn't keeping its history, 
 
 ## Committing your changes
 
-1. Open **Source control** with [[Ctrl+Shift+G]], or **Tools › Git › Source control**. It shows the branch, what's changed, what's ready to commit, and anything in conflict.
+1. Open **Source control** with [[Ctrl+Shift+G]], or **Code › Git › Source control**. It shows the branch, what's changed, what's ready to commit, and anything in conflict.
 2. Click **+** beside each file to put it in the next commit, or **−** to leave it out. **↶** throws away a file's changes.
 3. Write what the commit does in the box, in a line, with more below it if needed.
 4. Click the commit button. It says how many files go in, such as **Commit 2 file(s)**.
@@ -30,10 +30,10 @@ With nothing put in, the button says **Commit all changes**, and every change to
 ## Seeing what's changed
 
 - Marks beside the line numbers show what's changed since the last commit: green for new lines, blue for changed ones, and a red notch where lines were taken out. They follow your edits as you type.
-- **Tools › Git › Put the change at the cursor in the next commit** commits just part of a file; **Undo the change at the cursor** puts that part back as it was (and Undo takes that back in turn).
-- **Tools › Git › Compare with the last commit** shows the file beside its last committed version, in a tab of its own, where you can still edit the file. In the Project panel, a folder's menu compares the whole folder with the last commit.
-- **Tools › Git › History of this file…** lists every commit that changed it. Compare any one with now, or open the file as it was.
-- **Tools › Git › Show who changed each line** shows the author, date and commit of the cursor's line in the status bar.
+- **Code › Git › Put the change at the cursor in the next commit** commits just part of a file; **Undo the change at the cursor** puts that part back as it was (and Undo takes that back in turn).
+- **Code › Git › Compare with the last commit** shows the file beside its last committed version, in a tab of its own, where you can still edit the file. In the Project panel, a folder's menu compares the whole folder with the last commit.
+- **Code › Git › History of this file…** lists every commit that changed it. Compare any one with now, or open the file as it was.
+- **Code › Git › Show who changed each line** shows the author, date and commit of the cursor's line in the status bar.
 
 ## Sharing your work
 
@@ -78,11 +78,11 @@ There are three ways to open it:
 
 - When Git stops a merge, **Resolve in merge…** beside the file in Source control (or in the bar over the file) opens it from Git's own copies of each side. When you save the result with nothing left to settle, Limoniter offers to mark the file resolved in Git (`git add`).
 - A file with conflict markers in it, from anywhere, shows a bar offering **Resolve in merge…**, which reads the markers as the conflicts.
-- **Tools › Git › Merge three files…** asks for the original, mine and theirs, and where to save the result.
+- **Code › Git › Merge three files…** asks for the original, mine and theirs, and where to save the result.
 
 ## Using Limoniter for git difftool and git mergetool
 
-**Tools › Git › Use Limoniter for Git diff and merge** (also under **Diff and merge tool** in Source control) sets Git to open Limoniter for `git difftool` and `git mergetool`, in every repository on this computer. It changes only your own Git settings (`git config --global`), never a repository's. If Git already uses another tool, Limoniter shows you what's set and asks first.
+**Code › Git › Use Limoniter for Git diff and merge** (also under **Diff and merge tool** in Source control) sets Git to open Limoniter for `git difftool` and `git mergetool`, in every repository on this computer. It changes only your own Git settings (`git config --global`), never a repository's. If Git already uses another tool, Limoniter shows you what's set and asks first.
 
 **Stop using Limoniter for Git** puts back exactly what was set before, and takes away anything that wasn't.
 

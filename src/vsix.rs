@@ -954,7 +954,7 @@ fn take_in(loaded: &mut Loaded, installed: &mut Installed, on: bool) {
         if languages.is_empty() {
             languages.push(crate::i18n::tr("every language").to_string());
         }
-        installed.gave.push(crate::i18n::tf!("{} snippets, in Edit \u{203A} Snippets, for {}", snippets.len(), languages.join(", ")));
+        installed.gave.push(crate::i18n::tf!("{} snippets, in Edit \u{203A} Insert \u{203A} Snippets, for {}", snippets.len(), languages.join(", ")));
         if on {
             loaded.snippets.extend(snippets);
         }

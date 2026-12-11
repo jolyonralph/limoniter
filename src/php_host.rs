@@ -784,7 +784,7 @@ impl Limoniter {
         }) {
             Ok(job) => {
                 self.script_print(crate::i18n::tf!("> {line}"), false);
-                self.script_print(crate::i18n::tf!("Serving {} at http://localhost:{port}/ on this computer only. Tools, PHP, Stop serving ends it.", folder.display()), false);
+                self.script_print(crate::i18n::tf!("Serving {} at http://localhost:{port}/ on this computer only. Code, Languages, PHP, Stop serving ends it.", folder.display()), false);
                 let address = address_of(port, &folder, Some(&path));
                 // The browser's sent there once the server's listening, which takes it a moment.
                 std::thread::spawn(move || {

@@ -1,0 +1,801 @@
+File › New	RMW	Ctrl+N
+File › New disk or tape image…	RMW	
+File › Open…	RMW	Ctrl+O
+File › Open folder…	RMW	
+File › Go to file…	RMW	Ctrl+P
+File › Reopen closed tab	RMW	Ctrl+Shift+T
+File › Open from audio: a sound file or a microphone…	RMW	
+File › Open a file from the web (http/https)…	RMW	
+File › Open mindat link…	RMW	
+File › Open a module from Modland…	RMW	
+File › Open a remote file (SFTP or FTP)…	RMW	
+File › Open from a floppy disk (Greaseweazle)…	RMW	
+File › Open a remote folder as a project (SFTP or FTP)…	RMW	
+File › Open a terminal on a server (SSH)…	RMW	
+File › Open a ZIP as a project…	RMW	
+File › Open a project from a web address (a ZIP or Git)…	RMW	
+File › Save	RMW	Ctrl+S
+File › Save as…	RMW	Ctrl+Shift+S
+File › Save all	RMW	Ctrl+K S
+File › Save the selection as…	RMW	
+File › Save a copy in another encoding…	RMW	
+File › Save to a server (SFTP or FTP)…	RMW	
+File › Write to a floppy disk (Greaseweazle)…	RMW	
+File › Export › Code as a picture…	RMW	
+File › Export › Make its tape sound (WAV)	RMW	
+File › Export › Compile manuscript…	RMW	
+File › Export › Tokenised BASIC › Save as a Spectrum tape (.tap)…	RMW	
+File › Export › Tokenised BASIC › Save as a Spectrum Next program (.bas)…	RMW	
+File › Export › Tokenised BASIC › Save as a Commodore program (.prg)…	RMW	
+File › Export › Tokenised BASIC › Save as a BBC BASIC program…	RMW	
+File › Export › Tokenised BASIC › Save as a BBC BASIC (Z80) program, for the Z88 or NC100…	RMW	
+File › Export › Tokenised BASIC › Save as an AMOS program (.AMOS)…	RMW	
+File › Export › Tokenised BASIC › Save as a STOS program (.BAS)…	RMW	
+File › Send to device › Send again	RMW	Ctrl+Alt+S
+File › Send to device › Send and run on the Next	RMW	Ctrl+Shift+Alt+S
+File › Send to device › Manage devices…	RMW	
+File › Run on machine	RMW	F9
+File › Run on › Its memory	RMW	
+File › Run on › Trainer…	RMW	
+File › Run on › Its screen as text	RMW	
+File › Run on › Take its BASIC program	RMW	
+File › Run on › Put this listing into it	RMW	
+File › Run on › Stop running	RMW	
+File › Run on › Assemble and save	RMW	
+File › Run on › Assemble and save as binary…	RMW	
+File › Run on › Assemblers…	RMW	
+File › Run on › Compilers…	RMW	
+File › Run on › Amiga NDK (code hints)…	RMW	
+File › Run on › Amiga crunchers and music…	RMW	
+File › Run on › Profile in Hatari	RMW	
+File › Run on › Make a bootable ST floppy…	RMW	
+File › Run on › Devices and emulators…	RMW	
+File › Run on › Set up the Amiga…	RMW	
+File › Run on › Install NextSync on the Next's SD card…	RMW	
+File › This file › Rename…	RMW	
+File › This file › Move to the Trash…	RMW	
+File › This file › Show in the file manager	RMW	
+File › This file › Open in its usual program	RMW	
+File › This file › Open with Limonite Paint	RMW	
+File › This file › Open in the sound editor	RMW	
+File › This file › Open as ZX Spectrum UDGs or a font (raw bytes)	RMW	
+File › This file › Split into parts…	RMW	
+File › This file › Encrypt with a password…	RMW	
+File › This file › Remove the password…	RMW	
+File › Reopen with another encoding…	RMW	
+File › Recover unsaved edits…	RMW	
+File › Close	RMW	Ctrl+W
+File › Close all	RMW	
+File › Close the others	RMW	
+File › Print…	RMW	Ctrl+Alt+P
+File › New window	RMW	
+File › Quit	RMW	Ctrl+Q
+Edit › Undo	RMW	Ctrl+Z
+Edit › Redo	RMW	Ctrl+Y
+Edit › Edit history	RMW	Ctrl+Shift+Alt+E
+Edit › History of this part	RMW	Ctrl+Alt+H
+Edit › Cut	RMW	Ctrl+X
+Edit › Copy	RMW	Ctrl+C
+Edit › Paste	RMW	Ctrl+V
+Edit › Swap with clipboard	RMW	Ctrl+Shift+Alt+V
+Edit › Clipboards › The computer's clipboard	RMW	Ctrl+0
+Edit › Clipboards › Clipboard 1	RMW	Ctrl+1
+Edit › Clipboards › Clipboard 2	RMW	Ctrl+2
+Edit › Clipboards › Clipboard 3	RMW	Ctrl+3
+Edit › Clipboards › Clipboard 4	RMW	Ctrl+4
+Edit › Clipboards › Clipboard 5	RMW	Ctrl+5
+Edit › Clipboards › Clipboard 6	RMW	Ctrl+6
+Edit › Clipboards › Clipboard 7	RMW	Ctrl+7
+Edit › Clipboards › Clipboard 8	RMW	Ctrl+8
+Edit › Clipboards › Clipboard 9	RMW	Ctrl+9
+Edit › Select all	RMW	Ctrl+A
+Edit › Select › Inside › Quotes	RMW	Ctrl+Shift+Alt+Q
+Edit › Select › Inside › Brackets	RMW	Ctrl+Shift+Alt+B
+Edit › Select › Inside › Tag	RMW	Ctrl+Shift+Alt+T
+Edit › Select › Inside › Word	RMW	Ctrl+Shift+Alt+W
+Edit › Select › Inside › Line	RMW	
+Edit › Select › Inside › Paragraph	RMW	Ctrl+Shift+Alt+G
+Edit › Select › Around › Quotes	RMW	
+Edit › Select › Around › Brackets	RMW	
+Edit › Select › Around › Tag	RMW	
+Edit › Select › Around › Word	RMW	
+Edit › Select › Around › Line	RMW	
+Edit › Select › Around › Paragraph	RMW	
+Edit › Select › To the matching bracket	RMW	
+Edit › Select › Every copy of the selection	RMW	Ctrl+Shift+L
+Edit › Select › Next copy of the selection	RMW	Ctrl+D
+Edit › Select › Skip this copy, take the next	RMW	Ctrl+K Ctrl+D
+Edit › Select › Cursor on the line above	RMW	Ctrl+Alt+Up
+Edit › Select › Cursor on the line below	RMW	Ctrl+Alt+Down
+Edit › Replace inside › Quotes	RMW	
+Edit › Replace inside › Brackets	RMW	
+Edit › Replace inside › Tag	RMW	
+Edit › Replace inside › Word	RMW	
+Edit › Replace inside › Line	RMW	
+Edit › Replace inside › Paragraph	RMW	
+Edit › Delete › Inside › Quotes	RMW	
+Edit › Delete › Inside › Brackets	RMW	
+Edit › Delete › Inside › Tag	RMW	
+Edit › Delete › Inside › Word	RMW	
+Edit › Delete › Inside › Line	RMW	
+Edit › Delete › Inside › Paragraph	RMW	
+Edit › Delete › Around › Quotes	RMW	
+Edit › Delete › Around › Brackets	RMW	
+Edit › Delete › Around › Tag	RMW	
+Edit › Delete › Around › Word	RMW	
+Edit › Delete › Around › Line	RMW	
+Edit › Delete › Around › Paragraph	RMW	
+Edit › Lines › Move up	RMW	
+Edit › Lines › Move down	RMW	
+Edit › Lines › Duplicate	RMW	Shift+Alt+Down
+Edit › Lines › Duplicate upwards	RMW	Shift+Alt+Up
+Edit › Lines › Join	RMW	
+Edit › Lines › Sort A to Z	RMW	
+Edit › Lines › Sort Z to A	RMW	
+Edit › Lines › Sort lines…	RMW	
+Edit › Lines › Remove duplicate lines	RMW	
+Edit › Lines › Remove duplicate lines next to each other	RMW	
+Edit › Lines › Delete blank lines	RMW	
+Edit › Lines › Reverse lines	RMW	
+Edit › Lines › Shuffle lines	RMW	
+Edit › Lines › Indent	RMW	
+Edit › Lines › Outdent	RMW	
+Edit › Lines › Trim leading spaces	RMW	
+Edit › Lines › Trim trailing spaces	RMW	
+Edit › Columns › Column mode  (Alt+C)	RMW	
+Edit › Columns › Insert or fill…	RMW	
+Edit › Columns › Cut columns…	RMW	
+Edit › Columns › Delete columns…	RMW	
+Edit › Columns › Justify left	RMW	
+Edit › Columns › Justify centre	RMW	
+Edit › Columns › Justify right	RMW	
+Edit › Columns › Insert numbers…	RMW	
+Edit › Columns › Add up the numbers	RMW	
+Edit › Change case › UPPER CASE	RMW	Alt+U
+Edit › Change case › lower case	RMW	Alt+L
+Edit › Change case › Sentence case	RMW	
+Edit › Change case › Title Case	RMW	
+Edit › Change case › ROT13	RMW	
+Edit › Change case › ROT26	RMW	
+Edit › Insert › Date	RMW	
+Edit › Insert › Time	RMW	
+Edit › Insert › Date and time	RMW	
+Edit › Insert › Date, year first	RMW	
+Edit › Insert › File name	RMW	
+Edit › Insert › File path	RMW	
+Edit › Insert › GUID	RMW	
+Edit › Insert › Page break	RMW	
+Edit › Insert › Colour…	RMW	
+Edit › Insert › A byte…	RMW	
+Edit › Insert › Another file…	RMW	
+Edit › Snippets › Choose or make one…	RMW	Ctrl+J
+Edit › Surround with › ( and )	RMW	
+Edit › Surround with › [ and ]	RMW	
+Edit › Surround with › { and }	RMW	
+Edit › Surround with › < and >	RMW	
+Edit › Surround with › " and "	RMW	
+Edit › Surround with › ' and '	RMW	
+Edit › Surround with › ` and `	RMW	
+Edit › Surround with › “ and ”	RMW	
+Edit › Surround with › A tag…	RMW	
+Edit › Surround with › An Emmet abbreviation…	RMW	
+Edit › Read-only	RMW	
+Search › Find…	RMW	Ctrl+F
+Search › Replace…	RMW	Ctrl+H
+Search › Find next	RMW	F3
+Search › Find previous	RMW	Shift+F3
+Search › Search panel (in the folder's files)	RMW	Ctrl+Shift+F
+Search › Replace in the folder's files…	RMW	Ctrl+Shift+H
+Search › Find in files…	RMW	
+Search › Only show lines with the selection	RMW	
+Search › Go to line…	RMW	Ctrl+G
+Search › Go to symbol in this file…	RMW	Ctrl+Shift+O
+Search › Go to symbol in the folder…	RMW	Ctrl+T
+Search › Go to definition	RMW	F12
+Search › Peek definition	RMW	Alt+F12
+Search › Find all uses	RMW	Shift+F12
+Search › Quick fix…	RMW	Ctrl+.
+Search › Rename…	RMW	F2
+Search › Go to the matching bracket	RMW	
+Search › Back	RMW	Alt+Left
+Search › Forward	RMW	Alt+Right
+Search › Previous change	RMW	
+Search › Next change	RMW	
+Search › Bookmarks › Set or clear	RMW	Ctrl+Alt+K
+Search › Bookmarks › Next	RMW	Ctrl+Alt+L
+Search › Bookmarks › Previous	RMW	Ctrl+Alt+J
+Search › Bookmarks › Copy the bookmarked lines	RMW	
+Search › Bookmarks › Cut the bookmarked lines	RMW	
+Search › Bookmarks › Delete the bookmarked lines	RMW	
+Search › Bookmarks › Delete the lines that aren't bookmarked	RMW	
+Search › Bookmarks › Swap bookmarked and not	RMW	
+Search › Bookmarks › Clear every bookmark	RMW	
+Search › Bookmarks › Bookmarks panel	RMW	
+Search › Colour tags › Next	RMW	F4
+Search › Colour tags › Previous	RMW	Shift+F4
+View › LimAmp music player	RMW	
+View › Larger text	RMW	
+View › Smaller text	RMW	
+View › Font…	RMW	
+View › Window font and size…	RMW	
+View › Theme › Themes and rules…	RMW	
+View › Theme › New theme from a picture…	RMW	
+View › Theme › Next backdrop picture	RMW	
+View › Theme › Theme Audioscape › Play Audioscapes	RMW	
+View › Theme › Theme Audioscape › Pause or resume	RMW	
+View › Theme › Theme Audioscape › Next track	RMW	
+View › Theme › Theme Audioscape › Pause when Limoniter isn't in front	RMW	
+View › Theme › Theme Audioscape › This theme's Audioscape…	RMW	
+View › Theme › Theme Audioscape › Audioscape settings…	RMW	
+View › Word wrap	RMW	
+View › Show › Line numbers	RMW	
+View › Show › Ruler	RMW	
+View › Show › Column markers	RMW	
+View › Show › Document map	RMW	
+View › Show › Breadcrumbs	RMW	
+View › Show › Indentation guides	RMW	
+View › Show › Hide comments	RMW	
+View › Show › Panels hide themselves	RMW	
+View › Show › Sticky scroll	RMW	
+View › Show › Bookmark margin	RMW	
+View › Show › Fold markers	RMW	
+View › Show › Changed lines	RMW	
+View › Show › Spaces and tabs	RMW	
+View › Show › Line endings	RMW	
+View › Show › Control characters as names	RMW	
+View › Show › The line with the cursor	RMW	
+View › Show › The column with the cursor	RMW	
+View › Show › Rainbow brackets	RMW	
+View › Show › Every copy of the selection	RMW	
+View › Show › Every copy of the word at the cursor	RMW	
+View › Show › Spelling mistakes	RMW	
+View › Folding › Fold everything	RMW	
+View › Folding › Unfold everything	RMW	
+View › Folding › Hide the selected lines	RMW	
+View › Folding › Show the selected lines	RMW	
+View › Narrow to the selection	RMW	Ctrl+Shift+N
+View › Show the whole file	RMW	
+View › Table view (CSV, TSV)	RMW	F6
+View › Open in the data viewer	RMW	
+View › Notebook as text	RMW	
+View › Preview › On or off	RMW	Ctrl+Shift+V
+View › Preview › Off	RMW	
+View › Preview › Beside the text	RMW	
+View › Preview › Instead of the text	RMW	
+View › Hex › As text	RMW	
+View › Hex › As hex	RMW	Ctrl+Shift+Alt+H
+View › Hex › As hex, in EBCDIC	RMW	
+View › Hex › Insert or delete bytes…	RMW	
+View › Hex › Copy the selected rows	RMW	
+View › Hex › Open the selection as a raw sound…	RMW	
+View › Hex › String explorer	RMW	
+View › Hex › Value inspector	RMW	
+View › Hex › Structure	RMW	
+View › Split › One above the other	RMW	
+View › Split › Side by side	RMW	
+View › Split › Another tab on this file	RMW	
+View › Split › Another file beside this one	RMW	Ctrl+\
+View › Panels › Files on this computer	RMW	
+View › Panels › Project	RMW	
+View › Panels › Open files	RMW	
+View › Panels › File lists	RMW	
+View › Panels › Database	RMW	
+View › Panels › Tests	RMW	
+View › Panels › Containers	RMW	
+View › Panels › Functions	RMW	
+View › Panels › Stack Project and Functions	RMW	
+View › Panels › Call graph	RMW	
+View › Panels › Instruction reference	RMW	
+View › Panels › Bookmarks	RMW	
+View › Panels › TODO notes	RMW	
+View › Panels › Manuscript	RMW	
+View › Panels › Files changing	RMW	
+View › Panels › AI agents	RMW	
+View › Panels › Team	RMW	
+View › Panels › Shared memory	RMW	
+View › Panels › LimAmp	RMW	
+View › Panels › Spotify	RMW	
+View › Panels › Tags	RMW	
+View › Panels › Tag lists	RMW	
+View › Panels › Edit history	RMW	
+View › Panels › Macros	RMW	
+View › Panels › Scripts	RMW	
+View › Panels › File properties	RMW	
+View › Panels › JSON	RMW	
+View › Panels › XML	RMW	
+View › Panels › Characters	RMW	
+View › Panels › Encoding preview	RMW	
+View › Panels › String explorer	RMW	
+View › Panels › Value inspector	RMW	
+View › Panels › Structure	RMW	
+View › Panels › Variables	RMW	
+View › Panels › Python and R console	RMW	
+View › Panels › Clipboard history	RMW	
+View › Panels › Close every panel	RMW	
+View › Colour tag › New tag…	RMW	
+View › Colour tag › Edit tags…	RMW	
+View › Colour tag › Remove the tag	RMW	Ctrl+Shift+0
+View › Output	RMW	
+View › Terminal	RMW	Ctrl+`
+View › Limoniter command in WSL…	RMW	
+View › File tabs	RMW	
+View › Tabs on one row that scrolls	RMW	
+View › Tabs down the side	RMW	
+View › Side tabs on the right	RMW	
+View › Toolbar	RMW	
+View › Toolbar buttons…	RMW	
+View › Keyboard shortcuts…	RMW	
+View › Status bar	RMW	
+View › What's playing in the status bar	RMW	
+View › Ribbon	RMW	
+View › Fold the ribbon to its tabs	RMW	Ctrl+F1
+View › Always on top	RMW	
+View › Full screen	RMW	
+View › Distraction-free writing	RMW	Ctrl+K Z
+View › Corkboard	RMW	Ctrl+K B
+View › Outline of scenes	RMW	Ctrl+K L
+View › Writing › Typewriter scrolling when editing	RMW	
+View › Writing › Typewriter line a third of the way down	RMW	
+View › Writing › Typewriter scrolling in distraction-free writing	RMW	
+View › Writing › Focus on the paragraph being written	RMW	
+View › Writing › Focus on the sentence being written	RMW	
+Format › Encoding › Convert to…	RMW	
+Format › Encoding › Reopen with…	RMW	
+Format › Encoding › Save a copy in…	RMW	
+Format › Encoding › Kind of computer for new files…	RMW	
+Format › Open the BASIC listing as text	RMW	
+Format › Save the picture as PNG…	RMW	
+Format › Save the preview as PDF…	RMW	
+Format › Save the script as PDF…	RMW	
+Format › Save the script as Final Draft…	RMW	
+Format › Save the document as › Plain text…	RMW	
+Format › Save the document as › Markdown…	RMW	
+Format › Save the document as › RTF…	RMW	
+Format › Save the document as › CSV, for a spreadsheet…	RMW	
+Format › Reindent	RMW	
+Format › Tabs and spaces › Tab key types spaces	RMW	
+Format › Tabs and spaces › Tabs to spaces	RMW	
+Format › Tabs and spaces › Tabs to spaces, in the indent only	RMW	
+Format › Tabs and spaces › Spaces to tabs, in the indent	RMW	
+Format › Tabs and spaces › Trim spaces at the ends of lines	RMW	
+Format › Tabs and spaces › Trim spaces at the starts of lines	RMW	
+Format › Tabs and spaces › Show spaces and tabs	RMW	
+Format › Paragraph › Reformat	RMW	
+Format › Paragraph › Width and margins…	RMW	
+Format › Paragraph › Align left	RMW	
+Format › Paragraph › Centre	RMW	
+Format › Paragraph › Align right	RMW	
+Format › Paragraph › Justify	RMW	
+Format › Paragraph › Break long lines at a column…	RMW	
+Format › Paragraph › Join each paragraph into one line	RMW	
+Format › Format document	RMW	Shift+Alt+F
+Format › Formatters…	RMW	
+Format › Lay out code › HTML	RMW	
+Format › Lay out code › XML	RMW	
+Format › Lay out code › JSON	RMW	
+Format › Lay out code › JavaScript	RMW	
+Format › Lay out code › CSS	RMW	
+Format › Lay out code › SQL	RMW	
+Format › Lay out code › C-like code, brace on the same line	RMW	
+Format › Lay out code › C-like code, brace on its own line	RMW	
+Format › Lay out code › EDI, one segment to a line	RMW	
+Format › Compress › HTML	RMW	
+Format › Compress › XML	RMW	
+Format › Compress › JSON	RMW	
+Format › Compress › JavaScript	RMW	
+Format › Compress › CSS	RMW	
+Format › Compress › EDI, onto one line	RMW	
+Format › Convert › Base64 encode	RMW	
+Format › Convert › Base64 decode	RMW	
+Format › Convert › JSON to XML	RMW	
+Format › Convert › XML to JSON	RMW	
+Format › Convert › XML to YAML	RMW	
+Format › Convert › YAML to XML	RMW	
+Format › Convert › XML to TOML	RMW	
+Format › Convert › TOML to XML	RMW	
+Format › Convert › JSON to YAML	RMW	
+Format › Convert › YAML to JSON	RMW	
+Format › Convert › JSON to TOML	RMW	
+Format › Convert › TOML to JSON	RMW	
+Format › Convert › YAML to TOML	RMW	
+Format › Convert › TOML to YAML	RMW	
+Format › Convert › JSON, keys sorted	RMW	
+Format › Convert › URL encode	RMW	
+Format › Convert › URL decode	RMW	
+Format › Convert › URL encode, space as +	RMW	
+Format › Convert › URL decode, + as space	RMW	
+Format › Convert › HTML entities encode	RMW	
+Format › Convert › HTML entities encode, all non-ASCII	RMW	
+Format › Convert › HTML entities decode	RMW	
+Format › Tidy SVG…	RMW	
+Format › Table › Comma-separated to fixed columns…	RMW	
+Format › Table › Fixed columns to comma-separated…	RMW	
+Format › Comment out	RMW	
+Format › Uncomment	RMW	
+Format › Doc comment for this function	RMW	
+Format › Markdown: table of contents	RMW	
+Format › Markdown: line up the table	RMW	
+Code › Tasks › Build	RM	Ctrl+Shift+B
+Code › Tasks › Test	RM	Ctrl+; A
+Code › Tasks › Test the assembly routines (Z80, 6502)	RM	
+Code › Tasks › Outdated packages…	RM	
+Code › Tasks › Send the HTTP request at the cursor	RM	Ctrl+Alt+R
+Code › Tasks › Clear the HTTP cookies	RM	
+Code › Tasks › Edit the project's tasks…	RM	
+Code › Tasks › Microcontroller flashing…	RM	
+Code › Run › Run a command…	RM	Ctrl+F5
+Code › Run › Stop it	RM	
+Code › Run › Debug (Python, PHP, C, C++, Rust)	RM	F5
+Code › Run › Debug PHP from a page in the browser	RM	
+Code › Run › Debug with a VS Code setup…	RM	
+Code › Run › Step back	RM	Shift+F10
+Code › Run › Serve this folder in a browser (live server)	RM	
+Code › Run › Output panel	RM	
+Code › Git › Source control	RM	Ctrl+Shift+G
+Code › Git › Compare with the last commit	RM	
+Code › Git › History of this file…	RM	
+Code › Git › Show who changed each line	RM	
+Code › Git › Put the change at the cursor in the next commit	RM	
+Code › Git › Put the selected lines in the next commit	RM	
+Code › Git › Move the change at the cursor to another list…	RM	
+Code › Git › Undo the change at the cursor	RM	
+Code › Git › Undo the changes on the selected lines	RM	
+Code › Git › Resolve in merge…	RM	
+Code › Git › Merge three files…	RM	
+Code › Git › Use Limoniter for Git diff and merge	RM	
+Code › Git › Stop using Limoniter for Git	RM	
+Code › Git › Git wizard…	RM	
+Code › Git › Copy a project from online (clone)…	RM	
+Code › Python and R › Send the line or selection to the console	M	Ctrl+Enter
+Code › Python and R › Run the cell	M	Ctrl+Shift+Enter
+Code › Python and R › Run the cells above, and this one	M	
+Code › Python and R › Run all cells	M	
+Code › Python and R › Console	M	
+Code › Python and R › Interrupt the console	M	
+Code › Python and R › Restart the console	M	
+Code › Python and R › Clear the console	M	
+Code › Python and R › Make a Python environment (.venv)	M	
+Code › Python and R › Install the project's packages	M	
+Code › Python and R › Look for Python environments again	M	
+Code › Python and R › Knit / Render to HTML	M	
+Code › Notebook › Run cell and go to the next	M	Shift+Enter
+Code › Notebook › Run cell and stay	M	Ctrl+Enter
+Code › Notebook › Run cell and add one below	M	Alt+Enter
+Code › Notebook › Run all cells	M	
+Code › Notebook › Run all cells above	M	
+Code › Notebook › Run this cell and all below	M	
+Code › Notebook › Interrupt the kernel	M	
+Code › Notebook › Restart the kernel	M	
+Code › Notebook › Restart the kernel and run all cells	M	
+Code › Notebook › Clear this cell's output	M	
+Code › Notebook › Clear all outputs	M	
+Code › Notebook › Hide or show this cell's output	M	
+Code › Notebook › Add a cell above	M	
+Code › Notebook › Add a cell below	M	
+Code › Notebook › Delete this cell	M	
+Code › Notebook › Move this cell up	M	
+Code › Notebook › Move this cell down	M	
+Code › Notebook › Split this cell at the cursor	M	Ctrl+Shift+-
+Code › Notebook › Join this cell with the next	M	
+Code › Notebook › Make this cell code	M	
+Code › Notebook › Make this cell Markdown	M	
+Code › Notebook › Make this cell raw text	M	
+Code › Notebook › Compare with the last commit, cell by cell	M	
+Code › Notebook › Compare with the last commit, with outputs	M	
+Code › Database › Run the statement at the cursor	M	Ctrl+Enter
+Code › Database › Stop the query	M	
+Code › Database › Add a connection…	M	
+Code › Database › Database panel	M	
+Code › PHP › Short tags made long…	M	
+Code › PHP › Fix “headers already sent”…	M	
+Code › PHP › array() to []…	M	
+Code › PHP › PHP 7 and 8 upgrade check…	M	
+Code › PHP › Old Latin-1 and Windows-1252 files made UTF-8…	M	
+Code › PHP › Check this file (php -l)	M	
+Code › PHP › Check each PHP file as it's saved	M	
+Code › PHP › Run as a script	M	
+Code › PHP › Serve the folder and open it in the browser	M	
+Code › PHP › Stop serving	M	
+Code › Assistant › Assistant panel	M	
+Code › Assistant › Fix…	M	Ctrl+Shift+A
+Code › Assistant › Clean up…	M	
+Code › Assistant › Write code…	M	
+Code › Assistant › Explain…	M	
+Code › Assistant › Ask about it…	M	
+Code › Project › Open a folder as a project…	RM	
+Code › Project › Open a remote folder as a project…	RM	
+Code › Project › Open a ZIP as a project…	RM	
+Code › Project › Open a project from a web address (a ZIP or Git)…	RM	
+Code › Project › New project…	RM	
+Code › Project › New manuscript (novel)…	RM	
+Code › Project › New Amiga C project…	RM	
+Code › Project › Import an Amiga C project…	RM	
+Code › Project › Open project…	RM	
+Code › Project › Close project	RM	
+Code › Project › Switch to project…	RM	
+Code › Project › Next project	RM	Ctrl+Alt+O
+Code › Project › All projects' tabs	RM	
+Code › Project › Project settings…	RM	
+Code › Project › Add this file	RM	
+Code › Project › New from a template…	RM	
+Code › Project › Save this file as a template…	RM	
+Code › Project › Add files…	RM	
+Code › Project › Add a folder…	RM	
+Code › Project › Fetch the server's changes	RM	
+Code › Project › Sync with the server…	RM	
+Code › Project › Open a terminal here	RM	
+Code › Project › Back up	RM	
+Code › Project › Restore from a backup…	RM	
+Code › Project › Project panel	RM	
+Code › Project › Files changing	RM	
+Code › Query the rows…	RM	
+Code › Regular expression tester	RM	
+Code › Check JSON, YAML or TOML against a schema	RM	
+Retro › General › Disassemble…	R	
+Retro › General › Save the decrunched program…	R	
+Retro › General › Character and sprite editor	R	
+Retro › General › Tile map and level editor	R	
+Retro › General › Picture converter: Spectrum, Next, CPC, MSX, BBC	R	
+Retro › General › Read a tape recording…	R	
+Retro › General › Sound effects: AY, SID, 2600, beeper	R	
+Retro › General › Ripper: music and graphics in any file	R	
+Retro › General › Table generator (sine, ramps…)	R	
+Retro › General › Gradient maker: CSS, palettes, raster lines…	R	
+Retro › General › Raster and copper designer: Amiga, C64, ST	R	
+Retro › General › Checksums and ROM headers	R	
+Retro › General › ROM patches: IPS, BPS, UPS	R	
+Retro › General › Entropy and byte counts	R	
+Retro › Hardware › Serial terminal and XMODEM/YMODEM…	R	
+Retro › Hardware › EPROM programmer: TL866 and T48 (minipro)…	R	
+Retro › Greaseweazle › Read a disk…	R	
+Retro › Greaseweazle › Write a disk…	R	
+Retro › Greaseweazle › Drive info	R	
+Retro › Greaseweazle › Clean the heads…	R	
+Retro › Greaseweazle › Measure the drive's speed	R	
+Retro › Greaseweazle › Erase a disk…	R	
+Retro › Greaseweazle › Set up Greaseweazle…	R	
+Retro › Amiga › Hardware registers and copper lists	R	
+Retro › Amiga › Bitplane, sprite and bob converter	R	
+Retro › Amiga › Blitter minterms	R	
+Retro › Amiga › NDK (code hints)…	R	
+Retro › Amiga › AutoDoc reader	R	
+Retro › Amiga › Crunchers and music…	R	
+Retro › Amiga › Workbench icon…	R	
+Retro › Amiga › Boot disk with no file system (trackmo)	R	
+Retro › Amiga › New Amiga C project…	R	
+Retro › Amiga › Import an Amiga C project…	R	
+Retro › Amiga › Bring the makefiles up to date	R	
+Retro › Amiga › Check the catalog's translations	R	
+Retro › Amiga › Make the catalogs and the strings' header	R	
+Retro › Amiga › Make the catalogs with FlexCat	R	
+Retro › Amiga › New translation, or fill one in…	R	
+Retro › Amiga › How To Code: writing Amiga demos	R	
+Retro › Amiga › Copy How To Code's examples to a folder…	R	
+Retro › Atari 2600 › Sprites and playfield	R	
+Retro › PICO-8 and TIC-80 › Cart's sprites, map and sounds	R	
+Retro › Atari ST › Hardware registers and TOS calls	R	
+Retro › Atari ST › Picture, sprite and font converter	R	
+Retro › Atari ST › STE blitter	R	
+Retro › Atari ST › MFP timers	R	
+Retro › Atari ST › Music, packers and YM2149…	R	
+Retro › Atari ST › Profile in Hatari	R	
+Retro › Atari ST › Make a bootable ST floppy…	R	
+Retro › Commodore 64 › VIC-II, SID, CIA and KERNAL guide	R	
+Retro › Commodore 64 › Picture, sprite and charset converter	R	
+Retro › Commodore 64 › Raster line calculator	R	
+Retro › Commodore 64 › Raster interrupts (stable, chained)	R	
+Retro › Commodore 64 › SID music and packers…	R	
+Retro › Commodore 64 › Cycle counts beside 6502, Z80, 6809 and 68000 code	R	
+Retro › Dragon and Vectrex › Dragon DOS disk…	R	
+Retro › ZX Spectrum and Next › Spectrum GRAPH mode	R	Ctrl+Shift+9
+Retro › ZX Spectrum and Next › Spectrum UDG pictures from…	R	
+Retro › ZX Spectrum and Next › Screen designer	R	
+Retro › ZX Spectrum and Next › Next Layer 2 painter	R	
+Retro › ZX Spectrum and Next › How To Code: the ZX Spectrum	R	
+Retro › ZX Spectrum and Next › Copy How To Code's Spectrum examples to a folder…	R	
+Retro › Early computing › Manchester Baby (SSEM, 1948): Kilburn's first program	R	
+Retro › Early computing › Manchester Baby (SSEM, 1948): a first program	R	
+Retro › Early computing › EDSAC (1949): Wilkes's table of squares	R	
+Retro › Early computing › EDSAC (1949): a first program (Initial Orders 2)	R	
+Retro › Early computing › PDP-8 (1965): hello on the Teletype (PAL)	R	
+Retro › Early computing › PDP-8 (1965): echo the keyboard (PAL)	R	
+Tools › Colour as…	RMW	
+Tools › Colour picker…	RMW	Ctrl+Shift+Alt+C
+Tools › Limonite Paint…	RMW	
+Tools › Shared palette…	RMW	
+Tools › Compare with…	RMW	
+Tools › Compare files…	RMW	
+Tools › Compare folders…	RMW	
+Tools › Saved comparisons…	RMW	
+Tools › Apply a patch…	RMW	
+Tools › Count words	RMW	
+Tools › Fingerprint (SHA-256)	RMW	
+Tools › Time spent…	RMW	
+Tools › Convert a number	RMW	
+Tools › LimAmp › Show or hide LimAmp	RMW	
+Tools › LimAmp › Play	RMW	
+Tools › LimAmp › Pause or resume	RMW	
+Tools › LimAmp › Stop	RMW	
+Tools › LimAmp › Next track	RMW	
+Tools › LimAmp › Previous track	RMW	
+Tools › LimAmp › Add files…	RMW	
+Tools › LimAmp › Add a folder…	RMW	
+Tools › LimAmp › Equaliser	RMW	
+Tools › LimAmp › Playlist editor	RMW	
+Tools › LimAmp › Double size	RMW	
+Tools › LimAmp › Dock at the left	RMW	
+Tools › LimAmp › Dock at the right	RMW	
+Tools › LimAmp › Dock at the bottom	RMW	
+Tools › LimAmp › Float in its own windows	RMW	
+Tools › Spotify › Show or hide Spotify	RMW	
+Tools › Spotify › Dock at the left	RMW	
+Tools › Spotify › Dock at the right	RMW	
+Tools › Spotify › Dock at the bottom	RMW	
+Tools › Spotify › Float in its own window	RMW	
+Tools › Spotify › Spotify settings…	RMW	
+Tools › Developer › JWT decoder…	M	
+Tools › Developer › UUIDs…	M	
+Tools › Developer › Hashes: MD5, SHA-1, SHA-256, SHA-512, CRC-32…	M	
+Tools › Developer › Unix time and dates…	M	
+Tools › Developer › Cron in words…	M	
+Tools › Resize and convert pictures…	RMW	
+Tools › QR code maker…	RMW	
+Tools › Add a .gitignore…	RMW	
+Tools › Add a licence…	RMW	
+Tools › References › HTTP status codes…	M	
+Tools › References › MIME types…	M	
+Tools › New AI agent session…	RMW	
+Tools › Usage of AI tools…	RMW	
+Tools › Team › New team…	RMW	
+Tools › Team › Join a team…	RMW	
+Tools › Team › Invite someone…	RMW	
+Tools › Team › Leave team…	RMW	
+Tools › Team › Use a relay…	RMW	
+Tools › Team › Stop using the relay	RMW	
+Tools › Team › Team panel	RMW	
+Tools › Team › Shared memory panel	RMW	
+Tools › Team › Flag this file as working on…	RMW	
+Tools › Team › Unflag this file	RMW	
+Tools › Team › Send this file to…	RMW	
+Tools › Team › Send the selection to…	RMW	
+Tools › Team › Send my uncommitted changes…	RMW	
+Tools › Team › Remember something for the team…	RMW	
+Tools › Team › Let Claude Code and Codex read the shared memory	RMW	
+Tools › Team › Flag the files I change, and warn of overlaps	RMW	
+Tools › Team › Share the file I'm in	RMW	
+Tools › Team › Let the others' agents give mine tasks	RMW	
+Tools › Team › Host the relay here…	RMW	
+Tools › Copy the file's path	RMW	
+Tools › Spelling › Next mistake	RMW	F7
+Tools › Spelling › Underline mistakes	RMW	
+Tools › Words › Rhymes for the word at the cursor	W	Ctrl+F7
+Tools › Words › Thesaurus for the word at the cursor	W	Shift+F7
+Tools › Words › Stress and metre of the selected lines	W	
+Tools › Words › Check as a haiku	W	
+Tools › Words › Check as a limerick	W	
+Tools › Words › Syllable counts beside the lines of this file	W	
+Tools › Words › Syllable counts in every text and Markdown file	W	
+Tools › Words › Mark words that come round again too soon	W	
+Tools › Words › Mark filler words	W	
+Tools › Words › Mark adverbs	W	
+Tools › Words › Mark very hard sentences	W	
+Tools › Words › Readability…	W	
+Tools › Words › Name maker…	W	
+Tools › Song lyrics › Copy the lyrics for Suno (with their tags)	W	
+Tools › Song lyrics › Copy the style for Suno	W	
+Tools › Song lyrics › Copy the words alone (no tags)	W	
+Tools › Screenplay › Scenes	W	
+Tools › Screenplay › Characters	W	
+Tools › Screenplay › Copy the characters, with their lines and words	W	
+Tools › Screenplay › Lock the script (scene and page numbers)	W	
+Tools › Screenplay › Unlock the script	W	
+Tools › Screenplay › Issue a revision…	W	
+Tools › Music › Restore 8-bit samples…	RM	
+Tools › Music › Sample library…	RM	
+Tools › Music › Sound editor › New sound…	RM	
+Tools › Music › Sound editor › Record a new sound…	RM	
+Tools › Music › Sound editor › Open in the sound editor	RM	
+Tools › Music › Sound editor › Convert sound files…	RM	
+Tools › Music › Sound editor › Save the sound	RM	
+Tools › Music › Sound editor › Save the sound as…	RM	
+Tools › Music › Sound editor › Save the selection as…	RM	
+Tools › Music › Sound editor › Undo	RM	
+Tools › Music › Sound editor › Redo	RM	
+Tools › Music › Sound editor › Cut	RM	
+Tools › Music › Sound editor › Copy	RM	
+Tools › Music › Sound editor › Paste	RM	
+Tools › Music › Sound editor › Mix paste…	RM	
+Tools › Music › Sound editor › Delete	RM	
+Tools › Music › Sound editor › Crop to the selection	RM	
+Tools › Music › Sound editor › Select all	RM	
+Tools › Music › Sound editor › Insert silence…	RM	
+Tools › Music › Sound editor › Record…	RM	
+Tools › Music › Sound editor › Gain…	RM	
+Tools › Music › Sound editor › Normalise…	RM	
+Tools › Music › Sound editor › Fade in…	RM	
+Tools › Music › Sound editor › Fade out…	RM	
+Tools › Music › Sound editor › Fade in and out…	RM	
+Tools › Music › Sound editor › Reverse	RM	
+Tools › Music › Sound editor › Invert	RM	
+Tools › Music › Sound editor › Remove DC offset	RM	
+Tools › Music › Sound editor › Smooth the selection	RM	
+Tools › Music › Sound editor › Restore 8-bit to 16-bit…	RM	
+Tools › Music › Sound editor › Resample…	RM	
+Tools › Music › Sound editor › Change the depth…	RM	
+Tools › Music › Sound editor › Mix to mono	RM	
+Tools › Music › Sound editor › Keep the left channel only	RM	
+Tools › Music › Sound editor › Keep the right channel only	RM	
+Tools › Music › Sound editor › Mono to stereo	RM	
+Tools › Music › Sound editor › Swap left and right	RM	
+Tools › Music › Sound editor › Find and change the pitch…	RM	
+Tools › Music › Sound editor › Correct to a key…	RM	
+Tools › Music › Sound editor › Change the length, keeping the pitch…	RM	
+Tools › Music › Sound editor › Play or stop	RM	
+Tools › Music › Sound editor › Play all	RM	
+Tools › Music › Sound editor › Play the selection	RM	
+Tools › Music › Sound editor › Play in a loop	RM	
+Tools › Music › Sound editor › Stop	RM	
+Tools › Music › Sound editor › Zoom in	RM	
+Tools › Music › Sound editor › Zoom out	RM	
+Tools › Music › Sound editor › Zoom to the whole sound	RM	
+Tools › Music › Sound editor › Zoom to the selection	RM	
+Tools › Music › Sound editor › Snap to zero crossings	RM	
+Tools › Music › Sound editor › Select tool	RM	
+Tools › Music › Sound editor › Pencil tool	RM	
+Tools › Music › Sound editor › Line tool	RM	
+Tools › Music › Sound editor › New sound from the selection	RM	
+Tools › Music › Sound editor › Send to the tracker as a sample…	RM	
+Tools › Music › Sound editor › Edit the sample in the sound editor	RM	
+Tools › Music › Sound editor › New sample: empty, of a length…	RM	
+Tools › Music › Sound editor › New sample from a sound file…	RM	
+Tools › Music › Sound editor › New sample from a recording…	RM	
+Tools › Music › Sound editor › Put back into the song	RM	
+Tools › Music › Sound editor › Tags…	RM	
+Tools › Music › Sound editor › Save the selection to the sample library…	RM	
+Tools › Music › Sound editor › Open from the sample library…	RM	
+Tools › Music › Sound editor › Put back into the sample library	RM	
+Tools › Music › Sound editor › From the sample library…	RM	
+Tools › Music › Sound editor › Add this sample to the sample library…	RM	
+Tools › Music › Sound editor › Add all of this song's samples to the sample library	RM	
+Tools › Web › Shadow builder: box and text shadows…	M	
+Tools › Web › Easing curve builder: cubic-bezier, steps, linear…	M	
+Tools › Web › CSS units: px, rem, em, pt, vw…	M	
+Tools › Web › Palette from a colour…	M	
+Tools › Macros › Record or stop	RMW	Ctrl+Shift+R
+Tools › Macros › Play	RMW	Ctrl+Shift+Alt+P
+Tools › Macros › Play several times…	RMW	
+Tools › Macros › Load…	RMW	
+Tools › Macros › Macros panel	RMW	
+Tools › Scripts › New script…	RMW	
+Tools › Scripts › Load…	RMW	
+Tools › Scripts › Scripts panel	RMW	
+Tools › Add-ons › Manage add-ons…	RMW	
+Tools › Add-ons › New add-on…	RMW	
+Tools › VS Code extensions…	RMW	
+Tools › Settings…	RMW	Ctrl+,
+Tools › Save settings to a file…	RMW	
+Tools › Restore settings from a file…	RMW	
+Window › Last file used	RMW	Ctrl+Tab
+Window › Least recently used file	RMW	Ctrl+Shift+Tab
+Window › Previous tab	RMW	
+Window › Next tab	RMW	
+Window › List of open files	RMW	
+Window › Recently opened files	RMW	
+Window › Layouts › Save this layout…	RMW	
+Window › Gather windows	RMW	
+Window › New window	RMW	
+Help › Find a command…	RMW	Ctrl+Shift+P
+Help › How things work	RMW	
+Help › Guide › Getting started	RMW	
+Help › Guide › Working on a folder of code	RMW	
+Help › Guide › Assembling and running	RMW	
+Help › Guide › Writing a novel or other long work	RMW	
+Help › What's new in this version	RMW	
+Help › What Limoniter can do	RMW	
+Help › How To Code: writing Amiga demos	RMW	
+Help › How To Code: the ZX Spectrum	RMW	
+Help › Limoniter website	RMW	
+Help › Check for a newer Limoniter	RMW	
+Help › Go back to the previous version	RMW	
+Help › Check for a newer OpticOS ROM	RMW	
+Help › About Limoniter	RMW	

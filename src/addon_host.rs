@@ -131,7 +131,7 @@ impl Limoniter {
         let mut open_folder = None;
         crate::fit::Dialog::new(crate::i18n::tr("Add-ons")).collapsible(false).resizable(true).default_size([620.0, 480.0]).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show_with_buttons(ctx, |ui, part| match part {
             crate::fit::Part::Body => {
-                ui.label(crate::i18n::tr("Add-ons add commands to Tools \u{203A} Add-ons and the command box, and can run when a file is opened or saved. They can do what a script can, and no more: nothing outside the open files, and no network. A new add-on is off until you turn it on here, and one whose file changes is turned off until you look at it again."));
+                ui.label(crate::i18n::tr("Add-ons add commands to Tools \u{203A} Automate \u{203A} Add-ons and the command box, and can run when a file is opened or saved. They can do what a script can, and no more: nothing outside the open files, and no network. A new add-on is off until you turn it on here, and one whose file changes is turned off until you look at it again."));
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                     if self.addons.list.is_empty() {

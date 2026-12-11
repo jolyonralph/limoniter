@@ -2,8 +2,9 @@
 //! gives that command, or its name where the ribbon has none. Right-click it, or use Settings, Appearance, Toolbar
 //! buttons, to choose the commands from the full list and put them in order.
 //!
-//! A button is kept by its place in the menus, in English (File > New), so it survives a change of language and a
-//! command that moves between releases simply goes missing rather than turning into another one.
+//! A button is kept by its place in the menus, in English (File > New), so it survives a change of language. A
+//! command that has moved between releases is found at its new place (`menus::place_now`), and one that has gone
+//! simply goes missing rather than turning into another one.
 
 use super::*;
 use crate::ribbon_icons::{self, Icon};
@@ -93,7 +94,8 @@ impl Toolbar {
         // Any button line, even an empty one, means the person chose the buttons.
         let chosen: Vec<&str> = settings.lines().filter_map(|line| line.strip_prefix("toolbar_button=")).collect();
         if !chosen.is_empty() {
-            bar.keys = chosen.into_iter().map(str::trim).filter(|key| !key.is_empty()).map(str::to_string).collect();
+            // A button kept by an older Limoniter, for a command that has moved since, is the command at its new place.
+            bar.keys = chosen.into_iter().map(str::trim).filter(|key| !key.is_empty()).map(menus::place_now).collect();
         }
         bar
     }
@@ -304,6 +306,20 @@ mod tests {
         assert!(commands == USUAL);
         // The first ones have the ribbon's pictures.
         assert!(bar.buttons().iter().take(5).all(|button| button.icon.is_some()));
+    }
+
+    #[test]
+    fn buttons_kept_by_an_older_limoniter_are_the_same_commands_at_their_new_places() {
+        // As 0.21 kept them: Run on machine was in File, As hex in View, Hex, and Settings at Tools' top.
+        let kept = "toolbar=true\ntoolbar_button=File \u{203A} Save\ntoolbar_button=File \u{203A} Run on machine\ntoolbar_button=View \u{203A} Hex \u{203A} As hex\ntoolbar_button=Tools \u{203A} Settings\u{2026}\ntoolbar_button=Format \u{203A} Save the picture as PNG\u{2026}\n";
+        let bar = Toolbar::from_settings(kept);
+        assert_eq!(bar.keys, ["File \u{203A} Save", "Retro \u{203A} Run on machine", "View \u{203A} Show as \u{203A} Hex \u{203A} As hex", "Tools \u{203A} Settings \u{203A} Settings\u{2026}", "File \u{203A} Export \u{203A} Picture as PNG\u{2026}"]);
+        let commands: Vec<Command> = bar.buttons().iter().map(|button| button.command).collect();
+        assert!(commands == [Command::Save, Command::RunOnMachine, Command::ViewHex, Command::Settings, Command::SavePictureAsPng]);
+        // Written back at the new places.
+        assert!(bar.to_settings().contains("toolbar_button=Retro \u{203A} Run on machine\n"));
+        // The usual buttons are all still found.
+        assert_eq!(Toolbar::default().buttons().len(), USUAL.len());
     }
 
     #[test]

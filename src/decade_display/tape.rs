@@ -82,6 +82,11 @@ impl Meters {
     pub fn settling(&self) -> bool {
         self.needles.iter().zip(self.targets).any(|(n, t)| !n.resting(t)) || self.lamps.iter().any(|l| *l > 0.0)
     }
+
+    /// How brightly a channel's peak lamp is lit.
+    pub fn lamp(&self, channel: usize) -> f32 {
+        self.lamps[channel.min(1)]
+    }
 }
 
 const AMBER_EDGE: Color32 = Color32::from_rgb(196, 118, 34);
@@ -105,9 +110,11 @@ pub fn paint(painter: &Painter, rect: Rect, meters: &Meters) {
         let width = (window_h * 3.3).min(area.width() - 30.0).max((area.width() - 8.0).min(window_h * 1.2));
         let window = Rect::from_center_size(area.center(), vec2(width, window_h));
         meter(painter, window, meters.needles[c].at, if c == 0 { crate::i18n::tr("Left") } else { crate::i18n::tr("Right") });
-        let lamp = pos2(window.right() + 9.0, window.top() + 7.0);
-        if lamp.x + 5.0 < area.right() {
+        // The peak lamp, labelled as a lamp: it lights by itself and isn't something to press.
+        let lamp = pos2(window.right() + 12.0, window.top() + 8.0);
+        if lamp.x + 9.0 < area.right() {
             led(painter, lamp, meters.lamps[c]);
+            painter.text(lamp + vec2(0.0, 6.0), egui::Align2::CENTER_TOP, crate::i18n::tr("Peak"), egui::FontId::proportional(7.5), Color32::from_rgb(96, 98, 104));
         }
     }
 }
@@ -134,7 +141,7 @@ fn wood(painter: &Painter, rect: Rect, seed: u32) {
 }
 
 /// Brushed aluminium: a soft gradient crossed by fine lines.
-fn aluminium(painter: &Painter, rect: Rect) {
+pub(super) fn aluminium(painter: &Painter, rect: Rect) {
     let mut mesh = egui::Mesh::default();
     gradient(&mut mesh, rect, Color32::from_rgb(220, 221, 224), Color32::from_rgb(166, 169, 175));
     painter.add(mesh);
@@ -153,15 +160,15 @@ fn aluminium(painter: &Painter, rect: Rect) {
 }
 
 /// A peak lamp, lit by `on` (0 to 1).
-fn led(painter: &Painter, at: Pos2, on: f32) {
+pub(super) fn led(painter: &Painter, at: Pos2, on: f32) {
     if on > 0.0 {
         painter.circle_filled(at, 6.0, Color32::from_rgba_unmultiplied(255, 60, 30, (on * 70.0) as u8));
     }
-    painter.circle(at, 2.6, mix(Color32::from_rgb(92, 24, 18), Color32::from_rgb(255, 72, 40), on), Stroke::new(0.8, Color32::from_rgba_unmultiplied(0, 0, 0, 120)));
+    painter.circle_filled(at, 2.4, mix(Color32::from_rgb(92, 24, 18), Color32::from_rgb(255, 72, 40), on));
 }
 
 /// One meter: its bezel, its lit face, the scale, the needle, and the glass over them.
-fn meter(painter: &Painter, window: Rect, at: f32, side: &str) {
+pub(super) fn meter(painter: &Painter, window: Rect, at: f32, side: &str) {
     painter.rect_filled(window.expand(2.0), 2.0, Color32::from_rgb(30, 24, 20));
     let face = painter.with_clip_rect(window.intersect(painter.clip_rect()));
     let wh = window.height();

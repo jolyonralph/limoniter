@@ -505,7 +505,7 @@ impl SftpTree {
             (None, None) => remote::Secret::KeyPassphrase(None),
         };
         let connection = remote::connect(site, &secret, known).map_err(|refused| match refused {
-            remote::Refused::UnknownHost(_) => crate::i18n::tf!("Limoniter hasn't connected to {} before. Connect to it once with File, Open a remote file, to check its key and trust it, and keep its password if it needs one.", site.host),
+            remote::Refused::UnknownHost(_) => crate::i18n::tf!("Limoniter hasn't connected to {} before. Connect to it once with File, Open remote, A file on a server, to check its key and trust it, and keep its password if it needs one.", site.host),
             other => other.describe(site),
         })?;
         Self::with(Box::new(connection), site, folder)

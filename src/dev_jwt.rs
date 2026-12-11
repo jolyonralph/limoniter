@@ -1,7 +1,7 @@
 //! Tools, Developer, JWT decoder: a JSON Web Token's header and payload as formatted JSON, its times in words, and
 //! its signature checked: the HMAC ones (HS256, HS384, HS512) with a secret, and the RSA, RSA-PSS, ECDSA and EdDSA
-//! ones (RS256/384/512, PS256/384/512, ES256, ES384, EdDSA) with the sender's public key, given as a PEM public key,
-//! an X.509 certificate, a JWK or a JWKS. The maths is `ring`'s; this file reads only the few DER shapes that hold a
+//! ones (RS256/384/512, PS256/384/512, ES256, ES384, ES512, EdDSA) with the sender's public key, given as a PEM public key,
+//! an X.509 certificate, a JWK or a JWKS. The maths is `ring`'s (and `p521`'s for ES512, which ring lacks); this file reads only the few DER shapes that hold a
 //! public key.
 
 use hmac::{Hmac, Mac};
@@ -65,8 +65,8 @@ pub fn decode(token: &str, secret: &str) -> Result<Decoded, String> {
             if hmac_matches(&alg, secret.as_bytes(), signed.as_bytes(), &given) { Signature::Valid } else { Signature::Invalid }
         }
         "none" | "None" | "NONE" => Signature::Unsigned,
-        "RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" | "ES256" | "ES384" | "EdDSA" if secret.trim().is_empty() => Signature::NeedsKey,
-        "RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" | "ES256" | "ES384" | "EdDSA" => {
+        "RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" | "ES256" | "ES384" | "ES512" | "EdDSA" if secret.trim().is_empty() => Signature::NeedsKey,
+        "RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" | "ES256" | "ES384" | "ES512" | "EdDSA" => {
             let given = crate::conversions::base64_decode(parts[2]).map_err(|e| crate::i18n::tf!("The signature isn't Base64URL: {e}"))?;
             let signed = format!("{}.{}", parts[0], parts[1]);
             let kid = header.get("kid").and_then(Value::as_str);
@@ -377,6 +377,14 @@ fn candidate_keys(text: &str, kid: Option<&str>) -> Result<Vec<PublicKey>, Strin
     Ok(keys)
 }
 
+/// An ES512 signature (ECDSA on P-521 with SHA-512, r and s as two 66-byte numbers) against an uncompressed point.
+fn verify_p521(point: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    use p521::ecdsa::{signature::Verifier, Signature, VerifyingKey};
+    let Ok(key) = VerifyingKey::from_sec1_bytes(point) else { return false };
+    let Ok(signature) = Signature::try_from(signature) else { return false };
+    key.verify(message, &signature).is_ok()
+}
+
 /// Checks a signature against every candidate key, and says what that came to.
 fn check_public_key(alg: &str, key_text: &str, kid: Option<&str>, message: &[u8], signature: &[u8]) -> Signature {
     use ring::signature as s;
@@ -391,6 +399,7 @@ fn check_public_key(alg: &str, key_text: &str, kid: Option<&str>, message: &[u8]
             (_, PublicKey::Rsa(_)) => wants_rsa,
             ("ES256", PublicKey::Ec(curve, _)) => *curve == Curve::P256,
             ("ES384", PublicKey::Ec(curve, _)) => *curve == Curve::P384,
+            ("ES512", PublicKey::Ec(curve, _)) => *curve == Curve::P521,
             ("EdDSA", PublicKey::Ed25519(_)) => true,
             _ => false,
         })
@@ -416,6 +425,8 @@ fn check_public_key(alg: &str, key_text: &str, kid: Option<&str>, message: &[u8]
                 };
                 s::UnparsedPublicKey::new(algorithm, der).verify(message, signature).is_ok()
             }
+            // ring has no P-521, so that curve is checked with RustCrypto's pure-Rust `p521`.
+            PublicKey::Ec(Curve::P521, point) => verify_p521(point, message, signature),
             PublicKey::Ec(curve, point) => {
                 let algorithm: &dyn s::VerificationAlgorithm = if *curve == Curve::P256 { &s::ECDSA_P256_SHA256_FIXED } else { &s::ECDSA_P384_SHA384_FIXED };
                 s::UnparsedPublicKey::new(algorithm, point).verify(message, signature).is_ok()
@@ -469,7 +480,7 @@ pub fn report(decoded: &Decoded, now: i64) -> String {
         Signature::KeyProblem(problem) => crate::i18n::tf!("Signature: not checked. {problem}"),
         Signature::NeedsSecret => crate::i18n::tr("Signature: type the secret to check it.").to_string(),
         Signature::Unsigned => crate::i18n::tr("Signature: none (alg is \"none\"): anyone could have made this token.").to_string(),
-        Signature::NotChecked(alg) => crate::i18n::tf!("Signature: not checked. {alg} isn't one this can check (it reads HS256/384/512, RS256/384/512, PS256/384/512, ES256, ES384 and EdDSA)."),
+        Signature::NotChecked(alg) => crate::i18n::tf!("Signature: not checked. {alg} isn't one this can check (it reads HS256/384/512, RS256/384/512, PS256/384/512, ES256, ES384, ES512 and EdDSA)."),
     };
     out
 }
@@ -516,9 +527,9 @@ mod tests {
         let d = decode(&format!("{header}.{payload}.abc"), "").unwrap();
         assert_eq!(d.signature, Signature::NeedsKey);
         assert!(report(&d, 0).contains("paste the sender's public key"));
-        let other = crate::conversions::base64_encode(br#"{"alg":"ES512"}"#, false).trim_end_matches('=').to_string();
+        let other = crate::conversions::base64_encode(br#"{"alg":"PS999"}"#, false).trim_end_matches('=').to_string();
         let d = decode(&format!("{other}.{payload}.abc"), "x").unwrap();
-        assert_eq!(d.signature, Signature::NotChecked("ES512".into()));
+        assert_eq!(d.signature, Signature::NotChecked("PS999".into()));
         assert!(report(&d, 0).contains("not checked"));
         assert!(decode("a.b", "").unwrap_err().contains("three parts"));
         assert!(decode("eyJ!.eyJ!.x", "").is_err());
@@ -703,6 +714,42 @@ YN+Iscg=
             spki2.extend(other.public_key().as_ref());
             assert_eq!(decode(&t, &pem("PUBLIC KEY", &spki2)).unwrap().signature, Signature::Invalid);
         }
+    }
+
+    #[test]
+    fn es512_tokens_check() {
+        use p521::ecdsa::{signature::Signer, Signature as P521Signature, SigningKey};
+        // A fixed key made for this test only; it protects nothing.
+        let make = |fill: u8| {
+            // The top byte stays 0 so that the number is below the curve's order.
+            let mut secret = [fill; 66];
+            secret[0] = 0;
+            SigningKey::from_slice(&secret).unwrap()
+        };
+        let signer = make(0x11);
+        let t = token(r#"{"alg":"ES512"}"#, |m| {
+            let sig: P521Signature = signer.sign(m);
+            sig.to_bytes().to_vec()
+        });
+        let point = |k: &SigningKey| k.verifying_key().to_sec1_point(false).as_ref().to_vec();
+        let p = point(&signer);
+        assert_eq!(p.len(), 133);
+        let mut spki: Vec<u8> = vec![0x30, 0x81, 0x9b, 0x30, 0x10, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x23, 0x03, 0x81, 0x86, 0x00];
+        spki.extend(&p);
+        assert_eq!(decode(&t, &pem("PUBLIC KEY", &spki)).unwrap().signature, Signature::Valid);
+        let jwk = format!(r#"{{"kty":"EC","crv":"P-521","x":"{}","y":"{}"}}"#, url(&p[1..67]), url(&p[67..]));
+        assert_eq!(decode(&t, &jwk).unwrap().signature, Signature::Valid);
+        // Another key doesn't match.
+        let q = point(&make(0x22));
+        let wrong = format!(r#"{{"kty":"EC","crv":"P-521","x":"{}","y":"{}"}}"#, url(&q[1..67]), url(&q[67..]));
+        assert_eq!(decode(&t, &wrong).unwrap().signature, Signature::Invalid);
+        // A changed payload doesn't match.
+        let parts: Vec<&str> = t.split('.').collect();
+        let changed = format!("{}.{}.{}", parts[0], url(br#"{"sub":"someone else"}"#), parts[2]);
+        assert_eq!(decode(&changed, &jwk).unwrap().signature, Signature::Invalid);
+        // A P-384 key can't check it.
+        let Signature::KeyProblem(m) = decode(&t, TEST_RSA_SPKI).unwrap().signature else { panic!() };
+        assert!(m.contains("can't check"), "{m}");
     }
 
     #[test]

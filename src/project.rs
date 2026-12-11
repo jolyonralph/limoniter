@@ -704,7 +704,7 @@ pub fn panel(ui: &mut Ui, state: &mut PanelState, project: Option<&Project>, act
     ui.add_space(2.0);
     comparisons(ui, project, &mut actions);
     if project.files.is_empty() {
-        ui.label(RichText::new(crate::i18n::tr("No files yet. Add some from Tools, Project.")).color(theme::text_faint()).size(12.5));
+        ui.label(RichText::new(crate::i18n::tr("No files yet. Add some from Code, Project.")).color(theme::text_faint()).size(12.5));
         return actions;
     }
     let base = project.folder();

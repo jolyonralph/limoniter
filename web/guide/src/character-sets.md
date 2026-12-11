@@ -56,7 +56,7 @@ In Commodore BASIC listings, control codes are written in braces, as the `petcat
 
 ## Previews of old screens
 
-Many old text formats were meant to be seen on a screen, not read as text. **View › Preview** shows them as they'd look, beside the text or instead of it:
+Many old text formats were meant to be seen on a screen, not read as text. **View › Show as › Preview** shows them as they'd look, beside the text or instead of it:
 
 - PC ANSI art (`.ans`, `.nfo`, `.diz` and others), with its colours and SAUCE record.
 - Amiga console text, in the Amiga's own pens, which you can set to Workbench 1.x's or 2.x's colours or your own.
@@ -74,4 +74,4 @@ Out of the box, Commodore, Atari, Spectrum, BBC, teletext and Amiga text open in
 
 ## Sending text to the machine
 
-When you send a file to a real machine with **File › Send to device**, the copy can be written in the machine's own character set and line endings, without changing the file you're editing. Set this under **Write text as** for the device in **Manage devices…**. See [Assembling and running](assembling-and-running.html#sending-to-a-device).
+When you send a file to a real machine with **Retro › Send to device**, the copy can be written in the machine's own character set and line endings, without changing the file you're editing. Set this under **Write text as** for the device in **Manage devices…**. See [Assembling and running](assembling-and-running.html#sending-to-a-device).

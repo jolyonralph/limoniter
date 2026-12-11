@@ -18,7 +18,7 @@ Every file is indexed in the background, leaving out what `.gitignore` leaves ou
 
 ## Finding files and symbols
 
-- [[Ctrl+E]] (**File › Go to file…**) finds a file from a few letters of its name. Type `wsh` for `workspace_host.rs`; letters together and at the start of words count most.
+- [[Ctrl+E]] (**Search › Go to file…**) finds a file from a few letters of its name. Type `wsh` for `workspace_host.rs`; letters together and at the start of words count most.
 - [[Ctrl+T]] finds a function or label anywhere in the folder. It's the same box with `#` in front.
 - [[Ctrl+Shift+O]] lists the functions and labels in the file you're in, with `@` in front.
 - [[Enter]] opens what's chosen; [[Ctrl+Enter]] opens it beside the file you're in.
@@ -56,7 +56,7 @@ With a server running:
 Limoniter debugs **Python** with debugpy, and **C, C++ and Rust** with gdb (version 14 or later) or lldb-dap.
 
 1. Click beside a line's number to set a breakpoint. A red dot shows.
-2. Press [[F5]] (**Tools › Run › Debug**). A Python file runs straight away. For C, C++ or Rust, say which program to run the first time: Limoniter guesses the debug build Cargo makes.
+2. Press [[F5]] (**Code › Run › Debug**). A Python file runs straight away. For C, C++ or Rust, say which program to run the first time: Limoniter guesses the debug build Cargo makes.
 3. When it stops, the line is marked and the **Debug panel** shows the call stack and the variables. Click **▸** beside a variable to see inside it.
 4. [[F10]] steps over a line, [[F11]] steps into a call, [[Shift+F11]] steps out, [[F5]] carries on and [[Shift+F5]] stops.
 5. Type an expression in the console box to work it out where the program has stopped.
@@ -76,7 +76,7 @@ Both breadcrumbs and sticky scroll can be turned off under **View › Show**.
 
 ## Building and testing
 
-- **Tools › Tasks** finds build, run and test commands from Cargo, a Makefile, package.json, Go and CMake. [[Ctrl+Shift+B]] builds and [[Ctrl+;]] then [[A]] tests.
+- **Code › Tasks** finds build, run and test commands from Cargo, a Makefile, package.json, Go and CMake. [[Ctrl+Shift+B]] builds and [[Ctrl+;]] then [[A]] tests.
 - Where the compiler says there's a problem is a click away in the Output panel, and marked beside its line.
 - A test task's results are listed test by test, with **Run again** and **Run only this** for one that fails.
 

@@ -1162,7 +1162,7 @@ fn draw_folder_compare(ui: &mut Ui, fc: &mut FolderCompare, input_on: bool, site
                     if picker.kind == SideKind::Server {
                         egui::ComboBox::from_id_salt(("compare-site", n)).width(110.0).selected_text(crate::i18n::tr("Saved sites")).show_ui(ui, |ui| {
                             if sites.is_empty() {
-                                ui.label(crate::i18n::tr("None yet. Sites are kept when you connect with File, Open a remote file."));
+                                ui.label(crate::i18n::tr("None yet. Sites are kept when you connect with File, Open remote, A file on a server."));
                             }
                             for saved in sites {
                                 if ui.selectable_label(false, &saved.name).on_hover_text(saved.site.url("~/")).clicked() {

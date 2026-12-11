@@ -340,7 +340,8 @@ fn alt_tab_to_another_window_and_back_shows_no_letters() {
 }
 
 /// With nothing open, the Retro menu's tools and the boxes that choose their own files are there to use. Only what
-/// works on a file (a catalog, an ST program, a Spectrum listing, an icon) or needs Greaseweazle's gw stays grey.
+/// works on a file (a catalog, an ST program, a Spectrum listing, an icon, running or sending the file in front, or
+/// a machine that's running it) or needs Greaseweazle's gw stays grey.
 #[test]
 fn tools_that_need_no_file_are_there_with_nothing_open() {
     use crate::app::menus::{Entry, RETRO};
@@ -358,6 +359,16 @@ fn tools_that_need_no_file_are_there_with_nothing_open() {
         Command::StFloppy,
         Command::GraphMode,
         Command::UdgPictures,
+        Command::RunOnMachine,
+        Command::MachineMemory,
+        Command::MachineScreen,
+        Command::MachineBasicOut,
+        Command::MachineBasicIn,
+        Command::StopRunning,
+        Command::AssembleAndSave,
+        Command::AssembleBinary,
+        Command::SendAgain,
+        Command::SendAndRun,
     ];
     fn walk(app: &Limoniter, path: &str, entries: &[Entry], needs_file: &[Command], grey: &mut Vec<String>) {
         for e in entries {

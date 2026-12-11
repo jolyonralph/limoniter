@@ -367,7 +367,7 @@ impl Limoniter {
                 let (name, source) = (name.clone(), source.clone());
                 self.play_source(&name, &source, repeat, ui);
             }
-            None => self.message("Play macro", crate::i18n::tr("There's no macro to play yet. Record one from Tools, Macros, or load one.").into()),
+            None => self.message("Play macro", crate::i18n::tr("There's no macro to play yet. Record one from Tools, Automate, Macros, or load one.").into()),
         }
     }
 

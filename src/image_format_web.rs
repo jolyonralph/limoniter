@@ -226,37 +226,70 @@ struct Entry {
     at: usize,
 }
 
-fn tiff_entries(b: &[u8], le: bool, ifd: usize) -> (Vec<Entry>, usize) {
-    let r16 = |i: usize| if le { le16(b, i) } else { be16(b, i) };
-    let r32 = |i: usize| if le { le32(b, i) } else { be32(b, i) };
-    let n = r16(ifd) as usize;
+/// A TIFF's way of writing its numbers: byte order, and whether it is a BigTIFF (counts and offsets of 8 bytes, entries of 20).
+#[derive(Clone, Copy)]
+struct Form {
+    le: bool,
+    big: bool,
+}
+
+impl Form {
+    fn r16(self, b: &[u8], i: usize) -> u32 {
+        if self.le { le16(b, i) } else { be16(b, i) }
+    }
+    fn r32(self, b: &[u8], i: usize) -> u32 {
+        if self.le { le32(b, i) } else { be32(b, i) }
+    }
+    fn r64(self, b: &[u8], i: usize) -> u64 {
+        if b.len() < i + 8 {
+            return 0;
+        }
+        let (low, high) = if self.le { (le32(b, i), le32(b, i + 4)) } else { (be32(b, i + 4), be32(b, i)) };
+        u64::from(low) | (u64::from(high) << 32)
+    }
+    /// A count or an offset: 4 bytes, or 8 in a BigTIFF (kept as far as a `usize` goes).
+    fn word(self, b: &[u8], i: usize) -> usize {
+        if self.big { usize::try_from(self.r64(b, i)).unwrap_or(usize::MAX) } else { self.r32(b, i) as usize }
+    }
+    fn sizes(self) -> (usize, usize, usize) {
+        if self.big { (8, 20, 8) } else { (2, 12, 4) }
+    }
+}
+
+fn tiff_entries(b: &[u8], form: Form, ifd: usize) -> (Vec<Entry>, usize) {
+    let (count_size, entry_size, word) = form.sizes();
+    let n = if form.big { form.word(b, ifd) } else { form.r16(b, ifd) as usize };
     let mut v = Vec::new();
     for i in 0..n.min(512) {
-        let e = ifd + 2 + i * 12;
-        if e + 12 > b.len() {
+        let e = ifd + count_size + i * entry_size;
+        if e + entry_size > b.len() {
             break;
         }
-        let (kind, count) = (r16(e + 2), r32(e + 4));
-        let size = match kind {
+        let kind = form.r16(b, e + 2);
+        let count = form.word(b, e + 4);
+        let unit: usize = match kind {
             1 | 2 | 6 | 7 => 1,
             3 | 8 => 2,
             4 | 9 | 11 | 13 => 4,
             5 | 10 | 12 | 16 | 17 | 18 => 8,
             _ => 1,
-        } * count as usize;
-        v.push(Entry { tag: r16(e), kind, count, at: if size <= 4 { e + 8 } else { r32(e + 8) as usize } });
+        };
+        let size = unit.saturating_mul(count);
+        v.push(Entry { tag: form.r16(b, e), kind, count: u32::try_from(count).unwrap_or(u32::MAX), at: if size <= word { e + 4 + word } else { form.word(b, e + 4 + word) } });
     }
-    (v, r32(ifd + 2 + n * 12) as usize)
+    let after = ifd.saturating_add(count_size).saturating_add(n.saturating_mul(entry_size));
+    (v, form.word(b, after))
 }
 
-fn tiff_values(b: &[u8], le: bool, e: &Entry) -> Vec<f64> {
-    let r16 = |i: usize| if le { le16(b, i) } else { be16(b, i) };
-    let r32 = |i: usize| if le { le32(b, i) } else { be32(b, i) };
+fn tiff_values(b: &[u8], form: Form, e: &Entry) -> Vec<f64> {
+    let (r16, r32) = (|i: usize| form.r16(b, i), |i: usize| form.r32(b, i));
     (0..e.count.min(16) as usize)
         .filter_map(|i| match e.kind {
             1 | 7 => b.get(e.at + i).map(|&v| f64::from(v)),
             3 => (e.at + i * 2 + 2 <= b.len()).then(|| f64::from(r16(e.at + i * 2))),
             4 => (e.at + i * 4 + 4 <= b.len()).then(|| f64::from(r32(e.at + i * 4))),
+            // The long forms BigTIFF adds (and some classic files use for their offsets).
+            16 | 18 => (e.at + i * 8 + 8 <= b.len()).then(|| form.r64(b, e.at + i * 8) as f64),
             5 => (e.at + i * 8 + 8 <= b.len()).then(|| {
                 let d = f64::from(r32(e.at + i * 8 + 4));
                 if d == 0.0 { 0.0 } else { f64::from(r32(e.at + i * 8)) / d }
@@ -267,12 +300,12 @@ fn tiff_values(b: &[u8], le: bool, e: &Entry) -> Vec<f64> {
 }
 
 pub fn tiff(bytes: &[u8], out: &mut Out) {
-    let le = bytes.starts_with(b"II");
-    let r32 = |i: usize| if le { le32(bytes, i) } else { be32(bytes, i) };
+    let form = Form { le: bytes.starts_with(b"II"), big: bytes.get(2) == Some(&43) || bytes.get(3) == Some(&43) };
     out.payloads.tiff_file = true;
     out.payloads.exif.push(bytes.to_vec());
-    let mut ifd = r32(4) as usize;
-    let mut b = Basics { format: "TIFF".into(), ..Basics::default() };
+    // A BigTIFF's first IFD is an 8-byte offset after the header's 8 bytes.
+    let mut ifd = if form.big { form.word(bytes, 8) } else { form.word(bytes, 4) };
+    let mut b = Basics { format: if form.big { "BigTIFF".into() } else { "TIFF".into() }, ..Basics::default() };
     let mut pages = 0;
     let mut s = section("TIFF structure");
     let mut seen = Vec::new();
@@ -282,13 +315,13 @@ pub fn tiff(bytes: &[u8], out: &mut Out) {
     let mut photometric = 1;
     let mut bits = Vec::new();
     let mut extra = Vec::new();
-    while ifd != 0 && ifd + 2 <= bytes.len() && pages < 64 && !seen.contains(&ifd) {
+    while ifd != 0 && ifd.saturating_add(2) <= bytes.len() && pages < 64 && !seen.contains(&ifd) {
         seen.push(ifd);
-        let (entries, next) = tiff_entries(bytes, le, ifd);
+        let (entries, next) = tiff_entries(bytes, form, ifd);
         pages += 1;
         let mut tb = table(&format!("Picture {pages}: fields (IFD at {ifd})"), &["Tag", "Name", "Type", "Count", "Value"]);
         for e in &entries {
-            let vals = tiff_values(bytes, le, e);
+            let vals = tiff_values(bytes, form, e);
             let first = vals.first().copied().unwrap_or(0.0) as u32;
             let name = tiff_tag_name(e.tag);
             let shown = match e.tag {
@@ -349,7 +382,7 @@ pub fn tiff(bytes: &[u8], out: &mut Out) {
     if pages > 1 {
         row(&mut s, "Pages (IFDs in the chain)", pages.to_string());
     }
-    row(&mut s, "Byte order", t(if le { "Little-endian (II)" } else { "Big-endian (MM)" }));
+    row(&mut s, "Byte order", t(if form.le { "Little-endian (II)" } else { "Big-endian (MM)" }));
     out.sections.push(s);
 }
 

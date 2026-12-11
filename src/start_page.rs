@@ -40,7 +40,7 @@ impl Guide {
                 "## Opening and making files",
                 "- File, New (Ctrl+N) makes an empty file. File, New as makes one of a kind, such as Spectrum BASIC or an Amiga demo, with something to start from.",
                 "- File, Open (Ctrl+O) opens a file, and so does dropping one on the window. File, Open recent lists the last few.",
-                "- A file that isn't text opens in hex, a byte at a time. View, Hex switches between the two.",
+                "- A file that isn't text opens in hex, a byte at a time. View, Show as, Hex switches between the two.",
                 "## Finding a command",
                 "- F1 finds any command by what it does: type a word or two, such as sort or wrap, and press Enter.",
                 "- The menus are arranged by what things are for. If you'd rather find things by sight, the ribbon switch at the top right, beside Find a command, puts tabs of buttons with pictures in their place.",
@@ -60,21 +60,21 @@ impl Guide {
                 "- The Search panel (Ctrl+Shift+F) searches every file as you type, and can replace in all of them.",
                 "- F12 goes to a definition, Alt+F12 shows it without leaving your place, and Shift+F12 finds every use. Alt+Left goes back.",
                 "## Building, running and testing",
-                "- Tools, Tasks finds the folder's own commands for Cargo, Make, npm, Go and CMake. Ctrl+Shift+B builds and Ctrl+; A tests.",
+                "- Code, Tasks finds the folder's own commands for Cargo, Make, npm, Go and CMake. Ctrl+Shift+B builds and Ctrl+; A tests.",
                 "- The terminal (Ctrl+`) opens in the folder. Ctrl+F5 runs a command, and F5 debugs Python, C, C++ and Rust.",
                 "## Git",
-                "- Tools, Git, Source control (Ctrl+Shift+G) shows what's changed, ready to commit. New to Git? The Git wizard takes you through it a step at a time.",
+                "- Code, Git, Source control (Ctrl+Shift+G) shows what's changed, ready to commit. New to Git? The Git wizard takes you through it a step at a time.",
             ],
             Self::Assembling => &[
                 "Limoniter assembles code for the Z80, 6502, 6809, 68000, x86 and more, and runs it in an emulator or on the machine itself.",
                 "## Starting",
                 "- File, New as has starters to change: Spectrum BASIC, a C64 demo, an Amiga demo, a Vectrex cartridge and many more. Each assembles and runs just as it is.",
                 "## Assembling",
-                "- File, Run on, Assemble and save assembles the file in front, with Limoniter's own assembler or another chosen in Assemblers. Problems are marked on their lines.",
-                "- Tools, General, Disassemble turns a program back into source.",
+                "- Retro, Run on, Assemble and save assembles the file in front, with Limoniter's own assembler or another chosen in Retro, Set up, Assemblers. Problems are marked on their lines.",
+                "- Retro, General, Disassemble turns a program back into source.",
                 "## Running",
-                "- F9 (File, Run on machine) runs the file in front: in the built-in Spectrum, or in an emulator that's installed, such as FS-UAE, Hatari, VICE, Fuse or MAME.",
-                "- File, Send to device sends it to a real machine: a memory card, a Spectrum Next, an Ultimate 64, or a folder.",
+                "- F9 (Retro, Run on machine) runs the file in front: in the built-in Spectrum, or in an emulator that's installed, such as FS-UAE, Hatari, VICE, Fuse or MAME.",
+                "- Retro, Send to device sends it to a real machine: a memory card, a Spectrum Next, an Ultimate 64, or a folder.",
                 "## Pictures and sound",
                 "- Tools has editors for characters and sprites, tile maps and sound effects, and converters for pictures, each for the machine you're writing for.",
                 "- Help, How To Code is a whole guide to writing Amiga demos, with examples that run.",
@@ -86,15 +86,15 @@ impl Guide {
                 "- A line of three asterisks (* * *) starts a new scene in a chapter. A ## heading starts one too, and names it.",
                 "## The corkboard and the outline",
                 "- Each scene can carry a synopsis, a status (to do, first draft, revised, done) and a coloured label, written as comments that don't print.",
-                "- View, Corkboard (Ctrl+K B) shows the scenes as index cards you can drag to move their text. View, Outline of scenes (Ctrl+K L) lists them in rows.",
+                "- View, Writing, Corkboard (Ctrl+K B) shows the scenes as index cards you can drag to move their text. View, Writing, Outline of scenes (Ctrl+K L) lists them in rows.",
                 "## Characters, places and goals",
                 "- New character and New place in the Manuscript panel make a note for each, in the Characters and Places folders.",
                 "- Goals sets the words wanted in the draft, its date, and the words a day. The status bar shows how today and the draft are doing.",
                 "## Writing in peace",
-                "- View, Distraction-free writing (Ctrl+K Z) hides everything but the text, in a quiet column with the line you're on kept in the middle. Esc comes back.",
-                "- Tools, Words, Readability measures how easy the writing is to read, and finds the longest and hardest sentences.",
+                "- View, Writing, Distraction-free writing (Ctrl+K Z) hides everything but the text, in a quiet column with the line you're on kept in the middle. Esc comes back.",
+                "- Tools, Writing, Words, Readability measures how easy the writing is to read, and finds the longest and hardest sentences.",
                 "## Names",
-                "- Tools, Words, Name maker thinks of first names, surnames and full names from real lists (first names also for England and Wales, France, Ireland and Norway), or invents names for fantasy and science fiction.",
+                "- Tools, Writing, Words, Name maker thinks of first names, surnames and full names from real lists (first names also for England and Wales, France, Ireland and Norway), or invents names for fantasy and science fiction.",
             ],
         }
     }
@@ -404,7 +404,7 @@ impl Limoniter {
                     }
                 }
                 let more = crate::fit::menu_button(ui, RichText::new(crate::i18n::tr("Every kind\u{2026}")).color(theme::accent()), |ui| {
-                    if let Some(command) = self.drop_down_list(ui, &[menus::Entry::Live("New as", menus::Live::NewAs)]) {
+                    if let Some(command) = self.drop_down_list(ui, &[menus::Entry::Live("New as", menus::Live::NewAs)], "") {
                         *asked = Some(Asked::Command(command));
                     }
                 });

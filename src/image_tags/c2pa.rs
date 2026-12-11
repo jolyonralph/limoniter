@@ -1,5 +1,6 @@
 //! C2PA content credentials in JUMBF: the box structure, the manifests, claims, assertions by label, and who signed
-//! (from the signature's certificate). Nothing is verified: no hashes, no signature, no trust chain.
+//! (from the signature's certificate). The signature and the certificate chain are checked (see `c2pa_verify`); the
+//! picture's own hashes are not, and nothing is checked against a list of authorities to trust.
 
 use super::{Out, clip, hex, table, text_of};
 use crate::i18n::{tf, tr};
@@ -313,6 +314,8 @@ struct Ctx<'a> {
 struct Manifest {
     label: String,
     claim: Option<V>,
+    /// The claim's bytes as they are in the file, which is what the signature covers.
+    claim_bytes: Option<Vec<u8>>,
     assertions: Vec<(String, String, V)>,
     sig: Option<V>,
     others: Vec<(String, String)>,
@@ -400,6 +403,7 @@ impl Ctx<'_> {
                         let ml = &mut self.manifests[m];
                         if uuid == "c2cl" || label.starts_with("c2pa.claim") {
                             ml.claim = Some(v);
+                            ml.claim_bytes = Some(d[k.from..k.to].to_vec());
                         } else if label == "c2pa.signature" || uuid == "c2cs" {
                             ml.sig = Some(v);
                         } else if parent == "c2pa.assertions" || parent == "c2pa.assertions.v2" || parent.starts_with("c2pa.assertions") || is_assertion_label(&label) {
@@ -424,7 +428,7 @@ fn is_assertion_label(l: &str) -> bool {
 
 // ---- the certificate ----
 
-fn der<'a>(d: &'a [u8], pos: &mut usize) -> Option<(u8, &'a [u8])> {
+pub(super) fn der<'a>(d: &'a [u8], pos: &mut usize) -> Option<(u8, &'a [u8])> {
     let tag = *d.get(*pos)?;
     let l0 = *d.get(*pos + 1)?;
     let (len, hdr) = if l0 < 0x80 {
@@ -705,6 +709,25 @@ pub fn read(d: &[u8], out: &mut Out) {
         } else if m.sig.is_none() {
             rows.push((tf!("Signature ({n})", n = n + 1), tr("not found").to_string()));
         }
+        if let (Some(sig), Some(claim)) = (&m.sig, &m.claim_bytes) {
+            use super::c2pa_verify::{Chain, Signature};
+            let verdict = super::c2pa_verify::verify(sig, claim);
+            let who = super::c2pa_verify::signer_name(sig);
+            rows.push((tf!("Signature check ({n})", n = n + 1), match &verdict.signature {
+                Signature::Valid if who.is_empty() => tr("Valid: the claim is as it was when it was signed. Not checked against a trust list.").to_string(),
+                Signature::Valid => tf!("Valid: signed by {who}, and the claim is as it was when signed. Not checked against a trust list."),
+                Signature::Invalid => tr("Does NOT match: the claim was changed after it was signed, or it was signed with another key.").to_string(),
+                Signature::Unchecked(why) => tf!("Not checked: {why}"),
+            }));
+            let label = tf!("Certificate chain check ({n})", n = n + 1);
+            match verdict.chain {
+                Chain::None => {}
+                Chain::Complete { certificates, root } => rows.push((label, tf!("{certificates} certificate(s), each signed by the next, ending at {root}'s own certificate. Not checked against a trust list."))),
+                Chain::Open { certificates, issuer } => rows.push((label, tf!("{certificates} certificate(s), each signed by the next; the last was issued by {issuer}, whose certificate isn't in the file. Not checked against a trust list."))),
+                Chain::Broken { at } => rows.push((label, tf!("Certificate {at} is NOT signed by the one above it."))),
+                Chain::Unchecked(why) => rows.push((label, tf!("Not checked: {why}"))),
+            }
+        }
         for (label, fmt, v) in &m.assertions {
             assertions.rows.push(vec![tag.clone(), label.clone(), fmt.clone(), v.show(700)]);
         }
@@ -715,7 +738,7 @@ pub fn read(d: &[u8], out: &mut Out) {
     }
     rows.push((
         tr("Verification").to_string(),
-        tr("Not checked: the signature, the hashes and the trust chain are not verified here, only read").to_string(),
+        tr("The signature and the certificate chain are checked here. The picture's own hashes aren't, and nothing is checked against a list of authorities to trust.").to_string(),
     ));
     for p in &ctx.problems {
         rows.push((tr("Problem").to_string(), p.clone()));

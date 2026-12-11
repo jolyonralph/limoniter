@@ -52,16 +52,20 @@ impl Limoniter {
         }
     }
 
-    /// Whether the profile hides the menu, or the sub-menu, that a command is in.
-    pub(super) fn hidden_by_profile(&self, under: (&str, &str)) -> bool {
+    /// Whether the profile hides the menu, the sub-menu, or the sub-menu inside that, that a command is in.
+    pub(super) fn hidden_by_profile(&self, under: (&str, &str, &str)) -> bool {
         if under.0.is_empty() {
             return false;
         }
-        !self.profile_shows(Part::Menu, under.0) || (!under.1.is_empty() && !self.profile_shows(Part::SubMenu, &format!("{}/{}", under.0, under.1)))
+        let sub = format!("{}/{}", under.0, under.1);
+        !self.profile_shows(Part::Menu, under.0)
+            || (!under.1.is_empty() && !self.profile_shows(Part::SubMenu, &sub))
+            || (!under.2.is_empty() && !self.profile_shows(Part::SubMenu, &format!("{sub}/{}", under.2)))
     }
 
     /// A menu's entries without the sub-menus the profile hides, and the lines left with nothing between them.
-    pub(super) fn profile_entries(&self, menu: &str, entries: &'static [Entry]) -> Vec<Entry> {
+    /// `menu` is where they are, in English: "Tools", or "Tools/Writing" for a sub-menu's.
+    pub(super) fn profile_entries(&self, menu: &str, entries: &[Entry]) -> Vec<Entry> {
         let kept: Vec<Entry> = entries.iter().copied().filter(|entry| !matches!(entry, Entry::Sub(label, _) if !self.profile_shows(Part::SubMenu, &format!("{menu}/{label}")))).collect();
         profiles::tidy(kept, |entry| matches!(entry, Entry::Line))
     }
@@ -74,6 +78,12 @@ impl Limoniter {
             Some(_) => Vec::new(),
             None => entries.to_vec(),
         }
+    }
+
+    /// Which menu a ribbon drop-down is, in English, when it's a whole menu (so the sub-menus inside it that the
+    /// profile hides are left out too); empty for a list of its own.
+    pub(super) fn ribbon_drop_menu(&self, entries: &'static [Entry]) -> &'static str {
+        menus::MENUS.iter().find(|(_, own)| same_entries(own, entries)).map_or("", |(title, _)| title)
     }
 
     pub(super) fn open_profile_box(&mut self, welcome: bool) {

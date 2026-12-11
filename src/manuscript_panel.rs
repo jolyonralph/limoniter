@@ -27,6 +27,8 @@ pub enum Act {
     NewNote(NoteKind, String),
     SetGoals(Goals),
     Board(crate::manuscript_board::Mode),
+    /// Open the Compile box.
+    Compile,
     /// The panel has no manuscript: make one.
     NewManuscript,
 }
@@ -85,6 +87,9 @@ pub fn show(ui: &mut Ui, state: &mut PanelState, book: Option<&Book>, active: Op
         }
         if ui.button(tr("Outline")).on_hover_text(tr("The scenes as a table, with their synopses to edit")).clicked() {
             acts.push(Act::Board(crate::manuscript_board::Mode::Outline));
+        }
+        if ui.button(tr("Compile\u{2026}")).on_hover_text(tr("Put the chapters together as a DOCX, EPUB or PDF, in standard manuscript format or as a book")).clicked() {
+            acts.push(Act::Compile);
         }
     });
     ui.add_space(4.0);

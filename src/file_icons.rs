@@ -7,6 +7,36 @@ use eframe::egui::{self, Color32, Painter, Rect};
 /// the same file open as itself (its preview). No file can be called this.
 pub const TRACKER: &str = "\u{0}tracker";
 
+/// Given in place of a file name, the sound editor's icon: a sound open for editing, told apart from the same file
+/// open as itself.
+pub const SOUND_EDIT: &str = "\u{0}sound-edit";
+/// Before a number, the icon of a sound file open as itself: its cover, which `tab_cover` keeps as a texture.
+pub const COVER: &str = "\u{0}cover:";
+/// Before a file name, the icon of a module or chip song open as itself, not in the tracker.
+pub const MODULE_FILE: &str = "\u{0}module:";
+
+/// The sound editor's icon: a dark square with a waveform across it, loud in the middle.
+fn paint_sound_edit(painter: &Painter, square: Rect) {
+    painter.rect_filled(square, 3.0, Color32::from_rgb(0x1f, 0x3a, 0x44));
+    const HEIGHTS: [f32; 7] = [0.2, 0.45, 0.8, 1.0, 0.65, 0.4, 0.15];
+    let inner = square.shrink(square.width() * 0.14);
+    let step = inner.width() / HEIGHTS.len() as f32;
+    for (i, h) in HEIGHTS.iter().enumerate() {
+        let x = inner.min.x + step * (i as f32 + 0.5);
+        let half = inner.height() * 0.5 * h;
+        painter.line_segment([egui::pos2(x, inner.center().y - half), egui::pos2(x, inner.center().y + half)], egui::Stroke::new((step * 0.55).max(1.0), Color32::from_rgb(0x4d, 0xd0, 0xe1)));
+    }
+}
+
+/// A sound file's cover, as a rounded square cut from the middle of its thumbnail.
+fn paint_cover(painter: &Painter, square: Rect, texture: &egui::TextureHandle) {
+    let size = texture.size_vec2();
+    let side = size.x.min(size.y).max(1.0);
+    let (ux, uy) = ((1.0 - side / size.x.max(1.0)) / 2.0, (1.0 - side / size.y.max(1.0)) / 2.0);
+    let uv = Rect::from_min_max(egui::pos2(ux, uy), egui::pos2(1.0 - ux, 1.0 - uy));
+    painter.add(egui::epaint::RectShape::filled(square, 3.0, Color32::WHITE).with_texture(texture.id(), uv));
+}
+
 /// The tracker's icon: a dark pattern of three tracks of notes, with the playing row lit across it.
 fn paint_tracker(painter: &Painter, square: Rect) {
     let dark = Color32::from_rgb(0x30, 0x34, 0x3a);
@@ -176,6 +206,24 @@ pub fn paint(painter: &Painter, rect: Rect, name: &str, size: f32) {
         paint_tracker(painter, square);
         return;
     }
+    if name == SOUND_EDIT {
+        paint_sound_edit(painter, square);
+        return;
+    }
+    if name.starts_with(COVER) {
+        if let Some(texture) = crate::tab_cover::texture_for(name) {
+            paint_cover(painter, square, &texture);
+        } else {
+            paint_letters(painter, square, side, "\u{266A}", Color32::from_rgb(0xef, 0x53, 0x50));
+        }
+        return;
+    }
+    if let Some(file) = name.strip_prefix(MODULE_FILE) {
+        // A badge of its own colour with its ending on it, so it isn't taken for the tracker's grid.
+        let ending: String = file.rsplit_once('.').map_or("", |(_, e)| e).chars().take(3).collect::<String>().to_uppercase();
+        paint_letters(painter, square, side, if ending.is_empty() { "MOD" } else { &ending }, Color32::from_rgb(0x7e, 0x57, 0xc2));
+        return;
+    }
     if let Some(path) = icon_path(name, crate::theme::is_light())
         && let Some(texture) = picture(painter.ctx(), &path)
     {
@@ -188,6 +236,11 @@ pub fn paint(painter: &Painter, rect: Rect, name: &str, size: f32) {
         painter.rect_stroke(square.shrink(2.0), 1.5, egui::Stroke::new(1.0, colour), egui::StrokeKind::Inside);
         return;
     }
+    paint_letters(painter, square, side, letters, colour);
+}
+
+/// A rounded square of one colour with letters on it, dark or light as the colour needs.
+fn paint_letters(painter: &Painter, square: Rect, side: f32, letters: &str, colour: Color32) {
     painter.rect_filled(square, 3.0, colour);
     let shade = colour.r() as f32 * 0.299 + colour.g() as f32 * 0.587 + colour.b() as f32 * 0.114;
     let ink = if shade > 150.0 { Color32::from_rgb(30, 30, 30) } else { Color32::WHITE };
@@ -206,5 +259,13 @@ mod tests {
         assert_eq!(badge("intro.s").0, "ASM");
         assert_eq!(badge("game.adf").0, "DSK");
         assert_eq!(badge("notes").0, "", "no kind, a plain page");
+    }
+
+    #[test]
+    fn the_special_icon_names_cannot_be_file_names() {
+        for name in [TRACKER, SOUND_EDIT, COVER, MODULE_FILE] {
+            assert!(name.starts_with('\0'));
+        }
+        assert_ne!(TRACKER, SOUND_EDIT);
     }
 }

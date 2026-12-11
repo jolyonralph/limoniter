@@ -2,9 +2,10 @@
 //! a graticule, the features in their simplestyle colours, hover, click, pan and zoom, a scale bar and the
 //! pointer's longitude and latitude. The arithmetic is in `geo_math` and `geo_scene`.
 
-use crate::geo_basemap::{Layer, basemap};
+use crate::geo_basemap::Layer;
 use crate::geo_math::{self as gm, P};
-use crate::geo_scene::{Part, Projected, Scene, VertexHit, fit, pick, pick_vertex, zoom_about};
+use crate::geo_proj::Projection;
+use crate::geo_scene::{Part, Projected, Scene, VertexHit, fit_in, pick, pick_vertex, zoom_about};
 use crate::geo_layers::Keys;
 use crate::geo_tiles::{self as tiles, Loader, TileKey};
 use crate::geojson::{Feature, Geo, MarkerSize};
@@ -25,11 +26,13 @@ pub struct View {
     /// The first draw fits the data.
     pub started: bool,
     pub base: bool,
+    /// Which map: the Earth, the Moon or a polar one.
+    pub proj: Projection,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { centre: [0.5, 0.5], zoom: 1.0, fit: None, started: false, base: true }
+        View { centre: [0.5, 0.5], zoom: 1.0, fit: None, started: false, base: true, proj: Projection::Mercator }
     }
 }
 
@@ -62,6 +65,8 @@ pub struct Output {
     /// What the mouse and keys asked of the text this frame (with a `Draw`).
     pub actions: Vec<crate::geo_actions::Action>,
     pub note: Option<String>,
+    /// Text pasted on the map with Ctrl+V.
+    pub pasted: Option<String>,
 }
 
 fn rgb(c: [u8; 3]) -> Color32 {
@@ -109,24 +114,26 @@ pub struct Frame {
     pub centre: P,
     /// Pixels to the whole world's width: 256 * 2^zoom.
     pub scale: f64,
+    /// The map's projection.
+    pub proj: Projection,
 }
 
 impl Frame {
     /// The frame for a view drawn in a rect.
     pub fn of(view: &View, rect: Rect) -> Frame {
-        Frame { rect, centre: view.centre, scale: gm::TILE * 2f64.powf(view.zoom) }
+        Frame { rect, centre: view.centre, scale: gm::TILE * 2f64.powf(view.zoom), proj: view.proj }
     }
 
     /// A longitude and latitude on the screen.
     #[allow(dead_code, reason = "public for the editing layer to be built on this viewer (see NOTES.md)")]
     pub fn lon_lat_to_screen(self, lon: f64, lat: f64) -> Pos2 {
-        self.to_screen(gm::world(lon, lat))
+        self.to_screen(self.proj.world(lon, lat))
     }
 
     /// The longitude and latitude at a point of the screen.
     #[allow(dead_code, reason = "public for the editing layer to be built on this viewer (see NOTES.md)")]
     pub fn screen_to_lon_lat(self, pos: Pos2) -> [f64; 2] {
-        gm::lon_lat(self.to_world(pos))
+        self.proj.lon_lat(self.to_world(pos))
     }
 
     /// A place in the world square on the screen.
@@ -159,6 +166,15 @@ pub struct Extras<'a> {
     pub reference: Option<&'a mut Scene>,
     /// Credits for where the data came from, shown with the layers' own.
     pub credits: Vec<&'static crate::geo_layers::Layer>,
+    /// Pictures with a place (GeoTIFFs), laid over the tiles and under the features.
+    pub pictures: Vec<Picture<'a>>,
+}
+
+/// A picture on the map: its pixels' place, the texture they are in, and how solid it is.
+pub struct Picture<'a> {
+    pub raster: &'a crate::geo_tiff::GeoRaster,
+    pub texture: egui::TextureId,
+    pub opacity: f32,
 }
 
 #[allow(clippy::too_many_arguments, reason = "the map's data, its view and what's drawn with it, none worth a struct of its own")]
@@ -171,8 +187,13 @@ pub fn show(ui: &mut Ui, view: &mut View, geo: &Geo, scene: &mut Scene, highligh
     if !view.started || view.fit.is_some() {
         let bbox = view.fit.take().or(geo.bbox);
         match bbox {
-            Some(b) => (view.centre, view.zoom) = fit(b, f64::from(rect.width()), f64::from(rect.height())),
-            None => (view.centre, view.zoom) = ([0.5, 0.5], (f64::from(rect.width().min(rect.height())) / gm::TILE).max(1.0).log2()),
+            Some(b) => (view.centre, view.zoom) = fit_in(view.proj, b, f64::from(rect.width()), f64::from(rect.height())),
+            None => {
+                let (centre, zoom) = view.proj.home();
+                // The Earth and the Moon open on the whole world; a polar map on its pole.
+                let whole = (f64::from(rect.width().min(rect.height())) / gm::TILE).max(1.0).log2();
+                (view.centre, view.zoom) = (centre, if view.proj.is_polar() { zoom.max(whole - 1.0) } else { whole });
+            }
         }
         view.started = true;
     }
@@ -189,6 +210,7 @@ pub fn show(ui: &mut Ui, view: &mut View, geo: &Geo, scene: &mut Scene, highligh
         captured = result.captured;
         out.actions = result.actions;
         out.note = result.note;
+        out.pasted = result.pasted;
         select_tool = matches!(d.tool, crate::geo_draw::Tool::Select);
     }
     if response.dragged() && !captured {
@@ -233,7 +255,7 @@ pub fn show(ui: &mut Ui, view: &mut View, geo: &Geo, scene: &mut Scene, highligh
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, ink.sea);
     draw_graticule(&painter, &frame, &ink);
-    if view.base {
+    if view.base && view.proj.is_earth() {
         draw_basemap(&painter, &frame, view.zoom, &ink);
     }
     let mut credits: Vec<&'static crate::geo_layers::Layer> = Vec::new();
@@ -241,7 +263,8 @@ pub fn show(ui: &mut Ui, view: &mut View, geo: &Geo, scene: &mut Scene, highligh
         credits = draw_tiles(ui, &painter, &frame, view.zoom, osm);
     }
     credits.extend(extras.credits);
-    if let Some(outline_scene) = extras.reference {
+    draw_pictures(&painter, &frame, &extras.pictures);
+    if let Some(outline_scene) = extras.reference.filter(|r| r.full.proj == view.proj) {
         draw_reference(&painter, &frame, view.zoom, outline_scene, &ink);
     }
     draw_features(&painter, &frame, view.zoom, &data, geo, scene, &ink, highlight, hovered);
@@ -252,12 +275,12 @@ pub fn show(ui: &mut Ui, view: &mut View, geo: &Geo, scene: &mut Scene, highligh
     // The pointer's place, and the scale bar.
     let mut note = String::new();
     if let Some(pos) = response.hover_pos() {
-        let [lon, lat] = gm::lon_lat(frame.to_world(pos));
-        note = format!("{lat:.5}\u{B0}, {lon:.5}\u{B0}");
+        note = readout(view.proj, frame.screen_to_lon_lat(pos));
     }
-    let [_, centre_lat] = gm::lon_lat(frame.centre);
-    let (metres, label) = gm::scale_length(gm::metres_per_pixel(centre_lat, view.zoom) * 120.0);
-    let bar_px = (metres / gm::metres_per_pixel(centre_lat, view.zoom)) as f32;
+    let [_, centre_lat] = view.proj.lon_lat(frame.centre);
+    let per_pixel_metres = view.proj.metres_per_pixel(centre_lat, view.zoom);
+    let (metres, label) = gm::scale_length(per_pixel_metres * 120.0);
+    let bar_px = (metres / per_pixel_metres) as f32;
     let corner = rect.left_bottom() + vec2(10.0, -10.0);
     let font = egui::FontId::proportional(11.5);
     if bar_px > 4.0 {
@@ -311,13 +334,17 @@ fn graticule_step(scale: f64, least: f64) -> f64 {
 
 fn draw_graticule(painter: &egui::Painter, frame: &Frame, ink: &Ink) {
     let step = graticule_step(frame.scale, 70.0);
-    let [west, north] = gm::lon_lat(frame.to_world(frame.rect.left_top()));
-    let [east, south] = gm::lon_lat(frame.to_world(frame.rect.right_bottom()));
     let stroke = Stroke::new(1.0, ink.graticule);
     let font = egui::FontId::proportional(10.5);
+    if frame.proj.is_polar() {
+        draw_polar_graticule(painter, frame, ink, &font);
+        return;
+    }
+    let [west, north] = frame.proj.lon_lat(frame.to_world(frame.rect.left_top()));
+    let [east, south] = frame.proj.lon_lat(frame.to_world(frame.rect.right_bottom()));
     let mut lon = (west / step).floor() * step;
     while lon <= east + step {
-        let x = frame.to_screen(gm::world(lon, 0.0)).x;
+        let x = frame.to_screen(frame.proj.world(lon, 0.0)).x;
         painter.line_segment([Pos2::new(x, frame.rect.top()), Pos2::new(x, frame.rect.bottom())], stroke);
         painter.text(Pos2::new(x + 3.0, frame.rect.top() + 2.0), egui::Align2::LEFT_TOP, format_degrees(lon, step), font.clone(), ink.text.gamma_multiply(0.7));
         lon += step;
@@ -325,11 +352,62 @@ fn draw_graticule(painter: &egui::Painter, frame: &Frame, ink: &Ink) {
     let mut lat = (south / step).floor() * step;
     while lat <= north + step && lat <= 90.0 {
         if lat.abs() <= gm::MAX_LAT {
-            let y = frame.to_screen(gm::world(0.0, lat)).y;
+            let y = frame.to_screen(frame.proj.world(0.0, lat)).y;
             painter.line_segment([Pos2::new(frame.rect.left(), y), Pos2::new(frame.rect.right(), y)], stroke);
             painter.text(Pos2::new(frame.rect.left() + 3.0, y - 1.0), egui::Align2::LEFT_BOTTOM, format_degrees(lat, step), font.clone(), ink.text.gamma_multiply(0.7));
         }
         lat += step;
+    }
+}
+
+/// A polar map's graticule: meridians as spokes from the pole and parallels as circles, drawn as many short lines.
+fn draw_polar_graticule(painter: &egui::Painter, frame: &Frame, ink: &Ink, font: &egui::FontId) {
+    let proj = frame.proj;
+    let (south, north) = proj.lat_range();
+    let stroke = Stroke::new(1.0, ink.graticule);
+    let label = ink.text.gamma_multiply(0.7);
+    let on_screen = |p: Pos2| frame.rect.expand(40.0).contains(p);
+    // Parallels every 10 degrees (finer when zoomed far in), meridians every 30.
+    let parallel_step = if frame.scale > 256.0 * 2f64.powi(8) { 1.0 } else if frame.scale > 256.0 * 2f64.powi(6) { 5.0 } else { 10.0 };
+    let meridian_step = if frame.scale > 256.0 * 2f64.powi(8) { 5.0 } else if frame.scale > 256.0 * 2f64.powi(6) { 15.0 } else { 30.0 };
+    let mut lat = (south / parallel_step).ceil() * parallel_step;
+    while lat <= north {
+        if lat.abs() < 89.999 {
+            let points: Vec<Pos2> = (0..=180).map(|i| frame.to_screen(proj.world(-180.0 + f64::from(i) * 2.0, lat))).collect();
+            if points.iter().any(|p| on_screen(*p)) {
+                painter.add(Shape::line(points.clone(), stroke));
+                if let Some(at) = points.iter().copied().filter(|p| frame.rect.shrink(14.0).contains(*p)).min_by(|a, b| a.y.total_cmp(&b.y)) {
+                    painter.text(at + vec2(3.0, 0.0), egui::Align2::LEFT_TOP, format_degrees(lat, parallel_step), font.clone(), label);
+                }
+            }
+        }
+        lat += parallel_step;
+    }
+    let mut lon = -180.0;
+    while lon < 180.0 {
+        let points: Vec<Pos2> = (0..=36).map(|i| frame.to_screen(proj.world(lon, south + (north - south) * f64::from(i) / 36.0))).collect();
+        if points.iter().any(|p| on_screen(*p)) {
+            painter.add(Shape::line(points.clone(), stroke));
+            if let Some(at) = points.iter().copied().rev().find(|p| frame.rect.shrink(14.0).contains(*p)) {
+                painter.text(at + vec2(3.0, 0.0), egui::Align2::LEFT_TOP, format_degrees(lon, meridian_step), font.clone(), label);
+            }
+        }
+        lon += meridian_step;
+    }
+}
+
+/// What the pointer's place is called at the map's foot: latitude and longitude, and for a map with a coordinate
+/// system of its own (a polar one) its easting and northing in metres.
+pub fn readout(proj: Projection, [lon, lat]: [f64; 2]) -> String {
+    let degrees = format!("{lat:.5}\u{B0}, {lon:.5}\u{B0}");
+    match proj {
+        Projection::Mercator => degrees,
+        Projection::Moon => crate::i18n::tf!("{degrees} (on the Moon)"),
+        _ => {
+            let [e, n] = proj.metres(lon, lat);
+            let code = proj.code();
+            crate::i18n::tf!("{degrees}  {code}: {e:.0} m E, {n:.0} m N")
+        }
     }
 }
 
@@ -339,7 +417,7 @@ fn format_degrees(value: f64, step: f64) -> String {
 }
 
 fn draw_basemap(painter: &egui::Painter, frame: &Frame, zoom: f64, ink: &Ink) {
-    let Some(map) = basemap() else { return };
+    let Some(map) = crate::geo_basemap::basemap_for(frame.proj) else { return };
     let scale = map.for_zoom(zoom);
     let lines = |paths: &[crate::geo_basemap::Path], colour: Color32, width: f32, closed: bool| {
         for path in paths {
@@ -374,12 +452,12 @@ fn draw_tiles(ui: &Ui, painter: &egui::Painter, frame: &Frame, zoom: f64, osm: &
     let mut waiting = osm.loader.busy();
     let mut in_view: Vec<TileKey> = Vec::new();
     for (layer, opacity) in osm.layers.clone() {
-        if !layer.shows_at(zoom) || layer.ready(&osm.keys) != crate::geo_layers::Ready::Yes {
+        if layer.proj != frame.proj || !layer.shows_at(zoom) || layer.ready(&osm.keys) != crate::geo_layers::Ready::Yes {
             continue;
         }
         showing.push(layer);
         let tint = Color32::from_white_alpha((opacity.clamp(0.0, 1.0) * 255.0).round() as u8);
-        for (id, column) in tiles::visible_placed(zoom, frame.centre, width, height, layer.max_zoom, layer.bounds) {
+        for (id, column) in tiles::visible_placed_in(zoom, frame.centre, width, height, layer.max_zoom, layer.bounds, !frame.proj.is_polar()) {
             let key = TileKey { layer: layer.id, id };
             in_view.push(key);
             let n = 2f64.powi(id.z as i32);
@@ -408,6 +486,33 @@ fn draw_tiles(ui: &Ui, painter: &egui::Painter, frame: &Frame, zoom: f64, osm: &
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
     }
     showing
+}
+
+/// Pictures with a place, each drawn as a grid of small quads whose corners are put where the map has their places, so a
+/// picture laid out in one projection comes out right on another.
+fn draw_pictures(painter: &egui::Painter, frame: &Frame, pictures: &[Picture<'_>]) {
+    const N: usize = 24;
+    for picture in pictures {
+        let (w, h) = (picture.raster.width as f64, picture.raster.height as f64);
+        let tint = Color32::from_white_alpha((picture.opacity.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let mut mesh = egui::Mesh::with_texture(picture.texture);
+        for j in 0..=N {
+            for i in 0..=N {
+                let (u, v) = (i as f64 / N as f64, j as f64 / N as f64);
+                let [lon, lat] = picture.raster.lon_lat(u * w, v * h);
+                let pos = frame.lon_lat_to_screen(lon, lat);
+                mesh.vertices.push(egui::epaint::Vertex { pos: if pos.x.is_finite() && pos.y.is_finite() { pos } else { Pos2::ZERO }, uv: Pos2::new(u as f32, v as f32), color: tint });
+            }
+        }
+        for j in 0..N {
+            for i in 0..N {
+                let a = (j * (N + 1) + i) as u32;
+                let row = (N + 1) as u32;
+                mesh.indices.extend([a, a + 1, a + row, a + 1, a + row + 1, a + row]);
+            }
+        }
+        painter.add(Shape::mesh(mesh));
+    }
 }
 
 /// The credit of each layer showing, in the map's bottom right corner, each a link to its own page (and a second

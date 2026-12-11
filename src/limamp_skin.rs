@@ -738,7 +738,7 @@ pub fn encode_bmp(image: &Image) -> Vec<u8> {
 // ---------------------------------------------------------------------------------------------------------------
 // LimAmp's own skin, drawn
 
-fn draw_sheet(sheet: Sheet, p: &Palette) -> Image {
+pub(crate) fn draw_sheet(sheet: Sheet, p: &Palette) -> Image {
     match sheet {
         Sheet::Main => draw_main(p),
         Sheet::CButtons => draw_cbuttons(p),

@@ -448,6 +448,32 @@ fn first_words(line: &str, most: usize) -> String {
     if words.len() > most { format!("{text}\u{2026}") } else { text }
 }
 
+/// A chapter as it prints: its title, its words, and the lines of its text with the front matter, the notes (HTML
+/// comments) and its own title heading left out. Scene breaks and `## ` headings are still in the lines, for the
+/// compiler to turn into its own scene breaks.
+pub struct Printable {
+    pub title: String,
+    pub words: usize,
+    pub lines: Vec<String>,
+}
+
+pub fn printable(lines: &[String]) -> Printable {
+    let p = prepare(lines);
+    let chapter = parse_lines(lines);
+    let start = chapter.title_line.map_or(p.body, |t| t + 1);
+    Printable { title: chapter.title, words: chapter.words, lines: p.visible.into_iter().skip(start).collect() }
+}
+
+/// Whether a line opens or closes a code fence.
+pub fn fence_line(line: &str) -> bool {
+    is_fence(line)
+}
+
+/// The `## ` heading's words, if the line is one.
+pub fn scene_heading(line: &str) -> Option<&str> {
+    heading(line, 2)
+}
+
 // ---------- Changing a chapter ----------
 
 fn is_comment_line(line: &str) -> bool {
@@ -703,6 +729,15 @@ fn is_markdown(path: &Path) -> bool {
 
 impl Manuscript {
     /// Whether a folder is a manuscript: it has the order file.
+    /// What Compile last used for this book, kept in the order file under `compile` (for the compiler to read).
+    pub fn compile_settings(&self) -> Option<&Value> {
+        self.rest.get("compile")
+    }
+
+    pub fn set_compile_settings(&mut self, value: Value) {
+        self.rest.insert("compile".into(), value);
+    }
+
     pub fn is_manuscript(root: &Path) -> bool {
         root.join(ORDER_FILE).is_file()
     }

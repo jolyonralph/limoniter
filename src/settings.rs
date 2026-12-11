@@ -14,6 +14,11 @@ use std::path::{Path, PathBuf};
 /// Application Support on macOS, and the configuration folder (~/.config) on Linux. A portable copy keeps them in
 /// a folder beside itself instead.
 pub fn data_folder() -> Option<PathBuf> {
+    // Tests keep what they save in a folder of their own for the run, never among the person's own settings: a test
+    // that saved a choice there once left the map's features locked for the person, and for the next run's tests.
+    if cfg!(test) {
+        return Some(std::env::temp_dir().join(format!("limoniter-test-data-{}", std::process::id())));
+    }
     if let Some(folder) = portable_folder() {
         return Some(folder.to_path_buf());
     }
@@ -737,7 +742,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Special("Helper for emulators in Limoniter's window", Special::RetroHelper),
             Row::Flag("Check for a newer Limoniter", "Once a day, Limoniter asks GitHub whether a newer version is out, and says so once for each. The Store's Limoniter and the Flatpak are updated by the Store and Flathub instead. Help, Check for a newer Limoniter asks at once", |t| &mut t.prefs.update_checks),
             Row::Flag("Download a newer Limoniter by itself", "When the daily check finds one, it's downloaded in the background and checked against its signature, and Limoniter says when it's ready to restart into. Off, it asks first. Nothing is installed without asking, and never while anything is unsaved", |t| &mut t.prefs.update_download),
-            Row::Flag("Keep the OpticOS ROM up to date", "Once a day, Limoniter asks github.com/brixham99/OpticOS for a newer release and runs its ROM in the built-in Spectrum. A ROM whose OpticBASIC keywords differ waits for a newer Limoniter. Help, Check for a newer OpticOS ROM asks at once", |t| &mut t.prefs.opticos_updates),
+            Row::Flag("Keep the OpticOS ROM up to date", "Once a day, Limoniter asks github.com/brixham99/OpticOS for a newer release and runs its ROM in the built-in Spectrum. A ROM whose OpticBASIC keywords differ waits for a newer Limoniter. Retro, Set up, Check for a newer OpticOS ROM asks at once", |t| &mut t.prefs.opticos_updates),
             Row::Flag("Let Claude Code and Codex work with Limoniter", "When you run claude in Limoniter's terminal, it shows its proposed changes here to accept, reject or edit, sees what you've selected and the problems the language servers found, and can be told about a file with Mention in Claude Code. Codex sessions in the AI agents panel are offered the same through a small tool server. Limoniter listens only on this computer, and only for a program that has the key it keeps for it", |t| &mut t.prefs.claude_ide),
             Row::Flag("Send what the editor shows with each AI agent prompt", "With each prompt in the AI agents panel, the agent is told which file is open, what is selected in it (its lines and text) and the problems the language servers found in it. A row above the box shows what will go, and each part has a × to leave it out of that prompt", |t| &mut t.prefs.agent_prompt.send_context),
             Row::Flag("Open pictures the agent makes as tabs", "When an AI agent writes a picture file, or names one that exists (a screenshot it took), it opens as a tab in the background, once, without taking the focus from the panel. Off, a picture is shown under the message as a link and a small thumbnail, which open it when clicked", |t| &mut t.prefs.agent_prompt.open_pictures),
@@ -1097,7 +1102,7 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                 });
             }
             Special::Assemblers => {
-                if ui.button(crate::i18n::tr("Choose\u{2026}")).on_hover_text(crate::i18n::tr("Limoniter's own assembler, or one you've installed, for Z80, 6502, 6809 and 68000 source. Also under File, Run on, Assemblers")).clicked() {
+                if ui.button(crate::i18n::tr("Choose\u{2026}")).on_hover_text(crate::i18n::tr("Limoniter's own assembler, or one you've installed, for Z80, 6502, 6809 and 68000 source. Also under Retro, Set up, Assemblers")).clicked() {
                     *outcome = Some(Outcome::Assemblers);
                 }
             }
@@ -1120,7 +1125,7 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                 } else {
                 let root = crate::instrument_library::configured_root();
                 ui.label(RichText::new(root.display().to_string()).color(theme::text_dim()));
-                if ui.button(crate::i18n::tr("Choose folder\u{2026}")).on_hover_text(crate::i18n::tr("Where the sample library keeps its folders and instruments (Tools, Music, Sample library). A folder in a synced place lets it follow you from one computer to another")).clicked()
+                if ui.button(crate::i18n::tr("Choose folder\u{2026}")).on_hover_text(crate::i18n::tr("Where the sample library keeps its folders and instruments (Tools, Music and sound, Sample library). A folder in a synced place lets it follow you from one computer to another")).clicked()
                     && let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("The sample library's folder")).pick_folder()
                 {
                     crate::instrument_library::set_root(Some(&folder));
@@ -1198,7 +1203,7 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                 }
             }
             Special::ToolbarButtons => {
-                if ui.button(crate::i18n::tr("Toolbar buttons\u{2026}")).on_hover_text(crate::i18n::tr("Choose which commands have a button on the toolbar under the menus (View, Toolbar), and put them in order")).clicked() {
+                if ui.button(crate::i18n::tr("Toolbar buttons\u{2026}")).on_hover_text(crate::i18n::tr("Choose which commands have a button on the toolbar under the menus (View, Bars, Toolbar), and put them in order")).clicked() {
                     *outcome = Some(Outcome::ToolbarButtons);
                 }
             }
@@ -1385,7 +1390,7 @@ mod tests {
             agent_prompt: crate::agent_prompt::PromptPrefs { send_context: false, open_pictures: true },
             git: crate::git_schedule::GitPrefs { fetch_minutes: 30 },
             bar: crate::project_bar::BarPrefs { shown: crate::project_bar::BarShown::Always },
-            theme_music: crate::theme_music::MusicPrefs { on: true, volume: 25, fade_tenths: 45, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: false, narrow: true, soften: false, room: true }, text_spectrum: false, decade: crate::decade_display::Decade::Seventies, decade_scope: true, now_playing: false, pause_others: false },
+            theme_music: crate::theme_music::MusicPrefs { on: true, volume: 25, fade_tenths: 45, pause_behind: false, paused: true, modules: crate::tracker::enhance::Options { smooth: false, narrow: true, soften: false, room: true }, decade: crate::decade_display::Decade::Seventies, decade_scope: true, car_colour: 2, car_name: true, decade_remaining: true, crt: 0, preview_volume: 60, spatial: crate::decade_display::SpatialPrefs { head_tracking: false, immersive: true, adaptive: true, energy: crate::decade_display::Energy::Calm, aurora: false }, now_playing: false, pause_others: false },
             language: "fr",
         };
         assert_eq!(Prefs::from_settings(&prefs.to_settings()), prefs);

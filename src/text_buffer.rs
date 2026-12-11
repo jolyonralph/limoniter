@@ -4291,7 +4291,15 @@ impl TextBuffer {
     // ---------- Search ----------
 
     pub fn build_regex(o: &SearchOptions) -> Result<Regex, String> {
-        let translated = if o.regex { crate::regex_syntax::translate(o.syntax, &o.pattern).map_err(|problem| problem.said())? } else { String::new() };
+        // A line break typed or pasted into the Find box, in a regular expression, means a line break of any kind in the text.
+        let typed;
+        let pattern = if o.regex && o.pattern.contains(['\n', '\r']) {
+            typed = crate::across_lines::split_breaks(&o.pattern).join(r"\n");
+            &typed
+        } else {
+            &o.pattern
+        };
+        let translated = if o.regex { crate::regex_syntax::translate(o.syntax, pattern).map_err(|problem| problem.said())? } else { String::new() };
         // Only a pattern that can match a line break is searched in text with its line ends; the rest a line at a time.
         let across = if o.regex { crate::across_lines::can_span(&translated) } else { o.pattern.contains(['\n', '\r']) };
         let mut pattern = match (o.regex, across) {

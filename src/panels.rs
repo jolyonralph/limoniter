@@ -1093,6 +1093,8 @@ struct PictureDetails {
     stamp: (u64, Option<std::time::SystemTime>),
     details: Option<crate::image_view::ImageDetails>,
     thumb: Option<egui::TextureHandle>,
+    /// The picture as decoded, kept while its details are still being made, to turn it the right way up.
+    unturned: Option<crate::pictures::Picture>,
 }
 
 /// What another kind of file says about itself (sound, a module, an animation, a disk image, an archive), from
@@ -1112,7 +1114,7 @@ fn fill_kind_details(p: &mut Properties, path: &Path, name: &str) {
     let stamp = (meta.as_ref().map_or(0, std::fs::Metadata::len), meta.as_ref().and_then(|m| m.modified().ok()));
     if p.details.as_ref().is_none_or(|d| d.path != path || d.stamp != stamp) {
         let details = crate::file_kinds::report(path, name).map(crate::image_view::ImageDetails::from_report);
-        p.details = Some(PictureDetails { path: path.to_path_buf(), stamp, details, thumb: None });
+        p.details = Some(PictureDetails { path: path.to_path_buf(), stamp, details, thumb: None, unturned: None });
     }
 }
 
@@ -1121,12 +1123,16 @@ fn picture_details(ui: &mut Ui, p: &mut Properties, path: &Path, name: &str, act
     let meta = std::fs::metadata(path).ok();
     let stamp = (meta.as_ref().map_or(0, std::fs::Metadata::len), meta.as_ref().and_then(|m| m.modified().ok()));
     if p.details.as_ref().is_none_or(|d| d.path != path || d.stamp != stamp) {
-        let mut loaded = PictureDetails { path: path.to_path_buf(), stamp, details: None, thumb: None };
+        let mut loaded = PictureDetails { path: path.to_path_buf(), stamp, details: None, thumb: None, unturned: None };
         if stamp.0 as usize <= crate::image_view::MOST_BYTES
             && let Ok(bytes) = std::fs::read(path)
         {
             let picture = crate::pictures::detect(name, &bytes).and_then(|f| crate::pictures::decode_named(f, name, &bytes).ok());
-            let mut details = crate::image_view::ImageDetails::new(name, &bytes, picture.as_ref().map(|pic| &pic.rgba[..]));
+            let mut details = crate::image_view::ImageDetails::new_for(name, bytes, picture.as_ref().map(|pic| &pic.rgba[..]));
+            // A big file's details come later; its thumbnail is turned the right way up then.
+            if details.is_loading() {
+                loaded.unturned.clone_from(&picture);
+            }
             let picture = picture.map(|pic| match details.report.orientation {
                 Some(o) if o > 1 => crate::image_strip::orient(&pic, o),
                 _ => pic,
@@ -1138,6 +1144,14 @@ fn picture_details(ui: &mut Ui, p: &mut Properties, path: &Path, name: &str, act
         p.details = Some(loaded);
     }
     let Some(loaded) = &mut p.details else { return };
+    if let Some(details) = &mut loaded.details
+        && details.poll()
+        && let Some(o) = details.report.orientation.filter(|o| *o > 1)
+        && let Some(pic) = loaded.unturned.take()
+    {
+        let pic = crate::image_strip::orient(&pic, o);
+        loaded.thumb = Some(ui.ctx().load_texture("properties-thumb", egui::ColorImage::from_rgba_unmultiplied([pic.width, pic.height], &pic.rgba), egui::TextureOptions::LINEAR));
+    }
     if let Some(tex) = &loaded.thumb {
         let size = tex.size_vec2();
         let scale = ((ui.available_width() - 8.0) / size.x).min(200.0 / size.y).min(4.0);
@@ -1901,7 +1915,7 @@ fn functions_panel(ui: &mut Ui, panel: &mut FunctionsPanel, doc: &DocView<'_>, a
         return;
     }
     let (Some(engine), Some(syntax)) = (crate::highlight::engine(), doc.syntax) else {
-        return say(ui, "This file has no language, so its functions can't be told apart. Choose one from Tools, Colour as.");
+        return say(ui, "This file has no language, so its functions can't be told apart. Choose one from Tools, Pictures and colour, Colour as.");
     };
     let key = (doc.id, doc.text.version());
     let now = ui.input(|i| i.time);

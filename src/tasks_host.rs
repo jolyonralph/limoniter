@@ -115,7 +115,7 @@ impl Limoniter {
     pub(super) fn run_build_task(&mut self) {
         match self.tasks_here().into_iter().find(|t| t.kind == Kind::Build) {
             Some(task) => self.run_task(task),
-            None => self.message("Build", crate::i18n::tr("There's no build task here: no Cargo.toml, Makefile, package.json, go.mod or CMakeLists.txt above the file, and the project has none of its own (Tools, Tasks, Edit the project's tasks).").into()),
+            None => self.message("Build", crate::i18n::tr("There's no build task here: no Cargo.toml, Makefile, package.json, go.mod or CMakeLists.txt above the file, and the project has none of its own (Code, Tasks, Edit the project's tasks).").into()),
         }
     }
 
@@ -295,7 +295,7 @@ impl Limoniter {
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
         let mut keep = false;
         crate::fit::Dialog::new(crate::i18n::tr("The project's tasks")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-            ui.label(crate::i18n::tr("Commands run in the project's folder, from Tools, Tasks. Ctrl+Shift+B runs the first build task; a test task's results are listed test by test."));
+            ui.label(crate::i18n::tr("Commands run in the project's folder, from Code, Tasks. Ctrl+Shift+B runs the first build task; a test task's results are listed test by test."));
             ui.add_space(6.0);
             let mut gone = None;
             egui::Grid::new("project-tasks").num_columns(4).spacing([8.0, 4.0]).show(ui, |ui| {

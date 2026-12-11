@@ -212,7 +212,7 @@ impl Limoniter {
         let is_next = |d: &Device| matches!(d.place, Place::NextSync { .. });
         let found = last.as_ref().and_then(|(device, name)| self.sends.devices.iter().position(|d| d.name == *device && is_next(d)).map(|n| (n, Some(name.clone())))).or_else(|| self.sends.devices.iter().position(is_next).map(|n| (n, None)));
         let Some((n, name)) = found else {
-            return self.message("Send and run", crate::i18n::tr("Send and run is for a Spectrum Next that fetches with NextSync. Add one under File, Send to device, Manage devices, as the kind ZX Spectrum Next (NextSync).").into());
+            return self.message("Send and run", crate::i18n::tr("Send and run is for a Spectrum Next that fetches with NextSync. Add one under Retro, Send to device, Manage devices, as the kind ZX Spectrum Next (NextSync).").into());
         };
         let device = self.sends.devices[n].clone();
         let name = name.unwrap_or_else(|| match &self.docs[self.active].listing_of {
@@ -237,7 +237,7 @@ impl Limoniter {
             Some((n, _)) => self.open_send_box(n),
             None if self.sends.devices.len() == 1 => self.open_send_box(0),
             None if self.sends.devices.is_empty() => self.open_devices_box(),
-            None => self.message("Send again", crate::i18n::tr("This file hasn't been sent anywhere yet. Choose a device under File, Send to device, and after that Send again (Ctrl+Alt+S) sends it there in one go.").into()),
+            None => self.message("Send again", crate::i18n::tr("This file hasn't been sent anywhere yet. Choose a device under Retro, Send to device, and after that Send again (Ctrl+Alt+S) sends it there in one go.").into()),
         }
     }
 
@@ -819,7 +819,7 @@ impl Limoniter {
         let first_problem = state.devices.iter().find_map(|device| device.problem().map(|p| format!("{}: {p}", if device.name.trim().is_empty() { "A device" } else { device.name.as_str() })));
         crate::fit::Dialog::new(crate::i18n::tr("Devices")).collapsible(false).resizable(false).default_width(640.0).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show_with_buttons(ctx, |ui, part| match part {
             crate::fit::Part::Body => {
-                ui.label(crate::i18n::tr("Places File, Send to device sends a copy of a file to, and the emulators and machines Run on machine (F9) runs programs on. The file goes on saving where it always does."));
+                ui.label(crate::i18n::tr("Places Retro, Send to device sends a copy of a file to, and the emulators and machines Run on machine (F9) runs programs on. The file goes on saving where it always does."));
                 ui.separator();
                 ui.label(RichText::new(crate::i18n::tr("Where F9 runs programs")).strong());
                 if remembered.is_empty() {

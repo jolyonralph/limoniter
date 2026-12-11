@@ -152,7 +152,7 @@ impl Limoniter {
     pub(super) fn terminal_menu_info(&self, number: u32) -> MenuInfo {
         let has_project = self.project.is_some();
         let Some(terminal) = self.terminal_numbered(number) else { return MenuInfo::default() };
-        let cannot = terminal.ssh.as_ref().and_then(|(site, _)| (!self.remote_sites.iter().any(|s| s.site.key() == site.key())).then(|| crate::i18n::tr("Save this server first (File, Open a terminal on a server) so the project can name it").to_string()));
+        let cannot = terminal.ssh.as_ref().and_then(|(site, _)| (!self.remote_sites.iter().any(|s| s.site.key() == site.key())).then(|| crate::i18n::tr("Save this server first (File, Open remote, A terminal on a server) so the project can name it").to_string()));
         MenuInfo { has_project, kept: terminal.extras.kept.is_some() && self.project.as_ref().is_some_and(|p| p.terminals.iter().any(|k| Some(k.uid) == terminal.extras.kept)), cannot }
     }
 

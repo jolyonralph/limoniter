@@ -105,7 +105,7 @@ fn shell_folder_picker(title: &str, start: Option<&std::path::Path>) -> windows:
 fn show_shell_folder_picker(title: &str, start: Option<&std::path::Path>) -> windows::core::Result<Option<std::path::PathBuf>> {
     use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
-    use windows::Win32::UI::Shell::{FILEOPENDIALOGOPTIONS, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH};
+    use windows::Win32::UI::Shell::{FDAP_TOP, FILEOPENDIALOGOPTIONS, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH};
     use windows::core::HSTRING;
     // SAFETY: COM calls on a thread set up for it, each result checked; the path string is freed once copied.
     unsafe {
@@ -119,6 +119,15 @@ fn show_shell_folder_picker(title: &str, start: Option<&std::path::Path>) -> win
             && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(start.as_os_str()), None)
         {
             let _ = dialog.SetFolder(&item);
+        }
+        // WSL's Linux files. Asking for file-system folders only hides the "Linux" entry in the left-hand list (it's a
+        // virtual folder), though what's inside it is ordinary \\wsl.localhost\… paths, so its root is put there as a
+        // place of its own (\\wsl$ on Windows before 11). Nothing is added where WSL isn't installed.
+        for root in ["\\\\wsl.localhost", "\\\\wsl$"] {
+            if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(root), None) {
+                let _ = dialog.AddPlace(&item, FDAP_TOP);
+                break;
+            }
         }
         let owner = MAIN.get().and_then(|main| match main.window {
             RawWindowHandle::Win32(w) => Some(HWND(w.hwnd.get() as *mut core::ffi::c_void)),

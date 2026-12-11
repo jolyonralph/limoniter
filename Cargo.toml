@@ -51,6 +51,7 @@ sha1 = "0.10"
 rusqlite = { version = "0.43", features = ["bundled", "column_decltype"] }
 # Ed25519, to check the signature on an update before Limoniter installs it (already here for rustls).
 ring = "0.17"
+p521 = { version = "0.14.1", default-features = false, features = ["ecdsa", "sha512"] }
 ssh2 = "0.9"
 # FTPS: TLS for FTP's connections, with the same ring cryptography and list of authorities that ureq already uses.
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "logging", "std", "tls12"] }

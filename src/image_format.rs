@@ -180,7 +180,7 @@ pub fn basics(out: &mut Out, b: Basics) {
     if let Some(g) = b.grey {
         add("Greyscale", t(if g { "Yes" } else { "No" }));
     }
-    if let Some((x, y)) = b.dpi.filter(|(x, y)| *x > 0.0 && *y > 0.0) {
+    if let Some((x, y)) = b.dpi.filter(|(x, y)| *x >= 1.0 && *y >= 1.0) {
         let dpi = |v: f64| if (v - v.round()).abs() < 0.05 { format!("{}", v.round()) } else { format!("{v:.2}") };
         add("Resolution", if (x - y).abs() < 0.5 { format!("{} DPI", dpi(x)) } else { format!("{} \u{D7} {} DPI", dpi(x), dpi(y)) });
         if b.width > 0 {
@@ -240,13 +240,14 @@ pub fn structure(name: &str, bytes: &[u8]) -> Structure {
         gif(bytes, &mut out);
     } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         crate::image_format_web::webp(bytes, &mut out);
-    } else if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
+    } else if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") || bytes.starts_with(b"II+\0") || bytes.starts_with(b"MM\0+") {
         crate::image_format_web::tiff(bytes, &mut out);
     } else if brand == b"ftyp" {
         crate::image_format_web::heif(bytes, &mut out);
     } else if bytes.starts_with(b"8BPS") {
         crate::image_format_web::psd(bytes, &mut out);
-    } else if bytes.starts_with(&[0, 0, 1, 0]) || bytes.starts_with(&[0, 0, 2, 0]) {
+    } else if (bytes.starts_with(&[0, 0, 1, 0]) || bytes.starts_with(&[0, 0, 2, 0])) && bytes.len() >= 6 && (bytes[4] | bytes[5]) != 0 {
+        // An icon names at least one picture: a Targa file (which starts the same way) has a colour map's start there.
         crate::image_format_web::ico(bytes, &mut out);
     } else if bytes.starts_with(b"BM") && bytes.len() > 26 {
         crate::image_format_old::bmp(bytes, &mut out);

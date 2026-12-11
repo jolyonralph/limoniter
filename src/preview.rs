@@ -300,7 +300,7 @@ pub fn render_bytes(kind: Kind, bytes: &[u8], format: &crate::codec::TextFormat,
         if !matches!(extension.as_str(), "bas" | "bbc") {
             return FromBytes::Nothing(crate::i18n::tf!("This .{extension} file isn't a BASIC program."));
         }
-        return FromBytes::Nothing(crate::i18n::tr("This .bas file is a listing kept as text, not a tokenised program. Format, Tokenised BASIC can save it as one.").to_string());
+        return FromBytes::Nothing(crate::i18n::tr("This .bas file is a listing kept as text, not a tokenised program. File, Export, Tokenised BASIC can save it as one.").to_string());
     }
     FromBytes::Blocks(listing_blocks(&crate::basic::list(bytes, &extension, format.charset)))
 }

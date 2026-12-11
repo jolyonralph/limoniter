@@ -93,7 +93,7 @@ pub fn single_file_demo() -> String {
     for (n, line) in example("startup_demo.s").lines().enumerate() {
         if n == 0 {
             out.push_str("; One file: How To Code v8's startup_demo.s, with startup.i, hardware.i and system.i put in where it\n");
-            out.push_str("; includes them. Help, How To Code explains every part; its examples are copied from Tools, Amiga.\n");
+            out.push_str("; includes them. Help, How To Code explains every part; its examples are copied from Retro, Amiga.\n");
         }
         let included = line.trim().strip_prefix("include").map(|rest| rest.trim().trim_matches('"').to_string()).filter(|name| name.ends_with(".i"));
         match included {

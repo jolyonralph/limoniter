@@ -43,7 +43,7 @@ pub fn is_tool(name: &str) -> bool {
 /// the flag says it failed.
 pub fn call(who: &str, tool: &str, args: &Value) -> (String, bool) {
     let outcome = crate::team_view::with_shared(|view| match view {
-        None => Err("This repository isn't in a Limoniter team. (The person can make or join one with Tools, Team.)".to_string()),
+        None => Err("This repository isn't in a Limoniter team. (The person can make one with Tools, Team, or join one with File, Open a link.)".to_string()),
         Some(view) => {
             let (text, actions) = call_in(view, who, tool, args, SystemTime::now())?;
             let me = view.state.me.clone();

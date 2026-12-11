@@ -255,7 +255,7 @@ impl Limoniter {
                 } else {
                     // Sending after a save, with no box open: the file is saved here, and says so.
                     self.remote_secrets.remove(&site.key());
-                    warn(&crate::i18n::tf!("{text}\n\nYour changes are saved on this computer. File, Save to a server can send them once it can connect."));
+                    warn(&crate::i18n::tf!("{text}\n\nYour changes are saved on this computer. File, Save elsewhere, To a server can send them once it can connect."));
                 }
             }
             (Purpose::Browse, Outcome::Listed { folder, entries }) => {

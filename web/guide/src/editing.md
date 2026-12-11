@@ -13,7 +13,7 @@ Cut, copy, paste, undo and redo are where you'd expect: [[Ctrl+X]], [[Ctrl+C]], 
 - **Edit › Change case** makes the selection UPPER CASE ([[Alt+U]]), lower case ([[Alt+L]]), Sentence case or Title Case.
 - **Edit › Swap with clipboard** ([[Ctrl+Shift+Alt+V]]) puts the selection on the clipboard and what was on the clipboard in its place.
 - **Edit › Insert** puts in the date, the time, the file's name or path, a GUID, a colour, a byte by its value, or the whole of another file.
-- **Edit › Snippets** ([[Ctrl+J]]) puts in a piece of text you use often. In a snippet, `$CURSOR` is where the cursor goes, `$SELECTION` is what was selected, and `$DATE`, `$TIME` and `$FILE` are filled in.
+- **Edit › Insert › A snippet** ([[Ctrl+J]]) puts in a piece of text you use often. In a snippet, `$CURSOR` is where the cursor goes, `$SELECTION` is what was selected, and `$DATE`, `$TIME` and `$FILE` are filled in.
 
 ### Selecting what's inside quotes or brackets
 
@@ -38,7 +38,7 @@ If you undo some changes and then type something else, the changes you undid are
 
 ![The Edit history panel beside some code](undo-tree "The Edit history panel: every state is kept, branches and all.")
 
-Saving keeps the history with the file, so it's there next time you open it. You can turn that off in **Tools › Settings…**, under Editing.
+Saving keeps the history with the file, so it's there next time you open it. You can turn that off in **Tools › Settings › Settings…**, under Editing.
 
 To see the changes to just one part of a file, select the lines, or put the cursor in a function, and choose **Edit › History of this part** ([[Ctrl+Alt+H]]). Each change is listed, and any one of them can be taken back without undoing what you did afterwards anywhere else.
 
@@ -70,7 +70,7 @@ Searching runs in the background, so the window keeps working while a big search
 
 ## Table view
 
-To work on comma-, tab-, semicolon- or pipe-separated data as rows and columns, choose **View › Table view (CSV, TSV)** ([[F6]]). A file that looks like such data is offered as a table when it opens.
+To work on comma-, tab-, semicolon- or pipe-separated data as rows and columns, choose **View › Show as › Table view (CSV, TSV)** ([[F6]]). A file that looks like such data is offered as a table when it opens.
 
 - Type, or double-click, to change a cell. [[Enter]] keeps it and moves down, [[Tab]] moves across, and [[Esc]] leaves it as it was.
 - Select a block of cells with Shift and the arrow keys, Shift+click, or by dragging. Copy and paste work with spreadsheets such as Excel and LibreOffice.
@@ -80,23 +80,23 @@ The text is still the file: changing a cell changes only that field, and one Und
 
 ## Hex mode
 
-To see and edit a file's bytes, press [[Ctrl+Shift+Alt+H]]. Press it again to go back to text. **View › Hex › As hex, in EBCDIC** shows the characters as an IBM mainframe would.
+To see and edit a file's bytes, press [[Ctrl+Shift+Alt+H]]. Press it again to go back to text. **View › Show as › Hex › As hex, in EBCDIC** shows the characters as an IBM mainframe would.
 
 ![A 10 GB file open in hex view](huge-hex "A 10 GB file, straight into hex, read from disk as needed.")
 
 - [[Tab]] moves between the hex and the character panes.
-- [[Insert]] switches between overwriting bytes and inserting them. **View › Hex › Insert or delete bytes…** adds or takes away a number of bytes at the cursor.
+- [[Insert]] switches between overwriting bytes and inserting them. **View › Show as › Hex › Insert or delete bytes…** adds or takes away a number of bytes at the cursor.
 - [[Ctrl+G]] goes to an offset. Write `0x` in front of a hex offset, such as `0x1F00`.
-- **View › Hex › Copy the selected rows** copies them as they look on screen.
-- **View › Hex › String explorer** lists the readable text among the bytes, and says how each string is kept: with its length in front, a zero after it, padded to a width, with the top bit set on its last character, or ending in `$`. Click one to select it.
+- **View › Show as › Hex › Copy the selected rows** copies them as they look on screen.
+- **View › Show as › Hex › String explorer** lists the readable text among the bytes, and says how each string is kept: with its length in front, a zero after it, padded to a width, with the top bit set on its last character, or ending in `$`. Click one to select it.
 
 Hex mode works on files of any size. Typing, inserting, deleting, undo, search and Replace All all work, even on a file of many gigabytes, and saving copies the untouched parts straight across.
 
-**Tools › Settings…**, under Hex mode, sets how many bytes go on a row, and whether files with zero bytes in them open in hex.
+**Tools › Settings › Settings…**, under Hex mode, sets how many bytes go on a row, and whether files with zero bytes in them open in hex.
 
 ## Comparing files
 
-To see what's different between two files, choose **Tools › Compare with…** and pick another open file or one on disk, or choose **Tools › Compare files…** and pick two. They open side by side in a tab of their own.
+To see what's different between two files, choose **Tools › Compare › Compare with…** and pick another open file or one on disk, or choose **Tools › Compare › Compare files…** and pick two. They open side by side in a tab of their own.
 
 - Lines that differ are marked in colour, with a sign beside each: ~ changed, - only on the left, + only on the right. The words that differ within a line are marked more strongly; **Within lines** switches to single characters.
 - **Previous** and **Next**, or **Search › Next change**, go from one difference to the next.
@@ -109,9 +109,9 @@ Files that aren't text are compared byte by byte, with each byte that differs ma
 
 ## Comparing folders
 
-**Tools › Compare folders…** shows two folders side by side as a tree. Each entry says how it compares, in words as well as colour: the same, different (and which side is newer), only on the left, only on the right, or a file on one side and a folder on the other.
+**Tools › Compare › Compare folders…** shows two folders side by side as a tree. Each entry says how it compares, in words as well as colour: the same, different (and which side is newer), only on the left, only on the right, or a file on one side and a folder on the other.
 
-1. Choose what each side is: a folder, a Git revision (HEAD for the last commit, or a branch, a tag or a commit), a disk image or archive (**Browse…** picks the file), or a folder on a server (`sftp://user@host/folder`, for a server you've connected to before with File › Open a remote file). For a server, **Saved sites** fills it in from the sites you've used, starting in your home folder.
+1. Choose what each side is: a folder, a Git revision (HEAD for the last commit, or a branch, a tag or a commit), a disk image or archive (**Browse…** picks the file), or a folder on a server (`sftp://user@host/folder`, for a server you've connected to before with File › Open remote › A file on a server (SFTP or FTP)). For a server, **Saved sites** fills it in from the sites you've used, starting in your home folder.
 2. Choose how to compare: by size and time, which is quick, or by contents. Where a side keeps no times, as a Git revision doesn't, files of the same size are compared by contents anyway.
 3. Type patterns in **Only** or **Leave out** to choose files, such as `*.rs; *.toml` or `target; *.log`, and tick **Leave out what .gitignore does** if you like. Then press **Compare**.
 
@@ -134,11 +134,11 @@ You can sync into a folder on this computer or on an SFTP server. For a server, 
 
 ### Saving a comparison
 
-**Save this comparison…** keeps it by name: both sides, how they're compared, the filters and rules, **Hide what's the same**, and which way it syncs. With a project open, tick **Keep it in the project** and it's kept in the project file, listed under **Comparisons** in the Project panel; click it there to open it again. Otherwise it's kept beside Limoniter's settings. **Tools › Saved comparisons…** lists them all, to open, rename or delete. Once a comparison is saved, its button saves it again under the same name.
+**Save this comparison…** keeps it by name: both sides, how they're compared, the filters and rules, **Hide what's the same**, and which way it syncs. With a project open, tick **Keep it in the project** and it's kept in the project file, listed under **Comparisons** in the Project panel; click it there to open it again. Otherwise it's kept beside Limoniter's settings. **Tools › Compare › Saved comparisons…** lists them all, to open, rename or delete. Once a comparison is saved, its button saves it again under the same name.
 
 ### Rules for comparing files
 
-Rules say how files are compared, by name. Set them in **Tools › Settings…**, under Files, Comparing, or press **Rules…** in a comparison to give it its own. The first rule that matches a file decides:
+Rules say how files are compared, by name. Set them in **Tools › Settings › Settings…**, under Files, Comparing, or press **Rules…** in a comparison to give it its own. The first rule that matches a file decides:
 
 - **Text**, leaving out spaces and tabs, case, line endings, or lines matching a pattern you give, such as `^// Built on` for a line with a date in it. A pair opened from the comparison leaves out the same.
 - **Bytes**: compared byte by byte, and opened to show the bytes.
@@ -152,7 +152,7 @@ Patterns are separated by `;`. One ending `/`, such as `target/`, is for folders
 
 **Save a report** offers every entry (an HTML page or plain text, by the ending you give the name), the counts only, for the whole comparison and each folder at the top, or a CSV file with a row for each entry, for a spreadsheet. **Save as a patch…** saves every difference in the text files as one unified diff.
 
-**Apply a patch** puts a unified diff's changes into a folder or a file: from **Tools › Apply a patch…**, or **Apply a patch** in a folder comparison for either side. It checks first, and shows for each file whether each change fits where the patch says, fits a few lines away, or can't be found. A file with a change that can't be found is left as it is. Each file is kept as it was before it's written, and its line endings stay as they were. A file open with changes not saved is left alone.
+**Apply a patch** puts a unified diff's changes into a folder or a file: from **Tools › Compare › Apply a patch…**, or **Apply a patch** in a folder comparison for either side. It checks first, and shows for each file whether each change fits where the patch says, fits a few lines away, or can't be found. A file with a change that can't be found is left as it is. Each file is kept as it was before it's written, and its line endings stay as they were. A file open with changes not saved is left alone.
 
 In the Project panel, right-click a file for **Compare with…**, or a folder for **Compare folders…**. Both offer **Compare with the last commit**.
 

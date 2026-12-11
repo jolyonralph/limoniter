@@ -1659,7 +1659,7 @@ impl Limoniter {
                     ui.add_space(4.0);
                     let mut shown = code.clone();
                     ui.add(egui::TextEdit::multiline(&mut shown).desired_rows(3).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
-                    ui.label(RichText::new(crate::i18n::tf!("{whom} pastes it in Tools, Team, Join a team. It works once.")).color(theme::text_dim()));
+                    ui.label(RichText::new(crate::i18n::tf!("{whom} pastes it in File, Open a link, Join a team with an invite. It works once.")).color(theme::text_dim()));
                     ui.horizontal(|ui| {
                         copy = ui.button(crate::i18n::tr("Copy")).clicked();
                         close = ui.button(crate::i18n::tr("Close")).clicked();

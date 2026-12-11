@@ -812,16 +812,16 @@ impl Limoniter {
         if self.debugging.as_ref().is_none_or(|d| d.state == State::Ended) {
             return;
         }
-        let keys = [
-            (Modifiers::NONE, Key::F5, "continue"),
-            (Modifiers::SHIFT, Key::F5, "stop"),
-            (Modifiers::NONE, Key::F10, "next"),
-            (Modifiers::NONE, Key::F11, "stepIn"),
-            (Modifiers::SHIFT, Key::F11, "stepOut"),
-            (Modifiers::SHIFT, Key::F10, "stepBack"),
-        ];
-        for (modifiers, key, what) in keys {
-            if ctx.input_mut(|i| i.consume_key(modifiers, key)) {
+        // The keys are the ones in the Keyboard shortcuts box (F5, Shift+F5 and so on until changed). A key with more
+        // modifiers is looked for first, because F5 also matches Shift+F5.
+        let given = crate::user_keys::with(|layer| layer.sections().to_vec());
+        let mut keys: Vec<(crate::user_keys::Stroke, &str)> = [("Continue", "continue"), ("Stop", "stop"), ("Step over", "next"), ("Step into", "stepIn"), ("Step out", "stepOut"), ("Step back", "stepBack")]
+            .into_iter()
+            .filter_map(|(name, what)| crate::section_keys::stroke_of(&given, crate::section_keys::DEBUGGER, name).map(|stroke| (stroke, what)))
+            .collect();
+        keys.sort_by_key(|(stroke, _)| (!stroke.shift, !stroke.alt, !stroke.ctrl));
+        for (stroke, what) in keys {
+            if ctx.input_mut(|i| i.consume_key(stroke.modifiers(), stroke.key)) {
                 self.debug_control(what);
             }
         }
@@ -1683,6 +1683,41 @@ net.createServer((sock) => {
         println!("{}", app.debugging.as_ref().unwrap().console.join("\n"));
         app.debug_control("stop");
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// The six keys of the debugger are the ones in the Keyboard shortcuts box: change one and it is the new key.
+    #[test]
+    fn the_debugging_keys_follow_the_keyboard_shortcuts_box() {
+        let make = || {
+            let (reader, writer) = std::io::pipe().unwrap();
+            let session = Session::over(Box::new(writer), reader);
+            Debugging { session, parents: Vec::new(), child_launch: None, config: dap::guess(dap::Kind::Debugpy, String::new(), Path::new("/w/a.py")), asked: HashMap::new(), state: State::Running, reason: String::new(), thread: 0, frames: Vec::new(), chosen: 0, scopes: Vec::new(), parts: HashMap::new(), open: HashSet::new(), console: Vec::new(), input: String::new(), told: HashMap::new(), configured: false, line_open: false, can: Default::default(), memory: Default::default(), profile: Default::default(), copperline: Default::default() }
+        };
+        let press = |app: &mut Limoniter, ctx: &Context, key: Key, modifiers: Modifiers| {
+            let raw = egui::RawInput { events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }], ..Default::default() };
+            let _ = ctx.run_ui(raw, |ui| app.debug_keys(ui.ctx()));
+        };
+        let ctx = Context::default();
+        crate::user_keys::load("");
+        let mut app = Limoniter::build(String::new(), None, Some(PathBuf::from("never-written.png")));
+        app.debugging = Some(Box::new(make()));
+        // Shift+F5 stops, as it always did.
+        press(&mut app, &ctx, Key::F5, Modifiers::SHIFT);
+        assert_eq!(app.debugging.as_ref().unwrap().state, State::Ended);
+        // Given Ctrl+F6 for Stop, the old key does nothing and the new one stops.
+        crate::user_keys::change(|layer| layer.assign("Debugger keys \u{203A} Stop", "Ctrl+F6")).unwrap();
+        app.debugging = Some(Box::new(make()));
+        press(&mut app, &ctx, Key::F5, Modifiers::SHIFT);
+        assert_eq!(app.debugging.as_ref().unwrap().state, State::Running, "Shift+F5 has gone");
+        press(&mut app, &ctx, Key::F6, Modifiers::CTRL | Modifiers::COMMAND);
+        assert_eq!(app.debugging.as_ref().unwrap().state, State::Ended);
+        // A key given up altogether does nothing.
+        crate::user_keys::change(|layer| layer.remove("Debugger keys \u{203A} Stop")).unwrap();
+        app.debugging = Some(Box::new(make()));
+        press(&mut app, &ctx, Key::F6, Modifiers::CTRL | Modifiers::COMMAND);
+        press(&mut app, &ctx, Key::F5, Modifiers::SHIFT);
+        assert_eq!(app.debugging.as_ref().unwrap().state, State::Running);
+        crate::user_keys::load("");
     }
 
     #[test]

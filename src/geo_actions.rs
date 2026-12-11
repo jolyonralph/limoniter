@@ -3,7 +3,7 @@
 //! (`geo_draw`, `geo_host`) only collects actions and puts the result through the buffer.
 
 use crate::geo_edit as ed;
-use crate::geo_math as gm;
+use crate::geo_proj::Projection;
 use crate::geo_ops::{self as ops, Boolean, Geom};
 use crate::geojson::{Geo, Pos, Shape};
 use crate::i18n::tr;
@@ -24,6 +24,8 @@ pub enum Op {
     Reverse,
     Round(usize),
     Rotate(f64),
+    /// Every polygon the line crosses cut along it (the line is the cut's positions).
+    SplitPolygon(Vec<Pos>),
     Union,
     Intersection,
     Difference,
@@ -39,6 +41,10 @@ pub enum Action {
     DeleteVertex { feature: usize, shape: usize, ring: usize, index: usize },
     /// By a distance in the world square (so the shape stays the same on the screen).
     Move { features: Vec<usize>, by: [f64; 2] },
+    /// A line grown by a position at its start or its end (the feature, its shape and where the position goes).
+    ExtendLine { feature: usize, shape: usize, at_start: bool, to: Pos },
+    /// A vertex's third coordinate set (metres), or taken away.
+    SetAltitude { feature: usize, shape: usize, ring: usize, index: usize, altitude: Option<f64> },
     Delete(Vec<usize>),
     Duplicate(Vec<usize>),
     AddHole { feature: usize, shape: usize, ring: Vec<Pos> },
@@ -74,9 +80,9 @@ fn got(text: String, select: After) -> Result<Applied, String> {
 }
 
 /// Moves a position by a distance in the world square.
-pub fn shift(p: Pos, by: [f64; 2]) -> Pos {
-    let w = gm::world(p[0], p[1]);
-    gm::lon_lat([w[0] + by[0], w[1] + by[1]])
+pub fn shift(proj: Projection, p: Pos, by: [f64; 2]) -> Pos {
+    let w = proj.world(p[0], p[1]);
+    proj.lon_lat([w[0] + by[0], w[1] + by[1]])
 }
 
 fn chosen<'a>(geo: &'a Geo, which: &[usize]) -> Vec<&'a crate::geojson::Feature> {
@@ -98,8 +104,17 @@ fn nothing() -> String {
     tr("There is nothing here this can be done to.").to_string()
 }
 
-/// Makes the action's change to the text.
+/// Makes the action's change to the text, on the Earth's Web Mercator map.
+#[cfg(test)]
 pub fn apply(text: &str, geo: &Geo, action: &Action, places: usize) -> Result<Applied, String> {
+    apply_in(text, geo, action, places, Projection::Mercator)
+}
+
+/// Makes the action's change to the text. `proj` is the map it was asked for on: moving and turning are done on the
+/// map, so a shape keeps its look there.
+pub fn apply_in(text: &str, geo: &Geo, action: &Action, places: usize, proj: Projection) -> Result<Applied, String> {
+    // Buffers and other lengths are metres on the body the map is of.
+    crate::geo_calc::set_radius(proj.body_radius());
     let feature = |i: usize| geo.features.get(i).ok_or_else(|| tr("That feature has changed; try again.").to_string());
     match action {
         Action::Add(items) => got(ed::append_features(text, items, places)?, After::Last(items.len())),
@@ -108,7 +123,7 @@ pub fn apply(text: &str, geo: &Geo, action: &Action, places: usize) -> Result<Ap
         Action::DeleteVertex { feature: f, shape, ring, index } => got(ed::delete_vertex(text, feature(*f)?, *shape, *ring, *index)?, After::Keep),
         Action::Move { features, by } => {
             let by = *by;
-            got(ed::transform_features(text, &chosen(geo, features), &move |p| shift(p, by), places)?, After::Keep)
+            got(ed::transform_features(text, &chosen(geo, features), &move |p| shift(proj, p, by), places)?, After::Keep)
         }
         Action::Delete(which) => {
             let starts: Vec<usize> = chosen(geo, which).iter().map(|f| f.span.bytes.start).collect();
@@ -132,7 +147,9 @@ pub fn apply(text: &str, geo: &Geo, action: &Action, places: usize) -> Result<Ap
         }
         Action::AddHole { feature: f, shape, ring } => got(ed::add_hole(text, feature(*f)?, *shape, ring, places)?, After::Keep),
         Action::RemoveHole { feature: f, shape, ring } => got(ed::remove_ring(text, feature(*f)?, *shape, *ring)?, After::Keep),
-        Action::Op(op, which) => operate(text, geo, op, which, places),
+        Action::ExtendLine { feature: f, shape, at_start, to } => got(ed::extend_line(text, feature(*f)?, *shape, *at_start, *to, places)?, After::Keep),
+        Action::SetAltitude { feature: f, shape, ring, index, altitude } => got(ed::set_altitude(text, feature(*f)?, *shape, *ring, *index, *altitude)?, After::Keep),
+        Action::Op(op, which) => operate(text, geo, op, which, places, proj),
         Action::SetProp { features, key, literal } => got(ed::set_member_many(text, &starts(geo, features), &prop_path(key), literal)?, After::Keep),
         Action::RemoveProp { features, key } => got(ed::remove_member_many(text, &starts(geo, features), &prop_path(key))?, After::Keep),
         Action::RenameProp { features, key, to } => got(ed::rename_member_many(text, &starts(geo, features), &prop_path(key), to)?, After::Keep),
@@ -171,7 +188,7 @@ fn geoms_of(geo: &Geo, which: &[usize]) -> Vec<Geom> {
     chosen(geo, which).into_iter().filter_map(Geom::of).collect()
 }
 
-fn operate(text: &str, geo: &Geo, op: &Op, which: &[usize], places: usize) -> Result<Applied, String> {
+fn operate(text: &str, geo: &Geo, op: &Op, which: &[usize], places: usize, proj: Projection) -> Result<Applied, String> {
     match op {
         Op::Merge => {
             let merged = ops::merge(&geoms_of(geo, which)).ok_or_else(nothing)?;
@@ -255,15 +272,37 @@ fn operate(text: &str, geo: &Geo, op: &Op, which: &[usize], places: usize) -> Re
             let all: Vec<Pos> = fs.iter().flat_map(|f| Geom::of(f).map(|g| g.positions()).unwrap_or_default()).collect();
             let g = Geom::MultiPoint(all);
             let b = g.bbox().ok_or_else(nothing)?;
-            let c = gm::world((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+            let c = proj.world((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
             let (s, co) = deg.to_radians().sin_cos();
             // Clockwise on the screen (y grows downwards in the world square).
             let rot = move |p: Pos| {
-                let w = gm::world(p[0], p[1]);
+                let w = proj.world(p[0], p[1]);
                 let (dx, dy) = (w[0] - c[0], w[1] - c[1]);
-                gm::lon_lat([c[0] + dx * co - dy * s, c[1] + dx * s + dy * co])
+                proj.lon_lat([c[0] + dx * co - dy * s, c[1] + dx * s + dy * co])
             };
             got(ed::transform_features(text, &fs, &rot, places)?, After::Keep)
+        }
+        Op::SplitPolygon(cut) => {
+            let mut text = text.to_string();
+            let mut changed = false;
+            let mut made = 0;
+            // The last feature first, so the places of the others hold; each cut polygon becomes several features.
+            for feat in chosen(geo, which).into_iter().rev() {
+                let Some(g) = Geom::of(feat) else { continue };
+                let Some(pieces) = ops::split_by_line(&g, cut) else { continue };
+                text = if feat.kind == "Polygon" {
+                    ed::replace_feature_with(&text, feat.span.bytes.start, &pieces, places)?
+                } else {
+                    ed::replace_geometry(&text, feat.span.bytes.start, &ops::join_polygons(&pieces), places)?
+                };
+                made += pieces.len();
+                changed = true;
+            }
+            if !changed {
+                return Err(tr("The line has to cross a selected polygon to cut it.").to_string());
+            }
+            let _ = made;
+            got(text, After::Clear)
         }
         Op::ConvexHull => {
             let all: Vec<Pos> = geoms_of(geo, which).iter().flat_map(Geom::positions).collect();

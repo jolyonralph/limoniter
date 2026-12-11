@@ -141,8 +141,8 @@ pub fn is_gnu_source(language: &str) -> bool {
 pub fn wrong_dialect(choice: &Choice, gnu_source: bool) -> Option<String> {
     let gnu_assembler = matches!(choice, Choice::Program { id, .. } if *id == GNU_AS);
     match (gnu_source, gnu_assembler) {
-        (true, false) => Some(crate::i18n::tf!("This is 68000 source written for GNU as (m68k-amigaos-as), which {} can't read: it reads Motorola's way of writing (vasm's and Devpac's). Choose GNU as for 68000 source in File, Run on, Assemblers, or choose Assembly 680x0 as the language if it's really Motorola's.", choice.name())),
-        (false, true) => Some(crate::i18n::tr("This is 68000 source written Motorola's way (vasm's and Devpac's), which GNU as can't read. Choose another assembler for 68000 source in File, Run on, Assemblers, or choose Assembly 680x0 (GNU as) as the language if it's really GNU as's.").into()),
+        (true, false) => Some(crate::i18n::tf!("This is 68000 source written for GNU as (m68k-amigaos-as), which {} can't read: it reads Motorola's way of writing (vasm's and Devpac's). Choose GNU as for 68000 source in Retro, Set up, Assemblers, or choose Assembly 680x0 as the language if it's really Motorola's.", choice.name())),
+        (false, true) => Some(crate::i18n::tr("This is 68000 source written Motorola's way (vasm's and Devpac's), which GNU as can't read. Choose another assembler for 68000 source in Retro, Set up, Assemblers, or choose Assembly 680x0 (GNU as) as the language if it's really GNU as's.").into()),
         _ => None,
     }
 }

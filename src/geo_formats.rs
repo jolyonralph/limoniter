@@ -200,11 +200,13 @@ pub fn collection_text(feats: &[Feat]) -> String {
 pub struct Imported {
     pub feats: Vec<Feat>,
     pub notes: Vec<String>,
+    /// Pictures with a place (GeoTIFFs): laid on the map rather than added to the text.
+    pub rasters: Vec<crate::geo_tiff::GeoRaster>,
 }
 
 impl Imported {
     pub fn of(feats: Vec<Feat>) -> Imported {
-        Imported { feats, notes: Vec::new() }
+        Imported { feats, notes: Vec::new(), rasters: Vec::new() }
     }
 }
 
@@ -223,8 +225,83 @@ pub fn feat_from_value(v: &Value) -> Option<Feat> {
 }
 
 /// Features of GeoJSON text: a FeatureCollection, a Feature, a bare geometry, or an array of those.
+/// JSON with the `//` and `/* */` comments and trailing commas that hand-written GeoJSON often has taken out (inside
+/// strings nothing is touched). Line breaks stay where they were.
+pub fn strip_json_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut in_string = false;
+    while let Some(c) = chars.next() {
+        if in_string {
+            out.push(c);
+            if c == '\\' {
+                out.extend(chars.next());
+            } else if c == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match (c, chars.peek()) {
+            ('"', _) => {
+                in_string = true;
+                out.push(c);
+            }
+            ('/', Some('/')) => {
+                while chars.peek().is_some_and(|n| *n != '\n') {
+                    chars.next();
+                }
+            }
+            ('/', Some('*')) => {
+                chars.next();
+                let mut last = ' ';
+                for n in chars.by_ref() {
+                    if n == '\n' {
+                        out.push('\n');
+                    }
+                    if last == '*' && n == '/' {
+                        break;
+                    }
+                    last = n;
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    // A comma before a closing bracket.
+    let bytes: Vec<char> = out.chars().collect();
+    let mut cleaned = String::with_capacity(bytes.len());
+    let mut in_string = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if in_string {
+            cleaned.push(c);
+            if c == '\\' && i + 1 < bytes.len() {
+                i += 1;
+                cleaned.push(bytes[i]);
+            } else if c == '"' {
+                in_string = false;
+            }
+        } else if c == '"' {
+            in_string = true;
+            cleaned.push(c);
+        } else if c == ',' && bytes[i + 1..].iter().find(|n| !n.is_whitespace()).is_some_and(|n| matches!(n, ']' | '}')) {
+            // dropped
+        } else {
+            cleaned.push(c);
+        }
+        i += 1;
+    }
+    cleaned
+}
+
 pub fn read_geojson(text: &str) -> Result<Vec<Feat>, String> {
-    let v: Value = serde_json::from_str(text.trim_start_matches('\u{FEFF}')).map_err(|e| tf!("That isn't JSON: {e}"))?;
+    let plain = text.trim_start_matches('\u{FEFF}');
+    let v: Value = match serde_json::from_str(plain) {
+        Ok(v) => v,
+        // Comments are not JSON, but a map file may have them.
+        Err(first) => serde_json::from_str(&strip_json_comments(plain)).map_err(|_| tf!("That isn't JSON: {first}"))?,
+    };
     let mut out = Vec::new();
     collect(&v, &mut out);
     if out.is_empty() {
@@ -647,6 +724,11 @@ pub enum Format {
     Osm,
     Shapefile,
     Photos,
+    FlatGeobuf,
+    /// A transit feed: a ZIP of stops, shapes and timetables.
+    Gtfs,
+    /// A picture with a place on the Earth.
+    GeoTiff,
 }
 
 impl Format {
@@ -666,6 +748,9 @@ impl Format {
             Format::Osm => "OSM XML",
             Format::Shapefile => "Shapefile (ZIP)",
             Format::Photos => "Photo locations",
+            Format::FlatGeobuf => "FlatGeobuf",
+            Format::Gtfs => "GTFS transit feed",
+            Format::GeoTiff => "GeoTIFF",
         }
         .to_string()
     }
@@ -685,6 +770,9 @@ impl Format {
             Format::Osm => "osm",
             Format::Shapefile => "zip",
             Format::Photos => "jpg",
+            Format::FlatGeobuf => "fgb",
+            Format::Gtfs => "zip",
+            Format::GeoTiff => "tif",
         }
     }
 }
@@ -693,7 +781,7 @@ impl Format {
 pub const EXPORTS: [Format; 10] = [Format::GeoJson, Format::GeoJsonL, Format::Kml, Format::Kmz, Format::Gpx, Format::Csv, Format::Wkt, Format::TopoJson, Format::Polyline, Format::Shapefile];
 
 /// The endings File, Open offers to turn into a map.
-pub const OPEN_AS_MAP: [&str; 8] = ["kml", "kmz", "gpx", "tcx", "shp", "topojson", "wkt", "osm"];
+pub const OPEN_AS_MAP: [&str; 9] = ["kml", "kmz", "gpx", "tcx", "shp", "topojson", "wkt", "osm", "fgb"];
 
 fn ext_of(name: &str) -> String {
     name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default()
@@ -715,6 +803,8 @@ pub fn sniff(name: &str, bytes: &[u8]) -> Option<Format> {
         "tcx" => return Some(Format::Tcx),
         "osm" => return Some(Format::Osm),
         "shp" => return Some(Format::Shapefile),
+        "fgb" => return Some(Format::FlatGeobuf),
+        "tif" | "tiff" if crate::geo_tiff::is_georeferenced(bytes) => return Some(Format::GeoTiff),
         "wkt" | "ewkt" => return Some(Format::Wkt),
         "geojsonl" | "ndjson" | "jsonl" | "geojsonseq" => return Some(Format::GeoJsonL),
         "csv" | "tsv" | "tab" | "psv" => return Some(Format::Csv),
@@ -722,8 +812,13 @@ pub fn sniff(name: &str, bytes: &[u8]) -> Option<Format> {
         "jpg" | "jpeg" | "tif" | "tiff" | "heic" | "heif" | "png" | "webp" | "dng" => return Some(Format::Photos),
         _ => {}
     }
+    if crate::geo_fgb::looks_like(bytes) {
+        return Some(Format::FlatGeobuf);
+    }
     if bytes.starts_with(b"PK\x03\x04") {
-        return Some(Format::Shapefile);
+        // A transit feed has stops.txt; any other ZIP is a zipped Shapefile or a bundle of map files.
+        let feed = crate::media::zip::Zip::open(std::sync::Arc::new(bytes.to_vec())).is_ok_and(|z| crate::geo_gtfs::is_feed(&z.file_names()));
+        return Some(if feed { Format::Gtfs } else { Format::Shapefile });
     }
     if trimmed.starts_with('<') {
         let low = trimmed.to_lowercase();
@@ -793,6 +888,13 @@ pub fn import_one(format: Format, name: &str, bytes: &[u8], opt: &Options) -> Re
         Format::Osm => crate::geo_xml::read_osm(&utf8(bytes)),
         Format::Shapefile => crate::geo_shp::read_zip_or_shp(name, bytes),
         Format::Photos => crate::geo_photos::read(&[(name.to_string(), bytes.to_vec())]),
+        Format::FlatGeobuf => crate::geo_fgb::read(bytes),
+        Format::Gtfs => crate::geo_gtfs::read(bytes),
+        Format::GeoTiff => {
+            let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+            let raster = crate::geo_tiff::read(base.rsplit_once('.').map_or(base, |(s, _)| s), bytes)?;
+            Ok(Imported { notes: vec![tr("A picture with a place: it is laid on the map, not added to the file's text.").to_string()], rasters: vec![raster], ..Default::default() })
+        }
     }
 }
 
@@ -831,6 +933,7 @@ pub fn import_files(files: Vec<(String, Vec<u8>)>, opt: &Options) -> Result<Impo
                 }
                 out.feats.extend(got.feats);
                 out.notes.extend(got.notes);
+                out.rasters.extend(got.rasters);
             }
             Err(e) => errors.push(format!("{}: {e}", base(&name))),
         }
@@ -853,7 +956,7 @@ pub fn import_files(files: Vec<(String, Vec<u8>)>, opt: &Options) -> Result<Impo
             Err(e) => errors.push(e),
         }
     }
-    if out.feats.is_empty() {
+    if out.feats.is_empty() && out.rasters.is_empty() {
         return Err(if errors.is_empty() { tr("Nothing that can be shown on a map was found.").to_string() } else { errors.join("\n") });
     }
     out.notes.extend(errors);
@@ -889,6 +992,14 @@ pub fn export(format: Format, feats: &[Feat], stem: &str) -> Result<Exported, St
 /// Pasted text: a coordinate string or box (as `geo_coords` reads), WKT, an encoded polyline or GeoJSON.
 pub fn from_pasted(text: &str) -> Option<Imported> {
     let t = text.trim();
+    // GeoJSON copied from a file with notes in it starts with a comment.
+    let uncommented;
+    let t = if t.starts_with("//") || t.starts_with("/*") {
+        uncommented = strip_json_comments(t).trim().to_string();
+        uncommented.as_str()
+    } else {
+        t
+    };
     if t.is_empty() {
         return None;
     }

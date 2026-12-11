@@ -400,7 +400,8 @@ fn maker_canon_camera_settings_array_named() {
     let s = sec(&t, "Maker notes: Canon");
     let arr = tab(s, "Canon camera settings");
     assert_eq!(arr.rows[1][1], "MacroMode");
-    assert_eq!(arr.rows[3][2], "3");
+    assert_eq!(arr.rows[3][2], "3 (Fine)");
+    assert_eq!(arr.rows[1][2], "1 (Macro)");
     assert_eq!(arr.rows[3][1], "Quality");
 }
 
@@ -1013,7 +1014,7 @@ fn c2pa_structure_signer_and_generated() {
     assert!(has_row(s, "Certificate issuer (1)").unwrap().contains("CN=Test CA"));
     assert_eq!(has_row(s, "Certificate valid (1)").unwrap(), "2023-01-01 00:00:00 UTC – 2033-01-01 00:00:00 UTC");
     assert!(has_row(s, "Signature algorithm (1)").unwrap().starts_with("ES256"));
-    assert!(has_row(s, "Verification").unwrap().contains("Not checked"));
+    assert!(has_row(s, "Verification").unwrap().contains("list of authorities"));
     let st = tab(s, "JUMBF boxes");
     assert!(st.rows.iter().any(|r| r[0].trim() == "c2pa.actions"));
     assert!(st.rows.iter().any(|r| r[0].trim() == "c2pa.signature"));
@@ -1237,4 +1238,335 @@ fn summary_rows_are_in_order_and_complete() {
     let t = read(&payload_exif(full_exif(true)));
     let keys: Vec<&str> = t.summary.iter().map(|(k, _)| k.as_str()).collect();
     assert_eq!(keys, ["Camera", "Lens", "Taken", "Exposure", "Software"]);
+}
+
+// ---- C2PA signatures checked, with test keys (see c2pa_test_keys.rs: made with openssl, published, trusted by nothing) ----
+
+mod signed {
+    use super::super::c2pa_test_keys::*;
+    use super::*;
+
+    fn claim_bytes() -> Vec<u8> {
+        cb_map(&[(t("claim_generator"), t("Test signer")), (t("dc:title"), t("signed.jpg")), (t("alg"), t("sha256"))])
+    }
+
+    /// The COSE_Sign1 for a claim, signed by `sign`, with these certificates, as a manifest's claim signature holds it.
+    fn cose(alg: i8, protected_extra: bool, certs: &[Vec<u8>], claim: &[u8], sign: impl FnOnce(&[u8]) -> Vec<u8>) -> Vec<u8> {
+        let _ = protected_extra;
+        // The protected header is {1: alg}; alg is negative, so CBOR writes it as 0x20 + (-1 - alg).
+        let negative = (-1 - i16::from(alg)) as u8;
+        let protected = cb_map(&[(vec![0x01], if negative < 24 { vec![0x20 | negative] } else { vec![0x38, negative] })]);
+        let mut tbs = vec![0x84, 0x6A];
+        tbs.extend(b"Signature1");
+        tbs.extend(cb_bytes(&protected));
+        tbs.push(0x40);
+        tbs.extend(cb_bytes(claim));
+        let signature = sign(&tbs);
+        let chain = cb_arr(&certs.iter().map(|c| cb_bytes(c)).collect::<Vec<_>>());
+        let sig = cb_arr(&[cb_bytes(&protected), cb_map(&[(t("x5chain"), chain)]), vec![0xF6], cb_bytes(&signature)]);
+        [vec![0xD8, 18], sig].concat()
+    }
+
+    fn manifest_with(claim: &[u8], sig: &[u8]) -> Vec<u8> {
+        jumb(
+            b"c2ma",
+            "urn:uuid:signed",
+            &[
+                jumb(b"c2as", "c2pa.assertions", &[jumb(b"json", "c2pa.actions", &[bx(b"cbor", &actions("c2pa.created", None, None))])]),
+                jumb(b"c2cl", "c2pa.claim", &[bx(b"cbor", claim)]),
+                jumb(b"c2cs", "c2pa.signature", &[bx(b"cbor", sig)]),
+            ],
+        )
+    }
+
+    fn row_of(t: &Tags, key: &str) -> String {
+        has_row(sec(t, "Content credentials"), key).unwrap_or_else(|| panic!("no row {key}"))
+    }
+
+    fn p256_sign(message: &[u8]) -> Vec<u8> {
+        use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
+        let rng = ring::rand::SystemRandom::new();
+        let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &unhex(LEAF_KEY_PKCS8), &rng).expect("the test key");
+        pair.sign(&rng, message).unwrap().as_ref().to_vec()
+    }
+
+    fn read_manifest(claim: &[u8], sig: &[u8]) -> Tags {
+        read(&Payloads { jumbf: vec![store(vec![manifest_with(claim, sig)])], ..Default::default() })
+    }
+
+    #[test]
+    fn a_manifest_signed_in_the_test_verifies_with_its_chain() {
+        let claim = claim_bytes();
+        let sig = cose(-7, false, &[unhex(LEAF_CERT), unhex(ROOT_CERT)], &claim, p256_sign);
+        let tags = read_manifest(&claim, &sig);
+        let said = row_of(&tags, "Signature check (1)");
+        assert!(said.starts_with("Valid: signed by Limoniter test signer (test key only)"), "{said}");
+        assert!(said.contains("Not checked against a trust list"), "{said}");
+        let chain = row_of(&tags, "Certificate chain check (1)");
+        assert!(chain.contains("2 certificate(s)") && chain.contains("Limoniter test root"), "{chain}");
+        assert!(chain.contains("Not checked against a trust list"), "{chain}");
+    }
+
+    #[test]
+    fn a_changed_claim_or_signature_is_refused() {
+        let claim = claim_bytes();
+        let sig = cose(-7, false, &[unhex(LEAF_CERT), unhex(ROOT_CERT)], &claim, p256_sign);
+        // The claim as it is in the file differs from what was signed.
+        let mut changed = claim.clone();
+        let at = changed.len() - 3;
+        changed[at] ^= 1;
+        let said = row_of(&read_manifest(&changed, &sig), "Signature check (1)");
+        assert!(said.starts_with("Does NOT match"), "{said}");
+        // One bit of the signature itself.
+        let mut bad = sig.clone();
+        let last = bad.len() - 1;
+        bad[last] ^= 1;
+        let said = row_of(&read_manifest(&claim, &bad), "Signature check (1)");
+        assert!(said.starts_with("Does NOT match"), "{said}");
+        // Signed by a different key than the certificate's.
+        let other = cose(-7, false, &[unhex(LEAF_CERT)], &claim, |m| {
+            use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
+            let rng = ring::rand::SystemRandom::new();
+            let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap().sign(&rng, m).unwrap().as_ref().to_vec()
+        });
+        let said = row_of(&read_manifest(&claim, &other), "Signature check (1)");
+        assert!(said.starts_with("Does NOT match"), "{said}");
+    }
+
+    #[test]
+    fn the_chain_is_checked_link_by_link() {
+        let claim = claim_bytes();
+        // A chain whose top isn't what signed the leaf.
+        let sig = cose(-7, false, &[unhex(LEAF_CERT), unhex(OTHER_ROOT_CERT)], &claim, p256_sign);
+        let tags = read_manifest(&claim, &sig);
+        assert!(row_of(&tags, "Signature check (1)").starts_with("Valid"), "the claim itself still matches the leaf's key");
+        assert!(row_of(&tags, "Certificate chain check (1)").contains("Certificate 1 is NOT signed"), "{}", row_of(&tags, "Certificate chain check (1)"));
+        // The leaf alone: signed by an issuer that isn't in the file.
+        let sig = cose(-7, false, &[unhex(LEAF_CERT)], &claim, p256_sign);
+        let chain = row_of(&read_manifest(&claim, &sig), "Certificate chain check (1)");
+        assert!(chain.contains("whose certificate isn't in the file") && chain.contains("Limoniter test root"), "{chain}");
+    }
+
+    #[test]
+    fn es512_signed_with_a_p521_certificate_verifies() {
+        use p521::ecdsa::{Signature as P521Signature, SigningKey, signature::Signer};
+        let claim = claim_bytes();
+        let key = SigningKey::from_slice(&unhex(P521_SECRET)).unwrap();
+        let sig = cose(-36, false, &[unhex(P521_CERT)], &claim, |m| {
+            let s: P521Signature = key.sign(m);
+            s.to_bytes().to_vec()
+        });
+        let tags = read_manifest(&claim, &sig);
+        assert!(row_of(&tags, "Signature check (1)").starts_with("Valid: signed by Limoniter test P-521 signer"), "{}", row_of(&tags, "Signature check (1)"));
+        // The certificate signs itself with ECDSA over SHA-512 in P-521: a one-certificate chain that ends at itself.
+        let chain = row_of(&tags, "Certificate chain check (1)");
+        assert!(chain.contains("1 certificate(s)") && chain.contains("own certificate"), "{chain}");
+        let mut bad = sig.clone();
+        let last = bad.len() - 1;
+        bad[last] ^= 1;
+        assert!(row_of(&read_manifest(&claim, &bad), "Signature check (1)").starts_with("Does NOT match"));
+    }
+
+    #[test]
+    fn what_cant_be_checked_is_said() {
+        let claim = claim_bytes();
+        // An algorithm this doesn't know.
+        let sig = cose(-99, false, &[unhex(LEAF_CERT)], &claim, |_| vec![0; 64]);
+        assert!(row_of(&read_manifest(&claim, &sig), "Signature check (1)").starts_with("Not checked"));
+        // No certificate at all.
+        let sig = cose(-7, false, &[], &claim, |_| vec![0; 64]);
+        assert!(row_of(&read_manifest(&claim, &sig), "Signature check (1)").contains("no readable signing certificate"));
+    }
+}
+
+// ---- maker notes' scrambled blocks, read back ----
+
+mod scrambled {
+    use super::super::makernote_decode::{nikon_crypt, sony_decipher, sony_encipher};
+    use super::*;
+
+    fn nikon_note(entries: Vec<E>) -> Vec<u8> {
+        let mut n = b"Nikon\0\x02\x10\0\0".to_vec();
+        n.extend(header(false, 8));
+        n.extend(ifd(false, &entries, 8, 0));
+        n
+    }
+
+    #[test]
+    fn nikons_cipher_gives_the_known_stream_and_undoes_itself() {
+        // The stream for serial 4112233 and shutter count 0x12345, worked out by hand from the published steps.
+        let mut zeros = [0u8; 12];
+        nikon_crypt(&mut zeros, 4_112_233, 0x12345);
+        assert_eq!(zeros, [62, 143, 209, 4, 40, 61, 67, 58, 34, 251, 197, 128]);
+        let mut text = *b"hello, Nikon";
+        nikon_crypt(&mut text, 4_112_233, 0x12345);
+        assert_ne!(&text, b"hello, Nikon");
+        nikon_crypt(&mut text, 4_112_233, 0x12345);
+        assert_eq!(&text, b"hello, Nikon");
+    }
+
+    #[test]
+    fn a_nikon_shot_info_block_is_decrypted_with_the_serial_number_and_shutter_count() {
+        let encrypted = [127u8, 205, 146, 64, 109, 123, 4, 114, 107, 177, 142, 204];
+        let data = with_maker(false, "NIKON CORPORATION", |_| {
+            nikon_note(vec![ascii(0x1D, "4112233"), undef(0x91, [b"0208".as_slice(), &encrypted].concat()), long(false, 0xA7, &[0x12345])])
+        });
+        let tags = read(&payload_exif(data));
+        let s = sec(&tags, "Maker notes: Nikon");
+        let block = tab(s, "Nikon shot info (decrypted) version 0208");
+        assert_eq!(block.rows[0][2], "0208ABCDEFGHIJKL", "{:?}", block.rows);
+        assert!(s.rows.iter().any(|(k, v)| k == "Note" && v.contains("decrypted") && v.contains("74565")), "{:?}", s.rows);
+    }
+
+    #[test]
+    fn nikon_lens_data_is_decrypted_and_named() {
+        let encrypted = [126u8, 151, 209, 4, 40, 61, 6, 58, 18, 179, 221, 164, 44, 201];
+        let data = with_maker(false, "NIKON CORPORATION", |_| {
+            nikon_note(vec![ascii(0x1D, "4112233"), long(false, 0xA7, &[0x12345]), undef(0x98, [b"0201".as_slice(), &encrypted].concat())])
+        });
+        let tags = read(&payload_exif(data));
+        let lens = tab(sec(&tags, "Maker notes: Nikon"), "Nikon lens data (decrypted)");
+        assert_eq!(row(lens, "ExitPupilPosition")[2], "32 mm");
+        assert_eq!(row(lens, "AFAperture")[2], "2");
+        assert_eq!(row(lens, "LensIDNumber")[2], "69");
+        assert_eq!(row(lens, "MinFocalLength")[2], "20 mm");
+        assert_eq!(row(lens, "MaxFocalLength")[2], "40 mm");
+        assert_eq!(row(lens, "MaxApertureAtMinFocal")[2], "2");
+        assert_eq!(row(lens, "MaxApertureAtMaxFocal")[2], "2.8");
+    }
+
+    #[test]
+    fn an_unscrambled_nikon_block_is_shown_as_it_is_and_one_without_a_count_is_left() {
+        let data = with_maker(false, "NIKON CORPORATION", |_| nikon_note(vec![ascii(0x1D, "4112233"), long(false, 0xA7, &[1]), undef(0x91, b"0100PLAIN TEXT HERE".to_vec())]));
+        let s = read(&payload_exif(data));
+        let block = tab(sec(&s, "Maker notes: Nikon"), "version 0100");
+        assert!(block.rows[0][2].contains("PLAIN TEXT"));
+        // With no shutter count there's nothing to key on: no table is made.
+        let data = with_maker(false, "NIKON CORPORATION", |_| nikon_note(vec![undef(0x91, b"0208xxxxxxxxxxxx".to_vec())]));
+        let s = read(&payload_exif(data));
+        assert!(sec(&s, "Maker notes: Nikon").tables.iter().all(|t| !t.title.contains("decrypted")));
+    }
+
+    #[test]
+    fn sonys_cipher_is_cubing_modulo_249() {
+        let mut bytes = [0u8, 1, 2, 3, 5, 100, 200, 248, 249, 255];
+        sony_encipher(&mut bytes);
+        assert_eq!(bytes, [0, 1, 8, 27, 125, 16, 128, 248, 249, 255]);
+        sony_decipher(&mut bytes);
+        assert_eq!(bytes, [0, 1, 2, 3, 5, 100, 200, 248, 249, 255]);
+        // Every byte comes back.
+        let mut all: Vec<u8> = (0..=255).collect();
+        sony_encipher(&mut all);
+        sony_decipher(&mut all);
+        assert_eq!(all, (0..=255).collect::<Vec<u8>>());
+    }
+
+    #[test]
+    fn a_sony_enciphered_block_is_deciphered() {
+        let le = true;
+        let mut block = b"Sony Tag9050 block, plain".to_vec();
+        block.extend([0xFF, 0, 7]);
+        sony_encipher(&mut block);
+        assert_ne!(&block[..4], b"Sony");
+        let data = with_maker(le, "SONY", |abs| {
+            let mut n = b"SONY DSC \0\0\0".to_vec();
+            n.extend(ifd(le, &[undef(0x9050, block.clone())], abs + 12, 0));
+            n
+        });
+        let tags = read(&payload_exif(data));
+        let s = sec(&tags, "Maker notes: Sony");
+        let t = tab(s, "Sony Tag9050 (deciphered)");
+        let text: String = t.rows.iter().map(|r| r[2].clone()).collect();
+        assert!(text.starts_with("Sony Tag9050 block, plain"), "{text}");
+        assert!(t.rows[1][1].contains("FF 00 07"), "{:?}", t.rows);
+    }
+}
+
+#[test]
+fn settings_in_makers_notes_are_put_in_words() {
+    use super::makernote::{array_value_name, value_name};
+    assert_eq!(array_value_name("Canon", 0x1, 20, 3).as_deref(), Some("Aperture-priority AE"));
+    assert_eq!(array_value_name("Canon", 0x1, 7, 0).as_deref(), Some("One-shot AF"));
+    // Canon writes -1 as 65535 in 16 bits.
+    assert_eq!(array_value_name("Canon", 0x1, 3, 65535).as_deref(), Some("n/a"));
+    assert_eq!(array_value_name("Canon", 0x1, 2, 100).as_deref(), Some("10 s"));
+    assert_eq!(array_value_name("Canon", 0x1, 99, 1), None);
+    assert_eq!(value_name("Sony", 0xB047, &[2]).as_deref(), Some("Extra fine"));
+    assert_eq!(value_name("Nikon", 0x89, &[0x11]).as_deref(), Some("Continuous, Auto ISO"));
+    assert_eq!(value_name("Nikon", 0x89, &[0]).as_deref(), Some("Single frame"));
+    assert_eq!(value_name("Fujifilm", 0x1401, &[1536]).as_deref(), Some("Classic Chrome"));
+    assert_eq!(value_name("Nikon", 0x1E, &[1, 2]), None, "a list isn't one setting");
+    // It reaches the table.
+    let le = true;
+    let data = with_maker(le, "SONY", |abs| {
+        let mut n = b"SONY DSC \0\0\0".to_vec();
+        n.extend(ifd(le, &[short(le, 0xB047, &[1]), short(le, 0xB049, &[2])], abs + 12, 0));
+        n
+    });
+    let t = read(&payload_exif(data));
+    let (_, m) = maker_table(&t, "Sony");
+    assert_eq!(row(m, "JPEGQuality")[4], "Fine");
+    assert_eq!(row(m, "ReleaseMode")[4], "Burst");
+}
+
+// ---- BigTIFF ----
+
+/// A BigTIFF (8-byte counts and offsets, entries of 20 bytes) with one IFD, in either byte order.
+fn bigtiff(le: bool, entries: &[E]) -> Vec<u8> {
+    let w16 = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+    let w64 = |v: u64| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+    let mut out = if le { b"II".to_vec() } else { b"MM".to_vec() };
+    out.extend(w16(43));
+    out.extend(w16(8));
+    out.extend(w16(0));
+    out.extend(w64(16));
+    let table = 8 + 20 * entries.len() + 8;
+    let mut extra: Vec<u8> = Vec::new();
+    let mut ifd = w64(entries.len() as u64).to_vec();
+    for e in entries {
+        ifd.extend(w16(e.tag));
+        ifd.extend(w16(e.typ));
+        ifd.extend(w64(e.count as u64));
+        if e.data.len() <= 8 {
+            let mut v = e.data.clone();
+            v.resize(8, 0);
+            ifd.extend(v);
+        } else {
+            ifd.extend(w64((16 + table + extra.len()) as u64));
+            extra.extend(&e.data);
+        }
+    }
+    ifd.extend(w64(0));
+    out.extend(ifd);
+    out.extend(extra);
+    out
+}
+
+#[test]
+fn bigtiff_tags_are_read_in_both_byte_orders() {
+    for le in [true, false] {
+        let es = vec![ascii(0x10F, "Acme"), ascii(0x131, "A long enough software name"), short(le, 0x112, &[6]), E { tag: 0x100, typ: 16, count: 1, data: if le { 5000u64.to_le_bytes().to_vec() } else { 5000u64.to_be_bytes().to_vec() } }];
+        let mut p = payload_exif(bigtiff(le, &es));
+        p.tiff_file = true;
+        let t = read(&p);
+        let s = sec(&t, "EXIF / TIFF");
+        assert!(has_row(s, "Kind of TIFF").unwrap().starts_with("BigTIFF"), "{le}");
+        assert!(has_row(s, "Header").is_none());
+        let ifd0 = tab(s, "IFD0");
+        assert_eq!(row(ifd0, "Make")[4], "Acme", "{le}");
+        assert_eq!(row(ifd0, "Software")[4], "A long enough software name", "{le}");
+        assert_eq!(row(ifd0, "0x0100")[4], "5000", "a LONG8 width, {le}");
+        assert_eq!(t.orientation, Some(6));
+    }
+}
+
+#[test]
+fn a_broken_bigtiff_header_is_said() {
+    let mut d = bigtiff(true, &[ascii(0x10F, "Acme")]);
+    d[4] = 4;
+    let mut p = payload_exif(d);
+    p.tiff_file = true;
+    let t = read(&p);
+    assert!(has_row(sec(&t, "EXIF / TIFF"), "Problem").unwrap().contains("BigTIFF"));
 }

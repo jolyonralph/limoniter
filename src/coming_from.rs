@@ -3,7 +3,8 @@
 //! ticked. Finding writes nothing; applying writes only into the folders it's given and gives back the new
 //! settings text, so the host can back the old up first and put the new in use.
 //!
-//! One module for each editor reads its files: `coming_from_vscode`, `coming_from_ultraedit`, `coming_from_jetbrains`.
+//! One module for each editor reads its files: `coming_from_vscode`, `coming_from_ultraedit`, `coming_from_jetbrains`,
+//! `coming_from_vim`.
 //! Passwords, tokens and keys in another editor's files are never read.
 
 use crate::i18n::{tf, tr};
@@ -18,6 +19,7 @@ pub enum Editor {
     VsCode,
     UltraEdit,
     JetBrains,
+    Vim,
 }
 
 /// What a kind of thing found is called in the box, in the order they're listed.
@@ -186,11 +188,12 @@ impl Roots {
     }
 }
 
-/// Everything found on this computer, in the order VS Code, UltraEdit, JetBrains.
+/// Everything found on this computer, in the order VS Code, UltraEdit, JetBrains, Vim.
 pub fn find(roots: &Roots) -> Vec<Source> {
     let mut all = crate::coming_from_vscode::find(roots);
     all.extend(crate::coming_from_ultraedit::find(roots));
     all.extend(crate::coming_from_jetbrains::find(roots));
+    all.extend(crate::coming_from_vim::find(roots));
     all
 }
 
@@ -203,13 +206,16 @@ pub fn find_in_file(path: &Path) -> Result<Source, String> {
         return crate::coming_from_jetbrains::read(&tree, path, tr("JetBrains settings ZIP"));
     }
     let text = decode(&bytes);
+    if crate::coming_from_vim::is_vimrc(&name) {
+        return Ok(crate::coming_from_vim::read(path, "Vim", &text));
+    }
     if name.ends_with(".ini") || name.ends_with(".uec") || text.trim_start().starts_with('[') {
         return Ok(crate::coming_from_ultraedit::read_ini_file(path, &text));
     }
     if name.ends_with(".json") || name.ends_with(".jsonc") {
         return crate::coming_from_vscode::read_settings_file(path, &text);
     }
-    Err(tf!("{} isn't one Limoniter knows: an UltraEdit .ini, a JetBrains settings ZIP or a VS Code settings.json.", path.display()))
+    Err(tf!("{} isn't one Limoniter knows: an UltraEdit .ini, a JetBrains settings ZIP, a VS Code settings.json.", path.display()))
 }
 
 /// A file's text, whether it's UTF-8 or UTF-16 (UltraEdit's 64-bit .ini is).

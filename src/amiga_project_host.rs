@@ -250,7 +250,7 @@ impl Limoniter {
             errors += self.report_catalog_problems(ct_path, &problems);
         }
         if translations.is_empty() {
-            self.script_print(crate::i18n::tr("There are no translations (.ct) beside it or in the folders below it yet. Tools, Amiga, New translation makes one.").into(), false);
+            self.script_print(crate::i18n::tr("There are no translations (.ct) beside it or in the folders below it yet. Retro, Amiga, New translation makes one.").into(), false);
         }
         self.script_print(crate::i18n::tf!("Errors: {errors}. Warnings: {warnings}. Translations checked: {}.", translations.len()), false);
     }

@@ -561,6 +561,7 @@ impl Limoniter {
         let mut open_tab = None;
         let mut from_modules = false;
         let mut stop_preview = false;
+        let mut clear_module_previews = false;
         let target = state.music.target.clone();
         let has_target = themes.audioscapes.get(&target).is_some();
         if state.music.want_modules {
@@ -583,6 +584,7 @@ impl Limoniter {
             if outcome.close && !modules.busy() {
                 state.modules = None;
                 stop_preview = true;
+                clear_module_previews = true;
             } else if outcome.close {
                 modules.stop();
             }
@@ -651,6 +653,10 @@ impl Limoniter {
         // A preview plays here, over the boxes, rather than in a tab behind them.
         if stop_preview {
             self.stop_preview();
+        }
+        // The modules box closed: its previews go, now that nothing is playing one.
+        if clear_module_previews {
+            super::module_archive_host::clear_previews();
         }
         if let Some(path) = open_tab {
             let played = self.preview_sound(&path);

@@ -285,7 +285,7 @@ impl Limoniter {
             return self.run_made(run);
         }
         let said = match (&saved, written) {
-            (Some((nex_path, _)), Some(Ok(()))) => tf!("Built {}. A Next emulator such as CSpect or a real Next runs it: set one up under File, Send to device, or copy the .nex to the Next's card.", nex_path.display()),
+            (Some((nex_path, _)), Some(Ok(()))) => tf!("Built {}. A Next emulator such as CSpect or a real Next runs it: set one up under Retro, Send to device, or copy the .nex to the Next's card.", nex_path.display()),
             (Some(_), Some(Err(e))) => tf!("Couldn't save the Next release: {e}"),
             _ => tr("The Next release is built, but the game isn't saved yet: save the game and press F9 again, and the .nex goes beside it. CSpect or a real Next runs it.").to_string(),
         };

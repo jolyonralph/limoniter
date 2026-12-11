@@ -34,9 +34,26 @@ pub enum Inner {
 struct Rd<'a> {
     d: &'a [u8],
     le: bool,
+    /// BigTIFF: 8-byte counts and offsets, entries of 20 bytes.
+    big: bool,
 }
 
 impl Rd<'_> {
+    fn u64(&self, o: usize) -> Option<u64> {
+        self.d.get(o..o + 8).map(|b| u64_of(b, self.le))
+    }
+    /// How many bytes the count of entries takes, an entry takes, and a count or offset inside one takes.
+    fn sizes(&self) -> (usize, usize, usize) {
+        if self.big { (8, 20, 8) } else { (2, 12, 4) }
+    }
+    /// The count of entries in an IFD at this place.
+    fn entry_count(&self, o: usize) -> Option<usize> {
+        if self.big { self.u64(o).map(|n| usize::try_from(n).unwrap_or(usize::MAX)) } else { self.u16(o).map(usize::from) }
+    }
+    /// A count or an offset, which is 4 bytes in TIFF and 8 in BigTIFF.
+    fn word(&self, o: usize) -> Option<u64> {
+        if self.big { self.u64(o) } else { self.u32(o).map(u64::from) }
+    }
     fn u16(&self, o: usize) -> Option<u16> {
         self.d.get(o..o + 2).map(|b| u16_of(b, self.le))
     }
@@ -146,6 +163,10 @@ impl Entry {
     fn first(&self) -> Option<i64> {
         self.ints().first().copied()
     }
+    /// The first number, if it fits a `u32`.
+    pub fn first_u32(&self) -> Option<u32> {
+        self.first().and_then(|v| u32::try_from(v).ok())
+    }
 }
 
 pub struct Ifd {
@@ -156,6 +177,11 @@ pub struct Ifd {
 }
 
 impl Ifd {
+    /// An entry that was read without trouble, for the decoders of maker notes.
+    pub fn entry(&self, tag: u16) -> Option<&Entry> {
+        self.get(tag)
+    }
+
     fn get(&self, tag: u16) -> Option<&Entry> {
         self.entries.iter().find(|e| e.tag == tag && e.problem.is_none())
     }
@@ -198,13 +224,14 @@ impl<'a> Walk<'a> {
             return;
         }
         self.total += 1;
-        let Some(n) = rd.u16(off) else {
+        let (count_size, entry_size, word) = rd.sizes();
+        let Some(n) = rd.entry_count(off) else {
             self.notes.push(tf!("{title}: offset {off} is outside the data, not read"));
             return;
         };
-        let mut n = n as usize;
+        let mut n = n;
         let mut notes = Vec::new();
-        let max = d.len().saturating_sub(off + 2) / 12;
+        let max = d.len().saturating_sub(off + count_size) / entry_size;
         let clipped = n > max;
         if clipped {
             notes.push(tf!("The entry count {n} is more than fits in the data ({max}); read what is there"));
@@ -212,20 +239,20 @@ impl<'a> Walk<'a> {
         }
         let mut entries = Vec::with_capacity(n);
         for i in 0..n {
-            let e = off + 2 + i * 12;
-            let (Some(tag), Some(typ), Some(count)) = (rd.u16(e), rd.u16(e + 2), rd.u32(e + 4)) else { break };
-            let mut entry = Entry { tag, typ, count, data: Vec::new(), at: e + 8, le: rd.le, problem: None };
+            let e = off + count_size + i * entry_size;
+            let (Some(tag), Some(typ), Some(count)) = (rd.u16(e), rd.u16(e + 2), rd.word(e + 4)) else { break };
+            let mut entry = Entry { tag, typ, count: u32::try_from(count).unwrap_or(u32::MAX), data: Vec::new(), at: e + 4 + word, le: rd.le, problem: None };
             let ts = type_size(typ);
             if ts == 0 {
                 entry.problem = Some(tf!("unknown type {typ}"));
             } else {
-                let size = ts as u64 * count as u64;
-                if size <= 4 {
-                    entry.data = d[e + 8..e + 8 + size as usize].to_vec();
+                let size = (ts as u64).saturating_mul(count);
+                if size <= word as u64 {
+                    entry.data = d[e + 4 + word..e + 4 + word + size as usize].to_vec();
                 } else {
-                    let o = rd.u32(e + 8).unwrap_or(0) as u64;
-                    let start = base as u64 + o;
-                    if start + size > d.len() as u64 {
+                    let o = rd.word(e + 4 + word).unwrap_or(0);
+                    let start = (base as u64).saturating_add(o);
+                    if start.saturating_add(size) > d.len() as u64 {
                         let len = d.len();
                         entry.problem = Some(tf!("value offset {o} (size {size}) is outside the data ({len} bytes)"));
                     } else {
@@ -236,7 +263,7 @@ impl<'a> Walk<'a> {
             }
             entries.push(entry);
         }
-        let next = if clipped { None } else { rd.u32(off + 2 + n * 12) };
+        let next = if clipped { None } else { rd.word(off + count_size + n * entry_size) };
         let idx = list.len();
         list.push(Ifd { title: title.clone(), kind, entries, notes });
 
@@ -307,7 +334,7 @@ impl<'a> Walk<'a> {
         {
             if c >= 8 {
                 self.notes.push(tr("More than eight chained IFDs: the rest are not read").to_string());
-            } else if base + next as usize + 2 > d.len() {
+            } else if (base as u64).saturating_add(next).saturating_add(2) > d.len() as u64 {
                 list[idx].notes.push(tf!("The next IFD's offset {next} is outside the data"));
             } else {
                 let t = tf!("IFD{n}", n = c + 1);
@@ -335,7 +362,7 @@ impl<'a> Walk<'a> {
                 let mut ifds = Vec::new();
                 let title = tf!("{name} maker note", name = if f.maker.name.is_empty() { self.make.clone() } else { f.maker.name.to_string() });
                 let before = self.notes.len();
-                self.ifd(Rd { d, le: f.le }, f.base, f.ifd, Kind::Maker(f.maker), title, None, depth + 1, &mut ifds);
+                self.ifd(Rd { d, le: f.le, big: false }, f.base, f.ifd, Kind::Maker(f.maker), title, None, depth + 1, &mut ifds);
                 let notes: Vec<String> = self.notes.drain(before..).collect();
                 let name = if f.maker.name.is_empty() { self.make.clone() } else { f.maker.name.to_string() };
                 self.makers.push(MakerNote { name, how: f.how, named: f.named, size: len, ifds, notes, maker: Some(f.maker) });
@@ -603,7 +630,14 @@ fn interpret(kind: Kind, e: &Entry, ifd: &Ifd, aux: &Aux) -> Option<String> {
             };
         }
         Kind::Tiff | Kind::Exif => {}
-        Kind::Maker(_) | Kind::Sub(_) => {
+        Kind::Maker(m) => {
+            if name_of(kind, t).is_some_and(|n| n.contains("Version")) {
+                return version_text(e);
+            }
+            // A maker's numbers that stand for a setting are put in words where the setting is publicly documented.
+            return if matches!(e.typ, 1 | 3 | 4 | 6 | 8 | 9) { makernote::value_name(m.name, t, &e.ints()) } else { None };
+        }
+        Kind::Sub(_) => {
             return if name_of(kind, t).is_some_and(|n| n.contains("Version")) { version_text(e) } else { None };
         }
     }
@@ -825,26 +859,28 @@ pub fn read(data: &[u8], label: &str, tiff_file: bool, out: &mut Out) -> Option<
         });
         return None;
     }
-    if magic == 43 {
+    let big = magic == 43;
+    if big && (data.len() < 16 || u16_of(&data[4..6], le) != 8 || u16_of(&data[6..8], le) != 0) {
         out.section(Section {
             title: sec_title,
-            rows: vec![(tr("Problem").to_string(), tr("BigTIFF isn't read").to_string())],
+            rows: vec![(tr("Problem").to_string(), tr("A BigTIFF header that isn't well formed (it should give 8-byte offsets); not read").to_string())],
             tables: Vec::new(),
         });
         return None;
     }
-    let rd = Rd { d: data, le };
+    let rd = Rd { d: data, le, big };
     let mut w = Walk { d: data, makers: Vec::new(), notes: Vec::new(), seen: HashSet::new(), embedded: Vec::new(), make: String::new(), total: 0 };
     // The Make is needed before maker notes are read: find it in IFD0 first.
-    let ifd0 = rd.u32(4).unwrap_or(8) as usize;
-    if let Some(n) = rd.u16(ifd0) {
-        for i in 0..(n as usize).min(data.len().saturating_sub(ifd0 + 2) / 12) {
-            let e = ifd0 + 2 + i * 12;
+    let ifd0 = if big { rd.u64(8).and_then(|o| usize::try_from(o).ok()).unwrap_or(16) } else { rd.u32(4).unwrap_or(8) as usize };
+    let (count_size, entry_size, word) = rd.sizes();
+    if let Some(n) = rd.entry_count(ifd0) {
+        for i in 0..n.min(data.len().saturating_sub(ifd0 + count_size) / entry_size) {
+            let e = ifd0 + count_size + i * entry_size;
             if rd.u16(e) == Some(0x10F)
-                && let (Some(c), Some(o)) = (rd.u32(e + 4), rd.u32(e + 8))
+                && let (Some(c), Some(o)) = (rd.word(e + 4), rd.word(e + 4 + word))
             {
-                let c = c as usize;
-                let bytes = if c <= 4 { data.get(e + 8..e + 8 + c) } else { data.get(o as usize..o as usize + c) };
+                let c = usize::try_from(c).unwrap_or(usize::MAX);
+                let bytes = if c <= word { data.get(e + 4 + word..(e + 4 + word).saturating_add(c)) } else { usize::try_from(o).ok().and_then(|o| data.get(o..o.saturating_add(c))) };
                 if let Some(b) = bytes {
                     w.make = text_of(b).trim_matches('\0').trim().to_string();
                 }
@@ -930,10 +966,11 @@ pub fn read(data: &[u8], label: &str, tiff_file: bool, out: &mut Out) -> Option<
     // The EXIF section.
     let mut rows = vec![
         (tr("Byte order").to_string(), if le { tr("Little-endian (II, Intel)").to_string() } else { tr("Big-endian (MM, Motorola)").to_string() }),
+        (tr("Kind of TIFF").to_string(), if big { tr("BigTIFF (8-byte offsets, for files over 4 GB)").to_string() } else { tr("TIFF").to_string() }),
         (tr("Size").to_string(), tf!("{n} bytes", n = data.len())),
         (tr("IFDs read").to_string(), ifds.iter().map(|i| i.title.clone()).collect::<Vec<_>>().join(", ")),
     ];
-    if magic != 42 {
+    if magic != 42 && !big {
         rows.push((tr("Header").to_string(), tf!("Magic number {magic} (a raw file's variant of TIFF); read as TIFF")));
     }
     for i in &ifds {
@@ -975,13 +1012,26 @@ pub fn read(data: &[u8], label: &str, tiff_file: bool, out: &mut Out) -> Option<
                 rows.push((tr("Note").to_string(), format!("{}: {n}", i.title)));
             }
             tables.push(ifd_table(i, &aux, ""));
+            if let Kind::Maker(m) = i.kind {
+                // What a camera scrambles: Nikon's ShotInfo and lens data, Sony's enciphered blocks.
+                let model = ifds.first().and_then(|i0| i0.get(0x110)).map(Entry::text).unwrap_or_default();
+                let (decoded, said) = super::makernote_decode::tables(m.name, i, &model);
+                tables.extend(decoded);
+                for n in said {
+                    rows.push((tr("Note").to_string(), n));
+                }
+            }
             if let (Kind::Maker(m), true) = (i.kind, mn.maker.is_some()) {
                 for arr in m.arrays {
                     if let Some(e) = i.get(arr.tag) {
                         let mut t = table(arr.title, &["Index", "Name", "Value"]);
                         for (k, v) in e.ints().iter().enumerate() {
                             let name = arr.names.iter().find(|(n, _)| *n as usize == k).map(|(_, n)| n.to_string()).unwrap_or_default();
-                            t.rows.push(vec![k.to_string(), name, v.to_string()]);
+                            let shown = match makernote::array_value_name(m.name, arr.tag, k, *v) {
+                                Some(words) => format!("{v} ({words})"),
+                                None => v.to_string(),
+                            };
+                            t.rows.push(vec![k.to_string(), name, shown]);
                         }
                         tables.push(t);
                     }

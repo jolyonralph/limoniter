@@ -1168,7 +1168,7 @@ pub fn settings_rows(ui: &mut Ui, hint: &dyn Fn(&str) -> RichText, hatari: &Path
     ui.label(crate::i18n::tr("Profile for:"));
     ui.horizontal(|ui| {
         ui.add(egui::DragValue::new(&mut settings.profile_seconds).range(1..=3600).suffix(" s"));
-        ui.label(hint("at most, with File, Run on, Profile in Hatari"));
+        ui.label(hint("at most, with Retro, Run on, Profile in Hatari"));
     });
     ui.end_row();
     settings.set_choices(model, choices);

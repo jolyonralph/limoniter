@@ -25,6 +25,8 @@ pub enum Tool {
     Circle,
     Hole,
     Ruler,
+    /// Draw a line across polygons to cut them in two along it.
+    Split,
 }
 
 impl Tool {
@@ -38,6 +40,7 @@ impl Tool {
             Tool::Circle => tr("Circle"),
             Tool::Hole => tr("Hole"),
             Tool::Ruler => tr("Ruler"),
+            Tool::Split => tr("Split"),
         }
         .to_string()
     }
@@ -55,6 +58,9 @@ enum Drag {
     Move(gm::P),
     Box(Pos2),
     Shape(Pos),
+    /// The selection turned about the middle of its box: the middle in the world square, and where the pointer's
+    /// angle from it was when the handle was taken.
+    Rotate { centre: gm::P, start: f64 },
 }
 
 pub struct Draw {
@@ -72,6 +78,12 @@ pub struct Draw {
     drag: Option<Drag>,
     drag_at: Option<Pos>,
     box_end: Option<Pos2>,
+    /// Where the pointer is on the screen (what the handle being turned follows).
+    pointer: Option<Pos2>,
+    /// While Shift is down over a selected line: the end it would grow from and where it would go, on the screen.
+    extend_hint: Option<(Pos2, Pos2)>,
+    /// A vertex whose altitude was asked for in its menu; the window opens a box for it.
+    pub ask_altitude: Option<VertexHit>,
     /// Where the pointer was when the right button went down (what a context menu is about).
     menu_vertex: Option<VertexHit>,
     pub snapped: bool,
@@ -79,7 +91,7 @@ pub struct Draw {
 
 impl Default for Draw {
     fn default() -> Self {
-        Draw { tool: Tool::Select, selection: BTreeSet::new(), vertex: None, draft: Vec::new(), ruler: Vec::new(), snap: true, lock: false, sides: 64, keep_circle: false, drag: None, drag_at: None, box_end: None, menu_vertex: None, snapped: false }
+        Draw { tool: Tool::Select, selection: BTreeSet::new(), vertex: None, draft: Vec::new(), ruler: Vec::new(), snap: true, lock: false, sides: 64, keep_circle: false, drag: None, drag_at: None, box_end: None, pointer: None, extend_hint: None, ask_altitude: None, menu_vertex: None, snapped: false }
     }
 }
 
@@ -91,13 +103,64 @@ pub struct Result {
     pub captured: bool,
     /// A message for the status line.
     pub note: Option<String>,
+    /// Text pasted with Ctrl+V while the map had the keys.
+    pub pasted: Option<String>,
 }
 
 const HANDLE_LIMIT: usize = 4000;
 const SNAP_PX: f32 = 10.0;
 
-fn lon_lat(p: gm::P) -> Pos {
-    gm::lon_lat(p)
+fn lon_lat(frame: &Frame, p: gm::P) -> Pos {
+    frame.proj.lon_lat(p)
+}
+
+/// The turning handle of the selection: the middle of its box and the handle above it, on the screen. None if nothing
+/// with any size is selected, or the features can't be moved.
+fn rotate_handle(frame: &Frame, geo: &Geo, draw: &Draw) -> Option<(Pos2, Pos2, gm::P)> {
+    if draw.lock || draw.selection.is_empty() {
+        return None;
+    }
+    let mut b: Option<[f64; 4]> = None;
+    for i in &draw.selection {
+        let fb = geo.features.get(*i)?.bbox?;
+        b = Some(b.map_or(fb, |o| [o[0].min(fb[0]), o[1].min(fb[1]), o[2].max(fb[2]), o[3].max(fb[3])]));
+    }
+    let b = b?;
+    if b[2] - b[0] <= 0.0 && b[3] - b[1] <= 0.0 {
+        return None;
+    }
+    // The turn is about the middle of the box of positions, as the Rotate operation turns it.
+    let centre_world = frame.proj.world((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+    let centre = frame.to_screen(centre_world);
+    // Above the top of the box on the screen, however the map is laid out.
+    let mut top = f32::INFINITY;
+    for i in &draw.selection {
+        let f = geo.features.get(*i)?;
+        let fb = f.bbox?;
+        for (lon, lat) in [(fb[0], fb[3]), (fb[2], fb[3]), ((fb[0] + fb[2]) / 2.0, fb[3]), (fb[0], fb[1]), (fb[2], fb[1])] {
+            top = top.min(frame.lon_lat_to_screen(lon, lat).y);
+        }
+    }
+    // Kept on the map: a box up against the top still gets a handle to take hold of.
+    let handle = Pos2::new(centre.x, (top.min(centre.y - 10.0) - 28.0).max(frame.rect.top() + 12.0));
+    Some((centre, handle, centre_world))
+}
+
+/// How far round the pointer is from a place on the screen, clockwise from east, in radians.
+fn angle_from(centre: Pos2, p: Pos2) -> f64 {
+    f64::from(p.y - centre.y).atan2(f64::from(p.x - centre.x))
+}
+
+/// The turn a drag of the handle makes, in degrees clockwise on the screen: with Shift, whole steps of 15.
+pub fn turn_degrees(start: f64, now: f64, snap: bool) -> f64 {
+    let mut deg = (now - start).to_degrees();
+    while deg > 180.0 {
+        deg -= 360.0;
+    }
+    while deg <= -180.0 {
+        deg += 360.0;
+    }
+    if snap { (deg / 15.0).round() * 15.0 } else { deg }
 }
 
 /// Counterclockwise, as an outer ring is in GeoJSON.
@@ -138,6 +201,15 @@ impl Draw {
         let mut pts = std::mem::take(&mut self.draft);
         pts.dedup();
         match self.tool {
+            Tool::Split if pts.len() >= 2 => {
+                // The polygons selected, or any the line's box touches when nothing is.
+                let mut hit: Vec<usize> = self.selection.iter().copied().collect();
+                if hit.is_empty() {
+                    let b = pts.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+                    hit = geo.features.iter().enumerate().filter(|(_, f)| f.bbox.is_some_and(|fb| fb[2] >= b[0] && fb[0] <= b[2] && fb[3] >= b[1] && fb[1] <= b[3])).map(|(i, _)| i).collect();
+                }
+                out.actions.push(Action::Op(crate::geo_actions::Op::SplitPolygon(pts), hit));
+            }
             Tool::Line if pts.len() >= 2 => out.actions.push(Action::Add(vec![(crate::geo_ops::Geom::Line(pts), Vec::new())])),
             Tool::Polygon if pts.len() >= 3 => out.actions.push(Action::Add(vec![(crate::geo_ops::Geom::Polygon(vec![counterclockwise(closed(pts))]), Vec::new())])),
             Tool::Hole if pts.len() >= 3 => {
@@ -191,9 +263,9 @@ fn pick_middle(geo: &Geo, draw: &Draw, frame: &Frame, pointer: Pos2) -> Option<(
                     let mid = a + (b - a) * 0.5;
                     let d = (mid - pointer).length();
                     if d <= 7.0 && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
-                        let w = gm::world(ring[k][0], ring[k][1]);
-                        let v = gm::world(ring[k + 1][0], ring[k + 1][1]);
-                        best = Some((d, (*i, s, r, k, lon_lat([(w[0] + v[0]) / 2.0, (w[1] + v[1]) / 2.0]))));
+                        let w = frame.proj.world(ring[k][0], ring[k][1]);
+                        let v = frame.proj.world(ring[k + 1][0], ring[k + 1][1]);
+                        best = Some((d, (*i, s, r, k, lon_lat(frame, [(w[0] + v[0]) / 2.0, (w[1] + v[1]) / 2.0]))));
                     }
                 }
             }
@@ -202,8 +274,38 @@ fn pick_middle(geo: &Geo, draw: &Draw, frame: &Frame, pointer: Pos2) -> Option<(
     best.map(|(_, b)| b)
 }
 
+/// The end of the selected line a Shift-click carries on from, if one line alone is selected and the pointer isn't on
+/// some other feature: the feature, its shape, and whether it's the shape's start. The end nearer the pointer.
+fn extension_end(geo: &Geo, draw: &Draw, frame: &Frame, pointer: Pos2, hovered: Option<usize>) -> Option<(usize, usize, bool)> {
+    let mut only = draw.selection.iter();
+    let (&feature, None) = (only.next()?, only.next()) else { return None };
+    if hovered.is_some_and(|h| h != feature) {
+        return None;
+    }
+    let mut best: Option<(f32, (usize, usize, bool))> = None;
+    for (shape, s) in geo.features.get(feature)?.shapes.iter().enumerate() {
+        let crate::geojson::Shape::Line(l) = s else { continue };
+        let (first, last) = (l.first()?, l.last()?);
+        for (p, at_start) in [(first, true), (last, false)] {
+            let d = (frame.lon_lat_to_screen(p[0], p[1]) - pointer).length();
+            if best.as_ref().is_none_or(|(b, _)| d < *b) {
+                best = Some((d, (feature, shape, at_start)));
+            }
+        }
+    }
+    best.map(|(_, b)| b)
+}
+
+/// The screen place of the end `extension_end` chose.
+fn end_on_screen(geo: &Geo, frame: &Frame, (feature, shape, at_start): (usize, usize, bool)) -> Option<Pos2> {
+    let crate::geojson::Shape::Line(l) = geo.features.get(feature)?.shapes.get(shape)? else { return None };
+    let p = if at_start { l.first()? } else { l.last()? };
+    Some(frame.lon_lat_to_screen(p[0], p[1]))
+}
+
 /// Handles the mouse and keys for one frame. `hovered` is the feature under the pointer.
 pub fn interact(ui: &Ui, response: &egui::Response, frame: Frame, geo: &Geo, scene: &mut Scene, draw: &mut Draw, hovered: Option<usize>) -> Result {
+    calc::set_radius(frame.proj.body_radius());
     let mut out = Result::default();
     let mods = ui.input(|i| i.modifiers);
     let per_pixel = 1.0 / frame.scale;
@@ -217,7 +319,7 @@ pub fn interact(ui: &Ui, response: &egui::Response, frame: Frame, geo: &Geo, sce
         && draw.tool != Tool::Select
         && let Some(hit) = pick_vertex(&scene.full, frame.to_world(p), per_pixel, f64::from(SNAP_PX))
     {
-        cursor = Some(lon_lat(hit.at));
+        cursor = Some(lon_lat(&frame, hit.at));
         draw.snapped = true;
     }
     // Moving a vertex snaps as well, to the others.
@@ -227,10 +329,21 @@ pub fn interact(ui: &Ui, response: &egui::Response, frame: Frame, geo: &Geo, sce
         && let Some(hit) = pick_vertex(&scene.full, frame.to_world(p), per_pixel, f64::from(SNAP_PX))
         && !(hit.feature == own.feature && hit.shape == own.shape && hit.ring == own.ring && hit.index == own.index)
     {
-        cursor = Some(lon_lat(hit.at));
+        cursor = Some(lon_lat(&frame, hit.at));
         draw.snapped = true;
     }
     draw.drag_at = cursor;
+    draw.pointer = pointer;
+    draw.extend_hint = None;
+    // Carrying a line on moves nothing that is there, so Lock doesn't stop it (as it doesn't stop a new vertex pulled from a side).
+    if mods.shift
+        && draw.tool == Tool::Select
+        && draw.drag.is_none()
+        && let Some(p) = pointer
+        && let Some(end) = extension_end(geo, draw, &frame, p, hovered)
+    {
+        draw.extend_hint = end_on_screen(geo, &frame, end).map(|from| (from, p));
+    }
 
     let handles = draw.handle_count(geo) <= HANDLE_LIMIT;
     let tool = draw.tool;
@@ -246,7 +359,10 @@ pub fn interact(ui: &Ui, response: &egui::Response, frame: Frame, geo: &Geo, sce
         match tool {
             Tool::Select if handles => {
                 let near = pick_vertex(&scene.full, world, per_pixel, 7.0).filter(|h| draw.selection.contains(&h.feature));
-                if let Some(h) = near {
+                let turning = rotate_handle(&frame, geo, draw).filter(|(_, handle, _)| (*handle - p).length() <= 9.0);
+                if let Some((centre, _, centre_world)) = turning {
+                    draw.drag = Some(Drag::Rotate { centre: centre_world, start: angle_from(centre, p) });
+                } else if let Some(h) = near {
                     draw.vertex = Some((h.feature, h.shape, h.ring, h.index));
                     draw.drag = Some(Drag::Vertex(h));
                 } else if let Some((f, s, r, k, _)) = pick_middle(geo, draw, &frame, p) {
@@ -258,7 +374,10 @@ pub fn interact(ui: &Ui, response: &egui::Response, frame: Frame, geo: &Geo, sce
                 }
             }
             Tool::Select => {
-                if !draw.lock && under_origin.is_some_and(|h| draw.selection.contains(&h)) {
+                let turning = rotate_handle(&frame, geo, draw).filter(|(_, handle, _)| (*handle - p).length() <= 9.0);
+                if let Some((centre, _, centre_world)) = turning {
+                    draw.drag = Some(Drag::Rotate { centre: centre_world, start: angle_from(centre, p) });
+                } else if !draw.lock && under_origin.is_some_and(|h| draw.selection.contains(&h)) {
                     draw.drag = Some(Drag::Move(world));
                 } else if mods.shift {
                     draw.drag = Some(Drag::Box(p));
@@ -288,6 +407,14 @@ pub fn interact(ui: &Ui, response: &egui::Response, frame: Frame, geo: &Geo, sce
                 if let Some(at) = draw.drag_at {
                     out.actions.push(Action::InsertVertex { feature, shape, ring, after, at });
                     draw.vertex = Some((feature, shape, ring, after + 1));
+                }
+            }
+            Drag::Rotate { centre, start } => {
+                if let Some(p) = pointer {
+                    let degrees = turn_degrees(start, angle_from(frame.to_screen(centre), p), mods.shift);
+                    if degrees.abs() >= 0.5 {
+                        out.actions.push(Action::Op(crate::geo_actions::Op::Rotate(degrees), draw.selection.iter().copied().collect()));
+                    }
                 }
             }
             Drag::Move(start) => {
@@ -342,7 +469,12 @@ pub fn interact(ui: &Ui, response: &egui::Response, frame: Frame, geo: &Geo, sce
         match tool {
             Tool::Select => {
                 let near = if handles { pick_vertex(&scene.full, frame.to_world(p), per_pixel, 7.0).filter(|h| draw.selection.contains(&h.feature)) } else { None };
-                if let Some(h) = near {
+                if mods.shift
+                    && let Some((feature, shape, at_start)) = extension_end(geo, draw, &frame, p, hovered)
+                {
+                    // Shift and a click carry the selected line on from its end.
+                    out.actions.push(Action::ExtendLine { feature, shape, at_start, to: frame.screen_to_lon_lat(p) });
+                } else if let Some(h) = near {
                     if mods.alt {
                         out.actions.push(Action::DeleteVertex { feature: h.feature, shape: h.shape, ring: h.ring, index: h.index });
                     } else {
@@ -365,10 +497,10 @@ pub fn interact(ui: &Ui, response: &egui::Response, frame: Frame, geo: &Geo, sce
                 }
             }
             Tool::Point => out.actions.push(Action::Add(vec![(crate::geo_ops::Geom::Point(click), Vec::new())])),
-            Tool::Line | Tool::Polygon | Tool::Hole => {
+            Tool::Line | Tool::Polygon | Tool::Hole | Tool::Split => {
                 let finishing = response.double_clicked() || {
                     let near = |q: Pos| (frame.lon_lat_to_screen(q[0], q[1]) - p).length() < 8.0;
-                    draw.draft.last().is_some_and(|l| near(*l)) || (tool != Tool::Line && draw.draft.len() >= 3 && near(draw.draft[0]))
+                    draw.draft.last().is_some_and(|l| near(*l)) || (!matches!(tool, Tool::Line | Tool::Split) && draw.draft.len() >= 3 && near(draw.draft[0]))
                 };
                 if finishing {
                     draw.finish(geo, &mut out);
@@ -390,6 +522,22 @@ pub fn interact(ui: &Ui, response: &egui::Response, frame: Frame, geo: &Geo, sce
         draw.menu_vertex = pointer.and_then(|p| pick_vertex(&scene.full, frame.to_world(p), per_pixel, 8.0));
         if tool == Tool::Ruler {
             draw.ruler.clear();
+        }
+    }
+
+    // ----- Ctrl+V: GeoJSON, WKT or coordinates pasted on the map itself -----
+    // Only when no other box has the keys, so the editor beside the map isn't pasted into as well.
+    let nobody_else = ui.ctx().memory(|m| m.focused().is_none_or(|f| f == response.id));
+    if (response.hovered() || response.has_focus()) && nobody_else {
+        let text = ui.input_mut(|i| {
+            let at = i.events.iter().position(|e| matches!(e, egui::Event::Paste(_)))?;
+            match i.events.remove(at) {
+                egui::Event::Paste(t) => Some(t),
+                _ => None,
+            }
+        });
+        if text.is_some() {
+            out.pasted = text;
         }
     }
 
@@ -463,6 +611,10 @@ pub fn interact(ui: &Ui, response: &egui::Response, frame: Frame, geo: &Geo, sce
                 out.actions.push(Action::Op(crate::geo_actions::Op::Split(h.feature, h.shape, h.index), vec![h.feature]));
                 ui.close();
             }
+            if ui.button(tr("Altitude\u{2026}")).on_hover_text(tr("Give this position a third number, its height in metres, or take it away")).clicked() {
+                draw.ask_altitude = Some(h);
+                ui.close();
+            }
             if h.ring > 0 && ui.button(tr("Remove this hole")).clicked() {
                 out.actions.push(Action::RemoveHole { feature: h.feature, shape: h.shape, ring: h.ring });
                 ui.close();
@@ -489,6 +641,7 @@ const BLUE: Color32 = Color32::from_rgb(0, 150, 255);
 
 /// Paints the selection, its handles, what's being dragged or drawn and the ruler, over the map.
 pub fn paint(painter: &egui::Painter, frame: &Frame, geo: &Geo, scene: &Scene, draw: &Draw) {
+    calc::set_radius(frame.proj.body_radius());
     let at = |p: Pos| frame.lon_lat_to_screen(p[0], p[1]);
     let line = |pts: Vec<Pos2>, w: f32, c: Color32| painter.add(Shape::line(pts, Stroke::new(w, c)));
     let handles = draw.handle_count(geo) <= HANDLE_LIMIT;
@@ -498,6 +651,12 @@ pub fn paint(painter: &egui::Painter, frame: &Frame, geo: &Geo, scene: &Scene, d
         let Some(items) = scene.full.features.get(*i) else { continue };
         let shifted = |p: gm::P| -> Pos2 {
             let mut w = p;
+            if let (Some(Drag::Rotate { centre, start }), Some(now)) = (&draw.drag, draw.pointer) {
+                let turn = turn_degrees(*start, angle_from(frame.to_screen(*centre), now), false).to_radians();
+                let (s, co) = turn.sin_cos();
+                let (dx, dy) = (p[0] - centre[0], p[1] - centre[1]);
+                return frame.to_screen([centre[0] + dx * co - dy * s, centre[1] + dx * s + dy * co]);
+            }
             if let Some(Drag::Move(start)) = &draw.drag
                 && let Some(now) = frame.rect.contains(painter.clip_rect().center()).then_some(()).and(drag_world(draw, frame))
             {
@@ -521,8 +680,29 @@ pub fn paint(painter: &egui::Painter, frame: &Frame, geo: &Geo, scene: &Scene, d
             }
         }
     }
+    // The handle to turn the selection by, and the line from Shift to the end it would carry on from.
+    if handles
+        && draw.tool == Tool::Select
+        && !matches!(draw.drag, Some(Drag::Move(_) | Drag::Vertex(_) | Drag::Middle(..)))
+        && let Some((centre, handle, _)) = rotate_handle(frame, geo, draw)
+    {
+        let turning = matches!(draw.drag, Some(Drag::Rotate { .. }));
+        let at_handle = if let (true, Some(now)) = (turning, draw.pointer) { now } else { handle };
+        painter.line_segment([centre, at_handle], Stroke::new(1.0, BLUE.gamma_multiply(0.6)));
+        painter.circle(at_handle, 6.0, if turning { Color32::from_rgb(255, 196, 0) } else { Color32::WHITE }, Stroke::new(1.5, BLUE));
+        painter.circle_stroke(at_handle, 2.5, Stroke::new(1.0, BLUE));
+        if let (true, Some(Drag::Rotate { centre: c, start }), Some(now)) = (turning, &draw.drag, draw.pointer) {
+            let degrees = turn_degrees(*start, angle_from(frame.to_screen(*c), now), false);
+            painter.text(now + vec2(10.0, -10.0), egui::Align2::LEFT_BOTTOM, format!("{degrees:.0}\u{B0}"), egui::FontId::proportional(12.0), Color32::from_rgb(255, 196, 0));
+        }
+    }
+    if let Some((from, to)) = draw.extend_hint {
+        let colour = Color32::from_rgb(255, 196, 0);
+        painter.extend(Shape::dashed_line(&[from, to], Stroke::new(2.0, colour), 6.0, 4.0));
+        painter.circle(to, 4.0, Color32::WHITE, Stroke::new(1.5, colour));
+    }
     // Handles.
-    if handles && !matches!(draw.drag, Some(Drag::Move(_))) {
+    if handles && !matches!(draw.drag, Some(Drag::Move(_) | Drag::Rotate { .. })) {
         for i in &draw.selection {
             let Some(f) = geo.features.get(*i) else { continue };
             for (s, shape) in f.shapes.iter().enumerate() {
@@ -603,7 +783,7 @@ pub fn paint(painter: &egui::Painter, frame: &Frame, geo: &Geo, scene: &Scene, d
         }
         let colour = Color32::from_rgb(255, 196, 0);
         line(pts.clone(), 2.0, colour);
-        if draw.tool != Tool::Line && draw.draft.len() >= 2 {
+        if !matches!(draw.tool, Tool::Line | Tool::Split) && draw.draft.len() >= 2 {
             line(vec![*pts.last().unwrap_or(&pts[0]), pts[0]], 1.0, colour.gamma_multiply(0.5));
         }
         for p in draw.draft.iter() {
@@ -653,6 +833,5 @@ pub fn paint(painter: &egui::Painter, frame: &Frame, geo: &Geo, scene: &Scene, d
 /// The place in the world square the pointer is at, for the selection being dragged.
 fn drag_world(draw: &Draw, frame: &Frame) -> Option<gm::P> {
     let c = draw.drag_at?;
-    let _ = frame;
-    Some(gm::world(c[0], c[1]))
+    Some(frame.proj.world(c[0], c[1]))
 }

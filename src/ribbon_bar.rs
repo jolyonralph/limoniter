@@ -827,8 +827,8 @@ impl Limoniter {
             key_tip(ui.ctx(), menu.rect.left_bottom() + vec2(10.0, 0.0), FILE_KEY);
         }
         crate::fit::popup_menu(&menu, |ui| {
-            let file = self.drop_down_list(ui, menus::FILE);
-            let more = self.drop_down_list(ui, FILE_BUTTON);
+            let file = self.drop_down_list(ui, menus::FILE, "File");
+            let more = self.drop_down_list(ui, FILE_BUTTON, "");
             *chosen = chosen.or(file).or(more);
         });
         ui.add_space(6.0);
@@ -1052,12 +1052,13 @@ impl Limoniter {
             What::Drop(entries) => {
                 let mut chosen = None;
                 let listed = self.ribbon_drop_entries(entries);
+                let under = self.ribbon_drop_menu(entries);
                 let entries: &[Entry] = &listed;
                 // Open recent's tabs change what it lists without closing it.
                 if matches!(entries, [Entry::Live(_, Live::RecentFiles)]) {
-                    crate::fit::popup_menu_kept_open(&response, |ui| chosen = self.drop_down_list(ui, entries));
+                    crate::fit::popup_menu_kept_open(&response, |ui| chosen = self.drop_down_list(ui, entries, under));
                 } else {
-                    crate::fit::popup_menu(&response, |ui| chosen = self.drop_down_list(ui, entries));
+                    crate::fit::popup_menu(&response, |ui| chosen = self.drop_down_list(ui, entries, under));
                 }
                 chosen
             }

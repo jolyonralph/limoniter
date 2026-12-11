@@ -88,6 +88,8 @@ impl Limoniter {
             self.theme_music.paused = self.prefs.theme_music.paused;
         }
         crate::tracker::enhance::choose(self.prefs.theme_music.modules);
+        // The preview's volume, for music started before the preview's player has been drawn.
+        super::music_host::choose_preview_volume(self.prefs.theme_music.preview_volume);
         if let Some(act) = ctx.data_mut(|d| d.remove_temp::<Act>(egui::Id::unique(ACT_KEY))) {
             self.theme_music_run(act);
         }

@@ -544,7 +544,7 @@ mod tests {
         };
         assert_eq!(whole.len(), 8);
         for width in 1..9 {
-            let plan = Plan { width, overlap: 3 };
+            let plan = Plan { width, overlap: 3, unbounded: false };
             let mut pos = (0, 0);
             let mut found = Vec::new();
             loop {
@@ -629,5 +629,95 @@ mod tests {
         assert_eq!(count, 1);
         assert_eq!(std::fs::read(&path).unwrap(), b"ab\r\n\r\nc\r\n");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A big file's text, as the editor would change it, for comparing the streamed replace with.
+    fn changed_in_the_editor(text: &str, o: &SearchOptions) -> (usize, String) {
+        let mut b = file(text);
+        let count = b.replace_all(o).unwrap();
+        (count, saved(&b))
+    }
+
+    #[test]
+    fn a_huge_file_is_replaced_across_lines_as_the_editor_would_and_progress_is_told() {
+        let dir = std::env::temp_dir().join(format!("limoniter-across-huge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // 45,000 Windows lines with a pair to join at each place a stretch is cut (every 2000 lines, and every 10,000).
+        let mut text = String::new();
+        for n in 0..45_000 {
+            text.push_str(match n % 1999 {
+                0 => "p\r\n",
+                1 => "q\r\n",
+                _ => "x\r\n",
+            });
+        }
+        text.push_str("end");
+        let path = dir.join("huge.txt");
+        std::fs::write(&path, &text).unwrap();
+        for (pattern, replacement) in [("p\\nq", "pq"), ("p\\nq", "p\\n\\nq"), (r"p\s+q", "P-Q"), (r"(p)\r\n(q)", "$2\\n$1")] {
+            let options = replacing(pattern, replacement);
+            let (expected_count, expected) = changed_in_the_editor(&text, &options);
+            assert!(expected_count > 20, "{pattern}");
+            let job = crate::find_files::ReplaceJob::default();
+            let (count, _) = crate::find_files::replace_in_big_file(&path, &options, false, Some(&job)).unwrap();
+            assert_eq!(count, expected_count, "{pattern}");
+            assert_eq!(String::from_utf8(std::fs::read(&path).unwrap()).unwrap(), expected, "{pattern}");
+            assert_eq!(job.file_total.load(std::sync::atomic::Ordering::Relaxed), text.len() as u64);
+            assert_eq!(job.file_done.load(std::sync::atomic::Ordering::Relaxed), text.len() as u64, "all of it was read");
+            std::fs::write(&path, &text).unwrap();
+        }
+        // A file with Unix line ends, a byte order mark and a replacement with a break keeps all three.
+        std::fs::write(&path, b"\xEF\xBB\xBFone\ntwo\nthree\n").unwrap();
+        let (count, _) = crate::find_files::replace_in_big_file(&path, &replacing(r"one\ntwo", "1,\\n2"), false, None).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(std::fs::read(&path).unwrap(), b"\xEF\xBB\xBF1,\n2\nthree\n");
+        // Bytes that aren't UTF-8 are refused, and the file is left alone.
+        std::fs::write(&path, b"one\ntwo \xE9\nthree\n").unwrap();
+        assert!(crate::find_files::replace_in_big_file(&path, &replacing(r"one\ntwo", "x"), false, None).unwrap_err().contains("UTF-8"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"one\ntwo \xE9\nthree\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_match_with_no_end_to_it_is_capped_at_10000_lines_and_says_so() {
+        let dir = std::env::temp_dir().join(format!("limoniter-across-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut text = String::from("BEGIN\n");
+        for _ in 0..40_000 {
+            text.push_str("filler\nEND\n");
+        }
+        let path = dir.join("long.txt");
+        std::fs::write(&path, &text).unwrap();
+        // Greedy, it would run to the last END in the file; the most that can be followed is 10,000 lines.
+        let options = replacing(r"(?s)BEGIN.*END", "cut");
+        let problem = crate::find_files::replace_in_big_file(&path, &options, false, None).unwrap_err();
+        assert!(problem.contains("10000 lines"), "{problem}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "left as it was");
+        // Finding says so too.
+        let re = TextBuffer::build_regex(&options).unwrap();
+        let job = crate::find_files::SearchJob::default();
+        crate::find_files::search_big_file_for_test(std::io::Cursor::new(text.clone().into_bytes()), &re, &job);
+        assert!(job.capped.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(!job.hits.lock().unwrap().is_empty());
+        // A pattern that stays short isn't capped, in the same file.
+        let short = TextBuffer::build_regex(&regex(r"BEGIN\nfiller")).unwrap();
+        let job = crate::find_files::SearchJob::default();
+        crate::find_files::search_big_file_for_test(std::io::Cursor::new(text.into_bytes()), &short, &job);
+        assert!(!job.capped.load(std::sync::atomic::Ordering::Relaxed));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_line_break_typed_or_pasted_into_a_regular_expression_finds_any_kind() {
+        for text in ["one\ntwo\nthree", "one\r\ntwo\r\nthree"] {
+            let mut b = file(text);
+            assert!(b.find(&regex("one\ntwo")).unwrap(), "{text:?}");
+            assert_eq!((b.anchor_line, b.caret_line), (0, 1), "{text:?}");
+            // Pasted from Windows, it has both characters.
+            let mut b = file(text);
+            assert!(b.find(&regex("one\r\ntwo")).unwrap(), "{text:?}");
+        }
     }
 }

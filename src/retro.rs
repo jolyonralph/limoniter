@@ -398,7 +398,7 @@ fn takes_with(machine: Machine, run: &Runnable, helper_here: bool, core_here: im
     }
     let core = cores_for(machine).find(|c| c.formats.contains(&run.format) && core_here(c.core)).ok_or_else(|| crate::i18n::tf!("It needs the {} core: Get an emulator, under Devices and emulators, downloads it.", core.name))?;
     if core.core == crate::amiga_setup::CORE && !kickstart_ready() {
-        return Err(crate::i18n::tr("PUAE needs a Kickstart ROM, or AROS, which is free: File, Run on, Set up the Amiga does either.").into());
+        return Err(crate::i18n::tr("PUAE needs a Kickstart ROM, or AROS, which is free: Retro, Set up, Set up the Amiga does either.").into());
     }
     Ok(core)
 }

@@ -17,7 +17,7 @@ const FEATURES: &str = include_str!("../FEATURES.md");
 
 /// The help as a Markdown page: each section's first line is its heading, and each line after it a point of its own.
 pub(super) fn help_markdown() -> String {
-    let mut page = String::from("# How Limoniter works\n\nPress F1 to find any command by what it does. This page is an ordinary Markdown file: View, Preview shows its text.\n");
+    let mut page = String::from("# How Limoniter works\n\nPress F1 to find any command by what it does. This page is an ordinary Markdown file: View, Show as, Preview shows its text.\n");
     for section in HELP.split("\n\n") {
         let mut lines = section.lines().map(str::trim).filter(|line| !line.is_empty());
         let Some(title) = lines.next() else {
@@ -154,7 +154,7 @@ impl Limoniter {
 
     pub(super) fn go_to_tag(&mut self, next: bool) {
         if !self.doc().text.go_to_tag(next) {
-            self.message("Colour tags", crate::i18n::tr("This file has no colour tags yet. Select some lines, or put the cursor in a function or paragraph, and choose a colour from View, Colour tag, or by right-clicking.").into());
+            self.message("Colour tags", crate::i18n::tr("This file has no colour tags yet. Select some lines, or put the cursor in a function or paragraph, and choose a colour from Search, Colour tags, or by right-clicking.").into());
         }
     }
 
@@ -393,11 +393,14 @@ mod tests {
     }
 
     #[test]
-    fn the_tag_menu_is_in_view_not_edit_and_go_to_filters_by_name() {
-        let has_tag_menu = |entries: &[menus::Entry]| entries.iter().any(|e| matches!(e, menus::Entry::Sub("Colour tag", _)));
-        assert!(has_tag_menu(menus::MENUS[3].1), "View has it");
+    fn the_tag_menu_is_in_search_not_view_or_edit_and_go_to_filters_by_name() {
+        let has_tag_menu = |entries: &[menus::Entry]| entries.iter().any(|e| matches!(e, menus::Entry::Sub("Colour tag" | "Colour tags", _)));
+        assert!(has_tag_menu(menus::MENUS[2].1), "Search has it");
+        assert_eq!(menus::MENUS[2].0, "Search");
+        // One menu for tags: putting one on, making them, and going to them.
+        assert!(menus::COLOUR_TAGS.iter().any(|e| matches!(e, menus::Entry::Item(_, Command::NewTag))) && menus::COLOUR_TAGS.iter().any(|e| matches!(e, menus::Entry::Keyed(_, Command::NextTag, _))));
+        assert!(!has_tag_menu(menus::MENUS[3].1), "View no longer does");
         assert!(!has_tag_menu(menus::MENUS[1].1), "Edit no longer does");
-        assert_eq!(menus::MENUS[3].0, "View");
         crate::own_tags::set(&[crate::own_tags::Def { id: 6, name: "To check".into(), colour: Some([1, 2, 3]), key: String::new() }], &[]);
         let found: Vec<String> = crate::own_tags::matching("che").into_iter().map(|t| t.name).collect();
         assert_eq!(found, ["To check"]);

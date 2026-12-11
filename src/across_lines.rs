@@ -159,7 +159,12 @@ pub fn longest(pattern: &str) -> Option<usize> {
 pub struct Plan {
     pub width: usize,
     pub overlap: usize,
+    /// A match has no longest length, so in stretches (not the whole text) it can be cut short at `MOST_LINES`.
+    pub unbounded: bool,
 }
+
+/// The most lines an unbounded match can run over in a file searched in stretches.
+pub const MOST_LINES: usize = BIG_WIDTH / 2;
 
 /// The most lines a stretch reaches past its own, however long a match could be.
 const MOST_OVERLAP: usize = 50_000;
@@ -177,10 +182,10 @@ impl Plan {
         match longest {
             Some(bytes) => {
                 let overlap = bytes.min(MOST_OVERLAP) + 1;
-                Plan { width: LEAST_WIDTH.max(overlap * 4), overlap }
+                Plan { width: LEAST_WIDTH.max(overlap * 4), overlap, unbounded: false }
             }
-            None if on_disk || count > WHOLE_BELOW => Plan { width: BIG_WIDTH / 2, overlap: BIG_WIDTH / 2 },
-            None => Plan { width: usize::MAX / 4, overlap: 0 },
+            None if on_disk || count > WHOLE_BELOW => Plan { width: BIG_WIDTH / 2, overlap: BIG_WIDTH / 2, unbounded: true },
+            None => Plan { width: usize::MAX / 4, overlap: 0, unbounded: false },
         }
     }
 
@@ -254,6 +259,8 @@ pub struct Pass {
     pub found: Vec<(usize, usize)>,
     /// Where to go on from, or None when the file is done. Going backward, the last line the next stretch answers for.
     pub next: Option<(usize, usize)>,
+    /// A match reached `MOST_LINES` lines in a stretch, where it may have been cut short.
+    pub capped: bool,
 }
 
 fn after_char(text: &str, at: usize) -> usize {
@@ -267,7 +274,7 @@ pub fn forward(re: &Regex, plan: Plan, from: (usize, usize), skip: &dyn Fn(usize
     let stretch = get(from.0, from.0.saturating_add(plan.width).saturating_add(plan.overlap));
     let n = stretch.lines();
     if n == 0 {
-        return Pass { stretch, found: Vec::new(), next: None };
+        return Pass { stretch, found: Vec::new(), next: None, capped: false };
     }
     let answers = if stretch.at_end { n } else { plan.width.min(n).max(1) };
     let limit = if stretch.at_end { usize::MAX } else { stretch.starts[answers] };
@@ -275,6 +282,7 @@ pub fn forward(re: &Regex, plan: Plan, from: (usize, usize), skip: &dyn Fn(usize
     let mut at = stretch.offset(from.0, from.1);
     let mut found = Vec::new();
     let mut last_end = at;
+    let mut capped = false;
     while at <= text.len() {
         let Some(m) = re.find_at(text, at) else { break };
         if m.start() >= limit {
@@ -289,6 +297,9 @@ pub fn forward(re: &Regex, plan: Plan, from: (usize, usize), skip: &dyn Fn(usize
             at = after_char(text, m.start());
             continue;
         }
+        if plan.unbounded && !stretch.at_end && stretch.position(m.end()).0 - line >= MOST_LINES - 1 {
+            capped = true;
+        }
         found.push((m.start(), m.end()));
         last_end = m.end();
         at = m.end();
@@ -300,7 +311,7 @@ pub fn forward(re: &Regex, plan: Plan, from: (usize, usize), skip: &dyn Fn(usize
     } else {
         Some((stretch.first + answers, 0))
     };
-    Pass { stretch, found, next }
+    Pass { stretch, found, next, capped }
 }
 
 /// Looks for matches the other way: through the lines up to `last`, which the stretch answers for. Only matches that end
@@ -325,7 +336,7 @@ pub fn backward(re: &Regex, plan: Plan, last: usize, ends_by: Option<(usize, usi
         found.push((m.start(), m.end()));
     }
     let next = (low > 0).then(|| (low - 1, 0));
-    Pass { stretch, found, next }
+    Pass { stretch, found, next, capped: false }
 }
 
 /// Lines being put together from pieces of the old ones and what replaces matches.
@@ -400,7 +411,7 @@ mod tests {
     fn how_far_a_match_can_reach() {
         assert_eq!(longest(r"a\nb"), Some(3));
         assert_eq!(longest(r"a\s+b"), None);
-        assert_eq!(Plan::new(Some(3), 1_000_000, false), Plan { width: 2000, overlap: 4 });
+        assert_eq!(Plan::new(Some(3), 1_000_000, false), Plan { width: 2000, overlap: 4, unbounded: false });
         assert_eq!(Plan::new(None, 50, false).overlap, 0);
         assert_eq!(Plan::new(None, 50, true).overlap, 10_000);
     }

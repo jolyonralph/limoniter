@@ -385,6 +385,9 @@ pub fn read_zip_or_shp(name: &str, bytes: &[u8]) -> Result<Imported, String> {
         if files.is_empty() {
             return Err(tr("That ZIP archive has no files.").to_string());
         }
+        if crate::geo_gtfs::is_feed(&files.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>()) {
+            return crate::geo_gtfs::read(bytes);
+        }
         return crate::geo_formats::import_files(files, &crate::geo_formats::Options::default());
     }
     read_parts(&[(name.to_string(), bytes.to_vec())])

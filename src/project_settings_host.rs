@@ -182,7 +182,7 @@ impl Draft {
                 ui.label(RichText::new(format!("{}: {value}", crate::i18n::tr(label))).size(12.5));
             }
             if !read.tasks.is_empty() {
-                ui.label(RichText::new(crate::i18n::tf!("{} tasks, in Tools, Tasks", read.tasks.len())).size(12.5));
+                ui.label(RichText::new(crate::i18n::tf!("{} tasks, in Code, Tasks", read.tasks.len())).size(12.5));
             }
             if !read.launches.is_empty() {
                 ui.label(RichText::new(crate::i18n::tf!("{} debug setups, in Run, Debug with a VS Code setup", read.launches.len())).size(12.5));

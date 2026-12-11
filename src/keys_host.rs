@@ -83,7 +83,13 @@ fn take(ctx: &Context, stroke: Stroke) -> bool {
     if stroke.ctrl && stroke.alt {
         return consume_ctrl_alt(ctx, stroke.modifiers(), stroke.key);
     }
-    ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(stroke.modifiers(), stroke.key)))
+    let taken = ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(stroke.modifiers(), stroke.key)));
+    // A letter or sign pressed with no Ctrl or Alt (the second key of Ctrl+K S) would be typed as well.
+    let name = stroke.text();
+    if taken && !stroke.ctrl && !stroke.alt && name.chars().count() == 1 {
+        ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(t) if t.eq_ignore_ascii_case(&name))));
+    }
+    taken
 }
 
 /// What the keys box is waiting for a press for.
@@ -114,7 +120,12 @@ pub(super) struct KeysBox {
 impl Limoniter {
     pub(super) fn open_keys_box(&mut self) {
         let shown = menus::every_command();
-        let all = toolbar_host::catalogue().iter().zip(shown).filter(|(english, _)| user_keys::canonical(&english.path).as_deref() == Some(english.path.as_str())).map(|(english, shown)| (english.path.clone(), shown.path)).collect();
+        let mut all: Vec<(String, String)> = toolbar_host::catalogue().iter().zip(shown).filter(|(english, _)| user_keys::canonical(&english.path).as_deref() == Some(english.path.as_str())).map(|(english, shown)| (english.path.clone(), shown.path)).collect();
+        // The parts that read the keyboard themselves, Paint and the debugger, follow the commands.
+        all.extend(crate::section_keys::all_paths().into_iter().map(|path| {
+            let shown = crate::section_keys::shown_name(&path);
+            (path, shown)
+        }));
         self.dialog = Dialog::Keys(Box::new(KeysBox { filter: String::new(), by_key: None, all, picked: None, typed: String::new(), waiting: Waiting::No, note: String::new() }));
     }
 
@@ -161,6 +172,9 @@ impl Limoniter {
             return;
         }
         let pressed = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Key { key, pressed: true, modifiers, .. } = e { Some((*key, *modifiers)) } else { None }));
+        // Paint reads most of its keys as characters typed, so a key for its actions is recorded as the character.
+        let in_a_part = state.picked.as_deref().is_some_and(|picked| crate::section_keys::find(picked).is_some());
+        let character = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Text(t) = e { t.chars().next().filter(|c| !c.is_control()) } else { None }));
         ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_))));
         let Some((key, modifiers)) = pressed else {
             return;
@@ -176,6 +190,13 @@ impl Limoniter {
                 state.waiting = Waiting::No;
             }
             // Ctrl+K and Ctrl+; begin chords: wait for the second key.
+            Waiting::Key if in_a_part => {
+                state.typed = match character {
+                    Some(c) if !stroke.ctrl && !stroke.alt => crate::section_keys::Key::Char(c).text(),
+                    _ => stroke.text(),
+                };
+                state.waiting = Waiting::No;
+            }
             Waiting::Key if stroke.ctrl && !stroke.shift && !stroke.alt && matches!(stroke.key, Key::K | Key::Semicolon) => {
                 state.typed = stroke.text();
                 state.waiting = Waiting::Second(stroke);
@@ -193,10 +214,16 @@ impl Limoniter {
 
     /// The keys the person gave come first: a key given to a command goes to it, and a built-in key that moved does
     /// nothing. With nothing changed there's nothing to do.
-    pub(super) fn user_keys_pass(&mut self, ui: &Ui, ctx: &Context, in_editor: bool) {
+    ///
+    /// It is done in two goes: the keys of two strokes (`chords`) before the built-in chords (Ctrl+K S, Ctrl+K Z...)
+    /// can look at the second key, which a chord of your own, or one that moved away, may be taking; the single keys
+    /// after.
+    pub(super) fn user_keys_pass(&mut self, ui: &Ui, ctx: &Context, in_editor: bool, chords: bool) {
         let plan = user_keys::plan();
         if plan.items.is_empty() {
-            self.user_chord = None;
+            if chords {
+                self.user_chord = None;
+            }
             return;
         }
         let now = ctx.input(|i| i.time);
@@ -208,13 +235,17 @@ impl Limoniter {
             }
         };
         // The second key of a chord begun in the last few seconds.
-        if let Some((first, started)) = self.user_chord {
+        let waiting = if chords { self.user_chord } else { None };
+        if let Some((first, started)) = waiting {
             if now - started >= 3.0 {
                 self.user_chord = None;
             } else {
                 for item in plan.items.iter().filter(|item| item.strokes.len() == 2 && item.strokes[0] == first) {
                     if take(ctx, item.strokes[1]) {
                         self.user_chord = None;
+                        // Whatever it was the built-in chords were waiting for, they aren't any more.
+                        self.chord_started = None;
+                        self.semi_started = None;
                         if let Some(path) = &item.command {
                             run(self, path);
                         }
@@ -228,19 +259,25 @@ impl Limoniter {
         }
         for item in &plan.items {
             match item.strokes.as_slice() {
-                [only] => {
+                [only] if !chords => {
                     if take(ctx, *only)
                         && let Some(path) = &item.command
                     {
                         run(self, path);
                     }
                 }
-                [first, second] => {
+                [first, second] if chords => {
+                    // A chord begins only where its keys could do something: in the text, or for commands that work anywhere.
+                    if !in_editor && !item.command.as_deref().and_then(toolbar_host::command_of).is_some_and(works_anywhere) {
+                        continue;
+                    }
                     // Ctrl+K and Ctrl+; are left for the built-in chords too, which begin with them.
                     let begun = if first.ctrl && !first.shift && !first.alt && matches!(first.key, Key::K | Key::Semicolon) { pressed(ctx, *first) } else { take(ctx, *first) };
                     if begun {
                         // Both keys in one frame, as a test or a fast typist sends them.
                         if take(ctx, *second) {
+                            self.chord_started = None;
+                            self.semi_started = None;
                             if let Some(path) = &item.command {
                                 run(self, path);
                             }
@@ -273,6 +310,9 @@ impl Limoniter {
                 });
                 ui.label(RichText::new(crate::i18n::tr("Choosing one starts again from it. F9 stays Run on machine.")).color(theme::text_faint()).size(12.0));
             });
+            if current == user_keys::Preset::Vim {
+                ui.label(RichText::new(crate::i18n::tr("The text is edited with Vim's modes (the status bar shows which). Esc always gets back to normal mode.")).color(theme::text_faint()).size(12.0));
+            }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut state.filter).hint_text(crate::i18n::tr("Type a command's name")).desired_width(260.0));
@@ -341,19 +381,30 @@ impl Limoniter {
                     // Clashes, before anything is saved.
                     let typed = state.typed.trim().to_string();
                     let current = user_keys::with(|layer| layer.key_of(&picked)).unwrap_or_default();
-                    let clash = if typed.is_empty() { None } else { user_keys::with(|layer| layer.holder(&typed)).filter(|holder| *holder != picked) };
-                    let unreadable = !typed.is_empty() && user_keys::normalise(&typed).is_none();
+                    let clash = if typed.is_empty() { None } else { user_keys::with(|layer| layer.holder_for(&picked, &typed)).filter(|holder| *holder != picked) };
+                    let in_a_part = crate::section_keys::find(&picked).is_some();
+                    let unreadable = !typed.is_empty() && if in_a_part { crate::section_keys::Key::parse(&typed).is_none() } else { user_keys::normalise(&typed).is_none() };
                     if unreadable {
                         ui.label(RichText::new(crate::i18n::tf!("Limoniter can't read {typed} as a key")).color(theme::accent()));
                     } else if let Some(holder) = &clash {
                         let theirs = state.all.iter().find(|(english, _)| english == holder).map_or_else(|| holder.clone(), |(_, shown)| shown.clone());
                         ui.label(RichText::new(crate::i18n::tf!("{typed} is {theirs} now. Giving it here takes it from there.")).color(theme::accent()));
                     }
+                    // A key for the debugger that a command has in the text: it works for the debugger while one runs.
+                    if !unreadable
+                        && clash.is_none()
+                        && picked.starts_with(crate::section_keys::SECTIONS[1].title)
+                        && let Some(other) = user_keys::with(|layer| layer.holder(&typed))
+                    {
+                        let theirs = state.all.iter().find(|(english, _)| *english == other).map_or_else(|| other.clone(), |(_, shown)| shown.clone());
+                        ui.label(RichText::new(crate::i18n::tf!("{typed} is {theirs} in the text. While a program is being debugged, it will be the debugger's.")).color(theme::accent()));
+                    }
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(!typed.is_empty() && !unreadable && user_keys::normalise(&typed).as_deref() != Some(current.as_str()), egui::Button::new(crate::i18n::tr("Give this key"))).clicked() {
+                        let same = if in_a_part { crate::section_keys::Key::parse(&typed).map(crate::section_keys::Key::text).as_deref() == Some(current.as_str()) } else { user_keys::normalise(&typed).as_deref() == Some(current.as_str()) };
+                        if ui.add_enabled(!typed.is_empty() && !unreadable && !same, egui::Button::new(crate::i18n::tr("Give this key"))).clicked() {
                             match user_keys::change(|layer| layer.assign(&picked, &typed)) {
                                 Ok(_) => {
-                                    state.typed = user_keys::normalise(&typed).unwrap_or(typed.clone());
+                                    state.typed = if in_a_part { crate::section_keys::Key::parse(&typed).map(crate::section_keys::Key::text).unwrap_or(typed.clone()) } else { user_keys::normalise(&typed).unwrap_or(typed.clone()) };
                                     state.note = crate::i18n::tr("Done").to_string();
                                 }
                                 Err(why) => state.note = why,

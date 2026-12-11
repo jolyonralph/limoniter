@@ -496,3 +496,78 @@ fn plausible(d: &[u8], off: usize, limit: usize, base: usize, le: bool) -> bool 
     }
     good == n
 }
+
+// ---- settings in words ----
+
+/// A setting's number looked up in a list of (number, words).
+fn pick(list: &[(i64, &str)], v: i64) -> Option<String> {
+    list.iter().find(|(n, _)| *n == v).map(|(_, w)| (*w).to_string())
+}
+
+/// What a number inside one of a maker's arrays stands for, where it's a setting with publicly documented values.
+/// `index` is the position in the array (Canon's camera settings, shot info and focal length).
+pub fn array_value_name(maker: &str, tag: u16, index: usize, v: i64) -> Option<String> {
+    if maker != "Canon" {
+        return None;
+    }
+    // Canon's numbers are 16-bit and signed in the arrays; -1 is "not applicable".
+    let v = if v > 32767 && v < 65536 { v - 65536 } else { v };
+    match (tag, index) {
+        (0x1, 1) => pick(&[(1, "Macro"), (2, "Normal")], v),
+        (0x1, 2) => Some(if v == 0 { "Off".to_string() } else { format!("{} s", (v & 0xFFF) as f64 / 10.0) }),
+        (0x1, 3) => pick(&[(-1, "n/a"), (1, "Economy"), (2, "Normal"), (3, "Fine"), (4, "RAW"), (5, "Superfine"), (7, "CRAW"), (130, "Normal Movie"), (131, "Movie (2)")], v),
+        (0x1, 4) => pick(&[(-1, "n/a"), (0, "Off"), (1, "Auto"), (2, "On"), (3, "Red-eye reduction"), (4, "Slow-sync"), (5, "Red-eye reduction (Auto)"), (6, "Red-eye reduction (On)"), (16, "External flash")], v),
+        (0x1, 5) => pick(&[(0, "Single"), (1, "Continuous"), (2, "Movie"), (3, "Continuous, speed priority"), (4, "Continuous, low"), (5, "Continuous, high"), (6, "Silent single"), (9, "Single, silent"), (10, "Continuous, silent")], v),
+        (0x1, 7) => pick(&[(0, "One-shot AF"), (1, "AI Servo AF"), (2, "AI Focus AF"), (3, "Manual focus"), (4, "Single"), (5, "Continuous"), (6, "Manual focus"), (16, "Pan focus"), (256, "AF + MF"), (512, "Movie snap focus"), (519, "Movie servo AF")], v),
+        (0x1, 9) => pick(&[(1, "JPEG"), (2, "CRW+THM"), (3, "AVI+THM"), (4, "TIF"), (5, "TIF+JPEG"), (6, "CR2"), (7, "CR2+JPEG"), (9, "MOV"), (10, "MP4"), (11, "CRM"), (12, "CR3"), (13, "CR3+JPEG"), (14, "HIF"), (15, "CRM")], v),
+        (0x1, 11) => pick(&[(0, "Full auto"), (1, "Manual"), (2, "Landscape"), (3, "Fast shutter"), (4, "Slow shutter"), (5, "Night"), (6, "Gray scale"), (7, "Sepia"), (8, "Portrait"), (9, "Sports"), (10, "Macro"), (11, "Black & white"), (12, "Pan focus"), (13, "Vivid"), (14, "Neutral"), (15, "Flash off"), (16, "Long shutter"), (17, "Super macro"), (18, "Foliage"), (19, "Indoor"), (20, "Fireworks"), (21, "Beach"), (22, "Underwater"), (23, "Snow"), (24, "Kids & pets"), (25, "Night snapshot"), (26, "Digital macro"), (27, "My colors"), (28, "Movie snap"), (29, "Super macro 2"), (30, "Color accent"), (31, "Color swap"), (32, "Aquarium"), (33, "ISO 3200"), (34, "ISO 6400"), (35, "Creative filter"), (36, "Highlight"), (37, "Snow"), (38, "Smooth skin")], v),
+        (0x1, 12) => pick(&[(0, "None"), (1, "2x"), (2, "4x"), (3, "Other")], v),
+        (0x1, 17) => pick(&[(0, "Default"), (1, "Spot"), (2, "Average"), (3, "Evaluative"), (4, "Partial"), (5, "Center-weighted average")], v),
+        (0x1, 18) => pick(&[(0, "Manual"), (1, "Auto"), (2, "Not known"), (3, "Macro"), (4, "Very close"), (5, "Close"), (6, "Middle range"), (7, "Far range"), (8, "Pan focus"), (9, "Super macro"), (10, "Infinity")], v),
+        (0x1, 20) => pick(&[(0, "Easy"), (1, "Program AE"), (2, "Shutter speed priority AE"), (3, "Aperture-priority AE"), (4, "Manual"), (5, "Depth-of-field AE"), (6, "M-Dep"), (7, "Bulb"), (8, "Flexible-priority AE")], v),
+        (0x1, 28) => pick(&[(0, "Did not fire"), (1, "Fired")], v),
+        (0x1, 34) => pick(&[(0, "Off"), (1, "On"), (2, "Shot only"), (3, "Panning"), (4, "Dynamic"), (256, "Off (2)"), (257, "On (2)"), (258, "Shot only (2)"), (259, "Panning (2)"), (260, "Dynamic (2)")], v),
+        (0x2, 0) => pick(&[(1, "Fixed"), (2, "Zoom")], v),
+        (0x4, 7) => pick(&[(0, "Auto"), (1, "Daylight"), (2, "Cloudy"), (3, "Tungsten"), (4, "Fluorescent"), (5, "Flash"), (6, "Custom"), (7, "Black & white"), (8, "Shade"), (9, "Manual temperature (Kelvin)"), (10, "PC set 1"), (11, "PC set 2"), (12, "PC set 3"), (14, "Daylight fluorescent"), (15, "Custom 1"), (16, "Custom 2"), (17, "Underwater"), (18, "Custom 3"), (19, "Custom 4"), (20, "PC set 4"), (21, "PC set 5"), (23, "Auto (ambience priority)")], v),
+        (0x4, 8) => pick(&[(0, "Off"), (1, "On")], v),
+        _ => None,
+    }
+}
+
+/// What a maker's single value (a number, or a few) stands for, where the setting's values are publicly documented.
+pub fn value_name(maker: &str, tag: u16, values: &[i64]) -> Option<String> {
+    let v = *values.first()?;
+    if values.len() != 1 {
+        return None;
+    }
+    match (maker, tag) {
+        ("Sony", 0x2008) => pick(&[(0, "Off"), (1, "On"), (65535, "n/a")], v),
+        ("Sony", 0x2009) => pick(&[(0, "Off"), (1, "Low"), (2, "Normal"), (3, "High"), (256, "Auto"), (65535, "n/a")], v),
+        ("Sony", 0xB047) => pick(&[(0, "Normal"), (1, "Fine"), (2, "Extra fine"), (65535, "n/a")], v),
+        ("Sony", 0xB049) => pick(&[(0, "Normal"), (2, "Burst"), (5, "Exposure bracketing"), (6, "White balance bracketing"), (65535, "n/a")], v),
+        ("Sony", 0xB040) => pick(&[(0, "Off"), (1, "On"), (2, "Close focus"), (65535, "n/a")], v),
+        ("Sony", 0xB025) => pick(&[(0, "Off"), (1, "Standard"), (2, "Advanced auto"), (3, "Auto"), (8, "Advanced level (manual)"), (9, "Advanced level (auto)")], v),
+        ("Nikon", 0x1E) => pick(&[(1, "sRGB"), (2, "Adobe RGB")], v),
+        ("Nikon", 0x22) => pick(&[(0, "Off"), (1, "Low"), (3, "Normal"), (5, "High"), (7, "Extra high"), (65535, "Auto")], v),
+        ("Nikon", 0x34) => pick(&[(0, "Mechanical"), (16, "Electronic"), (48, "Electronic front curtain"), (64, "Electronic (movie)"), (80, "Auto (mechanical)"), (81, "Auto (electronic front curtain)"), (96, "Electronic (high speed)")], v),
+        ("Nikon", 0x87) => pick(&[(0, "Did not fire"), (1, "Fired, manual"), (7, "Fired, external"), (8, "Fired, commander mode"), (9, "Fired, TTL mode")], v),
+        ("Nikon", 0x89) => {
+            const BITS: [&str; 8] = ["Continuous", "Delay", "PC control", "Exposure bracketing", "Auto ISO", "White balance bracketing", "IR control", "D-Lighting bracketing"];
+            let set: Vec<&str> = BITS.iter().enumerate().filter(|(i, _)| v & (1 << i) != 0).map(|(_, w)| *w).collect();
+            Some(if set.is_empty() { "Single frame".to_string() } else { set.join(", ") })
+        }
+        ("Nikon", 0x93) => pick(&[(1, "Lossy (type 1)"), (2, "Uncompressed"), (3, "Lossless"), (4, "Lossy (type 2)"), (5, "Striped packed 12 bit"), (6, "Uncompressed (reduced to 12 bit)"), (7, "Unpacked 12 bit"), (8, "Small"), (9, "Packed 12 bit"), (10, "Packed 14 bit")], v),
+        ("Nikon", 0xB1) => pick(&[(0, "Off"), (1, "Minimal"), (2, "Low"), (4, "Normal"), (6, "High")], v),
+        ("Fujifilm", 0x1021) => pick(&[(0, "Auto"), (1, "Manual"), (65535, "Movie")], v),
+        ("Fujifilm", 0x1022) => pick(&[(0, "No"), (1, "Single point"), (256, "Zone"), (512, "Wide / tracking")], v),
+        ("Fujifilm", 0x1030) => pick(&[(0, "Off"), (1, "On")], v),
+        ("Fujifilm", 0x1031) => pick(&[(0, "Auto"), (1, "Portrait"), (2, "Landscape"), (3, "Macro"), (4, "Sports"), (5, "Night scene"), (6, "Program AE"), (7, "Natural light"), (8, "Anti-blur"), (9, "Beach & snow"), (10, "Sunset"), (11, "Museum"), (12, "Party"), (13, "Flower"), (14, "Text"), (15, "Natural light & flash"), (16, "Beach"), (17, "Snow"), (18, "Fireworks"), (19, "Underwater"), (22, "Panorama"), (48, "HDR"), (256, "Aperture-priority AE"), (512, "Shutter speed priority AE"), (768, "Manual")], v),
+        ("Fujifilm", 0x1050) => pick(&[(0, "Mechanical"), (1, "Electronic"), (2, "Electronic (long shutter speed)"), (3, "Electronic front curtain")], v),
+        ("Fujifilm", 0x1400) => pick(&[(1, "Standard"), (3, "Wide")], v),
+        ("Fujifilm", 0x1401) => pick(&[(0, "F0 / Standard (Provia)"), (256, "F1 / Studio portrait"), (272, "F1a / Studio portrait enhanced saturation"), (288, "F1b / Studio portrait smooth skin tone (Astia)"), (304, "F1c / Studio portrait increased sharpness"), (512, "F2 / Fujichrome (Velvia)"), (768, "F3 / Studio portrait ex"), (1024, "F4 / Velvia"), (1280, "Pro Neg. Std"), (1281, "Pro Neg. Hi"), (1536, "Classic Chrome"), (1792, "Eterna"), (2048, "Classic Negative"), (2304, "Eterna Bleach Bypass")], v),
+        ("Olympus / OM System", 0x202) => pick(&[(0, "Normal"), (1, "Macro"), (2, "Super macro")], v),
+        ("Olympus / OM System", 0x203) => pick(&[(0, "Off"), (1, "On")], v),
+        ("Panasonic", 0x7) => pick(&[(1, "Auto"), (2, "Daylight"), (3, "Cloudy"), (4, "Incandescent"), (5, "Manual"), (8, "Flash"), (10, "Black & white"), (11, "Manual 2"), (12, "Shade"), (13, "Kelvin")], v),
+        _ => None,
+    }
+}

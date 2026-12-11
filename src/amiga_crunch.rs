@@ -222,7 +222,7 @@ pub fn sections(bytes: &[u8]) -> Vec<crate::media::InfoSection> {
                 let relocations: usize = hunks.iter().map(|h| h.relocations.len()).sum();
                 rows.push((crate::i18n::tr("Relocations").to_string(), relocations.to_string()));
             }
-            rows.push((String::new(), crate::i18n::tr("Disassemble shows it decrunched; Tools, Save the decrunched program\u{2026} writes it out.").to_string()));
+            rows.push((String::new(), crate::i18n::tr("Disassemble shows it decrunched; Retro, General, Save the decrunched program\u{2026} writes it out.").to_string()));
         }
         Some(Err(why)) => rows.push((String::new(), why)),
         None => {}

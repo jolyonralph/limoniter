@@ -279,11 +279,13 @@ impl Limoniter {
                 let matches = if shown_matches == 1 { crate::i18n::tr("1 match").to_string() } else { crate::i18n::tf!("{shown_matches} matches") };
                 let found = if files.len() == 1 { crate::i18n::tf!("{matches} in 1 file") } else { crate::i18n::tf!("{matches} in {} files", files.len()) };
                 let truncated = job.as_ref().is_some_and(|j| j.truncated.load(Ordering::Relaxed));
-                match (finished, truncated) {
+                let capped = job.as_ref().is_some_and(|j| j.capped.load(Ordering::Relaxed));
+                let said = match (finished, truncated) {
                     (false, _) => crate::i18n::tf!("{found}, still searching\u{2026}"),
                     (true, true) => crate::i18n::tf!("{found} (stopped at {})", find_files::MAX_HITS),
                     (true, false) => found,
-                }
+                };
+                if capped { crate::i18n::tf!("{said}. A match in a huge file may have been cut at {} lines", crate::across_lines::MOST_LINES) } else { said }
             };
             ui.label(RichText::new(summary).color(theme::text_dim()).size(12.0));
             ui.separator();

@@ -36,8 +36,8 @@ Each scene can carry notes that don't print, written as comments on the lines ri
 
 Two views show them all at once:
 
-- **View › Corkboard** ([[Ctrl+K]] [[B]]) lays the scenes out as index cards, each with its title, synopsis, status colour and words. Drag a card to move that scene's text, within a chapter or into another.
-- **View › Outline of scenes** ([[Ctrl+K]] [[L]]) lists chapter, scene and synopsis in rows, and you change a synopsis, status or label in place.
+- **View › Writing › Corkboard** ([[Ctrl+K]] [[B]]) lays the scenes out as index cards, each with its title, synopsis, status colour and words. Drag a card to move that scene's text, within a chapter or into another.
+- **View › Writing › Outline of scenes** ([[Ctrl+K]] [[L]]) lists chapter, scene and synopsis in rows, and you change a synopsis, status or label in place.
 
 Click a card or a row to go to the scene. Right-click it to set its status and label. Choose the whole book, or just one chapter.
 
@@ -56,19 +56,19 @@ With a draft goal and a date, Limoniter says how many words a day finish it on t
 
 ## Writing without distractions
 
-**View › Distraction-free writing** ([[Ctrl+K]] [[Z]]) hides the menus, panels and bars, and puts your text in a quiet column on the theme's page. The line you're on stays in the middle of the screen, as it does on a typewriter. Move the mouse and a strip at the foot shows the word count and a button to leave; so does [[Esc]].
+**View › Writing › Distraction-free writing** ([[Ctrl+K]] [[Z]]) hides the menus, panels and bars, and puts your text in a quiet column on the theme's page. The line you're on stays in the middle of the screen, as it does on a typewriter. Move the mouse and a strip at the foot shows the word count and a button to leave; so does [[Esc]].
 
 From **View › Writing** you can turn the typewriter scrolling on for ordinary editing too, keep the line a third of the way down instead of the middle, and choose whether the paragraph or the sentence you're on stays bright while the rest fades.
 
 ## Readability
 
-**Tools › Words › Readability…** measures the file, or just what's selected: how easy it is to read (the Flesch reading ease and the school grade it suits), the words, sentences and paragraphs, how long it takes to read, and the longest and hardest sentences, each a click from its place. It's for English.
+**Tools › Writing › Words › Readability…** measures the file, or just what's selected: how easy it is to read (the Flesch reading ease and the school grade it suits), the words, sentences and paragraphs, how long it takes to read, and the longest and hardest sentences, each a click from its place. It's for English.
 
-**Tools › Words › Mark very hard sentences** underlines them as you write, if you'd like to be told.
+**Tools › Writing › Words › Mark very hard sentences** underlines them as you write, if you'd like to be told.
 
 ## The name maker
 
-**Tools › Words › Name maker…** thinks of names for characters.
+**Tools › Writing › Words › Name maker…** thinks of names for characters.
 
 - **First names**, **Surnames** and **Full names** come from real lists of names people were given, so they sound like people. Choose men, women or anyone, the decade of birth, and how rare a name can be. Full names are US names; first names can also be of England and Wales, France, Ireland and Norway, which you choose under **Country**.
 - **Invented names** make up names that were nobody's: soft, harsh, elvish-sounding, stony, science fiction, or like real surnames, with a family name too if you'd like one.
@@ -77,4 +77,4 @@ From **View › Writing** you can turn the typewriter scrolling on for ordinary 
 
 ## Screenplays
 
-A film or a play is written in Fountain, a plain-text format: **File › New as › Screenplay (Fountain)** starts one. **Tools › Screenplay** lists its scenes and characters (cut down to the scenes one character is in, if you choose), and **View › Preview** shows it as industry-standard pages, which can be printed or saved as a PDF or a Final Draft file. **Tools › Screenplay › Lock the script** fixes the scene and page numbers, so new scenes become 12A and nothing is renumbered, and **Issue a revision…** marks what changed since with the revision's colour, the date and a `*` in the margin.
+A film or a play is written in Fountain, a plain-text format: **File › New as › Screenplay (Fountain)** starts one. **Tools › Writing › Screenplay** lists its scenes and characters (cut down to the scenes one character is in, if you choose), and **View › Show as › Preview** shows it as industry-standard pages, which can be printed or saved as a PDF or a Final Draft file. **Tools › Writing › Screenplay › Lock the script** fixes the scene and page numbers, so new scenes become 12A and nothing is renumbered, and **Issue a revision…** marks what changed since with the revision's colour, the date and a `*` in the margin.

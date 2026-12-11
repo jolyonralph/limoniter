@@ -10,7 +10,7 @@ const ENCODING: &str = "encoding_choice=";
 
 /// The settings and the remembered encodings as one file.
 pub fn bundle(settings: &str, encodings: &str, version: &str, date: &str) -> String {
-    let mut out = format!("{HEADER}, saved by version {version} on {date}.\n# Restore them with Tools, Restore settings from a file.\n");
+    let mut out = format!("{HEADER}, saved by version {version} on {date}.\n# Restore them with Tools, Settings, Restore settings from a file.\n");
     for line in settings.lines().filter(|line| !line.trim().is_empty()) {
         out += line;
         out.push('\n');

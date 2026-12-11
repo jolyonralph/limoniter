@@ -166,6 +166,73 @@ pub fn insert_vertex(text: &str, f: &Feature, shape: usize, ring: usize, after: 
     })
 }
 
+/// A line grown by one position at its start or its end, laid out like its neighbours.
+pub fn extend_line(text: &str, f: &Feature, shape: usize, at_start: bool, to: Pos, places: usize) -> Out {
+    if !at_start {
+        let last = match f.shapes.get(shape) {
+            Some(Shape::Line(l)) => l.len().checked_sub(1).ok_or_else(unreadable)?,
+            _ => return Err(tr("Only a line can be extended.").to_string()),
+        };
+        return insert_vertex(text, f, shape, 0, last, to, places);
+    }
+    run(text, |tree| {
+        if !matches!(f.shapes.get(shape), Some(Shape::Line(_))) {
+            return Err(tr("Only a line can be extended.").to_string());
+        }
+        let s = shape_nodes(tree, f, shape)?;
+        let nodes = s.rings.first().ok_or_else(unreadable)?;
+        let first = *nodes.first().ok_or_else(unreadable)?;
+        let gap = nodes.get(1).and_then(|next| {
+            let g = &tree.text[tree.nodes[first].stop()..tree.nodes[*next].start()];
+            (!g.contains('/') && g.contains(',')).then(|| g.to_string())
+        });
+        let at = tree.nodes[first].start();
+        Ok(vec![Edit { start: at, end: at, text: format!("{}{}", pos_json(to, places), gap.unwrap_or_else(|| ", ".to_string())) }])
+    })
+}
+
+/// A vertex's third number, if it has one.
+pub fn altitude(text: &str, f: &Feature, shape: usize, ring: usize, index: usize) -> Result<Option<f64>, String> {
+    let parsed = parse(text)?;
+    let tree = Tree { text, nodes: &parsed.nodes };
+    let s = shape_nodes(&tree, f, shape)?;
+    let node = *s.rings.get(ring).and_then(|r| r.get(index)).ok_or_else(unreadable)?;
+    Ok(tree.children(node).get(2).and_then(|k| number(&tree, *k)))
+}
+
+/// Gives a vertex a third number (an altitude, in metres), or takes it away with None. Only that number changes.
+pub fn set_altitude(text: &str, f: &Feature, shape: usize, ring: usize, index: usize, altitude: Option<f64>) -> Out {
+    run(text, |tree| {
+        let s = shape_nodes(tree, f, shape)?;
+        let nodes = s.rings.get(ring).ok_or_else(unreadable)?;
+        let mut targets = vec![*nodes.get(index).ok_or_else(unreadable)?];
+        // A polygon's closing position is the first again, and says the same.
+        if s.closed[ring] && index == 0 && nodes.len() > 1 {
+            targets.push(nodes[nodes.len() - 1]);
+        }
+        let mut edits = Vec::new();
+        for node in targets {
+            let kids = tree.children(node);
+            if kids.len() < 2 {
+                return Err(unreadable());
+            }
+            match (altitude, kids.get(2)) {
+                (Some(a), Some(third)) => edits.push(Edit { start: tree.nodes[*third].value.0 as usize, end: tree.nodes[*third].value.1 as usize, text: fmt_num(a, 4) }),
+                (Some(a), None) => {
+                    // Written as the other two are: the same comma and spacing.
+                    let at = tree.nodes[kids[1]].stop();
+                    let gap = &tree.text[tree.nodes[kids[0]].stop()..tree.nodes[kids[1]].start()];
+                    let sep = if gap.contains('/') || !gap.contains(',') { ", " } else { gap };
+                    edits.push(Edit { start: at, end: at, text: format!("{sep}{}", fmt_num(a, 4)) });
+                }
+                (None, Some(third)) => edits.push(Edit { start: tree.nodes[kids[1]].stop(), end: tree.nodes[*third].stop(), text: String::new() }),
+                (None, None) => {}
+            }
+        }
+        Ok(edits)
+    })
+}
+
 /// Removes a vertex. A line keeps two positions and a ring three corners.
 pub fn delete_vertex(text: &str, f: &Feature, shape: usize, ring: usize, index: usize) -> Out {
     run(text, |tree| {

@@ -283,7 +283,7 @@ fn the_editor_and_the_table_draw_and_edit_through_actions() {
     let geo = geojson::parse(&source);
     let _ = id;
     let action = Action::SetProp { features: vec![0], key: "height".into(), literal: "12".into() };
-    let after = run_action(app.doc(), &source, &geo, &action, 6).unwrap();
+    let after = run_action(app.doc(), &source, &geo, &action, 6, Default::default()).unwrap();
     assert_eq!(after, After::Keep);
     assert!(text_of(&app).contains(r#""height": 12"#), "{}", text_of(&app));
     draw(&mut app, &ctx, Vec::new());
@@ -349,7 +349,7 @@ fn clear_all_leaves_an_empty_collection_and_one_undo_brings_everything_back() {
     let before = text_of(&app);
     let source = Limoniter::geo_source(&app.docs[app.active]).unwrap();
     let geo = geojson::parse(&source);
-    run_action(app.doc(), &source, &geo, &Action::Delete((0..geo.features.len()).collect()), 6).unwrap();
+    run_action(app.doc(), &source, &geo, &Action::Delete((0..geo.features.len()).collect()), 6, Default::default()).unwrap();
     let after = text_of(&app);
     let geo = geojson::parse(&after);
     assert!(geo.features.is_empty() && geo.problems.is_empty(), "{after}");
@@ -438,4 +438,231 @@ fn a_gpx_opens_as_a_map_in_a_new_unsaved_tab_and_the_file_is_untouched() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(crate::geo_formats::import_files(vec![("bad.gpx".into(), b"not xml at all".to_vec())], &Default::default()).is_err());
     assert_eq!(app.docs.len(), tabs);
+}
+
+// ---------- The Moon, the polar maps and the new editing ----------
+
+fn draw_with(app: &mut Limoniter, ctx: &egui::Context, modifiers: egui::Modifiers, events: Vec<egui::Event>) {
+    // The keys held down are an event of their own, and stay as they were told until told otherwise.
+    let mut all = vec![egui::Event::ModifiersChanged(modifiers)];
+    all.extend(events);
+    let _ = ctx.run_ui(super::super::tests::input(all), |ui| app.draw_frame(ui));
+}
+
+fn click_with(app: &mut Limoniter, ctx: &egui::Context, at: egui::Pos2, m: egui::Modifiers) {
+    use egui::{Event, PointerButton};
+    draw_with(app, ctx, m, vec![Event::PointerMoved(at)]);
+    draw_with(app, ctx, m, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: m }]);
+    draw_with(app, ctx, m, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: m }]);
+    draw_with(app, ctx, egui::Modifiers::NONE, Vec::new());
+    draw(app, ctx, Vec::new());
+}
+
+fn choose_map(app: &mut Limoniter, ctx: &egui::Context, map: crate::geo_proj::Projection) {
+    tab_of(app).layers.set_map(map);
+    draw(app, ctx, Vec::new());
+    draw(app, ctx, Vec::new());
+}
+
+const LINE: [&str; 1] = [r#"{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[0,0],[10,0],[10,10]]}}]}"#];
+
+#[test]
+fn choosing_a_map_lays_the_data_out_on_it_and_the_pointer_reads_in_its_own_coordinates() {
+    use crate::geo_proj::{ALL, Projection};
+    let (mut app, ctx) = app_with("");
+    open(&mut app, "sq.geojson", &SQUARE);
+    ready(&mut app, &ctx);
+    assert_eq!(frame_of(&app).proj, Projection::Mercator);
+    for map in ALL {
+        choose_map(&mut app, &ctx, map);
+        let frame = frame_of(&app);
+        assert_eq!(frame.proj, map, "the map drawn is the one chosen");
+        assert_eq!(tab_of(&mut app).view.proj, map);
+        let id = app.docs[app.active].id;
+        let State::Ready(_, scene) = &app.geo.tabs[&id].state else { panic!() };
+        assert_eq!(scene.full.proj, map, "the data was laid out again");
+        // The square's corner is where this map puts it, and the screen gives it back as longitude and latitude.
+        let at = frame.lon_lat_to_screen(10.0, 10.0);
+        let [lon, lat] = frame.screen_to_lon_lat(at);
+        assert!((lon - 10.0).abs() < 1e-3 && (lat - 10.0).abs() < 1e-3, "{map:?}: {lon} {lat}");
+    }
+    // The readout says the map's own system.
+    assert!(crate::geo_view::readout(Projection::Mercator, [13.4, 52.5]).contains("52.50000"));
+    assert!(crate::geo_view::readout(Projection::Moon, [13.4, 52.5]).contains("Moon"));
+    let polar = crate::geo_view::readout(Projection::Antarctic, [0.0, -75.0]);
+    assert!(polar.contains("EPSG:3031") && polar.contains(" m N"), "{polar}");
+    // The choice is part of what's remembered for the file.
+    assert!(tab_of(&mut app).layers.text().contains("map=antarctic"));
+}
+
+#[test]
+fn editing_works_on_the_moon_and_each_polar_map() {
+    use crate::geo_proj::Projection;
+    for map in [Projection::Moon, Projection::Arctic, Projection::ArcticEsri, Projection::Antarctic] {
+        let (mut app, ctx) = app_with("");
+        open(&mut app, "line.geojson", &LINE);
+        ready(&mut app, &ctx);
+        choose_map(&mut app, &ctx, map);
+        // The point tool puts a point where the pointer is, in longitude and latitude.
+        tab_of(&mut app).draw.tool = Tool::Point;
+        let frame = frame_of(&app);
+        let at = frame.rect.center() + egui::vec2(30.0, 25.0);
+        let want = frame.screen_to_lon_lat(at);
+        click(&mut app, &ctx, at);
+        let geo = geojson::parse(&text_of(&app));
+        assert_eq!(geo.features.len(), 2, "{map:?}: {}", text_of(&app));
+        let Some(crate::geojson::Shape::Point(p)) = geo.features[1].shapes.first() else { panic!() };
+        assert!((p[0] - want[0]).abs() < 1e-4 && (p[1] - want[1]).abs() < 1e-4, "{map:?}: {p:?} {want:?}");
+        app.doc().text.undo();
+        // A vertex dragged on the screen goes where the pointer let go.
+        tab_of(&mut app).draw.tool = Tool::Select;
+        tab_of(&mut app).draw.select_only(0);
+        draw(&mut app, &ctx, Vec::new());
+        let frame = frame_of(&app);
+        let from = frame.lon_lat_to_screen(10.0, 0.0);
+        let to = from + egui::vec2(-20.0, 20.0);
+        let want = frame.screen_to_lon_lat(to);
+        drag(&mut app, &ctx, from, to);
+        let geo = geojson::parse(&text_of(&app));
+        let Some(crate::geojson::Shape::Line(l)) = geo.features[0].shapes.first() else { panic!() };
+        assert!((l[1][0] - want[0]).abs() < 1e-3 && (l[1][1] - want[1]).abs() < 1e-3, "{map:?}: {:?} {want:?}", l[1]);
+        assert_eq!(l[0], [0.0, 0.0]);
+    }
+}
+
+#[test]
+fn shift_and_a_click_carry_a_selected_line_on_from_its_nearer_end() {
+    let (mut app, ctx) = app_with("");
+    open(&mut app, "line.geojson", &LINE);
+    ready(&mut app, &ctx);
+    // The saved Lock setting (the person's own, read from their settings folder) must not decide this: extending a
+    // line works with Lock on as well as off.
+    tab_of(&mut app).draw.lock = true;
+    tab_of(&mut app).draw.select_only(0);
+    draw(&mut app, &ctx, Vec::new());
+    let frame = frame_of(&app);
+    // Past the end at [10, 10].
+    let end = frame.lon_lat_to_screen(10.0, 10.0) + egui::vec2(30.0, 30.0);
+    let want = frame.screen_to_lon_lat(end);
+    click_with(&mut app, &ctx, end, egui::Modifiers::SHIFT);
+    let Some(crate::geojson::Shape::Line(l)) = geojson::parse(&text_of(&app)).features[0].shapes.first().cloned() else { panic!() };
+    assert_eq!(l.len(), 4, "{}", text_of(&app));
+    assert!((l[3][0] - want[0]).abs() < 1e-3 && (l[3][1] - want[1]).abs() < 1e-3);
+    // Before the start at [0, 0].
+    let frame = frame_of(&app);
+    let before = frame.lon_lat_to_screen(0.0, 0.0) + egui::vec2(-30.0, -30.0);
+    let want = frame.screen_to_lon_lat(before);
+    click_with(&mut app, &ctx, before, egui::Modifiers::SHIFT);
+    let Some(crate::geojson::Shape::Line(l)) = geojson::parse(&text_of(&app)).features[0].shapes.first().cloned() else { panic!() };
+    assert_eq!(l.len(), 5);
+    assert!((l[0][0] - want[0]).abs() < 1e-3 && (l[0][1] - want[1]).abs() < 1e-3, "{:?}", l[0]);
+    assert_eq!(l[1], [0.0, 0.0]);
+    // Without Shift a click on empty map only deselects.
+    let n = text_of(&app);
+    let below = frame_of(&app).rect.center() + egui::vec2(0.0, 200.0);
+    click(&mut app, &ctx, below);
+    assert_eq!(text_of(&app), n);
+}
+
+#[test]
+fn the_turning_handle_rotates_the_selection_and_the_split_tool_cuts_a_polygon() {
+    let (mut app, ctx) = app_with("");
+    open(&mut app, "sq.geojson", &SQUARE);
+    ready(&mut app, &ctx);
+    // Features can be turned only when they aren't locked, and Lock is a saved setting: say which here.
+    tab_of(&mut app).draw.lock = false;
+    tab_of(&mut app).draw.select_only(0);
+    // Zoomed out a little, so there is map above the square for the handle to sit in.
+    tab_of(&mut app).view.zoom -= 1.0;
+    draw(&mut app, &ctx, Vec::new());
+    let frame = frame_of(&app);
+    // The handle sits above the box's middle; pulling it round to the right of the middle turns the square a quarter.
+    let centre = frame.lon_lat_to_screen(5.0, 5.0);
+    let top = frame.lon_lat_to_screen(5.0, 10.0).y;
+    let handle = egui::pos2(centre.x, top - 28.0);
+    let quarter = centre + egui::vec2((centre.y - handle.y).abs(), 0.0);
+    // A square turned a quarter is the same square, so give the turn a size that changes it: an eighth.
+    let radius = (centre.y - handle.y).abs();
+    let eighth = centre + egui::vec2(radius * std::f32::consts::FRAC_1_SQRT_2, -radius * std::f32::consts::FRAC_1_SQRT_2);
+    let _ = quarter;
+    drag(&mut app, &ctx, handle, eighth);
+    let geo = geojson::parse(&text_of(&app));
+    let b = geo.features[0].bbox.unwrap();
+    assert!(b[2] - b[0] > 10.5 && b[3] - b[1] > 10.5, "turned an eighth, its box is wider than the square: {b:?}");
+    app.doc().text.undo();
+    assert_eq!(text_of(&app), SQUARE.join("\n"));
+    // Locked, features can't be turned: there is no handle to take.
+    tab_of(&mut app).draw.lock = true;
+    draw(&mut app, &ctx, Vec::new());
+    drag(&mut app, &ctx, handle, eighth);
+    assert_eq!(text_of(&app), SQUARE.join("\n"));
+    tab_of(&mut app).draw.lock = false;
+    // The Split tool: a line drawn across the square, finished with Enter.
+    tab_of(&mut app).draw.tool = Tool::Split;
+    draw(&mut app, &ctx, Vec::new());
+    let frame = frame_of(&app);
+    click(&mut app, &ctx, frame.lon_lat_to_screen(5.0, -3.0));
+    click(&mut app, &ctx, frame.lon_lat_to_screen(5.0, 13.0));
+    let enter = egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+    draw(&mut app, &ctx, vec![enter]);
+    draw(&mut app, &ctx, Vec::new());
+    draw(&mut app, &ctx, Vec::new());
+    let geo = geojson::parse(&text_of(&app));
+    assert_eq!(geo.features.len(), 2, "{}", text_of(&app));
+    let boxes: Vec<[f64; 4]> = geo.features.iter().map(|f| f.bbox.unwrap()).collect();
+    assert!(boxes.iter().any(|b| (b[2] - 5.0).abs() < 0.2) && boxes.iter().any(|b| (b[0] - 5.0).abs() < 0.2), "{boxes:?}");
+}
+
+#[test]
+fn ctrl_v_on_the_map_adds_what_was_pasted_and_leaves_the_text_editor_alone() {
+    let (mut app, ctx) = app_with("");
+    open(&mut app, "sq.geojson", &SQUARE);
+    ready(&mut app, &ctx);
+    let frame = frame_of(&app);
+    draw(&mut app, &ctx, vec![egui::Event::PointerMoved(frame.rect.center())]);
+    draw(&mut app, &ctx, vec![egui::Event::Paste("52.52, 13.405".into())]);
+    draw(&mut app, &ctx, Vec::new());
+    let text = text_of(&app);
+    let geo = geojson::parse(&text);
+    assert_eq!(geo.features.len(), 2, "{text}");
+    let Some(crate::geojson::Shape::Point(p)) = geo.features[1].shapes.first() else { panic!() };
+    assert_eq!(*p, [13.405, 52.52]);
+    assert!(!text.contains("52.52, 13.405"), "not pasted into the text as well: {text}");
+    // WKT and GeoJSON with a comment come in the same way, as one undo step each.
+    draw(&mut app, &ctx, vec![egui::Event::Paste("LINESTRING (0 0, 5 5)".into())]);
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(geojson::parse(&text_of(&app)).features.len(), 3);
+    draw(&mut app, &ctx, vec![egui::Event::Paste("// from notes\n{\"type\":\"Point\",\"coordinates\":[1,2]}".into())]);
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(geojson::parse(&text_of(&app)).features.len(), 4, "{}", text_of(&app));
+    // What isn't a place is said so and nothing is added.
+    let before = text_of(&app);
+    draw(&mut app, &ctx, vec![egui::Event::Paste("just some words".into())]);
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(text_of(&app), before);
+    assert!(tab_of(&mut app).status.as_deref().is_some_and(|s| s.contains("pasted")));
+}
+
+#[test]
+fn a_vertexs_altitude_is_asked_for_in_a_box_and_written_as_its_third_number() {
+    let (mut app, ctx) = app_with("");
+    open(&mut app, "line.geojson", &LINE);
+    ready(&mut app, &ctx);
+    tab_of(&mut app).draw.select_only(0);
+    let id = app.docs[app.active].id;
+    let State::Ready(_, scene) = &app.geo.tabs[&id].state else { panic!() };
+    let frame = frame_of(&app);
+    let hit = crate::geo_scene::pick_vertex(&scene.full, frame.proj.world(10.0, 0.0), 1.0 / frame.scale, 7.0).expect("the vertex is there");
+    tab_of(&mut app).draw.ask_altitude = Some(hit);
+    draw(&mut app, &ctx, Vec::new());
+    assert!(tab_of(&mut app).altitude.is_some(), "the box opened");
+    // Typing in it and pressing Set writes the number; the box closes.
+    tab_of(&mut app).altitude.as_mut().unwrap().text = "123.5".into();
+    let action = Action::SetAltitude { feature: hit.feature, shape: hit.shape, ring: hit.ring, index: hit.index, altitude: Some(123.5) };
+    let source = Limoniter::geo_source(&app.docs[app.active]).unwrap();
+    let geo = geojson::parse(&source);
+    run_action(app.doc(), &source, &geo, &action, 6, Default::default()).unwrap();
+    assert!(text_of(&app).contains("[10,0,123.5]"), "{}", text_of(&app));
+    app.doc().text.undo();
+    assert_eq!(text_of(&app), LINE.join("\n"));
 }

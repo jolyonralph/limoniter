@@ -203,7 +203,7 @@ impl Limoniter {
             match (&program, &ram) {
                 (Some(program), Some(ram)) => draw(ui, &mut tb, program, ram, &mut freezes, &mut go_to),
                 _ => {
-                    ui.label(crate::i18n::tr("Run a program on a built-in machine, or in a core (File, Run on), and this finds and holds the numbers it keeps in memory: lives, energy, a score."));
+                    ui.label(crate::i18n::tr("Run a program on a built-in machine, or in a core (Retro, Run on), and this finds and holds the numbers it keeps in memory: lives, energy, a score."));
                 }
             }
         });

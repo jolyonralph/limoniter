@@ -93,3 +93,31 @@ fn vertices_are_found_by_nearness() {
     assert_eq!(near(0.0, 0.0).unwrap().index, 0, "the closing position isn't offered");
     assert!(near(5.0, 5.0).is_none());
 }
+
+#[test]
+fn features_are_laid_out_on_the_map_chosen_and_fit_there() {
+    use crate::geo_proj::Projection;
+    let geo = parse(r#"{"type":"Feature","geometry":{"type":"LineString","coordinates":[[0,75],[90,80],[180,70]]}}"#);
+    for proj in [Projection::Mercator, Projection::Moon, Projection::Arctic, Projection::ArcticEsri] {
+        let mut scene = Scene::with(&geo, proj);
+        assert_eq!(scene.full.proj, proj);
+        let full = scene.full.clone();
+        let Part::Line(l) = &full.features[0][0].part else { panic!() };
+        for (p, want) in l.iter().zip([[0.0, 75.0], [90.0, 80.0], [180.0, 70.0]]) {
+            let back = proj.lon_lat(*p);
+            assert!((back[0] - want[0]).abs() < 1e-6 && (back[1] - want[1]).abs() < 1e-6, "{proj:?} {back:?}");
+        }
+        // Thinned copies keep the map.
+        assert_eq!(scene.at_zoom(3.0).proj, proj);
+        // A fit holds the whole data in a view.
+        let (centre, zoom) = fit_in(proj, geo.bbox.unwrap(), 800.0, 600.0);
+        let scale = gm::TILE * 2f64.powf(zoom);
+        for p in l {
+            assert!(((p[0] - centre[0]) * scale).abs() <= 400.0 + 1.0 && ((p[1] - centre[1]) * scale).abs() <= 300.0 + 1.0, "{proj:?} {p:?} zoom {zoom}");
+        }
+    }
+    // Picking works in each map's own square.
+    let scene = Scene::with(&geo, Projection::Arctic);
+    let Part::Line(l) = &scene.full.features[0][0].part else { panic!() };
+    assert_eq!(pick(&scene.full, l[1], 1.0 / (256.0 * 32.0), 6.0), Some(0));
+}

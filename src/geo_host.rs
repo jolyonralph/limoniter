@@ -120,6 +120,25 @@ struct GeoTab {
     search: Status,
     /// The Import / Export menu's windows.
     io: super::geo_io_host::IoState,
+    /// The box that asks for a vertex's altitude, while it's open.
+    altitude: Option<AltitudeAsk>,
+    /// Pictures with a place laid on the map (GeoTIFFs): they aren't in the text.
+    rasters: Vec<RasterLayer>,
+}
+
+/// A picture on this map.
+struct RasterLayer {
+    raster: Arc<crate::geo_tiff::GeoRaster>,
+    texture: Option<egui::TextureHandle>,
+    opacity: f32,
+}
+
+/// A vertex whose altitude is being typed.
+struct AltitudeAsk {
+    hit: crate::geo_scene::VertexHit,
+    text: String,
+    /// It has an altitude now (so "Remove" is offered).
+    had: bool,
 }
 
 #[derive(Default)]
@@ -228,15 +247,15 @@ fn pretend_search() -> Option<Searcher> {
     Some(Searcher::new(Arc::new(PlaceServer), &std::env::temp_dir().join(format!("limoniter-pretend-search-{}", std::process::id()))))
 }
 
-fn read(text: String) -> (Geo, Scene) {
+fn read(text: String, proj: crate::geo_proj::Projection) -> (Geo, Scene) {
     let geo = geojson::parse(&text);
-    let scene = Scene::new(&geo);
+    let scene = Scene::with(&geo, proj);
     (geo, scene)
 }
 
 /// Makes what an action asks of the text, as one undoable change. The message of what went wrong, or what to select.
-fn run_action(doc: &mut Document, source: &str, geo: &Geo, action: &Action, places: usize) -> Result<After, String> {
-    let applied = crate::geo_actions::apply(source, geo, action, places)?;
+fn run_action(doc: &mut Document, source: &str, geo: &Geo, action: &Action, places: usize, proj: crate::geo_proj::Projection) -> Result<After, String> {
+    let applied = crate::geo_actions::apply_in(source, geo, action, places, proj)?;
     if crate::geo_edit::put_in_buffer(&mut doc.text, source, &applied.text) { Ok(applied.select) } else { Err(crate::i18n::tr("That changed nothing.").to_string()) }
 }
 
@@ -261,7 +280,7 @@ impl Limoniter {
     /// Screenshot steps for the editor: drawing, the feature editor, the table, an operation.
     pub(super) fn geo_screenshot_step(&mut self, step: &str) {
         self.doc().preview_view = settings::PreviewView::Full;
-        if step == "geo-layers" {
+        if step == "geo-layers" || step == "geo-moon" {
             // Online services on, answered by a made-up server (a test pattern for tiles, one place for the search).
             self.prefs.geo_osm = true;
             self.geo.pretend_online = true;
@@ -299,17 +318,19 @@ impl Limoniter {
         let doc = &mut self.docs[self.active];
         let layers_path = doc.path.as_ref().map(|p| p.to_string_lossy().to_string());
         let (id, version) = (doc.id, doc.text.version());
+        let first_layers = self.geo.layer_prefs.layers_for(layers_path.as_deref());
+        let proj = self.geo.tabs.get(&id).map_or(first_layers.map, |t| t.layers.map);
         if self.geo.tabs.get(&id).is_none_or(|t| t.version != version) {
             let state = match Self::geo_source(doc) {
                 None => State::TooLarge,
                 Some(text) if text.len() > BACKGROUND_BYTES => {
                     let slot = Arc::new(Mutex::new(None));
                     let put = slot.clone();
-                    std::thread::spawn(move || *put.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(read(text)));
+                    std::thread::spawn(move || *put.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(read(text, proj)));
                     State::Reading(slot)
                 }
                 Some(text) => {
-                    let (geo, scene) = read(text);
+                    let (geo, scene) = read(text, proj);
                     State::Ready(Box::new(geo), Box::new(scene))
                 }
             };
@@ -324,7 +345,7 @@ impl Limoniter {
                 None => {
                     let mut draw = Draw::default();
                     (draw.snap, draw.lock, draw.sides, draw.keep_circle) = (prefs.snap, prefs.lock, prefs.sides, prefs.keep_circle);
-                    self.geo.tabs.insert(id, GeoTab { version, state, view: View::default(), page: Page::Map, draw, editor: Default::default(), table_state: Default::default(), show_editor: true, table: None, source: None, pending: None, last_caret: None, goto: String::new(), status: None, frame: None, layers: self.geo.layer_prefs.layers_for(layers_path.as_deref()), layers_path, search: Status::Idle, io: Default::default() });
+                    self.geo.tabs.insert(id, GeoTab { version, state, view: View { proj, ..View::default() }, altitude: None, rasters: Vec::new(), page: Page::Map, draw, editor: Default::default(), table_state: Default::default(), show_editor: true, table: None, source: None, pending: None, last_caret: None, goto: String::new(), status: None, frame: None, layers: first_layers, layers_path, search: Status::Idle, io: Default::default() });
                 }
             }
         }
@@ -425,6 +446,17 @@ impl Limoniter {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
             }
             State::Ready(geo, scene) => {
+                // A different map was chosen: the data is laid out on it afresh and the view shows all of it.
+                if tab.view.proj != tab.layers.map {
+                    tab.view.proj = tab.layers.map;
+                    tab.view.started = false;
+                    tab.view.fit = geo.bbox;
+                }
+                if scene.full.proj != tab.view.proj {
+                    **scene = Scene::with(geo, tab.view.proj);
+                }
+                // Lengths and areas are measured on the body this map is of.
+                crate::geo_calc::set_radius(tab.view.proj.body_radius());
                 if let Some(step) = shot.take() {
                     let c = geo.bbox.map_or([0.0, 0.0], |b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
                     let span = geo.bbox.map_or(1.0, |b| ((b[2] - b[0]).max(b[3] - b[1])) / 6.0);
@@ -436,8 +468,8 @@ impl Limoniter {
                             tab.draw.ruler = vec![[c[0] - span * 2.0, c[1] + span * 2.0], [c[0], c[1] + span * 2.5], [c[0] + span * 2.0, c[1] + span * 1.5]];
                         }
                         "geo-layers" => {
-                            tab.layers = Selection { base: Some("osm".into()), overlays: vec![("macrostrat".into(), 0.6), ("esri-hillshade".into(), 0.5)] };
-                            tab.view.centre = crate::geo_math::world(13.4, 52.5);
+                            tab.layers = Selection { base: Some("osm".into()), overlays: vec![("macrostrat".into(), 0.6), ("esri-hillshade".into(), 0.5)], map: Default::default() };
+                            tab.view.centre = tab.view.proj.world(13.4, 52.5);
                             tab.view.zoom = 5.0;
                             tab.view.started = true;
                             if let Some(s) = searcher.as_mut() {
@@ -445,13 +477,23 @@ impl Limoniter {
                                 *search_tab = Some(id);
                             }
                         }
+                        // For looking at the other maps and the cutting tool.
+                        "geo-moon" => tab.layers.set_map(crate::geo_proj::Projection::Moon),
+                        "geo-polar" => tab.layers.set_map(crate::geo_proj::Projection::Antarctic),
+                        "geo-split" => {
+                            let cut = vec![[c[0] - span * 3.0, c[1] + span * 0.5], [c[0] + span * 0.3, c[1] - span * 0.4], [c[0] + span * 3.0, c[1] + span * 1.5]];
+                            if let Ok(after) = run_action(doc, &Self::geo_source(doc).unwrap_or_default(), geo, &Action::Op(Op::SplitPolygon(cut), vec![0]), host_prefs.places, tab.view.proj) {
+                                tab.pending = Some(after);
+                            }
+                            tab.draw.tool = Tool::Split;
+                        }
                         "geo-editor" => tab.draw.select_only(0),
                         "geo-table" => tab.page = Page::Table,
                         "geo-import" => tab.io.show_sample(),
                         _ => {
                             tab.draw.selection = (0..geo.features.len().min(3)).collect();
                             let all: Vec<usize> = tab.draw.selection.iter().copied().collect();
-                            if let Ok(after) = run_action(doc, &Self::geo_source(doc).unwrap_or_default(), geo, &Action::Op(Op::ConvexHull, all), host_prefs.places) {
+                            if let Ok(after) = run_action(doc, &Self::geo_source(doc).unwrap_or_default(), geo, &Action::Op(Op::ConvexHull, all), host_prefs.places, tab.view.proj) {
                                 tab.pending = Some(after);
                             }
                         }
@@ -495,10 +537,11 @@ impl Limoniter {
                 } else {
                     // ----- Tools -----
                     ui.horizontal_wrapped(|ui| {
-                        for (t, key) in [(Tool::Select, ""), (Tool::Point, "1"), (Tool::Line, "2"), (Tool::Polygon, "3"), (Tool::Rectangle, "4"), (Tool::Circle, "5"), (Tool::Hole, ""), (Tool::Ruler, "")] {
+                        for (t, key) in [(Tool::Select, ""), (Tool::Point, "1"), (Tool::Line, "2"), (Tool::Polygon, "3"), (Tool::Rectangle, "4"), (Tool::Circle, "5"), (Tool::Hole, ""), (Tool::Split, ""), (Tool::Ruler, "")] {
                             let tip = match t {
                                 Tool::Select => crate::i18n::tr("Pick features; drag handles to edit; Shift-drag for a box").to_string(),
                                 Tool::Hole => crate::i18n::tr("Draw a hole in the selected polygon").to_string(),
+                                Tool::Split => crate::i18n::tr("Draw a line across polygons to cut them in two along it; double-click or Enter to finish. Cuts the selected polygons, or those the line crosses if none is selected").to_string(),
                                 Tool::Ruler => crate::i18n::tr("Measure distance and area; double-click to end, right-click to clear").to_string(),
                                 Tool::Line | Tool::Polygon => crate::i18n::tf!("Click points, double-click or Enter to finish ({})", key),
                                 _ => crate::i18n::tf!("Key {}", key),
@@ -576,6 +619,36 @@ impl Limoniter {
                         if ui.add_enabled(bbox.is_some(), Button::new(crate::i18n::tr("Show this one"))).on_hover_text(crate::i18n::tr("Zoom to the feature the cursor is in")).clicked() {
                             tab.view.fit = bbox;
                         }
+                        crate::fit::menu_button(ui, crate::i18n::tr("Projection"), |ui| {
+                            ui.label(RichText::new(crate::i18n::tr("The map's own projection and coordinates, for editing as well")).small().color(theme::text_faint()));
+                            for p in crate::geo_proj::ALL {
+                                if ui.radio(tab.layers.map == p, crate::i18n::tr(p.name())).on_hover_text(p.code()).clicked() {
+                                    tab.layers.set_map(p);
+                                    layers_changed = true;
+                                    ui.close();
+                                }
+                            }
+                        });
+                        if !tab.rasters.is_empty() {
+                            crate::fit::menu_button(ui, crate::i18n::tr("Pictures"), |ui| {
+                                let mut gone = None;
+                                for (i, layer) in tab.rasters.iter_mut().enumerate() {
+                                    ui.horizontal(|ui| {
+                                        ui.label(&layer.raster.name);
+                                        ui.add(egui::Slider::new(&mut layer.opacity, 0.0..=1.0).show_value(false)).on_hover_text(crate::i18n::tr("Opacity"));
+                                        if ui.button(crate::i18n::tr("Remove")).clicked() {
+                                            gone = Some(i);
+                                        }
+                                        if ui.button(crate::i18n::tr("Show")).on_hover_text(crate::i18n::tr("Zoom to this picture")).clicked() {
+                                            tab.view.fit = Some(layer.raster.bbox());
+                                        }
+                                    });
+                                }
+                                if let Some(i) = gone {
+                                    tab.rasters.remove(i);
+                                }
+                            });
+                        }
                         ui.checkbox(&mut tab.view.base, crate::i18n::tr("Base map")).on_hover_text(crate::i18n::tr("Coastlines, borders and lakes from Natural Earth, which work with no network"));
                         if tiles_on {
                             let chosen = crate::geo_layer_view::menu(ui, &mut tab.layers, &Keys::current());
@@ -598,7 +671,7 @@ impl Limoniter {
                         } else if (box_response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) || ui.add_enabled(found.is_some(), Button::new(crate::i18n::tr("Go"))).clicked() {
                             match found {
                                 Some(crate::geo_coords::Found::Point(p)) => {
-                                    tab.view.centre = crate::geo_math::world(p[0], p[1]);
+                                    tab.view.centre = tab.view.proj.world(p[0], p[1]);
                                     tab.view.zoom = tab.view.zoom.max(13.0);
                                     tab.view.started = true;
                                 }
@@ -655,7 +728,7 @@ impl Limoniter {
                             Some(crate::geo_layer_view::Pick::Go(place)) => match place.bbox {
                                 Some(b) if b[2] - b[0] > 0.0005 || b[3] - b[1] > 0.0005 => tab.view.fit = Some(b),
                                 _ => {
-                                    tab.view.centre = crate::geo_math::world(place.lon, place.lat);
+                                    tab.view.centre = tab.view.proj.world(place.lon, place.lat);
                                     tab.view.zoom = tab.view.zoom.max(14.0);
                                     tab.view.started = true;
                                 }
@@ -698,7 +771,15 @@ impl Limoniter {
                         });
                     }
                     let from_mindat = geo.features.iter().any(|f| crate::mindat::from_mindat(&f.props));
-                    let extras = crate::geo_view::Extras { credits: mindat.credits(id, from_mindat), reference: mindat.reference(id) };
+                    for layer in &mut tab.rasters {
+                        if layer.texture.is_none() {
+                            let r = &layer.raster;
+                            let image = egui::ColorImage::from_rgba_unmultiplied([r.width, r.height], &r.rgba);
+                            layer.texture = Some(ui.ctx().load_texture(format!("geo-picture-{id}-{}", r.name), image, egui::TextureOptions::LINEAR));
+                        }
+                    }
+                    let pictures = tab.rasters.iter().filter_map(|l| l.texture.as_ref().map(|t| crate::geo_view::Picture { raster: &l.raster, texture: t.id(), opacity: l.opacity })).collect();
+                    let extras = crate::geo_view::Extras { credits: mindat.credits(id, from_mindat), reference: mindat.reference(id), pictures };
                     let out = crate::geo_view::show(ui, &mut tab.view, geo, scene, under_caret, tiles, Some(&mut tab.draw), extras);
                     if let Some(index) = out.clicked {
                         let f = &geo.features[index];
@@ -707,10 +788,48 @@ impl Limoniter {
                         tab.last_caret = Some(index);
                     }
                     tab.frame = out.frame;
+                    if let Some(text) = out.pasted {
+                        match crate::geo_formats::from_pasted(&text) {
+                            Some(found) => io_done.push(super::geo_io_host::Done::Add(found.feats, found.notes)),
+                            None => tab.status = Some(crate::i18n::tr("What was pasted isn't GeoJSON, WKT or coordinates the map can read.").to_string()),
+                        }
+                    }
+                    if let Some(hit) = tab.draw.ask_altitude.take() {
+                        let current = Self::geo_source(doc).and_then(|src| geo.features.get(hit.feature).and_then(|f| crate::geo_edit::altitude(&src, f, hit.shape, hit.ring, hit.index).ok().flatten()));
+                        tab.altitude = Some(AltitudeAsk { hit, text: current.map(|a| crate::geo_edit::fmt_num(a, 4)).unwrap_or_default(), had: current.is_some() });
+                    }
                     if let Some(note) = out.note {
                         tab.status = Some(note);
                     }
                     actions.extend(out.actions);
+                }
+                // ----- A vertex's altitude -----
+                if let Some(ask) = &mut tab.altitude {
+                    let mut open = true;
+                    let mut done_with = false;
+                    crate::fit::Dialog::new(crate::i18n::tr("Altitude")).open(&mut open).collapsible(false).resizable(false).show(ui.ctx(), |ui| {
+                        ui.label(crate::i18n::tr("The height of this position in metres: the third number of its coordinates."));
+                        let response = ui.add(egui::TextEdit::singleline(&mut ask.text).hint_text("123.5").desired_width(160.0));
+                        response.request_focus();
+                        let value = ask.text.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite());
+                        ui.horizontal(|ui| {
+                            let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            if (ui.add_enabled(value.is_some(), Button::new(crate::i18n::tr("Set"))).clicked() || (enter && value.is_some())) && let Some(v) = value {
+                                actions.push(Action::SetAltitude { feature: ask.hit.feature, shape: ask.hit.shape, ring: ask.hit.ring, index: ask.hit.index, altitude: Some(v) });
+                                done_with = true;
+                            }
+                            if ask.had && ui.button(crate::i18n::tr("Remove")).clicked() {
+                                actions.push(Action::SetAltitude { feature: ask.hit.feature, shape: ask.hit.shape, ring: ask.hit.ring, index: ask.hit.index, altitude: None });
+                                done_with = true;
+                            }
+                            if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                                done_with = true;
+                            }
+                        });
+                    });
+                    if !open || done_with {
+                        tab.altitude = None;
+                    }
                 }
                 // ----- Import and export -----
                 {
@@ -724,6 +843,14 @@ impl Limoniter {
                     match item {
                         super::geo_io_host::Done::Said(message) => tab.status = Some(message),
                         super::geo_io_host::Done::NewTab { name, text, notes } => opens.push((name, text, notes)),
+                        super::geo_io_host::Done::Rasters(found) => {
+                            let n = found.len();
+                            if let Some(b) = found.first().map(|r| r.bbox()) {
+                                tab.view.fit = Some(b);
+                            }
+                            tab.rasters.extend(found.into_iter().map(|r| RasterLayer { raster: Arc::new(r), texture: None, opacity: 1.0 }));
+                            tab.status = Some(crate::i18n::tf!("Laid {n} pictures on the map. They stay until the tab is closed."));
+                        }
                         super::geo_io_host::Done::Add(feats, notes) => match add_features(doc, &feats, &notes) {
                             Ok(said) => {
                                 tab.pending = Some(After::Last(feats.len()));
@@ -736,7 +863,7 @@ impl Limoniter {
                 // ----- Making the changes -----
                 if let Some(action) = actions.into_iter().next() {
                     let source = Self::geo_source(doc).unwrap_or_default();
-                    match run_action(doc, &source, geo, &action, places) {
+                    match run_action(doc, &source, geo, &action, places, tab.view.proj) {
                         Ok(after) => {
                             tab.pending = Some(after);
                             tab.status = None;
