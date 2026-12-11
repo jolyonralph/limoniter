@@ -76,6 +76,16 @@ command -v openssl >/dev/null 2>&1 || command -v minisign >/dev/null 2>&1 ||
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT INT TERM
+# Without minisign, openssl must be able to check an Ed25519 signature (OpenSSL 1.1.1 and later can; LibreSSL, as
+# macOS has, and older OpenSSLs can't). Tried first on RFC 8032's second example, so that "doesn't match" later on
+# always means the signature, never an openssl that can't tell.
+if ! command -v minisign >/dev/null 2>&1; then
+    printf '%s' 'MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=' | openssl base64 -d -A >"$WORK/rfc8032.der"
+    printf '%s' 'kqAJqfDUyrhyDoILX2QlQKKye1QWUD+Ps3YiI+vbadoIWsHkPhWZbkWPNhPQ8R2MOHsurrQwKu6wDSkWErsMAA==' | openssl base64 -d -A >"$WORK/rfc8032.sig"
+    printf 'r' >"$WORK/rfc8032"
+    openssl pkeyutl -verify -pubin -keyform DER -inkey "$WORK/rfc8032.der" -rawin -in "$WORK/rfc8032" -sigfile "$WORK/rfc8032.sig" >/dev/null 2>&1 ||
+        fail "this system's openssl ($(openssl version 2>/dev/null)) can't check the release's Ed25519 signature: OpenSSL 1.1.1 or later can. Install minisign, or a newer openssl, and run this again."
+fi
 fetch() {
     case $FROM in
         https://*) curl -fsSL --proto '=https' --tlsv1.2 -o "$WORK/$1" "$FROM/$1" || fail "$FROM/$1 couldn't be downloaded." ;;

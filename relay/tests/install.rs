@@ -152,6 +152,19 @@ fn shells() -> Vec<Vec<&'static str>> {
     shells
 }
 
+/// Whether the installer stopped because nothing here can check an Ed25519 signature: macOS's openssl is LibreSSL,
+/// which can't, so there (without minisign) it says so before downloading anything, and the rest of a test is left
+/// to Linux, where the installer is meant to run. Anywhere else that's a failure.
+#[cfg(unix)]
+fn cant_check_signatures_here(ok: bool, said: &str) -> bool {
+    let cant = said.contains("can't check the release's Ed25519 signature: OpenSSL 1.1.1 or later can.");
+    assert!(!cant || (!ok && cfg!(target_os = "macos")), "{said}");
+    if cant {
+        eprintln!("This openssl can't check Ed25519 signatures, and the installer said so: {said}");
+    }
+    cant
+}
+
 #[cfg(unix)]
 #[test]
 fn the_installer_is_plain_posix_sh() {
@@ -180,6 +193,9 @@ fn the_installer_installs_checks_and_upgrades_in_place() {
     let shells = shells();
     let first_shell: Vec<&str> = shells.last().unwrap().clone();
     let (ok, said) = bench.install(&first_shell, &["--from", release.to_str().unwrap(), "--yes", "--address", "203.0.113.7", "--name", "Jolyon"]);
+    if cant_check_signatures_here(ok, &said) {
+        return;
+    }
     assert!(ok, "{said}");
     assert!(said.contains("Its signature and SHA-256 are Limoniter's."), "{said}");
     assert!(said.contains(&format!("Limoniter team relay {} is running on 203.0.113.7:7457.", env!("CARGO_PKG_VERSION"))), "{said}");
@@ -247,6 +263,9 @@ fn the_installer_refuses_a_download_that_isnt_limoniters() {
     bytes.push(0);
     std::fs::write(bench.dir.join("changed").join(&tarball), bytes).unwrap();
     let (ok, said) = install(&from("changed"));
+    if cant_check_signatures_here(ok, &said) {
+        return;
+    }
     assert!(!ok && said.contains("isn't what the release's signed list says"), "{said}");
 
     // A list changed after it was signed.
