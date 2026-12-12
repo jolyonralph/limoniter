@@ -222,3 +222,24 @@ fn real_claude_worktree_session_changes_a_file_and_it_is_merged_back() {
     assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "one\nTWO\n");
     app.worktree_remove(number, true).unwrap();
 }
+
+#[test]
+fn whether_a_copy_can_be_made_is_found_on_a_thread_and_kept() {
+    let Some((mut app, ctx, dir)) = app_in_repository("offer-thread") else { return };
+    // The window doesn't wait for git: nothing is known at first, then the answer comes.
+    assert_eq!(app.worktree_offer(&dir, &ctx), None);
+    let started = std::time::Instant::now();
+    let offer = loop {
+        if let Some(offer) = app.worktree_offer(&dir, &ctx) {
+            break offer;
+        }
+        assert!(started.elapsed().as_secs() < 30, "the answer never came");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert_eq!(offer, Offer::Yes);
+    // Kept: a change made now isn't seen until the box opens again.
+    std::fs::write(dir.join("a.txt"), "edited\n").unwrap();
+    assert_eq!(app.worktree_offer(&dir, &ctx), Some(Offer::Yes));
+    app.worktree_forget_offer();
+    assert_eq!(app.worktree_offer(&dir, &ctx), None, "asked again, on a thread");
+}

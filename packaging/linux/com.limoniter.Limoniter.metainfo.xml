@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.22.1" date="2026-12-12">
+      <description>
+        <p>Fixes: New session in a project inside WSL no longer stops the window; the AI agent is told which file is open rather than sent what's in it; Preview in Open a module from Modland plays; editing an MP3's tags no longer brings up the read-only box.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.22.1</url>
+    </release>
     <release version="0.22.0" date="2026-12-12">
       <description>
         <p>Teams for people on the same repository in different places (flags, messages, files, tasks for each other's AI agents and a shared memory, through Git or the team's own relay), several projects in one window with a project bar, F9 building and running Rust projects, the agent panel's MCP servers and accounts, every key changeable with a Vim keymap, tidier menus, GeoJSON maps of the Moon and the poles, Compile manuscript, screenplay revisions, and a Decade slider for the music preview's display.</p>

@@ -413,6 +413,9 @@ pub struct Session {
     pub editor: Option<EditorContext>,
     /// The parts of it the person has left out of the next prompt.
     pub left_out: LeftOut,
+    /// What's selected and the problems go with the next message only, asked for from the row above the box (the
+    /// setting off; the file's name goes anyway).
+    pub send_once: bool,
     /// Whether what the editor shows goes with prompts unless left out (the setting).
     pub send_context: bool,
     /// What the tool offers when `/` is typed, and the names it says it takes here.
@@ -492,6 +495,7 @@ impl Session {
             pictures: Vec::new(),
             editor: None,
             left_out: LeftOut::default(),
+            send_once: false,
             send_context: true,
             slash_commands: Vec::new(),
             command_names: None,
@@ -543,8 +547,11 @@ impl Session {
     /// What's typed and attached in the box, as a prompt: the pictures, and the editor's context unless it's turned
     /// off or left out. The box is emptied of all of it, and what was left out is back in for the next one.
     pub fn take_prompt(&mut self) -> Prompt {
-        let context = if self.send_context { self.editor.as_ref().and_then(|editor| editor.without(self.left_out)) } else { None };
+        // The file's name always goes, unless left out; what's selected in it and its problems only when asked for.
+        let left_out = if self.send_context || self.send_once { self.left_out } else { LeftOut { selection: true, problems: true, ..self.left_out } };
+        let context = self.editor.as_ref().and_then(|editor| editor.without(left_out));
         self.left_out = LeftOut::default();
+        self.send_once = false;
         Prompt { text: std::mem::take(&mut self.draft), images: std::mem::take(&mut self.pictures), context }
     }
 
@@ -1288,8 +1295,20 @@ mod tests {
         assert!(s.draft.is_empty() && s.pictures.is_empty(), "the box is emptied");
         assert_eq!(s.left_out, LeftOut::default(), "what was left out is back for the next one");
         // The setting turns it all off.
+        // With the setting off, only the file's name goes (0.22.1: the agent reads the file itself if it needs to).
         s.send_context = false;
         s.draft = "again".into();
+        assert_eq!(s.take_prompt().context, Some(EditorContext { file: editor.file.clone(), ..EditorContext::default() }));
+        // Asked for from the row above the box, the selection and problems go with that one message only.
+        s.send_once = true;
+        s.draft = "this one".into();
+        assert_eq!(s.take_prompt().context.as_ref(), Some(&editor));
+        assert!(!s.send_once);
+        s.draft = "and on".into();
+        assert_eq!(s.take_prompt().context, Some(EditorContext { file: editor.file.clone(), ..EditorContext::default() }));
+        // Left out with its ×, not even the name goes.
+        s.left_out = LeftOut { file: true, ..LeftOut::default() };
+        s.draft = "nothing".into();
         assert_eq!(s.take_prompt().context, None);
         // A picture alone is a prompt; and nothing at all isn't.
         s.say_prompt(Prompt { images: vec![Image { mime: "image/png", data: vec![9], name: "a.png".into() }], ..Prompt::default() });

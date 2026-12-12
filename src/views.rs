@@ -471,6 +471,10 @@ pub struct ViewState {
     pub git_click: Option<usize>,
     /// Whether the file is Markdown, set by the window before drawing: its markup isn't prose.
     pub markdown: bool,
+    /// The hex view takes the keys only when it's clicked, not whenever nothing else has them: set while a sound
+    /// file that opened read-only has its tags beside it, so the keys typed after Enter in a tag don't hit the bytes
+    /// and bring up the read-only box (0.22.1).
+    pub wait_for_click: bool,
 }
 
 /// The list of words offered to finish the one being typed.
@@ -652,8 +656,13 @@ pub(crate) fn cell_size(ui: &Ui, f: &FontId) -> Vec2 {
 
 /// Takes the keyboard for the editor, so arrows and Tab reach it rather than moving focus.
 fn hold_focus(ui: &Ui, id: Id) -> bool {
+    take_focus(ui, id, true)
+}
+
+/// Keeps the keys an editor has, and with `when_free` takes them whenever nothing else has them.
+fn take_focus(ui: &Ui, id: Id, when_free: bool) -> bool {
     ui.ctx().memory_mut(|m| {
-        if m.focused().is_none() {
+        if when_free && m.focused().is_none() {
             m.request_focus(id);
         }
         m.set_focus_lock_filter(id, EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: false });
@@ -2965,7 +2974,7 @@ pub fn hex_view(ui: &mut Ui, buffer: &mut HexBuffer, state: &mut ViewState, form
     let cols = ((view.width() / cell.x).floor() as usize).max(1);
     state.rows = rows;
 
-    let focused = input_on && hold_focus(ui, editor_id());
+    let focused = input_on && take_focus(ui, editor_id(), !state.wait_for_click);
     if focused {
         handle_hex_input(ui, buffer, state);
     }

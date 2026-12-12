@@ -397,3 +397,48 @@ fn a_sound_file_wears_its_cover_on_its_tab_and_the_editor_and_a_module_have_icon
     assert_eq!(module.icon_name(), format!("{MODULE_FILE}song.xm"));
     assert_ne!(module.icon_name(), crate::file_icons::TRACKER);
 }
+
+/// Where a piece of text was drawn in a frame (the last place it was: the tags come last), in a tall window.
+fn where_drawn(app: &mut Limoniter, ctx: &Context, wanted: &str, events: Vec<egui::Event>) -> Option<egui::Pos2> {
+    fn walk(shape: &egui::Shape, wanted: &str, out: &mut Option<egui::Pos2>) {
+        match shape {
+            egui::Shape::Text(t) if t.galley.job.text == wanted => *out = Some(t.pos + t.galley.rect.center().to_vec2()),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, wanted, out)),
+            _ => {}
+        }
+    }
+    let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 3000.0))), events, ..Default::default() };
+    let mut output = ctx.run_ui(input, |ui| app.draw_frame(ui));
+    output.textures_delta.clear();
+    let mut out = None;
+    for clipped in &output.shapes {
+        walk(&clipped.shape, wanted, &mut out);
+    }
+    out
+}
+
+#[test]
+fn typing_into_a_tag_of_an_mp3_that_opened_read_only_never_brings_up_the_read_only_box() {
+    let (mut app, ctx, _) = app_with_mp3();
+    let at = app.active;
+    assert!(app.docs[at].fragile.is_some() && app.docs[at].hex.read_only, "an MP3 opens read-only for its bytes");
+    let field = where_drawn(&mut app, &ctx, "Bells", Vec::new()).expect("the title's box is drawn");
+    let click = |pressed| egui::Event::PointerButton { pos: field, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    where_drawn(&mut app, &ctx, "", vec![egui::Event::PointerMoved(field), click(true)]);
+    where_drawn(&mut app, &ctx, "", vec![click(false)]);
+    let key = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+    // Typed, then Enter, then more typed: 0.22.0's hex view took the keys back after Enter and refused them.
+    for event in [egui::Event::Text("!".into()), key(egui::Key::Enter), egui::Event::Text("?".into()), key(egui::Key::Backspace)] {
+        where_drawn(&mut app, &ctx, "", vec![event]);
+        assert!(matches!(app.dialog, crate::app::Dialog::None), "no read-only box");
+    }
+    assert!(crate::sound_tags::read(&app.docs[at].hex.bytes()).unwrap().get(Std::Title).contains('!'), "the tag took what was typed");
+    // Clicking the bytes still gives them the keys, and typing there still says why it can't.
+    let bytes_at = egui::pos2(200.0, 200.0);
+    let press = |pressed| egui::Event::PointerButton { pos: bytes_at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    where_drawn(&mut app, &ctx, "", vec![egui::Event::PointerMoved(bytes_at), press(true)]);
+    where_drawn(&mut app, &ctx, "", vec![press(false)]);
+    where_drawn(&mut app, &ctx, "", vec![egui::Event::Text("a".into())]);
+    where_drawn(&mut app, &ctx, "", Vec::new());
+    assert!(matches!(app.dialog, crate::app::Dialog::FragileReadOnly { .. }), "typed into the bytes themselves");
+}

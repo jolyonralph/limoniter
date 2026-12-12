@@ -96,7 +96,10 @@ fn relative_to(base: &Path, path: &Path) -> Option<PathBuf> {
 
 /// Back to a whole path, tidying away any `..`.
 pub(crate) fn resolved(base: &Path, written: &str) -> PathBuf {
-    let joined = base.join(written.replace('\\', "/"));
+    // Written with forward slashes, read back in this system's own spelling: on Windows a root of
+    // `//wsl.localhost/Ubuntu/...` came back half in each, which nothing looking for `\\wsl.localhost\` knew.
+    let written = if cfg!(windows) { written.replace('/', "\\") } else { written.replace('\\', "/") };
+    let joined = base.join(written);
     let mut out = PathBuf::new();
     for part in joined.components() {
         match part {
@@ -748,6 +751,21 @@ fn comparisons(ui: &mut Ui, project: &Project, actions: &mut Vec<PanelAction>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_root_written_with_forward_slashes_comes_back_in_this_systems_spelling() {
+        let base = std::env::temp_dir();
+        let wsl = resolved(&base, "//wsl.localhost/Ubuntu/big/www/site");
+        if cfg!(windows) {
+            // As Windows writes it, which is what finds the project in WSL (0.22.0 had `//wsl.localhost/Ubuntu\big…`).
+            assert_eq!(wsl.to_string_lossy(), "\\\\wsl.localhost\\Ubuntu\\big\\www\\site");
+            assert_eq!(crate::git_wsl::place_of(&wsl), Some(("Ubuntu".into(), "/big/www/site".into())));
+            assert_eq!(resolved(Path::new("C:\\work"), "a/b.txt"), PathBuf::from("C:\\work\\a\\b.txt"));
+        } else {
+            assert_eq!(resolved(Path::new("/work"), "a\\b.txt"), PathBuf::from("/work/a/b.txt"));
+            assert_eq!(resolved(Path::new("/work/x"), "../b.txt"), PathBuf::from("/work/b.txt"));
+        }
+    }
 
     fn folder(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("limoniter-project-{tag}-{}", std::process::id()));

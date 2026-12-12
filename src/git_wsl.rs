@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 
 /// The distribution and the folder in it (as Linux writes it), when a Windows path is inside WSL.
 pub fn place(folder: &str) -> Option<(String, String)> {
+    // Either slash: `//wsl.localhost/Ubuntu/...`, as a project file writes it, is the same place, and was once missed,
+    // so Windows' own git crawled the repository through the share instead.
+    let folder = folder.replace('/', "\\");
     let rest = folder.strip_prefix("\\\\wsl.localhost\\").or_else(|| folder.strip_prefix("\\\\wsl$\\"))?;
     // Windows' own spelling of the prefix for a long path, `\\?\UNC\wsl$\...`, is handled by the caller's path.
     let (distribution, inside) = rest.split_once('\\').unwrap_or((rest, ""));
@@ -20,7 +23,7 @@ pub fn place(folder: &str) -> Option<(String, String)> {
 
 /// Like `place`, for a path as Windows gives it, which may have the long-path prefix `\\?\UNC\`.
 pub fn place_of(path: &Path) -> Option<(String, String)> {
-    let text = path.to_string_lossy();
+    let text = path.to_string_lossy().replace('/', "\\");
     let plain = text.strip_prefix("\\\\?\\UNC\\").map_or_else(|| text.to_string(), |rest| format!("\\\\{rest}"));
     place(&plain)
 }
@@ -62,6 +65,11 @@ mod tests {
         assert_eq!(place("\\\\server\\share\\x"), None);
         assert_eq!(place("/home/a"), None);
         assert_eq!(place_of(Path::new("\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home\\a")), Some(("Ubuntu".into(), "/home/a".into())));
+        // With forward slashes, or both, as a project file writes its root and Windows reads it back.
+        assert_eq!(place("//wsl.localhost/Ubuntu/big/www/site"), Some(("Ubuntu".into(), "/big/www/site".into())));
+        assert_eq!(place("//wsl.localhost/Ubuntu\\big\\www\\site"), Some(("Ubuntu".into(), "/big/www/site".into())));
+        assert_eq!(place_of(Path::new("//wsl$/Debian/srv")), Some(("Debian".into(), "/srv".into())));
+        assert_eq!(place("//server/share/x"), None);
     }
 
     #[test]

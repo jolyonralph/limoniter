@@ -56,6 +56,8 @@ pub(super) struct CrossReview {
 pub(super) struct WtState {
     /// Whether the project can have a copy made, found when the New session box opens.
     offer: Option<(PathBuf, Offer)>,
+    /// The same being found on a thread of its own: `git status` in a large project can take a long while.
+    asking: Option<(PathBuf, std::sync::mpsc::Receiver<Offer>)>,
     merge: Option<MergeBox>,
     ask: Option<AskBox>,
     pub reviews: Vec<CrossReview>,
@@ -102,21 +104,52 @@ impl Limoniter {
         self.agents.wt.offer = None;
     }
 
-    /// Whether a session in `folder` may have a copy; asked once for each time the box opens.
-    fn worktree_offer(&mut self, folder: &Path) -> Offer {
+    /// Whether a session in `folder` may have a copy; asked once for each time the box opens, on a thread, as git
+    /// status in a large repository can take a long while and the window mustn't wait for it (0.22.0 hung on one in
+    /// WSL). None until it's known.
+    fn worktree_offer(&mut self, folder: &Path, ctx: &Context) -> Option<Offer> {
         if let Some((seen, offer)) = &self.agents.wt.offer
             && seen == folder
         {
-            return offer.clone();
+            return Some(offer.clone());
         }
-        let offer = wt::offer(folder);
-        self.agents.wt.offer = Some((folder.to_path_buf(), offer.clone()));
-        offer
+        if let Some((seen, answer)) = &self.agents.wt.asking
+            && seen == folder
+        {
+            let offer = match answer.try_recv() {
+                Ok(offer) => offer,
+                Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Offer::NotGit,
+            };
+            self.agents.wt.asking = None;
+            self.agents.wt.offer = Some((folder.to_path_buf(), offer.clone()));
+            return Some(offer);
+        }
+        let (send, answer) = std::sync::mpsc::channel();
+        let (asked, wake) = (folder.to_path_buf(), ctx.clone());
+        let started = std::thread::Builder::new().name("worktree-offer".into()).spawn(move || {
+            let _ = send.send(wt::offer(&asked));
+            wake.request_repaint();
+        });
+        if started.is_ok() {
+            self.agents.wt.asking = Some((folder.to_path_buf(), answer));
+            None
+        } else {
+            self.agents.wt.offer = Some((folder.to_path_buf(), Offer::NotGit));
+            Some(Offer::NotGit)
+        }
     }
 
     /// The copy's part of the New session box; true if Start has to wait for a choice.
     pub(super) fn worktree_choice(&mut self, ui: &mut Ui, folder: &Path, choice: &mut Choice) -> bool {
-        let offer = self.worktree_offer(folder);
+        let ctx = ui.ctx().clone();
+        let Some(offer) = self.worktree_offer(folder, &ctx) else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(egui::RichText::new(crate::i18n::tr("Looking at the project's Git repository\u{2026}")).color(theme::text_faint()).size(12.0));
+            });
+            return choice.separate;
+        };
         choice_ui(ui, choice, &offer);
         choice.separate && matches!(offer, Offer::Dirty(_)) && choice.carry == Carry::Ask
     }
@@ -323,6 +356,11 @@ impl Limoniter {
         }
         let mut view = None;
         let mut show = None;
+        // Known once and kept (it was asked of git on every frame, which hung the window in a large repository).
+        let in_git = copy.is_none() && idle && said && {
+            let ctx = ui.ctx().clone();
+            self.worktree_offer(&self.agent_folder().unwrap_or_default(), &ctx).is_some_and(|offer| offer != Offer::NotGit)
+        };
         if let Some(copy) = &copy {
             ui.horizontal_wrapped(|ui| {
                 ui.label(egui::RichText::new(crate::i18n::tf!("Separate copy on {}", copy.branch)).color(theme::text_dim()).size(12.0)).on_hover_text(copy.path.display().to_string());
@@ -337,7 +375,7 @@ impl Limoniter {
                     view = Some(shown.then(|| copy.path.clone()));
                 }
             });
-        } else if idle && said && wt::offer(&self.agent_folder().unwrap_or_default()) != Offer::NotGit {
+        } else if in_git {
             ui.horizontal_wrapped(|ui| {
                 if ui.small_button(crate::i18n::tr("Ask the other to review")).on_hover_text(crate::i18n::tr("Hands the changes in the project to the other tool to review.")).clicked() {
                     ask = true;

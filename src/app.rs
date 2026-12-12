@@ -2332,6 +2332,8 @@ pub struct Limoniter {
     music: Option<music_host::Music>,
     /// The tags of the sound file in front, as the preview edits them (see `sound_tags_host`).
     sound_tags: Option<Box<sound_tags_host::DocTags>>,
+    /// The document whose Tags editor was last drawn, and in which pass: its hex view then waits for a click.
+    sound_tags_drawn: Option<(u64, u64)>,
     music_note: Option<String>,
     /// Music being saved as a WAV, in the background: what's said when it's done.
     /// Whether a document (by id and version) is a module rather than a sound file, worked out once.
@@ -2690,6 +2692,7 @@ impl Limoniter {
             palette_editor: Default::default(),
             themes: theme_host::Themes::from_settings(&settings, Prefs::from_settings(&settings).light),
             sound_tags: None,
+            sound_tags_drawn: None,
             theme_music: theme_music_host::Runtime::default(),
             one_sound: crate::one_sound::Arbiter::default(),
             about_sae: Default::default(),
@@ -7676,7 +7679,11 @@ impl Limoniter {
         self.docs[index].text_state.markdown = markdown;
         let sticky = if plain_text { self.sticky_line(index) } else { None };
         self.docs[index].text_state.sticky = sticky;
+        // A sound file that opened read-only, with its tags being edited beside it: the keys stay with the tags.
+        let pass = ui.ctx().cumulative_pass_nr();
+        let tags_beside = self.sound_tags_drawn.is_some_and(|(id, at)| id == self.docs[index].id && at + 2 >= pass) && self.docs[index].fragile.is_some();
         let doc = &mut self.docs[index];
+        doc.hex_state.wait_for_click = tags_beside;
         if doc.placeholder {
             return None;
         }

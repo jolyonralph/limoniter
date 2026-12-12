@@ -405,7 +405,8 @@ fn file_name(path: &str) -> String {
 /// its name and its list to edit. True if anything changed.
 /// Whether a box that plays previews (the ambient tracks or the modules box) is open.
 pub(super) fn preview_box_open(dialog: &Dialog) -> bool {
-    matches!(dialog, Dialog::Themes(state) if state.ambient.is_some() || state.modules.is_some())
+    // File, Open a module from Modland plays its previews too (0.22.0 stopped each one as it started).
+    matches!(dialog, Dialog::Themes(state) if state.ambient.is_some() || state.modules.is_some()) || matches!(dialog, Dialog::ModuleOpen(_))
 }
 
 /// Whether the Audioscape is held (paused, fading): while another sound is heard (or was a moment ago), always;

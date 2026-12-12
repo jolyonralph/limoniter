@@ -129,3 +129,21 @@ fn opening_a_module_already_heard_keeps_the_previewed_copy_and_closing_clears_th
     clear_previews();
     assert!(!preview_folder().exists());
 }
+
+#[test]
+fn a_preview_in_the_open_a_module_box_plays_on_until_stopped_or_the_box_closes() {
+    use super::super::music_host::{Music, PREVIEW};
+    let (mut app, ctx) = super::super::tests::app_with("");
+    app.open_module_online_box();
+    // As the box's Preview leaves it: a module playing with no tab of its own (silent in a test).
+    let frames: Vec<f32> = (0..8000 * 10).flat_map(|i| [(i as f32 * 0.05).sin() * 0.4; 2]).collect();
+    app.music = Some(Music::start_silent(PREVIEW, crate::music_export::wav(&frames, 8000), "heard.wav").unwrap());
+    for _ in 0..5 {
+        super::super::tests::draw(&mut app, &ctx, Vec::new());
+    }
+    // 0.22.0 stopped it at once: the Audioscape's upkeep knew only the Themes box's previews.
+    assert!(app.music.as_ref().is_some_and(|m| m.doc == PREVIEW), "the preview plays on");
+    app.close_dialog();
+    super::super::tests::draw(&mut app, &ctx, Vec::new());
+    assert!(app.music.is_none(), "closing the box stops it");
+}

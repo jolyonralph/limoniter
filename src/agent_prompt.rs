@@ -480,29 +480,31 @@ pub fn complete_command(draft: &mut String, command: &SlashCommand) {
 // ---------- Settings ----------
 
 /// Kept in its own small group so that an older Limoniter, which rewrites what it knows, loses nothing else.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Both off unless asked for. Since 0.22.1 each message names the file in front, and the agent reads it, or any other,
+/// itself when it needs to; what's selected and the problems can still go with one message, from the row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PromptPrefs {
-    /// Whether what the editor shows goes with each prompt unless the person leaves it out of that one.
+    /// Whether what's selected in the file in front, and its problems, go with each prompt unless the person leaves
+    /// them out of that one. The file's name always goes (unless left out).
     pub send_context: bool,
     /// agent22: a picture the agent writes or names opens as a tab in the background, once (off unless asked for).
     pub open_pictures: bool,
 }
 
-impl Default for PromptPrefs {
-    fn default() -> Self {
-        PromptPrefs { send_context: true, open_pictures: false }
-    }
-}
 
 impl PromptPrefs {
     pub fn to_settings(self) -> String {
-        format!("agent_send_context={}\nagent_open_pictures={}\n", self.send_context, self.open_pictures)
+        format!("agent_send_editor={}\nagent_open_pictures={}\n", self.send_context, self.open_pictures)
     }
 
     /// Takes one line of the settings file if it's this group's.
     pub fn read(&mut self, name: &str, value: &str) -> bool {
-        if name == "agent_send_context" {
+        if name == "agent_send_editor" {
             self.send_context = value == "true";
+            return true;
+        }
+        // 0.22.0 wrote its default (on) for everyone, chosen or not, so it's left behind: off now unless asked for.
+        if name == "agent_send_context" {
             return true;
         }
         if name == "agent_open_pictures" {

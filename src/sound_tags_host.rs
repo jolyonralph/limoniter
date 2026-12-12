@@ -105,6 +105,7 @@ impl Limoniter {
         if !editable {
             return preview::draw_in(ui, &self.preview_blocks, folder.as_deref());
         }
+        self.sound_tags_drawn = Some((self.docs[index].id, ui.ctx().cumulative_pass_nr()));
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, egui::Sense::hover());
         let mut contained = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::top_down(egui::Align::Min)));

@@ -208,8 +208,8 @@ fn choosing_puts_the_name_in_the_box_ready_for_its_arguments() {
 #[test]
 fn the_setting_is_written_and_read_back() {
     let mut prefs = PromptPrefs::default();
-    assert!(prefs.send_context, "on unless turned off");
-    prefs.send_context = false;
+    assert!(!prefs.send_context, "off unless asked for (0.22.1)");
+    prefs.send_context = true;
     let text = prefs.to_settings();
     let mut read = PromptPrefs::default();
     for line in text.lines() {
@@ -218,6 +218,10 @@ fn the_setting_is_written_and_read_back() {
     }
     assert_eq!(read, prefs);
     assert!(!read.read("something_else", "true"));
+    // 0.22.0's line, written as on for everyone, is taken and left behind.
+    let mut old = PromptPrefs::default();
+    assert!(old.read("agent_send_context", "true"));
+    assert!(!old.send_context);
 }
 
 #[test]

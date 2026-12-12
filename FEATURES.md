@@ -74,7 +74,7 @@ Claude Code
 | Subagents and background tasks, stop them | **Done** (tasks with tokens and tool uses, Stop). |
 | Context use, tokens, cost, plan limits | **Better**: all at the top of each session, plus the Usage window with today and the week from both tools' logs and the limits for terminal sessions. |
 | `@` file mentions in the prompt | **Done** in the panel (`@` lists project files); **Done** for the terminal (Edit, Mention in Claude Code, with the selected lines). |
-| Selection and open file shown to Claude | **Done**: for `claude` in the terminal (the selection as it changes), and for panel sessions with each prompt: the open file, the selection (lines and text) and its problems, in Claude Code's own IDE tags; a row above the box lists them, each with × to leave it out, and a Settings switch sets the default. |
+| Selection and open file shown to Claude | **Done**: for `claude` in the terminal (the selection as it changes), and for panel sessions with each prompt: the open file's name, in Claude Code's own IDE tags, the agent reading the file itself when it needs to; the selection (lines and text) and its problems with one prompt from the + in the row above the box, or with every prompt with the Settings switch; each part has × to leave it out. |
 | Problems (diagnostics) given to Claude | **Done** for the terminal (`getDiagnostics`). **Not yet** for panel sessions (same reason). |
 | Open a file Claude names | **Done** (`openFile`, and clicks in the panel). |
 | Terminal integration (`claude` finds the editor) | **Done**, by itself, including `claude` in WSL from Windows. |

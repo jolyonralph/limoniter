@@ -15,16 +15,19 @@ const MOST_LISTED: usize = 8;
 const THUMB: f32 = 48.0;
 
 /// The row above the box saying what will go with the next prompt: "main.rs · lines 3–9 · 2 problems", each part with
-/// a × to leave it out of that prompt (and a + to put it back).
+/// a × to leave it out of that prompt (and a + to put it back). With the setting off, it offers them for the next
+/// message only.
 pub fn context_row(ui: &mut Ui, session: &mut Session) {
-    if !session.send_context {
-        return;
-    }
     let Some((file, selection, problems)) = session.editor.as_ref().map(|editor| editor.labels(&session.folder)) else { return };
     if file.is_none() {
         return;
     }
+    // With the setting off only the file's name goes; what's selected and the problems are offered for one message.
+    let only_name = !session.send_context && !session.send_once;
+    let offered = [selection.clone(), problems.clone()].into_iter().flatten().collect::<Vec<_>>().join(" \u{B7} ");
+    let (selection, problems) = if only_name { (None, None) } else { (selection, problems) };
     let mut left_out = session.left_out;
+    let mut add = false;
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(crate::i18n::tr("Goes with your next message:")).color(theme::text_faint()).size(11.0));
         let part = |ui: &mut Ui, label: Option<String>, out: &mut bool, hidden: bool| {
@@ -48,8 +51,17 @@ pub fn context_row(ui: &mut Ui, session: &mut Session) {
         let file_out = left_out.file;
         part(ui, selection, &mut left_out.selection, file_out);
         part(ui, problems, &mut left_out.problems, file_out);
+        if only_name && !file_out && !offered.is_empty() {
+            let hint = crate::i18n::tr("Sends what's selected in the file, and its problems, with your next message too. Otherwise only the file's name goes, and the agent reads what it needs itself.");
+            if ui.small_button(RichText::new(format!("+ {offered}")).color(theme::text_faint()).size(11.0)).on_hover_text(hint).clicked() {
+                add = true;
+            }
+        }
     });
     session.left_out = left_out;
+    if add {
+        session.send_once = true;
+    }
 }
 
 /// The thumbnails of the pictures waiting, each with a ×.
@@ -159,7 +171,7 @@ pub fn extra_height(tab: &Tab) -> f32 {
     if !session.pictures.is_empty() {
         height += THUMB + 50.0;
     }
-    if session.send_context && session.editor.as_ref().is_some_and(|e| e.file.is_some()) {
+    if session.editor.as_ref().is_some_and(|e| e.file.is_some()) {
         height += 48.0;
     }
     let rows = listed(tab).len();

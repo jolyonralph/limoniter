@@ -2,6 +2,18 @@
 
 Every release since 0.5.0, newest first. The latest five are described in full; older ones in short, each with a link to its full notes.
 
+## 0.22.1
+
+Released 12 December 2026.
+
+Limoniter 0.22.1 fixes four things found in 0.22.0: a New session box that could stop the window in a project inside WSL, the AI agent being sent the file in front with every message, Preview in Open a module from Modland, and a read-only box when editing an MP3's tags.
+
+**Fixes**
+- **New session in a project inside WSL** no longer stops the window. A project in WSL, saved and opened again, came back with its folder in a mix of both slashes, so Git ran from Windows across the share instead of inside WSL, and the New session box waited for it. Git runs inside WSL for such projects again, and the box asks it on a thread of its own, as does the session bar's Ask the other to review.
+- **The AI agent is told which file is open, not what's in it.** Each message names the file in front, and the agent reads that file, or any other, itself when it needs to. What's selected in it and the language servers' problems go with one message from the **+** in the row above the box, or with every message with Settings, Send what the editor shows with each AI agent prompt, which is now off for everyone.
+- **Preview in File, Open a module from Modland** plays: it stopped as soon as it started.
+- **Editing an MP3's tags** (or another sound file's) no longer brings up the read-only box after Enter or a click beside a tag. The tags are written into the file properly; its bytes stay read-only by hand, and they take the keys only when clicked.
+
 ## 0.22.0
 
 Released 12 December 2026.
