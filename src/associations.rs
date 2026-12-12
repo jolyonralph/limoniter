@@ -584,7 +584,9 @@ mod tests {
         let flatpak = include_str!("../packaging/flatpak/com.limoniter.Limoniter.yml");
         assert!(flatpak.contains("packaging/linux/com.limoniter.Limoniter.desktop"), "the Flatpak installs that file");
         let store = include_str!("../packaging/windows-store/AppxManifest.xml");
-        assert!(store.contains(r#"<uap:Protocol Name="limoniter""#), "the Store package declares the links");
+        // uap3's Protocol, the only one makeappx lets take Parameters (0.22.0's first release build stopped on uap's).
+        assert!(store.contains(r#"<uap3:Protocol Name="limoniter" Parameters="&quot;%1&quot;">"#), "the Store package declares the links");
+        assert!(store.contains(r#"xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3""#));
         let installer = include_str!("../installer/limoniter.iss");
         assert!(installer.contains(r#"Subkey: "Software\Classes\limoniter\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\limoniter.exe"" ""%1""""#), "the installer registers them as Limoniter itself would");
         let plist = include_str!("../packaging/macos/make-app.sh");

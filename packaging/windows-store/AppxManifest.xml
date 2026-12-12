@@ -4,8 +4,9 @@
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap rescap">
+  IgnorableNamespaces="uap uap3 rescap">
   <Identity Name="{{NAME}}" Publisher="{{PUBLISHER}}" Version="{{VERSION}}" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Limoniter</DisplayName>
@@ -32,12 +33,13 @@
       </uap:VisualElements>
       <Extensions>
 {{FILE_TYPES}}
-        <!-- limoniter:// links, from mindat.org's Edit with Limoniter: Windows starts Limoniter with the link. -->
-        <uap:Extension Category="windows.protocol">
-          <uap:Protocol Name="limoniter" Parameters="&quot;%1&quot;">
+        <!-- limoniter:// links, from mindat.org's Edit with Limoniter: Windows starts Limoniter with the link.
+             uap3, not uap: only uap3's Protocol takes Parameters, and makeappx refuses the package otherwise. -->
+        <uap3:Extension Category="windows.protocol">
+          <uap3:Protocol Name="limoniter" Parameters="&quot;%1&quot;">
             <uap:DisplayName>Limoniter links</uap:DisplayName>
-          </uap:Protocol>
-        </uap:Extension>
+          </uap3:Protocol>
+        </uap3:Extension>
       </Extensions>
     </Application>
   </Applications>
