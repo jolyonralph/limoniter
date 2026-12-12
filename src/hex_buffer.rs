@@ -89,6 +89,8 @@ pub struct HexSearch {
 pub struct HexBuffer {
     /// Set by the Read-only switch; the window and the views don't let edits through while it's on.
     pub read_only: bool,
+    /// Typing, pasting or deleting that Read-only stopped, for the window to take and say why if it needs to.
+    pub refused: bool,
     data: ByteStore,
     pub caret: usize,
     pub anchor: usize,

@@ -30,13 +30,15 @@ jobs:
             os: ubuntu-26.04
           - name: macOS
             os: macos-latest
-          # The universal Mac app's Intel half, which Apple Silicon runners never run. The slowest runner: when new
-          # crates leave its cache behind, building for clippy and then for the tests takes most of an hour.
+          # The universal Mac app's Intel half, which Apple Silicon runners never run. The slowest runner: it has
+          # taken an hour and a half.
           - name: macOS (Intel)
             os: macos-15-intel
-            minutes: 100
+            minutes: 120
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.minutes || 60 }}
+    # Limoniter's own crate is built twice (clippy, then the tests) on every run, as the cache keeps only what it
+    # uses, and a slow runner has taken over an hour for that and the tests.
+    timeout-minutes: ${{ matrix.minutes || 90 }}
     steps:
       - uses: actions/checkout@v7
 

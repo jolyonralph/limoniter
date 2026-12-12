@@ -1419,21 +1419,87 @@ mod scrambled {
         assert!(s.rows.iter().any(|(k, v)| k == "Note" && v.contains("decrypted") && v.contains("74565")), "{:?}", s.rows);
     }
 
+    /// A lens data block as a camera writes it: scrambled after its four bytes of version.
+    fn lens_note(version: &[u8; 4], plain: &[u8]) -> Vec<u8> {
+        let mut body = plain.to_vec();
+        nikon_crypt(&mut body, 4_112_233, 0x12345);
+        with_maker(false, "NIKON CORPORATION", |_| {
+            nikon_note(vec![ascii(0x1D, "4112233"), long(false, 0xA7, &[0x12345]), undef(0x98, [version.as_slice(), &body].concat())])
+        })
+    }
+
     #[test]
     fn nikon_lens_data_is_decrypted_and_named() {
-        let encrypted = [126u8, 151, 209, 4, 40, 61, 6, 58, 18, 179, 221, 164, 44, 201];
+        // 0201: exit pupil 64 (32 mm), AF aperture 24 (f/2), two unnamed, focus position and distance, then from 0x0A
+        // the focal length (48: 20 mm), lens id 69, f-stops 84 (7), 20 to 40 mm, f/2 to f/2.8, MCU 5, f/2.8.
+        let plain = [64u8, 24, 0, 0, 0x2C, 80, 48, 69, 84, 48, 72, 24, 36, 5, 36];
+        let tags = read(&payload_exif(lens_note(b"0201", &plain)));
+        let lens = tab(sec(&tags, "Maker notes: Nikon"), "Nikon lens data (decrypted)");
+        for (name, value) in [
+            ("ExitPupilPosition", "32 mm"),
+            ("AFAperture", "2"),
+            ("FocusPosition", "0x2C"),
+            ("FocusDistance", "1.00 m"),
+            ("FocalLength", "20 mm"),
+            ("LensIDNumber", "69"),
+            ("LensFStops", "7"),
+            ("MinFocalLength", "20 mm"),
+            ("MaxFocalLength", "40 mm"),
+            ("MaxApertureAtMinFocal", "2"),
+            ("MaxApertureAtMaxFocal", "2.8"),
+            ("MCUVersion", "5"),
+            ("EffectiveMaxAperture", "2.8"),
+        ] {
+            assert_eq!(row(lens, name)[2], value, "{name}: {:?}", lens.rows);
+        }
+        assert_eq!(row(lens, "FocalLength")[0], "0x0A");
+    }
+
+    #[test]
+    fn a_d90s_lens_data_0204_is_named_a_byte_later() {
+        // A Nikon D90's 50 mm f/1.8 lens, as its NEF's lens data decrypts (its EXIF says 50 mm and f/1.8 too); 0204
+        // has a byte more before the focus distance.
+        let plain = [0x22u8, 0x17, 0x13, 0x09, 0x11, 0x00, 0x47, 0x50, 0x76, 0x58, 0x50, 0x50, 0x14, 0x14, 0x7A, 0x14, 0x16, 0x44, 0x2D, 0x47, 0x10, 0, 0, 0, 0, 0, 0, 0, 0];
+        let tags = read(&payload_exif(lens_note(b"0204", &plain)));
+        let lens = tab(sec(&tags, "Maker notes: Nikon"), "Nikon lens data (decrypted)");
+        for (name, value) in [
+            ("LensDataVersion", "0204"),
+            ("ExitPupilPosition", "60.2 mm"),
+            ("FocusDistance", "0.60 m"),
+            ("FocalLength", "50.4 mm"),
+            ("LensIDNumber", "118"),
+            ("MinFocalLength", "50.4 mm"),
+            ("MaxFocalLength", "50.4 mm"),
+            ("MaxApertureAtMinFocal", "1.8"),
+            ("MaxApertureAtMaxFocal", "1.8"),
+            ("MCUVersion", "122"),
+            ("EffectiveMaxAperture", "1.8"),
+        ] {
+            assert_eq!(row(lens, name)[2], value, "{name}: {:?}", lens.rows);
+        }
+        assert_eq!(row(lens, "FocalLength")[0], "0x0B");
+    }
+
+    #[test]
+    fn a_colour_balance_0211_is_decrypted_from_byte_284() {
+        // As a D90 writes it: bytes 4 to 283 plain zeros, then scrambled; at 300 its white balance levels (R, G, G,
+        // B: 256, 508, 299, 256 as 16-bit words), which match its maker note's WB_RBLevels of 508/256 and 299/256.
+        let mut later = vec![0u8; 16];
+        later.extend([0x01, 0x00, 0x01, 0xFC, 0x01, 0x2B, 0x01, 0x00]);
+        later.extend([0u8; 40]);
+        nikon_crypt(&mut later, 4_112_233, 0x12345);
+        let block = [b"0211".as_slice(), &[0u8; 280], &later].concat();
         let data = with_maker(false, "NIKON CORPORATION", |_| {
-            nikon_note(vec![ascii(0x1D, "4112233"), long(false, 0xA7, &[0x12345]), undef(0x98, [b"0201".as_slice(), &encrypted].concat())])
+            nikon_note(vec![ascii(0x1D, "4112233"), long(false, 0xA7, &[0x12345]), undef(0x97, block.clone())])
         });
         let tags = read(&payload_exif(data));
-        let lens = tab(sec(&tags, "Maker notes: Nikon"), "Nikon lens data (decrypted)");
-        assert_eq!(row(lens, "ExitPupilPosition")[2], "32 mm");
-        assert_eq!(row(lens, "AFAperture")[2], "2");
-        assert_eq!(row(lens, "LensIDNumber")[2], "69");
-        assert_eq!(row(lens, "MinFocalLength")[2], "20 mm");
-        assert_eq!(row(lens, "MaxFocalLength")[2], "40 mm");
-        assert_eq!(row(lens, "MaxApertureAtMinFocal")[2], "2");
-        assert_eq!(row(lens, "MaxApertureAtMaxFocal")[2], "2.8");
+        let s = sec(&tags, "Maker notes: Nikon");
+        let table = tab(s, "Nikon colour balance (decrypted) version 0211");
+        let bytes = |at: &str| table.rows.iter().find(|r| r[0] == at).map(|r| r[1].clone()).unwrap_or_default();
+        assert!(bytes("0x0120").ends_with("01 00 01 FC"), "{:?}", bytes("0x0120"));
+        assert!(bytes("0x0130").starts_with("01 2B 01 00"), "{:?}", bytes("0x0130"));
+        assert!(bytes("0x0010").starts_with("00 00 00 00"), "the plain part stays as it is");
+        assert!(s.rows.iter().any(|(k, v)| k == "Note" && v.contains("from byte 284")), "{:?}", s.rows);
     }
 
     #[test]
@@ -1480,6 +1546,30 @@ mod scrambled {
         let text: String = t.rows.iter().map(|r| r[2].clone()).collect();
         assert!(text.starts_with("Sony Tag9050 block, plain"), "{text}");
         assert!(t.rows[1][1].contains("FF 00 07"), "{:?}", t.rows);
+    }
+
+    /// A real Nikon file, named in LIMONITER_NIKON (a NEF or a Nikon JPEG): what the scrambled blocks decrypt to.
+    #[test]
+    #[ignore = "needs a real Nikon file named in LIMONITER_NIKON"]
+    fn a_real_nikon_files_blocks_decrypt() {
+        let path = std::env::var("LIMONITER_NIKON").expect("LIMONITER_NIKON");
+        let bytes = std::fs::read(&path).unwrap();
+        let report = crate::image_meta::report(&path, &bytes);
+        for s in &report.sections {
+            for (k, v) in &s.rows {
+                if ["Make", "Model", "FocalLength", "FNumber", "LensModel", "Lens", "LensInfo", "SerialNumber", "ShutterCount", "Note", "LensType", "FocalLengthIn35mmFormat", "MaxApertureValue"].iter().any(|n| k == n) {
+                    eprintln!("{} | {k} = {v}", s.title);
+                }
+            }
+            for t in &s.tables {
+                if t.title.contains("decrypted") || t.title.contains("Nikon") {
+                    eprintln!("== {} / {}", s.title, t.title);
+                    for r in t.rows.iter().take(12) {
+                        eprintln!("   {r:?}");
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -412,6 +412,7 @@ mod chips;
 mod chiptrack;
 mod chiptune;
 mod file_kinds;
+mod fragile_files;
 mod file_kinds_disks;
 mod file_kinds_disks_fs;
 mod file_kinds_media;

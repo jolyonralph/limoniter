@@ -3059,7 +3059,8 @@ fn handle_hex_input(ui: &Ui, b: &mut HexBuffer, state: &mut ViewState) {
     let rows = (state.rows as isize - 1).max(1);
     for event in events {
         match event {
-            Event::Text(_) | Event::Paste(_) if b.read_only => {}
+            Event::Text(t) if b.read_only => b.refused |= is_typed(&t, current_mods),
+            Event::Paste(_) if b.read_only => b.refused = true,
             Event::Text(t) if is_typed(&t, current_mods) => {
                 for c in t.chars() {
                     if b.ascii_pane {
@@ -3102,6 +3103,7 @@ fn handle_hex_key(b: &mut HexBuffer, key: Key, m: Modifiers, rows: isize) {
     let (key, m) = mac_keys(key, m);
     let row = bytes_per_row() as isize;
     if b.read_only && matches!(key, Key::Backspace | Key::Delete) {
+        b.refused = true;
         return;
     }
     match key {

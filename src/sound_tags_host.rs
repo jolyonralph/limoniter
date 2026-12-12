@@ -125,7 +125,9 @@ impl Limoniter {
             return;
         }
         let Some(mut t) = self.sound_tags.take() else { return };
-        let read_only = self.docs[index].hex.read_only;
+        // A sound file that opened read-only only so its bytes aren't changed by hand still has its tags edited here, as
+        // they're written back properly.
+        let read_only = self.docs[index].hex.read_only && self.docs[index].fragile.is_none();
         let (dirty, can_save) = (t.working != t.original, self.docs[index].hex.is_modified() && !read_only);
         let out = ui.add_enabled_ui(!read_only, |ui| tags_ui::show(ui, &mut t.working, &mut t.ui, dirty, can_save)).inner;
         if let Some(why) = &t.error {

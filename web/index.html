@@ -50,7 +50,7 @@
     <section class="hero">
       <div class="wrap hero-inner">
         <div class="hero-text">
-          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.21: trackers, LimAmp and a game kit</a> · Free and open source · Windows, macOS and Linux</p>
+          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.22: teams, several projects and a Vim keymap</a> · Free and open source · Windows, macOS and Linux</p>
           <h1>A full IDE for today's code, and one that speaks <span class="speaks-line"><span class="speaks">PETSCII</span><span class="cursor" aria-hidden="true"></span></span></h1>
           <p class="lead">Limoniter is a full-strength text and hex editor, and now <a href="#ide">a full IDE</a>. Open a folder and you get an Explorer with Git's status, Go to file and symbol, a Search panel that shows every replacement before it's made, language servers it installs for you, and debugging for Python, C, C++ and Rust. It has column editing, an undo tree, Find in Files, <a href="#compare">folder and file compare with three-way merge</a>, code layout, macros, scripts and add-ons, and files of 10 GB open in milliseconds.</p>
           <p class="lead">It's also the only editor that knows the files of older computers, and a workshop for making new software for them. It edits their text byte for byte in the machine's own character set, opens their disks and tapes, and lists their BASIC. It <a href="#develop">assembles and disassembles</a> Z80, 6502, the Game Boy's SM83, 6809, 6309, 68000, x86 and ARM code, compiles BASIC and C for them, runs it on a built-in machine or in an emulator with <kbd>F9</kbd>, debugs it there at your source line, and sends your work back to the machine. <a href="#paint">Limonite Paint</a> draws their pictures within each machine's own limits, <a href="#new">a tracker</a> writes music for their sound chips, and a game kit makes platform games for the ZX Spectrum and the Spectrum Next.</p>
@@ -125,7 +125,55 @@
 
     <section id="new" class="section">
       <div class="wrap">
-        <p class="eyebrow">New in 0.21</p>
+        <p class="eyebrow">New in 0.22</p>
+        <h2>The working-together release</h2>
+        <p class="section-lead">People on the same repository in different places see each other's work, talk, send files and give each other's AI agents tasks, through Git or a relay of their own. Several projects share one window, F9 builds and runs Rust, every key is yours to change, and the menus have been tidied. <a href="whats-new.html">Everything new in 0.22</a></p>
+        <div class="cards">
+          <article class="card">
+            <h3>Teams</h3>
+            <p>Who's online, which files each person has <strong>flagged</strong> (a flag, not a lock) and where your uncommitted lines overlap. Messages with links into the code, files and patches sent across, <strong>tasks for each other's AI agents</strong> if the other person allows it, and a shared memory that Claude Code and Codex read. It all travels through Git, signed and encrypted with keys no server sees.</p>
+          </article>
+          <article class="card">
+            <h3>A relay of your own</h3>
+            <p>One command installs <code>limoniter-relay</code> on a Linux server and prints each person's pass: <code>curl -fsSL https://limoniter.com/relay/install.sh | sudo sh</code>. Or run it as a container, or from Limoniter itself. Members link directly when their routers allow, and a summary says what happened while you were away.</p>
+          </article>
+          <article class="card">
+            <h3>Several projects, one window</h3>
+            <p>A <strong>project bar</strong> above the tabs. Each project keeps its own tabs, Explorer, Git, tasks, terminals, agent sessions and team, and the ones behind keep running. <strong>All</strong> shows every tab with a colour stripe for its project.</p>
+          </article>
+          <article class="card">
+            <h3>Build, run and ask</h3>
+            <p><kbd>F9</kbd> on a Rust project builds it in release and starts its program. The agent panel adds and signs in to MCP servers through each program's own command, and keeps Claude Code and Codex accounts as named profiles chosen for each session.</p>
+          </article>
+          <article class="card">
+            <h3>Every key yours</h3>
+            <p>A <strong>Vim keymap</strong> with modes, motions, operators, text objects, counts, registers, <code>.</code> and <code>:</code> commands. Two-key chords, and Paint's and the debugger's keys changeable too. The menus are tidier, and your buttons and keys followed their commands.</p>
+          </article>
+          <article class="card">
+            <h3>Maps, books and music</h3>
+            <p>GeoJSON maps of the Moon and the poles in their own projections. <strong>Compile manuscript</strong> makes a book's chapters into DOCX, EPUB or PDF. Screenplays get revision pages and locked numbers. The music preview's <strong>Decade slider</strong> runs from 1970s VU meters to a 2020s ribbon.</p>
+          </article>
+        </div>
+        <div class="gallery">
+          <figure>
+            <button class="shot" data-full="images/team.webp" aria-label="Enlarge: a team"><img src="images/team-close.webp" alt="The Team panel beside the code, showing who's online, a file Pavel has flagged and a message with a link into the code" loading="lazy"></button>
+            <figcaption>A team: who's online, what's flagged, and messages linked to the code.</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" data-full="images/projects.webp" aria-label="Enlarge: the project bar"><img src="images/projects-close.webp" alt="Two projects open in one window, the project bar above the tabs showing every tab with a colour stripe for its project" loading="lazy"></button>
+            <figcaption>Two projects in one window, every tab striped by its project.</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" data-full="images/decade.webp" aria-label="Enlarge: the 1970s tape deck"><img src="images/decade-close.webp" alt="The music preview in its 1970s look: VU meters and a tape counter with turning wheels" loading="lazy"></button>
+            <figcaption>The Decade slider's 1970s look: VU meters and a turning tape counter.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="since-021" class="section alt">
+      <div class="wrap">
+        <p class="eyebrow">Since 0.21</p>
         <h2>The retro music and games release</h2>
         <p class="section-lead">Limoniter writes music for the old machines' sound chips and plays what they made, edits sounds down to the sample, plays your music in a Winamp-style player that loads classic skins, and makes platform games released for the ZX Spectrum and the Spectrum Next. <a href="whats-new.html">Everything that's new</a>.</p>
         <div class="cards">
@@ -169,54 +217,6 @@
           </figure>
         </div>
         <p class="section-lead">And every new piece of text is in German, French, Italian and Spanish.</p>
-      </div>
-    </section>
-
-    <section id="since-020" class="section alt">
-      <div class="wrap">
-        <p class="eyebrow">Since 0.20</p>
-        <h2>The modern coders' release</h2>
-        <p class="section-lead">Limoniter shows what you work with and keeps the keys you know, takes its agents further, handles large repositories as a JetBrains IDE does, writes screenplays and novels, edits maps and explains every picture. <a href="whats-new.html">Everything that's new</a>.</p>
-        <div class="cards">
-          <article class="card">
-            <h3>Make it yours</h3>
-            <p>Pick a profile, Retro, Modern, Writer or All, and the menus, ribbon, File › New as and start page show only what you use; the command box still finds everything. <strong>Coming from…</strong> brings across your VS Code, UltraEdit or JetBrains settings, keys, themes and snippets, and the Keyboard shortcuts box takes any key you like, or UltraEdit's, Notepad++'s, Sublime Text's or IntelliJ's. <kbd>F9</kbd> still runs it.</p>
-          </article>
-          <article class="card">
-            <h3>An agent panel to build in</h3>
-            <p>Claude Code and Codex with checkpoints that take the files and the conversation back to any turn, questions answered in a form, a plan you can edit before it starts, MCP servers switched and reconnected, sign-in from the panel, pictures in prompts, and what each session would cost at API prices.</p>
-          </article>
-          <article class="card">
-            <h3>Large repositories, line by line</h3>
-            <p>Changelists as JetBrains' editors have them, staging or undoing just the selected lines, Sync and ahead/behind in the status bar for a repository of tens of thousands of files. In the editor: multiple carets with <kbd>Ctrl+D</kbd>, find and replace across lines, Go to definition and Rename from a right-click, and multi-gigabyte files sorted and trimmed in the background.</p>
-          </article>
-          <article class="card">
-            <h3>Screenplays and novels</h3>
-            <p>Fountain screenplays coloured as you type and laid out beside the text as industry-standard pages, printed or saved as PDF, Final Draft files read and written. A novel as a folder of Markdown chapters with a corkboard, an outline, characters, places and word-count goals; distraction-free writing, readability scores and a name maker.</p>
-          </article>
-          <article class="card">
-            <h3>Maps, data and the web</h3>
-            <p>GeoJSON opens as a map you can draw on, as geojson.io allows, with union, buffer and more, imported from or exported to KML, GPX and Shapefiles, over OpenStreetMap or Macrostrat geology if you turn them on. JSON as a tree you can edit, a gradient maker from CSS to the Amiga's copper, and tools for shadows, easing, CSS units, JWTs, hashes and QR codes.</p>
-          </article>
-          <article class="card">
-            <h3>Every file explained</h3>
-            <p>Under a picture, its whole structure and every piece of metadata (EXIF, maker notes, IPTC, XMP, ICC, content credentials), with an <strong>AI Generated</strong> or <strong>AI Edited</strong> badge when the metadata says so. File properties now knows sound files, music modules, animations, disk images and archives too.</p>
-          </article>
-        </div>
-        <div class="gallery">
-          <figure>
-            <button class="shot" data-full="images/geojson.webp" aria-label="Enlarge: a GeoJSON map being edited"><img src="images/geojson-close.webp" alt="A GeoJSON file shown as a map of Europe, with France selected for editing, its points and a hole as handles, and the feature editor beside it" loading="lazy" width="1280" height="720"></button>
-            <figcaption>GeoJSON edited on the map, every change a small edit to the text.</figcaption>
-          </figure>
-          <figure>
-            <button class="shot" data-full="images/screenplay.webp" aria-label="Enlarge: a screenplay and its pages"><img src="images/screenplay-close.webp" alt="A screenplay in Fountain on the left and its first page in industry-standard layout on the right" loading="lazy" width="1280" height="720"></button>
-            <figcaption>A Fountain screenplay beside its pages, with the length in pages and minutes.</figcaption>
-          </figure>
-          <figure>
-            <button class="shot" data-full="images/picture-details.webp" aria-label="Enlarge: a picture's details with an AI badge"><img src="images/picture-details-close.webp" alt="A picture of mountains at sunset with a red AI Generated badge and its details below, from the Stable Diffusion settings kept in the file" loading="lazy" width="1280" height="720"></button>
-            <figcaption>A picture's details, and the badge its metadata earns it.</figcaption>
-          </figure>
-        </div>
       </div>
     </section>
 

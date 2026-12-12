@@ -1,7 +1,7 @@
 [package]
 name = "limoniter-relay"
 # Kept the same as Limoniter's own version (a test checks it, and so does the Release workflow).
-version = "0.21.0"
+version = "0.22.0"
 edition = "2024"
 description = "Limoniter's team relay: a mailbox for team envelopes and an iroh relay, on one port"
 license = "Apache-2.0"

@@ -256,7 +256,7 @@ impl Prefs {
     /// One "name=value" per line, for the settings file.
     pub fn to_settings(self) -> String {
         format!(
-            "theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nscript_a4={}\nscript_contd={}\ngeo_osm={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\nscreenplay_keys={}\n{}{}{}{}",
+            "theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nscript_a4={}\nscript_contd={}\ngeo_osm={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\nscreenplay_keys={}\nfragile_read_only={}\n{}{}{}{}",
             if self.light { "light" } else { "dark" },
             self.edit.spaces_for_tab,
             self.edit.auto_indent,
@@ -312,6 +312,7 @@ impl Prefs {
             self.fade_window_theme,
             self.tabs_scroll,
             self.edit.screenplay_keys,
+            self.edit.fragile_read_only,
             self.theme_music.to_settings(),
             self.agent_prompt.to_settings(),
             self.git.to_settings(),
@@ -419,6 +420,7 @@ impl Prefs {
                 "nulls_open_in_hex" => &mut prefs.edit.nulls_open_in_hex,
                 "copy_before_paste" => &mut prefs.edit.copy_before_paste,
                 "screenplay_keys" => &mut prefs.edit.screenplay_keys,
+                "fragile_read_only" => &mut prefs.edit.fragile_read_only,
                 "keep_undo_history" => &mut prefs.keep_undo_history,
                 "new_window_per_file" => &mut prefs.new_window_per_file,
                 "spelling" => &mut prefs.spelling,
@@ -756,6 +758,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
         "Hex mode",
         &[
             Row::Flag("Open files containing zero bytes in hex mode", "When off, they open as text", |t| &mut t.prefs.edit.nulls_open_in_hex),
+            Row::Flag("Open sound, pictures, video, archives and documents read-only", "Their bytes are compressed or held together by lengths and checksums, so a byte changed by hand would most likely break the file. Typing in one offers to allow editing, and the status bar's Read-only switches it for each file", |t| &mut t.prefs.edit.fragile_read_only),
             Row::Special("Bytes per row", Special::HexRow),
         ],
     ),
@@ -1344,7 +1347,7 @@ mod tests {
     fn changed_choices_survive_the_settings_file() {
         let prefs = Prefs {
             light: true,
-            edit: EditPrefs { spaces_for_tab: true, auto_indent: false, lock_insert: true, home_to_start: true, whole_line_copy: true, nulls_open_in_hex: false, copy_before_paste: true, screenplay_keys: false },
+            edit: EditPrefs { spaces_for_tab: true, auto_indent: false, lock_insert: true, home_to_start: true, whole_line_copy: true, nulls_open_in_hex: false, copy_before_paste: true, screenplay_keys: false, fragile_read_only: false },
             find_from_selection: false,
             find_in_file_folder: true,
             watch_files: false,

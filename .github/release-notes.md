@@ -1,42 +1,34 @@
-Limoniter 0.21.0 is the retro music and games release: a tracker in the look of ProTracker and a chip tracker for nine machines' sound chips, a sound editor, a sample library, MIDI files made into modules, chip music from the C64, ST, Spectrum and more, Save as audio in every old format, LimAmp (a Winamp 2 style player that loads classic skins), Audioscapes, Spotify and Now playing in the status bar, a platform game kit whose games are released for the ZX Spectrum and the Spectrum Next, cassette recordings read into tape images, and character sets in Paint. Every new piece of text is in German, French, Italian and Spanish too.
+Limoniter 0.22.0 is the working-together release: teams, so people on the same repository in different places see each other's work, message, send files and give each other's AI agents tasks, through Git or the team's own relay; several projects in one window with a project bar; F9 building and running Rust projects; the agent panel's MCP servers and accounts; every key changeable, with a Vim keymap; tidier menus; Edit with Limoniter for mindat.org; GeoJSON maps of the Moon and the poles; Compile manuscript; screenplay revisions; and a Decade slider that turns the music preview's display from 1970s VU meters to a 2020s ribbon.
 
-**Making music**
-- **Tracker** (File, New as, Music): Limoniter's own module editor in the look of the later ProTrackers, made for a large window: Amiga 4 and 8 tracks (`.mod`) and PC 8 or 16 tracks (FastTracker 2 `.xm`), with any `.mod`, `.xm`, `.s3m` or `.it` opening in it. Every track side by side with its scope and VU meter, the sample list and wave beside the pattern, piano keys, blocks, transpose, undo for everything, every change heard at once, and **Convert** between targets. Modules save back byte for byte.
-- **Chip tracker** (`.lcs`): songs for the sound chips of nine machines (Spectrum 128, Amstrad CPC, MSX, Atari ST, Spectrum Next with its three AYs, Master System, Game Gear, BBC Micro and Atari 2600), with volume, arpeggio, pitch, mix, noise and wave tables, saved as WAV or VGM. An AY song is saved as a Spectrum 128 program by Limoniter's own Z80 player, which matches the tracker register for register.
-- **Sound editor**: a sound's waveform down to single samples, selections that snap to zero crossings, cut, paste, mix, gain, normalise, fades and envelopes drawn as curves, **Correct to a key** (with Guess the key) and **Tune to a note**.
-- **Sample library** (Tools, Music): instruments kept as ordinary WAV files in folders you can see and sync, with Limoniter's starter instruments, reached from the tracker and the sound editor.
-- **MIDI files as modules**: a `.mid` opens and plays as a ProTracker or FastTracker module, its instruments from a SoundFont you choose or made by Limoniter.
-- **Restore 8-bit samples**: an old module's or WAV's 8-bit samples made 16-bit, the steps smoothed without inventing anything, compared by ear and by eye.
+**Working together**
+- **Teams** (Tools, Team): people working on the same repository from different places see who's online, which files each has **flagged** (a flag, not a lock), and where their uncommitted lines overlap. **Messages** with links into the code, **files and patches** sent to each other, **tasks for each other's AI agents** (only if the other person allows it), and a **shared memory** in `.limoniter/memory/` that Claude Code and Codex read. It all travels through Git, in each member's own hidden ref, signed and encrypted with keys no server ever sees.
+- **The team's own relay**: `limoniter-relay`, installed on a Linux server with one command (`curl -fsSL https://limoniter.com/relay/install.sh | sudo sh`), which prints each person's pass; or as a container, or from Team, Host the relay here. Members also link **directly** when their routers allow, files up to 50 MB go straight across, and a summary says what happened while you were away.
+- **Several projects in one window**: a **project bar** above the tabs, where each project keeps its own tabs, Explorer, Git, tasks, terminals, agent sessions and team; the ones behind keep running. All shows every tab with colour stripes; Ctrl+Alt+O switches.
 
-**Playing and saving music**
-- **Chip music played**: C64 SID tunes on Limoniter's own 6502, Atari ST and Amstrad YM files, VGM and VGZ logs, and Spectrum and CPC `.ay` files, in the preview, LimAmp and Audioscapes.
-- **Save as audio** and **Convert to audio**: WAV, AIFF, IFF 8SVX, FLAC, MP3, Ogg Vorbis, Sun `.au`, VOC, AVR and raw samples, with machine presets (Amiga Paula rates, Atari ST, SoundBlaster, C64 and Spectrum digis), a good resampler, dither and Listen first. The MP3 and Vorbis encoders are Limoniter's own.
-- **Raw sound in and out**, every depth and byte order, and **Open raw sound** with the wave drawn as you choose the layout.
-- **Sound tags** shown and edited for MP3, FLAC, Ogg, WAV, AIFF and 8SVX, pictures included, rewriting only the tag.
-- **Text spectrum**: green, orange and red rows of characters in the music preview, one column a voice for a module.
+**Coding**
+- **F9 on a Rust project** builds it in release and starts its program. Limoniter built from its own source opens in a window of its own with its own settings, and a copy still running is moved aside for the build.
+- **Agent panel**: MCP servers added, removed and signed in to from the panel, through each program's own command; Claude Code and Codex **accounts as named profiles**, chosen for each session; pictures an agent makes shown as thumbnails and opened as tabs.
+- **Every key changeable**: two-key chords, Limonite Paint's and the debugger's keys in the Keyboard shortcuts box, and a **Vim keymap** (modes, motions, operators and text objects, counts, registers, `.`, search and `:` commands), also offered in Coming from. The Sublime Text and IntelliJ presets were checked against their own key files.
+- **Find across lines**: a Find box of several lines, and Replace across lines in files of any size.
+- **Developer tools**: XML to and from JSON, YAML and TOML with one stated convention; the JSON manager sharing the preview's editable tree, and YAML and TOML trees edited without losing comments or layout; JWT signatures beyond HMAC (RS, PS, ES256, ES384, ES512 and EdDSA, from a PEM key, certificate, JWK or JWKS); cron's `L`, `W` and `#`; QR codes in numeric and alphanumeric modes; lossy **WebP** saving in Limoniter's own Rust.
+- **Menus tidied**: each menu now answers one question, and the specialised things are in sub-menus. File has Open recent, Open remote, Open retro and Open a link, Save elsewhere, and every export in File, Export; Run on machine and Send to device are in Retro, with a new Retro, Set up; Go to file is in Search; View has Show as, Tabs, Bars and Writing; Code has Languages and Developer tools; Tools is in groups. Your toolbar buttons, your own keys and a Custom profile follow their commands to their new places, and F1 still finds a command by its old name.
+- On Windows the Open folder box lists WSL's Linux distributions.
 
-**LimAmp, Audioscapes and Spotify**
-- **LimAmp** (Tools, LimAmp, or its button on the status bar): a music player in the style of Winamp 2, with the main window, playlist and a ten-band equaliser that really filters, shade modes, double size, docking at a side of the window, Winamp's keys and the media keys.
-- **LimAmp skins**: LimAmp's own Light, Dark and Grey, and the Winamp 2 classic skins (`.wsz`) you already have, drawn pixel for pixel. **Get skins** searches the Winamp Skin Museum, and Paint edits skins and makes new ones.
-- **Audioscapes**: music linked to a document theme, fading between themes. **One sound at once**: whatever you start, the newest sound wins and the Audioscape waits.
-- **One file, one playback**: the same file open in LimAmp, the preview, the tracker and the sound editor is one playback that all of them follow.
-- **Now playing**: another program's music (Spotify, a browser, a media player) in the status bar with its controls, giving way when Limoniter makes a sound.
-- **Spotify** (Tools, Spotify): Limoniter as a remote control for Spotify through its Web API, with your own free Spotify app and the sign-in kept in the system's secret store.
-- **Find modules online**: Modland's archive searched, a module heard first, opened in a tab or added to an Audioscape.
+**Maps and mindat.org**
+- **GeoJSON maps of the Moon and the poles**, each in its own projection (the Moon, and the Arctic and Antarctic polar maps); rotate, extend and split shapes, and give points their altitude; `//` comments kept; FlatGeobuf, GTFS and GeoTIFF imported; Ctrl+V pastes onto the map.
+- **mindat.org**: localities searched on the map and opened or added, and **Edit with Limoniter**: a locality's outline sent from mindat.org to Limoniter, edited on the map with its parent's outline for reference, and sent back.
 
-**The game kit**
-- **Platform games** (File, New as, Games; `.lgame`): rooms of tiles, the player with moves from presets and every number editable, enemies, lifts, keys, doors and pickups, played at once with F5, recorded and replayed.
-- **The rules language**: the game's rules written in words (`when touched if player is not invincible: lose a life`), checked as you type with problems in plain English and suggestions, coloured and completed, with **Why it happened** to step through each tick.
-- **Released for the ZX Spectrum and the Spectrum Next**: F9 makes a 48K `.tap` and a Next `.nex` from generated Z80 source you keep, running the game's own rules through a small Z80 interpreter, tick for tick as Play does. The Next uses its tilemap and hardware sprites, and the music comes from the chip tracker.
+**Writing**
+- **Compile manuscript**: a book's chapters, in the outline's order, as **DOCX**, **EPUB 3** or **PDF**, in standard manuscript format or as a book to read.
+- **Screenplays**: revision pages and colours (Final Draft's too), locked scene and page numbers with A-pages and OMITTED, page ranges for printing and PDF, bold, italic and underline when printing on Windows, copying from the page view, and the Scenes list for one character.
+- The name maker has first names from England and Wales, France, Ireland and Norway.
 
-**Retro**
-- **Read a tape recording** (File, Open from audio): a cassette recording, from a sound file or live from a line input, read into a tape image for the Spectrum, CPC, ZX81, ZX80, C64, VIC-20, BBC Micro, Electron and MSX, every block checked and a bad one kept and marked.
-- **Character sets in Paint** (File, New character set; `.lfont`, `.psf`, `.bdf`): a font as a sheet of glyphs painted with Paint's tools, keyed by character rather than position and compiled for each machine's codes.
-- **Character and sprite editor**: Commodore 64 characters and sprites, hires and multicolour, beside the Spectrum's and the Next's.
-- **Place a picture** in Paint, made into the page's colours and moved, scaled and turned as a new layer, and a **reference picture** to trace over.
-
-**Languages**
-- Every piece of text added since 0.19.0 is in German, French, Italian and Spanish.
+**Music, pictures and files**
+- **Decade slider** in the music preview: six looks for its display, from 1970s VU meters and a tape counter that turns, through the 1980s' text (the default, now with its own text buttons and colour, green or amber screens) and a 1990s Winamp analyser, to a 2000s car stereo, a 2010s pocket player and a 2020s spatial ribbon that answers the mouse.
+- **Tab icons** tell a sound or module file from its editor: the cover's thumbnail for a sound file, a waveform for the sound editor, the tracker's own icon.
+- **Preview** in the Modland box: a track is heard before it's opened, and opening it then doesn't download it again.
+- **Read-only for packed files**: sound, pictures, video, archives, documents and fonts open read-only in hex, as a byte changed by hand would most likely break them. Typing offers **Allow editing**; Settings, Hex mode turns it off.
+- **Picture details**: Nikon's and Sony's scrambled maker notes decoded (checked on real Nikon files), BigTIFF read, and C2PA signatures and certificate chains checked.
 
 ## Downloads
 

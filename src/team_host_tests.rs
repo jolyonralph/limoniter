@@ -221,10 +221,14 @@ fn the_others_flags_show_in_the_explorer_on_tabs_and_in_go_to_file() {
     }
     assert_eq!(badges(&draw(&mut app, &ctx, Vec::new()), PAVEL), 0, "nothing flagged yet");
     app.team_pretend("p", Action::Flag { path: "src/parser.rs".into(), note: "refactoring the parser".into(), until: None });
-    for _ in 0..3 {
-        draw(&mut app, &ctx, Vec::new());
+    // The Explorer reads the folder on a thread of its own, which a busy machine can leave a few frames behind.
+    let began = std::time::Instant::now();
+    let mut seen = 0;
+    while seen != 2 && began.elapsed() < Duration::from_secs(20) {
+        seen = badges(&draw(&mut app, &ctx, Vec::new()), PAVEL);
+        std::thread::sleep(Duration::from_millis(10));
     }
-    assert_eq!(badges(&draw(&mut app, &ctx, Vec::new()), PAVEL), 2, "one in the Explorer, one on the tab");
+    assert_eq!(seen, 2, "one in the Explorer, one on the tab");
     app.panels.project = false;
     assert_eq!(badges(&draw(&mut app, &ctx, Vec::new()), PAVEL), 1, "the tab's");
     app.open_go_to_file();

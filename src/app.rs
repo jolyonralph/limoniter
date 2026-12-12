@@ -1088,6 +1088,9 @@ struct Document {
     path: Option<PathBuf>,
     untitled: String,
     hex_mode: bool,
+    /// Why it opened read-only by itself: it's this kind of file (`crate::fragile_files`), whose bytes a change by hand
+    /// would most likely break. Until editing is allowed, trying to type offers to allow it.
+    fragile: Option<&'static str>,
     /// Shown as a table of delimited data, and how that's read.
     table: Option<Box<table_view::TableState>>,
     /// A table of data shown in the data viewer, which the tab then is.
@@ -1260,6 +1263,7 @@ impl Document {
             path: None,
             untitled,
             hex_mode: false,
+            fragile: None,
             table: None,
             data: None,
             notebook: None,
@@ -1973,6 +1977,9 @@ enum Dialog {
     Message { title: String, body: String },
     /// Column mode asked for while Word wrap is on, which it can't be used with: an offer to turn Word wrap off.
     ColumnNeedsNoWrap,
+    /// Typing in a file that opened read-only because a byte changed by hand would most likely break it: an offer to
+    /// allow editing. `doc` is the tab's id, `kind` what the file is (`crate::fragile_files`).
+    FragileReadOnly { doc: u64, name: String, kind: &'static str },
     /// Window, Layouts, Save this layout: its name, and what's wrong with it.
     SaveLayout { name: String, error: String },
     /// Edit, Surround with, A tag: what's typed, and what's wrong with it.
@@ -3467,6 +3474,12 @@ impl Limoniter {
         // A file Windows has marked read-only opens locked; the switch on the Edit tab unlocks it.
         if std::fs::metadata(full).is_ok_and(|meta| meta.permissions().readonly()) {
             doc.set_read_only(true);
+        }
+        // Sound, pictures, archives and the like open read-only in hex, as a byte changed by hand would most likely
+        // break them (Settings, Hex mode). Trying to type offers to allow editing.
+        if !doc.text.read_only && doc.hex_mode && self.prefs.edit.fragile_read_only && let Some(kind) = crate::fragile_files::kind(full) {
+            doc.set_read_only(true);
+            doc.fragile = Some(kind);
         }
         doc.preview_view = self.opening_view(Some(full), doc.picture.is_some() || matches!(Self::preview_kind(&doc), Some(preview::Kind::Module | preview::Kind::Sound | preview::Kind::Document)) || Self::amos_or_stos(&doc));
         // An encrypted file keeps nothing about its text on the disk, so there is nothing to bring back.
@@ -6126,10 +6139,7 @@ impl Limoniter {
             Command::NavBack | Command::NavForward => self.go_through_history(command == Command::NavBack),
             Command::ToggleWrap => self.toggle_word_wrap(),
             Command::ToggleReadOnly if self.docs[self.active].filter.is_some() => self.tell_read_only(),
-            Command::ToggleReadOnly => {
-                let on = !self.docs[self.active].text.read_only;
-                self.doc().set_read_only(on);
-            }
+            Command::ToggleReadOnly => self.switch_read_only(),
             Command::ChooseFont => self.dialog = Dialog::Fonts { error: String::new() },
             Command::WindowFont => self.dialog = Dialog::WindowFont { error: String::new(), pending: None },
             Command::ShowFileLists => self.panels.file_lists = true,
@@ -6459,12 +6469,25 @@ impl Limoniter {
         }
     }
 
+    /// The Read-only switch (File, This file, and the status bar), which also ends a lock the file was opened with.
+    fn switch_read_only(&mut self) {
+        let doc = self.doc();
+        let on = !doc.text.read_only;
+        doc.set_read_only(on);
+        doc.fragile = None;
+    }
+
     fn tell_read_only(&mut self) {
+        let doc = &self.docs[self.active];
+        if let Some(kind) = doc.fragile {
+            self.dialog = Dialog::FragileReadOnly { doc: doc.id, name: doc.name(), kind };
+            return;
+        }
         if self.docs[self.active].filter.is_some() {
             self.message("Filter on selection", crate::i18n::tr("Editing is off while filtering, because a selection would reach into lines that can't be seen. Press Filter on selection again to end it.").into());
             return;
         }
-        self.message("Read-only", crate::i18n::tr("This file is set to read-only. Turn off Read-only on the Edit menu, or click Read-only in the status bar, to change it.").into());
+        self.message("Read-only", crate::i18n::tr("This file is set to read-only. Turn off Read-only (File, This file), or click Read-only in the status bar, to change it.").into());
     }
 
     /// Puts text at the cursor as one undoable action, in the document's own encoding.
@@ -9456,6 +9479,7 @@ impl Limoniter {
         let mut wrap_abbreviation = None;
         let mut save_layout = None;
         let mut column_without_wrap = false;
+        let mut allow_editing = None;
         let title = match &self.dialog {
             Dialog::None => return,
             Dialog::GoTo { .. } => crate::i18n::tr("Go To").to_string(),
@@ -9464,6 +9488,7 @@ impl Limoniter {
             Dialog::Number { .. } => crate::i18n::tr("Insert Number").to_string(),
             Dialog::Message { title, .. } => title.clone(),
             Dialog::ColumnNeedsNoWrap => crate::i18n::tr("Column mode").to_string(),
+            Dialog::FragileReadOnly { .. } => crate::i18n::tr("Read-only").to_string(),
             Dialog::SaveLayout { .. } => crate::i18n::tr("Save this layout").to_string(),
             Dialog::SurroundTag { .. } => crate::i18n::tr("Surround with a tag").to_string(),
             Dialog::WrapAbbreviation { .. } => crate::i18n::tr("Wrap with an abbreviation").to_string(),
@@ -9589,6 +9614,19 @@ impl Limoniter {
                     close |= ui.button(crate::i18n::tr("Cancel")).clicked();
                 });
             }
+            Dialog::FragileReadOnly { doc, name, kind } => {
+                ui.label(crate::i18n::tf!("{name} opened read-only because it's {kind}: its bytes are compressed or held together by lengths and checksums, so a byte changed by hand would most likely break it.", kind = crate::i18n::tr(kind)));
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button(crate::i18n::tr("Allow editing")).on_hover_text(crate::i18n::tr("Lets this file's bytes be changed by hand, as long as it's open")).clicked() {
+                        allow_editing = Some(*doc);
+                    }
+                    // Enter keeps it safe: the key that brought the box up may still be held.
+                    close |= ui.button(crate::i18n::tr("Keep it read-only")).clicked() || enter;
+                });
+                ui.add_space(4.0);
+                ui.label(RichText::new(crate::i18n::tr("Settings, Hex mode, says which files open this way.")).small().color(theme::text_faint()));
+            }
             Dialog::About { notices } => {
                 // A hidden extra: S A E typed here switches the intro (see the "Easter egg" notes in `about_sae`).
                 let now = ui.ctx().input(|i| i.time);
@@ -9615,6 +9653,13 @@ impl Limoniter {
             close = true;
             if self.open_path(&path) {
                 self.doc().set_read_only(true);
+            }
+        }
+        if let Some(id) = allow_editing {
+            self.dialog = Dialog::None;
+            if let Some(doc) = self.docs.iter_mut().find(|d| d.id == id) {
+                doc.set_read_only(false);
+                doc.fragile = None;
             }
         }
         if column_without_wrap {
@@ -11161,6 +11206,11 @@ impl Limoniter {
             match self.reopened(index, &path) {
                 Ok(mut fresh) => {
                     fresh.preview_view = self.docs[index].preview_view;
+                    // Read-only stays as it was set, and so does the lock a sound file or the like opened with.
+                    if self.docs[index].text.read_only {
+                        fresh.set_read_only(true);
+                    }
+                    fresh.fragile = self.docs[index].fragile;
                     // Following a log: at the end before, at the end now. Otherwise as near the same place as there is.
                     let text = &mut fresh.text;
                     let last = text.line_count().saturating_sub(1);
@@ -11467,8 +11517,7 @@ impl Limoniter {
             if toggle_lock && self.docs[self.active].filter.is_some() {
                 self.tell_read_only();
             } else if toggle_lock {
-                let on = !self.docs[self.active].text.read_only;
-                self.doc().set_read_only(on);
+                self.switch_read_only();
             }
         }
         // The side panels reach up to the toolbar, so the file tabs only span the text, as in the original.
@@ -11604,6 +11653,9 @@ impl Limoniter {
         }
         if let Some(notice) = self.docs[self.active].hex.notice.take() {
             self.message("Limoniter", notice);
+        }
+        if std::mem::take(&mut self.docs[self.active].hex.refused) && self.docs[self.active].fragile.is_some() && matches!(self.dialog, Dialog::None) {
+            self.tell_read_only();
         }
         self.dialogs(&ctx);
         self.focus_into_dialog(&ctx);
@@ -12885,6 +12937,9 @@ mod team_memory_panel;
 #[cfg(test)]
 #[path = "team_host_tests.rs"]
 mod team_host_tests;
+#[cfg(test)]
+#[path = "fragile_host_tests.rs"]
+mod fragile_host_tests;
 #[path = "agent_account_host.rs"]
 mod agent_account_host;
 #[path = "agent_mcp_host.rs"]

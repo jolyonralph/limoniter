@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.22.0" date="2026-12-12">
+      <description>
+        <p>Teams for people on the same repository in different places (flags, messages, files, tasks for each other's AI agents and a shared memory, through Git or the team's own relay), several projects in one window with a project bar, F9 building and running Rust projects, the agent panel's MCP servers and accounts, every key changeable with a Vim keymap, tidier menus, GeoJSON maps of the Moon and the poles, Compile manuscript, screenplay revisions, and a Decade slider for the music preview's display.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.22.0</url>
+    </release>
     <release version="0.21.0" date="2026-12-08">
       <description>
         <p>A tracker in the look of ProTracker, a chip tracker for nine machines, a sound editor and sample library, MIDI files as modules, chip music played, Save as audio in old formats, LimAmp with Winamp 2 skins, Audioscapes, Spotify and Now playing, a platform game kit released for the ZX Spectrum and Spectrum Next, cassette recordings read into tape images, and character sets in Paint.</p>

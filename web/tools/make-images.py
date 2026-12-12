@@ -43,6 +43,9 @@ CLOSE = {
     "tracker": (0, 40),
     "limamp": (640, 0),
     "gamekit": None,
+    "team": (640, 40),
+    "projects": (0, 40),
+    "decade": (640, 40),
 }
 THEMES = ["t-c64", "t-solar", "t-nord", "t-amber"]
 

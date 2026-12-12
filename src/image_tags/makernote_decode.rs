@@ -125,9 +125,10 @@ fn trim(v: f64) -> String {
     s.strip_suffix(".0").map_or(s.clone(), str::to_string)
 }
 
-/// Nikon's LensData (versions 0201 to 0203), named. The numbers are how the camera wrote them: apertures and focal
-/// lengths are powers of two, distance a power of ten.
-fn nikon_lens(data: &[u8]) -> Table {
+/// Nikon's LensData (versions 0201 to 0204), named. 0204 has a byte more before the focus distance, so from there on
+/// each field is a byte later. The numbers are how the camera wrote them: apertures and focal lengths are powers of
+/// two, distance a power of ten. Checked on a D90's NEF (0204), whose lens data says 50 mm at f/1.8 as its EXIF does.
+fn nikon_lens(data: &[u8], version: &str) -> Table {
     let mut t = Table { title: tr("Nikon lens data (decrypted)").to_string(), columns: vec![tr("Offset").to_string(), tr("Name").to_string(), tr("Value").to_string()], rows: Vec::new() };
     let mut add = |at: usize, name: &str, value: String| t.rows.push(vec![format!("0x{at:02X}"), name.to_string(), value]);
     add(0, "LensDataVersion", version_of(data));
@@ -141,25 +142,27 @@ fn nikon_lens(data: &[u8]) -> Table {
     if let Some(v) = at(8) {
         add(8, "FocusPosition", format!("0x{v:02X}"));
     }
-    if let Some(v) = at(9) {
-        add(9, "FocusDistance", if v == 0 { tr("Unknown").to_string() } else { format!("{:.2} m", 0.01 * 10f64.powf(f64::from(v) / 40.0)) });
+    let later = usize::from(version == "0204");
+    let i = 9 + later;
+    if let Some(v) = at(i) {
+        add(i, "FocusDistance", if v == 0 { tr("Unknown").to_string() } else { format!("{:.2} m", 0.01 * 10f64.powf(f64::from(v) / 40.0)) });
     }
-    if let Some(v) = at(0x0A) {
-        add(0x0A, "LensIDNumber", v.to_string());
-    }
-    if let Some(v) = at(0x0B) {
-        add(0x0B, "LensFStops", trim(f64::from(v) / 12.0));
-    }
-    for (i, name, kind) in [(0x0C, "MinFocalLength", 0), (0x0D, "MaxFocalLength", 0), (0x0E, "MaxApertureAtMinFocal", 1), (0x0F, "MaxApertureAtMaxFocal", 1)] {
+    let fields: [(&str, fn(u8) -> String); 9] = [
+        ("FocalLength", |v| format!("{} mm", trim(5.0 * stops(v)))),
+        ("LensIDNumber", |v| v.to_string()),
+        ("LensFStops", |v| trim(f64::from(v) / 12.0)),
+        ("MinFocalLength", |v| format!("{} mm", trim(5.0 * stops(v)))),
+        ("MaxFocalLength", |v| format!("{} mm", trim(5.0 * stops(v)))),
+        ("MaxApertureAtMinFocal", |v| trim(stops(v))),
+        ("MaxApertureAtMaxFocal", |v| trim(stops(v))),
+        ("MCUVersion", |v| v.to_string()),
+        ("EffectiveMaxAperture", |v| trim(stops(v))),
+    ];
+    for (n, (name, show)) in fields.iter().enumerate() {
+        let i = 0x0A + later + n;
         if let Some(v) = at(i) {
-            add(i, name, if kind == 0 { format!("{} mm", trim(5.0 * stops(v))) } else { trim(stops(v)) });
+            add(i, name, show(v));
         }
-    }
-    if let Some(v) = at(0x10) {
-        add(0x10, "MCUVersion", v.to_string());
-    }
-    if let Some(v) = at(0x11) {
-        add(0x11, "EffectiveMaxAperture", trim(stops(v)));
     }
     t
 }
@@ -177,17 +180,27 @@ pub fn tables(maker: &str, ifd: &Ifd, model: &str) -> (Vec<Table>, Vec<String>) 
                 // Versions that start 01 aren't scrambled; the lens data's 0100 and 0101 are plain too.
                 let plain = version.starts_with("01");
                 let mut body = e.data[4..].to_vec();
+                // Later colour balance blocks (a D90's 0211) keep bytes 4 to 283 plain, all zeros, and are scrambled
+                // from byte 284: one that starts so is taken that way (its white balance levels then match the
+                // maker note's own).
+                let from = if tag == 0x97 && e.data.len() > 284 && e.data[4..284].iter().all(|b| *b == 0) { 284 } else { 4 };
                 if !plain {
-                    nikon_crypt(&mut body, serial, count);
+                    nikon_crypt(&mut body[from - 4..], serial, count);
                 }
                 let mut whole = e.data[..4].to_vec();
                 whole.extend(&body);
-                if tag == 0x98 && matches!(version.as_str(), "0201" | "0202" | "0203") {
-                    tables.push(nikon_lens(&whole));
+                if tag == 0x98 && matches!(version.as_str(), "0201" | "0202" | "0203" | "0204") {
+                    tables.push(nikon_lens(&whole, &version));
                 } else {
                     tables.push(dump(tf!("{title} version {version}", title = tr(title)), &whole, 0));
                 }
-                notes.push(if plain { tf!("Nikon block 0x{tag:04X} (version {version}) isn't scrambled; shown as it is") } else { tf!("Nikon block 0x{tag:04X} (version {version}) decrypted with the serial number and shutter count {count}") });
+                notes.push(if plain {
+                    tf!("Nikon block 0x{tag:04X} (version {version}) isn't scrambled; shown as it is")
+                } else if from > 4 {
+                    tf!("Nikon block 0x{tag:04X} (version {version}) decrypted from byte {from} with the serial number and shutter count {count}")
+                } else {
+                    tf!("Nikon block 0x{tag:04X} (version {version}) decrypted with the serial number and shutter count {count}")
+                });
             }
         }
         "Sony" => {

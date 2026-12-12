@@ -33,10 +33,12 @@ pub struct EditPrefs {
     pub copy_before_paste: bool,
     /// In a screenplay (Fountain), Tab and Enter move between its elements, and headings and names are typed in capitals.
     pub screenplay_keys: bool,
+    /// Sound, pictures, video, archives, documents and fonts open read-only in hex (`crate::fragile_files`).
+    pub fragile_read_only: bool,
 }
 
 impl EditPrefs {
-    const STARTING: Self = Self { spaces_for_tab: false, auto_indent: true, lock_insert: false, home_to_start: false, whole_line_copy: false, nulls_open_in_hex: true, copy_before_paste: false, screenplay_keys: true };
+    const STARTING: Self = Self { spaces_for_tab: false, auto_indent: true, lock_insert: false, home_to_start: false, whole_line_copy: false, nulls_open_in_hex: true, copy_before_paste: false, screenplay_keys: true, fragile_read_only: true };
 }
 
 impl Default for EditPrefs {
