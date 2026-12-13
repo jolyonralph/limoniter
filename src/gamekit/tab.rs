@@ -122,6 +122,8 @@ pub struct GameTab {
     pub run_now: Option<String>,
     /// F9 is asking which release to run.
     pub asking_release: bool,
+    /// A quiet note under the game's name when a software catalogue has a title called the same (set by the window).
+    pub title_note: Option<String>,
     /// The ask's tick box: keep the answer.
     pub remember_release: bool,
 }
@@ -155,6 +157,7 @@ impl GameTab {
             run_release: None,
             run_now: None,
             asking_release: false,
+            title_note: None,
             remember_release: true,
         }
     }

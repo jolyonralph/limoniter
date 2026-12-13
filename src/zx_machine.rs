@@ -151,6 +151,17 @@ struct DebugState {
     hit_rules: std::collections::BTreeMap<u16, crate::watchpoints::HitRule>,
     hit_counts: std::collections::BTreeMap<u16, u64>,
     frames: u64,
+    /// How many tape blocks had been begun at the last frame, and the frame the count last changed on.
+    tape_moved: (usize, u64),
+}
+
+/// Where the tape has got to, for the tape browser's highlight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TapeSpot {
+    /// The data block being loaded, or the last one that was, counting from 0 as the tape's own blocks do.
+    pub block: usize,
+    /// Whether the tape is still going, rather than stopped or finished.
+    pub loading: bool,
 }
 
 /// What the profiler has counted: T-states spent at each address and how many times each ran.
@@ -510,9 +521,23 @@ impl BuiltIn {
         Ok(())
     }
 
+    /// The block of the tape being loaded, or the last one that was, once the tape has begun. A tape the machine
+    /// stopped to load from at once (OpticOS's way) counts as loading while its blocks keep coming, which is
+    /// taken to be the last three seconds.
+    pub fn tape_spot(&self) -> Option<TapeSpot> {
+        let (begun, running) = self.emulator.tape_progress();
+        let block = begun.checked_sub(1)?;
+        let moved = if begun == self.debug.tape_moved.0 { self.debug.tape_moved.1 } else { self.debug.frames };
+        Some(TapeSpot { block, loading: running || self.debug.frames.saturating_sub(moved) < 150 })
+    }
+
     /// Runs one frame.
     pub fn frame(&mut self) -> Result<(), String> {
         self.debug.frames += 1;
+        let (begun, _) = self.emulator.tape_progress();
+        if begun != self.debug.tape_moved.0 {
+            self.debug.tape_moved = (begun, self.debug.frames);
+        }
         self.first_statement = None;
         self.press_taps();
         self.board_tick();
@@ -1764,5 +1789,108 @@ mod tests {
         assert_eq!(keys_for('A').map(|k| k.len()), Some(2));
         assert!(matches!(keys_for('"').as_deref(), Some([ZXKey::SymShift, ZXKey::P])));
         assert!(keys_for('\u{e9}').is_none());
+    }
+
+    /// A tape block: its length, then flag, data and checksum.
+    fn tape_block(flag: u8, data: &[u8]) -> Vec<u8> {
+        let mut body = vec![flag];
+        body.extend_from_slice(data);
+        body.push(body.iter().fold(0, |a, b| a ^ b));
+        let mut block = (body.len() as u16).to_le_bytes().to_vec();
+        block.extend(body);
+        block
+    }
+
+    /// A CODE file's header block: its name, length and address.
+    fn code_header(name: &str, length: u16) -> Vec<u8> {
+        let mut header = vec![3];
+        header.extend(format!("{name:<10}").bytes());
+        header.extend(length.to_le_bytes());
+        header.extend(32768u16.to_le_bytes());
+        header.extend(0u16.to_le_bytes());
+        tape_block(0, &header)
+    }
+
+    /// Two CODE files with a headerless block between them: blocks 0 and 1, 2, then 3 and 4.
+    fn three_file_tap() -> Vec<u8> {
+        [code_header("ONE", 4), tape_block(255, &[1, 2, 3, 4]), tape_block(255, &[9, 9, 9]), code_header("TWO", 2), tape_block(255, &[5, 6])].concat()
+    }
+
+    fn tape_run(format: Format, bytes: Vec<u8>) -> Runnable {
+        Runnable { machine: Machine::Spectrum48, format, name: "t.tap".into(), bytes: Arc::new(bytes) }
+    }
+
+    #[test]
+    fn a_tape_playing_says_which_block_it_is_on_and_when_it_is_done() {
+        let mut machine = BuiltIn::start(&tape_run(Format::Tap, three_file_tap())).unwrap();
+        assert!(machine.tape_spot().is_none_or(|s| s.block == 0), "starts at the first block, or before it");
+        let mut seen: Vec<usize> = Vec::new();
+        let mut last = None;
+        for _ in 0..50 * 60 {
+            machine.frame().unwrap();
+            if let Some(spot) = machine.tape_spot() {
+                if seen.last() != Some(&spot.block) {
+                    seen.push(spot.block);
+                }
+                last = Some(spot);
+                if spot.block == 4 && !spot.loading {
+                    break;
+                }
+            }
+        }
+        assert_eq!(seen, vec![0, 1, 2, 3, 4], "each block in turn, none skipped");
+        assert_eq!(last.map(|s| (s.block, s.loading)), Some((4, false)), "the highlight stays on the last block once the tape has ended");
+    }
+
+    #[test]
+    fn a_tape_the_machine_stops_loads_block_by_block_and_the_spot_goes_quiet() {
+        let mut machine = BuiltIn::start(&tape_run(Format::Tap, three_file_tap())).unwrap();
+        // Stopped, as OpticOS's is: the ROM's LOAD is given each block at once.
+        machine.emulator.stop_tape();
+        let mut loading_seen = false;
+        for _ in 0..400 {
+            machine.frame().unwrap();
+            loading_seen |= machine.tape_spot().is_some_and(|s| s.block >= 1 && s.loading);
+        }
+        assert!(loading_seen, "a fast load counts as loading while its blocks come");
+        let spot = machine.tape_spot().expect("blocks were taken");
+        assert!(spot.block >= 1, "the header and its data were taken: block {}", spot.block);
+        assert!(!spot.loading, "and a few seconds on, it's quiet");
+    }
+
+    #[test]
+    fn a_tzx_tape_counts_only_its_data_blocks() {
+        let tap = three_file_tap();
+        // Blocks 0 and 1 as standard blocks, a pause and a text block, then the rest.
+        let mut tzx = b"ZXTape!\x1A\x01\x0D".to_vec();
+        let mut at = 0;
+        let mut index = 0;
+        while at < tap.len() {
+            let length = usize::from(u16::from_le_bytes([tap[at], tap[at + 1]]));
+            tzx.push(0x10);
+            tzx.extend(1000u16.to_le_bytes());
+            tzx.extend_from_slice(&tap[at..at + 2 + length]);
+            at += 2 + length;
+            index += 1;
+            if index == 2 {
+                tzx.extend([0x20, 0xE8, 0x03]);
+                tzx.extend([0x30, 4]);
+                tzx.extend(b"Side");
+            }
+        }
+        let mut machine = BuiltIn::start(&tape_run(Format::Tzx, tzx)).unwrap();
+        let mut seen: Vec<usize> = Vec::new();
+        for _ in 0..50 * 60 {
+            machine.frame().unwrap();
+            if let Some(spot) = machine.tape_spot()
+                && seen.last() != Some(&spot.block)
+            {
+                seen.push(spot.block);
+            }
+            if seen.len() == 5 {
+                break;
+            }
+        }
+        assert_eq!(seen, vec![0, 1, 2, 3, 4], "the pause and the text between files take no number");
     }
 }

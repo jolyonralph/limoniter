@@ -15,3 +15,6 @@ And `DebugInterface::instruction_done`, called after each instruction with the f
   (a replacement ROM Limoniter runs) doesn't, and its LOAD then never matched a block.
 
 - `zx::roms` is public, so the screen designer can write text in the 48K ROM's own font (at $3D00).
+
+- `TapeImpl::blocks_begun` and `is_running`, and `Emulator::tape_progress`, so the tape browser can highlight the
+  block being loaded, played or taken by a fast load.

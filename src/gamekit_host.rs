@@ -96,6 +96,8 @@ impl Limoniter {
         let index = self.active;
         let Some(mut tab) = self.docs[index].gamekit.take() else { return };
         let blocked = !matches!(self.dialog, Dialog::None);
+        // Whether the game's name is a title a software catalogue already has: a quiet note, never in the way.
+        tab.title_note = self.catalogue_title_note(ui.ctx(), &tab.game.name);
         crate::gamekit::ui::draw(&mut tab, ui, input_on && !blocked);
         let acts = std::mem::take(&mut tab.acts);
         self.docs[index].gamekit = Some(tab);

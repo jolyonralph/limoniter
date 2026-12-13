@@ -23,6 +23,14 @@ impl TapeImpl for Empty {
         Ok(())
     }
 
+    fn blocks_begun(&self) -> usize {
+        0
+    }
+
+    fn is_running(&self) -> bool {
+        false
+    }
+
     fn stop(&mut self) {}
 
     fn play(&mut self) {}

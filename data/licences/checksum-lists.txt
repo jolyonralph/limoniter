@@ -1,0 +1,16 @@
+Checksum lists (DAT files)
+
+Limoniter can read lists of what each file of an old program should hold (its size and CRC-32, MD5 and SHA-1
+checksums), so that a file the person opens can be named. It doesn't include any list. They come from the person:
+
+- TOSEC (https://www.tosecdev.org/), "The Old School Emulation Center", whose DAT pack Limoniter fetches from
+  tosecdev.org's downloads page when the person asks. The lists name TOSEC as their author and say so in their own
+  headers; TOSEC states no licence for the DATs. Limoniter keeps only the lists for machines it knows, on the
+  person's own computer, and shows "TOSEC" wherever a list's data is shown.
+- No-Intro (https://no-intro.org/), whose DAT-o-MATIC asks each person to accept its terms on its own site, so
+  Limoniter never fetches from it: the person downloads the lists themselves and adds them with "Add checksum
+  lists...". Its data usage licence lets the data be used, copied and adapted freely.
+- Redump (http://redump.org/) and anyone else's lists in the same two formats (Logiqx's XML and ClrMamePro's text),
+  added the same way.
+
+Each list's own name, version, author and homepage are kept with it, and shown with what it names.

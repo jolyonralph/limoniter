@@ -739,12 +739,16 @@ pub fn tools() -> Value {
     if let (Some(list), Some(more)) = (listed.as_array_mut(), crate::team_tools::tools().as_array()) {
         list.extend(more.iter().cloned());
     }
+    // The software catalogues the person has fetched, read only (`catalogue_tools.rs`).
+    if let (Some(list), Some(more)) = (listed.as_array_mut(), crate::catalogue_tools::tools().as_array()) {
+        list.extend(more.iter().cloned());
+    }
     listed
 }
 
 /// Whether a tool name is one of the board's.
 pub fn is_team_tool(name: &str) -> bool {
-    matches!(name, "list_tasks" | "claim_task" | "finish_task" | "add_task" | "claim_paths" | "release_paths" | "leave_note" | "read_notes") || crate::team_tools::is_tool(name)
+    matches!(name, "list_tasks" | "claim_task" | "finish_task" | "add_task" | "claim_paths" | "release_paths" | "leave_note" | "read_notes") || crate::team_tools::is_tool(name) || crate::catalogue_tools::is_tool(name)
 }
 
 /// The name of whoever has claimed this path, as the Explorer shows it, if anyone has.
@@ -763,6 +767,9 @@ pub fn planner_prompt(goal: &str) -> String {
 
 /// What the MCP server does for one of the board's tools; `who` is the session's name from the request.
 pub fn call(who: Option<&str>, tool: &str, args: &Value) -> (String, bool) {
+    if crate::catalogue_tools::is_tool(tool) {
+        return crate::catalogue_tools::call(tool, args);
+    }
     if crate::team_tools::is_tool(tool) {
         return crate::team_tools::call(who.filter(|w| !w.is_empty()).unwrap_or("Claude Code (terminal)"), tool, args);
     }
@@ -947,7 +954,7 @@ mod tests {
             assert!(is_team_tool(tool["name"].as_str().unwrap()));
         }
         // The board's eight, and the team's across computers.
-        assert_eq!(tools().as_array().unwrap().len(), 8 + crate::team_tools::tools().as_array().unwrap().len());
+        assert_eq!(tools().as_array().unwrap().len(), 8 + crate::team_tools::tools().as_array().unwrap().len() + crate::catalogue_tools::tools().as_array().unwrap().len());
     }
 }
 

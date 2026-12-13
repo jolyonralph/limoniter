@@ -185,6 +185,9 @@ fn top_bar(tab: &mut GameTab, ui: &mut Ui) {
             tab.snapshot();
             tab.game.name = name;
         }
+        if let Some(note) = &tab.title_note {
+            ui.label(egui::RichText::new(note.as_str()).small().color(crate::theme::text_faint())).on_hover_text(tr("From a software catalogue. It doesn't stop you using the name."));
+        }
         if tab.play.is_some() {
             if ui.button(tr("Stop playing")).on_hover_text(tr("Back to the designer (Shift+F5)")).clicked() {
                 tab.stop_play();

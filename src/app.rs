@@ -393,8 +393,14 @@ enum Command {
     OpenUrl,
     /// File, Open mindat link: a limoniter:// link pasted, for Edit with Limoniter on mindat.org.
     OpenMindatLink,
+    /// File, Load from paper: a magazine's PDF opened in the Paper tab.
+    LoadFromPaper,
     /// File, Open a module from Modland: the module archive searched, the module chosen opened in a tab.
     OpenModuleOnline,
+    /// View, Software catalogue: the panel, with its search box ready.
+    CatalogueSearch,
+    /// The same, searching ZXDB only.
+    CatalogueSearchZxdb,
     AmigaNdk,
     AutoDocs,
     AmigaTools,
@@ -716,7 +722,10 @@ impl Command {
                 | Command::NewImage
                 | Command::OpenUrl
                 | Command::OpenMindatLink
+                | Command::LoadFromPaper
                 | Command::OpenModuleOnline
+                | Command::CatalogueSearch
+                | Command::CatalogueSearchZxdb
                 | Command::UseClipboard(_)
                 | Command::Features
                 | Command::Disassemble
@@ -1194,6 +1203,10 @@ struct Document {
     chip: Option<Box<chip_screen::ChipTab>>,
     /// A game in the game kit's designer, being edited or played in the text's place.
     gamekit: Option<Box<crate::gamekit::tab::GameTab>>,
+    /// An entry of the software catalogue, its page shown in the text's place.
+    catalogue: Option<Box<catalogue_host::EntryTab>>,
+    /// A magazine's PDF shown as pages to draw boxes round listings on, read into programs (Load from paper).
+    paper: Option<Box<crate::paper_tab::PaperTab>>,
 }
 
 /// Anything that changes what a recovery copy would hold.
@@ -1311,7 +1324,9 @@ impl Document {
             tracker: None,
             sound: None,
             chip: None,
+            paper: None,
             gamekit: None,
+            catalogue: None,
             tab_cover: crate::tab_cover::TabCover::default(),
         }
     }
@@ -1735,7 +1750,7 @@ impl Document {
     }
 
     fn is_blank(&self) -> bool {
-        self.placeholder || self.path.is_none() && self.compare.is_none() && self.paint.is_none() && self.tracker.is_none() && self.sound.is_none() && self.chip.is_none() && self.gamekit.is_none() && self.data.is_none() && !self.is_modified() && !self.hex_mode && self.text.line_count() == 1 && self.text.line(0).is_empty()
+        self.placeholder || self.path.is_none() && self.compare.is_none() && self.paint.is_none() && self.tracker.is_none() && self.sound.is_none() && self.chip.is_none() && self.gamekit.is_none() && self.catalogue.is_none() && self.paper.is_none() && self.data.is_none() && !self.is_modified() && !self.hex_mode && self.text.line_count() == 1 && self.text.line(0).is_empty()
     }
 }
 
@@ -2525,6 +2540,8 @@ pub struct Limoniter {
     /// Being Claude Code's IDE: its server, and the diffs it has asked to be shown.
     claude_ide: claude_ide_host::State,
     agents: agent_host::State,
+    /// The software catalogue's panel, and what it has found out about the files open.
+    catalogue: catalogue_host::State,
     usage: usage_host::State,
     /// The team this repository's copy belongs to, if it's in one (see `team.rs`), opened when a project opens.
     team: Option<crate::team::Team>,
@@ -2826,6 +2843,7 @@ impl Limoniter {
             last_watch: None,
             claude_ide: claude_ide_host::State::default(),
             agents: agent_host::State::default(),
+            catalogue: catalogue_host::State::default(),
             usage: usage_host::State::default(),
             team: None,
             teams: team_host::TeamHost::new(),
@@ -3056,7 +3074,7 @@ impl Limoniter {
     fn keep_for_next_start(&mut self, index: usize) -> bool {
         let doc = &self.docs[index];
         // An encrypted file's plain text is never kept in a recovery copy, so it's asked about instead.
-        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.saving.is_some() || doc.password.is_some() {
+        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.catalogue.is_some() || doc.paper.is_some() || doc.saving.is_some() || doc.password.is_some() {
             return false;
         }
         let kept = self.recovery.as_mut().is_some_and(|session| session.write_now(&doc.snapshot()).is_ok());
@@ -3374,6 +3392,12 @@ impl Limoniter {
             self.note_recent_file(&full);
             return true;
         }
+        // A magazine's PDF opens in the Paper tab, to draw boxes round listings on (File, This file, Show as hex has
+        // the bytes).
+        if full.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) && full.is_file() && !crate::file_password::file_is_encrypted(&full) && self.open_paper(&full, 0, false) {
+            self.note_recent_file(&full);
+            return true;
+        }
         // One of Limoniter's own encrypted files asks for its password first.
         if full.is_file() && crate::file_password::file_is_encrypted(&full) {
             self.dialog = Dialog::Password(Box::new(file_password_host::PasswordBox::new(file_password_host::Mode::Open(full))));
@@ -3651,6 +3675,11 @@ impl Limoniter {
     }
 
     fn save(&mut self, index: usize) -> bool {
+        // The Paper tab keeps its own state as it goes; there's no file of its own to save.
+        if let Some(tab) = &mut self.docs[index].paper {
+            tab.save();
+            return true;
+        }
         if self.docs[index].paint.is_some() {
             return self.paint_save(index);
         }
@@ -3665,6 +3694,10 @@ impl Limoniter {
         }
         if self.docs[index].gamekit.is_some() {
             return self.gamekit_save(index);
+        }
+        // A catalogue entry's page is read, never saved.
+        if self.docs[index].catalogue.is_some() {
+            return false;
         }
         if self.docs[index].data.is_some() {
             return self.save_data_csv(index);
@@ -3699,6 +3732,9 @@ impl Limoniter {
     }
 
     fn save_as(&mut self, index: usize) -> bool {
+        if self.docs[index].paper.is_some() {
+            return true;
+        }
         if self.docs[index].paint.is_some() {
             return self.paint_save_as(index);
         }
@@ -3713,6 +3749,10 @@ impl Limoniter {
         }
         if self.docs[index].gamekit.is_some() {
             return self.gamekit_save_as(index);
+        }
+        // A catalogue entry's page is read, never saved.
+        if self.docs[index].catalogue.is_some() {
+            return false;
         }
         if self.docs[index].data.is_some() {
             return self.save_data_csv(index);
@@ -5785,6 +5825,8 @@ impl Limoniter {
             Command::OpenUrl => self.open_web_box(),
             Command::OpenMindatLink => self.open_mindat_link_box(),
             Command::OpenModuleOnline => self.open_module_online_box(),
+            Command::CatalogueSearch => self.catalogue_search(None),
+            Command::CatalogueSearchZxdb => self.catalogue_search(Some(crate::zxdb::SOURCE_ID)),
             Command::Clambers => self.open_clambers(),
             Command::Paint(act) => self.paint_act(act),
             Command::Tracker(cmd) => self.tracker_command(cmd),
@@ -6080,7 +6122,15 @@ impl Limoniter {
                 }
             }
             Command::GoTo => self.dialog = Dialog::GoTo { value: String::new(), error: String::new() },
+            Command::ToggleHex if self.docs[self.active].paper.is_some() => {
+                // From the Paper tab to the file's own bytes.
+                self.docs[self.active].paper = None;
+                if !self.docs[self.active].hex_mode {
+                    self.toggle_hex();
+                }
+            }
             Command::ToggleHex => self.toggle_hex(),
+            Command::LoadFromPaper => self.load_from_paper(),
             // The panes and windows are views of the text, so hex mode has one of each.
             Command::SplitHorizontal | Command::SplitVertical | Command::DuplicateWindow if hex => {}
             Command::SplitHorizontal => self.toggle_split(false),
@@ -7181,6 +7231,7 @@ impl Limoniter {
         self.agents_panel(ui);
         self.team_panel(ui);
         self.memory_panel(ui);
+        self.catalogue_panel(ui);
         self.limamp_panel(ui);
         self.spotify_panel(ui);
         self.http_panel(ui);
@@ -7374,7 +7425,14 @@ impl Limoniter {
         if matches!(kind, Some(preview::Kind::Picture | preview::Kind::Svg)) {
             // A Workbench icon's details can be changed, in a window of their own.
             let icon = self.docs[self.active].picture == Some(crate::pictures::Format::AmigaIcon);
-            let paintable = self.docs[self.active].path.as_deref().is_some_and(|p| crate::paint::files::is_paint_name(&p.to_string_lossy()) && !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ora")));
+            // Paint's own kinds, and the old machines' screens it opens as pictures of their machine (a Spectrum's
+            // .scr, a C64's Koala or Art Studio, the Next's): 0.22 offered it for the first only.
+            let shown_as_picture = self.docs[self.active].picture.is_some();
+            let paintable = self.docs[self.active].path.as_deref().is_some_and(|p| {
+                let name = p.to_string_lossy();
+                let machine_screen = shown_as_picture && (crate::paint::cell_files::is_cell_name(&name) || crate::paint::next_files::is_next_name(&name));
+                (crate::paint::files::is_paint_name(&name) || machine_screen) && !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ora"))
+            });
             // Details made on another thread arrive later; the picture is turned the right way up when they do.
             if let Some(details) = &mut self.preview_details
                 && details.poll()
@@ -7576,7 +7634,11 @@ impl Limoniter {
     fn draw_beside_in_its_colours(&mut self, ui: &mut Ui, index: usize, view: ViewOptions) {
         let shown_as_notebook = self.notebook_shown(index);
         let doc = &mut self.docs[index];
-        let plain = !doc.hex_mode && !doc.placeholder && doc.browser.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && doc.table.is_none() && doc.data.is_none() && !shown_as_notebook;
+        if let Some(tab) = doc.paper.as_mut() {
+            crate::paper_screen::beside(ui, tab);
+            return;
+        }
+        let plain =!doc.hex_mode && !doc.placeholder && doc.browser.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.catalogue.is_none() && doc.paper.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && doc.table.is_none() && doc.data.is_none() && !shown_as_notebook;
         if plain {
             doc.update_syntax();
             views::text_pane(ui, &mut doc.text, &mut doc.text_state, &mut self.clip, view, false, Pane { number: 2, active: false, ..Pane::default() });
@@ -7619,6 +7681,10 @@ impl Limoniter {
             self.full_preview(ui);
             return None;
         }
+        if self.docs[index].paper.is_some() {
+            self.paper_view(ui, input_on);
+            return None;
+        }
         if self.docs[index].paint.is_some() {
             self.paint_view(ui, input_on);
             return None;
@@ -7629,6 +7695,10 @@ impl Limoniter {
         }
         if self.docs[index].gamekit.is_some() {
             self.gamekit_view(ui, input_on);
+            return None;
+        }
+        if self.docs[index].catalogue.is_some() {
+            self.catalogue_tab_view(ui);
             return None;
         }
         if self.docs[index].tracker.is_some() {
@@ -9811,7 +9881,7 @@ impl Limoniter {
             || crate::backdrop::busy()
             || crate::backdrop::panels_busy()
             || self.debug_busy_for_picture()
-            || self.big_job.is_some() || self.retro_pictures.as_ref().is_some_and(|c| c.working()) || self.tape_reader.as_ref().is_some_and(|t| t.working()) || self.docs.iter().any(|doc| doc.is_busy() || doc.table.as_deref().is_some_and(|table| table.working()) || doc.notebook.as_deref().is_some_and(|n| n.busy()) || doc.data.as_deref().is_some_and(|d| d.busy())) || self.database.busy()
+            || self.docs.iter().any(|doc| doc.paper.as_deref().is_some_and(|tab| tab.busy())) || self.big_job.is_some() || self.retro_pictures.as_ref().is_some_and(|c| c.working()) || self.tape_reader.as_ref().is_some_and(|t| t.working()) || self.docs.iter().any(|doc| doc.is_busy() || doc.table.as_deref().is_some_and(|table| table.working()) || doc.notebook.as_deref().is_some_and(|n| n.busy()) || doc.data.as_deref().is_some_and(|d| d.busy())) || self.database.busy()
     }
 
     /// A picture can show the app partway through something: LIMONITER_SHOT_STEPS lists what to do first. Steps
@@ -9902,8 +9972,11 @@ impl Limoniter {
                 }
                 // A demo chip song for a machine (its number) opened in the tracker; a trailing i shows the instruments.
                 "chip-tracker" => self.chip_screenshot_step(value),
+                "paper-open" | "paper-view" | "paper-page" | "paper-box" | "paper-read" | "paper-accept" => self.paper_screenshot_step(name, value),
                 // The game kit: "sample", then ";play", ";kinds", ";rules" and the like.
                 "gamekit" => self.gamekit_screenshot_step(value),
+                // The software catalogue: its panel searching for some words (`words;machine=zx81;entry=3012`).
+                "catalogue" => self.catalogue_screenshot_step(value),
                 // The sound editor: a sound file opened in it; then a selection (seconds, as "a-b"), a zoom, a box or a song's sample.
                 // The tags of the sound file in front: its first picture in Paint (`edit`), a new one (`new`), or a tag typed in.
                 "sound-tags" => self.sound_tags_screenshot_step(value),
@@ -11864,7 +11937,7 @@ fn offer_changes<'a>(session: &mut recovery::Session, docs: impl IntoIterator<It
             continue;
         }
         // A comparison's own text is nothing; its sides are its own files.
-        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.password.is_some() {
+        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.catalogue.is_some() || doc.paper.is_some() || doc.password.is_some() {
             doc.recovery_key = None;
             session.remove(doc.id);
             continue;
@@ -11894,7 +11967,7 @@ fn offer_changes<'a>(session: &mut recovery::Session, docs: impl IntoIterator<It
 fn save_everything_now<'a>(session: &mut recovery::Session, docs: impl IntoIterator<Item = &'a Document>) {
     for doc in docs {
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if doc.scanning.is_none() && doc.compare.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.password.is_none() && doc.is_modified() {
+            if doc.scanning.is_none() && doc.compare.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.catalogue.is_none() && doc.paper.is_none() && doc.password.is_none() && doc.is_modified() {
                 let _ = session.write_now(&doc.snapshot());
             }
         }));
@@ -12673,6 +12746,8 @@ mod geo_host;
 mod geo_io_host;
 #[path = "mindat_host.rs"]
 mod mindat_host;
+#[path = "paper_host.rs"]
+mod paper_host;
 #[path = "json_host.rs"]
 mod json_host;
 #[path = "manuscript_host.rs"]
@@ -12765,6 +12840,8 @@ mod chip_screen;
 mod chip_host;
 #[path = "gamekit_host.rs"]
 mod gamekit_host;
+#[path = "catalogue_host.rs"]
+mod catalogue_host;
 #[cfg(test)]
 #[path = "chip_host_tests.rs"]
 mod chip_host_tests;

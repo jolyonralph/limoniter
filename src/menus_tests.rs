@@ -27,6 +27,9 @@ fn places_now() -> Vec<String> {
     every_command_in_english().into_iter().map(|found| found.path).collect()
 }
 
+/// Commands added since 0.21, so not in its menus. 0.23: File, Open a link, Load from paper.
+const NEWER_THAN_0_21: &[Command] = &[Command::LoadFromPaper];
+
 #[test]
 fn every_command_of_0_21_is_still_in_the_menus() {
     let old = places_0_21();
@@ -36,11 +39,14 @@ fn every_command_of_0_21_is_still_in_the_menus() {
     assert!(lost.is_empty(), "{} commands dropped out of the menus:\n{}", lost.len(), lost.join("\n"));
     // Nothing new came in by the way: every command now is one of 0.21's. (A command can be in one more place than
     // before, as How To Code is in Retro as well as Help.)
-    let all = every_command_in_english();
+    // Commands that came after 0.21 (each with the release that added it) aren't in its list, and are no loss.
+    let all: Vec<_> = every_command_in_english().into_iter().filter(|found| !NEWER_THAN_0_21.contains(&found.command)).collect();
     let arrived: Vec<Command> = old.iter().filter_map(|(place, _)| all.iter().find(|found| found.path == place_now(place))).map(|found| found.command).collect();
-    let new: Vec<&str> = all.iter().filter(|found| !arrived.contains(&found.command)).map(|found| found.path.as_str()).collect();
+    // Commands put in the menus since 0.22: each release's work adds its own here.
+    let added_since: [&str; 3] = ["View \u{203A} Panels \u{203A} Software catalogue", "View \u{203A} Software catalogue \u{203A} Search the catalogue", "View \u{203A} Software catalogue \u{203A} Search ZXDB"];
+    let new: Vec<&str> = all.iter().filter(|found| !arrived.contains(&found.command)).map(|found| found.path.as_str()).filter(|place| !added_since.contains(place)).collect();
     assert!(new.is_empty(), "commands that weren't in 0.21's menus: {new:?}");
-    let more: Vec<&str> = all.iter().map(|found| found.path.as_str()).filter(|place| !old.iter().any(|(was, _)| place_now(was) == *place)).collect();
+    let more: Vec<&str> = all.iter().map(|found| found.path.as_str()).filter(|place| !old.iter().any(|(was, _)| place_now(was) == *place)).filter(|place| !added_since.contains(place)).collect();
     assert_eq!(more, ["Retro \u{203A} How To Code \u{203A} Writing Amiga demos", "Retro \u{203A} How To Code \u{203A} The ZX Spectrum"], "the only places that are a second place for a command");
 }
 

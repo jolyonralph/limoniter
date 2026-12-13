@@ -179,6 +179,11 @@ pub trait Volume: Send + Sync {
     fn reading_bytes(&self, _entry: &Entry, bytes: Vec<u8>) -> Vec<u8> {
         bytes
     }
+    /// For a tape: the first and last of the tape's data blocks (counting from 0) that make up this file, so a
+    /// machine loading the tape can say which file it is on.
+    fn tape_blocks(&self, _entry: &Entry) -> Option<(usize, usize)> {
+        None
+    }
     /// A picture the image carries of itself, such as a package's screenshot, as a PNG.
     fn picture(&self) -> Option<Vec<u8>> {
         None

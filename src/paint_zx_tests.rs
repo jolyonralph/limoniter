@@ -351,3 +351,36 @@ fn a_next_screen_scrolls_round_and_recolours() {
     let p = pixels(&e);
     assert_eq!((p[0], p[1], p[3], p[4], p[256]), (9, 4, 4, 1, 1));
 }
+
+#[test]
+fn an_opened_scr_offers_edit_in_limonite_paint_which_opens_it_there() {
+    let dir = std::env::temp_dir().join(format!("limoniter-zx-offer-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bytes = scr(&one_red_cell());
+    let path = dir.join("screen.scr");
+    std::fs::write(&path, &bytes).unwrap();
+    let (mut app, ctx) = new_app();
+    assert!(app.open_path(&path));
+    assert!(app.docs[app.active].picture.is_some(), "it opens as a picture");
+    // 0.22 offered the button only for Paint's own kinds of file, not the machines' screens Paint opens.
+    let mut offered = false;
+    for _ in 0..3 {
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| app.draw_frame(ui));
+        output.textures_delta.clear();
+        fn walk(shape: &egui::Shape, found: &mut bool) {
+            match shape {
+                egui::Shape::Text(t) if t.galley.job.text == "Edit in Limonite Paint" => *found = true,
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, found)),
+                _ => {}
+            }
+        }
+        output.shapes.iter().for_each(|c| walk(&c.shape, &mut offered));
+    }
+    assert!(offered, "the button is there");
+    assert!(app.can(Command::Paint(super::paint_host::PaintAct::OpenThis)));
+    app.open_paint_file(&path);
+    assert_eq!(front_page(&app).format.id, "zx-spectrum");
+    assert_eq!(cell_files::encode(front_page(&app), CellFile::Scr, "x").unwrap(), bytes);
+    let _ = std::fs::remove_dir_all(&dir);
+}

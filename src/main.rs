@@ -142,7 +142,16 @@ mod panel_pictures;
 mod panels;
 mod pc_starters;
 mod pictures;
+mod paper_ai;
+mod paper_check;
+mod paper_fix;
+mod paper_pictures;
+mod paper_prescan;
+mod paper_read;
+mod paper_screen;
+mod paper_tab;
 mod pdf;
+mod pdf_read;
 mod preview;
 mod preview_pdf;
 mod print;
@@ -204,6 +213,27 @@ mod limamp_museum;
 mod theme_skins;
 mod ambient;
 mod module_archive;
+// Catalogues of old software, ZXDB first: the data and the API the ZXDB panel and the Paper tab are built on (0.23).
+#[allow(dead_code)]
+mod catalogue;
+#[allow(dead_code)]
+mod atari_legend;
+#[allow(dead_code)]
+mod catalogue_dat;
+#[allow(dead_code)]
+mod zxdb;
+#[allow(dead_code)]
+mod zxdb_import;
+// The Software catalogue panel's state, an entry page's, the places the catalogue helps elsewhere, and the agents' tools.
+mod catalogue_entry;
+mod scene;
+mod scene_find;
+mod collection;
+mod collection_panel;
+mod catalogue_gif;
+mod catalogue_hooks;
+mod catalogue_panel;
+mod catalogue_tools;
 mod one_sound;
 mod now_playing;
 #[cfg(target_os = "linux")]

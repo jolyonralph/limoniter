@@ -328,6 +328,8 @@ pub struct Tape {
     /// Whether all its files are ZX81 programs.
     zx81: bool,
     files: Vec<(String, String, String, Vec<u8>)>,
+    /// For each file, the first and last of the tape's data blocks that hold it; none for a ZX81 program.
+    spans: Vec<Option<(usize, usize)>>,
     problem: Option<String>,
 }
 
@@ -337,18 +339,20 @@ impl Tape {
         let tzx = data.starts_with(b"ZXTape!\x1A");
         let (blocks, problem) = basic::tape_blocks(&data);
         let mut files = Vec::new();
-        let mut pending: Option<&[u8]> = None;
+        let mut spans = Vec::new();
+        let mut pending: Option<(usize, &[u8])> = None;
         for (index, block) in blocks.iter().enumerate() {
             if block.len() < 2 {
                 continue;
             }
             let (flag, body) = (block[0], &block[1..block.len() - 1]);
             if flag == 0 && body.len() == 17 {
-                pending = Some(body);
+                pending = Some((index, body));
                 continue;
             }
             match pending.take() {
-                Some(header) => {
+                Some((header_at, header)) => {
+                    spans.push(Some((header_at, index)));
                     let name = zx_name(&header[1..11]);
                     let word = |at: usize| u16::from_le_bytes([header[at], header[at + 1]]);
                     let (length, first, second) = (usize::from(word(11)), word(13), word(15));
@@ -362,15 +366,19 @@ impl Tape {
                         k => (format!("{}.dat", tidy_name(&name)), if k == 1 { "Number array" } else { "Character array" }.into(), format!("{length} bytes"), data.to_vec()),
                     });
                 }
-                None => files.push((format!("Block {}.bin", index + 1), crate::i18n::tf!("Headerless block, flag {flag:02X}"), format!("{} bytes", body.len()), body.to_vec())),
+                None => {
+                    spans.push(Some((index, index)));
+                    files.push((format!("Block {}.bin", index + 1), crate::i18n::tf!("Headerless block, flag {flag:02X}"), format!("{} bytes", body.len()), body.to_vec()))
+                }
             }
         }
         let spectrum = files.len();
         for (name, program) in zx81_programs(&data) {
+            spans.push(None);
             files.push((format!("{name}.p"), crate::i18n::tr("ZX81 program").into(), format!("{} bytes", program.len()), program));
         }
         let zx81 = spectrum == 0 && files.len() > spectrum;
-        Ok(Self { tzx, zx81, files, problem })
+        Ok(Self { tzx, zx81, files, spans, problem })
     }
 }
 
@@ -452,6 +460,10 @@ impl Volume for Tape {
 
     fn notes(&self) -> Vec<String> {
         self.problem.iter().cloned().collect()
+    }
+
+    fn tape_blocks(&self, entry: &Entry) -> Option<(usize, usize)> {
+        self.spans.get(entry.location as usize).copied().flatten()
     }
 }
 
@@ -671,6 +683,8 @@ mod tests {
         assert_eq!(listing.lines, ["  10 PRINT \"HELLO\"", "  20 GO TO 10"]);
         assert!(listing.info.iter().any(|(k, v)| k == "Runs from line" && v == "10"));
         assert_eq!(volume.read(&files[1]).unwrap().len(), 6912);
+        // Each file's blocks on the tape: a header and its data are one file, and a headerless block stands alone.
+        assert_eq!(files.iter().map(|f| volume.tape_blocks(f)).collect::<Vec<_>>(), [Some((0, 1)), Some((2, 3)), Some((4, 4))]);
     }
 
     #[test]

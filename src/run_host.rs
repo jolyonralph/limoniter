@@ -212,9 +212,10 @@ impl Limoniter {
         }
         let doc = &self.docs[self.active];
         if let Some(browser) = &doc.browser {
-            // A program shown as its parts (a .nex, a snapshot) runs whole, whichever part is chosen.
+            // A program shown as its parts (a .nex, a snapshot, a tape) runs whole, whichever part is chosen.
+            // A tape loads file after file, so the browser can show which one it's on.
             let ending = doc.path.as_deref().and_then(Path::extension).and_then(|e| e.to_str()).map(str::to_lowercase).unwrap_or_default();
-            if matches!(ending.as_str(), "nex" | "sna" | "z80") {
+            if matches!(ending.as_str(), "nex" | "sna" | "z80" | "tap" | "tzx") {
                 let name = doc.name();
                 let bytes = doc.path.as_deref().map(std::fs::read).transpose().map_err(|e| e.to_string())?.unwrap_or_default();
                 return Runnable::from_file(&name, bytes).map(Some).ok_or_else(|| crate::i18n::tf!("{name} isn't a program Limoniter knows how to run."));

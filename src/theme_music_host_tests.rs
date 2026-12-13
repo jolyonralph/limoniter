@@ -476,8 +476,8 @@ fn the_media_keys_and_keep_playing() {
     assert!(app.theme_music.paused, "stop pauses it");
     let behind = app.prefs.theme_music.pause_behind;
     app.theme_music_run(Act::KeepPlaying);
-    assert_eq!(app.theme_music.pause_behind_now, Some(!behind), "the player's box changes it for this session");
-    assert_eq!(app.prefs.theme_music.pause_behind, behind, "and leaves Settings' saved choice as it was");
+    assert_eq!(app.prefs.theme_music.pause_behind, !behind, "the player's box changes the setting itself");
+    assert!(app.prefs.to_settings().contains(&format!("theme_music_pause_behind={}", !behind)), "and it's saved with the rest");
 }
 
 #[test]

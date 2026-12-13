@@ -182,6 +182,11 @@ impl<H: Host> Emulator<H> {
         self.controller.tape.play();
     }
 
+    /// How many tape blocks have been begun, and whether the tape is playing (for Limoniter's tape highlight).
+    pub fn tape_progress(&self) -> (usize, bool) {
+        (self.controller.tape.blocks_begun(), self.controller.tape.is_running())
+    }
+
     pub fn stop_tape(&mut self) {
         self.controller.tape.stop();
     }

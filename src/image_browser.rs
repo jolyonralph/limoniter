@@ -43,6 +43,8 @@ pub(super) struct ImageBrowser {
     free: Option<u64>,
     /// Set when the image's file has been changed, for the tab to note its new time and size.
     changed: bool,
+    /// For a tape being loaded by a machine running beside it: where the tape has got to, set each frame.
+    pub(super) tape_spot: Option<crate::zx_machine::TapeSpot>,
 }
 
 /// What a file holds: unpacked if it's packed with an Atari ST packer, decrunched if it's crunched data from the
@@ -75,7 +77,7 @@ enum BrowserAction {
 
 impl ImageBrowser {
     pub(super) fn new(name: String, volume: Box<dyn Volume>) -> Self {
-        let mut browser = Self { levels: Vec::new(), selected: None, problem: None, document: None, crunched: None, path: None, abilities: None, pending: Vec::new(), editing: None, undo: Vec::new(), free: None, changed: false };
+        let mut browser = Self { levels: Vec::new(), selected: None, problem: None, document: None, crunched: None, path: None, abilities: None, pending: Vec::new(), editing: None, undo: Vec::new(), free: None, changed: false, tape_spot: None };
         browser.push(name, volume);
         browser
     }
@@ -328,6 +330,7 @@ impl ImageBrowser {
         }
         ui.separator();
         let entries = &self.levels.last().expect("a browser always has its image").entries;
+        let (volume, spot) = (&self.levels.last().expect("a browser always has its image").volume, self.tape_spot);
         if entries.is_empty() && self.problem.is_none() {
             ui.label(RichText::new(crate::i18n::tr("This folder is empty.")).color(theme::text_faint()));
         }
@@ -339,7 +342,13 @@ impl ImageBrowser {
                 ui.end_row();
                 for (index, entry) in entries.iter().enumerate() {
                     let icon = if entry.is_dir { "\u{1F4C1} " } else { "" };
-                    let row = ui.add(egui::Button::selectable(self.selected == Some(index), format!("{icon}{}", entry.name)));
+                    // Where a machine loading this tape has got to: the file being loaded, and the ones before it.
+                    let progress = spot.and_then(|spot| volume.tape_blocks(entry).map(|blocks| (spot, blocks)));
+                    let (loading_now, loaded) = progress.map_or((false, false), |(spot, (first, last))| (spot.block >= first && spot.block <= last, spot.block > last));
+                    let backdrop = ui.painter().add(egui::Shape::Noop);
+                    let name = format!("{icon}{}", entry.name);
+                    let name = if loading_now { RichText::new(format!("\u{25B6} {name}")).strong() } else if loaded { RichText::new(name).color(theme::text_faint()) } else { RichText::new(name) };
+                    let row = ui.add(egui::Button::selectable(self.selected == Some(index), name));
                     // Read out as an option in the list, with its type, size and details; reached with Tab, it's
                     // chosen, and Enter opens it.
                     let size = if entry.is_dir { String::new() } else { short_size(entry.size) };
@@ -359,7 +368,13 @@ impl ImageBrowser {
                     }
                     ui.label(&entry.kind);
                     ui.label(if entry.is_dir { String::new() } else { short_size(entry.size) });
-                    ui.label(RichText::new(&entry.detail).color(theme::text_dim()));
+                    let last = ui.label(RichText::new(&entry.detail).color(theme::text_dim()));
+                    if loading_now {
+                        // Strong while the tape is going, and quieter once it has stopped or ended.
+                        let strength = if spot.is_some_and(|spot| spot.loading) { 0.27 } else { 0.11 };
+                        let wide = egui::Rect::from_min_max(row.rect.min, egui::pos2(last.rect.max.x.max(row.rect.max.x), row.rect.max.y)).expand2(egui::vec2(6.0, 1.0));
+                        ui.painter().set(backdrop, egui::Shape::rect_filled(wide, 3.0, theme::accent().gamma_multiply(strength)));
+                    }
                     ui.end_row();
                 }
             });
@@ -497,12 +512,29 @@ impl Limoniter {
     }
 
     /// Draws the browser in the text's place, and does what's asked of it.
+    /// Where the built-in machine running the tape of the tab with this id has got to, if there's one. A session
+    /// belongs to the tab it was started from, so another tab of a tape with the same name shows nothing.
+    pub(super) fn tape_spot_of(&self, doc_id: u64) -> Option<crate::zx_machine::TapeSpot> {
+        self.running.sessions.iter().find_map(|s| match &s.kind {
+            run_host::SessionKind::BuiltIn { machine, doc_id: d, run, .. } if *d == doc_id && matches!(run.format, crate::running::Format::Tap | crate::running::Format::Tzx) => machine.tape_spot(),
+            _ => None,
+        })
+    }
+
     pub(super) fn browser_view(&mut self, ui: &mut Ui) {
         let index = self.active;
         let info_open = self.panels.file_properties;
+        if self.docs[index].browser.is_none() {
+            return;
+        }
+        // A catalogue that knows this tape, disk or snapshot says so, above it.
+        self.catalogue_note(ui, index);
+        // A machine running this tape, started from this tab, says which of its files it's loading.
+        let spot = self.tape_spot_of(self.docs[index].id);
         let Some(browser) = self.docs[index].browser.as_mut() else {
             return;
         };
+        browser.tape_spot = spot;
         let action = egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| browser.draw(ui, info_open)).inner;
         match action {
             Some(BrowserAction::Up) => {
@@ -770,5 +802,52 @@ mod tests {
         std::fs::write(&fake, b"not a cd").unwrap();
         assert!(app.open_path(&fake));
         assert!(app.docs[app.active].browser.is_none());
+    }
+
+    /// A tape of one CODE file, in its own folder, so two tapes can share a name.
+    fn tape_file(folder: &str) -> PathBuf {
+        let block = |flag: u8, data: &[u8]| {
+            let mut body = vec![flag];
+            body.extend_from_slice(data);
+            body.push(body.iter().fold(0, |a, b| a ^ b));
+            let mut out = (body.len() as u16).to_le_bytes().to_vec();
+            out.extend(body);
+            out
+        };
+        let mut header = vec![3u8];
+        header.extend(b"CODE      ");
+        header.extend(4u16.to_le_bytes());
+        header.extend(32768u16.to_le_bytes());
+        header.extend(0u16.to_le_bytes());
+        let tape = [block(0, &header), block(255, &[1, 2, 3, 4])].concat();
+        static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("limoniter-tapelight-{}-{call}-{folder}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("game.tap");
+        std::fs::write(&path, tape).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_tape_tab_shows_where_its_own_machine_has_got_to_and_no_other_tab_does() {
+        let (mut app, ctx) = app_with("run_on=spectrum48\u{1}Built-in Spectrum\n");
+        assert!(app.open_path(&tape_file("a")));
+        let first = app.docs[app.active].id;
+        assert!(app.open_path(&tape_file("b")));
+        let second = app.docs[app.active].id;
+        assert_ne!(first, second);
+        // The first tape is run, whichever file is chosen in it.
+        app.active = app.docs.iter().position(|d| d.id == first).unwrap();
+        app.run_on_machine();
+        assert!(app.running.sessions.iter().any(|s| matches!(s.kind, run_host::SessionKind::BuiltIn { doc_id, .. } if doc_id == first)), "the tape runs in the built-in Spectrum");
+        let Some(run_host::SessionKind::BuiltIn { machine, .. }) = app.running.sessions.iter_mut().map(|s| &mut s.kind).next() else { panic!() };
+        for _ in 0..400 {
+            machine.frame().unwrap();
+        }
+        assert!(app.tape_spot_of(first).is_some_and(|s| s.block <= 1 && s.loading), "the tape is on its header or data, in the first tab");
+        assert!(app.tape_spot_of(second).is_none(), "and a tape of the same name in another tab shows nothing");
+        // Drawing the tab with the highlight doesn't upset it.
+        draw(&mut app, &ctx, Vec::new());
     }
 }

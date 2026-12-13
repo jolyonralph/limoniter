@@ -139,6 +139,8 @@ pub(super) enum PanelFlag {
     Console,
     Tests,
     Containers,
+    /// The software catalogue: ZXDB and the other databases of old software.
+    Catalogue,
 }
 
 /// Lists that change, drawn as they are now.
@@ -469,6 +471,7 @@ pub(super) const PANELS: &[Entry] = &[
             Check("Database", Flag::Panel(PanelFlag::Database)),
             Check("Tests", Flag::Panel(PanelFlag::Tests)),
             Check("Containers", Flag::Panel(PanelFlag::Containers)),
+            Check("Software catalogue", Flag::Panel(PanelFlag::Catalogue)),
             Check("Output", Flag::OutputWindow),
             Keyed("Terminal", Command::ToggleTerminal, "Ctrl+`"),
             Line,
@@ -998,6 +1001,7 @@ pub(super) const OPEN_RETRO: &[Entry] = &[
 /// File, Open a link: a link of a kind that Limoniter knows what to do with.
 pub(super) const OPEN_LINK: &[Entry] = &[
             Item("A mindat.org link\u{2026}", Command::OpenMindatLink),
+            Item("A magazine's PDF or pictures of its pages (Load from paper)\u{2026}", Command::LoadFromPaper),
             Item("Join a team with an invite\u{2026}", Command::Team(TeamAct::Join)),
         ];
 
@@ -1431,6 +1435,7 @@ pub(super) const VIEW: &[Entry] = &[
     Item("Show the whole file", Command::Widen),
     Line,
     Sub("Panels", PANELS),
+    Sub("Software catalogue", CATALOGUE),
     Sub("Tabs", TABS),
     Sub("Bars", BARS),
     Sub("Writing", WRITING),
@@ -1438,6 +1443,9 @@ pub(super) const VIEW: &[Entry] = &[
     Check("Always on top", Flag::AlwaysOnTop),
     Check("Full screen", Flag::FullScreen),
 ];
+
+/// View, Software catalogue: finding old software in the catalogues fetched (ZXDB first), from any source or one.
+pub(super) const CATALOGUE: &[Entry] = &[Item("Search the catalogue", Command::CatalogueSearch), Item("Search ZXDB", Command::CatalogueSearchZxdb)];
 
 pub(super) const FORMAT: &[Entry] = &[
     Sub("Encoding", ENCODING),
@@ -2115,6 +2123,7 @@ impl Limoniter {
             PanelFlag::Console => self.python.open,
             PanelFlag::Tests => p.tests,
             PanelFlag::Containers => p.containers,
+            PanelFlag::Catalogue => p.catalogue,
         }
     }
 
@@ -2157,6 +2166,7 @@ impl Limoniter {
             PanelFlag::Console => unreachable!("kept by python_host, above"),
             PanelFlag::Tests => &mut p.tests,
             PanelFlag::Containers => &mut p.containers,
+            PanelFlag::Catalogue => &mut p.catalogue,
         }
     }
 
@@ -2344,7 +2354,7 @@ impl Limoniter {
         let has_project = self.project.is_some();
         // A file shown as something other than its text (a notebook, a table, the data viewer, a picture or a disk)
         // isn't offered what works on the text underneath: tokenising it as BASIC, or reformatting it.
-        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some();
+        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.catalogue.is_some();
         if shown_otherwise && works_on_text(command) {
             return false;
         }
@@ -2563,7 +2573,10 @@ impl Limoniter {
             | Command::NewImage
             | Command::OpenUrl
             | Command::OpenMindatLink
+            | Command::LoadFromPaper
             | Command::OpenModuleOnline
+            | Command::CatalogueSearch
+            | Command::CatalogueSearchZxdb
             | Command::Clambers
             | Command::DebugPhpListen
             | Command::UseClipboard(_)

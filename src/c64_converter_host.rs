@@ -7,7 +7,7 @@ use crate::c64_converter::{Asked, Converter, Tab};
 const TITLE: &str = "Commodore 64 picture, sprite and charset converter";
 
 /// Where a C64 character ROM is likely to be: beside VICE, or where Linux packages and VICE's own folders keep it.
-fn find_chargen() -> Option<(String, Vec<u8>)> {
+pub(super) fn find_chargen() -> Option<(String, Vec<u8>)> {
     let mut places: Vec<PathBuf> = Vec::new();
     if let Some((_, program)) = crate::emulators::find_installed().into_iter().find(|(e, _)| e.id == "vice") {
         for up in program.ancestors().skip(1).take(3) {

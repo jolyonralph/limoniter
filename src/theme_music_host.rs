@@ -280,10 +280,11 @@ impl Limoniter {
                 self.theme_music.paused = true;
                 lock(&self.theme_music.engine.mixer).seek(0.0);
             }
-            // For this session only: Settings keeps its own choice.
+            // The setting itself, kept: it was for the session only until 0.23, which the person found surprising.
             Act::KeepPlaying => {
-                let now = self.theme_music.pause_behind_now.unwrap_or(self.prefs.theme_music.pause_behind);
-                self.theme_music.pause_behind_now = Some(!now);
+                let now = self.theme_music.pause_behind_now.take().unwrap_or(self.prefs.theme_music.pause_behind);
+                self.prefs.theme_music.pause_behind = !now;
+                self.save_settings_if_changed();
             }
             Act::LoopMode | Act::Shuffle => {
                 // They change the Audioscape in front (it's the one playing), and are kept like any change to it. The music
@@ -879,8 +880,8 @@ fn player(ui: &mut Ui, now: &crate::theme_audio::Now, paused: bool, repeat: Repe
             }
         });
         ui.add_space(4.0);
-        // Settings' own switch, with its words, but for this session only: Settings keeps what's saved. Changing tabs
-        // still changes the music as the themes say.
+        // Settings' own switch, with its words, and kept as Settings keeps it. Changing tabs still changes the music as
+        // the themes say.
         let mut pause_behind = !keep_playing;
         if ui.checkbox(&mut pause_behind, crate::i18n::tr("Pause when Limoniter isn't in front")).on_hover_text(crate::i18n::tr("The Audioscape waits, fading out, while another program's window is in front, and fades back in when you return")).changed() {
             chosen = Some(Act::KeepPlaying);

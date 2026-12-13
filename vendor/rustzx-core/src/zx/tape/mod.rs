@@ -35,6 +35,10 @@ pub trait TapeImpl {
     fn current_bit(&self) -> bool;
     /// Perform tape processing emulation within `clocks` time limit
     fn process_clocks(&mut self, clocks: usize) -> Result<()>;
+    /// How many blocks have been begun since the tape was rewound (the one being played is the last of them)
+    fn blocks_begun(&self) -> usize;
+    /// Whether the tape is playing, rather than stopped
+    fn is_running(&self) -> bool;
     fn stop(&mut self);
     fn play(&mut self);
     /// Rewinds tape content to the beginning

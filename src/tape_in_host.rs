@@ -79,6 +79,8 @@ impl Limoniter {
                 let Some((ending, kind, bytes, notes)) = reader.image() else {
                     return Err(crate::i18n::tr("There's no tape on this recording to save.").to_string());
                 };
+                // Named after the entry it matches, when a catalogue knows the tape.
+                let stem = self.catalogue_tape_name(&bytes, &format!("{stem}.{ending}")).unwrap_or(stem);
                 if let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save the tape image")).set_file_name(format!("{stem}.{ending}")).add_filter(kind, &[ending]).save_file() {
                     write(&path, &bytes)?;
                     self.note_recent_file(&path);
@@ -108,6 +110,7 @@ impl Limoniter {
                 };
                 let folder = std::env::temp_dir().join("limoniter-tape-reads");
                 std::fs::create_dir_all(&folder).map_err(|e| crate::i18n::tf!("Couldn't make a place for the tape image.\n\n{e}"))?;
+                let stem = self.catalogue_tape_name(&bytes, &format!("{stem}.{ending}")).unwrap_or(stem);
                 let path = folder.join(format!("{stem}.{ending}"));
                 write(&path, &bytes)?;
                 self.open_path(&path);

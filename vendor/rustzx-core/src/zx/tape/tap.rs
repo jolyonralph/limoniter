@@ -36,6 +36,8 @@ pub struct Tap<A: LoadableAsset + SeekableAsset> {
     block_bytes_read: usize,
     current_block_size: Option<usize>,
     tape_ended: bool,
+    // How many blocks have been begun since the tape was last rewound, played or taken by a fast load.
+    blocks_begun: usize,
     // Non-fastload related fields
     curr_bit: bool,
     curr_byte: u8,
@@ -56,6 +58,7 @@ impl<A: LoadableAsset + SeekableAsset> Tap<A> {
             delay: 0,
             asset,
             tape_ended: false,
+            blocks_begun: 0,
         };
         Ok(tap)
     }
@@ -124,6 +127,7 @@ impl<A: LoadableAsset + SeekableAsset> TapeImpl for Tap<A> {
         self.buffer_offset = 0;
         self.block_bytes_read = 0;
         self.current_block_size = Some(block_size);
+        self.blocks_begun += 1;
 
         Ok(true)
     }
@@ -245,6 +249,14 @@ impl<A: LoadableAsset + SeekableAsset> TapeImpl for Tap<A> {
         Ok(())
     }
 
+    fn blocks_begun(&self) -> usize {
+        self.blocks_begun
+    }
+
+    fn is_running(&self) -> bool {
+        self.state != TapeState::Stop
+    }
+
     fn stop(&mut self) {
         let state = self.state;
         self.prev_state = state;
@@ -270,6 +282,7 @@ impl<A: LoadableAsset + SeekableAsset> TapeImpl for Tap<A> {
         self.delay = 0;
         self.asset.seek(SeekFrom::Start(0))?;
         self.tape_ended = false;
+        self.blocks_begun = 0;
         Ok(())
     }
 }
