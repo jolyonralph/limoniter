@@ -397,7 +397,7 @@ enum Command {
     LoadFromPaper,
     /// File, Open a module from Modland: the module archive searched, the module chosen opened in a tab.
     OpenModuleOnline,
-    /// View, Software catalogue: the panel, with its search box ready.
+    /// File, Open retro, From the software catalogue: the panel, with its search box ready.
     CatalogueSearch,
     /// The same, searching ZXDB only.
     CatalogueSearchZxdb,
@@ -12634,6 +12634,8 @@ mod amiga_icon_host;
 mod amiga_vamos_host;
 #[path = "midi_host.rs"]
 mod midi_host;
+#[path = "music_display.rs"]
+mod music_display;
 #[path = "music_host.rs"]
 mod music_host;
 #[path = "sound_tags_host.rs"]

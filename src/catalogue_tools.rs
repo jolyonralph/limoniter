@@ -86,7 +86,7 @@ fn status_word(status: catalogue::Status) -> &'static str {
 fn source_for<'a>(sources: &'a [Arc<dyn Source>], args: &Value) -> Result<&'a Arc<dyn Source>, String> {
     let installed: Vec<&Arc<dyn Source>> = sources.iter().filter(|s| s.installed()).collect();
     if installed.is_empty() {
-        return Err("No software catalogue has been fetched yet: the person can get one in Limoniter's View menu, Software catalogue.".to_string());
+        return Err("No software catalogue has been fetched yet: the person can get one in the Software catalogue panel (Limoniter's File menu, Open retro, From the software catalogue).".to_string());
     }
     match args.get("source").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
         Some(id) => installed.into_iter().find(|s| s.id() == id).ok_or_else(|| format!("There's no fetched catalogue called {id}.")),

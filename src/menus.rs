@@ -991,11 +991,14 @@ pub(super) const OPEN_REMOTE: &[Entry] = &[
             Item("A terminal on a server (SSH)\u{2026}", Command::OpenSshTerminal),
         ];
 
-/// File, Open retro: what the older machines kept their files on, and their music.
+/// File, Open retro: what the older machines kept their files on, their music, and the software catalogue (ZXDB, the
+/// checksum lists, Atari Legend, the demoscene archive and the person's own collection).
 pub(super) const OPEN_RETRO: &[Entry] = &[
             Item("From a sound file or a microphone (a tape)\u{2026}", Command::OpenFromAudio),
             Item("From a floppy disk (Greaseweazle)\u{2026}", Command::GwRead),
             Item("A module from Modland\u{2026}", Command::OpenModuleOnline),
+            Item("From the software catalogue\u{2026}", Command::CatalogueSearch),
+            Item("From ZXDB\u{2026}", Command::CatalogueSearchZxdb),
         ];
 
 /// File, Open a link: a link of a kind that Limoniter knows what to do with.
@@ -1435,7 +1438,6 @@ pub(super) const VIEW: &[Entry] = &[
     Item("Show the whole file", Command::Widen),
     Line,
     Sub("Panels", PANELS),
-    Sub("Software catalogue", CATALOGUE),
     Sub("Tabs", TABS),
     Sub("Bars", BARS),
     Sub("Writing", WRITING),
@@ -1443,9 +1445,6 @@ pub(super) const VIEW: &[Entry] = &[
     Check("Always on top", Flag::AlwaysOnTop),
     Check("Full screen", Flag::FullScreen),
 ];
-
-/// View, Software catalogue: finding old software in the catalogues fetched (ZXDB first), from any source or one.
-pub(super) const CATALOGUE: &[Entry] = &[Item("Search the catalogue", Command::CatalogueSearch), Item("Search ZXDB", Command::CatalogueSearchZxdb)];
 
 pub(super) const FORMAT: &[Entry] = &[
     Sub("Encoding", ENCODING),

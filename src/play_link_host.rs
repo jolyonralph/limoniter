@@ -20,6 +20,16 @@ pub(super) struct Links {
     pub limamp_follow: Option<Playing>,
     /// For a picture: a file made out to be playing in LimAmp (a picture has no speakers to play it through).
     demo: Option<Playing>,
+    /// The display over the music in a preview whose file is playing in another player.
+    pub(super) display: Option<LinkedDisplay>,
+}
+
+/// The display over the music shown in the preview of a document whose file plays elsewhere: the Decade slider's looks
+/// as the preview's own player has them, fed from the sound the other player makes.
+pub(super) struct LinkedDisplay {
+    pub(super) doc: u64,
+    pub(super) file: FileId,
+    pub(super) display: super::music_display::Display,
 }
 
 /// "Playing in LimAmp", for the line that says where the sound is made.
@@ -265,6 +275,7 @@ impl Limoniter {
     /// moves it, and the rest of the preview's buttons stay.
     pub(super) fn linked_music_bar(&mut self, ui: &mut Ui, p: &Playing) {
         let mut ctl = None;
+        let mut settings_changed = false;
         ui.horizontal(|ui| {
             let (label, hint) = if p.sounding { (tr("\u{23F8} Pause"), tr("Pause, to carry on from here")) } else { (tr("\u{25B6} Play"), tr("Carry on playing")) };
             if ui.button(label).on_hover_text(hint).clicked() {
@@ -278,6 +289,12 @@ impl Limoniter {
                 says = tf!("{says} \u{b7} song {}", song + 1);
             }
             ui.label(egui::RichText::new(says).color(theme::text_faint()));
+            // The Decade slider, as the preview's own player has it, for any sound with the display over it.
+            if !p.module {
+                ui.separator();
+                ui.label(tr("Decade")).on_hover_text(tr("How the display over the music looks: the 1980s is the text spectrum"));
+                settings_changed |= crate::decade_display::slider(ui, &mut self.prefs.theme_music.decade).changed();
+            }
             let total = p.length.map_or_else(|| "?".to_string(), crate::sound::clock);
             ui.label(egui::RichText::new(tf!("{} / {total}", crate::sound::clock(p.seconds))).monospace());
         });
@@ -302,13 +319,102 @@ impl Limoniter {
                 ctl = Some(Ctl::Seek(at));
             }
         }
+        if settings_changed {
+            self.save_settings_if_changed();
+        }
         if p.sounding {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
         }
         if let Some(ctl) = ctl {
             self.link_do(p, ctl);
         }
+        // A module's pattern is the tracker's to show; any other sound has the display over it.
+        if !p.module {
+            self.linked_display(ui, p);
+        }
         ui.add_space(4.0);
+    }
+
+    /// The display over the music (the Decade slider's looks) for a preview whose file plays in another player: fed
+    /// from that player's sound, and its controls (play, pause, seek, LimAmp's volume) working that player.
+    fn linked_display(&mut self, ui: &mut Ui, p: &Playing) {
+        use super::music_display::Eighties;
+        use crate::decade_display::{Action, Controls, chunky::Button, deck::{Key, Keys}};
+        let doc = self.docs[self.active].id;
+        if self.play_link.display.as_ref().is_none_or(|d| d.doc != doc || d.file != p.file) {
+            let display = music_host::display_for(&self.front_bytes(), &self.docs[self.active].name());
+            self.play_link.display = Some(LinkedDisplay { doc, file: p.file.clone(), display });
+        }
+        // The sound the other player is making, where it keeps it.
+        let (left, right, rate) = if !p.sounding {
+            (Vec::new(), Vec::new(), 44_100)
+        } else if p.who == Who::LimAmp {
+            let tap = lock(&self.theme_music.engine.mixer).tap();
+            let tap = lock(&tap);
+            let (left, right) = tap.latest_stereo(crate::limamp_vis::TAP_FRAMES);
+            (left, right, tap.rate.max(8000))
+        } else {
+            let doc = p.doc.unwrap_or(music_host::PREVIEW);
+            self.music.as_ref().filter(|m| m.doc == doc).map_or((Vec::new(), Vec::new(), 44_100), |m| m.tap_stereo())
+        };
+        let prefs = self.prefs.theme_music;
+        let decade = prefs.decade;
+        let limamp = p.who == Who::LimAmp;
+        let volume = if limamp { self.limamp.prefs.volume } else { prefs.preview_volume };
+        // The 1970s deck's keys: PLAY down while it plays, PAUSE latched while it's held.
+        let keys = Keys { play: true, held: !p.sounding, wind: 0 };
+        let controls = Controls { time: p.seconds, length: p.length, paused: !p.sounding, looping: false, volume, muted: false, scope: prefs.decade_scope, car_colour: prefs.car_colour, spatial: prefs.spatial, keys, car_name: prefs.car_name, remaining: prefs.decade_remaining };
+        let Some(linked) = self.play_link.display.as_mut() else { return };
+        linked.display.update(left, right, rate, p.sounding, decade, &controls, false);
+        let asked = linked.display.draw(ui, decade, rate, p.sounding, &controls, false, prefs.crt, prefs.decade_scope);
+        if p.sounding || linked.display.settling(decade) {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
+        }
+        let mut ctls = Vec::new();
+        match asked.eighties {
+            Some(Eighties::Screen) => {
+                self.prefs.theme_music.crt = (prefs.crt + 1) % 3;
+                self.save_settings_if_changed();
+            }
+            Some(Eighties::Restart) => ctls.extend([Ctl::Seek(0.0), Ctl::Resume]),
+            Some(Eighties::Stop) => ctls.push(Ctl::Stop),
+            Some(Eighties::Play) => ctls.push(Ctl::Resume),
+            Some(Eighties::Pause) => ctls.push(Ctl::Toggle),
+            None => {}
+        }
+        // The looks' own controls work the player that has the file; their settings are the preview's.
+        let mut kept = Vec::new();
+        for action in asked.actions {
+            match action {
+                Action::Seek(seconds) => ctls.push(Ctl::Seek(seconds)),
+                Action::PlayPause => ctls.push(Ctl::Toggle),
+                Action::Tape(key) => match key {
+                    Key::Play => ctls.push(Ctl::Resume),
+                    Key::Pause => ctls.push(Ctl::Toggle),
+                    Key::Stop => ctls.push(Ctl::Stop),
+                    Key::FFwd => ctls.push(Ctl::Seek(p.length.map_or(p.seconds + 10.0, |l| (p.seconds + 10.0).min(l)))),
+                    Key::Rew => ctls.push(Ctl::Seek((p.seconds - 10.0).max(0.0))),
+                },
+                Action::Transport(button) => match button {
+                    Button::Previous => ctls.push(Ctl::Seek(0.0)),
+                    Button::Play => ctls.push(Ctl::Resume),
+                    Button::Pause => ctls.push(Ctl::Toggle),
+                    Button::Stop => ctls.push(Ctl::Stop),
+                    // LimAmp's own Next moves its list on.
+                    Button::Next => {}
+                },
+                Action::Volume(v) if limamp => self.limamp.prefs.volume = v.min(100),
+                // Muting and looping are the preview's player's own, when it's the one playing.
+                Action::Mute | Action::Loop if !matches!(p.who, Who::Preview | Who::Tracker) => {}
+                other => kept.push(other),
+            }
+        }
+        if !kept.is_empty() {
+            self.decade_actions(kept, &controls);
+        }
+        for ctl in ctls {
+            self.link_do(p, ctl);
+        }
     }
 }
 

@@ -43,7 +43,7 @@ fn every_command_of_0_21_is_still_in_the_menus() {
     let all: Vec<_> = every_command_in_english().into_iter().filter(|found| !NEWER_THAN_0_21.contains(&found.command)).collect();
     let arrived: Vec<Command> = old.iter().filter_map(|(place, _)| all.iter().find(|found| found.path == place_now(place))).map(|found| found.command).collect();
     // Commands put in the menus since 0.22: each release's work adds its own here.
-    let added_since: [&str; 3] = ["View \u{203A} Panels \u{203A} Software catalogue", "View \u{203A} Software catalogue \u{203A} Search the catalogue", "View \u{203A} Software catalogue \u{203A} Search ZXDB"];
+    let added_since: [&str; 3] = ["View \u{203A} Panels \u{203A} Software catalogue", "File \u{203A} Open retro \u{203A} From the software catalogue\u{2026}", "File \u{203A} Open retro \u{203A} From ZXDB\u{2026}"];
     let new: Vec<&str> = all.iter().filter(|found| !arrived.contains(&found.command)).map(|found| found.path.as_str()).filter(|place| !added_since.contains(place)).collect();
     assert!(new.is_empty(), "commands that weren't in 0.21's menus: {new:?}");
     let more: Vec<&str> = all.iter().map(|found| found.path.as_str()).filter(|place| !old.iter().any(|(was, _)| place_now(was) == *place)).filter(|place| !added_since.contains(place)).collect();

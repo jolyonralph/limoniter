@@ -433,3 +433,30 @@ fn chip_music_shares_its_song_between_the_preview_and_limamp() {
     assert_eq!((follow.who, follow.song), (Who::Preview, Some(0)));
     assert!(follow.seconds >= 1.9);
 }
+
+#[test]
+fn the_preview_of_a_track_playing_in_limamp_shows_the_display_over_it_from_limamps_sound() {
+    let path = tone("display.wav");
+    let (mut app, ctx) = limamp_plays(&[&path]);
+    assert!(app.open_path(&path));
+    let preview = app.active;
+    app.prefs.theme_music.decade = crate::decade_display::Decade::Nineties;
+    ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(super::music_host::DECADE_STRIP)));
+    assert!(heard_to(&app, 1.0));
+    frames(&mut app, &ctx);
+    assert_eq!(who(&app, preview, Who::Preview), Some(Who::LimAmp));
+    assert!(app.music.is_none(), "the preview didn't start a second playback");
+    let linked = app.play_link.display.as_ref().expect("the display is drawn over the preview");
+    assert_eq!(linked.doc, app.docs[preview].id);
+    assert!(linked.display.whole_levels.levels.iter().any(|l| *l > 0.0), "LimAmp's sound is in the bars: {:?}", linked.display.whole_levels.levels);
+    assert!(ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique(super::music_host::DECADE_STRIP))).is_some(), "the 1990s look is drawn");
+    // Paused in LimAmp, the bars fall.
+    let p = app.link_for_doc(preview, Who::Preview).unwrap();
+    app.link_do(&p, Ctl::Toggle);
+    for _ in 0..90 {
+        draw(&mut app, &ctx, Vec::new());
+    }
+    assert_eq!(app.limamp.state, Transport::Paused);
+    let linked = app.play_link.display.as_ref().unwrap();
+    assert!(linked.display.whole_levels.levels.iter().all(|l| *l < 0.05), "{:?}", linked.display.whole_levels.levels);
+}

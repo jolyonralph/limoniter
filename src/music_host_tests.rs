@@ -64,8 +64,8 @@ fn the_1980s_look_is_the_text_spectrum_and_the_others_draw_in_its_place() {
     let rect = strip(&ctx).expect("the 1970s look takes the strip");
     assert!(rect.height() >= 56.0 && rect.width() > 100.0, "{rect:?}");
     let music = app.music.as_ref().unwrap();
-    assert!(music.recent[0].len() >= 1024, "the looks are given the latest sound");
-    assert!(music.looks.settling(Decade::Seventies) || music.is_sounding());
+    assert!(music.display.recent[0].len() >= 1024, "the looks are given the latest sound");
+    assert!(music.display.looks.settling(Decade::Seventies) || music.is_sounding());
 }
 
 fn rect(ctx: &Context, name: &str) -> egui::Rect {
@@ -144,7 +144,7 @@ fn the_2000s_faceplate_comes_off_with_its_release_button_and_a_click_puts_it_bac
     app.prefs.theme_music.decade = Decade::Noughties;
     frames(&mut app, &ctx, 3);
     click(&mut app, &ctx, rect(&ctx, crate::decade_display::car::RELEASE_RECT).center());
-    let car = |app: &mut Limoniter| (app.music.as_mut().unwrap().looks.car().detached, app.music.as_mut().unwrap().looks.car().off);
+    let car = |app: &mut Limoniter| (app.music.as_mut().unwrap().display.looks.car().detached, app.music.as_mut().unwrap().display.looks.car().off);
     assert!(car(&mut app).0, "off it comes");
     frames(&mut app, &ctx, 20);
     assert_eq!(car(&mut app), (true, 1.0), "and has fallen away");
@@ -164,13 +164,13 @@ fn the_2010s_waveform_is_the_whole_track_and_a_click_goes_to_that_time() {
     app.prefs.theme_music.decade = Decade::Tens;
     // Worked out in the background, the first time the look is shown.
     let mut tries = 0;
-    while app.music.as_ref().unwrap().looks.overview().is_none() {
+    while app.music.as_ref().unwrap().display.looks.overview().is_none() {
         draw(&mut app, &ctx, Vec::new());
         std::thread::sleep(std::time::Duration::from_millis(20));
         tries += 1;
         assert!(tries < 500, "the waveform is worked out");
     }
-    let overview = app.music.as_ref().unwrap().looks.overview().unwrap();
+    let overview = app.music.as_ref().unwrap().display.looks.overview().unwrap();
     assert_eq!(overview.len(), crate::decade_display::pocket::BUCKETS);
     let waveform = rect(&ctx, crate::decade_display::pocket::WAVEFORM_RECT);
     click(&mut app, &ctx, egui::pos2(waveform.left() + waveform.width() * 0.25, waveform.center().y));
@@ -225,7 +225,7 @@ fn the_made_up_music_carries_its_cover_for_the_2010s_glass() {
     assert!(info.cover.is_some());
     assert_eq!((info.channels, info.rate), (2, crate::decade_display::demo::RATE));
     let (mut app, _) = playing();
-    assert!(app.music.as_mut().is_some_and(|m| m.looks.has_cover()));
+    assert!(app.music.as_mut().is_some_and(|m| m.display.looks.has_cover()));
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn the_2020s_pills_choose_its_options_and_they_are_kept() {
     let pills = ctx.data(|d| d.get_temp::<Vec<egui::Rect>>(egui::Id::unique(crate::decade_display::spatial::PILL_RECTS))).unwrap();
     click(&mut app, &ctx, pills[1].center());
     frames(&mut app, &ctx, 2);
-    assert_eq!(app.music.as_mut().unwrap().looks.ribbons().strands.len(), 8);
+    assert_eq!(app.music.as_mut().unwrap().display.looks.ribbons().strands.len(), 8);
 }
 
 #[test]
@@ -260,24 +260,24 @@ fn the_2020s_glass_turns_with_a_drag_and_eases_back_and_a_click_sends_a_shockwav
     let at = glass.center() + egui::vec2(0.0, 10.0);
     let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
     draw(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
-    assert!(app.music.as_mut().unwrap().looks.ribbons().field.pointer.is_some(), "the pointer is over the glass");
+    assert!(app.music.as_mut().unwrap().display.looks.ribbons().field.pointer.is_some(), "the pointer is over the glass");
     draw(&mut app, &ctx, vec![press(at, true)]);
     for k in 1..=8 {
         draw(&mut app, &ctx, vec![egui::Event::PointerMoved(at + egui::vec2(k as f32 * 15.0, 0.0))]);
     }
-    let yaw = app.music.as_mut().unwrap().looks.ribbons().field.yaw;
+    let yaw = app.music.as_mut().unwrap().display.looks.ribbons().field.yaw;
     assert!(yaw > 0.1, "dragged right, it turns: {yaw}");
     draw(&mut app, &ctx, vec![press(at + egui::vec2(120.0, 0.0), false)]);
     frames(&mut app, &ctx, 60);
-    let field = &app.music.as_mut().unwrap().looks.ribbons().field;
+    let field = &app.music.as_mut().unwrap().display.looks.ribbons().field;
     assert!(field.yaw.abs() < 0.02, "and eases back: {}", field.yaw);
     // A click, without moving: a shockwave from there.
     click(&mut app, &ctx, at);
-    assert_eq!(app.music.as_mut().unwrap().looks.ribbons().field.shocks.len(), 1);
+    assert_eq!(app.music.as_mut().unwrap().display.looks.ribbons().field.shocks.len(), 1);
     // The pointer leaving lets everything settle.
     draw(&mut app, &ctx, vec![egui::Event::PointerGone]);
     frames(&mut app, &ctx, 120);
-    assert!(app.music.as_mut().unwrap().looks.ribbons().field.presence == 0.0);
+    assert!(app.music.as_mut().unwrap().display.looks.ribbons().field.presence == 0.0);
 }
 
 fn keys_of(ctx: &Context) -> Vec<egui::Rect> {
@@ -325,7 +325,7 @@ fn the_1970s_deck_and_the_control_row_work_the_one_player() {
     let counter = ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique(crate::decade_display::deck::COUNTER_RECT))).unwrap();
     click(&mut app, &ctx, counter.center());
     let time = tape(&app).3;
-    assert!((app.music.as_mut().unwrap().looks.deck().reset - time).abs() < 0.2);
+    assert!((app.music.as_mut().unwrap().display.looks.deck().reset - time).abs() < 0.2);
 }
 
 #[test]

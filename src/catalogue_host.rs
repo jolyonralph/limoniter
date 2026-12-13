@@ -1,4 +1,4 @@
-//! The Software catalogue in the window: the panel (View, Software catalogue) for finding things in the catalogues the
+//! The Software catalogue in the window: the panel (File, Open retro, From the software catalogue) for finding things in the catalogues the
 //! person has fetched, an entry's page as a tab, and the quiet help elsewhere (a tape, disk or snapshot that's
 //! opened is named when a catalogue knows it). What the panel and the pages know and do is in `catalogue_panel.rs`
 //! and `catalogue_entry.rs`; here is how they look, and what a click leads to in the rest of the program.
@@ -80,7 +80,7 @@ fn faint(text: impl Into<String>) -> RichText {
 }
 
 impl Limoniter {
-    /// View, Software catalogue: the panel opens with the search box ready (for one source only, when asked).
+    /// File, Open retro, From the software catalogue: the panel opens with the search box ready (for one source only, when asked).
     pub(super) fn catalogue_search(&mut self, only: Option<&'static str>) {
         self.panels.catalogue = true;
         let sources = self.catalogue.sources();

@@ -61,7 +61,7 @@ fn the_menu_opens_the_panel_ready_to_search_and_zxdb_alone_when_asked() {
     assert!(panels.catalogue);
     let found: Vec<String> = menus::every_command().into_iter().filter(|f| matches!(f.command, Command::CatalogueSearch | Command::CatalogueSearchZxdb)).map(|f| f.path.to_string()).collect();
     assert_eq!(found.len(), 2, "{found:?}");
-    assert!(found.iter().any(|p| p.contains("Software catalogue") && p.contains("ZXDB")));
+    assert!(found.iter().any(|p| p.contains("Open retro") && p.contains("ZXDB")));
 }
 
 #[test]
