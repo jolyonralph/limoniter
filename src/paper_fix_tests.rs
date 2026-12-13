@@ -518,3 +518,11 @@ fn real_programs_follow_the_grammar() {
     }
     eprintln!("{odd} of {lines} lines not followed");
 }
+
+/// PRINT's items (AT, INK…) start an item: after a value or an operator they're not BASIC the machine would take.
+#[test]
+fn an_item_only_starts_one_of_prints_items() {
+    assert_eq!(unfollowed("  10 PRINT AT 0,0; INK 1;\"x\";AT 1,2;y", Machine::Spectrum), None);
+    assert!(unfollowed("  10 PRINT AT 0,10> INK 1;\"x\"", Machine::Spectrum).is_some());
+    assert!(unfollowed("  10 PRINT x+ INK 1", Machine::Spectrum).is_some());
+}

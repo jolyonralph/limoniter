@@ -145,6 +145,7 @@ mod pictures;
 mod paper_ai;
 mod paper_check;
 mod paper_fix;
+mod paper_learn;
 mod paper_pictures;
 mod paper_prescan;
 mod paper_read;

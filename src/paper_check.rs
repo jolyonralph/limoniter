@@ -65,7 +65,11 @@ pub fn line_number(row: &str, machine: Machine) -> Option<u32> {
 pub fn join(rows: &[(usize, usize, String)], machine: Machine, width: usize) -> Vec<Joined> {
     let mut lines: Vec<Joined> = Vec::new();
     for (part, row, text) in rows {
-        let starts = line_number(text, machine).is_some();
+        // A row inside a string that happens to start like a line number (`  500 points.`) carries the string
+        // on: a real line has a keyword after its number.
+        let in_string = lines.last().is_some_and(|l| l.text.chars().filter(|&c| c == '"').count() % 2 == 1);
+        let keyword_after = || text.trim_start().trim_start_matches(|c: char| c.is_ascii_digit()).trim_start().starts_with(|c: char| c.is_ascii_uppercase());
+        let starts = line_number(text, machine).is_some() && (!in_string || keyword_after());
         match lines.last_mut() {
             Some(line) if !starts => {
                 let filled = (line.rows.len()) * width;
@@ -282,6 +286,11 @@ mod tests {
         assert_eq!(lines[0].rows, vec![(0, 0), (0, 1)]);
         assert_eq!(lines[1].text, format!(" 600 PRINT \"a{}  b\"", " ".repeat(19)), "the spaces at the end of the first row are kept");
         assert_eq!(lines[2].text.chars().count(), 34, "a row ending in spaces keeps them");
+        // A row of a string that looks like a line number carries the string on.
+        let string = vec![(0, 0, " 120 PRINT \"Your score is    ".to_string()), (0, 1, " 500 points.\"".to_string()), (0, 2, " 130 GO TO 10".to_string())];
+        let lines = join(&string, Machine::Spectrum, 32);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].text.ends_with("500 points.\""), "{}", lines[0].text);
         // Across boxes, a line carries on into the next box.
         let across = vec![(0, 0, " 100 PRINT \"abcdefghijklmnopqrstu".to_string()), (1, 0, "vw\"".to_string())];
         let lines = join(&across, Machine::Spectrum, 32);

@@ -464,3 +464,58 @@ fn a_c64_listing_reads_forty_a_row_in_screen_codes() {
         assert_eq!(texts, rows, "{name}");
     }
 }
+
+/// Columns of short rows (a program that's all PLOT and DRAW) and big prints: the pitch comes from where the cells'
+/// edges are, not from the glyphs' own strokes, and the slant from the columns as well as the rows.
+#[test]
+fn short_rows_and_big_prints_find_their_cells() {
+    let font = Font::spectrum();
+    let rows: Vec<String> = (0..30).map(|k| format!("{:>4} {} {},{}", 10 * (k + 1), if k % 3 == 0 { "PLOT" } else { "DRAW" }, (k * 37) % 200, (k * 23) % 90)).collect();
+    let prints = [
+        ("short rows, slanted", Print { dot: [1.1, 1.45], row_pitch: 9.2, angle: 0.4, noise: 5.0, ..Print::default() }),
+        ("short rows, big dots", Print { dot: [1.55, 2.3], row_pitch: 8.6, noise: 5.0, ..Print::default() }),
+    ];
+    for (k, (name, how)) in prints.iter().enumerate() {
+        let image = print(&rows.iter().map(|r| codes(r, &font)).collect::<Vec<_>>(), &font, 32, how, 30 + k as u64);
+        let reading = read(&image, &font, None);
+        assert_eq!(reading.columns, 32, "{name}: columns");
+        let result = score(&reading, &rows);
+        eprintln!("{name}: {} of {} right, slant {:.2}", result.right, result.total, reading.angle);
+        assert!(result.right * 100 >= result.total * 98, "{name}: {} of {}", result.right, result.total);
+    }
+}
+
+/// Ink at a box's top that isn't a row of the listing (the foot of a title, what's left of a ruled line) isn't read
+/// as one.
+#[test]
+fn ink_above_the_text_that_the_font_cant_explain_isnt_a_row() {
+    let font = Font::spectrum();
+    let mut rng = Rng(77);
+    let rows = listing(&mut rng, 12, 32);
+    let mut image = print(&rows.iter().map(|r| codes(r, &font)).collect::<Vec<_>>(), &font, 32, &Print::default(), 77);
+    // Ragged strokes in the margin above the text, as a title's feet are.
+    let w = image.width as usize;
+    for x in 12..w - 12 {
+        for y in 0..(x * 7 % 6) {
+            image.pixels[y * w + x] = 30;
+        }
+    }
+    let reading = read(&image, &font, Some(32));
+    assert_eq!(reading.lines.len(), rows.len(), "{:?}", reading.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>());
+    let result = score(&reading, &rows);
+    assert!(result.right * 100 >= result.total * 99, "{} of {}", result.right, result.total);
+}
+
+/// Where the cells' edges are: a profile of ink across cells eight wide, each with its ink in the middle six (most
+/// in the middle four), gives eight among its peaks, with the edges' place.
+#[test]
+fn cell_edges_are_where_the_ink_is_least() {
+    let profile: Vec<f32> = (0..400).map(|x| match (x + 3) % 8 { 0 | 7 => 0.0, 1 | 6 => 4.0, _ => 9.0 }).collect();
+    let peaks = edge_peaks(&profile, 5, 394, 4.0, 30.0, 0.4, 4);
+    assert!(!peaks.is_empty());
+    assert!(peaks.iter().any(|p| (p.0 - 8.0).abs() < 0.1), "{peaks:?}");
+    let (pitch, edge, _) = peaks.iter().copied().find(|p| (p.0 - 8.0).abs() < 0.1).expect("eight");
+    assert!((pitch - 8.0).abs() < 0.1, "{pitch}");
+    // An edge falls between x = 4 and x = 5 (where (x + 3) % 8 goes from 7 to 0).
+    assert!(((edge - 4.5).rem_euclid(8.0)).min(8.0 - (edge - 4.5).rem_euclid(8.0)) < 1.0, "{edge}");
+}

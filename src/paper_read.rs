@@ -4,8 +4,9 @@
 //! reader.
 //!
 //! The steps: the paper is evened out (scans are uneven, faint and yellowed); box lines are taken away; the text's
-//! slant is found from how sharp its rows become; the columns come from the machine's width, refined by how
-//! regularly the ink repeats; the rows from the gaps between them, with a pitch fitted across them; the printer's
+//! slant is found from how sharp its rows (and, in a column of short lines, its columns) become; the columns'
+//! pitch from where the cells' edges are emptiest and how the ink repeats, chosen by how well the font fits; the
+//! rows from the gaps between them, with a pitch fitted across them; the printer's
 //! dot size (across and down) and the print's blur are those that explain the ink best; and each cell is compared
 //! with every letter of the font, sampled at the centre of each of the font's dots. At a scan's resolution a
 //! printer's dot is only a pixel or so, so nothing is turned to black and white before matching: grey levels are
@@ -186,9 +187,15 @@ pub struct ReadChar {
 }
 
 /// How many of a cell's likeliest characters are kept, and how much worse than the best (as `choices` counts it)
-/// the last may fit: a character that fits more than about fifty times worse isn't one the cell could be.
-pub const CHOICES: usize = 8;
-pub const CHOICE_RANGE: f32 = 4.0;
+/// the last may fit. A printer's own glyphs can fit their characters many times worse than the ROM's of others, so
+/// the range is wide: the BASIC's check weighs them.
+pub const CHOICES: usize = 16;
+pub const CHOICE_RANGE: f32 = 8.0;
+
+/// How many choices a cell keeps, and within how much worse (`CHOICES`, `CHOICE_RANGE`; tests can change them).
+pub(crate) fn choice_limits() -> (usize, f32) {
+    (knob("choices", CHOICES as f32) as usize, knob("choice-range", CHOICE_RANGE))
+}
 
 /// A character read less surely than this is a doubt, for a person to check.
 pub const DOUBT: f32 = 0.5;
@@ -415,23 +422,71 @@ fn row_sharpness(points: &[(f32, f32)], angle: f32, height: usize) -> f32 {
     bins.iter().map(|b| b * b).sum()
 }
 
-/// The text's slant, within three degrees: where its rows are sharpest.
+/// Adds a point of ink to a profile at `at` (in bins), spread as a small bell, so that how sharp a profile is
+/// doesn't depend on where in its bins the points happen to fall (at no slant every pixel's centre falls half way
+/// between two bins).
+fn splat(bins: &mut [f32], at: f32) {
+    const SPREAD: [f32; 5] = [-2.0, -1.0, 0.0, 1.0, 2.0];
+    let base = at.floor();
+    for d in SPREAD {
+        let bin = base + d;
+        if bin < 0.0 || bin as usize >= bins.len() {
+            continue;
+        }
+        let distance = bin + 0.5 - at;
+        bins[bin as usize] += (-distance * distance / (2.0 * 0.7 * 0.7)).exp();
+    }
+}
+
+/// How sharp the columns are with the text turned by an angle: the sum of the squared counts of ink down. A fixed
+/// pitch lines a listing's characters up in columns, and a column of a listing is taller than it's wide, so its
+/// columns say more about a small slant than its rows do when the rows are short.
+fn column_sharpness(points: &[(f32, f32)], angle: f32, width: usize) -> f32 {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let reach = points.iter().map(|p| p.1.abs()).fold(0.0, f32::max) * sin.abs() + 2.0;
+    let offset = reach.ceil();
+    let mut bins = vec![0.0f32; width + 2 * offset as usize + 4];
+    for &(x, y) in points {
+        splat(&mut bins, x * cos + y * sin + offset);
+    }
+    bins.iter().map(|b| b * b).sum()
+}
+
+/// The text's slant, within three degrees: where its rows, and its columns, are sharpest (each as a share of its
+/// sharpest, so neither counts for more because there's more of it).
 fn slant(on: &[bool], width: usize, height: usize) -> f32 {
     let points: Vec<(f32, f32)> = (0..width * height).filter(|&i| on[i]).map(|i| ((i % width) as f32 + 0.5, (i / width) as f32 + 0.5)).collect();
     if points.len() < 20 {
         return 0.0;
     }
+    // A small slant moves a row's far end by its length, and a column's foot by its height: where the text is much
+    // taller than its rows are long (a column of short lines), its columns say more about the slant than its rows.
+    let (x_low, x_high) = points.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    let (y_low, y_high) = points.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+    let tall = (y_high - y_low) / (x_high - x_low).max(1.0);
+    let columns = if tall >= knob("slant-tall", 2.5) { knob("slant-columns", 1.0) * tall.min(4.0) } else { 0.0 };
     let best = |from: f32, to: f32, step: f32| -> f32 {
-        let mut best = (f32::MIN, 0.0);
+        let mut angles = Vec::new();
         let mut angle = from;
         while angle <= to + 1e-4 {
-            let score = row_sharpness(&points, angle, height);
-            if score > best.0 {
-                best = (score, angle);
-            }
+            angles.push(angle);
             angle += step;
         }
-        best.1
+        let rows: Vec<f32> = angles.iter().map(|&a| row_sharpness(&points, a, height)).collect();
+        let cols: Vec<f32> = if columns > 0.0 { angles.iter().map(|&a| column_sharpness(&points, a, width)).collect() } else { vec![0.0; angles.len()] };
+        let (top_r, top_c) = (rows.iter().cloned().fold(f32::MIN, f32::max).max(1e-6), cols.iter().cloned().fold(f32::MIN, f32::max).max(1e-6));
+        let (low_r, low_c) = (rows.iter().cloned().fold(f32::MAX, f32::min), cols.iter().cloned().fold(f32::MAX, f32::min));
+        // Each as how many times sharper it is than at the worst angle tried, so a measure that hardly changes (short
+        // rows, a few columns) counts for little; or (mode 1) as how far it is from its worst to its best.
+        let log = knob("slant-mode", 2.0) > 1.5;
+        let score = |k: usize| {
+            if log {
+                (rows[k].max(1e-6) / low_r.max(1e-6)).ln() + if columns > 0.0 { columns * (cols[k].max(1e-6) / low_c.max(1e-6)).ln() } else { 0.0 }
+            } else {
+                (rows[k] - low_r) / (top_r - low_r).max(1e-6) + columns * (cols[k] - low_c) / (top_c - low_c).max(1e-6)
+            }
+        };
+        (0..angles.len()).max_by(|a, b| score(*a).total_cmp(&score(*b))).map_or(0.0, |k| angles[k])
     };
     let rough = best(-3.0, 3.0, 0.1);
     best(rough - 0.1, rough + 0.1, 0.01)
@@ -449,6 +504,13 @@ pub struct Grid {
     /// From one of a glyph's dots to the next, across and down.
     dot: [f32; 2],
     rows: Vec<RowPlace>,
+    /// The print's blur the reading found (see `template`), so the box can be read again as it was.
+    #[serde(default = "usual_blur")]
+    blur: [f32; 2],
+}
+
+fn usual_blur() -> [f32; 2] {
+    [0.3, 0.2]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -730,6 +792,80 @@ fn total_misfit(page: &Page, grid: &Grid, rows: &[usize], templates: &Templates)
     read_rows(page, grid, rows, templates, 4, 2).iter().flatten().map(|f| f.iter().map(|f| f.misfit).fold(f32::MAX, f32::min)).sum()
 }
 
+/// The peaks of how well cells' edges stand out against their middles in a profile of ink across (from `first` to
+/// `last`, the text's ink), best first: each pitch at which the edges stand
+/// out more than at the pitches either side, and at least `share` as well as at the best, as (pitch, where the
+/// edges are, how well), at most `most` of them.
+fn edge_peaks(profile: &[f32], first: usize, last: usize, low: f32, high: f32, share: f32, most: usize) -> Vec<(f32, f32, f32)> {
+    let (from, to) = (first as f32, last as f32 + 1.0);
+    if to - from < 3.0 * low {
+        return Vec::new();
+    }
+    let at = |x: f32| -> f32 {
+        let (i, part) = (x.floor(), x - x.floor());
+        let i = i.max(0.0) as usize;
+        profile.get(i).copied().unwrap_or(0.0) * (1.0 - part) + profile.get(i + 1).copied().unwrap_or(0.0) * part
+    };
+    let mean = profile[first..=last.min(profile.len() - 1)].iter().sum::<f32>() / (last + 1 - first) as f32;
+    if mean <= 0.0 {
+        return Vec::new();
+    }
+    let mut each: Vec<(f32, f32, f32)> = Vec::new();
+    let mut pitch = low;
+    while pitch <= high.min((to - from) / 3.0) {
+        let mut best: Option<(f32, f32, f32)> = None;
+        let mut phase = 0.0;
+        while phase < pitch {
+            let (mut edge, mut middle, mut count) = (0.0, 0.0, 0);
+            let mut x = from - pitch + phase;
+            while x + pitch <= to + pitch {
+                if x + pitch / 2.0 >= from && x + pitch / 2.0 <= to {
+                    edge += at(x) + at(x + pitch);
+                    middle += 2.0 * at(x + pitch / 2.0);
+                    count += 2;
+                }
+                x += pitch;
+            }
+            if count >= 6 {
+                let contrast = (middle - edge) / (count as f32 * mean);
+                if best.is_none_or(|b| contrast > b.2) {
+                    best = Some((pitch, (from - pitch + phase).rem_euclid(pitch), contrast));
+                }
+            }
+            phase += 0.25;
+        }
+        each.extend(best);
+        pitch *= 1.002;
+    }
+    let top = each.iter().map(|e| e.2).fold(f32::MIN, f32::max);
+    // A peak is the best within 4% either side.
+    let mut peaks: Vec<(f32, f32, f32)> = (0..each.len())
+        .filter(|&k| each[k].2 >= share * top && each.iter().all(|e| (e.0 / each[k].0 - 1.0).abs() > 0.04 || e.2 <= each[k].2))
+        .map(|k| each[k])
+        .collect();
+    peaks.sort_by(|a, b| b.2.total_cmp(&a.2));
+    peaks.truncate(most);
+    peaks
+}
+
+/// How much of the ink of some rows' cells the font leaves unexplained, as a fraction: small when the grid lies
+/// where the print's cells are.
+fn unexplained(page: &Page, grid: &Grid, rows: &[usize], templates: &Templates) -> f32 {
+    let (mut misfit, mut ink) = (0.0, 0.0);
+    for &row in rows {
+        for column in 0..grid.columns {
+            let samples = CellSamples::new(page, grid, row, column);
+            let energy: f32 = samples.dots((0, 0)).iter().map(|v| v * v).sum();
+            if energy < 0.5 {
+                continue;
+            }
+            misfit += match_cell(&samples, templates, 4, 2).iter().map(|f| f.misfit).fold(f32::MAX, f32::min);
+            ink += energy;
+        }
+    }
+    if ink > 0.0 { misfit / ink } else { f32::MAX }
+}
+
 /// The middle value of some values (none gives 0).
 fn median(values: &mut [f32]) -> f32 {
     if values.is_empty() { 0.0 } else { percentile(values, 0.5) }
@@ -771,39 +907,108 @@ pub fn read(image: &Grey, font: &Font, columns: Option<usize>) -> Reading {
     let extent = (last - first + 1) as f32;
     // The pitch from how the ink repeats; when the text fills the width it's given, the width fixes it better.
     let free = repeat_period(&across, 4.0, 30.0).unwrap_or(extent / wanted as f32);
-    let (columns, pitch, phase) = match columns {
-        Some(columns) if extent >= (columns as f32 - 1.5) * free => {
-            let guess = extent / (columns as f32 - 0.25);
-            let (pitch, phase) = best_period(&across, guess * 0.93, guess * 1.07);
-            (columns, pitch, phase)
-        }
-        _ => {
-            let (pitch, phase) = best_period(&across, free * 0.95, free * 1.05);
-            let used = ((extent / pitch) + 0.25).round().max(1.0) as usize;
-            (columns.unwrap_or(font.machine.columns()).max(used), pitch, phase)
-        }
-    };
     // The font's own ink peaks a little way into each cell; the grid starts that much before the ink's peaks.
     let (font_middle_across, font_middle_down) = font_middles(font);
-    let start = phase - font_middle_across * pitch / 8.0;
-    let mut left = start + ((first as f32 - start) / pitch).floor() * pitch;
-    // More cells of ink than columns: the window of columns with the most ink.
-    let cells_used = ((last as f32 - left) / pitch).floor() as usize + 1;
-    if cells_used > columns {
-        let ink_in = |k: usize| -> f32 {
-            let from = (left + k as f32 * pitch).max(0.0) as usize;
-            let to = ((left + (k + columns) as f32 * pitch) as usize).min(across.len());
-            across[from.min(to)..to].iter().sum()
+    let given = columns;
+    // The columns and rows a pitch near `guess` gives: the columns, the pitch, where the first cell starts and each
+    // row's middle.
+    let layout = |guess: f32, spread: f32| -> Option<(usize, f32, f32, Vec<f32>)> {
+        let (columns, pitch, phase) = match given {
+            Some(columns) if extent >= (columns as f32 - 1.5) * guess => {
+                let guess = extent / (columns as f32 - 0.25);
+                let (pitch, phase) = best_period(&across, guess * 0.93, guess * 1.07);
+                (columns, pitch, phase)
+            }
+            _ => {
+                let (pitch, phase) = best_period(&across, guess * (1.0 - spread), guess * (1.0 + spread));
+                let used = ((extent / pitch) + 0.25).round().max(1.0) as usize;
+                (given.unwrap_or(font.machine.columns()).max(used), pitch, phase)
+            }
         };
-        let best = (0..=cells_used - columns).max_by(|a, b| ink_in(*a).total_cmp(&ink_in(*b))).unwrap_or(0);
-        left += best as f32 * pitch;
-    }
-
-    // Rows: their pitch can't be much less than a cell's width (a glyph is about as tall as it's wide, or taller)
-    // nor more than a few times it.
-    let Some(rows) = find_rows(&down, pitch) else {
+        let start = phase - font_middle_across * pitch / 8.0;
+        let mut left = start + ((first as f32 - start) / pitch).floor() * pitch;
+        // More cells of ink than columns: the window of columns with the most ink.
+        let cells_used = ((last as f32 - left) / pitch).floor() as usize + 1;
+        if cells_used > columns {
+            let ink_in = |k: usize| -> f32 {
+                let from = (left + k as f32 * pitch).max(0.0) as usize;
+                let to = ((left + (k + columns) as f32 * pitch) as usize).min(across.len());
+                across[from.min(to)..to].iter().sum()
+            };
+            let best = (0..=cells_used - columns).max_by(|a, b| ink_in(*a).total_cmp(&ink_in(*b))).unwrap_or(0);
+            left += best as f32 * pitch;
+        }
+        // Rows: their pitch can't be much less than a cell's width (a glyph is about as tall as it's wide, or taller)
+        // nor more than a few times it.
+        let rows = find_rows(&down, pitch)?;
+        Some((columns, pitch, left, rows))
+    };
+    let grid_of = |(columns, pitch, left, rows): &(usize, f32, f32, Vec<f32>), ratio: f32| -> Grid {
+        let base = pitch / 8.0;
+        Grid {
+            sin,
+            cos,
+            columns: *columns,
+            dot: [base, base * ratio],
+            rows: rows.iter().map(|&middle| RowPlace { first: u_low + left + pitch / 2.0, pitch: *pitch, middle: v_low + middle - (font_middle_down - 4.0) * base }).collect(),
+            blur: usual_blur(),
+        }
+    };
+    // A glyph's own strokes can make the ink repeat at a fraction of the pitch, and short rows tell little; so a few
+    // likely pitches are tried (the repeat found, twice and half as much again, what the machine's width makes of
+    // the text's extent and of the box's own width), and the one whose cells the font explains best is taken.
+    let candidates: Vec<f32> = {
+        let mut list: Vec<f32> = Vec::new();
+        let tries = if knob("pitch-search", 1.0) > 0.5 { vec![free, 2.0 * free, 1.5 * free, extent / (wanted as f32 - 0.25), (u_high - u_low) / (wanted as f32 + 1.0)] } else { vec![free] };
+        for guess in tries {
+            if (4.0..=40.0).contains(&guess) && !list.iter().any(|g| (g / guess - 1.0).abs() < 0.04) {
+                list.push(guess);
+            }
+        }
+        list
+    };
+    // The cells' edges: a listing's characters leave the edges of their cells all but empty (the font keeps a column
+    // of paper each side), so every pitch at which the ink across is emptiest at the cells' edges and fullest in
+    // their middles is likely, and so is every pitch the ink's repeat gives that doesn't make the text wider than
+    // the machine's rows: the font's fit chooses among them.
+    // The first `edged` layouts have their cells' edges where the ink is least; the others are only guesses, and must
+    // fit clearly better to be taken.
+    let mut edged = 0;
+    let layouts: Vec<(usize, f32, f32, Vec<f32>)> = if knob("pitch-edges", 1.0) > 0.5 {
+        let peaks = edge_peaks(&across, first, last, (extent / (wanted as f32 + 1.5)).max(4.0), 30.0, knob("edge-share", 0.4), 4);
+        #[cfg(test)]
+        if knob("verbose", 0.0) > 0.5 {
+            eprintln!("edge peaks {peaks:?}");
+        }
+        // Each pitch found from the edges is placed as the ink's repeat places it, within a hundredth of it.
+        let mut all: Vec<(usize, f32, f32, Vec<f32>)> = peaks.iter().filter_map(|p| layout(p.0, 0.01)).collect();
+        edged = all.len();
+        all.extend(candidates.iter().filter(|&&g| extent / g <= wanted as f32 + 1.0).filter_map(|&guess| layout(guess, 0.05)));
+        all
+    } else {
+        candidates.iter().filter_map(|&guess| layout(guess, 0.05)).collect()
+    };
+    let chosen = if layouts.len() > 1 {
+        let templates = Templates::new(font, usual_blur());
+        let quality = |l: &(usize, f32, f32, Vec<f32>)| -> f32 {
+            let count = l.3.len();
+            let sample: Vec<usize> = if count <= 4 { (0..count).collect() } else { (0..4).map(|k| k * count / 4 + count / 8).collect() };
+            [1.0, 1.25, 1.5].iter().map(|&ratio| unexplained(&page, &grid_of(l, ratio), &sample, &templates)).fold(f32::MAX, f32::min)
+        };
+        let guess = knob("guess-cost", 1.15);
+        let scores: Vec<f32> = layouts.iter().enumerate().map(|(k, l)| quality(l) * if k < edged { 1.0 } else { guess }).collect();
+        #[cfg(test)]
+        if knob("verbose", 0.0) > 0.5 {
+            eprintln!("pitches tried {:?}", layouts.iter().zip(&scores).map(|(l, q)| (l.1, *q)).collect::<Vec<_>>());
+        }
+        (0..layouts.len()).min_by(|a, b| scores[*a].total_cmp(&scores[*b])).unwrap_or(0)
+    } else {
+        0
+    };
+    let Some(picked) = layouts.get(chosen) else {
         return Reading { columns: wanted, angle, ..Reading::default() };
     };
+    let (columns, pitch, rows) = (picked.0, picked.1, picked.3.clone());
     let row_pitch = if rows.len() > 1 { (rows[rows.len() - 1] - rows[0]) / (rows.len() - 1) as f32 } else { 12.0 };
     #[cfg(test)]
     if knob("verbose", 0.0) > 0.5 {
@@ -813,13 +1018,7 @@ pub fn read(image: &Grey, font: &Font, columns: Option<usize>) -> Reading {
     // The dots' spacing and the print's blur: those that leave the least misfit, tried on rows spread through the
     // box. The rows' middles are where their ink is, less how far below the middle the font's ink lies on average.
     let base = pitch / 8.0;
-    let mut grid = Grid {
-        sin,
-        cos,
-        columns,
-        dot: [base, base],
-        rows: rows.iter().map(|&middle| RowPlace { first: u_low + left + pitch / 2.0, pitch, middle: v_low + middle - (font_middle_down - 4.0) * base }).collect(),
-    };
+    let mut grid = grid_of(picked, 1.0);
     let count = grid.rows.len();
     let sample: Vec<usize> = if count <= 8 { (0..count).collect() } else { (0..8).map(|k| k * count / 8 + count / 16).collect() };
     let mut blur = [knob("blur-across", 0.3), knob("blur-down", 0.2)];
@@ -853,7 +1052,8 @@ pub fn read(image: &Grey, font: &Font, columns: Option<usize>) -> Reading {
             (best, blur, templates) = (s, trial, candidate);
         }
     }
-    let _ = (best, blur);
+    let _ = best;
+    grid.blur = blur;
 
     // A first reading places each row exactly; then the last reading.
     let all: Vec<usize> = (0..count).collect();
@@ -862,14 +1062,48 @@ pub fn read(image: &Grey, font: &Font, columns: Option<usize>) -> Reading {
     let first: Vec<Vec<Cell>> = first_fits.iter().map(|row| row.iter().map(|f| rank(f, &templates, noise)).collect()).collect();
     place_rows(&mut grid, &first, font);
     align_columns(&mut grid, &first, font);
-    let fits = read_rows(&page, &grid, &all, &templates, 4, 1);
+    let mut fits = read_rows(&page, &grid, &all, &templates, 4, 1);
     let noise = noise_of(&fits);
     #[cfg(test)]
     if knob("verbose", 0.0) > 0.5 {
         eprintln!("rows {count}, pitch {pitch:.3}, dot {:.3} by {:.3}, blur {blur:?}, noise {noise:.4}", grid.dot[0], grid.dot[1]);
     }
+    // Rows at the top and bottom that the font can't explain (what's left of a ruled line, the foot of a title, the
+    // edge of a picture) aren't the listing's.
+    let unlike = |row: &[Vec<Fit>]| row_unlike(row, noise);
+    let junk = knob("junk", 4.0);
+    let (mut from, mut to) = (0, fits.len());
+    while to - from > 1 && unlike(&fits[from]) > junk {
+        from += 1;
+    }
+    while to - from > 1 && unlike(&fits[to - 1]) > junk {
+        to -= 1;
+    }
+    #[cfg(test)]
+    if knob("verbose", 0.0) > 0.5 {
+        eprintln!("rows' misfits {:?}, kept {from}..{to}", fits.iter().map(|r| (unlike(r) * 10.0).round() / 10.0).collect::<Vec<_>>());
+    }
+    if (from, to) != (0, fits.len()) {
+        fits = fits[from..to].to_vec();
+        grid.rows = grid.rows[from..to].to_vec();
+    }
     let lines = fits.iter().enumerate().map(|(r, row)| line_of(&grid, r, &row.iter().map(|f| rank(f, &templates, noise)).collect::<Vec<_>>(), row, font, noise)).collect();
     Reading { lines, columns, angle, cell: [pitch, row_pitch], grid: Some(grid) }
+}
+
+/// Reads a box again on the grid an earlier reading of it found (`Reading::grid`), with another font: one with
+/// glyphs learnt from this print beside the ROM's. Only the cells are matched again.
+pub fn reread(image: &Grey, font: &Font, grid: &Grid) -> Reading {
+    let mut page = even_out(image);
+    let pitch = grid.rows.first().map_or(8.0, |r| r.pitch);
+    let _ = binary_without_lines(&mut page, pitch);
+    let templates = Templates::new(font, grid.blur);
+    let all: Vec<usize> = (0..grid.rows.len()).collect();
+    let fits = read_rows(&page, grid, &all, &templates, 4, 1);
+    let noise = noise_of(&fits);
+    let lines = fits.iter().enumerate().map(|(r, row)| line_of(grid, r, &row.iter().map(|f| rank(f, &templates, noise)).collect::<Vec<_>>(), row, font, noise)).collect();
+    let row_pitch = if grid.rows.len() > 1 { (grid.rows[grid.rows.len() - 1].middle - grid.rows[0].middle) / (grid.rows.len() - 1) as f32 } else { 12.0 };
+    Reading { lines, columns: grid.columns, angle: grid.sin.atan2(grid.cos).to_degrees(), cell: [pitch, row_pitch], grid: Some(grid.clone()) }
 }
 
 /// How often a profile repeats, between `low` and `high` bins: the shortest lag at which it repeats, with its
@@ -1026,6 +1260,10 @@ pub fn find_rows(down: &[f32], cell_width: f32) -> Option<Vec<f32>> {
     };
     let rough = (0..views.len()).find(|&k| (0..views.len()).any(|j| j != k && agrees(views[k], views[j]))).map(|k| views[k]).or_else(|| views.first().copied())?;
     let (pitch, gap) = best_period(&logs, rough * 0.94, rough * 1.06);
+    #[cfg(test)]
+    if knob("verbose", 0.0) > 1.5 {
+        eprintln!("row views {views:?}, rough {rough:.2}, pitch {pitch:.3}, gap {gap:.2}");
+    }
     let phase = (gap + pitch / 2.0) % pitch;
     // Rows where the pitch puts them, kept where there's ink; then each one's own middle.
     let half = pitch / 2.0;
@@ -1051,6 +1289,10 @@ pub fn find_rows(down: &[f32], cell_width: f32) -> Option<Vec<f32>> {
     let enough = |sum: f32| sum > 0.05 * typical && sum > 1.5;
     let first = inks.iter().position(|&i| enough(i))?;
     let last = inks.iter().rposition(|&i| enough(i))?;
+    #[cfg(test)]
+    if knob("verbose", 0.0) > 1.5 {
+        eprintln!("row inks {:?}, typical {typical:.1}, rows {first}..={last}", inks.iter().map(|i| i.round()).collect::<Vec<_>>());
+    }
     // Each row where the pitch puts it: a row's own ink moves with what's printed in it (capitals, descenders, a
     // row of only a quote mark), so the first reading places each row exactly instead.
     Some(middles[first..=last].to_vec())
@@ -1075,6 +1317,19 @@ fn ink_bands(down: &[f32]) -> Vec<(f32, f32)> {
         }
     }
     bands
+}
+
+/// How unlike the font a row's cells are: the middle misfit of its cells that aren't blank, in units of the scan's
+/// typical misfit (`noise`). Rows of text are about 1; a row read between two printed rows is several times that.
+fn row_unlike(row: &[Vec<Fit>], noise: f32) -> f32 {
+    let mut each: Vec<f32> = row
+        .iter()
+        .filter_map(|f| {
+            let best = (0..f.len()).min_by(|a, b| f[*a].misfit.total_cmp(&f[*b].misfit))?;
+            (best != 0).then(|| f[best].misfit / 64.0 / noise.max(1e-6))
+        })
+        .collect();
+    if each.is_empty() { 0.0 } else { median(&mut each) }
 }
 
 /// Each row's exact place from its first reading: the shifts its surely read cells wanted, down (their middle
@@ -1176,7 +1431,8 @@ fn choices_of(fits: &[Fit], font: &Font, noise: f32) -> Vec<(char, f32)> {
     }
     each.sort_by(|a, b| a.1.total_cmp(&b.1));
     let best = each.first().map_or(floor, |b| b.1);
-    each.into_iter().map(|(c, m)| (c, (m / best).ln())).take_while(|(_, worse)| *worse <= CHOICE_RANGE).take(CHOICES).collect()
+    let (most, range) = choice_limits();
+    each.into_iter().map(|(c, m)| (c, (m / best).ln())).take_while(|(_, worse)| *worse <= range).take(most).collect()
 }
 
 /// A row's cells as a line: each character with its sureness, from how many times better its best fit was than
@@ -1257,6 +1513,27 @@ pub fn learn(image: &Grey, reading: &Reading, font: &Font, cells: &[(usize, usiz
         }
     }
     sums.into_iter().map(|(ch, sum, count)| Learnt { ch, dots: sum.iter().map(|v| (v / count as f32).clamp(0.0, LEARNT_TOP)).collect(), count }).collect()
+}
+
+/// How well a learnt glyph's dots (as `Learnt::dots` has them) fit each of a font's own glyphs (not ones learnt),
+/// as each character's least misfit over shifts of up to a dot: a glyph learnt from cells read as one character
+/// should look more like that character than any other.
+pub(crate) fn resemblance(font: &Font, dots: &[f32]) -> Vec<(char, f32)> {
+    let own = Font { machine: font.machine, glyphs: font.glyphs.iter().filter(|g| g.learnt.is_none()).cloned().collect() };
+    let templates = Templates::new(&own, usual_blur());
+    let at = |r: i32, c: i32| -> f32 { if (0..8).contains(&r) && (0..8).contains(&c) { dots.get((r * 8 + c) as usize).copied().unwrap_or(0.0) } else { 0.0 } };
+    let mut best: Vec<(char, f32)> = own.glyphs.iter().map(|g| (g.ch, f32::MAX)).collect();
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let s: [f32; 64] = std::array::from_fn(|k| at(k as i32 / 8 + dy, k as i32 % 8 + dx));
+            let (sum_s, squares_s) = (s.iter().sum::<f32>(), s.iter().map(|v| v * v).sum::<f32>());
+            for (g, entry) in best.iter_mut().enumerate() {
+                let misfit = fit(&s, sum_s, squares_s, &templates.dots[g], templates.sum[g], templates.squares[g], &templates);
+                entry.1 = entry.1.min(misfit);
+            }
+        }
+    }
+    best
 }
 
 /// Folds newly learnt characters into those learnt before, each character's dots averaged by how many cells they

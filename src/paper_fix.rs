@@ -15,7 +15,7 @@
 
 use crate::basic::ZxDialect;
 use crate::i18n::{tf, tr};
-use crate::paper_read::{CHOICE_RANGE, CHOICES, Machine, knob};
+use crate::paper_read::{Machine, choice_limits, knob};
 use std::collections::HashMap;
 
 /// One cell of a printed row, as the corrector weighs it.
@@ -54,6 +54,8 @@ pub struct Corrected {
     pub starts: Vec<usize>,
     /// The last line stops part way through a statement (a box cut short, or a line the BASIC wouldn't take).
     pub unfinished: bool,
+    /// For each row's cells (all of them, to the width), what the BASIC made of the character there.
+    pub whys: Vec<Vec<Why>>,
 }
 
 // ---------- The machines' BASICs ----------
@@ -454,14 +456,17 @@ impl State {
     }
 }
 
-/// Why a character is what it is, for saying why one was changed.
+/// Why a character is what it is, for saying why one was changed (and for learning a printer's glyphs from the
+/// characters the BASIC is surest of).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Why {
+pub enum Why {
     Number,
     Keyword(u16),
     /// Part of a keyword not yet known (filled in from where it ends).
     Partial,
     Colon,
+    /// A separator where the BASIC would take others too (PRINT's `;`, `,` and `'`).
+    Choice,
     Binary,
     Digit,
     Name,
@@ -489,9 +494,11 @@ struct Costs {
     text_each: f32,
     /// Carrying a line on into a row that looks as if it starts with a line number.
     carry: f32,
-    /// The most a look-alike (`LOOK_ALIKE`) is taken to fit worse than what was read, and how much worse a
-    /// character the reader didn't keep as a choice is taken to fit (more than any it kept).
+    /// The most a look-alike (`LOOK_ALIKE`) is taken to fit worse than what was read, and the share of that which
+    /// counts; and how much worse a character the reader didn't keep as a choice is taken to fit (more than any it
+    /// kept).
     alike: f32,
+    alike_scale: f32,
     unseen: f32,
     /// A capital letter in a Spectrum variable's name; each character of a name after its first (most are short,
     /// and a misread `1` or `0` makes a long name of `l`s and `O`s); a comparison where one is seldom wanted (not in
@@ -510,11 +517,12 @@ impl Costs {
     fn get() -> Costs {
         Costs {
             evidence: knob("fix-evidence", 2.0),
-            change: knob("fix-change", 1.0),
+            change: knob("fix-change", 0.5),
             lost: knob("fix-lost", 8.0),
             lost_each: knob("fix-lost-each", 0.8),
             text_each: knob("fix-text-each", 0.8),
             alike: knob("fix-alike", 1.0),
+            alike_scale: knob("fix-alike-scale", 0.25),
             unseen: knob("fix-unseen", 6.0),
             carry: knob("fix-carry", 8.0),
             capital: knob("fix-capital", 2.0),
@@ -540,7 +548,7 @@ const LOOK_ALIKE: [&str; 20] = [
     "1lI|)!i][", "0OQDUo", "5S$s", "2Z", "8B&", "6bG", "9gq", ":';", ";,", ".,", "(<c[{", ")>]}", "$m#", "*x+", "GCWU", "OUW", "uvy", "nmh", "rt", "ae",
 ];
 
-fn alike(a: char, b: char) -> bool {
+pub(crate) fn alike(a: char, b: char) -> bool {
     LOOK_ALIKE.iter().any(|group| group.contains(a) && group.contains(b))
 }
 
@@ -741,7 +749,10 @@ impl Basic {
                     Some(Value::Prefix) => s.want.fits(word.result).then(|| State { at: At::Operand { open: false }, apply: s.apply.or(Some(word.result)), want: word.argument, ..s }),
                     Some(Value::Constant) => s.value(word.result),
                     Some(Value::Bin) => s.want.fits(Ty::Num).then(|| s.at(At::Binary(0))),
-                    Some(Value::Item) if class == Some(Class::Print) && top => Some(State { at: At::Operand { open: false }, at_comma: word.text == ['A', 'T'], ..s.begin(word.argument) }),
+                    // An item (AT, INK…) starts one of PRINT's items: not after a value or an operator.
+                    Some(Value::Item) if class == Some(Class::Print) && top && s.have == Ty::Any && s.want == Ty::Any && !s.compared && s.apply.is_none() => {
+                        Some(State { at: At::Operand { open: false }, at_comma: word.text == ['A', 'T'], ..s.begin(word.argument) })
+                    }
                     Some(Value::Slice) if !top => Some(State { at: At::Operand { open: false }, want: Ty::Num, ..s }),
                     Some(Value::Bracket) => s.open_bracket(Ty::Num),
                     _ => None,
@@ -863,7 +874,7 @@ impl Basic {
             ')' if s.depth > 0 && (open || class == Some(Class::Tape)) => out.push((s.close_bracket(), 0.0, Why::Sign)),
             '\u{3C0}' if self.commodore => self.push_value(s, Ty::Num, out),
             ':' if open && s.depth == 0 => out.push((s.with(At::Statement { first: false }, Gap::No), 0.0, Why::Colon)),
-            _ if open && s.depth == 0 && class == Some(Class::Print) && self.separates(class, c) => out.push((s.with(At::Operand { open: true }, Gap::No).begin(Ty::Any), 0.0, Why::Sign)),
+            _ if open && s.depth == 0 && class == Some(Class::Print) && self.separates(class, c) => out.push((s.with(At::Operand { open: true }, Gap::No).begin(Ty::Any), 0.0, Why::Choice)),
             _ if c.is_ascii_alphabetic() => {
                 self.start_name(s, c, costs, out);
                 if c.is_ascii_uppercase() {
@@ -906,10 +917,11 @@ impl Basic {
         let arithmetic = if top && s.command == self.data && s.command != NONE { costs.compare } else { 0.0 };
         match c {
             ' ' => out.push((s.with(At::Operator, Gap::Space), 0.0, Why::Space)),
-            '+' => out.push((operand(s.have, s.compared), arithmetic, Why::Sign)),
-            '-' | '*' | '/' | '^' if s.have != Ty::Str => out.push((operand(Ty::Num, s.compared), arithmetic, Why::Sign)),
-            '=' => out.push((operand(s.have, s.compared || top), comparing, Why::Sign)),
-            '<' | '>' => out.push((State { at: At::Compare, ..operand(s.have, s.compared || top) }, comparing, Why::Sign)),
+            // An operator: any other could stand here as well.
+            '+' => out.push((operand(s.have, s.compared), arithmetic, Why::Choice)),
+            '-' | '*' | '/' | '^' if s.have != Ty::Str => out.push((operand(Ty::Num, s.compared), arithmetic, Why::Choice)),
+            '=' => out.push((operand(s.have, s.compared || top), comparing, Why::Choice)),
+            '<' | '>' => out.push((State { at: At::Compare, ..operand(s.have, s.compared || top) }, comparing, Why::Choice)),
             ')' if !top => out.push((s.close_bracket(), 0.0, Why::Sign)),
             // A subscript or a slice: it gives what the variable is.
             '(' if s.named => {
@@ -932,7 +944,7 @@ impl Basic {
                     let at = At::Operand { open: print };
                     // After a tape's name and CODE, its start and length are numbers.
                     let wants = if class == Some(Class::Tape) { Ty::Num } else { self.words.get(usize::from(s.command)).map_or(Ty::Any, |w| w.top) };
-                    out.push((s.with(at, Gap::No).begin(if print { Ty::Any } else { wants }), comma, Why::Sign));
+                    out.push((s.with(at, Gap::No).begin(if print { Ty::Any } else { wants }), comma, if print { Why::Choice } else { Why::Sign }));
                 }
             }
             ':' => {
@@ -1039,9 +1051,12 @@ fn cell_costs(cell: &Cell, alphabet: &[char], costs: &Costs) -> Vec<(char, f32)>
         return vec![(cell.read, 0.0)];
     }
     // A character the reader didn't keep fits worse than every one it did.
-    let unseen = if cell.choices.len() >= CHOICES { cell.choices.last().map_or(costs.unseen, |c| c.1 + 0.25) } else { costs.unseen.max(CHOICE_RANGE) };
+    let (most, range) = choice_limits();
+    let unseen = if cell.choices.len() >= most { cell.choices.last().map_or(costs.unseen, |c| c.1 + 0.25) } else { costs.unseen.max(range) };
     let fitted = |c: char| cell.choices.iter().find(|x| x.0 == c).map_or(if cell.choices.is_empty() && c == cell.read { 0.0 } else { unseen }, |x| x.1);
-    let worse = |c: char| if c != cell.read && alike(c, cell.read) { fitted(c).min(costs.alike) } else { fitted(c) };
+    // A look-alike's fit counts for less than another character's (printers' glyphs make look-alikes fit about as
+    // well as each other), but still counts: a clean reading's look-alikes stay unlikely.
+    let worse = |c: char| if c != cell.read && alike(c, cell.read) { fitted(c).min(costs.alike) * costs.alike_scale } else { fitted(c) };
     let read_cost = if cell.choices.iter().any(|x| x.0 == cell.read) || cell.choices.is_empty() { worse(cell.read) } else { 0.0 };
     let mut list: Vec<(char, f32)> = vec![(cell.read, costs.evidence * read_cost)];
     for &c in cell.choices.iter().map(|(c, _)| c).chain(alphabet) {
@@ -1094,7 +1109,7 @@ fn search(rows: &[Vec<Cell>], machine: Machine, width: usize, forced: Option<&[V
             let wanted = forced.get(r).and_then(|row| row.get(column)).copied().unwrap_or(' ');
             choices.retain(|c| c.0 == wanted);
             if choices.is_empty() {
-                choices.push((wanted, costs.evidence * CHOICE_RANGE + costs.change));
+                choices.push((wanted, costs.evidence * choice_limits().1 + costs.change));
             }
         }
         let mut next: Vec<Node> = Vec::new();
@@ -1189,6 +1204,7 @@ fn search(rows: &[Vec<Cell>], machine: Machine, width: usize, forced: Option<&[V
     if !cells.is_empty() && began == 0 {
         out.starts.push(0);
     }
+    out.whys = row_starts.iter().enumerate().map(|(r, &start)| picked[start..row_starts.get(r + 1).copied().unwrap_or(picked.len())].iter().map(|p| p.1).collect()).collect();
     for (p, &(ch, why, starts)) in picked.iter().enumerate() {
         let (cell, r, column) = cells[p];
         // A new line is marked on the node after a row's last cell.
@@ -1246,7 +1262,7 @@ impl Basic {
             Why::Digit => tr("only a number can stand here").to_string(),
             Why::Name => tr("it's part of a variable's name").to_string(),
             Why::Space => tr("the listing puts a space each side of a keyword").to_string(),
-            Why::Sign => tr("the BASIC needs a sign here").to_string(),
+            Why::Sign | Why::Choice => tr("the BASIC needs a sign here").to_string(),
             Why::Quote => tr("a string starts or ends here").to_string(),
             Why::Kept | Why::Lost | Why::Partial => tr("the BASIC needs it here").to_string(),
         };

@@ -26,6 +26,9 @@ pub const READ: u8 = 0;
 pub const ACCEPTED: u8 = 1;
 pub const FIXED: u8 = 2;
 pub const CORRECTED: u8 = 3;
+/// Read as it is, and the BASIC needs exactly that there (a keyword's letter, the space LIST prints after one): no
+/// doubt, though nobody has looked at it yet.
+pub const CONFIRMED: u8 = 4;
 
 /// One character of a printed row: the character, how sure the reading was (0 to 100), the runner-up (`'\0'` when
 /// there's none) and how it was settled. A character the BASIC's check put right keeps what the reader read in
@@ -130,7 +133,7 @@ impl Row {
             }
         }
         // A blank a check added after the row's end before, and this one didn't need, goes again.
-        while self.cells.last().is_some_and(|c| c.0 == ' ' && c.3 == READ) {
+        while self.cells.last().is_some_and(|c| c.0 == ' ' && (c.3 == READ || c.3 == CONFIRMED)) {
             self.cells.pop();
         }
     }
@@ -188,7 +191,7 @@ impl Box_ {
                     .iter()
                     .map(|c| ReadChar {
                         ch: c.0,
-                        sure: if settled(c.3) { 1.0 } else { c.1 as f32 / 100.0 },
+                        sure: if settled(c.3) || c.3 == CONFIRMED { 1.0 } else { c.1 as f32 / 100.0 },
                         second: (c.2 != '\0' && c.3 != CORRECTED).then_some(c.2),
                         was: (c.3 == CORRECTED).then_some(c.2),
                         ..ReadChar::default()
@@ -314,8 +317,56 @@ pub fn read_ours(raster: &PageRaster, rect: [f32; 4], machine: Machine, learnt: 
     if image.width < 16 || image.height < 16 {
         return Err(tr("The box is too small to hold a listing.").to_string());
     }
-    let reading = paper_read::read(&image, &font, None);
+    let reading = crate::paper_learn::read(&image, &font, machine);
     Ok(Done { rows: rows_of(&reading, crop, raster.width, raster.height), columns: reading.columns, grid: reading.grid, crop, page_px: [raster.width, raster.height] })
+}
+
+/// Reads boxes of the same print together: each on a thread of its own as `read_ours` does, then the printer's
+/// glyphs learnt from all of them at once and each read again with them (`paper_learn::read_together`), as a
+/// glyph seen a few times in each box is seen many times in all. Each raster is its box's page.
+pub fn read_ours_together(boxes: &[(Arc<PageRaster>, [f32; 4])], machine: Machine, learnt: &[Learnt], chargen: Option<&[u8]>) -> Vec<Result<Done, String>> {
+    let font = match font_for(machine, learnt, chargen) {
+        Ok(font) => font,
+        Err(why) => return boxes.iter().map(|_| Err(why.clone())).collect(),
+    };
+    let firsts: Vec<Result<(Grey, Reading, [u32; 4]), String>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = boxes
+            .iter()
+            .map(|(raster, rect)| {
+                let font = &font;
+                scope.spawn(move || {
+                    let crop = crop_of(*rect, raster.width, raster.height);
+                    let image = raster.grey.crop(crop);
+                    if image.width < 16 || image.height < 16 {
+                        return Err(tr("The box is too small to hold a listing.").to_string());
+                    }
+                    let reading = crate::paper_learn::read(&image, font, machine);
+                    Ok((image, reading, crop))
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(tr("Reading the box went wrong.").to_string()))).collect()
+    });
+    let mut items: Vec<(Grey, Reading)> = Vec::new();
+    let mut crops = Vec::new();
+    for (image, reading, crop) in firsts.iter().flatten() {
+        items.push((image.clone(), reading.clone()));
+        crops.push(*crop);
+    }
+    for _ in 0..crate::paper_read::knob("pool-rounds", 1.0) as usize {
+        crate::paper_learn::read_together(&mut items, &font, machine);
+    }
+    let mut again = items.into_iter().zip(crops);
+    firsts
+        .into_iter()
+        .zip(boxes)
+        .map(|(first, (raster, _))| {
+            first.map(|_| {
+                let ((_, reading), crop) = again.next().expect("a reading for each box read");
+                Done { rows: rows_of(&reading, crop, raster.width, raster.height), columns: reading.columns, grid: reading.grid, crop, page_px: [raster.width, raster.height] }
+            })
+        })
+        .collect()
 }
 
 /// A reading's rows, kept in fractions of the page.
@@ -363,6 +414,36 @@ pub fn mark_differences(rows: &mut [Row], theirs: &[String]) -> Vec<(usize, usiz
         notes.push((doubt.row, doubt.column, doubt.why));
     }
     notes
+}
+
+/// Puts right what the reader misread in boxes, in order, where the machine's BASIC says what it must be (see
+/// `PaperTab::correct`): the boxes not read yet are left out.
+pub fn correct_boxes(boxes: &mut [Box_], machine: Machine) {
+    let read: Vec<usize> = (0..boxes.len()).filter(|&i| boxes[i].is_read()).collect();
+    let Some(&first) = read.first() else {
+        return;
+    };
+    let width = boxes[first].columns.max(1);
+    let rows: Vec<Vec<paper_fix::Cell>> = read.iter().flat_map(|&i| boxes[i].rows.iter().map(Row::fix_cells)).collect();
+    let corrected = paper_fix::correct(&rows, machine, width);
+    let confirm = crate::paper_read::knob("confirm", 1.0) > 0.5;
+    let mut k = 0;
+    for &i in &read {
+        let b = &mut boxes[i];
+        let from = k;
+        for row in &mut b.rows {
+            row.take_fixes(&corrected.rows[k]);
+            // What was read as it is where the BASIC needs exactly that is no doubt.
+            for (c, cell) in row.cells.iter_mut().enumerate() {
+                if cell.3 == READ || cell.3 == CONFIRMED {
+                    let needed = confirm && corrected.whys.get(k).and_then(|w| w.get(c)).is_some_and(|why| matches!(why, paper_fix::Why::Keyword(_) | paper_fix::Why::Space));
+                    cell.3 = if needed { CONFIRMED } else { READ };
+                }
+            }
+            k += 1;
+        }
+        b.fixes = corrected.changes.iter().filter(|c| (from..k).contains(&c.row)).map(|c| (c.row - from, c.column, c.why.clone())).collect();
+    }
 }
 
 /// The cells of a box a person has settled, as `(row, column, character)` (a row whose characters were put in or
@@ -803,9 +884,41 @@ impl PaperTab {
 
     // ----- reading -----
 
-    /// Starts reading boxes (those not already being read).
+    /// Starts reading boxes (those not already being read). Several at once are read together, so the printer's
+    /// glyphs are learnt from all of them (`read_ours_together`); they come back together.
     pub fn read_boxes(&mut self, which: &[usize], ctx: &egui::Context) {
         let machine = self.machine();
+        let together: Vec<usize> = which.iter().copied().filter(|i| self.saved.boxes.get(*i).is_some() && !self.reading.contains(i)).collect();
+        if together.len() > 1 && crate::paper_read::knob("pool", 1.0) > 0.5 {
+            self.reading.extend(&together);
+            let jobs: Vec<(usize, usize, [f32; 4], Option<Arc<PageRaster>>)> = together.iter().map(|&i| (i, self.saved.boxes[i].page, self.saved.boxes[i].rect, self.rasters.get(&self.saved.boxes[i].page).cloned())).collect();
+            let (pdf, send, ctx) = (self.pdf.clone(), self.messages.0.clone(), ctx.clone());
+            let learnt = self.saved.learnt.clone();
+            let chargen = self.chargen.clone();
+            std::thread::spawn(move || {
+                // Each page drawn once.
+                let mut pages: HashMap<usize, Result<Arc<PageRaster>, String>> = HashMap::new();
+                for (_, page, _, cached) in &jobs {
+                    pages.entry(*page).or_insert_with(|| match cached {
+                        Some(raster) => Ok(raster.clone()),
+                        None => render_page(&pdf, *page).map(Arc::new),
+                    });
+                }
+                let ready: Vec<(usize, Arc<PageRaster>, [f32; 4])> = jobs.iter().filter_map(|(i, page, rect, _)| pages.get(page).and_then(|r| r.as_ref().ok()).map(|r| (*i, r.clone(), *rect))).collect();
+                for (i, page, _, _) in &jobs {
+                    if let Some(Err(why)) = pages.get(page) {
+                        let _ = send.send(Msg::Read(*i, Err(why.clone())));
+                    }
+                }
+                let boxes: Vec<(Arc<PageRaster>, [f32; 4])> = ready.iter().map(|(_, r, rect)| (r.clone(), *rect)).collect();
+                let results = read_ours_together(&boxes, machine, &learnt, chargen.as_deref().map(Vec::as_slice));
+                for ((i, _, _), result) in ready.iter().zip(results) {
+                    let _ = send.send(Msg::Read(*i, result));
+                }
+                ctx.request_repaint();
+            });
+            return;
+        }
         for &index in which {
             let Some(b) = self.saved.boxes.get(index) else {
                 continue;
@@ -862,23 +975,7 @@ impl PaperTab {
     /// text it is; a character a check changed before is weighed again from what the reader read.
     pub fn correct(&mut self) {
         let machine = self.machine();
-        let read: Vec<usize> = (0..self.saved.boxes.len()).filter(|&i| self.saved.boxes[i].is_read()).collect();
-        let Some(&first) = read.first() else {
-            return;
-        };
-        let width = self.saved.boxes[first].columns.max(1);
-        let rows: Vec<Vec<paper_fix::Cell>> = read.iter().flat_map(|&i| self.saved.boxes[i].rows.iter().map(Row::fix_cells)).collect();
-        let corrected = paper_fix::correct(&rows, machine, width);
-        let mut k = 0;
-        for &i in &read {
-            let b = &mut self.saved.boxes[i];
-            let from = k;
-            for row in &mut b.rows {
-                row.take_fixes(&corrected.rows[k]);
-                k += 1;
-            }
-            b.fixes = corrected.changes.iter().filter(|c| (from..k).contains(&c.row)).map(|c| (c.row - from, c.column, c.why.clone())).collect();
-        }
+        correct_boxes(&mut self.saved.boxes, machine);
     }
 
     /// Learns the printer's glyphs from the cells the person has settled in this box, and reads the boxes not yet
@@ -1474,3 +1571,7 @@ pub const THUMB_WIDTH: f32 = 130.0;
 #[cfg(test)]
 #[path = "paper_tab_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "paper_eval_tests.rs"]
+mod eval_tests;
