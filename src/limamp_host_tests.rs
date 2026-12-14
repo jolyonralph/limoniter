@@ -412,14 +412,16 @@ fn a_side_panel_holds_the_windows_whole() {
             let mut input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
             input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
             let mut seen = None;
-            let _ = ctx.run_ui(input, |ui| {
+            ctx.run_ui(input, |ui| {
                 let wide = 275.0 * 2.0;
                 side_panel(dock, wide, ui.ctx().pixels_per_point()).frame(egui::Frame::new()).show(ui, |ui| {
                     let r = ui.max_rect();
                     let boxes = limamp::dock_layout(dock, Box2::new(r.min.x, r.min.y, r.width(), r.height()), [Some((wide, 232.0)), Some((wide, 232.0)), Some((275.0, 58.0))], false);
                     seen = Some((r, boxes));
                 });
-            });
+            })
+            .textures_delta
+            .clear();
             let (r, boxes) = seen.expect("the panel was shown");
             let edge = if dock == Dock::Left { 0.0 } else { 1280.0 };
             assert!((if dock == Dock::Left { r.min.x } else { r.max.x } - edge).abs() < 0.01, "{dock:?} at {ppp}: the panel's inside starts at the window's edge, {r:?}");
@@ -464,4 +466,59 @@ fn docked_at_the_right_limamp_is_furthest_right_of_every_panel() {
         }
     }
     assert!(found[1..].iter().filter(|(_, r)| r.is_some()).count() >= 2, "other panels were open: {found:?}");
+}
+
+#[test]
+fn a_single_folder_dropped_in_is_followed_and_two_together_are_not() {
+    let (mut app, ctx) = opened_with(Vec::new());
+    let top = std::env::temp_dir().join(format!("limoniter-limamp-follow-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&top);
+    let (album, other) = (top.join("Album"), top.join("Other"));
+    for d in [&album, &other] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    // LimAmp only looks at the endings to list them.
+    for n in ["01.mp3", "03.mp3"] {
+        std::fs::write(album.join(n), b"music").unwrap();
+    }
+    std::fs::write(other.join("x.mp3"), b"music").unwrap();
+    let at = |n: &str| album.join(n).to_string_lossy().into_owned();
+    let on = app.limamp.boxes[0].unwrap();
+    draw(&mut app, &ctx, vec![egui::Event::PointerMoved(pos2(on.x + 20.0, on.y + 20.0))]);
+    assert!(app.drop_on_limamp(&ctx, std::slice::from_ref(&album)));
+    assert_eq!(app.limamp_files(), vec![at("01.mp3"), at("03.mp3")]);
+    let list = app.limamp.prefs.list.clone();
+    assert_eq!(app.limamp.follows.of(&list).count(), 1, "the folder is followed");
+    assert!(!app.limamp.note.is_empty(), "and LimAmp says so");
+    // A track put in the folder joins at its place; one taken out by hand stays out; one deleted leaves.
+    std::fs::write(album.join("02.mp3"), b"music").unwrap();
+    app.limamp_follow_now();
+    assert_eq!(app.limamp_files(), vec![at("01.mp3"), at("02.mp3"), at("03.mp3")]);
+    app.limamp.sel = [0].into();
+    app.limamp.todo.push(Do::Op(ListOp::RemoveSelected));
+    app.limamp_process();
+    app.limamp_follow_now();
+    assert_eq!(app.limamp_files(), vec![at("02.mp3"), at("03.mp3")], "01 was taken out by hand");
+    std::fs::remove_file(album.join("03.mp3")).unwrap();
+    app.limamp_follow_now();
+    assert_eq!(app.limamp_files(), vec![at("02.mp3")]);
+    // Renamed, the playlist still follows it; stopped, it doesn't.
+    app.limamp.ask = None;
+    let renamed = ListRef::Own("Album".into());
+    if let ListRef::Own(old) = list.clone() {
+        assert!(app.limamp.own.rename(&old, "Album", &[]));
+        app.limamp.follows.renamed(&list, &renamed);
+        app.limamp.prefs.list = renamed.clone();
+    }
+    app.limamp.todo.push(Do::StopFollowing);
+    app.limamp_process();
+    assert_eq!(app.limamp.follows.of(&renamed).count(), 0);
+    std::fs::write(album.join("04.mp3"), b"music").unwrap();
+    app.limamp_follow_now();
+    assert_eq!(app.limamp_files(), vec![at("02.mp3")], "not followed now");
+    // Two folders dropped together are added once, and neither is followed.
+    assert!(app.drop_on_limamp(&ctx, &[album.clone(), other.clone()]));
+    assert_eq!(app.limamp_files().len(), 4);
+    assert!(app.limamp.follows.all.is_empty());
+    let _ = std::fs::remove_dir_all(&top);
 }

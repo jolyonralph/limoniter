@@ -223,6 +223,7 @@ mod theme_music;
 mod theme_audio;
 mod limamp;
 mod limamp_eq;
+mod limamp_follow;
 mod limamp_vis;
 mod text_spectrum;
 mod tape_cue;

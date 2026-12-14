@@ -89,6 +89,8 @@ enum Do {
     ToAudioscape,
     SaveList(bool),
     ShowList(ListRef),
+    /// The playlist shown stops following its folders.
+    StopFollowing,
     Ask(AskKind),
     Delete(String),
     EqOn,
@@ -126,9 +128,13 @@ struct Drag {
 pub(super) struct Runtime {
     pub prefs: Prefs,
     pub own: limamp::OwnLists,
+    /// The folders playlists follow (a single folder dropped on one), and the thread that looks at them.
+    pub follows: crate::limamp_follow::Follows,
+    looker: Option<crate::limamp_follow::Looker>,
     loaded: bool,
     saved_prefs: String,
     saved_lists: String,
+    saved_follows: String,
     pub state: Transport,
     /// Frames before a track that isn't sounding is taken to have ended (it has only just been started).
     pub grace: u8,
@@ -485,6 +491,10 @@ impl Limoniter {
                 self.limamp.saved_lists.clone_from(&text);
                 self.limamp.own = limamp::OwnLists::from_text(&text);
             }
+            if !shot && let Some(text) = crate::limamp_follow::follows_file().and_then(|f| std::fs::read_to_string(f).ok()) {
+                self.limamp.saved_follows.clone_from(&text);
+                self.limamp.follows = crate::limamp_follow::Follows::from_text(&text);
+            }
             if self.limamp.prefs.open {
                 self.limamp_ensure_list();
             }
@@ -498,6 +508,7 @@ impl Limoniter {
             lock(&self.theme_music.engine.mixer).set_limamp(&p.eq, f32::from(p.balance) / 100.0);
         }
         self.limamp_load_skin(ctx);
+        self.limamp_follow_tick(ctx);
         // A track that has played through (and a list that has) leaves LimAmp stopped.
         if self.limamp.state == Transport::Playing {
             if self.limamp.grace > 0 {
@@ -614,6 +625,16 @@ impl Limoniter {
                 let _ = std::fs::write(file, &lists);
             }
             self.limamp.saved_lists = lists;
+        }
+        let follows = self.limamp.follows.to_text();
+        if follows != self.limamp.saved_follows {
+            if let Some(file) = crate::limamp_follow::follows_file() {
+                if let Some(dir) = file.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::write(file, &follows);
+            }
+            self.limamp.saved_follows = follows;
         }
     }
 
@@ -735,8 +756,87 @@ impl Limoniter {
         let found = limamp::expand(paths);
         let added = self.limamp_files_mut().map_or(0, |f| limamp::add_files(f, found));
         self.limamp.note = if added == 0 { crate::i18n::tr("None of those is music LimAmp can play.").to_string() } else { String::new() };
+        // A single folder is followed: what's put in it later joins the playlist.
+        if let [folder] = paths
+            && folder.is_dir()
+        {
+            self.limamp_follow(folder.clone());
+        }
         self.save_settings_if_changed();
         true
+    }
+
+    /// The playlist shown follows `folder` from now: music put in it joins the list, music taken away leaves it.
+    fn limamp_follow(&mut self, folder: PathBuf) {
+        let Some(seen) = crate::limamp_follow::music_names(&folder) else { return };
+        let list = self.limamp.prefs.list.clone();
+        let name = folder.file_name().map_or_else(|| folder.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+        self.limamp.follows.follow(list, folder, seen);
+        self.limamp.note = crate::i18n::tf!("Following the folder \u{201C}{name}\u{201D}: what's put in it joins this playlist.");
+    }
+
+    /// A playlist by its reference, to change: one of LimAmp's own, or an Audioscape's.
+    fn limamp_list_mut(&mut self, list: &ListRef) -> Option<&mut Vec<String>> {
+        match list {
+            ListRef::Audioscape(n) => self.themes.audioscapes.get_mut(n).map(|m| &mut m.files),
+            ListRef::Own(n) => self.limamp.own.get_mut(n),
+        }
+    }
+
+    /// Each frame: the followed folders looked at on a thread of their own (started when there are some, stopped
+    /// when there are none), and what it found in them taken into their playlists.
+    fn limamp_follow_tick(&mut self, ctx: &Context) {
+        let folders = self.limamp.follows.folders();
+        if folders.is_empty() {
+            self.limamp.looker = None;
+            return;
+        }
+        // Tests look when they choose to, with limamp_follow_now.
+        if cfg!(test) {
+            return;
+        }
+        match &self.limamp.looker {
+            Some(looker) => looker.set(&folders),
+            None => {
+                let wake = ctx.clone();
+                self.limamp.looker = Some(crate::limamp_follow::Looker::start(folders, move || wake.request_repaint()));
+            }
+        }
+        let found: Vec<crate::limamp_follow::Seen> = self.limamp.looker.as_ref().map(|l| l.found.try_iter().collect()).unwrap_or_default();
+        for (folder, names) in found {
+            self.limamp_folder_now(&folder, &names);
+        }
+    }
+
+    /// What's in a followed folder now, taken into each playlist that follows it. A playlist that isn't there any
+    /// more stops following.
+    fn limamp_folder_now(&mut self, folder: &Path, names: &BTreeSet<String>) {
+        let mut follows = std::mem::take(&mut self.limamp.follows);
+        let mut changed = false;
+        follows.all.retain_mut(|f| {
+            if f.folder != folder {
+                return true;
+            }
+            let Some(files) = self.limamp_list_mut(&f.list) else { return false };
+            changed |= crate::limamp_follow::bring_up_to_date(files, folder, &mut f.seen, names.clone());
+            true
+        });
+        self.limamp.follows = follows;
+        if changed {
+            // The selection is by place, and the rows have moved.
+            self.limamp.sel.clear();
+            self.save_settings_if_changed();
+        }
+    }
+
+    /// Looks at every followed folder now (for the tests, which run no thread).
+    #[cfg(test)]
+    pub(super) fn limamp_follow_now(&mut self) {
+        for folder in self.limamp.follows.folders() {
+            if let Some(names) = crate::limamp_follow::music_names(&folder) {
+                self.limamp_folder_now(&folder, &names);
+            }
+        }
     }
 
     /// The entries of LimAmp's lists (its own and the Audioscapes) that are the file at `path`, however they're spelt.
@@ -796,8 +896,9 @@ impl Limoniter {
                 }
                 Do::Act(Act::AddFolder) => {
                     if let Some(folder) = crate::sys_dialogs::folder_dialog().pick_folder() {
-                        let found = limamp::expand(&[folder]);
+                        let found = limamp::expand(std::slice::from_ref(&folder));
                         changed_list |= self.limamp_files_mut().is_some_and(|f| limamp::add_files(f, found) > 0);
+                        self.limamp_follow(folder);
                     }
                 }
                 // One move between floating and docked a frame, whatever egui replays.
@@ -892,8 +993,13 @@ impl Limoniter {
                     };
                     self.limamp.ask = Some(Ask { kind, text });
                 }
+                Do::StopFollowing => {
+                    let list = self.limamp.prefs.list.clone();
+                    self.limamp.follows.stop(&list);
+                }
                 Do::Delete(name) => {
                     let was = self.limamp.prefs.list.clone();
+                    self.limamp.follows.stop(&ListRef::Own(name.clone()));
                     self.limamp.own.delete(&name);
                     if was == ListRef::Own(name) {
                         self.limamp_ensure_list();
@@ -991,6 +1097,7 @@ impl Limoniter {
                 if let ListRef::Own(old) = self.limamp.prefs.list.clone() {
                     let new = ask.text.trim().to_string();
                     if self.limamp.own.rename(&old, &new, &taken) {
+                        self.limamp.follows.renamed(&ListRef::Own(old), &ListRef::Own(new.clone()));
                         self.limamp.prefs.list = ListRef::Own(new);
                     } else {
                         self.limamp.note = crate::i18n::tr("That name is empty or already used.").to_string();
@@ -998,6 +1105,7 @@ impl Limoniter {
                 } else if let ListRef::Audioscape(old) = self.limamp.prefs.list.clone() {
                     let new = ask.text.trim().to_string();
                     if !new.is_empty() && self.limamp.own.get(&new).is_none() && self.themes.audioscapes.rename(&old, &new) {
+                        self.limamp.follows.renamed(&ListRef::Audioscape(old), &ListRef::Audioscape(new.clone()));
                         self.limamp.prefs.list = ListRef::Audioscape(new);
                         self.save_settings_if_changed();
                     }
@@ -1946,7 +2054,7 @@ fn list_menu(rt: &mut Runtime, view: &View, ui: &mut Ui, which: usize) {
             if ui.button(crate::i18n::tr("Add files\u{2026}")).clicked() {
                 rt.todo.push(Do::Act(Act::AddFiles));
             }
-            if ui.button(crate::i18n::tr("Add a folder\u{2026}")).clicked() {
+            if ui.button(crate::i18n::tr("Add a folder\u{2026}")).on_hover_text(crate::i18n::tr("Its music is added, and the playlist follows the folder: music put in it later joins, music taken away leaves")).clicked() {
                 rt.todo.push(Do::Act(Act::AddFolder));
             }
             if ui.button(crate::i18n::tr("Add a playlist file (M3U, PLS)\u{2026}")).clicked() {
@@ -2019,6 +2127,17 @@ fn list_menu(rt: &mut Runtime, view: &View, ui: &mut Ui, which: usize) {
                 && ui.button(crate::i18n::tr("Delete this playlist")).clicked()
             {
                 rt.todo.push(Do::Delete(name));
+            }
+            let followed: Vec<PathBuf> = rt.follows.of(&rt.prefs.list).map(|f| f.folder.clone()).collect();
+            if !followed.is_empty() {
+                ui.separator();
+                for folder in &followed {
+                    ui.label(egui::RichText::new(crate::i18n::tf!("Following {}", folder.display())).weak());
+                }
+                let label = if followed.len() == 1 { crate::i18n::tr("Stop following the folder") } else { crate::i18n::tr("Stop following the folders") };
+                if ui.button(label).on_hover_text(crate::i18n::tr("The playlist keeps its tracks; music put in the folder no longer joins it")).clicked() {
+                    rt.todo.push(Do::StopFollowing);
+                }
             }
             ui.separator();
             if ui.button(crate::i18n::tr("Save as M3U\u{2026}")).clicked() {
