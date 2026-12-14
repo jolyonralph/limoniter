@@ -1581,6 +1581,8 @@ pub enum Machine {
     Zx81,
     /// A Jupiter Ace, whose Forth is typed in rather than tokenised: kept as text.
     JupiterAce,
+    /// An Acorn Atom, whose BASIC keeps its lines as text with binary line numbers, saved as an .atm file.
+    Atom,
 }
 
 impl Machine {
@@ -1598,6 +1600,7 @@ impl Machine {
             Machine::Zx80 => "o",
             Machine::Zx81 => "p",
             Machine::JupiterAce => "fth",
+            Machine::Atom => "atm",
         }
     }
 
@@ -1615,6 +1618,7 @@ impl Machine {
             Machine::Zx80 => "ZX80 program",
             Machine::Zx81 => "ZX81 program",
             Machine::JupiterAce => "Jupiter Ace Forth source",
+            Machine::Atom => "Atom BASIC program",
         }
     }
 }

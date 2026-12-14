@@ -343,6 +343,7 @@ pub(super) fn tokenised<S: AsRef<str>>(lines: &[S], machine: basic::Machine, ste
         basic::Machine::Zx80 => crate::zx80_program::program(lines),
         basic::Machine::Zx81 => crate::zx81_program::program(lines),
         basic::Machine::JupiterAce => Ok(crate::running::forth_text(lines)),
+        basic::Machine::Atom => crate::atom_machine::program(lines).map(|program| crate::atom_machine::atm(stem, crate::atom_machine::TEXT_START, crate::atom_machine::BASIC_RUN, &program)),
     }?;
     Ok((bytes, machine.ending(), machine.kind()))
 }

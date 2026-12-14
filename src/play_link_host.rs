@@ -30,6 +30,133 @@ pub(super) struct LinkedDisplay {
     pub(super) doc: u64,
     pub(super) file: FileId,
     pub(super) display: super::music_display::Display,
+    pub(super) deck: LinkedDeck,
+}
+
+/// The 1970s deck over music another player has: its keys latch as the preview's own deck's do, and REW and F.FWD wind
+/// the tape (the other player paused, the counter turning) until STOP, PLAY, the same key again or the end of the
+/// tape, then send the player to where the tape stopped, playing on if PLAY was pressed.
+#[derive(Default)]
+pub(super) struct LinkedDeck {
+    /// The keys as last pressed, while the other player isn't sounding or the tape winds.
+    keys: Option<crate::decade_display::deck::Keys>,
+    wind: Option<Wind>,
+}
+
+/// The tape winding: as `tape_cue::Cue` winds it, without the sound (the other player makes no cue sound).
+struct Wind {
+    direction: i8,
+    engaged: bool,
+    /// The motor's speed, 0 to 1: it spins up and runs down as the deck's does.
+    motor: f32,
+    position: f64,
+    length: f64,
+    /// PLAY was pressed: the music plays on from where the tape stops.
+    then_play: bool,
+}
+
+impl Wind {
+    fn step(&mut self, seconds: f32) {
+        use crate::tape_cue::{SPIN_DOWN, SPIN_UP, WIND_SPEED};
+        let before = self.motor;
+        if self.engaged {
+            self.motor += (1.0 - self.motor) * (1.0 - (-seconds / SPIN_UP).exp());
+        } else {
+            self.motor -= self.motor * (1.0 - (-seconds / SPIN_DOWN).exp());
+            if self.motor < 0.002 {
+                self.motor = 0.0;
+            }
+        }
+        self.position += f64::from(self.direction) * WIND_SPEED * f64::from((before + self.motor) / 2.0) * f64::from(seconds);
+        if self.position <= 0.0 || self.position >= self.length {
+            self.position = self.position.clamp(0.0, self.length);
+            self.engaged = false;
+        }
+    }
+
+    fn finished(&self) -> bool {
+        !self.engaged && self.motor <= 0.0
+    }
+}
+
+impl LinkedDeck {
+    /// The keys as they're down: as last pressed while the tape winds or the music is held, else PLAY down (and PAUSE
+    /// latched while the other player is paused).
+    pub(super) fn keys(&self, p: &Playing) -> crate::decade_display::deck::Keys {
+        use crate::decade_display::deck::Keys;
+        match self.keys {
+            Some(keys) if self.wind.is_some() || !p.sounding => Keys { wind: self.wind.as_ref().filter(|w| w.engaged).map_or(0, |w| w.direction), ..keys },
+            _ => Keys { play: true, held: !p.sounding, wind: 0 },
+        }
+    }
+
+    /// Where the counter is: the tape's place while it winds, else the music's.
+    pub(super) fn time(&self, p: &Playing) -> f64 {
+        self.wind.as_ref().map_or(p.seconds, |w| w.position)
+    }
+
+    pub(super) fn winding(&self) -> bool {
+        self.wind.is_some()
+    }
+
+    /// A key pressed: what the player that has the music is asked to do.
+    pub(super) fn press(&mut self, key: crate::decade_display::deck::Key, p: &Playing) -> Vec<Ctl> {
+        use crate::decade_display::deck::Key;
+        let after = self.keys(p).press(key);
+        let mut ctls = Vec::new();
+        match (&mut self.wind, after.wind) {
+            // Winding, and the winding let go (STOP, PLAY or the same key again): the motor runs down, then the
+            // player goes there.
+            (Some(wind), 0) => {
+                wind.engaged = false;
+                wind.then_play = after.playing();
+            }
+            (Some(wind), way) => {
+                wind.direction = way;
+                wind.engaged = true;
+            }
+            (None, 0) => {
+                if key == Key::Stop {
+                    ctls.push(Ctl::Stop);
+                } else if after.playing() != p.sounding {
+                    ctls.push(if after.playing() { Ctl::Resume } else { Ctl::Toggle });
+                }
+            }
+            (None, way) => {
+                if p.sounding {
+                    ctls.push(Ctl::Toggle);
+                }
+                self.wind = Some(Wind { direction: way, engaged: true, motor: 0.0, position: p.seconds, length: p.length.unwrap_or(p.seconds + 3600.0).max(0.0), then_play: false });
+            }
+        }
+        self.keys = Some(after);
+        ctls
+    }
+
+    /// A frame `seconds` long gone by: the tape winds on, and when it has stopped the player is sent there.
+    pub(super) fn tick(&mut self, p: &Playing, seconds: f32) -> Vec<Ctl> {
+        if p.sounding {
+            // Playing (from the other player itself, while winding too): the deck follows it.
+            self.wind = None;
+            self.keys = None;
+        }
+        let Some(wind) = &mut self.wind else { return Vec::new() };
+        wind.step(seconds.clamp(0.0, 0.1));
+        if !wind.engaged
+            && let Some(keys) = &mut self.keys
+        {
+            keys.wind = 0;
+        }
+        if !wind.finished() {
+            return Vec::new();
+        }
+        let mut ctls = vec![Ctl::Seek(wind.position)];
+        if wind.then_play {
+            ctls.push(Ctl::Resume);
+        }
+        self.wind = None;
+        ctls
+    }
 }
 
 /// "Playing in LimAmp", for the line that says where the sound is made.
@@ -339,11 +466,11 @@ impl Limoniter {
     /// from that player's sound, and its controls (play, pause, seek, LimAmp's volume) working that player.
     fn linked_display(&mut self, ui: &mut Ui, p: &Playing) {
         use super::music_display::Eighties;
-        use crate::decade_display::{Action, Controls, chunky::Button, deck::{Key, Keys}};
+        use crate::decade_display::{Action, Controls, chunky::Button};
         let doc = self.docs[self.active].id;
         if self.play_link.display.as_ref().is_none_or(|d| d.doc != doc || d.file != p.file) {
             let display = music_host::display_for(&self.front_bytes(), &self.docs[self.active].name());
-            self.play_link.display = Some(LinkedDisplay { doc, file: p.file.clone(), display });
+            self.play_link.display = Some(LinkedDisplay { doc, file: p.file.clone(), display, deck: LinkedDeck::default() });
         }
         // The sound the other player is making, where it keeps it.
         let (left, right, rate) = if !p.sounding {
@@ -361,16 +488,17 @@ impl Limoniter {
         let decade = prefs.decade;
         let limamp = p.who == Who::LimAmp;
         let volume = if limamp { self.limamp.prefs.volume } else { prefs.preview_volume };
-        // The 1970s deck's keys: PLAY down while it plays, PAUSE latched while it's held.
-        let keys = Keys { play: true, held: !p.sounding, wind: 0 };
-        let controls = Controls { time: p.seconds, length: p.length, paused: !p.sounding, looping: false, volume, muted: false, scope: prefs.decade_scope, car_colour: prefs.car_colour, spatial: prefs.spatial, keys, car_name: prefs.car_name, remaining: prefs.decade_remaining };
         let Some(linked) = self.play_link.display.as_mut() else { return };
-        linked.display.update(left, right, rate, p.sounding, decade, &controls, false);
-        let asked = linked.display.draw(ui, decade, rate, p.sounding, &controls, false, prefs.crt, prefs.decade_scope);
-        if p.sounding || linked.display.settling(decade) {
+        // The 1970s deck: its keys as pressed, and the tape winding on.
+        let mut ctls = linked.deck.tick(p, ui.input(|i| i.unstable_dt));
+        let keys = linked.deck.keys(p);
+        let moving = p.sounding || linked.deck.winding();
+        let controls = Controls { time: linked.deck.time(p), length: p.length, paused: !p.sounding, looping: false, volume, muted: false, scope: prefs.decade_scope, car_colour: prefs.car_colour, spatial: prefs.spatial, keys, car_name: prefs.car_name, remaining: prefs.decade_remaining };
+        linked.display.update(left, right, rate, moving, decade, &controls, false);
+        let asked = linked.display.draw(ui, decade, rate, moving, &controls, false, prefs.crt, prefs.decade_scope);
+        if moving || linked.display.settling(decade) {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
         }
-        let mut ctls = Vec::new();
         match asked.eighties {
             Some(Eighties::Screen) => {
                 self.prefs.theme_music.crt = (prefs.crt + 1) % 3;
@@ -388,13 +516,11 @@ impl Limoniter {
             match action {
                 Action::Seek(seconds) => ctls.push(Ctl::Seek(seconds)),
                 Action::PlayPause => ctls.push(Ctl::Toggle),
-                Action::Tape(key) => match key {
-                    Key::Play => ctls.push(Ctl::Resume),
-                    Key::Pause => ctls.push(Ctl::Toggle),
-                    Key::Stop => ctls.push(Ctl::Stop),
-                    Key::FFwd => ctls.push(Ctl::Seek(p.length.map_or(p.seconds + 10.0, |l| (p.seconds + 10.0).min(l)))),
-                    Key::Rew => ctls.push(Ctl::Seek((p.seconds - 10.0).max(0.0))),
-                },
+                Action::Tape(key) => {
+                    if let Some(linked) = self.play_link.display.as_mut() {
+                        ctls.extend(linked.deck.press(key, p));
+                    }
+                }
                 Action::Transport(button) => match button {
                     Button::Previous => ctls.push(Ctl::Seek(0.0)),
                     Button::Play => ctls.push(Ctl::Resume),

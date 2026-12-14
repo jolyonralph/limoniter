@@ -442,3 +442,44 @@ fn typing_into_a_tag_of_an_mp3_that_opened_read_only_never_brings_up_the_read_on
     where_drawn(&mut app, &ctx, "", Vec::new());
     assert!(matches!(app.dialog, crate::app::Dialog::FragileReadOnly { .. }), "typed into the bytes themselves");
 }
+
+/// One frame of the tags editor on its own, with these events, AccessKit on.
+fn tags_frame(ctx: &Context, tags: &mut Tags, state: &mut TagsUi, events: Vec<egui::Event>) -> (egui::FullOutput, bool) {
+    let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(700.0, 1200.0))), events, ..Default::default() };
+    let mut changed = false;
+    let mut output = ctx.run_ui(input, |ui| changed = tags_ui::show(ui, tags, state, true, true).changed);
+    output.textures_delta.clear();
+    (output, changed)
+}
+
+#[test]
+fn scale_to_500_makes_a_big_picture_a_500_pixel_jpeg_and_says_how_much_smaller_it_is() {
+    use crate::access::tests::{find, listing, nodes};
+    use egui::accesskit::Role;
+    let ctx = Context::default();
+    ctx.enable_accesskit();
+    let mut tags = Tags::empty(Container::Mp3);
+    tags.pictures.push(Picture::from_bytes(3, crate::cover_art::tests::png_of(1500, 1500)).unwrap());
+    let mut state = TagsUi::default();
+    tags_frame(&ctx, &mut tags, &mut state, Vec::new());
+    let (output, _) = tags_frame(&ctx, &mut tags, &mut state, Vec::new());
+    let found = nodes(&output);
+    let button = find(&found, Role::Button, "Scale to 500 px").unwrap_or_else(|| panic!("{}", listing(&found)));
+    assert!(!button.is_disabled());
+    let b = button.bounds().unwrap();
+    let at = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+    let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    let mut changed = false;
+    for events in [vec![egui::Event::PointerMoved(at)], vec![press(true)], vec![press(false)]] {
+        changed |= tags_frame(&ctx, &mut tags, &mut state, events).1;
+    }
+    assert!(changed);
+    let p = &tags.pictures[0];
+    assert!(p.is_jpeg() && p.media_type == "image/jpeg");
+    assert_eq!((p.kind, p.size()), (3, Some((500, 500))));
+    assert!(state.note.starts_with("Scaled to 500 \u{D7} 500: "), "{}", state.note);
+    // Done once, the button has nothing more to do.
+    let (output, _) = tags_frame(&ctx, &mut tags, &mut state, Vec::new());
+    let found = nodes(&output);
+    assert!(find(&found, Role::Button, "Scale to 500 px").is_some_and(|n| n.is_disabled()), "{}", listing(&found));
+}

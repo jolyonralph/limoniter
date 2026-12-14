@@ -5,6 +5,16 @@
 //!
 //! How each opcode addresses its operand comes from the timing table (`m6502_timing::OPS`), so the two can't
 //! disagree.
+//!
+//! With `cmos` set it's the CMOS chip of the BBC Master instead, GTE's 65SC12 (a 65C02 without Rockwell's bit
+//! instructions): BRA, PHX, PHY, PLX, PLY, STZ, TSB, TRB, INC A, DEC A, BIT's three new modes, (zp) and
+//! JMP (abs,X) added; JMP (abs) no longer wrapping in its page; N and Z right in decimal mode, which takes a cycle
+//! more; D cleared by interrupts; read-modify-write instructions reading twice rather than writing twice; and the
+//! NMOS chip's undocumented opcodes all NOPs of one to three bytes. These are as the Rockwell and WDC 65C02 data
+//! sheets and the 65SC12's (GTE's G65SC02 family data sheet) give them.
+//!
+//! Interrupts are taken by `interrupt`, which the machine calls between instructions: an NMI on its edge, an IRQ
+//! while its line is held and the I flag is clear.
 
 use crate::asm::m6502::Mode;
 
@@ -30,6 +40,8 @@ pub struct Cpu {
     pub n: bool,
     /// Stopped by one of the opcodes that jam the chip, at the address after it; only a reset starts it again.
     pub jammed: bool,
+    /// The CMOS chip (the BBC Master's 65SC12), with its added instructions and its own timings.
+    pub cmos: bool,
 }
 
 /// What an instruction does, as the timing table names it.
@@ -38,6 +50,9 @@ enum Kind {
     Adc, And, Asl, Bit, Branch(u8), Brk, Clc, Cld, Cli, Clv, Cmp, Cpx, Cpy, Dec, Dex, Dey, Eor, Inc, Inx, Iny, Jmp, Jsr, Lda, Ldx, Ldy, Lsr, Nop, Ora, Pha, Php, Pla, Plp, Rol, Ror, Rti, Rts, Sbc, Sec, Sed, Sei, Sta, Stx, Sty, Tax, Tay, Tsx, Txa, Txs, Tya,
     // The undocumented ones.
     Slo, Rla, Sre, Rra, Sax, Lax, Dcp, Isc, Anc, Alr, Arr, Ane, Lxa, Sbx, Las, Tas, Sha, Shx, Shy, Jam,
+    // The CMOS chip's own: STZ, TSB, TRB, the X and Y pushes and pulls, BRA, BIT #, (zp) (the opcode's group
+    // naming what's done), JMP (abs,X), and NOPs of a number of bytes and cycles.
+    Stz, Tsb, Trb, Phx, Phy, Plx, Ply, Bra, BitImmediate, ZeroPageIndirect(u8), JmpIndexedIndirect, Skip(u8, u8),
 }
 
 /// How an instruction touches its operand, which decides the dummy cycles it makes.
@@ -68,6 +83,53 @@ fn kind_of(op: u8) -> Kind {
 fn table() -> &'static [(Kind, Mode); 256] {
     static TABLE: std::sync::OnceLock<[(Kind, Mode); 256]> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| std::array::from_fn(|op| (kind_of(op as u8), crate::m6502_timing::OPS[op].mode)))
+}
+
+/// The CMOS chip's opcodes: those it shares with the NMOS chip as the NMOS table has them, the rest its own.
+fn cmos_table() -> &'static [(Kind, Mode); 256] {
+    static TABLE: std::sync::OnceLock<[(Kind, Mode); 256]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        std::array::from_fn(|op| {
+            use Kind::*;
+            let nmos = table()[op];
+            let op = op as u8;
+            match op {
+                0x80 => (Bra, Mode::Relative),
+                0x89 => (BitImmediate, Mode::Immediate),
+                0x34 => (Bit, Mode::ZeroPageX),
+                0x3C => (Bit, Mode::AbsoluteX),
+                0x64 => (Stz, Mode::ZeroPage),
+                0x74 => (Stz, Mode::ZeroPageX),
+                0x9C => (Stz, Mode::Absolute),
+                0x9E => (Stz, Mode::AbsoluteX),
+                0x04 => (Tsb, Mode::ZeroPage),
+                0x0C => (Tsb, Mode::Absolute),
+                0x14 => (Trb, Mode::ZeroPage),
+                0x1C => (Trb, Mode::Absolute),
+                0x1A => (Inc, Mode::Accumulator),
+                0x3A => (Dec, Mode::Accumulator),
+                0x5A => (Phy, Mode::Implied),
+                0x7A => (Ply, Mode::Implied),
+                0xDA => (Phx, Mode::Implied),
+                0xFA => (Plx, Mode::Implied),
+                0x7C => (JmpIndexedIndirect, Mode::Indirect),
+                0x12 | 0x32 | 0x52 | 0x72 | 0x92 | 0xB2 | 0xD2 | 0xF2 => (ZeroPageIndirect(op), Mode::Implied),
+                // The NOPs: two bytes and two cycles, the immediate-looking ones; then those that read.
+                0x02 | 0x22 | 0x42 | 0x62 | 0x82 | 0xC2 | 0xE2 => (Skip(2, 2), Mode::Implied),
+                0x44 => (Skip(2, 3), Mode::Implied),
+                0x54 | 0xD4 | 0xF4 => (Skip(2, 4), Mode::Implied),
+                0x5C => (Skip(3, 8), Mode::Implied),
+                0xDC | 0xFC => (Skip(3, 4), Mode::Implied),
+                _ if op & 0x03 == 0x03 => (Skip(1, 1), Mode::Implied),
+                0xEB => (Skip(1, 1), Mode::Implied),
+                _ => match nmos.0 {
+                    Slo | Rla | Sre | Rra | Sax | Lax | Dcp | Isc | Anc | Alr | Arr | Ane | Lxa | Sbx | Las | Tas | Sha | Shx | Shy | Jam => (Skip(1, 1), Mode::Implied),
+                    Nop if op != 0xEA => (Skip(1, 1), Mode::Implied),
+                    _ => nmos,
+                },
+            }
+        })
+    })
 }
 
 /// The bus, counting the cycles an instruction takes as it goes.
@@ -127,6 +189,35 @@ impl Cpu {
         self.pc = u16::from_le_bytes([low, high]);
         self.i = true;
         self.jammed = false;
+        if self.cmos {
+            self.d = false;
+        }
+    }
+
+    /// Takes an interrupt between instructions, an NMI if `nmi`, else an IRQ (the machine checks the I flag): the
+    /// return address and flags pushed (the B flag clear) and the vector read, in seven cycles. The CMOS chip
+    /// clears decimal mode too. A jammed chip takes none.
+    pub fn interrupt(&mut self, bus: &mut impl Bus, nmi: bool) -> u32 {
+        if self.jammed {
+            return 0;
+        }
+        let mut bus = Counted { bus, cycles: 0 };
+        let bus = &mut bus;
+        bus.read(self.pc);
+        bus.read(self.pc);
+        self.push(bus, (self.pc >> 8) as u8);
+        self.push(bus, self.pc as u8);
+        let p = self.status(false);
+        self.push(bus, p);
+        self.i = true;
+        if self.cmos {
+            self.d = false;
+        }
+        let vector = if nmi { 0xFFFA } else { 0xFFFE };
+        let low = bus.read(vector);
+        let high = bus.read(vector + 1);
+        self.pc = u16::from_le_bytes([low, high]);
+        bus.cycles
     }
 
     fn adc(&mut self, v: u8) {
@@ -227,11 +318,13 @@ impl Cpu {
     /// address that crosses a page, a read reads the wrong page first only then; a write or a change always does.
     /// Also the high byte of the base address plus one, which SHA, SHX, SHY and TAS mix into what they store.
     fn address(&mut self, bus: &mut Counted<impl Bus>, mode: Mode, access: Access) -> (u16, u8) {
-        let indexed = |bus: &mut Counted<_>, base: u16, index: u8| {
+        let cmos = self.cmos;
+        let indexed = |bus: &mut Counted<_>, base: u16, index: u8, last: u16| {
             let to = base.wrapping_add(u16::from(index));
             let wrong = (base & 0xFF00) | (to & 0x00FF);
             if wrong != to || access != Access::Read {
-                bus.read(wrong);
+                // The CMOS chip reads its last operand byte again rather than the wrong page.
+                bus.read(if cmos { last } else { wrong });
             }
             (to, ((base >> 8) as u8).wrapping_add(1))
         };
@@ -257,7 +350,7 @@ impl Cpu {
                 let low = self.fetch(bus);
                 let high = self.fetch(bus);
                 let index = if mode == Mode::AbsoluteX { self.x } else { self.y };
-                indexed(bus, u16::from_le_bytes([low, high]), index)
+                indexed(bus, u16::from_le_bytes([low, high]), index, self.pc.wrapping_sub(1))
             }
             Mode::IndirectX => {
                 let pointer = self.fetch(bus);
@@ -271,7 +364,7 @@ impl Cpu {
                 let pointer = self.fetch(bus);
                 let low = bus.read(u16::from(pointer));
                 let high = bus.read(u16::from(pointer.wrapping_add(1)));
-                indexed(bus, u16::from_le_bytes([low, high]), self.y)
+                indexed(bus, u16::from_le_bytes([low, high]), self.y, self.pc.wrapping_sub(1))
             }
             // Implied, the accumulator, branches and indirect jumps work out their own.
             _ => (0, 0),
@@ -289,7 +382,7 @@ impl Cpu {
             return bus.cycles;
         }
         let op = self.fetch(bus);
-        let (kind, mode) = table()[usize::from(op)];
+        let (kind, mode) = if self.cmos { cmos_table()[usize::from(op)] } else { table()[usize::from(op)] };
         match kind {
             // Two cycles, the second reading the next byte and letting it go.
             Clc | Cld | Cli | Clv | Sec | Sed | Sei | Dex | Dey | Inx | Iny | Tax | Tay | Tsx | Txa | Txs | Tya => {
@@ -349,6 +442,9 @@ impl Cpu {
                 let p = self.status(true);
                 self.push(bus, p);
                 self.i = true;
+                if self.cmos {
+                    self.d = false;
+                }
                 let low = bus.read(0xFFFE);
                 let high = bus.read(0xFFFF);
                 self.pc = u16::from_le_bytes([low, high]);
@@ -402,10 +498,97 @@ impl Cpu {
                 let low = self.fetch(bus);
                 let high = self.fetch(bus);
                 let pointer = u16::from_le_bytes([low, high]);
-                // The chip's own mistake: the high byte comes from the same page.
+                // The NMOS chip's own mistake: the high byte comes from the same page. The CMOS chip takes a cycle
+                // more and gets it right.
                 let to_low = bus.read(pointer);
-                let to_high = bus.read((pointer & 0xFF00) | (pointer.wrapping_add(1) & 0x00FF));
+                let to_high = if self.cmos {
+                    bus.read(self.pc.wrapping_sub(1));
+                    bus.read(pointer.wrapping_add(1))
+                } else {
+                    bus.read((pointer & 0xFF00) | (pointer.wrapping_add(1) & 0x00FF))
+                };
                 self.pc = u16::from_le_bytes([to_low, to_high]);
+            }
+            Inc | Dec if mode == Mode::Accumulator => {
+                bus.read(self.pc);
+                self.a = if kind == Inc { self.nz(self.a.wrapping_add(1)) } else { self.nz(self.a.wrapping_sub(1)) };
+            }
+            Bra => {
+                let offset = self.fetch(bus) as i8;
+                bus.read(self.pc);
+                let to = self.pc.wrapping_add(offset as u16);
+                if to & 0xFF00 != self.pc & 0xFF00 {
+                    bus.read(self.pc);
+                }
+                self.pc = to;
+            }
+            BitImmediate => {
+                // Only Z: the immediate value's top bits aren't flags.
+                let v = self.fetch(bus);
+                self.z = self.a & v == 0;
+            }
+            Phx | Phy => {
+                bus.read(self.pc);
+                let v = if kind == Phx { self.x } else { self.y };
+                self.push(bus, v);
+            }
+            Plx | Ply => {
+                bus.read(self.pc);
+                bus.read(0x100 | u16::from(self.s));
+                let v = self.pull(bus);
+                if kind == Plx {
+                    self.x = self.nz(v);
+                } else {
+                    self.y = self.nz(v);
+                }
+            }
+            Stz => {
+                let (at, _) = self.address(bus, mode, Access::Write);
+                bus.write(at, 0);
+            }
+            Tsb | Trb => {
+                let (at, _) = self.address(bus, mode, Access::Modify);
+                let v = bus.read(at);
+                bus.read(at);
+                self.z = self.a & v == 0;
+                bus.write(at, if kind == Tsb { v | self.a } else { v & !self.a });
+            }
+            ZeroPageIndirect(op) => {
+                let pointer = self.fetch(bus);
+                let low = bus.read(u16::from(pointer));
+                let high = bus.read(u16::from(pointer.wrapping_add(1)));
+                let at = u16::from_le_bytes([low, high]);
+                if op == 0x92 {
+                    bus.write(at, self.a);
+                } else {
+                    let v = bus.read(at);
+                    match op {
+                        0x12 => self.a = self.nz(self.a | v),
+                        0x32 => self.a = self.nz(self.a & v),
+                        0x52 => self.a = self.nz(self.a ^ v),
+                        0x72 => self.cmos_decimal(bus, |cpu| cpu.adc(v)),
+                        0xB2 => self.a = self.nz(v),
+                        0xD2 => self.compare(self.a, v),
+                        _ => self.cmos_decimal(bus, |cpu| cpu.sbc(v)),
+                    }
+                }
+            }
+            JmpIndexedIndirect => {
+                let low = self.fetch(bus);
+                let high = self.fetch(bus);
+                bus.read(self.pc.wrapping_sub(1));
+                let pointer = u16::from_le_bytes([low, high]).wrapping_add(u16::from(self.x));
+                let to_low = bus.read(pointer);
+                let to_high = bus.read(pointer.wrapping_add(1));
+                self.pc = u16::from_le_bytes([to_low, to_high]);
+            }
+            Skip(bytes, cycles) => {
+                for _ in 1..bytes {
+                    self.fetch(bus);
+                }
+                while bus.cycles < u32::from(cycles) {
+                    bus.read(self.pc);
+                }
             }
             Jam => {
                 // It reads on, stuck: the bus sees a few more cycles, then nothing changes until a reset.
@@ -442,9 +625,16 @@ impl Cpu {
             }
             // Those that read and write back.
             Asl | Lsr | Rol | Ror | Inc | Dec | Slo | Rla | Sre | Rra | Dcp | Isc => {
-                let (at, _) = self.address(bus, mode, Access::Modify);
+                // The CMOS chip's shifts by abs,X take the wrong page's cycle only when they cross one; and it
+                // reads the value twice where the NMOS chip writes it back first.
+                let access = if self.cmos && matches!(kind, Asl | Lsr | Rol | Ror) { Access::Read } else { Access::Modify };
+                let (at, _) = self.address(bus, mode, access);
                 let v = bus.read(at);
-                bus.write(at, v);
+                if self.cmos {
+                    bus.read(at);
+                } else {
+                    bus.write(at, v);
+                }
                 let result = match kind {
                     Inc => self.nz(v.wrapping_add(1)),
                     Dec => self.nz(v.wrapping_sub(1)),
@@ -477,8 +667,8 @@ impl Cpu {
                 let (at, _) = self.address(bus, mode, Access::Read);
                 let v = bus.read(at);
                 match kind {
-                    Adc => self.adc(v),
-                    Sbc => self.sbc(v),
+                    Adc => self.cmos_decimal(bus, |cpu| cpu.adc(v)),
+                    Sbc => self.cmos_decimal(bus, |cpu| cpu.sbc(v)),
                     And => self.a = self.nz(self.a & v),
                     Ora => self.a = self.nz(self.a | v),
                     Eor => self.a = self.nz(self.a ^ v),
@@ -530,6 +720,15 @@ impl Cpu {
             }
         }
         bus.cycles
+    }
+
+    /// ADC or SBC; on the CMOS chip in decimal mode, N and Z come from the decimal result, and it takes a cycle more.
+    fn cmos_decimal<B: Bus>(&mut self, bus: &mut Counted<B>, sum: impl FnOnce(&mut Self)) {
+        sum(self);
+        if self.cmos && self.d {
+            self.nz(self.a);
+            bus.read(self.pc);
+        }
     }
 
     /// ARR: AND, then ROR, with its own flags (and its own decimal correction).
@@ -738,4 +937,104 @@ mod tests {
         let (cpu, _) = run(" lda #$0a\n sec\n byte $eb, $03"); // SBC #3, its other opcode
         assert_eq!(cpu.a, 0x07);
     }
+    /// Runs bytes at $200 on the CMOS chip until a BRK, giving the processor, the memory and the cycles taken.
+    fn run_cmos(bytes: &[u8], setup: impl FnOnce(&mut Cpu, &mut Ram)) -> (Cpu, Ram, u32) {
+        let mut ram = Ram(vec![0; 0x10000]);
+        ram.0[0x200..0x200 + bytes.len()].copy_from_slice(bytes);
+        let mut cpu = Cpu { pc: 0x200, s: 0xFF, cmos: true, ..Cpu::default() };
+        setup(&mut cpu, &mut ram);
+        let mut cycles = 0;
+        while ram.0[usize::from(cpu.pc)] != 0 {
+            cycles += cpu.step(&mut ram);
+        }
+        (cpu, ram, cycles)
+    }
+
+    #[test]
+    fn the_cmos_chip_has_its_own_instructions() {
+        // LDX #5, PHX, LDX #0, PLY: Y is 5. BRA over a LDA #1.
+        let (cpu, _, _) = run_cmos(&[0xA2, 5, 0xDA, 0xA2, 0, 0x7A, 0x80, 2, 0xA9, 1], |_, _| {});
+        assert_eq!((cpu.y, cpu.a), (5, 0));
+        // STZ $10, TSB $11 with A=$0F on $F0, TRB $12 with A=$0F on $FF, INC A, DEC A.
+        let (cpu, ram, _) = run_cmos(&[0xA9, 0x0F, 0x64, 0x10, 0x04, 0x11, 0x14, 0x12, 0x1A, 0x1A, 0x3A], |_, ram| {
+            ram.0[0x10] = 0x55;
+            ram.0[0x11] = 0xF0;
+            ram.0[0x12] = 0xFF;
+        });
+        assert_eq!((ram.0[0x10], ram.0[0x11], ram.0[0x12], cpu.a), (0, 0xFF, 0xF0, 0x10));
+        // LDA ($20) and STA ($22): no index.
+        let (cpu, ram, _) = run_cmos(&[0xB2, 0x20, 0x92, 0x22], |_, ram| {
+            ram.0[0x20..0x24].copy_from_slice(&[0x00, 0x30, 0x00, 0x31]);
+            ram.0[0x3000] = 0x99;
+        });
+        assert_eq!((cpu.a, ram.0[0x3100]), (0x99, 0x99));
+        // JMP ($10FF) reads its high byte from $1100, and JMP ($1000,X) adds X first.
+        let (cpu, _, _) = run_cmos(&[0x6C, 0xFF, 0x10], |_, ram| {
+            ram.0[0x10FF] = 0x00;
+            ram.0[0x1100] = 0x40;
+            ram.0[0x1000] = 0x50;
+            ram.0[0x4000] = 0xA9;
+            ram.0[0x4001] = 7;
+        });
+        assert_eq!(cpu.a, 7, "no page wrap");
+        let (cpu, _, _) = run_cmos(&[0xA2, 2, 0x7C, 0x00, 0x10], |_, ram| {
+            ram.0[0x1002..0x1004].copy_from_slice(&[0x00, 0x40]);
+            ram.0[0x4000] = 0xA9;
+            ram.0[0x4001] = 9;
+        });
+        assert_eq!(cpu.a, 9);
+        // BIT # sets only Z; decimal ADC sets N and Z from its result.
+        let (cpu, _, _) = run_cmos(&[0xA9, 0x01, 0x89, 0xC0], |cpu, _| {
+            cpu.n = false;
+            cpu.v = false;
+        });
+        assert!(cpu.z && !cpu.n && !cpu.v);
+        let (cpu, _, _) = run_cmos(&[0xF8, 0x18, 0xA9, 0x99, 0x69, 0x01], |_, _| {});
+        assert_eq!((cpu.a, cpu.z, cpu.c), (0x00, true, true), "99 + 1 is 00 and carry, and Z says so");
+    }
+
+    #[test]
+    fn the_cmos_chip_takes_its_own_cycles() {
+        let cycles = |bytes: &[u8], x: u8| {
+            let mut ram = Ram(vec![0xEA; 0x10000]);
+            ram.0[0x200..0x200 + bytes.len()].copy_from_slice(bytes);
+            let mut cpu = Cpu { pc: 0x200, x, s: 0xFF, cmos: true, ..Cpu::default() };
+            cpu.step(&mut ram)
+        };
+        assert_eq!(cycles(&[0x6C, 0x00, 0x10], 0), 6, "JMP (abs)");
+        assert_eq!(cycles(&[0x1E, 0x00, 0x10], 1), 6, "ASL abs,X without crossing");
+        assert_eq!(cycles(&[0x1E, 0xFF, 0x10], 1), 7, "and crossing");
+        assert_eq!(cycles(&[0xFE, 0x00, 0x10], 1), 7, "INC abs,X always");
+        assert_eq!(cycles(&[0x80, 0x10], 0), 3, "BRA");
+        assert_eq!(cycles(&[0xB2, 0x10], 0), 5, "LDA (zp)");
+        assert_eq!(cycles(&[0x7C, 0x00, 0x10], 0), 6, "JMP (abs,X)");
+        assert_eq!(cycles(&[0x5C, 0x00, 0x10], 0), 8, "the long NOP");
+        assert_eq!(cycles(&[0x03], 0), 1, "a one-byte NOP");
+        assert_eq!(cycles(&[0x02, 0x00], 0), 2);
+        // A NOP of three bytes moves on three.
+        let mut ram = Ram(vec![0xEA; 0x10000]);
+        ram.0[0x200..0x203].copy_from_slice(&[0xDC, 0x00, 0x10]);
+        let mut cpu = Cpu { pc: 0x200, cmos: true, ..Cpu::default() };
+        assert_eq!(cpu.step(&mut ram), 4);
+        assert_eq!(cpu.pc, 0x203);
+    }
+
+    #[test]
+    fn interrupts_push_the_return_and_flags_and_take_the_vector() {
+        let mut ram = Ram(vec![0; 0x10000]);
+        ram.0[0xFFFE..].copy_from_slice(&[0x00, 0x30]);
+        ram.0[0xFFFA..0xFFFC].copy_from_slice(&[0x00, 0x40]);
+        let mut cpu = Cpu { pc: 0x1234, s: 0xFF, d: true, c: true, ..Cpu::default() };
+        assert_eq!(cpu.interrupt(&mut ram, false), 7);
+        assert_eq!((cpu.pc, cpu.s, cpu.i, cpu.d), (0x3000, 0xFC, true, true), "the NMOS chip leaves D alone");
+        assert_eq!(&ram.0[0x1FD..0x200], &[0x29, 0x34, 0x12], "flags with B clear (C and D set), then the return address");
+        let mut cpu = Cpu { pc: 0x1234, s: 0xFF, d: true, cmos: true, ..Cpu::default() };
+        cpu.interrupt(&mut ram, true);
+        assert_eq!((cpu.pc, cpu.d), (0x4000, false), "an NMI, and the CMOS chip clears D");
+        // RTI goes back.
+        ram.0[0x4000] = 0x40;
+        cpu.step(&mut ram);
+        assert_eq!((cpu.pc, cpu.s), (0x1234, 0xFF));
+    }
+
 }

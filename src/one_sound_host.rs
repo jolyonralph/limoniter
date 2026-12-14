@@ -76,6 +76,7 @@ impl Limoniter {
             SessionKind::BuiltIn { machine, .. } => machine.heard(),
             SessionKind::Atari2600 { machine, .. } => machine.heard(),
             SessionKind::Vectrex { machine, .. } => matches!(machine.as_ref(), super::vectrex_run_host::VectrexRun::Running(m) if m.heard()),
+            SessionKind::Acorn { machine, .. } => machine.heard(),
             _ => false,
         })
     }
@@ -96,6 +97,7 @@ impl Limoniter {
                         m.hush(on);
                     }
                 }
+                SessionKind::Acorn { machine, .. } => machine.hush(on),
                 _ => {}
             }
         }

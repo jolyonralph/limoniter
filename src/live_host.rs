@@ -76,7 +76,7 @@ impl Limoniter {
             },
             SessionKind::App { .. } | SessionKind::Atari2600 { .. } => None,
             // The built-in ZX80, ZX81 and Ace aren't reached by the Machine commands.
-            SessionKind::Micro { .. } => None,
+            SessionKind::Micro { .. } | SessionKind::Acorn { .. } => None,
             SessionKind::Vectrex { .. } => None,
             SessionKind::Teaching { .. } => None,
             // A machine in a core is reached through its own panel.

@@ -303,6 +303,27 @@ fn pictures_section(ui: &mut Ui, tags: &mut Tags, state: &mut TagsUi, out: &mut 
             if ui.button(tr("Edit in Limonite Paint")).on_hover_text(tr("Open the picture in Paint, joined to the tags: Paint's Save puts it back")).clicked() {
                 out.acts.push(Act::EditInPaint(i));
             }
+            let side = crate::cover_art::FOR_TAGS;
+            let ready = tags.pictures[i].is_jpeg() && tags.pictures[i].size().is_some_and(|(w, h)| w.min(h) as usize == side);
+            let scale = ui
+                .add_enabled(!ready, egui::Button::new(tf!("Scale to {side} px")))
+                .on_hover_text(tf!("Make the picture {side} pixels on its shorter side ({side} \u{D7} {side} when it's square), as a JPEG made the way music players read best"))
+                .on_disabled_hover_text(tf!("It's already a JPEG {side} pixels on its shorter side"));
+            if scale.clicked() {
+                let p = &tags.pictures[i];
+                let was = p.bytes.len();
+                match crate::cover_art::for_tags(&crate::sound::Picture { media_type: p.media_type.clone(), bytes: p.bytes.clone() }, side) {
+                    Ok((w, h, bytes)) => {
+                        state.note = tf!("Scaled to {w} \u{D7} {h}: {} became {}", size_text(was), size_text(bytes.len()));
+                        let p = &mut tags.pictures[i];
+                        p.bytes = bytes.into();
+                        p.media_type = "image/jpeg".into();
+                        out.changed = true;
+                        out.fresh = true;
+                    }
+                    Err(e) => state.note = tf!("Couldn't scale the picture: {e}"),
+                }
+            }
             if ui.button(tr("Save the picture\u{2026}")).on_hover_text(tr("Save the picture as a file")).clicked() && !cfg!(test) {
                 let p = &tags.pictures[i];
                 let ending = if p.is_jpeg() { "jpg" } else { "png" };

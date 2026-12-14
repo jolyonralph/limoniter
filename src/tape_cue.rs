@@ -22,8 +22,8 @@ pub const FASTEST_CUE: f32 = 5.0;
 pub const HIGH_PASS: f32 = 400.0;
 pub const LOW_PASS: f32 = 7000.0;
 /// How long the motor takes to come up to speed when a key goes down, and to run down when it comes up.
-const SPIN_UP: f32 = 0.25;
-const SPIN_DOWN: f32 = 0.08;
+pub const SPIN_UP: f32 = 0.25;
+pub const SPIN_DOWN: f32 = 0.08;
 
 /// A small generator of numbers that look random, the same from the same seed.
 #[derive(Clone, Debug)]

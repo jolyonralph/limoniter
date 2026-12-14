@@ -7,12 +7,13 @@ use crate::running::{Format, Machine};
 /// Commodore PET, VIC-20, C64, C128 and Plus/4, the Apple II, the classic Mac, the Amstrad CPC and MSX. For the 16-
 /// and 32-bit ones, "in the window is fine for now": a libretro core in Limoniter's panel.
 ///
-/// Each machine comes with the kinds of file it is usually given. The BBC Electron and Atom are left out: acorn23
-/// adds them (as built-ins) in 0.23, and the merge joins its entries to this list.
+/// Each machine comes with the kinds of file it is usually given.
 #[allow(dead_code)]
 pub const TARGETS: &[(Machine, &[Format])] = &[
     (Machine::Atari8, &[Format::Xex, Format::Atr, Format::Car]),
-    (Machine::Bbc, &[Format::Ssd, Format::Dsd]),
+    (Machine::Bbc, &[Format::Ssd, Format::Dsd, Format::Uef]),
+    (Machine::Electron, &[Format::Uef, Format::Ssd]),
+    (Machine::Atom, &[Format::Atm]),
     (Machine::Spectrum48, &[Format::Tap, Format::Tzx, Format::Z80, Format::Sna]),
     (Machine::Spectrum128, &[Format::Tap, Format::Tzx, Format::Z80, Format::Sna]),
     (Machine::SpectrumPlus3, &[Format::Dsk, Format::Tap]),
@@ -37,9 +38,11 @@ pub const TARGETS: &[(Machine, &[Format])] = &[
 mod tests {
     use super::*;
 
-    /// Whether a libretro core or an outside emulator takes this kind of file for the machine.
+    /// Whether a built-in machine, a libretro core or an outside emulator takes this kind of file for the machine.
     fn has_a_way(machine: Machine, format: Format) -> bool {
-        crate::retro::cores_for(machine).any(|core| core.formats.contains(&format)) || crate::emulators::KNOWN.iter().any(|e| e.runs(machine, format))
+        crate::app::acorn_built_in_takes(machine, format)
+            || crate::retro::cores_for(machine).any(|core| core.formats.contains(&format))
+            || crate::emulators::KNOWN.iter().any(|e| e.runs(machine, format))
     }
 
     #[test]

@@ -56,6 +56,7 @@ fn ram_of(kind: &mut SessionKind) -> Option<Ram> {
             machine.trainer_ram().map(|bytes| Ram { base: micro_host::TRAINER_BASE as u32, bytes, big_endian: false, can_block: true, name })
         }
         SessionKind::Retro { machine, .. } => machine.trainer_ram().map(|bytes| Ram { base: 0, bytes: bytes.to_vec(), big_endian: false, can_block: false, name: "" }),
+        SessionKind::Acorn { machine, .. } => machine.trainer_ram().map(|bytes| Ram { base: 0, bytes, big_endian: false, can_block: true, name: "Acorn" }),
         SessionKind::App { .. } | SessionKind::Teaching { .. } => None,
     }
 }
@@ -64,6 +65,7 @@ fn ram_of(kind: &mut SessionKind) -> Option<Ram> {
 fn reachable(kind: &SessionKind) -> bool {
     match kind {
         SessionKind::Vectrex { machine, .. } => matches!(machine.as_ref(), super::vectrex_run_host::VectrexRun::Running(_)),
+        SessionKind::Acorn { machine, .. } => matches!(machine.as_ref(), super::acorn_host::AcornRun::Running(_)),
         SessionKind::BuiltIn { .. } | SessionKind::Atari2600 { .. } | SessionKind::Micro { .. } | SessionKind::Retro { .. } => true,
         SessionKind::App { .. } | SessionKind::Teaching { .. } => false,
     }
@@ -81,6 +83,7 @@ fn poke(kind: &mut SessionKind, address: u32, bytes: &[u8]) {
             }
         }
         SessionKind::Micro { machine, .. } => machine.trainer_poke(at, bytes),
+        SessionKind::Acorn { machine, .. } => machine.trainer_poke(at, bytes),
         SessionKind::Retro { machine, .. } => machine.trainer_poke(address, bytes),
         SessionKind::App { .. } | SessionKind::Teaching { .. } => {}
     }
@@ -97,6 +100,7 @@ fn block(kind: &mut SessionKind, addresses: Vec<u16>) {
             }
         }
         SessionKind::Micro { machine, .. } => machine.trainer_block(addresses),
+        SessionKind::Acorn { machine, .. } => machine.trainer_block(addresses),
         SessionKind::Retro { .. } | SessionKind::App { .. } | SessionKind::Teaching { .. } => {}
     }
 }
@@ -135,6 +139,7 @@ fn console_of(kind: &mut SessionKind) -> Option<(&'static str, Vec<String>)> {
             super::vectrex_run_host::VectrexRun::NeedsBios => None,
         },
         SessionKind::Micro { machine, .. } => Some((machine.console_name(), machine.take_console())),
+        SessionKind::Acorn { machine, .. } => machine.console(),
         // A core has no port of ours; Teaching machines have no such ports at all.
         SessionKind::Retro { .. } | SessionKind::App { .. } | SessionKind::Teaching { .. } => None,
     }
@@ -171,7 +176,7 @@ impl Limoniter {
     fn trainer_session(&self) -> Option<usize> {
         let doc_id = self.docs.get(self.active).map(|doc| doc.id);
         let own = |s: &run_host::Session| match &s.kind {
-            SessionKind::BuiltIn { doc_id: d, .. } | SessionKind::Atari2600 { doc_id: d, .. } | SessionKind::Vectrex { doc_id: d, .. } | SessionKind::Micro { doc_id: d, .. } | SessionKind::Retro { doc_id: d, .. } => Some(*d) == doc_id,
+            SessionKind::BuiltIn { doc_id: d, .. } | SessionKind::Atari2600 { doc_id: d, .. } | SessionKind::Vectrex { doc_id: d, .. } | SessionKind::Micro { doc_id: d, .. } | SessionKind::Retro { doc_id: d, .. } | SessionKind::Acorn { doc_id: d, .. } => Some(*d) == doc_id,
             _ => false,
         };
         let sessions = &self.running.sessions;

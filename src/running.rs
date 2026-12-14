@@ -82,6 +82,9 @@ pub enum Machine {
     Oric,
     /// The classic Macintosh, whose programs come on floppy images.
     Mac,
+    /// Acorn's Electron, which runs the BBC Micro's BASIC, and the Atom before them both.
+    Electron,
+    Atom,
 }
 
 impl Machine {
@@ -135,6 +138,8 @@ impl Machine {
             Machine::Neo6502 => "Neo6502",
             Machine::Oric => "Oric-1 and Atmos",
             Machine::Mac => "Classic Macintosh",
+            Machine::Electron => "Acorn Electron",
+            Machine::Atom => "Acorn Atom",
         }
     }
 
@@ -189,11 +194,13 @@ impl Machine {
             Machine::Neo6502 => "neo6502",
             Machine::Oric => "oric",
             Machine::Mac => "mac",
+            Machine::Electron => "electron",
+            Machine::Atom => "atom",
         }
     }
 
     /// Every machine, for finding one by the name it's kept under in the settings file.
-    pub const ALL: [Machine; 48] = [Machine::Spectrum48, Machine::Spectrum128, Machine::SpectrumPlus3, Machine::Pentagon, Machine::Next, Machine::C64, Machine::C128, Machine::Vic20, Machine::Plus4, Machine::Pet, Machine::Bbc, Machine::Msx, Machine::Cpc, Machine::AtariSt, Machine::CoCo, Machine::OpticOs, Machine::Amiga, Machine::Atari2600, Machine::Pc, Machine::Dragon32, Machine::Dragon64, Machine::Vectrex, Machine::MegaDrive, Machine::MasterSystem, Machine::GameGear, Machine::Sg1000, Machine::ColecoVision, Machine::Pico8, Machine::Tic80, Machine::RgcBasic, Machine::GameBoy, Machine::Nes, Machine::Zx80, Machine::Zx81, Machine::JupiterAce, Machine::Ssem, Machine::Edsac, Machine::Pdp8, Machine::Ql, Machine::Apple2, Machine::Atari8, Machine::Atari7800, Machine::Snes, Machine::Cpm, Machine::Agon, Machine::Neo6502, Machine::Oric, Machine::Mac];
+    pub const ALL: [Machine; 50] = [Machine::Spectrum48, Machine::Spectrum128, Machine::SpectrumPlus3, Machine::Pentagon, Machine::Next, Machine::C64, Machine::C128, Machine::Vic20, Machine::Plus4, Machine::Pet, Machine::Bbc, Machine::Msx, Machine::Cpc, Machine::AtariSt, Machine::CoCo, Machine::OpticOs, Machine::Amiga, Machine::Atari2600, Machine::Pc, Machine::Dragon32, Machine::Dragon64, Machine::Vectrex, Machine::MegaDrive, Machine::MasterSystem, Machine::GameGear, Machine::Sg1000, Machine::ColecoVision, Machine::Pico8, Machine::Tic80, Machine::RgcBasic, Machine::GameBoy, Machine::Nes, Machine::Zx80, Machine::Zx81, Machine::JupiterAce, Machine::Ssem, Machine::Edsac, Machine::Pdp8, Machine::Ql, Machine::Apple2, Machine::Atari8, Machine::Atari7800, Machine::Snes, Machine::Cpm, Machine::Agon, Machine::Neo6502, Machine::Oric, Machine::Mac, Machine::Electron, Machine::Atom];
 
     /// The machine kept in the settings file under this name, if there still is one.
     pub fn from_id(id: &str) -> Option<Machine> {
@@ -315,13 +322,17 @@ pub enum Format {
     AgonBas,
     /// A Neo6502 program's bytes as they go in memory, loaded and started where the run says.
     NeoBin,
+    /// An Acorn tape (the BBC Micro's and the Electron's), in Thomas Harte's UEF format.
+    Uef,
+    /// An Acorn Atom program: a 22-byte header (its name, where it loads and starts, its length), then its bytes.
+    Atm,
 }
 
 impl Format {
     /// What kind of thing a file of this format is, when it holds the program rather than being it.
     pub fn medium(self) -> Option<&'static str> {
         match self {
-            Format::Tap | Format::Tzx | Format::Cas | Format::T64 => Some("tape"),
+            Format::Tap | Format::Tzx | Format::Cas | Format::T64 | Format::Uef => Some("tape"),
             Format::Dsk | Format::Trd | Format::Scl | Format::D64 | Format::D71 | Format::D81 | Format::Ssd | Format::Dsd | Format::Adf | Format::St | Format::Msa | Format::Img | Format::Vdk => Some("disk"),
             Format::Mdv => Some("cartridge"),
             Format::Cdt => Some("tape"),
@@ -332,7 +343,7 @@ impl Format {
         }
     }
 
-    pub const ALL: [Format; 64] = [
+    pub const ALL: [Format; 66] = [
         Format::Tap,
         Format::Tzx,
         Format::Z80,
@@ -397,6 +408,8 @@ impl Format {
         Format::CpmCom,
         Format::AgonBas,
         Format::NeoBin,
+        Format::Uef,
+        Format::Atm,
     ];
 
     /// The file ending it's written with.
@@ -467,6 +480,8 @@ impl Format {
             Format::CpmCom => "com",
             Format::AgonBas => "bas",
             Format::NeoBin => "bin",
+            Format::Uef => "uef",
+            Format::Atm => "atm",
         }
     }
 
@@ -541,6 +556,7 @@ impl Runnable {
             basic::Machine::Zx80 => (Machine::Zx80, Format::O, crate::zx80_program::program(lines)?),
             basic::Machine::Zx81 => (Machine::Zx81, Format::P, crate::zx81_program::program(lines)?),
             basic::Machine::JupiterAce => (Machine::JupiterAce, Format::Forth, forth_text(lines)),
+            basic::Machine::Atom => (Machine::Atom, Format::Atm, crate::atom_machine::atm(stem, crate::atom_machine::TEXT_START, crate::atom_machine::BASIC_RUN, &crate::atom_machine::program(lines)?)),
         };
         Ok(Runnable { machine, format, name: format!("{}.{}", file_stem(stem), format.ending()), bytes: Arc::new(bytes) })
     }
@@ -664,6 +680,14 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
         Format::P00 => commodore_by_load(bytes.get(26..28)?),
         Format::T64 | Format::D64 | Format::D71 | Format::D81 | Format::Crt => Machine::C64,
         Format::Ssd | Format::Dsd => Machine::Bbc,
+        // A UEF says which machine it's for in its chunk &0005, if it has one: 1 the Electron, 4 the Atom.
+        Format::Uef => match uef_machine(bytes)? {
+            1 => Machine::Electron,
+            4 => Machine::Atom,
+            _ => Machine::Bbc,
+        },
+        Format::Atm if crate::atom_machine::read_atm(bytes).is_ok() => Machine::Atom,
+        Format::Atm => return None,
         Format::Rom => {
             if bytes.starts_with(b"AB") {
                 Machine::Msx
@@ -729,6 +753,24 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
         Format::CpmCom if looks_like_cpm(bytes) => Machine::Cpm,
         Format::CpmCom | Format::AgonBas | Format::NeoBin => return None,
     })
+}
+
+/// A UEF's target machine (chunk &0005), or 0xFF for one that doesn't say; None if it isn't a UEF.
+fn uef_machine(bytes: &[u8]) -> Option<u8> {
+    let bytes = if bytes.starts_with(&[0x1F, 0x8B]) { crate::media::gunzip_bytes(bytes).ok()? } else { bytes.to_vec() };
+    if !bytes.starts_with(b"UEF File!\0") || bytes.len() < 12 {
+        return None;
+    }
+    let mut at = 12;
+    while at + 6 <= bytes.len() {
+        let id = u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        let length = u32::from_le_bytes([bytes[at + 2], bytes[at + 3], bytes[at + 4], bytes[at + 5]]) as usize;
+        if id == 0x0005 && length >= 1 {
+            return bytes.get(at + 6).map(|m| m & 0x0F);
+        }
+        at += 6 + length;
+    }
+    Some(0xFF)
 }
 
 /// Whether a .COM looks like a CP/M program rather than a DOS one: it starts with JP (C3) to an address inside the

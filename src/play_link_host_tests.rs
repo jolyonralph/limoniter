@@ -460,3 +460,77 @@ fn the_preview_of_a_track_playing_in_limamp_shows_the_display_over_it_from_limam
     let linked = app.play_link.display.as_ref().unwrap();
     assert!(linked.display.whole_levels.levels.iter().all(|l| *l < 0.05), "{:?}", linked.display.whole_levels.levels);
 }
+
+#[test]
+fn the_1970s_deck_over_limamp_winds_the_tape_and_sends_limamp_where_it_stopped() {
+    use crate::decade_display::deck::Key;
+    let path = scratch("wound.mp3");
+    std::fs::write(&path, b"tape").unwrap();
+    let file = crate::play_link::FileId::now(&path).unwrap();
+    let at = |seconds: f64, sounding: bool| Playing { file: file.clone(), who: Who::LimAmp, doc: None, seconds, order: 0, row: 0, module: false, song: None, length: Some(180.0), paused: !sounding, sounding };
+    let mut deck = LinkedDeck::default();
+    assert!(deck.keys(&at(30.0, true)).down(Key::Play));
+
+    // F.FWD while it plays: LimAmp is paused, the key stays down, and the counter winds on, faster as the motor
+    // spins up, while LimAmp stays where it was.
+    assert_eq!(deck.press(Key::FFwd, &at(30.0, true)), vec![Ctl::Toggle]);
+    let held = at(30.0, false);
+    let keys = deck.keys(&held);
+    assert!(keys.down(Key::FFwd) && !keys.down(Key::Play) && !keys.playing());
+    let mut last = deck.time(&held);
+    let mut steps = Vec::new();
+    for _ in 0..60 {
+        assert!(deck.tick(&held, 1.0 / 30.0).is_empty());
+        let now = deck.time(&held);
+        steps.push(now - last);
+        last = now;
+    }
+    assert!(steps.windows(2).all(|w| w[1] >= w[0] - 1e-9), "speeding up: {steps:?}");
+    assert!(last > 45.0 && last < 30.0 + 2.0 * crate::tape_cue::WIND_SPEED, "wound to {last}");
+
+    // PLAY: the winding lets go, the motor runs down, then LimAmp goes there and plays on.
+    assert!(deck.press(Key::Play, &held).is_empty());
+    let mut sent = Vec::new();
+    for _ in 0..60 {
+        sent.extend(deck.tick(&held, 1.0 / 30.0));
+        if !deck.winding() {
+            break;
+        }
+    }
+    // A little further on, as the motor ran down.
+    let Ctl::Seek(stopped) = sent[0] else { panic!("{sent:?}") };
+    assert!(sent.len() == 2 && sent[1] == Ctl::Resume && stopped > last && stopped < last + 5.0, "{sent:?}");
+    assert!(deck.keys(&at(stopped, true)).playing());
+
+    // REW, then REW again: it stops winding and stays stopped, with PLAY up, until PLAY is pressed.
+    assert_eq!(deck.press(Key::Rew, &at(90.0, true)), vec![Ctl::Toggle]);
+    let held = at(90.0, false);
+    for _ in 0..30 {
+        deck.tick(&held, 1.0 / 30.0);
+    }
+    assert!(deck.time(&held) < 80.0);
+    assert!(deck.press(Key::Rew, &held).is_empty());
+    let mut sent = Vec::new();
+    while deck.winding() {
+        sent.extend(deck.tick(&held, 1.0 / 30.0));
+    }
+    assert!(matches!(sent[..], [Ctl::Seek(s)] if s < 80.0), "{sent:?}");
+    let keys = deck.keys(&at(70.0, false));
+    assert!(!keys.down(Key::Play) && !keys.down(Key::Rew));
+    assert_eq!(deck.press(Key::Play, &at(70.0, false)), vec![Ctl::Resume]);
+
+    // Rewinding to the start of the tape stops there by itself.
+    deck.press(Key::Rew, &at(5.0, true));
+    let held = at(5.0, false);
+    let mut sent = Vec::new();
+    for _ in 0..120 {
+        sent.extend(deck.tick(&held, 1.0 / 30.0));
+    }
+    assert!(matches!(sent[..], [Ctl::Seek(s)] if s == 0.0), "{sent:?}");
+
+    // LimAmp played by its own button while the tape winds: the deck follows it.
+    deck.press(Key::FFwd, &at(20.0, false));
+    deck.tick(&at(20.0, false), 0.1);
+    assert!(deck.tick(&at(20.0, true), 0.1).is_empty());
+    assert!(!deck.winding() && deck.keys(&at(20.0, true)).playing());
+}

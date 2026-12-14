@@ -2,6 +2,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about_demo;
+mod acorn_common;
+mod acorn_roms;
+mod atom_machine;
+mod bbc_disc;
+mod bbc_keyboard;
+mod bbc_machine;
+mod bbc_tape;
+mod bbc_teletext;
+mod bbc_video;
+mod electron_machine;
+mod mc6847;
 mod about_sae;
 mod about_sae_bobs;
 mod across_lines;

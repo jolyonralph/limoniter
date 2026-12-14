@@ -1,0 +1,564 @@
+//! The window's side of the built-in Acorn machines (the BBC Micro Models A and B, the BBC Master 128, the
+//! Electron and the Atom): a panel beside the file a program came from, as the built-in Spectrum and ZX81 have,
+//! with the screen (which takes the keyboard when clicked: the PC's keys where the machine's are, F12 its BREAK),
+//! restart, BREAK, pause and switch off, the tape's speed, and the debugger for machine code assembled from the
+//! file. A machine whose ROMs haven't been chosen asks for them there, a file at a time or a folder at once.
+
+use super::run_host::{Session, SessionKind};
+use super::*;
+use crate::acorn_common::Acorn;
+use crate::acorn_roms::{Part, Set};
+use crate::running::{Format, Machine, Runnable};
+use std::time::{Duration, Instant};
+
+/// Which built-in Acorn machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Model {
+    BbcA,
+    BbcB,
+    Master,
+    Electron,
+    Atom,
+}
+
+impl Model {
+    pub(super) const ALL: [Model; 5] = [Model::BbcB, Model::BbcA, Model::Master, Model::Electron, Model::Atom];
+
+    /// The name it goes by as a place to run things.
+    pub(super) fn target_name(self) -> &'static str {
+        match self {
+            Model::BbcB => "Built-in BBC Micro",
+            Model::BbcA => "Built-in BBC Micro Model A",
+            Model::Master => "Built-in BBC Master",
+            Model::Electron => "Built-in Acorn Electron",
+            Model::Atom => "Built-in Acorn Atom",
+        }
+    }
+
+    fn set(self) -> Set {
+        match self {
+            Model::BbcA | Model::BbcB => Set::Bbc,
+            Model::Master => Set::Master,
+            Model::Electron => Set::Electron,
+            Model::Atom => Set::Atom,
+        }
+    }
+
+    /// The kinds of machine whose programs it runs: the BBCs each other's; the Electron its own and the BBC's
+    /// BASIC (from a disc, read by Limoniter, or a tape); the Atom its own.
+    pub(super) fn runs(self, machine: Machine) -> bool {
+        match self {
+            Model::BbcA | Model::BbcB | Model::Master => machine == Machine::Bbc,
+            Model::Electron => matches!(machine, Machine::Electron | Machine::Bbc),
+            Model::Atom => machine == Machine::Atom,
+        }
+    }
+
+    fn bbc_model(self) -> crate::bbc_machine::Model {
+        match self {
+            Model::BbcA => crate::bbc_machine::Model::A,
+            Model::Master => crate::bbc_machine::Model::Master,
+            _ => crate::bbc_machine::Model::B,
+        }
+    }
+}
+
+/// Whether a built-in Acorn machine takes this; if not, why not.
+pub(super) fn takes(model: Model, run: &Runnable) -> Result<(), String> {
+    let name = model.target_name().trim_start_matches("Built-in ");
+    if !model.runs(run.machine) {
+        return Err(crate::i18n::tf!("The built-in {name} doesn't run {} programs.", run.machine.name()));
+    }
+    let formats: &[Format] = match model {
+        Model::Atom => &[Format::Atm],
+        _ => &[Format::Ssd, Format::Dsd, Format::Uef],
+    };
+    if !formats.contains(&run.format) {
+        return Err(crate::i18n::tf!("The built-in {name} doesn't take .{} files.", run.format.ending()));
+    }
+    Ok(())
+}
+
+/// A machine in the panel: running, or waiting for its ROMs.
+pub(super) enum AcornRun {
+    Running(Box<dyn Acorn>),
+    NeedsRoms,
+}
+
+/// A ROM the machine needs, read; the caller has checked none is missing.
+fn rom(part: Part) -> Option<Vec<u8>> {
+    crate::acorn_roms::rom(part).and_then(Result::ok)
+}
+
+/// What a disc or tape runs on a BBC Micro or Master: with a 1770 DFS, the disc is in the drive and booted (or
+/// its program CHAINed or *RUN); without one, Limoniter reads the disc's catalogue and puts the program in
+/// memory itself. A tape's first program is CHAINed or *RUN from the tape.
+fn load_bbc(bbc: &mut crate::bbc_machine::Bbc, run: &Runnable) -> Result<(), String> {
+    use crate::bbc_machine::Load;
+    match run.format {
+        Format::Ssd | Format::Dsd => {
+            let image = crate::bbc_disc::Image::new(run.bytes.to_vec(), run.format == Format::Dsd);
+            let file = crate::bbc_disc::what_to_run(&image)?;
+            if bbc.has_disc_drive() {
+                let option = crate::bbc_disc::catalogue(&image).map_or(0, |(option, _)| option);
+                bbc.insert_disc(image);
+                if option != 0 {
+                    bbc.boot_disc();
+                } else {
+                    bbc.load = Load::Type(if file.is_basic() { format!("CHAIN \"{}\"\r", file.name) } else { format!("*RUN {}\r", file.name) });
+                }
+            } else if file.is_basic() {
+                bbc.load = Load::Basic(file.bytes);
+            } else {
+                bbc.load = Load::Code { bytes: file.bytes, load: file.load as u16, exec: file.exec as u16 };
+            }
+        }
+        Format::Uef => {
+            let pieces = crate::bbc_tape::read_uef(&run.bytes)?;
+            let basic = crate::bbc_tape::first_file(&pieces).is_none_or(|(_, _, exec)| matches!(exec & 0xFFFF, 0x8023 | 0x802B));
+            bbc.insert_tape(crate::bbc_tape::Tape::new(pieces));
+            let tape = if bbc.has_disc_drive() { "*TAPE\r" } else { "" };
+            bbc.load = Load::Type(format!("{tape}{}", if basic { "CHAIN \"\"\r" } else { "*RUN\r" }));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+impl AcornRun {
+    /// Starts the machine with the program, if its ROMs have been chosen; else it waits for them.
+    fn start(model: Model, run: &Runnable, speaker: Option<crate::speaker::Speaker>) -> Result<AcornRun, String> {
+        takes(model, run)?;
+        if !crate::acorn_roms::missing(model.set()).is_empty() {
+            return Ok(AcornRun::NeedsRoms);
+        }
+        let machine: Box<dyn Acorn> = match model {
+            Model::BbcA | Model::BbcB | Model::Master => {
+                let roms = if model == Model::Master {
+                    crate::bbc_machine::Roms::master(rom(Part::MasterMos).unwrap_or_default(), rom(Part::MasterBasic), rom(Part::MasterTerminal), rom(Part::MasterDfs))
+                } else {
+                    // The Model A came without the disc interface, so its discs are read by Limoniter.
+                    let dfs = if model == Model::BbcA { None } else { rom(Part::BbcDfs) };
+                    crate::bbc_machine::Roms::bbc(rom(Part::BbcMos).unwrap_or_default(), rom(Part::Basic).unwrap_or_default(), dfs)
+                };
+                let mut bbc = crate::bbc_machine::Bbc::new(model.bbc_model(), &roms, speaker);
+                load_bbc(&mut bbc, run)?;
+                Box::new(bbc)
+            }
+            Model::Electron => {
+                let os = rom(Part::ElectronMos).unwrap_or_default();
+                let basic = if os.len() == 32768 { None } else { rom(Part::Basic) };
+                let mut electron = crate::electron_machine::Electron::new(os, basic, speaker);
+                electron.load_run(run)?;
+                Box::new(electron)
+            }
+            Model::Atom => {
+                let mut atom = crate::atom_machine::Atom::new(rom(Part::AtomBasic).unwrap_or_default(), rom(Part::AtomKernel), rom(Part::AtomFloat), speaker);
+                atom.load_run(run)?;
+                Box::new(atom)
+            }
+        };
+        Ok(AcornRun::Running(machine))
+    }
+
+    fn running(&mut self) -> Option<&mut Box<dyn Acorn>> {
+        match self {
+            AcornRun::Running(machine) => Some(machine),
+            AcornRun::NeedsRoms => None,
+        }
+    }
+
+    pub(super) fn heard(&self) -> bool {
+        matches!(self, AcornRun::Running(machine) if machine.heard())
+    }
+
+    pub(super) fn hush(&self, on: bool) {
+        if let AcornRun::Running(machine) = self {
+            machine.hush(on);
+        }
+    }
+
+    /// For the trainer: RAM from 0 to &7FFF, and writing to it.
+    pub(super) fn trainer_ram(&self) -> Option<Vec<u8>> {
+        match self {
+            AcornRun::Running(machine) => Some(machine.memory()[..0x8000].to_vec()),
+            AcornRun::NeedsRoms => None,
+        }
+    }
+
+    pub(super) fn trainer_poke(&mut self, address: u16, bytes: &[u8]) {
+        if let Some(machine) = self.running() {
+            machine.poke(address, bytes);
+        }
+    }
+
+    pub(super) fn trainer_block(&mut self, addresses: Vec<u16>) {
+        if let Some(machine) = self.running() {
+            machine.set_blocked(addresses);
+        }
+    }
+
+    pub(super) fn console(&mut self) -> Option<(&'static str, Vec<String>)> {
+        let machine = self.running()?;
+        Some((machine.name(), machine.take_console()))
+    }
+}
+
+/// What the debugger's buttons ask for.
+enum Asked {
+    CarryOn,
+    Step,
+    StepOver,
+}
+
+impl Limoniter {
+    /// Starts a built-in Acorn machine on this, in place of anything it was running for the same file.
+    pub(super) fn run_acorn(&mut self, model: Model, run: Runnable) -> Result<(), String> {
+        let machine = AcornRun::start(model, &run, self.speaker())?;
+        let doc_id = self.docs[self.active].id;
+        self.running.sessions.retain(|s| !matches!(s.kind, SessionKind::Acorn { doc_id: d, .. } if d == doc_id));
+        self.running.sessions.push(Session { target: model.target_name().into(), machine: run.machine, file: run.name.clone(), kind: SessionKind::Acorn { machine: Box::new(machine), model, doc_id, run: Box::new(run), texture: None, error: None, shown: u64::MAX }, started: Instant::now() });
+        Ok(())
+    }
+
+    /// The panel for a built-in Acorn machine running a program from the file in front.
+    pub(super) fn acorn_panel(&mut self, ui: &mut Ui) {
+        let Some(doc_id) = self.docs.get(self.active).map(|doc| doc.id) else {
+            return;
+        };
+        let Some(index) = self.running.sessions.iter().position(|s| matches!(&s.kind, SessionKind::Acorn { doc_id: d, .. } if *d == doc_id)) else {
+            return;
+        };
+        let focus_id = egui::Id::unique("built-in-acorn-screen");
+        let (mut stop, mut restart, mut chose_roms, mut break_key) = (false, false, false, false);
+        let assembly = self.running.assembled.as_ref().filter(|c| c.doc_id == doc_id).map(|c| c.assembly.clone());
+        let doc_index = self.docs.iter().position(|d| d.id == doc_id);
+        let mut code = doc_index.and_then(|i| self.docs[i].text.code.take());
+        let breakpoints: Vec<u16> = match (&assembly, &code) {
+            (Some(assembly), Some(code)) => code.breakpoints.iter().filter_map(|line| assembly.address_of(0, *line)).map(|a| a as u16).collect(),
+            _ => Vec::new(),
+        };
+        let line_texts: std::collections::BTreeMap<usize, String> = match (doc_index, &code) {
+            (Some(i), Some(code)) => code.breakpoints.iter().filter(|l| **l < self.docs[i].text.line_count()).map(|l| (*l, self.docs[i].text.line(*l).to_string())).collect(),
+            _ => Default::default(),
+        };
+        let mut asked: Option<Asked> = None;
+        let ctx = ui.ctx().clone();
+        let choosing = self.choosing_a_control_key();
+        let session = &mut self.running.sessions[index];
+        let title = format!("{}: {}", session.target.trim_start_matches("Built-in "), session.file);
+        let SessionKind::Acorn { machine: run_state, texture, error, shown, model, .. } = &mut session.kind else {
+            return;
+        };
+        let model = *model;
+        if let AcornRun::Running(machine) = run_state.as_mut() {
+            let debug = machine.debug();
+            debug.set_breakpoints(breakpoints);
+            if let (Some(assembly), Some(code)) = (&assembly, &mut code) {
+                debug.set_conditions(crate::debug_panel::conditions_by_address(code, assembly), Some(std::sync::Arc::new(assembly.symbols.clone())));
+                debug.set_hit_rules(crate::debug_panel::hit_rules_by_address(code, assembly));
+                let watch = crate::debug_panel::watchpoints_for(code, Some(&assembly.symbols));
+                machine.set_watchpoints(watch);
+                crate::debug_panel::show_hit_counts(code, assembly, &|a| machine.debug_ref().hit_count(a));
+            }
+            if error.is_none()
+                && let Err(problem) = machine.catch_up()
+            {
+                *error = Some(problem);
+            }
+            // The picture, sent again only when there's a new one.
+            if *shown != machine.debug_ref().frames || texture.is_none() {
+                *shown = machine.debug_ref().frames;
+                let (width, height, pixels) = machine.picture();
+                if width > 0 && pixels.len() == width * height * 4 {
+                    let options = egui::TextureOptions { magnification: egui::TextureFilter::Linear, minification: egui::TextureFilter::Linear, ..egui::TextureOptions::default() };
+                    let image = egui::ColorImage::from_rgba_unmultiplied([width, height], pixels);
+                    match texture {
+                        Some(texture) => texture.set(image, options),
+                        None => *texture = Some(ctx.load_texture("built-in-acorn", image, options)),
+                    }
+                }
+            }
+        }
+        let focused = ctx.memory(|m| m.has_focus(focus_id));
+        Panel::right("acorn-panel").default_size(560.0).size_range(240.0..=1400.0).resizable(true).frame(egui::Frame::new().fill(theme::field()).inner_margin(egui::Margin::symmetric(8, 4))).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(title).color(theme::text_dim()).size(12.5));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    stop = crate::access::called(ui.add(Button::new(RichText::new(crate::i18n::tr("\u{D7}")).color(theme::text_dim())).frame(false)), "Switch it off").on_hover_text(crate::i18n::tr("Switch it off")).clicked();
+                    if let AcornRun::Running(machine) = run_state.as_mut() {
+                        restart = ui.small_button(crate::i18n::tr("Restart")).on_hover_text(crate::i18n::tr("Switches it off and on, and runs the program again")).clicked();
+                        break_key = ui.small_button(crate::i18n::tr("BREAK")).on_hover_text(crate::i18n::tr("Presses its BREAK key (F12 does too while it has the keyboard)")).clicked();
+                        let paused = machine.debug_ref().paused;
+                        if ui.small_button(crate::i18n::tr(if paused { "Carry on" } else { "Pause" })).clicked() {
+                            if paused {
+                                asked = Some(Asked::CarryOn);
+                            } else {
+                                machine.debug().paused = true;
+                            }
+                        }
+                        if machine.has_speaker() {
+                            let muted = machine.muted();
+                            if ui.small_button(crate::i18n::tr(if muted { "Sound on" } else { "Mute" })).clicked() {
+                                machine.set_muted(!muted);
+                            }
+                        }
+                        if machine.has_tape() {
+                            let fast = machine.tape_fast();
+                            if ui.small_button(crate::i18n::tr(if fast { "Tape at its speed" } else { "Tape fast" })).on_hover_text(crate::i18n::tr("Plays the tape at its own speed, as a cassette would, or as fast as the machine takes it")).clicked() {
+                                machine.set_tape_fast(!fast);
+                            }
+                        }
+                    }
+                });
+            });
+            ui.separator();
+            let AcornRun::Running(machine) = run_state.as_mut() else {
+                let set = model.set();
+                ui.add(egui::Label::new(RichText::new(set.where_to_get()).color(theme::text_dim())).wrap());
+                if let Some(problem) = error.as_ref() {
+                    ui.add(egui::Label::new(RichText::new(problem.as_str()).color(theme::rainbow_mistake())).wrap());
+                }
+                ui.add_space(6.0);
+                if ui.button(crate::i18n::tr("Choose a folder they're in\u{2026}")).on_hover_text(crate::i18n::tr("Looks through the folder, and the folders in it, ZIP archives too, for every ROM Limoniter knows")).clicked()
+                    && let Some(folder) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("A folder of Acorn ROMs")).pick_folder()
+                {
+                    let found = crate::acorn_roms::choose_folder(&folder);
+                    if crate::acorn_roms::missing(set).is_empty() {
+                        chose_roms = true;
+                    } else if found.is_empty() {
+                        *error = Some(crate::i18n::tf!("No ROM Limoniter knows is in {}.", folder.display()));
+                    }
+                }
+                let chosen = crate::acorn_roms::chosen();
+                for part in set.parts() {
+                    let needed = set.needs(*part, &chosen);
+                    let state = crate::acorn_roms::rom(*part);
+                    ui.horizontal_wrapped(|ui| {
+                        let (mark, colour) = match (&state, needed) {
+                            (Some(Ok(_)), _) => ("\u{2713}", theme::text_dim()),
+                            (_, true) => ("\u{2022}", theme::rainbow_mistake()),
+                            (_, false) => ("\u{25E6}", theme::text_faint()),
+                        };
+                        ui.label(RichText::new(mark).color(colour));
+                        let optional = if needed { "" } else { crate::i18n::tr(" (if it's to hand)") };
+                        ui.label(RichText::new(format!("{}{optional}", part.name())).color(theme::text_dim()));
+                        if ui.small_button(crate::i18n::tr("Choose\u{2026}")).clicked()
+                            && let Some(path) = crate::sys_dialogs::file_dialog().set_title(part.name()).add_filter(crate::i18n::tr("ROM"), &["rom", "bin", "ic20", "ic21", "ic24", "ic2"]).pick_file()
+                        {
+                            match crate::acorn_roms::choose_file(*part, &path) {
+                                Ok(_) => chose_roms = crate::acorn_roms::missing(set).is_empty(),
+                                Err(problem) => *error = Some(problem),
+                            }
+                        }
+                    });
+                    if let Some(Err(problem)) = state {
+                        ui.add(egui::Label::new(RichText::new(problem).color(theme::rainbow_mistake()).size(12.0)).wrap());
+                    }
+                }
+                return;
+            };
+            let room = (ui.available_height() - 60.0).max(120.0);
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                let ratio = 1.0 / machine.aspect();
+                let width = ui.available_width().min(room / ratio);
+                let size = egui::vec2(width, width * ratio);
+                let (rect, _) = ui.horizontal(|ui| {
+                    ui.add_space((ui.available_width() - width).max(0.0) / 2.0);
+                    ui.allocate_exact_size(size, egui::Sense::hover())
+                }).inner;
+                let response = ui.interact(rect, focus_id, egui::Sense::click());
+                let name = machine.name();
+                crate::access::named(&response, egui::Role::Canvas, &crate::i18n::tf!("The {name}'s screen: typing goes to it while it has the keyboard"));
+                ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
+                if let Some(texture) = texture {
+                    ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                }
+                if response.clicked() {
+                    response.request_focus();
+                }
+                if focused {
+                    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
+                    ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
+                }
+                let words = match error.as_ref() {
+                    Some(problem) => problem.clone(),
+                    None if machine.typing() => crate::i18n::tr("Typing the program in\u{2026}").into(),
+                    None if focused => crate::i18n::tf!("The keys are where they are on its keyboard; F12 is BREAK, End is COPY. Click the text to type there again."),
+                    None => crate::i18n::tf!("Click the screen to type on the {name}."),
+                };
+                ui.add(egui::Label::new(RichText::new(words).color(theme::text_faint()).size(12.0)).wrap());
+                if let Some(status) = machine.status() {
+                    ui.add(egui::Label::new(RichText::new(status).color(theme::text_faint()).size(12.0)).wrap());
+                }
+                // Stopped at a breakpoint or a step: the registers, memory and buttons, as for the other machines.
+                let debug = machine.debug_ref();
+                if debug.paused && debug.stopped.is_some() && error.is_none() {
+                    let stop = debug.stop_words(machine.cpu(), Vec::new());
+                    let memory = machine.memory();
+                    let before = debug.memory_before.clone();
+                    let action = match code.as_mut() {
+                        Some(code) => crate::debug_panel::stopped(ui, &stop, Some(&memory), before.as_deref().map(|m| m.as_slice()), assembly.as_deref(), code),
+                        None => crate::debug_panel::stopped(ui, &stop, Some(&memory), None, None, &mut crate::text_buffer::CodeMarks::default()),
+                    };
+                    match action {
+                        Some(crate::debug_panel::Action::CarryOn) => asked = Some(Asked::CarryOn),
+                        Some(crate::debug_panel::Action::Step) => asked = Some(Asked::Step),
+                        Some(crate::debug_panel::Action::StepOver) => asked = Some(Asked::StepOver),
+                        None => {}
+                    }
+                }
+                if let (Some(code), true) = (code.as_mut(), assembly.is_some()) {
+                    crate::debug_panel::breakpoints(ui, code, &|line| line_texts.get(&line).cloned().unwrap_or_default(), &crate::debug_panel::Support::writes_only(crate::debug_panel::reads_unseen("6502")));
+                }
+            });
+        });
+        let mut stopped_line = None;
+        if let AcornRun::Running(machine) = run_state.as_mut() {
+            if focused && !choosing {
+                let (events, modifiers) = ctx.input(|i| (i.events.clone(), i.modifiers));
+                for event in events {
+                    if let egui::Event::Key { key, physical_key, pressed, repeat: false, .. } = event {
+                        machine.pc_key(physical_key.unwrap_or(key), pressed);
+                    }
+                }
+                machine.modifiers(modifiers.shift, modifiers.ctrl);
+            } else {
+                machine.release_all();
+            }
+            if break_key {
+                machine.break_key();
+            }
+            if let Some(asked) = asked {
+                let memory = machine.memory();
+                machine.debug().memory_before = Some(std::sync::Arc::new(memory));
+                let done = match asked {
+                    Asked::CarryOn => {
+                        machine.debug().carry_on();
+                        Ok(())
+                    }
+                    Asked::Step => machine.step(),
+                    Asked::StepOver => machine.step_over(),
+                };
+                if let Err(problem) = done {
+                    *error = Some(problem);
+                }
+            }
+            let debug = machine.debug_ref();
+            stopped_line = match (debug.paused && debug.stopped.is_some(), &assembly) {
+                (true, Some(a)) => a.line_at(i64::from(machine.cpu().pc)).filter(|(file, _)| *file == 0).map(|(_, line)| line),
+                _ => None,
+            };
+            if !debug.paused && error.is_none() {
+                ctx.request_repaint_after(Duration::from_millis(15));
+            }
+        }
+        if let (Some(i), Some(code)) = (doc_index, code.take()) {
+            self.docs[i].text.code = Some(code);
+        }
+        if let Some(doc) = self.docs.iter_mut().find(|d| d.id == doc_id)
+            && let Some(code) = &mut doc.text.code
+            && code.stopped != stopped_line
+        {
+            code.stopped = stopped_line;
+            if let Some(line) = stopped_line {
+                doc.text.move_caret(line, 0, false);
+            }
+        }
+        if restart || chose_roms {
+            let SessionKind::Acorn { run, .. } = &self.running.sessions[index].kind else {
+                return;
+            };
+            let run = (**run).clone();
+            match AcornRun::start(model, &run, self.speaker()) {
+                Ok(fresh) => {
+                    if let SessionKind::Acorn { machine, error, shown, .. } = &mut self.running.sessions[index].kind {
+                        **machine = fresh;
+                        *error = None;
+                        *shown = u64::MAX;
+                    }
+                }
+                Err(problem) => self.message("Restart", problem),
+            }
+        }
+        if stop {
+            self.running.sessions.remove(index);
+            self.pending_focus = true;
+        }
+    }
+
+    /// For a screenshot: the built-in Acorn machines run on for a number of frames.
+    pub(super) fn run_acorn_frames_for_screenshot(&mut self, frames: usize) {
+        for session in &mut self.running.sessions {
+            if let SessionKind::Acorn { machine, error, .. } = &mut session.kind
+                && let AcornRun::Running(machine) = machine.as_mut()
+            {
+                for _ in 0..frames {
+                    if let Err(problem) = machine.frame() {
+                        *error = Some(problem);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /// For a screenshot: text typed on the built-in Acorn machine running, and time for it to be typed.
+    pub(super) fn type_on_acorn_for_screenshot(&mut self, text: &str) {
+        for session in &mut self.running.sessions {
+            if let SessionKind::Acorn { machine, .. } = &mut session.kind
+                && let AcornRun::Running(machine) = machine.as_mut()
+            {
+                machine.type_text(text);
+                for _ in 0..(text.len() * 6 + 50) {
+                    let _ = machine.frame();
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::app_with;
+    use super::*;
+
+    /// A BBC BASIC listing and F9: the built-in BBC Micro is offered first, and it starts (or asks for its ROMs,
+    /// which it lists).
+    #[test]
+    fn a_bbc_listing_runs_on_the_built_in_bbc_micro() {
+        let (mut app, ctx) = app_with("");
+        app.new_document();
+        app.doc().text.set_content(vec!["10 PRINT \"HELLO\"".into()]);
+        app.doc().listing_of = Some((basic::Machine::Bbc, "hello".into()));
+        app.run_on_machine();
+        let Dialog::Run(boxed) = &app.dialog else { panic!("it asks where") };
+        let run_host::RunBox::Where { runnable, .. } = boxed.as_ref() else { panic!("it asks where") };
+        assert_eq!((runnable.machine, runnable.format), (Machine::Bbc, Format::Ssd));
+        let targets = app.targets_for(runnable);
+        assert_eq!(targets[0].1, Model::BbcB.target_name(), "the built-in BBC Micro is offered first");
+        assert!(targets[0].2.is_ok());
+        assert!(targets.iter().any(|t| t.1 == Model::Master.target_name() && t.2.is_ok()), "and the Master");
+        assert!(targets.iter().any(|t| t.1 == Model::Electron.target_name() && t.2.is_ok()), "and the Electron, for BBC BASIC");
+        assert!(targets.iter().all(|t| t.1 != Model::Atom.target_name()), "but not the Atom");
+        app.close_dialog();
+        app.run_on_target(run_host::Target::Acorn(Model::BbcB));
+        let id = app.docs[app.active].id;
+        assert!(app.running.sessions.iter().any(|s| s.target == Model::BbcB.target_name() && matches!(s.kind, SessionKind::Acorn { doc_id, .. } if doc_id == id)));
+        for _ in 0..3 {
+            ctx.run_ui(Default::default(), |ui| app.acorn_panel(ui)).textures_delta.clear();
+        }
+        app.stop_all_sessions();
+        assert!(app.running.sessions.is_empty());
+    }
+
+    #[test]
+    fn each_machine_takes_its_own_files() {
+        let disc = Runnable { machine: Machine::Bbc, format: Format::Ssd, name: "a.ssd".into(), bytes: std::sync::Arc::new(vec![0; 512]) };
+        assert!(takes(Model::Master, &disc).is_ok());
+        assert!(takes(Model::Atom, &disc).is_err());
+        let atom = Runnable { machine: Machine::Atom, format: Format::Atm, name: "a.atm".into(), bytes: std::sync::Arc::new(vec![0; 30]) };
+        assert!(takes(Model::Atom, &atom).is_ok());
+        assert!(takes(Model::BbcB, &atom).unwrap_err().contains("doesn't run"));
+    }
+}

@@ -28,6 +28,8 @@ pub(super) enum Target {
     Teaching(Machine),
     /// A machine run by a libretro core, in a panel in Limoniter's window (see `retro`).
     Retro(Machine),
+    /// The BBC Micro, the BBC Master, the Electron and the Atom built into Limoniter (see `acorn_host`).
+    Acorn(super::acorn_host::Model),
 }
 
 pub(super) const BUILT_IN_NAME: &str = "Built-in Spectrum";
@@ -60,6 +62,9 @@ pub(super) enum SessionKind {
     Teaching { machine: Box<super::teaching_host::Teaching>, doc_id: u64, run: Box<Runnable> },
     /// A machine run by a libretro core in the helper, drawn in a panel beside the document it was run from.
     Retro { machine: Box<super::retro_host::RetroRun>, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle> },
+    /// A built-in Acorn machine, in a panel beside the document it was run from, or asking for its ROMs; `shown`
+    /// is the frame its texture was last made from.
+    Acorn { machine: Box<super::acorn_host::AcornRun>, model: super::acorn_host::Model, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
 }
 
 /// Watchpoints in an emulator that reports only where it stopped: what was last sent, the watchpoints it was made
@@ -174,7 +179,7 @@ pub(super) enum RunBox {
 }
 
 /// The machines a plain text can be run as the BASIC of.
-const LISTING_MACHINES: [(basic::Machine, &str); 7] = [
+const LISTING_MACHINES: [(basic::Machine, &str); 8] = [
     (basic::Machine::Spectrum, "ZX Spectrum 48K BASIC"),
     (basic::Machine::Next, "ZX Spectrum Next BASIC (NextBASIC)"),
     (basic::Machine::Commodore(basic::CbmMachine::C64), "Commodore 64 BASIC"),
@@ -182,6 +187,7 @@ const LISTING_MACHINES: [(basic::Machine, &str); 7] = [
     (basic::Machine::Zx80, "ZX80 BASIC"),
     (basic::Machine::Zx81, "ZX81 BASIC"),
     (basic::Machine::JupiterAce, "Jupiter Ace Forth"),
+    (basic::Machine::Atom, "Acorn Atom BASIC"),
 ];
 
 impl Limoniter {
@@ -310,6 +316,7 @@ impl Limoniter {
             Target::Ace => super::micro_host::ACE_NAME.to_string(),
             Target::Teaching(machine) => super::teaching_host::MACHINES.iter().find(|(m, _)| *m == machine).map_or_else(String::new, |(_, name)| name.to_string()),
             Target::Retro(machine) => crate::retro::target_name(machine),
+            Target::Acorn(model) => model.target_name().to_string(),
             Target::Device(n) => self.sends.devices.get(n).map_or_else(String::new, |device| device.name.clone()),
         }
     }
@@ -339,6 +346,9 @@ impl Limoniter {
         if let Some(machine) = crate::retro::machine_named(name) {
             return Some(Target::Retro(machine));
         }
+        if let Some(model) = super::acorn_host::Model::ALL.into_iter().find(|m| m.target_name() == name) {
+            return Some(Target::Acorn(model));
+        }
         self.sends.devices.iter().position(|device| device.name == name).map(Target::Device)
     }
 
@@ -353,6 +363,7 @@ impl Limoniter {
             Target::Ace => super::micro_host::takes(crate::micro_roms::Needs::Ace, run),
             Target::Teaching(machine) => super::teaching_host::takes(machine, run),
             Target::Retro(machine) => crate::retro::takes(machine, run).map(|_| ()),
+            Target::Acorn(model) => super::acorn_host::takes(model, run),
             Target::Device(n) => {
                 let Some(device) = self.sends.devices.get(n) else {
                     return Err(crate::i18n::tr("It's no longer set up.").into());
@@ -391,6 +402,12 @@ impl Limoniter {
                 all.insert(0, (Target::Teaching(machine), name.to_string(), self.suits(Target::Teaching(machine), run)));
             }
         }
+        // The Acorn machines that run it, first (the BBC Micro before the others for a BBC program).
+        for model in super::acorn_host::Model::ALL.into_iter().rev() {
+            if model.runs(run.machine) {
+                all.insert(0, (Target::Acorn(model), model.target_name().to_string(), self.suits(Target::Acorn(model), run)));
+            }
+        }
         // A machine with a libretro core runs in Limoniter's window too.
         if crate::retro::core_for(run.machine).is_some() {
             all.push((Target::Retro(run.machine), crate::retro::target_name(run.machine), self.suits(Target::Retro(run.machine), run)));
@@ -411,6 +428,7 @@ impl Limoniter {
             (Target::Ace, machine == Machine::JupiterAce),
         ];
         all.extend(super::teaching_host::MACHINES.iter().map(|(m, _)| (Target::Teaching(*m), *m == machine)));
+        all.extend(super::acorn_host::Model::ALL.iter().map(|m| (Target::Acorn(*m), m.runs(machine))));
         all.push((Target::Retro(machine), crate::retro::core_for(machine).is_some()));
         for (n, device) in self.sends.devices.iter().enumerate() {
             let suits = match &device.place {
@@ -572,6 +590,7 @@ impl Limoniter {
             Target::Zx80 | Target::Zx81 | Target::Ace => self.run_micro(run.clone()),
             Target::Teaching(_) => self.run_teaching(run.clone()),
             Target::Retro(machine) => self.run_in_window(machine, run.clone()),
+            Target::Acorn(model) => self.run_acorn(model, run.clone()),
             Target::Device(n) => {
                 let device = self.sends.devices[n].clone();
                 match &device.place {
@@ -1267,6 +1286,7 @@ impl Limoniter {
     /// For a screenshot: the built-in machines run on for a number of frames, as if that much time had passed.
     pub(super) fn run_frames_for_screenshot(&mut self, frames: usize) {
         self.run_micro_frames_for_screenshot(frames);
+        self.run_acorn_frames_for_screenshot(frames);
         for session in &mut self.running.sessions {
             if let SessionKind::BuiltIn { machine, .. } = &mut session.kind {
                 for _ in 0..frames {

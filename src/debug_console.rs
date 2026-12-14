@@ -12,6 +12,9 @@ pub const Z80_PORT: u8 = 0xBB;
 pub const ATARI_2600_ADDRESS: u16 = 0x2D;
 /// The Vectrex's address: $C000 to $C7FF has nothing on its bus, so a write there does nothing.
 pub const VECTREX_ADDRESS: u16 = 0xC000;
+/// The Acorn machines' address (the BBC Micro and Master, the Electron and the Atom): the top of the operating
+/// system's ROM on each, so `STA &FBFF` does nothing on a real machine.
+pub const ACORN_ADDRESS: u16 = 0xFBFF;
 
 /// The longest line kept; a program that never ends its line has it cut here.
 const LONGEST_LINE: usize = 200;

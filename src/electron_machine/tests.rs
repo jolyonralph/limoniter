@@ -1,0 +1,219 @@
+use super::*;
+
+/// An operating system made for the tests (the Electron's own can't be committed): mode 4 with its screen at
+/// &5800 and a white pen 8, a lit byte at the screen's start, the RTC interrupt counted at &70, a tone, and then
+/// the keyboard (paged in as ROM 8) scanned for ever, the first line with a key down kept at &71 (its line in the
+/// top four bits, its keys in the bottom), calling OSWORD 0 at &FFF1 each time round as BASIC's prompt does.
+const TEST_OS: &str = "
+        org $C000
+reset   sei
+        cld
+        ldx #$FF
+        txs
+        lda #$00
+        sta $FE02
+        lda #$2C
+        sta $FE03
+        lda #$BB
+        sta $FE08
+        lda #$FB
+        sta $FE09
+        lda #$20
+        sta $FE06
+        lda #$22
+        sta $FE07
+        lda #$FF
+        sta $5800
+        lda #$08
+        sta $FE05
+        lda #$08
+        sta $FE00
+        lda #$0E
+        sta $18
+        cli
+main    ldx #0
+scan    lda lows,x
+        sta $80
+        lda highs,x
+        sta $81
+        ldy #0
+        lda ($80),y
+        and #$0F
+        bne found
+        inx
+        cpx #14
+        bne scan
+        lda #0
+        sta $71
+        jmp prompt
+found   sta $72
+        txa
+        asl
+        asl
+        asl
+        asl
+        ora $72
+        sta $71
+prompt  lda #0
+        jsr $FFF1
+        jmp main
+irq     pha
+        lda $FE00
+        and #$08
+        beq notrtc
+        inc $70
+notrtc  lda #$28
+        sta $FE05
+        pla
+        rti
+banner  text \"Acorn Electron test\"
+lows    byte $FE,$FD,$FB,$F7,$EF,$DF,$BF,$7F,$FF,$FF,$FF,$FF,$FF,$FF
+highs   byte $BF,$BF,$BF,$BF,$BF,$BF,$BF,$BF,$BE,$BD,$BB,$B7,$AF,$9F
+        org $FFF1
+        rts
+        org $FFFA
+        word irq, reset, irq
+";
+
+fn electron() -> Electron {
+    let os = crate::bbc_machine::tests::assemble(TEST_OS, 0xC000);
+    Electron::new(os, Some(vec![0xFF; 16384]), None)
+}
+
+fn frames(electron: &mut Electron, n: usize) {
+    for _ in 0..n {
+        electron.frame().unwrap();
+    }
+}
+
+#[test]
+fn the_test_os_draws_mode_4_through_the_palette() {
+    let mut electron = electron();
+    frames(&mut electron, 3);
+    assert_eq!(electron.mode(), 4);
+    let (width, height, pixels) = electron.picture();
+    assert_eq!((width, height), (WIDTH, HEIGHT));
+    // The lit byte: eight mode 4 pixels, sixteen of the picture's, at the drawn area's top left.
+    let white: Vec<usize> = pixels.chunks(4).enumerate().filter(|(_, p)| *p == [255, 255, 255, 255]).map(|(i, _)| i).collect();
+    assert_eq!(white.len(), 16, "{white:?}");
+    assert_eq!(white[0], TOP * WIDTH + LEFT);
+    assert!(electron.at_prompt);
+}
+
+#[test]
+fn the_rtc_interrupts_once_a_frame() {
+    let mut electron = electron();
+    frames(&mut electron, 5);
+    let before = electron.sys.ram[0x70];
+    frames(&mut electron, 50);
+    let counted = electron.sys.ram[0x70].wrapping_sub(before);
+    assert!((49..=51).contains(&counted), "{counted}");
+}
+
+#[test]
+fn keys_are_read_through_rom_page_8() {
+    let mut electron = electron();
+    frames(&mut electron, 3);
+    assert_eq!(electron.sys.ram[0x71], 0);
+    electron.pc_key(eframe::egui::Key::Z, true);
+    frames(&mut electron, 2);
+    assert_eq!(electron.sys.ram[0x71], 0xC8, "Z is line 12, bit 3");
+    electron.release_all();
+    electron.pc_key(eframe::egui::Key::Z, false);
+    electron.type_text("\r");
+    frames(&mut electron, 1);
+    assert_eq!(electron.sys.ram[0x71], 0x14, "RETURN is line 1, bit 2");
+}
+
+#[test]
+fn the_ula_makes_a_square_wave() {
+    let mut electron = electron();
+    frames(&mut electron, 5);
+    let heard = &electron.heard[electron.heard.len() - 2000..];
+    assert!(heard.iter().any(|x| *x > 0.2) && heard.iter().any(|x| *x < -0.2));
+    // 1 MHz over 32 times 33: about 947 Hz, so about 21 changes in 1,000 samples at 44.1 kHz... at least a few.
+    let changes = heard.windows(2).filter(|w| (w[0] > 0.0) != (w[1] > 0.0)).count();
+    assert!((60..=120).contains(&changes), "{changes} changes in 2,000 samples");
+}
+
+#[test]
+fn ram_is_slow_and_held_off_while_modes_0_to_3_are_drawn() {
+    let mut electron = electron();
+    // Mode 4: a RAM access waits for the 1 MHz clock only.
+    let before = electron.sys.clock;
+    electron.sys.read(0x1000);
+    assert!(electron.sys.clock - before <= 2);
+    // ROM runs at 2 MHz.
+    let before = electron.sys.clock;
+    electron.sys.read(0xC000);
+    assert_eq!(electron.sys.clock - before, 1);
+    // Mode 0, at the start of a drawn line: the access waits for the line's drawn part to end.
+    electron.sys.write(0xFE07, 0x00);
+    while electron.sys.clock % FRAME_CYCLES != 10 * LINE_CYCLES {
+        electron.sys.cycle();
+    }
+    let before = electron.sys.clock;
+    electron.sys.read(0x1000);
+    assert!(electron.sys.clock - before >= DRAWN_CYCLES, "{}", electron.sys.clock - before);
+}
+
+#[test]
+fn rom_pages_8_to_11_are_left_only_for_12_to_15() {
+    let mut electron = electron();
+    electron.sys.write(0xFE05, 10);
+    assert_eq!(electron.sys.page, 10);
+    electron.sys.write(0xFE05, 3);
+    assert_eq!(electron.sys.page, 10, "not straight to page 3");
+    electron.sys.write(0xFE05, 12);
+    electron.sys.write(0xFE05, 3);
+    assert_eq!(electron.sys.page, 3);
+    // BASIC is paged in as 10 or 11.
+    electron.sys.write(0xFE05, 12);
+    electron.sys.write(0xFE05, 11);
+    assert_eq!(electron.sys.peek(0x8000), 0xFF);
+}
+
+#[test]
+fn the_tape_raises_high_tone_and_hands_over_bytes() {
+    let mut electron = electron();
+    let uef = crate::bbc_tape::tests::uef(&[(0x0110, 100u16.to_le_bytes().to_vec()), (0x0100, vec![0x2A])]);
+    electron.sys.tape = Some(Tape::from_uef(&uef).unwrap());
+    electron.sys.write(0xFE07, 0x40);
+    electron.tape(0.001);
+    assert_ne!(electron.sys.status & HIGH_TONE, 0);
+    electron.tape(0.1);
+    assert_ne!(electron.sys.status & RECEIVE_FULL, 0);
+    assert_eq!(electron.sys.read(0xFE04), 0x2A);
+    assert_eq!(electron.sys.status & RECEIVE_FULL, 0, "reading the data clears it");
+}
+
+#[test]
+fn a_basic_program_is_put_at_page_at_the_prompt() {
+    let mut electron = electron();
+    let program = crate::basic_more::tokenise_bbc(&["10 PRINT 1"]).unwrap();
+    electron.load = Load::Basic(program.clone());
+    frames(&mut electron, 2);
+    assert_eq!(&electron.sys.ram[0x0E00..0x0E00 + program.len()], &program[..]);
+    assert!(electron.typing());
+}
+
+#[test]
+fn characters_are_typed_with_the_electrons_keys() {
+    assert_eq!(keys_for('a', true), Some(vec![SHIFT, Key(12, 2)]));
+    assert_eq!(keys_for('A', true), Some(vec![Key(12, 2)]));
+    assert_eq!(keys_for('"', true), Some(vec![SHIFT, Key(11, 0)]));
+    assert_eq!(keys_for('@', true), Some(vec![SHIFT, Key(3, 0)]));
+    assert_eq!(keys_for('^', true), Some(vec![CTRL, Key(1, 0)]));
+}
+
+/// Writes the test OS as a 32K ROM (BASIC's half empty) to the folder `LIMONITER_TEST_ROMS_OUT` names, for
+/// pictures of the panel: it passes as "another edition" of the Electron's MOS.
+#[test]
+#[ignore = "writes a file, for pictures"]
+fn write_the_test_os_for_pictures() {
+    let Some(folder) = std::env::var_os("LIMONITER_TEST_ROMS_OUT") else { return };
+    let mut rom = vec![0xFF; 16384];
+    rom.extend(crate::bbc_machine::tests::assemble(TEST_OS, 0xC000));
+    assert_eq!(crate::acorn_roms::identify(crate::acorn_roms::Part::ElectronMos, &rom), Ok("another edition"));
+    std::fs::write(std::path::Path::new(&folder).join("electron-test.rom"), rom).unwrap();
+}

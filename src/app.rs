@@ -10801,6 +10801,29 @@ impl Limoniter {
                     }
                     self.run_frames_for_screenshot(frames.parse().unwrap_or(100));
                 }
+                // The file in front run on a built-in Acorn machine (bbcb, bbca, master, electron or atom) for a
+                // number of frames, as model/frames; a listing is taken as BBC BASIC (or Atom BASIC on the Atom).
+                "run-acorn" => {
+                    let (kind, frames) = value.split_once('/').unwrap_or(("bbcb", value));
+                    let model = match kind {
+                        "bbca" => acorn_host::Model::BbcA,
+                        "master" => acorn_host::Model::Master,
+                        "electron" => acorn_host::Model::Electron,
+                        "atom" => acorn_host::Model::Atom,
+                        _ => acorn_host::Model::BbcB,
+                    };
+                    if self.doc().listing_of.is_none() && !self.doc().hex_mode {
+                        let stem = self.doc().name();
+                        self.doc().listing_of = Some((if model == acorn_host::Model::Atom { basic::Machine::Atom } else { basic::Machine::Bbc }, stem));
+                    }
+                    self.assembly_tick();
+                    if let Ok(Some(run)) = self.runnable() {
+                        self.run_on(run_host::Target::Acorn(model), run);
+                    }
+                    self.run_frames_for_screenshot(frames.parse().unwrap_or(100));
+                }
+                // Text typed on the built-in Acorn machine running (\n for RETURN), and time for it to be typed.
+                "acorn-type" => self.type_on_acorn_for_screenshot(&value.replace("\\n", "\r")),
                 "terminal" => {
                     // A command typed in the terminal, and a moment for it to answer.
                     if self.terminal.is_none() {
@@ -11645,6 +11668,7 @@ impl Limoniter {
             self.retro_panel(ui);
             self.vectrex_panel(ui);
             self.micro_panel(ui);
+            self.acorn_panel(ui);
             self.teaching_panel(ui);
             self.remote_debug_panel(ui);
             self.st_profile_panel(ui);
@@ -12714,6 +12738,16 @@ mod wifi_stick_host;
 mod run_host;
 #[path = "micro_host.rs"]
 mod micro_host;
+#[path = "acorn_host.rs"]
+mod acorn_host;
+
+/// Whether a built-in Acorn machine takes this kind of file for this machine (for the test that keeps every target
+/// machine runnable).
+#[cfg(test)]
+pub(crate) fn acorn_built_in_takes(machine: crate::running::Machine, format: crate::running::Format) -> bool {
+    let run = crate::running::Runnable { machine, format, name: String::new(), bytes: std::sync::Arc::new(Vec::new()) };
+    acorn_host::Model::ALL.iter().any(|model| acorn_host::takes(*model, &run).is_ok())
+}
 #[path = "teaching_host.rs"]
 mod teaching_host;
 

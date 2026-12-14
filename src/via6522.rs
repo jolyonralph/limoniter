@@ -7,6 +7,11 @@
 //! Programmer's Manual's description of the 6522 as the Vectrex wires it (transcribed at
 //! roadsidethoughts.com/vectrex/vectrex-6522-interface-adapter.htm). The shift register's φ2 rate (a bit every two
 //! cycles, CB1 changing every cycle) is as MAME's 6522 (src/devices/machine/6522via.cpp) times it.
+//!
+//! The control lines as inputs, for the BBC Micro (its vertical sync on CA1, a key pressed on CA2, the joysticks'
+//! converter on CB1): CA1 and CB1 flag on the edge PCR bits 0 and 4 choose, CA2 on the edge its PCR bits choose
+//! while it's an input, and in CA2's and CB2's "independent" modes reading or writing the port leaves their flags
+//! alone, as the data sheet says.
 
 /// The interrupt flags' bits.
 pub const IFR_CA2: u8 = 0x01;
@@ -48,6 +53,10 @@ pub struct Via {
     /// What's outside on each port's pins that are inputs.
     pub port_a_in: u8,
     pub port_b_in: u8,
+    /// The control lines' levels as they come in, for their edges.
+    ca1_in: bool,
+    ca2_in: bool,
+    cb1_in: bool,
 }
 
 impl Default for Via {
@@ -75,6 +84,9 @@ impl Default for Via {
             ier: 0,
             port_a_in: 0xFF,
             port_b_in: 0xFF,
+            ca1_in: false,
+            ca2_in: false,
+            cb1_in: false,
         }
     }
 }
@@ -108,6 +120,37 @@ impl Via {
         (self.ora & self.ddra) | (self.port_a_in & !self.ddra)
     }
 
+    /// CA1's level from outside: its flag is set on the edge PCR bit 0 asks for (set for rising, clear for falling).
+    pub fn set_ca1(&mut self, level: bool) {
+        if level != self.ca1_in && level == (self.pcr & 0x01 != 0) {
+            self.flag(IFR_CA1);
+        }
+        self.ca1_in = level;
+    }
+
+    /// CA2's level from outside, flagged on its edge (PCR bit 2) while it's an input (PCR bit 3 clear).
+    pub fn set_ca2(&mut self, level: bool) {
+        if self.pcr & 0x08 == 0 && level != self.ca2_in && level == (self.pcr & 0x04 != 0) {
+            self.flag(IFR_CA2);
+        }
+        self.ca2_in = level;
+    }
+
+    /// CB1's level from outside, flagged on the edge PCR bit 4 asks for.
+    pub fn set_cb1(&mut self, level: bool) {
+        if level != self.cb1_in && level == (self.pcr & 0x10 != 0) {
+            self.flag(IFR_CB1);
+        }
+        self.cb1_in = level;
+    }
+
+    /// The flags a port's read or write clears: its control lines', but not CA2's or CB2's in their independent
+    /// input modes (PCR 001 or 011).
+    fn port_flags(&self, b: bool) -> u8 {
+        let (one, two, control) = if b { (IFR_CB1, IFR_CB2, self.pcr >> 5) } else { (IFR_CA1, IFR_CA2, (self.pcr >> 1) & 7) };
+        if control & 0x5 == 0x1 { one } else { one | two }
+    }
+
     /// CA2 as an output: low only when the PCR says to hold it low (bits 1-3 are 110).
     pub fn ca2(&self) -> bool {
         self.pcr & 0x0E != 0x0C
@@ -127,11 +170,11 @@ impl Via {
     pub fn read(&mut self, register: u8) -> u8 {
         match register & 0x0F {
             0x0 => {
-                self.clear(IFR_CB1 | IFR_CB2);
+                self.clear(self.port_flags(true));
                 self.port_b()
             }
             0x1 => {
-                self.clear(IFR_CA1 | IFR_CA2);
+                self.clear(self.port_flags(false));
                 self.port_a()
             }
             0xF => self.port_a(),
@@ -168,11 +211,11 @@ impl Via {
         match register & 0x0F {
             0x0 => {
                 self.orb = value;
-                self.clear(IFR_CB1 | IFR_CB2);
+                self.clear(self.port_flags(true));
             }
             0x1 => {
                 self.ora = value;
-                self.clear(IFR_CA1 | IFR_CA2);
+                self.clear(self.port_flags(false));
             }
             0xF => self.ora = value,
             0x2 => self.ddrb = value,
@@ -431,4 +474,33 @@ mod tests {
         via.write(0x3, 0xFF);
         assert_eq!(via.read(0xF), 0xFF);
     }
+
+    #[test]
+    fn control_lines_flag_on_the_edges_the_pcr_asks_for() {
+        // The BBC Micro's PCR, $04: CA1 on a falling edge, CA2 a rising one.
+        let mut via = Via { pcr: 0x04, ..Via::default() };
+        via.set_ca1(true);
+        assert_eq!(via.ifr & IFR_CA1, 0, "rising: not CA1's edge");
+        via.set_ca1(false);
+        assert_eq!(via.ifr & IFR_CA1, IFR_CA1);
+        via.set_ca2(true);
+        assert_eq!(via.ifr & IFR_CA2, IFR_CA2);
+        via.set_ca2(true);
+        via.read(0x1);
+        assert_eq!(via.ifr & (IFR_CA1 | IFR_CA2), 0, "reading port A clears both");
+        assert_eq!(via.ifr, 0, "and a level held doesn't flag again");
+        // CA2 independent (PCR 001 in bits 1-3): reading the port leaves its flag.
+        via.pcr = 0x02;
+        via.set_ca2(false);
+        assert_eq!(via.ifr & IFR_CA2, IFR_CA2);
+        via.read(0x1);
+        assert_eq!(via.ifr & IFR_CA2, IFR_CA2);
+        via.write(0xD, IFR_CA2);
+        assert_eq!(via.ifr, 0);
+        // CB1 rising with PCR bit 4.
+        via.pcr = 0x10;
+        via.set_cb1(true);
+        assert_eq!(via.ifr, IFR_CB1);
+    }
+
 }
