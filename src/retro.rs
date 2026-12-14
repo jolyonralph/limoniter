@@ -535,6 +535,28 @@ pub struct CoreOption {
     pub value: String,
 }
 
+/// The core options that say which machine a core is, by the cores' own keys: Fuse's Spectrum, PUAE's Amiga, VICE's
+/// models, Atari800's system, blueMSX's machine, Caprice32's CPC, Genesis Plus GX's console and Hatari's ST.
+const MODEL_OPTIONS: &[&str] = &[
+    "fuse_machine",
+    "puae_model",
+    "vice_c64_model",
+    "vice_c128_model",
+    "vice_vic20_model",
+    "vice_plus4_model",
+    "vice_pet_model",
+    "atari800_system",
+    "bluemsx_msxtype",
+    "cap32_model",
+    "genesis_plus_gx_system_hw",
+    "hatari_machinetype",
+];
+
+/// The option among a core's that says which machine it is, if it has one, with more than one value to choose.
+pub fn model_option(options: &[CoreOption]) -> Option<&CoreOption> {
+    MODEL_OPTIONS.iter().find_map(|key| options.iter().find(|o| o.key == *key)).filter(|o| o.values.len() > 1)
+}
+
 impl Ready {
     pub fn from_json(value: &Value) -> Ready {
         let regions = value["regions"].as_array().map(|all| all.iter().filter_map(|r| Some((r["name"].as_str()?.to_string(), r["size"].as_u64()? as usize))).collect()).unwrap_or_default();
@@ -1051,6 +1073,19 @@ mod tests {
         assert_eq!(mapped.memory(), Some(("memory_map", 65536)));
         assert_eq!(ready.options[0].values.len(), 2);
         assert_eq!(ready.error, None);
+    }
+
+    /// The option that says which machine a core is: found by its key among the rest (VICE's SID model isn't the
+    /// machine), and only when there's another machine to choose.
+    #[test]
+    fn the_machine_option_is_found_among_a_cores_options() {
+        let option = |key: &str, values: &[&str]| CoreOption { key: key.into(), description: String::new(), values: values.iter().map(|v| v.to_string()).collect(), value: values[0].into() };
+        let vice = [option("vice_sid_model", &["6581", "8580"]), option("vice_c64_model", &["C64 PAL", "C64C PAL", "C64 NTSC"])];
+        assert_eq!(model_option(&vice).unwrap().key, "vice_c64_model");
+        let puae = [option("puae_cpu_model", &["auto", "68000"]), option("puae_model", &["auto", "A500", "A1200"])];
+        assert_eq!(model_option(&puae).unwrap().key, "puae_model");
+        assert!(model_option(&[option("fuse_machine", &["Spectrum 48K"])]).is_none(), "one machine is no choice");
+        assert!(model_option(&[option("stella_filter", &["a", "b"])]).is_none());
     }
 
     #[test]

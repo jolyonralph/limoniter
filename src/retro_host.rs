@@ -361,6 +361,23 @@ impl Limoniter {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     stop = crate::access::called(ui.add(Button::new(RichText::new(crate::i18n::tr("\u{D7}")).color(theme::text_dim())).frame(false)), "Switch it off").on_hover_text(crate::i18n::tr("Switch it off")).clicked();
                     restart = ui.small_button(crate::i18n::tr("Restart")).on_hover_text(crate::i18n::tr("Starts the machine again, with the program loaded afresh")).clicked();
+                    // Which machine the core is, from its own option for it: choosing another restarts the program on it.
+                    if let Some(option) = ready.as_ref().and_then(|r| retro::model_option(&r.options)) {
+                        let mut picked: Option<String> = None;
+                        let shown = egui::ComboBox::from_id_salt(("retro-model", option.key.as_str())).selected_text(option.value.as_str()).show_ui(ui, |ui| {
+                            for value in &option.values {
+                                if ui.selectable_label(*value == option.value, value.as_str()).clicked() && *value != option.value {
+                                    picked = Some(value.clone());
+                                }
+                            }
+                        });
+                        crate::access::named(&shown.response, egui::Role::ComboBox, &crate::i18n::tf!("Machine: {}", option.value));
+                        shown.response.on_hover_text(crate::i18n::tf!("{}: choosing another switches to it and runs the program again", option.description));
+                        if let Some(value) = picked {
+                            set_option = Some((option.key.clone(), value));
+                            restart = true;
+                        }
+                    }
                 });
             });
             ui.horizontal_wrapped(|ui| {

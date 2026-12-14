@@ -35,6 +35,22 @@ impl Model {
         }
     }
 
+    /// What it's called in the panel's list of machines to switch to.
+    pub(super) fn short_name(self) -> &'static str {
+        match self {
+            Model::BbcB => "BBC Model B",
+            Model::BbcA => "BBC Model A",
+            Model::Master => "BBC Master 128",
+            Model::Electron => "Electron",
+            Model::Atom => "Atom",
+        }
+    }
+
+    /// The models a program can be switched between: every one that takes it, in the usual order.
+    pub(super) fn choices_for(run: &Runnable) -> Vec<Model> {
+        Model::ALL.into_iter().filter(|m| takes(*m, run).is_ok()).collect()
+    }
+
     /// The model a Run on choice's name is for, the name it had before it said Model B included (in 0.23's previews,
     /// as a machine's usual choice might have been kept).
     pub(super) fn named(name: &str) -> Option<Model> {
@@ -237,6 +253,7 @@ impl Limoniter {
         };
         let focus_id = egui::Id::unique("built-in-acorn-screen");
         let (mut stop, mut restart, mut chose_roms, mut break_key, mut get_bios) = (false, false, false, false, false);
+        let mut switch_to: Option<Model> = None;
         let assembly = self.running.assembled.as_ref().filter(|c| c.doc_id == doc_id).map(|c| c.assembly.clone());
         let doc_index = self.docs.iter().position(|d| d.id == doc_id);
         let mut code = doc_index.and_then(|i| self.docs[i].text.code.take());
@@ -253,10 +270,12 @@ impl Limoniter {
         let choosing = self.choosing_a_control_key();
         let session = &mut self.running.sessions[index];
         let title = format!("{}: {}", session.target.trim_start_matches("Built-in "), session.file);
-        let SessionKind::Acorn { machine: run_state, texture, error, shown, model, .. } = &mut session.kind else {
+        let SessionKind::Acorn { machine: run_state, texture, error, shown, model, run: program, .. } = &mut session.kind else {
             return;
         };
-        let model = *model;
+        let mut model = *model;
+        // The other machines the program runs on, to switch to from the panel.
+        let choices = Model::choices_for(program);
         if let AcornRun::Running(machine) = run_state.as_mut() {
             let debug = machine.debug();
             debug.set_breakpoints(breakpoints);
@@ -292,6 +311,17 @@ impl Limoniter {
                 ui.label(RichText::new(title).color(theme::text_dim()).size(12.5));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     stop = crate::access::called(ui.add(Button::new(RichText::new(crate::i18n::tr("\u{D7}")).color(theme::text_dim())).frame(false)), "Switch it off").on_hover_text(crate::i18n::tr("Switch it off")).clicked();
+                    if choices.len() > 1 {
+                        let shown = egui::ComboBox::from_id_salt("acorn-model").selected_text(crate::i18n::tr(model.short_name())).show_ui(ui, |ui| {
+                            for choice in &choices {
+                                if ui.selectable_label(*choice == model, crate::i18n::tr(choice.short_name())).clicked() && *choice != model {
+                                    switch_to = Some(*choice);
+                                }
+                            }
+                        });
+                        crate::access::named(&shown.response, egui::Role::ComboBox, &crate::i18n::tf!("Machine: {}", crate::i18n::tr(model.short_name())));
+                        shown.response.on_hover_text(crate::i18n::tr("The machine it runs on: choosing another switches to it and runs the program again"));
+                    }
                     if let AcornRun::Running(machine) = run_state.as_mut() {
                         restart = ui.small_button(crate::i18n::tr("Restart")).on_hover_text(crate::i18n::tr("Switches it off and on, and runs the program again")).clicked();
                         break_key = ui.small_button(crate::i18n::tr("BREAK")).on_hover_text(crate::i18n::tr("Presses its BREAK key (F12 does too while it has the keyboard)")).clicked();
@@ -474,6 +504,15 @@ impl Limoniter {
                 doc.text.move_caret(line, 0, false);
             }
         }
+        if let Some(new) = switch_to {
+            let session = &mut self.running.sessions[index];
+            session.target = new.target_name().into();
+            if let SessionKind::Acorn { model: kept, .. } = &mut session.kind {
+                *kept = new;
+            }
+            model = new;
+            restart = true;
+        }
         if restart || chose_roms {
             let SessionKind::Acorn { run, .. } = &self.running.sessions[index].kind else {
                 return;
@@ -581,6 +620,56 @@ mod tests {
         }
         app.stop_all_sessions();
         assert!(app.running.sessions.is_empty());
+    }
+
+    /// The panel's list of machines: a BBC program can be switched to the Model A, the Master and the Electron from it,
+    /// which runs it again there; an Atom program has nothing to switch to.
+    #[test]
+    fn the_panel_switches_a_bbc_program_to_another_model() {
+        use crate::access::tests::{find, listing, nodes};
+        use egui::accesskit::Role;
+        let disc = Runnable { machine: Machine::Bbc, format: Format::Ssd, name: "a.ssd".into(), bytes: std::sync::Arc::new(vec![0; 512]) };
+        assert_eq!(Model::choices_for(&disc), [Model::BbcB, Model::BbcA, Model::Master, Model::Electron]);
+        let atom = Runnable { machine: Machine::Atom, format: Format::Atm, name: "a.atm".into(), bytes: std::sync::Arc::new(vec![0; 30]) };
+        assert_eq!(Model::choices_for(&atom), [Model::Atom]);
+
+        let (mut app, ctx) = app_with("");
+        ctx.enable_accesskit();
+        app.new_document();
+        app.doc().text.set_content(vec!["10 PRINT \"HELLO\"".into()]);
+        app.doc().listing_of = Some((basic::Machine::Bbc, "hello".into()));
+        app.run_on_target(run_host::Target::Acorn(Model::BbcB));
+        let input = |events: Vec<egui::Event>| egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), events, ..Default::default() };
+        let frame = |app: &mut Limoniter, events: Vec<egui::Event>| {
+            let mut output = ctx.run_ui(input(events), |ui| app.acorn_panel(ui));
+            output.textures_delta.clear();
+            output
+        };
+        let click_at = |node: &egui::accesskit::Node| {
+            let b = node.bounds().unwrap();
+            let at = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+            let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+            (vec![egui::Event::PointerMoved(at), press(true)], vec![press(false)])
+        };
+        frame(&mut app, Vec::new());
+        let output = frame(&mut app, Vec::new());
+        let found = nodes(&output);
+        let list = find(&found, Role::ComboBox, "Machine: BBC Model B").unwrap_or_else(|| panic!("{}", listing(&found)));
+        let (down, up) = click_at(list);
+        frame(&mut app, down);
+        frame(&mut app, up);
+        let output = frame(&mut app, Vec::new());
+        let found = nodes(&output);
+        let master = found.iter().map(|(_, n)| n).find(|n| n.label().or(n.value()).is_some_and(|l| l == "BBC Master 128")).unwrap_or_else(|| panic!("{}", listing(&found)));
+        let (down, up) = click_at(master);
+        frame(&mut app, down);
+        frame(&mut app, up);
+        let session = app.running.sessions.iter().find(|s| matches!(s.kind, SessionKind::Acorn { .. })).expect("still running");
+        assert_eq!(session.target, Model::Master.target_name());
+        assert!(matches!(session.kind, SessionKind::Acorn { model: Model::Master, .. }));
+        let output = frame(&mut app, Vec::new());
+        assert!(find(&nodes(&output), Role::ComboBox, "Machine: BBC Master 128").is_some());
+        app.stop_all_sessions();
     }
 
     #[test]
