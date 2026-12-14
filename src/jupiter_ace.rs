@@ -49,6 +49,12 @@ pub fn key(name: &str) -> Option<Key> {
     ROWS.iter().enumerate().find_map(|(row, keys)| keys.iter().position(|k| *k == name).map(|bit| (row, bit as u8)))
 }
 
+/// The standard ROM (its CRC-32), and where its editor loops waiting for a key: a key typed in is held until the
+/// editor has been there, as one held only while it's busy with the line before (taking in a definition, or
+/// redrawing a line that has grown onto two) would never be seen.
+const STANDARD_ROM: u32 = 0xE5B1_F5F6;
+const IDLE_LOOP: u16 = 0x059B;
+
 pub struct Hw {
     /// What the program has written to the debug console port.
     console: crate::debug_console::Console,
@@ -63,6 +69,9 @@ pub struct Hw {
     int_pending: std::cell::Cell<bool>,
     iff1: bool,
     keys: [u8; 8],
+    /// Whether the ROM's editor has been in its loop waiting for a key since last asked (the standard ROM's loop is at
+    /// &059B-&059D), so typing goes at the editor's pace; None for a ROM whose loop isn't known.
+    waited: Option<bool>,
     rgba: Vec<u8>,
     /// The tape's blocks, each without its length (the data and its check byte), and the next to give.
     tape: Vec<Vec<u8>>,
@@ -79,7 +88,8 @@ impl Hw {
     fn new(rom: Vec<u8>, pack: bool) -> Hw {
         let mut rgba = vec![0; WIDTH * HEIGHT * 4];
         z80_micro::paint(&vec![0; WIDTH * HEIGHT], PAPER, INK, &mut rgba);
-        Hw { console: Default::default(), rom, ram: vec![0; if pack { 0x6000 } else { 0x2000 }], t: 0, next_frame: z80_micro::FRAME_T, int_pending: std::cell::Cell::new(false), iff1: false, keys: [0xFF; 8], rgba, tape: Vec::new(), next: 0, saved: Vec::new(), frames: 0 }
+        let waited = (z80_micro::crc32(&rom) == STANDARD_ROM).then_some(false);
+        Hw { console: Default::default(), rom, ram: vec![0; if pack { 0x6000 } else { 0x2000 }], t: 0, next_frame: z80_micro::FRAME_T, int_pending: std::cell::Cell::new(false), iff1: false, keys: [0xFF; 8], waited, rgba, tape: Vec::new(), next: 0, saved: Vec::new(), frames: 0 }
     }
 
     /// Where an address is in the RAM, if it's RAM: the screen's and the patterns' 1K each seen twice, and the 1K at
@@ -209,6 +219,11 @@ impl Hardware for Hw {
     fn before(&mut self, cpu: &mut Z80) -> bool {
         self.iff1 = cpu.regs.get_iff1();
         let pc = cpu.regs.get_pc();
+        if let Some(waited) = &mut self.waited
+            && (IDLE_LOOP..=IDLE_LOOP + 2).contains(&pc)
+        {
+            *waited = true;
+        }
         if pc == WRITE_BLOCK {
             // SAVE's block, kept as a .tap file keeps it: its length, the bytes and their check byte.
             let (from, length) = (cpu.regs.get_hl(), cpu.regs.get_de());
@@ -259,6 +274,13 @@ impl Hardware for Hw {
 
     fn picture(&self) -> &[u8] {
         &self.rgba
+    }
+
+    fn keyboard_listened(&mut self) -> bool {
+        match &mut self.waited {
+            Some(waited) => std::mem::take(waited),
+            None => true,
+        }
     }
 
     fn set_key(&mut self, row: usize, bit: u8, down: bool) {

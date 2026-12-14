@@ -62,6 +62,17 @@ impl Skip {
     }
 }
 
+/// The files Git said it couldn't read, from what `git add --ignore-errors` wrote: "error: unable to index file
+/// 'pdfview'" for each.
+fn unreadable(said: &str) -> Vec<String> {
+    said.lines().filter_map(|line| line.trim().strip_prefix("error: unable to index file '").and_then(|rest| rest.strip_suffix('\''))).map(str::to_string).collect()
+}
+
+#[cfg(test)]
+pub(crate) fn unreadable_for_tests(said: &str) -> Vec<String> {
+    unreadable(said)
+}
+
 pub struct Checkpoints {
     git_dir: PathBuf,
     project: PathBuf,
@@ -108,8 +119,23 @@ impl Checkpoints {
         // its own behind the person's back.
         command.args(["-c", "core.quotepath=off", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "gc.autoDetach=false", "-c", "user.name=Limoniter", "-c", "user.email=limoniter@localhost", "-c", "core.fsmonitor=false"]);
         command.env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0").env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE");
+        // Git's own words in English, so the files it couldn't read can be picked out of them.
+        command.env("LANGUAGE", "C").env("LC_MESSAGES", "C");
         command.stdin(Stdio::null());
         command
+    }
+
+    /// Adds the whole work tree to the checkpoint's index, leaving out any file Git can't read rather than keeping
+    /// nothing: on Windows, a Linux link in a project on a WSL share (\\wsl.localhost\…) is listed but can't be
+    /// opened. Those it left out are named.
+    fn add_all(&self) -> Result<Vec<String>, String> {
+        let output = self.git().args(["add", "-A", "--ignore-errors"]).output().map_err(|e| crate::i18n::tf!("Git couldn't be started: {e}"))?;
+        if output.status.success() {
+            return Ok(Vec::new());
+        }
+        let said = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let left_out = unreadable(&said);
+        if left_out.is_empty() { Err(if said.is_empty() { "git add failed.".to_string() } else { said }) } else { Ok(left_out) }
     }
 
     fn run(&self, args: &[&str]) -> Result<String, String> {
@@ -186,8 +212,16 @@ impl Checkpoints {
         Ok(nested)
     }
 
-    /// Commits the whole of the project as it is now, and says the commit.
+    /// Commits the whole of the project as it is now (but any file Git can't read), and says the commit. When it
+    /// can't, says why in words for the person: the message goes to the agent all the same.
     pub fn snapshot(&self, label: &str) -> Result<String, Skip> {
+        self.snapshot_inner(label).map_err(|skip| match skip {
+            Skip::Failed(said) => Skip::Failed(crate::i18n::tf!("No checkpoint of the files was kept for this turn, so it can't be rewound; the message went as usual. Git said: {said}")),
+            too_big => too_big,
+        })
+    }
+
+    fn snapshot_inner(&self, label: &str) -> Result<String, Skip> {
         self.ensure().map_err(Skip::Failed)?;
         let nested = self.small_enough()?;
         let _ = std::fs::write(self.git_dir.join("used"), b"");
@@ -201,7 +235,7 @@ impl Checkpoints {
             }
             self.with_input(&["update-index", "--add", "-z", "--stdin"], &names).map_err(Skip::Failed)?;
         }
-        self.run(&["add", "-A"]).map_err(Skip::Failed)?;
+        self.add_all().map_err(Skip::Failed)?;
         let tree = self.run(&["write-tree"]).map_err(Skip::Failed)?.trim().to_string();
         let parent = self.run(&["rev-parse", "-q", "--verify", "HEAD"]).ok().map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
         let mut args = vec!["commit-tree", tree.as_str()];
@@ -217,7 +251,7 @@ impl Checkpoints {
     /// What going back to `commit` would do to the project's files right now.
     pub fn plan(&self, commit: &str) -> Result<Plan, String> {
         self.ensure()?;
-        self.run(&["add", "-A"])?;
+        self.add_all()?;
         let now = self.run(&["write-tree"])?.trim().to_string();
         let listing = self.run(&["diff-tree", "-r", "-z", "--name-status", "--no-renames", &now, commit])?;
         let mut plan = Plan::default();

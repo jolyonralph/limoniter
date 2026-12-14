@@ -483,3 +483,22 @@ fn scale_to_500_makes_a_big_picture_a_500_pixel_jpeg_and_says_how_much_smaller_i
     let found = nodes(&output);
     assert!(find(&found, Role::Button, "Scale to 500 px").is_some_and(|n| n.is_disabled()), "{}", listing(&found));
 }
+
+/// Typing into an empty field (the album, here) keeps the keys there: the first letter makes the field, and the box
+/// mustn't lose the focus to it (it did in 0.23's previews, so only the first letter went in).
+#[test]
+fn typing_into_an_empty_album_keeps_the_focus_for_every_letter() {
+    let (mut app, ctx, _) = app_with_mp3();
+    let at = app.active;
+    assert!(crate::sound_tags::read(&app.docs[at].hex.bytes()).unwrap().get(Std::Album).is_empty());
+    let label = where_drawn(&mut app, &ctx, "Album", Vec::new()).expect("the album's row is drawn");
+    let field = egui::pos2(label.x + 200.0, label.y);
+    let click = |pressed| egui::Event::PointerButton { pos: field, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    where_drawn(&mut app, &ctx, "", vec![egui::Event::PointerMoved(field), click(true)]);
+    where_drawn(&mut app, &ctx, "", vec![click(false)]);
+    for letter in ["B", "e", "s", "t"] {
+        where_drawn(&mut app, &ctx, "", vec![egui::Event::Text(letter.into())]);
+        where_drawn(&mut app, &ctx, "", Vec::new());
+    }
+    assert_eq!(crate::sound_tags::read(&app.docs[at].hex.bytes()).unwrap().get(Std::Album), "Best", "every letter went in");
+}

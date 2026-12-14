@@ -430,3 +430,38 @@ fn a_side_panel_holds_the_windows_whole() {
         }
     }
 }
+
+/// Docked at the right, LimAmp is the panel furthest right whatever else is open there: Find, the agents' panel and
+/// the preview are all on its left.
+#[test]
+fn docked_at_the_right_limamp_is_furthest_right_of_every_panel() {
+    let (mut app, ctx) = app_with("");
+    app.limamp.prefs.open = true;
+    app.limamp.prefs.dock = crate::limamp::Dock::Right;
+    app.find.open = true;
+    app.panels.agents = true;
+    app.docs[app.active].preview_view = crate::settings::PreviewView::Split;
+    let rects = |app: &mut Limoniter, ctx: &Context| {
+        let mut found = Vec::new();
+        for _ in 0..3 {
+            ctx.run_ui(super::super::tests::input(Vec::new()), |ui| {
+                app.draw_frame(ui);
+                found = ["limamp-panel", "find-panel", "agents-panel", "preview-panel"]
+                    .iter()
+                    .map(|id| (*id, egui::containers::panel::PanelState::load(ui.ctx(), ui.scope_id().with_salt(egui::IdSalt::new(id))).map(|s| s.outer_rect)))
+                    .collect::<Vec<_>>();
+            })
+            .textures_delta
+            .clear();
+        }
+        found
+    };
+    let found = rects(&mut app, &ctx);
+    let limamp = found[0].1.expect("LimAmp is docked");
+    for (id, rect) in &found[1..] {
+        if let Some(rect) = rect {
+            assert!(rect.max.x <= limamp.min.x + 1.0, "{id} ({rect:?}) is left of LimAmp ({limamp:?})");
+        }
+    }
+    assert!(found[1..].iter().filter(|(_, r)| r.is_some()).count() >= 2, "other panels were open: {found:?}");
+}

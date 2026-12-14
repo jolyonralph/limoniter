@@ -1046,7 +1046,7 @@ pub fn settings_rows(ui: &mut Ui, hint: &dyn Fn(&str) -> RichText, hatari: &Path
         if ui.button(crate::i18n::tr("Choose\u{2026}")).on_hover_text(crate::i18n::tf!("The TOS ROM for the {}", model.short_name())).clicked()
             && let Some(chosen) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tf!("TOS ROM for the {}", model.short_name())).add_filter(crate::i18n::tr("TOS ROM"), &["img", "rom", "bin", "tos"]).pick_file()
         {
-            choices.tos = Some(chosen);
+            choices.tos = Some(crate::rom_store::keep_file("atari-st", &chosen));
         }
         if ui.button(crate::i18n::tr("Find")).on_hover_text(crate::i18n::tr("Looks for TOS ROMs where Hatari and Steem keep them, and in folders of emulators, and chooses the best for each machine")).clicked() {
             let found = found_for_box(hatari, true);

@@ -39,6 +39,7 @@ mod amiga_source;
 mod amiga_setup;
 mod bios_get;
 mod basic_starters;
+mod rom_store;
 mod amiga_tools;
 mod ansi_art;
 mod addons;

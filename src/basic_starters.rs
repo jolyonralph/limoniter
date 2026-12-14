@@ -198,6 +198,25 @@ mod tests {
         assert!((0x4000..0x4100u16).any(|a| spectrum.peek(a) != 0), "the title on the top row");
     }
 
+    /// With the real ROM (LIMONITER_ACE_ROM names it), the Ace's Forth is typed in as F9 types it, every line taken
+    /// (none refused with a ?), and the diamond drawn: eleven rows of stars growing and ten shrinking.
+    #[test]
+    fn the_jupiter_aces_diamond_is_typed_in_and_drawn() {
+        let Some(Ok(rom)) = crate::micro_roms::rom(crate::micro_roms::Needs::Ace) else {
+            return;
+        };
+        let mut ace = crate::jupiter_ace::Ace::start(rom, true).unwrap();
+        ace.type_text(&format!("{JUPITER_ACE}\n")).unwrap();
+        for _ in 0..4000 {
+            ace.core.frame();
+        }
+        let text = ace.screen_text();
+        assert!(!text.iter().any(|row| row.contains('?')), "a line was refused: {text:#?}");
+        let widest = "*".repeat(21);
+        assert!(text.iter().any(|row| row.trim() == widest), "{text:#?}");
+        assert_eq!(text.iter().filter(|row| row.trim() == "*").count(), 2, "the top and bottom points: {text:#?}");
+    }
+
     #[test]
     fn the_zx80s_rings_are_printed() {
         let Some(rom) = crate::zx80::tests::real_rom() else {

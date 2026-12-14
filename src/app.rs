@@ -7239,7 +7239,6 @@ impl Limoniter {
         self.team_panel(ui);
         self.memory_panel(ui);
         self.catalogue_panel(ui);
-        self.limamp_panel(ui);
         self.spotify_panel(ui);
         self.http_panel(ui);
         let mut explorer_acts = Vec::new();
@@ -11661,6 +11660,11 @@ impl Limoniter {
             } else if toggle_lock {
                 self.switch_read_only();
             }
+        }
+        // LimAmp docked comes first, so it's the outermost panel at its side: furthest right (or left, or down)
+        // whatever else is open, Find, the machines and the preview among them.
+        if !zen {
+            self.limamp_panel(ui);
         }
         // The side panels reach up to the toolbar, so the file tabs only span the text, as in the original.
         if self.find.open {

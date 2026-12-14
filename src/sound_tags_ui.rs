@@ -89,9 +89,11 @@ impl TagsUi {
     }
 }
 
-/// A one-line box that notes when it is clicked into and when its text changes.
-fn line(ui: &mut Ui, text: &mut String, width: f32, hint: &str, out: &mut Outcome) -> bool {
-    let r = ui.add(egui::TextEdit::singleline(text).desired_width(width).hint_text(hint));
+/// A one-line box that notes when it is clicked into and when its text changes. Its id is its own (`salt`), not
+/// its place among what's drawn before it: typing the first letter into an empty field makes the field, which
+/// changed what came before it, and a box known by its place lost the keys after one letter.
+fn line(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, text: &mut String, width: f32, hint: &str, out: &mut Outcome) -> bool {
+    let r = ui.add(egui::TextEdit::singleline(text).id_salt(("tag-field", salt)).desired_width(width).hint_text(hint));
     if r.gained_focus() {
         out.fresh = true;
     }
@@ -142,13 +144,13 @@ pub fn show(ui: &mut Ui, tags: &mut Tags, state: &mut TagsUi, dirty: bool, can_s
                     let total = if std == Std::Track { Std::TrackTotal } else { Std::DiscTotal };
                     ui.horizontal(|ui| {
                         let mut n = st::shown(&tags.get(std));
-                        if line(ui, &mut n, 52.0, "", &mut out) {
+                        if line(ui, std.label(), &mut n, 52.0, "", &mut out) {
                             tags.set(std, &st::unshown(&n));
                             out.changed = true;
                         }
                         ui.label(tr("of"));
                         let mut t = st::shown(&tags.get(total));
-                        if line(ui, &mut t, 52.0, "", &mut out) {
+                        if line(ui, total.label(), &mut t, 52.0, "", &mut out) {
                             tags.set(total, &st::unshown(&t));
                             out.changed = true;
                         }
@@ -157,7 +159,7 @@ pub fn show(ui: &mut Ui, tags: &mut Tags, state: &mut TagsUi, dirty: bool, can_s
                 Std::Genre => {
                     ui.horizontal(|ui| {
                         let mut text = st::shown(&tags.get(std));
-                        if line(ui, &mut text, (width - 28.0).max(40.0), "", &mut out) {
+                        if line(ui, std.label(), &mut text, (width - 28.0).max(40.0), "", &mut out) {
                             tags.set(std, &st::unshown(&text));
                             out.changed = true;
                         }
@@ -179,7 +181,7 @@ pub fn show(ui: &mut Ui, tags: &mut Tags, state: &mut TagsUi, dirty: bool, can_s
                 }
                 _ if std.long() => {
                     let mut text = st::shown(&tags.get(std));
-                    let r = ui.add(egui::TextEdit::multiline(&mut text).desired_rows(2).desired_width(width));
+                    let r = ui.add(egui::TextEdit::multiline(&mut text).id_salt(("tag-field", std.label())).desired_rows(2).desired_width(width));
                     if r.gained_focus() {
                         out.fresh = true;
                     }
@@ -190,7 +192,7 @@ pub fn show(ui: &mut Ui, tags: &mut Tags, state: &mut TagsUi, dirty: bool, can_s
                 }
                 _ => {
                     let mut text = st::shown(&tags.get(std));
-                    if line(ui, &mut text, width, "", &mut out) {
+                    if line(ui, std.label(), &mut text, width, "", &mut out) {
                         tags.set(std, &st::unshown(&text));
                         out.changed = true;
                     }
@@ -216,7 +218,7 @@ pub fn show(ui: &mut Ui, tags: &mut Tags, state: &mut TagsUi, dirty: bool, can_s
                 ui.label(RichText::new(&field.value).color(theme::text_faint()));
             } else {
                 let mut text = st::shown(&field.value);
-                if line(ui, &mut text, (ui.available_width() - 48.0).max(60.0), "", &mut out) {
+                if line(ui, ("other", field.id.clone(), i), &mut text, (ui.available_width() - 48.0).max(60.0), "", &mut out) {
                     field.value = st::unshown(&text);
                     out.changed = true;
                 }
@@ -233,8 +235,8 @@ pub fn show(ui: &mut Ui, tags: &mut Tags, state: &mut TagsUi, dirty: bool, can_s
         out.fresh = true;
     }
     ui.horizontal(|ui| {
-        line(ui, &mut state.add_id, 90.0, tr("Field id"), &mut out);
-        line(ui, &mut state.add_value, (ui.available_width() - 70.0).max(60.0), tr("Its text"), &mut out);
+        line(ui, "add-id", &mut state.add_id, 90.0, tr("Field id"), &mut out);
+        line(ui, "add-value", &mut state.add_value, (ui.available_width() - 70.0).max(60.0), tr("Its text"), &mut out);
         let id = st::normal_id(container, &state.add_id);
         if ui.add_enabled(!id.is_empty(), egui::Button::new(tr("Add"))).on_hover_text(tr("Add a field under this id")).clicked() {
             let mut f = Field::new(&id, &st::unshown(&state.add_value));
@@ -294,7 +296,7 @@ fn pictures_section(ui: &mut Ui, tags: &mut Tags, state: &mut TagsUi, out: &mut 
                 };
                 let format = if p.is_png() { "PNG" } else if p.is_jpeg() { "JPEG" } else { &p.media_type };
                 ui.label(RichText::new(format!("{shape}, {format}, {}", size_text(p.bytes.len()))).color(theme::text_dim()));
-                if line(ui, &mut p.description, ui.available_width().max(60.0), tr("Description"), out) {
+                if line(ui, ("picture", i), &mut p.description, ui.available_width().max(60.0), tr("Description"), out) {
                     out.changed = true;
                 }
             });

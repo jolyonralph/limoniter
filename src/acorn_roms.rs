@@ -283,6 +283,17 @@ pub fn chosen() -> Chosen {
     }
     let read = if cfg!(test) { None } else { settings_file().and_then(|f| std::fs::read_to_string(f).ok()) };
     let mut chosen = read.map(|t| Chosen::from_text(&t)).unwrap_or_default();
+    // A ROM chosen before they were copied, still wherever it was chosen from (Downloads, say): copied now.
+    let before = chosen.clone();
+    for path in chosen.paths.values_mut() {
+        *path = kept_copy(path);
+    }
+    if chosen != before
+        && !cfg!(test)
+        && let Some(file) = settings_file()
+    {
+        let _ = std::fs::write(&file, chosen.to_text());
+    }
     if let Some(folder) = std::env::var_os("LIMONITER_ACORN_ROMS") {
         for (part, path, _) in find_in_folder(Path::new(&folder)) {
             chosen.paths.entry(part).or_insert(path);
@@ -300,9 +311,21 @@ pub fn chosen() -> Chosen {
     chosen
 }
 
-/// Keeps a ROM's place (or forgets it), and saves where they all are.
+/// A ROM chosen from wherever it was, a file or a member of a zip, copied into Limoniter's own ROM folder (see
+/// `rom_store`); where it's kept. One that can't be read stays where it is.
+fn kept_copy(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    let name = text.rsplit_once(".zip#").map_or_else(|| path.file_name().map_or_else(|| "rom.bin".to_string(), |n| n.to_string_lossy().into_owned()), |(_, member)| member.to_string());
+    match read_path(path) {
+        Ok(bytes) => crate::rom_store::keep("acorn", path, &name, &bytes),
+        Err(_) => path.to_path_buf(),
+    }
+}
+
+/// Keeps a ROM's place (a copy of it in Limoniter's own ROM folder), or forgets it, and saves where they all are.
 pub fn choose(part: Part, path: Option<PathBuf>) {
     let mut now = chosen();
+    let path = path.map(|p| kept_copy(&p));
     match path {
         Some(path) => now.paths.insert(part, path),
         None => now.paths.remove(&part),

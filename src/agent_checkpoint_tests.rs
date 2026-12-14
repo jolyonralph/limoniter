@@ -169,3 +169,12 @@ fn a_repository_inside_the_project_is_kept_file_by_file() {
     assert!(app.join("target/build.o").exists(), "what app's .gitignore leaves out is left alone");
     assert_eq!(std::fs::read(app.join(".git/HEAD")).unwrap(), head, "app's own Git is untouched");
 }
+
+/// What Windows Git says when a project on a WSL share has a Linux link it can't open (as the mindat project's
+/// pdfview was): the file is named, so the checkpoint is kept without it rather than not at all.
+#[test]
+fn a_file_git_cant_read_is_left_out_of_the_checkpoint_not_the_whole_turn() {
+    let said = "error: open(\"pdfview\"): No such file or directory\nerror: unable to index file 'pdfview'\nfatal: adding files failed";
+    assert_eq!(crate::agent_checkpoint::unreadable_for_tests(said), ["pdfview"]);
+    assert!(crate::agent_checkpoint::unreadable_for_tests("fatal: not a git repository").is_empty(), "any other failure is still one");
+}

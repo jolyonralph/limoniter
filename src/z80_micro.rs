@@ -35,6 +35,11 @@ pub trait Hardware: Z80Bus {
     fn take_console(&mut self) -> Vec<String> {
         Vec::new()
     }
+    /// Whether the ROM has been waiting for a key since last asked (the Ace's editor, in its loop), rather than busy
+    /// with what was typed. A machine that doesn't say is taken to be always listening.
+    fn keyboard_listened(&mut self) -> bool {
+        true
+    }
 }
 
 /// A key on the matrix: its row and bit.
@@ -255,6 +260,10 @@ impl<H: Hardware> Core<H> {
     }
 
     fn type_tick(&mut self) {
+        // A frame of holding a key, or of letting it go, counts only if the ROM was waiting for a key in it: one busy
+        // with the line just typed (or redrawing a line that's grown longer) doesn't look, and a key held and let
+        // go only then would never be seen.
+        let listened = self.hw.keyboard_listened();
         let Some(press) = self.typing.front_mut() else {
             if !self.pressing.is_empty() {
                 self.pressing.clear();
@@ -263,10 +272,14 @@ impl<H: Hardware> Core<H> {
             return;
         };
         if press.frames > 0 {
-            press.frames -= 1;
+            if listened && self.pressing == press.keys {
+                press.frames -= 1;
+            }
             self.pressing = press.keys.clone();
         } else if press.gap > 0 {
-            press.gap -= 1;
+            if listened {
+                press.gap -= 1;
+            }
             self.pressing.clear();
         } else {
             self.typing.pop_front();

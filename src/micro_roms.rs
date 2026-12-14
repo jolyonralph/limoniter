@@ -131,6 +131,15 @@ pub struct Chosen {
 }
 
 impl Chosen {
+    fn set(&mut self, needs: Needs, path: Option<PathBuf>) {
+        match needs {
+            Needs::Zx80 => self.zx80 = path,
+            Needs::Zx81 => self.zx81 = path,
+            Needs::Ace => self.ace = path,
+            Needs::Vectrex => self.vectrex = path,
+        }
+    }
+
     fn path(&self, needs: Needs) -> Option<&Path> {
         match needs {
             Needs::Zx80 => self.zx80.as_deref(),
@@ -171,22 +180,36 @@ pub fn chosen() -> Chosen {
         return known;
     }
     let read = if cfg!(test) { None } else { settings_file().and_then(|f| std::fs::read_to_string(f).ok()) };
-    let chosen = read.map(|t| Chosen::from_text(&t)).unwrap_or_default();
+    let mut chosen = read.map(|t| Chosen::from_text(&t)).unwrap_or_default();
+    // A ROM chosen before they were copied, still wherever it was chosen from (Downloads, say): copied now.
+    let before = chosen.clone();
+    for needs in [Needs::Zx80, Needs::Zx81, Needs::Ace, Needs::Vectrex] {
+        if let Some(path) = chosen.path(needs).map(Path::to_path_buf) {
+            let kept = kept_copy(needs, path);
+            chosen.set(needs, Some(kept));
+        }
+    }
+    if chosen != before
+        && !cfg!(test)
+        && let Some(file) = settings_file()
+    {
+        let _ = std::fs::write(&file, chosen.to_text());
+    }
     if let Ok(mut kept) = CHOSEN.write() {
         *kept = Some(chosen.clone());
     }
     chosen
 }
 
-/// Keeps a ROM's place, and saves it.
+/// A ROM chosen from wherever it was, copied into Limoniter's own ROM folder (see `rom_store`); where it's kept.
+fn kept_copy(needs: Needs, path: PathBuf) -> PathBuf {
+    crate::rom_store::keep_file(needs.id(), &path)
+}
+
+/// Keeps a ROM (a copy of it in Limoniter's own ROM folder), and saves where it is.
 pub fn choose(needs: Needs, path: Option<PathBuf>) {
     let mut now = chosen();
-    match needs {
-        Needs::Zx80 => now.zx80 = path,
-        Needs::Zx81 => now.zx81 = path,
-        Needs::Ace => now.ace = path,
-        Needs::Vectrex => now.vectrex = path,
-    }
+    now.set(needs, path.map(|p| kept_copy(needs, p)));
     if !cfg!(test)
         && let Some(file) = settings_file()
     {

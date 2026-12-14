@@ -606,7 +606,7 @@ pub fn settings_rows(ui: &mut Ui, hint: &dyn Fn(&str) -> RichText, emulator: &st
         if ui.button(crate::i18n::tr("Choose\u{2026}")).on_hover_text(crate::i18n::tf!("The Kickstart ROM for the {}", model.short_name())).clicked()
             && let Some(chosen) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tf!("Kickstart ROM for the {}", model.short_name())).add_filter(crate::i18n::tr("Kickstart ROM"), &["rom", "bin", "a500", "a1200"]).pick_file()
         {
-            settings.set_kickstart(model, Some(chosen));
+            settings.set_kickstart(model, Some(crate::rom_store::keep_file("amiga", &chosen)));
         }
         if ui.button(crate::i18n::tr("Find")).on_hover_text(crate::i18n::tr("Looks for Kickstarts where Amiga Forever, FS-UAE and WinUAE keep them, and chooses the best for each model")).clicked() {
             let found = find_kickstarts_in(&usual_places());
