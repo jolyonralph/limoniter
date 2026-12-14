@@ -27,12 +27,18 @@ impl Model {
     /// The name it goes by as a place to run things.
     pub(super) fn target_name(self) -> &'static str {
         match self {
-            Model::BbcB => "Built-in BBC Micro",
+            Model::BbcB => "Built-in BBC Micro Model B",
             Model::BbcA => "Built-in BBC Micro Model A",
             Model::Master => "Built-in BBC Master",
             Model::Electron => "Built-in Acorn Electron",
             Model::Atom => "Built-in Acorn Atom",
         }
+    }
+
+    /// The model a Run on choice's name is for, the name it had before it said Model B included (in 0.23's previews,
+    /// as a machine's usual choice might have been kept).
+    pub(super) fn named(name: &str) -> Option<Model> {
+        Model::ALL.into_iter().find(|m| m.target_name() == name).or_else(|| (name == "Built-in BBC Micro").then_some(Model::BbcB))
     }
 
     fn set(self) -> Set {
@@ -230,7 +236,7 @@ impl Limoniter {
             return;
         };
         let focus_id = egui::Id::unique("built-in-acorn-screen");
-        let (mut stop, mut restart, mut chose_roms, mut break_key) = (false, false, false, false);
+        let (mut stop, mut restart, mut chose_roms, mut break_key, mut get_bios) = (false, false, false, false, false);
         let assembly = self.running.assembled.as_ref().filter(|c| c.doc_id == doc_id).map(|c| c.assembly.clone());
         let doc_index = self.docs.iter().position(|d| d.id == doc_id);
         let mut code = doc_index.and_then(|i| self.docs[i].text.code.take());
@@ -329,6 +335,9 @@ impl Limoniter {
                     } else if found.is_empty() {
                         *error = Some(crate::i18n::tf!("No ROM Limoniter knows is in {}.", folder.display()));
                     }
+                }
+                if ui.button(crate::i18n::tr("Download them from RetroBIOS\u{2026}")).on_hover_text(crate::i18n::tr("Get BIOS files: downloads the ROMs from RetroBIOS, a collection other people keep, and chooses them")).clicked() {
+                    get_bios = true;
                 }
                 let chosen = crate::acorn_roms::chosen();
                 for part in set.parts() {
@@ -484,6 +493,28 @@ impl Limoniter {
         if stop {
             self.running.sessions.remove(index);
             self.pending_focus = true;
+        }
+        if get_bios {
+            self.open_bios_get(Some(super::bios_get_host::Focus::Acorn));
+        }
+    }
+
+    /// After ROMs were chosen somewhere else (Get BIOS files): each built-in Acorn machine still waiting for its ROMs
+    /// is started, if it has them all now.
+    pub(super) fn acorn_roms_changed(&mut self) {
+        for i in 0..self.running.sessions.len() {
+            let SessionKind::Acorn { machine, model, run, .. } = &self.running.sessions[i].kind else { continue };
+            if !matches!(**machine, AcornRun::NeedsRoms) || !crate::acorn_roms::missing(model.set()).is_empty() {
+                continue;
+            }
+            let (model, run) = (*model, (**run).clone());
+            if let Ok(fresh) = AcornRun::start(model, &run, self.speaker())
+                && let SessionKind::Acorn { machine, error, shown, .. } = &mut self.running.sessions[i].kind
+            {
+                **machine = fresh;
+                *error = None;
+                *shown = u64::MAX;
+            }
         }
     }
 

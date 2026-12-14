@@ -326,6 +326,7 @@ impl Limoniter {
         let ctx = ui.ctx().clone();
         let (mut stop, mut restart) = (false, false);
         let mut set_option: Option<(String, String)> = None;
+        let mut get_bios: Option<&'static str> = None;
         let choosing = self.choosing_a_control_key();
         let session = &mut self.running.sessions[index];
         let file = session.file.clone();
@@ -454,7 +455,12 @@ impl Limoniter {
                 }
                 if let Some(needs) = run.core.needs {
                     let system = retro::system_folder().map(|f| f.display().to_string()).unwrap_or_default();
-                    ui.label(RichText::new(crate::i18n::tf!("{} needs {needs}, in {system}.", run.core.name)).color(theme::text_faint()).size(11.5));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(crate::i18n::tf!("{} needs {needs}, in {system}.", run.core.name)).color(theme::text_faint()).size(11.5));
+                        if ui.small_button(crate::i18n::tr("Get BIOS files\u{2026}")).on_hover_text(crate::i18n::tf!("Downloads the files {} reads from RetroBIOS, a collection other people keep", run.core.name)).clicked() {
+                            get_bios = Some(run.core.core);
+                        }
+                    });
                 }
                 if let Some(note) = &run.note {
                     ui.label(RichText::new(note.as_str()).color(theme::text_dim()).size(12.0));
@@ -540,6 +546,9 @@ impl Limoniter {
         if stop {
             self.running.sessions.remove(index);
             self.pending_focus = true;
+        }
+        if let Some(core) = get_bios {
+            self.open_bios_get(Some(super::bios_get_host::Focus::Core(core)));
         }
     }
 
@@ -635,6 +644,7 @@ impl Install {
 pub(super) enum GetAsk {
     ChooseHelper,
     SetUpAmiga,
+    GetBios,
 }
 
 /// The helper and the cores, in Get an emulator: each with whether it's here, and a button to download it.
@@ -703,9 +713,14 @@ pub(super) fn getting_section(ui: &mut Ui, state: &mut Getting) -> Option<GetAsk
             ui.end_row();
         }
     });
-    if ui.button(crate::i18n::tr("Set up the Amiga\u{2026}")).on_hover_text(crate::i18n::tr("Installs what F9 needs to run Amiga programs in Limoniter's window, Kickstart included, in one go")).clicked() {
-        ask = Some(GetAsk::SetUpAmiga);
-    }
+    ui.horizontal(|ui| {
+        if ui.button(crate::i18n::tr("Set up the Amiga\u{2026}")).on_hover_text(crate::i18n::tr("Installs what F9 needs to run Amiga programs in Limoniter's window, Kickstart included, in one go")).clicked() {
+            ask = Some(GetAsk::SetUpAmiga);
+        }
+        if ui.button(crate::i18n::tr("Get BIOS files\u{2026}")).on_hover_text(crate::i18n::tr("Downloads the BIOS and ROM files the cores and the built-in Acorn machines read, from RetroBIOS, a collection other people keep")).clicked() {
+            ask = Some(GetAsk::GetBios);
+        }
+    });
     if let Some((what, download)) = wanted {
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || {

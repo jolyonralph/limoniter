@@ -37,6 +37,7 @@ mod st_run;
 mod amiga_palette_ui;
 mod amiga_source;
 mod amiga_setup;
+mod bios_get;
 mod amiga_tools;
 mod ansi_art;
 mod addons;

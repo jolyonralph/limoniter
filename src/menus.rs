@@ -925,6 +925,7 @@ pub(super) const SET_UP: &[Entry] = &[
             Item("Amiga NDK (code hints)\u{2026}", Command::AmigaNdk),
             Item("Amiga crunchers and music\u{2026}", Command::AmigaTools),
             Item("Set up the Amiga\u{2026}", Command::AmigaSetup),
+            Item("Get BIOS files\u{2026}", Command::GetBios),
             Line,
             Item("Install NextSync on the Next's SD card\u{2026}", Command::NextInstall),
             Item("Check for a newer OpticOS ROM", Command::CheckOpticos),
@@ -2514,6 +2515,7 @@ impl Limoniter {
             | Command::OpenWebProject
             | Command::ManageDevices
             | Command::AmigaSetup
+            | Command::GetBios
             | Command::NextInstall
             | Command::Themes
             | Command::ThemeFromPicture

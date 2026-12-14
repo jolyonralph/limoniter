@@ -405,6 +405,8 @@ enum Command {
     AutoDocs,
     AmigaTools,
     AmigaSetup,
+    /// Retro, Set up, Get BIOS files: BIOS and ROM files downloaded from RetroBIOS (see `bios_get_host`).
+    GetBios,
     /// Puts NextSync's dot commands on the Next's SD card (see `next_install_host`).
     NextInstall,
     AmigaIcon,
@@ -684,6 +686,7 @@ impl Command {
                 | Command::ColourPicker
                 | Command::AmigaTools
                 | Command::AmigaSetup
+                | Command::GetBios
                 | Command::NextInstall
                 | Command::StTools
                 | Command::C64Tools
@@ -5852,6 +5855,7 @@ impl Limoniter {
             Command::ColourPicker => self.open_colour_picker(),
             Command::AmigaTools => self.open_amiga_tools(),
             Command::AmigaSetup => self.open_amiga_setup(),
+            Command::GetBios => self.open_bios_get(None),
             Command::NextInstall => self.open_next_install(),
             Command::AmigaIcon => self.open_amiga_icon(ui.ctx()),
             Command::HatariProfile => self.profile_in_hatari(),
@@ -9541,6 +9545,7 @@ impl Limoniter {
         self.addon_panels_ui(ctx);
         self.manuscript_frame(ctx);
         self.amiga_setup_dialog(ctx);
+        self.bios_get_dialog(ctx);
         self.next_install_dialog(ctx);
         self.sound_boxes(ctx);
         self.library_boxes(ctx);
@@ -10278,6 +10283,8 @@ impl Limoniter {
                 "new-image" => self.open_new_image_box(),
                 // Set up the Amiga, as it opens or when it has said it's ready.
                 "amiga-setup" => self.amiga_setup_screenshot_step(value),
+                // Get BIOS files: "understand" as it first opens, or its list ("list", "amiga", "acorn").
+                "bios-get" => self.bios_get_screenshot_step(value),
                 "next-install" => self.next_install_screenshot_step(value),
                 // The Workbench icon window, for the icon in front.
                 "amiga-icon" => self.pending_command = Some(Command::AmigaIcon),
@@ -12682,6 +12689,8 @@ mod st_host;
 mod amiga_tools_host;
 #[path = "amiga_setup_host.rs"]
 mod amiga_setup_host;
+#[path = "bios_get_host.rs"]
+mod bios_get_host;
 #[path = "next_install_host.rs"]
 mod next_install_host;
 #[path = "amiga_icon_host.rs"]

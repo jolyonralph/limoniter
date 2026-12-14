@@ -69,7 +69,7 @@ pub const CORES: &[Core] = &[
     Core { core: "dosbox_pure", name: "DOSBox Pure", machines: &[M::Pc], formats: &[F::Com, F::Img], keyboard: true, mouse: true, needs: None },
     Core { core: "b2", name: "b2", machines: &[M::Bbc], formats: &[F::Ssd, F::Dsd], keyboard: true, mouse: false, needs: None },
     Core { core: "applewin", name: "AppleWin", machines: &[M::Apple2], formats: &[F::Dsk, F::Po, F::Woz], keyboard: true, mouse: false, needs: None },
-    Core { core: "minivmac", name: "Mini vMac", machines: &[M::Mac], formats: &[F::Dsk, F::Img], keyboard: true, mouse: true, needs: Some("a Mac II ROM, named MacII.rom") },
+    Core { core: "minivmac", name: "Mini vMac", machines: &[M::Mac], formats: &[F::Dsk, F::Img], keyboard: true, mouse: true, needs: Some("a Mac II ROM, named MacII.ROM") },
     Core { core: "tic80", name: "TIC-80", machines: &[M::Tic80], formats: &[F::Tic], keyboard: true, mouse: true, needs: None },
 ];
 

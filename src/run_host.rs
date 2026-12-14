@@ -118,6 +118,8 @@ pub(super) struct Running {
     pub install: super::retro_host::Install,
     /// The Set up the Amiga box, when it's open (see `amiga_setup_host`).
     pub amiga_setup: Option<Box<super::amiga_setup_host::SetupBox>>,
+    /// The Get BIOS files box, when it's open (see `bios_get_host`).
+    pub bios_get: Option<Box<super::bios_get_host::BiosBox>>,
     /// The Install NextSync box, when it's open (see `next_install_host`).
     pub next_install: Option<Box<super::next_install_host::InstallBox>>,
     /// Whether the built-in Spectrum loads tapes at the real speed, rather than taking the ROM's loads at once.
@@ -346,7 +348,7 @@ impl Limoniter {
         if let Some(machine) = crate::retro::machine_named(name) {
             return Some(Target::Retro(machine));
         }
-        if let Some(model) = super::acorn_host::Model::ALL.into_iter().find(|m| m.target_name() == name) {
+        if let Some(model) = super::acorn_host::Model::named(name) {
             return Some(Target::Acorn(model));
         }
         self.sends.devices.iter().position(|device| device.name == name).map(Target::Device)

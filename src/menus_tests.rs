@@ -28,7 +28,7 @@ fn places_now() -> Vec<String> {
 }
 
 /// Commands added since 0.21, so not in its menus. 0.23: File, Open a link, Load from paper.
-const NEWER_THAN_0_21: &[Command] = &[Command::LoadFromPaper];
+const NEWER_THAN_0_21: &[Command] = &[Command::LoadFromPaper, Command::GetBios];
 
 #[test]
 fn every_command_of_0_21_is_still_in_the_menus() {
