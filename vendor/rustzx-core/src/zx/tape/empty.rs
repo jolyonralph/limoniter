@@ -1,4 +1,7 @@
-use crate::{zx::tape::TapeImpl, Result};
+use crate::{
+    zx::tape::{TapeImpl, TapePosition},
+    Result,
+};
 
 pub struct Empty;
 
@@ -15,6 +18,10 @@ impl TapeImpl for Empty {
         Ok(false)
     }
 
+    fn take_block(&mut self) -> Result<bool> {
+        Ok(false)
+    }
+
     fn current_bit(&self) -> bool {
         false
     }
@@ -25,6 +32,10 @@ impl TapeImpl for Empty {
 
     fn blocks_begun(&self) -> usize {
         0
+    }
+
+    fn position(&self) -> TapePosition {
+        TapePosition::default()
     }
 
     fn is_running(&self) -> bool {

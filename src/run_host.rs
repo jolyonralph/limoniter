@@ -115,19 +115,23 @@ pub(super) struct Running {
     pub amiga_setup: Option<Box<super::amiga_setup_host::SetupBox>>,
     /// The Install NextSync box, when it's open (see `next_install_host`).
     pub next_install: Option<Box<super::next_install_host::InstallBox>>,
+    /// Whether the built-in Spectrum loads tapes at the real speed, rather than taking the ROM's loads at once.
+    pub real_speed: bool,
 }
 
 impl Running {
     pub(super) fn from_settings(settings: &str) -> Self {
         let defaults = list_setting(settings, "run_on").iter().filter_map(|value| value.split_once('\u{1}').map(|(machine, target)| (machine.to_string(), target.to_string()))).collect();
         let assemblers = list_setting(settings, "assembler").iter().filter_map(|value| value.split_once('\u{1}').map(|(cpu, choice)| (cpu.to_string(), choice.to_string()))).collect();
-        Running { defaults, assemblers, ..Running::default() }
+        let real_speed = list_setting(settings, "tape_real_speed").iter().any(|value| value == "1");
+        Running { defaults, assemblers, real_speed, ..Running::default() }
     }
 
     pub(super) fn to_settings(&self) -> String {
         let runs: String = self.defaults.iter().map(|(machine, target)| format!("run_on={machine}\u{1}{target}\n")).collect();
         let assemblers: String = self.assemblers.iter().map(|(cpu, choice)| format!("assembler={cpu}\u{1}{choice}\n")).collect();
-        runs + assemblers.as_str()
+        let real_speed = if self.real_speed { "tape_real_speed=1\n" } else { "" };
+        runs + assemblers.as_str() + real_speed
     }
 
     pub(super) fn default_for(&self, machine: Machine) -> Option<&str> {
@@ -218,7 +222,10 @@ impl Limoniter {
             if matches!(ending.as_str(), "nex" | "sna" | "z80" | "tap" | "tzx") {
                 let name = doc.name();
                 let bytes = doc.path.as_deref().map(std::fs::read).transpose().map_err(|e| e.to_string())?.unwrap_or_default();
-                return Runnable::from_file(&name, bytes).map(Some).ok_or_else(|| crate::i18n::tf!("{name} isn't a program Limoniter knows how to run."));
+                let mut runnable = Runnable::from_file(&name, bytes).ok_or_else(|| crate::i18n::tf!("{name} isn't a program Limoniter knows how to run."))?;
+                // A tape loads on the Spectrum chosen for it, or that it or a catalogue says it's for.
+                self.apply_tape_model(self.active, &mut runnable);
+                return Ok(Some(runnable));
             }
             return match browser.selected_file() {
                 Some(Ok((name, bytes))) => Runnable::from_file(&name, bytes).map(Some).ok_or_else(|| crate::i18n::tf!("{name} isn't a program or disk Limoniter knows how to run.")),
@@ -257,7 +264,8 @@ impl Limoniter {
         }
         let name = doc.name();
         let bytes = self.document_bytes();
-        if let Some(runnable) = Runnable::from_file(&name, bytes) {
+        if let Some(mut runnable) = Runnable::from_file(&name, bytes) {
+            self.apply_tape_model(self.active, &mut runnable);
             return Ok(Some(runnable));
         }
         let doc = &self.docs[self.active];
@@ -265,6 +273,30 @@ impl Limoniter {
             return Err(crate::i18n::tf!("{name} isn't a program or disk Limoniter knows how to run."));
         }
         Ok(None)
+    }
+
+    /// For a tape file run on a Spectrum (not a tape made from a listing or a song): the Spectrum it loads on, and
+    /// why (see `tape_model`).
+    pub(super) fn tape_decision(&self, index: usize, run: &Runnable) -> Option<(crate::tape_model::Model, crate::tape_model::Why)> {
+        let doc = self.docs.get(index)?;
+        let tape_file = doc.path.as_deref().and_then(Path::extension).and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("tap") || e.eq_ignore_ascii_case("tzx"));
+        let spectrum_tape = matches!(run.format, crate::running::Format::Tap | crate::running::Format::Tzx) && matches!(run.machine, Machine::Spectrum48 | Machine::Spectrum128);
+        (tape_file && spectrum_tape).then(|| crate::tape_model::decide(&doc.tape_model, &run.bytes))
+    }
+
+    /// Makes a tape file's runnable for the Spectrum it loads on (see `tape_decision`).
+    pub(super) fn apply_tape_model(&self, index: usize, run: &mut Runnable) {
+        if let Some((model, _)) = self.tape_decision(index, run) {
+            run.machine = model.machine();
+        }
+    }
+
+    /// What a catalogue said a file just opened from it is for, kept with it while it's open: a tape's Spectrum, when
+    /// the catalogue lists it for the 128K.
+    pub(super) fn note_catalogue_model(&mut self, index: usize, said: Option<(crate::tape_model::Model, String)>) {
+        if let (Some(said), Some(doc)) = (said, self.docs.get_mut(index)) {
+            doc.tape_model.catalogue = Some(said);
+        }
     }
 
     /// The name a target goes by.
@@ -822,7 +854,10 @@ impl Limoniter {
 
     /// Starts the built-in Spectrum on this, in place of anything it was running for the same file.
     fn run_built_in(&mut self, run: Runnable) -> Result<(), String> {
-        let machine = crate::zx_machine::BuiltIn::start_with(&run, self.speaker())?;
+        // A tape loads in USR 0 mode when that's its Spectrum, and at the real speed if that's asked for.
+        let usr0 = self.tape_decision(self.active, &run).is_some_and(|(model, _)| model == crate::tape_model::Model::Usr0);
+        let start = crate::zx_machine::TapeStart { usr0, real_speed: self.running.real_speed };
+        let machine = crate::zx_machine::BuiltIn::start_tape(&run, self.speaker(), start)?;
         let doc_id = self.docs[self.active].id;
         self.running.sessions.retain(|s| !matches!(s.kind, SessionKind::BuiltIn { doc_id: d, .. } if d == doc_id));
         self.running.sessions.push(Session { target: BUILT_IN_NAME.into(), machine: run.machine, file: run.name.clone(), kind: SessionKind::BuiltIn { machine: Box::new(machine), doc_id, run: Box::new(run), texture: None, error: None }, started: Instant::now() });
@@ -880,11 +915,29 @@ impl Limoniter {
         let ctx = ui.ctx().clone();
         let (keys, hint, choosing) = (self.control_keys.clone(), self.control_keys.hint(crate::control_hints::Pad::Spectrum), self.choosing_a_control_key());
         let mut open_controls = false;
+        // A tape can be loaded at the real speed; a tape file's Spectrum can be changed here too (restarting it), with
+        // why it's on the one it's on when the tape or a catalogue chose it.
+        use crate::tape_model::Model;
+        let (tape_session, tape_choice) = match &self.running.sessions[index].kind {
+            SessionKind::BuiltIn { run, machine, .. } => {
+                let tape = matches!(run.format, crate::running::Format::Tap | crate::running::Format::Tzx) && !machine.is_opticos();
+                let running = match run.machine {
+                    Machine::Spectrum48 => Model::K48,
+                    _ if machine.tape_start().usr0 => Model::Usr0,
+                    _ => Model::K128,
+                };
+                let choice = doc_index.and_then(|i| self.tape_decision(i, run)).map(|(model, why)| (running, if model == running { crate::tape_model::why_words(model, &why) } else { None }));
+                (tape, choice)
+            }
+            _ => (false, None),
+        };
+        let real_speed = self.running.real_speed;
+        let (mut switch_to, mut toggle_speed): (Option<Model>, bool) = (None, false);
         let session = &mut self.running.sessions[index];
-        let title = format!("{}: {}", session.machine.name(), session.file);
         let SessionKind::BuiltIn { machine, texture, error, .. } = &mut session.kind else {
             return;
         };
+        let title = if machine.tape_start().usr0 { crate::i18n::tf!("{} in USR 0 mode: {}", session.machine.name(), session.file) } else { format!("{}: {}", session.machine.name(), session.file) };
         machine.set_breakpoints(breakpoints);
         // A Spectrum BASIC listing: its breakpoints by line number, and the lines of the listing by number.
         let basic_listing = code.is_some() && assembly.is_none() && doc_index.is_some_and(|i| self.docs[i].text.intel.as_ref().is_some_and(|intel| intel.cpu.is_none()));
@@ -945,6 +998,25 @@ impl Limoniter {
                     }
                 });
             });
+            if tape_session {
+                ui.horizontal_wrapped(|ui| {
+                    if let Some((running, _)) = &tape_choice {
+                        ui.label(RichText::new(crate::i18n::tr("Tape on the")).color(theme::text_dim()).size(12.0));
+                        for model in Model::ALL {
+                            if ui.selectable_label(*running == model, model.label()).on_hover_text(model.tip()).clicked() && *running != model {
+                                switch_to = Some(model);
+                            }
+                        }
+                        ui.add_space(8.0);
+                    }
+                    if ui.selectable_label(real_speed, crate::i18n::tr("Real speed")).on_hover_text(crate::i18n::tr("Loads tapes as the Spectrum itself does, every block at its own speed with its stripes and sound; off, the ROM's own loads are taken at once")).clicked() {
+                        toggle_speed = true;
+                    }
+                });
+                if let Some((_, Some(words))) = &tape_choice {
+                    ui.label(RichText::new(words.as_str()).color(theme::text_faint()).size(11.5));
+                }
+            }
             ui.separator();
             // The screen as big as it can be with room left for the words under it, and the keyboard if shown.
             let under = 40.0 + if keyboard { crate::zx_keyboard::height(ui.available_width()) } else { 0.0 };
@@ -1111,18 +1183,38 @@ impl Limoniter {
                 doc.text.move_caret(line, 0, false);
             }
         }
-        if restart {
-            let SessionKind::BuiltIn { run, .. } = &self.running.sessions[index].kind else {
+        if toggle_speed {
+            // Kept in the settings, and the tape running now goes at the new speed from here on.
+            self.running.real_speed = !real_speed;
+            if let SessionKind::BuiltIn { machine, .. } = &mut self.running.sessions[index].kind {
+                machine.set_real_speed(!real_speed);
+            }
+            self.save_settings_if_changed();
+        }
+        // Another Spectrum for the tape is kept for it while it's open, and it starts again on that one.
+        if let (Some(model), Some(i)) = (switch_to, doc_index) {
+            self.docs[i].tape_model.chosen = Some(model);
+        }
+        if restart || switch_to.is_some() {
+            let SessionKind::BuiltIn { run, machine, .. } = &self.running.sessions[index].kind else {
                 return;
             };
-            let run = (**run).clone();
-            let muted = matches!(&self.running.sessions[index].kind, SessionKind::BuiltIn { machine, .. } if machine.muted);
-            match crate::zx_machine::BuiltIn::start_with(&run, self.speaker()) {
+            let mut run = (**run).clone();
+            let mut start = crate::zx_machine::TapeStart { usr0: machine.tape_start().usr0, real_speed: self.running.real_speed };
+            if let Some(model) = switch_to {
+                run.machine = model.machine();
+                start.usr0 = model == Model::Usr0;
+            }
+            let muted = machine.muted;
+            match crate::zx_machine::BuiltIn::start_tape(&run, self.speaker(), start) {
                 Ok(mut fresh) => {
                     fresh.set_muted(muted);
-                    if let SessionKind::BuiltIn { machine, error, .. } = &mut self.running.sessions[index].kind {
+                    let session = &mut self.running.sessions[index];
+                    session.machine = run.machine;
+                    if let SessionKind::BuiltIn { machine, error, run: kept, .. } = &mut session.kind {
                         **machine = fresh;
                         *error = None;
+                        **kept = run;
                     }
                 }
                 Err(problem) => self.message("Restart", problem),
@@ -1385,6 +1477,12 @@ impl Limoniter {
             RunBox::Where { runnable, remember, .. } => Some((runnable.name.clone(), runnable.machine, self.targets_for(runnable), *remember, crate::retro::missing(runnable.machine, runnable))),
             RunBox::Which { .. } | RunBox::Which6502 { .. } => None,
         };
+        // A tape file's Spectrum: what it loads on, and why when the tape or a catalogue chose it.
+        let tape = match state.as_ref() {
+            RunBox::Where { runnable, .. } => self.tape_decision(self.active, runnable),
+            _ => None,
+        };
+        let mut tape_pick: Option<crate::tape_model::Model> = None;
         let which_6502 = matches!(state.as_ref(), RunBox::Which6502 { .. });
         let mut as_6502: Option<Micro6502> = None;
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
@@ -1399,6 +1497,20 @@ impl Limoniter {
         crate::fit::Dialog::new(crate::i18n::tr("Run on machine")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| match &shown {
             Some((file, machine, targets, _, missing)) => {
                 ui.label(crate::i18n::tf!("Where should {file} run? It's a {} program.", machine.name()));
+                if let Some((model, why)) = &tape {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label(crate::i18n::tr("Load the tape on the"));
+                        for choice in crate::tape_model::Model::ALL {
+                            if ui.selectable_label(*model == choice, choice.label()).on_hover_text(choice.tip()).clicked() {
+                                tape_pick = Some(choice);
+                            }
+                        }
+                    });
+                    if let Some(words) = crate::tape_model::why_words(*model, why) {
+                        ui.add(egui::Label::new(RichText::new(words).color(theme::text_dim())).wrap());
+                    }
+                }
                 ui.add_space(6.0);
                 let mut any = false;
                 for (target, name, suits) in targets {
@@ -1499,6 +1611,14 @@ impl Limoniter {
         };
         if let Some(missing) = install {
             self.running.install.start(missing);
+        }
+        // The Spectrum picked for the tape is kept for it while it's open; the box asks about that machine now.
+        let mut state = state;
+        if let (Some(model), RunBox::Where { runnable, .. }) = (tape_pick, state.as_mut()) {
+            runnable.machine = model.machine();
+            if let Some(doc) = self.docs.get_mut(self.active) {
+                doc.tape_model.chosen = Some(model);
+            }
         }
         if set_up_amiga {
             self.open_amiga_setup();

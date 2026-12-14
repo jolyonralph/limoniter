@@ -199,24 +199,32 @@ impl Limoniter {
     }
 
     /// A file fetched for a page: opened, run or sent, as was asked.
-    fn catalogue_fetched(&mut self, done: Fetched) {
+    pub(super) fn catalogue_fetched(&mut self, done: Fetched) {
         let Ok(path) = done.result else { return };
+        // What the catalogue says a tape is for is kept with it, for running it on the right Spectrum.
+        let model = done.model;
         match done.then {
             Then::Open => {
-                self.open_path(&path);
+                if self.open_path(&path) {
+                    self.note_catalogue_model(self.active, model);
+                }
             }
             Then::OpenIssue(page) => self.open_issue_pdf(&path, page),
             Then::Run => {
                 if self.open_path(&path) {
+                    self.note_catalogue_model(self.active, model);
                     self.catalogue_run(&path);
                 }
             }
             Then::Send(device) => {
-                if self.open_path(&path) && device < self.sends.devices.len() {
-                    if matches!(self.sends.devices[device].place, crate::deploy::Place::Emulator { .. }) {
-                        self.run_on_target(run_host::Target::Device(device));
-                    } else {
-                        self.open_send_box(device);
+                if self.open_path(&path) {
+                    self.note_catalogue_model(self.active, model);
+                    if device < self.sends.devices.len() {
+                        if matches!(self.sends.devices[device].place, crate::deploy::Place::Emulator { .. }) {
+                            self.run_on_target(run_host::Target::Device(device));
+                        } else {
+                            self.open_send_box(device);
+                        }
                     }
                 }
             }
@@ -231,9 +239,11 @@ impl Limoniter {
             Ok(bytes) => bytes,
             Err(e) => return self.message("Run on", tf!("{name} couldn't be read.\n\n{e}")),
         };
-        let Some(run) = crate::running::Runnable::from_file(&name, bytes) else {
+        let Some(mut run) = crate::running::Runnable::from_file(&name, bytes) else {
             return self.message("Run on", tf!("{name} isn't a program Limoniter knows how to run."));
         };
+        // A tape runs on the Spectrum the catalogue (or the tape) says it's for.
+        self.apply_tape_model(self.active, &mut run);
         match self.catalogue_target(&run) {
             Some(target) => self.run_on(target, run),
             None => self.run_made(run),
@@ -283,6 +293,12 @@ impl Limoniter {
         let Some(Recognising::Done(Some(found))) = self.catalogue.recognised.get(&id) else { return };
         let found = found.clone();
         let source_name = catalogue::source(&sources, found.source).map_or(found.source, |s| s.name());
+        // A tape the catalogue lists for the 128K runs there, unless a catalogue has already said.
+        if let Some(model) = found.model
+            && self.docs[index].tape_model.catalogue.is_none()
+        {
+            self.docs[index].tape_model.catalogue = Some((model, source_name.to_string()));
+        }
         let mut open = false;
         ui.horizontal(|ui| {
             ui.add_space(12.0);

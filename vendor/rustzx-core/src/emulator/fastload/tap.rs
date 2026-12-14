@@ -20,8 +20,8 @@ pub fn fast_load_tap<H: Host>(emulator: &mut Emulator<H>) -> Result<()> {
     // The block's first byte is its flag, checked against A, whatever the Z flag says: the Sinclair ROM always
     // calls LD-BYTES with Z clear, but another ROM (OpticOS) may not, and Fuse's trap checks the flag regardless.
     let mut flag_checked = false;
-    // move to next block
-    if !emulator.controller.tape.next_block()? {
+    // The block to take: the one whose pilot tone is playing, else the next (Limoniter: the tape may be playing).
+    if !emulator.controller.tape.take_block()? {
         return Ok(());
     }
 

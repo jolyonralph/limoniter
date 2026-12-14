@@ -153,6 +153,16 @@ pub(super) struct SendBox {
     pub ask_password: bool,
     pub problem: String,
     pub focus: bool,
+    /// Sent from this box to a place that says its steps (a Wi-Fi stick, a FlashAir): the box stays to show them.
+    pub watching: bool,
+    pub steps: Option<Arc<Mutex<Vec<String>>>>,
+    /// How it ended: what was done, or why not.
+    pub finished: Option<Result<String, String>>,
+}
+
+/// Whether sends to a place say their steps, for the Send box to show as they go.
+fn says_steps(place: &Place) -> bool {
+    matches!(place, Place::PiStick { .. } | Place::FlashAir { .. })
 }
 
 /// The box where devices are set up.
@@ -173,6 +183,8 @@ pub(super) struct DevicesBox {
     pub get_note: String,
     /// The libretro cores and their helper, for machines in Limoniter's window.
     pub retro: super::retro_host::Getting,
+    /// Setting a Raspberry Pi up as a Wi-Fi USB stick.
+    pub pi: super::wifi_stick_host::PiSetup,
 }
 
 /// The key a file is remembered by: its path, or for one never saved, its tab.
@@ -200,7 +212,7 @@ impl Limoniter {
         };
         let name = self.sends.last.iter().find(|(file, known, _)| *file == key && *known == chosen.name).map_or_else(default_name, |(_, _, name)| name.clone());
         let ask_password = wants_password(&self.sends, chosen);
-        self.dialog = Dialog::Send(Box::new(SendBox { doc_id: doc.id, device, name, password: String::new(), remember: true, ask_password, problem: String::new(), focus: true }));
+        self.dialog = Dialog::Send(Box::new(SendBox { doc_id: doc.id, device, name, password: String::new(), remember: true, ask_password, problem: String::new(), focus: true, watching: false, steps: None, finished: None }));
     }
 
     /// Send and run on the Next: sends the file in front to a NextSync device, with a launcher that starts it. The
@@ -292,21 +304,30 @@ impl Limoniter {
 
     pub(super) fn start_send(&mut self, doc_id: u64, device: Device, name: String, payload: Payload, force: bool) {
         let stamp_key = Sends::stamp_key(&device, &name);
-        let checked = matches!(device.place, Place::Card { .. } | Place::Folder { .. } | Place::Sftp { .. });
+        let checked = matches!(device.place, Place::Card { .. } | Place::Folder { .. } | Place::Sftp { .. } | Place::PiStick { .. } | Place::FlashAir { .. });
         let expected = checked.then(|| self.sends.stamps.iter().find(|(key, _)| *key == stamp_key).map(|(_, stamp)| Some(*stamp))).flatten();
-        let sftp_secret = match &device.place {
-            Place::Sftp { address, key_file } => crate::remote::parse_url(address).ok().map(|(mut site, _)| {
-                site.key_file = (!key_file.trim().is_empty()).then(|| PathBuf::from(key_file.trim()));
-                self.secret_for(&site)
-            }),
-            _ => None,
-        };
+        let sftp_secret = device.place.ssh_site().map(|site| self.secret_for(&site));
         let scratch = std::env::temp_dir().join(format!("limoniter-send-{}", std::process::id())).join(format!("{}", self.sends.number));
         self.sends.number += 1;
         let password = self.sends.password(&device).unwrap_or_default();
         let sending = Sending { device, name, payload, expected, force: force || !checked, password, sftp_secret, known_hosts: self.known_hosts.clone(), scratch };
         self.sends.jobs.retain(|job| !(job.doc_id == doc_id && job.sending.device.name == sending.device.name));
-        self.sends.jobs.push(Job::start(doc_id, sending));
+        let job = Job::start(doc_id, sending);
+        // The Send box it came from follows its steps.
+        if let Some(state) = self.watching_box(&job) {
+            state.steps = Some(job.steps.clone());
+            state.finished = None;
+        }
+        self.sends.jobs.push(job);
+    }
+
+    /// The Send box, if it's following this job's steps.
+    fn watching_box(&mut self, job: &Job) -> Option<&mut SendBox> {
+        let device = self.sends.devices.iter().position(|d| d.name == job.sending.device.name)?;
+        match &mut self.dialog {
+            Dialog::Send(state) if state.watching && state.doc_id == job.doc_id && state.device == device => Some(state),
+            _ => None,
+        }
     }
 
     /// The bytes to send: as the file is saved, or written in the device's own encoding. A file too large to hold
@@ -571,27 +592,34 @@ impl Limoniter {
                     self.save_settings_if_changed();
                 }
                 let words = if note.is_empty() || note.contains('\n') { crate::i18n::tf!("Sent {name} to {}", device.name) } else { crate::i18n::tf!("Sent {name} to {}. {note}", device.name) };
-                self.sends.note = Some((words, if note.is_empty() { place } else { format!("{place}\n\n{note}") }, Instant::now()));
+                let more = if note.is_empty() { place } else { format!("{place}\n\n{note}") };
+                if let Some(state) = self.watching_box(&job) {
+                    state.finished = Some(Ok(format!("{words}\n{more}")));
+                }
+                self.sends.note = Some((words, more, Instant::now()));
             }
             Outcome::Failed(Failure::Changed) => {
                 if ask_yes_no("Send to device", &crate::i18n::tf!("{name} on {} has been changed since it was last sent from here.\n\nReplace it with this version?", device.name)) {
                     self.start_send(job.doc_id, device, name, payload, true);
+                } else if let Some(state) = self.watching_box(&job) {
+                    state.finished = Some(Err(crate::i18n::tf!("Not sent: {name} there has been changed since it was last sent from here, and was left as it is.")));
                 }
             }
             Outcome::Failed(Failure::AlreadyThere) => {
                 if ask_yes_no("Send to device", &crate::i18n::tf!("There's already a {name} on {}, not one sent from here.\n\nReplace it?", device.name)) {
                     self.start_send(job.doc_id, device, name, payload, true);
+                } else if let Some(state) = self.watching_box(&job) {
+                    state.finished = Some(Err(crate::i18n::tf!("Not sent: there's already a {name} there, not one sent from here, and it was left as it is.")));
                 }
             }
             Outcome::Failed(Failure::Refused(refused)) => {
-                let Place::Sftp { address, key_file } = &device.place else {
+                let Some(site) = device.place.ssh_site() else {
                     return;
                 };
-                let Ok((mut site, _)) = crate::remote::parse_url(address) else {
-                    return;
-                };
-                site.key_file = (!key_file.trim().is_empty()).then(|| PathBuf::from(key_file.trim()));
                 let text = refused.describe(&site);
+                if let Some(state) = self.watching_box(&job) {
+                    state.finished = Some(Err(text.clone()));
+                }
                 match refused {
                     crate::remote::Refused::UnknownHost(print) => {
                         if ask_yes_no("A server not met before", &crate::i18n::tf!("{text}\n\nTrust it, and send?")) {
@@ -620,6 +648,9 @@ impl Limoniter {
                 }
             }
             Outcome::Failed(Failure::Failed(_)) if job.stopped() => {
+                if let Some(state) = self.watching_box(&job) {
+                    state.finished = Some(Err(crate::i18n::tf!("Stopped sending {name}")));
+                }
                 self.sends.note = Some((crate::i18n::tf!("Stopped sending {name}"), String::new(), Instant::now()));
             }
             Outcome::Failed(Failure::Failed(problem)) => {
@@ -629,6 +660,11 @@ impl Limoniter {
                 {
                     self.sends.passwords.remove(&key);
                 }
+                // The Send box showing its steps says why, where the steps stopped.
+                if let Some(state) = self.watching_box(&job) {
+                    state.finished = Some(Err(problem));
+                    return;
+                }
                 warn(&crate::i18n::tf!("{name} wasn't sent to {}.\n\n{problem}", device.name));
             }
         }
@@ -637,6 +673,9 @@ impl Limoniter {
     /// Words for the status bar about sending, and more to show on hover.
     pub(super) fn send_status(&self) -> Option<(String, String)> {
         if let Some(job) = self.sends.jobs.first() {
+            if let Some(step) = job.step() {
+                return Some((crate::i18n::tf!("Sending {} to {}: {step}", job.sending.name, job.sending.device.name), job.sending.device.place.describe()));
+            }
             return Some((crate::i18n::tf!("Sending {} to {}: {:.0}%", job.sending.name, job.sending.device.name, (job.share() * 100.0).min(100.0)), job.sending.device.place.describe()));
         }
         if let Some(server) = &self.sends.nextsync {
@@ -659,7 +698,7 @@ impl Limoniter {
     }
 
     pub(super) fn open_devices_box(&mut self) {
-        self.dialog = Dialog::Devices(Box::new(DevicesBox { devices: self.sends.devices.clone(), selected: 0, password: String::new(), keep: true, found: None, told: String::new(), getting: None, download: None, get_note: String::new(), retro: Default::default() }));
+        self.dialog = Dialog::Devices(Box::new(DevicesBox { devices: self.sends.devices.clone(), selected: 0, password: String::new(), keep: true, found: None, told: String::new(), getting: None, download: None, get_note: String::new(), retro: Default::default(), pi: Default::default() }));
     }
 
     /// The box that sends.
@@ -679,6 +718,9 @@ impl Limoniter {
         let Dialog::Send(state) = &mut self.dialog else {
             return false;
         };
+        if state.watching {
+            return self.send_steps_dialog(ctx, &device);
+        }
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
         let mut send = false;
         let name_problem = deploy::name_problem(&state.name);
@@ -702,7 +744,7 @@ impl Limoniter {
                     }
                     send |= field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                     ui.end_row();
-                    let sftp_key = matches!(&device.place, Place::Sftp { key_file, .. } if !key_file.trim().is_empty());
+                    let sftp_key = device.place.ssh_site().is_some_and(|site| site.key_file.is_some());
                     if state.ask_password {
                         ui.label(if sftp_key { crate::i18n::tr("Passphrase:") } else { crate::i18n::tr("Password:") });
                         ui.horizontal(|ui| {
@@ -739,7 +781,16 @@ impl Limoniter {
             if ask && !password.is_empty() {
                 self.keep_send_password(&device, &password, remember);
             }
-            self.close_dialog();
+            // A send of several steps is followed in the box; any other closes it.
+            if says_steps(&device.place) {
+                if let Dialog::Send(state) = &mut self.dialog {
+                    state.watching = true;
+                    state.name.clone_from(&name);
+                    state.problem.clear();
+                }
+            } else {
+                self.close_dialog();
+            }
             if let Some(index) = self.docs.iter().position(|doc| doc.id == doc_id) {
                 self.begin_send(index, device, name);
             }
@@ -751,11 +802,74 @@ impl Limoniter {
         true
     }
 
+    /// The Send box once a send of several steps has begun from it: each step as it's reached, and how it ended.
+    fn send_steps_dialog(&mut self, ctx: &Context, device: &Device) -> bool {
+        let Dialog::Send(state) = &mut self.dialog else {
+            return false;
+        };
+        let steps: Vec<String> = state.steps.as_ref().map(|steps| steps.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()).unwrap_or_default();
+        let running = state.finished.is_none();
+        if running {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
+        crate::fit::Dialog::new(crate::i18n::tf!("Send to {}", device.name)).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show_with_buttons(ctx, |ui, part| match part {
+            crate::fit::Part::Body => {
+                ui.label(RichText::new(device.place.describe()).color(theme::text_faint()));
+                ui.label(RichText::new(crate::i18n::tf!("Sending {}", state.name)).strong());
+                ui.add_space(4.0);
+                if steps.is_empty() && running {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(crate::i18n::tr("Starting\u{2026}"));
+                    });
+                }
+                let failed = matches!(state.finished, Some(Err(_)));
+                for (n, step) in steps.iter().enumerate() {
+                    let last = n + 1 == steps.len();
+                    ui.horizontal(|ui| {
+                        if last && running {
+                            ui.add(egui::Spinner::new().size(12.0));
+                        } else if last && failed {
+                            ui.colored_label(theme::rainbow_mistake(), "\u{2717}");
+                        } else {
+                            ui.label(RichText::new("\u{2713}").color(theme::text_dim()));
+                        }
+                        ui.label(step.as_str());
+                    });
+                }
+                match &state.finished {
+                    Some(Ok(words)) => {
+                        ui.add_space(4.0);
+                        note(ui, RichText::new(words.as_str()));
+                    }
+                    Some(Err(problem)) => {
+                        ui.add_space(4.0);
+                        note(ui, RichText::new(problem.as_str()).color(theme::rainbow_mistake()));
+                    }
+                    None => {}
+                }
+            }
+            crate::fit::Part::Buttons => {
+                ui.add_space(4.0);
+                let words = if running { crate::i18n::tr("Hide") } else { crate::i18n::tr("Close") };
+                let button = ui.button(words);
+                let button = if running { button.on_hover_text(crate::i18n::tr("The send carries on, and the status bar follows it")) } else { button };
+                if button.clicked() {
+                    close = true;
+                }
+            }
+        });
+        if close {
+            self.close_dialog();
+        }
+        true
+    }
+
     fn keep_send_password(&mut self, device: &Device, password: &str, remember: bool) {
         match &device.place {
-            Place::Sftp { address, key_file } => {
-                if let Ok((mut site, _)) = crate::remote::parse_url(address) {
-                    site.key_file = (!key_file.trim().is_empty()).then(|| PathBuf::from(key_file.trim()));
+            place @ (Place::Sftp { .. } | Place::PiStick { .. }) => {
+                if let Some(site) = place.ssh_site() {
                     let secret = if site.key_file.is_some() { crate::remote::Secret::KeyPassphrase(Some(password.to_string())) } else { crate::remote::Secret::Password(password.to_string()) };
                     if remember && site.key_file.is_none() {
                         let _ = crate::remote::store_password(&site, password);
@@ -779,6 +893,7 @@ impl Limoniter {
         if !matches!(self.dialog, Dialog::Devices(_)) {
             return false;
         }
+        self.pi_setup_poll(ctx);
         let drives: Vec<deploy::Drive> = self.sends.drives().unwrap_or_default();
         let remembered = self.default_rows();
         let mut f9_change: Option<(String, String)> = None;
@@ -793,6 +908,7 @@ impl Limoniter {
         let mut choose_helper = false;
         let mut set_up_amiga = false;
         let mut install_next = false;
+        let mut pi_ask = None;
         // A download that's finished: the emulator goes in the list, as Find emulators would add it.
         if let Some((emulator, result)) = state.download.as_ref().and_then(|(e, r)| r.try_recv().ok().map(|result| (*e, result))) {
             state.download = None;
@@ -917,6 +1033,9 @@ impl Limoniter {
                             return;
                         };
                         device_editor(ui, device, &drives, &mut state.password, &mut state.keep, &mut forget, &mut state.told);
+                        if matches!(device.place, Place::PiStick { .. }) {
+                            pi_ask = super::wifi_stick_host::setup_section(ui, &mut state.pi, device);
+                        }
                         if matches!(device.place, Place::NextSync { .. }) && ui.button(crate::i18n::tr("Install NextSync on the Next's SD card\u{2026}")).on_hover_text(crate::i18n::tr("Downloads .sync and .sync5 and puts them on the Next's SD card, which is in this computer")).clicked() {
                             install_next = true;
                         }
@@ -994,6 +1113,9 @@ impl Limoniter {
         }
         if install_next {
             self.open_next_install();
+        }
+        if let Some(ask) = pi_ask {
+            self.pi_setup_start(ask);
         }
         if choose_helper
             && let Some(said) = self.choose_retro_helper()
@@ -1078,7 +1200,7 @@ fn device_editor(ui: &mut Ui, device: &mut Device, drives: &[deploy::Drive], pas
         ui.end_row();
         ui.label(crate::i18n::tr("Kind:"));
         let mut kind = device.place.kind();
-        egui::ComboBox::from_id_salt("device-kind").width(320.0).selected_text(Place::KINDS[kind]).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("device-kind").width(320.0).selected_text(crate::i18n::tr(Place::KINDS[kind])).show_ui(ui, |ui| {
             for (n, title) in Place::KINDS.iter().enumerate() {
                 ui.selectable_value(&mut kind, n, crate::i18n::tr(title));
             }
@@ -1285,6 +1407,8 @@ fn device_editor(ui: &mut Ui, device: &mut Device, drives: &[deploy::Drive], pas
                 }
                 return;
             }
+            Place::PiStick { host, user, key_file, image, folder } => super::wifi_stick_host::stick_rows(ui, host, user, key_file, image, folder, &hint),
+            Place::FlashAir { host, folder } => super::wifi_stick_host::flashair_rows(ui, host, folder, &hint),
             Place::Command { line } => {
                 ui.label(crate::i18n::tr("Command line:"));
                 ui.add(egui::TextEdit::multiline(line).hint_text(crate::i18n::tr("x64sc -autostart {file}")).desired_rows(2).desired_width(320.0));
@@ -1310,7 +1434,7 @@ fn device_editor(ui: &mut Ui, device: &mut Device, drives: &[deploy::Drive], pas
 }
 
 /// A line of help in the device's fields, wrapped to the width of the fields.
-fn note(ui: &mut Ui, text: RichText) {
+pub(super) fn note(ui: &mut Ui, text: RichText) {
     ui.scope(|ui| {
         ui.set_max_width(330.0);
         ui.add(egui::Label::new(text).wrap());

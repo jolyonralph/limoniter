@@ -78,6 +78,10 @@ pub enum Machine {
     Agon,
     /// The Neo6502: a 65C02 with a Raspberry Pi Pico beside it for video, sound and files.
     Neo6502,
+    /// The Oric-1 and Oric Atmos, which run the same tapes and disks.
+    Oric,
+    /// The classic Macintosh, whose programs come on floppy images.
+    Mac,
 }
 
 impl Machine {
@@ -129,6 +133,8 @@ impl Machine {
             Machine::Cpm => "CP/M",
             Machine::Agon => "Agon Light",
             Machine::Neo6502 => "Neo6502",
+            Machine::Oric => "Oric-1 and Atmos",
+            Machine::Mac => "Classic Macintosh",
         }
     }
 
@@ -181,11 +187,13 @@ impl Machine {
             Machine::Cpm => "cpm",
             Machine::Agon => "agon",
             Machine::Neo6502 => "neo6502",
+            Machine::Oric => "oric",
+            Machine::Mac => "mac",
         }
     }
 
     /// Every machine, for finding one by the name it's kept under in the settings file.
-    pub const ALL: [Machine; 46] = [Machine::Spectrum48, Machine::Spectrum128, Machine::SpectrumPlus3, Machine::Pentagon, Machine::Next, Machine::C64, Machine::C128, Machine::Vic20, Machine::Plus4, Machine::Pet, Machine::Bbc, Machine::Msx, Machine::Cpc, Machine::AtariSt, Machine::CoCo, Machine::OpticOs, Machine::Amiga, Machine::Atari2600, Machine::Pc, Machine::Dragon32, Machine::Dragon64, Machine::Vectrex, Machine::MegaDrive, Machine::MasterSystem, Machine::GameGear, Machine::Sg1000, Machine::ColecoVision, Machine::Pico8, Machine::Tic80, Machine::RgcBasic, Machine::GameBoy, Machine::Nes, Machine::Zx80, Machine::Zx81, Machine::JupiterAce, Machine::Ssem, Machine::Edsac, Machine::Pdp8, Machine::Ql, Machine::Apple2, Machine::Atari8, Machine::Atari7800, Machine::Snes, Machine::Cpm, Machine::Agon, Machine::Neo6502];
+    pub const ALL: [Machine; 48] = [Machine::Spectrum48, Machine::Spectrum128, Machine::SpectrumPlus3, Machine::Pentagon, Machine::Next, Machine::C64, Machine::C128, Machine::Vic20, Machine::Plus4, Machine::Pet, Machine::Bbc, Machine::Msx, Machine::Cpc, Machine::AtariSt, Machine::CoCo, Machine::OpticOs, Machine::Amiga, Machine::Atari2600, Machine::Pc, Machine::Dragon32, Machine::Dragon64, Machine::Vectrex, Machine::MegaDrive, Machine::MasterSystem, Machine::GameGear, Machine::Sg1000, Machine::ColecoVision, Machine::Pico8, Machine::Tic80, Machine::RgcBasic, Machine::GameBoy, Machine::Nes, Machine::Zx80, Machine::Zx81, Machine::JupiterAce, Machine::Ssem, Machine::Edsac, Machine::Pdp8, Machine::Ql, Machine::Apple2, Machine::Atari8, Machine::Atari7800, Machine::Snes, Machine::Cpm, Machine::Agon, Machine::Neo6502, Machine::Oric, Machine::Mac];
 
     /// The machine kept in the settings file under this name, if there still is one.
     pub fn from_id(id: &str) -> Option<Machine> {
@@ -569,6 +577,9 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
         Format::Tap if crate::jupiter_ace::is_ace_tape(bytes) => Machine::JupiterAce,
         Format::Tzx if crate::jupiter_ace::is_ace_tzx(bytes) => Machine::JupiterAce,
         Format::Tzx if basic::tape_blocks(bytes).0.is_empty() && !crate::media::spectrum::zx81_programs(bytes).is_empty() => Machine::Zx81,
+        // A TZX whose hardware type block says it needs a 128K is for one (see `tape_model`).
+        Format::Tzx if crate::tape_model::tzx_needs_128(bytes) => Machine::Spectrum128,
+        Format::Tap if crate::oric::is_tape(bytes) => Machine::Oric,
         Format::Tap | Format::Tzx => Machine::Spectrum48,
         // .p is also Pascal and Prolog source: a ZX81 program's system variables say what it is.
         Format::P if crate::basic_extra::zx81_skip(bytes).is_ok() => Machine::Zx81,
@@ -685,6 +696,7 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
         Format::Com => return None,
         // A PC floppy that boots: 55 AA at the end of its first sector.
         Format::Img if PC_FLOPPIES.contains(&bytes.len()) && bytes.get(510..512) == Some(&[0x55, 0xAA][..]) => Machine::Pc,
+        Format::Img if crate::classic_mac::is_floppy(bytes) => Machine::Mac,
         Format::Img => return None,
         Format::QdosExe if crate::ql::is_program(bytes) => Machine::Ql,
         Format::QdosExe => return None,
@@ -780,6 +792,12 @@ pub const APPLE_FLOPPY: usize = 143_360;
 /// A +3 disk and an Amstrad CPC disk share a container; the CPC numbers its sectors from &41 or &C1, the +3 from 1.
 /// An Apple II floppy is a .dsk too, its sectors one after another with no header at all.
 fn dsk_machine(bytes: &[u8]) -> Machine {
+    if crate::oric::is_disk(bytes) {
+        return Machine::Oric;
+    }
+    if crate::classic_mac::is_floppy(bytes) {
+        return Machine::Mac;
+    }
     if bytes.len() == APPLE_FLOPPY && !bytes.starts_with(b"MV - CPC") && !bytes.starts_with(b"EXTENDED CPC DSK") {
         return Machine::Apple2;
     }
@@ -867,6 +885,10 @@ mod tests {
     fn files_say_which_machine_they_are_for() {
         let run = |name: &str, bytes: Vec<u8>| Runnable::from_file(name, bytes).map(|r| (r.machine, r.format));
         assert_eq!(run("game.tap", vec![0; 30]), Some((Machine::Spectrum48, Format::Tap)));
+        // A TZX's hardware type block: the 128K uses its hardware, the 48K doesn't run it.
+        let mut tzx = b"ZXTape!\x1A\x01\x14\x33\x02\x00\x03\x01\x00\x01\x03".to_vec();
+        tzx.extend([0x10, 0xE8, 0x03, 0x02, 0x00, 0xFF, 0xFF]);
+        assert_eq!(run("game.tzx", tzx), Some((Machine::Spectrum128, Format::Tzx)));
         assert_eq!(run("GAME.PRG", vec![0x01, 0x08, 0, 0]), Some((Machine::C64, Format::Prg)));
         assert_eq!(run("game.prg", vec![0x01, 0x1C, 0, 0]).map(|r| r.0), Some(Machine::C128));
         assert_eq!(run("game.prg", vec![0x01, 0x10, 0, 0]).map(|r| r.0), Some(Machine::Vic20));

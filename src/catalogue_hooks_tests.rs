@@ -23,6 +23,7 @@ fn a_file_a_catalogue_knows_is_recognised_off_the_windows_thread() {
     let found = found.expect("an answer").expect("known");
     assert_eq!((found.source, found.id, found.title.as_str(), found.year), ("fake", 3012, "Manic Miner", Some(1983)));
     assert_eq!(found.words("ZXDB"), "Manic Miner (1983), in ZXDB");
+    assert_eq!(found.model, None, "a 48K title says nothing of the 128K");
     assert_eq!(Recognised { year: None, ..found }.words("ZXDB"), "Manic Miner, in ZXDB");
     // Not a file it knows, not an ending it looks at, not there.
     let other = folder.join("other.tap");

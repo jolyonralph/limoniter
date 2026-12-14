@@ -56,6 +56,8 @@ pub struct Fetching {
 pub struct Fetched {
     pub then: Then,
     pub result: Result<PathBuf, String>,
+    /// For a Spectrum tape listed for the 128K: that Spectrum, with the catalogue's name (see `tape_model`).
+    pub model: Option<(crate::tape_model::Model, String)>,
 }
 
 /// What one file of an entry offers.
@@ -236,7 +238,15 @@ impl EntryPage {
         let result = done?;
         let fetching = self.fetching.take()?;
         self.said = result.as_ref().err().cloned();
-        Some(Fetched { then: fetching.then, result })
+        // The file's own machine, else its title's, says which Spectrum a tape is for.
+        let (title_words, ids) = match &self.content {
+            Content::Entry(entry) => (entry.machine.clone(), entry.machines.clone()),
+            _ => (None, Vec::new()),
+        };
+        let words = fetching.download.machine.clone().or(title_words);
+        let source = self.source().map(|s| s.name().to_string()).unwrap_or_default();
+        let model = crate::tape_model::from_catalogue(words.as_deref(), &ids, &fetching.download.name).map(|model| (model, source));
+        Some(Fetched { then: fetching.then, result, model })
     }
 
     /// Whether anything is still being worked at.

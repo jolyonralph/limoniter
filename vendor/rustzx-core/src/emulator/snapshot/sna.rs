@@ -149,6 +149,16 @@ where
             let page = emulator.controller.memory.ram_page_data_mut(*bank);
             asset.read_exact(page)?;
         }
+    } else if emulator.settings.machine == ZXMachine::Sinclair128K {
+        // A 48K snapshot on a 128K (added for Limoniter): its 48K goes in banks 5, 2 and 0, where a 128K keeps
+        // 0x4000 to 0xFFFF, with the 48K BASIC ROM paged in and paging left unlocked, as after USR 0.
+        emulator.controller.write_7ffd(0x10);
+        for bank in [SNA_128K_PERSISTENT_BANK_0, SNA_128K_PERSISTENT_BANK_1, 0] {
+            let page = emulator.controller.memory.ram_page_data_mut(bank);
+            asset.read_exact(page)?;
+        }
+
+        emulator.cpu.pop_pc_from_stack(&mut emulator.controller);
     } else {
         for page_index in 0..SNA_48K_RAM_PAGES_COUNT {
             let page = emulator.controller.memory.ram_page_data_mut(page_index);

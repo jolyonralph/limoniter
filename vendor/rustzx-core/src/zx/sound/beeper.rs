@@ -5,6 +5,8 @@ use crate::zx::sound::sample::{SampleGenerator, SoundSample};
 pub(crate) struct ZXBeeper {
     mic: bool,
     ear: bool,
+    /// The tape's signal while it plays, heard through the speaker as on the real machine (added for Limoniter).
+    tape: bool,
 }
 
 impl ZXBeeper {
@@ -12,6 +14,11 @@ impl ZXBeeper {
     pub fn change_state(&mut self, ear: bool, mic: bool) {
         self.ear = ear;
         self.mic = mic;
+    }
+
+    /// The tape's signal now: high or low while it plays, and low when it's stopped.
+    pub fn hear_tape(&mut self, high: bool) {
+        self.tape = high;
     }
 }
 
@@ -33,6 +40,10 @@ impl SampleGenerator<f64> for ZXBeeper {
         }
         if self.mic {
             sample += MIC_SAMPLE_FACTOR;
+        }
+        // Quieter than the beeper itself, as a Spectrum's loading noise is.
+        if self.tape {
+            sample += EAR_SAMPLE_FACTOR / 4.0;
         }
 
         SoundSample::new(sample, sample)

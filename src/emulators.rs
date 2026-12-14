@@ -503,6 +503,20 @@ pub const KNOWN: &[Emulator] = &[
         link: Link::None,
         website: "https://atari800.github.io",
     },
+    // The Oric-1 and Atmos: Oricutron has their ROMs built in. Its command line (main.c, the usage text): -m the
+    // machine, -t a tape, -d a disk in drive 0 and -k the disk controller, which a disk needs (the Microdisc is the
+    // usual one). The Atmos runs what the Oric-1 does.
+    Emulator {
+        id: "oricutron",
+        name: "Oricutron",
+        programs: &["oricutron", "Oricutron"],
+        folder_hints: &["oricutron"],
+        mac_apps: &[("Oricutron.app", "Oricutron")],
+        machines: &[Oric],
+        formats: &[Tap, Dsk],
+        link: Link::None,
+        website: "https://github.com/pete-gordon/oricutron",
+    },
     // The Atari 7800: A7800, MAME's 7800 made exact, which needs no BIOS and keeps MAME's command line (its
     // README), given the system and the cartridge.
     Emulator {
@@ -699,6 +713,8 @@ impl Emulator {
             // A floppy boots from slot 6; a ProDOS disk larger than a floppy is the hard disk in slot 7.
             "applewin" if format == Po && std::fs::metadata(&file).is_ok_and(|m| m.len() > crate::running::APPLE_FLOPPY as u64) => args.extend(["-h1".into(), file]),
             "applewin" => args.extend(["-d1".into(), file, "-s7".into(), "empty".into()]),
+            "oricutron" if format == Dsk => args.extend(["-m".into(), "atmos".into(), "-k".into(), "microdisc".into(), "-d".into(), file]),
+            "oricutron" => args.extend(["-m".into(), "atmos".into(), "-t".into(), file]),
             "altirra" => args.extend([match format { Car => "/cart", Atr => "/disk", _ => "/run" }.into(), file]),
             "atari800" if format == Xex => args.extend(["-run".into(), file]),
             "atari800" if format == Car => args.extend(["-cart".into(), file]),
@@ -987,6 +1003,9 @@ mod tests {
         let atari800 = by_id("atari800").unwrap();
         assert_eq!(atari800.arguments(Atari8, Xex, Path::new("/tmp/a.xex"), None, "-xl"), ["-xl", "-run", "/tmp/a.xex"]);
         assert_eq!(atari800.arguments(Atari8, Car, Path::new("/tmp/a.car"), None, ""), ["-cart", "/tmp/a.car"]);
+        let oricutron = by_id("oricutron").unwrap();
+        assert_eq!(oricutron.arguments(Oric, Tap, Path::new("/tmp/a.tap"), None, ""), ["-m", "atmos", "-t", "/tmp/a.tap"]);
+        assert_eq!(oricutron.arguments(Oric, Dsk, Path::new("/tmp/a.dsk"), None, ""), ["-m", "atmos", "-k", "microdisc", "-d", "/tmp/a.dsk"]);
         assert_eq!(atari800.arguments(Atari8, Atr, Path::new("/tmp/a.atr"), None, ""), ["/tmp/a.atr"]);
         // The 7800: the American system, or the European one when the cartridge's header says PAL.
         let mut header = crate::atari7800::Header { version: 3, title: "x".into(), rom_size: 0x1000, cart_type: 0, pal: false }.write().to_vec();

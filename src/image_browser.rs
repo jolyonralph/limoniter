@@ -330,14 +330,18 @@ impl ImageBrowser {
         }
         ui.separator();
         let entries = &self.levels.last().expect("a browser always has its image").entries;
-        let (volume, spot) = (&self.levels.last().expect("a browser always has its image").volume, self.tape_spot);
+        let (volume, spot) = (&self.levels.last().expect("a browser always has its image").volume, self.tape_spot.as_ref());
         if entries.is_empty() && self.problem.is_none() {
             ui.label(RichText::new(crate::i18n::tr("This folder is empty.")).color(theme::text_faint()));
         }
         egui::ScrollArea::vertical().id_salt("image-browser").auto_shrink([false, false]).show(ui, |ui| {
-            egui::Grid::new("image-browser-grid").num_columns(4).spacing([18.0, 3.0]).striped(true).show(ui, |ui| {
+            // While its tape runs in the built-in Spectrum, a last column shows how much of each file is loaded.
+            egui::Grid::new("image-browser-grid").num_columns(if spot.is_some() { 5 } else { 4 }).spacing([18.0, 3.0]).striped(true).show(ui, |ui| {
                 for header in ["Name", "Type", "Size", "Details"] {
                     ui.label(RichText::new(header).color(theme::text_dim()).size(12.0));
+                }
+                if spot.is_some() {
+                    ui.label(RichText::new(crate::i18n::tr("Loaded")).color(theme::text_dim()).size(12.0));
                 }
                 ui.end_row();
                 for (index, entry) in entries.iter().enumerate() {
@@ -368,7 +372,13 @@ impl ImageBrowser {
                     }
                     ui.label(&entry.kind);
                     ui.label(if entry.is_dir { String::new() } else { short_size(entry.size) });
-                    let last = ui.label(RichText::new(&entry.detail).color(theme::text_dim()));
+                    let mut last = ui.label(RichText::new(&entry.detail).color(theme::text_dim()));
+                    if let Some(spot) = spot {
+                        last = match volume.tape_blocks(entry) {
+                            Some((first, end)) => tape_bar(ui, spot.file_progress(first, end)),
+                            None => ui.label(""),
+                        };
+                    }
                     if loading_now {
                         // Strong while the tape is going, and quieter once it has stopped or ended.
                         let strength = if spot.is_some_and(|spot| spot.loading) { 0.27 } else { 0.11 };
@@ -406,6 +416,21 @@ impl ImageBrowser {
         }
         action
     }
+}
+
+/// A file's loading progress, from 0 to 1, as a small bar in its row of a tape's list.
+fn tape_bar(ui: &mut Ui, progress: f32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(64.0, 7.0), egui::Sense::hover());
+    let rect = rect.translate(egui::vec2(0.0, 1.0));
+    ui.painter().rect_filled(rect, 2.0, theme::text_faint().gamma_multiply(0.3));
+    if progress > 0.0 {
+        let filled = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * progress.clamp(0.0, 1.0), rect.height()));
+        ui.painter().rect_filled(filled, 2.0, theme::accent());
+    }
+    let percent = (progress * 100.0).round() as u32;
+    let words = crate::i18n::tf!("{percent}% loaded");
+    crate::access::named(&response, egui::Role::ProgressIndicator, &words);
+    response.on_hover_text(words)
 }
 
 /// A read-only tab browsing the image at this path. Its size and time are noted, so it isn't taken for changed
@@ -831,7 +856,8 @@ mod tests {
 
     #[test]
     fn a_tape_tab_shows_where_its_own_machine_has_got_to_and_no_other_tab_does() {
-        let (mut app, ctx) = app_with("run_on=spectrum48\u{1}Built-in Spectrum\n");
+        // At the real speed, so the header and its data take seconds to play.
+        let (mut app, ctx) = app_with("run_on=spectrum48\u{1}Built-in Spectrum\ntape_real_speed=1\n");
         assert!(app.open_path(&tape_file("a")));
         let first = app.docs[app.active].id;
         assert!(app.open_path(&tape_file("b")));
@@ -847,7 +873,33 @@ mod tests {
         }
         assert!(app.tape_spot_of(first).is_some_and(|s| s.block <= 1 && s.loading), "the tape is on its header or data, in the first tab");
         assert!(app.tape_spot_of(second).is_none(), "and a tape of the same name in another tab shows nothing");
-        // Drawing the tab with the highlight doesn't upset it.
+        // Drawing the tab with the highlight and the progress bars doesn't upset it.
         draw(&mut app, &ctx, Vec::new());
+    }
+
+    #[test]
+    fn a_tape_tab_shows_each_files_loading_as_a_bar_while_its_tape_runs() {
+        let (mut app, ctx) = app_with("run_on=spectrum48\u{1}Built-in Spectrum\ntape_real_speed=1\n");
+        ctx.enable_accesskit();
+        assert!(app.open_path(&tape_file("bars")));
+        let id = app.docs[app.active].id;
+        let column = |app: &mut Limoniter| {
+            let output = draw(app, &ctx, Vec::new());
+            crate::access::tests::find(&crate::access::tests::nodes(&output), egui::accesskit::Role::Label, "Loaded").is_some()
+        };
+        assert!(!column(&mut app), "no Loaded column before the tape runs");
+        app.run_on_machine();
+        let Some(run_host::SessionKind::BuiltIn { machine, .. }) = app.running.sessions.iter_mut().map(|s| &mut s.kind).next() else { panic!() };
+        // Into the header's pilot tone: part loaded.
+        for _ in 0..150 {
+            machine.frame().unwrap();
+        }
+        let spot = app.tape_spot_of(id).expect("the tape is going");
+        let part = spot.file_progress(0, 1);
+        assert!(part > 0.0 && part < 1.0, "{part}");
+        assert!(column(&mut app), "the column of bars is there while it runs");
+        let output = draw(&mut app, &ctx, Vec::new());
+        let bars: Vec<String> = crate::access::tests::nodes(&output).iter().filter(|(_, n)| n.role() == egui::accesskit::Role::ProgressIndicator).filter_map(|(_, n)| n.label().map(str::to_string)).collect();
+        assert!(bars.iter().any(|b| b.ends_with("% loaded") && b != "0% loaded" && b != "100% loaded"), "a bar part-way, read out: {bars:?}");
     }
 }

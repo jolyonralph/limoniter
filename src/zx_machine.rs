@@ -155,13 +155,60 @@ struct DebugState {
     tape_moved: (usize, u64),
 }
 
-/// Where the tape has got to, for the tape browser's highlight.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Where the tape has got to, for the tape browser's highlight and its progress bars.
+#[derive(Clone, Debug, PartialEq)]
 pub struct TapeSpot {
     /// The data block being loaded, or the last one that was, counting from 0 as the tape's own blocks do.
     pub block: usize,
     /// Whether the tape is still going, rather than stopped or finished.
     pub loading: bool,
+    /// How far through that block the tape is, from 0 to 1: by the time its pulses take that have been played, or
+    /// all of it once a fast load has taken it.
+    pub through: f32,
+    /// How long each of the tape's blocks takes to play, in T-states, to weigh a file's blocks against each other.
+    pub lengths: std::sync::Arc<[u64]>,
+}
+
+impl TapeSpot {
+    /// How much of a file on the tape (its blocks `first` to `last`) has been loaded, from 0 to 1: none before the
+    /// tape gets to it, all once it's past, and in between by how long each block takes to play.
+    pub fn file_progress(&self, first: usize, last: usize) -> f32 {
+        if self.block < first {
+            return 0.0;
+        }
+        if self.block > last {
+            return 1.0;
+        }
+        let length = |block: usize| self.lengths.get(block).copied().unwrap_or(1).max(1) as f64;
+        let whole: f64 = (first..=last).map(length).sum();
+        let done: f64 = (first..self.block).map(length).sum::<f64>() + f64::from(self.through) * length(self.block);
+        (done / whole).clamp(0.0, 1.0) as f32
+    }
+}
+
+/// How the built-in Spectrum starts a tape: on the 128K in USR 0 mode (the 48K's BASIC, with paging unlocked), and
+/// at the real speed (every block played, with its stripes and sound) rather than the ROM's loads taken at once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TapeStart {
+    pub usr0: bool,
+    pub real_speed: bool,
+}
+
+/// How long each block of a TAP tape takes the built-in Spectrum to play, in T-states, as rustzx plays it with the
+/// ROM's timings: a pilot tone of 2168-T-state pulses (8063 before a header, 3223 before data), the two sync pulses,
+/// and each bit as two pulses of 855 (a 0) or 1710 (a 1). The pause after each isn't counted: the block is loaded
+/// when its last bit is.
+pub fn block_lengths(tap: &[u8]) -> Vec<u64> {
+    crate::basic::tape_blocks(tap)
+        .0
+        .iter()
+        .map(|block| {
+            let pilot: u64 = if block.first() == Some(&0) { 8063 } else { 3223 };
+            let ones: u64 = block.iter().map(|b| u64::from(b.count_ones())).sum();
+            let bits = block.len() as u64 * 8;
+            pilot * 2168 + 667 + 735 + (bits - ones) * 2 * 855 + ones * 2 * 1710
+        })
+        .collect()
 }
 
 /// What the profiler has counted: T-states spent at each address and how many times each ran.
@@ -324,6 +371,9 @@ pub struct BuiltIn {
     /// How loud the loudest sound made has been, for the tests.
     #[cfg(test)]
     loudest: f32,
+    /// How its tape was started, and how long each of the tape's blocks takes to play.
+    start: TapeStart,
+    tape_lengths: std::sync::Arc<[u64]>,
 }
 
 /// The OpticOS ROM as a file, for an emulator to be given: written once into Limoniter's temporary folder.
@@ -371,13 +421,13 @@ impl BuiltIn {
     /// Starts a Spectrum running a program, silently.
     #[cfg(test)]
     pub fn start(run: &Runnable) -> Result<BuiltIn, String> {
-        Self::start_inner(run, None, None)
+        Self::start_inner(run, None, None, TapeStart::default())
     }
 
     /// Starts a Spectrum running a program, making its sound (to go nowhere), so that `loudest` can be read.
     #[cfg(test)]
     pub fn start_heard(run: &Runnable) -> Result<BuiltIn, String> {
-        Self::start_inner(run, Some(44100), None)
+        Self::start_inner(run, Some(44100), None, TapeStart::default())
     }
 
     /// How loud the loudest sound it's made has been, from 0 to 1.
@@ -388,12 +438,23 @@ impl BuiltIn {
 
     /// Starts a Spectrum running a program, its sound going to a speaker if one's given.
     pub fn start_with(run: &Runnable, speaker: Option<crate::speaker::Speaker>) -> Result<BuiltIn, String> {
+        Self::start_tape(run, speaker, TapeStart::default())
+    }
+
+    /// The same, with a tape started as `start` says: in USR 0 mode on the 128K, and at the real speed.
+    pub fn start_tape(run: &Runnable, speaker: Option<crate::speaker::Speaker>, start: TapeStart) -> Result<BuiltIn, String> {
         let rate = speaker.as_ref().map(|s| s.rate);
-        Self::start_inner(run, rate, speaker)
+        Self::start_inner(run, rate, speaker, start)
+    }
+
+    /// Starts it silently, with its tape started as `start` says.
+    #[cfg(test)]
+    pub fn start_as(run: &Runnable, start: TapeStart) -> Result<BuiltIn, String> {
+        Self::start_inner(run, None, None, start)
     }
 
     /// Starts it, making sound at `rate` if there's a rate, to go to the speaker if there's one.
-    fn start_inner(run: &Runnable, rate: Option<u32>, speaker: Option<crate::speaker::Speaker>) -> Result<BuiltIn, String> {
+    fn start_inner(run: &Runnable, rate: Option<u32>, speaker: Option<crate::speaker::Speaker>, start: TapeStart) -> Result<BuiltIn, String> {
         Self::takes(run).map_err(|why| crate::i18n::tf!("The built-in Spectrum {why}"))?;
         // A snapshot says which Spectrum it's from; a tape loads on a 128K only if it says so.
         let (machine, snapshot) = match run.format {
@@ -404,17 +465,22 @@ impl BuiltIn {
             }
             _ => (run.machine, None),
         };
+        // USR 0 mode is a way of loading a tape on the 128K: LOAD "" typed in its 48K BASIC.
+        let usr0 = start.usr0 && machine == Machine::Spectrum128 && snapshot.is_none();
+        let start = TapeStart { usr0, ..start };
         let settings = RustzxSettings {
             machine: if machine == Machine::Spectrum128 { ZXMachine::Sinclair128K } else { ZXMachine::Sinclair48K },
             emulation_mode: EmulationMode::FrameCount(1),
-            tape_fastload_enabled: true,
+            // The ROM's own tape loads are taken at once, unless the tape's to go at the real speed; a custom
+            // loader has the tape played to it either way. OpticOS's LOAD is always given its blocks at once.
+            tape_fastload_enabled: !start.real_speed || machine == Machine::OpticOs,
             // A Kempston joystick, for the keys given to it (see `control_hints`); a game that doesn't look for one
             // reads its port as it always would.
             kempston_enabled: true,
             mouse_enabled: false,
             // OpticOS has its own ROM, and its own LOAD "" typed, as the autoload snapshot is the Sinclair ROM's.
             load_default_rom: machine != Machine::OpticOs,
-            autoload_enabled: machine != Machine::OpticOs,
+            autoload_enabled: machine != Machine::OpticOs && !usr0,
             // The beeper, and the 128K's AY chip in stereo, at the speaker's own rate.
             ay_mode: rustzx_core::zx::sound::ay::ZXAYMode::ABC,
             ay_enabled: true,
@@ -436,12 +502,18 @@ impl BuiltIn {
             None => {
                 let tap = if run.format == Format::Tzx { tzx_to_tap(&run.bytes)? } else { run.bytes.to_vec() };
                 let basic_first = tap.get(2..4) == Some(&[0, 0][..]);
+                let tape_lengths = block_lengths(&tap).into();
                 emulator.load_tape(Tape::Tap(BufferCursor::new(tap))).map_err(|e| crate::i18n::tf!("The tape couldn't be loaded: {e:?}"))?;
+                if usr0 {
+                    emulator.autoload_usr0().map_err(|e| crate::i18n::tf!("The tape couldn't be loaded: {e:?}"))?;
+                }
                 emulator.play_tape();
-                let mut built = BuiltIn { emulator, last: Instant::now(), owed: 0.0, paused: false, taps: Default::default(), held: Vec::new(), stopped: None, stop_reason: None, machine_128: machine == Machine::Spectrum128, opticos: false, conditions: Default::default(), debug: Default::default(), labels: None, memory_before: None, basic_lines: None, basic_step: false, basic_stopped: None, basic_last: None, first_statement: None, board: None, caps_latched: false, symbol_latched: false, picture: vec![0; WIDTH * HEIGHT * 4], speaker: None, muted: false, #[cfg(test)] loudest: 0.0 };
-                // A tape that starts with a BASIC program loads that much at once, rather than at the tape's speed:
-                // it's loaded when the program starts running, and PPC, the line being run, is a line at last.
-                if basic_first {
+                // In USR 0 mode the 128K runs the 48K's BASIC, whose statements the BASIC debugger knows as a 48K's.
+                let mut built = BuiltIn { emulator, last: Instant::now(), owed: 0.0, paused: false, taps: Default::default(), held: Vec::new(), stopped: None, stop_reason: None, machine_128: machine == Machine::Spectrum128 && !usr0, opticos: false, conditions: Default::default(), debug: Default::default(), labels: None, memory_before: None, basic_lines: None, basic_step: false, basic_stopped: None, basic_last: None, first_statement: None, board: None, caps_latched: false, symbol_latched: false, picture: vec![0; WIDTH * HEIGHT * 4], speaker: None, muted: false, #[cfg(test)] loudest: 0.0, start, tape_lengths };
+                // A tape that starts with a BASIC program loads that much at once: it's loaded when the program
+                // starts running, and PPC, the line being run, is a line at last. Not at the real speed, which
+                // shows the whole tape loading as the machine would.
+                if basic_first && !start.real_speed {
                     // Loading at once makes no sound worth hearing. It stops just before the program's first
                     // statement, so a breakpoint on its first line can still be seen.
                     built.set_basic_breakpoints(Some(Default::default()));
@@ -462,7 +534,7 @@ impl BuiltIn {
                 return Ok(built);
             }
         }
-        Ok(BuiltIn { emulator, last: Instant::now(), owed: 0.0, paused: false, taps: Default::default(), held: Vec::new(), stopped: None, stop_reason: None, machine_128: machine == Machine::Spectrum128, opticos: false, conditions: Default::default(), debug: Default::default(), labels: None, memory_before: None, basic_lines: None, basic_step: false, basic_stopped: None, basic_last: None, first_statement: None, board: None, caps_latched: false, symbol_latched: false, picture: vec![0; WIDTH * HEIGHT * 4], speaker, muted: false, #[cfg(test)] loudest: 0.0 })
+        Ok(BuiltIn { emulator, last: Instant::now(), owed: 0.0, paused: false, taps: Default::default(), held: Vec::new(), stopped: None, stop_reason: None, machine_128: machine == Machine::Spectrum128, opticos: false, conditions: Default::default(), debug: Default::default(), labels: None, memory_before: None, basic_lines: None, basic_step: false, basic_stopped: None, basic_last: None, first_statement: None, board: None, caps_latched: false, symbol_latched: false, picture: vec![0; WIDTH * HEIGHT * 4], speaker, muted: false, #[cfg(test)] loudest: 0.0, start, tape_lengths: std::sync::Arc::from([]) })
     }
 
     /// OpticOS started, with the program's tape in: it boots (playing its chime), and LOAD "" is typed for it, then
@@ -475,10 +547,11 @@ impl BuiltIn {
         // An OpticBASIC program whose header names no PROC to start is RUN once it's loaded.
         let blocks = crate::basic::tape_blocks(&tap).0;
         let needs_run = blocks.len() >= 2 && blocks[0].len() >= 18 && blocks[0][1] == 0 && u16::from_le_bytes([blocks[0][14], blocks[0][15]]) >= 0x8000 && blocks[1].get(1..5) == Some(&crate::opticbasic::SIGNATURE[..]);
+        let tape_lengths = block_lengths(&tap).into();
         // The tape is left stopped: OpticOS keeps the tape routines where emulators catch them, so its LOAD is
         // given each block at once.
         emulator.load_tape(Tape::Tap(BufferCursor::new(tap))).map_err(|e| crate::i18n::tf!("The tape couldn't be loaded: {e:?}"))?;
-        let mut built = BuiltIn { emulator, last: Instant::now(), owed: 0.0, paused: false, taps: Default::default(), held: Vec::new(), stopped: None, stop_reason: None, machine_128: false, opticos: true, conditions: Default::default(), debug: Default::default(), labels: None, memory_before: None, basic_lines: None, basic_step: false, basic_stopped: None, basic_last: None, first_statement: None, board: None, caps_latched: false, symbol_latched: false, picture: vec![0; WIDTH * HEIGHT * 4], speaker: None, muted: false, #[cfg(test)] loudest: 0.0 };
+        let mut built = BuiltIn { emulator, last: Instant::now(), owed: 0.0, paused: false, taps: Default::default(), held: Vec::new(), stopped: None, stop_reason: None, machine_128: false, opticos: true, conditions: Default::default(), debug: Default::default(), labels: None, memory_before: None, basic_lines: None, basic_step: false, basic_stopped: None, basic_last: None, first_statement: None, board: None, caps_latched: false, symbol_latched: false, picture: vec![0; WIDTH * HEIGHT * 4], speaker: None, muted: false, #[cfg(test)] loudest: 0.0, start: TapeStart::default(), tape_lengths };
         // Past the boot chime to the prompt, at once.
         for _ in 0..OPTICOS_BOOT_FRAMES {
             built.frame()?;
@@ -525,10 +598,31 @@ impl BuiltIn {
     /// stopped to load from at once (OpticOS's way) counts as loading while its blocks keep coming, which is
     /// taken to be the last three seconds.
     pub fn tape_spot(&self) -> Option<TapeSpot> {
-        let (begun, running) = self.emulator.tape_progress();
-        let block = begun.checked_sub(1)?;
-        let moved = if begun == self.debug.tape_moved.0 { self.debug.tape_moved.1 } else { self.debug.frames };
-        Some(TapeSpot { block, loading: running || self.debug.frames.saturating_sub(moved) < 150 })
+        let at = self.emulator.tape_position();
+        let block = at.blocks_begun.checked_sub(1)?;
+        let moved = if at.blocks_begun == self.debug.tape_moved.0 { self.debug.tape_moved.1 } else { self.debug.frames };
+        // Played, it's as far through as the time its pulses take; taken by a fast load, it's all there at once.
+        let through = match self.tape_lengths.get(block) {
+            _ if at.fast_loaded => 1.0,
+            Some(length) => (at.clocks as f64 / (*length).max(1) as f64).min(1.0) as f32,
+            None => 0.0,
+        };
+        Some(TapeSpot { block, loading: at.running || self.debug.frames.saturating_sub(moved) < 150, through, lengths: self.tape_lengths.clone() })
+    }
+
+    /// How its tape was started: in USR 0 mode, and at the real speed.
+    pub fn tape_start(&self) -> TapeStart {
+        self.start
+    }
+
+    /// Loads the tape at the real speed from now on, or takes the ROM's loads at once.
+    pub fn set_real_speed(&mut self, on: bool) {
+        // OpticOS's tape stays stopped, its blocks given to its LOAD at once.
+        if self.opticos {
+            return;
+        }
+        self.start.real_speed = on;
+        self.emulator.set_fast_load(!on);
     }
 
     /// Runs one frame.
@@ -1764,10 +1858,10 @@ mod tests {
             assert!(assembly.ok(), "{:?}", assembly.problems.first());
             let tape = crate::asm::output::spectrum_tape(&assembly, "sfx").unwrap();
             let run = Runnable { machine, format: Format::Tap, name: "sfx.tap".into(), bytes: std::sync::Arc::new(tape) };
-            let mut built = BuiltIn::start_inner(&run, Some(44100), None).unwrap();
+            let mut built = BuiltIn::start_inner(&run, Some(44100), None, TapeStart::default()).unwrap();
             // The 128 takes a while to load through its menu.
             run_until(&mut built, 800, |_| false);
-            let mut quiet = BuiltIn::start_inner(&Runnable { machine, ..tape_of(&["10 PAUSE 0"]) }, Some(44100), None).unwrap();
+            let mut quiet = BuiltIn::start_inner(&Runnable { machine, ..tape_of(&["10 PAUSE 0"]) }, Some(44100), None, TapeStart::default()).unwrap();
             run_until(&mut quiet, 800, |_| false);
             assert!(built.loudest > quiet.loudest * 3.0, "{machine:?}: heard {} against {} from a quiet program", built.loudest, quiet.loudest);
         }
@@ -1775,10 +1869,10 @@ mod tests {
 
     #[test]
     fn a_beep_makes_sound() {
-        let mut machine = BuiltIn::start_inner(&tape_of(&["10 BEEP 1,0", "20 GO TO 10"]), Some(44100), None).unwrap();
+        let mut machine = BuiltIn::start_inner(&tape_of(&["10 BEEP 1,0", "20 GO TO 10"]), Some(44100), None, TapeStart::default()).unwrap();
         run_until(&mut machine, 50, |_| false);
         assert!(machine.loudest > 0.05, "the beeper was heard: {}", machine.loudest);
-        let mut quiet = BuiltIn::start_inner(&tape_of(&["10 PAUSE 0"]), Some(44100), None).unwrap();
+        let mut quiet = BuiltIn::start_inner(&tape_of(&["10 PAUSE 0"]), Some(44100), None, TapeStart::default()).unwrap();
         run_until(&mut quiet, 50, |_| false);
         assert!(quiet.loudest < machine.loudest, "and a program that makes none is quieter");
     }
@@ -1820,9 +1914,12 @@ mod tests {
         Runnable { machine: Machine::Spectrum48, format, name: "t.tap".into(), bytes: Arc::new(bytes) }
     }
 
+    /// Played at the real speed, as the machine would: every block's pulses, whoever's loading them.
+    const REAL_SPEED: TapeStart = TapeStart { usr0: false, real_speed: true };
+
     #[test]
     fn a_tape_playing_says_which_block_it_is_on_and_when_it_is_done() {
-        let mut machine = BuiltIn::start(&tape_run(Format::Tap, three_file_tap())).unwrap();
+        let mut machine = BuiltIn::start_as(&tape_run(Format::Tap, three_file_tap()), REAL_SPEED).unwrap();
         assert!(machine.tape_spot().is_none_or(|s| s.block == 0), "starts at the first block, or before it");
         let mut seen: Vec<usize> = Vec::new();
         let mut last = None;
@@ -1832,8 +1929,9 @@ mod tests {
                 if seen.last() != Some(&spot.block) {
                     seen.push(spot.block);
                 }
+                let done = spot.block == 4 && !spot.loading;
                 last = Some(spot);
-                if spot.block == 4 && !spot.loading {
+                if done {
                     break;
                 }
             }
@@ -1878,7 +1976,7 @@ mod tests {
                 tzx.extend(b"Side");
             }
         }
-        let mut machine = BuiltIn::start(&tape_run(Format::Tzx, tzx)).unwrap();
+        let mut machine = BuiltIn::start_as(&tape_run(Format::Tzx, tzx), REAL_SPEED).unwrap();
         let mut seen: Vec<usize> = Vec::new();
         for _ in 0..50 * 60 {
             machine.frame().unwrap();
@@ -1892,5 +1990,157 @@ mod tests {
             }
         }
         assert_eq!(seen, vec![0, 1, 2, 3, 4], "the pause and the text between files take no number");
+    }
+
+    /// Frames run until the tape's last block is done (or a minute of the machine's time has passed), with each
+    /// frame's spot.
+    fn spots_to_the_end(machine: &mut BuiltIn, last_block: usize) -> Vec<TapeSpot> {
+        let mut spots = Vec::new();
+        for _ in 0..50 * 60 {
+            machine.frame().unwrap();
+            let spot = machine.tape_spot();
+            let done = spot.as_ref().is_some_and(|s| s.block == last_block && s.through >= 1.0);
+            spots.extend(spot);
+            if done {
+                break;
+            }
+        }
+        spots
+    }
+
+    #[test]
+    fn the_roms_loads_are_taken_at_once_unless_the_tape_goes_at_the_real_speed() {
+        let tape = || tape_run(Format::Tap, three_file_tap());
+        let fast = spots_to_the_end(&mut BuiltIn::start(&tape()).unwrap(), 4);
+        // LOAD "" looks through every block for a program, each taken whole as the ROM asks for it.
+        assert!(fast.len() < 50, "the whole tape went in within a second: {} frames", fast.len());
+        assert!(fast.last().is_some_and(|s| s.block == 4 && s.through == 1.0));
+        let real = spots_to_the_end(&mut BuiltIn::start_as(&tape(), REAL_SPEED).unwrap(), 4);
+        // As long as the tape takes to play from its first block: each block and the second's pause after it, at
+        // 3.5 MHz and 69888 T-states a frame.
+        let lengths = block_lengths(&three_file_tap());
+        let t_states = lengths.iter().sum::<u64>() + 4 * 3_500_000;
+        let frames = t_states as f64 / 69888.0;
+        assert!((real.len() as f64 - frames).abs() < frames * 0.03, "{} frames, where the tape takes {frames:.0}", real.len());
+    }
+
+    #[test]
+    fn the_loading_progress_rises_in_order_and_each_file_fills() {
+        let mut machine = BuiltIn::start_as(&tape_run(Format::Tap, three_file_tap()), REAL_SPEED).unwrap();
+        let spots = spots_to_the_end(&mut machine, 4);
+        // The tape's files: ONE (blocks 0 and 1), the headerless block (2), TWO (3 and 4).
+        let files = [(0, 1), (2, 2), (3, 4)];
+        let mut before = (0.0f32, [0.0f32; 3]);
+        let mut middles = 0;
+        for spot in &spots {
+            assert!((0.0..=1.0).contains(&spot.through), "{spot:?}");
+            let place = spot.block as f32 + spot.through;
+            assert!(place >= before.0, "the tape never goes back: {place} after {}", before.0);
+            let progress = files.map(|(first, last)| spot.file_progress(first, last));
+            for (file, now) in progress.iter().enumerate() {
+                assert!(*now >= before.1[file], "file {file} went from {} to {now}", before.1[file]);
+                assert!((0.0..=1.0).contains(now));
+            }
+            // A file is full before the next begins.
+            for pair in progress.windows(2) {
+                if pair[1] > 0.0 {
+                    assert_eq!(pair[0], 1.0, "{progress:?}");
+                }
+            }
+            middles += usize::from(progress.iter().any(|p| *p > 0.1 && *p < 0.9));
+            before = (place, progress);
+        }
+        assert!(middles > 100, "the bars filled bit by bit, not all at once: {middles} frames part-way");
+        assert_eq!(before.1, [1.0; 3], "every file is loaded at the end");
+        // A header and its data are one file: the header's long pilot tone is a good part of it.
+        let header = spots.iter().find(|s| s.block == 1).map(|s| s.file_progress(0, 1)).unwrap();
+        assert!((0.3..0.9).contains(&header), "ONE was {header} loaded when its data began");
+    }
+
+    #[test]
+    fn a_fast_loaded_tapes_files_show_full_at_once() {
+        let mut machine = BuiltIn::start(&tape_run(Format::Tap, three_file_tap())).unwrap();
+        let spot = spots_to_the_end(&mut machine, 4).pop().unwrap();
+        assert_eq!([(0, 1), (2, 2), (3, 4)].map(|(first, last)| spot.file_progress(first, last)), [1.0; 3]);
+        assert!(spot.loading, "just loaded");
+        // The tape stays at its end, so where it got to still shows once it's quiet.
+        run_until(&mut machine, 200, |_| false);
+        assert_eq!(machine.tape_spot().map(|s| (s.block, s.loading)), Some((4, false)));
+    }
+
+    #[test]
+    fn real_speed_can_be_turned_off_while_a_tape_loads() {
+        let mut machine = BuiltIn::start_as(&tape_run(Format::Tap, three_file_tap()), REAL_SPEED).unwrap();
+        run_until(&mut machine, 50, |_| false);
+        assert!(machine.tape_spot().is_some_and(|s| s.block == 0 && s.through < 1.0), "playing the first header");
+        machine.set_real_speed(false);
+        assert!(!machine.tape_start().real_speed);
+        // The ROM's next load is taken at once: the rest of the tape goes in within a few seconds.
+        let rest = spots_to_the_end(&mut machine, 4);
+        assert!(rest.len() < 50 * 8, "{} frames", rest.len());
+    }
+
+    #[test]
+    fn a_tape_at_the_real_speed_is_heard_and_loading_fast_it_isnt() {
+        // A program that waits quietly, and after it on the tape a block nobody asks for, which plays on.
+        let run = tape_of(&["10 PAUSE 0"]);
+        let mut tape = run.bytes.to_vec();
+        tape.extend(tape_block(255, &[0x55; 400]));
+        let run = Runnable { bytes: std::sync::Arc::new(tape), ..run };
+        let mut heard = Vec::new();
+        for start in [REAL_SPEED, TapeStart::default()] {
+            let mut machine = BuiltIn::start_inner(&run, Some(44100), None, start).unwrap();
+            run_until(&mut machine, 50 * 30, |m| m.tape_spot().is_some_and(|s| s.block == 2 && s.through > 0.05));
+            assert!(machine.tape_spot().is_some_and(|s| s.block == 2 && s.loading), "{start:?}: the extra block plays");
+            // Only the tape could be heard now: the program is waiting at PAUSE 0.
+            machine.loudest = 0.0;
+            run_until(&mut machine, 25, |_| false);
+            heard.push(machine.loudest);
+        }
+        assert!(heard[0] > 0.03, "at the real speed the tape is heard: {heard:?}");
+        assert!(heard[1] < 0.005, "loading fast it isn't: {heard:?}");
+    }
+
+    /// A BASIC program that writes 99 into bank 7 and 1 into bank 0, both at 0xC000, then copies what bank 7 has
+    /// there to 32768 (below them both, where CLEAR has put the stack): 99 on a 128K whose paging works, 1 where it
+    /// doesn't.
+    fn paging_program() -> Runnable {
+        tape_of(&["10 CLEAR 32767", "20 OUT 32765,23: POKE 49152,99: OUT 32765,16: POKE 49152,1: OUT 32765,23: POKE 32768,PEEK 49152: OUT 32765,16", "30 STOP"])
+    }
+
+    #[test]
+    fn usr0_mode_runs_the_48ks_basic_with_the_128ks_memory() {
+        // FLAGS (23611) has bit 4 set in 128 BASIC.
+        let basic_128 = |m: &BuiltIn| m.peek(23611) & 0x10 != 0;
+        let usr0 = TapeStart { usr0: true, real_speed: false };
+        let mut machine = BuiltIn::start_as(&Runnable { machine: Machine::Spectrum128, ..paging_program() }, usr0).unwrap();
+        assert!(machine.tape_start().usr0);
+        run_until(&mut machine, 300, |m| m.peek(32768) == 99);
+        assert_eq!(machine.peek(32768), 99, "the 128K's banks page in");
+        assert!(!basic_128(&machine), "in the 48K's BASIC");
+        // The plain 128K loads a program through its Tape Loader, into 128 BASIC (where paging under the
+        // interpreter's feet isn't safe, so this one doesn't).
+        let mut machine = BuiltIn::start(&Runnable { machine: Machine::Spectrum128, ..tape_of(&["10 POKE 32768,99", "20 STOP"]) }).unwrap();
+        run_until(&mut machine, 300, |m| m.peek(32768) == 99);
+        assert_eq!(machine.peek(32768), 99);
+        assert!(basic_128(&machine), "in 128 BASIC");
+        assert!(!machine.tape_start().usr0);
+        // The 48K has no banks to page: 0xC000 is 0xC000.
+        let mut machine = BuiltIn::start(&paging_program()).unwrap();
+        run_until(&mut machine, 300, |m| m.peek(32768) == 1);
+        assert_eq!(machine.peek(32768), 1);
+        // USR 0 asked of a 48K means nothing.
+        assert!(!BuiltIn::start_as(&paging_program(), usr0).unwrap().tape_start().usr0);
+    }
+
+    #[test]
+    fn a_tapes_blocks_take_as_long_as_their_pulses() {
+        // A header (flag 0): 8063 pilot pulses; data: 3223. Each 0 bit 1710 T-states, each 1 3420.
+        let tap = [tape_block(0, &[0; 17]), tape_block(255, &[0xFF])].concat();
+        let lengths = block_lengths(&tap);
+        // Flag 0, seventeen 0s and the checksum 0: all 0 bits.
+        assert_eq!(lengths[0], 8063 * 2168 + 667 + 735 + 19 * 8 * 1710);
+        // Flag 255, one 255, and the checksum 255 ^ 255 = 0.
+        assert_eq!(lengths[1], 3223 * 2168 + 667 + 735 + 16 * 3420 + 8 * 1710);
     }
 }

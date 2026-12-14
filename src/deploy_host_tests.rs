@@ -262,3 +262,48 @@ fn the_send_and_run_tick_is_kept_in_the_settings() {
     let line = device.to_setting();
     assert_eq!(Device::from_setting(line.trim_end().strip_prefix("send_device=").unwrap()), Some(device));
 }
+
+#[test]
+fn a_flashair_send_shows_its_steps_in_the_send_box() {
+    let dir = scratch("flashair");
+    let file = dir.join("game.bas");
+    std::fs::write(&file, "TAPE").unwrap();
+    let (host, card) = crate::wifi_stick::tests::fake_flashair(false);
+    let (mut app, ctx) = app_with("");
+    app.sends.devices = vec![Device { name: "DivMMC".into(), place: Place::FlashAir { host: host.clone(), folder: "GAMES".into() }, preset: None, eject: false }];
+    assert!(app.open_path(&file));
+    // Sent from the box: the box stays, following the steps, and says how it ended.
+    app.open_send_box(0);
+    let Dialog::Send(state) = &mut app.dialog else { panic!("the send box is open") };
+    state.watching = true;
+    app.begin_send(app.active, app.sends.devices[0].clone(), "GAME.BAS".into());
+    settle(&mut app, &ctx);
+    if let Dialog::Message { body, .. } = &app.dialog {
+        panic!("a message instead: {body}");
+    }
+    let Dialog::Send(state) = &app.dialog else { panic!("the box is still open") };
+    let steps = state.steps.as_ref().unwrap().lock().unwrap().clone();
+    assert_eq!(steps.len(), 5, "{steps:?}");
+    assert!(steps[1].contains("writing") && steps[4] == "Done.", "{steps:?}");
+    assert!(matches!(&state.finished, Some(Ok(words)) if words.contains("Sent GAME.BAS to DivMMC")), "{:?}", state.finished);
+    assert_eq!(card.files.lock().unwrap()[0].2, b"TAPE");
+    // The card's stamp is kept, so sending again replaces it without asking.
+    assert_eq!(app.sends.stamps.len(), 1);
+    app.close_dialog();
+    app.send_again();
+    settle(&mut app, &ctx);
+    assert_eq!(card.heard.lock().unwrap().iter().filter(|h| h.starts_with("POST")).count(), 2);
+    assert!(app.send_status().unwrap().0.contains("Sent GAME.BAS to DivMMC"));
+    // A card that refuses says why in the box, not in a box of its own.
+    let (refusing, _) = crate::wifi_stick::tests::fake_flashair(true);
+    app.sends.devices[0].place = Place::FlashAir { host: refusing, folder: String::new() };
+    app.open_send_box(0);
+    if let Dialog::Send(state) = &mut app.dialog {
+        state.watching = true;
+    }
+    app.begin_send(app.active, app.sends.devices[0].clone(), "GAME.BAS".into());
+    settle(&mut app, &ctx);
+    let Dialog::Send(state) = &app.dialog else { panic!("the box is still open") };
+    assert!(matches!(&state.finished, Some(Err(problem)) if problem.contains("UPLOAD=1")), "{:?}", state.finished);
+    let _ = std::fs::remove_dir_all(&dir);
+}

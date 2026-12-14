@@ -25,11 +25,14 @@ pub struct Recognised {
     pub id: i64,
     pub title: String,
     pub year: Option<i32>,
+    /// For a Spectrum tape the catalogue lists for the 128K: that Spectrum (see `tape_model`).
+    pub model: Option<crate::tape_model::Model>,
 }
 
 impl Recognised {
-    fn of(hit: &Hit) -> Recognised {
-        Recognised { source: hit.source, id: hit.id, title: hit.title.clone(), year: hit.year }
+    fn of(hit: &Hit, name: &str) -> Recognised {
+        let model = crate::tape_model::from_catalogue(hit.machine.as_deref(), &hit.machines, name);
+        Recognised { source: hit.source, id: hit.id, title: hit.title.clone(), year: hit.year, model }
     }
 
     /// "Manic Miner (1983), in ZXDB".
@@ -48,7 +51,7 @@ pub fn recognise_path(sources: &[Arc<dyn Source>], path: &Path) -> Option<Recogn
         return None;
     }
     let bytes = std::fs::read(path).ok()?;
-    catalogue::recognise(sources, &bytes, &name).first().map(Recognised::of)
+    catalogue::recognise(sources, &bytes, &name).first().map(|hit| Recognised::of(hit, &name))
 }
 
 /// Recognises a file on a thread of its own, so opening it is never slowed.

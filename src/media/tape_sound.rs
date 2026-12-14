@@ -293,14 +293,14 @@ fn long(bytes: &[u8], at: usize) -> Option<usize> {
 }
 
 /// One TZX block: its ID, where its body starts and where the block after it starts.
-struct TzxBlock {
-    id: u8,
-    body: usize,
-    next: usize,
+pub(crate) struct TzxBlock {
+    pub(crate) id: u8,
+    pub(crate) body: usize,
+    pub(crate) next: usize,
 }
 
 /// The blocks of a TZX file, each found from its own length, as the format gives it for each kind.
-fn tzx_blocks(bytes: &[u8]) -> Result<Vec<TzxBlock>, String> {
+pub(crate) fn tzx_blocks(bytes: &[u8]) -> Result<Vec<TzxBlock>, String> {
     let short = || crate::i18n::tr("The tape ends partway through a block.").to_string();
     let mut blocks = Vec::new();
     let mut at = 10;

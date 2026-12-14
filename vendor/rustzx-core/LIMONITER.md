@@ -18,3 +18,20 @@ And `DebugInterface::instruction_done`, called after each instruction with the f
 
 - `TapeImpl::blocks_begun` and `is_running`, and `Emulator::tape_progress`, so the tape browser can highlight the
   block being loaded, played or taken by a fast load.
+
+- Tapes on the 128K and each file's loading progress (0.23):
+  - `TapeImpl::position` (`TapePosition`) and `Emulator::tape_position`: the block, the T-states played into it,
+    the bytes read and whether a fast load took it, for the tape browser's progress bars.
+  - A fast load (the trap at LD-BREAK) also works while the tape is playing, between blocks or in a block's pilot
+    tone (`can_fast_load`, `TapeImpl::take_block`): the ROM's loads are taken at once, the tape carries on after
+    the block taken (with the usual second's pause), and a custom loader still hears it play. Before, a playing
+    tape always loaded at the real speed, and only a stopped one fast. `fastload/tap.rs` calls `take_block`.
+  - The tape starts with a quarter of a second's quiet (`LEADING_QUIET`), so the autoload snapshot's loader, already
+    waiting in LD-BYTES, comes back round to LD-BREAK and the first block is taken at once too.
+  - A tape that has played to its end stays there, rather than rewinding, so where it got to still shows.
+  - Loading at the real speed (fast loading off), the tape's signal is heard through the beeper while it plays
+    (`ZXController::tape_heard`, `ZXBeeper::hear_tape`, set in `ZXController::wait_internal`), quieter than the
+    beeper, as on the real machine.
+  - A 48K SNA snapshot loaded on a 128K goes into banks 5, 2 and 0 with 0x7FFD = 0x10 (the 48K ROM, paging
+    unlocked: USR 0 mode); before, it went into banks 0, 1 and 2. `Emulator::autoload_usr0` loads the 48K autoload
+    snapshot that way, typing LOAD "" in USR 0 mode.

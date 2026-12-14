@@ -43,6 +43,9 @@ pub(crate) struct ZXController<H: Host> {
     pub debug_interface: Option<H::DebugInterface>,
     #[cfg(feature = "sound")]
     pub mixer: ZXMixer,
+    /// Whether the tape is heard while it plays: when it loads at the real speed, rather than fast (Limoniter).
+    #[cfg(feature = "sound")]
+    pub tape_heard: bool,
     pub keyboard: [u8; 8],
     pub keyboard_extended: [u8; 8],
     pub keyboard_sinclair: [u8; 8],
@@ -112,6 +115,8 @@ impl<H: Host> ZXController<H> {
             debug_interface: None,
             #[cfg(feature = "sound")]
             mixer,
+            #[cfg(feature = "sound")]
+            tape_heard: !settings.tape_fastload_enabled,
             keyboard: [0xFF; 8],
             keyboard_extended: [0xFF; 8],
             keyboard_sinclair: [0xFF; 8],
@@ -487,6 +492,9 @@ impl<H: Host> Z80Bus for ZXController<H> {
         }
         #[cfg(feature = "sound")]
         {
+            self.mixer
+                .beeper
+                .hear_tape(self.tape_heard && self.tape.is_running() && self.tape.current_bit());
             let pos = self.frame_pos();
             self.mixer.process(pos);
         }

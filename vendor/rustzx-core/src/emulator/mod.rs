@@ -21,7 +21,7 @@ use crate::{
         },
         keys::{CompoundKey, ZXKey},
         mouse::kempston::{KempstonMouseButton, KempstonMouseWheelDirection},
-        tape::{Tap, TapeImpl},
+        tape::{Tap, TapeImpl, TapePosition},
         video::colors::ZXColor,
     },
     Result,
@@ -98,6 +98,11 @@ impl<H: Host> Emulator<H> {
     /// changes fast loading flag
     pub fn set_fast_load(&mut self, value: bool) {
         self.fast_load = value;
+        // Loading at the real speed, the tape is heard, as on the machine (Limoniter).
+        #[cfg(feature = "sound")]
+        {
+            self.controller.tape_heard = !value;
+        }
     }
 
     /// changes sound playback flag
@@ -185,6 +190,19 @@ impl<H: Host> Emulator<H> {
     /// How many tape blocks have been begun, and whether the tape is playing (for Limoniter's tape highlight).
     pub fn tape_progress(&self) -> (usize, bool) {
         (self.controller.tape.blocks_begun(), self.controller.tape.is_running())
+    }
+
+    /// Where the tape has got to: the block, how far into it, and whether a fast load took it (for Limoniter's
+    /// tape browser).
+    pub fn tape_position(&self) -> TapePosition {
+        self.controller.tape.position()
+    }
+
+    /// On a 128K with a tape loaded (and autoload off), types LOAD "" in USR 0 mode: the 48K's autoload snapshot,
+    /// which a 128K takes with the 48K BASIC ROM paged in and paging left unlocked (added for Limoniter).
+    #[cfg(feature = "autoload")]
+    pub fn autoload_usr0(&mut self) -> Result<()> {
+        self.load_snapshot(Snapshot::Sna(BufferCursor::new(&snapshot::autoload::tape::SNAPSHOT_SNA_48K)))
     }
 
     pub fn stop_tape(&mut self) {

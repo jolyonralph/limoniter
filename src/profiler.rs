@@ -94,8 +94,9 @@ mod tests {
         machine.frame().unwrap();
         let (t, runs) = machine.profile().expect("what was counted is kept after it stops");
         let (routines, lines, total) = summarise(&t, &runs, Some(&assembly));
-        // Ten frames of a 48K are 698,880 T-states.
-        assert!((690_000..=710_000).contains(&total), "{total}");
+        // What was left of the frame it stopped in, then nine more: between nine and ten frames of a 48K's 69,888
+        // T-states, by where in its frame the program happened to start.
+        assert!((9 * 69_888..=710_000).contains(&total), "{total}");
         assert_eq!(routines[0].name, "slow", "{routines:?}");
         assert!(routines[0].t_states * 100 / total > 70, "{routines:?}");
         let quick = routines.iter().find(|r| r.name == "quick").unwrap();

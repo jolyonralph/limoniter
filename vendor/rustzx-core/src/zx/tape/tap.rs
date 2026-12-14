@@ -1,7 +1,7 @@
 use crate::{
     error::TapeLoadError,
     host::{LoadableAsset, SeekFrom, SeekableAsset},
-    zx::tape::TapeImpl,
+    zx::tape::{TapeImpl, TapePosition},
     Result,
 };
 
@@ -13,6 +13,9 @@ const SYNC2_LENGTH: usize = 735;
 const BIT_ONE_LENGTH: usize = 1710;
 const BIT_ZERO_LENGTH: usize = 855;
 const PAUSE_LENGTH: usize = 3_500_000;
+/// A moment of quiet before the first block, as a real tape has: the ROM's loader, waiting for the pilot tone, comes
+/// back round to LD-BREAK, where a fast load can take the first block too (added for Limoniter).
+const LEADING_QUIET: usize = 3_500_000 / 4;
 const BUFFER_SIZE: usize = 128;
 
 #[derive(PartialEq, Eq, Clone, Copy)]
@@ -38,6 +41,9 @@ pub struct Tap<A: LoadableAsset + SeekableAsset> {
     tape_ended: bool,
     // How many blocks have been begun since the tape was last rewound, played or taken by a fast load.
     blocks_begun: usize,
+    // The T-states played since the block being played began, and whether a fast load took it whole instead.
+    block_clocks: usize,
+    fast_loaded: bool,
     // Non-fastload related fields
     curr_bit: bool,
     curr_byte: u8,
@@ -59,6 +65,8 @@ impl<A: LoadableAsset + SeekableAsset> Tap<A> {
             asset,
             tape_ended: false,
             blocks_begun: 0,
+            block_clocks: 0,
+            fast_loaded: false,
         };
         Ok(tap)
     }
@@ -66,7 +74,33 @@ impl<A: LoadableAsset + SeekableAsset> Tap<A> {
 
 impl<A: LoadableAsset + SeekableAsset> TapeImpl for Tap<A> {
     fn can_fast_load(&self) -> bool {
-        self.state == TapeState::Stop
+        // Stopped, as rustzx had it; or playing but not yet into a block's data (between blocks, or in a block's
+        // pilot tone), so the ROM's loader can take the next block at once while a custom loader still hears the
+        // tape play (added for Limoniter).
+        matches!(self.state, TapeState::Stop | TapeState::Play | TapeState::Pilot { .. })
+    }
+
+    fn take_block(&mut self) -> Result<bool> {
+        let playing = self.state != TapeState::Stop;
+        // A block whose pilot tone is playing hasn't had its data begun: it's taken from its start. Its first bytes
+        // are still in the buffer, so reading them again needs nothing more from the asset.
+        let taken = if matches!(self.state, TapeState::Pilot { .. }) && self.buffer_offset == 0 && self.current_block_size.is_some() {
+            self.block_bytes_read = 0;
+            true
+        } else {
+            self.next_block()?
+        };
+        // At the end of the tape, the last block keeps what it was.
+        if taken {
+            self.fast_loaded = true;
+        }
+        if playing {
+            // The tape carries on from the end of the block taken, with the usual pause before the next: a loader
+            // asking for it meanwhile takes that at once too, and a custom loader hears it play.
+            self.state = if taken { TapeState::Play } else { TapeState::Stop };
+            self.delay = if taken { PAUSE_LENGTH } else { 0 };
+        }
+        Ok(taken)
     }
 
     fn next_block_byte(&mut self) -> Result<Option<u8>> {
@@ -128,6 +162,8 @@ impl<A: LoadableAsset + SeekableAsset> TapeImpl for Tap<A> {
         self.block_bytes_read = 0;
         self.current_block_size = Some(block_size);
         self.blocks_begun += 1;
+        self.block_clocks = 0;
+        self.fast_loaded = false;
 
         Ok(true)
     }
@@ -140,6 +176,7 @@ impl<A: LoadableAsset + SeekableAsset> TapeImpl for Tap<A> {
         if self.state == TapeState::Stop {
             return Ok(());
         }
+        self.block_clocks = self.block_clocks.saturating_add(clocks);
 
         if self.delay > 0 {
             if clocks > self.delay {
@@ -160,7 +197,11 @@ impl<A: LoadableAsset + SeekableAsset> TapeImpl for Tap<A> {
                 }
                 TapeState::Play => {
                     if !self.next_block()? {
+                        // The tape stays at its end, rather than rewinding as rustzx had it, so where it got to can
+                        // still be shown (Limoniter's tape browser).
                         self.state = TapeState::Stop;
+                        self.prev_state = TapeState::Stop;
+                        break 'state_machine;
                     } else {
                         let first_byte = self
                             .next_block_byte()?
@@ -253,6 +294,17 @@ impl<A: LoadableAsset + SeekableAsset> TapeImpl for Tap<A> {
         self.blocks_begun
     }
 
+    fn position(&self) -> TapePosition {
+        TapePosition {
+            blocks_begun: self.blocks_begun,
+            running: self.state != TapeState::Stop,
+            clocks: self.block_clocks,
+            bytes_read: self.block_bytes_read,
+            block_size: self.current_block_size.unwrap_or(0),
+            fast_loaded: self.fast_loaded,
+        }
+    }
+
     fn is_running(&self) -> bool {
         self.state != TapeState::Stop
     }
@@ -267,6 +319,9 @@ impl<A: LoadableAsset + SeekableAsset> TapeImpl for Tap<A> {
         if self.state == TapeState::Stop {
             if self.prev_state == TapeState::Stop {
                 self.state = TapeState::Play;
+                if self.blocks_begun == 0 {
+                    self.delay = LEADING_QUIET;
+                }
             } else {
                 self.state = self.prev_state;
             }
@@ -283,6 +338,8 @@ impl<A: LoadableAsset + SeekableAsset> TapeImpl for Tap<A> {
         self.asset.seek(SeekFrom::Start(0))?;
         self.tape_ended = false;
         self.blocks_begun = 0;
+        self.block_clocks = 0;
+        self.fast_loaded = false;
         Ok(())
     }
 }

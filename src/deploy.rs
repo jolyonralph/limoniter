@@ -8,7 +8,10 @@
 //! - an FTP server (the Ultimate 64 and 1541 Ultimate, an Amiga running an FTP server);
 //! - a ZX Spectrum Next over Wi-Fi: Limoniter serves the file, and `.sync` on the Next fetches it (NextSync);
 //! - an Ultimate 64 or 1541 Ultimate, told to run the program, play the tune or mount the disk at once;
-//! - a command line of the person's own, for anything else (an emulator, a serial transfer program).
+//! - a command line of the person's own, for anything else (an emulator, a serial transfer program);
+//! - a Wi-Fi USB stick: a Raspberry Pi Zero W showing a disk image as a USB stick to a Gotek or the like, reached
+//!   over SSH (see `wifi_stick`);
+//! - a Toshiba FlashAir Wi-Fi SD card, in a machine's SD slot, by its web interface.
 //!
 //! A copy is written under a temporary name, flushed to the card, and only then renamed, so pulling a card out
 //! straight afterwards never leaves half a file.
@@ -58,10 +61,16 @@ pub enum Place {
     /// A Next on DeZog's debug cable, with dezogif in its NMI ROM: the serial port it's on (COM8, /dev/ttyUSB0), or
     /// host:port for dezogif over Wi-Fi. Programs are run and debugged on it, not sent.
     NextCable { port: String },
+    /// A Raspberry Pi Zero W or Zero 2 W plugged into a Gotek (or anything that reads a USB stick) as a USB stick:
+    /// its address (host, or host:port), who to sign in as, a key file to sign in with if there is one, the image
+    /// file on the Pi that is the stick, and a folder on the stick ("" for its top).
+    PiStick { host: String, user: String, key_file: String, image: String, folder: String },
+    /// A Toshiba FlashAir SD card: its address, and a folder on it ("" for its top).
+    FlashAir { host: String, folder: String },
 }
 
 impl Place {
-    pub const KINDS: [&'static str; 9] = ["Card or stick", "Folder", "SFTP server", "FTP server", "ZX Spectrum Next (NextSync)", "Ultimate 64 / 1541 Ultimate", "Command line", "Emulator", "ZX Spectrum Next (debug cable)"];
+    pub const KINDS: [&'static str; 11] = ["Card or stick", "Folder", "SFTP server", "FTP server", "ZX Spectrum Next (NextSync)", "Ultimate 64 / 1541 Ultimate", "Command line", "Emulator", "ZX Spectrum Next (debug cable)", "Wi-Fi USB stick (Raspberry Pi)", "Wi-Fi SD card (FlashAir)"];
 
     pub fn kind(&self) -> usize {
         match self {
@@ -74,6 +83,8 @@ impl Place {
             Place::Command { .. } => 6,
             Place::Emulator { .. } => 7,
             Place::NextCable { .. } => 8,
+            Place::PiStick { .. } => 9,
+            Place::FlashAir { .. } => 10,
         }
     }
 
@@ -87,6 +98,8 @@ impl Place {
             5 => Place::Ultimate { host: String::new() },
             7 => Place::Emulator { emulator: crate::emulators::KNOWN[0].id.into(), program: PathBuf::new(), options: String::new() },
             8 => Place::NextCable { port: String::new() },
+            9 => Place::PiStick { host: String::new(), user: String::new(), key_file: String::new(), image: crate::wifi_stick::DEFAULT_IMAGE.into(), folder: String::new() },
+            10 => Place::FlashAir { host: "flashair".into(), folder: String::new() },
             _ => Place::Command { line: String::new() },
         }
     }
@@ -103,6 +116,27 @@ impl Place {
             Place::Command { line } => line.clone(),
             Place::Emulator { emulator, program, .. } => format!("{}, {}", crate::emulators::by_id(emulator).map_or(emulator.as_str(), |e| e.name), program.display()),
             Place::NextCable { port } => crate::i18n::tf!("Next on {port} (debug cable)"),
+            Place::PiStick { host, image, folder, .. } => crate::i18n::tf!("Wi-Fi stick {image} on {host}{}", if folder.trim().is_empty() { String::new() } else { format!(", {}", folder.trim()) }),
+            Place::FlashAir { host, folder } => crate::i18n::tf!("FlashAir at {host}, {}", crate::wifi_stick::card_folder(folder)),
+        }
+    }
+
+    /// Where to sign in, for the kinds reached over SSH.
+    pub fn ssh_site(&self) -> Option<crate::remote::Site> {
+        let key = |file: &str| (!file.trim().is_empty()).then(|| PathBuf::from(file.trim()));
+        match self {
+            Place::Sftp { address, key_file } => crate::remote::parse_url(address).ok().filter(|(site, _)| site.scheme.is_ssh()).map(|(mut site, _)| {
+                site.key_file = key(key_file);
+                site
+            }),
+            Place::PiStick { host, user, key_file, .. } => {
+                let (host, port) = match host.trim().rsplit_once(':') {
+                    Some((h, p)) if !h.contains(':') && p.parse::<u16>().is_ok() => (h, p.parse().unwrap_or(22)),
+                    _ => (host.trim(), 22),
+                };
+                Some(crate::remote::Site { scheme: crate::remote::Scheme::Sftp, host: host.to_string(), port, user: user.trim().to_string(), key_file: key(key_file) })
+            }
+            _ => None,
         }
     }
 
@@ -141,6 +175,8 @@ impl Device {
             Place::Command { line } => vec!["command".into(), line.clone()],
             Place::Emulator { emulator, program, options } => vec!["emulator".into(), emulator.clone(), program.display().to_string(), options.clone()],
             Place::NextCable { port } => vec!["nextcable".into(), port.clone()],
+            Place::PiStick { host, user, key_file, image, folder } => vec!["pistick".into(), host.clone(), user.clone(), key_file.clone(), image.clone(), folder.clone()],
+            Place::FlashAir { host, folder } => vec!["flashair".into(), host.clone(), folder.clone()],
         };
         let mut parts = vec![self.name.clone(), self.preset.clone().unwrap_or_default(), if self.eject { "eject".into() } else { String::new() }];
         parts.extend(place);
@@ -163,6 +199,8 @@ impl Device {
             "command" => Place::Command { line: text(0) },
             "emulator" => Place::Emulator { emulator: text(0), program: PathBuf::from(text(1)), options: text(2) },
             "nextcable" => Place::NextCable { port: text(0) },
+            "pistick" => Place::PiStick { host: text(0), user: text(1), key_file: text(2), image: text(3), folder: text(4) },
+            "flashair" => Place::FlashAir { host: text(0), folder: text(1) },
             _ => return None,
         };
         Some(Device { name: (*name).to_string(), place, preset: (!preset.is_empty()).then(|| (*preset).to_string()), eject: *eject == "eject" })
@@ -181,11 +219,13 @@ impl Device {
                 Ok(_) => None,
                 Err(problem) => Some(problem),
             },
-            Place::Ftp { host, .. } | Place::Ultimate { host } if host.trim().is_empty() => Some(crate::i18n::tr("Say which machine: its name or address.").into()),
+            Place::Ftp { host, .. } | Place::Ultimate { host } | Place::PiStick { host, .. } | Place::FlashAir { host, .. } if host.trim().is_empty() => Some(crate::i18n::tr("Say which machine: its name or address.").into()),
             Place::Command { line } if !line.contains("{file}") => Some(crate::i18n::tr("The command line needs {file} where the file goes.").into()),
             Place::Emulator { emulator, .. } if crate::emulators::by_id(emulator).is_none() => Some(crate::i18n::tr("Choose which emulator it is.").into()),
             Place::Emulator { program, .. } if !program.is_file() => Some(crate::i18n::tr("Choose the emulator's program: where it's installed.").into()),
             Place::NextCable { port } if port.trim().is_empty() => Some(crate::i18n::tr("Say which serial port the cable is on (COM8, /dev/ttyUSB0), or host:port for dezogif over Wi-Fi.").into()),
+            Place::PiStick { user, .. } if user.trim().is_empty() => Some(crate::i18n::tr("Say who to sign in to the Pi as.").into()),
+            Place::PiStick { image, .. } if !image.trim().starts_with('/') || image.trim().ends_with('/') => Some(crate::i18n::tr("Say which file on the Pi is the stick's image, from / (as /piusb.bin).").into()),
             _ => None,
         }
     }
@@ -388,14 +428,14 @@ impl Payload {
         }
     }
 
-    fn reader(&self) -> std::io::Result<Box<dyn Read + Send>> {
+    pub(crate) fn reader(&self) -> std::io::Result<Box<dyn Read + Send>> {
         Ok(match self {
             Payload::Bytes(bytes) => Box::new(std::io::Cursor::new(SharedBytes(bytes.clone()))),
             Payload::File(path) => Box::new(std::fs::File::open(path)?),
         })
     }
 
-    fn all(&self) -> std::io::Result<Arc<Vec<u8>>> {
+    pub(crate) fn all(&self) -> std::io::Result<Arc<Vec<u8>>> {
         match self {
             Payload::Bytes(bytes) => Ok(bytes.clone()),
             Payload::File(path) => std::fs::read(path).map(Arc::new),
@@ -412,7 +452,7 @@ impl AsRef<[u8]> for SharedBytes {
 }
 
 /// Copies, counting as it goes, and stopping if asked.
-fn pump(from: &mut dyn Read, to: &mut dyn Write, done: &AtomicU64, stop: &AtomicBool) -> Result<(), String> {
+pub(crate) fn pump(from: &mut dyn Read, to: &mut dyn Write, done: &AtomicU64, stop: &AtomicBool) -> Result<(), String> {
     let mut buffer = vec![0u8; CHUNK];
     loop {
         if stop.load(Ordering::Relaxed) {
@@ -605,7 +645,7 @@ impl Ftp {
     }
 }
 
-fn connect_tcp(host: &str, port: u16) -> Result<TcpStream, String> {
+pub(crate) fn connect_tcp(host: &str, port: u16) -> Result<TcpStream, String> {
     let addresses: Vec<_> = (host.trim(), port).to_socket_addrs().map_err(|e| crate::i18n::tf!("Couldn't find {host}.\n\n{e}"))?.collect();
     let mut last = crate::i18n::tf!("Couldn't find {host}.");
     for address in addresses {
@@ -1083,7 +1123,8 @@ pub struct Sending {
     pub device: Device,
     pub name: String,
     pub payload: Payload,
-    /// The file there as last sent from here, for a card, folder or SFTP server; None if never sent there.
+    /// The file there as last sent from here, for a card, folder, SFTP server, Wi-Fi stick or FlashAir; None if never
+    /// sent there.
     pub expected: Option<Option<Stamp>>,
     pub force: bool,
     /// A password typed or kept, for FTP, SFTP and the Ultimate.
@@ -1106,6 +1147,8 @@ pub struct Job {
     pub sending: Sending,
     pub done: Arc<AtomicU64>,
     pub total: u64,
+    /// The steps said so far, for a send that has several (a Wi-Fi stick's, a FlashAir's); the last is under way.
+    pub steps: Arc<Mutex<Vec<String>>>,
     stop: Arc<AtomicBool>,
     result: Arc<Mutex<Option<Outcome>>>,
 }
@@ -1113,13 +1156,14 @@ pub struct Job {
 impl Job {
     pub fn start(doc_id: u64, sending: Sending) -> Job {
         let total = sending.payload.len();
-        let (done, stop, result) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
-        let (worker, worker_done, worker_stop, worker_result) = (sending.clone(), done.clone(), stop.clone(), result.clone());
+        let (done, stop, result, steps) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)), Arc::new(Mutex::new(Vec::new())));
+        let (worker, worker_done, worker_stop, worker_result, worker_steps) = (sending.clone(), done.clone(), stop.clone(), result.clone(), steps.clone());
         std::thread::spawn(move || {
-            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| perform(&worker, &worker_done, &worker_stop))).unwrap_or_else(|_| Outcome::Failed(Failure::Failed(crate::i18n::tr("It failed unexpectedly.").into())));
+            let say = |step: String| lock(&worker_steps).push(step);
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| perform(&worker, &worker_done, &worker_stop, &say))).unwrap_or_else(|_| Outcome::Failed(Failure::Failed(crate::i18n::tr("It failed unexpectedly.").into())));
             *lock(&worker_result) = Some(outcome);
         });
-        Job { doc_id, sending, done, total, stop, result }
+        Job { doc_id, sending, done, total, steps, stop, result }
     }
 
     pub fn take(&self) -> Option<Outcome> {
@@ -1137,9 +1181,14 @@ impl Job {
     pub fn stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
     }
+
+    /// The step under way, for a send that says its steps.
+    pub fn step(&self) -> Option<String> {
+        lock(&self.steps).last().cloned()
+    }
 }
 
-fn perform(s: &Sending, done: &AtomicU64, stop: &AtomicBool) -> Outcome {
+fn perform(s: &Sending, done: &AtomicU64, stop: &AtomicBool, say: &dyn Fn(String)) -> Outcome {
     let sent = |stamp: Option<Stamp>, note: String, place: String| Outcome::Sent { stamp, note, place };
     let failed = |text: String| Outcome::Failed(Failure::Failed(text));
     match &s.device.place {
@@ -1211,6 +1260,33 @@ fn perform(s: &Sending, done: &AtomicU64, stop: &AtomicBool) -> Outcome {
         Place::Ultimate { host } => match ultimate_send(host, &s.password, &s.name, &s.payload, done) {
             Ok(note) => sent(None, note, host.clone()),
             Err(problem) => failed(problem),
+        },
+        Place::PiStick { image, folder, .. } => {
+            let Some(site) = s.device.place.ssh_site() else {
+                return failed(crate::i18n::tr("Say which machine: its name or address.").into());
+            };
+            say(crate::i18n::tf!("Connecting to the Pi at {}\u{2026}", site.host));
+            let secret = s.sftp_secret.clone().unwrap_or(crate::remote::Secret::KeyPassphrase(None));
+            let mut shell = match crate::wifi_stick::SshShell::open(&site, &secret, &s.known_hosts) {
+                Ok(shell) => shell,
+                Err(refused) => return Outcome::Failed(Failure::Refused(refused)),
+            };
+            let job = crate::wifi_stick::StickSend { user: &site.user, image: image.trim(), folder, name: &s.name, payload: &s.payload, expected: s.expected, force: s.force };
+            match crate::wifi_stick::send_to_stick(&mut shell, &job, done, stop, say) {
+                Ok(stamp) => {
+                    say(crate::i18n::tr("Done: the machine has the stick again.").into());
+                    sent(Some(stamp), String::new(), format!("{}:{}", site.host, crate::wifi_stick::on_stick(folder, &s.name).trim_start_matches(crate::wifi_stick::MOUNT)))
+                }
+                Err(failure) => Outcome::Failed(failure),
+            }
+        }
+        Place::FlashAir { host, folder } => match crate::wifi_stick::flashair_send(host, folder, &s.name, &s.payload, s.expected, s.force, done, say) {
+            Ok(stamp) => {
+                say(crate::i18n::tr("Done.").into());
+                let folder = crate::wifi_stick::card_folder(folder);
+                sent(Some(stamp), crate::i18n::tr("The machine may need the card taken out and put back, or a reset, to see it.\nIt can't write to the card until the card has been switched off and on.").into(), format!("{host}, {}", next_path(&folder, &s.name)))
+            }
+            Err(failure) => Outcome::Failed(failure),
         },
         Place::NextSync { .. } => failed(crate::i18n::tr("The Next fetches files itself; they aren't sent from here.").into()),
         Place::Emulator { .. } => failed(crate::i18n::tr("Programs are run on an emulator rather than sent to it.").into()),

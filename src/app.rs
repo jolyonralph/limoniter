@@ -1147,6 +1147,8 @@ struct Document {
     listing_of: Option<(basic::Machine, String)>,
     /// For 6502 source whose code doesn't say: the machine chosen when F9 asked.
     machine_6502: Option<crate::asm::output::Micro6502>,
+    /// For a Spectrum tape: the Spectrum chosen for it in the built-in Spectrum, and what a catalogue says it's for.
+    tape_model: crate::tape_model::Kept,
     /// Opened from a Spectrum tape's list of files: a program from it goes back as a tape.
     from_tape: bool,
     /// Where it loads, when the image it came from says (a tape's CODE block).
@@ -1295,6 +1297,7 @@ impl Document {
             upload_wanted: false,
             listing_of: None,
             machine_6502: None,
+            tape_model: Default::default(),
             from_tape: false,
             load_address: None,
             live: None,
@@ -10715,6 +10718,9 @@ impl Limoniter {
                 // the first frozen as Lives.
                 "trainer" => self.trainer_for_screenshot(value.parse().unwrap_or(20)),
                 "run-frames" => self.run_frames_for_screenshot(value.parse().unwrap_or(50)),
+                // Tapes at the real speed (tape-real-speed:1), and the tape in front run on the built-in Spectrum.
+                "tape-real-speed" => self.running.real_speed = value != "0",
+                "run-built-in" => self.run_on_target(run_host::Target::BuiltIn),
                 // The file in front run on its machine in Limoniter's window (a libretro core), left to run for a
                 // number of seconds; seconds/memory opens the memory view too.
                 "run-window" => {
@@ -11084,6 +11090,32 @@ impl Limoniter {
                         let _ = window.disk.add("LOADER", "BAS", &[0x55, 0x01, 0x1E, 0x01, 0, 4, 0x8B, 0x8D, 0xAA, 0, 0, 0, 0]);
                         if step == "dragon-disk-rename" {
                             window.renaming = Some((0, "MYGAME.BIN".into()));
+                        }
+                    }
+                }
+                "devices-pistick" | "devices-pistick-setup" | "devices-flashair" | "send-pistick" => {
+                    use crate::deploy::{Device, Place};
+                    self.sends.devices = vec![
+                        Device { name: "Gotek Pi".into(), place: Place::PiStick { host: "pizero.local".into(), user: "ann".into(), key_file: String::new(), image: "/piusb.bin".into(), folder: "GAMES".into() }, preset: None, eject: false },
+                        Device { name: "DivMMC FlashAir".into(), place: Place::FlashAir { host: "192.168.0.1".into(), folder: "GAMES".into() }, preset: None, eject: false },
+                    ];
+                    if step == "send-pistick" {
+                        self.open_send_box(0);
+                        if let Dialog::Send(state) = &mut self.dialog {
+                            state.watching = true;
+                            state.name = "GAME.ADF".into();
+                            let said = ["Connecting to the Pi at pizero.local\u{2026}", "Looking at the Pi\u{2026}", "Copying GAME.ADF to the Pi\u{2026}", "Taking the stick away from the machine\u{2026}", "Opening the stick's image on the Pi\u{2026}", "Putting GAME.ADF on the stick\u{2026}"];
+                            state.steps = Some(Arc::new(Mutex::new(said.iter().map(|s| crate::i18n::tr(s).to_string()).collect())));
+                        }
+                    } else {
+                        self.open_devices_box();
+                        if let Dialog::Devices(state) = &mut self.dialog {
+                            state.selected = usize::from(step == "devices-flashair");
+                            if step == "devices-pistick-setup" {
+                                state.pi.place = Some(state.devices[0].place.clone());
+                                let found = "model=Raspberry Pi Zero 2 W Rev 1.0\nuid=1000\nsudo=yes\nfree=20000000\nmkfs=yes\nconfig_file=/boot/firmware/config.txt\n---config---\n[cm5]\ndtoverlay=dwc2,dr_mode=host\n[all]\n";
+                                state.pi.state = Some(crate::wifi_stick::PiState::read(found, "/piusb.bin"));
+                            }
                         }
                     }
                 }
@@ -12675,6 +12707,8 @@ mod audio_out_host;
 
 #[path = "deploy_host.rs"]
 mod deploy_host;
+#[path = "wifi_stick_host.rs"]
+mod wifi_stick_host;
 
 #[path = "run_host.rs"]
 mod run_host;
@@ -13059,6 +13093,9 @@ mod changelists_host_tests;
 #[cfg(test)]
 #[path = "run_host_tests.rs"]
 mod run_host_tests;
+#[cfg(test)]
+#[path = "tape_model_host_tests.rs"]
+mod tape_model_host_tests;
 #[cfg(test)]
 #[path = "trainer_host_tests.rs"]
 mod trainer_host_tests;
