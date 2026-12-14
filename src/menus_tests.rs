@@ -27,7 +27,7 @@ fn places_now() -> Vec<String> {
     every_command_in_english().into_iter().map(|found| found.path).collect()
 }
 
-/// Commands added since 0.21, so not in its menus. 0.23: File, Open a link, Load from paper.
+/// Commands added since 0.21, so not in its menus. 0.23: Retro, Load from paper.
 const NEWER_THAN_0_21: &[Command] = &[Command::LoadFromPaper, Command::GetBios];
 
 #[test]
@@ -88,6 +88,7 @@ fn the_command_box_finds_a_moved_command_by_its_new_place_and_its_old_words() {
     // By where it is now.
     assert_eq!(path_of("open a link mindat", Command::OpenMindatLink).as_deref(), Some("File \u{203A} Open a link \u{203A} A mindat.org link\u{2026}"));
     assert_eq!(path_of("show as hex", Command::ViewHex).as_deref(), Some("View \u{203A} Show as \u{203A} Hex \u{203A} As hex"));
+    assert_eq!(path_of("load from paper", Command::LoadFromPaper).as_deref(), Some("Retro \u{203A} Load from paper (a magazine's PDF or pictures)\u{2026}"));
     // By the words it had before, which aren't in its new place.
     assert!(path_of("open from audio", Command::OpenFromAudio).is_some());
     assert!(path_of("save the picture as png", Command::SavePictureAsPng).is_some());

@@ -60,7 +60,7 @@ impl Limoniter {
         true
     }
 
-    /// File, Load from paper: asks for a magazine's PDF, or pictures of its pages (chosen together, in the order
+    /// Retro, Load from paper: asks for a magazine's PDF, or pictures of its pages (chosen together, in the order
     /// their names sort).
     pub(super) fn load_from_paper(&mut self) {
         let mut picker = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("A magazine's PDF, or pictures of its pages")).add_filter(crate::i18n::tr("PDF and pictures"), &["pdf", "png", "jpg", "jpeg", "webp", "gif", "bmp"]);

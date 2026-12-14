@@ -1005,7 +1005,6 @@ pub(super) const OPEN_RETRO: &[Entry] = &[
 /// File, Open a link: a link of a kind that Limoniter knows what to do with.
 pub(super) const OPEN_LINK: &[Entry] = &[
             Item("A mindat.org link\u{2026}", Command::OpenMindatLink),
-            Item("A magazine's PDF or pictures of its pages (Load from paper)\u{2026}", Command::LoadFromPaper),
             Item("Join a team with an invite\u{2026}", Command::Team(TeamAct::Join)),
         ];
 
@@ -1511,6 +1510,7 @@ pub(super) const RETRO: &[Entry] = &[
     Sub("Run on", RUN_ON),
     Sub("Send to device", SEND_TO),
     Sub("Set up", SET_UP),
+    Item("Load from paper (a magazine's PDF or pictures)\u{2026}", Command::LoadFromPaper),
     Line,
     Sub("General", GENERAL),
     Sub("Hardware", HARDWARE),

@@ -393,7 +393,7 @@ enum Command {
     OpenUrl,
     /// File, Open mindat link: a limoniter:// link pasted, for Edit with Limoniter on mindat.org.
     OpenMindatLink,
-    /// File, Load from paper: a magazine's PDF opened in the Paper tab.
+    /// Retro, Load from paper: a magazine's PDF opened in the Paper tab.
     LoadFromPaper,
     /// File, Open a module from Modland: the module archive searched, the module chosen opened in a tab.
     OpenModuleOnline,
