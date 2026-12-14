@@ -7758,8 +7758,12 @@ impl Limoniter {
         // A sound file that opened read-only, with its tags being edited beside it: the keys stay with the tags.
         let pass = ui.ctx().cumulative_pass_nr();
         let tags_beside = self.sound_tags_drawn.is_some_and(|(id, at)| id == self.docs[index].id && at + 2 >= pass) && self.docs[index].fragile.is_some();
+        // Song lyrics, a screenplay and a manuscript's chapters are creative writing: right-click offers rhymes.
+        let language = self.docs[index].language_name();
+        let writing = language == highlight::SONG_LYRICS || language == highlight::FOUNTAIN || self.manuscript_status(self.docs[index].path.as_deref()).is_some();
         let doc = &mut self.docs[index];
         doc.hex_state.wait_for_click = tags_beside;
+        doc.text_state.writing = writing;
         if doc.placeholder {
             return None;
         }
@@ -11786,6 +11790,7 @@ impl Limoniter {
                     ContextCommand::OpenRawSound => Command::Sound(sound_edit_host::SoundCmd::OpenRawHex),
                     ContextCommand::MoveToList => Command::GitMoveToList,
                     ContextCommand::TeamSendSelection => Command::Team(team_host::TeamAct::SendSelection),
+                    ContextCommand::Rhymes => Command::Words(words_host::Action::Rhymes),
                     ContextCommand::Explain(_) | ContextCommand::DebugScript(_) | ContextCommand::AddProjectWord(_) => Command::AutoDocs,
                     ContextCommand::RunCell(line) => Command::PyR(python_host::PyAction::RunCellAt(line)),
                     ContextCommand::SendRequest(number) => Command::SendRequestNumber(number),

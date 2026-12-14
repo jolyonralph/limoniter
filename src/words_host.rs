@@ -791,6 +791,76 @@ mod tests {
         }
     }
 
+    /// Where a piece of text was drawn last in a frame (the editor's lines are drawn as their text).
+    fn drawn_at(output: &egui::FullOutput, wanted: &str) -> Option<egui::Pos2> {
+        fn walk(shape: &egui::Shape, wanted: &str, out: &mut Option<egui::Pos2>) {
+            match shape {
+                egui::Shape::Text(t) if t.galley.job.text.contains(wanted) => *out = Some(t.pos + egui::vec2(t.galley.rect.width().min(20.0) / 2.0, t.galley.rect.height() / 2.0)),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, wanted, out)),
+                _ => {}
+            }
+        }
+        let mut out = None;
+        for clipped in &output.shapes {
+            walk(&clipped.shape, wanted, &mut out);
+        }
+        out
+    }
+
+    /// In song lyrics, right-clicking a word that's selected offers its rhymes, with Ctrl+F7 beside it; chosen, the
+    /// rhymes open on that word. Plain text's menu doesn't offer them.
+    #[test]
+    fn right_clicking_a_selected_word_in_lyrics_offers_its_rhymes() {
+        let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        let (mut app, ctx) = app_with_text(&[""]);
+        ctx.enable_accesskit();
+        let lyrics = app.new_kinds.iter().position(|k| k.name == "Song lyrics (Suno and others)").unwrap();
+        app.new_of_kind(lyrics);
+        app.doc().text.set_content(vec!["moon".to_string()]);
+        highlight::load_now();
+        app.doc().update_syntax();
+        app.doc().text.select_chars((0, 0), (0, 4));
+        let input = |events: Vec<egui::Event>| egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0))), events, ..Default::default() };
+        let run = |app: &mut Limoniter, events: Vec<egui::Event>| {
+            let mut output = ctx.run_ui(input(events), |ui| app.draw_frame(ui));
+            output.textures_delta.clear();
+            output
+        };
+        run(&mut app, Vec::new());
+        let output = run(&mut app, Vec::new());
+        let at = drawn_at(&output, "moon").expect("the word is drawn");
+        let press = |button, pressed, pos| egui::Event::PointerButton { pos, button, pressed, modifiers: egui::Modifiers::NONE };
+        run(&mut app, vec![egui::Event::PointerMoved(at), press(egui::PointerButton::Secondary, true, at)]);
+        run(&mut app, vec![press(egui::PointerButton::Secondary, false, at)]);
+        let output = run(&mut app, Vec::new());
+        let found = crate::access::tests::nodes(&output);
+        let item = crate::access::tests::find(&found, egui::accesskit::Role::Button, "Rhymes for \u{201C}moon\u{201D}").unwrap_or_else(|| panic!("{}", crate::access::tests::listing(&found)));
+        let b = item.bounds().unwrap();
+        let on = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+        run(&mut app, vec![egui::Event::PointerMoved(on), press(egui::PointerButton::Primary, true, on)]);
+        run(&mut app, vec![press(egui::PointerButton::Primary, false, on)]);
+        {
+            let w = WINDOW.lock().unwrap();
+            assert!(w.open && w.tab == Tab::Rhymes, "the rhymes are open");
+            assert_eq!(w.query, "moon");
+        }
+        // A plain text file's menu has no rhymes.
+        reset();
+        app.new_document();
+        app.doc().text.set_content(vec!["moon".to_string()]);
+        app.doc().text.select_chars((0, 0), (0, 4));
+        run(&mut app, Vec::new());
+        let output = run(&mut app, Vec::new());
+        let at = drawn_at(&output, "moon").expect("the word is drawn");
+        run(&mut app, vec![egui::Event::PointerMoved(at), press(egui::PointerButton::Secondary, true, at)]);
+        run(&mut app, vec![press(egui::PointerButton::Secondary, false, at)]);
+        let output = run(&mut app, Vec::new());
+        let found = crate::access::tests::nodes(&output);
+        assert!(crate::access::tests::find(&found, egui::accesskit::Role::Button, "Rhymes for").is_none(), "no rhymes outside creative writing");
+        assert!(crate::access::tests::find(&found, egui::accesskit::Role::Button, "Copy").is_some(), "the menu did open: {}", crate::access::tests::listing(&found));
+    }
+
     #[test]
     fn the_thesaurus_opens_on_the_word_at_the_cursor_and_a_click_replaces_it_keeping_its_capitals() {
         let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());

@@ -475,6 +475,9 @@ pub struct ViewState {
     /// file that opened read-only has its tags beside it, so the keys typed after Enter in a tag don't hit the bytes
     /// and bring up the read-only box (0.22.1).
     pub wait_for_click: bool,
+    /// Whether the file is creative writing (song lyrics, a screenplay, a manuscript's chapter): the right-click menu
+    /// then offers rhymes for a word that's selected.
+    pub writing: bool,
 }
 
 /// The list of words offered to finish the one being typed.
@@ -641,6 +644,8 @@ pub enum ContextCommand {
     MoveToList,
     /// The selection sent to someone in the team (see `team_host`).
     TeamSendSelection,
+    /// Rhymes for the word selected, in creative writing (Ctrl+F7's).
+    Rhymes,
 }
 
 /// A text cell made taller for line spacing, and how far down it the text then sits.
@@ -1211,7 +1216,9 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     let code = state.colours.is_code();
     let git = (buffer.git_marks.is_some() && buffer.has_selection()).then_some(!buffer.read_only);
     let selected = buffer.has_selection();
-    crate::fit::context_menu(&response, |ui| command = context_menu(ui, true, code, git, state.explain.as_deref(), state.misspelt.as_deref(), selected));
+    // In creative writing, a word that's selected (one word, nothing more) can have its rhymes looked up.
+    let rhyme = (state.writing && selected && buffer.caret_line == buffer.anchor_line).then(|| selected_word(buffer)).flatten();
+    crate::fit::context_menu(&response, |ui| command = context_menu(ui, true, code, git, state.explain.as_deref(), state.misspelt.as_deref(), rhyme.as_deref(), selected));
 
     let caret_on = caret_is_on(ui, state, focused);
     if let Some(engine) = highlight::engine() {
@@ -1998,11 +2005,28 @@ fn within_selection(buffer: &TextBuffer, line: usize, col: usize) -> bool {
     (line, col) >= start && (line, col) <= end
 }
 
-/// The editor's right-click menu. `code` adds what works on the word at the caret in source code; `git`, for a
-/// selection in a file Git keeps, putting its lines in the next commit, and (when it's true, the file being
-/// editable) undoing their changes.
-fn context_menu(ui: &mut Ui, text: bool, code: bool, git: Option<bool>, explain: Option<&str>, misspelt: Option<&str>, selected: bool) -> Option<ContextCommand> {
+/// The word that's selected, when the selection on its line is one word and nothing more.
+fn selected_word(buffer: &TextBuffer) -> Option<String> {
+    let line = buffer.caret_line;
+    let (a, z) = (buffer.caret_char_position().1.min(buffer.anchor_char_position().1), buffer.caret_char_position().1.max(buffer.anchor_char_position().1));
+    let picked: String = buffer.format.readable_text(&buffer.line(line)).chars().skip(a).take(z - a).collect();
+    let found = crate::words::words_in(&picked);
+    (found.len() == 1 && found[0].0 == 0 && found[0].1 == picked.chars().count()).then_some(picked)
+}
+
+/// The editor's right-click menu. `code` adds what works on the word at the caret in source code; `rhyme`, a word
+/// selected in creative writing, its rhymes; `git`, for a selection in a file Git keeps, putting its lines in the
+/// next commit, and (when it's true, the file being editable) undoing their changes.
+#[allow(clippy::too_many_arguments)]
+fn context_menu(ui: &mut Ui, text: bool, code: bool, git: Option<bool>, explain: Option<&str>, misspelt: Option<&str>, rhyme: Option<&str>, selected: bool) -> Option<ContextCommand> {
     let mut command = None;
+    if let Some(word) = rhyme {
+        let shortcut = egui::RichText::new(crate::app::menus::shown_shortcut("Ctrl+F7")).color(crate::theme::text_faint());
+        if ui.add(egui::Button::new(crate::i18n::tf!("Rhymes for \u{201C}{word}\u{201D}")).shortcut_text(shortcut)).clicked() {
+            command = Some(ContextCommand::Rhymes);
+        }
+        ui.separator();
+    }
     if text && code {
         let keyed = |ui: &mut Ui, label: &str, key: &str| {
             ui.add(egui::Button::new(crate::i18n::tr(label)).shortcut_text(egui::RichText::new(crate::app::menus::shown_shortcut(key)).color(crate::theme::text_faint()))).clicked()
@@ -3033,7 +3057,7 @@ pub fn hex_view(ui: &mut Ui, buffer: &mut HexBuffer, state: &mut ViewState, form
         }
     }
     let mut command = None;
-    crate::fit::context_menu(&response, |ui| command = context_menu(ui, false, false, None, None, None, false));
+    crate::fit::context_menu(&response, |ui| command = context_menu(ui, false, false, None, None, None, None, false));
     let caret_on = caret_is_on(ui, state, focused);
     paint_hex(ui, buffer, view, top, left, rows, cell, header, caret_on, &font, format, fields);
     command
