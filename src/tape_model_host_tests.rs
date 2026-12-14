@@ -64,6 +64,21 @@ fn click(app: &mut Limoniter, ctx: &Context, role: Role, name: &str) {
     draw(app, ctx, Vec::new());
 }
 
+/// Chooses a Spectrum from the list in the built-in Spectrum's panel, by its name there ("Spectrum 48K").
+fn choose_spectrum(app: &mut Limoniter, ctx: &Context, name: &str) {
+    click(app, ctx, Role::ComboBox, "Machine: Spectrum");
+    let output = draw(app, ctx, Vec::new());
+    let found = nodes(&output);
+    let node = found.iter().map(|(_, n)| n).find(|n| n.label().or(n.value()).is_some_and(|l| l == name)).unwrap_or_else(|| panic!("no {name:?} in:\n{}", listing(&found)));
+    let b = node.bounds().expect("drawn somewhere");
+    let at = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+    let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    draw(app, ctx, vec![egui::Event::PointerMoved(at)]);
+    draw(app, ctx, vec![press(true)]);
+    draw(app, ctx, vec![press(false)]);
+    draw(app, ctx, Vec::new());
+}
+
 /// Whether the window shows these words, as a label's.
 fn shows(app: &mut Limoniter, ctx: &Context, words: &str) -> bool {
     let output = draw(app, ctx, Vec::new());
@@ -80,14 +95,14 @@ fn a_tape_that_says_it_needs_the_128k_runs_there_and_the_spectrum_chosen_is_kept
     assert_eq!(session(&app).0, Machine::Spectrum128);
     assert!(shows(&mut app, &ctx, "The tape says it's for the 128K."), "the panel says why");
     // Chosen in the Spectrum's panel: it starts again on the 48K.
-    click(&mut app, &ctx, Role::Button, "48K");
+    choose_spectrum(&mut app, &ctx, "Spectrum 48K");
     assert_eq!(session(&app).0, Machine::Spectrum48);
     assert_eq!(app.docs[app.active].tape_model.chosen, Some(Model::K48));
     assert!(!shows(&mut app, &ctx, "The tape says it's for the 128K."), "the person chose it, so nothing's said");
     // And F9 again keeps to the choice while the tape's open.
     app.run_on_machine();
     assert_eq!(session(&app).0, Machine::Spectrum48);
-    click(&mut app, &ctx, Role::Button, "128K, USR 0");
+    choose_spectrum(&mut app, &ctx, "Spectrum 128K, USR 0");
     assert_eq!(session(&app), (Machine::Spectrum128, crate::zx_machine::TapeStart { usr0: true, real_speed: false }));
     assert_eq!(app.docs[app.active].tape_model.chosen, Some(Model::Usr0));
 }
@@ -151,7 +166,7 @@ fn real_speed_is_kept_in_the_settings_and_changed_in_the_spectrums_panel() {
     click(&mut app, &ctx, Role::Button, "Real speed");
     assert!(!app.running.real_speed && !session(&app).1.real_speed, "off, in the settings and the tape running");
     assert!(!app.running.to_settings().contains("tape_real_speed"));
-    // A program that isn't a tape file has the real speed but not the choice of Spectrum.
+    // A listing's tape has the real speed and the choice of Spectrum too, as the built-in BBC's programs have theirs.
     let (mut app, ctx) = app_with(BOTH_BUILT_IN);
     ctx.enable_accesskit();
     app.doc().text.type_text("10 PAUSE 0\n");
@@ -160,5 +175,7 @@ fn real_speed_is_kept_in_the_settings_and_changed_in_the_spectrums_panel() {
     let output = draw(&mut app, &ctx, Vec::new());
     let found = nodes(&output);
     assert!(find(&found, Role::Button, "Real speed").is_some(), "{}", listing(&found));
-    assert!(find(&found, Role::Button, "128K").is_none(), "a listing's tape has no Spectrum to choose");
+    assert!(find(&found, Role::ComboBox, "Machine: Spectrum 48K").is_some(), "{}", listing(&found));
+    choose_spectrum(&mut app, &ctx, "Spectrum 128K");
+    assert_eq!(session(&app).0, Machine::Spectrum128, "the listing runs again on the 128K");
 }

@@ -569,10 +569,10 @@ mod tests {
         let SessionKind::Micro { machine, .. } = &mut session.kind else { unreachable!() };
         if rom.is_some() {
             let Micro::Zx80(zx80) = machine.as_mut() else { panic!("the ZX80 started") };
-            for _ in 0..300 {
+            for _ in 0..3000 {
                 zx80.core.frame();
             }
-            assert_eq!(zx80.screen_text()[9], "HELLO FROM LIMONITER 10", "{:?}", zx80.screen_text());
+            assert!(zx80.screen_text().iter().any(|row| row.contains("RINGS, IN WHOLE NUMBERS")), "{:?}", zx80.screen_text());
         } else {
             assert!(matches!(machine.as_ref(), Micro::NeedsRom(Needs::Zx80)), "it asks for the ROM");
         }

@@ -412,6 +412,17 @@ pub struct Palette {
     /// The analyser's ramp from its top to its bottom: three colours it runs through.
     pub vis_ramp: [Rgb; 3],
     pub pl: PlColours,
+    /// What is lit on the displays: the digits, the play mark, the level fills, from dim to bright. Lemon on dark
+    /// glass; a light palette's displays are tinted paper with dark ink instead.
+    pub lit: Rgb,
+    pub lit_dk: Rgb,
+    pub lit_lt: Rgb,
+    /// The sliders' fill from its start to its end, and the graph's line from the top to the bottom.
+    pub fill: [Rgb; 2],
+    pub line: [Rgb; 3],
+    /// The position bar's thumb (resting, pressed, its centre), and the equaliser sliders' centre ticks.
+    pub thumb: [Rgb; 3],
+    pub tick: Rgb,
 }
 
 /// What a window theme gives the palettes: the colours of Limoniter's own light or dark window theme.
@@ -432,6 +443,7 @@ const LEMON: Rgb = [244, 213, 60];
 const LEMON_DK: Rgb = [150, 124, 16];
 const LEMON_LT: Rgb = [255, 246, 170];
 const LEAF: Rgb = [104, 174, 58];
+const DEEP_LEAF: Rgb = [58, 118, 52];
 const WHITE: Rgb = [255, 255, 255];
 const BLACK: Rgb = [0, 0, 0];
 
@@ -489,6 +501,13 @@ impl Palette {
             vis_dots: [24, 30, 22],
             vis_ramp: [LEMON, LEAF, [30, 90, 40]],
             pl: PlColours { normal: [196, 210, 170], current: LEMON_LT, normal_bg: [10, 14, 10], selected_bg: [58, 74, 34] },
+            lit: LEMON,
+            lit_dk: LEMON_DK,
+            lit_lt: LEMON_LT,
+            fill: [LEAF, LEMON],
+            line: [LEMON_LT, LEMON, LEAF],
+            thumb: [LEMON_DK, LEMON, LEMON_LT],
+            tick: [78, 86, 66],
         }
     }
 
@@ -499,12 +518,14 @@ impl Palette {
         let body = if light { mix(t.window, t.ribbon, 0.5) } else { t.ribbon };
         let body_hi = if light { mix(body, WHITE, 0.7) } else { mix(body, WHITE, 0.2) };
         let body_lo = if light { mix(body, t.text, 0.4) } else { mix(body, BLACK, 0.55) };
-        let well = if light { mix(t.text, BLACK, 0.45) } else { mix(t.field, BLACK, 0.4) };
+        // Light: displays are tinted paper with dark ink, framed by the bevel; dark: dark glass.
+        let well = if light { mix(t.field, t.accent, 0.08) } else { mix(t.field, BLACK, 0.4) };
+        let lit = mix(t.text, t.accent, 0.35);
         // The theme's accent, unless it hardly stands out from the body: then the lemon.
         let accent = if (luma(t.accent) - luma(body)).abs() < 40.0 { if light { LEMON_DK } else { LEMON } } else { t.accent };
         let accent_dk = mix(accent, body_lo, 0.45);
         let accent_lt = mix(accent, WHITE, 0.45);
-        let ink = if light { [238, 234, 218] } else { t.text };
+        let ink = t.text;
         let glyph = if light { t.text } else { accent_lt };
         let title_on_top = mix(body, accent, if light { 0.5 } else { 0.4 });
         let title_on_bot = mix(body, accent, if light { 0.2 } else { 0.1 });
@@ -514,7 +535,7 @@ impl Palette {
         let btn_up_bot = mix(body, body_lo, 0.15);
         let btn_dn_top = mix(body, body_lo, 0.2);
         let btn_dn_bot = mix(body, body_lo, 0.45);
-        let ramp = if light { [LEMON_LT, accent, mix(accent, [150, 40, 30], 0.5)] } else { [LEMON, accent, mix(accent, t.window, 0.55)] };
+        let ramp = if light { [accent, mix(accent, DEEP_LEAF, 0.45), DEEP_LEAF] } else { [LEMON, accent, mix(accent, t.window, 0.55)] };
         Palette {
             body,
             body_hi,
@@ -524,7 +545,7 @@ impl Palette {
             lemon_dk: LEMON_DK,
             lemon_lt: LEMON_LT,
             leaf: LEAF,
-            led_off: mix(well, LEMON, 0.2),
+            led_off: if light { mix(well, t.text, 0.09) } else { mix(well, LEMON, 0.2) },
             ink,
             label: t.text,
             mark: if light { accent_dk } else { accent },
@@ -547,21 +568,28 @@ impl Palette {
             title_ink_off: t.text_faint,
             shade_ink_off: t.text_faint,
             strip_top: mix(title_on_bot, body_hi, 0.5),
-            mono_on_bg: mix(well, accent, 0.25),
+            mono_on_bg: if light { mix(well, accent, 0.18) } else { mix(well, accent, 0.25) },
             mono_off_bg: well,
-            mono_off_ink: mix(well, ink, 0.35),
+            mono_off_ink: mix(well, ink, if light { 0.4 } else { 0.35 }),
             stop: [60, 40, 20],
             rpt_up: mix(body, body_hi, 0.35),
             rpt_dn: mix(body, body_lo, 0.3),
-            groove_off: mix(well, ink, 0.1),
-            eq_bg: mix(well, BLACK, 0.4),
-            eq_groove: mix(well, ink, 0.13),
-            pre_line: mix(well, ink, 0.45),
+            groove_off: mix(well, ink, if light { 0.2 } else { 0.1 }),
+            eq_bg: if light { mix(well, body, 0.4) } else { mix(well, BLACK, 0.4) },
+            eq_groove: mix(well, ink, if light { 0.3 } else { 0.13 }),
+            pre_line: mix(well, ink, if light { 0.5 } else { 0.45 }),
             pl_end: mix(body, body_lo, 0.35),
-            vis_bg: mix(well, BLACK, 0.4),
-            vis_dots: mix(well, ink, 0.18),
+            vis_bg: if light { mix(well, ink, 0.05) } else { mix(well, BLACK, 0.4) },
+            vis_dots: mix(well, ink, if light { 0.13 } else { 0.18 }),
             vis_ramp: ramp,
             pl: PlColours { normal: t.text, current: if light { mix(accent, BLACK, 0.3) } else { accent_lt }, normal_bg: t.field, selected_bg: t.selected },
+            lit: if light { lit } else { LEMON },
+            lit_dk: if light { mix(well, t.text, 0.55) } else { LEMON_DK },
+            lit_lt: if light { accent } else { LEMON_LT },
+            fill: if light { [accent_dk, accent] } else { [LEAF, LEMON] },
+            line: if light { [accent, mix(accent, DEEP_LEAF, 0.5), DEEP_LEAF] } else { [LEMON_LT, LEMON, LEAF] },
+            thumb: if light { [accent_dk, accent, accent_lt] } else { [LEMON_DK, LEMON, LEMON_LT] },
+            tick: if light { mix(well, t.text, 0.5) } else { body_hi },
         }
     }
 }
@@ -588,9 +616,9 @@ impl Skin {
             vis[2 + i] = if t < 0.5 { mix(top, mid, t * 2.0) } else { mix(mid, bottom, (t - 0.5) * 2.0) };
         }
         for i in 0..5 {
-            vis[18 + i] = mix(p.lemon_lt, p.lemon, i as f32 / 4.0);
+            vis[18 + i] = mix(p.lit_lt, p.lit, i as f32 / 4.0);
         }
-        vis[23] = p.lemon_lt;
+        vis[23] = p.lit_lt;
         Skin { name: name.into(), sheets, vis, pl: p.pl, from_skin: Vec::new() }
     }
 
@@ -797,13 +825,13 @@ fn draw_main(p: &Palette) -> Image {
     // Clutter bar's well with its five letters.
     well(&mut im, p, 11, 21, 9, 44);
     for (i, ch) in "OAIDV".chars().enumerate() {
-        im.glyph(13, 24 + 8 * i as i32, ch, p.lemon_dk);
+        im.glyph(13, 24 + 8 * i as i32, ch, p.lit_dk);
     }
     // Where the time goes: dim LED segments under it are drawn by the numbers themselves. The colon between the
     // minutes (their ink ending at 66: the digits are 7 pixels wide in Winamp's 9-pixel cells, at 48 and 60) and the
     // seconds (from 78) is part of the background, two dots in the middle of the gap.
     for y in [29, 34] {
-        im.rect(71, y, 2, 2, p.lemon);
+        im.rect(71, y, 2, 2, p.lit);
     }
     im.text(128, 43, "KBPS", p.ink);
     im.text(168, 43, "KHZ", p.ink);
@@ -958,7 +986,7 @@ fn draw_numbers(p: &Palette) -> Image {
     // there's a gap between digits and room right of the seconds in the display.
     for (n, segs) in SEGS.iter().enumerate() {
         let x = 9 * n as i32;
-        let c = |lit: bool| if lit { p.lemon } else { p.led_off };
+        let c = |lit: bool| if lit { p.lit } else { p.led_off };
         im.rect(x + 2, 0, 3, 1, c(segs[0]));
         im.rect(x, 1, 2, 5, c(segs[1]));
         im.rect(x + 5, 1, 2, 5, c(segs[2]));
@@ -992,8 +1020,8 @@ fn draw_posbar(p: &Palette) -> Image {
     im.rect(0, 5, 248, 1, p.body_hi);
     for (x, down) in [(248, false), (278, true)] {
         button_face(&mut im, p, x, 0, 29, 10, down);
-        im.rect(x + 11, 2, 7, 6, if down { p.lemon } else { p.lemon_dk });
-        im.rect(x + 13, 3, 3, 4, if down { p.lemon_lt } else { p.lemon });
+        im.rect(x + 11, 2, 7, 6, if down { p.thumb[1] } else { p.thumb[0] });
+        im.rect(x + 13, 3, 3, 4, if down { p.thumb[2] } else { p.thumb[1] });
     }
     im
 }
@@ -1011,7 +1039,7 @@ fn draw_slider(p: &Palette, w: usize, frames: usize, balance: bool) -> Image {
         let lit = if balance { ((groove as f32 / 2.0) * t) as i32 } else { (groove as f32 * t) as i32 };
         for i in 0..groove {
             let on = if balance { i == groove / 2 || ((i - groove / 2).abs() <= lit && lit > 0) } else { i < lit };
-            let c = if on { mix(p.leaf, p.lemon, i as f32 / groove as f32) } else { p.groove_off };
+            let c = if on { mix(p.fill[0], p.fill[1], i as f32 / groove as f32) } else { p.groove_off };
             im.rect(x0 + 3 + i, y + 5, 1, 3, c);
         }
     }
@@ -1027,7 +1055,7 @@ fn draw_monoster(p: &Palette) -> Image {
     for (x, w, word) in [(0, 29, "STEREO"), (29, 27, "MONO")] {
         for (y, lit) in [(0, true), (12, false)] {
             im.rect(x, y, w, 12, if lit { p.mono_on_bg } else { p.mono_off_bg });
-            im.micro(x + (w - micro_width(word)) / 2, y + 4, word, if lit { p.lemon } else { p.mono_off_ink });
+            im.micro(x + (w - micro_width(word)) / 2, y + 4, word, if lit { p.lit } else { p.mono_off_ink });
         }
     }
     im
@@ -1036,13 +1064,13 @@ fn draw_monoster(p: &Palette) -> Image {
 fn draw_playpaus(p: &Palette) -> Image {
     let mut im = Image::new(48, 9);
     for k in 0..4 {
-        im.rect(2 + k, 1 + k, 1, 7 - 2 * k, p.lemon);
+        im.rect(2 + k, 1 + k, 1, 7 - 2 * k, p.lit);
     }
-    im.rect(9 + 2, 1, 2, 7, p.lemon);
-    im.rect(9 + 6, 1, 2, 7, p.lemon);
-    im.rect(18 + 2, 2, 5, 5, p.lemon);
+    im.rect(9 + 2, 1, 2, 7, p.lit);
+    im.rect(9 + 6, 1, 2, 7, p.lit);
+    im.rect(18 + 2, 2, 5, 5, p.lit);
     im.rect(36, 0, 3, 9, p.stop);
-    im.rect(39, 0, 3, 9, p.leaf);
+    im.rect(39, 0, 3, 9, p.line[2]);
     im
 }
 
@@ -1124,9 +1152,9 @@ fn draw_eqmain(p: &Palette) -> Image {
         let at = y + 3 + (t * 56.0) as i32;
         let (a, b) = (mid.min(at), mid.max(at));
         for yy in a..=b {
-            im.rect(x + 6, yy, 2, 1, mix(p.lemon, p.leaf, ((yy - y) as f32 / 63.0 - 0.0).clamp(0.0, 1.0)));
+            im.rect(x + 6, yy, 2, 1, mix(p.fill[1], p.fill[0], ((yy - y) as f32 / 63.0).clamp(0.0, 1.0)));
         }
-        im.rect(x + 3, mid, 8, 1, p.body_hi);
+        im.rect(x + 3, mid, 8, 1, p.tick);
     }
     for (y, down) in [(164, false), (176, true)] {
         button_face(&mut im, p, 0, y, 11, 11, down);
@@ -1139,7 +1167,7 @@ fn draw_eqmain(p: &Palette) -> Image {
     }
     for y in 0..19 {
         let t = y as f32 / 18.0;
-        im.set(115, 294 + y, if t < 0.5 { mix(p.lemon_lt, p.lemon, t * 2.0) } else { mix(p.lemon, p.leaf, (t - 0.5) * 2.0) });
+        im.set(115, 294 + y, if t < 0.5 { mix(p.line[0], p.line[1], t * 2.0) } else { mix(p.line[1], p.line[2], (t - 0.5) * 2.0) });
     }
     im.rect(0, 314, 113, 1, p.pre_line);
     im
@@ -1394,6 +1422,9 @@ pub mod tests {
             lemon_lt: SENTINEL,
             lemon_dk: SENTINEL,
             leaf: SENTINEL,
+            lit: SENTINEL,
+            lit_dk: SENTINEL,
+            lit_lt: SENTINEL,
             ..p
         };
         vec![

@@ -122,9 +122,14 @@ mod tests {
             // The bevel: light at the top left, dark at the bottom right.
             let (hi, lo) = (main.get(0, 40).unwrap(), main.get(274, 40).unwrap());
             assert!(hi[0] > lo[0], "{hi:?} {lo:?}");
-            // The displays stay dark glass, the lit digits stay lemon.
-            let w = p.well;
-            assert!(u32::from(w[0]) + u32::from(w[1]) + u32::from(w[2]) < 3 * 90, "{w:?}");
+            // Dark's displays stay dark glass with lemon digits; Light's are tinted paper with dark digits.
+            let (w, l) = (p.well, p.lit);
+            let sum = |c: [u8; 3]| u32::from(c[0]) + u32::from(c[1]) + u32::from(c[2]);
+            if light {
+                assert!(sum(w) > 3 * 200 && sum(l) < 3 * 110, "{w:?} {l:?}");
+            } else {
+                assert!(sum(w) < 3 * 90, "{w:?}");
+            }
         }
         assert_ne!(Look::Light.drawn(false).unwrap().sheets[&crate::limamp_skin::Sheet::Main], Look::Dark.drawn(false).unwrap().sheets[&crate::limamp_skin::Sheet::Main]);
     }

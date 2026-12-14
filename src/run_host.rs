@@ -936,8 +936,8 @@ impl Limoniter {
         let ctx = ui.ctx().clone();
         let (keys, hint, choosing) = (self.control_keys.clone(), self.control_keys.hint(crate::control_hints::Pad::Spectrum), self.choosing_a_control_key());
         let mut open_controls = false;
-        // A tape can be loaded at the real speed; a tape file's Spectrum can be changed here too (restarting it), with
-        // why it's on the one it's on when the tape or a catalogue chose it.
+        // A tape can be loaded at the real speed; its Spectrum can be changed here too (restarting it), a listing's as
+        // well as a tape file's, with why it's on the one it's on when the tape or a catalogue chose it.
         use crate::tape_model::Model;
         let (tape_session, tape_choice) = match &self.running.sessions[index].kind {
             SessionKind::BuiltIn { run, machine, .. } => {
@@ -947,8 +947,8 @@ impl Limoniter {
                     _ if machine.tape_start().usr0 => Model::Usr0,
                     _ => Model::K128,
                 };
-                let choice = doc_index.and_then(|i| self.tape_decision(i, run)).map(|(model, why)| (running, if model == running { crate::tape_model::why_words(model, &why) } else { None }));
-                (tape, choice)
+                let why = doc_index.and_then(|i| self.tape_decision(i, run)).and_then(|(model, why)| if model == running { crate::tape_model::why_words(model, &why) } else { None });
+                (tape, tape.then_some((running, why)))
             }
             _ => (false, None),
         };
@@ -997,6 +997,21 @@ impl Limoniter {
                 ui.label(RichText::new(title).color(theme::text_dim()).size(12.5));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     stop = crate::access::called(ui.add(Button::new(RichText::new(crate::i18n::tr("\u{D7}")).color(theme::text_dim())).frame(false)), "Switch it off").on_hover_text(crate::i18n::tr("Switch it off")).clicked();
+                    // Which Spectrum a tape is on, as the built-in Acorn machines have it: choosing another loads the
+                    // tape again on it. A snapshot says which Spectrum it's from, so it has no choice.
+                    if tape_session
+                        && let Some((running, _)) = &tape_choice
+                    {
+                        let shown = egui::ComboBox::from_id_salt("spectrum-model").selected_text(crate::i18n::tf!("Spectrum {}", running.label())).show_ui(ui, |ui| {
+                            for model in Model::ALL {
+                                if ui.selectable_label(*running == model, crate::i18n::tf!("Spectrum {}", model.label())).on_hover_text(model.tip()).clicked() && *running != model {
+                                    switch_to = Some(model);
+                                }
+                            }
+                        });
+                        crate::access::named(&shown.response, egui::Role::ComboBox, &crate::i18n::tf!("Machine: Spectrum {}", running.label()));
+                        shown.response.on_hover_text(crate::i18n::tr("The Spectrum it runs on: choosing another switches to it and loads the tape again"));
+                    }
                     if ui.selectable_label(keyboard, crate::i18n::tr("Keyboard")).on_hover_text(crate::i18n::tr("Shows the Spectrum's keyboard under its screen, to click")).clicked() {
                         keyboard = !keyboard;
                     }
@@ -1021,15 +1036,6 @@ impl Limoniter {
             });
             if tape_session {
                 ui.horizontal_wrapped(|ui| {
-                    if let Some((running, _)) = &tape_choice {
-                        ui.label(RichText::new(crate::i18n::tr("Tape on the")).color(theme::text_dim()).size(12.0));
-                        for model in Model::ALL {
-                            if ui.selectable_label(*running == model, model.label()).on_hover_text(model.tip()).clicked() && *running != model {
-                                switch_to = Some(model);
-                            }
-                        }
-                        ui.add_space(8.0);
-                    }
                     if ui.selectable_label(real_speed, crate::i18n::tr("Real speed")).on_hover_text(crate::i18n::tr("Loads tapes as the Spectrum itself does, every block at its own speed with its stripes and sound; off, the ROM's own loads are taken at once")).clicked() {
                         toggle_speed = true;
                     }

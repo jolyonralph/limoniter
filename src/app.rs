@@ -14997,7 +14997,7 @@ mod tests {
         assert_eq!(doc.language_name(), highlight::BASIC_SINCLAIR);
         assert!(matches!(doc.listing_of, Some((basic::Machine::Spectrum, _))), "F9 and Send tokenise it");
         assert!(app.is_spectrum_basic(app.active), "and GRAPH mode works in it");
-        assert_eq!(&*doc.text.line(0), "10 PRINT \"Hello from Limoniter\"");
+        assert_eq!(&*doc.text.line(0), "10 REM A sine wave, in bands of colour", "it starts with the Spectrum's example");
         app.new_of_kind(at(&app, "Z80 assembler"));
         assert_eq!(app.doc_cpu(app.active), Some(crate::assemblers::Cpu::Z80));
         app.new_of_kind(at(&app, "Commodore text (PETSCII)"));
