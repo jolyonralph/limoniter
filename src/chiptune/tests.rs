@@ -343,7 +343,7 @@ fn a_vgm_with_a_gd3_tag_shows_it() {
 
 /// A ZXAY file with one song: init at $8000 sets the mixer and volume, the interrupt at $8040 counts frames and
 /// starts a 440 Hz tone on the tenth.
-fn ay_file(cpc: bool) -> Vec<u8> {
+pub(crate) fn ay_file(cpc: bool) -> Vec<u8> {
     fn out_reg(code: &mut Vec<u8>, reg: u8, value: u8) {
         code.extend([0x01, 0xFD, 0xFF, 0x3E, reg, 0xED, 0x79, 0x01, 0xFD, 0xBF, 0x3E, value, 0xED, 0x79]);
     }

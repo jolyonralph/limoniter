@@ -1,0 +1,1068 @@
+//! What Auto DJ knows of each track, kept so that a track is analysed once. One small text file per track, in a
+//! folder beside the settings (`autodj/`), named by the SHA-256 of the track's file; an index maps a path, size and
+//! modified time to that hash, so a file isn't hashed again each time and a moved or renamed one finds its analysis
+//! again. Each part of the file says which version of its analyser made it, so a better analyser redoes only its own
+//! part; the person's corrections (the **by hand** part) are never touched by analysis.
+//!
+//! The file has room from the start for what the later phases measure (beats, bars, phrases, tempo and key
+//! sections, sections such as intro and chorus, and a vocal curve): those parts are written empty, at version 0,
+//! until something fills them, and any part a newer Limoniter wrote is kept as it is.
+//!
+//! The analysis runs on a thread of its own while LimAmp plays with Auto DJ on: the tracks the next transition needs
+//! first, then the rest of the list. It gives way to playback (it waits whenever the player is short of sound) and
+//! nothing ever waits for it: the player asks for what's known without waiting, and mixes plainly without it.
+
+use crate::autodj_measure::{Ending, Measured, Meter};
+use crate::theme_audio::Opener;
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// The data file's format.
+pub const FORMAT: u32 = 1;
+/// Each part's analyser version: a part kept with an older one is measured again, and the others are kept.
+pub const LOUDNESS: u32 = 1;
+pub const SILENCE: u32 = 1;
+pub const SHAPE: u32 = 1;
+pub const CURVE: u32 = 1;
+pub const TAGS: u32 = 1;
+/// The longest stretch of a track that's listened to: music that never ends is taken to end here, as made.
+const MOST_SECONDS: f64 = 3.0 * 3600.0;
+/// Files bigger than this aren't read whole for their tags (they're still hashed and measured).
+const MOST_READ_WHOLE: u64 = 256 << 20;
+/// How confident a tag's hint is: it's what someone typed, not what was heard.
+const TAG_SURE: u8 = 30;
+const TEMPO_TAG_SURE: u8 = 20;
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A measurement and how sure it is, from 0 (a guess) to 100 (certain).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sure {
+    pub value: f64,
+    pub confidence: u8,
+}
+
+impl Sure {
+    pub fn new(value: f64, confidence: u8) -> Sure {
+        Sure { value, confidence: confidence.min(100) }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Loudness {
+    pub version: u32,
+    /// Integrated loudness, LUFS.
+    pub integrated: Sure,
+    /// The 400 ms blocks the gates let through, which weigh the track in an album's loudness.
+    pub blocks: usize,
+    /// True peak, dBTP.
+    pub true_peak: Sure,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Silence {
+    pub version: u32,
+    /// How long the track plays, in seconds.
+    pub length: f64,
+    /// The end is the player's (a module or chip tune that would go on), not the music's own.
+    pub made: bool,
+    /// Where the sound starts and ends, in seconds.
+    pub start: Sure,
+    pub end: Sure,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shape {
+    pub version: u32,
+    /// How long it fades in for: 0 for not at all.
+    pub fade_in: Sure,
+    pub ending: Ending,
+    /// Where the ending begins (the fade-out's start, the last note), and how sure the kind of ending is.
+    pub ending_at: Sure,
+}
+
+impl Default for Shape {
+    fn default() -> Self {
+        Shape { version: 0, fade_in: Sure::default(), ending: Ending::Abrupt, ending_at: Sure::default() }
+    }
+}
+
+/// Values at a steady step through the track: the loudness curve, and later the vocal one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Curve {
+    pub version: u32,
+    /// Seconds between values.
+    pub step: f64,
+    pub values: Vec<f32>,
+}
+
+impl Default for Curve {
+    fn default() -> Self {
+        Curve { version: 0, step: 0.1, values: Vec::new() }
+    }
+}
+
+/// What the file's tags say, kept as hints.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tags {
+    pub version: u32,
+    pub album: String,
+    pub artist: String,
+    /// ReplayGain's track and album gains, in dB.
+    pub track_gain: Option<Sure>,
+    pub album_gain: Option<Sure>,
+    pub bpm: Option<Sure>,
+    pub key: Option<(String, u8)>,
+}
+
+/// Times through a track: every beat, or every bar's first beat.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Times {
+    pub version: u32,
+    pub at: Vec<f64>,
+}
+
+/// Something that starts at a time: a phrase (`what` is its bars), a tempo (its BPM), a key, or a section (intro,
+/// verse, chorus, breakdown...).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub at: f64,
+    pub what: String,
+    pub confidence: u8,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Marks {
+    pub version: u32,
+    pub marks: Vec<Mark>,
+}
+
+/// What the later phases measure: here from the start, so that files written now have their places.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Later {
+    pub beats: Times,
+    pub bars: Times,
+    pub phrases: Marks,
+    pub tempo: Marks,
+    pub keys: Marks,
+    pub sections: Marks,
+    pub vocals: Curve,
+}
+
+/// Everything known of one track.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Analysis {
+    /// The SHA-256 of the track's file, which names its data file.
+    pub hash: String,
+    /// Where the file was when last seen.
+    pub file: String,
+    pub loudness: Loudness,
+    pub silence: Silence,
+    pub shape: Shape,
+    pub curve: Curve,
+    pub tags: Tags,
+    pub later: Later,
+    /// The person's corrections, kept exactly as written: `start`, `end` (seconds), `ending` (a kind and the
+    /// seconds it begins at) and `gain` (dB on top of the levelling). Analysis never changes them.
+    pub by_hand: Vec<String>,
+    /// Parts written by a newer Limoniter, kept as they were.
+    pub unknown: Vec<Vec<String>>,
+}
+
+/// The parts an analyser makes, to say which need doing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Parts {
+    pub loudness: bool,
+    pub silence: bool,
+    pub shape: bool,
+    pub curve: bool,
+    pub tags: bool,
+}
+
+impl Parts {
+    pub fn any(self) -> bool {
+        self.loudness || self.silence || self.shape || self.curve || self.tags
+    }
+
+    /// Whether any part needs the sound itself (the tags don't).
+    pub fn needs_sound(self) -> bool {
+        self.loudness || self.silence || self.shape || self.curve
+    }
+}
+
+fn round(value: f64, places: i32) -> f64 {
+    let scale = 10f64.powi(places);
+    (value * scale).round() / scale
+}
+
+fn one_line(s: &str) -> String {
+    s.replace(['\n', '\r'], " ").trim().to_string()
+}
+
+impl Analysis {
+    /// The parts whose analyser is newer than what's kept.
+    pub fn outdated(&self) -> Parts {
+        Parts { loudness: self.loudness.version < LOUDNESS, silence: self.silence.version < SILENCE, shape: self.shape.version < SHAPE, curve: self.curve.version < CURVE, tags: self.tags.version < TAGS }
+    }
+
+    /// Takes in what was heard, for the parts asked for only, rounded as the file keeps them (so a file read back is
+    /// the same as what was written).
+    pub fn take(&mut self, m: &Measured, made: bool, parts: Parts) {
+        if parts.loudness {
+            self.loudness = Loudness { version: LOUDNESS, integrated: Sure::new(round(m.integrated.0, 2), m.integrated.1), blocks: m.blocks, true_peak: Sure::new(round(m.true_peak.0, 2), m.true_peak.1) };
+        }
+        if parts.silence {
+            self.silence = Silence { version: SILENCE, length: round(m.seconds, 3), made, start: Sure::new(round(m.start.0, 3), m.start.1), end: Sure::new(round(m.end.0, 3), m.end.1) };
+        }
+        if parts.shape {
+            self.shape = Shape { version: SHAPE, fade_in: Sure::new(round(m.fade_in.0, 3), m.fade_in.1), ending: m.ending.0, ending_at: Sure::new(round(m.ending.1, 3), m.ending.2) };
+        }
+        if parts.curve {
+            self.curve = Curve { version: CURVE, step: 0.1, values: m.curve.clone() };
+        }
+    }
+
+    /// A by-hand value, by its name: the rest of its line.
+    fn by_hand(&self, name: &str) -> Option<&str> {
+        self.by_hand.iter().rev().find_map(|line| line.strip_prefix(name).filter(|rest| rest.starts_with(' ')).map(str::trim))
+    }
+
+    /// Where the sound starts: the person's correction if there is one, else as measured.
+    pub fn sound_start(&self) -> Sure {
+        self.by_hand("start").and_then(|v| v.parse().ok()).map_or(self.silence.start, |v| Sure::new(v, 100))
+    }
+
+    pub fn sound_end(&self) -> Sure {
+        self.by_hand("end").and_then(|v| v.parse().ok()).map_or(self.silence.end, |v| Sure::new(v, 100))
+    }
+
+    /// How it ends and where that begins, the person's correction first.
+    pub fn ending(&self) -> (Ending, Sure) {
+        if let Some(v) = self.by_hand("ending") {
+            let mut words = v.split_whitespace();
+            if let (Some(kind), Some(at)) = (words.next().and_then(Ending::from_name), words.next().and_then(|w| w.parse().ok())) {
+                return (kind, Sure::new(at, 100));
+            }
+        }
+        (self.shape.ending, self.shape.ending_at)
+    }
+
+    /// The person's own change of level, in dB.
+    pub fn gain_by_hand(&self) -> f64 {
+        self.by_hand("gain").and_then(|v| v.trim_end_matches("dB").trim().parse().ok()).unwrap_or(0.0)
+    }
+
+    /// The album this track belongs to: its tag (with the album's artist), or else its folder.
+    pub fn album_key(&self) -> String {
+        if self.tags.album.trim().is_empty() {
+            folder_key(&self.file)
+        } else {
+            format!("{}\u{1}{}", self.tags.album.trim().to_lowercase(), self.tags.artist.trim().to_lowercase())
+        }
+    }
+
+    pub fn to_text(&self) -> String {
+        let mut out = format!("limoniter-autodj {FORMAT}\nhash {}\nfile {}\n", self.hash, one_line(&self.file));
+        let sure = |name: &str, s: &Sure, places: usize| format!("{name} {:.places$} {}\n", s.value, s.confidence);
+        let l = &self.loudness;
+        out.push_str(&format!("[loudness {}]\n", l.version));
+        out.push_str(&sure("integrated", &l.integrated, 2));
+        out.push_str(&format!("blocks {}\n", l.blocks));
+        out.push_str(&sure("true-peak", &l.true_peak, 2));
+        let s = &self.silence;
+        out.push_str(&format!("[silence {}]\nlength {:.3}\nmade {}\n", s.version, s.length, if s.made { "yes" } else { "no" }));
+        out.push_str(&sure("start", &s.start, 3));
+        out.push_str(&sure("end", &s.end, 3));
+        let sh = &self.shape;
+        out.push_str(&format!("[shape {}]\n", sh.version));
+        out.push_str(&sure("fade-in", &sh.fade_in, 3));
+        out.push_str(&format!("ending {} {:.3} {}\n", sh.ending.name(), sh.ending_at.value, sh.ending_at.confidence));
+        curve_text(&mut out, "curve", &self.curve);
+        let t = &self.tags;
+        out.push_str(&format!("[tags {}]\n", t.version));
+        if !t.album.is_empty() {
+            out.push_str(&format!("album {}\n", one_line(&t.album)));
+        }
+        if !t.artist.is_empty() {
+            out.push_str(&format!("artist {}\n", one_line(&t.artist)));
+        }
+        for (name, value) in [("track-gain", &t.track_gain), ("album-gain", &t.album_gain), ("bpm", &t.bpm)] {
+            if let Some(v) = value {
+                out.push_str(&sure(name, v, 2));
+            }
+        }
+        if let Some((key, c)) = &t.key {
+            out.push_str(&format!("key {} {c}\n", one_line(key).replace(' ', "_")));
+        }
+        let later = &self.later;
+        times_text(&mut out, "beats", &later.beats);
+        times_text(&mut out, "bars", &later.bars);
+        for (name, marks) in [("phrases", &later.phrases), ("tempo", &later.tempo), ("keys", &later.keys), ("sections", &later.sections)] {
+            out.push_str(&format!("[{name} {}]\n", marks.version));
+            for m in &marks.marks {
+                out.push_str(&format!("at {:.3} {} {}\n", m.at, one_line(&m.what).replace(' ', "_"), m.confidence));
+            }
+        }
+        curve_text(&mut out, "vocals", &later.vocals);
+        for part in &self.unknown {
+            for line in part {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        out.push_str("[by hand]\n");
+        for line in &self.by_hand {
+            out.push_str(&one_line(line));
+            out.push('\n');
+        }
+        out
+    }
+
+    /// Reads a data file; None if it isn't one.
+    pub fn from_text(text: &str) -> Option<Analysis> {
+        let mut lines = text.lines();
+        let head = lines.next()?;
+        let _format: u32 = head.strip_prefix("limoniter-autodj ")?.trim().parse().ok()?;
+        let mut a = Analysis::default();
+        let mut part = String::new();
+        let sure = |rest: &str| -> Sure {
+            let mut w = rest.split_whitespace();
+            Sure::new(w.next().and_then(|v| v.parse().ok()).unwrap_or(0.0), w.next().and_then(|v| v.parse().ok()).unwrap_or(0))
+        };
+        for line in lines {
+            if let Some(header) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                let (name, version) = header.rsplit_once(' ').map_or((header, 0), |(n, v)| (n, v.parse().unwrap_or(0)));
+                part = if header == "by hand" { header.to_string() } else { name.to_string() };
+                match part.as_str() {
+                    "loudness" => a.loudness.version = version,
+                    "silence" => a.silence.version = version,
+                    "shape" => a.shape.version = version,
+                    "curve" => a.curve.version = version,
+                    "tags" => a.tags.version = version,
+                    "beats" => a.later.beats.version = version,
+                    "bars" => a.later.bars.version = version,
+                    "phrases" => a.later.phrases.version = version,
+                    "tempo" => a.later.tempo.version = version,
+                    "keys" => a.later.keys.version = version,
+                    "sections" => a.later.sections.version = version,
+                    "vocals" => a.later.vocals.version = version,
+                    "by hand" => {}
+                    _ => a.unknown.push(vec![line.to_string()]),
+                }
+                continue;
+            }
+            if part == "by hand" {
+                if !line.trim().is_empty() {
+                    a.by_hand.push(line.to_string());
+                }
+                continue;
+            }
+            let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
+            match (part.as_str(), key) {
+                ("", "hash") => a.hash = rest.trim().to_string(),
+                ("", "file") => a.file = rest.to_string(),
+                ("loudness", "integrated") => a.loudness.integrated = sure(rest),
+                ("loudness", "blocks") => a.loudness.blocks = rest.trim().parse().unwrap_or(0),
+                ("loudness", "true-peak") => a.loudness.true_peak = sure(rest),
+                ("silence", "length") => a.silence.length = rest.trim().parse().unwrap_or(0.0),
+                ("silence", "made") => a.silence.made = rest.trim() == "yes",
+                ("silence", "start") => a.silence.start = sure(rest),
+                ("silence", "end") => a.silence.end = sure(rest),
+                ("shape", "fade-in") => a.shape.fade_in = sure(rest),
+                ("shape", "ending") => {
+                    let (kind, at) = rest.split_once(' ').unwrap_or((rest, ""));
+                    a.shape.ending = Ending::from_name(kind).unwrap_or(Ending::Abrupt);
+                    a.shape.ending_at = sure(at);
+                }
+                ("curve", _) => read_curve(&mut a.curve, key, rest),
+                ("vocals", _) => read_curve(&mut a.later.vocals, key, rest),
+                ("tags", "album") => a.tags.album = rest.to_string(),
+                ("tags", "artist") => a.tags.artist = rest.to_string(),
+                ("tags", "track-gain") => a.tags.track_gain = Some(sure(rest)),
+                ("tags", "album-gain") => a.tags.album_gain = Some(sure(rest)),
+                ("tags", "bpm") => a.tags.bpm = Some(sure(rest)),
+                ("tags", "key") => {
+                    let mut w = rest.split_whitespace();
+                    if let Some(k) = w.next() {
+                        a.tags.key = Some((k.replace('_', " "), w.next().and_then(|c| c.parse().ok()).unwrap_or(0)));
+                    }
+                }
+                ("beats", "times") => a.later.beats.at = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect(),
+                ("bars", "times") => a.later.bars.at = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect(),
+                ("phrases" | "tempo" | "keys" | "sections", "at") => {
+                    let mut w = rest.split_whitespace();
+                    let (Some(at), Some(what)) = (w.next().and_then(|v| v.parse().ok()), w.next()) else { continue };
+                    let mark = Mark { at, what: what.replace('_', " "), confidence: w.next().and_then(|c| c.parse().ok()).unwrap_or(0) };
+                    let marks = match part.as_str() {
+                        "phrases" => &mut a.later.phrases,
+                        "tempo" => &mut a.later.tempo,
+                        "keys" => &mut a.later.keys,
+                        _ => &mut a.later.sections,
+                    };
+                    marks.marks.push(mark);
+                }
+                _ => {
+                    if let Some(unknown) = a.unknown.last_mut().filter(|_| !matches!(part.as_str(), "" | "loudness" | "silence" | "shape" | "curve" | "tags" | "beats" | "bars" | "phrases" | "tempo" | "keys" | "sections" | "vocals")) {
+                        unknown.push(line.to_string());
+                    }
+                }
+            }
+        }
+        Some(a)
+    }
+}
+
+fn curve_text(out: &mut String, name: &str, curve: &Curve) {
+    out.push_str(&format!("[{name} {}]\nstep {}\nvalues", curve.version, curve.step));
+    for v in &curve.values {
+        out.push_str(&format!(" {v:.1}"));
+    }
+    out.push('\n');
+}
+
+fn read_curve(curve: &mut Curve, key: &str, rest: &str) {
+    match key {
+        "step" => curve.step = rest.trim().parse().unwrap_or(0.1),
+        "values" => curve.values = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect(),
+        _ => {}
+    }
+}
+
+fn times_text(out: &mut String, name: &str, times: &Times) {
+    out.push_str(&format!("[{name} {}]\ntimes", times.version));
+    for t in &times.at {
+        out.push_str(&format!(" {t:.3}"));
+    }
+    out.push('\n');
+}
+
+/// The folder a file is in, as the album of a track with no album tag.
+pub fn folder_key(file: &str) -> String {
+    Path::new(file).parent().map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Where the data files are kept: beside the settings. Never in tests, which give their own folders.
+pub fn folder() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    crate::app::settings_folder().map(|d| d.join("autodj"))
+}
+
+/// Writes are one at a time, whichever thread makes them.
+static WRITING: Mutex<()> = Mutex::new(());
+
+/// Writes a file whole or not at all: to a file beside it, then put in its place.
+fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
+    let spare = path.with_extension("new");
+    std::fs::write(&spare, text)?;
+    std::fs::rename(&spare, path)
+}
+
+/// A file's size and modified time (in nanoseconds), which say it hasn't changed since it was hashed.
+fn stamp(meta: &std::fs::Metadata) -> (u64, u128) {
+    let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    (meta.len(), modified)
+}
+
+/// The tags' hints: album and artist (to know albums by), and ReplayGain, BPM and key, none of them trusted much.
+fn hints(bytes: &[u8]) -> Tags {
+    use crate::sound_tags::Std;
+    let mut out = Tags { version: TAGS, ..Tags::default() };
+    let Ok(tags) = crate::sound_tags::read(bytes) else { return out };
+    out.album = one_line(&tags.get(Std::Album));
+    let album_artist = one_line(&tags.get(Std::AlbumArtist));
+    out.artist = if album_artist.is_empty() { one_line(&tags.get(Std::Artist)) } else { album_artist };
+    let number = |text: String, sure: u8| -> Option<Sure> {
+        let cleaned = text.trim().trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace()).trim().to_string();
+        cleaned.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| Sure::new(round(v, 2), sure))
+    };
+    out.track_gain = number(tags.get(Std::TrackGain), TAG_SURE);
+    out.album_gain = number(tags.get(Std::AlbumGain), TAG_SURE);
+    out.bpm = number(tags.get(Std::Bpm), TEMPO_TAG_SURE).filter(|b| b.value > 0.0);
+    out.key = tags.fields.iter().find(|f| ["TKEY", "INITIALKEY", "KEY", "TXXX:INITIALKEY", "TXXX:KEY"].iter().any(|id| f.id.eq_ignore_ascii_case(id)) && !f.value.trim().is_empty()).map(|f| (one_line(&f.value), TEMPO_TAG_SURE));
+    out
+}
+
+/// Everything analysed and wanted, shared by LimAmp's player (which never waits for it) and the analysis thread.
+pub struct Shelf {
+    folder: Option<PathBuf>,
+    done: Mutex<HashMap<String, Arc<Analysis>>>,
+    /// Files that couldn't be analysed, not tried again.
+    tried: Mutex<HashSet<String>>,
+    /// The files to analyse, the most wanted first.
+    wanted: Mutex<Vec<String>>,
+    /// The player is short of sound: the analysis waits until it isn't.
+    pub short: AtomicBool,
+    /// Analysis threads running.
+    alive: AtomicUsize,
+    /// Tracks decoded to be measured, and data files written (for the tests).
+    pub decoded: AtomicUsize,
+    pub written: AtomicUsize,
+    /// Each path's size, modified time and hash, read from the index when first needed.
+    index: Mutex<Option<HashMap<String, (u64, u128, String)>>>,
+}
+
+impl Shelf {
+    pub fn new(folder: Option<PathBuf>) -> Arc<Shelf> {
+        Arc::new(Shelf { folder, done: Mutex::new(HashMap::new()), tried: Mutex::new(HashSet::new()), wanted: Mutex::new(Vec::new()), short: AtomicBool::new(false), alive: AtomicUsize::new(0), decoded: AtomicUsize::new(0), written: AtomicUsize::new(0), index: Mutex::new(None) })
+    }
+
+    /// What's known of a file, without waiting: None when it isn't analysed yet, or when the shelf is busy this moment.
+    pub fn peek(&self, file: &str) -> Option<Arc<Analysis>> {
+        self.done.try_lock().ok().and_then(|done| done.get(file).cloned())
+    }
+
+    /// Puts an analysis on the shelf (the analysis thread does; so do the tests).
+    pub fn put(&self, file: &str, analysis: Analysis) {
+        lock(&self.done).insert(file.to_string(), Arc::new(analysis));
+    }
+
+    /// Says which files are wanted, the most wanted first, without waiting: false when the shelf was busy.
+    pub fn want(&self, files: Vec<String>) -> bool {
+        match self.wanted.try_lock() {
+            Ok(mut wanted) => {
+                *wanted = files;
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Holds the analyses, as the analysis thread does while it puts one away (for the tests).
+    #[cfg(test)]
+    pub fn hold(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Analysis>>> {
+        lock(&self.done)
+    }
+
+    /// How many analysis threads are running.
+    #[cfg(test)]
+    pub fn alive(&self) -> usize {
+        self.alive.load(Ordering::Relaxed)
+    }
+
+    /// The most wanted file not analysed yet.
+    pub fn next_job(&self) -> Option<String> {
+        let wanted = lock(&self.wanted).clone();
+        let done = lock(&self.done);
+        let tried = lock(&self.tried);
+        wanted.into_iter().find(|f| !done.contains_key(f) && !tried.contains(f))
+    }
+
+    /// Analyses the most wanted file not done yet; false when there's none. `stop` is asked between pieces of work.
+    pub fn work_one(&self, open: &Opener, rate: u32, stop: &dyn Fn() -> bool) -> bool {
+        let Some(file) = self.next_job() else { return false };
+        match self.analyse(&file, open, rate, stop) {
+            Some(a) => self.put(&file, a),
+            None if !stop() => {
+                lock(&self.tried).insert(file);
+            }
+            None => {}
+        }
+        true
+    }
+
+    fn index_lookup(&self, folder: &Path, file: &str, stamp: (u64, u128)) -> Option<String> {
+        let mut index = lock(&self.index);
+        let index = index.get_or_insert_with(|| read_index(folder));
+        index.get(file).filter(|(size, modified, _)| (*size, *modified) == stamp).map(|(_, _, hash)| hash.clone())
+    }
+
+    fn index_add(&self, folder: &Path, file: &str, stamp: (u64, u128), hash: &str) {
+        let mut index = lock(&self.index);
+        let index = index.get_or_insert_with(|| read_index(folder));
+        if index.get(file).is_some_and(|e| e == &(stamp.0, stamp.1, hash.to_string())) {
+            return;
+        }
+        index.insert(file.to_string(), (stamp.0, stamp.1, hash.to_string()));
+        let _writing = lock(&WRITING);
+        let _ = std::fs::create_dir_all(folder);
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(folder.join("index.txt")) {
+            let _ = writeln!(f, "{hash}\t{}\t{}\t{}", stamp.0, stamp.1, one_line(file));
+        }
+    }
+
+    /// What's known of a file: from its data file if that's up to date, otherwise measured (only the parts that need
+    /// it) and written. None when it can't be read or the work was stopped.
+    pub fn analyse(&self, file: &str, open: &Opener, rate: u32, stop: &dyn Fn() -> bool) -> Option<Analysis> {
+        let path = Path::new(file);
+        let meta = std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file)?;
+        let stamp = stamp(&meta);
+        let mut known: Option<Analysis> = None;
+        let mut hash = None;
+        if let Some(folder) = &self.folder
+            && let Some(h) = self.index_lookup(folder, file, stamp)
+            && let Some(a) = read_data(folder, &h)
+        {
+            hash = Some(h);
+            known = Some(a);
+        }
+        // The file's bytes, for its hash and its tags, when they're needed.
+        let mut bytes: Option<Vec<u8>> = None;
+        if hash.is_none() {
+            let (h, b) = hash_file(path, meta.len(), stop)?;
+            if let Some(folder) = &self.folder {
+                known = known.or_else(|| read_data(folder, &h));
+                self.index_add(folder, file, stamp, &h);
+            }
+            hash = Some(h);
+            bytes = b;
+        }
+        let mut a = known.unwrap_or_default();
+        let moved = a.file != file;
+        a.hash = hash.unwrap_or_default();
+        a.file = file.to_string();
+        let parts = a.outdated();
+        if !parts.any() {
+            if moved {
+                self.write(&a);
+            }
+            return Some(a);
+        }
+        let module = crate::theme_music::is_module(path) || crate::theme_music::is_chip(path);
+        if parts.needs_sound() {
+            let (measured, made) = self.measure(path, open, rate, stop)?;
+            a.take(&measured, made || module, parts);
+        }
+        if parts.tags {
+            if bytes.is_none() && !module && meta.len() <= MOST_READ_WHOLE {
+                bytes = std::fs::read(path).ok();
+            }
+            a.tags = match bytes.as_deref().filter(|_| !module) {
+                Some(b) => hints(b),
+                None => Tags { version: TAGS, ..Tags::default() },
+            };
+        }
+        self.write(&a);
+        Some(a)
+    }
+
+    /// Plays the track through the player's own opener, at the player's rate, into a meter. Music that would go on
+    /// for ever is played as far as the player plays it (and at most a few hours), and its end said to be made.
+    fn measure(&self, path: &Path, open: &Opener, rate: u32, stop: &dyn Fn() -> bool) -> Option<(Measured, bool)> {
+        let mut source = open(path, rate, None).ok()?;
+        source.loop_by_itself(false);
+        self.decoded.fetch_add(1, Ordering::Relaxed);
+        let mut meter = Meter::new(rate);
+        let mut block = vec![0.0f32; 2048];
+        let mut pieces = 0u32;
+        let mut made = false;
+        while !source.ended() {
+            if stop() {
+                return None;
+            }
+            // Playback first: while the player is short of sound, this waits.
+            while self.short.load(Ordering::Relaxed) {
+                if stop() {
+                    return None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            source.render(&mut block);
+            meter.push(&block);
+            pieces += 1;
+            if pieces.is_multiple_of(16) {
+                std::thread::yield_now();
+            }
+            if meter.seconds() >= MOST_SECONDS {
+                made = true;
+                break;
+            }
+        }
+        let played = source.place().0;
+        let mut measured = meter.finish();
+        // The last block was filled out with silence: the track is as long as the player says it played.
+        if played > 0.0 && played < measured.seconds {
+            measured.seconds = played;
+            measured.end.0 = measured.end.0.min(played);
+        }
+        Some((measured, made))
+    }
+
+    fn write(&self, a: &Analysis) {
+        let Some(folder) = &self.folder else { return };
+        if a.hash.is_empty() {
+            return;
+        }
+        let _writing = lock(&WRITING);
+        let _ = std::fs::create_dir_all(folder);
+        if write_whole(&folder.join(format!("{}.txt", a.hash)), &a.to_text()).is_ok() {
+            self.written.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Starts the analysis thread, which works through what's wanted until it's stopped, `lane_stop` is set (LimAmp's
+    /// lane has gone), or the handle is dropped.
+    pub fn start(self: &Arc<Self>, open: Opener, rate: u32, lane_stop: Arc<AtomicBool>) -> Analyst {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (shelf, stopping) = (self.clone(), stop.clone());
+        shelf.alive.fetch_add(1, Ordering::Relaxed);
+        let spawned = std::thread::Builder::new().name("autodj-analysis".into()).spawn(move || {
+            struct Leaving(Arc<Shelf>);
+            impl Drop for Leaving {
+                fn drop(&mut self) {
+                    self.0.alive.fetch_sub(1, Ordering::Relaxed);
+                }
+            }
+            let leaving = Leaving(shelf);
+            let stopped = || stopping.load(Ordering::Relaxed) || lane_stop.load(Ordering::Relaxed);
+            while !stopped() {
+                if leaving.0.short.load(Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                }
+                if !leaving.0.work_one(&open, rate, &stopped) {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            }
+        });
+        if spawned.is_err() {
+            // No thread, no analysis: the player mixes plainly.
+            self.alive.fetch_sub(1, Ordering::Relaxed);
+        }
+        Analyst { stop }
+    }
+}
+
+/// The analysis thread's handle: dropping it stops the thread.
+pub struct Analyst {
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Analyst {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The SHA-256 of a file, with its bytes when it's small enough to keep for its tags.
+fn hash_file(path: &Path, size: u64, stop: &dyn Fn() -> bool) -> Option<(String, Option<Vec<u8>>)> {
+    if size <= MOST_READ_WHOLE {
+        let bytes = std::fs::read(path).ok()?;
+        return Some((crate::dev_hash::hex(&Sha256::digest(&bytes)), Some(bytes)));
+    }
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 1 << 20];
+    loop {
+        if stop() {
+            return None;
+        }
+        let n = file.read(&mut buffer).ok()?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+    }
+    Some((crate::dev_hash::hex(&hasher.finalize()), None))
+}
+
+fn read_data(folder: &Path, hash: &str) -> Option<Analysis> {
+    if hash.is_empty() || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let text = std::fs::read_to_string(folder.join(format!("{hash}.txt"))).ok()?;
+    Analysis::from_text(&text).filter(|a| a.hash == hash)
+}
+
+/// The index: a line for each file seen (hash, size, modified time, path, between tabs), the latest for a path
+/// counting. Written to a line at a time, and tidied when it has gathered many lines that no longer count.
+fn read_index(folder: &Path) -> HashMap<String, (u64, u128, String)> {
+    let path = folder.join("index.txt");
+    let Ok(text) = std::fs::read_to_string(&path) else { return HashMap::new() };
+    let mut out = HashMap::new();
+    let mut lines = 0;
+    for line in text.lines() {
+        let mut parts = line.splitn(4, '\t');
+        let (Some(hash), Some(size), Some(modified), Some(file)) = (parts.next(), parts.next(), parts.next(), parts.next()) else { continue };
+        let (Ok(size), Ok(modified)) = (size.parse(), modified.parse()) else { continue };
+        lines += 1;
+        out.insert(file.to_string(), (size, modified, hash.to_string()));
+    }
+    if lines > 64 && lines > out.len() * 2 {
+        let mut tidy: Vec<_> = out.iter().collect();
+        tidy.sort();
+        let text: String = tidy.into_iter().map(|(file, (size, modified, hash))| format!("{hash}\t{size}\t{modified}\t{file}\n")).collect();
+        let _writing = lock(&WRITING);
+        let _ = write_whole(&path, &text);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme_audio::{Source, real_opener};
+
+    /// A folder of the test's own, emptied first.
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("limoniter-test-data-autodj-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A WAV: two seconds of silence, a tone at a level, a fade-out, then silence.
+    fn track(dir: &Path, name: &str, level: f32) -> String {
+        let rate = 8000u32;
+        let mut frames = Vec::new();
+        for i in 0..rate * 16 {
+            let t = i as f32 / rate as f32;
+            let gain = if t < 2.0 {
+                0.0
+            } else if t < 10.0 {
+                level
+            } else if t < 15.0 {
+                level * 10f32.powf(-12.0 * (t - 10.0) / 20.0)
+            } else {
+                0.0
+            };
+            let v = gain * (t * 440.0 * std::f32::consts::TAU).sin() * if (t * 2.0).fract() < 0.5 { 1.0 } else { 0.3 };
+            frames.extend([v, v]);
+        }
+        let path = dir.join(name);
+        std::fs::write(&path, crate::music_export::wav(&frames, rate)).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    /// The real opener, counting what it opens.
+    fn counting(count: Arc<AtomicUsize>) -> Opener {
+        Arc::new(move |path: &Path, rate: u32, at: Option<&crate::theme_music::Place>| {
+            count.fetch_add(1, Ordering::Relaxed);
+            crate::theme_audio::open_file(path, rate, at)
+        })
+    }
+
+    fn never() -> bool {
+        false
+    }
+
+    fn full() -> Analysis {
+        let mut a = Analysis { hash: "ab12".into(), file: "/music/a song.flac".into(), ..Analysis::default() };
+        a.loudness = Loudness { version: LOUDNESS, integrated: Sure::new(-14.21, 95), blocks: 1234, true_peak: Sure::new(-0.32, 95) };
+        a.silence = Silence { version: SILENCE, length: 245.0, made: true, start: Sure::new(0.12, 90), end: Sure::new(243.5, 85) };
+        a.shape = Shape { version: SHAPE, fade_in: Sure::new(3.25, 70), ending: Ending::FadeOut, ending_at: Sure::new(231.2, 85) };
+        a.curve = Curve { version: CURVE, step: 0.1, values: vec![-23.1, -22.0, -70.0, -9.9] };
+        a.tags = Tags { version: TAGS, album: "An Album".into(), artist: "The Band".into(), track_gain: Some(Sure::new(-6.2, 30)), album_gain: None, bpm: Some(Sure::new(128.0, 20)), key: Some(("A minor".into(), 20)) };
+        a.later.beats = Times { version: 1, at: vec![0.5, 1.0, 1.5] };
+        a.later.bars = Times { version: 1, at: vec![0.5] };
+        a.later.phrases = Marks { version: 1, marks: vec![Mark { at: 0.5, what: "16".into(), confidence: 60 }] };
+        a.later.tempo = Marks { version: 1, marks: vec![Mark { at: 0.0, what: "128.00".into(), confidence: 80 }] };
+        a.later.keys = Marks { version: 1, marks: vec![Mark { at: 0.0, what: "8A".into(), confidence: 50 }] };
+        a.later.sections = Marks { version: 1, marks: vec![Mark { at: 0.0, what: "intro".into(), confidence: 40 }, Mark { at: 30.0, what: "chorus".into(), confidence: 40 }] };
+        a.later.vocals = Curve { version: 1, step: 0.5, values: vec![0.0, 0.8] };
+        a.by_hand = vec!["start 0.5".into(), "# the singer comes in late".into()];
+        a.unknown = vec![vec!["[stems 2]".into(), "vocals yes".into()]];
+        a
+    }
+
+    #[test]
+    fn a_data_file_reads_back_the_same_with_room_for_the_later_phases() {
+        let a = full();
+        let text = a.to_text();
+        let back = Analysis::from_text(&text).expect("it reads");
+        assert_eq!(back, a);
+        assert_eq!(back.to_text(), text, "written again, it's the same text");
+        // An empty one has every part, at version 0, ready for what fills them.
+        let empty = Analysis::default().to_text();
+        for part in ["[loudness 0]", "[beats 0]", "[bars 0]", "[phrases 0]", "[tempo 0]", "[keys 0]", "[sections 0]", "[vocals 0]", "[by hand]"] {
+            assert!(empty.contains(part), "{part} in {empty}");
+        }
+        assert!(Analysis::from_text("not a data file").is_none());
+    }
+
+    #[test]
+    fn by_hand_values_come_before_what_was_measured() {
+        let mut a = full();
+        assert_eq!(a.sound_start(), Sure::new(0.5, 100));
+        assert_eq!(a.sound_end(), Sure::new(243.5, 85));
+        a.by_hand.push("ending decay 240.0".into());
+        a.by_hand.push("gain -2.5 dB".into());
+        assert_eq!(a.ending(), (Ending::Decay, Sure::new(240.0, 100)));
+        assert_eq!(a.gain_by_hand(), -2.5);
+    }
+
+    #[test]
+    fn a_track_is_analysed_written_once_and_read_back_the_same() {
+        let dir = temp("once");
+        let store = dir.join("autodj");
+        let file = track(&dir, "song.wav", 0.5);
+        let opened = Arc::new(AtomicUsize::new(0));
+        let shelf = Shelf::new(Some(store.clone()));
+        let a = shelf.analyse(&file, &counting(opened.clone()), 8000, &never).expect("analysed");
+        assert_eq!(opened.load(Ordering::Relaxed), 1);
+        assert!((a.silence.start.value - 2.0).abs() < 0.05 && (a.silence.length - 16.0).abs() < 0.05, "{:?}", a.silence);
+        assert_eq!(a.shape.ending, Ending::FadeOut);
+        assert!(!a.silence.made);
+        let data = store.join(format!("{}.txt", a.hash));
+        let written = std::fs::read_to_string(&data).unwrap();
+        assert_eq!(shelf.written.load(Ordering::Relaxed), 1);
+        // Another time (a new run): read from the file, not measured, not written again.
+        let again = Shelf::new(Some(store.clone()));
+        let b = again.analyse(&file, &counting(opened.clone()), 8000, &never).unwrap();
+        assert_eq!(b, a, "read back the same");
+        assert_eq!(opened.load(Ordering::Relaxed), 1, "not decoded again");
+        assert_eq!(again.written.load(Ordering::Relaxed), 0, "not written again");
+        assert_eq!(std::fs::read_to_string(&data).unwrap(), written);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_renamed_file_finds_its_analysis_by_its_hash() {
+        let dir = temp("renamed");
+        let store = dir.join("autodj");
+        let file = track(&dir, "first name.wav", 0.4);
+        let opened = Arc::new(AtomicUsize::new(0));
+        let a = Shelf::new(Some(store.clone())).analyse(&file, &counting(opened.clone()), 8000, &never).unwrap();
+        let moved = dir.join("new name.wav");
+        std::fs::rename(&file, &moved).unwrap();
+        let moved = moved.to_string_lossy().into_owned();
+        let shelf = Shelf::new(Some(store.clone()));
+        let b = shelf.analyse(&moved, &counting(opened.clone()), 8000, &never).unwrap();
+        assert_eq!(opened.load(Ordering::Relaxed), 1, "found by its hash, not measured again");
+        assert_eq!((b.hash.as_str(), b.loudness.clone()), (a.hash.as_str(), a.loudness.clone()));
+        assert_eq!(b.file, moved, "and where it is now is noted");
+        let index = std::fs::read_to_string(store.join("index.txt")).unwrap();
+        assert!(index.contains("new name.wav"), "{index}");
+        // The index then finds it without hashing: a third look neither measures nor writes.
+        let third = Shelf::new(Some(store.clone()));
+        assert_eq!(third.analyse(&moved, &counting(opened.clone()), 8000, &never).unwrap(), b);
+        assert_eq!(third.written.load(Ordering::Relaxed), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_parts_with_a_newer_analyser_are_redone_and_by_hand_is_never_touched() {
+        let dir = temp("parts");
+        let store = dir.join("autodj");
+        let file = track(&dir, "song.wav", 0.5);
+        let opened = Arc::new(AtomicUsize::new(0));
+        let a = Shelf::new(Some(store.clone())).analyse(&file, &counting(opened.clone()), 8000, &never).unwrap();
+        // The loudness was made by an older analyser; the shape by today's, with something only it would say; and
+        // the person has corrected the start.
+        let mut old = a.clone();
+        old.loudness = Loudness { version: 0, integrated: Sure::new(-99.0, 5), ..Loudness::default() };
+        old.shape.fade_in = Sure::new(7.77, 11);
+        old.by_hand = vec!["start 2.25".into(), "ending decay 12.0".into()];
+        let data = store.join(format!("{}.txt", a.hash));
+        std::fs::write(&data, old.to_text()).unwrap();
+        let b = Shelf::new(Some(store.clone())).analyse(&file, &counting(opened.clone()), 8000, &never).unwrap();
+        assert_eq!(b.loudness, a.loudness, "the old part is measured again");
+        assert_eq!(b.shape.fade_in, Sure::new(7.77, 11), "today's part is kept as it was");
+        assert_eq!(b.by_hand, old.by_hand, "the person's corrections are kept");
+        assert_eq!(b.sound_start().value, 2.25);
+        assert_eq!(Analysis::from_text(&std::fs::read_to_string(&data).unwrap()).unwrap(), b);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_tags_give_hints_with_little_confidence() {
+        use crate::sound_tags::{Container, Std, Tags as FileTags};
+        let dir = temp("tags");
+        let file = track(&dir, "tagged.wav", 0.5);
+        let mut tags = FileTags::empty(Container::Wav);
+        tags.set(Std::Album, "Night Drive");
+        tags.set(Std::Artist, "The Zesters");
+        tags.set(Std::Bpm, "124");
+        tags.set(Std::TrackGain, "-6.5 dB");
+        let bytes = std::fs::read(&file).unwrap();
+        std::fs::write(&file, crate::sound_tags::write(&bytes, &tags).unwrap()).unwrap();
+        let a = Shelf::new(None).analyse(&file, &real_opener(), 8000, &never).unwrap();
+        assert_eq!((a.tags.album.as_str(), a.tags.artist.as_str()), ("Night Drive", "The Zesters"));
+        assert_eq!(a.tags.bpm, Some(Sure::new(124.0, TEMPO_TAG_SURE)));
+        assert_eq!(a.tags.track_gain, Some(Sure::new(-6.5, TAG_SURE)));
+        assert!(a.tags.bpm.unwrap().confidence < 50 && a.album_key().contains("night drive"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_next_tracks_are_worked_first() {
+        let shelf = Shelf::new(None);
+        let files: Vec<String> = ["now", "next", "after", "later", "last"].iter().map(|s| s.to_string()).collect();
+        assert!(shelf.want(files));
+        assert_eq!(shelf.next_job().as_deref(), Some("now"));
+        shelf.put("now", Analysis::default());
+        assert_eq!(shelf.next_job().as_deref(), Some("next"));
+        shelf.put("next", Analysis::default());
+        shelf.put("later", Analysis::default());
+        assert_eq!(shelf.next_job().as_deref(), Some("after"));
+        // A file that can't be read is tried once.
+        let missing = "/no/such/file.wav".to_string();
+        assert!(shelf.want(vec![missing.clone(), "last".into()]));
+        assert!(shelf.work_one(&real_opener(), 8000, &never));
+        assert_eq!(shelf.next_job().as_deref(), Some("last"));
+    }
+
+    #[test]
+    fn asking_never_waits_for_the_analysis() {
+        let shelf = Shelf::new(None);
+        shelf.put("a", Analysis::default());
+        assert!(shelf.peek("a").is_some());
+        let busy = lock(&shelf.done);
+        assert!(shelf.peek("a").is_none(), "busy: nothing now rather than a wait");
+        drop(busy);
+        let busy = lock(&shelf.wanted);
+        assert!(!shelf.want(vec!["b".into()]));
+        drop(busy);
+        assert!(shelf.want(vec!["b".into()]));
+    }
+
+    #[test]
+    fn the_analysis_waits_while_playback_is_short_and_stops_when_told() {
+        let dir = temp("thread");
+        let file = track(&dir, "song.wav", 0.5);
+        let shelf = Shelf::new(None);
+        shelf.short.store(true, Ordering::Relaxed);
+        shelf.want(vec![file.clone()]);
+        let lane = Arc::new(AtomicBool::new(false));
+        let analyst = shelf.start(real_opener(), 8000, lane.clone());
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(shelf.alive(), 1);
+        assert!(shelf.peek(&file).is_none(), "nothing is analysed while playback is short of sound");
+        shelf.short.store(false, Ordering::Relaxed);
+        let began = std::time::Instant::now();
+        while shelf.peek(&file).is_none() && began.elapsed() < std::time::Duration::from_secs(20) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(shelf.peek(&file).is_some(), "and then it is");
+        // The lane going stops it.
+        lane.store(true, Ordering::Relaxed);
+        let began = std::time::Instant::now();
+        while shelf.alive() > 0 && began.elapsed() < std::time::Duration::from_secs(5) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(shelf.alive(), 0);
+        drop(analyst);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn modules_and_chip_music_end_where_the_player_ends_them_and_say_so() {
+        let dir = temp("made");
+        let module = dir.join("tune.mod");
+        std::fs::write(&module, crate::theme_audio::tests::module()).unwrap();
+        let module = module.to_string_lossy().into_owned();
+        let a = Shelf::new(None).analyse(&module, &real_opener(), 8000, &never).expect("a module is analysed");
+        assert!(a.silence.made, "its end is the player's");
+        assert!(!a.ending().0.natural() || a.silence.made);
+        let player_says = crate::theme_audio::open_file(Path::new(&module), 8000, None).unwrap().about().seconds.unwrap();
+        assert!((a.silence.length - player_says).abs() < 0.2, "{} against {player_says}", a.silence.length);
+        // A chip tune with no end of its own plays as the player plays it, fade and all.
+        let chip = dir.join("tune.ay");
+        std::fs::write(&chip, crate::chiptune::tests::ay_file(false)).unwrap();
+        let chip = chip.to_string_lossy().into_owned();
+        let source: Box<dyn Source> = crate::theme_audio::open_file(Path::new(&chip), 8000, None).unwrap();
+        let length = source.about().seconds.expect("the tune says how long it is");
+        let a = Shelf::new(None).analyse(&chip, &real_opener(), 8000, &never).expect("a chip tune is analysed");
+        assert!(a.silence.made, "its end is the player's");
+        // Its two seconds, and the second of fade the player adds after.
+        assert!((a.silence.length - (length + 1.0)).abs() < 0.1, "{} against {length} and the fade", a.silence.length);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

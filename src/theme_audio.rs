@@ -9,6 +9,9 @@
 //! The mixer works on buffers and has no idea of any device, so the tests render it to memory. Nothing here runs
 //! unless theme music is on and the theme in front has music.
 
+use crate::autodj::{Choice, Mode, Plan};
+use crate::autodj_measure::Limiter;
+use crate::autodj_store::{Analysis, Analyst, Shelf};
 use crate::sound::SoundPlayer;
 use crate::theme_music::{Music, Place};
 use crate::tracker::{Song, play::Player};
@@ -60,6 +63,8 @@ pub struct About {
 pub struct Now {
     pub about: About,
     pub heard: f64,
+    /// Auto DJ's next transition, while it's coming: what kind, and in how many seconds.
+    pub coming: Option<(crate::autodj::Kind, f64)>,
 }
 
 /// A track to play: it's rendered a buffer at a time and can say where it has got to.
@@ -270,6 +275,8 @@ struct Ring {
     finished: bool,
     /// Why files were skipped, for the person to see.
     skipped: Vec<String>,
+    /// Auto DJ's next transition and how far into the track (in seconds, as made) it begins.
+    coming: Option<(crate::autodj::Kind, f64)>,
 }
 
 pub fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -308,11 +315,13 @@ struct Feeder {
     seed: u64,
     /// Files in a row that couldn't be played, to stop when none can.
     failed_in_a_row: usize,
+    /// Auto DJ: LimAmp's lane has it (whether on or off); an Audioscape's never does.
+    dj: Option<Desk>,
 }
 
 impl Feeder {
     fn new(spec: Music, live: Arc<Mutex<Live>>, rate: u32, resume: Option<Place>, open: Opener, seed: u64) -> Feeder {
-        let mut feeder = Feeder { spec, live, rate, open, order: Vec::new(), at: 0, source: None, current: String::new(), resume: None, seed: seed | 1, failed_in_a_row: 0 };
+        let mut feeder = Feeder { spec, live, rate, open, order: Vec::new(), at: 0, source: None, current: String::new(), resume: None, seed: seed | 1, failed_in_a_row: 0, dj: None };
         feeder.plan();
         if let Some(place) = resume
             && let Some(index) = feeder.spec.files.iter().position(|f| *f == place.file)
@@ -391,45 +400,69 @@ impl Feeder {
         true
     }
 
+    /// Opens the track the list is at, if none is open; false when it couldn't be (it's skipped, and the list
+    /// moves on or finishes).
+    fn open_current(&mut self, ring: &Mutex<Ring>) -> bool {
+        if self.source.is_some() {
+            return true;
+        }
+        let file = self.spec.files[self.order[self.at]].clone();
+        let path = Path::new(&file);
+        let resume = self.resume.take().filter(|p| p.file == file);
+        let opened = if path.is_file() { (self.open)(path, self.rate, resume.as_ref()) } else { Err(crate::i18n::tf!("{file} is missing.")) };
+        match opened {
+            Ok(mut source) => {
+                self.failed_in_a_row = 0;
+                // A track on repeat, or a list of one that loops, is looped by the source itself, with no gap.
+                source.loop_by_itself(self.loops_by_itself());
+                {
+                    let mut ring = lock(ring);
+                    ring.title = source.title();
+                    ring.about = About { file: file.clone(), ..source.about() };
+                }
+                self.current = file;
+                self.source = Some(source);
+                true
+            }
+            Err(_) => {
+                {
+                    let mut ring = lock(ring);
+                    if !ring.skipped.contains(&file) {
+                        ring.skipped.push(file.clone());
+                    }
+                }
+                self.failed_in_a_row += 1;
+                if self.failed_in_a_row >= self.order.len() || !self.advance() {
+                    lock(ring).finished = true;
+                }
+                false
+            }
+        }
+    }
+
     /// Makes up to `frames` more frames of sound for the queue.
     fn step(&mut self, ring: &Mutex<Ring>, frames: usize) {
+        // Auto DJ mixes LimAmp's list while it's on, and until it has let go after being turned off.
+        if let Some(mut desk) = self.dj.take() {
+            let choice = desk.choice();
+            if choice.mode == Mode::Off {
+                // Nothing is analysed while Auto DJ is off.
+                desk.analyst = None;
+            }
+            if choice.mode != Mode::Off || desk.busy() {
+                self.step_mixed(&mut desk, ring, frames, choice);
+                self.dj = Some(desk);
+                return;
+            }
+            self.dj = Some(desk);
+        }
         self.sync();
         if self.order.is_empty() {
             lock(ring).finished = true;
             return;
         }
-        if self.source.is_none() {
-            let file = self.spec.files[self.order[self.at]].clone();
-            let path = Path::new(&file);
-            let resume = self.resume.take().filter(|p| p.file == file);
-            let opened = if path.is_file() { (self.open)(path, self.rate, resume.as_ref()) } else { Err(crate::i18n::tf!("{file} is missing.")) };
-            match opened {
-                Ok(mut source) => {
-                    self.failed_in_a_row = 0;
-                    // A track on repeat, or a list of one that loops, is looped by the source itself, with no gap.
-                    source.loop_by_itself(self.loops_by_itself());
-                    {
-                        let mut ring = lock(ring);
-                        ring.title = source.title();
-                        ring.about = About { file: file.clone(), ..source.about() };
-                    }
-                    self.current = file;
-                    self.source = Some(source);
-                }
-                Err(_) => {
-                    {
-                        let mut ring = lock(ring);
-                        if !ring.skipped.contains(&file) {
-                            ring.skipped.push(file.clone());
-                        }
-                    }
-                    self.failed_in_a_row += 1;
-                    if self.failed_in_a_row >= self.order.len() || !self.advance() {
-                        lock(ring).finished = true;
-                    }
-                    return;
-                }
-            }
+        if !self.open_current(ring) {
+            return;
         }
         let Some(source) = self.source.as_mut() else { return };
         let mut block = vec![0.0f32; frames * 2];
@@ -447,6 +480,416 @@ impl Feeder {
             } else if !self.advance() {
                 lock(ring).finished = true;
             }
+        }
+    }
+}
+
+/// What LimAmp's lane is given for Auto DJ: the choice (which the person can change as it plays) and what the
+/// analysis knows.
+#[derive(Clone)]
+pub struct DjLink {
+    pub choice: Arc<Mutex<Choice>>,
+    pub shelf: Arc<Shelf>,
+}
+
+/// How long a deck's level takes to move to a new one: quickly when the person changes something, slowly when a
+/// track's analysis comes in after it has started.
+const DJ_GAIN_SECONDS: f32 = 0.05;
+const DJ_LATE_GAIN_SECONDS: f32 = 2.0;
+/// How far ahead the title says a transition is coming.
+const DJ_SAY_SECONDS: f64 = 20.0;
+
+/// The track going out during a transition, while the next (the feeder's own `source`) comes in.
+struct Outgoing {
+    source: Box<dyn Source>,
+    file: String,
+    gain: f32,
+    plan: Plan,
+    /// Seconds of the incoming track played so far.
+    into: f64,
+    /// The incoming track is shown as the one playing (from the transition's middle).
+    shown: bool,
+    /// What's shown of the incoming track once it is.
+    title: String,
+    about: About,
+}
+
+/// Auto DJ's side of LimAmp's lane: the second deck, the limiter on the mix, the level of the track playing, and the
+/// analyses it has been given (kept, so a busy shelf never changes a plan's mind).
+struct Desk {
+    link: DjLink,
+    rate: u32,
+    /// The lane's stop, for the analysis thread; None when there are no threads (the tests).
+    lane_stop: Option<Arc<AtomicBool>>,
+    analyst: Option<Analyst>,
+    known: HashMap<String, Arc<Analysis>>,
+    outgoing: Option<Outgoing>,
+    limiter: Limiter,
+    /// The playing track's gain, and the one it's moving to.
+    gain: f32,
+    gain_want: f32,
+    slew: f32,
+    /// What the gain was last worked out for: the track, the choice, and whether its analysis was there.
+    levelled_for: Option<(String, Mode, bool, bool)>,
+    /// What the shelf was last told is wanted.
+    asked: Option<(usize, usize, String)>,
+    /// A next track that couldn't be opened for a transition: it's left to the ordinary way on.
+    failed_next: Option<String>,
+    /// The track about to be opened was reached by Auto DJ (not chosen by the person): its dead air may be trimmed.
+    trim_next: bool,
+    /// The playing track's length as the player says, when it was opened.
+    length: Option<f64>,
+    /// Auto DJ is on (not just letting go after being turned off).
+    on: bool,
+    left: Vec<f32>,
+    right: Vec<f32>,
+    gains: Vec<f32>,
+    mixed: Vec<[f32; 2]>,
+    out: Vec<[f32; 2]>,
+}
+
+impl Desk {
+    fn new(link: DjLink, rate: u32, lane_stop: Option<Arc<AtomicBool>>) -> Desk {
+        Desk { link, rate, lane_stop, analyst: None, known: HashMap::new(), outgoing: None, limiter: Limiter::new(rate, crate::autodj::CEILING_LEVELLED), gain: 1.0, gain_want: 1.0, slew: 1.0, levelled_for: None, asked: None, failed_next: None, trim_next: false, length: None, on: false, left: Vec::new(), right: Vec::new(), gains: Vec::new(), mixed: Vec::new(), out: Vec::new() }
+    }
+
+    fn choice(&self) -> Choice {
+        *lock(&self.link.choice)
+    }
+
+    /// Still doing something after being turned off: a transition to finish, a level to bring back, sound held.
+    fn busy(&self) -> bool {
+        self.outgoing.is_some() || self.limiter.holding() > 0 || (self.gain - 1.0).abs() > 1e-6 || (self.gain_want - 1.0).abs() > 1e-6
+    }
+
+    /// What's known of a file: kept once given, asked of the shelf (without waiting) until then.
+    fn analysis(&mut self, file: &str) -> Option<Arc<Analysis>> {
+        if let Some(a) = self.known.get(file) {
+            return Some(a.clone());
+        }
+        let a = self.link.shelf.peek(file)?;
+        self.known.insert(file.to_string(), a.clone());
+        Some(a)
+    }
+
+    /// The album a file belongs to: its tags' if analysed, else its folder.
+    fn album_of(&mut self, file: &str) -> String {
+        self.analysis(file).map_or_else(|| crate::autodj_store::folder_key(file), |a| a.album_key())
+    }
+
+    /// Moves the gain a block's worth towards the one wanted, keeping each frame's in `gains`.
+    fn step_gains(&mut self, frames: usize) {
+        self.gains.clear();
+        let step = (1.0 / (self.slew * self.rate as f32).max(1.0)).min(1.0);
+        for _ in 0..frames {
+            self.gain += (self.gain_want - self.gain) * step;
+            // Close enough to hear no difference (a thousandth of a decibel), it's there: in f32 the last
+            // steps would be too small to add.
+            if (self.gain - self.gain_want).abs() < 1e-4 {
+                self.gain = self.gain_want;
+            }
+            self.gains.push(self.gain);
+        }
+    }
+
+    /// Puts mixed frames through the limiter and into the queue, saying where the track shown is.
+    fn deliver(&mut self, ring: &Mutex<Ring>, at: Place) {
+        self.out.clear();
+        self.limiter.process(&self.mixed, &mut self.out);
+        let held = self.limiter.holding() as f64 / f64::from(self.rate.max(1));
+        let mut ring = lock(ring);
+        ring.frames.extend(self.out.iter().copied());
+        ring.at = Place { seconds: (at.seconds - held).max(0.0), ..at };
+        // The analysis waits while the player is short of sound (under half of what it keeps ready).
+        let short = self.on && (ring.frames.len() as f32) < self.rate as f32 * READY_SECONDS / 2.0;
+        self.link.shelf.short.store(short, Ordering::Relaxed);
+    }
+
+    /// Lets out what the limiter holds (the list has ended, or Auto DJ has been turned off).
+    fn flush(&mut self, ring: &Mutex<Ring>) {
+        self.out.clear();
+        self.limiter.flush(&mut self.out);
+        lock(ring).frames.extend(self.out.iter().copied());
+    }
+}
+
+impl Feeder {
+    /// The file the list goes into next, if there's one to mix into: none at the end of a list that doesn't loop, for
+    /// a track that repeats by itself, or at the end of a shuffled list that loops (its next order isn't made yet,
+    /// so the next track follows straight on there).
+    fn peek_next(&self) -> Option<usize> {
+        if self.loops_by_itself() || self.order.is_empty() {
+            return None;
+        }
+        if self.at + 1 < self.order.len() {
+            Some(self.order[self.at + 1])
+        } else if self.spec.looping && !self.spec.shuffle {
+            Some(self.order[0])
+        } else {
+            None
+        }
+    }
+
+    /// Auto DJ's step: the track playing (at its level) until the next transition, then both decks mixed as the plan
+    /// says, through the limiter. The analysis is only ever asked, never waited for.
+    fn step_mixed(&mut self, desk: &mut Desk, ring: &Mutex<Ring>, frames: usize, choice: Choice) {
+        self.sync();
+        let on = choice.mode != Mode::Off;
+        desk.limiter.set_ceiling(if choice.level { crate::autodj::CEILING_LEVELLED } else { crate::autodj::CEILING_PLAIN });
+        if self.order.is_empty() {
+            desk.flush(ring);
+            lock(ring).finished = true;
+            return;
+        }
+        let mut fresh = false;
+        if self.source.is_none() {
+            let trim = std::mem::take(&mut desk.trim_next) && matches!(choice.mode, Mode::Radio | Mode::Smooth);
+            if !self.open_current(ring) {
+                if lock(ring).finished {
+                    desk.flush(ring);
+                }
+                return;
+            }
+            fresh = true;
+            desk.length = self.source.as_ref().and_then(|s| s.about().seconds);
+            desk.levelled_for = None;
+            if trim
+                && let Some(a) = desk.analysis(&self.current)
+                && let Some(source) = self.source.as_mut()
+            {
+                let start = a.sound_start();
+                if start.confidence >= 60 && start.value > 0.05 {
+                    source.seek(start.value - 0.02);
+                }
+            }
+        }
+        if on
+            && desk.analyst.is_none()
+            && let Some(stop) = desk.lane_stop.clone()
+        {
+            desk.analyst = Some(desk.link.shelf.start(self.open.clone(), self.rate, stop));
+        }
+        if on {
+            self.ask_for_analysis(desk);
+        }
+        desk.on = on;
+        self.level(desk, &choice);
+        if fresh {
+            // A track starting starts at its own level.
+            desk.gain = desk.gain_want;
+        }
+        if desk.outgoing.is_some() {
+            self.mix_transition(desk, ring, frames);
+            return;
+        }
+        let rate = f64::from(self.rate);
+        let now = self.source.as_ref().map_or(0.0, |s| s.place().0);
+        let next = if on { self.next_plan(desk, &choice) } else { None };
+        lock(ring).coming = next.as_ref().filter(|(_, p)| p.mix_at - now <= DJ_SAY_SECONDS).map(|(_, p)| (p.kind, p.mix_at));
+        let mut todo = frames;
+        if let Some((file, plan)) = next {
+            let until = ((plan.mix_at - now) * rate).round();
+            if until < 1.0 {
+                if self.begin_transition(desk, ring, file, plan.from(now), &choice) {
+                    self.mix_transition(desk, ring, frames);
+                    return;
+                }
+            } else {
+                todo = todo.min(until as usize);
+            }
+        }
+        // The track alone, at its level.
+        let Some(source) = self.source.as_mut() else { return };
+        desk.left.clear();
+        desk.left.resize(todo * 2, 0.0);
+        source.render(&mut desk.left);
+        let (seconds, order, row) = source.place();
+        let ended = source.ended();
+        desk.step_gains(todo);
+        desk.mixed.clear();
+        desk.mixed.extend(desk.left.as_chunks::<2>().0.iter().zip(&desk.gains).map(|(f, g)| [f[0] * g, f[1] * g]));
+        desk.deliver(ring, Place { file: self.current.clone(), seconds, order, row });
+        if ended && !self.ended_mixed(desk, ring) {
+            return;
+        }
+        // Turned off: once the level is back to the track's own and no transition is under way, the limiter lets go
+        // and LimAmp plays on as it always did.
+        if !on && desk.outgoing.is_none() && desk.gain == 1.0 && desk.gain_want == 1.0 {
+            desk.flush(ring);
+            lock(ring).coming = None;
+        }
+    }
+
+    /// The playing track has ended with nothing mixed into it (its length wasn't known, or there was no next to go
+    /// into): on as the list goes. False when the list has finished.
+    fn ended_mixed(&mut self, desk: &mut Desk, ring: &Mutex<Ring>) -> bool {
+        if self.spec.repeat_one {
+            self.source = None;
+        } else if self.advance() {
+            desk.trim_next = true;
+        } else {
+            desk.flush(ring);
+            lock(ring).finished = true;
+            return false;
+        }
+        true
+    }
+
+    /// Tells the shelf what's wanted when the list moves: the track playing, the next two, then the rest in the order
+    /// they'll play.
+    fn ask_for_analysis(&self, desk: &mut Desk) {
+        let n = self.order.len();
+        let key = (self.at, n, self.spec.files[self.order[(self.at + 1) % n]].clone());
+        if desk.asked.as_ref() == Some(&key) {
+            return;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let files: Vec<String> = (0..n).map(|k| self.spec.files[self.order[(self.at + k) % n]].clone()).filter(|f| seen.insert(f.clone())).collect();
+        if desk.link.shelf.want(files) {
+            desk.asked = Some(key);
+        }
+    }
+
+    /// Works out the playing track's level: when it starts, and again when its analysis comes in or the choice
+    /// changes (slowly when the analysis came late, so the change isn't heard as a jump).
+    fn level(&self, desk: &mut Desk, choice: &Choice) {
+        let known = desk.analysis(&self.current);
+        let key = (self.current.clone(), choice.mode, choice.level, known.is_some());
+        if desk.levelled_for.as_ref() == Some(&key) {
+            return;
+        }
+        let late = desk.levelled_for.as_ref().is_some_and(|(f, m, l, k)| *f == key.0 && *m == key.1 && *l == key.2 && !k);
+        let db = if choice.mode == Mode::Off {
+            0.0
+        } else {
+            let album = if choice.mode == Mode::Album && choice.level { self.album_loudness(desk) } else { None };
+            crate::autodj::gain_db(choice, known.as_deref(), album)
+        };
+        desk.gain_want = crate::autodj::linear(db);
+        desk.slew = if late { DJ_LATE_GAIN_SECONDS } else { DJ_GAIN_SECONDS };
+        desk.levelled_for = Some(key);
+    }
+
+    /// The loudness of the album the playing track is on: its run of tracks in the list that share its album.
+    fn album_loudness(&self, desk: &mut Desk) -> Option<f64> {
+        let file_at = |i: usize| self.spec.files[self.order[i]].clone();
+        let key = desk.album_of(&file_at(self.at));
+        let mut first = self.at;
+        while first > 0 && desk.album_of(&file_at(first - 1)) == key {
+            first -= 1;
+        }
+        let mut members = Vec::new();
+        for i in first..self.order.len() {
+            let file = file_at(i);
+            if desk.album_of(&file) != key {
+                break;
+            }
+            if let Some(a) = desk.analysis(&file) {
+                members.push(a);
+            }
+        }
+        crate::autodj::album_loudness(&members.iter().map(|a| a.as_ref()).collect::<Vec<_>>())
+    }
+
+    /// The next transition: into which file, and how.
+    fn next_plan(&self, desk: &mut Desk, choice: &Choice) -> Option<(String, Plan)> {
+        let next = self.peek_next()?;
+        let file = self.spec.files[next].clone();
+        if desk.failed_next.as_ref() == Some(&file) {
+            return None;
+        }
+        let (a, b) = (desk.analysis(&self.current), desk.analysis(&file));
+        let same_album = desk.album_of(&self.current) == desk.album_of(&file);
+        let plan = crate::autodj::plan(choice, crate::autodj::Track { analysis: a.as_deref(), seconds: desk.length }, crate::autodj::Track { analysis: b.as_deref(), seconds: None }, same_album)?;
+        Some((file, plan))
+    }
+
+    /// Starts the next track on the second deck: the list moves on to it, and the one playing becomes the one going
+    /// out. False (and the list left as it is) when the next can't be opened.
+    fn begin_transition(&mut self, desk: &mut Desk, ring: &Mutex<Ring>, file: String, plan: Plan, choice: &Choice) -> bool {
+        let path = Path::new(&file);
+        let opened = if path.is_file() { (self.open)(path, self.rate, None) } else { Err(crate::i18n::tf!("{file} is missing.")) };
+        let mut incoming = match opened {
+            Ok(source) => source,
+            Err(_) => {
+                let mut ring = lock(ring);
+                if !ring.skipped.contains(&file) {
+                    ring.skipped.push(file.clone());
+                }
+                desk.failed_next = Some(file);
+                return false;
+            }
+        };
+        let Some(going) = self.source.take() else { return false };
+        incoming.loop_by_itself(false);
+        if plan.in_start > 0.0 {
+            incoming.seek(plan.in_start);
+        }
+        let title = incoming.title();
+        let about = About { file: file.clone(), ..incoming.about() };
+        let going_file = std::mem::take(&mut self.current);
+        let going_gain = desk.gain;
+        self.advance();
+        desk.length = about.seconds;
+        self.source = Some(incoming);
+        self.current = file;
+        self.failed_in_a_row = 0;
+        desk.failed_next = None;
+        desk.levelled_for = None;
+        self.level(desk, choice);
+        desk.gain = desk.gain_want;
+        desk.outgoing = Some(Outgoing { source: going, file: going_file, gain: going_gain, plan, into: 0.0, shown: false, title, about });
+        lock(ring).coming = None;
+        true
+    }
+
+    /// A piece of a transition: the outgoing track at its gain and the plan's fade, the incoming one at its level and
+    /// fade-in, added, through the limiter. The incoming track is shown from the middle; the outgoing one is let go
+    /// of at the plan's end (or its own).
+    fn mix_transition(&mut self, desk: &mut Desk, ring: &Mutex<Ring>, frames: usize) {
+        let rate = f64::from(self.rate);
+        let Some(mut out) = desk.outgoing.take() else { return };
+        let Some(source) = self.source.as_mut() else { return };
+        let a_now = out.source.place().0;
+        let n = frames.min(((out.plan.out_end - a_now) * rate).ceil().max(1.0) as usize);
+        desk.left.clear();
+        desk.left.resize(n * 2, 0.0);
+        out.source.render(&mut desk.left);
+        desk.right.clear();
+        desk.right.resize(n * 2, 0.0);
+        source.render(&mut desk.right);
+        let (seconds, order, row) = source.place();
+        let incoming_ended = source.ended();
+        desk.step_gains(n);
+        desk.mixed.clear();
+        for (i, ((a, b), g)) in desk.left.as_chunks::<2>().0.iter().zip(desk.right.as_chunks::<2>().0).zip(&desk.gains).enumerate() {
+            let t = i as f64 / rate;
+            let ga = out.plan.out_gain(a_now + t) * out.gain;
+            let gb = out.plan.in_gain(out.into + t) * g;
+            desk.mixed.push([a[0] * ga + b[0] * gb, a[1] * ga + b[1] * gb]);
+        }
+        out.into += n as f64 / rate;
+        let a_at = a_now + n as f64 / rate;
+        let done = out.source.ended() || a_at >= out.plan.out_end - 0.5 / rate;
+        if !out.shown && (a_at >= (out.plan.mix_at + out.plan.out_end) / 2.0 || done) {
+            out.shown = true;
+            let mut ring = lock(ring);
+            ring.title = std::mem::take(&mut out.title);
+            ring.about = std::mem::take(&mut out.about);
+        }
+        let place = if out.shown {
+            Place { file: self.current.clone(), seconds, order, row }
+        } else {
+            let (s, o, r) = out.source.place();
+            Place { file: out.file.clone(), seconds: s, order: o, row: r }
+        };
+        desk.deliver(ring, place);
+        if !done {
+            // An incoming track shorter than its transition plays out in silence until the one going out is done,
+            // and the list moves on from it after.
+            desk.outgoing = Some(out);
+        } else if incoming_ended {
+            self.ended_mixed(desk, ring);
         }
     }
 }
@@ -474,7 +917,7 @@ struct Lane {
 }
 
 impl Lane {
-    fn start(name: &str, spec: &Music, rate: u32, resume: Option<Place>, open: &Opener, level: f32, threaded: bool) -> (Lane, Option<Feeder>) {
+    fn start(name: &str, spec: &Music, rate: u32, resume: Option<Place>, open: &Opener, level: f32, threaded: bool, dj: Option<DjLink>) -> (Lane, Option<Feeder>) {
         let ring = Arc::new(Mutex::new(Ring::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let skip = Arc::new(AtomicBool::new(false));
@@ -482,7 +925,8 @@ impl Lane {
         let seek = Arc::new(AtomicU64::new(0));
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) ^ (name.len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let live = Arc::new(Mutex::new(Live::of(spec)));
-        let feeder = Feeder::new(spec.clone(), live.clone(), rate, resume, open.clone(), seed);
+        let mut feeder = Feeder::new(spec.clone(), live.clone(), rate, resume, open.clone(), seed);
+        feeder.dj = dj.map(|link| Desk::new(link, rate, threaded.then(|| stop.clone())));
         let lane = Lane { name: name.to_string(), spec: spec.clone(), ring, stop, skip, back, seek, live, presence: 0.0, target: 1.0, quick: false, level };
         if threaded {
             lane.spawn(feeder, rate);
@@ -549,6 +993,19 @@ impl Feeder {
     /// Moves the track on now to a time, and says in the ring that that's where it is, as the waiting sound (which
     /// is cleared by the caller) no longer shows where it was.
     fn seek_to(&mut self, ring: &Mutex<Ring>, seconds: f64) {
+        if let Some(desk) = self.dj.as_mut() {
+            desk.limiter.reset();
+            // In a transition, before its middle, the track shown is the one going out: that's the one sought in.
+            if let Some(out) = desk.outgoing.take()
+                && !out.shown
+            {
+                self.at = if self.at == 0 { self.order.len().saturating_sub(1) } else { self.at - 1 };
+                self.source = Some(out.source);
+                self.current = out.file;
+                desk.gain = out.gain;
+                desk.gain_want = out.gain;
+            }
+        }
         if let Some(source) = self.source.as_mut() {
             source.seek(seconds);
             let (now, order, row) = source.place();
@@ -562,6 +1019,16 @@ impl Feeder {
 
     /// Goes on to the next track at once.
     fn skip_track(&mut self) {
+        if let Some(desk) = self.dj.as_mut() {
+            desk.limiter.reset();
+            // In a transition, before its middle, the next track is the one coming in: it starts afresh.
+            if desk.outgoing.take().is_some_and(|o| !o.shown) {
+                self.source = None;
+                self.resume = None;
+                self.failed_in_a_row = 0;
+                return;
+            }
+        }
         if !self.advance() {
             self.at = 0;
         }
@@ -572,6 +1039,17 @@ impl Feeder {
     /// Back: to the start of this track if it's a few seconds in, as a CD player does, or else to the track before
     /// (round to the last from the first).
     fn back_track(&mut self) {
+        if let Some(desk) = self.dj.as_mut() {
+            desk.limiter.reset();
+            // In a transition, before its middle, the track shown is the one going out: back starts it again.
+            if desk.outgoing.take().is_some_and(|o| !o.shown) {
+                self.at = if self.at == 0 { self.order.len().saturating_sub(1) } else { self.at - 1 };
+                self.source = None;
+                self.resume = None;
+                self.failed_in_a_row = 0;
+                return;
+            }
+        }
         let into = self.source.as_ref().map_or(0.0, |s| s.place().0);
         if into < RESTART_SECONDS && !self.order.is_empty() {
             self.at = if self.at == 0 { self.order.len() - 1 } else { self.at - 1 };
@@ -618,11 +1096,35 @@ pub struct Mixer {
     eq: crate::limamp_eq::Equaliser,
     balance: f32,
     tap: Arc<Mutex<crate::limamp_vis::Tap>>,
+    /// LimAmp's Auto DJ: what's chosen for the list playing, and what's known of its tracks.
+    dj_choice: Arc<Mutex<Choice>>,
+    shelf: Arc<Shelf>,
 }
 
 impl Mixer {
     pub fn new(rate: u32, open: Opener) -> Mixer {
-        Mixer { rate: rate.max(8000), lanes: Vec::new(), settings: Settings::default(), pause_gain: 1.0, front: None, places: HashMap::new(), open, threaded: true, feeders: Vec::new(), eq: crate::limamp_eq::Equaliser::new(rate), balance: 0.0, tap: Arc::new(Mutex::new(crate::limamp_vis::Tap::default())) }
+        Mixer { rate: rate.max(8000), lanes: Vec::new(), settings: Settings::default(), pause_gain: 1.0, front: None, places: HashMap::new(), open, threaded: true, feeders: Vec::new(), eq: crate::limamp_eq::Equaliser::new(rate), balance: 0.0, tap: Arc::new(Mutex::new(crate::limamp_vis::Tap::default())), dj_choice: Arc::new(Mutex::new(Choice::default())), shelf: Shelf::new(crate::autodj_store::folder()) }
+    }
+
+    /// LimAmp's Auto DJ, as chosen for the list it plays. Its lane follows a change at once, mid-track; no other
+    /// lane ever uses it.
+    pub fn set_autodj(&mut self, choice: Choice) {
+        let mut now = lock(&self.dj_choice);
+        if *now != choice {
+            *now = choice;
+        }
+    }
+
+    /// LimAmp's Auto DJ, as last told.
+    #[cfg(test)]
+    pub fn autodj(&self) -> Choice {
+        *lock(&self.dj_choice)
+    }
+
+    /// What Auto DJ knows of the tracks.
+    #[cfg(test)]
+    pub fn shelf(&self) -> Arc<Shelf> {
+        self.shelf.clone()
     }
 
     /// A mixer for the tests, with no threads: the queues are filled by `pump`.
@@ -708,7 +1210,7 @@ impl Mixer {
         }
         // As far as it's been heard: what's made, less what's still waiting.
         let heard = (ring.at.seconds - ring.frames.len() as f64 / f64::from(self.rate.max(1))).max(0.0);
-        Some(Now { about: ring.about.clone(), heard })
+        Some(Now { about: ring.about.clone(), heard, coming: ring.coming.map(|(kind, at)| (kind, (at - heard).max(0.0))) })
     }
 
     /// Goes to a time in the track of the theme in front, and plays from there at once.
@@ -789,7 +1291,8 @@ impl Mixer {
             self.make_room();
             let resume = self.places.get(n).cloned();
             let level = if n == LIMAMP_LANE { f32::from(music.volume) / 100.0 } else { self.wanted_level(music) };
-            let (lane, feeder) = Lane::start(n, music, self.rate, resume, &self.open, level, self.threaded);
+            let dj = (n == LIMAMP_LANE).then(|| DjLink { choice: self.dj_choice.clone(), shelf: self.shelf.clone() });
+            let (lane, feeder) = Lane::start(n, music, self.rate, resume, &self.open, level, self.threaded, dj);
             if let Some(feeder) = feeder {
                 self.feeders.push((n.to_string(), feeder));
             }
@@ -989,7 +1492,7 @@ impl Engine {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A track of one level all through, which says where it is by the frames it's made.
@@ -1207,7 +1710,7 @@ mod tests {
     }
 
     /// A ProTracker module of two patterns, a looping square wave played every eighth row on the first channel.
-    fn module() -> Vec<u8> {
+    pub(crate) fn module() -> Vec<u8> {
         let mut m = vec![0u8; 20];
         for i in 0..31 {
             let mut header = [0u8; 30];
@@ -1580,5 +2083,493 @@ mod tests {
         assert!(engine.open().is_ok() && engine.is_open());
         engine.close();
         assert!(!engine.is_open());
+    }
+
+    // Auto DJ, in LimAmp's lane.
+
+    use crate::autodj::Kind;
+    use crate::autodj_measure::Ending;
+    use crate::autodj_store::{Loudness, Shape, Silence, Sure, Tags};
+
+    /// A track made for Auto DJ's tests: a level that follows `envelope` through time, steady or as noise, on the
+    /// left, the right or both; silent after its length.
+    struct Made {
+        rate: u32,
+        frames: u64,
+        length: u64,
+        envelope: Arc<dyn Fn(f64) -> f32 + Send + Sync>,
+        noise: bool,
+        side: [f32; 2],
+        seed: u32,
+        name: String,
+    }
+
+    impl Source for Made {
+        fn render(&mut self, out: &mut [f32]) {
+            for frame in out.as_chunks_mut::<2>().0 {
+                let t = self.frames as f64 / f64::from(self.rate);
+                let mut v = if self.frames < self.length { (self.envelope)(t) } else { 0.0 };
+                if self.noise {
+                    self.seed ^= self.seed << 13;
+                    self.seed ^= self.seed >> 17;
+                    self.seed ^= self.seed << 5;
+                    v *= (self.seed as f32 / u32::MAX as f32) * 2.0 - 1.0;
+                }
+                frame[0] = v * self.side[0];
+                frame[1] = v * self.side[1];
+                self.frames += 1;
+            }
+        }
+
+        fn place(&self) -> (f64, usize, usize) {
+            (self.frames as f64 / f64::from(self.rate), 0, 0)
+        }
+
+        fn ended(&self) -> bool {
+            self.frames >= self.length
+        }
+
+        fn title(&self) -> String {
+            self.name.clone()
+        }
+
+        fn about(&self) -> About {
+            About { title: self.name.clone(), seconds: Some(self.length as f64 / f64::from(self.rate)), ..About::default() }
+        }
+
+        fn seek(&mut self, seconds: f64) {
+            self.frames = (seconds * f64::from(self.rate)).round() as u64;
+        }
+    }
+
+    #[derive(Clone)]
+    struct Recipe {
+        seconds: f64,
+        side: [f32; 2],
+        noise: bool,
+        envelope: Arc<dyn Fn(f64) -> f32 + Send + Sync>,
+    }
+
+    fn recipe(seconds: f64, side: [f32; 2], noise: bool, envelope: impl Fn(f64) -> f32 + Send + Sync + 'static) -> Recipe {
+        Recipe { seconds, side, noise, envelope: Arc::new(envelope) }
+    }
+
+    const LEFT: [f32; 2] = [1.0, 0.0];
+    const RIGHT: [f32; 2] = [0.0, 1.0];
+    const BOTH: [f32; 2] = [1.0, 1.0];
+
+    /// An opener of made tracks, found by their file names.
+    fn made_opener(recipes: Vec<(&str, Recipe)>) -> Opener {
+        let book: HashMap<String, Recipe> = recipes.into_iter().map(|(n, r)| (n.to_string(), r)).collect();
+        Arc::new(move |path: &Path, rate: u32, _at: Option<&Place>| {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let r = book.get(&name).ok_or_else(|| "not made".to_string())?;
+            let seed = 0x9E37_79B9 ^ (name.len() as u32 * 7919) ^ u32::from(name.as_bytes()[0]);
+            Ok(Box::new(Made { rate, frames: 0, length: (r.seconds * f64::from(rate)).round() as u64, envelope: r.envelope.clone(), noise: r.noise, side: r.side, seed, name }) as Box<dyn Source>)
+        })
+    }
+
+    /// A list played once through.
+    fn dj_list(names: &[&str]) -> Music {
+        Music { looping: false, ..files(names) }
+    }
+
+    fn dj_feeder(music: &Music, open: Opener, choice: Choice, shelf: Arc<Shelf>) -> (Feeder, Arc<Mutex<Choice>>) {
+        let mut feeder = Feeder::new(music.clone(), Arc::new(Mutex::new(Live::of(music))), RATE, None, open, 99);
+        let chosen = Arc::new(Mutex::new(choice));
+        feeder.dj = Some(Desk::new(DjLink { choice: chosen.clone(), shelf }, RATE, None));
+        (feeder, chosen)
+    }
+
+    fn mode(mode: Mode, level: bool) -> Choice {
+        Choice { mode, level, ..Choice::default() }
+    }
+
+    /// Everything a feeder makes until its list ends (or `most` seconds of it).
+    fn feed_all(feeder: &mut Feeder, most: f64) -> Vec<[f32; 2]> {
+        let ring = Mutex::new(Ring::default());
+        while !lock(&ring).finished && (lock(&ring).frames.len() as f64) < most * f64::from(RATE) {
+            feeder.step(&ring, CHUNK);
+        }
+        lock(&ring).frames.iter().copied().collect()
+    }
+
+    fn seconds_of(frame: usize) -> f64 {
+        frame as f64 / f64::from(RATE)
+    }
+
+    fn frame_at(seconds: f64) -> usize {
+        (seconds * f64::from(RATE)).round() as usize
+    }
+
+    /// Where a side is first and last heard.
+    fn heard_from(out: &[[f32; 2]], side: usize) -> f64 {
+        seconds_of(out.iter().position(|f| f[side].abs() > 1e-4).expect("heard"))
+    }
+
+    fn heard_until(out: &[[f32; 2]], side: usize) -> f64 {
+        seconds_of(out.iter().rposition(|f| f[side].abs() > 1e-4).expect("heard") + 1)
+    }
+
+    /// The biggest step from one frame to the next: a click is a big one.
+    fn biggest_step(out: &[[f32; 2]]) -> f32 {
+        out.windows(2).map(|w| (w[1][0] - w[0][0]).abs().max((w[1][1] - w[0][1]).abs())).fold(0.0, f32::max)
+    }
+
+    /// An analysis as the analyser would make it: a track `length` long whose sound is from `start` to `end`, ending
+    /// as `ending` from `from`, at `lufs`.
+    fn known(file: &str, length: f64, start: f64, end: f64, ending: Ending, from: f64, lufs: f64) -> Analysis {
+        Analysis {
+            file: file.to_string(),
+            loudness: Loudness { version: 1, integrated: Sure::new(lufs, 95), blocks: 100, true_peak: Sure::new(-1.0, 95) },
+            silence: Silence { version: 1, length, made: false, start: Sure::new(start, 90), end: Sure::new(end, 90) },
+            shape: Shape { version: 1, fade_in: Sure::new(0.0, 85), ending, ending_at: Sure::new(from, 85) },
+            ..Analysis::default()
+        }
+    }
+
+    #[test]
+    fn auto_dj_off_plays_lim_amps_list_sample_for_sample_as_before() {
+        let open = made_opener(vec![("a.wav", recipe(1.3, BOTH, true, |_| 0.4)), ("b.wav", recipe(0.7, [1.0, 0.5], true, |t| (t as f32).min(0.5))), ("c.wav", recipe(2.05, [0.3, 1.0], true, |_| 0.2))]);
+        let music = dj_list(&["a.wav", "b.wav", "c.wav"]);
+        // A lane with no Auto DJ at all (an Audioscape's), and LimAmp's with it there but off.
+        let mut plain = Feeder::new(music.clone(), Arc::new(Mutex::new(Live::of(&music))), RATE, None, open.clone(), 99);
+        let (mut off, _) = dj_feeder(&music, open.clone(), Choice { level: true, whole: true, ..Choice::default() }, Shelf::new(None));
+        let (p, o) = (feed_all(&mut plain, 60.0), feed_all(&mut off, 60.0));
+        assert!(p == o, "the same, sample for sample");
+        // Which is each track as its source makes it, a block at a time, one after another.
+        let mut expected = Vec::new();
+        for name in ["a.wav", "b.wav", "c.wav"] {
+            let mut source = open(Path::new(name), RATE, None).unwrap();
+            while !source.ended() {
+                let mut block = vec![0.0; CHUNK * 2];
+                source.render(&mut block);
+                expected.extend(block.as_chunks::<2>().0.iter().copied());
+            }
+        }
+        assert!(o == expected);
+        // Through the whole mixer, with LimAmp's equaliser and balance, it's the same as a mixer never told of Auto DJ.
+        let render = |told: bool| {
+            let mut mixer = Mixer::unthreaded(RATE, open.clone());
+            mixer.configure(Settings { volume: 1.0, fade: 2.0, ducked: false, paused: false });
+            let mut eq = crate::limamp_eq::Settings::default();
+            eq.gains[3] = 6.0;
+            mixer.set_limamp(&eq, 0.3);
+            if told {
+                mixer.set_autodj(Choice { level: false, ..Choice::default() });
+            }
+            mixer.set_front(Some((LIMAMP_LANE, &music)));
+            let mut all = Vec::new();
+            for _ in 0..80 {
+                mixer.pump();
+                let mut out = vec![0.0; 512];
+                mixer.render(&mut out);
+                all.extend(out);
+            }
+            all
+        };
+        assert!(render(false) == render(true));
+    }
+
+    #[test]
+    fn audioscape_lanes_never_use_auto_dj() {
+        let open = made_opener(vec![("a.wav", recipe(1.0, LEFT, false, |_| 0.3)), ("b.wav", recipe(1.0, RIGHT, false, |_| 0.3))]);
+        let music = dj_list(&["a.wav", "b.wav"]);
+        let render = |dj: Option<Choice>| {
+            let mut mixer = Mixer::unthreaded(RATE, open.clone());
+            mixer.configure(Settings { volume: 1.0, fade: 0.5, ducked: false, paused: false });
+            if let Some(c) = dj {
+                mixer.set_autodj(c);
+            }
+            mixer.set_front(Some(("Rainy", &music)));
+            assert!(mixer.feeders.iter().all(|(_, f)| f.dj.is_none()), "an Audioscape's lane has no Auto DJ");
+            let mut all = Vec::new();
+            for _ in 0..40 {
+                mixer.pump();
+                let mut out = vec![0.0; 512];
+                mixer.render(&mut out);
+                all.extend(out);
+            }
+            all
+        };
+        assert!(render(None) == render(Some(mode(Mode::Radio, true))), "turning Auto DJ on changes nothing for an Audioscape");
+        let mut mixer = Mixer::unthreaded(RATE, open.clone());
+        mixer.set_front(Some((LIMAMP_LANE, &music)));
+        assert!(mixer.feeders.iter().all(|(n, f)| f.dj.is_some() == (n == LIMAMP_LANE)), "LimAmp's lane is the one that has it");
+    }
+
+    #[test]
+    fn radio_trims_the_dead_air_and_overlaps_briefly_at_equal_power() {
+        // a: steady on the left until 6 s, then three seconds of silence. b: a second of silence, then steady on the right.
+        let open = made_opener(vec![("a.wav", recipe(9.0, LEFT, false, |t| if t < 6.0 { 0.3 } else { 0.0 })), ("b.wav", recipe(8.0, RIGHT, false, |t| if t < 1.0 { 0.0 } else { 0.3 }))]);
+        let music = dj_list(&["a.wav", "b.wav"]);
+        let shelf = Shelf::new(None);
+        shelf.put(&music.files[0], known(&music.files[0], 9.0, 0.0, 6.0, Ending::FadeOut, 5.0, -14.0));
+        shelf.put(&music.files[1], known(&music.files[1], 8.0, 1.0, 8.0, Ending::Abrupt, 8.0, -14.0));
+        let (mut feeder, _) = dj_feeder(&music, open, mode(Mode::Radio, false), shelf);
+        let out = feed_all(&mut feeder, 60.0);
+        // b comes in a second and a half before a's sound ends, from just before its own sound...
+        assert!((heard_from(&out, 1) - 4.52).abs() < 0.01, "{}", heard_from(&out, 1));
+        assert!((heard_until(&out, 0) - 6.0).abs() < 0.01, "{}", heard_until(&out, 0));
+        // ...and the dead air at both ends is gone: 6 seconds of a, then the rest of b from its second 2.48.
+        assert!((seconds_of(out.len()) - (6.0 + 8.0 - 2.48)).abs() < 0.2, "{}", seconds_of(out.len()));
+        // As one goes the other comes, and the sum of their powers stays the same.
+        for f in &out[frame_at(4.6)..frame_at(5.95)] {
+            assert!((f[0] * f[0] + f[1] * f[1] - 0.09).abs() < 0.001, "{f:?}");
+        }
+        let around = &out[frame_at(4.0)..frame_at(7.0)];
+        assert!(biggest_step(around) < 0.01, "no click at either end: {}", biggest_step(around));
+    }
+
+    #[test]
+    fn smooth_crossfades_from_where_the_fade_out_starts() {
+        let open = made_opener(vec![("a.wav", recipe(30.0, LEFT, false, |t| if t < 20.0 { 0.3 } else { (0.3 * (1.0 - (t - 20.0) / 8.0)).max(0.0) as f32 })), ("b.wav", recipe(20.0, RIGHT, false, |_| 0.3))]);
+        let music = dj_list(&["a.wav", "b.wav"]);
+        let shelf = Shelf::new(None);
+        shelf.put(&music.files[0], known(&music.files[0], 30.0, 0.0, 28.0, Ending::FadeOut, 20.0, -14.0));
+        shelf.put(&music.files[1], known(&music.files[1], 20.0, 0.0, 20.0, Ending::Abrupt, 20.0, -14.0));
+        let (mut feeder, _) = dj_feeder(&music, open, mode(Mode::Smooth, false), shelf);
+        let out = feed_all(&mut feeder, 80.0);
+        assert!((heard_from(&out, 1) - 20.0).abs() < 0.01, "{}", heard_from(&out, 1));
+        // a fades by its own fade and the crossfade's together, so it's all but gone a little before 28 s, and gone at it.
+        assert!(heard_until(&out, 0) > 27.5 && out[frame_at(28.0)..].iter().all(|f| f[0] == 0.0), "{}", heard_until(&out, 0));
+        // Half way, b is at the sine of a quarter turn's half.
+        let middle = out[frame_at(24.0)];
+        assert!((middle[1] - 0.3 * std::f32::consts::FRAC_1_SQRT_2).abs() < 0.002, "{middle:?}");
+        assert!(biggest_step(&out[frame_at(19.0)..frame_at(29.0)]) < 0.01);
+    }
+
+    #[test]
+    fn album_is_gapless_levelled_as_an_album_and_keeps_only_a_little_dead_air_between_albums() {
+        let open = made_opener(vec![("a.wav", recipe(9.0, LEFT, false, |t| if t < 6.0 { 0.3 } else { 0.0 })), ("b.wav", recipe(5.0, RIGHT, false, |_| 0.3)), ("c.wav", recipe(12.0, LEFT, false, |t| if t < 6.0 { 0.3 } else { 0.0 }))]);
+        let music = dj_list(&["a.wav", "b.wav"]);
+        let shelf = Shelf::new(None);
+        let tagged = |mut a: Analysis, album: &str| {
+            a.tags = Tags { version: 1, album: album.into(), ..Tags::default() };
+            a
+        };
+        shelf.put(&music.files[0], tagged(known(&music.files[0], 9.0, 0.0, 6.0, Ending::Silence, 6.0, -10.0), "One"));
+        shelf.put(&music.files[1], tagged(known(&music.files[1], 5.0, 0.0, 5.0, Ending::Abrupt, 5.0, -22.0), "One"));
+        let (mut feeder, _) = dj_feeder(&music, open.clone(), mode(Mode::Album, true), shelf.clone());
+        let out = feed_all(&mut feeder, 60.0);
+        // Gapless: b's first frame follows a's last (silence and all), to the frame.
+        let b_from = out.iter().position(|f| f[1] != 0.0).unwrap();
+        assert_eq!(b_from, frame_at(9.0));
+        // Levelled as an album: both turned down alike, so the quieter song stays quieter (here both were 0.3).
+        let (a_level, b_level) = (out[frame_at(3.0)][0], out[frame_at(10.0)][1]);
+        assert!((a_level - b_level).abs() < 1e-4 && a_level < 0.3, "{a_level} {b_level}");
+        // Radio levels track by track instead: a down by 6 dB, b up by 6.
+        let (mut feeder, _) = dj_feeder(&music, open.clone(), mode(Mode::Radio, true), shelf.clone());
+        let out = feed_all(&mut feeder, 60.0);
+        let (a_level, b_level) = (out[frame_at(3.0)][0], out[frame_at(9.0)][1]);
+        assert!((a_level / 0.3 - crate::autodj::linear(-6.0)).abs() < 1e-3 && (b_level / 0.3 - crate::autodj::linear(6.0)).abs() < 1e-3, "{a_level} {b_level}");
+        // Between albums, six seconds of dead air become three.
+        let music = dj_list(&["c.wav", "b.wav"]);
+        shelf.put(&music.files[0], tagged(known(&music.files[0], 12.0, 0.0, 6.0, Ending::Silence, 6.0, -10.0), "Two"));
+        let (mut feeder, _) = dj_feeder(&music, open, mode(Mode::Album, false), shelf);
+        let out = feed_all(&mut feeder, 60.0);
+        assert_eq!(out.iter().position(|f| f[1] != 0.0).unwrap(), frame_at(9.0));
+    }
+
+    #[test]
+    fn keep_songs_whole_waits_for_the_end_of_a_song_without_a_fade() {
+        let open = made_opener(vec![("a.wav", recipe(10.0, LEFT, false, |_| 0.3)), ("b.wav", recipe(5.0, RIGHT, false, |_| 0.3))]);
+        let music = dj_list(&["a.wav", "b.wav"]);
+        let shelf = Shelf::new(None);
+        shelf.put(&music.files[0], known(&music.files[0], 10.0, 0.0, 10.0, Ending::Abrupt, 10.0, -14.0));
+        shelf.put(&music.files[1], known(&music.files[1], 5.0, 0.0, 5.0, Ending::Abrupt, 5.0, -14.0));
+        let (mut feeder, _) = dj_feeder(&music, open.clone(), Choice { whole: true, ..mode(Mode::Radio, false) }, shelf.clone());
+        let out = feed_all(&mut feeder, 60.0);
+        assert_eq!(out.iter().position(|f| f[1] != 0.0).unwrap(), frame_at(10.0), "b waits for a's end");
+        assert!(out[..frame_at(10.0)].iter().all(|f| f[0] == 0.3), "and a is heard whole, at its own level");
+        let (mut feeder, _) = dj_feeder(&music, open, mode(Mode::Radio, false), shelf);
+        let out = feed_all(&mut feeder, 60.0);
+        assert!((heard_from(&out, 1) - 8.5).abs() < 0.01, "without it, Radio overlaps the end: {}", heard_from(&out, 1));
+    }
+
+    #[test]
+    fn a_natural_ending_is_left_alone_as_the_next_comes_in() {
+        let decay = |t: f64| if t < 10.0 { 0.3 } else { (0.3 * (-(t - 10.0) / 0.3).exp()) as f32 };
+        let open = made_opener(vec![("a.wav", recipe(13.0, LEFT, false, decay)), ("b.wav", recipe(5.0, RIGHT, false, |_| 0.3))]);
+        let music = dj_list(&["a.wav", "b.wav"]);
+        let shelf = Shelf::new(None);
+        shelf.put(&music.files[0], known(&music.files[0], 13.0, 0.0, 11.7, Ending::Decay, 10.0, -14.0));
+        shelf.put(&music.files[1], known(&music.files[1], 5.0, 0.0, 5.0, Ending::Abrupt, 5.0, -14.0));
+        for m in [Mode::Radio, Mode::Smooth] {
+            let (mut feeder, _) = dj_feeder(&music, open.clone(), mode(m, false), shelf.clone());
+            let out = feed_all(&mut feeder, 60.0);
+            let b_from = heard_from(&out, 1);
+            assert!((10.0..11.7).contains(&b_from), "{m:?}: b comes in as a dies away: {b_from}");
+            // Every sample of a is as it made it, until its sound has gone.
+            for (i, f) in out[..frame_at(11.7)].iter().enumerate() {
+                assert!((f[0] - decay(seconds_of(i))).abs() < 1e-6, "{m:?}: a is untouched at {}", seconds_of(i));
+            }
+        }
+    }
+
+    #[test]
+    fn with_no_analysis_yet_it_is_a_plain_short_crossfade_and_never_waits() {
+        let open = made_opener(vec![("a.wav", recipe(6.0, LEFT, false, |_| 0.3)), ("b.wav", recipe(5.0, RIGHT, false, |_| 0.3))]);
+        let music = dj_list(&["a.wav", "b.wav"]);
+        let shelf = Shelf::new(None);
+        shelf.put(&music.files[0], known(&music.files[0], 6.0, 0.0, 6.0, Ending::Abrupt, 6.0, -14.0));
+        // The analysis is busy (it has the shelf) all the while: the player asks, doesn't wait, and mixes plainly.
+        let held = shelf.hold();
+        let (mut feeder, _) = dj_feeder(&music, open, mode(Mode::Radio, true), shelf.clone());
+        let out = feed_all(&mut feeder, 60.0);
+        drop(held);
+        assert!((heard_from(&out, 1) - 4.0).abs() < 0.01, "a plain two-second crossfade: {}", heard_from(&out, 1));
+        assert!((heard_until(&out, 0) - 6.0).abs() < 0.01);
+        assert!(out[frame_at(1.0)][0] == 0.3, "and nothing levelled without knowing the loudness");
+        for f in &out[frame_at(4.1)..frame_at(5.9)] {
+            assert!((f[0] * f[0] + f[1] * f[1] - 0.09).abs() < 0.001, "{f:?}");
+        }
+    }
+
+    #[test]
+    fn levelled_tracks_meet_at_one_level_and_the_mix_stays_under_minus_1_dbtp() {
+        // A loud track and a quiet one, both noise, measured by the real analyser; and a quiet one with loud clicks.
+        let clicks = |t: f64| if (t * 2.0).fract() < 0.004 { 0.95 } else { 0.05 };
+        let open = made_opener(vec![("a.wav", recipe(8.0, BOTH, true, |_| 0.9)), ("b.wav", recipe(8.0, BOTH, true, |_| 0.1)), ("c.wav", recipe(8.0, BOTH, true, clicks))]);
+        let music = dj_list(&["a.wav", "b.wav", "c.wav"]);
+        let shelf = Shelf::new(None);
+        shelf.want(music.files.clone());
+        while shelf.work_one(&open, RATE, &|| false) {}
+        assert!(music.files.iter().all(|f| shelf.peek(f).is_some()), "each track analysed");
+        let (mut feeder, _) = dj_feeder(&music, open, mode(Mode::Radio, true), shelf);
+        let out = feed_all(&mut feeder, 60.0);
+        let rms = |from: f64, to: f64| {
+            let part = &out[frame_at(from)..frame_at(to)];
+            (part.iter().map(|f| f64::from(f[0]).powi(2)).sum::<f64>() / part.len() as f64).sqrt()
+        };
+        let (a, b) = (rms(1.0, 5.0), rms(8.0, 11.0));
+        assert!((20.0 * (a / b).log10()).abs() < 0.5, "a at {a}, b at {b}");
+        let flat: Vec<f32> = out.iter().flatten().copied().collect();
+        let peak = 20.0 * f64::from(crate::autodj_measure::true_peak(&flat)).log10();
+        assert!(peak <= -1.0 + 0.02, "true peak {peak} dBTP");
+    }
+
+    #[test]
+    fn turning_auto_dj_off_mid_track_lets_go_without_losing_a_frame() {
+        let open = made_opener(vec![("a.wav", recipe(10.0, LEFT, false, |_| 0.3))]);
+        let music = dj_list(&["a.wav"]);
+        let shelf = Shelf::new(None);
+        shelf.put(&music.files[0], known(&music.files[0], 10.0, 0.0, 10.0, Ending::Abrupt, 10.0, -10.0));
+        let (mut feeder, chosen) = dj_feeder(&music, open, mode(Mode::Radio, true), shelf);
+        let ring = Mutex::new(Ring::default());
+        while lock(&ring).frames.len() < frame_at(5.0) {
+            feeder.step(&ring, CHUNK);
+        }
+        assert!((lock(&ring).frames[frame_at(2.0)][0] - 0.3 * crate::autodj::linear(-6.0)).abs() < 1e-4, "levelled while on");
+        *lock(&chosen) = Choice::default();
+        while !lock(&ring).finished {
+            feeder.step(&ring, CHUNK);
+        }
+        assert!(!feeder.dj.as_ref().unwrap().busy(), "it has let go");
+        let out: Vec<[f32; 2]> = lock(&ring).frames.iter().copied().collect();
+        assert_eq!(out.iter().filter(|f| f[0] != 0.0).count(), frame_at(10.0), "every frame of the track, once");
+        assert!(out[frame_at(9.0)][0] == 0.3, "back at its own level");
+        assert!(biggest_step(&out[..frame_at(9.9)]) < 0.01, "and no jump on the way");
+    }
+
+    #[test]
+    fn the_title_says_a_transition_is_coming_and_shows_the_next_from_its_middle() {
+        let open = made_opener(vec![("a.wav", recipe(30.0, LEFT, false, |_| 0.3)), ("b.wav", recipe(20.0, RIGHT, false, |_| 0.3))]);
+        let music = dj_list(&["a.wav", "b.wav"]);
+        let mut mixer = Mixer::unthreaded(RATE, open);
+        mixer.configure(Settings { volume: 1.0, fade: 2.0, ducked: false, paused: false });
+        let shelf = mixer.shelf();
+        shelf.put(&music.files[0], known(&music.files[0], 30.0, 0.0, 28.0, Ending::FadeOut, 22.0, -14.0));
+        shelf.put(&music.files[1], known(&music.files[1], 20.0, 0.0, 20.0, Ending::Abrupt, 20.0, -14.0));
+        mixer.set_autodj(mode(Mode::Smooth, false));
+        mixer.set_front(Some((LIMAMP_LANE, &music)));
+        run(&mut mixer, 1.0);
+        assert!(mixer.now_playing().unwrap().coming.is_none(), "not yet: it's over twenty seconds away");
+        run(&mut mixer, 5.0);
+        let now = mixer.now_playing().unwrap();
+        let (kind, seconds) = now.coming.expect("coming");
+        assert_eq!(kind, Kind::Crossfade);
+        assert!((seconds - (22.0 - now.heard)).abs() < 0.3, "{seconds} with {} heard", now.heard);
+        // a until the crossfade's middle (25 s), b after.
+        run(&mut mixer, 18.5);
+        assert_eq!(mixer.now_playing().unwrap().about.title, "a.wav");
+        run(&mut mixer, 1.0);
+        let now = mixer.now_playing().unwrap();
+        assert_eq!(now.about.title, "b.wav");
+        assert!(now.heard > 2.5 && now.heard < 4.0, "{}", now.heard);
+    }
+
+    #[test]
+    fn skipping_or_going_back_in_a_transition_follows_the_track_shown() {
+        let open = made_opener(vec![("a.wav", recipe(10.0, LEFT, false, |_| 0.3)), ("b.wav", recipe(10.0, RIGHT, false, |_| 0.3)), ("c.wav", recipe(10.0, BOTH, false, |_| 0.1))]);
+        let music = dj_list(&["a.wav", "b.wav", "c.wav"]);
+        let into_transition = |seconds: f64| {
+            let (mut feeder, _) = dj_feeder(&music, open.clone(), mode(Mode::Smooth, false), Shelf::new(None));
+            let ring = Mutex::new(Ring::default());
+            while lock(&ring).frames.len() < frame_at(seconds) {
+                feeder.step(&ring, 256);
+            }
+            assert!(feeder.dj.as_ref().unwrap().outgoing.is_some());
+            (feeder, ring)
+        };
+        // Early in a's crossfade into b (a plain 2 s one, from 8 s): Next starts b afresh; Back starts a again.
+        let (mut feeder, ring) = into_transition(8.5);
+        feeder.skip_track();
+        feeder.step(&ring, 256);
+        assert_eq!(feeder.current, music.files[1]);
+        assert!(feeder.source.as_ref().unwrap().place().0 < 0.1);
+        let (mut feeder, ring) = into_transition(8.5);
+        feeder.back_track();
+        feeder.step(&ring, 256);
+        assert_eq!(feeder.current, music.files[0]);
+        // Late in it, b is the track shown: Next goes on to c.
+        let (mut feeder, ring) = into_transition(9.5);
+        feeder.skip_track();
+        feeder.step(&ring, 256);
+        assert_eq!(feeder.current, music.files[2]);
+        // And seeking early in it seeks in a.
+        let (mut feeder, ring) = into_transition(8.5);
+        feeder.seek_to(&ring, 3.0);
+        assert_eq!(feeder.current, music.files[0]);
+        assert!((feeder.source.as_ref().unwrap().place().0 - 3.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_analysis_asks_for_the_tracks_in_the_order_they_play_and_runs_only_with_lim_amps_lane() {
+        let open = made_opener(vec![("a.wav", recipe(30.0, BOTH, true, |_| 0.2)), ("b.wav", recipe(3.0, BOTH, true, |_| 0.2)), ("c.wav", recipe(3.0, BOTH, true, |_| 0.2)), ("d.wav", recipe(3.0, BOTH, true, |_| 0.2))]);
+        let music = dj_list(&["a.wav", "b.wav", "c.wav", "d.wav"]);
+        // What's wanted: the track playing, the next two, then the rest.
+        let shelf = Shelf::new(None);
+        let (mut feeder, _) = dj_feeder(&music, open.clone(), mode(Mode::Radio, true), shelf.clone());
+        feeder.step(&Mutex::new(Ring::default()), CHUNK);
+        let mut order = Vec::new();
+        while let Some(next) = shelf.next_job() {
+            order.push(next.clone());
+            shelf.put(&next, Analysis::default());
+        }
+        assert_eq!(order, music.files);
+        // With threads: the analysis starts with LimAmp's lane, and stops when it goes.
+        let mut mixer = Mixer::new(RATE, open);
+        mixer.configure(Settings { volume: 1.0, fade: 0.2, ducked: false, paused: false });
+        mixer.set_autodj(mode(Mode::Smooth, true));
+        mixer.set_front(Some((LIMAMP_LANE, &music)));
+        let shelf = mixer.shelf();
+        let began = std::time::Instant::now();
+        while (shelf.alive() == 0 || shelf.peek(&music.files[0]).is_none()) && began.elapsed() < std::time::Duration::from_secs(10) {
+            let mut out = vec![0.0; 512];
+            mixer.render(&mut out);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(shelf.alive(), 1, "one analysis thread");
+        assert!(shelf.peek(&music.files[0]).is_some(), "the track playing is analysed");
+        mixer.set_front(None);
+        let began = std::time::Instant::now();
+        while (!mixer.is_idle() || shelf.alive() > 0) && began.elapsed() < std::time::Duration::from_secs(10) {
+            let mut out = vec![0.0; 512];
+            mixer.render(&mut out);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(mixer.is_idle());
+        assert_eq!(shelf.alive(), 0, "the analysis stops with the lane");
     }
 }

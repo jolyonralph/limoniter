@@ -91,6 +91,8 @@ enum Do {
     ShowList(ListRef),
     /// The playlist shown stops following its folders.
     StopFollowing,
+    /// Auto DJ, as chosen for the playlist shown.
+    AutoDj(crate::autodj::Choice),
     Ask(AskKind),
     Delete(String),
     EqOn,
@@ -135,6 +137,9 @@ pub(super) struct Runtime {
     saved_prefs: String,
     saved_lists: String,
     saved_follows: String,
+    /// Auto DJ's mode and ticks for each playlist, kept in a file of their own.
+    pub autodj: crate::autodj::Choices,
+    saved_autodj: String,
     pub state: Transport,
     /// Frames before a track that isn't sounding is taken to have ended (it has only just been started).
     pub grace: u8,
@@ -171,6 +176,8 @@ pub(super) struct Runtime {
     pub demo: bool,
     /// For a picture: the Skin menu shown open.
     show_skin_menu: bool,
+    /// For a picture: the Auto DJ menu shown open.
+    show_autodj_menu: bool,
     pub museum: super::limamp_museum_host::State,
     /// How many times each part was drawn this frame (it should be once).
     pub drawn: [u8; 3],
@@ -495,6 +502,10 @@ impl Limoniter {
                 self.limamp.saved_follows.clone_from(&text);
                 self.limamp.follows = crate::limamp_follow::Follows::from_text(&text);
             }
+            if !shot && let Some(text) = crate::autodj::choices_file().and_then(|f| std::fs::read_to_string(f).ok()) {
+                self.limamp.saved_autodj.clone_from(&text);
+                self.limamp.autodj = crate::autodj::Choices::from_text(&text);
+            }
             if self.limamp.prefs.open {
                 self.limamp_ensure_list();
             }
@@ -505,7 +516,10 @@ impl Limoniter {
         // The sound's settings, and the skin.
         {
             let p = &self.limamp.prefs;
-            lock(&self.theme_music.engine.mixer).set_limamp(&p.eq, f32::from(p.balance) / 100.0);
+            let mut mixer = lock(&self.theme_music.engine.mixer);
+            mixer.set_limamp(&p.eq, f32::from(p.balance) / 100.0);
+            // Auto DJ as chosen for the list LimAmp plays (its lane follows a change at once).
+            mixer.set_autodj(self.limamp.autodj.of(&p.list));
         }
         self.limamp_load_skin(ctx);
         self.limamp_follow_tick(ctx);
@@ -635,6 +649,16 @@ impl Limoniter {
                 let _ = std::fs::write(file, &follows);
             }
             self.limamp.saved_follows = follows;
+        }
+        let autodj = self.limamp.autodj.to_text();
+        if autodj != self.limamp.saved_autodj {
+            if let Some(file) = crate::autodj::choices_file() {
+                if let Some(dir) = file.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::write(file, &autodj);
+            }
+            self.limamp.saved_autodj = autodj;
         }
     }
 
@@ -993,6 +1017,10 @@ impl Limoniter {
                     };
                     self.limamp.ask = Some(Ask { kind, text });
                 }
+                Do::AutoDj(choice) => {
+                    let list = self.limamp.prefs.list.clone();
+                    self.limamp.autodj.set(&list, choice);
+                }
                 Do::StopFollowing => {
                     let list = self.limamp.prefs.list.clone();
                     self.limamp.follows.stop(&list);
@@ -1000,6 +1028,7 @@ impl Limoniter {
                 Do::Delete(name) => {
                     let was = self.limamp.prefs.list.clone();
                     self.limamp.follows.stop(&ListRef::Own(name.clone()));
+                    self.limamp.autodj.forget(&ListRef::Own(name.clone()));
                     self.limamp.own.delete(&name);
                     if was == ListRef::Own(name) {
                         self.limamp_ensure_list();
@@ -1097,7 +1126,8 @@ impl Limoniter {
                 if let ListRef::Own(old) = self.limamp.prefs.list.clone() {
                     let new = ask.text.trim().to_string();
                     if self.limamp.own.rename(&old, &new, &taken) {
-                        self.limamp.follows.renamed(&ListRef::Own(old), &ListRef::Own(new.clone()));
+                        self.limamp.follows.renamed(&ListRef::Own(old.clone()), &ListRef::Own(new.clone()));
+                        self.limamp.autodj.renamed(&ListRef::Own(old), &ListRef::Own(new.clone()));
                         self.limamp.prefs.list = ListRef::Own(new);
                     } else {
                         self.limamp.note = crate::i18n::tr("That name is empty or already used.").to_string();
@@ -1105,7 +1135,8 @@ impl Limoniter {
                 } else if let ListRef::Audioscape(old) = self.limamp.prefs.list.clone() {
                     let new = ask.text.trim().to_string();
                     if !new.is_empty() && self.limamp.own.get(&new).is_none() && self.themes.audioscapes.rename(&old, &new) {
-                        self.limamp.follows.renamed(&ListRef::Audioscape(old), &ListRef::Audioscape(new.clone()));
+                        self.limamp.follows.renamed(&ListRef::Audioscape(old.clone()), &ListRef::Audioscape(new.clone()));
+                        self.limamp.autodj.renamed(&ListRef::Audioscape(old), &ListRef::Audioscape(new.clone()));
                         self.limamp.prefs.list = ListRef::Audioscape(new);
                         self.save_settings_if_changed();
                     }
@@ -1139,6 +1170,14 @@ impl Limoniter {
             }
             "demo" => self.limamp.demo = true,
             "skin-menu" => self.limamp.show_skin_menu = true,
+            "autodj-menu" => self.limamp.show_autodj_menu = true,
+            // Auto DJ's mode for the list shown (`limamp:autodj=radio`), with the title saying a crossfade is coming.
+            "autodj" => {
+                self.limamp_ensure_list();
+                let list = self.limamp.prefs.list.clone();
+                let mode = crate::autodj::Mode::from_word(rest).unwrap_or(crate::autodj::Mode::Radio);
+                self.limamp.autodj.set(&list, crate::autodj::Choice { mode, ..crate::autodj::Choice::default() });
+            }
             "double" => self.limamp.prefs.double = true,
             "scope" => self.limamp.prefs.vis = Mode::Scope,
             "off" => self.limamp.prefs.vis = Mode::Off,
@@ -1176,6 +1215,16 @@ impl Limoniter {
         }
         if self.limamp.show_skin_menu {
             super::limamp_skin_menu::shown_open(ctx, &crate::limamp_look::Look::from_setting(self.limamp.prefs.skin.as_deref()));
+        }
+        if self.limamp.show_autodj_menu {
+            let rt = &mut self.limamp;
+            egui::Area::new(Id::unique("limamp-autodj-menu-shown")).order(egui::Order::Foreground).fixed_pos(pos2(40.0, 60.0)).show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_min_width(200.0);
+                    autodj_items(rt, ui);
+                });
+            });
+            rt.todo.clear();
         }
         if self.limamp.prefs.dock != Dock::Floating {
             return;
@@ -1223,7 +1272,9 @@ impl Limoniter {
         let lists: Vec<(ListRef, usize)> = self.themes.audioscapes.list.iter().map(|(n, m)| (ListRef::Audioscape(n.clone()), m.files.len())).chain(self.limamp.own.lists.iter().map(|(n, f)| (ListRef::Own(n.clone()), f.len()))).collect();
         let demo = self.limamp.demo;
         let now = if demo {
-            files.first().map(|f| crate::theme_audio::Now { about: crate::theme_audio::About { title: crate::i18n::tr("Lemon Drops").into(), artist: crate::i18n::tr("The Zesters").into(), seconds: Some(213.0), file: f.clone(), rate: 44_100, channels: 2, ..Default::default() }, heard: 83.0 })
+            // With Auto DJ on, the title says a crossfade is coming.
+            let coming = (self.limamp.autodj.of(&self.limamp.prefs.list).mode != crate::autodj::Mode::Off).then_some((crate::autodj::Kind::Crossfade, 12.0));
+            files.first().map(|f| crate::theme_audio::Now { about: crate::theme_audio::About { title: crate::i18n::tr("Lemon Drops").into(), artist: crate::i18n::tr("The Zesters").into(), seconds: Some(213.0), file: f.clone(), rate: 44_100, channels: 2, ..Default::default() }, heard: 83.0, coming })
         } else if self.limamp.state != Transport::Stopped {
             lock(&self.theme_music.engine.mixer).now_playing()
         } else {
@@ -1692,7 +1743,10 @@ fn main_title(rt: &mut Runtime, view: &View) -> String {
     let number = view.current.map_or(String::new(), |i| format!("{}. ", i + 1));
     let name = if now.about.artist.trim().is_empty() { now.about.title.clone() } else { format!("{} - {}", now.about.artist.trim(), now.about.title) };
     let len = now.about.seconds.or_else(|| rt.prober.get(&now.about.file).and_then(|i| i.seconds));
-    format!("{number}{name}{}", len.map_or(String::new(), |l| format!(" ({})", limamp::clock(l))))
+    // While Auto DJ's next transition is coming, the title says so after the song's name (in characters a skin's
+    // font has).
+    let coming = now.coming.filter(|_| view.state == Transport::Playing).map_or(String::new(), |(kind, seconds)| format!("  -  {}", kind.coming(seconds)));
+    format!("{number}{name}{}{coming}", len.map_or(String::new(), |l| format!(" ({})", limamp::clock(l))))
 }
 
 /// A line of `width` characters of it: the whole if it fits, otherwise a window that slides along, with a gap before
@@ -2048,6 +2102,31 @@ fn playlist_window(rt: &mut Runtime, view: &View, win: &Win) {
     let _ = view.lists;
 }
 
+/// MISC's Auto DJ menu, for the playlist shown.
+fn autodj_menu(rt: &mut Runtime, ui: &mut Ui) {
+    crate::fit::menu_button(ui, crate::i18n::tr("Auto DJ"), |ui| autodj_items(rt, ui));
+}
+
+/// The Auto DJ menu's items: the modes, and the two ticks.
+fn autodj_items(rt: &mut Runtime, ui: &mut Ui) {
+    let now = rt.autodj.of(&rt.prefs.list);
+    {
+        for mode in crate::autodj::Mode::ALL {
+            if ui.radio(now.mode == mode, mode.label()).on_hover_text(mode.about()).clicked() {
+                rt.todo.push(Do::AutoDj(crate::autodj::Choice { mode, ..now }));
+                ui.close();
+            }
+        }
+        ui.separator();
+        if ui.checkbox(&mut now.level.clone(), crate::i18n::tr("Level the loudness")).on_hover_text(crate::i18n::tr("Every track is brought to one level (an album as an album), and the mix is kept under -1 dBTP")).clicked() {
+            rt.todo.push(Do::AutoDj(crate::autodj::Choice { level: !now.level, ..now }));
+        }
+        if ui.checkbox(&mut now.whole.clone(), crate::i18n::tr("Keep songs whole")).on_hover_text(crate::i18n::tr("A transition never cuts into a song: it overlaps only the song's own fade-out or its final silence")).clicked() {
+            rt.todo.push(Do::AutoDj(crate::autodj::Choice { whole: !now.whole, ..now }));
+        }
+    }
+}
+
 fn list_menu(rt: &mut Runtime, view: &View, ui: &mut Ui, which: usize) {
     match which {
         0 => {
@@ -2081,6 +2160,8 @@ fn list_menu(rt: &mut Runtime, view: &View, ui: &mut Ui, which: usize) {
                     rt.todo.push(Do::Op(op));
                 }
             }
+            ui.separator();
+            autodj_menu(rt, ui);
             ui.separator();
             match &rt.prefs.list {
                 // One of LimAmp's own: made into an Audioscape of its name, or that Audioscape brought up to date.

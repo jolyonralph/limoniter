@@ -522,3 +522,35 @@ fn a_single_folder_dropped_in_is_followed_and_two_together_are_not() {
     assert!(app.limamp.follows.all.is_empty());
     let _ = std::fs::remove_dir_all(&top);
 }
+
+#[test]
+fn auto_dj_is_chosen_for_each_playlist_kept_with_it_and_given_to_the_mixer() {
+    use crate::autodj::{Choice, Mode};
+    let (mut app, ctx) = opened_with(vec![tone("a.wav", 300.0)]);
+    let first = app.limamp.prefs.list.clone();
+    assert_eq!(app.limamp.autodj.of(&first).mode, Mode::Off, "off until chosen");
+    app.limamp.todo.push(Do::AutoDj(Choice { mode: Mode::Smooth, whole: true, ..Choice::default() }));
+    app.limamp_process();
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(app.limamp.autodj.of(&first).mode, Mode::Smooth);
+    let told = lock(&app.theme_music.engine.mixer).autodj();
+    assert!(told.mode == Mode::Smooth && told.whole && told.level, "the mixer is told: {told:?}");
+    // Another playlist has its own, off.
+    let other = app.limamp.own.add("Party", &app.limamp_taken());
+    app.limamp.prefs.list = ListRef::Own(other.clone());
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(lock(&app.theme_music.engine.mixer).autodj().mode, Mode::Off);
+    app.limamp.todo.push(Do::AutoDj(Choice { mode: Mode::Radio, ..Choice::default() }));
+    app.limamp_process();
+    // Kept in the side file's text, each with its playlist.
+    draw(&mut app, &ctx, Vec::new());
+    let kept = crate::autodj::Choices::from_text(&app.limamp.saved_autodj);
+    assert_eq!((kept.of(&first).mode, kept.of(&ListRef::Own(other.clone())).mode), (Mode::Smooth, Mode::Radio));
+    // A playlist deleted takes its choice with it.
+    app.limamp.todo.push(Do::Delete(other.clone()));
+    app.limamp_process();
+    assert_eq!(app.limamp.autodj.of(&ListRef::Own(other)).mode, Mode::Off);
+    // The menu draws, open (as for a picture), with the choice shown.
+    app.limamp.show_autodj_menu = true;
+    draw(&mut app, &ctx, Vec::new());
+}

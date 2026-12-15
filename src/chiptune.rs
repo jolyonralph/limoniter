@@ -20,7 +20,7 @@ mod ym_play;
 mod zxay;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// A write to a chip's register at a time (seconds from the start of the stretch it comes in).
 #[derive(Clone, Copy, Debug, PartialEq)]

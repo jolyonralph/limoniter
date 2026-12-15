@@ -320,6 +320,7 @@ fn the_player_draws_with_a_picture_without_one_and_without_a_length() {
             ..Default::default()
         },
         heard: 83.0,
+        coming: None,
     };
     assert!(draw_player(&ctx, &now).is_none(), "nothing is chosen by drawing");
     assert!(ctx.data(|d| d.get_temp::<(String, Option<egui::TextureHandle>)>(egui::Id::unique("theme-music-cover"))).is_some_and(|(f, t)| f == "/m/a.mp3" && t.is_some()), "the picture is made once, for the file");
