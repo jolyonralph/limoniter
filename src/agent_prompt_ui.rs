@@ -26,10 +26,16 @@ pub fn context_row(ui: &mut Ui, session: &mut Session) {
     let only_name = !session.send_context && !session.send_once;
     let offered = [selection.clone(), problems.clone()].into_iter().flatten().collect::<Vec<_>>().join(" \u{B7} ");
     let (selection, problems) = if only_name { (None, None) } else { (selection, problems) };
+    // What the conversation was told already doesn't go again: said, so the row doesn't promise what isn't sent.
+    let fresh = session.context_to_send();
+    let already = |label: Option<String>, goes: bool| label.map(|label| if goes { label } else { crate::i18n::tf!("{} (the agent has it)", label) });
+    let selection = already(selection, fresh.as_ref().is_some_and(|f| f.selection.is_some()) || session.left_out.selection);
+    let problems = already(problems, fresh.as_ref().is_some_and(|f| !f.problems.is_empty()) || session.left_out.problems);
+    let heading = if fresh.is_none() && !session.left_out.file { crate::i18n::tr("The agent has these already:") } else { crate::i18n::tr("Goes with your next message:") };
     let mut left_out = session.left_out;
     let mut add = false;
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(crate::i18n::tr("Goes with your next message:")).color(theme::text_faint()).size(11.0));
+        ui.label(RichText::new(heading).color(theme::text_faint()).size(11.0));
         let part = |ui: &mut Ui, label: Option<String>, out: &mut bool, hidden: bool| {
             let Some(label) = label else { return };
             if hidden {

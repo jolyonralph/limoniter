@@ -989,7 +989,7 @@ impl State {
                 }
             }
             "warning" if mine => vec![Event::Notice(text_of(params, "message").to_string())],
-            "thread/compacted" if mine => vec![Event::Notice(crate::i18n::tr("The conversation was condensed to make room.").to_string())],
+            "thread/compacted" if mine => vec![Event::Condensed],
             _ => Vec::new(),
         }
     }
@@ -1090,7 +1090,7 @@ impl State {
                 Vec::new()
             }
             "collabAgentToolCall" => self.collab(done, &id, item),
-            "contextCompaction" if done => vec![Event::Notice(crate::i18n::tr("The conversation was condensed to make room.").to_string())],
+            "contextCompaction" if done => vec![Event::Condensed],
             _ => Vec::new(),
         }
     }

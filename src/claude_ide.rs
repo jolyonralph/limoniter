@@ -1242,7 +1242,10 @@ mod tests {
         let listed = next_message(&mut socket);
         let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names[..5], ["openDiff", "getDiagnostics", "close_tab", "openFile", "closeAllDiffTabs"], "executeCode is a Jupyter tool, which Limoniter has no use for");
-        assert_eq!(names[5..].len(), 8 + crate::team_tools::tools().as_array().unwrap().len() + crate::catalogue_tools::tools().as_array().unwrap().len(), "and the task board's tools, the team's and the catalogue's");
+        // The task board's tools and the catalogue's, and the team's when this repository is in one (another test
+        // may have made one for the whole program while this one ran).
+        let (team, catalogue) = (crate::team_tools::tools().as_array().unwrap().len(), crate::catalogue_tools::tools().as_array().unwrap().len());
+        assert!([8 + catalogue, 8 + team + catalogue].contains(&names[5..].len()), "and the task board's tools, the catalogue's, and the team's in a team");
         for tool in listed["result"]["tools"].as_array().unwrap() {
             assert_eq!(tool["inputSchema"]["type"], "object");
         }

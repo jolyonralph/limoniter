@@ -721,8 +721,15 @@ pub fn team() -> MutexGuard<'static, Team> {
     TEAM.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// What the agents are offered over MCP, as `tools/list` gives it.
+/// What the agents are offered over MCP, as `tools/list` gives it. The team's tools only when this repository is in
+/// a Limoniter team: every tool's description goes with each request a session makes, so tools that can't be used
+/// aren't offered. A session started before the team was made gets them when it's started again.
 pub fn tools() -> Value {
+    tools_for(crate::team_view::with_shared(|view| view.is_some()))
+}
+
+/// [`tools`], in a team or not.
+pub fn tools_for(in_team: bool) -> Value {
     let object = |properties: Value, required: &[&str]| json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false });
     let tool = |name: &str, description: &str, schema: Value, read_only: bool| json!({ "name": name, "description": description, "inputSchema": schema, "annotations": { "readOnlyHint": read_only, "destructiveHint": false, "openWorldHint": false } });
     let mut listed = json!([
@@ -736,7 +743,7 @@ pub fn tools() -> Value {
         tool("read_notes", "Read the notes left for you that you haven't read yet.", object(json!({}), &[]), false),
     ]);
     // The team across computers (`team_tools.rs`): its members, flags, messages, tasks and shared memory.
-    if let (Some(list), Some(more)) = (listed.as_array_mut(), crate::team_tools::tools().as_array()) {
+    if in_team && let (Some(list), Some(more)) = (listed.as_array_mut(), crate::team_tools::tools().as_array()) {
         list.extend(more.iter().cloned());
     }
     // The software catalogues the person has fetched, read only (`catalogue_tools.rs`).
@@ -950,11 +957,14 @@ mod tests {
 
     #[test]
     fn the_tools_listed_are_the_tools_handled() {
-        for tool in tools().as_array().unwrap() {
+        for tool in tools_for(true).as_array().unwrap() {
             assert!(is_team_tool(tool["name"].as_str().unwrap()));
         }
-        // The board's eight, and the team's across computers.
-        assert_eq!(tools().as_array().unwrap().len(), 8 + crate::team_tools::tools().as_array().unwrap().len() + crate::catalogue_tools::tools().as_array().unwrap().len());
+        // The board's eight and the catalogue's, and the team's across computers only in a team.
+        let catalogue = crate::catalogue_tools::tools().as_array().unwrap().len();
+        assert_eq!(tools_for(true).as_array().unwrap().len(), 8 + crate::team_tools::tools().as_array().unwrap().len() + catalogue);
+        assert_eq!(tools_for(false).as_array().unwrap().len(), 8 + catalogue);
+        assert!(!tools_for(false).as_array().unwrap().iter().any(|t| crate::team_tools::is_tool(t["name"].as_str().unwrap())));
     }
 }
 

@@ -533,7 +533,7 @@ impl State {
             },
             "session_title_changed" => vec![Event::Title(text("title"))],
             "api_retry" => vec![Event::Notice({ let (attempt, most) = (message.get("attempt").and_then(Value::as_i64).unwrap_or(0), message.get("max_retries").and_then(Value::as_i64).unwrap_or(0)); crate::i18n::tf!("Claude Code is trying again after a problem ({} of {}).", attempt, most) })],
-            "compact_boundary" => vec![Event::Notice(crate::i18n::tr("The conversation was condensed to make room.").to_string())],
+            "compact_boundary" => vec![Event::Condensed],
             "task_started" | "task_progress" => {
                 let usage = message.get("usage");
                 let number = |key: &str| usage.and_then(|u| u.get(key)).and_then(Value::as_u64).unwrap_or(0);

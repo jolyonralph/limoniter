@@ -298,6 +298,8 @@ pub enum Event {
     Permission(Permission),
     /// A request is no longer waiting (the tool took it back).
     PermissionGone { id: String },
+    /// The tool condensed the conversation to make room.
+    Condensed,
     // flow20
     /// The agent asks the person questions with choices.
     Ask(Ask),
@@ -418,6 +420,9 @@ pub struct Session {
     pub send_once: bool,
     /// Whether what the editor shows goes with prompts unless left out (the setting).
     pub send_context: bool,
+    /// What the conversation has already been told of the editor, so the same selection and problems aren't sent
+    /// again with every message while they stay as they are. Forgotten when the conversation is condensed.
+    pub told: Option<EditorContext>,
     /// What the tool offers when `/` is typed, and the names it says it takes here.
     pub slash_commands: Vec<SlashCommand>,
     pub command_names: Option<Vec<String>>,
@@ -497,6 +502,7 @@ impl Session {
             left_out: LeftOut::default(),
             send_once: false,
             send_context: true,
+            told: None,
             slash_commands: Vec::new(),
             command_names: None,
             command_pick: 0,
@@ -547,12 +553,31 @@ impl Session {
     /// What's typed and attached in the box, as a prompt: the pictures, and the editor's context unless it's turned
     /// off or left out. The box is emptied of all of it, and what was left out is back in for the next one.
     pub fn take_prompt(&mut self) -> Prompt {
-        // The file's name always goes, unless left out; what's selected in it and its problems only when asked for.
-        let left_out = if self.send_context || self.send_once { self.left_out } else { LeftOut { selection: true, problems: true, ..self.left_out } };
-        let context = self.editor.as_ref().and_then(|editor| editor.without(left_out));
+        let context = self.context_to_send();
+        if let Some(now) = self.context_shown() {
+            self.told = Some(now);
+        }
         self.left_out = LeftOut::default();
         self.send_once = false;
         Prompt { text: std::mem::take(&mut self.draft), images: std::mem::take(&mut self.pictures), context }
+    }
+
+    /// What the editor shows that may go with the next prompt: the file's name always, unless left out; what's
+    /// selected in it and its problems only when asked for.
+    fn context_shown(&self) -> Option<EditorContext> {
+        let left_out = if self.send_context || self.send_once { self.left_out } else { LeftOut { selection: true, problems: true, ..self.left_out } };
+        self.editor.as_ref().and_then(|editor| editor.without(left_out))
+    }
+
+    /// What of [`Self::context_shown`] goes with the next prompt: only what the conversation hasn't been told already.
+    /// The same file, selection and problems as last time add nothing, so a long selection isn't paid for again with
+    /// every message; a new selection, or problems that changed, go with the file's name.
+    pub fn context_to_send(&self) -> Option<EditorContext> {
+        let now = self.context_shown()?;
+        let Some(told) = self.told.as_ref().filter(|told| told.file == now.file) else { return Some(now) };
+        let selection = now.selection.filter(|selected| told.selection.as_ref() != Some(selected));
+        let problems = if told.problems == now.problems { Vec::new() } else { now.problems };
+        (selection.is_some() || !problems.is_empty()).then_some(EditorContext { file: now.file, selection, problems })
     }
 
     /// A prompt of the words, pictures and context given, with the person's own choices about the context (the
@@ -1079,6 +1104,11 @@ impl Session {
                 }
             }
             Event::Notice(text) => self.items.push(Item::Notice(text.clone())),
+            Event::Condensed => {
+                // The summary may have lost what the editor showed, so it goes again with the next message.
+                self.told = None;
+                self.items.push(Item::Notice(crate::i18n::tr("The conversation was condensed to make room.").to_string()));
+            }
             Event::Error(text) => {
                 if crate::agent_account::signed_out(self.tool, text) {
                     self.sign_in_needed = true;
@@ -1281,6 +1311,39 @@ mod tests {
     }
 
     #[test]
+    fn a_selection_goes_once_and_again_only_when_it_changes_or_the_conversation_is_condensed() {
+        use crate::agent_prompt::{Problem, Selected, Severity};
+        let (mut s, events, _rx) = session();
+        let selected = |text: &str| Some(Selected { first: 3, last: 9, text: text.into() });
+        let problem = |message: &str| Problem { line: 4, severity: Severity::Warning, message: message.into() };
+        let editor = EditorContext { file: Some("/p/a.rs".into()), selection: selected(&"long text ".repeat(500)), problems: vec![problem("unused")] };
+        s.editor = Some(editor.clone());
+        s.draft = "first".into();
+        assert_eq!(s.take_prompt().context.as_ref(), Some(&editor), "all of it, the first time");
+        s.draft = "second".into();
+        assert_eq!(s.context_to_send(), None);
+        assert_eq!(s.take_prompt().context, None, "the same selection and problems aren't paid for again");
+        // Only what changed goes, with the file's name: a new selection, then problems that changed.
+        s.editor = Some(EditorContext { selection: selected("other"), ..editor.clone() });
+        s.draft = "third".into();
+        assert_eq!(s.take_prompt().context, Some(EditorContext { file: editor.file.clone(), selection: selected("other"), problems: Vec::new() }));
+        s.editor = Some(EditorContext { selection: selected("other"), problems: vec![problem("unused"), problem("dead code")], ..editor.clone() });
+        s.draft = "fourth".into();
+        assert_eq!(s.take_prompt().context, Some(EditorContext { file: editor.file.clone(), selection: None, problems: vec![problem("unused"), problem("dead code")] }));
+        // Another file is news.
+        s.editor = Some(EditorContext { file: Some("/p/b.rs".into()), selection: None, problems: Vec::new() });
+        s.draft = "fifth".into();
+        assert_eq!(s.take_prompt().context.and_then(|c| c.file), Some("/p/b.rs".into()));
+        // Condensed, the conversation may have lost it, so it goes again.
+        events.send(Event::Condensed).unwrap();
+        s.pump();
+        assert!(s.told.is_none());
+        assert!(matches!(s.items.last(), Some(Item::Notice(text)) if text.contains("condensed")));
+        s.draft = "sixth".into();
+        assert_eq!(s.take_prompt().context.and_then(|c| c.file), Some("/p/b.rs".into()));
+    }
+
+    #[test]
     fn the_prompt_taken_from_the_box_has_what_isnt_left_out() {
         use crate::agent_prompt::{Problem, Selected, Severity};
         let (mut s, _e, rx) = session();
@@ -1298,6 +1361,9 @@ mod tests {
         // With the setting off, only the file's name goes (0.22.1: the agent reads the file itself if it needs to).
         s.send_context = false;
         s.draft = "again".into();
+        assert_eq!(s.take_prompt().context, None, "the file's name went with the message before");
+        s.told = None;
+        s.draft = "again, in a new conversation".into();
         assert_eq!(s.take_prompt().context, Some(EditorContext { file: editor.file.clone(), ..EditorContext::default() }));
         // Asked for from the row above the box, the selection and problems go with that one message only.
         s.send_once = true;
@@ -1305,7 +1371,7 @@ mod tests {
         assert_eq!(s.take_prompt().context.as_ref(), Some(&editor));
         assert!(!s.send_once);
         s.draft = "and on".into();
-        assert_eq!(s.take_prompt().context, Some(EditorContext { file: editor.file.clone(), ..EditorContext::default() }));
+        assert_eq!(s.take_prompt().context, None, "the agent has the file's name already");
         // Left out with its ×, not even the name goes.
         s.left_out = LeftOut { file: true, ..LeftOut::default() };
         s.draft = "nothing".into();
