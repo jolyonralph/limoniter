@@ -101,6 +101,8 @@ pub(super) struct State {
     pub(super) mcp: super::agent_mcp_host::McpHostState,
     /// The accounts, as named profiles (agent22).
     pub profiles: crate::agent_profile::Profiles,
+    /// The environment variables given to the sessions (tokens and passwords): never shown or logged.
+    pub env: crate::agent_env::Store,
     /// Where the accounts' folders are made, in place of Limoniter's data folder (a test's own).
     pub profile_root: Option<PathBuf>,
 }
@@ -147,6 +149,7 @@ impl Default for State {
             account: Default::default(),
             mcp: Default::default(),
             profiles: crate::agent_profile::Profiles::load(),
+            env: crate::agent_env::Store::load(),
             profile_root: None,
         }
     }
@@ -217,8 +220,10 @@ impl Limoniter {
         let effort = Some(choice.effort.clone()).filter(|e| !e.is_empty());
         let env = self.profile_env(choice.tool, choice.place.as_deref(), &choice.profile);
         let (program, prefix, wsl) = self.agent_command_env(choice.tool, choice.place.as_deref(), folder, &env)?;
-        // In WSL the variable is set by what runs the program; here it is the program's own environment.
-        let env = if wsl.is_some() { Vec::new() } else { env };
+        // The person's own variables (tokens and so on). In WSL the account's folder is set by what runs the program,
+        // but these go in `wsl.exe`'s own environment and are passed on by WSLENV, so no value is on a command line.
+        let extra = self.agent_extra_env(choice.tool, &choice.profile);
+        let env = if wsl.is_some() { crate::agent_wsl::through_wslenv(&extra, std::env::var("WSLENV").ok().as_deref()) } else { env.into_iter().chain(extra).collect() };
         crate::agent_profile::prepare(&env);
         let name = self.team_new_handle(choice.tool);
         let (handle, known) = match choice.tool {
@@ -318,6 +323,16 @@ impl Limoniter {
         let paths = Paths::new(distribution, folder);
         let (program, prefix) = agent_wsl::runner_with_env(&self.agents.wsl_program, distribution, paths.linux_folder(), &place.program, env);
         Ok((program, prefix, Some(paths)))
+    }
+
+    /// The project's folder as the environment variables' file knows it.
+    pub(super) fn agent_env_key(&self) -> Option<String> {
+        self.project.as_ref().map(|p| p.folder().to_string_lossy().into_owned())
+    }
+
+    /// The variables the person set for a tool's account and the open project, the project's over the account's.
+    pub(super) fn agent_extra_env(&self, tool: Tool, profile: &str) -> Vec<(String, String)> {
+        self.agents.env.merged(tool, profile, self.agent_env_key().as_deref())
     }
 
     /// The environment that puts a tool on an account (a profile): none for the usual one.

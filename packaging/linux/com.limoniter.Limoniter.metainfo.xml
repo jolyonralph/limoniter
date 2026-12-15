@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.23.1" date="2026-12-15">
+      <description>
+        <p>AI agents get environment variables (tokens, passwords) for each account and project, kept in a file only you can read; a selection is sent to the agent once rather than with every message; terminals are renamed on their tabs and kept with the project.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.23.1</url>
+    </release>
     <release version="0.23.0" date="2026-12-15">
       <description>
         <p>Load from paper: a 1980s magazine's scanned type-in listing read into a program that runs. A software catalogue (ZXDB, the TOSEC and No-Intro lists, Atari Legend, the demoscene archive and your own collection), the BBC Micro, BBC Master, Acorn Electron and Acorn Atom built in, every target machine running from F9, tapes on the 128K with a bar for each file, Wi-Fi USB sticks and SD cards as devices, BIOS files fetched when missing, and LimAmp playlists that follow a folder.</p>

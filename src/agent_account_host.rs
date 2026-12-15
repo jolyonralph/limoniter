@@ -24,6 +24,8 @@ pub(super) struct AccountState {
     pub(super) adding: Option<(Tool, String, Option<String>)>,
     /// An account waiting to be forgotten, once agreed to.
     pub(super) forget: Option<(Tool, String)>,
+    /// The box for an account's environment variables: the tool, the account, and the rows as they're being changed.
+    pub(super) env_edit: Option<(Tool, String, Vec<crate::agent_env::Var>)>,
 }
 
 /// What to type to a shell to run a tool's own command: its name if that's plain, otherwise quoted.
@@ -60,6 +62,10 @@ impl Limoniter {
                 self.agents.profiles.save();
             }
             Ask::Forget(tool, name) => self.agents.account.forget = Some((tool, name)),
+            Ask::Environment(tool, name) => {
+                let vars = self.agents.env.account(tool, &name).to_vec();
+                self.agents.account.env_edit = Some((tool, name, vars));
+            }
             Ask::StartWith(tool, name) => {
                 self.agent_new_session_box();
                 if let Some(choice) = self.agents.dialog.as_mut() {
@@ -245,6 +251,25 @@ impl Limoniter {
                 self.agents.account.adding = Some((tool, name, None));
             } else {
                 self.agents.account.adding = None;
+            }
+        }
+        if let Some((tool, name, mut vars)) = self.agents.account.env_edit.take() {
+            let (mut open, mut ok, mut cancel) = (true, false, false);
+            let which = if name.is_empty() { crate::i18n::tf!("{} \u{b7} usual account", tool.name()) } else { crate::i18n::tf!("{} \u{b7} account {}", tool.name(), name) };
+            crate::fit::Dialog::new(crate::i18n::tr("Environment for AI agents")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+                ui.set_max_width(560.0);
+                ui.label(RichText::new(which).strong());
+                crate::agent_env::editor(ui, "account", &mut vars);
+                ui.horizontal(|ui| {
+                    ok = ui.button(crate::i18n::tr("OK")).clicked();
+                    cancel = ui.button(crate::i18n::tr("Cancel")).clicked();
+                });
+            });
+            if ok {
+                self.agents.env.set_account(tool, &name, &vars);
+                self.agents.env.save();
+            } else if open && !cancel {
+                self.agents.account.env_edit = Some((tool, name, vars));
             }
         }
         if let Some((tool, name)) = self.agents.account.forget.clone() {

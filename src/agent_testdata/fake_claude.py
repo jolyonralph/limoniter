@@ -407,7 +407,7 @@ def main():
         return
     if LOG:
         with open(LOG, "a") as log:
-            log.write(json.dumps({"argv": ARGS, "config_dir": os.environ.get("CLAUDE_CONFIG_DIR")}) + "\n")
+            log.write(json.dumps({"argv": ARGS, "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"), "mine": os.environ.get("LIM_TEST_TOKEN")}) + "\n")
     for line in sys.stdin:
         if LOG:
             with open(LOG, "a") as log:

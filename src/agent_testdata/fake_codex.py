@@ -289,7 +289,7 @@ def mcp_command():
 def main():
     if LOG:
         with open(LOG + ".argv", "a") as log:
-            log.write(json.dumps({"argv": ARGS, "codex_home": os.environ.get("CODEX_HOME")}) + "\n")
+            log.write(json.dumps({"argv": ARGS, "codex_home": os.environ.get("CODEX_HOME"), "mine": os.environ.get("LIM_TEST_TOKEN")}) + "\n")
     if "mcp" in ARGS and ("add" in ARGS or "remove" in ARGS):
         mcp_command()
         return

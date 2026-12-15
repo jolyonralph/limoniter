@@ -88,6 +88,25 @@ pub fn runner_with_env(wsl: &(String, Vec<String>), distribution: &str, linux_fo
     (wsl.0.clone(), prefix)
 }
 
+/// The environment for `wsl.exe` itself when variables are to reach the tool without being on a command line (a
+/// token would show in the process list there): the variables are set on `wsl.exe`'s own process, and `WSLENV`, which
+/// WSL reads to know which of Windows' variables to pass in, lists their names, after any it had already (`existing`).
+/// A variable called `WSLENV` is left out: it would break the list.
+pub fn through_wslenv(vars: &[(String, String)], existing: Option<&str>) -> Vec<(String, String)> {
+    let vars: Vec<&(String, String)> = vars.iter().filter(|(name, _)| !name.eq_ignore_ascii_case("WSLENV")).collect();
+    if vars.is_empty() {
+        return Vec::new();
+    }
+    let mut list: Vec<String> = existing.map(|e| e.split(':').filter(|part| !part.is_empty()).map(str::to_string).collect()).unwrap_or_default();
+    for (name, _) in &vars {
+        // A name WSLENV already has may carry flags (`NAME/p`); it is listed again plainly, which is harmless.
+        list.push(name.clone());
+    }
+    let mut out: Vec<(String, String)> = vars.into_iter().cloned().collect();
+    out.push(("WSLENV".to_string(), list.join(":")));
+    out
+}
+
 // ---------- Earlier sessions ----------
 
 /// The earlier sessions of a project that the tools kept in a WSL distribution, whose files are under `root` as

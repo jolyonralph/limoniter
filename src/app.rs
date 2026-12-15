@@ -2225,6 +2225,8 @@ pub struct Limoniter {
     /// The other terminals, behind the one in front, each with its number; and the front one's.
     terminals_behind: Vec<(u32, Box<crate::terminal::Terminal>)>,
     terminal_number: u32,
+    /// A terminal's name being edited on its tab.
+    terminal_renaming: Option<terminal_kept_host::Renaming>,
     terminals_made: u32,
     /// The Terminal panel put away, its shells still running.
     terminal_hidden: bool,
@@ -2943,6 +2945,7 @@ impl Limoniter {
             terminal: None,
             terminals_behind: Vec::new(),
             terminal_number: 0,
+            terminal_renaming: None,
             terminals_made: 0,
             restarting_terminal: false,
             terminal_hidden: false,
@@ -10161,6 +10164,19 @@ impl Limoniter {
                         draft.tab = value.parse().unwrap_or(0).min(project_settings_host::TABS.len() - 1);
                     }
                 }
+                "agent-env" => {
+                    // The box for the AI agents' environment variables, with made-up rows ("project" or "account"), for the picture.
+                    let rows = vec![crate::agent_env::Var::new("GITHUB_TOKEN", "ghp_not-a-real-token"), crate::agent_env::Var::new("HTTPS_PROXY", "http://proxy.example:3128")];
+                    if value == "account" {
+                        self.panels.agents = true;
+                        self.agents.account.env_edit = Some((crate::agent_session::Tool::Claude, "Work".to_string(), rows));
+                    } else {
+                        self.open_project_settings();
+                        if let Dialog::ProjectSettings(draft) = &mut self.dialog {
+                            draft.agent_env = rows;
+                        }
+                    }
+                }
                 "recency" => {
                     // The Explorer's recency slider set to a share, with every file's date read now, for the picture.
                     if let Some(project) = &mut self.project
@@ -10849,6 +10865,15 @@ impl Limoniter {
                         std::thread::sleep(Duration::from_millis(1500));
                         terminal.send(format!("{value}\r").as_bytes());
                         std::thread::sleep(Duration::from_millis(2500));
+                    }
+                }
+                // The front terminal's name being edited on its tab, with `value` already typed in.
+                "terminal-rename" => {
+                    if self.terminal.is_some() {
+                        self.start_renaming_terminal(self.terminal_number);
+                        if let Some(edit) = self.terminal_renaming.as_mut() {
+                            edit.text = value.to_string();
+                        }
                     }
                 }
                 "profile" => {

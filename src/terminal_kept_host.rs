@@ -21,11 +21,16 @@ pub(super) enum Choice {
     Keep(u32),
     StopKeeping(u32),
     Settings(u32),
+    Rename(u32),
 }
 
 /// The menu: the tick, and the settings box.
 pub(super) fn menu(ui: &mut Ui, number: u32, info: &MenuInfo) -> Option<Choice> {
     let mut chosen = None;
+    if ui.button(crate::i18n::tr("Rename\u{2026}")).on_hover_text(crate::i18n::tr("Give this terminal a name of your own, on its tab")).clicked() {
+        chosen = Some(Choice::Rename(number));
+        ui.close();
+    }
     let mut on = info.kept;
     let tick = ui.add_enabled(info.has_project && (info.kept || info.cannot.is_none()), egui::Checkbox::new(&mut on, crate::i18n::tr("Keep with this project")));
     let tick = match (&info.cannot, info.has_project) {
@@ -55,6 +60,17 @@ pub(super) struct SettingsBox {
     /// A session on a server has no environment of its own to give.
     pub on_server: bool,
     pub kept: bool,
+    /// The project's list is written into its folder's `.limoniter/project.json`, which Git takes along.
+    pub in_file: bool,
+}
+
+/// A terminal's name being edited on its tab.
+#[derive(Clone, Debug)]
+pub(super) struct Renaming {
+    pub number: u32,
+    pub text: String,
+    /// Not yet drawn: the box takes the keyboard and selects its text the first time.
+    pub first: bool,
 }
 
 #[derive(PartialEq, Eq, Debug)]
@@ -79,6 +95,9 @@ pub(super) fn settings_window(ctx: &Context, state: &mut SettingsBox) -> Answer 
                 ui.add_space(4.0);
                 ui.label(crate::i18n::tr("Environment added (one NAME=value to a line):"));
                 ui.add(egui::TextEdit::multiline(&mut state.env).desired_rows(3).desired_width(360.0).font(egui::TextStyle::Monospace));
+            }
+            if state.in_file && !state.on_server {
+                ui.label(RichText::new(crate::i18n::tr("The environment is kept in the project's file, which goes into Git with it, so passwords and tokens don't belong here.")).color(theme::text_faint()).size(12.5));
             }
             ui.add_space(6.0);
             let note = if state.kept { "A kept terminal opens again with the project, with this name, shell and folder. What is on its screen isn't kept." } else { "These are used when the terminal is kept with the project (right-click its tab). What is on its screen is never kept." };
@@ -169,6 +188,36 @@ impl Limoniter {
             Choice::Keep(number) => self.keep_terminal(number),
             Choice::StopKeeping(number) => self.stop_keeping_terminal(number),
             Choice::Settings(number) => self.open_terminal_settings(number),
+            Choice::Rename(number) => self.start_renaming_terminal(number),
+        }
+    }
+
+    /// Puts a terminal's name into an edit box on its tab.
+    pub(super) fn start_renaming_terminal(&mut self, number: u32) {
+        let Some(terminal) = self.terminal_numbered(number) else { return };
+        self.terminal_renaming = Some(Renaming { number, text: terminal.title(), first: true });
+    }
+
+    /// Gives a terminal the name typed on its tab; empty goes back to the usual one. In a project the terminal is
+    /// kept with it, or its entry takes the name if it's kept already. With no project the name lasts as long as
+    /// the terminal does.
+    pub(super) fn rename_terminal(&mut self, number: u32, typed: &str) {
+        let Some(terminal) = self.terminal_numbered_mut(number) else { return };
+        let name = Some(typed.trim().to_string()).filter(|n| !n.is_empty());
+        // Left as it was shown: no name given, so none is made up.
+        if name.as_deref() == Some(terminal.title().as_str()) && terminal.extras.name.is_none() {
+            return;
+        }
+        terminal.extras.name = name.clone();
+        let uid = terminal.extras.kept;
+        let entry = uid.filter(|uid| self.project.as_ref().is_some_and(|p| p.terminals.iter().any(|k| k.uid == *uid)));
+        if let Some(uid) = entry {
+            if let Some(kept) = self.project.as_mut().and_then(|p| p.terminals.iter_mut().find(|k| k.uid == uid)) {
+                kept.name = name.unwrap_or_default();
+            }
+            self.save_project();
+        } else if name.is_some() && self.project.is_some() && self.terminal_menu_info(number).cannot.is_none() {
+            self.keep_terminal(number);
         }
     }
 
@@ -240,7 +289,7 @@ impl Limoniter {
     pub(super) fn open_terminal_settings(&mut self, number: u32) {
         let Some(terminal) = self.terminal_numbered(number) else { return };
         let extras = &terminal.extras;
-        self.dialog = Dialog::TerminalSettings(Box::new(SettingsBox { number, name: extras.name.clone().unwrap_or_default(), start: extras.start.clone(), run: extras.run, env: terminal_kept::env_text(&extras.env), on_server: terminal.ssh.is_some(), kept: self.terminal_menu_info(number).kept }));
+        self.dialog = Dialog::TerminalSettings(Box::new(SettingsBox { number, name: extras.name.clone().unwrap_or_default(), start: extras.start.clone(), run: extras.run, env: terminal_kept::env_text(&extras.env), on_server: terminal.ssh.is_some(), kept: self.terminal_menu_info(number).kept, in_file: self.terminal_menu_info(number).kept && self.project.as_ref().is_some_and(|p| p.root.is_some()) }));
     }
 
     /// Keeps what was typed in the box: on the terminal, and in the project's list if it's kept there.

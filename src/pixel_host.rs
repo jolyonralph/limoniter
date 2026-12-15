@@ -408,6 +408,7 @@ impl Limoniter {
         let offer = self.wsl_command.offer.clone().map(|name| (self.wsl_on_path(&name), name));
         let mut wsl_answer = None;
         let mut menu_choice = None;
+        let mut rename_done: Option<(u32, Option<String>)> = None;
         // What each terminal's right-click menu says, found before the front one is borrowed.
         let infos: Vec<(u32, super::terminal_kept_host::MenuInfo)> = self.terminal.iter().map(|_| self.terminal_number).chain(self.terminals_behind.iter().map(|(n, _)| *n)).map(|n| (n, self.terminal_menu_info(n))).collect();
         let info_of = |number: u32| infos.iter().find(|(n, _)| *n == number).map(|(_, i)| i.clone()).unwrap_or_default();
@@ -432,9 +433,29 @@ impl Limoniter {
                     let info = info_of(*number);
                     let label = if info.kept { crate::i18n::tf!("{number}: {name} \u{2022}") } else { crate::i18n::tf!("{number}: {name}") };
                     let hover = if info.kept { format!("{place}\n{}", crate::i18n::tr("Kept with the project")) } else { place.clone() };
+                    if let Some(edit) = self.terminal_renaming.as_mut().filter(|r| r.number == *number) {
+                        // The name is typed on the tab itself: Enter keeps it, Escape leaves it, clicking away keeps it.
+                        let id = ui.scope_id().with(("terminal-rename", *number));
+                        let mut out = egui::TextEdit::singleline(&mut edit.text).id(id).font(egui::FontId::proportional(12.5)).desired_width(120.0).show(ui);
+                        if edit.first {
+                            edit.first = false;
+                            out.response.request_focus();
+                            let end = egui::text::CCursor::new(edit.text.chars().count());
+                            out.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
+                            out.state.store(ui.ctx(), id);
+                        } else if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                            rename_done = Some((*number, None));
+                        } else if out.response.lost_focus() {
+                            rename_done = Some((*number, Some(edit.text.clone())));
+                        }
+                        continue;
+                    }
                     let response = ui.selectable_label(*number == front, RichText::new(label).size(12.5)).on_hover_text(hover);
                     if response.clicked() && *number != front {
                         switch = Some(*number);
+                    }
+                    if response.double_clicked() {
+                        menu_choice = Some(super::terminal_kept_host::Choice::Rename(*number));
                     }
                     crate::fit::context_menu(&response, |ui| {
                         if let Some(choice) = super::terminal_kept_host::menu(ui, *number, &info) {
@@ -495,6 +516,12 @@ impl Limoniter {
         });
         if let Some(answer) = wsl_answer {
             self.wsl_answered(answer);
+        }
+        if let Some((number, typed)) = rename_done {
+            self.terminal_renaming = None;
+            if let Some(typed) = typed {
+                self.rename_terminal(number, &typed);
+            }
         }
         if let Some(choice) = menu_choice {
             self.terminal_choice(choice);

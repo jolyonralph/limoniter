@@ -61,6 +61,8 @@ pub(super) struct Draft {
     /// The pictures behind the Project and Functions panels, and what was last said about choosing one.
     pub pictures: crate::panel_pictures::PanelPictures,
     pub picture_state: super::picture_theme_host::BackdropEditor,
+    /// The environment variables for AI agents in this project, as they're being changed (kept apart from the project's files).
+    pub agent_env: Vec<crate::agent_env::Var>,
 }
 
 /// What the box asks for.
@@ -165,6 +167,9 @@ impl Draft {
         ui.label(crate::i18n::tr("Notes:"));
         ui.add(egui::TextEdit::multiline(&mut self.notes).desired_rows(8).desired_width(f32::INFINITY));
         self.show_vscode(ui);
+        heading(ui, "Environment for AI agents");
+        note(ui, "Variables given to Claude Code and Codex for sessions in this project. One with the same name as an account's replaces it.");
+        crate::agent_env::editor(ui, "project", &mut self.agent_env);
     }
 
     /// What the folder's `.vscode` gives the project, and the button that makes it the project's own.
@@ -558,13 +563,20 @@ impl Limoniter {
             theme_groups: self.themes.groups(crate::theme_folders::Kind::Document),
             pictures: project.panel_pictures.clone(),
             picture_state: Default::default(),
+            agent_env: self.agent_env_key().map(|key| self.agents.env.project(&key).to_vec()).unwrap_or_default(),
         }));
     }
 
     /// Keeps what was changed in the box, and brings what depends on it up to date.
     pub(super) fn apply_project_settings(&mut self, draft: Draft) {
-        let Draft { name, notes, mut hidden, hide_patterns, show_hidden, search_exclude, follow_gitignore, recency, always, mut prefs, autosave, colours, python, then_tasks, folder_project, vscode, imported, terminals, theme, pictures, .. } = draft;
+        let Draft { name, notes, mut hidden, hide_patterns, show_hidden, search_exclude, follow_gitignore, recency, always, mut prefs, autosave, colours, python, then_tasks, folder_project, vscode, imported, terminals, theme, pictures, agent_env, .. } = draft;
+        let env_key = self.agent_env_key();
         let Some(project) = &mut self.project else { return };
+        if let Some(key) = env_key {
+            // Kept in the side file, never in the project's own, which goes into Git.
+            self.agents.env.set_project(&key, &agent_env);
+            self.agents.env.save();
+        }
         if !name.trim().is_empty() {
             project.name = name.trim().to_string();
         }
@@ -888,6 +900,35 @@ mod tests {
             draft.search_exclude.clear();
         });
         assert!(!kept.exists());
+        app.close_project();
+        let _ = std::fs::remove_file(project_file);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_projects_agent_variables_are_kept_beside_the_settings_and_never_in_its_files() {
+        let (mut app, _ctx) = app_with("");
+        let root = folder("agent-env");
+        files(&root, &["a.txt"]);
+        app.open_folder(&root);
+        change(&mut app, |draft| {
+            draft.agent_env = vec![crate::agent_env::Var::new("DEPLOY_TOKEN", "hunter2-xyz"), crate::agent_env::Var::new("", "dropped")];
+        });
+        let key = app.agent_env_key().unwrap();
+        assert_eq!(app.agents.env.project(&key).len(), 1);
+        assert_eq!(app.agents.env.project(&key)[0].value, "hunter2-xyz");
+        assert!(app.agents.env.project(&key)[0].secret, "a TOKEN is secret to begin with");
+        let project_file = app.project.as_ref().unwrap().path.clone();
+        let mut written = vec![project_file.clone(), crate::project_prefs::file_in(&root)];
+        written.extend(std::fs::read_dir(&root).unwrap().flatten().map(|e| e.path()));
+        for file in written.iter().filter(|f| f.is_file()) {
+            assert!(!std::fs::read_to_string(file).unwrap_or_default().contains("hunter2"), "{}", file.display());
+        }
+        // Opened again, the box shows what was kept.
+        app.open_project_settings();
+        let Dialog::ProjectSettings(draft) = &app.dialog else { panic!("the box opened") };
+        assert_eq!(draft.agent_env.len(), 1);
+        app.dialog = Dialog::None;
         app.close_project();
         let _ = std::fs::remove_file(project_file);
         let _ = std::fs::remove_dir_all(&root);

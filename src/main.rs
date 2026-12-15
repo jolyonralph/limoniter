@@ -407,6 +407,7 @@ mod agent_account;
 mod agent_account_ui;
 mod agent_mcp;
 mod agent_pictures;
+mod agent_env;
 mod agent_profile;
 mod agent_claude;
 mod agent_codex;

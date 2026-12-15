@@ -24,6 +24,8 @@ pub enum Ask {
     UseForNew(Tool, String),
     /// Take the account off the list, after asking.
     Forget(Tool, String),
+    /// Open the box for the variables given to sessions on this account ("" for the usual one).
+    Environment(Tool, String),
     /// Open the box for a new session on this account.
     StartWith(Tool, String),
 }
@@ -131,6 +133,10 @@ pub fn accounts_menu(ui: &mut Ui, tool: Tool, accounts: &Profiles, acts: &mut Ve
             }
             if ui.small_button(crate::i18n::tr("New session")).clicked() {
                 acts.push(Act::Account(Ask::StartWith(tool, name.clone())));
+                ui.close();
+            }
+            if ui.small_button(crate::i18n::tr("Environment\u{2026}")).on_hover_text(crate::i18n::tr("Variables, such as a token, given to the program for sessions on this account")).clicked() {
+                acts.push(Act::Account(Ask::Environment(tool, name.clone())));
                 ui.close();
             }
             if !name.is_empty() && ui.small_button("\u{d7}").on_hover_text(crate::i18n::tr("Forget this account here. Its sign-in and conversations stay in its folder.")).clicked() {

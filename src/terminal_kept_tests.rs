@@ -383,3 +383,92 @@ fn opening_another_project_keeps_the_first_open_behind_it_without_asking() {
     let _ = std::fs::remove_dir_all(&first);
     let _ = std::fs::remove_dir_all(&second);
 }
+
+#[test]
+fn renaming_from_the_menu_keeps_the_terminal_with_the_project_and_it_opens_again_named() {
+    let (mut app, ctx) = app_with("");
+    let root = folder_project(&mut app, "rename");
+    app.new_terminal(Some(root.join("web")));
+    let number = app.terminal_number;
+    assert!(app.terminal_menu_info(number).has_project && !app.terminal_menu_info(number).kept);
+    app.terminal_choice(terminal_kept_host::Choice::Rename(number));
+    assert_eq!(app.terminal_renaming.as_ref().map(|r| r.text.as_str()), Some("web"), "the edit starts from the name shown");
+    draw(&mut app, &ctx, Vec::new());
+    app.terminal_renaming = None;
+    app.rename_terminal(number, "  server ");
+    assert_eq!(app.terminal.as_ref().unwrap().title(), "server");
+    assert!(app.terminal_menu_info(number).kept, "renaming keeps it with the project");
+    let loaded = Project::load(&app.project.as_ref().unwrap().path).unwrap();
+    assert_eq!((loaded.terminals.len(), loaded.terminals[0].name.as_str(), loaded.terminals[0].folder.as_str()), (1, "server", "web"));
+    // Renamed again, the same entry takes the name rather than a second being made.
+    app.rename_terminal(number, "api server");
+    let loaded = Project::load(&app.project.as_ref().unwrap().path).unwrap();
+    assert_eq!((loaded.terminals.len(), loaded.terminals[0].name.as_str()), (1, "api server"));
+    // Opened again with the project, it has its name.
+    app.terminal = None;
+    app.terminals_behind.clear();
+    app.reopen_kept_terminals();
+    assert_eq!(app.terminal.as_ref().unwrap().title(), "api server");
+    // An empty name goes back to the folder's.
+    let number = app.terminal_number;
+    app.rename_terminal(number, "  ");
+    assert_eq!(app.terminal.as_ref().unwrap().title(), "web");
+    assert_eq!(Project::load(&app.project.as_ref().unwrap().path).unwrap().terminals[0].name, "");
+    clean_up(&mut app, &root);
+}
+
+#[test]
+fn renaming_on_the_tab_enter_keeps_escape_leaves_and_clicking_away_keeps() {
+    let (mut app, ctx) = app_with("");
+    app.new_terminal(Some(std::env::temp_dir()));
+    let number = app.terminal_number;
+    let before = app.terminal.as_ref().unwrap().title();
+    app.start_renaming_terminal(number);
+    draw(&mut app, &ctx, Vec::new());
+    assert!(app.terminal_renaming.as_ref().is_some_and(|r| !r.first), "the box was drawn and took the keyboard");
+    // Escape leaves the name as it was, however much was typed.
+    app.terminal_renaming.as_mut().unwrap().text = "typed".into();
+    draw(&mut app, &ctx, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    assert!(app.terminal_renaming.is_none());
+    assert_eq!(app.terminal.as_ref().unwrap().title(), before);
+    // Enter keeps it; with no project the name lasts as long as the terminal.
+    app.start_renaming_terminal(number);
+    draw(&mut app, &ctx, Vec::new());
+    app.terminal_renaming.as_mut().unwrap().text = "build".into();
+    draw(&mut app, &ctx, vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    assert!(app.terminal_renaming.is_none());
+    assert_eq!(app.terminal.as_ref().unwrap().title(), "build");
+    assert!(app.project.is_none() && !app.terminal_menu_info(number).kept);
+    // Leaving the box (focus taken away) keeps what was typed.
+    app.start_renaming_terminal(number);
+    draw(&mut app, &ctx, Vec::new());
+    draw(&mut app, &ctx, Vec::new());
+    app.terminal_renaming.as_mut().unwrap().text = "tests".into();
+    let focused = ctx.memory(|m| m.focused()).expect("the name box has the keyboard");
+    ctx.memory_mut(|m| m.surrender_focus(focused));
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(app.terminal.as_ref().unwrap().title(), "tests");
+    // An empty name goes back to the usual one.
+    app.rename_terminal(number, "");
+    assert_eq!(app.terminal.as_ref().unwrap().title(), before);
+    app.terminal = None;
+}
+
+#[test]
+fn the_terminal_settings_warn_that_the_environment_goes_into_the_projects_file() {
+    let (mut app, ctx) = app_with("");
+    let root = folder_project(&mut app, "envnote");
+    app.new_terminal(Some(root.clone()));
+    let number = app.terminal_number;
+    app.open_terminal_settings(number);
+    let Dialog::TerminalSettings(state) = &app.dialog else { panic!("the box opened") };
+    assert!(!state.in_file, "not kept, so nothing is in the file");
+    app.close_dialog();
+    app.keep_terminal(number);
+    app.open_terminal_settings(number);
+    draw(&mut app, &ctx, Vec::new());
+    let Dialog::TerminalSettings(state) = &app.dialog else { panic!("the box opened") };
+    assert!(state.in_file);
+    app.close_dialog();
+    clean_up(&mut app, &root);
+}

@@ -277,3 +277,50 @@ fn the_setting_opens_a_picture_once_behind_the_tab_in_front() {
     }
     assert_eq!(opened(&app), 1);
 }
+
+#[test]
+fn the_variables_set_for_an_account_and_a_project_reach_the_started_program() {
+    let dir = folder("vars");
+    let Some((mut app, ctx)) = claude_app(&dir, &[]) else { return };
+    app.new_project(dir.join("p.limproj"));
+    let key = app.agent_env_key().unwrap();
+    app.agents.profiles.add(Tool::Claude, "Work").unwrap();
+    app.agents.env.set_account(Tool::Claude, "Work", &[crate::agent_env::Var::new("LIM_TEST_TOKEN", "from-account")]);
+    app.agent_start(&ctx, &dir, &Choice { profile: "Work".into(), ..Choice::default() }, None).unwrap();
+    app.agents.env.set_project(&key, &[crate::agent_env::Var::new("LIM_TEST_TOKEN", "from-project")]);
+    app.agent_start(&ctx, &dir, &Choice { profile: "Work".into(), ..Choice::default() }, None).unwrap();
+    app.agent_start(&ctx, &dir, &Choice::default(), None).unwrap();
+    until(&mut app, &ctx, "all up", |app| app.agents.tabs.iter().all(|t| !t.session.models.is_empty()));
+    let started: Vec<Value> = lines_of(&dir.join("log.txt")).into_iter().filter(|l| l.get("argv").is_some()).collect();
+    let mine: Vec<Value> = started.iter().map(|l| l["mine"].clone()).collect();
+    assert_eq!(mine.iter().filter(|v| **v == Value::Null).count(), 1, "the first session began before any was set: {mine:?}");
+    assert!(mine.iter().any(|v| v == "from-account"), "{mine:?}");
+    assert_eq!(mine.iter().filter(|v| *v == "from-project").count(), 2, "the project's is given to every account's session: {mine:?}");
+    // Codex gets them the same way.
+    let Some((mut app, ctx)) = codex_app(&dir, &[]) else { return };
+    app.agents.env.set_account(Tool::Codex, "", &[crate::agent_env::Var::new("LIM_TEST_TOKEN", "for-codex")]);
+    app.agent_start(&ctx, &dir, &Choice { tool: Tool::Codex, ..Choice::default() }, None).unwrap();
+    until(&mut app, &ctx, "both up", |app| app.agents.tabs.iter().all(|t| !t.session.models.is_empty()));
+    let started = lines_of(&dir.join("log.txt.argv"));
+    assert!(started.iter().any(|l| l["mine"] == "for-codex"), "{started:?}");
+    // Nothing of it is in what the person sees, or the project's file.
+    for tab in &app.agents.tabs {
+        assert!(!format!("{:?}", tab.session.items).contains("for-codex"));
+    }
+    let project_file = std::fs::read_to_string(dir.join("p.limproj")).unwrap_or_default();
+    assert!(!project_file.contains("from-project"));
+}
+
+#[test]
+fn the_account_box_keeps_its_variables_in_the_store() {
+    let dir = folder("vars-box");
+    let Some((mut app, ctx)) = claude_app(&dir, &[]) else { return };
+    app.account_ask(&ctx, AccountAsk::Environment(Tool::Claude, String::new()));
+    let (tool, name, vars) = app.agents.account.env_edit.clone().unwrap();
+    assert_eq!((tool, name.as_str(), vars.len()), (Tool::Claude, "", 0));
+    app.agents.account.env_edit = Some((tool, name, vec![crate::agent_env::Var::new("X_TOKEN", "v")]));
+    super::super::tests::draw(&mut app, &ctx, Vec::new());
+    assert!(app.agents.account.env_edit.is_some(), "the box stays open until OK");
+    app.agents.env.set_account(Tool::Claude, "", &[crate::agent_env::Var::new("X_TOKEN", "v")]);
+    assert!(app.agents.env.account(Tool::Claude, "")[0].secret);
+}
