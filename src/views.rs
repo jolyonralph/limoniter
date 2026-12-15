@@ -646,6 +646,8 @@ pub enum ContextCommand {
     TeamSendSelection,
     /// Rhymes for the word selected, in creative writing (Ctrl+F7's).
     Rhymes,
+    /// The thesaurus for the word selected, in creative writing (Shift+F7's).
+    Thesaurus,
 }
 
 /// A text cell made taller for line spacing, and how far down it the text then sits.
@@ -2015,7 +2017,7 @@ fn selected_word(buffer: &TextBuffer) -> Option<String> {
 }
 
 /// The editor's right-click menu. `code` adds what works on the word at the caret in source code; `rhyme`, a word
-/// selected in creative writing, its rhymes; `git`, for a selection in a file Git keeps, putting its lines in the
+/// selected in creative writing, its rhymes and the thesaurus; `git`, for a selection in a file Git keeps, putting its lines in the
 /// next commit, and (when it's true, the file being editable) undoing their changes.
 #[allow(clippy::too_many_arguments)]
 fn context_menu(ui: &mut Ui, text: bool, code: bool, git: Option<bool>, explain: Option<&str>, misspelt: Option<&str>, rhyme: Option<&str>, selected: bool) -> Option<ContextCommand> {
@@ -2024,6 +2026,10 @@ fn context_menu(ui: &mut Ui, text: bool, code: bool, git: Option<bool>, explain:
         let shortcut = egui::RichText::new(crate::app::menus::shown_shortcut("Ctrl+F7")).color(crate::theme::text_faint());
         if ui.add(egui::Button::new(crate::i18n::tf!("Rhymes for \u{201C}{word}\u{201D}")).shortcut_text(shortcut)).clicked() {
             command = Some(ContextCommand::Rhymes);
+        }
+        let shortcut = egui::RichText::new(crate::app::menus::shown_shortcut("Shift+F7")).color(crate::theme::text_faint());
+        if ui.add(egui::Button::new(crate::i18n::tf!("Thesaurus for \u{201C}{word}\u{201D}")).shortcut_text(shortcut)).clicked() {
+            command = Some(ContextCommand::Thesaurus);
         }
         ui.separator();
     }

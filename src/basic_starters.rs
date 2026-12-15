@@ -217,6 +217,32 @@ mod tests {
         assert_eq!(text.iter().filter(|row| row.trim() == "*").count(), 2, "the top and bottom points: {text:#?}");
     }
 
+    /// With the real ROM (LIMONITER_ZX81_ROM names it), the figure is plotted inside its frame and named.
+    #[test]
+    fn the_zx81s_lissajous_figure_is_plotted_in_its_frame() {
+        let Some(Ok(rom)) = crate::micro_roms::rom(crate::micro_roms::Needs::Zx81) else {
+            return;
+        };
+        let program = crate::zx81_program::program(&lines(ZX81)).unwrap();
+        let mut zx81 = crate::zx81::Zx81::start(rom, 16, vec![("lissajous".into(), program)]).unwrap();
+        let mut text = Vec::new();
+        for _ in 0..300 {
+            for _ in 0..100 {
+                zx81.core.frame();
+            }
+            text = zx81.screen_text();
+            if text.iter().any(|row| row.contains("LISSAJOUS 3:2")) {
+                break;
+            }
+        }
+        assert!(text.iter().any(|row| row.contains("LISSAJOUS 3:2")), "{text:#?}");
+        let plotted = |row: &str| row.chars().filter(|c| !c.is_whitespace()).count();
+        // The frame's top and bottom along the whole width; the figure in the rows between, inside the sides.
+        assert!(plotted(&text[0]) >= 32 && plotted(&text[21]) >= 32, "{text:#?}");
+        let inside = text[2..20].iter().filter(|row| plotted(row) > 2).count();
+        assert!(inside >= 15, "the figure crosses most rows: {text:#?}");
+    }
+
     #[test]
     fn the_zx80s_rings_are_printed() {
         let Some(rom) = crate::zx80::tests::real_rom() else {

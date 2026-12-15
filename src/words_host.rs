@@ -810,7 +810,7 @@ mod tests {
     /// In song lyrics, right-clicking a word that's selected offers its rhymes, with Ctrl+F7 beside it; chosen, the
     /// rhymes open on that word. Plain text's menu doesn't offer them.
     #[test]
-    fn right_clicking_a_selected_word_in_lyrics_offers_its_rhymes() {
+    fn right_clicking_a_selected_word_in_lyrics_offers_its_rhymes_and_the_thesaurus() {
         let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         let (mut app, ctx) = app_with_text(&[""]);
@@ -844,6 +844,23 @@ mod tests {
             let w = WINDOW.lock().unwrap();
             assert!(w.open && w.tab == Tab::Rhymes, "the rhymes are open");
             assert_eq!(w.query, "moon");
+        }
+        // And the thesaurus, from the same menu.
+        reset();
+        let output = run(&mut app, Vec::new());
+        let at = drawn_at(&output, "moon").expect("the word is drawn");
+        run(&mut app, vec![egui::Event::PointerMoved(at), press(egui::PointerButton::Secondary, true, at)]);
+        run(&mut app, vec![press(egui::PointerButton::Secondary, false, at)]);
+        let output = run(&mut app, Vec::new());
+        let found = crate::access::tests::nodes(&output);
+        let item = crate::access::tests::find(&found, egui::accesskit::Role::Button, "Thesaurus for \u{201C}moon\u{201D}").unwrap_or_else(|| panic!("{}", crate::access::tests::listing(&found)));
+        let b = item.bounds().unwrap();
+        let on = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+        run(&mut app, vec![egui::Event::PointerMoved(on), press(egui::PointerButton::Primary, true, on)]);
+        run(&mut app, vec![press(egui::PointerButton::Primary, false, on)]);
+        {
+            let w = WINDOW.lock().unwrap();
+            assert!(w.open && w.tab == Tab::Thesaurus, "the thesaurus is open");
         }
         // A plain text file's menu has no rhymes.
         reset();

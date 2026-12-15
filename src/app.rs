@@ -11791,6 +11791,7 @@ impl Limoniter {
                     ContextCommand::MoveToList => Command::GitMoveToList,
                     ContextCommand::TeamSendSelection => Command::Team(team_host::TeamAct::SendSelection),
                     ContextCommand::Rhymes => Command::Words(words_host::Action::Rhymes),
+                    ContextCommand::Thesaurus => Command::Words(words_host::Action::Thesaurus),
                     ContextCommand::Explain(_) | ContextCommand::DebugScript(_) | ContextCommand::AddProjectWord(_) => Command::AutoDocs,
                     ContextCommand::RunCell(line) => Command::PyR(python_host::PyAction::RunCellAt(line)),
                     ContextCommand::SendRequest(number) => Command::SendRequestNumber(number),
