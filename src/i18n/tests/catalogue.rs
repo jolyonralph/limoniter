@@ -415,9 +415,19 @@ fn every_piece_of_english_is_in_every_language() {
     let wanted = catalogue();
     assert!(wanted.len() > 2000, "the catalogue found {}", wanted.len());
     assert!(wanted.contains("Open\u{2026}") || wanted.contains("Settings"), "it finds the menus' words");
+    let mut short = Vec::new();
     for language in &LANGUAGES[1..] {
         let have: std::collections::HashSet<String> = read_table(language.table).into_iter().map(|(e, _)| e).collect();
         let missing: Vec<&String> = wanted.iter().filter(|w| !have.contains(*w)).collect();
-        assert!(missing.is_empty(), "{} is missing {} of {}, such as {:?}", language.name, missing.len(), wanted.len(), missing.iter().take(8).collect::<Vec<_>>());
+        // For a release's catch-up: LIMONITER_MISSING_TO names a folder, and each language's missing English is
+        // written there (LANG.txt, one a line, escaped as the tables are) for the translators.
+        if let Ok(folder) = std::env::var("LIMONITER_MISSING_TO") {
+            let escaped: Vec<String> = missing.iter().map(|m| m.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t")).collect();
+            std::fs::write(std::path::Path::new(&folder).join(format!("{}.txt", language.code)), escaped.join("\n") + "\n").unwrap();
+        }
+        if !missing.is_empty() {
+            short.push(format!("{} is missing {} of {}, such as {:?}", language.name, missing.len(), wanted.len(), missing.iter().take(8).collect::<Vec<_>>()));
+        }
     }
+    assert!(short.is_empty(), "{}", short.join("\n"));
 }

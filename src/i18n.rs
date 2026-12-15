@@ -141,6 +141,12 @@ pub fn fill(template: &str, pieces: &[(&str, String)]) -> String {
 /// Rust, or a `*` starting the line, as 68000 source writes whole-line comments. The index of its text.
 pub fn comment_start(line: &str) -> Option<usize> {
     let trimmed = line.trim_start();
+    // A numbered BASIC line: its ; separates what PRINT prints (`20 PRINT AT 0,11;"SINE WAVE"`), so nothing in it is
+    // taken for a comment, and what the machine prints stays as written.
+    let number = trimmed.chars().take_while(char::is_ascii_digit).count();
+    if number > 0 && trimmed[number..].starts_with(' ') {
+        return None;
+    }
     // BASIC's ' at the start of a line (Boriel's ZX Basic writes comments that way), and 68000 source's *.
     if trimmed.starts_with("* ") || trimmed.starts_with("' ") {
         return Some(line.len() - trimmed.len() + 2);
@@ -154,7 +160,9 @@ pub fn comment_start(line: &str) -> Option<usize> {
             None => match c {
                 '"' => quote = Some('"'),
                 '\'' if chars.get(k + 2).is_some_and(|&(_, end)| end == '\'') => quote = Some('\''),
-                ';' => return Some(i + 1),
+                // BASIC's PRINT separates what it prints with ; (`PRINT AT 0, 0; "A spiral"`): a ; before a string
+                // is that, not a comment's start.
+                ';' if !line[i + 1..].trim_start().starts_with('"') => return Some(i + 1),
                 '/' if chars.get(k + 1).is_some_and(|&(_, next)| next == '/') => return Some(i + 2),
                 _ => {}
             },

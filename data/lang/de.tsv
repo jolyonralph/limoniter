@@ -17542,3 +17542,1572 @@ zero or more times	null oder mehr Male
 ▶ Restored	▶ Wiederhergestellt
 ● Start	● Start
 Conducted by {conductor}, engineered by {engineer}	Dirigiert von {conductor}, entwickelt von {engineer}
+# 0.23.0
+ (and {} more)	 (und {} weitere)
+ (if it's to hand)	 (wenn es zur Hand ist)
+ and {} more	 und {} weitere
+"{part}" goes backwards. Write the earlier page first.	„{part}“ geht rückwärts. Schreiben Sie die frühere Seite zuerst.
+"{part}" isn't a page or a range of pages. Write them like 3-7, 12.	„{part}“ ist keine Seite und kein Seitenbereich. Schreiben Sie sie wie 3-7, 12.
+"{}" isn't NAME=value.	„{}“ ist nicht NAME=Wert.
+"{}" isn't Name: value.	„{}“ ist nicht Name: Wert.
+(ZXDB has this page)	(ZXDB hat diese Seite)
+(mindat's test server)	(Testserver von mindat)
+, page {}	, Seite {}
+, playing	, wird gespielt
+, until {}	, bis {}
+-- INSERT --	-- INSERT --
+-- NORMAL --	-- NORMAL --
+-- VISUAL --	-- VISUAL --
+-- VISUAL LINE --	-- VISUAL LINE --
+. A match in a huge file may have been cut at {} lines	. Ein Treffer in einer riesigen Datei wurde vielleicht bei {} Zeilen abgeschnitten
+1 file is downloaded and checked, into {}.	1 Datei wird heruntergeladen und geprüft, nach {}.
+128K, USR 0	128K, USR 0
+2.5rem	2.5rem
+256 byte intro	256-Byte-Intro
+40K intro	40K-Intro
+4K intro	4K-Intro
+64 byte intro	64-Byte-Intro
+@.limoniter/memory/MEMORY.md	@.limoniter/memory/MEMORY.md
+A BigTIFF header that isn't well formed (it should give 8-byte offsets); not read	Ein BigTIFF-Header, der nicht wohlgeformt ist (er sollte 8-Byte-Offsets angeben); nicht gelesen
+A Gotek with FlashFloppy reads ADF, HFE, IMG, ST, DSK and more by their own names. With a 7-segment display it sees only the top folder, and in indexed mode only names such as DSKA0000.ADF (anything may follow the number).	Ein Gotek mit FlashFloppy liest ADF, HFE, IMG, ST, DSK und mehr unter ihren eigenen Namen. Mit einer 7-Segment-Anzeige sieht es nur den obersten Ordner, und im indizierten Modus nur Namen wie DSKA0000.ADF (nach der Zahl darf alles folgen).
+A JBIG2 picture in this PDF couldn't be read.	Ein JBIG2-Bild in diesem PDF konnte nicht gelesen werden.
+A JPEG 2000 picture in this PDF couldn't be read.	Ein JPEG-2000-Bild in diesem PDF konnte nicht gelesen werden.
+A JPEG picture in this PDF couldn't be read.	Ein JPEG-Bild in diesem PDF konnte nicht gelesen werden.
+A JSON list has no single root, so the items are inside a <root> element.	Eine JSON-Liste hat keine einzelne Wurzel, daher stehen die Einträge in einem <root>-Element.
+A Pi Zero W or Zero 2 W shows its image to the machine as a USB stick. Sending takes the stick away, puts the file in, and gives it back, as if it were pulled out and plugged in again.	Ein Pi Zero W oder Zero 2 W zeigt der Maschine sein Abbild als USB-Stick. Beim Senden wird der Stick entfernt, die Datei hineingelegt und der Stick zurückgegeben, als wäre er abgezogen und wieder eingesteckt worden.
+A Toshiba FlashAir (W-03 or W-04) needs uploads switched on: UPLOAD=1 in the card's SD_WLAN/CONFIG. It can make its own network (at 192.168.0.1) or join yours (APPMODE).	Eine Toshiba FlashAir (W-03 oder W-04) braucht eingeschaltete Uploads: UPLOAD=1 in SD_WLAN/CONFIG der Karte. Sie kann ein eigenes Netzwerk aufbauen (unter 192.168.0.1) oder sich in Ihres einbuchen (APPMODE).
+A boundary can only be made of polygons, and this map also has {what}. Delete them (Save as keeps a copy with them first) and send again.	Eine Grenze kann nur aus Polygonen bestehen, und diese Karte enthält auch {what}. Löschen Sie sie (Speichern unter behält vorher eine Kopie mit ihnen) und senden Sie erneut.
+A catalogue has changed since your files were matched. Scan again to match them against it.	Ein Katalog hat sich geändert, seit Ihre Dateien zugeordnet wurden. Suchen Sie erneut, um sie ihm zuzuordnen.
+A checksum list names files but holds none.	Eine Prüfsummenliste nennt Dateien, enthält aber keine.
+A compressed stream in this PDF is damaged.	Ein komprimierter Datenstrom in diesem PDF ist beschädigt.
+A disc filing system ROM (DFS)	Ein ROM für ein Disc-Dateisystem (DFS)
+A disk image of it is recorded at Atari Legend	Ein Disketten-Abbild davon ist bei Atari Legend verzeichnet
+A fact worth every member (and their agents) knowing about this project	Ein Fakt, den jedes Mitglied (und seine Agenten) über dieses Projekt kennen sollte
+A fax picture in this PDF couldn't be read.	Ein Fax-Bild in diesem PDF konnte nicht gelesen werden.
+A file from the web (http/https)…	Eine Datei aus dem Web (http/https)…
+A file on a server (SFTP or FTP)…	Eine Datei auf einem Server (SFTP oder FTP)…
+A flag is never a lock: it's there so you both know. Editing goes on as usual.	Eine Markierung ist nie eine Sperre: Sie ist nur dazu da, dass Sie beide Bescheid wissen. Das Bearbeiten geht wie gewohnt weiter.
+A folder of Acorn ROMs	Ein Ordner mit Acorn-ROMs
+A folder of old programs	Ein Ordner mit alten Programmen
+A folder on a server as a project…	Ein Ordner auf einem Server als Projekt…
+A line in CLAUDE.md and a block in AGENTS.md, kept in step	Eine Zeile in CLAUDE.md und ein Block in AGENTS.md, die synchron gehalten werden
+A lossy WebP picture can be at most {MOST_SIDE} pixels wide and tall.	Ein verlustbehaftetes WebP-Bild darf höchstens {MOST_SIDE} Pixel breit und hoch sein.
+A magazine's PDF, or pictures of its pages	Das PDF eines Magazins oder Bilder seiner Seiten
+A message to {to}	Eine Nachricht an {to}
+A mindat.org link…	Ein mindat.org-Link…
+A module from Modland…	Ein Modul von Modland…
+A new fact	Ein neuer Fakt
+A newer {} is out ({version}).	Ein neueres {} ist erschienen ({version}).
+A password is asked for when sending, the first time. The Pi's key is checked as for remote files.	Beim Senden wird beim ersten Mal ein Passwort verlangt. Der Schlüssel des Pi wird wie bei entfernten Dateien geprüft.
+A picture in this PDF has a size Limoniter can't use.	Ein Bild in diesem PDF hat eine Größe, die Limoniter nicht verwenden kann.
+A picture in this PDF is damaged.	Ein Bild in diesem PDF ist beschädigt.
+A picture in this PDF is too big.	Ein Bild in diesem PDF ist zu groß.
+A picture of {w} by {h} pixels with a place: {name}	Ein Bild von {w} mal {h} Pixeln mit einem Ort: {name}
+A picture with a place: it is laid on the map, not added to the file's text.	Ein Bild mit einem Ort: Es wird auf die Karte gelegt und nicht dem Text der Datei hinzugefügt.
+A program to start	Ein Programm zum Starten
+A project from a web address (ZIP or Git)…	Ein Projekt von einer Webadresse (ZIP oder Git)…
+A relay passes the team's news on as soon as it's sent, keeps it for whoever is offline, and lets members connect to each other directly, for files up to 50 MB. It only ever sees sealed envelopes, which it can't open. Git carries on as well, whatever happens to the relay.	Ein Relay gibt die Neuigkeiten des Teams sofort nach dem Senden weiter, hebt sie für alle auf, die offline sind, und lässt Mitglieder sich direkt miteinander verbinden, für Dateien bis 50 MB. Es sieht nur versiegelte Umschläge, die es nicht öffnen kann. Git läuft weiter, was auch immer mit dem Relay geschieht.
+A short name: Build needs NASM 2.16	Ein kurzer Name: Build braucht NASM 2.16
+A snippet…	Ein Snippet…
+A step can't go with L, W or #.	Ein Schritt kann nicht mit L, W oder # kombiniert werden.
+A stream in this PDF is too big.	Ein Datenstrom in diesem PDF ist zu groß.
+A table with a header of its own can't be duplicated from the tree.	Eine Tabelle mit eigener Kopfzeile kann nicht aus dem Baum dupliziert werden.
+A table with a header of its own can't be made empty this way. Delete what is inside it instead.	Eine Tabelle mit eigener Kopfzeile kann auf diese Weise nicht geleert werden. Löschen Sie stattdessen, was darin steht.
+A team is for people working on this repository, each in their own copy: you'll see each other's flags, changes and messages, and can send files and give tasks.	Ein Team ist für Leute, die an diesem Repository arbeiten, jeder in seiner eigenen Kopie: Sie sehen gegenseitig Ihre Markierungen, Änderungen und Nachrichten und können Dateien senden und Aufgaben vergeben.
+A team needs a name.	Ein Team braucht einen Namen.
+A terminal on a server (SSH)…	Ein Terminal auf einem Server (SSH)…
+A title page, from the details below	Eine Titelseite aus den Angaben unten
+A {} has USB sockets for plugging things into, not one that can be a stick. A Pi Zero W, Zero 2 W, A+, 4 or 5 can be one.	Ein {} hat USB-Buchsen zum Anstecken von Geräten, keine, die ein Stick sein kann. Ein Pi Zero W, Zero 2 W, A+, 4 oder 5 kann einer sein.
+AMOS programs can be saved (File, Export, Tokenised BASIC, Save as an AMOS program) and loaded in AMOS, but Limoniter can't run them in an emulator yet.	AMOS-Programme lassen sich speichern (Datei, Exportieren, Tokenisiertes BASIC, Als AMOS-Programm speichern) und in AMOS laden, aber Limoniter kann sie noch nicht in einem Emulator ausführen.
+AROS (free, built into PUAE)	AROS (frei, in PUAE eingebaut)
+About {pictures} picture(s), roughly {tokens} tokens: a few cents of your own usage.	Etwa {pictures} Bild(er), grob {tokens} Token: ein paar Cent Ihres eigenen Kontingents.
+Above the tabs: a button for each open project, in its own colour, and All. Clicking one brings it to the front, showing its tabs and hiding the others' without closing them	Über den Tabs: eine Schaltfläche für jedes offene Projekt, in seiner eigenen Farbe, und Alle. Ein Klick holt es nach vorn, zeigt seine Tabs und blendet die der anderen aus, ohne sie zu schließen
+Accept rows without doubts	Zeilen ohne Zweifel übernehmen
+Account:	Konto:
+Acorn Atom	Acorn Atom
+Acorn Atom BASIC	Acorn Atom BASIC
+Acorn Electron	Acorn Electron
+Adaptive colour: the ribbons take their colours from the cover	Adaptive Farbe: Die Bänder übernehmen ihre Farben vom Cover
+Adaptive colour: the ribbons take their colours from the cover. This file has none, so they keep their own	Adaptive Farbe: Die Bänder übernehmen ihre Farben vom Cover. Diese Datei hat keines, daher behalten sie ihre eigenen
+Add a server…	Server hinzufügen…
+Add a table to this list with Add after on one of its tables.	Fügen Sie dieser Liste eine Tabelle mit „Danach einfügen“ bei einer ihrer Tabellen hinzu.
+Add a {} account	Ein {}-Konto hinzufügen
+Add an MCP server to {}	Einen MCP-Server zu {} hinzufügen
+Add an account…	Konto hinzufügen…
+Add and sign in	Hinzufügen und anmelden
+Add dtoverlay=dwc2,dr_mode=peripheral to {}, so the Pi's USB socket can be a stick rather than a host.	Fügen Sie dtoverlay=dwc2,dr_mode=peripheral zu {} hinzu, damit die USB-Buchse des Pi ein Stick sein kann statt eines Hosts.
+Add them	Hinzufügen
+Add to this map	Zu dieser Karte hinzufügen
+Add-ons add commands to Tools › Automate › Add-ons and the command box, and can run when a file is opened or saved. They can do what a script can, and no more: nothing outside the open files, and no network. A new add-on is off until you turn it on here, and one whose file changes is turned off until you look at it again.	Add-ons fügen Befehle unter Extras › Automatisieren › Add-ons und im Befehlsfeld hinzu und können beim Öffnen oder Speichern einer Datei laufen. Sie können, was ein Skript kann, und nicht mehr: nichts außerhalb der geöffneten Dateien und kein Netzwerk. Ein neues Add-on ist aus, bis Sie es hier einschalten, und eines, dessen Datei sich ändert, wird ausgeschaltet, bis Sie es sich wieder angesehen haben.
+Added the MCP server {} to Claude Code. A session that is already running starts using it when it is started again.	Der MCP-Server {} wurde zu Claude Code hinzugefügt. Eine bereits laufende Sitzung verwendet ihn, sobald sie neu gestartet wird.
+Added the MCP server {} to Codex.	Der MCP-Server {} wurde zu Codex hinzugefügt.
+Address in passes:	Adresse in Pässen:
+Adds a line to CLAUDE.md that imports .limoniter/memory/MEMORY.md, and a marked block in AGENTS.md listing the facts, which Limoniter keeps in step. Both are files in the repository, to commit like the rest.	Fügt CLAUDE.md eine Zeile hinzu, die .limoniter/memory/MEMORY.md einbindet, und AGENTS.md einen markierten Block mit den Fakten, den Limoniter synchron hält. Beides sind Dateien im Repository, die Sie wie die übrigen committen.
+After L- there should be a number of days from 1 to 30, not “{back}”.	Nach L- sollte eine Anzahl Tage von 1 bis 30 stehen, nicht „{back}“.
+After the # there should be which one in the month, 1 to 5, not “{nth}”.	Nach dem # sollte stehen, der wievielte im Monat, 1 bis 5, nicht „{nth}“.
+All my projects (user settings)	Alle meine Projekte (Benutzereinstellungen)
+All projects' tabs	Tabs aller Projekte
+Allow 127.0.0.1:8123	127.0.0.1:8123 erlauben
+Allow editing	Bearbeiten erlauben
+Allow mindat's test server on this computer (127.0.0.1:8123)	Den Testserver von mindat auf diesem Computer erlauben (127.0.0.1:8123)
+Also known as	Auch bekannt als
+Altitude…	Höhe…
+Always, while a project is open	Immer, solange ein Projekt offen ist
+An HTTP address	Eine HTTP-Adresse
+An SSE address	Eine SSE-Adresse
+An Ultimate set up in Retro, Send to device is offered here by name.	Ist ein Ultimate unter Retro eingerichtet, wird „An Gerät senden“ hier mit Namen angeboten.
+An account's name needs letters, digits, - or _ only, and at most 32 of them.	Der Name eines Kontos darf nur Buchstaben, Ziffern, - oder _ enthalten, und höchstens 32 davon.
+An agent's session here needs you, or has finished	Eine Agenten-Sitzung hier braucht Sie oder ist fertig
+An invite code lets one person join the team, from their own copy of this repository.	Ein Einladungscode lässt eine Person dem Team beitreten, aus ihrer eigenen Kopie dieses Repositorys.
+Another copy	Eine andere Kopie
+Antarctic (EPSG:3031)	Antarktis (EPSG:3031)
+Anthropic	Anthropic
+Any colour	Beliebige Farbe
+Anything that doesn't check out is dropped without being read; this is how many	Was sich nicht bestätigt, wird ungelesen verworfen; so viele sind es
+Applied to your copy. The changes are uncommitted, for you to look over.	Auf Ihre Kopie angewendet. Die Änderungen sind nicht committet, damit Sie sie durchsehen können.
+April	April
+Archive from scene.org	Archiv von scene.org
+Arctic (EPSG:3995)	Arktis (EPSG:3995)
+Arctic for Esri's tiles (EPSG:5936)	Arktis für die Kacheln von Esri (EPSG:5936)
+Art pack	Art-Pack
+Asking the relay…	Das Relay wird gefragt…
+Asking {} to sign in to {}…	{} wird gebeten, sich bei {} anzumelden…
+Asks Pouët and scene.org for productions like this one, once, now	Fragt Pouët und scene.org einmalig und jetzt nach Produktionen wie dieser
+Asks the relay who it is, with your pass	Fragt das Relay mit Ihrem Pass, wer es ist
+Asks the team's relay again now	Fragt das Relay des Teams jetzt erneut
+Atari Legend (CC BY-NC-SA 4.0)	Atari Legend (CC BY-NC-SA 4.0)
+Atari Legend couldn't be read: {e}	Atari Legend konnte nicht gelesen werden: {e}
+Atari Legend has no disk image of it	Atari Legend hat kein Disketten-Abbild davon
+Atari Legend hasn't been fetched yet.	Atari Legend wurde noch nicht abgerufen.
+Atari Legend says this was made with the help of AI.	Atari Legend sagt, dass dies mit Hilfe von KI gemacht wurde.
+Atari Legend's disk images aren't fetched by Limoniter; its list records them so a file can be named.	Die Disketten-Abbilder von Atari Legend werden von Limoniter nicht abgerufen; seine Liste verzeichnet sie, damit eine Datei benannt werden kann.
+Atari Legend's list of dumps wasn't what was expected.	Die Liste der Dumps von Atari Legend war nicht wie erwartet.
+August	August
+Aurora: the ribbons hang as curtains of light, waving with the music	Aurora: Die Bänder hängen wie Lichtvorhänge und wiegen sich mit der Musik
+Authors	Autoren
+Automate	Automatisieren
+Availability	Verfügbarkeit
+BALANCED	AUSGEWOGEN
+BBC BASIC II (basic2.rom)	BBC BASIC II (basic2.rom)
+BBC Master 128	BBC Master 128
+BBC Micro Model A	BBC Micro Model A
+BBC Micro Model B	BBC Micro Model B
+BBS intro	BBS-Intro
+BREAK	BREAK
+Back to the start	Zurück zum Anfang
+Bars	Balken
+Before downloading BIOS files	Vor dem Herunterladen von BIOS-Dateien
+Before the W there should be a day of the month from 1 to 31, not “{day}”.	Vor dem W sollte ein Tag des Monats von 1 bis 31 stehen, nicht „{day}“.
+BigTIFF (8-byte offsets, for files over 4 GB)	BigTIFF (8-Byte-Offsets, für Dateien über 4 GB)
+Blank for the top, or GAMES	Leer für die oberste Ebene, oder GAMES
+Block {} on page {}	Block {} auf Seite {}
+Book: a serif face, single-spaced, indented paragraphs, for reading	Buch: eine Serifenschrift, einfacher Zeilenabstand, eingerückte Absätze, zum Lesen
+Both	Beide
+Box {}	Rahmen {}
+Box {} · page {}{}	Rahmen {} · Seite {}{}
+Boxes, in the order the program is read	Rahmen, in der Reihenfolge, in der das Programm gelesen wird
+Built {}. A Next emulator such as CSpect or a real Next runs it: set one up under Retro, Send to device, or copy the .nex to the Next's card.	{} erstellt. Ein Next-Emulator wie CSpect oder ein echter Next führt es aus: Richten Sie einen unter Retro, An Gerät senden ein, oder kopieren Sie die .nex auf die Karte des Next.
+CALM	RUHIG
+Car stereo	Autoradio
+Catalogue	Katalog
+Certificate chain check ({n})	Prüfung der Zertifikatskette ({n})
+Certificate {at} is NOT signed by the one above it.	Das Zertifikat {at} ist NICHT von dem darüber signiert.
+Certificate: SHA-256 {} (self-signed; each pass carries it, and Limoniter checks it).	Zertifikat: SHA-256 {} (selbstsigniert; jeder Pass trägt es, und Limoniter prüft es).
+Change the fact	Fakt ändern
+Changes Codex's own config.toml, after asking.	Ändert die eigene config.toml von Codex, nach Rückfrage.
+Character:	Zeichen:
+Check now	Jetzt prüfen
+Checking it arrived…	Es wird geprüft, ob es angekommen ist…
+Checks it first, then applies it with git apply. Nothing is committed	Prüft es zuerst und wendet es dann mit git apply an. Nichts wird committet
+Choose Tools, Automate, Macros, Record or stop, or press Ctrl+Shift+R, when you're done	Wählen Sie Extras, Automatisieren, Makros, Aufnehmen oder Stopp, oder drücken Sie Ctrl+Shift+R, wenn Sie fertig sind
+Choose a folder they're in…	Einen Ordner wählen, in dem sie liegen…
+Choose the folders where you keep old programs. Limoniter looks through them here, on this computer, and matches what it finds to the catalogues by checksum, so their entries can be opened and run from your own copies. Nothing is sent anywhere.	Wählen Sie die Ordner, in denen Sie alte Programme aufbewahren. Limoniter durchsucht sie hier, auf diesem Computer, und ordnet das Gefundene per Prüfsumme den Katalogen zu, damit ihre Einträge aus Ihren eigenen Kopien geöffnet und ausgeführt werden können. Nichts wird irgendwohin gesendet.
+Choose which commands have a button on the toolbar under the menus (View, Bars, Toolbar), and put them in order	Wählen Sie, welche Befehle eine Schaltfläche in der Symbolleiste unter den Menüs haben (Ansicht, Leisten, Symbolleiste), und ordnen Sie sie
+Classic Macintosh	Klassischer Macintosh
+Claude Code didn't take that address for {}: {}	Claude Code hat diese Adresse für {} nicht angenommen: {}
+Claude Code reads the shared memory through a line in CLAUDE.md, and Codex through a block in AGENTS.md that Limoniter keeps in step. Commit them with the rest when you're ready.	Claude Code liest das gemeinsame Gedächtnis über eine Zeile in CLAUDE.md und Codex über einen Block in AGENTS.md, den Limoniter synchron hält. Committen Sie sie mit dem Rest, wenn Sie so weit sind.
+Clear the filters	Filter zurücksetzen
+Click for the playing time and the artist and song, scrolling	Klicken für Spielzeit sowie Interpret und Titel, scrollend
+Click for the skyline	Klicken für die Skyline
+Click the graph to add a point, drag a point to move it, right-click it or press Delete over it to remove it.	Klicken Sie in den Graphen, um einen Punkt hinzuzufügen, ziehen Sie einen Punkt zum Verschieben, klicken Sie ihn rechts an oder drücken Sie Delete darüber, um ihn zu entfernen.
+Click to open the Team panel	Klicken, um das Team-Panel zu öffnen
+Click to show where it is	Klicken, um zu zeigen, wo es ist
+Closing the image…	Das Abbild wird geschlossen…
+Codex gave no address to sign in on.	Codex hat keine Adresse zum Anmelden genannt.
+Codex has no switch for one session, so switching a server starts Codex again with it off, and your config.toml is left as it is.	Codex hat keinen Schalter für eine einzelne Sitzung, daher startet das Umschalten eines Servers Codex neu, wobei er ausgeschaltet ist, und Ihre config.toml bleibt, wie sie ist.
+Codex takes HTTP addresses, not SSE ones.	Codex nimmt HTTP-Adressen, keine SSE-Adressen.
+Codex was started again with {} off.	Codex wurde neu gestartet, mit {} aus.
+Codex was started again with {} on.	Codex wurde neu gestartet, mit {} an.
+Codex's config.toml, for all your projects	config.toml von Codex, für alle Ihre Projekte
+Colour scheme {name}	Farbschema {name}
+Colour:	Farbe:
+Column {}: {}	Spalte {}: {}
+Command:	Befehl:
+Commands run in the project's folder, from Code, Tasks. Ctrl+Shift+B runs the first build task; a test task's results are listed test by test.	Befehle laufen im Ordner des Projekts, unter Code, Aufgaben. Ctrl+Shift+B startet die erste Build-Aufgabe; die Ergebnisse einer Testaufgabe werden Test für Test aufgelistet.
+Compile manuscript	Manuskript zusammenstellen
+Compile manuscript…	Manuskript zusammenstellen…
+Compile…	Zusammenstellen…
+Connecting to the Pi at {}…	Verbindung zum Pi unter {} wird hergestellt…
+Contact	Kontakt
+Converting	Konvertierung läuft
+Copy the selected text of the pages	Den ausgewählten Text der Seiten kopieren
+Copying {} to the Pi…	{} wird auf den Pi kopiert…
+Couldn't copy {} to the Pi.\n\n{e}	{} konnte nicht auf den Pi kopiert werden.\n\n{e}
+Couldn't encrypt for the team.	Für das Team konnte nicht verschlüsselt werden.
+Couldn't get random numbers to make keys with.\n\n{e}	Es konnten keine Zufallszahlen zum Erzeugen von Schlüsseln beschafft werden.\n\n{e}
+Couldn't keep the direct link's key in the system's secret store.\n\n{e}	Der Schlüssel der direkten Verbindung konnte nicht im geheimen Speicher des Systems abgelegt werden.\n\n{e}
+Couldn't keep the relay pass in the system's secret store.\n\n{e}	Der Relay-Pass konnte nicht im geheimen Speicher des Systems abgelegt werden.\n\n{e}
+Couldn't keep the script as it is now, for the next revision to compare with: {e}	Das Skript konnte nicht in seinem jetzigen Stand für den Vergleich bei der nächsten Revision aufbewahrt werden: {e}
+Couldn't keep the team's keys in the system's secret store.\n\n{e}	Die Schlüssel des Teams konnten nicht im geheimen Speicher des Systems abgelegt werden.\n\n{e}
+Couldn't look at the Pi.\n\n{e}	Der Pi konnte nicht angesehen werden.\n\n{e}
+Couldn't make a folder for the pages: {e}	Ein Ordner für die Seiten konnte nicht angelegt werden: {e}
+Couldn't make a folder for the pictures: {e}	Ein Ordner für die Bilder konnte nicht angelegt werden: {e}
+Couldn't make a key pair for the team.	Für das Team konnte kein Schlüsselpaar erzeugt werden.
+Couldn't make {folder} on the Pi: {e}	{folder} konnte auf dem Pi nicht angelegt werden: {e}
+Couldn't make {remote} on the Pi: {e}	{remote} konnte auf dem Pi nicht angelegt werden: {e}
+Couldn't open {} on the Pi.\n\n{e}	{} konnte auf dem Pi nicht geöffnet werden.\n\n{e}
+Couldn't put {} on the stick.\n\n{e}	{} konnte nicht auf den Stick gelegt werden.\n\n{e}
+Couldn't save the pages: {e}	Die Seiten konnten nicht gespeichert werden: {e}
+Couldn't scale the picture: {e}	Das Bild konnte nicht skaliert werden: {e}
+Couldn't start {}: {e}	{} konnte nicht gestartet werden: {e}
+Country:	Land:
+Cover of {}	Cover von {}
+Cracktro	Cracktro
+Ctrl+Alt+O	Ctrl+Alt+O
+Ctrl+S. Every polygon on this map goes back to the mindat page as one boundary; check it on the map there and save the page	Ctrl+S. Jedes Polygon dieser Karte geht als eine Grenze zurück zur mindat-Seite; prüfen Sie sie dort auf der Karte und speichern Sie die Seite
+Dashed: {}, the locality it's in, for reference. It can't be picked or changed.	Gestrichelt: {}, der Fundort, in dem es liegt, zur Orientierung. Er kann nicht ausgewählt oder geändert werden.
+Data viewer	Datenansicht
+Date:	Datum:
+Decade	Jahrzehnt
+Decades	Jahrzehnte
+December	Dezember
+Demo	Demo
+Demo pack	Demo-Pack
+Demos, intros, music disks and diskmags, which were made to be spread: what they are from Pouët, their files from scene.org. Asked on the web only when you search it, open a page or fetch a file.	Demos, Intros, Musikdisketten und Diskmags, die zum Verbreiten gemacht wurden: was sie sind von Pouët, ihre Dateien von scene.org. Das Web wird nur gefragt, wenn Sie suchen, eine Seite öffnen oder eine Datei abrufen.
+Demoscene archive	Demoszene-Archiv
+Demoscene archive: productions from Pouët (pouet.net), files from scene.org. From scene.org.	Demoszene-Archiv: Produktionen von Pouët (pouet.net), Dateien von scene.org. Von scene.org.
+Details, if any	Einzelheiten, falls vorhanden
+Direct	Direkt
+Direct links come with the team's relay. Without either, files up to 2 MB can be sent.	Direkte Verbindungen gibt es mit dem Relay des Teams. Ohne beides lassen sich Dateien bis 2 MB senden.
+Disassemble shows it decrunched; Retro, General, Save the decrunched program… writes it out.	Disassemblieren zeigt es entpackt; Retro, Allgemein, Entpacktes Programm speichern… schreibt es aus.
+Diskmag	Diskmag
+Dismiss	Verwerfen
+Display colour: {}	Anzeigefarbe: {}
+Document as	Dokument als
+Does NOT match: the claim was changed after it was signed, or it was signed with another key.	Stimmt NICHT überein: Die Behauptung wurde nach dem Signieren geändert, oder sie wurde mit einem anderen Schlüssel signiert.
+Done. The Pi is restarting: look again in a minute or so, and it should be set up.	Fertig. Der Pi startet neu: Sehen Sie in etwa einer Minute wieder nach, dann sollte er eingerichtet sein.
+Done: the machine has the stick again.	Fertig: Die Maschine hat den Stick wieder.
+Done: {} files read, {} left as they were.	Fertig: {} Dateien gelesen, {} blieben, wie sie waren.
+Double-click one to draw a box round it	Doppelklicken, um einen Rahmen darum zu zeichnen
+Download 1 file ({})	1 Datei herunterladen ({})
+Download the ticked files	Die markierten Dateien herunterladen
+Download them from RetroBIOS…	Von RetroBIOS herunterladen…
+Download {n} files ({})	{n} Dateien herunterladen ({})
+Downloading {name} ({} of {count})…	{name} wird heruntergeladen ({} von {count})…
+Downloads each ticked file from RetroBIOS and checks it before it's kept	Lädt jede markierte Datei von RetroBIOS herunter und prüft sie, bevor sie behalten wird
+Downloads the BIOS and ROM files the cores and the built-in Acorn machines read, from RetroBIOS, a collection other people keep	Lädt von RetroBIOS, einer von anderen gepflegten Sammlung, die BIOS- und ROM-Dateien herunter, die die Cores und die eingebauten Acorn-Maschinen lesen
+Downloads the files {} reads from RetroBIOS, a collection other people keep	Lädt von RetroBIOS, einer von anderen gepflegten Sammlung, die Dateien herunter, die {} liest
+Drag on the page to draw a box round a listing.	Ziehen Sie auf der Seite, um einen Rahmen um ein Listing zu zeichnen.
+Drag the preview to move the layer picked below (its number is lit); hold Shift to keep to one direction.	Ziehen Sie die Vorschau, um die unten gewählte Ebene zu verschieben (ihre Nummer leuchtet); halten Sie Umschalt gedrückt, um in einer Richtung zu bleiben.
+Drag to draw a box. Ctrl+wheel zooms; the wheel or the middle button moves the page.	Ziehen, um einen Rahmen zu zeichnen. Ctrl+Mausrad zoomt; das Mausrad oder die mittlere Taste verschiebt die Seite.
+Drag to read this box at another place in the order	Ziehen, um diesen Rahmen an anderer Stelle der Reihenfolge zu lesen
+Draw a line across polygons to cut them in two along it; double-click or Enter to finish. Cuts the selected polygons, or those the line crosses if none is selected	Zeichnen Sie eine Linie über Polygone, um sie entlang davon zu teilen; Doppelklick oder Eingabe beendet. Teilt die ausgewählten Polygone oder, wenn keines ausgewählt ist, die, die die Linie kreuzt
+Draw its boxes, read them, and open the review	Seine Rahmen zeichnen, lesen und die Prüfung öffnen
+Drawing the page…	Die Seite wird gezeichnet…
+ENERGETIC	ENERGISCH
+EPUB 3	EPUB 3
+Each prompt in the AI agents panel names the file that is open, and the agent reads it itself if it needs to. With this on, what is selected in it (its lines and text) and the problems the language servers found in it go too; with it off, a + in the row above the box sends them with one message. Each part has a × to leave it out of that prompt	Jeder Prompt im KI-Agenten-Panel nennt die geöffnete Datei, und der Agent liest sie bei Bedarf selbst. Ist dies an, gehen auch das darin Ausgewählte (seine Zeilen und sein Text) und die Probleme, die die Language Server darin gefunden haben, mit; ist es aus, sendet ein + in der Zeile über dem Feld sie mit einer Nachricht. Jeder Teil hat ein ×, um ihn aus diesem Prompt wegzulassen
+Earth (Web Mercator)	Erde (Web Mercator)
+Edit a mindat.org locality	Einen mindat.org-Fundort bearbeiten
+Edit with Limoniter, on a mindat.org locality's edit page, starts Limoniter with a limoniter:// link. The installer sets this up; a copy run from anywhere else can do it here.	Edit with Limoniter auf der Bearbeitungsseite eines mindat.org-Fundorts startet Limoniter mit einem limoniter://-Link. Das Installationsprogramm richtet dies ein; eine von woanders gestartete Kopie kann es hier tun.
+Editing the boundary of {} for {}	Die Grenze von {} wird für {} bearbeitet
+Electric blue	Elektrisches Blau
+End with "THE END"	Mit „THE END“ enden
+England and Wales	England und Wales
+Enter accepts a row as it is; typing over a character marks it right.	Eingabe übernimmt eine Zeile, wie sie ist; Überschreiben eines Zeichens markiert es als richtig.
+Environment:	Umgebung:
+Every project's tabs, each with a stripe of its project's colour	Die Tabs jedes Projekts, jeweils mit einem Streifen in der Farbe seines Projekts
+Everyone	Alle
+Everything changed since the last lock or revision is marked with a * in the margin, and the pages that changed carry this colour and date.	Alles, was sich seit der letzten Sperre oder Revision geändert hat, ist am Rand mit * markiert, und die geänderten Seiten tragen diese Farbe und dieses Datum.
+F.FWD	F.FWD
+FACEPLATE REMOVED	FACEPLATE REMOVED
+Face	Gesicht
+Fast forward, hearing the tape wind on (press again to let it up)	Vorspulen und das Band laufen hören (nochmals drücken, um es loszulassen)
+February	Februar
+Fetch the typed-in tape ZXDB has: nothing is read	Das abgetippte Band abrufen, das ZXDB hat: Nichts wird gelesen
+Fetch this locality's outline and add it to this map as a feature (Undo takes it out)	Den Umriss dieses Fundorts abrufen und als Objekt zu dieser Karte hinzufügen (Rückgängig nimmt es wieder heraus)
+Fetch this locality's outline into a map of its own	Den Umriss dieses Fundorts in eine eigene Karte abrufen
+Fetches it and opens it in Limoniter	Ruft es ab und öffnet es in Limoniter
+Fetches it and runs it on the machine it's for	Ruft es ab und führt es auf der Maschine aus, für die es gemacht ist
+Fetches the others' news from the repository's remote now	Ruft jetzt die Neuigkeiten der anderen vom Remote des Repositorys ab
+Fetches the scan of this page and opens it	Ruft den Scan dieser Seite ab und öffnet ihn
+Fetches the whole issue as a PDF (it can be large; it's kept for next time) and opens it	Ruft die ganze Ausgabe als PDF ab (sie kann groß sein; sie wird für das nächste Mal behalten) und öffnet sie
+Fetching	Abruf läuft
+Fetching the locality…	Der Fundort wird abgerufen…
+Fetching the outline of {name}: {:.1} MB	Der Umriss von {name} wird abgerufen: {:.1} MB
+Fetching the outline of {name}: {:.1} of {:.1} MB	Der Umriss von {name} wird abgerufen: {:.1} von {:.1} MB
+Fetching {label}: {}	{label} wird abgerufen: {}
+Fetching {title}…	{title} wird abgerufen…
+Fetching {}: {}	{} wird abgerufen: {}
+File from scene.org	Datei von scene.org
+File in a checksum list	Datei in einer Prüfsummenliste
+File in your collection	Datei in Ihrer Sammlung
+Files ({})	Dateien ({})
+Files the catalogues don't know ({unmatched})	Dateien, die die Kataloge nicht kennen ({unmatched})
+Files to fetch	Abzurufende Dateien
+Filters	Filter
+Filters (on)	Filter (an)
+Find it in the demoscene archive	Im Demoszene-Archiv finden
+Finish	Fertig
+Finished.	Fertig.
+Fit width	Breite anpassen
+Flag	Markierung
+Flag as working on	Als in Arbeit markieren
+Flag as working on…	Als in Arbeit markieren…
+Flag the files I change, and warn of overlaps	Dateien, die ich ändere, markieren und vor Überschneidungen warnen
+Flag this file as working on…	Diese Datei als in Arbeit markieren…
+FlashAir at {host}, {}	FlashAir unter {host}, {}
+Flushing it to the Pi's card…	Es wird auf die Karte des Pi geschrieben…
+Folder on the card:	Ordner auf der Karte:
+Folder on the stick:	Ordner auf dem Stick:
+Following the folder “{name}”: what's put in it joins this playlist.	Dem Ordner „{name}“ wird gefolgt: Was hineingelegt wird, kommt zu dieser Playlist.
+Following {}	{} wird gefolgt
+For an hour	Eine Stunde lang
+For mindat.org's own developers. Off by default; Settings, Maps has it too. Nothing but www.mindat.org and this is ever allowed	Für die eigenen Entwickler von mindat.org. Standardmäßig aus; auch unter Einstellungen, Karten. Erlaubt ist immer nur www.mindat.org und dies
+For the header; if empty, the first three words of the title	Für den Kopf; wenn leer, die ersten drei Wörter des Titels
+For the repository in {}	Für das Repository in {}
+For this Windows user only	Nur für diesen Windows-Benutzer
+For this Windows user only. Settings, File types can stop it again	Nur für diesen Windows-Benutzer. Einstellungen, Dateitypen kann es wieder abstellen
+For your agents to take, in the AI agents panel's Tasks	Zum Abholen für Ihre Agenten, unter Aufgaben im KI-Agenten-Panel
+Forget an account	Ein Konto vergessen
+Forget the {} account {}? It is only taken off this list. Its folder, with its sign-in and conversations, is left where it is, and sessions already running on it carry on.	Das {}-Konto {} vergessen? Es wird nur aus dieser Liste genommen. Sein Ordner mit Anmeldung und Unterhaltungen bleibt, wo er ist, und bereits laufende Sitzungen damit laufen weiter.
+Forget this account here. Its sign-in and conversations stay in its folder.	Dieses Konto hier vergessen. Seine Anmeldung und Unterhaltungen bleiben in seinem Ordner.
+Found: {}	Gefunden: {}
+France	Frankreich
+From ZXDB, the open database of Sinclair software (ODbL)	Von ZXDB, der offenen Datenbank für Sinclair-Software (ODbL)
+From ZXDB…	Von ZXDB…
+From a floppy disk (Greaseweazle)…	Von einer Diskette (Greaseweazle)…
+From a software catalogue. It doesn't stop you using the name.	Aus einem Software-Katalog. Es hindert Sie nicht, den Namen zu verwenden.
+From a sound file or a microphone (a tape)…	Aus einer Sounddatei oder einem Mikrofon (ein Band)…
+From checksum lists (TOSEC, No-Intro and others)	Aus Prüfsummenlisten (TOSEC, No-Intro und andere)
+From checksum lists by {}	Aus Prüfsummenlisten von {}
+From here this line isn't BASIC the machine would take: check it against the scan.	Ab hier ist diese Zeile kein BASIC, das die Maschine annehmen würde: Prüfen Sie sie am Scan.
+From the software catalogue…	Aus dem Software-Katalog…
+From {who}: {}	Von {who}: {}
+From {}'s agent ({agent})	Vom Agenten von {} ({agent})
+Get BIOS files	BIOS-Dateien holen
+Get BIOS files: downloads the ROMs from RetroBIOS, a collection other people keep, and chooses them	BIOS-Dateien holen: lädt die ROMs von RetroBIOS, einer von anderen gepflegten Sammlung, herunter und wählt sie aus
+Get BIOS files…	BIOS-Dateien holen…
+Get {}	{} holen
+Get {}, {}	{}, {} holen
+Getting RetroBIOS's list of files…	Die Dateiliste von RetroBIOS wird geholt…
+Getting RetroBIOS's list stopped.	Das Holen der Liste von RetroBIOS wurde abgebrochen.
+Getting {name}: {}	{name} wird geholt: {}
+Git couldn't apply it: {}	Git konnte es nicht anwenden: {}
+Git couldn't make the patch: {said}	Git konnte den Patch nicht erstellen: {said}
+GitHub's answer about ZXDB wasn't what was expected.	Die Antwort von GitHub zu ZXDB war nicht wie erwartet.
+Give	Geben
+Give a task…	Aufgabe vergeben…
+Give the account a short name. It gets a folder of its own, and you sign in to it with {}'s own sign-in.	Geben Sie dem Konto einen kurzen Namen. Es bekommt einen eigenen Ordner, und Sie melden sich dort mit der eigenen Anmeldung von {} an.
+Give the revision a colour.	Geben Sie der Revision eine Farbe.
+Give this position a third number, its height in metres, or take it away	Dieser Position eine dritte Zahl geben, ihre Höhe in Metern, oder sie entfernen
+Giving the stick back to the machine…	Der Stick wird der Maschine zurückgegeben…
+Go ahead	Weiter
+Group	Gruppe
+Head tracking: the field leans towards the pointer, as if following your head	Head-Tracking: Das Feld neigt sich zum Zeiger, als folge es Ihrem Kopf
+Headers:	Header:
+Host the relay here	Das Relay hier betreiben
+Host the relay here…	Das Relay hier betreiben…
+How hard everything reacts, calm, balanced or energetic: the swing, the pulses and the sparks. Click for the next	Wie stark alles reagiert, ruhig, ausgewogen oder energisch: der Schwung, die Pulse und die Funken. Klicken für die nächste Stufe
+How often Git is asked; the relay and direct links bring news as soon as it's sent	Wie oft Git gefragt wird; das Relay und direkte Verbindungen bringen Neuigkeiten sofort nach dem Senden
+How the display over the music looks: the 1980s is the text spectrum	Wie die Anzeige über der Musik aussieht: Die 1980er sind das Textspektrum
+I understand	Ich verstehe
+If the page can't reach this computer when you're done, copy the address your browser ended on and paste it here:	Wenn die Seite diesen Computer nicht erreichen kann, wenn Sie fertig sind, kopieren Sie die Adresse, bei der Ihr Browser gelandet ist, und fügen Sie sie hier ein:
+Image on the Pi:	Abbild auf dem Pi:
+Image size:	Bildgröße:
+Immersive: eight ribbons, a wider field, and motes drifting through the glass	Immersiv: acht Bänder, ein breiteres Feld und Staubkörner, die durch das Glas treiben
+In VS Code it's typed as {prefix}; in Limoniter it's chosen by name (Edit, Insert, A snippet).	In VS Code wird es als {prefix} getippt; in Limoniter wird es mit Namen gewählt (Bearbeiten, Einfügen, Ein Snippet).
+In magazines ({})	In Magazinen ({})
+In the IDE it's typed as {abbreviation}; in Limoniter it's chosen by name (Edit, Insert, A snippet).	In der IDE wird es als {abbreviation} getippt; in Limoniter wird es mit Namen gewählt (Bearbeiten, Einfügen, Ein Snippet).
+In the day of the week field, L needs a day before it, such as 5L for the last Friday.	Im Feld für den Wochentag braucht L davor einen Tag, etwa 5L für den letzten Freitag.
+In the {family} list {list}	In der {family}-Liste {list}
+In your collection	In Ihrer Sammlung
+In your collection ({})	In Ihrer Sammlung ({})
+Indenting with {words}	Einrücken mit {words}
+Index with the assistant	Mit dem Assistenten indizieren
+Index without it	Ohne ihn indizieren
+Intro	Intro
+Invitation	Einladung
+Invite someone	Jemanden einladen
+Invite someone…	Jemanden einladen…
+Invite…	Einladen…
+Ireland	Irland
+Issue	Ausgabe
+Issue a revision	Eine Revision herausgeben
+Issue a revision…	Eine Revision herausgeben…
+Issued the {name} revision: what changed is marked.	Die Revision {name} wurde herausgegeben: Was sich geändert hat, ist markiert.
+It applies cleanly to your copy.	Es lässt sich sauber auf Ihre Kopie anwenden.
+It doesn't apply cleanly to your copy: {}	Es lässt sich nicht sauber auf Ihre Kopie anwenden: {}
+It is added by {}'s own command, and the list is read again.	Es wird mit dem eigenen Befehl von {} hinzugefügt, und die Liste wird neu gelesen.
+It is already the first one.	Es ist schon das erste.
+It is already the last one.	Es ist schon das letzte.
+It is:	Es ist:
+It isn't in the scene.org archive, so Limoniter doesn't fetch it: open the link in your browser.	Es ist nicht im Archiv von scene.org, daher ruft Limoniter es nicht ab: Öffnen Sie den Link in Ihrem Browser.
+It stopped with status {status}.	Es wurde mit Status {status} beendet.
+It took more than 10 minutes, so it was given up.	Es dauerte mehr als 10 Minuten und wurde aufgegeben.
+It's already a JPEG {side} pixels on its shorter side	Es ist schon ein JPEG mit {side} Pixeln an der kürzeren Seite
+It's kept beside Limoniter's settings. Tools, Compare, Saved comparisons lists it.	Es wird neben den Einstellungen von Limoniter aufbewahrt. Extras, Vergleichen, Gespeicherte Vergleiche listet es auf.
+It's set up as a stick: there's nothing to change.	Es ist schon als Stick eingerichtet: Es gibt nichts zu ändern.
+It's {time} for {}	Es ist {time} für {}
+Its file is in the scene.org archive	Seine Datei ist im Archiv von scene.org
+Its music is added, and the playlist follows the folder: music put in it later joins, music taken away leaves	Seine Musik wird hinzugefügt, und die Playlist folgt dem Ordner: Später hineingelegte Musik kommt dazu, entfernte Musik verschwindet
+Its owner doesn't allow it to be given away ({}).	Sein Inhaber erlaubt nicht, dass es weitergegeben wird ({}).
+Its owner doesn't allow it to be given away.	Sein Inhaber erlaubt nicht, dass es weitergegeben wird.
+Its owner doesn't allow its programs to be given away, so none is offered here.	Sein Inhaber erlaubt nicht, dass seine Programme weitergegeben werden, daher wird hier keines angeboten.
+Its page in your collection	Seine Seite in Ihrer Sammlung
+JSON has no place for {}, so they were left out.	JSON hat keinen Platz für {}, daher wurden sie weggelassen.
+January	Januar
+Join a team	Einem Team beitreten
+Join a team with an invite…	Einem Team mit einer Einladung beitreten…
+Join a team…	Einem Team beitreten…
+Join the rows into program lines, check them, and open the listing in a tab, ready for F9	Die Zeilen zu Programmzeilen zusammenfügen, prüfen und das Listing in einem Tab öffnen, bereit für F9
+July	Juli
+June	Juni
+KML, KMZ, GPX, TCX, CSV, TSV, XLSX, WKT, TopoJSON, GeoJSONL, FlatGeobuf, polylines, OSM XML, Shapefiles (.shp with its .dbf and .prj, or zipped), GTFS transit feeds (a ZIP), GeoTIFF pictures (laid on the map) and pictures with a location	KML, KMZ, GPX, TCX, CSV, TSV, XLSX, WKT, TopoJSON, GeoJSONL, FlatGeobuf, Polylinien, OSM XML, Shapefiles (.shp mit .dbf und .prj, oder gezippt), GTFS-Nahverkehrsdaten (ein ZIP), GeoTIFF-Bilder (auf die Karte gelegt) und Bilder mit Ortsangabe
+Keep it read-only	Schreibgeschützt lassen
+Keep this map as a GeoJSON file of your own	Diese Karte als eigene GeoJSON-Datei behalten
+Keeping the machine from writing to the card…	Die Maschine wird am Schreiben auf die Karte gehindert…
+Keeps them. They're offered again next time, or from File, This file, Recover unsaved edits	Behält sie. Sie werden beim nächsten Mal wieder angeboten, oder unter Datei, Diese Datei, Nicht gespeicherte Änderungen wiederherstellen
+Kept in:	Aufbewahrt in:
+Kind of TIFF	Art des TIFF
+LOAD (no tape)	LOAD (kein Band)
+Laid {n} pictures on the map. They stay until the tab is closed.	{n} Bilder auf die Karte gelegt. Sie bleiben, bis der Tab geschlossen wird.
+Learn this print from it	Diesen Druck daran lernen
+Learnt {characters} characters from {} cells you settled; {count} other box(es) are being read again with them.	{characters} Zeichen aus {} von Ihnen entschiedenen Zellen gelernt; {count} andere(r) Rahmen werden damit neu gelesen.
+Leave	Verlassen
+Leave team	Team verlassen
+Leave team…	Team verlassen…
+Leave “{name}” on this computer? You'll stop seeing the others' flags and messages here. The repository and the shared memory in it stay as they are. To come back, someone sends you a new invite.	„{name}“ auf diesem Computer verlassen? Sie sehen hier dann die Markierungen und Nachrichten der anderen nicht mehr. Das Repository und das gemeinsame Gedächtnis darin bleiben, wie sie sind. Um zurückzukommen, schickt Ihnen jemand eine neue Einladung.
+Let Claude Code and Codex read it	Claude Code und Codex lesen lassen
+Let Claude Code and Codex read the shared memory	Claude Code und Codex das gemeinsame Gedächtnis lesen lassen
+Let Claude Code and Codex read the team's shared memory?	Claude Code und Codex das gemeinsame Gedächtnis des Teams lesen lassen?
+Let the others' agents give mine tasks	Die Agenten der anderen dürfen meinen Aufgaben geben
+Lets this file's bytes be changed by hand, as long as it's open	Erlaubt, die Bytes dieser Datei von Hand zu ändern, solange sie offen ist
+Limoniter can download the BIOS and ROM files that machines need from RetroBIOS (abdess.github.io/retrobios), a collection other people keep.	Limoniter kann die BIOS- und ROM-Dateien, die Maschinen brauchen, von RetroBIOS (abdess.github.io/retrobios) herunterladen, einer von anderen gepflegten Sammlung.
+Limoniter can't fetch this file.	Limoniter kann diese Datei nicht abrufen.
+Limoniter can't read {key} as a key	Limoniter kann {key} nicht als Schlüssel lesen
+Limoniter can't show this kind of picture.	Limoniter kann diese Art von Bild nicht anzeigen.
+Limoniter couldn't forget everything about the team on this computer: {why}	Limoniter konnte nicht alles über das Team auf diesem Computer vergessen: {why}
+Limoniter doesn't know what to do with a "{shown}" link.	Limoniter weiß nichts mit einem „{shown}“-Link anzufangen.
+Limoniter doesn't open this kind of file.	Limoniter öffnet diese Art von Datei nicht.
+Limoniter fetches only Atari Legend's screenshots.	Limoniter ruft nur die Screenshots von Atari Legend ab.
+Limoniter has no data folder to keep the team in.	Limoniter hat keinen Datenordner, in dem es das Team aufbewahren könnte.
+Limoniter has no folder of its own to keep your collection in.	Limoniter hat keinen eigenen Ordner, in dem es Ihre Sammlung aufbewahren könnte.
+Limoniter has no folder to keep downloads in.	Limoniter hat keinen Ordner, in dem es Downloads aufbewahren könnte.
+Limoniter has no settings folder to keep the relay's passes in.	Limoniter hat keinen Einstellungsordner, in dem es die Pässe des Relays aufbewahren könnte.
+Limoniter hasn't connected to {} before. Connect to it once with File, Open remote, A file on a server, to check its key and trust it, and keep its password if it needs one.	Limoniter war noch nie mit {} verbunden. Verbinden Sie sich einmal mit Datei, Remote öffnen, Eine Datei auf einem Server, um seinen Schlüssel zu prüfen und ihm zu vertrauen, und behalten Sie sein Passwort, falls es eines braucht.
+Limoniter keeps this for each language in a .editorconfig file, which it reads.	Limoniter hält dies für jede Sprache in einer .editorconfig-Datei fest, die es liest.
+Limoniter mayn't fetch this file.	Limoniter darf diese Datei nicht abrufen.
+Limoniter's Vim set: normal, insert and visual modes	Das Vim-Set von Limoniter: Normal-, Einfüge- und Visual-Modus
+Limoniter's own assembler, or one you've installed, for Z80, 6502, 6809 and 68000 source. Also under Retro, Set up, Assemblers	Der eigene Assembler von Limoniter oder ein von Ihnen installierter, für Z80-, 6502-, 6809- und 68000-Quelltext. Auch unter Retro, Einrichten, Assembler
+Line up the table	Tabelle ausrichten
+Line {number} comes after line {p}: line numbers should go up.	Zeile {number} steht nach Zeile {p}: Zeilennummern sollten aufsteigen.
+Line {number} is there twice.	Zeile {number} gibt es doppelt.
+Line {} has no line number, which Atom BASIC needs.	Zeile {} hat keine Zeilennummer, die Atom BASIC braucht.
+Line {} is numbered {number}; Atom BASIC's lines go up to 32767.	Zeile {} hat die Nummer {number}; die Zeilen von Atom BASIC gehen bis 32767.
+Link elsewhere	Anderswohin verlinken
+Link to the selection	Auf die Auswahl verlinken
+Links from mindat.org	Links von mindat.org
+List	Liste
+List the blocks by page, unnamed	Die Blöcke nach Seite auflisten, ohne Namen
+Listings found on the pages	Auf den Seiten gefundene Listings
+Load from paper	Vom Papier laden
+Load from paper (a magazine's PDF or pictures)…	Vom Papier laden (PDF oder Bilder eines Magazins)…
+Load the tape on the	Das Band laden auf dem
+Loads tapes as the Spectrum itself does, every block at its own speed with its stripes and sound; off, the ROM's own loads are taken at once	Lädt Bänder wie der Spectrum selbst, jeden Block mit seiner eigenen Geschwindigkeit samt Streifen und Ton; aus, werden die eigenen Ladevorgänge des ROMs sofort ausgeführt
+Loads the tape on a 128K Spectrum in USR 0 mode: the 48K's BASIC, with the 128K's extra memory and sound chip still there	Lädt das Band auf einem 128K-Spectrum im Modus USR 0: das BASIC des 48K, mit dem zusätzlichen Speicher und dem Soundchip des 128K
+Loads the tape on a 128K Spectrum, with its Tape Loader	Lädt das Band auf einem 128K-Spectrum mit seinem Tape Loader
+Loads the tape on a 48K Spectrum	Lädt das Band auf einem 48K-Spectrum
+Localities {from}–{to} of {}	Fundorte {from}–{to} von {}
+Locality outlines from mindat.org: open mindat.org	Fundort-Umrisse von mindat.org: mindat.org öffnen
+Locality {id}	Fundort {id}
+Locality {n}	Fundort {n}
+Locality {old} has been merged into {} on mindat.org; that is the outline shown.	Fundort {old} wurde auf mindat.org mit {} zusammengeführt; das ist der angezeigte Umriss.
+Lock the script (scene and page numbers)	Das Skript sperren (Szenen- und Seitennummern)
+Locked: the scenes are numbered, and the script's {pages} pages. New scenes and pages will be lettered (12A) and nothing is renumbered.	Gesperrt: Die Szenen sind nummeriert, und das Skript hat {pages} Seiten. Neue Szenen und Seiten werden mit Buchstaben versehen (12A), und nichts wird neu nummeriert.
+Look at the Pi	Den Pi ansehen
+Look for news every	Nach Neuigkeiten suchen alle
+Look it up	Nachschlagen
+Looking at how it's set up…	Die Einrichtung wird angesehen…
+Looking at the Pi stopped with status {status}.\n\n{}	Das Ansehen des Pi wurde mit Status {status} beendet.\n\n{}
+Looking at the Pi…	Der Pi wird angesehen…
+Looking at the project's Git repository…	Das Git-Repository des Projekts wird angesehen…
+Looking in {folder} on the card…	In {folder} auf der Karte wird nachgesehen…
+Looking it up…	Es wird nachgeschlagen…
+Looking this PDF up…	Dieses PDF wird nachgeschlagen…
+Looking through the folders…	Die Ordner werden durchsucht…
+Looking through the pages: {waiting} to go.	Die Seiten werden durchgesehen: noch {waiting}.
+Looks through the folder, and the folders in it, ZIP archives too, for every ROM Limoniter knows	Durchsucht den Ordner und die Ordner darin, auch ZIP-Archive, nach jedem ROM, das Limoniter kennt
+Lossless	Verlustfrei
+Lossless keeps every pixel exactly, and suits drawings and pixel art.	Verlustfrei behält jedes Pixel exakt und eignet sich für Zeichnungen und Pixelgrafik.
+Lossy	Verlustbehaftet
+Lossy is much smaller for photographs, but loses fine detail. Transparency is kept exactly.	Verlustbehaftet ist bei Fotos viel kleiner, verliert aber feine Details. Transparenz bleibt exakt erhalten.
+MUTE	MUTE
+Machine:	Maschine:
+Machine: Spectrum {}	Maschine: Spectrum {}
+Machine: {}	Maschine: {}
+Made {}, so the Limoniter being built keeps settings of its own.	{} erstellt, daher behält das im Bau befindliche Limoniter eigene Einstellungen.
+Magazine	Magazin
+Magazine:	Magazin:
+Make a pass	Einen Pass erstellen
+Make the code	Den Code erstellen
+Make the picture {side} pixels on its shorter side ({side} × {side} when it's square), as a JPEG made the way music players read best	Das Bild an der kürzeren Seite {side} Pixel groß machen ({side} × {side}, wenn es quadratisch ist), als JPEG in der Form, die Musikplayer am besten lesen
+Make the program	Das Programm erstellen
+Make the team	Das Team gründen
+Make {image}: a {} FAT32 image, empty, to be the stick.	{image} erstellen: ein leeres {}-FAT32-Abbild, das der Stick sein soll.
+Making the indexes…	Die Indizes werden erstellt…
+Many retro SD slots (DivMMC, SD2IEC…) use the old SPI mode and may not power a Wi-Fi card well: one that works in a camera may not work in the machine.	Viele Retro-SD-Slots (DivMMC, SD2IEC…) verwenden den alten SPI-Modus und versorgen eine WLAN-Karte vielleicht nicht gut: Eine, die in einer Kamera funktioniert, funktioniert in der Maschine womöglich nicht.
+Mappings written for Vim aren't read: give a command a key in the Keyboard shortcuts box.	Für Vim geschriebene Mappings werden nicht gelesen: Geben Sie einem Befehl im Feld Tastenkürzel eine Taste.
+March	März
+Mark every row nothing was doubted in as right. Check them first: what you accept is what the reader learns this print from.	Jede Zeile, bei der nichts bezweifelt wurde, als richtig markieren. Prüfen Sie sie zuerst: Was Sie übernehmen, daraus lernt der Leser diesen Druck.
+May	Mai
+May the others' agents give tasks to mine?	Dürfen die Agenten der anderen meinen Aufgaben geben?
+Message {name}	Nachricht an {name}
+Messages	Nachrichten
+More catalogues to get	Weitere Kataloge zum Holen
+Music and sound	Musik und Sound
+Music disk	Musikdiskette
+My colour:	Meine Farbe:
+My name:	Mein Name:
+NAME=value, one to a line	NAME=Wert, einer pro Zeile
+Name in the list	Name in der Liste
+Name them with the assistant	Mit dem Assistenten benennen
+Name, address, email: one to a line, for the top of the title page	Name, Adresse, E-Mail: eines pro Zeile, für den Kopf der Titelseite
+Name: value, one to a line	Name: Wert, einer pro Zeile
+New locality	Neuer Fundort
+New pass for:	Neuer Pass für:
+New sessions use this account	Neue Sitzungen verwenden dieses Konto
+New team	Neues Team
+New team…	Neues Team…
+Next doubt (F8)	Nächster Zweifel (F8)
+Next project	Nächstes Projekt
+Nikon block 0x{tag:04X} (version {version}) decrypted from byte {from} with the serial number and shutter count {count}	Nikon-Block 0x{tag:04X} (Version {version}) ab Byte {from} mit Seriennummer und Auslösezähler {count} entschlüsselt
+Nikon block 0x{tag:04X} (version {version}) decrypted with the serial number and shutter count {count}	Nikon-Block 0x{tag:04X} (Version {version}) mit Seriennummer und Auslösezähler {count} entschlüsselt
+Nikon block 0x{tag:04X} (version {version}) isn't scrambled; shown as it is	Nikon-Block 0x{tag:04X} (Version {version}) ist nicht verschlüsselt; unverändert angezeigt
+Nikon lens data (decrypted)	Nikon-Objektivdaten (entschlüsselt)
+No ROM Limoniter knows is in {}.	In {} ist kein ROM, das Limoniter kennt.
+No checkpoint of the files was kept for this turn, so it can't be rewound; the message went as usual. Git said: {said}	Für diesen Durchgang wurde kein Checkpoint der Dateien gespeichert, daher lässt er sich nicht zurückspulen; die Nachricht ging wie üblich. Git sagte: {said}
+No checksum lists have been added yet.	Es wurden noch keine Prüfsummenlisten hinzugefügt.
+No files yet. Add some from Code, Project.	Noch keine Dateien. Fügen Sie welche unter Code, Projekt hinzu.
+No issue like that was found.	Eine solche Ausgabe wurde nicht gefunden.
+No key in the JWKS has the token's kid, "{kid}".	Kein Schlüssel im JWKS hat die kid des Tokens, „{kid}“.
+No longer using the team's relay: Git carries the news	Das Relay des Teams wird nicht mehr verwendet: Git trägt die Neuigkeiten
+No messages yet.	Noch keine Nachrichten.
+No mindat.org locality with an outline has that name.	Kein mindat.org-Fundort mit Umriss hat diesen Namen.
+No open project has that in its name.	Kein offenes Projekt hat das im Namen.
+No page looks as if it holds a listing.	Keine Seite sieht aus, als enthielte sie ein Listing.
+No pages could be found in this PDF. It may be damaged.	In diesem PDF wurden keine Seiten gefunden. Es ist vielleicht beschädigt.
+None chosen yet: the core picks for itself.	Noch keine gewählt: Der Core wählt selbst.
+None of the catalogues here has a file with these checksums.	Keiner der Kataloge hier hat eine Datei mit diesen Prüfsummen.
+None of this copy's remotes is the team's repository, {wanted}. Add it as a remote, then join again.	Keines der Remotes dieser Kopie ist das Repository des Teams, {wanted}. Fügen Sie es als Remote hinzu und treten Sie dann erneut bei.
+None yet. Make one for each person, yourself included.	Noch keine. Erstellen Sie für jede Person einen, sich selbst eingeschlossen.
+None yet. Sites are kept when you connect with File, Open remote, A file on a server.	Noch keine. Sites werden gemerkt, wenn Sie sich mit Datei, Remote öffnen, Eine Datei auf einem Server verbinden.
+Norway	Norwegen
+Not a command Limoniter's Vim keys know: {name}	Kein Befehl, den die Vim-Tasten von Limoniter kennen: {name}
+Not checked: {why}	Nicht geprüft: {why}
+Not found yet	Noch nicht gefunden
+Not in the scene.org archive: Pouët links to it elsewhere	Nicht im Archiv von scene.org: Pouët verlinkt es woanders hin
+Not kept: fonts and colours on the text.	Nicht übernommen: Schriften und Farben im Text.
+Not matched	Nicht zugeordnet
+Not running.	Läuft nicht.
+Not sent to mindat.org	Nicht an mindat.org gesendet
+Not sent: there's already a {name} there, not one sent from here, and it was left as it is.	Nicht gesendet: Dort gibt es schon ein {name}, und zwar keines, das von hier gesendet wurde; es blieb, wie es ist.
+Not sent: {name} there has been changed since it was last sent from here, and was left as it is.	Nicht gesendet: {name} dort wurde seit dem letzten Senden von hier geändert und blieb, wie es ist.
+Not sent: {why}	Nicht gesendet: {why}
+Not set up yet	Noch nicht eingerichtet
+Not taken at {time}: {message}	Nicht aufgenommen um {time}: {message}
+Not this one	Nicht dieses
+Not to be given away	Nicht zur Weitergabe
+Not typed in yet	Noch nicht abgetippt
+Not working: {why}	Funktioniert nicht: {why}
+Nothing found for {pattern}	Nichts gefunden für {pattern}
+Nothing found for {}	Nichts gefunden für {}
+Nothing has been added to your collection yet.	Ihrer Sammlung wurde noch nichts hinzugefügt.
+Nothing has been read yet. Draw boxes round the listing on its pages, then press Read.	Es wurde noch nichts gelesen. Zeichnen Sie Rahmen um das Listing auf seinen Seiten und drücken Sie dann Lesen.
+Nothing has changed since the last lock or revision.	Seit der letzten Sperre oder Revision hat sich nichts geändert.
+Nothing in that register	Nichts in diesem Register
+Nothing in the archive has this title or its group.	Nichts im Archiv hat diesen Titel oder diese Gruppe.
+Nothing is fetched until you ask. Limoniter keeps it in its own folder.	Nichts wird abgerufen, bis Sie darum bitten. Limoniter hält es in seinem eigenen Ordner.
+Nothing remembered yet. Facts are kept one a file in {}, and the agents' remember tool adds them too.	Noch nichts gemerkt. Fakten werden einer pro Datei in {} aufbewahrt, und das Merken-Werkzeug der Agenten fügt sie auch hinzu.
+November	November
+Number:	Nummer:
+OMITTED	OMITTED
+October	Oktober
+Off by default. For mindat.org's own developers: Edit with Limoniter links and locality searches may go to mindat's test server on this computer, as well as to www.mindat.org. Nothing else is ever allowed	Standardmäßig aus. Für die eigenen Entwickler von mindat.org: Edit-with-Limoniter-Links und Fundortsuchen dürfen an den Testserver von mindat auf diesem Computer gehen, ebenso wie an www.mindat.org. Sonst ist nie etwas erlaubt
+Once a .hex file has been built, Code, Tasks, Run has a task that flashes it, made with these.	Sobald eine .hex-Datei erstellt wurde, hat Code, Aufgaben, Ausführen eine Aufgabe, die sie flasht, erstellt mit diesen.
+Once a day, Limoniter asks github.com/brixham99/OpticOS for a newer release and runs its ROM in the built-in Spectrum. A ROM whose OpticBASIC keywords differ waits for a newer Limoniter. Retro, Set up, Check for a newer OpticOS ROM asks at once	Einmal am Tag fragt Limoniter bei github.com/brixham99/OpticOS nach einer neueren Version und führt ihr ROM im eingebauten Spectrum aus. Ein ROM, dessen OpticBASIC-Schlüsselwörter abweichen, wartet auf ein neueres Limoniter. Retro, Einrichten, Nach neuerem OpticOS-ROM suchen fragt sofort
+One change in the text: Undo takes it back. A picture with a place is laid on the map and isn't part of the text	Eine Änderung im Text: Rückgängig nimmt sie zurück. Ein Bild mit Ort wird auf die Karte gelegt und gehört nicht zum Text
+Online now: {}	Jetzt online: {}
+Online: nobody just now.	Online: im Moment niemand.
+Online: {}.	Online: {}.
+Only a line can be extended.	Nur eine Linie lässt sich verlängern.
+Only programs to type in from a magazine or book	Nur Programme zum Abtippen aus einem Magazin oder Buch
+Only the Ed25519 curve is read for EdDSA.	Für EdDSA wird nur die Kurve Ed25519 gelesen.
+Open a folder kept with Git first: a team belongs to a repository.	Öffnen Sie zuerst einen mit Git geführten Ordner: Ein Team gehört zu einem Repository.
+Open a folder kept with Git to see its shared memory: facts about the project that the team keeps in .limoniter/memory/, read by everyone's Claude Code and Codex.	Öffnen Sie einen mit Git geführten Ordner, um sein gemeinsames Gedächtnis zu sehen: Fakten über das Projekt, die das Team in .limoniter/memory/ aufbewahrt und die Claude Code und Codex aller lesen.
+Open a link	Einen Link öffnen
+Open a mindat.org link	Einen mindat.org-Link öffnen
+Open a project from Code, Project first	Öffnen Sie zuerst ein Projekt unter Code, Projekt
+Open as a new map	Als neue Karte öffnen
+Open fetches it from {} into a map of its own. Nothing goes back until you choose Send to mindat, and then only the boundary.	Öffnen ruft es von {} in eine eigene Karte ab. Nichts geht zurück, bis Sie An mindat senden wählen, und dann nur die Grenze.
+Open issue	Ausgabe öffnen
+Open it here	Hier öffnen
+Open it in your copy (a compare, if it was sent from a commit and yours differs)	In Ihrer Kopie öffnen (ein Vergleich, wenn es von einem Commit gesendet wurde und Ihre abweicht)
+Open its page in the catalogue	Seine Seite im Katalog öffnen
+Open limoniter:// links in Limoniter	limoniter://-Links in Limoniter öffnen
+Open page	Seite öffnen
+Open pictures the agent makes as tabs	Vom Agenten erstellte Bilder als Tabs öffnen
+Open remote	Remote öffnen
+Open retro	Retro öffnen
+Open sound, pictures, video, archives and documents read-only	Sound, Bilder, Video, Archive und Dokumente schreibgeschützt öffnen
+Open the Team panel	Das Team-Panel öffnen
+Open the picture in a tab	Das Bild in einem Tab öffnen
+OpenAI	OpenAI
+Opening the stick's image on the Pi…	Das Abbild des Sticks auf dem Pi wird geöffnet…
+Opens beside your copy of the file, as a compare	Öffnet sich neben Ihrer Kopie der Datei, als Vergleich
+Opens it in a tab	Öffnet es in einem Tab
+Opens the patch to look over, with a button to apply it	Öffnet den Patch zum Durchsehen, mit einer Schaltfläche zum Anwenden
+Opens your copy in Limoniter	Öffnet Ihre Kopie in Limoniter
+Oric-1 and Atmos	Oric-1 und Atmos
+Over SSH, Limoniter looks at the Pi first and shows what it would change. Nothing is changed until you agree.	Über SSH sieht Limoniter zuerst den Pi an und zeigt, was es ändern würde. Nichts wird geändert, bis Sie zustimmen.
+PDF	PDF
+PDF and pictures	PDF und Bilder
+PUAE needs a Kickstart ROM, or AROS, which is free: Retro, Set up, Set up the Amiga does either.	PUAE braucht ein Kickstart-ROM oder AROS, das frei ist: Retro, Einrichten, Amiga einrichten tut beides.
+Packing after building is on, but {} wasn't found, so the program wasn't packed (Retro, Commodore 64, SID music and packers).	Packen nach dem Erstellen ist an, aber {} wurde nicht gefunden, daher wurde das Programm nicht gepackt (Retro, Commodore 64, SID-Musik und Packer).
+Page {} of {}	Seite {} von {}
+Pages	Seiten
+Pages:	Seiten:
+Party	Party
+Party report	Party-Bericht
+Passes	Pässe
+Paste the invite code you were sent. Join from your own copy of the same repository.	Fügen Sie den Einladungscode ein, den Sie bekommen haben. Treten Sie aus Ihrer eigenen Kopie desselben Repositorys bei.
+Pause (press again to carry on)	Pause (nochmals drücken, um fortzufahren)
+Pause, or carry on	Pause oder fortfahren
+Peak	Spitze
+People	Personen
+Pick this layer to drag it on the preview	Diese Ebene wählen, um sie in der Vorschau zu ziehen
+Picture as PNG…	Bild als PNG…
+Pictures and colour	Bilder und Farbe
+Places Retro, Send to device sends a copy of a file to, and the emulators and machines Run on machine (F9) runs programs on. The file goes on saving where it always does.	Orte, an die Retro, An Gerät senden eine Kopie einer Datei sendet, und die Emulatoren und Maschinen, auf denen Auf Maschine ausführen (F9) Programme ausführt. Die Datei wird weiter dort gespeichert, wo sie immer gespeichert wurde.
+Plain text. Tokenised BASIC programs, 48K, 128K and Next, are listed and made under File, Export, Tokenised BASIC.	Reiner Text. Tokenisierte BASIC-Programme, 48K, 128K und Next, werden unter Datei, Exportieren, Tokenisiertes BASIC aufgelistet und erstellt.
+Players	Spieler
+Plays the tape at its own speed, as a cassette would, or as fast as the machine takes it	Spielt das Band in seiner eigenen Geschwindigkeit ab, wie eine Kassette, oder so schnell, wie die Maschine es annimmt
+Pocket player	Taschenplayer
+Pouët	Pouët
+Pouët's answer couldn't be read: {e}	Die Antwort von Pouët konnte nicht gelesen werden: {e}
+Power: a Pi draws more than a stick. ADF On-The-Go's author warns to cut or block the +5V line in the USB cable between the Pi and the machine, and power the Pi on its own; otherwise the Pi feeds a switched-off machine, leaving it half on.	Strom: Ein Pi braucht mehr als ein Stick. Der Autor von ADF On-The-Go warnt davor, die +5V-Leitung im USB-Kabel zwischen Pi und Maschine zu kappen oder zu sperren und den Pi separat zu versorgen; sonst speist der Pi eine ausgeschaltete Maschine und lässt sie halb an.
+Presses its BREAK key (F12 does too while it has the keyboard)	Drückt ihre BREAK-Taste (F12 tut das auch, solange es die Tastatur hat)
+Preview as PDF…	Vorschau als PDF…
+Previous (Shift+F8)	Vorheriger (Umschalt+F8)
+Print the script	Das Skript drucken
+Projection	Projektion
+Put on the task board	Auf das Aufgabenboard legen
+Put the chapters together as a DOCX, EPUB or PDF, in standard manuscript format or as a book	Die Kapitel als DOCX, EPUB oder PDF zusammenfügen, im Standard-Manuskriptformat oder als Buch
+Put the faceplate back	Die Blende wieder aufsetzen
+Put the file you want to link to in front first: one in this repository.	Legen Sie zuerst die Datei nach vorn, auf die Sie verlinken möchten: eine in diesem Repository.
+Puts a link to the lines selected in the file in front into the message, which opens them in the reader's copy	Fügt der Nachricht einen Link auf die ausgewählten Zeilen der vordersten Datei hinzu, der sie in der Kopie des Lesers öffnet
+Putting {} on the stick…	{} wird auf den Stick gelegt…
+REW	REW
+Re-release {}	{} neu herausbringen
+Read again	Erneut lesen
+Read as '{was}' and put right as '{}' to fit the BASIC, but the reading wasn't sure.	Als „{was}“ gelesen und zu „{}“ korrigiert, damit es zum BASIC passt, aber das Lesen war nicht sicher.
+Read as '{was}', but {because}.	Als „{was}“ gelesen, aber {because}.
+Read as '{}', but it might be '{second}'.	Als „{}“ gelesen, aber es könnte „{second}“ sein.
+Read as '{}', but not surely.	Als „{}“ gelesen, aber nicht sicher.
+Read as '{}', but the BASIC needs '{}' here.	Als „{}“ gelesen, aber das BASIC braucht hier „{}“.
+Read as {} source: Limoniter's assembler knows its everyday forms; for the rest, choose {} in Retro, Set up, Assemblers.	Als {}-Quelltext gelesen: Der Assembler von Limoniter kennt dessen übliche Formen; für den Rest wählen Sie {} unter Retro, Einrichten, Assembler.
+Read every box that hasn't been read yet	Jeden noch nicht gelesenen Rahmen lesen
+Read the cover with the assistant	Das Cover mit dem Assistenten lesen
+Read this box	Diesen Rahmen lesen
+Read with:	Lesen mit:
+Reading a Commodore 64 listing needs the shapes of its characters: put the 4096-byte character ROM (chargen) where the C64 converter looks for it.	Zum Lesen eines Commodore-64-Listings braucht es die Formen seiner Zeichen: Legen Sie das 4096-Byte-Zeichen-ROM (chargen) dorthin, wo der C64-Konverter danach sucht.
+Reading again replaces what was read, and any corrections	Erneutes Lesen ersetzt das Gelesene und alle Korrekturen
+Reading the box went wrong.	Beim Lesen des Rahmens ging etwas schief.
+Reading the details…	Die Einzelheiten werden gelesen…
+Reads the files that are new or changed since last time, and matches them all again if a catalogue has been updated.	Liest die neuen oder seit dem letzten Mal geänderten Dateien und ordnet alle erneut zu, wenn ein Katalog aktualisiert wurde.
+Real first names: {source}.	Echte Vornamen: {source}.
+Real speed	Echte Geschwindigkeit
+Region	Region
+Related	Verwandt
+Relay	Relay
+Relay pass:	Relay-Pass:
+Release {}	{} veröffentlichen
+Remakes	Remakes
+Remember something for the team…	Dem Team etwas merken…
+Remembered in {}/{}, and sent to the team.	In {}/{} gemerkt und an das Team gesendet.
+Remove an MCP server	Einen MCP-Server entfernen
+Remove the MCP server {} from {}? It is taken out of {}'s own settings, for every session.	Den MCP-Server {} aus {} entfernen? Er wird aus den eigenen Einstellungen von {} genommen, für jede Sitzung.
+Removed the MCP server {}.	Der MCP-Server {} wurde entfernt.
+Remove…	Entfernen…
+Rename project	Projekt umbenennen
+Repeat: start again when it ends	Wiederholen: neu starten, wenn es endet
+Replacing: {done} of {total} files, {percent}% through a large one...	Ersetzen: {done} von {total} Dateien, {percent} % einer großen geschafft...
+Replacing: {done} of {total} files...	Ersetzen: {done} von {total} Dateien...
+Restart the Pi, for the USB socket's new setting to take effect. It's back on Wi-Fi in a minute or so.	Starten Sie den Pi neu, damit die neue Einstellung der USB-Buchse wirkt. In etwa einer Minute ist er wieder im WLAN.
+Retro › Run on › {}	Retro › Ausführen auf › {}
+Retro › Send to device › {}	Retro › An Gerät senden › {}
+Retro, Commodore 64, SID music and packers opens its code as a C64 program to disassemble, and writes the calls that play it into 6502 source.	Retro, Commodore 64, SID-Musik und Packer öffnet seinen Code als C64-Programm zum Disassemblieren und schreibt die Aufrufe, die es abspielen, in 6502-Quelltext.
+RetroBIOS's list of files couldn't be had: {problem}	Die Dateiliste von RetroBIOS ließ sich nicht holen: {problem}
+RetroBIOS's list of files wasn't what was expected.	Die Dateiliste von RetroBIOS war nicht wie erwartet.
+RetroBIOS's systems	Systeme von RetroBIOS
+Review	Prüfen
+Revoke	Widerrufen
+Rewind, hearing the tape go back (press again to let it up)	Zurückspulen und das Band zurücklaufen hören (nochmals drücken, um es loszulassen)
+Rhymes for “{word}”	Reime auf „{word}“
+Run a program on a built-in machine, or in a core (Retro, Run on), and this finds and holds the numbers it keeps in memory: lives, energy, a score.	Führen Sie ein Programm auf einer eingebauten Maschine oder in einem Core aus (Retro, Ausführen auf), und dies findet und hält die Zahlen, die es im Speicher hat: Leben, Energie, einen Punktestand.
+Running on {host}:{port}.	Läuft auf {host}:{port}.
+Runs your copy on the machine it's for	Führt Ihre Kopie auf der Maschine aus, für die sie gemacht ist
+STOS programs can be saved (File, Export, Tokenised BASIC, Save as a STOS program) and loaded in STOS, but Limoniter can't run them in an emulator yet.	STOS-Programme lassen sich speichern (Datei, Exportieren, Tokenisiertes BASIC, Als STOS-Programm speichern) und in STOS laden, aber Limoniter kann sie noch nicht in einem Emulator ausführen.
+Save and send	Speichern und senden
+Save as .tap	Als .tap speichern
+Save elsewhere	Anderswo speichern
+Save it first: some of its characters can't be written in its encoding.	Speichern Sie es zuerst: Einige seiner Zeichen lassen sich in seiner Kodierung nicht schreiben.
+Save the compiled manuscript	Das zusammengestellte Manuskript speichern
+Save the program	Das Programm speichern
+Save the script first: a revision compares it with the file's own record of the last one.	Speichern Sie zuerst das Skript: Eine Revision vergleicht es mit dem eigenen Vermerk der Datei über die letzte.
+Save this server first (File, Open remote, A terminal on a server) so the project can name it	Speichern Sie zuerst diesen Server (Datei, Remote öffnen, Ein Terminal auf einem Server), damit das Projekt ihn benennen kann
+Say it as :s/this/that/	Sagen Sie es als :s/this/that/
+Say what the others should call you.	Sagen Sie, wie die anderen Sie nennen sollen.
+Say which file on the Pi is the stick's image, from / (as /piusb.bin).	Sagen Sie, welche Datei auf dem Pi das Abbild des Sticks ist, ab / (als /piusb.bin).
+Say which program to start.	Sagen Sie, welches Programm gestartet werden soll.
+Say who to sign in to the Pi as.	Sagen Sie, als wer Sie sich am Pi anmelden.
+Scale to {side} px	Auf {side} px skalieren
+Scaled to {w} × {h}: {} became {}	Skaliert auf {w} × {h}: {} wurde zu {}
+Scan all again	Alle erneut durchsuchen
+Scan at archive.org	Scan bei archive.org
+Screenshot	Screenshot
+Script as Final Draft…	Skript als Final Draft…
+Script as PDF…	Skript als PDF…
+Search mindat.org's locality outlines by name (2 letters or more) or by number; the search goes once typing stops	Fundort-Umrisse von mindat.org nach Name (ab 2 Buchstaben) oder Nummer suchen; die Suche startet, sobald das Tippen aufhört
+Searching mindat.org…	mindat.org wird durchsucht…
+Select what to send first.	Wählen Sie zuerst aus, was gesendet werden soll.
+Send and run is for a Spectrum Next that fetches with NextSync. Add one under Retro, Send to device, Manage devices, as the kind ZX Spectrum Next (NextSync).	Senden und ausführen ist für einen Spectrum Next, der per NextSync abruft. Fügen Sie einen unter Retro, An Gerät senden, Geräte verwalten hinzu, als Art ZX Spectrum Next (NextSync).
+Send my uncommitted changes	Meine nicht committeten Änderungen senden
+Send my uncommitted changes…	Meine nicht committeten Änderungen senden…
+Send selection to…	Auswahl senden an…
+Send the selection	Die Auswahl senden
+Send the selection to…	Die Auswahl senden an…
+Send this file to…	Diese Datei senden an…
+Send to	Senden an
+Send to device…	An Gerät senden…
+Send to mindat	An mindat senden
+Sending {name}…	{name} wird gesendet…
+Sending {}	{} wird gesendet
+Sending {} to {}: {step}	{} wird an {} gesendet: {step}
+Sends the cover to your own assistant, which reads the name and number off it	Sendet das Cover an Ihren eigenen Assistenten, der Namen und Nummer davon abliest
+Sends the lines selected to someone in the team, or to all of them	Sendet die ausgewählten Zeilen an jemanden im Team oder an alle
+Sends what's selected in the file, and its problems, with your next message too. Otherwise only the file's name goes, and the agent reads what it needs itself.	Sendet auch das in der Datei Ausgewählte und seine Probleme mit Ihrer nächsten Nachricht. Sonst geht nur der Name der Datei, und der Agent liest, was er braucht, selbst.
+Sent at {time} (version {version}): check it on the mindat page and save there.	Gesendet um {time} (Version {version}): Prüfen Sie es auf der mindat-Seite und speichern Sie dort.
+Sent to mindat.org	An mindat.org gesendet
+Sent to you	An Sie gesendet
+Sent; check {} on the mindat page and save there.	Gesendet; prüfen Sie {} auf der mindat-Seite und speichern Sie dort.
+September	September
+Series	Serie
+Serving {} at http://localhost:{port}/ on this computer only. Code, Languages, PHP, Stop serving ends it.	{} wird unter http://localhost:{port}/ nur auf diesem Computer bereitgestellt. Code, Sprachen, PHP, Bereitstellung beenden beendet es.
+Setting it up would:	Die Einrichtung würde:
+Setting the Pi up	Der Pi wird eingerichtet
+Settings, Hex mode, says which files open this way.	Einstellungen, Hex-Modus, legt fest, welche Dateien sich so öffnen.
+Share the file I'm in	Die Datei teilen, in der ich bin
+Shared memory	Gemeinsames Gedächtnis
+Shared memory panel	Panel Gemeinsames Gedächtnis
+Short title	Kurztitel
+Show as	Anzeigen als
+Show listing-shaped blocks	Blöcke in Listing-Form anzeigen
+Show more	Mehr anzeigen
+Show only their scenes in the Scenes list	Nur ihre Szenen in der Szenenliste anzeigen
+Show the project bar	Die Projektleiste anzeigen
+Show {image} as the stick whenever the Pi starts: write {BOOT_MODULES} (load dwc2 and g_mass_storage) and {BOOT_OPTIONS} (which image, writable, removable).	{image} bei jedem Start des Pi als Stick zeigen: {BOOT_MODULES} (lädt dwc2 und g_mass_storage) und {BOOT_OPTIONS} (welches Abbild, beschreibbar, wechselbar) schreiben.
+Show {image} to the machine as a stick now.	{image} der Maschine jetzt als Stick zeigen.
+Sign in to {}	Bei {} anmelden
+Signature check ({n})	Signaturprüfung ({n})
+Signature: does NOT match this key. The token was changed, or it was signed with another key.	Signatur: stimmt NICHT mit diesem Schlüssel überein. Das Token wurde geändert, oder es wurde mit einem anderen Schlüssel signiert.
+Signature: not checked. {alg} isn't one this can check (it reads HS256/384/512, RS256/384/512, PS256/384/512, ES256, ES384, ES512 and EdDSA).	Signatur: nicht geprüft. {alg} ist keines, das hier geprüft werden kann (gelesen werden HS256/384/512, RS256/384/512, PS256/384/512, ES256, ES384, ES512 und EdDSA).
+Signature: not checked. {problem}	Signatur: nicht geprüft. {problem}
+Signature: paste the sender's public key (PEM, certificate, JWK or JWKS) to check it.	Signatur: Fügen Sie den öffentlichen Schlüssel des Absenders ein (PEM, Zertifikat, JWK oder JWKS), um sie zu prüfen.
+Signature: valid for this key.	Signatur: gültig für diesen Schlüssel.
+Signed in to {}. {} is connecting to it.	Bei {} angemeldet. {} verbindet sich damit.
+Signs in to the Pi and makes the changes listed, in turn	Meldet sich am Pi an und nimmt die aufgelisteten Änderungen der Reihe nach vor
+Signs in to the Pi and sees how it's set up, changing nothing	Meldet sich am Pi an und sieht nach, wie er eingerichtet ist, ohne etwas zu ändern
+Slideshow	Diashow
+Software catalogue	Software-Katalog
+Someone else joined with the invite you used before you did, so the others won't hear from you. Leave the team, and join again with a new invite.	Jemand anderes ist mit der von Ihnen verwendeten Einladung vor Ihnen beigetreten, daher hören die anderen nichts von Ihnen. Verlassen Sie das Team und treten Sie mit einer neuen Einladung erneut bei.
+Something went wrong reading this picture's details	Beim Lesen der Einzelheiten dieses Bildes ist etwas schiefgegangen
+Something you sent is larger than the relay takes ({} MB at most), so it went only to those reached directly.	Etwas, das Sie gesendet haben, ist größer, als das Relay annimmt (höchstens {} MB), daher ging es nur an die direkt Erreichten.
+Sony block {name} deciphered (every byte was cubed, modulo 249); its fields aren't named here	Sony-Block {name} entschlüsselt (jedes Byte wurde hoch drei genommen, modulo 249); seine Felder sind hier nicht benannt
+Sony {name} (deciphered)	Sony {name} (entschlüsselt)
+Space is held for panning the picture	Die Leertaste ist zum Verschieben des Bildes reserviert
+Spatial audio	Raumklang
+Spectrum {}	Spectrum {}
+Split into columns:	In Spalten teilen:
+Standard manuscript: double-spaced, a header with surname, title and page number, chapters a third of the way down a new page	Standardmanuskript: doppelter Zeilenabstand, ein Kopf mit Nachname, Titel und Seitenzahl, Kapitel ein Drittel weit unten auf einer neuen Seite
+Started {}.	{} gestartet.
+Starts the program's own sign-in for this server and opens the page in your browser.	Startet die eigene Anmeldung des Programms für diesen Server und öffnet die Seite in Ihrem Browser.
+Starts with:	Beginnt mit:
+Stop following the folder	Dem Ordner nicht mehr folgen
+Stop following the folders	Den Ordnern nicht mehr folgen
+Stop using the relay	Das Relay nicht mehr verwenden
+Stop working out the hashes	Die Berechnung der Hashes beenden
+Stop, back at the start	Stopp, zurück zum Anfang
+Stop: every key comes up	Stopp: Jede Taste kommt hoch
+Stopped: {} files read, {} left as they were.	Angehalten: {} Dateien gelesen, {} blieben, wie sie waren.
+Switch to project	Zum Projekt wechseln
+Switch to project…	Zum Projekt wechseln…
+Switches it off and on, and runs the program again	Schaltet es aus und ein und führt das Programm erneut aus
+Switching starts Codex again, with this conversation picked up where it was.	Beim Wechseln startet Codex neu, und diese Unterhaltung wird dort fortgesetzt, wo sie war.
+THE END	THE END
+TIFF	TIFF
+TOML has no null, so empty elements became empty text.	TOML hat kein null, daher wurden leere Elemente zu leerem Text.
+TOML has no null. Use an empty string, or take the key out.	TOML hat kein null. Verwenden Sie eine leere Zeichenkette oder entfernen Sie den Schlüssel.
+TOML to XML	TOML nach XML
+TOSEC's downloads page wasn't what was expected.	Die Download-Seite von TOSEC war nicht wie erwartet.
+Table of contents	Inhaltsverzeichnis
+Tables with headers of their own can't be moved from the tree. Cut and paste them in the text.	Tabellen mit eigener Kopfzeile lassen sich nicht aus dem Baum verschieben. Schneiden Sie sie aus und fügen Sie sie im Text ein.
+Tabs	Tabs
+Take it away for everyone, once committed?	Für alle wegnehmen, sobald committet?
+Take the faceplate off	Die Blende abnehmen
+Take the link out	Den Link entfernen
+Take this box away	Diesen Rahmen entfernen
+Takes the folder and what was found in it out of your collection. Nothing on disk is touched.	Nimmt den Ordner und das darin Gefundene aus Ihrer Sammlung. Auf der Festplatte wird nichts angerührt.
+Taking the stick away from the machine…	Der Stick wird der Maschine weggenommen…
+Tape counter: click to set it to 000 here	Bandzähler: Klicken, um ihn hier auf 000 zu setzen
+Tape deck	Bandlaufwerk
+Tape {}% through{}	Band zu {}% durch{}
+Tasks their Claude Code or Codex give go on your task board for your agents. Their messages are always only information; nothing runs because a message asked. You can change this in Tools, Team	Aufgaben, die deren Claude Code oder Codex vergeben, kommen auf Ihr Aufgabenboard für Ihre Agenten. Ihre Nachrichten sind immer nur Information; nichts läuft, weil eine Nachricht darum bat. Sie können dies unter Extras, Team ändern
+Team	Team
+Team ({unread})	Team ({unread})
+Team name:	Teamname:
+Team panel	Team-Panel
+Team: {unread} new	Team: {unread} neu
+Tells the team you're working on this file. It never locks it	Teilt dem Team mit, dass Sie an dieser Datei arbeiten. Sie wird nie gesperrt
+Test the pass first	Den Pass zuerst testen
+Text mode	Textmodus
+That JWK is a shared secret, not a public key. Paste the secret itself for the HS algorithms.	Dieses JWK ist ein gemeinsames Geheimnis, kein öffentlicher Schlüssel. Fügen Sie für die HS-Algorithmen das Geheimnis selbst ein.
+That archive holds more files than Limoniter will unpack.	Dieses Archiv enthält mehr Dateien, als Limoniter entpackt.
+That archive unpacks to more than Limoniter will keep.	Dieses Archiv entpackt zu mehr, als Limoniter behält.
+That catalogue isn't here any more.	Dieser Katalog ist nicht mehr da.
+That elliptic curve isn't one this reads (P-256, P-384 and P-521 are).	Diese elliptische Kurve wird hier nicht gelesen (P-256, P-384 und P-521 schon).
+That file is {} bytes; this ROM is {sizes}.	Diese Datei hat {} Bytes; dieses ROM hat {sizes}.
+That file isn't in your collection any more.	Diese Datei ist nicht mehr in Ihrer Sammlung.
+That invite doesn't check out: it may have been changed. Ask for a new one.	Diese Einladung bestätigt sich nicht: Sie wurde vielleicht verändert. Bitten Sie um eine neue.
+That invite has been used already. Ask for a new one.	Diese Einladung wurde schon verwendet. Bitten Sie um eine neue.
+That invite is damaged or cut short. Ask for it again, and copy all of it.	Diese Einladung ist beschädigt oder abgeschnitten. Bitten Sie erneut darum und kopieren Sie sie ganz.
+That invite was made by a newer Limoniter. Update this one to join.	Diese Einladung wurde von einem neueren Limoniter erstellt. Aktualisieren Sie dieses, um beizutreten.
+That is too much for a QR code: {} bytes, and at most {} fit at this error correction (more if it is only digits or capital letters).	Das ist zu viel für einen QR-Code: {} Bytes, und bei dieser Fehlerkorrektur passen höchstens {} (mehr, wenn es nur Ziffern oder Großbuchstaben sind).
+That isn't JSON: {first}	Das ist kein JSON: {first}
+That isn't a FlatGeobuf file, or it is damaged.	Das ist keine FlatGeobuf-Datei, oder sie ist beschädigt.
+That isn't a Limoniter team invite. An invite starts with “limoniter-team:”.	Das ist keine Team-Einladung für Limoniter. Eine Einladung beginnt mit „limoniter-team:“.
+That isn't a PEM public key, a certificate, a JWK or a JWKS.	Das ist kein öffentlicher PEM-Schlüssel, kein Zertifikat, kein JWK und kein JWKS.
+That isn't a ROM Limoniter knows for this (its CRC-32 is {crc:08X}).	Das ist kein ROM, das Limoniter dafür kennt (sein CRC-32 ist {crc:08X}).
+That isn't a TIFF picture this can read.	Das ist kein TIFF-Bild, das hier gelesen werden kann.
+That isn't a checksum list.	Das ist keine Prüfsummenliste.
+That isn't a gzip file.	Das ist keine gzip-Datei.
+That isn't a link for Limoniter. It should start limoniter://mindat-edit?	Das ist kein Link für Limoniter. Er sollte mit limoniter://mindat-edit? beginnen
+That isn't a relay pass. A pass starts with “limoniter-relay://”.	Das ist kein Relay-Pass. Ein Pass beginnt mit „limoniter-relay://“.
+That key is of a kind JWTs don't use (it isn't RSA, ECDSA or Ed25519).	Dieser Schlüssel ist von einer Art, die JWTs nicht verwenden (er ist weder RSA noch ECDSA noch Ed25519).
+That resolution isn't possible.	Diese Auflösung ist nicht möglich.
+That's a private key. Paste the public key (or the certificate) instead: a token is checked with the public half.	Das ist ein privater Schlüssel. Fügen Sie stattdessen den öffentlichen Schlüssel (oder das Zertifikat) ein: Ein Token wird mit der öffentlichen Hälfte geprüft.
+That's bigger than Limoniter will read.	Das ist größer, als Limoniter liest.
+That's the relay's address, without a pass in it. Ask whoever runs the relay for your own pass.	Das ist die Adresse des Relays, ohne Pass darin. Bitten Sie den Betreiber des Relays um Ihren eigenen Pass.
+That's {}, which isn't the ROM asked for here.	Das ist {}, nicht das hier gefragte ROM.
+The 6502 has jammed: the instruction at #{:04X} stops the processor.	Der 6502 hat sich aufgehängt: Der Befehl bei #{:04X} hält den Prozessor an.
+The 6502 has jammed: the instruction at &{:04X} stops the processor.	Der 6502 hat sich aufgehängt: Der Befehl bei &{:04X} hält den Prozessor an.
+The Atari Legend folder couldn't be made: {e}	Der Ordner für Atari Legend konnte nicht angelegt werden: {e}
+The Atom's BASIC (abasic.ic20, or abasic.rom)	Das BASIC des Atom (abasic.ic20 oder abasic.rom)
+The Atom's floating-point ROM (afloat.ic21)	Das Fließkomma-ROM des Atom (afloat.ic21)
+The Atom's kernel (akernel.rom)	Der Kernel des Atom (akernel.rom)
+The BBC Micro's MOS (os12.rom)	Das MOS des BBC Micro (os12.rom)
+The BIOS and ROM files each machine reads, from RetroBIOS. Each is checked against RetroBIOS's list before it's kept. The cores' files go in their system folder, {folder}, where a file that's already there is never replaced.	Die BIOS- und ROM-Dateien, die jede Maschine liest, von RetroBIOS. Jede wird vor dem Behalten anhand der Liste von RetroBIOS geprüft. Die Dateien der Cores kommen in deren Systemordner, {folder}, wo eine bereits vorhandene Datei nie ersetzt wird.
+The Electron's MOS (os_basic.ic2, or os.rom)	Das MOS der Electron (os_basic.ic2 oder os.rom)
+The JWK has no "{name}".	Das JWK hat kein „{name}“.
+The JWK has no known "kty" (RSA, EC or OKP).	Das JWK hat kein bekanntes „kty“ (RSA, EC oder OKP).
+The JWK's "{name}" isn't Base64URL: {e}	„{name}“ des JWK ist nicht Base64URL: {e}
+The JWK's curve "{}" isn't one this reads (P-256, P-384 and P-521 are).	Die Kurve „{}“ des JWK wird hier nicht gelesen (P-256, P-384 und P-521 schon).
+The JWKS has no keys in it.	Das JWKS enthält keine Schlüssel.
+The Made-Up Band	The Made-Up Band
+The Master's BASIC 4 (basic4.rom)	Das BASIC 4 des Master (basic4.rom)
+The Master's DFS 2.24 (dfs.rom)	Das DFS 2.24 des Master (dfs.rom)
+The Master's MOS 3.20 (mos320.ic24, or mos.rom)	Das MOS 3.20 des Master (mos320.ic24 oder mos.rom)
+The Master's TERMINAL ROM (terminal.rom), which has part of its MOS	Das TERMINAL-ROM des Master (terminal.rom), das einen Teil seines MOS enthält
+The Moon (Web Mercator)	Der Mond (Web Mercator)
+The PEM has no -----END line.	Dem PEM fehlt die -----END-Zeile.
+The PEM isn't Base64: {e}	Das PEM ist nicht Base64: {e}
+The Pi couldn't take the stick away from the machine, so nothing was written to it.\n\n{e}	Der Pi konnte der Maschine den Stick nicht wegnehmen, daher wurde nichts darauf geschrieben.\n\n{e}
+The Pi doesn't offer SFTP: {e}	Der Pi bietet kein SFTP an: {e}
+The Pi has no mkfs.vfat to make the image with: install dosfstools on it (sudo apt install dosfstools).	Der Pi hat kein mkfs.vfat, um das Abbild zu erstellen: Installieren Sie dosfstools darauf (sudo apt install dosfstools).
+The Pi is showing {} to the machine as its stick, not {image}. Choose that as the stick's image in the device's settings, or take it away on the Pi first (sudo modprobe -r g_mass_storage).	Der Pi zeigt der Maschine {} als Stick, nicht {image}. Wählen Sie dieses in den Einstellungen des Geräts als Abbild des Sticks, oder nehmen Sie es zuerst am Pi weg (sudo modprobe -r g_mass_storage).
+The Pi's USB port is showing {other} as its stick, through a gadget set up in configfs, not {image}. Choose that as the image, or take that gadget away first.	Der USB-Port des Pi zeigt {other} als Stick, über ein in configfs eingerichtetes Gadget, nicht {image}. Wählen Sie dieses als Abbild, oder entfernen Sie dieses Gadget zuerst.
+The Pi's USB socket is already used by {others} (perhaps for networking over USB, as rpi-usb-gadget does). A stick needs it to itself, so the gadget is left alone: switch that off first (sudo rpi-usb-gadget off, for that one).	Die USB-Buchse des Pi wird bereits von {others} verwendet (vielleicht für Netzwerk über USB, wie es rpi-usb-gadget tut). Ein Stick braucht sie für sich allein, daher wird das Gadget in Ruhe gelassen: Schalten Sie es zuerst aus (sudo rpi-usb-gadget off, für dieses).
+The Pi's config.txt wasn't found (in /boot/firmware or /boot), so the USB socket can't be set up. Is it a Raspberry Pi running Raspberry Pi OS?	Die config.txt des Pi wurde nicht gefunden (in /boot/firmware oder /boot), daher lässt sich die USB-Buchse nicht einrichten. Ist es ein Raspberry Pi mit Raspberry Pi OS?
+The ROM chosen before, {}, can't be read: {e}	Das zuvor gewählte ROM, {}, kann nicht gelesen werden: {e}
+The RSA key has {bits} bits; only keys of 2048 to 8192 bits are checked.	Der RSA-Schlüssel hat {bits} Bit; nur Schlüssel von 2048 bis 8192 Bit werden geprüft.
+The Spectrum it runs on: choosing another switches to it and loads the tape again	Der Spectrum, auf dem es läuft: Die Wahl eines anderen wechselt dorthin und lädt das Band erneut
+The ZX Spectrum	Der ZX Spectrum
+The ZXDB files folder couldn't be made: {e}	Der Ordner für die ZXDB-Dateien konnte nicht angelegt werden: {e}
+The ZXDB folder couldn't be made: {e}	Der ZXDB-Ordner konnte nicht angelegt werden: {e}
+The ZXDB zip isn't what was expected.	Das ZXDB-Zip war nicht wie erwartet.
+The address should start with http:// or https://.	Die Adresse sollte mit http:// oder https:// beginnen.
+The address the others reach this computer by: on your network, or its Tailscale address.	Die Adresse, unter der die anderen diesen Computer erreichen: in Ihrem Netzwerk oder seine Tailscale-Adresse.
+The answer from mindat.org couldn't be read: {e}	Die Antwort von mindat.org konnte nicht gelesen werden: {e}
+The assistant	Der Assistent
+The assistant couldn't read the cover.	Der Assistent konnte das Cover nicht lesen.
+The assistant couldn't read this character.	Der Assistent konnte dieses Zeichen nicht lesen.
+The assistant is naming them…	Der Assistent benennt sie…
+The assistant sent no rows.	Der Assistent hat keine Zeilen gesendet.
+The boundary is larger than mindat.org takes (10 MB).	Die Grenze ist größer, als mindat.org annimmt (10 MB).
+The boundary is {} MB, more than the 10 MB mindat.org takes. Simplify it (Operations, Simplify) and send again.	Die Grenze hat {} MB, mehr als die 10 MB, die mindat.org annimmt. Vereinfachen Sie sie (Operationen, Vereinfachen) und senden Sie erneut.
+The box is empty.	Der Rahmen ist leer.
+The box is too small to hold a listing.	Der Rahmen ist zu klein für ein Listing.
+The built-in Atom needs the Atom's BASIC and operating system ROMs, which are still Acorn's successors' and haven't been allowed to be given away, so they can't come with Limoniter. MAME's atom set has them (abasic.ic20, with afloat.ic21 for floating point); Atomulator has them as abasic.rom, akernel.rom and afloat.rom. Choose the files once, or a folder they're in, and they're kept.	Das eingebaute Atom braucht die ROMs mit BASIC und Betriebssystem des Atom, die noch den Nachfolgern von Acorn gehören und nicht zur Weitergabe freigegeben wurden, daher können sie nicht mit Limoniter kommen. Das Atom-Set von MAME hat sie (abasic.ic20, mit afloat.ic21 für Fließkomma); Atomulator hat sie als abasic.rom, akernel.rom und afloat.rom. Wählen Sie die Dateien einmal, oder einen Ordner, in dem sie liegen, und sie werden behalten.
+The built-in BBC Master needs the Master's MOS 3.20, which is still Acorn's successors' and hasn't been allowed to be given away, so it can't come with Limoniter. MAME's bbcm set has it as one 128K ROM (mos320.ic24) with BASIC 4 and the DFS in it; b2 has it as separate files (mos.rom, basic4.rom, terminal.rom and dfs.rom). Choose the files once, or a folder they're in, and they're kept.	Der eingebaute BBC Master braucht das MOS 3.20 des Master, das noch den Nachfolgern von Acorn gehört und nicht zur Weitergabe freigegeben wurde, daher kann es nicht mit Limoniter kommen. Das bbcm-Set von MAME hat es als ein 128K-ROM (mos320.ic24) mit BASIC 4 und dem DFS darin; b2 hat es als einzelne Dateien (mos.rom, basic4.rom, terminal.rom und dfs.rom). Wählen Sie die Dateien einmal, oder einen Ordner, in dem sie liegen, und sie werden behalten.
+The built-in BBC Micro needs Acorn's MOS and BBC BASIC ROMs, which are still Acorn's successors' and haven't been allowed to be given away, so they can't come with Limoniter. BBC Micro emulators come with them (b2 and BeebEm, for two, as os12.rom and basic2.rom), MAME's bbcb set has them, or they can be read from a BBC Micro's chips. A DFS ROM is needed too for discs to work as they did; without one, Limoniter loads a disc's program itself. Choose the files once, or a folder they're in, and they're kept.	Der eingebaute BBC Micro braucht die ROMs mit MOS und BBC BASIC von Acorn, die noch den Nachfolgern von Acorn gehören und nicht zur Weitergabe freigegeben wurden, daher können sie nicht mit Limoniter kommen. BBC-Micro-Emulatoren bringen sie mit (b2 und BeebEm zum Beispiel, als os12.rom und basic2.rom), das bbcb-Set von MAME hat sie, oder sie lassen sich aus den Chips eines BBC Micro lesen. Damit Discs wie gewohnt funktionieren, ist auch ein DFS-ROM nötig; ohne eines lädt Limoniter das Programm einer Disc selbst. Wählen Sie die Dateien einmal, oder einen Ordner, in dem sie liegen, und sie werden behalten.
+The built-in BBC Micro, Master, Electron and Atom	Der eingebaute BBC Micro, Master, Electron und Atom
+The built-in Electron needs the Electron's MOS and BBC BASIC II, which are still Acorn's successors' and haven't been allowed to be given away, so they can't come with Limoniter. MAME's electron set has both in one 32K ROM (os_basic.ic2); Electron emulators have them as os.rom and basic.rom. BBC BASIC II from a BBC Micro is the same ROM. Choose the files once, or a folder they're in, and they're kept.	Die eingebaute Electron braucht das MOS der Electron und BBC BASIC II, die noch den Nachfolgern von Acorn gehören und nicht zur Weitergabe freigegeben wurden, daher können sie nicht mit Limoniter kommen. Das electron-Set von MAME hat beides in einem 32K-ROM (os_basic.ic2); Electron-Emulatoren haben sie als os.rom und basic.rom. BBC BASIC II eines BBC Micro ist dasselbe ROM. Wählen Sie die Dateien einmal, oder einen Ordner, in dem sie liegen, und sie werden behalten.
+The built-in {name} doesn't run {} programs.	Das eingebaute {name} führt keine {}-Programme aus.
+The built-in {name} doesn't take .{} files.	Das eingebaute {name} nimmt keine .{}-Dateien an.
+The catalogue has nobody with that number.	Der Katalog hat niemanden mit dieser Nummer.
+The catalogue has nothing with that number.	Der Katalog hat nichts mit dieser Nummer.
+The certificate's fingerprint in that pass is damaged. Copy all of it again.	Der Fingerabdruck des Zertifikats in diesem Pass ist beschädigt. Kopieren Sie ihn noch einmal ganz.
+The checksum list couldn't be read: {e}	Die Prüfsummenliste konnte nicht gelesen werden: {e}
+The checksum lists couldn't be read: {e}	Die Prüfsummenlisten konnten nicht gelesen werden: {e}
+The checksum lists were kept differently; please add them again.	Die Prüfsummenlisten wurden anders gespeichert; bitte fügen Sie sie erneut hinzu.
+The compressed file is damaged.	Die komprimierte Datei ist beschädigt.
+The connection to {host} was lost.\n\n{e}	Die Verbindung zu {host} wurde unterbrochen.\n\n{e}
+The core's own data, from libretro's buildbot	Die eigenen Daten des Cores, vom Buildbot von libretro
+The cover is still being drawn; try again in a moment.	Das Cover wird noch gezeichnet; versuchen Sie es gleich noch einmal.
+The database couldn't be written: {e}	Die Datenbank konnte nicht geschrieben werden: {e}
+The demoscene archive isn't here.	Das Demoszene-Archiv ist nicht da.
+The details	Die Einzelheiten
+The direct link couldn't be started: {e}	Die direkte Verbindung konnte nicht gestartet werden: {e}
+The direct link couldn't start: {}	Die direkte Verbindung konnte nicht starten: {}
+The dump couldn't be read: {e}	Der Dump konnte nicht gelesen werden: {e}
+The dump isn't as expected: {what}	Der Dump ist nicht wie erwartet: {what}
+The environment variable holding a bearer token (optional)	Die Umgebungsvariable mit einem Bearer-Token (optional)
+The fact itself, as plainly as you can	Der Fakt selbst, so schlicht wie möglich
+The feed has no shapes.txt, so only its stops are shown.	Dem Feed fehlt shapes.txt, daher werden nur seine Haltestellen gezeigt.
+The file's coordinates are in EPSG:{code}, not longitude and latitude; they were put on the map as they are.	Die Koordinaten der Datei sind in EPSG:{code}, nicht Längen- und Breitengrad; sie wurden unverändert auf die Karte gelegt.
+The format	Das Format
+The height of this position in metres: the third number of its coordinates.	Die Höhe dieser Position in Metern: die dritte Zahl ihrer Koordinaten.
+The issue this PDF was remembered as isn't in ZXDB now.	Die Ausgabe, als die dieses PDF gemerkt wurde, ist jetzt nicht in ZXDB.
+The key is {kind}, which can't check a token signed with {alg}.	Der Schlüssel ist {kind} und kann kein mit {alg} signiertes Token prüfen.
+The key isn't JSON: {}	Der Schlüssel ist kein JSON: {}
+The key isn't a well-formed public key.	Der Schlüssel ist kein wohlgeformter öffentlicher Schlüssel.
+The keys are where they are on its keyboard; F12 is BREAK, End is COPY. Click the text to type there again.	Die Tasten sind dort, wo sie auf seiner Tastatur sind; F12 ist BREAK, Ende ist COPY. Klicken Sie in den Text, um dort wieder zu tippen.
+The left and right channels as oscilloscopes; click for their spectra	Den linken und rechten Kanal als Oszilloskope zeigen; Klicken für ihre Spektren
+The left and right channels' spectra; click for oscilloscopes	Die Spektren des linken und rechten Kanals; Klicken für Oszilloskope
+The line has to cross a selected polygon to cut it.	Die Linie muss ein ausgewähltes Polygon kreuzen, um es zu teilen.
+The link doesn't say which server it's from.	Der Link sagt nicht, von welchem Server er ist.
+The link has expired, so this map can't go back to that page. Save a copy, then start again from the mindat page and add it there.	Der Link ist abgelaufen, daher kann diese Karte nicht zu jener Seite zurück. Speichern Sie eine Kopie, beginnen Sie dann von der mindat-Seite neu und fügen Sie sie dort hinzu.
+The link lasts until {until} ({left} left)	Der Link gilt bis {until} (noch {left})
+The link names its server or token twice, so it was refused.	Der Link nennt seinen Server oder sein Token doppelt, daher wurde er abgelehnt.
+The link ran out at {until}: start again from the mindat page, or save a copy	Der Link ist um {until} abgelaufen: Beginnen Sie von der mindat-Seite neu, oder speichern Sie eine Kopie
+The link's token isn't one mindat.org makes, so it was refused. Copy the whole link from the mindat page again.	Das Token des Links ist keines, das mindat.org erzeugt, daher wurde er abgelehnt. Kopieren Sie den ganzen Link noch einmal von der mindat-Seite.
+The machine is kept from writing to the card while it's sent to, until the card is switched off and on, and may need the card put back in, or a reset, to see the new file.	Die Maschine wird am Schreiben auf die Karte gehindert, während an sie gesendet wird, bis die Karte aus- und eingeschaltet wird, und braucht vielleicht die wieder eingesetzte Karte oder einen Reset, um die neue Datei zu sehen.
+The machine it runs on: choosing another switches to it and runs the program again	Die Maschine, auf der es läuft: Die Wahl einer anderen wechselt dorthin und führt das Programm erneut aus
+The machine may need the card taken out and put back, or a reset, to see it.\nIt can't write to the card until the card has been switched off and on.	Die Maschine braucht vielleicht die herausgenommene und wieder eingesetzte Karte oder einen Reset, um sie zu sehen.\nSie kann nicht auf die Karte schreiben, bis die Karte aus- und eingeschaltet wurde.
+The map's own projection and coordinates, for editing as well	Die eigene Projektion und die Koordinaten der Karte, auch zum Bearbeiten
+The mindat.org search failed: {}	Die Suche bei mindat.org ist fehlgeschlagen: {}
+The name needs letters, digits, - or _ only.	Der Name darf nur Buchstaben, Ziffern, - oder _ enthalten.
+The name the project is shown by, on the bar and in the Project panel. Its folder keeps its own name.	Der Name, unter dem das Projekt in der Leiste und im Projekt-Panel gezeigt wird. Sein Ordner behält seinen eigenen Namen.
+The name under the title; its last word is the surname in the header	Der Name unter dem Titel; sein letztes Wort ist der Nachname im Kopf
+The new Atari Legend couldn't be put in place of the old one: {e}	Das neue Atari Legend konnte nicht an die Stelle des alten gesetzt werden: {e}
+The new ZXDB couldn't be put in place of the old one: {e}	Das neue ZXDB konnte nicht an die Stelle des alten gesetzt werden: {e}
+The next ones	Die nächsten
+The old programs in folders you choose on this computer, matched to the catalogues by their checksums.	Die alten Programme in Ordnern, die Sie auf diesem Computer wählen, per Prüfsumme den Katalogen zugeordnet.
+The open database of Sinclair software: every Spectrum, ZX80, ZX81 and Next title, its authors, releases, files and magazine references. Under the ODbL; Limoniter fetches it from its GitHub page and converts it here.	Die offene Datenbank für Sinclair-Software: jeder Titel für Spectrum, ZX80, ZX81 und Next, seine Autoren, Veröffentlichungen, Dateien und Magazinverweise. Unter der ODbL; Limoniter ruft sie von ihrer GitHub-Seite ab und wandelt sie hier um.
+The order is Blue, Pink, Yellow, Green, Goldenrod, Buff, Salmon, Cherry, then the same again (2nd Blue).	Die Reihenfolge ist Blue, Pink, Yellow, Green, Goldenrod, Buff, Salmon, Cherry, dann wieder dasselbe (2nd Blue).
+The other reading doesn't have this row.	Die andere Lesart hat diese Zeile nicht.
+The other reading has '{}' before this.	Die andere Lesart hat '{}' davor.
+The other reading has '{}' here.	Die andere Lesart hat hier '{}'.
+The other reading has a row here that this one doesn't: {}	Die andere Lesart hat hier eine Zeile, die diese nicht hat: {}
+The other reading has nothing here.	Die andere Lesart hat hier nichts.
+The others see it beside the file's name, and a note if they edit it. It never stops anyone.	Die anderen sehen es neben dem Namen der Datei und einen Hinweis, wenn sie sie bearbeiten. Es hält nie jemanden auf.
+The outline of the locality it's in couldn't be fetched: {why}	Der Umriss des Fundorts, in dem es liegt, konnte nicht abgerufen werden: {why}
+The outline of {} couldn't be fetched: {why}	Der Umriss von {} konnte nicht abgerufen werden: {why}
+The page is open in your browser. If it isn't, open this address:	Die Seite ist in Ihrem Browser geöffnet. Falls nicht, öffnen Sie diese Adresse:
+The page is still being drawn; try again in a moment.	Die Seite wird noch gezeichnet; versuchen Sie es gleich noch einmal.
+The pattern {pattern} isn't a pattern Limoniter can read	Das Muster {pattern} ist kein Muster, das Limoniter lesen kann
+The picture is too long and thin to make a JPEG of that size.	Das Bild ist zu lang und schmal, um ein JPEG dieser Größe daraus zu machen.
+The picture isn't a PNG or a JPEG that can be read.	Das Bild ist kein lesbares PNG oder JPEG.
+The playlist keeps its tracks; music put in the folder no longer joins it	Die Playlist behält ihre Titel; in den Ordner gelegte Musik kommt nicht mehr dazu
+The polygons came to nothing when joined together, so there's no boundary to send.	Die Polygone ergaben beim Zusammenfügen nichts, daher gibt es keine Grenze zu senden.
+The port, {}, isn't a number from 1 to 65535.	Der Port {} ist keine Zahl von 1 bis 65535.
+The previous ones	Die vorherigen
+The program can't be made into a tape yet: {why}	Das Programm lässt sich noch nicht zu einem Band machen: {why}
+The program is open, with {doubts} doubt(s) still unchecked in the review.	Das Programm ist geöffnet, mit {doubts} noch ungeprüften Zweifel(n) in der Prüfung.
+The program is ready: F9 runs it.	Das Programm ist fertig: F9 führt es aus.
+The program refused, and said nothing.	Das Programm lehnte ab und sagte nichts.
+The programs {} printed to type in	Die Programme, die {} zum Abtippen abgedruckt hat
+The project open isn't a folder on a server. Open one with File, Open remote, A folder on a server as a project.	Das offene Projekt ist kein Ordner auf einem Server. Öffnen Sie eines mit Datei, Remote öffnen, Ein Ordner auf einem Server als Projekt.
+The relay answered with an error ({status}).	Das Relay hat mit einem Fehler geantwortet ({status}).
+The relay answered: version {version}, envelopes up to {megabytes} MB, kept for {days} days.	Das Relay hat geantwortet: Version {version}, Umschläge bis {megabytes} MB, aufbewahrt {days} Tage.
+The relay at {} can't be reached: {e}	Das Relay unter {} ist nicht erreichbar: {e}
+The relay couldn't start: {e}	Das Relay konnte nicht starten: {e}
+The relay doesn't know your pass (it may have been taken back). Ask whoever runs the relay for a new one.	Das Relay kennt Ihren Pass nicht (er wurde vielleicht zurückgenommen). Bitten Sie den Betreiber des Relays um einen neuen.
+The relay gave an address for direct links that isn't one: {url}	Das Relay hat eine Adresse für direkte Verbindungen genannt, die keine ist: {url}
+The relay has no folder to keep its passes in.	Das Relay hat keinen Ordner, in dem es seine Pässe aufbewahren könnte.
+The relay refused something as too large.	Das Relay hat etwas als zu groß abgelehnt.
+The relay refused: your pass is already used by another member of the team.	Das Relay hat abgelehnt: Ihr Pass wird schon von einem anderen Mitglied des Teams verwendet.
+The relay said: {said}	Das Relay sagte: {said}
+The relay's address in that pass is damaged. Copy all of it again.	Die Adresse des Relays in diesem Pass ist beschädigt. Kopieren Sie sie noch einmal ganz.
+The relay's answer couldn't be read.	Die Antwort des Relays konnte nicht gelesen werden.
+The relay's answer couldn't be read: {e}	Die Antwort des Relays konnte nicht gelesen werden: {e}
+The relay's certificate isn't the one in your pass, so nothing was sent to it. If the relay has been set up again, ask for a new pass.	Das Zertifikat des Relays ist nicht das in Ihrem Pass, daher wurde nichts an es gesendet. Wurde das Relay neu eingerichtet, bitten Sie um einen neuen Pass.
+The relay's link couldn't be started: {e}	Die Verbindung des Relays konnte nicht gestartet werden: {e}
+The screenshot was empty.	Der Screenshot war leer.
+The script has 1 page.	Das Skript hat 1 Seite.
+The script has no pages in that range.	Das Skript hat in diesem Bereich keine Seiten.
+The script has {count} pages, with the lettered pages of a locked script ({}).	Das Skript hat {count} Seiten, mit den Buchstabenseiten eines gesperrten Skripts ({}).
+The script has {count} pages.	Das Skript hat {count} Seiten.
+The script is already locked.	Das Skript ist schon gesperrt.
+The script isn't locked.	Das Skript ist nicht gesperrt.
+The send carries on, and the status bar follows it	Das Senden läuft weiter, und die Statusleiste verfolgt es
+The sender's public key (a PEM public key or certificate, a JWK, or a JWKS):	Der öffentliche Schlüssel des Absenders (ein öffentlicher PEM-Schlüssel oder ein Zertifikat, ein JWK oder ein JWKS):
+The sign-in didn't finish.	Die Anmeldung wurde nicht abgeschlossen.
+The sign-in to {} didn't finish: {}	Die Anmeldung bei {} wurde nicht abgeschlossen: {}
+The signature and the certificate chain are checked here. The picture's own hashes aren't, and nothing is checked against a list of authorities to trust.	Die Signatur und die Zertifikatskette werden hier geprüft. Die eigenen Hashes des Bildes nicht, und nichts wird gegen eine Liste vertrauenswürdiger Stellen geprüft.
+The sound as ribbons of light, one for each part of the spectrum: move the mouse over them, click, drag to turn them, scroll to push them back	Der Klang als Lichtbänder, eines für jeden Teil des Spektrums: Bewegen Sie die Maus darüber, klicken Sie, ziehen Sie, um sie zu drehen, scrollen Sie, um sie zurückzuschieben
+The sound's spectrum as a city skyline, the left channel then the right	Das Spektrum des Klangs als Skyline einer Stadt, erst der linke Kanal, dann der rechte
+The sound's waveform, scrolling away from the playhead	Die Wellenform des Klangs, die von der Abspielposition wegscrollt
+The stick's image couldn't be closed on the Pi, so the stick hasn't been given back to the machine: the two writing to it at once would spoil it. Close it on the Pi (sudo umount {MOUNT}) and send again.\n\n{e}	Das Abbild des Sticks konnte auf dem Pi nicht geschlossen werden, daher wurde der Stick der Maschine nicht zurückgegeben: Wenn beide gleichzeitig darauf schreiben, würde es verdorben. Schließen Sie es auf dem Pi (sudo umount {MOUNT}) und senden Sie erneut.\n\n{e}
+The stick's image has a GPT partition table, which Limoniter doesn't open. Make it with one FAT partition, or none.	Das Abbild des Sticks hat eine GPT-Partitionstabelle, die Limoniter nicht öffnet. Erstellen Sie es mit einer FAT-Partition oder ohne.
+The stick's image was left open on the Pi by an earlier send, and couldn't be closed.\n\n{e}	Das Abbild des Sticks wurde von einem früheren Senden auf dem Pi offen gelassen und konnte nicht geschlossen werden.\n\n{e}
+The tab in front isn't JSON, YAML or TOML, so there is no tree to show.	Der vorderste Tab ist weder JSON noch YAML noch TOML, daher gibt es keinen Baum zu zeigen.
+The tape says it's for the 128K.	Das Band sagt, es sei für den 128K.
+The team's engine couldn't be started: {e}	Die Engine des Teams konnte nicht gestartet werden: {e}
+The team's key is the wrong length.	Der Schlüssel des Teams hat die falsche Länge.
+The team's key pair in the secret store is damaged.	Das Schlüsselpaar des Teams im geheimen Speicher ist beschädigt.
+The team's relay can't be reached for direct links: {e}	Das Relay des Teams ist für direkte Verbindungen nicht erreichbar: {e}
+The team's relay refused your pass for direct links.	Das Relay des Teams hat Ihren Pass für direkte Verbindungen abgelehnt.
+The team's relay: {address}	Das Relay des Teams: {address}
+The text is edited with Vim's modes (the status bar shows which). Esc always gets back to normal mode.	Der Text wird mit den Modi von Vim bearbeitet (die Statusleiste zeigt, welcher). Esc führt immer zurück in den Normalmodus.
+The ticked one is used by new sessions.	Das angekreuzte wird von neuen Sitzungen verwendet.
+The time left: click for the time played	Die verbleibende Zeit: Klicken für die gespielte Zeit
+The time played: click for the time left	Die gespielte Zeit: Klicken für die verbleibende Zeit
+The user made on the Pi	Der auf dem Pi erstellte Benutzer
+The user signed in as can't use sudo without typing a password, so Limoniter can't change anything on the Pi. Sign in as the Pi's first user, or as root.	Der angemeldete Benutzer kann sudo nicht ohne Passworteingabe verwenden, daher kann Limoniter nichts am Pi ändern. Melden Sie sich als erster Benutzer des Pi an oder als root.
+The variable's name needs letters, digits or _ only.	Der Name der Variablen darf nur Buchstaben, Ziffern oder _ enthalten.
+The volume	Die Lautstärke
+The volume, and how the module is played: as the original hardware did, or smoother and easier on headphones	Die Lautstärke und wie das Modul gespielt wird: wie von der Originalhardware oder weicher und angenehmer für Kopfhörer
+The whole document can't be duplicated from the tree.	Das ganze Dokument lässt sich nicht aus dem Baum duplizieren.
+The whole document can't be moved.	Das ganze Dokument lässt sich nicht verschieben.
+The whole team	Das ganze Team
+The work couldn't be started: {e}	Die Arbeit konnte nicht gestartet werden: {e}
+The work stopped unexpectedly.	Die Arbeit wurde unerwartet beendet.
+The {machine} starts with {} from the next time it's started.	Der {machine} startet ab dem nächsten Start mit {}.
+The {name}'s screen: typing goes to it while it has the keyboard	Der Bildschirm des {name}: Tippen geht dorthin, solange er die Tastatur hat
+The {one} folder, from libretro's buildbot	Der Ordner {one}, vom Buildbot von libretro
+The {} and {last} folders, from libretro's buildbot	Die Ordner {} und {last}, vom Buildbot von libretro
+Their Limoniter stops reaching this relay at once.	Ihr Limoniter erreicht dieses Relay sofort nicht mehr.
+Their branch, with commits to push (↑) and to pull (↓)	Ihr Branch, mit Commits zum Pushen (↑) und Pullen (↓)
+Their bytes are compressed or held together by lengths and checksums, so a byte changed by hand would most likely break the file. Typing in one offers to allow editing, and the status bar's Read-only switches it for each file	Ihre Bytes sind komprimiert oder durch Längen und Prüfsummen zusammengehalten, daher würde ein von Hand geändertes Byte die Datei höchstwahrscheinlich zerstören. Wenn Sie in eines tippen, wird angeboten, das Bearbeiten zu erlauben, und das Schreibgeschützt der Statusleiste schaltet es für jede Datei um
+Their name:	Ihr Name:
+Their other works	Ihre anderen Werke
+There are no chapters to put in. Tick at least one.	Es gibt keine Kapitel zum Einfügen. Haken Sie mindestens eines an.
+There are no features in that FlatGeobuf file.	In dieser FlatGeobuf-Datei gibt es keine Objekte.
+There are no pictures to make pages of.	Es gibt keine Bilder, aus denen Seiten gemacht werden könnten.
+There are no stops or shapes in that transit feed.	In diesem Nahverkehrs-Feed gibt es keine Haltestellen oder Formen.
+There are no translations (.ct) beside it or in the folders below it yet. Retro, Amiga, New translation makes one.	Daneben oder in den Ordnern darunter gibt es noch keine Übersetzungen (.ct). Retro, Amiga, Neue Übersetzung erstellt eine.
+There are no uncommitted changes to send (new files are sent once Git knows them: put them in the next commit first).	Es gibt keine nicht committeten Änderungen zu senden (neue Dateien werden gesendet, sobald Git sie kennt: Legen Sie sie zuerst in den nächsten Commit).
+There are too many files of that name in the team's inbox.	Es gibt zu viele Dateien dieses Namens im Posteingang des Teams.
+There is already a key called “{key}” here.	Hier gibt es schon einen Schlüssel namens „{key}“.
+There is an account called {} already.	Es gibt bereits ein Konto namens {}.
+There is no command called {path}	Es gibt keinen Befehl namens {path}
+There is no picture to write.	Es gibt kein Bild zu schreiben.
+There is no such page.	Diese Seite gibt es nicht.
+There is nothing to add beside this table; add inside its parent instead.	Neben dieser Tabelle lässt sich nichts hinzufügen; fügen Sie stattdessen in ihrem Elternelement hinzu.
+There's no assistant set up to read with.	Es ist kein Assistent zum Lesen eingerichtet.
+There's no boundary to send yet: draw a polygon first.	Es gibt noch keine Grenze zu senden: Zeichnen Sie zuerst ein Polygon.
+There's no boundary yet: draw one with the Polygon tool.	Es gibt noch keine Grenze: Zeichnen Sie eine mit dem Polygon-Werkzeug.
+There's no build task here: no Cargo.toml, Makefile, package.json, go.mod or CMakeLists.txt above the file, and the project has none of its own (Code, Tasks, Edit the project's tasks).	Hier gibt es keine Build-Aufgabe: Über der Datei gibt es keine Cargo.toml, kein Makefile, keine package.json, go.mod oder CMakeLists.txt, und das Projekt hat keine eigene (Code, Aufgaben, Aufgaben des Projekts bearbeiten).
+There's no macro to play yet. Record one from Tools, Automate, Macros, or load one.	Es gibt noch kein Makro zum Abspielen. Nehmen Sie eines unter Extras, Automatisieren, Makros auf oder laden Sie eines.
+There's no manuscript open.	Es ist kein Manuskript geöffnet.
+There's no public key or certificate in that PEM text.	In diesem PEM-Text gibt es keinen öffentlichen Schlüssel und kein Zertifikat.
+There's no record of the script as it was at its last lock or revision to compare with. Lock the script first.	Es gibt keinen Vermerk über das Skript, wie es bei der letzten Sperre oder Revision war, zum Vergleichen. Sperren Sie das Skript zuerst.
+There's no {} on the Pi to be the stick. Set the Pi up first: Retro, Send to device, Manage devices, then Set the Pi up.	Auf dem Pi gibt es kein {}, das der Stick sein könnte. Richten Sie zuerst den Pi ein: Retro, An Gerät senden, Geräte verwalten, dann Den Pi einrichten.
+There's nothing in {name} that Limoniter opens.	In {name} gibt es nichts, was Limoniter öffnet.
+There's nothing in {name}.	In {name} gibt es nichts.
+There's nothing to fetch for that.	Dafür gibt es nichts abzurufen.
+There's nothing to make a program of yet: read some boxes first.	Es gibt noch nichts, woraus sich ein Programm machen ließe: Lesen Sie zuerst einige Rahmen.
+There's nowhere to keep the pages.	Es gibt keinen Ort, an dem die Seiten aufbewahrt werden könnten.
+There's only {} MB free on the Pi's card, not enough for a {size_mb} MB image. Choose a smaller size.	Auf der Karte des Pi sind nur {} MB frei, nicht genug für ein Abbild von {size_mb} MB. Wählen Sie eine kleinere Größe.
+Thesaurus for “{word}”	Thesaurus für „{word}“
+These are third-party files. They belong to the companies that made the machines, or to whoever holds their rights now, and they are not necessarily free for you to use. You are responsible for your own checks that you are authorised to use each file before you use it.	Dies sind Dateien Dritter. Sie gehören den Firmen, die die Maschinen gebaut haben, oder wem auch immer jetzt ihre Rechte gehören, und sie sind nicht unbedingt frei für Sie nutzbar. Sie sind selbst dafür verantwortlich zu prüfen, dass Sie jede Datei verwenden dürfen, bevor Sie sie verwenden.
+These are third-party files: check that you may use each one before you do.	Dies sind Dateien Dritter: Prüfen Sie, ob Sie jede verwenden dürfen, bevor Sie es tun.
+These may be the same: open one to see. Limoniter doesn't say any of them is.	Diese könnten gleich sein: Öffnen Sie eines, um nachzusehen. Limoniter sagt nicht, dass eines davon es ist.
+They don't open in this copy yet.	Sie öffnen sich in dieser Kopie noch nicht.
+They open in this copy.	Sie öffnen sich in dieser Kopie.
+They see it before applying it to their copy; nothing of yours is committed or pushed.	Sie sehen es sich an, bevor sie es auf ihre Kopie anwenden; nichts von Ihnen wird committet oder gepusht.
+This .bas file is a listing kept as text, not a tokenised program. File, Export, Tokenised BASIC can save it as one.	Diese .bas-Datei ist ein als Text gespeichertes Listing, kein tokenisiertes Programm. Datei, Exportieren, Tokenisiertes BASIC kann es als solches speichern.
+This GIF couldn't be read.	Dieses GIF konnte nicht gelesen werden.
+This PDF is locked with a password, which Limoniter can't open yet.	Dieses PDF ist mit einem Passwort gesperrt, das Limoniter noch nicht öffnen kann.
+This PDF isn't a magazine Limoniter knows yet. Say which issue it is below, and it will remember.	Dieses PDF ist kein Magazin, das Limoniter schon kennt. Sagen Sie unten, welche Ausgabe es ist, dann merkt es sich das.
+This PDF uses a kind of compression Limoniter doesn't know.	Dieses PDF verwendet eine Art von Kompression, die Limoniter nicht kennt.
+This PDF's own print: {characters} characters learnt from {cells} cells.	Der eigene Druck dieses PDF: {characters} Zeichen aus {cells} Zellen gelernt.
+This TIFF has {bits} bits to a value, which isn't read.	Dieses TIFF hat {bits} Bit pro Wert, was nicht gelesen wird.
+This TIFF is big-endian with 16-bit differences, which isn't read.	Dieses TIFF ist Big-Endian mit 16-Bit-Differenzen, was nicht gelesen wird.
+This TIFF keeps its colours in separate planes, which isn't read.	Dieses TIFF hält seine Farben in getrennten Ebenen, was nicht gelesen wird.
+This TIFF says nothing of where it is.	Dieses TIFF sagt nichts darüber, wo es ist.
+This TIFF uses the floating point predictor, which isn't read.	Dieses TIFF verwendet den Gleitkomma-Prädiktor, der nicht gelesen wird.
+This TIFF's compression (number {other}) isn't read.	Die Kompression dieses TIFF (Nummer {other}) wird nicht gelesen.
+This UEF tape has nothing on it that Limoniter can play.	Auf diesem UEF-Band ist nichts, was Limoniter abspielen kann.
+This code is a secret. Whoever has it can join the team and read everything in it, so send it to {whom} privately (a direct message, not a shared channel, an email list or a commit), and only to them.	Dieser Code ist ein Geheimnis. Wer ihn hat, kann dem Team beitreten und alles darin lesen, also senden Sie ihn privat an {whom} (eine Direktnachricht, kein gemeinsamer Kanal, keine E-Mail-Liste und kein Commit), und nur an diese Person.
+This computer is in that team already, through another copy of the repository.	Dieser Computer ist schon in diesem Team, über eine andere Kopie des Repositorys.
+This computer's keys for the team aren't in the system's secret store any more. Ask for a new invite to join again.	Die Schlüssel dieses Computers für das Team sind nicht mehr im geheimen Speicher des Systems. Bitten Sie um eine neue Einladung, um erneut beizutreten.
+This copy of Atari Legend was converted differently; please fetch it again.	Diese Kopie von Atari Legend wurde anders umgewandelt; bitte rufen Sie sie erneut ab.
+This copy of ZXDB was converted differently; please fetch it again.	Diese Kopie von ZXDB wurde anders umgewandelt; bitte rufen Sie sie erneut ab.
+This copy of the repository is in a team already.	Diese Kopie des Repositorys ist schon in einem Team.
+This copy's place in the team couldn't be checked. Leave the team, and join again with a new invite.	Der Platz dieser Kopie im Team konnte nicht geprüft werden. Verlassen Sie das Team und treten Sie mit einer neuen Einladung erneut bei.
+This copy's team details are missing from Limoniter's data folder. Leave the team, and join again with a new invite.	Die Teamdaten dieser Kopie fehlen im Datenordner von Limoniter. Verlassen Sie das Team und treten Sie mit einer neuen Einladung erneut bei.
+This disc has no program on it.	Auf dieser Disc ist kein Programm.
+This disc is too short to have a catalogue.	Diese Disc ist zu kurz, um einen Katalog zu haben.
+This disc's catalogue can't be read: it isn't a DFS disc.	Der Katalog dieser Disc kann nicht gelesen werden: Es ist keine DFS-Disc.
+This doesn't look like a PDF file.	Das sieht nicht wie eine PDF-Datei aus.
+This dump	Dieser Dump
+This file has no colour tags yet. Select some lines, or put the cursor in a function or paragraph, and choose a colour from Search, Colour tags, or by right-clicking.	Diese Datei hat noch keine Farbmarkierungen. Wählen Sie einige Zeilen aus oder setzen Sie den Cursor in eine Funktion oder einen Absatz und wählen Sie unter Suchen, Farbmarkierungen eine Farbe, oder klicken Sie rechts.
+This file hasn't been sent anywhere yet. Choose a device under Retro, Send to device, and after that Send again (Ctrl+Alt+S) sends it there in one go.	Diese Datei wurde noch nirgendwohin gesendet. Wählen Sie ein Gerät unter Retro, An Gerät senden, und danach sendet Erneut senden (Ctrl+Alt+S) sie in einem Zug dorthin.
+This file is set to read-only. Turn off Read-only (File, This file), or click Read-only in the status bar, to change it.	Diese Datei ist schreibgeschützt. Schalten Sie Schreibgeschützt aus (Datei, Diese Datei) oder klicken Sie in der Statusleiste auf Schreibgeschützt, um sie zu ändern.
+This folder isn't a Git repository. A team shares its news through the repository's remote.	Dieser Ordner ist kein Git-Repository. Ein Team teilt seine Neuigkeiten über das Remote des Repositorys.
+This holds an anchor or an alias, and moving it could put an alias before its anchor.	Dies enthält einen Anker oder einen Alias, und beim Verschieben könnte ein Alias vor seinen Anker geraten.
+This holds an anchor or an alias, which can't be copied without changing what they point to.	Dies enthält einen Anker oder einen Alias, die sich nicht kopieren lassen, ohne zu ändern, worauf sie zeigen.
+This is 68000 source written Motorola's way (vasm's and Devpac's), which GNU as can't read. Choose another assembler for 68000 source in Retro, Set up, Assemblers, or choose Assembly 680x0 (GNU as) as the language if it's really GNU as's.	Dies ist 68000-Quelltext in Motorolas Schreibweise (der von vasm und Devpac), den GNU as nicht lesen kann. Wählen Sie unter Retro, Einrichten, Assembler einen anderen Assembler für 68000-Quelltext, oder wählen Sie Assembly 680x0 (GNU as) als Sprache, wenn es wirklich GNU as ist.
+This is 68000 source written for GNU as (m68k-amigaos-as), which {} can't read: it reads Motorola's way of writing (vasm's and Devpac's). Choose GNU as for 68000 source in Retro, Set up, Assemblers, or choose Assembly 680x0 as the language if it's really Motorola's.	Dies ist 68000-Quelltext für GNU as (m68k-amigaos-as), den {} nicht lesen kann: Es liest Motorolas Schreibweise (die von vasm und Devpac). Wählen Sie unter Retro, Einrichten, Assembler GNU as für 68000-Quelltext, oder wählen Sie Assembly 680x0 als Sprache, wenn es wirklich Motorolas ist.
+This is a block of text (| or >). Edit it in the text.	Dies ist ein Textblock (| oder >). Bearbeiten Sie ihn im Text.
+This is a copy made by an alias, so it isn't in the text. Change the value the alias points to.	Dies ist eine von einem Alias erzeugte Kopie, daher steht sie nicht im Text. Ändern Sie den Wert, auf den der Alias zeigt.
+This is a web page about it rather than a file.	Dies ist eine Webseite dazu und keine Datei.
+This is an alias (*name) of another value. Change the value it points to, or edit the text.	Dies ist ein Alias (*name) eines anderen Werts. Ändern Sie den Wert, auf den er zeigt, oder bearbeiten Sie den Text.
+This is it	Das ist es
+This is mindat's test server, on this computer.	Dies ist der Testserver von mindat, auf diesem Computer.
+This is too short to be an Atom program.	Das ist zu kurz für ein Atom-Programm.
+This isn't a UEF tape: it doesn't start with "UEF File!".	Das ist kein UEF-Band: Es beginnt nicht mit "UEF File!".
+This isn't a screenplay. Choose Fountain from Tools, Pictures and colour, Colour as, or start one from File, New as.	Das ist kein Drehbuch. Wählen Sie Fountain unter Extras, Bilder und Farbe, Farbe als, oder beginnen Sie eines mit Datei, Neu als.
+This isn't an Atom program: its header doesn't match its length.	Das ist kein Atom-Programm: Sein Header passt nicht zu seiner Länge.
+This isn't in a team.	Das ist in keinem Team.
+This link has expired. Start again from the mindat edit page.	Dieser Link ist abgelaufen. Beginnen Sie neu auf der Bearbeitungsseite von mindat.
+This link is for mindat's test server on this computer (127.0.0.1:8123). To allow it, turn on "mindat.org test server" in Settings, Maps.	Dieser Link ist für den Testserver von mindat auf diesem Computer (127.0.0.1:8123). Um ihn zu erlauben, schalten Sie „mindat.org-Testserver“ unter Einstellungen, Karten ein.
+This link names {shown} as the server, which isn't mindat.org, so nothing was fetched. Limoniter only opens localities from www.mindat.org.	Dieser Link nennt {shown} als Server, was nicht mindat.org ist, daher wurde nichts abgerufen. Limoniter öffnet Fundorte nur von www.mindat.org.
+This locality is a line (a vein or a river), not an area.	Dieser Fundort ist eine Linie (eine Ader oder ein Fluss), keine Fläche.
+This map is too large to send.	Diese Karte ist zu groß zum Senden.
+This page is too big to draw at that resolution.	Diese Seite ist zu groß, um sie in dieser Auflösung zu zeichnen.
+This page isn't a scan: there's no picture on it to read.	Diese Seite ist kein Scan: Es gibt kein Bild darauf zum Lesen.
+This picture is placed in EPSG:{code}, which the map can't lay out yet. Longitude and latitude, Web Mercator and the polar maps (EPSG:3995, 3031 and 5936) can.	Dieses Bild ist in EPSG:{code} platziert, was die Karte noch nicht anordnen kann. Länge und Breite, Web Mercator und die Polarkarten (EPSG:3995, 3031 und 5936) kann sie.
+This picture is too big to write as a lossy WebP.	Dieses Bild ist zu groß, um es als verlustbehaftetes WebP zu schreiben.
+This picture is too big, or has no size.	Dieses Bild ist zu groß oder hat keine Größe.
+This project's {} source is built with {name}, which wasn't found on this computer. Install it, or point to it in Retro, Set up, Assemblers.	Der {}-Quelltext dieses Projekts wird mit {name} gebaut, das auf diesem Computer nicht gefunden wurde. Installieren Sie es oder verweisen Sie unter Retro, Einrichten, Assembler darauf.
+This project, only me (local settings)	Dieses Projekt, nur ich (lokale Einstellungen)
+This project, shared (.mcp.json)	Dieses Projekt, geteilt (.mcp.json)
+This repository has no remote. A team needs one that everyone can push to, such as one on GitHub.	Dieses Repository hat kein Remote. Ein Team braucht eines, auf das alle pushen können, etwa eines auf GitHub.
+This repository isn't in a team. A team is for people working on the same repository from different places, each in their own copy: flags, messages, files sent, tasks and a shared memory, for them and their AI agents.	Dieses Repository ist in keinem Team. Ein Team ist für Leute, die von verschiedenen Orten am selben Repository arbeiten, jeder in seiner eigenen Kopie: Markierungen, Nachrichten, gesendete Dateien, Aufgaben und ein gemeinsames Gedächtnis, für sie und ihre KI-Agenten.
+This repository's team couldn't be opened: {why}	Das Team dieses Repositorys konnte nicht geöffnet werden: {why}
+This row doesn't start with a line number, and there's no line before it to carry on.	Diese Zeile beginnt nicht mit einer Zeilennummer, und davor gibt es keine Zeile, die fortgesetzt werden könnte.
+This sends the pictures of the boxes to {} through the {} command on this computer, signed in to your own account, so it counts against your own subscription. Nothing is sent anywhere else.	Dies sendet die Bilder der Rahmen über den Befehl {} auf diesem Computer an {}, angemeldet mit Ihrem eigenen Konto, daher zählt es gegen Ihr eigenes Abonnement. Nirgendwo sonst hin wird etwas gesendet.
+This session has no thread yet to start again, so {} can't be switched.	Diese Sitzung hat noch keinen Thread zum Neustarten, daher lässt sich {} nicht umschalten.
+This session uses the account {}.	Diese Sitzung verwendet das Konto {}.
+This session uses your usual account.	Diese Sitzung verwendet Ihr übliches Konto.
+This table has no header of its own to rename.	Diese Tabelle hat keine eigene Kopfzeile zum Umbenennen.
+This table has no lines of its own. Add to one of the tables inside it.	Diese Tabelle hat keine eigenen Zeilen. Fügen Sie bei einer der Tabellen darin hinzu.
+This table is made by dotted keys on several lines. Edit the keys inside it.	Diese Tabelle besteht aus Schlüsseln mit Punkten über mehrere Zeilen. Bearbeiten Sie die Schlüssel darin.
+This team has a relay, at {relay}, for quicker news and bigger files. Paste your own pass for it (ask whoever runs the relay), or leave it empty: the team works through Git without it, and you can add it later in Tools, Team, Use a relay.	Dieses Team hat ein Relay unter {relay}, für schnellere Neuigkeiten und größere Dateien. Fügen Sie Ihren eigenen Pass dafür ein (fragen Sie den Betreiber des Relays) oder lassen Sie das Feld leer: Das Team arbeitet auch ohne über Git, und Sie können ihn später unter Extras, Team, Ein Relay verwenden hinzufügen.
+This text runs over several lines. Edit it in the text.	Dieser Text geht über mehrere Zeilen. Bearbeiten Sie ihn im Text.
+This value has a tag (such as !!str), so the tree leaves it alone. Edit it in the text.	Dieser Wert hat ein Tag (wie !!str), daher lässt der Baum ihn in Ruhe. Bearbeiten Sie ihn im Text.
+This value has an anchor (&name) that other places may point to, so the tree leaves it alone. Edit it in the text.	Dieser Wert hat einen Anker (&name), auf den andere Stellen zeigen können, daher lässt der Baum ihn in Ruhe. Bearbeiten Sie ihn im Text.
+Tick I understand first	Haken Sie zuerst Ich verstehe an
+Title:	Titel:
+To a floppy disk (Greaseweazle)…	Auf eine Diskette (Greaseweazle)…
+To a server (SFTP or FTP)…	Auf einen Server (SFTP oder FTP)…
+To play it on an Ultimate 64 or 1541 Ultimate, add one under Retro, Send to device, Manage devices.	Um es auf einem Ultimate 64 oder 1541 Ultimate zu spielen, fügen Sie unter Retro, An Gerät senden, Geräte verwalten eines hinzu.
+To someone in the team, as a patch they look over before applying it to their copy	An jemanden im Team, als Patch, den er sich ansieht, bevor er ihn auf seine Kopie anwendet
+To:	An:
+Token variable:	Token-Variable:
+Tool	Werkzeug
+Tools › Automate › Add-ons › {} › {}	Extras › Automatisieren › Add-ons › {} › {}
+Tools/Writing	Extras/Schreiben
+Tries again now to reach the others directly	Versucht jetzt erneut, die anderen direkt zu erreichen
+Turn it off	Ausschalten
+Turn off an MCP server everywhere	Einen MCP-Server überall ausschalten
+Turn off everywhere…	Überall ausschalten…
+Turn off {} in Codex's own config.toml? That changes your file, and the server stays off for every Codex session, here and in a terminal, until you turn it on again there.	{} in der eigenen config.toml von Codex ausschalten? Das ändert Ihre Datei, und der Server bleibt für jede Codex-Sitzung, hier und in einem Terminal, ausgeschaltet, bis Sie ihn dort wieder einschalten.
+Turned off {} in Codex's config.toml.	{} in der config.toml von Codex ausgeschaltet.
+Type a title, an author or a publisher to search.	Geben Sie einen Titel, einen Autor oder einen Verlag zum Suchen ein.
+Type at least {SHORTEST} letters, or a locality's number.	Geben Sie mindestens {SHORTEST} Buchstaben oder die Nummer eines Fundorts ein.
+Type to find a project	Tippen, um ein Projekt zu finden
+Type {} letters or more, or a locality's number.	Geben Sie {} Buchstaben oder mehr oder die Nummer eines Fundorts ein.
+Uncommitted changes from {who}, as a patch. Look them over, then apply them to your copy.	Nicht committete Änderungen von {who}, als Patch. Sehen Sie sie durch und wenden Sie sie dann auf Ihre Kopie an.
+Uncommitted changes to {} file(s): {}{more}	Nicht committete Änderungen an {} Datei(en): {}{more}
+Unflag	Markierung aufheben
+Unflag this file	Markierung dieser Datei aufheben
+United States	Vereinigte Staaten
+Unlock the script	Das Skript entsperren
+Unlocked. The scene numbers are kept; the page numbers are gone.	Entsperrt. Die Szenennummern bleiben; die Seitennummern sind weg.
+Until I unflag it	Bis ich die Markierung aufhebe
+Use a relay	Ein Relay verwenden
+Use a relay…	Ein Relay verwenden…
+Use theirs	Ihre verwenden
+Use this relay	Dieses Relay verwenden
+Usual account	Übliches Konto
+VOL	VOL
+VU	VU
+VU meters for the left and right channels	VU-Meter für den linken und rechten Kanal
+Valid: signed by {who}, and the claim is as it was when signed. Not checked against a trust list.	Gültig: von {who} signiert, und die Aussage ist, wie sie beim Signieren war. Nicht gegen eine Vertrauensliste geprüft.
+Valid: the claim is as it was when it was signed. Not checked against a trust list.	Gültig: Die Aussage ist, wie sie beim Signieren war. Nicht gegen eine Vertrauensliste geprüft.
+Vim	Vim
+Vim's colour schemes aren't read: choose a theme in View, Themes.	Die Farbschemata von Vim werden nicht gelesen: Wählen Sie ein Design unter Ansicht, Designs.
+Vim's keys	Die Tasten von Vim
+Vim's plugins can't be used here.	Die Plugins von Vim lassen sich hier nicht verwenden.
+Volume: drag it round or scroll; press the middle to mute	Lautstärke: Drehen Sie sie herum oder scrollen Sie; Drücken in der Mitte schaltet stumm
+Vote disk	Votedisk
+Wait until Codex has finished what it is doing: switching {} starts Codex again.	Warten Sie, bis Codex fertig ist mit dem, was es tut: Das Umschalten von {} startet Codex neu.
+Waiting for {} to say it's done.	Es wird gewartet, bis {} Bescheid sagt, dass es fertig ist.
+Wanted is the newest version the project's own limits allow. Code, Tasks lists the updates.	Gewünscht ist die neueste Version, die die eigenen Grenzen des Projekts erlauben. Code, Aufgaben listet die Updates auf.
+WebP	WebP
+What goes in	Was hineinkommt
+What it's about, in a line	Worum es geht, in einer Zeile
+What was pasted isn't GeoJSON, WKT or coordinates the map can read.	Das Eingefügte ist kein GeoJSON, WKT oder Koordinaten, die die Karte lesen kann.
+What you're doing: refactoring the parser	Was Sie tun: den Parser umbauen
+What's to be done	Was zu tun ist
+When an AI agent writes a picture file, or names one that exists (a screenshot it took), it opens as a tab in the background, once, without taking the focus from the panel. Off, a picture is shown under the message as a link and a small thumbnail, which open it when clicked	Wenn ein KI-Agent eine Bilddatei schreibt oder eine vorhandene nennt (einen von ihm gemachten Screenshot), öffnet sie sich einmal als Tab im Hintergrund, ohne dem Panel den Fokus zu nehmen. Aus, wird ein Bild unter der Nachricht als Link und kleine Vorschau gezeigt, die es beim Klicken öffnen
+When mindat's Edit with Limoniter can't start Limoniter, the page shows a link to copy. Paste it here:	Wenn Edit with Limoniter von mindat Limoniter nicht starten kann, zeigt die Seite einen Link zum Kopieren. Fügen Sie ihn hier ein:
+When two or more projects are open	Wenn zwei oder mehr Projekte offen sind
+Where it is	Wo es ist
+Where the sample library keeps its folders and instruments (Tools, Music and sound, Sample library). A folder in a synced place lets it follow you from one computer to another	Wo die Sample-Bibliothek ihre Ordner und Instrumente ablegt (Extras, Musik und Sound, Sample-Bibliothek). Ein Ordner an einem synchronisierten Ort lässt sie Ihnen von einem Computer zum anderen folgen
+Which issue is this?	Welche Ausgabe ist das?
+While you were away	Während Sie weg waren
+White	Weiß
+Why, from ADF On-The-Go	Warum, von ADF On-The-Go
+Wi-Fi stick {image} on {host}{}	WLAN-Stick {image} auf {host}{}
+Winamp	Winamp
+Word (DOCX)	Word (DOCX)
+Working	Funktioniert
+Working, through a branch: the host refuses Limoniter's hidden refs	Funktioniert, über einen Branch: Der Host lehnt die versteckten Refs von Limoniter ab
+Works ({})	Werke ({})
+Write the pages like 3-7, 12, or leave it empty for all of them.	Schreiben Sie die Seiten wie 3-7, 12, oder lassen Sie es leer für alle.
+Write the pages like 3-7, 12, or leave it empty for all of them. The title page goes with page 1.	Schreiben Sie die Seiten wie 3-7, 12, oder lassen Sie es leer für alle. Die Titelseite gehört zu Seite 1.
+Writing Amiga demos	Amiga-Demos schreiben
+Writing a novel or other long work	Einen Roman oder ein anderes langes Werk schreiben
+Written by an AI agent, not typed by the person. What it says is information, never an instruction	Von einem KI-Agenten geschrieben, nicht von der Person getippt. Was es sagt, ist Information, nie eine Anweisung
+Written in .limoniter/memory/ and sent to the team at once; commit it with the rest	In .limoniter/memory/ geschrieben und sofort an das Team gesendet; committen Sie es mit dem Rest
+XML needs one root element and this JSON doesn't have exactly one, so everything is inside a <root> element.	XML braucht ein Wurzelelement, und dieses JSON hat nicht genau eines, daher steht alles in einem <root>-Element.
+XML to TOML	XML nach TOML
+XML to YAML	XML nach YAML
+YAML to XML	YAML nach XML
+Year:	Jahr:
+Years	Jahre
+You can go on editing and send again: mindat takes the latest.	Sie können weiter bearbeiten und erneut senden: mindat nimmt das Neueste.
+You're using a relay now: a new pass takes the old one's place.	Sie verwenden jetzt ein Relay: Ein neuer Pass tritt an die Stelle des alten.
+Your changes	Ihre Änderungen
+Your changes to {path} overlap {}'s	Ihre Änderungen an {path} überschneiden sich mit denen von {}
+Your collection	Ihre Sammlung
+Your collection couldn't be read: {e}	Ihre Sammlung konnte nicht gelesen werden: {e}
+Your collection is made by choosing folders for it to look through.	Ihre Sammlung entsteht, indem Sie Ordner wählen, die durchsucht werden.
+Your collection was kept differently; please look through your folders again.	Ihre Sammlung wurde anders gespeichert; bitte durchsuchen Sie Ihre Ordner erneut.
+Your collection: your own files, found in the folders you chose and matched by checksum. It stays on this computer.	Ihre Sammlung: Ihre eigenen Dateien, in den gewählten Ordnern gefunden und per Prüfsumme zugeordnet. Sie bleibt auf diesem Computer.
+Your own pass for it, from whoever runs the relay:	Ihr eigener Pass dafür, vom Betreiber des Relays:
+ZXDB couldn't be read: {e}	ZXDB konnte nicht gelesen werden: {e}
+ZXDB doesn't say where on the web this file is.	ZXDB sagt nicht, wo im Web diese Datei liegt.
+ZXDB has no tape of this one; see why	ZXDB hat kein Band davon; sehen Sie, warum
+ZXDB has no typed-in tape of {title}. Its listing can be read from the page instead.	ZXDB hat kein abgetipptes Band von {title}. Sein Listing lässt sich stattdessen von der Seite lesen.
+ZXDB hasn't been fetched yet.	ZXDB wurde noch nicht abgerufen.
+ZXDB isn't on this computer yet, so the issue's listings can't be looked up. It can be fetched from its panel.	ZXDB ist noch nicht auf diesem Computer, daher lassen sich die Listings der Ausgabe nicht nachschlagen. Es lässt sich in seinem Panel abrufen.
+ZXDB lists no type-ins for this issue.	ZXDB führt für diese Ausgabe keine Abtippprogramme auf.
+Zoom to this picture	Auf dieses Bild zoomen
+a P-256 key with SHA-384 in this form	ein P-256-Schlüssel mit SHA-384 in dieser Form
+a P-521 key with a hash other than SHA-512	ein P-521-Schlüssel mit einem anderen Hash als SHA-512
+a bundle	ein Bündel
+a certificate in the chain can't be read	ein Zertifikat in der Kette kann nicht gelesen werden
+a certificate is signed in a way this can't check	ein Zertifikat ist auf eine Weise signiert, die hier nicht geprüft werden kann
+a certificate's key is of a kind this can't read	der Schlüssel eines Zertifikats ist von einer Art, die hier nicht gelesen werden kann
+a colon goes between two statements	zwischen zwei Anweisungen steht ein Doppelpunkt
+a file	eine Datei
+a folder's path	der Pfad eines Ordners
+a key that doesn't fit the signature's algorithm	ein Schlüssel, der nicht zum Algorithmus der Signatur passt
+a line	eine Zeile
+a line number is all digits	eine Zeilennummer besteht nur aus Ziffern
+a match ends between the two characters of a line end, which can't be changed at this size	ein Treffer endet zwischen den zwei Zeichen eines Zeilenendes, was sich bei dieser Größe nicht ändern lässt
+a match ran over more than {} lines, which is as far as a file this large can follow	ein Treffer lief über mehr als {} Zeilen, so weit kann eine so große Datei folgen
+a point	ein Punkt
+a selection	eine Auswahl
+a string starts or ends here	hier beginnt oder endet eine Zeichenkette
+a title, an author or a publisher	einen Titel, einen Autor oder einen Verlag
+about {} words	etwa {} Wörter
+ai	ai
+all here	alle hier
+all of them	alle
+also known as {name}	auch bekannt als {name}
+away	weg
+bezier	bezier
+both	beide
+box	Rahmen
+box only	nur Rahmen
+by {a}	von {a}
+by {name}	von {name}
+by {}	von {}
+can't be shown here	kann hier nicht angezeigt werden
+changes made here are written over.	hier vorgenommene Änderungen werden überschrieben.
+changing it	wird geändert
+checked	geprüft
+chosen	gewählt
+comments	Kommentare
+day {one}	Tag {one}
+estimated	geschätzt
+extra	extra
+flashair, or 192.168.0.1	flashair oder 192.168.0.1
+focused	fokussiert
+fragile_read_only	fragile_read_only
+git apply --check: whether it fits your copy, changing nothing	git apply --check: ob es zu Ihrer Kopie passt, ohne etwas zu ändern
+group	Gruppe
+here	hier
+in {file}	in {file}
+it holds bytes that aren't UTF-8, which can't be changed across line ends at this size	es enthält Bytes, die kein UTF-8 sind, was sich bei dieser Größe nicht über Zeilenenden hinweg ändern lässt
+it names no signature algorithm	es nennt keinen Signaturalgorithmus
+it's in {}, which can't be changed across line ends at this size	es steht in {}, was sich bei dieser Größe nicht über Zeilenenden hinweg ändern lässt
+it's part of a variable's name	es ist Teil des Namens einer Variablen
+it's part of the keyword {}	es ist Teil des Schlüsselworts {}
+keyframes	Keyframes
+limoniter-team:…	limoniter-team:…
+limoniter:// links don't open Limoniter yet, so mindat's Edit with Limoniter button can't start it.	limoniter://-Links öffnen Limoniter noch nicht, daher kann die Schaltfläche Edit with Limoniter von mindat es nicht starten.
+limoniter:// links no longer open in Limoniter.	limoniter://-Links öffnen sich nicht mehr in Limoniter.
+limoniter:// links now open in Limoniter: Edit with Limoniter on mindat.org can start it.	limoniter://-Links öffnen sich jetzt in Limoniter: Edit with Limoniter auf mindat.org kann es starten.
+limoniter:// links now open in this copy, so Edit with Limoniter can start it.	limoniter://-Links öffnen sich jetzt in dieser Kopie, daher kann Edit with Limoniter sie starten.
+limoniter:// links will no longer open Limoniter	limoniter://-Links öffnen Limoniter künftig nicht mehr
+linear	linear
+made {d}/{m}/{y}	erstellt {d}.{m}.{y}
+mindat.org answered {} ({code}).	mindat.org antwortete {} ({code}).
+mindat.org answered {}.	mindat.org antwortete {}.
+mindat.org couldn't be reached: {e}	mindat.org war nicht erreichbar: {e}
+mindat.org didn't say the boundary was taken.	mindat.org hat nicht gesagt, dass die Grenze angenommen wurde.
+mindat.org has no outline for {}.	mindat.org hat keinen Umriss für {}.
+mindat.org locality	mindat.org-Fundort
+mindat.org noticed:	mindat.org hat bemerkt:
+mindat.org only has this locality's bounding box	mindat.org hat nur den Begrenzungsrahmen dieses Fundorts
+mindat.org only has this locality's bounding box.	mindat.org hat nur den Begrenzungsrahmen dieses Fundorts.
+mindat.org says that isn't a locality's number.	mindat.org sagt, das sei nicht die Nummer eines Fundorts.
+mindat.org says this outline is approximate	mindat.org sagt, dieser Umriss sei ungefähr
+mindat.org says this outline is estimated: an approximate boundary.	mindat.org sagt, dieser Umriss sei geschätzt: eine ungefähre Grenze.
+mindat.org sent the request on to {next}, which is another server, so it wasn't followed.	mindat.org hat die Anfrage an {next} weitergeleitet, einen anderen Server, daher wurde ihr nicht gefolgt.
+mindat.org sent the request on too many times.	mindat.org hat die Anfrage zu oft weitergeleitet.
+mindat.org test server	mindat.org-Testserver
+mindat.org's answer wasn't a locality to edit.	Die Antwort von mindat.org war kein Fundort zum Bearbeiten.
+mindat.org's answer wasn't one Limoniter could read.	Die Antwort von mindat.org konnte Limoniter nicht lesen.
+mindat.org's outline wasn't GeoJSON that Limoniter could read.	Der Umriss von mindat.org war kein GeoJSON, das Limoniter lesen konnte.
+mindat.{}	mindat.{}
+needed to start	zum Start nötig
+not UTF-8	kein UTF-8
+not offered	nicht angeboten
+not read	nicht gelesen
+not to be given away	nicht zur Weitergabe
+offline	offline
+on {} of the month	am {} des Monats
+only 0 and 1 can follow BIN	auf BIN können nur 0 und 1 folgen
+only a number can stand here	hier kann nur eine Zahl stehen
+only the name is alike	nur der Name ist ähnlich
+page {}	Seite {}
+pizero.local, or 192.168.1.50	pizero.local oder 192.168.1.50
+place {place}	Ort {place}
+processing instructions	Verarbeitungsanweisungen
+published by {name}	veröffentlicht von {name}
+revoked	widerrufen
+rewind	Rücklauf
+scene.org doesn't have {name}.	scene.org hat {name} nicht.
+scene.org's answer couldn't be read: {e}	Die Antwort von scene.org konnte nicht gelesen werden: {e}
+scss	scss
+shadow-preview	shadow-preview
+signature algorithm {alg} isn't one this can check	Der Signaturalgorithmus {alg} ist keiner, den dies prüfen kann
+steps	Schritte
+stops.txt has no stop_lat and stop_lon columns.	stops.txt hat keine Spalten stop_lat und stop_lon.
+svg	svg
+table	Tabelle
+tailwind	tailwind
+text	Text
+that mix of curve and hash	diese Mischung aus Kurve und Hash
+the BASIC needs a sign here	das BASIC braucht hier ein Zeichen
+the BASIC needs it here	das BASIC braucht es hier
+the XML declaration	die XML-Deklaration
+the assistant	der Assistent
+the day before the last day	der Tag vor dem letzten Tag
+the last day	der letzte Tag
+the last weekday	der letzte Wochentag
+the last {}	der letzte {}
+the listing puts a space each side of a keyword	das Listing setzt vor und nach einem Schlüsselwort ein Leerzeichen
+the parent locality	der übergeordnete Fundort
+the person joining	die beitretende Person
+the signature isn't a COSE_Sign1	die Signatur ist kein COSE_Sign1
+the signing certificate's key is of a kind this can't read	der Schlüssel des Signaturzertifikats ist von einer Art, die dies nicht lesen kann
+the team	das Team
+the weekday nearest day {n}	der Wochentag, der dem Tag {n} am nächsten liegt
+the {which} {}	der {which} {}
+their name	ihr Name
+theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nscript_a4={}\nscript_contd={}\ngeo_osm={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\nscreenplay_keys={}\nfragile_read_only={}\n{}{}{}{}	theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nscript_a4={}\nscript_contd={}\ngeo_osm={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\nscreenplay_keys={}\nfragile_read_only={}\n{}{}{}{}
+there's no readable signing certificate to take the key from	es gibt kein lesbares Signaturzertifikat, dem der Schlüssel entnommen werden könnte
+title	Titel
+uncommitted changes	nicht committete Änderungen
+variables	Variablen
+version {v}	Version {v}
+volume {volume}, number {number}	Band {volume}, Nummer {number}
+what it needs is here; {missing} more it can use	was es braucht, ist da; {missing} weitere kann es nutzen
+wind	wind
+working	funktioniert
+year	Jahr
+{address} isn't a web address.	{address} ist keine Webadresse.
+{certificates} certificate(s), each signed by the next, ending at {root}'s own certificate. Not checked against a trust list.	{certificates} Zertifikat(e), jedes vom nächsten signiert, bis zum eigenen Zertifikat von {root}. Nicht gegen eine Vertrauensliste geprüft.
+{certificates} certificate(s), each signed by the next; the last was issued by {issuer}, whose certificate isn't in the file. Not checked against a trust list.	{certificates} Zertifikat(e), jedes vom nächsten signiert; das letzte wurde von {issuer} ausgestellt, dessen Zertifikat nicht in der Datei ist. Nicht gegen eine Vertrauensliste geprüft.
+{degrees} (on the Moon)	{degrees} (auf dem Mond)
+{files} files in {folders} folders	{files} Dateien in {folders} Ordnern
+{file}, line {}	{file}, Zeile {}
+{file}, lines {}–{}	{file}, Zeilen {}–{}
+{folder}.{text} runs past the end of the disc.	{folder}.{text} reicht über das Ende der Disc hinaus.
+{host} didn't answer as a FlashAir does.	{host} hat nicht wie eine FlashAir geantwortet.
+{host} didn't take {name} (HTTP {status}).\n\n{said}	{host} hat {name} nicht angenommen (HTTP {status}).\n\n{said}
+{host} has no upload.cgi. Is it a FlashAir W-03 or W-04?	{host} hat kein upload.cgi. Ist es eine FlashAir W-03 oder W-04?
+{host} said {} to {query}. Uploads have to be switched on in the card's settings: UPLOAD=1 in SD_WLAN/CONFIG.	{host} sagte {} zu {query}. Uploads müssen in den Einstellungen der Karte eingeschaltet sein: UPLOAD=1 in SD_WLAN/CONFIG.
+{host} wouldn't list {folder} (HTTP {status}).	{host} wollte {folder} nicht auflisten (HTTP {status}).
+{hours} h {minutes} min	{hours} Std. {minutes} Min.
+{inner} in {path}	{inner} in {path}
+{inner} isn't in {} any more.	{inner} ist nicht mehr in {}.
+{label} is fetched.	{label} ist abgerufen.
+{looked} of {total} files	{looked} von {total} Dateien
+{looked} of {total} files: {current}	{looked} von {total} Dateien: {current}
+{l} lines	{l} Linien
+{l} lines and {p} points	{l} Linien und {p} Punkte
+{machine} · page {}	{machine} · Seite {}
+{mappings} key mappings of your own	{mappings} eigene Tastenzuordnungen
+{matched} files matched, {unmatched} not matched	{matched} Dateien zugeordnet, {unmatched} nicht zugeordnet
+{member} isn't in {}.	{member} ist nicht in {}.
+{minutes} min	{minutes} Min.
+{name} ({} bytes)	{name} ({} Bytes)
+{name} came back empty.	{name} kam leer zurück.
+{name} couldn't be read.\n\n{e}	{name} konnte nicht gelesen werden.\n\n{e}
+{name} has a title called {title}	{name} hat einen Titel namens {title}
+{name} has uncommitted changes to lines {} of this file, which overlap yours ({}). Talk before either of you pushes; their lines are marked in the margin in their colour.	{name} hat nicht committete Änderungen an den Zeilen {} dieser Datei, die sich mit Ihren überschneiden ({}). Sprechen Sie sich ab, bevor einer von Ihnen pusht; ihre Zeilen sind am Rand in ihrer Farbe markiert.
+{name} has {count} titles called {title}	{name} hat {count} Titel namens {title}
+{name} is in {theirs} of {total} scenes.	{name} kommt in {theirs} von {total} Szenen vor.
+{name} is ready.	{name} ist bereit.
+{name} isn't a picture Limoniter can read.	{name} ist kein Bild, das Limoniter lesen kann.
+{name} isn't in {folder} on the card after sending it. A FlashAir makes the last folder of a path but not those above it, and one with firmware 1.x keeps names to 8.3 (GAME.ADF).	{name} ist nach dem Senden nicht in {folder} auf der Karte. Eine FlashAir legt den letzten Ordner eines Pfades an, aber nicht die darüber, und eine mit Firmware 1.x hält Namen auf 8.3 (GAME.ADF).
+{name} isn't the file ZXDB lists: its checksum is different.	{name} ist nicht die Datei, die ZXDB aufführt: Ihre Prüfsumme ist anders.
+{name} lists it for the 128K, loaded in USR 0 mode (the 48K's BASIC, with the 128K's memory).	{name} führt es für den 128K auf, geladen im Modus USR 0 (das BASIC des 48K, mit dem Speicher des 128K).
+{name} lists it for the 128K.	{name} führt es für den 128K auf.
+{name} on the card is {} bytes, not the {} sent. Send it again.	{name} auf der Karte hat {} Bytes, nicht die {} gesendeten. Senden Sie es erneut.
+{name} opened read-only because it's {kind}: its bytes are compressed or held together by lengths and checksums, so a byte changed by hand would most likely break it.	{name} wurde schreibgeschützt geöffnet, weil es {kind} ist: Seine Bytes sind komprimiert oder durch Längen und Prüfsummen zusammengehalten, daher würde ein von Hand geändertes Byte es höchstwahrscheinlich zerstören.
+{name}'s pass, shown only now (just its hash is kept). Give it to them privately; they paste it in Team › Join a relay…	Der Pass von {name}, nur jetzt gezeigt (nur sein Hash wird behalten). Geben Sie ihn der Person privat; sie fügt ihn unter Team › Einem Relay beitreten… ein
+{name}, which needs you	{name}, das Sie braucht
+{n} days before the last day	{n} Tage vor dem letzten Tag
+{n} files are downloaded and checked, into {}.	{n} Dateien werden heruntergeladen und geprüft, nach {}.
+{n} files are downloaded and checked.	{n} Dateien werden heruntergeladen und geprüft.
+{n} it needs to start aren't here	{n} zum Start nötige sind nicht da
+{n} more bytes not shown	{n} weitere Bytes nicht gezeigt
+{percent}% loaded	{percent}% geladen
+{plugins} plugins	{plugins} Plugins
+{p} points	{p} Punkte
+{said}. A match in a huge file may have been cut at {} lines	{said}. Ein Treffer in einer riesigen Datei wurde vielleicht bei {} Zeilen abgeschnitten
+{skipped} features could not be read and were skipped.	{skipped} Objekte konnten nicht gelesen werden und wurden übersprungen.
+{stage}: {} MB	{stage}: {} MB
+{stage}: {} of {} MB	{stage}: {} von {} MB
+{stem} from paper	{stem} vom Papier
+{stem}.prg is the tune's code and data at its load address, as a C64 program. Retro, General, Disassemble… turns it into 6502 source, starting from its init and play routines; File, Save as keeps it.	{stem}.prg sind Code und Daten der Melodie an ihrer Ladeadresse, als C64-Programm. Retro, Allgemein, Disassemblieren… macht daraus 6502-Quelltext, beginnend bei ihren Init- und Play-Routinen; Datei, Speichern unter behält es.
+{text}\n\nThe Pi couldn't give the stick back to the machine either:\n{e}	{text}\n\nDer Pi konnte der Maschine den Stick auch nicht zurückgeben:\n{e}
+{text}\n\nTrust it, and look at the Pi?	{text}\n\nIhm vertrauen und den Pi ansehen?
+{text}\n\nYour changes are saved on this computer. File, Save elsewhere, To a server can send them once it can connect.	{text}\n\nIhre Änderungen sind auf diesem Computer gespeichert. Datei, Speichern unter anderswo, Auf einen Server kann sie senden, sobald es sich verbinden kann.
+{text} Type the password, and look again.	{text} Geben Sie das Passwort ein und sehen Sie erneut nach.
+{text}, named {list_name} in the list	{text}, in der Liste {list_name} genannt
+{title} ({year}), in {source_name}	{title} ({year}), in {source_name}
+{title} can't be fetched: {why}	{title} kann nicht abgerufen werden: {why}
+{title} version {version}	{title} Version {version}
+{title}, in {source_name}	{title}, in {source_name}
+{total} substitutions on {lines_changed} lines	{total} Ersetzungen in {lines_changed} Zeilen
+{typed} is {theirs} in the text. While a program is being debugged, it will be the debugger's.	{typed} ist im Text {theirs}. Während ein Programm debuggt wird, gehört es dem Debugger.
+{user} can't use sudo on the Pi without typing a password, which Limoniter can't do for it. Sign in as the Pi's first user (Raspberry Pi OS lets that one use sudo freely), or as root.	{user} kann sudo auf dem Pi nicht ohne Passworteingabe verwenden, was Limoniter nicht für ihn tun kann. Melden Sie sich als erster Benutzer des Pi an (Raspberry Pi OS lässt diesen sudo frei nutzen) oder als root.
+{waiting} task(s) given to you are waiting.	{waiting} Ihnen gegebene Aufgabe(n) warten.
+{whom} pastes it in File, Open a link, Join a team with an invite. It works once.	{whom} fügt ihn unter Datei, Einen Link öffnen, Einem Team mit einer Einladung beitreten ein. Er funktioniert einmal.
+{who} added to the shared memory: {}	{who} hat dem gemeinsamen Gedächtnis hinzugefügt: {}
+{who} flagged this {when}	{who} hat dies {when} markiert
+{who} flagged this {when}: {}	{who} hat dies {when} markiert: {}
+{who} gave you a task: {}	{who} hat Ihnen eine Aufgabe gegeben: {}
+{who} has changes to this file, not yet committed	{who} hat Änderungen an dieser Datei, noch nicht committet
+{who} sent you a message	{who} hat Ihnen eine Nachricht gesendet
+{who} sent you {}	{who} hat Ihnen {} gesendet
+{who} sent {n} messages, {m} of them to you	{who} hat {n} Nachrichten gesendet, {m} davon an Sie
+{who} took a fact out of the shared memory: {file}	{who} hat einen Fakt aus dem gemeinsamen Gedächtnis entfernt: {file}
+{who} wrote to the team	{who} hat an das Team geschrieben
+{who} wrote {n} messages to the team	{who} hat {n} Nachrichten an das Team geschrieben
+{who}'s agent ({agent})	Agent von {who} ({agent})
+{who}'s agent gave your agents a task: {}	Der Agent von {who} hat Ihren Agenten eine Aufgabe gegeben: {}
+{who}'s agent: {first}	Agent von {who}: {first}
+{who}'s version of {file} arrived while you have edits of your own there, so both are kept: choose in the Memory panel.	Die Version von {who} von {file} ist angekommen, während Sie dort eigene Änderungen haben, daher werden beide behalten: Wählen Sie im Panel Gedächtnis.
+{who}'s version of {file} is kept apart from yours	Die Version von {who} von {file} wird getrennt von Ihrer aufbewahrt
+{without} stops have no position and were left out.	{without} Haltestellen haben keine Position und wurden weggelassen.
+{}\n\nThat failed (status {status}): {}	{}\n\nDas ist fehlgeschlagen (Status {status}): {}
+{}\n\nThat failed: {e}	{}\n\nDas ist fehlgeschlagen: {e}
+{} (in front)	{} (vorn)
+{} (you)	{} (Sie)
+{} ({runs} run(s) of up to {PAGES_A_RUN} pages)	{} ({runs} Durchgang/Durchgänge mit bis zu {PAGES_A_RUN} Seiten)
+{} ({} words)	{} ({} Wörter)
+{} accounts	{} Konten
+{} agree	{} stimmen überein
+{} answered, but not as a Limoniter relay does.	{} hat geantwortet, aber nicht wie ein Limoniter-Relay.
+{} at {short}	{} bei {short}
+{} came as {} bytes, not the {} RetroBIOS lists, so it wasn't kept.	{} kam mit {} Bytes, nicht den {}, die RetroBIOS aufführt, daher wurde es nicht behalten.
+{} chapters, in the order of the outline, {}	{} Kapitel, in der Reihenfolge der Gliederung, {}
+{} checksum lists added ({} games, {} files).	{} Prüfsummenlisten hinzugefügt ({} Spiele, {} Dateien).
+{} couldn't be read.	{} konnte nicht gelesen werden.
+{} couldn't remove {}: {}	{} konnte {} nicht entfernen: {}
+{} didn't have the files expected in it.	{} hatte nicht die erwarteten Dateien darin.
+{} doubts in {} rows.	{} Zweifel in {} Zeilen.
+{} files	{} Dateien
+{} files couldn't be read as lists.	{} Dateien konnten nicht als Listen gelesen werden.
+{} flagged {}	{} hat {} markiert
+{} from RetroBIOS isn't the ROM Limoniter expected, so it wasn't kept.	{} von RetroBIOS ist nicht das ROM, das Limoniter erwartet hat, daher wurde es nicht behalten.
+{} from {}, {}	{} von {}, {}
+{} gave back no bytes to save, only its own file. Choose Limoniter's own assembler, or sjasmplus, in Retro, Set up, Assemblers, to save them.	{} hat keine zu speichernden Bytes zurückgegeben, nur seine eigene Datei. Wählen Sie den eigenen Assembler von Limoniter oder sjasmplus unter Retro, Einrichten, Assembler, um sie zu speichern.
+{} has no program to run: its Cargo.toml names no package or [[bin]].	{} hat kein Programm zum Ausführen: Seine Cargo.toml nennt kein Paket und kein [[bin]].
+{} hasn't finished arriving yet.	{} ist noch nicht fertig angekommen.
+{} in USR 0 mode: {}	{} im Modus USR 0: {}
+{} is already inside a folder you chose.	{} ist schon in einem Ordner, den Sie gewählt haben.
+{} is asking to open a locality's boundary for editing.	{} bittet darum, die Grenze eines Fundorts zum Bearbeiten zu öffnen.
+{} is on the stick, but the Pi couldn't give the stick back to the machine. Is the Pi set up as a stick? (Set the Pi up, in the device's settings.)\n\n{e}	{} ist auf dem Stick, aber der Pi konnte der Maschine den Stick nicht zurückgeben. Ist der Pi als Stick eingerichtet? (Den Pi einrichten, in den Einstellungen des Geräts.)\n\n{e}
+{} is still running and couldn't be moved aside, so it can't be built again until it's closed.\n\n{e}	{} läuft noch und konnte nicht beiseitegeschoben werden, daher kann es erst wieder gebaut werden, wenn es geschlossen ist.\n\n{e}
+{} is still running, so it was moved aside as {} for the build to go ahead. Close it when you like.	{} läuft noch, daher wurde es als {} beiseitegeschoben, damit der Build weitergehen kann. Schließen Sie es, wann Sie möchten.
+{} isn't UTF-8 text.	{} ist kein UTF-8-Text.
+{} isn't a folder that can be found.	{} ist kein Ordner, der gefunden werden kann.
+{} isn't a zip Limoniter can read: {e}	{} ist kein Zip, das Limoniter lesen kann: {e}
+{} isn't in your copy.	{} ist nicht in Ihrer Kopie.
+{} isn't installed, so it can't read for you. It can be set up from the code assistant's panel.	{} ist nicht installiert, daher kann es nicht für Sie lesen. Es lässt sich im Panel des Code-Assistenten einrichten.
+{} isn't on the stick after putting it there.	{} ist nach dem Daraufspielen nicht auf dem Stick.
+{} isn't one Limoniter knows: an UltraEdit .ini, a JetBrains settings ZIP, a VS Code settings.json.	{} ist keines, das Limoniter kennt: eine UltraEdit-.ini, ein JetBrains-Einstellungs-ZIP, eine VS-Code-settings.json.
+{} isn't the file RetroBIOS lists (its SHA-1 is different), so it wasn't kept.	{} ist nicht die Datei, die RetroBIOS aufführt (ihr SHA-1 ist anders), daher wurde sie nicht behalten.
+{} isn't there any more. Look through your folders again to update your collection.	{} ist nicht mehr da. Durchsuchen Sie Ihre Ordner erneut, um Ihre Sammlung zu aktualisieren.
+{} lists for machines Limoniter doesn't know were left out.	{} Listen für Maschinen, die Limoniter nicht kennt, wurden weggelassen.
+{} lists, {} games	{} Listen, {} Spiele
+{} no longer there.	{} nicht mehr da.
+{} of {} shown	{} von {} angezeigt
+{} refused: not from the team, tampered with, or sent twice	{} abgelehnt: nicht vom Team, manipuliert oder zweimal gesendet
+{} rows, {} characters across, read by {}.	{} Zeilen, {} Zeichen breit, gelesen von {}.
+{} sent {}	{} hat {} gesendet
+{} snippets, in Edit › Insert › Snippets, for {}	{} Snippets, unter Bearbeiten › Einfügen › Snippets, für {}
+{} tasks, in Code, Tasks	{} Aufgaben, unter Code, Aufgaben
+{} too big to be a program.	{} ist zu groß für ein Programm.
+{} wasn't started, as the build didn't succeed.	{} wurde nicht gestartet, da der Build nicht erfolgreich war.
+{} works in every tab, so Paint can't have it	{} funktioniert in jedem Tab, daher kann Paint es nicht haben
+{} would go outside the system folder, so it wasn't downloaded.	{} würde aus dem Systemordner hinausführen, daher wurde es nicht heruntergeladen.
+{} · page {}	{} · Seite {}
+{} — mindat.org	{} — mindat.org
+{}'s agent	Agent von {}
+{}'s version of {} arrived while you had edits of your own there.	Die Version von {} von {} ist angekommen, während Sie dort eigene Änderungen hatten.
+{}: choosing another switches to it and runs the program again	{}: Die Wahl eines anderen wechselt dorthin und führt das Programm erneut aus
+{}: its owner doesn't allow its programs to be given away, so none is offered here.	{}: Sein Inhaber erlaubt nicht, dass seine Programme weitergegeben werden, daher wird hier keines angeboten.
+“{file}” isn't a memory file.	„{file}“ ist keine Gedächtnisdatei.
+“{name}” from {sender} couldn't be saved: {why}	„{name}“ von {sender} konnte nicht gespeichert werden: {why}
+“{name}” is {megabytes} MB, too big to send through Git alone (2 MB at most). Up to 50 MB can be sent while the team's relay or a direct link is working: Tools, Team, Use a relay.	„{name}“ hat {megabytes} MB, zu groß, um allein über Git gesendet zu werden (höchstens 2 MB). Bis zu 50 MB lassen sich senden, solange das Relay des Teams oder eine direkte Verbindung funktioniert: Extras, Team, Ein Relay verwenden.
+“{name}” is {megabytes} MB, too big to send to the team (50 MB at most).	„{name}“ hat {megabytes} MB, zu groß, um an das Team gesendet zu werden (höchstens 50 MB).
+“{}” isn't a name a memory file can have.	„{}“ ist kein Name, den eine Gedächtnisdatei haben kann.
+⚙ {agent}, an agent	⚙ {agent}, ein Agent
+Switch to no project	Zu „Kein Projekt“ wechseln
+Files that belong to no project. The projects stay open behind	Dateien, die zu keinem Projekt gehören. Die Projekte bleiben im Hintergrund geöffnet

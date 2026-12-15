@@ -4023,7 +4023,7 @@ dependencies = [
 
 [[package]]
 name = "limoniter"
-version = "0.22.1"
+version = "0.23.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "arboard",
@@ -4109,7 +4109,7 @@ version = "0.1.0"
 
 [[package]]
 name = "limoniter-relay"
-version = "0.22.1"
+version = "0.23.0"
 dependencies = [
  "blake3",
  "bytes",

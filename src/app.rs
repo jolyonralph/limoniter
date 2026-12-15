@@ -247,6 +247,8 @@ enum Command {
     ProjectNext,
     /// The box for choosing an open project to bring to the front.
     ProjectSwitch,
+    /// No project in front: the open projects wait behind, and new files belong to none.
+    ProjectNone,
     /// Every open project's tabs showing, or only the front one's again.
     ProjectAll,
     ProjectSettings,
@@ -810,6 +812,7 @@ impl Command {
                 | Command::ProjectClose
                 | Command::ProjectNext
                 | Command::ProjectSwitch
+                | Command::ProjectNone
                 | Command::ProjectAll
                 | Command::ProjectSettings
                 | Command::ProjectAddFiles
@@ -5613,6 +5616,7 @@ impl Limoniter {
                 | Command::ProjectClose
                 | Command::ProjectNext
                 | Command::ProjectSwitch
+                | Command::ProjectNone
                 | Command::ProjectAll
                 | Command::ProjectSettings
                 | Command::ProjectAddActive
@@ -6056,6 +6060,7 @@ impl Limoniter {
             Command::ProjectClose => self.close_project_then(project_close_host::After::Nothing),
             Command::ProjectNext => self.next_project(),
             Command::ProjectSwitch => self.ask_switch_project(),
+            Command::ProjectNone => self.switch_to_no_project(),
             Command::ProjectAll => self.toggle_all_projects(),
             Command::ProjectSettings => self.open_project_settings(),
             Command::ProjectAddActive => {
@@ -7013,7 +7018,7 @@ impl Limoniter {
             self.find.history.iter().map(|text| format!("find_history={text}\n")).collect::<String>() + format!("find_syntax={}\n", self.find.syntax.id()).as_str(),
             self.find.favourites.iter().map(|text| format!("find_favourite={text}\n")).collect::<String>(),
             self.find.favorite_files.iter().map(|path| format!("favorite_file={}\n", path.display())).collect::<String>(),
-            self.recent_projects.iter().map(|path| format!("recent_project={}\n", path.display())).collect::<String>() + self.project.as_ref().map(|project| format!("last_project={}\n", project.path.display())).unwrap_or_default().as_str(),
+            self.recent_projects.iter().map(|path| format!("recent_project={}\n", path.display())).collect::<String>() + self.project.as_ref().or_else(|| self.project_bar.behind.last().map(|behind| &behind.project)).map(|project| format!("last_project={}\n", project.path.display())).unwrap_or_default().as_str(),
             self.library.to_settings() + self.addons.to_settings().as_str() + self.remote_settings().as_str() + self.sends.to_settings().as_str() + self.running.to_settings().as_str() + self.php.to_settings().as_str() + self.git.to_settings().as_str() + self.amiga_palette.to_setting().as_str() + self.control_keys.to_settings().as_str() + self.themes.to_settings().as_str() + crate::vsix::to_settings().as_str(),
             self.current_macro.as_ref().and_then(|current| current.path.as_ref()).map_or_else(String::new, |path| format!("current_macro={}\n", path.display())),
             file_tools::snippets_to_settings(&self.snippets),

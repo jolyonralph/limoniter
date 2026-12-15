@@ -440,3 +440,34 @@ fn an_agents_session_of_a_project_behind_keeps_working_and_the_bar_says_when_it_
     app.agent_close(0);
     clean(&[&a, &b]);
 }
+
+/// With a project open, Switch to no project puts it behind (still open, its tabs kept), and a file made then
+/// belongs to no project; the bar shows No project and the project, and the project comes back from it.
+#[test]
+fn switch_to_no_project_puts_the_project_behind_and_new_files_belong_to_none() {
+    let (a, a_file) = project("none-a", &["one.txt"]);
+    let (mut app, ctx) = app_with("");
+    app.open_folder(&a);
+    assert!(app.open_path(&a.join("one.txt")));
+    draw(&mut app, &ctx, Vec::new());
+    assert!(!app.project_bar_showing(), "one project: no bar");
+    command(&mut app, &ctx, Command::ProjectNone);
+    assert_eq!(app.front_project(), None, "no project in front");
+    assert_eq!(app.open_project_count(), 1, "the project is still open");
+    assert_eq!(hidden(&app, &a_file), ["one.txt"], "its tab is kept behind");
+    assert!(app.project_bar_showing(), "the bar shows No project and the project");
+    // A new file now belongs to no project.
+    app.new_document();
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(app.docs[app.active].owner, crate::project_bar::Owner::Loose);
+    // The project comes back, its tab with it; the bar stays, as there's a file of no project open.
+    app.switch_project(&a_file, true, false);
+    draw(&mut app, &ctx, Vec::new());
+    assert_eq!(app.front_project(), Some(a_file.clone()));
+    assert!(showing(&app).contains(&"one.txt".to_string()));
+    assert!(app.project_bar_showing());
+    // And back to no project.
+    command(&mut app, &ctx, Command::ProjectNone);
+    assert_eq!(app.front_project(), None);
+    clean(&[&a]);
+}

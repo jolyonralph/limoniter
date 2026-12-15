@@ -91,6 +91,8 @@ impl Bar {
 /// What's asked of the bar.
 enum BarAct {
     Front(PathBuf),
+    /// No project in front.
+    NoProject,
     All,
     Rename(PathBuf),
     Colour(PathBuf, [u8; 3]),
@@ -365,6 +367,37 @@ impl Limoniter {
         }
         let prefer = if keep_active { None } else { entering.front_doc };
         self.bring_in(entering, prefer);
+    }
+
+    /// No project in front: the one there goes behind with its tabs, terminals and sessions, still open, and what
+    /// belongs to no project shows. A file made now belongs to none; the projects come back from the bar or the
+    /// Project menu.
+    pub(super) fn switch_to_no_project(&mut self) {
+        if self.project.is_none() {
+            return;
+        }
+        self.settle_owners();
+        self.project_bar.all = false;
+        if self.pending.take().is_some() {
+            self.find.status.clear();
+        }
+        if let Some(leaving) = self.take_front_away() {
+            self.project_bar.behind.push(leaving);
+        }
+        self.arrange(None);
+        self.teams.dirty = true;
+    }
+
+    /// The places the bar has: each open project, and No project when some project is open and either none is in
+    /// front or there are files of no project open.
+    fn bar_places(&self) -> usize {
+        let projects = self.open_project_count();
+        projects + usize::from(projects > 0 && self.no_project_place())
+    }
+
+    /// Whether No project is a place on the bar: none is in front, or files of no project are open.
+    fn no_project_place(&self) -> bool {
+        self.project.is_none() || self.docs.iter().any(|doc| doc.owner == Owner::Loose && !doc.placeholder)
     }
 
     /// Puts a project that was behind in front, with its tabs and terminals.
@@ -815,7 +848,7 @@ impl Limoniter {
 
     /// Whether the bar shows: as Settings, Files, Projects says, by how many projects are open.
     pub(super) fn project_bar_showing(&self) -> bool {
-        self.prefs.bar.shown.shows(self.open_project_count())
+        self.prefs.bar.shown.shows(self.bar_places())
     }
 
     /// The project bar, above the tabs.
@@ -834,8 +867,17 @@ impl Limoniter {
         let several = shown.len() > 1;
         let picture_menu = self.project_bar.menu_for_picture.clone();
         let mut act = None;
+        let no_project = self.no_project_place();
+        let none_in_front = self.project.is_none();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
+            if no_project {
+                let response = project_button(ui, crate::i18n::tr("No project"), theme::text_faint(), none_in_front && !all, false)
+                    .on_hover_text(crate::i18n::tr("Files that belong to no project. The projects stay open behind"));
+                if response.clicked() {
+                    act = Some(BarAct::NoProject);
+                }
+            }
             for project in &shown {
                 let response = project_button(ui, &project.name, project.colour, project.front && !all, project.needs_you);
                 let hover = if project.needs_you { format!("{}\n{}", project.folder, crate::i18n::tr("An agent's session here needs you, or has finished")) } else { project.folder.clone() };
@@ -874,6 +916,14 @@ impl Limoniter {
     fn bar_act(&mut self, act: BarAct) {
         match act {
             BarAct::Front(path) => self.switch_project(&path, true, false),
+            BarAct::NoProject => {
+                self.project_bar.all = false;
+                if self.project.is_some() {
+                    self.switch_to_no_project();
+                } else {
+                    self.arrange(None);
+                }
+            }
             BarAct::All => self.toggle_all_projects(),
             BarAct::Rename(path) => {
                 let name = self.open_projects().find(|project| same(&project.path, &path)).map(|project| project.name.clone()).unwrap_or_default();

@@ -45,6 +45,12 @@ fn generated_source_has_its_comments_translated_and_its_code_kept() {
     let out = with(&[("print on the upper screen", "afficher en haut"), ("The bank", "La banque"), ("the text", "le texte"), ("C too", "C aussi"), ("68000 too", "68000 aussi")], || comments(source));
     assert_eq!(out, "        ld a,2          ; afficher en haut\n; La banque\nmessage: db \"; not a comment\",0 ; le texte\n    // C aussi\n* 68000 aussi\n        rts");
     assert_eq!(comments(source), source, "in English, untouched");
+    // A numbered BASIC line's ; separates what PRINT prints: what follows it is never translated.
+    let basic = "20 PRINT AT 0,11;\"SINE WAVE\"\n30 PRINT ;\"Press a key\"";
+    assert_eq!(with(&[("\"SINE WAVE\"", "\"SINUS\""), ("\"Press a key\"", "\"Taste\"")], || comments(basic)), basic);
+    // And in a BASIC without line numbers (OpticBASIC), a ; before a string is PRINT's too.
+    let unnumbered = "INK 7: PRINT AT 0, 0; \"A spiral\"";
+    assert_eq!(with(&[("\"A spiral\"", "\"Spirale\"")], || comments(unnumbered)), unnumbered);
 }
 
 #[test]
