@@ -50,10 +50,10 @@
     <section class="hero">
       <div class="wrap hero-inner">
         <div class="hero-text">
-          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.22: teams, several projects and a Vim keymap</a> · Free and open source · Windows, macOS and Linux</p>
+          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.23: Load from paper, a software catalogue and the Acorn machines built in</a> · Free and open source · Windows, macOS and Linux</p>
           <h1>A full IDE for today's code, and one that speaks <span class="speaks-line"><span class="speaks">PETSCII</span><span class="cursor" aria-hidden="true"></span></span></h1>
           <p class="lead">Limoniter is a full-strength text and hex editor, and now <a href="#ide">a full IDE</a>. Open a folder and you get an Explorer with Git's status, Go to file and symbol, a Search panel that shows every replacement before it's made, language servers it installs for you, and debugging for Python, C, C++ and Rust. It has column editing, an undo tree, Find in Files, <a href="#compare">folder and file compare with three-way merge</a>, code layout, macros, scripts and add-ons, and files of 10 GB open in milliseconds.</p>
-          <p class="lead">It's also the only editor that knows the files of older computers, and a workshop for making new software for them. It edits their text byte for byte in the machine's own character set, opens their disks and tapes, and lists their BASIC. It <a href="#develop">assembles and disassembles</a> Z80, 6502, the Game Boy's SM83, 6809, 6309, 68000, x86 and ARM code, compiles BASIC and C for them, runs it on a built-in machine or in an emulator with <kbd>F9</kbd>, debugs it there at your source line, and sends your work back to the machine. <a href="#paint">Limonite Paint</a> draws their pictures within each machine's own limits, <a href="#new">a tracker</a> writes music for their sound chips, and a game kit makes platform games for the ZX Spectrum and the Spectrum Next.</p>
+          <p class="lead">It's also the only editor that knows the files of older computers, and a workshop for making new software for them. It edits their text byte for byte in the machine's own character set, opens their disks and tapes, lists their BASIC, and reads the type-in listings of old magazines from their scans. It <a href="#develop">assembles and disassembles</a> Z80, 6502, the Game Boy's SM83, 6809, 6309, 68000, x86 and ARM code, compiles BASIC and C for them, runs it on a built-in machine or in an emulator with <kbd>F9</kbd>, debugs it there at your source line, and sends your work back to the machine. <a href="#paint">Limonite Paint</a> draws their pictures within each machine's own limits, <a href="#new">a tracker</a> writes music for their sound chips, and a game kit makes platform games for the ZX Spectrum and the Spectrum Next.</p>
           <div class="actions">
             <a class="button primary" href="#get">Download</a>
             <a class="button" href="https://github.com/jolyonralph/limoniter">Source on GitHub</a>
@@ -117,7 +117,7 @@
     <section class="numbers" aria-label="Limoniter in numbers">
       <div class="wrap numbers-grid">
         <div><strong>10 GB</strong><span>files opened in milliseconds, edited and searched</span></div>
-        <div><strong>6,400+</strong><span>automated tests, on Windows, macOS and Linux</span></div>
+        <div><strong>7,300+</strong><span>automated tests, on Windows, macOS and Linux</span></div>
         <div><strong>201</strong><span>single-byte character sets, from CP437 to Mode 7</span></div>
         <div><strong>50+</strong><span>disk, tape and archive formats</span></div>
       </div>
@@ -125,9 +125,58 @@
 
     <section id="new" class="section">
       <div class="wrap">
-        <p class="eyebrow">New in 0.22</p>
+        <p class="eyebrow">New in 0.23</p>
+        <h2>The release that reads from paper</h2>
+        <p class="section-lead">Limoniter reads a 1980s magazine's type-in listing from its scan into a program that runs, finds old software in one catalogue for every source, has the BBC Micro, BBC Master, Electron and Atom built in, and runs every target machine from <kbd>F9</kbd>. <a href="whats-new.html">Everything new in 0.23</a></p>
+        <div class="cards">
+          <article class="card">
+            <h3>Load from paper</h3>
+            <p>Open a magazine's scanned PDF and draw boxes round a type-in listing. A listing printed by a Spectrum or a C64 is read in the machine's own print, learning the printer's letters as it goes, and what the BASIC says a character must be is put right. <strong>Review only the doubts</strong>, then <strong>Make the program</strong> and press <kbd>F9</kbd>. Typeset listings can be read by your own Claude Code or Codex.</p>
+          </article>
+          <article class="card">
+            <h3>One catalogue for everything</h3>
+            <p><strong>ZXDB</strong>, the TOSEC and No-Intro lists, Atari Legend, the demoscene archive and <strong>your own collection</strong>, searched in one panel. Entry pages with screens, authors, releases and magazine references, and files to Open, Run or Send to device where their owners allow it. A tape or disk you open that a catalogue knows says so.</p>
+          </article>
+          <article class="card">
+            <h3>The Acorn machines, built in</h3>
+            <p>The BBC Micro, BBC Master 128, Acorn Electron and Acorn Atom run in a panel beside the file, as the Spectrum does: BBC BASIC, Atom BASIC and 6502 source, mode 7's teletext, the sound chip, UEF tapes and discs, and the debugger at your lines. Their ROMs are chosen once, or fetched.</p>
+          </article>
+          <article class="card">
+            <h3>Every machine from F9</h3>
+            <p>The BBC (b2), Apple II and classic Mac run in Limoniter's window through their libretro cores, and the Oric in Oricutron; a test keeps every target runnable. A <strong>Machine</strong> list moves a running program between models, and <strong>Get BIOS files</strong> fetches what a machine is missing, each file checked by its SHA-1.</p>
+          </article>
+          <article class="card">
+            <h3>Tapes and devices</h3>
+            <p>A tape runs on the 48K, the 128K or in USR 0 mode, with a <strong>bar beside each file</strong> as it loads, at once or at real speed with the stripes. A Raspberry Pi Zero W in a Gotek becomes a <strong>Wi-Fi USB stick</strong> you send disk images to, and FlashAir cards take files in a machine's SD slot.</p>
+          </article>
+          <article class="card">
+            <h3>Music, projects and agents</h3>
+            <p>LimAmp playlists <strong>follow a folder</strong>, Rhymes and Thesaurus are on the right-click menu in lyrics and scripts, and <strong>Switch to no project</strong> puts the project behind you. And in 0.23.1, AI agents get <strong>environment variables</strong> kept out of the project's files, and terminals are renamed on their tabs.</p>
+          </article>
+        </div>
+        <div class="gallery">
+          <figure>
+            <button class="shot" data-full="images/paper.webp" aria-label="Enlarge: Load from paper"><img src="images/paper-close.webp" alt="A Spectrum listing from a made-up magazine page in Review: each printed row's scan above the text read from it, with doubtful characters marked" loading="lazy" width="1280" height="720"></button>
+            <figcaption>Load from paper: each printed row above what was read, doubts marked.</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" data-full="images/tape128.webp" aria-label="Enlarge: a tape loading on the 128K"><img src="images/tape128-close.webp" alt="A tape loading at real speed on the built-in Spectrum 128K, its loading screen being drawn, with a bar beside each file in the tape's list" loading="lazy" width="1280" height="720"></button>
+            <figcaption>A tape loading on the 128K, with a bar beside each file.</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" data-full="images/machine.webp" aria-label="Enlarge: the built-in Spectrum"><img src="images/machine-close.webp" alt="The built-in Spectrum's panel with its Machine list, running a BASIC program that draws a sine wave" loading="lazy" width="1280" height="720"></button>
+            <figcaption>A BASIC sine wave on the built-in Spectrum, its Machine list above.</figcaption>
+          </figure>
+        </div>
+        <p class="section-lead">And every new piece of text in 0.23.0 is in German, French, Italian and Spanish.</p>
+      </div>
+    </section>
+
+    <section id="since-022" class="section alt">
+      <div class="wrap">
+        <p class="eyebrow">Since 0.22</p>
         <h2>The working-together release</h2>
-        <p class="section-lead">People on the same repository in different places see each other's work, talk, send files and give each other's AI agents tasks, through Git or a relay of their own. Several projects share one window, F9 builds and runs Rust, every key is yours to change, and the menus have been tidied. <a href="whats-new.html">Everything new in 0.22</a></p>
+        <p class="section-lead">People on the same repository in different places see each other's work, talk, send files and give each other's AI agents tasks, through Git or a relay of their own. Several projects share one window, F9 builds and runs Rust, every key is yours to change, and the menus have been tidied. <a href="whats-new.html">Everything that's new</a>.</p>
         <div class="cards">
           <article class="card">
             <h3>Teams</h3>
@@ -168,55 +217,6 @@
             <figcaption>The Decade slider's 1970s look: VU meters and a turning tape counter.</figcaption>
           </figure>
         </div>
-      </div>
-    </section>
-
-    <section id="since-021" class="section alt">
-      <div class="wrap">
-        <p class="eyebrow">Since 0.21</p>
-        <h2>The retro music and games release</h2>
-        <p class="section-lead">Limoniter writes music for the old machines' sound chips and plays what they made, edits sounds down to the sample, plays your music in a Winamp-style player that loads classic skins, and makes platform games released for the ZX Spectrum and the Spectrum Next. <a href="whats-new.html">Everything that's new</a>.</p>
-        <div class="cards">
-          <article class="card">
-            <h3>Trackers, old and new</h3>
-            <p>A module editor in the look of the later ProTrackers, made for a large window: Amiga <code>.mod</code> and FastTracker 2 <code>.xm</code>, with any <code>.s3m</code> or <code>.it</code> opening in it, every track side by side with its scope and VU meter, and every change heard at once. A chip tracker writes songs for the sound chips of nine machines, from the Spectrum 128 and the Atari ST to the BBC Micro and the Atari 2600, and saves an AY song as a Spectrum 128 program.</p>
-          </article>
-          <article class="card">
-            <h3>Sounds, samples and MIDI</h3>
-            <p>A sound editor down to single samples, with fades and envelopes drawn as curves, <strong>Correct to a key</strong> and <strong>Tune to a note</strong>. A sample library kept as ordinary WAV files in folders. MIDI files open and play as modules, and an old module's 8-bit samples can be made 16-bit without inventing anything.</p>
-          </article>
-          <article class="card">
-            <h3>Chip music, played and saved</h3>
-            <p>C64 SID tunes on Limoniter's own 6502, Atari ST YM files, VGM logs and Spectrum and CPC <code>.ay</code> files play in the preview. <strong>Save as audio</strong> writes WAV, AIFF, IFF 8SVX, FLAC, MP3, Ogg Vorbis, VOC and more, with presets for Paula, the ST, the SoundBlaster and the C64's digis; the MP3 and Vorbis encoders are Limoniter's own.</p>
-          </article>
-          <article class="card">
-            <h3>LimAmp</h3>
-            <p>A music player in the style of Winamp 2: the main window, a playlist and a ten-band equaliser that really filters, shade modes, double size and docking at a side. It draws the classic <code>.wsz</code> skins you already have pixel for pixel, finds more in the Winamp Skin Museum, and Paint edits them. Another program's music, Spotify's included, shows in the status bar with its controls.</p>
-          </article>
-          <article class="card">
-            <h3>A platform game kit</h3>
-            <p>Rooms of tiles, a player with moves from presets and every number editable, enemies, lifts, keys, doors and pickups, played at once with <kbd>F5</kbd>. The rules are written in words, checked as you type, and <strong>Why it happened</strong> steps through each tick. <kbd>F9</kbd> makes a 48K <code>.tap</code> or a Next <code>.nex</code> from Z80 source you keep, with music from the chip tracker.</p>
-          </article>
-          <article class="card">
-            <h3>Tapes and character sets</h3>
-            <p>A cassette recording, from a sound file or live from a line input, read into a tape image for the Spectrum, CPC, ZX81, C64, VIC-20, BBC Micro, Electron and MSX, with every block checked. Fonts drawn in Paint as sheets of glyphs and made for each machine's codes, and Commodore 64 characters and sprites beside the Spectrum's.</p>
-          </article>
-        </div>
-        <div class="gallery">
-          <figure>
-            <button class="shot" data-full="images/tracker.webp" aria-label="Enlarge: the tracker"><img src="images/tracker-close.webp" alt="A module open in the tracker, every track side by side with its scope and VU meter, the sample list and its wave beside the pattern" loading="lazy" width="1280" height="720"></button>
-            <figcaption>A module in the tracker, every track with its scope and meter.</figcaption>
-          </figure>
-          <figure>
-            <button class="shot" data-full="images/limamp.webp" aria-label="Enlarge: LimAmp"><img src="images/limamp-close.webp" alt="LimAmp at double size, docked beside the tracker, with its equaliser and playlist, playing the module the tracker follows" loading="lazy" width="1280" height="720"></button>
-            <figcaption>LimAmp playing a module, with the tracker following along.</figcaption>
-          </figure>
-          <figure>
-            <button class="shot" data-full="images/gamekit.webp" aria-label="Enlarge: the game kit"><img src="images/gamekit-close.webp" alt="A platform game's room being played in the game kit in the Spectrum Next's look, with Why it happened listing each rule as it fires" loading="lazy" width="1280" height="720"></button>
-            <figcaption>A platform game played in the designer, each rule shown as it fires.</figcaption>
-          </figure>
-        </div>
-        <p class="section-lead">And every new piece of text is in German, French, Italian and Spanish.</p>
       </div>
     </section>
 
@@ -464,7 +464,7 @@
           </article>
           <article class="card">
             <h3>Back to the machine</h3>
-            <p>Send a finished file to a Gotek's stick, an SD card, a MiSTer, an Ultimate 64, or a Spectrum Next over Wi-Fi. <kbd>Ctrl+Alt+S</kbd> sends it again. <a href="#send">More below.</a></p>
+            <p>Send a finished file to a Gotek's stick (over Wi-Fi, with a Pi Zero in it), an SD card, a MiSTer, an Ultimate 64, or a Spectrum Next over Wi-Fi. <kbd>Ctrl+Alt+S</kbd> sends it again. <a href="#send">More below.</a></p>
           </article>
         </div>
       </div>

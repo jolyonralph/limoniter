@@ -17,7 +17,7 @@ APP = Path(__file__).resolve().parents[2]
 OUT = APP / "web" / "images"
 
 # Where the interesting part of each screenshot is: the top-left corner of a 1280x720 part of the 1920x1080 window,
-# or None for the whole window made smaller.
+# a corner and a narrower width (x, y, width) for a 16:9 part shown larger, or None for the whole window made smaller.
 CLOSE = {
     "teletext": None,
     "undo-tree": (0, 40),
@@ -46,6 +46,9 @@ CLOSE = {
     "team": (640, 40),
     "projects": (0, 40),
     "decade": (640, 40),
+    "paper": (0, 40),
+    "tape128": None,
+    "machine": (938, 58, 982),
 }
 THEMES = ["t-c64", "t-solar", "t-nord", "t-amber"]
 
@@ -62,9 +65,9 @@ def main():
         if corner is None:
             close = image
         else:
-            x, y = corner
-            close = image.crop((x, y, x + 1280, y + 720))
-        webp(close.resize((1280, 720)), OUT / f"{name}-close.webp")
+            x, y, width = corner if len(corner) == 3 else (*corner, 1280)
+            close = image.crop((x, y, x + width, y + width * 9 // 16))
+        webp(close.resize((1280, 720), Image.LANCZOS), OUT / f"{name}-close.webp")
 
     # Four document themes, each the top-left of its window.
     collage = Image.new("RGB", (1920, 1080))

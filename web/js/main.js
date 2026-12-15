@@ -144,7 +144,7 @@
       text: "The BBC Micro character set, Mode 7 teletext with mosaics and double height, the Acorn Atom set and RISC OS's own.",
       media: "DFS (.ssd, .dsd), ADFS S, M and L, RISC OS ADFS D, E and F, and UEF tapes.",
       basic: "BBC BASIC II and IV listed, and listings turned back into programs.",
-      develop: "6502 source that calls the MOS goes on a disc that *RUNs it in b2 with F9. BBC BASIC (and the Z80 version on the Z88 and NC machines) is tokenised from a listing.",
+      develop: "The BBC Micro (A and B), BBC Master 128, Electron and Atom are built in, with your own ROMs: F9 runs BBC BASIC, Atom BASIC and 6502 source that calls the MOS, with mode 7, the sound chip, UEF tapes, discs through the 8271 or 1770 and the debugger at your source line; b2 runs them too. BBC BASIC (and the Z80 version on the Z88 and NC machines) is tokenised from a listing.",
       pictures: "RISC OS sprite files, a single sprite or a whole sheet.",
       send: "A card for an MMFS or a Gotek, or a folder for an emulator.",
     },
