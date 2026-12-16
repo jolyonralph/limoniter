@@ -204,6 +204,9 @@ M medium, L large. **From** says where the idea came from.
 
 | Idea | Version |
 |---|---|
+| Send now beside a message waiting to be sent to an AI agent: stops the turn and sends it first | 0.23.3 |
+| The AI agents panel keeps its text inside the panel: a long command's line cut to fit (all of it on hover), pictures and each transcript part held to the panel's width, the box you type in never widened | 0.23.3 |
+| The AI agents panel's list of subagents and tasks scrolls in a strip of its own (at most a quarter of the panel, running ones first), so the box you type in stays in view | 0.23.3 |
 | LimAmp Auto DJ, stage 1: a playlist played as one continuous mix in its own order (MISC ▸ Auto DJ ▸ Off, Radio, Smooth, Album; Level the loudness; Keep songs whole), kept per playlist; each track analysed once in the background (loudness and true peak, dead air, fade-ins and endings, each with a confidence) into a data file per track with a by-hand part; a look-ahead limiter; a clean fade when the analysis isn't sure | 0.23.2 |
 | A LimAmp skin chosen while the theme in front brings its own shows at once, and that theme brings it from then on | 0.23.2 |
 | Terminals open again with their project (in their folders, with their names, nothing run again), noted in the person's own project file | 0.23.2 |

@@ -2,6 +2,17 @@
 
 Every release since 0.5.0, newest first. The latest five are described in full; older ones in short, each with a link to its full notes.
 
+## 0.23.3
+
+Released 16 December 2026.
+
+Limoniter 0.23.3 mends the AI agents panel, where the end of every line could be cut off, and where many subagents pushed the box you type in out of sight, and adds Send now for a message waiting to be sent.
+
+**AI agents**
+- **Nothing in the transcript is wider than the panel any more**: a long command the agent ran (its line in the transcript can't wrap) made the transcript, and the box you type in, wider than the panel, so the end of every line after it was cut off, the more so the narrower the panel. A command's line is now cut to fit with an ellipsis, with all of it when you point at it; pictures are kept to the panel's width; each part of the transcript keeps to the panel's width whatever is in the part before it; and the box you type in can't be widened by the transcript at all.
+- **A long list of subagents no longer pushes the box you type in off the panel**: the list of subagents and tasks above the transcript grew with every subagent, pushing the transcript and the box you type in below the bottom of the panel. It now keeps to a strip of its own (at most a quarter of the panel) that scrolls, with the running ones first.
+- **Send now** beside a message waiting to be sent: it stops what the agent is doing and sends that message at once (the others still wait their turn after it), as Stop and then Send would.
+
 ## 0.23.2
 
 Released 15 December 2026.

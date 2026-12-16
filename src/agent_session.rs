@@ -627,6 +627,21 @@ impl Session {
         self.slash_commands.iter().filter(|c| self.command_names.as_ref().is_none_or(|names| names.iter().any(|n| n == &c.name || c.aliases.contains(n)))).collect()
     }
 
+    /// A message waiting to be sent goes now: what the agent is doing is stopped, and this one goes first when it has
+    /// (the others still wait their turn after it).
+    pub fn send_now(&mut self, place: usize) {
+        if place >= self.queue.len() {
+            return;
+        }
+        let prompt = self.queue.remove(place);
+        if self.busy {
+            self.queue.insert(0, prompt);
+            self.stop();
+        } else {
+            self.prompt(prompt);
+        }
+    }
+
     /// Stops the agent's work. What was queued still goes when it has stopped.
     pub fn stop(&mut self) {
         // Builds that were waiting their turn aren't going to run now.
@@ -1180,6 +1195,22 @@ mod tests {
 
     fn commands(rx: &Receiver<Command>) -> Vec<Command> {
         rx.try_iter().collect()
+    }
+
+    #[test]
+    fn send_now_stops_the_turn_and_sends_that_message_first() {
+        let (mut s, events, rx) = session();
+        s.say("first");
+        s.say("second");
+        s.say("third");
+        assert_eq!(s.queue, vec!["second".to_string(), "third".to_string()]);
+        s.send_now(1);
+        assert_eq!(s.queue, vec!["third".to_string(), "second".to_string()], "the one chosen goes first, the rest after");
+        assert!(commands(&rx).contains(&Command::Interrupt), "what the agent was doing is stopped");
+        events.send(Event::TurnFinished).unwrap();
+        s.pump();
+        assert!(s.busy && s.queue == vec!["second".to_string()], "it went as soon as the turn stopped: {:?}", s.queue);
+        assert!(commands(&rx).contains(&Command::Prompt("third".into())));
     }
 
     #[test]

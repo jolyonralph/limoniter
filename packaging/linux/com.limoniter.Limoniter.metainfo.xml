@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.23.3" date="2026-12-16">
+      <description>
+        <p>The AI agents panel keeps its text inside the panel: a long command the agent ran no longer makes the transcript and the box you type in wider than the panel, cutting off the end of every line; a long list of subagents scrolls in a strip of its own instead of pushing the box you type in off the panel; Send now beside a message waiting to be sent.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.23.3</url>
+    </release>
     <release version="0.23.2" date="2026-12-15">
       <description>
         <p>LimAmp's Auto DJ plays a playlist as one continuous mix (Radio, Smooth or Album), each song's loudness levelled; terminals open again with their project, and text in them can be selected and copied; a question from an AI agent stands out until it's answered; signing in to Claude from a WSL terminal works; a LimAmp skin chosen while a theme brings its own shows at once.</p>

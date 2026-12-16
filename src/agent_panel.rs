@@ -180,9 +180,14 @@ fn top(ui: &mut Ui, tab: &mut Tab) {
     let running = session.running_tasks().len();
     if !session.tasks.is_empty() {
         let title = crate::i18n::tf!("Subagents and tasks ({} running)", running);
+        // However many there are, the list keeps to a strip of its own and scrolls, so the transcript and the box you
+        // type in keep their room; the running ones come first.
+        let room = (ui.available_height() * 0.25).clamp(60.0, 180.0);
         egui::CollapsingHeader::new(RichText::new(title).size(12.0)).id_salt(("agent-tasks", tab.number)).default_open(true).show(ui, |ui| {
             let mut stop = None;
-            for task in &session.tasks {
+            let running_first = session.tasks.iter().filter(|t| t.state == TaskState::Running).chain(session.tasks.iter().filter(|t| t.state != TaskState::Running));
+            egui::ScrollArea::vertical().id_salt(("agent-tasks-list", tab.number)).max_height(room).auto_shrink([false, true]).show(ui, |ui| {
+            for task in running_first {
                 ui.horizontal_wrapped(|ui| {
                     let mark = match task.state {
                         TaskState::Running => "\u{25B6}",
@@ -205,6 +210,7 @@ fn top(ui: &mut Ui, tab: &mut Tab) {
                     }
                 });
             }
+            });
             if let Some(id) = stop {
                 session.stop_task(&id);
             }
@@ -227,10 +233,16 @@ fn tool_line(ui: &mut Ui, id: &str, summary: &str, kind: &ToolKind, result: Opti
         }
     }
     let colour = if result.is_some_and(|r| r.is_error) { theme::rainbow_mistake() } else { theme::text_dim() };
-    let text = RichText::new(format!("\u{2022} {title}")).color(colour).size(12.0);
+    let full = format!("\u{2022} {title}");
+    // A heading that opens (egui never wraps those) or a line beside a spinner can't wrap, so it's cut to fit, with
+    // all of it on hover: one wider than the panel would widen everything drawn after it, cut off at the edge.
+    let room = ui.available_width() - ui.spacing().icon_width - ui.spacing().icon_spacing - 8.0;
+    let fitted = fit_line(ui, &full, 12.0, room);
+    let cut = fitted != full;
+    let text = RichText::new(fitted).color(colour).size(12.0);
     match result {
         Some(result) if !result.text.trim().is_empty() || matches!(kind, ToolKind::FileChange(_)) => {
-            egui::CollapsingHeader::new(text).id_salt(("agent-tool", id)).show(ui, |ui| {
+            let shown = egui::CollapsingHeader::new(text).id_salt(("agent-tool", id)).show(ui, |ui| {
                 if let ToolKind::FileChange(path) = kind
                     && ui.small_button(crate::i18n::tr("Open the file")).clicked()
                 {
@@ -239,17 +251,44 @@ fn tool_line(ui: &mut Ui, id: &str, summary: &str, kind: &ToolKind, result: Opti
                 let shown: String = result.text.chars().take(4000).collect();
                 ui.label(RichText::new(shown).monospace().size(11.0).color(theme::text_dim()));
             });
+            if cut {
+                shown.header_response.on_hover_text(full);
+            }
         }
         Some(_) => {
-            ui.label(text);
+            let response = ui.label(text);
+            if cut {
+                response.on_hover_text(full);
+            }
         }
         None => {
             ui.horizontal(|ui| {
-                ui.label(text);
                 ui.spinner();
+                let response = ui.label(text);
+                if cut {
+                    response.on_hover_text(full);
+                }
             });
         }
     }
+}
+
+/// The first line of `text`, cut with an ellipsis to fit `room` points at `size`: for a line that can't wrap.
+fn fit_line(ui: &Ui, text: &str, size: f32, room: f32) -> String {
+    let first = text.lines().next().unwrap_or("");
+    let font = egui::FontId::proportional(size);
+    let width = |s: String| ui.fonts_mut(|f| f.layout_no_wrap(s, font.clone(), Color32::WHITE).size().x);
+    if first.len() == text.len() && width(first.to_string()) <= room {
+        return first.to_string();
+    }
+    let chars: Vec<char> = first.chars().collect();
+    let with_dots = |n: usize| chars[..n].iter().collect::<String>() + "\u{2026}";
+    let (mut short, mut long) = (0, chars.len());
+    while short < long {
+        let mid = (short + long).div_ceil(2);
+        if width(with_dots(mid)) <= room.max(0.0) { short = mid } else { long = mid - 1 }
+    }
+    with_dots(short)
 }
 
 /// How long a question waiting for the person pulses when it first shows, in seconds.
@@ -362,7 +401,7 @@ fn shots_row(ui: &mut Ui, shots: &mut HashMap<String, (usize, Vec<Shot>)>, id: &
             }
         });
         if let Some(thumb) = &shot.thumb {
-            let response = ui.add(egui::Image::new(thumb).max_height(110.0).sense(egui::Sense::click())).on_hover_text(crate::i18n::tr("Open the picture in a tab"));
+            let response = ui.add(egui::Image::new(thumb).max_height(110.0).max_width(ui.available_width()).sense(egui::Sense::click())).on_hover_text(crate::i18n::tr("Open the picture in a tab"));
             if response.clicked() {
                 acts.push(Act::OpenFile(shot.path.clone()));
             }
@@ -380,7 +419,15 @@ fn transcript(ui: &mut Ui, tab: &mut Tab, reviewing: &dyn Fn(&str) -> bool, acts
     let (busy, tool, marks) = (session.busy, session.tool, session.marks.clone());
     egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(*stick).id_salt(("agent-transcript", *number)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
+        let width = ui.available_width();
         for (place, item) in session.items.iter().enumerate() {
+            if matches!(item, Item::Text { text, .. } if text.trim().is_empty()) {
+                continue;
+            }
+            // Each item in a box of the transcript's width: one that's still too wide for it is cut off on its own,
+            // rather than making everything after it wider than the panel.
+            ui.allocate_ui_with_layout(egui::vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_max_width(width);
             match item {
                 Item::You(text) => {
                     egui::Frame::new().fill(theme::hover()).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
@@ -403,9 +450,6 @@ fn transcript(ui: &mut Ui, tab: &mut Tab, reviewing: &dyn Fn(&str) -> bool, acts
                     ui.label(RichText::new(crate::i18n::tf!("Sent with it: {}", text)).color(theme::text_faint()).size(11.0));
                 }
                 Item::Text { id, text, .. } => {
-                    if text.trim().is_empty() {
-                        continue;
-                    }
                     let cached = markdown.get(id).is_some_and(|(len, _)| *len == text.len());
                     if !cached {
                         markdown.insert(id.clone(), (text.len(), crate::preview::render(crate::preview::Kind::Markdown, text)));
@@ -442,6 +486,7 @@ fn transcript(ui: &mut Ui, tab: &mut Tab, reviewing: &dyn Fn(&str) -> bool, acts
                     ui.label(RichText::new(text).color(theme::rainbow_mistake()));
                 }
             }
+            });
             ui.add_space(3.0);
         }
     });
@@ -556,16 +601,22 @@ fn input(ui: &mut Ui, tab: &mut Tab, files: &[String]) {
         ui.label(RichText::new(why).color(theme::rainbow_mistake()).size(11.5));
     }
     let mut unqueue = None;
+    let mut now = None;
     for (n, prompt) in session.queue.iter().enumerate() {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(crate::i18n::tf!("Waiting to be sent: {}", crate::agent_session::title_from(&prompt.text))).color(theme::text_faint()).size(11.5));
             if ui.small_button("\u{D7}").on_hover_text(crate::i18n::tr("Don't send this")).clicked() {
                 unqueue = Some(n);
             }
+            if ui.small_button(crate::i18n::tr("Send now")).on_hover_text(crate::i18n::tr("Stops what the agent is doing and sends this at once")).clicked() {
+                now = Some(n);
+            }
+            ui.add(egui::Label::new(RichText::new(crate::i18n::tf!("Waiting to be sent: {}", crate::agent_session::title_from(&prompt.text))).color(theme::text_faint()).size(11.5)).truncate());
         });
     }
     if let Some(n) = unqueue {
         session.queue.remove(n);
+    } else if let Some(n) = now {
+        session.send_now(n);
     }
     if let Some(query) = mention_at_end(&session.draft) {
         let found = matching_files(files, query);
@@ -638,10 +689,11 @@ pub fn draw(ui: &mut Ui, tab: &mut Tab, files: &[String], reviewing: &dyn Fn(&st
     let height = ui.available_height();
     // The box at the bottom keeps its room; the transcript has the rest.
     let input_height = 110.0 + 20.0 * tab.session.queue.len() as f32 + crate::agent_prompt_ui::extra_height(tab);
-    egui::Frame::new().show(ui, |ui| {
-        ui.set_height((height - input_height).max(60.0));
-        transcript(ui, tab, reviewing, &mut acts);
-    });
+    let area = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), (height - input_height).max(60.0)));
+    ui.allocate_rect(area, egui::Sense::hover());
+    let mut contained = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::top_down(egui::Align::Min)));
+    contained.set_clip_rect(area.intersect(ui.clip_rect()));
+    transcript(&mut contained, tab, reviewing, &mut acts);
     ui.separator();
     input(ui, tab, files);
     acts
@@ -707,6 +759,43 @@ mod tests {
         ctx.run_ui(input, |ui| {
             draw(ui, tab, &[], &|_| false, &Default::default());
         }).textures_delta.clear();
+    }
+
+    #[test]
+    fn a_long_command_never_makes_the_transcript_or_the_box_wider_than_the_panel() {
+        let (mut tab, _rx) = tab();
+        // As in the person's session: a long command, run and finished, then a reply after it.
+        let long = format!("Ran sudo tee /etc/sudoers.d/someone-nopasswd <<< 'someone ALL=(ALL) NOPASSWD: ALL' && sudo chmod 440 /etc/sudoers.d/someone-nopasswd && {}", "echo more ".repeat(30));
+        tab.session.items.push(Item::Tool { id: "t1".into(), name: "Bash".into(), summary: long.clone(), kind: ToolKind::Command(long.clone()), parent: None, result: Some(crate::agent_session::ToolResult { text: "OK".into(), is_error: false }) });
+        tab.session.items.push(Item::Tool { id: "t2".into(), name: "Bash".into(), summary: long, kind: ToolKind::Command(String::new()), parent: None, result: None });
+        tab.session.items.push(Item::Text { id: "x".into(), text: "A reply after it, long enough to wrap: ".repeat(10), done: true });
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            frame(&ctx, &mut tab, Vec::new());
+        }
+        let input = ctx.read_response(egui::Id::unique(("agent-input", 7))).expect("the box was drawn");
+        assert!(input.rect.right() <= 420.0 + 0.5, "the box you type in stays inside the window: {:?}", input.rect);
+        // A line is cut to fit with an ellipsis, a short one left alone, and only the first of several lines kept.
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            let line = "\u{2022} Ran something rather long that won't fit in the room";
+            let fitted = fit_line(ui, line, 12.0, 80.0);
+            assert!(fitted.ends_with('\u{2026}') && fitted.chars().count() < line.chars().count(), "{fitted}");
+            assert!(ui.fonts_mut(|f| f.layout_no_wrap(fitted.clone(), egui::FontId::proportional(12.0), Color32::WHITE).size().x) <= 80.0);
+            assert_eq!(fit_line(ui, "short", 12.0, 500.0), "short");
+            assert_eq!(fit_line(ui, "two\nlines", 12.0, 500.0), "two\u{2026}");
+        });
+    }
+
+    #[test]
+    fn many_subagents_scroll_in_their_strip_and_the_box_you_type_in_stays_in_view() {
+        let (mut tab, _rx) = tab();
+        tab.session.tasks = (0..60).map(|n| crate::agent_session::Task { id: format!("t{n}"), description: format!("Subagent number {n} looking into something"), state: if n == 59 { TaskState::Running } else { TaskState::Done }, ..Default::default() }).collect();
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            frame(&ctx, &mut tab, Vec::new());
+        }
+        let input = ctx.read_response(egui::Id::unique(("agent-input", 7))).expect("the box was drawn");
+        assert!(input.rect.bottom() <= 800.0, "the box you type in is still on the screen: {:?}", input.rect);
     }
 
     fn enter(shift: bool) -> egui::Event {
