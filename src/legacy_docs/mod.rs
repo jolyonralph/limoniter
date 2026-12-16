@@ -517,8 +517,22 @@ pub fn to_rtf(doc: &Doc) -> String {
             }
             Block::PageBreak => out.push_str("\\page\n"),
             Block::Table(rows) => {
-                for row in rows.iter().skip(1) {
-                    out.push_str(&format!("\\pard\\ql {}\\par\n", row.iter().map(|c| rtf_escape(c)).collect::<Vec<_>>().join("\\tab ")));
+                // A real table, as WordPad and Word make one, so it's a grid of cells to edit and not tabbed lines.
+                let data: Vec<&Vec<String>> = rows.iter().skip(1).collect();
+                let columns = data.iter().map(|row| row.len()).max().unwrap_or(0);
+                let widths: Vec<i32> = (0..columns).map(|c| data.iter().map(|row| row.get(c).map_or(0, |cell| cell.chars().count())).max().unwrap_or(0).clamp(4, 40) as i32 * 120 + 240).collect();
+                for row in data {
+                    out.push_str("\\trowd\\trgaph108");
+                    let mut edge = 0;
+                    for width in &widths {
+                        edge += width;
+                        out.push_str(&format!("\\clbrdrt\\brdrs\\brdrw10\\clbrdrl\\brdrs\\brdrw10\\clbrdrb\\brdrs\\brdrw10\\clbrdrr\\brdrs\\brdrw10\\cellx{edge}"));
+                    }
+                    out.push('\n');
+                    for column in 0..columns {
+                        out.push_str(&format!("\\pard\\intbl\\ql {}\\cell", rtf_escape(row.get(column).map_or("", |cell| cell.as_str()))));
+                    }
+                    out.push_str("\\row\n");
                 }
             }
             Block::Heading { level, text } => {
@@ -616,6 +630,30 @@ mod tests {
             to_markdown(&sample()),
             "<!-- Header: Page header -->\n\nMr. A. Ahab\\\nTitanic Cruise Lines\n\nI am **very** sorry about \\*the\\* <u>deck chairs</u> {costs}\n\n---\n\n<p align=\"center\">Caf\u{E9}</p>\n"
         );
+    }
+
+    #[test]
+    fn rtf_made_from_a_document_reads_back_as_a_page_with_styles_headings_alignment_and_tables() {
+        let mut doc = sample();
+        doc.blocks.push(Block::Heading { level: 1, text: "A heading".into() });
+        doc.blocks.push(Block::Table(vec![vec!["A".into(), "B".into()], vec!["one".into(), "two".into()], vec!["three".into(), "four".into()]]));
+        doc.blocks.push(Block::Paragraph { runs: vec![run("After", Style::default())], align: Align::Left });
+        let rtf = to_rtf(&doc);
+        let page = crate::rtf::parse(rtf.chars().collect());
+        let shown = |unit: &crate::rtf::Unit| unit.block.runs.iter().map(|r| r.replace.clone().or_else(|| r.conceal.is_none().then(|| r.text.clone())).unwrap_or_default()).collect::<String>();
+        let paragraphs: Vec<&crate::rtf::Unit> = page.items.iter().filter_map(|i| if let crate::rtf::Item::Para(u) = i { Some(u) } else { None }).collect();
+        let sorry = paragraphs.iter().find(|u| shown(u).contains("sorry")).unwrap();
+        assert!(sorry.block.runs.iter().any(|r| r.look.strong && r.text == "very"));
+        assert!(sorry.block.runs.iter().any(|r| r.look.underline && r.text == "deck chairs "));
+        assert_eq!(sorry.block.runs.iter().find(|r| r.text.contains("sorry")).map(|r| r.look.face), Some(crate::rich_view::Face::Fixed), "typed in a fixed pitch");
+        let centred = paragraphs.iter().find(|u| shown(u).starts_with("Caf")).unwrap();
+        assert_eq!(centred.block.para.unwrap().align, crate::rich_view::TextAlign::Centre);
+        let heading = paragraphs.iter().find(|u| shown(u) == "A heading").unwrap();
+        assert!(heading.block.runs.iter().any(|r| r.look.strong && r.look.half_points == 32));
+        let rows: Vec<&crate::rtf::Row> = page.items.iter().filter_map(|i| if let crate::rtf::Item::Row(r) = i { Some(r) } else { None }).collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].cells.iter().map(|c| shown(&c.units[0])).collect::<Vec<_>>(), vec!["three", "four"]);
+        assert!(paragraphs.iter().any(|u| shown(u) == "After"));
     }
 
     #[test]

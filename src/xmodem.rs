@@ -761,8 +761,11 @@ mod tests {
         }
     }
 
+    /// Short waits, so the tests are quick, but long enough that a machine busy with the rest of the suite doesn't
+    /// stall a thread past one (100 ms for a byte once failed a transfer under load). The waits keep the same
+    /// proportions as the real ones, which the tests of lost blocks and ACKs rely on.
     fn quick() -> Timing {
-        Timing { start: Duration::from_secs(5), answer: Duration::from_millis(300), byte: Duration::from_millis(100), poll: Duration::from_millis(100), retries: 10 }
+        Timing { start: Duration::from_secs(5), answer: Duration::from_millis(900), byte: Duration::from_millis(300), poll: Duration::from_millis(300), retries: 10 }
     }
 
     fn pattern(length: usize, seed: u32) -> Vec<u8> {

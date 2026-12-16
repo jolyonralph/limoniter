@@ -149,6 +149,7 @@ impl NewKind {
             Self::new("C for the Sega Mega Drive (SGDK)", "c", "utf-8", line, "C", Program::None, crate::c_starters::MEGA_DRIVE),
             Self::new("C for the Amiga (amiga-gcc or vbcc)", "c", "utf-8", line, "C", Program::None, crate::c_starters::AMIGA),
             Self::new("Markdown", "md", "utf-8", line, "Markdown", Program::None, ""),
+            Self::new("Rich Text document (RTF)", "rtf", "utf-8", Eol::CrLf, "", Program::None, crate::rtf::NEW_DOCUMENT),
             Self::new("HTML page", "html", "utf-8", line, "", Program::None, "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title></title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n\n  <script src=\"script.js\"></script>\n</body>\n</html>\n"),
             Self::new("CSS", "css", "utf-8", line, "", Program::None, ""),
             Self::new("JavaScript", "js", "utf-8", line, "", Program::None, ""),
@@ -276,7 +277,7 @@ impl NewKind {
         } else if ["Song lyrics (Suno and others)", "Screenplay (Fountain)"].contains(&name) {
             // With File, New as, Manuscript (novel), which the menu puts at the top of this sub-menu.
             "Creative writing"
-        } else if ["Markdown", "Plain text", "Commodore text (PETSCII)", "ZX Spectrum text", "Amiga text", "DOS text"].contains(&name) {
+        } else if ["Markdown", "Rich Text document (RTF)", "Plain text", "Commodore text (PETSCII)", "ZX Spectrum text", "Amiga text", "DOS text"].contains(&name) {
             "Text"
         } else if Self::usual().iter().any(|kind| kind.name == name) {
             "Modern languages"

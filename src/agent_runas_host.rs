@@ -38,7 +38,7 @@ impl RunasState {
     }
 
     /// Whether a password is held for the user (a test asks).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn holds(&self, user: &str) -> bool {
         self.password_for(user).is_some()
     }

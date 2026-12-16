@@ -108,7 +108,7 @@ pub(crate) fn shrink(width: usize, height: usize, rgba: &[u8], side: usize) -> (
     (new_width, new_height, out)
 }
 
-fn encode_png(width: usize, height: usize, rgba: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_png(width: usize, height: usize, rgba: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut out, width as u32, height as u32);

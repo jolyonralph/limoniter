@@ -14,7 +14,9 @@ const BOLD_FAMILY: &str = "preview-bold";
 
 /// Adds Windows' bold font for the preview to use, if it's there. Without it, bold shows as a stronger color alone.
 pub fn add_bold_font(fonts: &mut egui::FontDefinitions) {
-    let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\segoeuib.ttf") else {
+    // Windows' own, or a bold face from the usual places on other systems (and WSL), so bold shows as bold there too.
+    let candidates = [r"C:\Windows\Fonts\segoeuib.ttf", "/mnt/c/Windows/Fonts/segoeuib.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"];
+    let Some(bytes) = candidates.iter().find_map(|path| std::fs::read(path).ok()) else {
         return;
     };
     fonts.font_data.insert(BOLD_FAMILY.into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));

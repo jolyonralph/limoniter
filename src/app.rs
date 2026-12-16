@@ -198,6 +198,8 @@ enum Command {
     SaveStosProgram,
     SaveLayout,
     SaveDocumentAs(crate::legacy_docs::Target),
+    /// An old word processor's document made into RTF, in a new tab, shown as a page to be edited.
+    OpenAsDocument,
     GatherWindows,
     Surround(char, char),
     SurroundTag,
@@ -2362,6 +2364,8 @@ pub struct Limoniter {
     json_trees: std::collections::HashMap<u64, crate::json_view::JsonState>,
     /// What each Markdown tab edited as it reads (Visual editing) remembers between frames.
     visual_md: std::collections::HashMap<u64, crate::visual_md_view::VisualState>,
+    /// What each RTF tab edited as a page remembers between frames.
+    visual_rtf: std::collections::HashMap<u64, crate::visual_rtf_view::RtfState>,
     /// What the last Format, Convert couldn't keep, with the tab and text version it was said for.
     convert_note: Option<(String, u64, u64)>,
     /// The project's manuscript, if it is one: its chapters read, the panel, the corkboard.
@@ -3045,6 +3049,7 @@ impl Limoniter {
             script_followed: None,
             json_trees: std::collections::HashMap::new(),
             visual_md: std::collections::HashMap::new(),
+            visual_rtf: std::collections::HashMap::new(),
             convert_note: None,
             music: None,
             music_note: None,
@@ -3346,6 +3351,8 @@ impl Limoniter {
     fn opening_view(&self, path: Option<&Path>, picture: bool) -> settings::PreviewView {
         if picture {
             settings::PreviewView::Split
+        } else if path.and_then(Path::extension).is_some_and(|ending| ending.eq_ignore_ascii_case("rtf")) {
+            if self.prefs.rtf_visual { settings::PreviewView::Visual } else { settings::PreviewView::Text }
         } else if preview::kind_for(path, "").is_some_and(|kind| kind != preview::Kind::Json) {
             self.prefs.markdown_view
         } else {
@@ -6131,7 +6138,7 @@ impl Limoniter {
             }
             Command::SetPreview(view) => {
                 // Visual editing is for Markdown; for anything else the choice does nothing.
-                if view != settings::PreviewView::Visual || Self::visual_md_allowed(&self.docs[self.active]) {
+                if view != settings::PreviewView::Visual || Self::visual_md_allowed(&self.docs[self.active]) || Self::visual_rtf_allowed(&self.docs[self.active]) {
                     self.doc().preview_view = view;
                 }
                 self.pending_focus = true;
@@ -6283,6 +6290,7 @@ impl Limoniter {
             Command::SaveScriptPdf => self.save_script_pdf(),
             Command::SaveScriptFdx => self.save_script_fdx(),
             Command::SaveDocumentAs(target) => self.save_document_as(target),
+            Command::OpenAsDocument => self.open_as_document(),
             Command::Features => self.open_features(),
             Command::SaveSpectrumTape => self.dialog = Dialog::SaveBasic { machine: basic::Machine::Spectrum, run_from: String::new(), error: String::new() },
             Command::SaveNextProgram => self.dialog = Dialog::SaveBasic { machine: basic::Machine::Next, run_from: String::new(), error: String::new() },
@@ -7822,6 +7830,10 @@ impl Limoniter {
             self.visual_md_view(ui, index, input_on);
             return None;
         }
+        if doc.preview_view == settings::PreviewView::Visual && doc.table.is_none() && doc.split.is_none() && Self::visual_rtf_allowed(doc) {
+            self.visual_rtf_view(ui, index, input_on);
+            return None;
+        }
         if doc.table.is_some() && !doc.hex_mode {
             self.table_view(ui, input_on);
             return None;
@@ -7861,7 +7873,8 @@ impl Limoniter {
         if doc.preview_view == settings::PreviewView::Full || doc.hex_mode || doc.placeholder || doc.picture.is_some() {
             return;
         }
-        if !matches!(Self::preview_kind(doc), Some(preview::Kind::Markdown | preview::Kind::Html | preview::Kind::Svg | preview::Kind::Script | preview::Kind::GeoJson | preview::Kind::Json)) {
+        let rtf = Self::visual_rtf_allowed(doc);
+        if !rtf && !matches!(Self::preview_kind(doc), Some(preview::Kind::Markdown | preview::Kind::Html | preview::Kind::Svg | preview::Kind::Script | preview::Kind::GeoJson | preview::Kind::Json)) {
             return;
         }
         let now = doc.preview_view;
@@ -7870,7 +7883,7 @@ impl Limoniter {
         egui::Frame::new().fill(theme::editor_back()).inner_margin(egui::Margin { left: 8, right: 8, top: 1, bottom: 1 }).show(ui, |ui| {
             // A row of its own height: a right-to-left layout would otherwise take all the room below.
             ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 22.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                chosen = Self::preview_switch(ui, now, markdown_kind);
+                chosen = if rtf { Self::rtf_switch(ui, now) } else { Self::preview_switch(ui, now, markdown_kind) };
             });
         });
         if let Some(view) = chosen {
@@ -10491,6 +10504,8 @@ impl Limoniter {
                 // The Usage window with made-up figures.
                 "usage" => self.usage_screenshot_step(value),
                 "visual-md" => self.visual_md_screenshot_step(value),
+                "visual-rtf" => self.visual_rtf_screenshot_step(value),
+                "rtf-act" => self.visual_rtf_act_step(value),
                 // Team › Host the relay here, running in a folder of its own with two passes.
                 "relay-host" => self.relay_host_screenshot_step(value),
                 // The New session box.
@@ -11479,7 +11494,7 @@ impl Limoniter {
             }
             let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
             // Files dropped on an image that can be changed are put on it; anywhere else they open.
-            if !self.drop_on_visual_md(ctx, &dropped) && !self.drop_on_agent_panel(ctx, &dropped) && !self.drop_on_autodj_tab(ctx, &dropped) && !self.drop_on_limamp(ctx, &dropped) && !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) && !self.drop_on_paint(ctx, &dropped) {
+            if !self.drop_on_visual_md(ctx, &dropped) && !self.drop_on_visual_rtf(ctx, &dropped) && !self.drop_on_agent_panel(ctx, &dropped) && !self.drop_on_autodj_tab(ctx, &dropped) && !self.drop_on_limamp(ctx, &dropped) && !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) && !self.drop_on_paint(ctx, &dropped) {
                 for path in dropped {
                     // A folder dropped on the window is opened as a project, as File, Open folder opens one.
                     if path.is_dir() {
@@ -12757,6 +12772,7 @@ fn install_fonts(ctx: &Context, chosen: Option<&Path>) {
         }
     }
     preview::add_bold_font(&mut fonts);
+    crate::rich_view::add_serif_font(&mut fonts);
     ctx.set_fonts(fonts);
 }
 
@@ -12948,6 +12964,8 @@ mod paper_host;
 mod json_host;
 #[path = "visual_md_host.rs"]
 mod visual_md_host;
+#[path = "visual_rtf_host.rs"]
+mod visual_rtf_host;
 #[path = "manuscript_host.rs"]
 mod manuscript_host;
 #[path = "manuscript_compile_host.rs"]

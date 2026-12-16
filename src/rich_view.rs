@@ -52,15 +52,70 @@ pub struct Look {
     /// Markup being shown: faint.
     pub dim: bool,
     pub colour: Option<Color32>,
+    /// Underlined (a link is underlined too).
+    pub underline: bool,
+    /// A marker pen's colour behind the text.
+    pub highlight: Option<Color32>,
+    /// Which kind of face, for text that says (a word processor's fonts); the rest is in the page's own face.
+    pub face: Face,
+    /// The size in half points, or 0 for the block's own.
+    pub half_points: u16,
+    /// Raised (1) or lowered (-1) and smaller.
+    pub script: i8,
+}
+
+/// The kinds of face formatted text can ask for. Limoniter has a proportional face and a fixed one, and a serif one
+/// where the computer has a font for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Face {
+    #[default]
+    Sans,
+    Serif,
+    Fixed,
+}
+
+/// How many screen pixels a point is (a point is 1/72 inch, a screen is taken to be 96 to the inch).
+pub const PIXELS_PER_POINT: f32 = 4.0 / 3.0;
+
+static HAS_SERIF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const SERIF_FAMILY: &str = "limoniter-serif";
+
+/// Adds a serif font for text that asks for one, if the computer has one of the usual ones. Without it, serif text is
+/// drawn in the proportional face.
+pub fn add_serif_font(fonts: &mut egui::FontDefinitions) {
+    let candidates = [
+        r"C:\Windows\Fonts\times.ttf",
+        r"C:\Windows\Fonts\georgia.ttf",
+        "/mnt/c/Windows/Fonts/times.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+        "/usr/share/fonts/TTF/DejaVuSerif.ttf",
+        "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
+    ];
+    let Some(bytes) = candidates.iter().find_map(|path| std::fs::read(path).ok()) else {
+        return;
+    };
+    fonts.font_data.insert(SERIF_FAMILY.into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+    let mut family = vec![SERIF_FAMILY.to_string()];
+    family.extend(fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
+    fonts.families.insert(FontFamily::Name(SERIF_FAMILY.into()), family);
+    HAS_SERIF.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn serif_family() -> Option<FontFamily> {
+    HAS_SERIF.load(std::sync::atomic::Ordering::Relaxed).then(|| FontFamily::Name(SERIF_FAMILY.into()))
 }
 
 /// What a `Look` is drawn as. The preview draws its spans through this too, so the two never differ.
 pub fn text_format(look: Look, size: f32, heading: bool) -> TextFormat {
     let bold_family = crate::preview::bold_family();
     let bold = (look.strong || heading) && bold_family.is_some();
-    let family = if look.code || look.mono {
+    let fixed = look.code || look.mono || look.face == Face::Fixed;
+    let family = if fixed {
         FontFamily::Monospace
     } else if let (true, Some(family)) = (bold, bold_family) {
+        family
+    } else if let (Face::Serif, Some(family)) = (look.face, serif_family()) {
         family
     } else {
         FontFamily::Proportional
@@ -76,13 +131,21 @@ pub fn text_format(look: Look, size: f32, heading: bool) -> TextFormat {
     } else {
         theme::text()
     };
+    let size = if look.half_points > 0 { f32::from(look.half_points) / 2.0 * PIXELS_PER_POINT } else { size };
+    let size = if look.script != 0 { size * 0.65 } else { size };
+    let line = Stroke::new(1.0, color);
     TextFormat {
         font_id: FontId::new(if look.code { size - 1.0 } else { size }, family),
         color,
         italics: look.italic,
-        underline: if look.linked && !look.dim { Stroke::new(1.0, color) } else { Stroke::NONE },
-        strikethrough: if look.strike { Stroke::new(1.0, color) } else { Stroke::NONE },
-        background: if look.code { theme::ruler_back() } else { Color32::TRANSPARENT },
+        underline: if (look.linked && !look.dim) || look.underline { line } else { Stroke::NONE },
+        strikethrough: if look.strike { line } else { Stroke::NONE },
+        background: if let Some(pen) = look.highlight { pen } else if look.code { theme::ruler_back() } else { Color32::TRANSPARENT },
+        valign: match look.script.signum() {
+            1 => egui::Align::TOP,
+            -1 => egui::Align::BOTTOM,
+            _ => egui::Align::BOTTOM,
+        },
         ..TextFormat::default()
     }
 }
@@ -195,9 +258,57 @@ pub enum BlockKind {
     /// A picture beside the file: its path and the words standing for it.
     Picture { path: String, alt: String },
     Table,
+    /// A picture kept in the document itself, known by an id and its size in screen pixels. The caller draws it.
+    Image { id: u64, width: u32, height: u32 },
     /// Source that is drawn as a picture of what it says (a diagram, a formula) by the caller. The source shows in a box
     /// above the picture while the caret is in it, and is hidden otherwise. The word says what the source is.
     Figure { what: String, source: String },
+}
+
+/// How the text of a paragraph lies on the page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TextAlign {
+    #[default]
+    Left,
+    Centre,
+    Right,
+    Justified,
+}
+
+/// A paragraph's own layout, for text that has it (a word processor's page). Without it a block is spaced as the
+/// Markdown preview spaces things.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ParaStyle {
+    pub align: TextAlign,
+    /// How far in the text is from the left and the right of the page, and how much further the first line goes (it
+    /// goes back out, for a hanging indent), in screen pixels.
+    pub left: f32,
+    pub right: f32,
+    pub first: f32,
+    /// The space above and below, and the line spacing as a multiple of the font's own (0 for as it comes).
+    pub before: f32,
+    pub after: f32,
+    pub line: f32,
+    /// The size of the paragraph's mark, which gives an empty paragraph its height, in screen pixels.
+    pub size: f32,
+    /// The colour of a list's marker; transparent for the page's own.
+    pub ink: Color32,
+}
+
+impl Default for ParaStyle {
+    fn default() -> Self {
+        Self { align: TextAlign::Left, left: 0.0, right: 0.0, first: 0.0, before: 0.0, after: 0.0, line: 0.0, size: 0.0, ink: Color32::TRANSPARENT }
+    }
+}
+
+impl Hash for ParaStyle {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.align.hash(state);
+        self.ink.to_array().hash(state);
+        for number in [self.left, self.right, self.first, self.before, self.after, self.line, self.size] {
+            number.to_bits().hash(state);
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -217,13 +328,15 @@ pub struct RichBlock {
     pub spans: Vec<Span>,
     /// A table's cells, to draw as a grid.
     pub rows: Vec<Vec<Vec<crate::preview::Span>>>,
+    /// The paragraph's own layout, for formatted text that has its own.
+    pub para: Option<ParaStyle>,
     /// Stands for its content, so what was laid out for one block can be used for another that reads the same.
     pub id: u64,
 }
 
 impl RichBlock {
     pub fn new(kind: BlockKind, first_line: usize, last_line: usize, runs: Vec<Run>) -> Self {
-        Self { kind, first_line, last_line, runs, indent: 0, quote: 0, marker: None, spans: Vec::new(), rows: Vec::new(), id: 0 }
+        Self { kind, first_line, last_line, runs, indent: 0, quote: 0, marker: None, spans: Vec::new(), rows: Vec::new(), para: None, id: 0 }
     }
 
     /// Works out `id`, once the block is complete.
@@ -231,7 +344,7 @@ impl RichBlock {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.kind.hash(&mut hasher);
         self.runs.hash(&mut hasher);
-        (self.indent, self.quote, &self.marker).hash(&mut hasher);
+        (self.indent, self.quote, &self.marker, &self.para).hash(&mut hasher);
         self.id = hasher.finish();
         self
     }
@@ -250,6 +363,9 @@ impl RichBlock {
 
     /// The text size.
     fn size(&self) -> f32 {
+        if let Some(para) = self.para.filter(|para| para.size > 0.0) {
+            return para.size;
+        }
         match self.kind {
             BlockKind::Text { heading: 0 } => BODY,
             BlockKind::Text { heading } => heading_size(heading),
@@ -260,7 +376,7 @@ impl RichBlock {
 
     /// Whether the source is what's drawn, rather than something made from it (a rule, a picture, a table's grid).
     fn object(&self) -> bool {
-        matches!(self.kind, BlockKind::Rule | BlockKind::Picture { .. } | BlockKind::Table | BlockKind::Figure { .. })
+        matches!(self.kind, BlockKind::Rule | BlockKind::Picture { .. } | BlockKind::Image { .. } | BlockKind::Table | BlockKind::Figure { .. })
     }
 
     /// A place the caret can stop at: one inside a mark that's stepped over whole goes to the mark's nearer edge (a
@@ -363,6 +479,9 @@ pub struct Laid {
     pub bar_height: f32,
     /// Formulas in the line of text: the place in what's drawn where the room for each is, and the formula.
     pub formulas: Vec<(usize, Arc<crate::maths_view::Formula>)>,
+    /// A place beside hidden markup is on the near side of it, after the text before it, so that typing there carries
+    /// on that text's look (as in a word processor), instead of on the far side.
+    pub hug: bool,
 }
 
 /// The spaces between blocks, which make the page look as the preview does. They're what egui's own spacing adds up
@@ -478,6 +597,9 @@ pub fn layout(ctx: &egui::Context, block: &RichBlock, touched: Option<(usize, us
         _ => None,
     };
     let mut walk = ColourWalk::new(colours.as_deref());
+    // A paragraph with a style of its own may start its first line further in.
+    let para = block.para;
+    let mut lead = para.map_or(0.0, |para| para.first.max(0.0));
     let mut formulas: Vec<(usize, Arc<crate::maths_view::Formula>)> = Vec::new();
     for (number, run) in block.runs.iter().enumerate() {
         let mut look = run.look;
@@ -503,6 +625,9 @@ pub fn layout(ctx: &egui::Context, block: &RichBlock, touched: Option<(usize, us
         };
         let start = shown_len;
         let mut format = text_format(look, size, heading);
+        if let Some(para) = para.filter(|para| para.line > 0.0) {
+            format.line_height = Some(ctx.fonts_mut(|fonts| fonts.row_height(&format.font_id)) * para.line);
+        }
         if let Some(stand) = &stand {
             format.font_id = FontId::proportional(stand.font_size);
             formulas.push((start, stand.formula.clone()));
@@ -518,17 +643,17 @@ pub fn layout(ctx: &egui::Context, block: &RichBlock, touched: Option<(usize, us
                     if let Some(colour) = colour.filter(|_| !look.dim) {
                         piece_format.color = colour;
                     }
-                    job.append(&left[..cut], 0.0, piece_format);
+                    job.append(&left[..cut], std::mem::take(&mut lead), piece_format);
                     left = &left[cut..];
                 }
             } else {
                 walk.take(run.end - run.start);
                 if !text.is_empty() {
-                    job.append(text, 0.0, format);
+                    job.append(text, std::mem::take(&mut lead), format);
                 }
             }
         } else if !text.is_empty() {
-            job.append(text, 0.0, format);
+            job.append(text, std::mem::take(&mut lead), format);
         }
         shown_len += length;
         pieces.push(Piece { src: (run.start, run.end), disp: (start, shown_len), linear: linear && length == run.end - run.start, run: number });
@@ -536,21 +661,46 @@ pub fn layout(ctx: &egui::Context, block: &RichBlock, touched: Option<(usize, us
 
     // Where the text goes: in from the list and quote, past a bullet if there is one.
     let left = block.indent as f32 * INDENT + block.quote as f32 * QUOTE;
+    let own_left = para.map(|para| para.left.max(0.0));
     let marker_hidden = block.marker.as_ref().is_some_and(|(_, run)| run.is_none_or(|run| matches!(block.runs.get(run).map(|r| r.shown(touched)), Some(Shown::Hidden))));
-    let marker = block.marker.as_ref().filter(|_| marker_hidden).map(|(text, _)| ctx.fonts_mut(|fonts| fonts.layout_no_wrap(text.clone(), FontId::proportional(BODY), theme::text_dim())));
-    let text_left = left + marker.as_ref().map_or(0.0, |galley| galley.size().x + MARKER_GAP);
+    let (marker_size, marker_colour) = match para {
+        Some(para) => (size, if para.ink == Color32::TRANSPARENT { theme::text_dim() } else { para.ink }),
+        None => (BODY, theme::text_dim()),
+    };
+    let marker = block.marker.as_ref().filter(|_| marker_hidden).map(|(text, _)| ctx.fonts_mut(|fonts| fonts.layout_no_wrap(text.clone(), FontId::proportional(marker_size), marker_colour)));
+    // A paragraph with its own layout puts its text where it says, and its marker in the room a hanging indent leaves.
+    let text_left = match own_left {
+        Some(own) => left + own,
+        None => left + marker.as_ref().map_or(0.0, |galley| galley.size().x + MARKER_GAP),
+    };
     let pad = if boxed_kind { BOX_PAD } else { 0.0 };
-    let wrap = (width - text_left - 2.0 * pad).max(20.0);
+    let wrap = (width - text_left - 2.0 * pad - para.map_or(0.0, |para| para.right.max(0.0))).max(20.0);
     job.wrap.max_width = wrap;
+    if let Some(para) = para {
+        match para.align {
+            TextAlign::Left => {}
+            TextAlign::Centre => job.halign = egui::Align::Center,
+            TextAlign::Right => job.halign = egui::Align::RIGHT,
+            TextAlign::Justified => job.justify = true,
+        }
+    }
+    // Centred and right-aligned rows are placed from the middle or the right edge of the room they have.
+    let align_shift = match para.map(|para| para.align) {
+        Some(TextAlign::Centre) => wrap / 2.0,
+        Some(TextAlign::Right) => wrap,
+        _ => 0.0,
+    };
     let galley = ctx.fonts_mut(|fonts| fonts.layout_job(job));
     let row_height = ctx.fonts_mut(|fonts| fonts.row_height(&FontId::new(size, FontFamily::Proportional)));
     let blank_hidden = matches!(block.kind, BlockKind::Blank) && !shows_source;
     let sp = spacing();
-    let min_row = if matches!(block.kind, BlockKind::Text { heading: 0 }) { sp.row_min } else { 0.0 };
+    let min_row = if matches!(block.kind, BlockKind::Text { heading: 0 }) && para.is_none() { sp.row_min } else { 0.0 };
     let text_height = if blank_hidden || (block.object() && !shows_source) { 0.0 } else { galley.size().y.max(row_height).max(min_row) };
 
     // Space above and below, as the preview leaves it.
     let (above, below) = match &block.kind {
+        BlockKind::Text { .. } | BlockKind::Blank if para.is_some() => para.map_or((0.0, 0.0), |para| (para.before, para.after)),
+        BlockKind::Image { .. } => (0.0, 0.0),
         BlockKind::Text { heading: 0 } => (0.0, sp.para_below),
         BlockKind::Text { heading } => (sp.heading_above, if *heading <= 2 { sp.heading_below_rule } else { sp.heading_below_plain }),
         BlockKind::Code(_) | BlockKind::Raw | BlockKind::Front => (0.0, sp.code_below),
@@ -564,8 +714,13 @@ pub fn layout(ctx: &egui::Context, block: &RichBlock, touched: Option<(usize, us
     let object_height = if block.object() && !table_source { object } else { 0.0 };
     let extra = if (block.indent > 0 || block.quote > 0) && !blank_hidden { sp.nested_extra } else { 0.0 };
     let height = if blank_hidden { 0.0 } else { object_top + object_height + below + extra };
-    let marker = marker.map(|galley| (galley, Pos2::new(left, above)));
-    Laid { display_len: shown_len, galley, pieces, text_pos: Vec2::new(text_left + pad, above + pad), boxed, marker, height, object_top, object_height, row_height, shows_source, width, end_of_row: false, bar_height: height - extra, formulas, heading_rule: matches!(block.kind, BlockKind::Text { heading: 1 | 2 }).then_some(above + text_height + sp.heading_rule_y) }
+    // The marker of a list item goes where the hanging indent starts, if the paragraph says where that is.
+    let marker_x = match para {
+        Some(para) => (left + para.left + para.first.min(0.0)).max(0.0),
+        None => left,
+    };
+    let marker = marker.map(|galley| (galley, Pos2::new(marker_x, above)));
+    Laid { display_len: shown_len, galley, pieces, text_pos: Vec2::new(text_left + pad + align_shift, above + pad), boxed, marker, height, object_top, object_height, row_height, shows_source, width, end_of_row: false, bar_height: height - extra, formulas, hug: block.para.is_some(), heading_rule: matches!(block.kind, BlockKind::Text { heading: 1 | 2 }).then_some(above + text_height + sp.heading_rule_y) }
 }
 
 /// A rough height for a block not yet laid out.
@@ -577,6 +732,7 @@ pub fn estimate(block: &RichBlock, width: f32) -> f32 {
         BlockKind::Blank => 0.0,
         BlockKind::Rule => spacing().rule_height,
         BlockKind::Picture { .. } => 120.0,
+        BlockKind::Image { height, .. } => *height as f32,
         BlockKind::Figure { .. } => 140.0,
         BlockKind::Table => 24.0 * lines as f32,
         BlockKind::Code(_) | BlockKind::Raw | BlockKind::Front => 17.0 * lines.saturating_sub(2).max(1) as f32 + 12.0 + 9.0,
@@ -597,6 +753,14 @@ impl Laid {
     /// Where a place in what's drawn is in the source. Beside hidden markup it's on the far side of it.
     pub fn source_at(&self, display: usize) -> usize {
         let display = display.min(self.display_len);
+        if self.hug && display > 0
+            && let Some(piece) = self.pieces.iter().find(|p| p.disp.0 < display && display <= p.disp.1)
+        {
+            if piece.linear {
+                return piece.src.0 + (display - piece.disp.0);
+            }
+            return if display == piece.disp.1 || (display - piece.disp.0) * 2 > piece.disp.1 - piece.disp.0 { piece.src.1 } else { piece.src.0 };
+        }
         let Some(piece) = self.piece_for_display(display) else {
             return self.pieces.last().map_or(0, |p| p.src.1);
         };

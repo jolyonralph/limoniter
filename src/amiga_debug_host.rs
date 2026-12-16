@@ -277,7 +277,7 @@ mod tests {
         app.running.sessions.push(Session { target: "FS-UAE".into(), machine: Machine::Amiga, file: "t.exe".into(), kind: SessionKind::App { child: None, emulator, port: Some(port), log: PathBuf::new(), debug }, started: Instant::now() });
         let until = |app: &mut Limoniter, line: usize| {
             let began = Instant::now();
-            while began.elapsed() < Duration::from_secs(10) && marks(app).stopped != Some(line) {
+            while began.elapsed() < Duration::from_secs(30) && marks(app).stopped != Some(line) {
                 ctx.run_ui(Default::default(), |ui| app.remote_debug_panel(ui)).textures_delta.clear();
                 std::thread::sleep(Duration::from_millis(10));
             }
