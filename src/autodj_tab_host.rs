@@ -459,10 +459,36 @@ fn deck(ui: &mut Ui, tab: &AutoDjTab, model: &Model, which: usize, size: egui::V
     painter.text(pos2(rect.right() - pad, lights_y), egui::Align2::RIGHT_CENTER, words, egui::FontId::monospace(11.0), look.dim);
     let wave = Rect::from_min_max(pos2(rect.left() + pad, lights_y + 14.0), pos2(rect.right() - pad, rect.bottom() - pad));
     waveform(&painter, wave, d, row, grid.as_ref(), look);
+    // The equaliser moving, and the effect in play, laid over the corners of the waveform.
+    let eq = if model.out_deck == Some(which) { model.fx.out } else if model.out_deck.is_some() { model.fx.inc } else { None };
+    if let Some(gains) = eq {
+        eq_bars(&painter, wave.left_top() + vec2(4.0, 4.0), gains, look);
+    }
+    if model.out_deck == Some(which)
+        && let Some(effect) = model.fx.effect
+    {
+        let plate = Rect::from_min_size(pos2(wave.right() - 112.0, wave.top() + 4.0), vec2(108.0, 18.0));
+        painter.rect(plate, 3.0, look.panel, egui::Stroke::new(1.0, look.lit), egui::StrokeKind::Inside);
+        fitted_centre(&painter, plate.center(), &effect.label(), egui::FontId::proportional(11.0), look.lit, plate.width() - 6.0);
+    }
     response.on_hover_text(match row {
         Some(r) => r.name(),
         None => crate::i18n::tr("Empty").to_string(),
     });
+}
+
+/// Three small bars for a deck's equaliser (low, mid and high), as tall as the band is turned up.
+fn eq_bars(painter: &Painter, at: Pos2, gains: [f32; 3], look: Look) {
+    let plate = Rect::from_min_size(at, vec2(50.0, 38.0));
+    painter.rect(plate, 3.0, look.panel, egui::Stroke::new(1.0, look.faint), egui::StrokeKind::Inside);
+    for (k, (g, name)) in gains.iter().zip(["L", "M", "H"]).enumerate() {
+        let x = plate.left() + 6.0 + k as f32 * 15.0;
+        let slot = Rect::from_min_max(pos2(x, plate.top() + 4.0), pos2(x + 9.0, plate.bottom() - 12.0));
+        painter.rect_filled(slot, 1.0, look.bg);
+        let height = slot.height() * g.clamp(0.0, 1.0);
+        painter.rect_filled(Rect::from_min_max(pos2(slot.left(), slot.bottom() - height), slot.right_bottom()), 1.0, if *g < 0.15 { look.dim } else { look.lit });
+        painter.text(pos2(slot.center().x, plate.bottom() - 6.0), egui::Align2::CENTER_CENTER, name, egui::FontId::proportional(8.5), look.dim);
+    }
 }
 
 /// Which beat of its bar a time is on, 0 to 3 (counted from the first beat of the grid when bars aren't known).
@@ -632,7 +658,7 @@ fn centre(ui: &mut Ui, model: &Model, size: egui::Vec2, look: Look, asks: &mut V
     }
 }
 
-/// The mode dial: seven stops round a knob. The ones that need beats and keys (DJ, Club and Crazy) are shown, greyed.
+/// The mode dial: seven stops round a knob. Club, which needs the keys and the phrases of the music, is shown greyed.
 fn mode_dial(ui: &mut Ui, painter: &Painter, centre: Pos2, radius: f32, mode: Mode, look: Look, asks: &mut Vec<Ask>) {
     let stops = autodj_tab::dial_stops();
     painter.circle(centre, radius, look.bg, egui::Stroke::new(1.5, look.faint));

@@ -47,11 +47,13 @@ pub enum Mode {
     Dj,
     /// Gapless, each track's ending and the album's own gaps kept, levelled as an album.
     Album,
+    /// Experimental: DJ's blends with now and then a spinback, brake or scratch on a beat.
+    Crazy,
 }
 
 impl Mode {
     /// The modes in the menu, in its order.
-    pub const ALL: [Mode; 5] = [Mode::Off, Mode::Radio, Mode::Smooth, Mode::Dj, Mode::Album];
+    pub const ALL: [Mode; 6] = [Mode::Off, Mode::Radio, Mode::Smooth, Mode::Dj, Mode::Album, Mode::Crazy];
 
     /// The word the side file keeps it by.
     pub fn word(self) -> &'static str {
@@ -61,6 +63,7 @@ impl Mode {
             Mode::Smooth => "smooth",
             Mode::Dj => "dj",
             Mode::Album => "album",
+            Mode::Crazy => "crazy",
         }
     }
 
@@ -76,6 +79,7 @@ impl Mode {
             Mode::Smooth => crate::i18n::tr("Smooth").to_string(),
             Mode::Dj => crate::i18n::tr("DJ").to_string(),
             Mode::Album => crate::i18n::tr("Album").to_string(),
+            Mode::Crazy => crate::i18n::tr("Crazy").to_string(),
         }
     }
 
@@ -87,6 +91,7 @@ impl Mode {
             Mode::Smooth => crate::i18n::tr("Crossfades of several seconds, timed to each track's own fade-out").to_string(),
             Mode::Dj => crate::i18n::tr("Beatmatched transitions on a bar where the beats are sure, with the tempo eased back afterwards, and a plain fade where they are not").to_string(),
             Mode::Album => crate::i18n::tr("Gapless, with each track's ending and the album's own gaps kept").to_string(),
+            Mode::Crazy => crate::i18n::tr("Experimental: DJ's blends, with now and then a spinback, a brake or a scratch on a beat. It may not be to everyone's taste").to_string(),
         }
     }
 }
@@ -333,11 +338,15 @@ pub fn plan(choice: &Choice, out: Track, inc: Track, same_album: bool) -> Option
 /// The same, with the outgoing track playing at `out_speed` times its own tempo when the transition comes (it is
 /// still easing back to its own after a beatmatch of its own; DJ matches the next track to what is heard).
 pub fn plan_at_speed(choice: &Choice, out: Track, inc: Track, same_album: bool, out_speed: f64) -> Option<Plan> {
-    let own = if choice.mode == Mode::Dj {
+    let own = if matches!(choice.mode, Mode::Dj | Mode::Crazy) {
         // DJ is Smooth wherever it isn't sure of the beats: the same fade, timed the same.
         let smooth = automatic(&Choice { mode: Mode::Smooth, ..*choice }, out, inc, same_album)?;
         match (out.analysis, inc.analysis) {
-            (Some(a), Some(b)) => beatmatch(choice, smooth, a, b, out.length()?, out_speed).unwrap_or(smooth),
+            (Some(a), Some(b)) => {
+                let blend = beatmatch(choice, smooth, a, b, out.length()?, out_speed).unwrap_or(smooth);
+                // Crazy now and then swaps the blend for a trick on a beat of the track going out.
+                crate::autodj_fx::crazy_plan(choice, blend, a, b).unwrap_or(blend)
+            }
             _ => smooth,
         }
     } else {

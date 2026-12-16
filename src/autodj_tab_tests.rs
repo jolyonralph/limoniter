@@ -89,6 +89,7 @@ fn the_crossfader_is_where_the_engine_has_it_and_the_decks_follow_the_transition
     let all = known(&["a", "b", "c"]);
     let plan = autodj::Plan { kind: Kind::Crossfade, mix_at: 88.0, out_end: 99.0, fade_out: true, in_start: 0.5, fade_in: 11.0, confidence: 85, beat: None };
     let view = |progress: f32, deck: u8| DjView {
+        fx: Default::default(),
         deck,
         file: "/music/b.flac".into(),
         position: 5.0,
@@ -127,7 +128,7 @@ fn the_crossfader_is_where_the_engine_has_it_and_the_decks_follow_the_transition
 fn the_dial_has_seven_stops_and_only_the_built_modes_can_be_chosen() {
     let stops = dial_stops();
     assert_eq!(stops.iter().map(|(n, _)| *n).collect::<Vec<_>>(), ["Off", "Radio", "Smooth", "DJ", "Club", "Album", "Crazy"]);
-    assert_eq!(stops.iter().filter(|(_, m)| m.is_none()).map(|(n, _)| *n).collect::<Vec<_>>(), ["Club", "Crazy"], "these wait for the keys and the phrases");
+    assert_eq!(stops.iter().filter(|(_, m)| m.is_none()).map(|(n, _)| *n).collect::<Vec<_>>(), ["Club"], "Club waits for the keys and the phrases");
     for mode in Mode::ALL {
         assert_eq!(stops[stop_of(mode)].1, Some(mode));
     }

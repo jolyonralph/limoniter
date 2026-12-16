@@ -89,6 +89,9 @@ pub struct Model {
     /// How far into the whole mix the sound heard is, for the 1970s counter.
     pub mix_time: f64,
     pub playing: bool,
+    /// The decks' equalisers and the effect in play, through a transition, and which deck is going out.
+    pub fx: crate::autodj_fx::View,
+    pub out_deck: Option<usize>,
 }
 
 /// What `build` is given.
@@ -140,6 +143,8 @@ pub fn build(input: Inputs) -> Model {
         let (own, other) = (usize::from(view.deck), 1 - usize::from(view.deck));
         model.current = current;
         model.crossfader = view.crossfader;
+        model.fx = view.fx;
+        model.out_deck = view.going.as_ref().map(|_| other);
         model.going = view.going.as_ref().map(|(_, _, progress)| *progress);
         model.going_plan = view.going.as_ref().map(|(_, plan, _)| *plan);
         model.decks[own] = DeckModel { row: current, position: view.position, audible: true, mix_in: sound_start(current), mix_out: None };
@@ -227,9 +232,13 @@ pub fn demo(choice: Choice) -> Model {
     let choice = Choice { mode, ..choice };
     let (a, b) = (lookup(&analyses[0].0), lookup(&analyses[1].0));
     let plan = autodj::plan(&choice, autodj::Track { analysis: a.as_deref(), seconds: Some(213.0) }, autodj::Track { analysis: b.as_deref(), seconds: None }, true).expect("a made-up track has a length");
-    let progress = 0.45;
     let length = (plan.out_end - plan.mix_at).max(0.1);
+    // Where the bass swap is, if the transition has one, the picture is just after it.
+    let fx = crate::autodj_fx::design(&choice, &plan, a.as_deref(), b.as_deref(), 1.0);
+    let progress = fx.moves.map_or(0.45, |m| (m.swap + 0.05 - plan.mix_at) / length);
+    let seen = crate::autodj_fx::View { effect: fx.effect, out: fx.moves.map(|m| m.out_gains(plan.mix_at + progress * length, 1.0)), inc: fx.moves.map(|m| m.in_gains(plan.mix_at + progress * length, 1.0)) };
     let view = DjView {
+        fx: seen,
         deck: 1,
         file: analyses[1].0.clone(),
         position: plan.in_start + progress * length,
@@ -252,7 +261,7 @@ pub fn dial_stops() -> [(&'static str, Option<Mode>); 7] {
         (crate::i18n::tr("DJ"), Some(Mode::Dj)),
         (crate::i18n::tr("Club"), None),
         (crate::i18n::tr("Album"), Some(Mode::Album)),
-        (crate::i18n::tr("Crazy"), None),
+        (crate::i18n::tr("Crazy"), Some(Mode::Crazy)),
     ]
 }
 

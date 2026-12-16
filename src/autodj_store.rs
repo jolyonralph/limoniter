@@ -32,6 +32,7 @@ pub const CURVE: u32 = 1;
 pub const TAGS: u32 = 1;
 /// The beat part's (beats, bars and tempo are heard together): see `autodj_beats`.
 pub const BEATS: u32 = crate::autodj_beats::VERSION;
+pub const VOCALS: u32 = crate::autodj_vocal::VERSION;
 /// The longest stretch of a track that's listened to: music that never ends is taken to end here, as made.
 const MOST_SECONDS: f64 = 3.0 * 3600.0;
 /// Files bigger than this aren't read whole for their tags (they're still hashed and measured).
@@ -166,6 +167,8 @@ pub struct Later {
     pub keys: Marks,
     pub sections: Marks,
     pub vocals: Curve,
+    /// How sure the vocal curve is, from 0 to 100.
+    pub vocal_confidence: u8,
 }
 
 /// Everything known of one track.
@@ -231,16 +234,17 @@ pub struct Parts {
     pub curve: bool,
     pub tags: bool,
     pub beats: bool,
+    pub vocals: bool,
 }
 
 impl Parts {
     pub fn any(self) -> bool {
-        self.loudness || self.silence || self.shape || self.curve || self.tags || self.beats
+        self.loudness || self.silence || self.shape || self.curve || self.tags || self.beats || self.vocals
     }
 
     /// Whether any part needs the sound itself (the tags don't).
     pub fn needs_sound(self) -> bool {
-        self.loudness || self.silence || self.shape || self.curve || self.beats
+        self.loudness || self.silence || self.shape || self.curve || self.beats || self.vocals
     }
 }
 
@@ -256,7 +260,7 @@ fn one_line(s: &str) -> String {
 impl Analysis {
     /// The parts whose analyser is newer than what's kept.
     pub fn outdated(&self) -> Parts {
-        Parts { loudness: self.loudness.version < LOUDNESS, silence: self.silence.version < SILENCE, shape: self.shape.version < SHAPE, curve: self.curve.version < CURVE, tags: self.tags.version < TAGS, beats: self.later.beats.version < BEATS }
+        Parts { loudness: self.loudness.version < LOUDNESS, silence: self.silence.version < SILENCE, shape: self.shape.version < SHAPE, curve: self.curve.version < CURVE, tags: self.tags.version < TAGS, beats: self.later.beats.version < BEATS, vocals: self.later.vocals.version < VOCALS }
     }
 
     /// Takes in what was heard, for the parts asked for only, rounded as the file keeps them (so a file read back is
@@ -274,6 +278,12 @@ impl Analysis {
         if parts.curve {
             self.curve = Curve { version: CURVE, step: 0.1, values: m.curve.clone() };
         }
+    }
+
+    /// Takes in the singing that was heard (its own part, like the rhythm).
+    pub fn take_vocals(&mut self, v: &crate::autodj_vocal::Vocals) {
+        self.later.vocals = Curve { version: VOCALS, step: crate::autodj_vocal::STEP, values: v.values.clone() };
+        self.later.vocal_confidence = v.confidence;
     }
 
     /// Takes in the rhythm that was heard (its own part, so the rest of the file is as it was).
@@ -375,7 +385,7 @@ impl Analysis {
         out.push_str(&format!("[shape {}]\n", sh.version));
         out.push_str(&sure("fade-in", &sh.fade_in, 3));
         out.push_str(&format!("ending {} {:.3} {}\n", sh.ending.name(), sh.ending_at.value, sh.ending_at.confidence));
-        curve_text(&mut out, "curve", &self.curve);
+        curve_text(&mut out, "curve", &self.curve, 1);
         let t = &self.tags;
         out.push_str(&format!("[tags {}]\n", t.version));
         if !t.album.is_empty() {
@@ -407,7 +417,8 @@ impl Analysis {
                 out.push_str(&format!("at {:.3} {} {}\n", m.at, one_line(&m.what).replace(' ', "_"), m.confidence));
             }
         }
-        curve_text(&mut out, "vocals", &later.vocals);
+        curve_text(&mut out, "vocals", &later.vocals, 2);
+        out.push_str(&format!("confidence {}\n", later.vocal_confidence));
         for part in &self.unknown {
             for line in part {
                 out.push_str(line);
@@ -479,6 +490,7 @@ impl Analysis {
                     a.shape.ending_at = sure(at);
                 }
                 ("curve", _) => read_curve(&mut a.curve, key, rest),
+                ("vocals", "confidence") => a.later.vocal_confidence = rest.trim().parse().unwrap_or(0),
                 ("vocals", _) => read_curve(&mut a.later.vocals, key, rest),
                 ("tags", "album") => a.tags.album = rest.to_string(),
                 ("tags", "artist") => a.tags.artist = rest.to_string(),
@@ -520,10 +532,10 @@ impl Analysis {
     }
 }
 
-fn curve_text(out: &mut String, name: &str, curve: &Curve) {
+fn curve_text(out: &mut String, name: &str, curve: &Curve, places: usize) {
     out.push_str(&format!("[{name} {}]\nstep {}\nvalues", curve.version, curve.step));
     for v in &curve.values {
-        out.push_str(&format!(" {v:.1}"));
+        out.push_str(&format!(" {v:.places$}"));
     }
     out.push('\n');
 }
@@ -769,10 +781,13 @@ impl Shelf {
         }
         let module = crate::theme_music::is_module(path) || crate::theme_music::is_chip(path);
         if parts.needs_sound() {
-            let (measured, beats, made) = self.measure(path, open, rate, stop, parts.beats)?;
+            let (measured, beats, vocals, made) = self.measure(path, open, rate, stop, parts.beats, parts.vocals)?;
             a.take(&measured, made || module, parts);
             if parts.beats {
                 a.take_beats(&beats);
+            }
+            if parts.vocals {
+                a.take_vocals(&vocals);
             }
         }
         if parts.tags {
@@ -790,12 +805,13 @@ impl Shelf {
 
     /// Plays the track through the player's own opener, at the player's rate, into a meter. Music that would go on
     /// for ever is played as far as the player plays it (and at most a few hours), and its end said to be made.
-    fn measure(&self, path: &Path, open: &Opener, rate: u32, stop: &dyn Fn() -> bool, beats: bool) -> Option<(Measured, Beats, bool)> {
+    fn measure(&self, path: &Path, open: &Opener, rate: u32, stop: &dyn Fn() -> bool, beats: bool, vocals: bool) -> Option<(Measured, Beats, crate::autodj_vocal::Vocals, bool)> {
         let mut source = open(path, rate, None).ok()?;
         source.loop_by_itself(false);
         self.decoded.fetch_add(1, Ordering::Relaxed);
         let mut meter = Meter::new(rate);
         let mut beat_meter = crate::autodj_beats::BeatMeter::new(rate);
+        let mut vocal_meter = crate::autodj_vocal::VocalMeter::new(rate);
         let mut block = vec![0.0f32; 2048];
         let mut pieces = 0u32;
         let mut made = false;
@@ -815,6 +831,9 @@ impl Shelf {
             if beats {
                 beat_meter.push(&block);
             }
+            if vocals {
+                vocal_meter.push(&block);
+            }
             pieces += 1;
             if pieces.is_multiple_of(16) {
                 std::thread::yield_now();
@@ -831,7 +850,7 @@ impl Shelf {
             measured.seconds = played;
             measured.end.0 = measured.end.0.min(played);
         }
-        Some((measured, if beats { beat_meter.finish() } else { Beats::default() }, made))
+        Some((measured, if beats { beat_meter.finish() } else { Beats::default() }, if vocals { vocal_meter.finish() } else { crate::autodj_vocal::Vocals::default() }, made))
     }
 
     fn write(&self, a: &Analysis) {
@@ -1309,7 +1328,7 @@ mod tests {
         old.by_hand = vec!["tempo 55.000".into(), "gain 1.5".into()];
         let data = store.join(format!("{}.txt", a.hash));
         std::fs::write(&data, old.to_text()).unwrap();
-        assert_eq!(old.outdated(), Parts { beats: true, ..Parts::default() });
+        assert_eq!(old.outdated(), Parts { beats: true, vocals: true, ..Parts::default() });
         let before = opened.load(Ordering::Relaxed);
         let b = Shelf::new(Some(store.clone())).analyse(&file, &counting(opened.clone()), 8000, &never).unwrap();
         assert_eq!(opened.load(Ordering::Relaxed), before + 1, "listened to once, for the beats");

@@ -91,6 +91,8 @@ pub struct Going {
     pub out_length: Option<f64>,
     pub plan: Plan,
     pub into: f64,
+    /// The equaliser's moves and the effect at work, as they are now.
+    pub fx: crate::autodj_fx::View,
 }
 
 /// Auto DJ as the tab shows it, in heard time.
@@ -110,6 +112,8 @@ pub struct DjView {
     pub out_length: Option<f64>,
     /// The crossfader: 0 is all deck A, 1 all deck B. It moves by itself through a transition.
     pub crossfader: f32,
+    /// The decks' equalisers and the effect in play, in a transition.
+    pub fx: crate::autodj_fx::View,
 }
 
 /// A track to play: it's rendered a buffer at a time and can say where it has got to.
@@ -570,6 +574,14 @@ struct Outgoing {
     /// own when the transition is beatmatched.
     speed: f64,
     lock: Option<Lock>,
+    /// What the decks do in this transition besides the fade: the equaliser's moves, and an effect at work (its tail
+    /// rings on after the track going out has gone).
+    fx: crate::autodj_fx::Fx,
+    rig: Option<crate::autodj_fx::Rig>,
+    /// The track going out has played its last (only an effect's tail is left).
+    over: bool,
+    /// The deck it was on, and the incoming track's.
+    decks: [usize; 2],
 }
 
 /// Auto DJ's side of LimAmp's lane: the second deck, the limiter on the mix, the level of the track playing, and the
@@ -605,16 +617,23 @@ struct Desk {
     edits_seen: usize,
     /// The playing track's tempo easing back to its own after a beatmatched transition.
     morph: Option<Morph>,
+    /// Each deck's equaliser (in the sound only through a transition that moves it).
+    eq: [crate::autodj_fx::Eq3; 2],
+    /// The last seconds the playing track made, kept in Crazy mode for a spinback or a scratch to pull back through.
+    recent: std::collections::VecDeque<[f32; 2]>,
     left: Vec<f32>,
     right: Vec<f32>,
     gains: Vec<f32>,
+    /// The two tracks' gains through a transition with an effect.
+    gains_out: Vec<f32>,
+    gains_in: Vec<f32>,
     mixed: Vec<[f32; 2]>,
     out: Vec<[f32; 2]>,
 }
 
 impl Desk {
     fn new(link: DjLink, rate: u32, lane_stop: Option<Arc<AtomicBool>>) -> Desk {
-        Desk { link, rate, lane_stop, analyst: None, known: HashMap::new(), outgoing: None, limiter: Limiter::new(rate, crate::autodj::CEILING_LEVELLED), gain: 1.0, gain_want: 1.0, slew: 1.0, levelled_for: None, asked: None, failed_next: None, trim_next: false, length: None, on: false, swaps: 0, edits_seen: 0, morph: None, left: Vec::new(), right: Vec::new(), gains: Vec::new(), mixed: Vec::new(), out: Vec::new() }
+        Desk { link, rate, lane_stop, analyst: None, known: HashMap::new(), outgoing: None, limiter: Limiter::new(rate, crate::autodj::CEILING_LEVELLED), gain: 1.0, gain_want: 1.0, slew: 1.0, levelled_for: None, asked: None, failed_next: None, trim_next: false, length: None, on: false, swaps: 0, edits_seen: 0, morph: None, eq: [crate::autodj_fx::Eq3::new(rate), crate::autodj_fx::Eq3::new(rate)], recent: std::collections::VecDeque::new(), left: Vec::new(), right: Vec::new(), gains: Vec::new(), gains_out: Vec::new(), gains_in: Vec::new(), mixed: Vec::new(), out: Vec::new() }
     }
 
     fn choice(&self) -> Choice {
@@ -719,7 +738,7 @@ impl Feeder {
         }
         let mut fresh = false;
         if self.source.is_none() {
-            let trim = std::mem::take(&mut desk.trim_next) && matches!(choice.mode, Mode::Radio | Mode::Smooth | Mode::Dj);
+            let trim = std::mem::take(&mut desk.trim_next) && matches!(choice.mode, Mode::Radio | Mode::Smooth | Mode::Dj | Mode::Crazy);
             if !self.open_current(ring) {
                 if lock(ring).finished {
                     desk.flush(ring);
@@ -731,6 +750,7 @@ impl Feeder {
             desk.swaps = desk.swaps.wrapping_add(1);
             desk.length = self.source.as_ref().and_then(|s| s.about().seconds);
             desk.levelled_for = None;
+
             if trim
                 && let Some(a) = desk.analysis(&self.current)
                 && let Some(source) = self.source.as_mut()
@@ -790,6 +810,20 @@ impl Feeder {
         source.render(&mut desk.left);
         let (seconds, order, row) = source.place();
         let ended = source.ended();
+        // A deck's equaliser, left in after a transition that moved it, is let out of the sound again, flat.
+        let d = desk.deck() as usize;
+        if !desk.eq[d].idle() {
+            desk.eq[d].engage(false);
+            desk.eq[d].run(&mut desk.left, |_| [1.0; 3]);
+        }
+        if choice.mode == Mode::Crazy {
+            let keep = (f64::from(self.rate) * crate::autodj_fx::RECENT_SECONDS) as usize;
+            desk.recent.extend(desk.left.as_chunks::<2>().0.iter().copied());
+            let extra = desk.recent.len().saturating_sub(keep);
+            desk.recent.drain(..extra);
+        } else if !desk.recent.is_empty() {
+            desk.recent.clear();
+        }
         if let Some(m) = desk.morph.as_mut() {
             m.advance(todo as f64 / f64::from(self.rate));
         }
@@ -894,7 +928,7 @@ impl Feeder {
         let mut plan = crate::autodj::plan_at_speed(choice, out, inc, same_album, speed)?;
         // The outgoing track may still be easing its tempo back: what it will be when the transition comes is what
         // the next track is matched to.
-        if choice.mode == Mode::Dj
+        if matches!(choice.mode, Mode::Dj | Mode::Crazy)
             && let Some(m) = desk.morph
         {
             let now = self.source.as_ref().map_or(0.0, |s| s.place().0);
@@ -954,6 +988,9 @@ impl Feeder {
         if let (Some(beat), Some(_)) = (plan.beat, &locked) {
             incoming = Box::new(Stretched::new(incoming, self.rate, beat.speed));
         }
+        // What the decks do in this transition besides the fade (only in the modes that use them).
+        let fx = crate::autodj_fx::design(choice, &plan, desk.analysis(&self.current).as_deref(), desk.analysis(&file).as_deref(), out_speed);
+        let rig = crate::autodj_fx::Rig::new(&fx, &plan, self.rate, out_speed, desk.recent.make_contiguous());
         let title = incoming.title();
         let about = About { file: file.clone(), ..incoming.about() };
         let going_file = std::mem::take(&mut self.current);
@@ -970,7 +1007,14 @@ impl Feeder {
         self.level(desk, choice);
         desk.gain = desk.gain_want;
         desk.morph = None;
-        desk.outgoing = Some(Outgoing { source: going, file: going_file, length: going_length, gain: going_gain, plan, into: 0.0, shown: false, title, about, speed: out_speed, lock: locked });
+        let decks = [(desk.deck() as usize + 1) % 2, desk.deck() as usize];
+        if fx.moves.is_some() {
+            // The incoming deck's equaliser starts empty and in, so that its bass is held down from its first sound;
+            // the outgoing deck's comes in over half a second.
+            desk.eq[decks[1]].restart();
+            desk.eq[decks[0]].engage(true);
+        }
+        desk.outgoing = Some(Outgoing { source: going, file: going_file, length: going_length, gain: going_gain, plan, into: 0.0, shown: false, title, about, speed: out_speed, lock: locked, fx, rig, over: false, decks });
         lock(ring).coming = None;
         true
     }
@@ -982,39 +1026,74 @@ impl Feeder {
         let rate = f64::from(self.rate);
         let Some(mut out) = desk.outgoing.take() else { return };
         let Some(source) = self.source.as_mut() else { return };
-        let a_now = out.source.place().0;
-        let n = frames.min(((out.plan.out_end - a_now) * rate / out.speed).ceil().max(1.0) as usize);
+        let a_now = if out.over { out.plan.out_end } else { out.source.place().0 };
+        // Once the track going out is over, only an effect's tail is left to play, with the track coming in.
+        let n = if out.over { frames.min(out.rig.as_ref().map_or(1, |r| r.tail_left()).max(1)) } else { frames.min(((out.plan.out_end - a_now) * rate / out.speed).ceil().max(1.0) as usize) };
         // A beatmatched incoming track is played at the speed that keeps its beats on the outgoing track's.
-        if let Some(l) = &out.lock {
+        if let (Some(l), false) = (&out.lock, out.over) {
             let speed = l.speed(a_now, source.place().0, out.speed);
             source.set_speed(speed);
         }
         desk.left.clear();
         desk.left.resize(n * 2, 0.0);
-        out.source.render(&mut desk.left);
+        if !out.over {
+            out.source.render(&mut desk.left);
+        }
         desk.right.clear();
         desk.right.resize(n * 2, 0.0);
         source.render(&mut desk.right);
         let (seconds, order, row) = source.place();
         let incoming_ended = source.ended();
+        // The decks' equalisers, moved by the plan's moves: the bass of one is let go before the other's comes in.
+        let step = out.speed / rate;
+        for (k, deck) in out.decks.iter().enumerate() {
+            if out.over && k == 0 {
+                continue;
+            }
+            if !desk.eq[*deck].idle() {
+                let moves = out.fx.moves;
+                let buf = if k == 0 { &mut desk.left } else { &mut desk.right };
+                desk.eq[*deck].run(buf, |i| match moves {
+                    Some(m) if k == 0 => m.out_gains(a_now + i as f64 * step, out.speed),
+                    Some(m) => m.in_gains(a_now + i as f64 * step, out.speed),
+                    None => [1.0; 3],
+                });
+            }
+        }
         desk.step_gains(n);
         desk.mixed.clear();
-        for (i, ((a, b), g)) in desk.left.as_chunks::<2>().0.iter().zip(desk.right.as_chunks::<2>().0).zip(&desk.gains).enumerate() {
-            let t = i as f64 / rate;
-            let ga = out.plan.out_gain(a_now + t * out.speed) * out.gain;
-            let gb = out.plan.in_gain(out.into + t) * g;
-            desk.mixed.push([a[0] * ga + b[0] * gb, a[1] * ga + b[1] * gb]);
+        if let Some(rig) = out.rig.as_mut() {
+            desk.gains_out.clear();
+            desk.gains_in.clear();
+            for (i, g) in desk.gains.iter().enumerate() {
+                let t = i as f64 / rate;
+                desk.gains_out.push(if out.over { 0.0 } else { out.plan.out_gain(a_now + t * out.speed) * out.gain });
+                desk.gains_in.push(out.plan.in_gain(out.into + t) * g);
+            }
+            rig.mix(&desk.left, &desk.right, &desk.gains_out, &desk.gains_in, a_now, out.over, &mut desk.mixed);
+        } else {
+            for (i, ((a, b), g)) in desk.left.as_chunks::<2>().0.iter().zip(desk.right.as_chunks::<2>().0).zip(&desk.gains).enumerate() {
+                let t = i as f64 / rate;
+                let ga = out.plan.out_gain(a_now + t * out.speed) * out.gain;
+                let gb = out.plan.in_gain(out.into + t) * g;
+                desk.mixed.push([a[0] * ga + b[0] * gb, a[1] * ga + b[1] * gb]);
+            }
         }
         out.into += n as f64 / rate;
-        let a_at = a_now + n as f64 / rate * out.speed;
-        let done = out.source.ended() || a_at >= out.plan.out_end - 0.5 / rate;
+        let a_at = if out.over { a_now } else { a_now + n as f64 / rate * out.speed };
+        let done = out.over || out.source.ended() || a_at >= out.plan.out_end - 0.5 / rate;
         if !out.shown && (a_at >= (out.plan.mix_at + out.plan.out_end) / 2.0 || done) {
             out.shown = true;
             let mut ring = lock(ring);
             ring.title = std::mem::take(&mut out.title);
             ring.about = std::mem::take(&mut out.about);
         }
-        lock(ring).dj = Some(DjNow { deck: desk.deck(), file: self.current.clone(), position: seconds, length: desk.length, next: None, going: Some(Going { out_file: out.file.clone(), out_position: a_at, out_length: out.length, plan: out.plan, into: out.into }) });
+        let fx = crate::autodj_fx::View {
+            effect: out.fx.effect,
+            out: out.fx.moves.map(|_| desk.eq[out.decks[0]].gains()),
+            inc: out.fx.moves.map(|_| desk.eq[out.decks[1]].gains()),
+        };
+        lock(ring).dj = Some(DjNow { deck: desk.deck(), file: self.current.clone(), position: seconds, length: desk.length, next: None, going: Some(Going { out_file: out.file.clone(), out_position: a_at, out_length: out.length, plan: out.plan, into: out.into, fx }) });
         let place = if out.shown {
             Place { file: self.current.clone(), seconds, order, row }
         } else {
@@ -1022,16 +1101,23 @@ impl Feeder {
             Place { file: out.file.clone(), seconds: s, order: o, row: r }
         };
         desk.deliver(ring, place);
-        if done && out.lock.is_some() {
+        let newly_over = done && !out.over;
+        if newly_over && out.lock.is_some() {
             // The incoming track's tempo, still the outgoing's, eases back to its own.
             desk.morph = Morph::from(self.source.as_ref().map_or(1.0, |s| s.speed()));
         }
-        if !done {
+        out.over = done;
+        let ringing = out.over && out.rig.as_ref().is_some_and(|r| r.tail_left() > 0);
+        if !out.over || ringing {
             // An incoming track shorter than its transition plays out in silence until the one going out is done,
             // and the list moves on from it after.
             desk.outgoing = Some(out);
-        } else if incoming_ended {
-            self.ended_mixed(desk, ring);
+        } else {
+            // The deck that went out lets go of its equaliser.
+            desk.eq[out.decks[0]] = crate::autodj_fx::Eq3::new(self.rate);
+            if incoming_ended {
+                self.ended_mixed(desk, ring);
+            }
         }
     }
 }
@@ -1442,7 +1528,7 @@ impl Mixer {
         });
         let own = f32::from(now.deck);
         let crossfader = going.as_ref().map_or(own, |(_, _, progress)| (1.0 - own) + (own - (1.0 - own)) * progress);
-        Some(DjView { deck: now.deck, file: now.file, position, length: now.length, next, out_position: now.going.as_ref().map_or(0.0, |g| heard(g.out_position)), out_length: now.going.as_ref().and_then(|g| g.out_length), going, crossfader })
+        Some(DjView { deck: now.deck, file: now.file, position, length: now.length, next, out_position: now.going.as_ref().map_or(0.0, |g| heard(g.out_position)), out_length: now.going.as_ref().and_then(|g| g.out_length), going, crossfader, fx: now.going.as_ref().map(|g| g.fx).unwrap_or_default() })
     }
 
     /// Preview: goes to `lead` seconds before the next transition begins, to hear it. Nothing happens (false) when
@@ -3115,6 +3201,8 @@ pub(crate) mod tests {
         let choice = Choice { mode: Mode::Dj, level: false, ..Choice::default() };
         let plan = crate::autodj::plan(&choice, crate::autodj::Track { analysis: Some(&a), seconds: None }, crate::autodj::Track { analysis: Some(&b), seconds: None }, true).unwrap();
         let beat = plan.beat.expect("both are sure, so it is beatmatched");
+        // The incoming track's bass is held down until the bass swap, so its kicks are first heard there.
+        let swap = crate::autodj_fx::design(&choice, &plan, Some(&a), Some(&b), 1.0).moves.expect("the bass is swapped").swap;
         let (mut feeder, _) = dj_feeder(&music, open, choice, shelf);
         let out = feed_all(&mut feeder, 200.0);
         keep_wav("dj-blend.wav", &out);
@@ -3122,10 +3210,10 @@ pub(crate) mod tests {
         let ka = kick_times(out.iter().map(|f| f[0]), 0.02);
         let kb = kick_times(out.iter().map(|f| f[1]), 0.02);
         // b is heard from the transition's start, at the speed that matches a's tempo.
-        assert!(kb[0] >= plan.mix_at - 0.05 && kb[0] < plan.mix_at + 1.5, "b first heard at {} for a plan from {}", kb[0], plan.mix_at);
+        assert!(kb[0] >= plan.mix_at - 0.05 && kb[0] < swap + 1.5, "b first heard at {} for a plan from {} with the bass swap at {swap}", kb[0], plan.mix_at);
         assert!((beat.speed - a_bpm / b_bpm).abs() < 0.01);
         // In the first stretch of the blend, every drum of b falls within 25 ms of one of a's.
-        let (from, to) = (plan.mix_at + 0.3, plan.mix_at + 0.6 * (plan.out_end - plan.mix_at));
+        let (from, to) = (swap + 0.3, plan.mix_at + 0.8 * (plan.out_end - plan.mix_at));
         let (mut together, mut apart) = (0, Vec::new());
         for t in kb.iter().filter(|t| **t >= from && **t <= to) {
             let nearest = ka.iter().map(|k| (k - t).abs()).fold(f64::MAX, f64::min);
@@ -3135,9 +3223,9 @@ pub(crate) mod tests {
                 apart.push((*t, nearest));
             }
         }
-        assert!(together >= 8 && apart.is_empty(), "{together} together; not within 25 ms: {apart:?}");
+        assert!(together >= 4 && apart.is_empty(), "{together} together; not within 25 ms: {apart:?}");
         // And the same later, towards the end of the blend (where the fades have gone far).
-        let late: Vec<f64> = kb.iter().copied().filter(|t| *t > plan.mix_at + 0.6 * (plan.out_end - plan.mix_at) && *t < plan.out_end - 0.5).collect();
+        let late: Vec<f64> = kb.iter().copied().filter(|t| *t > plan.mix_at + 0.8 * (plan.out_end - plan.mix_at) && *t < plan.out_end - 0.5).collect();
         let off = late.iter().filter(|t| ka.iter().map(|k| (k - **t).abs()).fold(f64::MAX, f64::min) > 0.03).count();
         assert!(off <= 1, "{off} of {} drums late in the blend off the beat", late.len());
         // The tempo of b over the blend is a's; some seconds after it, b is easing back; after the morph it's b's own.
@@ -3168,7 +3256,10 @@ pub(crate) mod tests {
         let music = dj_list(&["a.wav", "t.wav"]);
         let open = played_opener(vec![("a.wav", xa.clone(), LEFT), ("t.wav", tone.clone(), RIGHT)]);
         let shelf = Shelf::new(None);
-        shelf.put(&music.files[0], heard_drums(&music.files[0], &xa));
+        // (A track that ends by dying away is left alone in every mode; one that is cut or faded would get a filter sweep in DJ.)
+        let mut a = heard_drums(&music.files[0], &xa);
+        a.shape = Shape { version: 1, fade_in: Sure::new(0.0, 85), ending: Ending::Decay, ending_at: Sure::new(a.silence.length - 3.0, 85) };
+        shelf.put(&music.files[0], a);
         shelf.put(&music.files[1], heard_drums(&music.files[1], &tone));
         assert!(shelf.peek(&music.files[1]).unwrap().later.beats.confidence < 40, "a steady tone has no beat");
         let dj = Choice { mode: Mode::Dj, level: false, ..Choice::default() };
@@ -3176,5 +3267,195 @@ pub(crate) mod tests {
         let (mut f1, _) = dj_feeder(&music, open.clone(), dj, shelf.clone());
         let (mut f2, _) = dj_feeder(&music, open, smooth, shelf);
         assert!(feed_all(&mut f1, 200.0) == feed_all(&mut f2, 200.0), "the same as Smooth, sample for sample");
+    }
+
+    // ---- Auto DJ's equaliser and effects (phase 4) ----
+
+    /// A made track of kicks like `drums`, but each on one steady pitch, so that its bass can be told from another's.
+    fn bass_drums(bpm: f64, first: f64, seconds: f64, hz: f64) -> Vec<f32> {
+        let rate = f64::from(RATE);
+        let mut x = vec![0.0f32; (seconds * rate) as usize];
+        let period = 60.0 / bpm;
+        for i in 0.. {
+            let at = first + i as f64 * period;
+            if at > seconds - 0.2 {
+                break;
+            }
+            let start = (at * rate) as usize;
+            let level = if i % 4 == 0 { 0.9 } else { 0.5 };
+            for k in 0..(0.12 * rate) as usize {
+                let t = k as f64 / rate;
+                if let Some(v) = x.get_mut(start + k) {
+                    *v += (level * (-t * 25.0).exp() * (std::f64::consts::TAU * hz * t).sin()) as f32;
+                }
+            }
+        }
+        x
+    }
+
+    /// How big a tone is in a stretch of sound.
+    fn tone_size(x: impl Iterator<Item = f32>, hz: f64) -> f64 {
+        let x: Vec<f32> = x.collect();
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for (i, v) in x.iter().enumerate() {
+            let ph = std::f64::consts::TAU * hz * i as f64 / f64::from(RATE);
+            re += f64::from(*v) * ph.cos();
+            im += f64::from(*v) * ph.sin();
+        }
+        2.0 * (re * re + im * im).sqrt() / x.len().max(1) as f64
+    }
+
+    /// Steps a feeder to its end, keeping the sound and what the decks said of the transition each step.
+    fn feed_watching(feeder: &mut Feeder, most: f64) -> (Vec<[f32; 2]>, Vec<(f64, crate::autodj_fx::View)>) {
+        let ring = Mutex::new(Ring::default());
+        let mut views = Vec::new();
+        while !lock(&ring).finished && (lock(&ring).frames.len() as f64) < most * f64::from(RATE) {
+            feeder.step(&ring, CHUNK);
+            if let Some(g) = lock(&ring).dj.as_ref().and_then(|d| d.going.as_ref()) {
+                views.push((g.out_position, g.fx));
+            }
+        }
+        let out = lock(&ring).frames.iter().copied().collect();
+        (out, views)
+    }
+
+    #[test]
+    fn the_bass_swap_hands_the_bass_from_one_deck_to_the_other_and_never_has_both() {
+        let (xa, xb) = (bass_drums(124.0, 0.3, 75.0, 55.0), bass_drums(118.0, 0.45, 90.0, 85.0));
+        let music = dj_list(&["a.wav", "b.wav"]);
+        let open = played_opener(vec![("a.wav", xa.clone(), LEFT), ("b.wav", xb.clone(), RIGHT)]);
+        let shelf = Shelf::new(None);
+        let (a, b) = (heard_drums(&music.files[0], &xa), heard_drums(&music.files[1], &xb));
+        shelf.put(&music.files[0], a.clone());
+        shelf.put(&music.files[1], b.clone());
+        let choice = Choice { mode: Mode::Dj, level: false, ..Choice::default() };
+        let plan = crate::autodj::plan(&choice, crate::autodj::Track { analysis: Some(&a), seconds: None }, crate::autodj::Track { analysis: Some(&b), seconds: None }, true).unwrap();
+        assert!(plan.beat.is_some());
+        let fx = crate::autodj_fx::design(&choice, &plan, Some(&a), Some(&b), 1.0);
+        let swap = fx.moves.expect("the bass is to be swapped").swap;
+        let (mut feeder, _) = dj_feeder(&music, open, choice, shelf);
+        let (out, views) = feed_watching(&mut feeder, 200.0);
+        keep_wav("dj-bass-swap.wav", &out);
+        // Beat by beat through the blend: the size of a's bass on its side and of b's on its, each against its fade.
+        let period = 60.0 / 124.0;
+        let beats: Vec<f64> = (0..).map(|i| 0.3 + i as f64 * period).skip_while(|t| *t < plan.mix_at - 1e-6).take_while(|t| *t < plan.out_end - 0.3).collect();
+        let size = |side: usize, hz: f64, t: f64| tone_size(out[frame_at(t)..frame_at(t + 0.17)].iter().map(|f| f[side]), hz);
+        let rows: Vec<(f64, f64, f64)> = beats.iter().map(|t| (*t, size(0, 55.0, *t) / f64::from(plan.out_gain(*t)).max(0.2), size(1, 85.0, *t) / f64::from(plan.in_gain(*t - plan.mix_at)).max(0.2))).collect();
+        let a_before = rows.iter().filter(|r| r.0 < swap - 0.1).map(|r| r.1).fold(0.0, f64::max);
+        let b_after = rows.iter().filter(|r| r.0 > swap + 0.1).map(|r| r.2).fold(0.0, f64::max);
+        assert!(a_before > 0.05 && b_after > 0.05, "both basses are heard in their turn: {a_before} {b_after}");
+        for (t, a_bass, b_bass) in &rows {
+            let (a_share, b_share) = (a_bass / a_before, b_bass / b_after);
+            assert!(a_share.min(b_share) < 0.2, "both basses at {t}: a {a_share:.2}, b {b_share:.2} (swap at {swap})");
+            if *t < swap - 0.1 {
+                assert!(b_share < 0.2, "b's bass is held down until the swap: {b_share:.2} at {t}");
+            }
+            if *t > swap + 0.1 {
+                assert!(a_share < 0.2, "a's bass is gone after the swap: {a_share:.2} at {t}");
+            }
+        }
+        assert!(rows.iter().any(|r| r.0 < swap - 0.1) && rows.iter().any(|r| r.0 > swap + 0.1));
+        // The decks say so: the equalisers' lows, as the tab shows them.
+        let (early, late) = (views.first().expect("watched"), views.last().unwrap());
+        assert!(early.1.effect.is_none());
+        let (o, i) = (early.1.out.unwrap(), early.1.inc.unwrap());
+        assert!(o[0] > 0.99 && i[0] < 0.01, "at first a's bass is in and b's is out: {o:?} {i:?}");
+        let (o, i) = (late.1.out.unwrap(), late.1.inc.unwrap());
+        assert!(o[0] < 0.01 && i[0] > 0.99, "at the end the other way: {o:?} {i:?}");
+        assert!(views.iter().all(|v| v.1.out.unwrap()[0].min(v.1.inc.unwrap()[0]) < 0.5));
+        // The mix goes through no click, and is never over the ceiling.
+        assert!(biggest_step(&out[frame_at(plan.mix_at - 1.0)..frame_at(plan.out_end + 2.0)]) < 0.6, "no click through the swap");
+        assert!(out.iter().all(|f| f[0].abs() <= 1.0001 && f[1].abs() <= 1.0001), "the limiter holds");
+        // Once the transition is over the incoming track is left as it is: its deck's equaliser has let go.
+        assert!(feeder.dj.as_ref().unwrap().eq.iter().all(|e| e.idle()));
+    }
+
+    #[test]
+    fn a_track_ending_abruptly_that_cannot_be_matched_echoes_its_last_bar_on_the_beat() {
+        let (bpm, first) = (124.0, 0.3);
+        let (xa, xb) = (bass_drums(bpm, first, 75.0, 55.0), bass_drums(80.0, 0.45, 60.0, 85.0));
+        let music = dj_list(&["a.wav", "b.wav"]);
+        let open = played_opener(vec![("a.wav", xa.clone(), LEFT), ("b.wav", xb.clone(), RIGHT)]);
+        let shelf = Shelf::new(None);
+        let mut a = heard_drums(&music.files[0], &xa);
+        a.shape = Shape { version: 1, fade_in: Sure::new(0.0, 85), ending: Ending::Abrupt, ending_at: Sure::new(a.silence.length - 0.2, 85) };
+        let b = heard_drums(&music.files[1], &xb);
+        shelf.put(&music.files[0], a.clone());
+        shelf.put(&music.files[1], b.clone());
+        let choice = Choice { mode: Mode::Dj, level: false, ..Choice::default() };
+        let plan = crate::autodj::plan(&choice, crate::autodj::Track { analysis: Some(&a), seconds: None }, crate::autodj::Track { analysis: Some(&b), seconds: None }, true).unwrap();
+        assert!(plan.beat.is_none(), "124 and 80 are too far apart");
+        let fx = crate::autodj_fx::design(&choice, &plan, Some(&a), Some(&b), 1.0);
+        assert_eq!(fx.effect, Some(crate::autodj_fx::Effect::Echo));
+        let (mut feeder, _) = dj_feeder(&music, open, choice, shelf);
+        let (out, views) = feed_watching(&mut feeder, 200.0);
+        keep_wav("dj-echo-out.wav", &out);
+        assert!(views.iter().any(|v| v.1.effect == Some(crate::autodj_fx::Effect::Echo)), "the tab is told");
+        // a is on the left. Its kicks are on its beats; after it has gone, what is heard on the left is the echo, and
+        // each repeat is a beat on.
+        let left: Vec<f32> = out.iter().map(|f| f[0]).collect();
+        let echoes: Vec<f64> = kick_times(left.iter().copied().skip(frame_at(plan.out_end + 0.3)), 0.02).into_iter().map(|t| t + plan.out_end + 0.3).collect();
+        assert!(echoes.len() >= 3, "repeats heard after a has gone: {echoes:?}");
+        for t in &echoes {
+            let beats = (t - first) / (60.0 / bpm);
+            let off = (beats - beats.round()).abs() * 60.0 / bpm;
+            assert!(off < 0.012, "a repeat at {t} is {off} s off a's beat");
+        }
+        assert!(echoes.len() <= 12, "and it dies away: {}", echoes.len());
+        assert!(out.iter().all(|f| f[0].abs() <= 1.0001 && f[1].abs() <= 1.0001), "the limiter holds");
+        assert!(biggest_step(&out[frame_at(plan.mix_at - 1.0)..]) < 0.9, "no click");
+    }
+
+    #[test]
+    fn crazy_stops_the_track_going_out_on_a_bar_and_brings_the_next_in_on_it() {
+        for trick in [crate::autodj_fx::Trick::Spinback, crate::autodj_fx::Trick::Brake, crate::autodj_fx::Trick::Scratch] {
+            let (xa, xb) = (drums(124.0, 0.3, 75.0), drums(120.0, 0.45, 90.0));
+            let choice = Choice { mode: Mode::Crazy, level: false, ..Choice::default() };
+            let (music, a, b) = (0..2000)
+                .find_map(|n| {
+                    let first = format!("a{n}.wav");
+                    let music = dj_list(&[first.as_str(), "b.wav"]);
+                    let (a, b) = (heard_drums(&music.files[0], &xa), heard_drums(&music.files[1], &xb));
+                    (crate::autodj_fx::trick_for(&a, &b) == Some(trick)).then_some((music, a, b))
+                })
+                .expect("a pair with this trick");
+            let open = played_opener(vec![(music.files[0].rsplit('/').next().unwrap(), xa.clone(), LEFT), ("b.wav", xb.clone(), RIGHT)]);
+            let shelf = Shelf::new(None);
+            shelf.put(&music.files[0], a.clone());
+            shelf.put(&music.files[1], b.clone());
+            let plan = crate::autodj::plan(&choice, crate::autodj::Track { analysis: Some(&a), seconds: None }, crate::autodj::Track { analysis: Some(&b), seconds: None }, true).unwrap();
+            assert_eq!(plan.kind, Kind::Overlap, "{trick:?}");
+            let (mut feeder, _) = dj_feeder(&music, open, choice, shelf);
+            let (out, views) = feed_watching(&mut feeder, 200.0);
+            keep_wav(&format!("crazy-{trick:?}.wav").to_lowercase(), &out);
+            assert!(views.iter().any(|v| v.1.effect == Some(crate::autodj_fx::Effect::Trick(trick))));
+            // The new track is heard from the beat the trick starts on, at full.
+            let kb = kick_times(out.iter().map(|f| f[1]), 0.02);
+            assert!(kb[0] >= plan.mix_at - 0.05 && kb[0] < plan.mix_at + 0.3, "{trick:?}: b from {} for a plan from {}", kb[0], plan.mix_at);
+            // The old one is silent from the trick's end, and until then louder than nothing.
+            let until = heard_until(&out, 0);
+            assert!(until < plan.out_end + 0.15, "{trick:?}: a is heard until {until}, the trick ends at {}", plan.out_end);
+            assert!(out[frame_at(plan.mix_at)..frame_at(plan.out_end)].iter().any(|f| f[0].abs() > 0.05));
+            assert!(biggest_step(&out[frame_at(plan.mix_at - 0.5)..frame_at(plan.out_end + 1.0)]) < 0.9, "{trick:?}: no click");
+            assert!(out.iter().all(|f| f[0].abs() <= 1.0001 && f[1].abs() <= 1.0001), "the limiter holds");
+        }
+    }
+
+    #[test]
+    fn dj_without_a_reason_to_use_the_decks_leaves_the_tracks_exactly_as_smooth_does_and_smooth_radio_album_never_touch_them() {
+        let (xa, xb) = (drums(124.0, 0.3, 60.0), drums(80.0, 0.45, 60.0));
+        let music = dj_list(&["a.wav", "b.wav"]);
+        let open = played_opener(vec![("a.wav", xa.clone(), LEFT), ("b.wav", xb.clone(), RIGHT)]);
+        let shelf = Shelf::new(None);
+        let mut a = heard_drums(&music.files[0], &xa);
+        // A natural ending: never worked on.
+        a.shape = Shape { version: 1, fade_in: Sure::new(0.0, 85), ending: Ending::Decay, ending_at: Sure::new(a.silence.length - 3.0, 85) };
+        shelf.put(&music.files[0], a);
+        shelf.put(&music.files[1], heard_drums(&music.files[1], &xb));
+        for crazy in [Mode::Dj, Mode::Crazy] {
+            let (mut f1, _) = dj_feeder(&music, open.clone(), Choice { mode: crazy, level: false, ..Choice::default() }, shelf.clone());
+            let (mut f2, _) = dj_feeder(&music, open.clone(), Choice { mode: Mode::Smooth, level: false, ..Choice::default() }, shelf.clone());
+            assert!(feed_all(&mut f1, 200.0) == feed_all(&mut f2, 200.0), "{crazy:?} on a natural ending is Smooth, sample for sample");
+        }
     }
 }
