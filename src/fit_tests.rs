@@ -36,6 +36,8 @@ const BOXES: &[(&str, Command)] = &[
     ("Get BIOS files", Command::GetBios),
     ("Install NextSync", Command::NextInstall),
     ("New Amiga C project", Command::AmigaNewProject),
+    ("Rebuild a program", Command::RebuildNewProject),
+    ("Rebuild", Command::RebuildWindow),
     ("Amiga NDK", Command::AmigaNdk),
     ("ST music and packers", Command::StTools),
     ("C64 SID music", Command::C64Tools),

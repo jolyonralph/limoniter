@@ -297,3 +297,14 @@ fn turning_a_codex_server_off_everywhere_writes_the_setting_only_when_asked_to()
     let write = lines_of(&dir.join("log.txt")).into_iter().find(|l| l["method"] == "config/value/write").unwrap();
     assert_eq!(write["params"], serde_json::json!({"keyPath": "mcp_servers.crm.enabled", "value": false, "mergeStrategy": "upsert"}));
 }
+
+#[test]
+fn craft_anythings_server_is_offered_as_a_plain_command() {
+    let form = craft_anything_form();
+    for tool in [Tool::Claude, Tool::Codex] {
+        assert_eq!(form.problem(tool), None, "{tool:?}");
+        let args = add_arguments(tool, &form).unwrap();
+        assert!(args.iter().any(|a| a == "craft-anything-cli") && args.last().map(String::as_str) == Some("mcp"), "{args:?}");
+    }
+    assert!(CRAFT_ANYTHING_LINK.starts_with("https://github.com/"));
+}

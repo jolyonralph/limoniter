@@ -113,6 +113,8 @@ pub(super) struct State {
     pub(super) runas: super::agent_runas_host::RunasState,
     /// The window of investigation notes, and where the next disassembly comes from.
     pub(super) notes: super::agent_notes_host::NotesUi,
+    /// The Rebuild window (rebuild_host.rs).
+    pub(super) rebuild: super::rebuild_host::RebuildUi,
 }
 
 /// What looking in the WSL distributions found.
@@ -161,6 +163,7 @@ impl Default for State {
             profile_root: None,
             runas: Default::default(),
             notes: Default::default(),
+            rebuild: Default::default(),
         }
     }
 }

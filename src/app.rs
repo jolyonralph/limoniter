@@ -418,6 +418,8 @@ enum Command {
     AmigaIcon,
     /// A new Amiga C project from a template, in a folder of its own.
     AmigaNewProject,
+    RebuildNewProject,
+    RebuildWindow,
     /// File, New as, Creative writing, Manuscript (novel): a folder of Markdown chapters, opened as the project.
     NewManuscript,
     /// File, Export, Compile manuscript: the chapters as a DOCX, EPUB or PDF.
@@ -681,6 +683,8 @@ impl Command {
                 | Command::Clambers
                 | Command::AmigaNdk
                 | Command::AmigaNewProject
+                | Command::RebuildNewProject
+                | Command::RebuildWindow
                 | Command::NewManuscript
                 | Command::CompileManuscript
                 | Command::Corkboard
@@ -2072,6 +2076,7 @@ enum Dialog {
     /// The profile box, and the first run's welcome.
     Profile(Box<profile_host::ProfileBox>),
     AmigaProject(Box<amiga_project_host::NewProjectBox>),
+    Rebuild(Box<rebuild_host::NewBox>),
     NewManuscript(Box<manuscript_host::NewBox>),
     CompileManuscript(Box<manuscript_compile_host::CompileBox>),
     Database(Box<database_host::ConnectionBox>),
@@ -5883,6 +5888,8 @@ impl Limoniter {
             Command::Gamekit(cmd) => self.gamekit_command(cmd),
             Command::AmigaNdk => self.open_ndk_box(),
             Command::AmigaNewProject => self.open_amiga_project_box(),
+            Command::RebuildNewProject => self.open_rebuild_box(),
+            Command::RebuildWindow => self.open_rebuild_window(),
             Command::NewManuscript => self.open_new_manuscript_box(),
             Command::CompileManuscript => self.open_compile_box(),
             Command::Corkboard => self.manuscript_panel_act(crate::manuscript_panel::Act::Board(crate::manuscript_board::Mode::Corkboard)),
@@ -9631,7 +9638,7 @@ impl Limoniter {
         self.sound_boxes(ctx);
         self.library_boxes(ctx);
         self.mindat_windows(ctx);
-        if self.project_bar_dialog(ctx) || self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.module_open_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.restore_samples_dialog(ctx) || self.audio_out_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.compile_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
+        if self.project_bar_dialog(ctx) || self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.module_open_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.restore_samples_dialog(ctx) || self.audio_out_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.rebuild_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.compile_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
             return;
         }
         let mut close = false;
@@ -10518,6 +10525,7 @@ impl Limoniter {
                 // The New session box.
                 "agent-new" => self.agents_dialog_screenshot_step(value),
                 "notes" => self.notes_screenshot_step(value),
+                "rebuild" => self.rebuild_screenshot_step(value),
                 "agent-copy" => self.worktree_screenshot_step(value),
                 "stacked" => {
                     self.panels.project = true;
@@ -11975,6 +11983,7 @@ impl Limoniter {
         self.boot_disk_window(&ctx);
         self.agent_dialog(&ctx);
         self.notes_window(&ctx);
+        self.rebuild_window(&ctx);
         self.team_windows(&ctx);
         self.worktree_dialogs(&ctx);
         self.usage_window(&ctx);
@@ -12985,6 +12994,8 @@ mod disasm_host;
 
 #[path = "agent_notes_host.rs"]
 mod agent_notes_host;
+#[path = "rebuild_host.rs"]
+mod rebuild_host;
 
 #[path = "pixel_host.rs"]
 mod pixel_host;

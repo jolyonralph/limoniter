@@ -71,6 +71,15 @@ pub struct Form {
     pub bearer_env: String,
 }
 
+/// Craft Anything's own server, offered for processors Limoniter doesn't take apart (x86, ARM, the web). Nothing is
+/// installed or downloaded by Limoniter: this is only the entry the person may add once they have installed it.
+pub const CRAFT_ANYTHING_LINK: &str = "https://github.com/storytold/craft-anything";
+
+/// The form that adds it: the program their README says serves the tools (`craft-anything-cli mcp`).
+pub fn craft_anything_form() -> Form {
+    Form { name: "craft-anything".into(), kind: Kind::Command, command: "craft-anything-cli mcp".into(), ..Form::default() }
+}
+
 /// A line-by-line list with the empty lines left out.
 fn lines(text: &str) -> Vec<String> {
     text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()

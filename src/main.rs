@@ -430,6 +430,7 @@ mod agent_rules_ui;
 mod agent_limits;
 mod agent_ask_tool;
 mod agent_notes;
+mod rebuild;
 mod agent_claude;
 mod agent_codex;
 mod agent_codex_logs;

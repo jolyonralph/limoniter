@@ -166,6 +166,18 @@ impl Limoniter {
         crate::fit::Dialog::new(crate::i18n::tf!("Add an MCP server to {}", tool.name())).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.set_max_width(480.0);
             ui.add_enabled_ui(!running, |ui| {
+                // A server worth knowing of, for what Limoniter itself doesn't take apart. It fills the form in;
+                // the person adds it with the button below, and installs the program themselves first.
+                ui.group(|ui| {
+                    ui.label(RichText::new(crate::i18n::tr("Suggestion: Craft Anything's disassembler")).strong());
+                    ui.label(RichText::new(crate::i18n::tr("Takes programs apart with its own decoders, disassembler and decompiler, and serves them as tools to an agent. Useful for x86, ARM and the web, which Limoniter doesn't take apart itself. Licence: MIT or Apache-2.0. Install it yourself first: clone the repository and run cargo install --path apps/craft-anything-cli (Rust is needed), or use a download from its Releases page. Its README doesn't say how the server talks, so it's offered as a program to start; Limoniter installs and downloads nothing.")).color(theme::text_dim()).size(11.5));
+                    ui.horizontal(|ui| {
+                        if ui.button(crate::i18n::tr("Fill in the form")).clicked() {
+                            add.form = agent_mcp::craft_anything_form();
+                        }
+                        ui.hyperlink_to(crate::i18n::tr("Its page on GitHub"), agent_mcp::CRAFT_ANYTHING_LINK);
+                    });
+                });
                 egui::Grid::new("agent-mcp-add").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
                     ui.label(crate::i18n::tr("Name:"));
                     ui.add(egui::TextEdit::singleline(&mut add.form.name).desired_width(260.0));

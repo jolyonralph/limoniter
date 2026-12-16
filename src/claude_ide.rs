@@ -1259,7 +1259,7 @@ mod tests {
         // The task board's tools and the catalogue's, and the team's when this repository is in one (another test
         // may have made one for the whole program while this one ran).
         let (team, catalogue) = (crate::team_tools::tools().as_array().unwrap().len(), crate::catalogue_tools::tools().as_array().unwrap().len());
-        let mine = 1 + crate::agent_notes::tools().as_array().unwrap().len();
+        let mine = 1 + crate::agent_notes::tools().as_array().unwrap().len() + crate::rebuild::tools().as_array().unwrap().len();
         assert!([8 + mine + catalogue, 8 + mine + team + catalogue].contains(&names[5..].len()), "and the task board's tools, the catalogue's, and the team's in a team");
         for tool in listed["result"]["tools"].as_array().unwrap() {
             assert_eq!(tool["inputSchema"]["type"], "object");

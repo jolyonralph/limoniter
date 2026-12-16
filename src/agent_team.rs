@@ -752,6 +752,10 @@ pub fn tools_for(in_team: bool) -> Value {
         if let Some(more) = crate::agent_notes::tools().as_array() {
             list.extend(more.iter().cloned());
         }
+        // The checks of a rebuild project (`rebuild.rs`).
+        if let Some(more) = crate::rebuild::tools().as_array() {
+            list.extend(more.iter().cloned());
+        }
     }
     // The software catalogues the person has fetched, read only (`catalogue_tools.rs`).
     if let (Some(list), Some(more)) = (listed.as_array_mut(), crate::catalogue_tools::tools().as_array()) {
@@ -762,7 +766,7 @@ pub fn tools_for(in_team: bool) -> Value {
 
 /// Whether a tool name is one of the board's.
 pub fn is_team_tool(name: &str) -> bool {
-    matches!(name, "list_tasks" | "claim_task" | "finish_task" | "add_task" | "claim_paths" | "release_paths" | "leave_note" | "read_notes") || crate::team_tools::is_tool(name) || crate::catalogue_tools::is_tool(name) || crate::agent_notes::is_tool(name)
+    matches!(name, "list_tasks" | "claim_task" | "finish_task" | "add_task" | "claim_paths" | "release_paths" | "leave_note" | "read_notes") || crate::team_tools::is_tool(name) || crate::catalogue_tools::is_tool(name) || crate::agent_notes::is_tool(name) || crate::rebuild::is_tool(name)
 }
 
 /// The name of whoever has claimed this path, as the Explorer shows it, if anyone has.
@@ -783,6 +787,9 @@ pub fn planner_prompt(goal: &str) -> String {
 pub fn call(who: Option<&str>, tool: &str, args: &Value) -> (String, bool) {
     if crate::catalogue_tools::is_tool(tool) {
         return crate::catalogue_tools::call(tool, args);
+    }
+    if crate::rebuild::is_tool(tool) {
+        return crate::rebuild::call(who.filter(|w| !w.is_empty()), tool, args);
     }
     if crate::agent_notes::is_tool(tool) {
         return crate::agent_notes::call(who.filter(|w| !w.is_empty()), tool, args);
@@ -972,7 +979,7 @@ mod tests {
             assert!(is_team_tool(name) || crate::agent_ask_tool::is_tool(name), "{name}");
         }
         // The board's eight and the catalogue's, and the team's across computers only in a team.
-        let catalogue = crate::catalogue_tools::tools().as_array().unwrap().len() + 1 + crate::agent_notes::tools().as_array().unwrap().len();
+        let catalogue = crate::catalogue_tools::tools().as_array().unwrap().len() + 1 + crate::agent_notes::tools().as_array().unwrap().len() + crate::rebuild::tools().as_array().unwrap().len();
         assert_eq!(tools_for(true).as_array().unwrap().len(), 8 + crate::team_tools::tools().as_array().unwrap().len() + catalogue);
         assert_eq!(tools_for(false).as_array().unwrap().len(), 8 + catalogue);
         assert!(!tools_for(false).as_array().unwrap().iter().any(|t| crate::team_tools::is_tool(t["name"].as_str().unwrap())));

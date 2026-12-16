@@ -620,6 +620,7 @@ pub(super) const TABLE: &[Entry] = &[Item("Comma-separated to fixed columns\u{20
 pub(super) const GENERAL: &[Entry] = &[
             Item("Disassemble\u{2026}", Command::Disassemble),
             Item("Investigation notes\u{2026}", Command::InvestigationNotes),
+            Item("Rebuild rounds\u{2026}", Command::RebuildWindow),
             Item("Save the decrunched program\u{2026}", Command::SaveDecrunched),
             Item("Character and sprite editor", Command::PixelEditor),
             Item("Tile map and level editor", Command::TileMapEditor),
@@ -874,6 +875,7 @@ pub(super) const PROJECT: &[Entry] = &[
             Item("Open a project from a web address (a ZIP or Git)\u{2026}", Command::OpenWebProject),
             Item("New project\u{2026}", Command::ProjectNew),
             Item("New manuscript (novel)\u{2026}", Command::NewManuscript),
+            Item("Rebuild a program\u{2026}", Command::RebuildNewProject),
             Item("New Amiga C project\u{2026}", Command::AmigaNewProject),
             Item("Import an Amiga C project\u{2026}", Command::AmigaImportProject),
             Item("Open project\u{2026}", Command::ProjectOpen),
@@ -2578,6 +2580,8 @@ impl Limoniter {
             | Command::AutoDocs
             | Command::AmigaBootDisk
             | Command::AmigaNewProject
+            | Command::RebuildNewProject
+            | Command::RebuildWindow
             | Command::NewManuscript
             | Command::AmigaImportProject
             | Command::AmigaMakefiles

@@ -306,7 +306,7 @@ pub fn set_project(folder: Option<&Path>) {
     with_roots(|r| r.project = folder.map(Path::to_path_buf));
 }
 
-fn root_for(who: Option<&str>) -> Option<PathBuf> {
+pub fn root_for(who: Option<&str>) -> Option<PathBuf> {
     with_roots(|r| who.and_then(|w| r.sessions.get(w).cloned()).or_else(|| r.project.clone()))
 }
 
