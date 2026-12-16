@@ -275,7 +275,6 @@ impl VocalMeter {
 /// How likely it is that a track is being sung at a time (seconds into it): from 0 to 1, or None when that isn't
 /// known (not analysed yet, an older analyser's curve, a curve the analysis wasn't sure of, or a time past it).
 /// This is the one function the chooser calls.
-#[allow(dead_code)] // the chooser (phase 3) is its caller
 pub fn vocal_at(a: &Analysis, seconds: f64) -> Option<f32> {
     let curve = &a.later.vocals;
     if curve.version < VERSION || curve.values.is_empty() || a.later.vocal_confidence < BELIEVED || !seconds.is_finite() || seconds < 0.0 {
@@ -289,7 +288,8 @@ pub fn vocal_at(a: &Analysis, seconds: f64) -> Option<f32> {
     let i = (at.floor() as usize).min(curve.values.len() - 1);
     let (x, y) = (curve.values[i], curve.values[(i + 1).min(curve.values.len() - 1)]);
     let f = (at - i as f64).clamp(0.0, 1.0) as f32;
-    Some((x + (y - x) * f).clamp(0.0, 1.0))
+    let v = x + (y - x) * f;
+    v.is_finite().then(|| v.clamp(0.0, 1.0))
 }
 
 #[cfg(test)]

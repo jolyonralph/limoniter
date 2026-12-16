@@ -56,7 +56,9 @@ pub fn offer(folder: &Path) -> Offer {
         return Offer::NotGit;
     }
     let Some(root) = git::repository_of(folder) else { return Offer::NotGit };
-    match git::status(&root) {
+    // A new folder is one change here (the copy itself lists every file when it's made): far quicker where very
+    // many files aren't tracked.
+    match git::status_with(&root, false) {
         Err(_) => Offer::NotGit,
         Ok(status) if !status.born => Offer::NoCommit,
         Ok(status) if status.underway.is_some() => Offer::Underway,

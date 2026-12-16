@@ -2211,7 +2211,7 @@ fn autodj_items(rt: &mut Runtime, ui: &mut Ui) {
         }
         crate::fit::menu_button(ui, crate::i18n::tr("Largest tempo change"), |ui| {
             for percent in crate::autodj::TEMPO_CHANGES {
-                if ui.radio((now.tempo - percent).abs() < 0.05, crate::i18n::tf!("{percent}%", percent = percent)).on_hover_text(crate::i18n::tr("DJ speeds a track up or down by no more than this to match the beat of the one before it (taking half or double time if that is nearer). Beyond it, the tracks are faded instead")).clicked() {
+                if ui.radio((now.tempo - percent).abs() < 0.05, crate::i18n::tf!("{percent}%", percent = percent)).on_hover_text(crate::i18n::tr("DJ and Club speed a track up or down by no more than this to match the beat of the one before it (taking half or double time if that is nearer). Beyond it, the tracks are faded instead")).clicked() {
                     rt.todo.push(Do::AutoDj(crate::autodj::Choice { tempo: percent, ..now }));
                     ui.close();
                 }

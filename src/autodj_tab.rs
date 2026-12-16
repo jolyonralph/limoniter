@@ -4,6 +4,7 @@
 //!
 //! What stage 1 of Auto DJ doesn't measure yet (beats, tempo, key) isn't made up: the tab says so with `---`.
 
+use crate::autodj_choose::{Held, Pick};
 use crate::autodj::{self, Choice, Kind, Mode, Plan};
 use crate::autodj_store::{Analysis, Hand};
 use crate::theme_audio::DjView;
@@ -209,12 +210,21 @@ pub fn demo(choice: Choice) -> Model {
             let bpm = 118.0 + 2.5 * k as f64;
             let beats: Vec<f64> = (0..).map(|i| 0.5 + i as f64 * 60.0 / bpm).take_while(|t| *t < length - 1.0).collect();
             let bars: Vec<f64> = beats.iter().step_by(4).copied().collect();
+            // Phrases of sixteen bars from the first beat, and sections the way a dance track usually goes.
+            let phrases: Vec<crate::autodj_store::Mark> = bars.iter().step_by(16).map(|t| crate::autodj_store::Mark { at: *t, what: "16".to_string(), confidence: 80 }).collect();
+            let sections: Vec<crate::autodj_store::Mark> = [(0, "intro"), (1, "build"), (2, "drop"), (4, "breakdown"), (5, "drop"), (7, "outro")]
+                .iter()
+                .filter_map(|(phrase, name)| bars.get(phrase * 16).map(|t| crate::autodj_store::Mark { at: *t, what: (*name).to_string(), confidence: 75 }))
+                .collect();
             let analysis = Analysis {
                 file: file.clone(),
                 later: crate::autodj_store::Later {
                     beats: crate::autodj_store::Times { version: 1, at: beats, confidence: 92 },
                     bars: crate::autodj_store::Times { version: 1, at: bars, confidence: 85 },
                     rhythm: crate::autodj_store::Rhythm { bpm: Sure::new(bpm, 90), doubt: None },
+                    keys: crate::autodj_store::Marks { version: crate::autodj_key::VERSION, marks: vec![crate::autodj_store::Mark { at: 0.0, what: ["8A", "9A", "9B", "10A", "8B"][k % 5].to_string(), confidence: 70 + 4 * k as u8 }] },
+                    phrases: crate::autodj_store::Marks { version: crate::autodj_phrase::VERSION, marks: phrases },
+                    sections: crate::autodj_store::Marks { version: crate::autodj_phrase::VERSION, marks: sections },
                     ..crate::autodj_store::Later::default()
                 },
                 loudness: Loudness { version: 1, integrated: Sure::new(-13.0 - k as f64, 95), blocks: 1000, true_peak: Sure::new(-0.8, 95) },
@@ -259,7 +269,7 @@ pub fn dial_stops() -> [(&'static str, Option<Mode>); 7] {
         (crate::i18n::tr("Radio"), Some(Mode::Radio)),
         (crate::i18n::tr("Smooth"), Some(Mode::Smooth)),
         (crate::i18n::tr("DJ"), Some(Mode::Dj)),
-        (crate::i18n::tr("Club"), None),
+        (crate::i18n::tr("Club"), Some(Mode::Club)),
         (crate::i18n::tr("Album"), Some(Mode::Album)),
         (crate::i18n::tr("Crazy"), Some(Mode::Crazy)),
     ]
@@ -272,7 +282,7 @@ pub fn stop_of(mode: Mode) -> usize {
 
 /// What hovering over a stop that isn't built yet says.
 pub fn later_words(name: &str) -> String {
-    crate::i18n::tf!("{name} comes in a later version of Auto DJ: it needs the keys and the phrases of the music, which aren't measured yet")
+    crate::i18n::tf!("{name} comes in a later version of Auto DJ")
 }
 
 /// The angle of a stop round the dial, in radians clockwise from upright: seven stops across 270 degrees, the first at
@@ -285,9 +295,49 @@ pub fn dial_angle(stop: usize) -> f32 {
 pub fn describe(plan: &Plan) -> String {
     match plan.kind {
         Kind::Gapless => Kind::Gapless.label(),
+        Kind::Crossfade if plan.why.is_some_and(|w| w.pick == Pick::Long) => crate::i18n::tf!("Long blend, {bars} bars, {seconds} s", bars = plan.why.map_or(0, |w| w.bars), seconds = format!("{:.1}", overlap_seconds(plan))),
         Kind::Crossfade if plan.beat.is_some() => crate::i18n::tf!("Beatmatched blend, {seconds} s", seconds = format!("{:.1}", overlap_seconds(plan))),
         _ => crate::i18n::tf!("{kind}, {seconds} s", kind = plan.kind.label(), seconds = format!("{:.1}", overlap_seconds(plan))),
     }
+}
+
+/// Why Club made a transition what it is, in a few lines for a hover: what was chosen and how each way of judging it
+/// scored. None for a transition Club had nothing to do with.
+pub fn why_text(plan: &Plan) -> Option<String> {
+    let w = plan.why?;
+    let percent = |v: Option<u8>| v.map_or_else(|| crate::i18n::tr("not known").to_string(), |v| crate::i18n::tf!("{v}%"));
+    let head = match w.pick {
+        Pick::Long | Pick::Blend => crate::i18n::tf!("Chosen as the best of {tried} ways of going from this song to the next, scoring {score}%.", tried = w.tried, score = w.score),
+        Pick::Dj | Pick::Fade => {
+            let reason = match w.held {
+                Some(Held::Key) => match w.keys {
+                    Some((a, b)) => crate::i18n::tf!("the keys clash ({one} into {two})", one = a.name(), two = b.name()),
+                    None => crate::i18n::tr("the keys clash").to_string(),
+                },
+                Some(Held::Vocals) => crate::i18n::tr("two voices would be heard at once").to_string(),
+                Some(Held::Quality) => crate::i18n::tr("it would be over a very quiet or clipping part").to_string(),
+                Some(Held::Rhythm) => crate::i18n::tr("the beats are not sure enough to line up").to_string(),
+                _ => crate::i18n::tf!("it scored only {score}%", score = w.score),
+            };
+            let then = if w.pick == Pick::Dj { crate::i18n::tr("so this is DJ's blend on a bar") } else { crate::i18n::tr("so the songs are faded") };
+            crate::i18n::tf!("No blend from phrase to phrase was good enough: of the {tried} tried, the best was turned down because {reason}, {then}.", tried = w.tried)
+        }
+    };
+    if !matches!(w.pick, Pick::Long | Pick::Blend) {
+        return Some(head);
+    }
+    let key = match w.keys {
+        Some((a, b)) => crate::i18n::tf!("Key: {score} ({one} into {two})", score = percent(w.key), one = a.name(), two = b.name()),
+        None => crate::i18n::tf!("Key: {score}", score = percent(w.key)),
+    };
+    let phrase = if w.on_phrase { crate::i18n::tr("Both ends are on phrase boundaries.") } else { crate::i18n::tr("Not both ends are on phrase boundaries the analysis is sure of.") };
+    Some(crate::i18n::tf!(
+        "{head}\nRhythm: {rhythm}. {phrase}\n{key}\nEnergy: {energy}\nSound quality: {quality}\nVocals: {vocals}",
+        rhythm = percent(w.rhythm),
+        energy = percent(w.energy),
+        quality = percent(w.quality),
+        vocals = percent(w.vocals)
+    ))
 }
 
 /// How long two tracks are heard together in a plan.

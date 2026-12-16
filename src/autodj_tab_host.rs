@@ -59,6 +59,8 @@ pub(super) enum Ask {
     /// The tempo and the first downbeat of a track corrected by hand: each None to leave it, Some(None) to put it back
     /// to what was heard.
     Rhythm(String, Option<Option<f64>>, Option<Option<f64>>),
+    /// The key of a track set by hand (None puts it back to what was heard).
+    Key(String, Option<crate::autodj_order::Camelot>),
     Play(String),
     Decade(Decade),
     /// Export the mix as a file, suggest a new order, or bring the old order back.
@@ -224,6 +226,10 @@ impl Limoniter {
             Ask::Rhythm(file, tempo, downbeat) => {
                 let shelf = lock(&self.theme_music.engine.mixer).shelf();
                 shelf.set_rhythm(&file, tempo, downbeat);
+            }
+            Ask::Key(file, key) => {
+                let shelf = lock(&self.theme_music.engine.mixer).shelf();
+                shelf.set_key(&file, key);
             }
             Ask::Play(file) => self.limamp_play(Some(file)),
             Ask::Export => {
@@ -419,7 +425,28 @@ fn deck(ui: &mut Ui, tab: &AutoDjTab, model: &Model, which: usize, size: egui::V
     }
     let key_x = rect.left() + pad + w.max(seg_h * 2.4) + 62.0;
     painter.text(pos2(key_x, y), egui::Align2::LEFT_TOP, crate::i18n::tr("KEY"), egui::FontId::proportional(10.0), look.dim);
-    seven_segment(&painter, pos2(key_x, y + 13.0), seg_h, "---", look.lit, look.faint);
+    // The key at the place the deck has reached (a track can change key), and how sure it is.
+    let analysis = row.and_then(|r| r.analysis.as_deref());
+    let key = analysis.and_then(|a| a.key_at(d.position).or_else(|| a.key_overall()));
+    let by_hand = analysis.is_some_and(|a| a.key_by_hand().is_some());
+    let key_text = key.map_or_else(|| "---".to_string(), |(k, _)| k.name());
+    let key_w = seven_segment(&painter, pos2(key_x, y + 13.0), seg_h, &key_text, if key.is_some() { look.lit } else { look.dim }, look.faint);
+    if let Some((k, c)) = key {
+        let words = if by_hand { crate::i18n::tr("by hand").to_string() } else { crate::i18n::tf!("{percent}%", percent = c) };
+        painter.text(pos2(key_x + key_w + 6.0, y + 13.0 + seg_h), egui::Align2::LEFT_BOTTOM, words, egui::FontId::proportional(10.0), look.dim);
+        let _ = k;
+    }
+    let key_box = ui.interact(Rect::from_min_size(pos2(key_x, y), vec2(key_w.max(seg_h * 2.4) + 40.0, seg_h + 14.0)), egui::Id::unique(("autodj-key", which)), Sense::click());
+    key_box.clone().on_hover_text(match key {
+        Some((k, _)) if by_hand => crate::i18n::tf!("{key}, which you set. Right-click to change it or to go back to what Auto DJ heard", key = k.words()),
+        Some((k, _)) => crate::i18n::tf!("{key}, as Auto DJ heard it (on the Camelot wheel, a key mixes with the same number, the numbers either side, and the other letter). Right-click to set it by hand", key = k.words()),
+        None if row.is_some() => crate::i18n::tr("No sure key was found in this track (or it isn't listened to yet). Right-click to set it by hand").to_string(),
+        None => crate::i18n::tr("The key of the track on this deck").to_string(),
+    });
+    if let Some(r) = row.filter(|r| r.analysis.is_some()) {
+        let file = r.file.clone();
+        crate::fit::context_menu(&key_box, |ui| key_menu(ui, &file, by_hand, asks));
+    }
     let readouts = Rect::from_min_size(rect.min + vec2(pad, y - rect.top()), vec2(key_x - rect.left() - pad - 8.0, seg_h + 14.0));
     let tempo_box = ui.interact(readouts, egui::Id::unique(("autodj-readouts", which)), Sense::click());
     tempo_box.clone().on_hover_text(match &grid {
@@ -530,6 +557,31 @@ fn rhythm_menu(ui: &mut Ui, file: &str, grid: Option<&crate::autodj_beats::Grid>
     }
 }
 
+/// The menu of a deck's key: the 24 keys to set it to by hand, and the way back to what was heard.
+fn key_menu(ui: &mut Ui, file: &str, by_hand: bool, asks: &mut Vec<Ask>) {
+    ui.label(crate::i18n::tr("This track is in the key of..."));
+    let mut chosen = None;
+    egui::Grid::new("autodj-key-grid").spacing(vec2(6.0, 2.0)).show(ui, |ui| {
+        for number in 1..=12u8 {
+            for minor in [true, false] {
+                let key = crate::autodj_order::Camelot { number, minor };
+                if ui.button(format!("{}  {}", key.name(), key.words())).clicked() {
+                    chosen = Some(Some(key));
+                }
+            }
+            ui.end_row();
+        }
+    });
+    ui.separator();
+    if ui.add_enabled(by_hand, egui::Button::new(crate::i18n::tr("Back to what Auto DJ heard"))).on_hover_text(crate::i18n::tr("Takes away the key you set for this track")).clicked() {
+        chosen = Some(None);
+    }
+    if let Some(key) = chosen {
+        asks.push(Ask::Key(file.to_string(), key));
+        ui.close();
+    }
+}
+
 /// The deck's waveform: the loudness of the track scrolling past a playhead, with the mix-in and mix-out points and
 /// the stretch of a transition marked, and the beat grid (the first beat of each bar taller) where there is one.
 fn waveform(painter: &Painter, rect: Rect, d: &autodj_tab::DeckModel, row: Option<&Row>, grid: Option<&crate::autodj_beats::Grid>, look: Look) {
@@ -549,6 +601,10 @@ fn waveform(painter: &Painter, rect: Rect, d: &autodj_tab::DeckModel, row: Optio
     if let Some((from, to)) = d.mix_out {
         painter.rect_filled(Rect::from_min_max(pos2(x_of(from).max(rect.left()), rect.top()), pos2(x_of(to).max(rect.left()), rect.bottom())), 0.0, look.selected);
     }
+    // The song's sections as faint bands behind the sound, and where its phrases begin.
+    if let Some(a) = row.and_then(|r| r.analysis.as_deref()) {
+        bands(&painter, rect, a, d.position, head_x, per_second, look, false);
+    }
     // One bar for every two pixels, each the loudness at its time.
     let mid = rect.center().y;
     let half = rect.height() / 2.0 - 2.0;
@@ -564,6 +620,10 @@ fn waveform(painter: &Painter, rect: Rect, d: &autodj_tab::DeckModel, row: Optio
             }
         }
         x += 2.0;
+    }
+    // The sections' names go over the sound, so that they can be read.
+    if let Some(a) = row.and_then(|r| r.analysis.as_deref()) {
+        bands(&painter, rect, a, d.position, head_x, per_second, look, true);
     }
     // The beats, as thin lines, and the first beat of each bar longer.
     if let Some(g) = grid {
@@ -593,6 +653,53 @@ fn waveform(painter: &Painter, rect: Rect, d: &autodj_tab::DeckModel, row: Optio
         painter.galley(place, galley, look.warn);
     }
     painter.line_segment([pos2(head_x, rect.top()), pos2(head_x, rect.bottom())], egui::Stroke::new(1.5, look.current));
+}
+
+/// The sections of a track (intro, build, drop, breakdown, outro) as faint coloured bands over the waveform, each named
+/// where there is room, and a dotted line where each phrase begins. Drawn lightly, so the sound still reads.
+#[allow(clippy::too_many_arguments)]
+fn bands(painter: &Painter, rect: Rect, a: &crate::autodj_store::Analysis, position: f64, head_x: f32, per_second: f64, look: Look, names: bool) {
+    use crate::autodj_phrase::Section;
+    let x_of = |t: f64| head_x + ((t - position) * per_second) as f32;
+    let marks = &a.later.sections.marks;
+    for (i, m) in marks.iter().enumerate() {
+        let Some(section) = Section::from_word(&m.what) else { continue };
+        let end = marks.get(i + 1).map_or(a.silence.length.max(m.at), |n| n.at);
+        let (from, to) = (x_of(m.at).max(rect.left()), x_of(end).min(rect.right()));
+        if to <= from || m.confidence < 25 {
+            continue;
+        }
+        let colour = match section {
+            Section::Drop => look.lit,
+            Section::Build => look.warn,
+            Section::Breakdown => look.current,
+            Section::Intro | Section::Outro => look.dim,
+            Section::Verse => look.faint,
+        };
+        if names {
+            if to - from > 46.0 && section != Section::Verse {
+                painter.text(pos2(from + 3.0, rect.bottom() - 2.0), egui::Align2::LEFT_BOTTOM, section.label(), egui::FontId::proportional(9.0), colour);
+            }
+        } else {
+            let fill = if section == Section::Verse { 0.06 } else { 0.16 };
+            painter.rect_filled(Rect::from_min_max(pos2(from, rect.top()), pos2(to, rect.bottom())), 0.0, colour.gamma_multiply(fill));
+        }
+    }
+    if names {
+        return;
+    }
+    for p in crate::autodj_phrase::phrases_of(a) {
+        let at = x_of(p.at);
+        if at < rect.left() || at > rect.right() {
+            continue;
+        }
+        let strength = if p.confidence >= crate::autodj_phrase::SURE { 0.55 } else { 0.25 };
+        let mut y = rect.top();
+        while y < rect.bottom() {
+            painter.line_segment([pos2(at, y), pos2(at, (y + 3.0).min(rect.bottom()))], egui::Stroke::new(1.0, look.text.gamma_multiply(strength)));
+            y += 6.0;
+        }
+    }
 }
 
 /// Between the decks: the crossfader, the mode dial, the next transition with its countdown, and Preview.
@@ -658,7 +765,7 @@ fn centre(ui: &mut Ui, model: &Model, size: egui::Vec2, look: Look, asks: &mut V
     }
 }
 
-/// The mode dial: seven stops round a knob. Club, which needs the keys and the phrases of the music, is shown greyed.
+/// The mode dial: seven stops round a knob (a stop for a mode not built yet is shown greyed).
 fn mode_dial(ui: &mut Ui, painter: &Painter, centre: Pos2, radius: f32, mode: Mode, look: Look, asks: &mut Vec<Ask>) {
     let stops = autodj_tab::dial_stops();
     painter.circle(centre, radius, look.bg, egui::Stroke::new(1.5, look.faint));
@@ -816,6 +923,8 @@ fn marker(painter: &Painter, rect: Rect, link: &autodj_tab::Link, response: &egu
             let mut words = crate::i18n::tf!("{what}; the analysis is {sure}% sure of it. Click to change it.", what = autodj_tab::describe(p), sure = p.confidence);
             if hand {
                 words = crate::i18n::tf!("{words} It was set by hand.");
+            } else if let Some(why) = autodj_tab::why_text(p) {
+                words = crate::i18n::tf!("{words}\n{why}");
             }
             words
         }
@@ -832,6 +941,10 @@ fn transition_editor(ui: &mut Ui, model: &Model, i: usize, asks: &mut Vec<Ask>) 
     if !link.analysed {
         ui.label(egui::RichText::new(crate::i18n::tr("Auto DJ hasn't listened to the first of these yet, so there's nothing to change. It listens as the list plays.")).weak());
         return;
+    }
+    if let Some(why) = link.plan.as_ref().and_then(autodj_tab::why_text).filter(|_| link.hand.is_none()) {
+        ui.label(egui::RichText::new(why).weak());
+        ui.separator();
     }
     let hand = autodj_tab::hand_of(link);
     let by_hand = link.hand.is_some();
@@ -941,6 +1054,8 @@ fn segments_of(c: char) -> u8 {
         '8' => 0b111_1111,
         '9' => 0b110_1111,
         '-' => 0b100_0000,
+        'A' => 0b111_0111,
+        'B' => 0b111_1100,
         _ => 0,
     }
 }

@@ -738,7 +738,7 @@ impl Feeder {
         }
         let mut fresh = false;
         if self.source.is_none() {
-            let trim = std::mem::take(&mut desk.trim_next) && matches!(choice.mode, Mode::Radio | Mode::Smooth | Mode::Dj | Mode::Crazy);
+            let trim = std::mem::take(&mut desk.trim_next) && matches!(choice.mode, Mode::Radio | Mode::Smooth | Mode::Dj | Mode::Club | Mode::Crazy);
             if !self.open_current(ring) {
                 if lock(ring).finished {
                     desk.flush(ring);
@@ -928,7 +928,7 @@ impl Feeder {
         let mut plan = crate::autodj::plan_at_speed(choice, out, inc, same_album, speed)?;
         // The outgoing track may still be easing its tempo back: what it will be when the transition comes is what
         // the next track is matched to.
-        if matches!(choice.mode, Mode::Dj | Mode::Crazy)
+        if matches!(choice.mode, Mode::Dj | Mode::Club | Mode::Crazy)
             && let Some(m) = desk.morph
         {
             let now = self.source.as_ref().map_or(0.0, |s| s.place().0);
@@ -3419,7 +3419,8 @@ pub(crate) mod tests {
                     (crate::autodj_fx::trick_for(&a, &b) == Some(trick)).then_some((music, a, b))
                 })
                 .expect("a pair with this trick");
-            let open = played_opener(vec![(music.files[0].rsplit('/').next().unwrap(), xa.clone(), LEFT), ("b.wav", xb.clone(), RIGHT)]);
+            let first = Path::new(&music.files[0]).file_name().unwrap().to_string_lossy().into_owned();
+            let open = played_opener(vec![(first.as_str(), xa.clone(), LEFT), ("b.wav", xb.clone(), RIGHT)]);
             let shelf = Shelf::new(None);
             shelf.put(&music.files[0], a.clone());
             shelf.put(&music.files[1], b.clone());

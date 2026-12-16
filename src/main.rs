@@ -237,9 +237,14 @@ mod limamp_eq;
 mod limamp_follow;
 mod autodj;
 mod autodj_beats;
+mod autodj_choose;
 mod autodj_deck;
 mod autodj_export;
 mod autodj_fx;
+mod autodj_key;
+#[cfg(test)]
+mod autodj_made;
+mod autodj_phrase;
 mod autodj_measure;
 mod autodj_order;
 mod autodj_store;

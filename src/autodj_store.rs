@@ -33,6 +33,9 @@ pub const TAGS: u32 = 1;
 /// The beat part's (beats, bars and tempo are heard together): see `autodj_beats`.
 pub const BEATS: u32 = crate::autodj_beats::VERSION;
 pub const VOCALS: u32 = crate::autodj_vocal::VERSION;
+/// The key part's, and the phrase part's (phrases and sections are found together): see `autodj_key`, `autodj_phrase`.
+pub const KEYS: u32 = crate::autodj_key::VERSION;
+pub const PHRASES: u32 = crate::autodj_phrase::VERSION;
 /// The longest stretch of a track that's listened to: music that never ends is taken to end here, as made.
 const MOST_SECONDS: f64 = 3.0 * 3600.0;
 /// Files bigger than this aren't read whole for their tags (they're still hashed and measured).
@@ -40,6 +43,8 @@ const MOST_READ_WHOLE: u64 = 256 << 20;
 /// How confident a tag's hint is: it's what someone typed, not what was heard.
 const TAG_SURE: u8 = 30;
 const TEMPO_TAG_SURE: u8 = 20;
+/// Bars are counted on from this confidence (the beat part has none below it).
+const BARS_SURE: u8 = 40;
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -235,16 +240,18 @@ pub struct Parts {
     pub tags: bool,
     pub beats: bool,
     pub vocals: bool,
+    pub keys: bool,
+    pub phrases: bool,
 }
 
 impl Parts {
     pub fn any(self) -> bool {
-        self.loudness || self.silence || self.shape || self.curve || self.tags || self.beats || self.vocals
+        self.loudness || self.silence || self.shape || self.curve || self.tags || self.beats || self.vocals || self.keys || self.phrases
     }
 
     /// Whether any part needs the sound itself (the tags don't).
     pub fn needs_sound(self) -> bool {
-        self.loudness || self.silence || self.shape || self.curve || self.beats || self.vocals
+        self.loudness || self.silence || self.shape || self.curve || self.beats || self.vocals || self.keys || self.phrases
     }
 }
 
@@ -260,7 +267,7 @@ fn one_line(s: &str) -> String {
 impl Analysis {
     /// The parts whose analyser is newer than what's kept.
     pub fn outdated(&self) -> Parts {
-        Parts { loudness: self.loudness.version < LOUDNESS, silence: self.silence.version < SILENCE, shape: self.shape.version < SHAPE, curve: self.curve.version < CURVE, tags: self.tags.version < TAGS, beats: self.later.beats.version < BEATS, vocals: self.later.vocals.version < VOCALS }
+        Parts { loudness: self.loudness.version < LOUDNESS, silence: self.silence.version < SILENCE, shape: self.shape.version < SHAPE, curve: self.curve.version < CURVE, tags: self.tags.version < TAGS, beats: self.later.beats.version < BEATS, vocals: self.later.vocals.version < VOCALS, keys: self.later.keys.version < KEYS, phrases: self.later.phrases.version < PHRASES }
     }
 
     /// Takes in what was heard, for the parts asked for only, rounded as the file keeps them (so a file read back is
@@ -296,6 +303,30 @@ impl Analysis {
         self.later.tempo = Marks { version: BEATS, marks };
     }
 
+    /// Takes in the key that was heard (its own part).
+    pub fn take_keys(&mut self, h: &crate::autodj_key::Heard) {
+        self.later.keys = Marks { version: KEYS, marks: h.marks() };
+    }
+
+    /// Finds the phrases and sections from the bars and the loudness already kept and what was heard of how busy the
+    /// sound was (the phrases' own part, and the sections with it).
+    pub fn take_structure(&mut self, change: &[f32]) {
+        let sure = self.later.bars.confidence >= BARS_SURE && self.later.bars.at.len() > 1;
+        let from_beats = !sure;
+        let bars: Vec<f64> = if sure {
+            self.later.bars.at.clone()
+        } else if self.later.beats.confidence >= crate::autodj_beats::SURE {
+            self.later.beats.at.iter().step_by(4).copied().collect()
+        } else {
+            Vec::new()
+        };
+        let confidence = if sure { self.later.bars.confidence } else { self.later.beats.confidence };
+        let first = if self.silence.start.confidence > 0 { self.silence.start.value } else { 0.0 };
+        let (phrases, sections) = crate::autodj_phrase::analyse(&bars, confidence, from_beats, first, &self.curve, change);
+        self.later.phrases = Marks { version: PHRASES, marks: phrases };
+        self.later.sections = Marks { version: PHRASES, marks: sections };
+    }
+
     /// The tempo the person has set, in beats a minute.
     pub fn tempo_by_hand(&self) -> Option<f64> {
         self.by_hand("tempo").and_then(|v| v.parse::<f64>().ok()).filter(|b| b.is_finite() && *b >= 20.0 && *b <= 400.0)
@@ -317,7 +348,7 @@ impl Analysis {
     }
 
     /// A by-hand value, by its name: the rest of its line.
-    fn by_hand(&self, name: &str) -> Option<&str> {
+    pub(crate) fn by_hand(&self, name: &str) -> Option<&str> {
         self.by_hand.iter().rev().find_map(|line| line.strip_prefix(name).filter(|rest| rest.starts_with(' ')).map(str::trim))
     }
 
@@ -661,6 +692,11 @@ impl Shelf {
         })
     }
 
+    /// Sets (or, with None, clears) the key the person says a track is in. False when the track isn't analysed yet.
+    pub fn set_key(&self, file: &str, key: Option<crate::autodj_order::Camelot>) -> bool {
+        self.edit_by_hand(file, |a| a.set_key_by_hand(key))
+    }
+
     /// Changes a track's by-hand part, on the shelf and in its data file.
     fn edit_by_hand(&self, file: &str, change: impl FnOnce(&mut Analysis)) -> bool {
         // The shelf is held only for the change: the data file is written after, so the player's looks at the shelf
@@ -781,13 +817,19 @@ impl Shelf {
         }
         let module = crate::theme_music::is_module(path) || crate::theme_music::is_chip(path);
         if parts.needs_sound() {
-            let (measured, beats, vocals, made) = self.measure(path, open, rate, stop, parts.beats, parts.vocals)?;
+            let (measured, beats, heard, vocals, made) = self.measure(path, open, rate, stop, parts)?;
             a.take(&measured, made || module, parts);
             if parts.beats {
                 a.take_beats(&beats);
             }
             if parts.vocals {
                 a.take_vocals(&vocals);
+            }
+            if parts.keys {
+                a.take_keys(&heard);
+            }
+            if parts.phrases {
+                a.take_structure(&heard.change);
             }
         }
         if parts.tags {
@@ -805,13 +847,15 @@ impl Shelf {
 
     /// Plays the track through the player's own opener, at the player's rate, into a meter. Music that would go on
     /// for ever is played as far as the player plays it (and at most a few hours), and its end said to be made.
-    fn measure(&self, path: &Path, open: &Opener, rate: u32, stop: &dyn Fn() -> bool, beats: bool, vocals: bool) -> Option<(Measured, Beats, crate::autodj_vocal::Vocals, bool)> {
+    fn measure(&self, path: &Path, open: &Opener, rate: u32, stop: &dyn Fn() -> bool, parts: Parts) -> Option<(Measured, Beats, crate::autodj_key::Heard, crate::autodj_vocal::Vocals, bool)> {
+        let (beats, tonal, vocals) = (parts.beats, parts.keys || parts.phrases, parts.vocals);
         let mut source = open(path, rate, None).ok()?;
         source.loop_by_itself(false);
         self.decoded.fetch_add(1, Ordering::Relaxed);
         let mut meter = Meter::new(rate);
         let mut beat_meter = crate::autodj_beats::BeatMeter::new(rate);
         let mut vocal_meter = crate::autodj_vocal::VocalMeter::new(rate);
+        let mut key_meter = crate::autodj_key::KeyMeter::new(rate);
         let mut block = vec![0.0f32; 2048];
         let mut pieces = 0u32;
         let mut made = false;
@@ -834,6 +878,9 @@ impl Shelf {
             if vocals {
                 vocal_meter.push(&block);
             }
+            if tonal {
+                key_meter.push(&block);
+            }
             pieces += 1;
             if pieces.is_multiple_of(16) {
                 std::thread::yield_now();
@@ -850,7 +897,9 @@ impl Shelf {
             measured.seconds = played;
             measured.end.0 = measured.end.0.min(played);
         }
-        Some((measured, if beats { beat_meter.finish() } else { Beats::default() }, if vocals { vocal_meter.finish() } else { crate::autodj_vocal::Vocals::default() }, made))
+        let heard = if tonal { key_meter.finish() } else { crate::autodj_key::Heard::default() };
+        let sung = if vocals { vocal_meter.finish() } else { crate::autodj_vocal::Vocals::default() };
+        Some((measured, if beats { beat_meter.finish() } else { Beats::default() }, heard, sung, made))
     }
 
     fn write(&self, a: &Analysis) {
@@ -1323,7 +1372,7 @@ mod tests {
         let a = Shelf::new(Some(store.clone())).analyse(&file, &counting(opened.clone()), 8000, &never).unwrap();
         // A file from stage 1: the beat part empty at version 0, every other part current and with something of its own.
         let mut old = a.clone();
-        old.later = Later::default();
+        old.later = Later { keys: a.later.keys.clone(), phrases: a.later.phrases.clone(), sections: a.later.sections.clone(), ..Later::default() };
         old.loudness.integrated = Sure::new(-77.7, 9);
         old.by_hand = vec!["tempo 55.000".into(), "gain 1.5".into()];
         let data = store.join(format!("{}.txt", a.hash));

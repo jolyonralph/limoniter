@@ -165,11 +165,11 @@ pub fn crazy_plan(choice: &Choice, base: Plan, out: &Analysis, inc: &Analysis) -
 }
 
 /// What the decks do in a transition: the equaliser's moves and the effect, from the plan and what's known of the two
-/// tracks. Nothing at all in Off, Radio, Smooth and Album, for a transition set by hand, and (the rule over everything)
+/// tracks (DJ, Club and Crazy). Nothing at all in Off, Radio, Smooth and Album, for a transition set by hand, and (the rule over everything)
 /// for an ending that is natural.
 pub fn design(choice: &Choice, plan: &Plan, out: Option<&Analysis>, inc: Option<&Analysis>, out_speed: f64) -> Fx {
     let none = Fx::default();
-    if !matches!(choice.mode, Mode::Dj | Mode::Crazy) {
+    if !matches!(choice.mode, Mode::Dj | Mode::Club | Mode::Crazy) {
         return none;
     }
     let (Some(out), Some(inc)) = (out, inc) else { return none };

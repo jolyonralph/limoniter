@@ -232,7 +232,7 @@ fn crazy_does_a_trick_on_a_bar_now_and_then_and_dj_the_rest_of_the_time() {
 // ---- The effects at work ----
 
 fn plan_for(mix_at: f64, out_end: f64) -> Plan {
-    Plan { kind: crate::autodj::Kind::Crossfade, mix_at, out_end, fade_out: true, in_start: 0.0, fade_in: out_end - mix_at, confidence: 90, beat: None }
+    Plan { kind: crate::autodj::Kind::Crossfade, mix_at, out_end, fade_out: true, in_start: 0.0, fade_in: out_end - mix_at, confidence: 90, beat: None, why: None }
 }
 
 #[test]

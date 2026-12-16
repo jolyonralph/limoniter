@@ -142,8 +142,16 @@ impl Limoniter {
 
     /// The copy's part of the New session box; true if Start has to wait for a choice.
     pub(super) fn worktree_choice(&mut self, ui: &mut Ui, folder: &Path, choice: &mut Choice) -> bool {
+        // Git is asked only once a separate copy is wanted: a session in the project itself needn't wait for git
+        // status, which can take a long while in a large repository or one on another file system.
+        let known = self.agents.wt.offer.as_ref().is_some_and(|(seen, _)| seen == folder);
+        if !choice.separate && !known {
+            choice_ui(ui, choice, &Offer::Yes);
+            return choice.separate;
+        }
         let ctx = ui.ctx().clone();
         let Some(offer) = self.worktree_offer(folder, &ctx) else {
+            ui.checkbox(&mut choice.separate, crate::i18n::tr("Work in a separate copy (Git worktree)"));
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label(egui::RichText::new(crate::i18n::tr("Looking at the project's Git repository\u{2026}")).color(theme::text_faint()).size(12.0));
