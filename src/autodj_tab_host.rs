@@ -37,13 +37,15 @@ pub(super) struct AutoDjTab {
     pub(super) rect: Rect,
     /// The track playing when the mix was last scrolled to it.
     scrolled_for: Option<usize>,
+    /// A suggested order was accepted and can be undone.
+    can_undo: bool,
 }
 
 impl AutoDjTab {
     fn new() -> AutoDjTab {
         // For looking at only: no look has controls here.
         let display = Display { display_only: true, ..Display::default() };
-        AutoDjTab { display, covers: HashMap::new(), shown_for: None, rect: Rect::NOTHING, scrolled_for: None }
+        AutoDjTab { display, covers: HashMap::new(), shown_for: None, rect: Rect::NOTHING, scrolled_for: None, can_undo: false }
     }
 }
 
@@ -56,6 +58,10 @@ pub(super) enum Ask {
     Hand(String, Option<Hand>),
     Play(String),
     Decade(Decade),
+    /// Export the mix as a file, suggest a new order, or bring the old order back.
+    Export,
+    Suggest,
+    UndoOrder,
 }
 
 /// The skin's colours, and the shades worked out from them.
@@ -147,6 +153,7 @@ impl Limoniter {
     fn autodj_tab_draw(&mut self, ui: &mut Ui, index: usize) {
         let Some(mut tab) = self.docs[index].autodj.take() else { return };
         let model = self.autodj_model();
+        tab.can_undo = self.limamp.order_undo.as_ref().is_some_and(|(list, _, after)| *list == self.limamp.prefs.list && *after == self.limamp_files());
         let look = Look::of(self.limamp.skin().pl);
         let prefs = self.prefs.theme_music;
         // The mix as heard, from LimAmp's own tap (after its equaliser and balance).
@@ -212,6 +219,15 @@ impl Limoniter {
                 shelf.set_transition(&file, hand);
             }
             Ask::Play(file) => self.limamp_play(Some(file)),
+            Ask::Export => {
+                self.limamp_ensure_list();
+                self.open_autodj_export();
+            }
+            Ask::Suggest => {
+                self.limamp_ensure_list();
+                self.open_autodj_order();
+            }
+            Ask::UndoOrder => self.autodj_undo_order(),
             Ask::Decade(decade) => {
                 self.prefs.theme_music.decade = decade;
                 self.save_settings_if_changed();
@@ -569,7 +585,19 @@ fn mode_dial(ui: &mut Ui, painter: &Painter, centre: Pos2, radius: f32, mode: Mo
 
 /// The mix: the playlist as a row of blocks (a list, when narrow) with each transition between two of them.
 fn mix(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, wide: bool, asks: &mut Vec<Ask>) {
-    ui.label(egui::RichText::new(crate::i18n::tr("The mix")).strong().color(look.text));
+    ui.horizontal_wrapped(|ui| {
+        ui.label(egui::RichText::new(crate::i18n::tr("The mix")).strong().color(look.text));
+        ui.add_space(12.0);
+        if ui.button(crate::i18n::tr("Export the mix\u{2026}")).on_hover_text(crate::i18n::tr("The playlist mixed as Auto DJ plays it, saved as one WAV, FLAC or MP3 file")).clicked() {
+            asks.push(Ask::Export);
+        }
+        if ui.add_enabled(model.rows.len() > 1, egui::Button::new(crate::i18n::tr("Suggest an order\u{2026}"))).on_hover_text(crate::i18n::tr("A new order by tempo, key and loudness, shown beside the old one to accept or not")).clicked() {
+            asks.push(Ask::Suggest);
+        }
+        if tab.can_undo && ui.button(crate::i18n::tr("Undo the new order")).on_hover_text(crate::i18n::tr("Put the playlist back in the order it had before the suggested one was accepted")).clicked() {
+            asks.push(Ask::UndoOrder);
+        }
+    });
     if model.rows.is_empty() {
         ui.label(egui::RichText::new(crate::i18n::tr("LimAmp's playlist is empty. Drop music here to add it.")).color(look.dim));
         return;

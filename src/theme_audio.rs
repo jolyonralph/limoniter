@@ -968,6 +968,74 @@ impl Feeder {
     }
 }
 
+/// What a mix rendered to memory says besides its sound.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mixed {
+    /// Where each track is first heard, in seconds into the mix: the moment LimAmp's title would change to it (the
+    /// middle of a transition into it).
+    pub starts: Vec<(String, f64)>,
+    /// Files that couldn't be opened and were left out.
+    pub skipped: Vec<String>,
+    /// How long the mix is.
+    pub seconds: f64,
+    /// It was stopped at the longest asked for, with tracks still to come.
+    pub cut: bool,
+}
+
+/// Mixes a playlist as Auto DJ plays it in LimAmp's lane, but as fast as it can be made and handed to `sink` in pieces:
+/// the lane's own `Feeder` is run, stepped as the lane steps it, so that what is made is what is heard (the person's
+/// volume, LimAmp's equaliser and balance come after the lane, and are not in it). The shelf should already hold
+/// each track's analysis, as the feeder only ever looks at the shelf and never waits for it. `stop` is asked between
+/// pieces (None is returned if it says so); `progress` is told the seconds made so far. At most `most` seconds are
+/// made.
+#[allow(clippy::too_many_arguments)]
+pub fn render_mix(files: &[String], choice: Choice, open: &Opener, shelf: &Arc<Shelf>, rate: u32, most: f64, stop: &dyn Fn() -> bool, progress: &mut dyn FnMut(f64), sink: &mut dyn FnMut(&[[f32; 2]])) -> Option<Mixed> {
+    let music = Music { files: files.to_vec(), shuffle: false, looping: false, repeat_one: false, volume: 100 };
+    let mut feeder = Feeder::new(music.clone(), Arc::new(Mutex::new(Live::of(&music))), rate, None, open.clone(), 1);
+    feeder.dj = Some(Desk::new(DjLink { choice: Arc::new(Mutex::new(choice)), shelf: shelf.clone() }, rate, None));
+    let ring = Mutex::new(Ring::default());
+    let mut mixed = Mixed::default();
+    let mut total = 0usize;
+    let mut last: Option<(String, f64)> = None;
+    // Steps that made nothing, to give up on a list none of which can be played.
+    let mut idle = 0;
+    let rate_f = f64::from(rate.max(1));
+    loop {
+        if stop() {
+            return None;
+        }
+        feeder.step(&ring, CHUNK);
+        let (frames, finished, at) = {
+            let mut ring = lock(&ring);
+            let frames: Vec<[f32; 2]> = ring.frames.drain(..).collect();
+            (frames, ring.finished, ring.at.clone())
+        };
+        if frames.is_empty() {
+            idle += 1;
+        } else {
+            idle = 0;
+            // A new track is heard when the place's file changes, or goes back in time (the same file twice running).
+            if !at.file.is_empty() && last.as_ref().is_none_or(|(f, s)| *f != at.file || at.seconds + 1.0 < *s) {
+                mixed.starts.push((at.file.clone(), total as f64 / rate_f));
+            }
+            last = Some((at.file, at.seconds));
+            total += frames.len();
+            sink(&frames);
+            progress(total as f64 / rate_f);
+        }
+        if finished || idle > 10_000 {
+            break;
+        }
+        if total as f64 > most * rate_f {
+            mixed.cut = true;
+            break;
+        }
+    }
+    mixed.seconds = total as f64 / rate_f;
+    mixed.skipped = lock(&ring).skipped.clone();
+    Some(mixed)
+}
+
 /// One theme's music, playing, fading in or fading out.
 struct Lane {
     name: String,
@@ -2446,6 +2514,43 @@ pub(crate) mod tests {
         let middle = out[frame_at(24.0)];
         assert!((middle[1] - 0.3 * std::f32::consts::FRAC_1_SQRT_2).abs() < 0.002, "{middle:?}");
         assert!(biggest_step(&out[frame_at(19.0)..frame_at(29.0)]) < 0.01);
+    }
+
+    #[test]
+    fn a_rendered_mix_is_sample_for_sample_what_the_lane_makes() {
+        let open = made_opener(vec![("a.wav", recipe(12.0, LEFT, true, |t| if t < 8.0 { 0.5 } else { (0.5 * (1.0 - (t - 8.0) / 3.0)).max(0.0) as f32 })), ("b.wav", recipe(10.0, RIGHT, true, |_| 0.3)), ("c.wav", recipe(7.0, BOTH, true, |_| 0.9))]);
+        let music = dj_list(&["a.wav", "b.wav", "c.wav"]);
+        let shelf = Shelf::new(None);
+        shelf.put(&music.files[0], known(&music.files[0], 12.0, 0.0, 11.0, Ending::FadeOut, 8.0, -12.0));
+        shelf.put(&music.files[1], known(&music.files[1], 10.0, 0.0, 10.0, Ending::Abrupt, 10.0, -18.0));
+        shelf.put(&music.files[2], known(&music.files[2], 7.0, 0.0, 7.0, Ending::Abrupt, 7.0, -8.0));
+        for choice in [mode(Mode::Smooth, true), mode(Mode::Radio, true), mode(Mode::Album, false), mode(Mode::Off, false)] {
+            let (mut feeder, _) = dj_feeder(&music, open.clone(), choice, shelf.clone());
+            let heard = feed_all(&mut feeder, 120.0);
+            let mut made: Vec<[f32; 2]> = Vec::new();
+            let mut last = 0.0;
+            let mixed = render_mix(&music.files, choice, &open, &shelf, RATE, 120.0, &|| false, &mut |s| last = s, &mut |chunk| made.extend_from_slice(chunk)).expect("not stopped");
+            assert_eq!(made, heard, "{:?}", choice.mode);
+            assert!((last - seconds_of(made.len())).abs() < 1e-9 && (mixed.seconds - last).abs() < 1e-9);
+            assert!(!mixed.cut && mixed.skipped.is_empty());
+            // Each track is first heard in order, the first at the very start.
+            let files: Vec<&str> = mixed.starts.iter().map(|(f, _)| f.as_str()).collect();
+            assert_eq!(files, music.files.iter().map(String::as_str).collect::<Vec<_>>(), "{:?}", choice.mode);
+            assert_eq!(mixed.starts[0].1, 0.0);
+            assert!(mixed.starts.windows(2).all(|w| w[0].1 < w[1].1));
+        }
+    }
+
+    #[test]
+    fn a_rendered_mix_can_be_stopped_and_cut_short() {
+        let open = made_opener(vec![("a.wav", recipe(30.0, BOTH, false, |_| 0.3))]);
+        let music = dj_list(&["a.wav"]);
+        let shelf = Shelf::new(None);
+        let pieces = std::cell::Cell::new(0);
+        let stopped = render_mix(&music.files, mode(Mode::Smooth, true), &open, &shelf, RATE, 120.0, &|| pieces.get() > 20, &mut |_| {}, &mut |_| pieces.set(pieces.get() + 1));
+        assert!(stopped.is_none() && pieces.get() > 0);
+        let cut = render_mix(&music.files, mode(Mode::Smooth, true), &open, &shelf, RATE, 5.0, &|| false, &mut |_| {}, &mut |_| {}).expect("made");
+        assert!(cut.cut && cut.seconds >= 5.0 && cut.seconds < 6.0, "{}", cut.seconds);
     }
 
     #[test]

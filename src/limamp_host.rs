@@ -58,6 +58,12 @@ pub(super) enum Act {
     SaveSkinFile,
     /// Show the Auto DJ tab: LimAmp's playlist as a mix.
     AutoDjTab,
+    /// Export the playlist's mix as one file.
+    AutoDjExport,
+    /// Suggest a new order for the playlist.
+    AutoDjSuggest,
+    /// Bring back the order before the last suggestion was accepted.
+    AutoDjUndoOrder,
 }
 
 /// Where the status bar leaves an act, to be done at the start of the next frame.
@@ -155,7 +161,10 @@ pub(super) struct Runtime {
     skin_colours: Option<crate::limamp_skin::ThemeColours>,
     textures: HashMap<Sheet, TextureHandle>,
     prober: Prober,
-    sel: BTreeSet<usize>,
+    pub sel: BTreeSet<usize>,
+    /// The playlist's order before a suggested order was accepted, and the order that put in: the list shown, the old
+    /// files and the new.
+    pub order_undo: Option<(ListRef, Vec<String>, Vec<String>)>,
     anchor: Option<usize>,
     scroll: usize,
     analyser: Analyser,
@@ -252,7 +261,7 @@ impl Limoniter {
         }
     }
 
-    fn limamp_files_mut(&mut self) -> Option<&mut Vec<String>> {
+    pub(super) fn limamp_files_mut(&mut self) -> Option<&mut Vec<String>> {
         match self.limamp.prefs.list.clone() {
             ListRef::Audioscape(n) => self.themes.audioscapes.get_mut(&n).map(|m| &mut m.files),
             ListRef::Own(n) => self.limamp.own.get_mut(&n),
@@ -291,6 +300,15 @@ impl Limoniter {
                 self.limamp_ensure_list();
                 self.open_autodj_tab();
             }
+            Act::AutoDjExport => {
+                self.limamp_ensure_list();
+                self.open_autodj_export();
+            }
+            Act::AutoDjSuggest => {
+                self.limamp_ensure_list();
+                self.open_autodj_order();
+            }
+            Act::AutoDjUndoOrder => self.autodj_undo_order(),
             Act::Play => {
                 if self.limamp.state == Transport::Paused {
                     self.limamp.state = Transport::Playing;
@@ -2194,6 +2212,18 @@ fn autodj_items(rt: &mut Runtime, ui: &mut Ui) {
         ui.separator();
         if ui.button(crate::i18n::tr("Show the Auto DJ tab")).on_hover_text(crate::i18n::tr("The playlist as a mix: the two decks, the crossfader, what comes next, and each transition to change")).clicked() {
             rt.todo.push(Do::Act(Act::AutoDjTab));
+            ui.close();
+        }
+        if ui.button(crate::i18n::tr("Export the mix\u{2026}")).on_hover_text(crate::i18n::tr("The playlist mixed as Auto DJ plays it, saved as one WAV, FLAC or MP3 file")).clicked() {
+            rt.todo.push(Do::Act(Act::AutoDjExport));
+            ui.close();
+        }
+        if ui.button(crate::i18n::tr("Suggest an order\u{2026}")).on_hover_text(crate::i18n::tr("A new order by tempo, key and loudness, shown beside the old one to accept or not")).clicked() {
+            rt.todo.push(Do::Act(Act::AutoDjSuggest));
+            ui.close();
+        }
+        if rt.order_undo.as_ref().is_some_and(|(l, _, _)| *l == rt.prefs.list) && ui.button(crate::i18n::tr("Undo the new order")).on_hover_text(crate::i18n::tr("Put the playlist back in the order it had before the suggested one was accepted")).clicked() {
+            rt.todo.push(Do::Act(Act::AutoDjUndoOrder));
             ui.close();
         }
     }
