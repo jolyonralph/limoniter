@@ -28,6 +28,8 @@ const PLAIN: f64 = 2.0;
 const SMOOTH: f64 = 6.0;
 const SMOOTH_SHORTEST: f64 = 3.0;
 const SMOOTH_LONGEST: f64 = 12.0;
+/// A beatmatched plan begun later than this after its start isn't beatmatched (it couldn't land on the beat).
+const LATE: f64 = 0.1;
 /// Album keeps the silence between albums, up to this long.
 const ALBUM_GAP: f64 = 3.0;
 
@@ -41,13 +43,15 @@ pub enum Mode {
     Radio,
     /// Unobtrusive equal-power crossfades of several seconds, timed to each track's own fade-out.
     Smooth,
+    /// Beatmatched transitions on a bar where both tracks' beats are sure, and Smooth's fade where they aren't.
+    Dj,
     /// Gapless, each track's ending and the album's own gaps kept, levelled as an album.
     Album,
 }
 
 impl Mode {
     /// The modes in the menu, in its order.
-    pub const ALL: [Mode; 4] = [Mode::Off, Mode::Radio, Mode::Smooth, Mode::Album];
+    pub const ALL: [Mode; 5] = [Mode::Off, Mode::Radio, Mode::Smooth, Mode::Dj, Mode::Album];
 
     /// The word the side file keeps it by.
     pub fn word(self) -> &'static str {
@@ -55,6 +59,7 @@ impl Mode {
             Mode::Off => "off",
             Mode::Radio => "radio",
             Mode::Smooth => "smooth",
+            Mode::Dj => "dj",
             Mode::Album => "album",
         }
     }
@@ -69,6 +74,7 @@ impl Mode {
             Mode::Off => crate::i18n::tr("Off").to_string(),
             Mode::Radio => crate::i18n::tr("Radio").to_string(),
             Mode::Smooth => crate::i18n::tr("Smooth").to_string(),
+            Mode::Dj => crate::i18n::tr("DJ").to_string(),
             Mode::Album => crate::i18n::tr("Album").to_string(),
         }
     }
@@ -79,6 +85,7 @@ impl Mode {
             Mode::Off => crate::i18n::tr("Each track plays as it is, one after the other").to_string(),
             Mode::Radio => crate::i18n::tr("The silence at the ends of tracks is trimmed, and one runs into the next with a short overlap").to_string(),
             Mode::Smooth => crate::i18n::tr("Crossfades of several seconds, timed to each track's own fade-out").to_string(),
+            Mode::Dj => crate::i18n::tr("Beatmatched transitions on a bar where the beats are sure, with the tempo eased back afterwards, and a plain fade where they are not").to_string(),
             Mode::Album => crate::i18n::tr("Gapless, with each track's ending and the album's own gaps kept").to_string(),
         }
     }
@@ -94,11 +101,18 @@ pub struct Choice {
     pub whole: bool,
     /// Smooth's crossfade length chosen by the person, in seconds; None for automatic. (The Auto DJ tab will set it.)
     pub smooth: Option<f32>,
+    /// DJ's largest change of a track's tempo to match the other's, in percent: beyond it (even with half or double
+    /// time) the tracks are faded, not beatmatched.
+    pub tempo: f32,
 }
+
+/// DJ's largest tempo change when none is chosen, and the choices offered.
+pub const TEMPO_CHANGE: f32 = 6.0;
+pub const TEMPO_CHANGES: [f32; 4] = [3.0, 6.0, 10.0, 16.0];
 
 impl Default for Choice {
     fn default() -> Self {
-        Choice { mode: Mode::Off, level: true, whole: false, smooth: None }
+        Choice { mode: Mode::Off, level: true, whole: false, smooth: None, tempo: TEMPO_CHANGE }
     }
 }
 
@@ -143,7 +157,7 @@ impl Choices {
             };
             let yes = |b: bool| if b { "yes" } else { "no" };
             let smooth = c.smooth.map_or("auto".to_string(), |s| format!("{s:.1}"));
-            out.push_str(&format!("{kind}\t{}\t{}\t{}\t{}\t{smooth}\n", name.replace(['\t', '\n', '\r'], " "), c.mode.word(), yes(c.level), yes(c.whole)));
+            out.push_str(&format!("{kind}\t{}\t{}\t{}\t{}\t{smooth}\t{:.1}\n", name.replace(['\t', '\n', '\r'], " "), c.mode.word(), yes(c.level), yes(c.whole), c.tempo));
         }
         out
     }
@@ -164,7 +178,8 @@ impl Choices {
             let defaults = Choice::default();
             let tick = |i: usize, d: bool| parts.get(i).map_or(d, |v| *v == "yes");
             let smooth = parts.get(5).and_then(|v| v.parse::<f32>().ok()).filter(|s| s.is_finite() && *s > 0.0);
-            all.push((list, Choice { mode, level: tick(3, defaults.level), whole: tick(4, defaults.whole), smooth }));
+            let tempo = parts.get(6).and_then(|v| v.parse::<f32>().ok()).filter(|t| t.is_finite() && *t >= 0.0 && *t <= 50.0).unwrap_or(defaults.tempo);
+            all.push((list, Choice { mode, level: tick(3, defaults.level), whole: tick(4, defaults.whole), smooth, tempo }));
         }
         Choices { all }
     }
@@ -240,6 +255,20 @@ pub struct Plan {
     pub fade_in: f64,
     /// How sure the analysis behind it is.
     pub confidence: u8,
+    /// Beatmatched: the incoming track is played at a speed that keeps its beats on the outgoing track's.
+    pub beat: Option<Beat>,
+}
+
+/// How a beatmatched transition is lined up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beat {
+    /// How fast the incoming track plays when the transition starts (1.03 is 3% faster than its own tempo).
+    pub speed: f64,
+    /// Its beats are counted at this multiple to meet the other's: 1 as they are, 2 for double time (each beat is
+    /// two), 0.5 for half time (every second beat).
+    pub factor: f64,
+    /// Lined up by bars; when false, by beats alone.
+    pub bars: bool,
 }
 
 impl Plan {
@@ -264,6 +293,10 @@ impl Plan {
     /// The same plan begun late (the analysis came in after its time, or the person sought past it): it starts now,
     /// still ending where it would, and taking at least a moment.
     pub fn from(mut self, now: f64) -> Plan {
+        if now > self.mix_at + LATE {
+            // Too late to land on the beat: it's a plain fade now.
+            self.beat = None;
+        }
         if now > self.mix_at {
             let length = self.out_end - self.mix_at;
             self.mix_at = now;
@@ -294,11 +327,77 @@ impl Track<'_> {
 /// isn't known: it then runs to its end and the next follows straight on). What the person has set by hand for the
 /// outgoing track is used in place of Auto DJ's own choice.
 pub fn plan(choice: &Choice, out: Track, inc: Track, same_album: bool) -> Option<Plan> {
-    let own = automatic(choice, out, inc, same_album)?;
+    plan_at_speed(choice, out, inc, same_album, 1.0)
+}
+
+/// The same, with the outgoing track playing at `out_speed` times its own tempo when the transition comes (it is
+/// still easing back to its own after a beatmatch of its own; DJ matches the next track to what is heard).
+pub fn plan_at_speed(choice: &Choice, out: Track, inc: Track, same_album: bool, out_speed: f64) -> Option<Plan> {
+    let own = if choice.mode == Mode::Dj {
+        // DJ is Smooth wherever it isn't sure of the beats: the same fade, timed the same.
+        let smooth = automatic(&Choice { mode: Mode::Smooth, ..*choice }, out, inc, same_album)?;
+        match (out.analysis, inc.analysis) {
+            (Some(a), Some(b)) => beatmatch(choice, smooth, a, b, out.length()?, out_speed).unwrap_or(smooth),
+            _ => smooth,
+        }
+    } else {
+        automatic(choice, out, inc, same_album)?
+    };
     match out.analysis.and_then(|a| a.transition_by_hand()) {
         Some(hand) => Some(by_hand(own, hand, out.length()?)),
         None => Some(own),
     }
+}
+
+/// The longest a track is played at a changed tempo to match another, as the share of a change that's allowed.
+/// A beatmatched blend is this many beats long, nearest to eight seconds: longer ones for fast tracks, and what the
+/// song's own fade-out leaves when it keeps songs whole.
+const BLEND_BEATS: [f64; 3] = [8.0, 16.0, 32.0];
+const BLEND_SECONDS: f64 = 8.0;
+/// The incoming track's first bar (or beat) is looked for no later than this far into it.
+const MOST_INTRO: f64 = 60.0;
+
+/// A beatmatched transition from `out` into `inc`, on a bar of the outgoing track's own, if both tracks' beats are
+/// sure and one's tempo can be brought to the other's within the largest change (taking half or double time if that
+/// does it); None leaves Smooth's fade (`smooth`) to be used. A track that ends naturally is never cut into.
+fn beatmatch(choice: &Choice, smooth: Plan, out: &Analysis, inc: &Analysis, end: f64, out_speed: f64) -> Option<Plan> {
+    use crate::autodj_beats::{Grid, SURE as BEATS_SURE};
+    if smooth.kind != Kind::Crossfade || !smooth.fade_out {
+        return None;
+    }
+    let (go, gi) = (Grid::of(out)?, Grid::of(inc)?);
+    if go.confidence < BEATS_SURE || gi.confidence < BEATS_SURE || !(out_speed.is_finite() && out_speed > 0.0) {
+        return None;
+    }
+    let most = f64::from(choice.tempo.max(0.0)) / 100.0;
+    let available = if choice.whole { smooth.out_end - smooth.mix_at } else { f64::INFINITY };
+    // How long the blend is, in the outgoing track's own seconds: the nearest to eight heard seconds that fits.
+    let period = 60.0 / go.bpm_at((smooth.out_end - BLEND_SECONDS).max(0.0)).max(1.0);
+    let wanted = BLEND_SECONDS * out_speed;
+    let blend = BLEND_BEATS.iter().map(|n| n * period).filter(|l| *l <= available + 1e-6 && *l <= end / 2.0).min_by(|a, b| (a - wanted).abs().total_cmp(&(b - wanted).abs()))?;
+    // It ends where Smooth's would, and starts on the last bar (or beat) that leaves room for it.
+    let mix_at = go.last_start_to(smooth.out_end - blend)?;
+    if !go.covers(mix_at) || (choice.whole && mix_at < smooth.mix_at - 1e-6) {
+        return None;
+    }
+    let out_end = mix_at + blend;
+    // The incoming track's own start: its first bar from where its sound starts, read at the multiple of its tempo
+    // that comes nearest to the outgoing tempo.
+    let sound_start = Some(inc.sound_start()).filter(|s| s.confidence >= crate::autodj::SURE).map_or(0.0, |s| (s.value - 0.05).max(0.0));
+    let heard_bpm = go.bpm_at(mix_at) * out_speed;
+    let mut best: Option<(f64, f64)> = None;
+    for factor in [1.0, 2.0, 0.5] {
+        let bpm = gi.bpm_at(gi.first_start_from(sound_start)?) * factor;
+        let speed = heard_bpm / bpm;
+        if speed.is_finite() && (speed - 1.0).abs() <= most + 1e-9 && best.is_none_or(|(_, s)| (speed - 1.0).abs() < (s - 1.0).abs() - 1e-9) {
+            best = Some((factor, speed));
+        }
+    }
+    let (factor, speed) = best?;
+    let in_start = gi.scaled(factor).first_start_from(sound_start).filter(|t| *t <= MOST_INTRO)?;
+    let bars = !go.bars.is_empty() && !gi.bars.is_empty();
+    // The incoming track's fade-in is in heard seconds.
+    Some(Plan { kind: Kind::Crossfade, mix_at, out_end, fade_out: true, in_start, fade_in: blend / out_speed, confidence: go.confidence.min(gi.confidence), beat: Some(Beat { speed, factor, bars }) })
 }
 
 /// Auto DJ's own plan, moved to what the person set: the kind and length, and where it starts if they said. The end
@@ -310,24 +409,24 @@ fn by_hand(own: Plan, hand: Hand, end: f64) -> Plan {
     match hand.kind {
         Kind::Gapless => {
             let at = hand.at.map_or(last, |a| a.clamp(0.0, most));
-            Plan { kind: Kind::Gapless, mix_at: at, out_end: at, fade_out: false, fade_in: 0.0, confidence: 100, ..own }
+            Plan { kind: Kind::Gapless, mix_at: at, out_end: at, fade_out: false, fade_in: 0.0, confidence: 100, beat: None, ..own }
         }
         Kind::Overlap => {
             // The next comes in while this one is left as it is, until the end of its sound.
             let from = hand.at.unwrap_or(last - length).clamp(0.0, last);
-            Plan { kind: Kind::Overlap, mix_at: from, out_end: last, fade_out: false, fade_in: 0.0, confidence: 100, ..own }
+            Plan { kind: Kind::Overlap, mix_at: from, out_end: last, fade_out: false, fade_in: 0.0, confidence: 100, beat: None, ..own }
         }
         Kind::Crossfade => {
             let from = hand.at.unwrap_or(last - length).clamp(0.0, most);
             let to = (from + length).min(most).max(from);
-            Plan { kind: Kind::Crossfade, mix_at: from, out_end: to, fade_out: true, fade_in: to - from, confidence: 100, ..own }
+            Plan { kind: Kind::Crossfade, mix_at: from, out_end: to, fade_out: true, fade_in: to - from, confidence: 100, beat: None, ..own }
         }
     }
 }
 
 fn automatic(choice: &Choice, out: Track, inc: Track, same_album: bool) -> Option<Plan> {
     let end = out.length()?;
-    let gapless = |at: f64, confidence: u8| Plan { kind: Kind::Gapless, mix_at: at, out_end: at, fade_out: false, in_start: 0.0, fade_in: 0.0, confidence };
+    let gapless = |at: f64, confidence: u8| Plan { kind: Kind::Gapless, mix_at: at, out_end: at, fade_out: false, in_start: 0.0, fade_in: 0.0, confidence, beat: None };
     // The incoming track's dead air, trimmed in Radio and Smooth when the analysis is sure of it.
     let in_start = match (choice.mode, inc.analysis) {
         (Mode::Radio | Mode::Smooth, Some(b)) if b.sound_start().confidence >= SURE => (b.sound_start().value - 0.02).max(0.0),
@@ -335,7 +434,7 @@ fn automatic(choice: &Choice, out: Track, inc: Track, same_album: bool) -> Optio
     };
     let crossfade = |from: f64, to: f64, confidence: u8| {
         let from = from.clamp(0.0, to);
-        Plan { kind: Kind::Crossfade, mix_at: from, out_end: to, fade_out: true, in_start, fade_in: to - from, confidence }
+        Plan { kind: Kind::Crossfade, mix_at: from, out_end: to, fade_out: true, in_start, fade_in: to - from, confidence, beat: None }
     };
     let Some(a) = out.analysis else {
         // Nothing known yet: a plain short crossfade, or straight on when nothing may be cut.
@@ -375,7 +474,7 @@ fn automatic(choice: &Choice, out: Track, inc: Track, same_album: bool) -> Optio
             _ => dying.min(RADIO_OVERLAP),
         };
         let mix_at = (last - overlap).max(earliest.min(last));
-        Plan { kind: if overlap > 0.0 { Kind::Overlap } else { Kind::Gapless }, mix_at, out_end: last, fade_out: false, in_start, fade_in: 0.0, confidence: at.confidence.min(sound_end.confidence) }
+        Plan { kind: if overlap > 0.0 { Kind::Overlap } else { Kind::Gapless }, mix_at, out_end: last, fade_out: false, in_start, fade_in: 0.0, confidence: at.confidence.min(sound_end.confidence), beat: None }
     } else if !ending_sure {
         // Not sure how it ends: a clean fade of a set length into the end of its sound.
         let length = if choice.mode == Mode::Smooth { f64::from(choice.smooth.unwrap_or(SMOOTH as f32)) } else { RADIO_OVERLAP };
@@ -399,7 +498,7 @@ fn automatic(choice: &Choice, out: Track, inc: Track, same_album: bool) -> Optio
         p.mix_at = earliest;
         p.out_end = to;
         if earliest >= last {
-            p = Plan { mix_at: earliest, out_end: earliest, fade_out: false, fade_in: 0.0, kind: Kind::Gapless, ..p };
+            p = Plan { mix_at: earliest, out_end: earliest, fade_out: false, fade_in: 0.0, kind: Kind::Gapless, beat: None, ..p };
         } else {
             p.fade_in = if p.fade_out { p.out_end - p.mix_at } else { 0.0 };
         }
@@ -568,7 +667,7 @@ mod tests {
 
     #[test]
     fn crossfade_gains_keep_the_power_and_start_and_end_without_a_jump() {
-        let p = Plan { kind: Kind::Crossfade, mix_at: 10.0, out_end: 16.0, fade_out: true, in_start: 0.0, fade_in: 6.0, confidence: 90 };
+        let p = Plan { kind: Kind::Crossfade, mix_at: 10.0, out_end: 16.0, fade_out: true, in_start: 0.0, fade_in: 6.0, confidence: 90, beat: None };
         assert_eq!((p.out_gain(9.0), p.out_gain(10.0), p.in_gain(0.0)), (1.0, 1.0, 0.0));
         assert!(p.out_gain(16.0).abs() < 1e-6 && (p.in_gain(6.0) - 1.0).abs() < 1e-6);
         for i in 0..=60 {
@@ -606,8 +705,8 @@ mod tests {
     fn choices_are_kept_for_each_playlist() {
         let mut c = Choices::default();
         let (party, album) = (ListRef::Own("Party".into()), ListRef::Audioscape("Rain\tand wind".into()));
-        c.set(&party, Choice { mode: Mode::Radio, level: true, whole: true, smooth: None });
-        c.set(&album, Choice { mode: Mode::Album, level: false, whole: false, smooth: Some(8.0) });
+        c.set(&party, Choice { mode: Mode::Radio, level: true, whole: true, smooth: None, tempo: 6.0 });
+        c.set(&album, Choice { mode: Mode::Album, level: false, whole: false, smooth: Some(8.0), tempo: 10.0 });
         let back = Choices::from_text(&c.to_text());
         assert_eq!(back.of(&party), c.of(&party));
         assert_eq!(back.of(&ListRef::Audioscape("Rain and wind".into())).smooth, Some(8.0));
@@ -658,5 +757,152 @@ mod tests {
         // Set back to automatic, it's Auto DJ's own again.
         a.set_transition_by_hand(None);
         assert_eq!(plan(&choice(Mode::Smooth), known(&a), known(&b), true).unwrap(), own);
+    }
+
+    /// A track with a steady beat grid from `first`, every `60 / bpm`, with bars where `bars` says (at `bar_confidence`).
+    fn beaten(mut a: Analysis, bpm: f64, first: f64, confidence: u8, bars: bool) -> Analysis {
+        let period = 60.0 / bpm;
+        let beats: Vec<f64> = (0..).map(|i| first + i as f64 * period).take_while(|t| *t < a.silence.length - 1.0).collect();
+        a.later.bars = crate::autodj_store::Times { version: 1, at: if bars { beats.iter().step_by(4).copied().collect() } else { Vec::new() }, confidence: if bars { 90 } else { 0 } };
+        a.later.beats = crate::autodj_store::Times { version: 1, at: beats, confidence };
+        a.later.rhythm.bpm = Sure::new(bpm, confidence);
+        a
+    }
+
+    fn dj(tempo: f32) -> Choice {
+        Choice { mode: Mode::Dj, tempo, ..Choice::default() }
+    }
+
+    #[test]
+    fn dj_beatmatches_on_a_bar_where_both_tracks_beats_are_sure() {
+        let a = beaten(made(200.0, 198.0, Ending::FadeOut, 190.0, 85), 124.0, 0.3, 90, true);
+        let b = beaten(made(180.0, 178.0, Ending::Abrupt, 178.0, 85), 120.0, 0.52, 90, true);
+        let p = plan(&dj(6.0), known(&a), known(&b), true).unwrap();
+        let beat = p.beat.expect("both are sure: beatmatched");
+        // 120 is brought up to 124, a speed-up of a third of a percent.
+        assert!((beat.speed - 124.0 / 120.0).abs() < 1e-9 && beat.factor == 1.0 && beat.bars, "{beat:?}");
+        // On one of the outgoing track's bars (every four beats of 60/124 from 0.3), the incoming from its first bar.
+        let bar = 4.0 * 60.0 / 124.0;
+        assert!(((p.mix_at - 0.3) / bar - ((p.mix_at - 0.3) / bar).round()).abs() < 1e-6, "{p:?}");
+        assert!((p.in_start - 2.52).abs() < 1e-9, "its first bar from where its sound starts (0.8 s): {p:?}");
+        // It ends no later than Smooth's would, in whole beats (16 of them is about eight seconds).
+        assert!(p.out_end <= 198.0 + 1e-9 && p.out_end > 198.0 - bar, "{p:?}");
+        let length = p.out_end - p.mix_at;
+        assert!(((length / (60.0 / 124.0)) - 16.0).abs() < 1e-6, "{length}");
+        assert!(p.fade_out && (p.fade_in - length).abs() < 1e-9 && p.kind == Kind::Crossfade);
+        // Its confidence is the beats'.
+        assert_eq!(p.confidence, 90);
+    }
+
+    #[test]
+    fn dj_fades_like_smooth_when_it_is_not_sure() {
+        let smooth = |a: &Analysis, b: &Analysis| plan(&choice(Mode::Smooth), known(a), known(b), true).unwrap();
+        let base_a = made(200.0, 198.0, Ending::FadeOut, 190.0, 85);
+        let base_b = made(180.0, 178.0, Ending::Abrupt, 178.0, 85);
+        // No beats at all.
+        let p = plan(&dj(6.0), known(&base_a), known(&base_b), true).unwrap();
+        assert_eq!(p, smooth(&base_a, &base_b));
+        // Beats the analysis isn't sure of, on either side.
+        let (a, b) = (beaten(base_a.clone(), 124.0, 0.3, 40, true), beaten(base_b.clone(), 124.0, 0.3, 90, true));
+        assert_eq!(plan(&dj(6.0), known(&a), known(&b), true).unwrap(), smooth(&a, &b));
+        let (a, b) = (beaten(base_a.clone(), 124.0, 0.3, 90, true), beaten(base_b.clone(), 124.0, 0.3, 59, true));
+        assert_eq!(plan(&dj(6.0), known(&a), known(&b), true).unwrap(), smooth(&a, &b));
+        // Sure beats, but too far apart in tempo (140 against 124 is 13%, and half and double are further).
+        let (a, b) = (beaten(base_a.clone(), 124.0, 0.3, 90, true), beaten(base_b.clone(), 140.0, 0.3, 90, true));
+        assert_eq!(plan(&dj(6.0), known(&a), known(&b), true).unwrap(), smooth(&a, &b));
+        // ...but a larger change allowed, and it's matched.
+        assert!(plan(&dj(16.0), known(&a), known(&b), true).unwrap().beat.is_some());
+        // A track that ends naturally is never cut into, however sure the beats.
+        let natural = beaten(made(200.0, 198.0, Ending::Decay, 195.0, 90), 124.0, 0.3, 90, true);
+        let b = beaten(base_b, 124.0, 0.3, 90, true);
+        let p = plan(&dj(6.0), known(&natural), known(&b), true).unwrap();
+        assert!(p.beat.is_none() && !p.fade_out, "{p:?}");
+        assert_eq!(p, smooth(&natural, &b));
+    }
+
+    #[test]
+    fn dj_takes_half_or_double_time_when_that_brings_the_tempos_within_the_largest_change() {
+        let base_a = made(200.0, 198.0, Ending::FadeOut, 190.0, 85);
+        let base_b = made(180.0, 178.0, Ending::Abrupt, 178.0, 85);
+        // 128 against 64 (a half-time track): its beats are doubled, so it plays at its own speed.
+        let (a, b) = (beaten(base_a.clone(), 128.0, 0.3, 90, true), beaten(base_b.clone(), 64.5, 0.2, 90, true));
+        let beat = plan(&dj(6.0), known(&a), known(&b), true).unwrap().beat.expect("matched at double time");
+        assert!(beat.factor == 2.0 && (beat.speed - 128.0 / 129.0).abs() < 1e-9, "{beat:?}");
+        // 70 against 140: its beats are halved (every second one), sped up by 0.0%.
+        let (a, b) = (beaten(base_a, 70.0, 0.3, 90, true), beaten(base_b, 140.0, 0.2, 90, true));
+        let beat = plan(&dj(6.0), known(&a), known(&b), true).unwrap().beat.expect("matched at half time");
+        assert!(beat.factor == 0.5 && (beat.speed - 1.0).abs() < 1e-9, "{beat:?}");
+    }
+
+    #[test]
+    fn dj_matches_the_tempo_the_outgoing_track_is_playing_at_and_without_bars_starts_on_a_beat() {
+        let (a, b) = (beaten(made(200.0, 198.0, Ending::FadeOut, 190.0, 85), 120.0, 0.3, 90, false), beaten(made(180.0, 178.0, Ending::Abrupt, 178.0, 85), 120.0, 0.1, 90, false));
+        let p = plan_at_speed(&dj(6.0), known(&a), known(&b), true, 1.03).unwrap();
+        let beat = p.beat.expect("still within 6%");
+        assert!((beat.speed - 1.03).abs() < 1e-9 && !beat.bars, "{beat:?}");
+        // The blend is in the outgoing track's own seconds; the fade-in is in heard ones.
+        assert!(((p.out_end - p.mix_at) / 1.03 - p.fade_in).abs() < 1e-9, "{p:?}");
+        // 8% over what the track plays at is beyond the largest change of 6%.
+        assert!(plan_at_speed(&dj(6.0), known(&a), known(&b), true, 1.08).unwrap().beat.is_none());
+    }
+
+    #[test]
+    fn dj_keeps_songs_whole_and_a_hand_set_transition_wins() {
+        let a = beaten(made(200.0, 198.0, Ending::FadeOut, 185.0, 85), 124.0, 0.3, 90, true);
+        let b = beaten(made(180.0, 178.0, Ending::Abrupt, 178.0, 85), 124.0, 0.5, 90, true);
+        // With Keep songs whole, the blend starts no earlier than where Smooth's fade does (twelve seconds from the
+        // end of a long fade-out), and fits what's left.
+        let p = plan(&Choice { whole: true, ..dj(6.0) }, known(&a), known(&b), true).unwrap();
+        assert!(p.beat.is_some() && p.mix_at >= 186.0 - 1e-9 && p.out_end <= 198.0 + 1e-9, "{p:?}");
+        // With no bar start that fits in a short fade-out, it's Smooth's fade.
+        let short = beaten(made(200.0, 198.0, Ending::FadeOut, 190.0, 85), 124.0, 0.3, 90, true);
+        let p = plan(&Choice { whole: true, ..dj(6.0) }, known(&short), known(&b), true).unwrap();
+        assert!(p.beat.is_none() && (p.mix_at - 190.0).abs() < 1e-9, "{p:?}");
+        // The person's transition replaces all of it, and isn't beatmatched.
+        let mut by_hand = a.clone();
+        by_hand.set_transition_by_hand(Some(Hand { kind: Kind::Crossfade, length: 5.0, at: Some(100.0) }));
+        let p = plan(&dj(6.0), known(&by_hand), known(&b), true).unwrap();
+        assert!(p.beat.is_none() && (p.mix_at - 100.0).abs() < 1e-9 && (p.out_end - 105.0).abs() < 1e-9, "{p:?}");
+        // A plan begun late can't land on the beat.
+        let p = plan(&dj(6.0), known(&a), known(&b), true).unwrap();
+        assert!(p.from(p.mix_at + 0.05).beat.is_some() && p.from(p.mix_at + 0.5).beat.is_none());
+    }
+
+    #[test]
+    fn a_tempo_corrected_by_hand_is_used_in_place_of_the_heard_one() {
+        use crate::autodj_beats::Grid;
+        let mut a = beaten(made(200.0, 198.0, Ending::FadeOut, 190.0, 85), 62.0, 0.3, 80, false);
+        let heard = Grid::of(&a).unwrap();
+        assert!((heard.bpm - 62.0).abs() < 1e-6 && !heard.by_hand);
+        a.set_rhythm_by_hand("tempo", Some(124.0));
+        a.set_rhythm_by_hand("downbeat", Some(0.3));
+        let grid = Grid::of(&a).unwrap();
+        assert!(grid.by_hand && (grid.bpm - 124.0).abs() < 1e-9 && grid.confidence == 100, "{grid:?}");
+        assert!((grid.beats[1] - grid.beats[0] - 60.0 / 124.0).abs() < 1e-9 && (grid.beats[0] - 0.3).abs() < 1e-9);
+        assert!((grid.bars[1] - grid.bars[0] - 4.0 * 60.0 / 124.0).abs() < 1e-9 && grid.bars_confidence == 100);
+        // Cleared, the analysis is back.
+        a.set_rhythm_by_hand("tempo", None);
+        a.set_rhythm_by_hand("downbeat", None);
+        assert_eq!(Grid::of(&a).unwrap(), heard);
+        // Only the downbeat: the analysed beats stay, and the bars are counted from the one nearest.
+        a.set_rhythm_by_hand("downbeat", Some(0.3 + 2.0 * 60.0 / 62.0 + 0.01));
+        let grid = Grid::of(&a).unwrap();
+        assert!((grid.bars[0] - (0.3 + 2.0 * 60.0 / 62.0)).abs() < 1e-9 && grid.beats == heard.beats, "{:?}", &grid.bars[..2]);
+    }
+
+    #[test]
+    fn dj_is_a_mode_with_a_largest_tempo_change_kept_with_the_choice() {
+        assert_eq!(Mode::from_word("dj"), Some(Mode::Dj));
+        assert!(Mode::ALL.contains(&Mode::Dj));
+        let mut c = Choices::default();
+        let list = ListRef::Own("Party".into());
+        c.set(&list, Choice { mode: Mode::Dj, tempo: 10.0, ..Choice::default() });
+        let back = Choices::from_text(&c.to_text());
+        assert_eq!(back.of(&list).mode, Mode::Dj);
+        assert_eq!(back.of(&list).tempo, 10.0);
+        // A file from before the setting has the usual 6%.
+        let old = Choices::from_text("own\tParty\tsmooth\tyes\tno\tauto\n");
+        assert_eq!(old.of(&list).tempo, TEMPO_CHANGE);
+        assert_eq!(Choice::default().tempo, 6.0);
     }
 }

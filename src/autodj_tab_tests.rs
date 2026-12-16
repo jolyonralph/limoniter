@@ -87,7 +87,7 @@ fn a_transition_set_by_hand_shows_as_set_and_is_what_the_plan_is() {
 #[test]
 fn the_crossfader_is_where_the_engine_has_it_and_the_decks_follow_the_transition() {
     let all = known(&["a", "b", "c"]);
-    let plan = autodj::Plan { kind: Kind::Crossfade, mix_at: 88.0, out_end: 99.0, fade_out: true, in_start: 0.5, fade_in: 11.0, confidence: 85 };
+    let plan = autodj::Plan { kind: Kind::Crossfade, mix_at: 88.0, out_end: 99.0, fade_out: true, in_start: 0.5, fade_in: 11.0, confidence: 85, beat: None };
     let view = |progress: f32, deck: u8| DjView {
         deck,
         file: "/music/b.flac".into(),
@@ -127,7 +127,7 @@ fn the_crossfader_is_where_the_engine_has_it_and_the_decks_follow_the_transition
 fn the_dial_has_seven_stops_and_only_the_built_modes_can_be_chosen() {
     let stops = dial_stops();
     assert_eq!(stops.iter().map(|(n, _)| *n).collect::<Vec<_>>(), ["Off", "Radio", "Smooth", "DJ", "Club", "Album", "Crazy"]);
-    assert_eq!(stops.iter().filter(|(_, m)| m.is_none()).map(|(n, _)| *n).collect::<Vec<_>>(), ["DJ", "Club", "Crazy"], "these wait for the beats and keys");
+    assert_eq!(stops.iter().filter(|(_, m)| m.is_none()).map(|(n, _)| *n).collect::<Vec<_>>(), ["Club", "Crazy"], "these wait for the keys and the phrases");
     for mode in Mode::ALL {
         assert_eq!(stops[stop_of(mode)].1, Some(mode));
     }
@@ -151,7 +151,7 @@ fn changing_a_transition_keeps_what_the_person_did_not_change() {
     assert_eq!(with_start(Hand { at: Some(99.5), ..crossfade }, 88.0, 3, 100.0).at, Some(100.0), "no later than the track ends");
     assert_eq!(with_start(Hand { at: Some(0.5), ..crossfade }, 88.0, -3, 100.0).at, Some(0.0));
     // The start of an editor on Auto DJ's own plan is that plan.
-    let link = Link { plan: Some(autodj::Plan { kind: Kind::Overlap, mix_at: 90.0, out_end: 93.5, fade_out: false, in_start: 0.0, fade_in: 0.0, confidence: 70 }), hand: None, analysed: true };
+    let link = Link { plan: Some(autodj::Plan { kind: Kind::Overlap, mix_at: 90.0, out_end: 93.5, fade_out: false, in_start: 0.0, fade_in: 0.0, confidence: 70, beat: None }), hand: None, analysed: true };
     assert_eq!(hand_of(&link), Hand { kind: Kind::Overlap, length: 3.5, at: None });
     assert_eq!(hand_of(&Link::default()).kind, Kind::Crossfade, "with no plan, a usual crossfade to start from");
 }

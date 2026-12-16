@@ -236,6 +236,8 @@ mod limamp;
 mod limamp_eq;
 mod limamp_follow;
 mod autodj;
+mod autodj_beats;
+mod autodj_deck;
 mod autodj_export;
 mod autodj_measure;
 mod autodj_order;

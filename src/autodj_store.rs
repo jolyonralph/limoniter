@@ -12,6 +12,7 @@
 //! first, then the rest of the list. It gives way to playback (it waits whenever the player is short of sound) and
 //! nothing ever waits for it: the player asks for what's known without waiting, and mixes plainly without it.
 
+use crate::autodj_beats::Beats;
 use crate::autodj_measure::{Ending, Measured, Meter};
 use crate::theme_audio::Opener;
 use sha2::{Digest, Sha256};
@@ -29,6 +30,8 @@ pub const SILENCE: u32 = 1;
 pub const SHAPE: u32 = 1;
 pub const CURVE: u32 = 1;
 pub const TAGS: u32 = 1;
+/// The beat part's (beats, bars and tempo are heard together): see `autodj_beats`.
+pub const BEATS: u32 = crate::autodj_beats::VERSION;
 /// The longest stretch of a track that's listened to: music that never ends is taken to end here, as made.
 const MOST_SECONDS: f64 = 3.0 * 3600.0;
 /// Files bigger than this aren't read whole for their tags (they're still hashed and measured).
@@ -126,6 +129,15 @@ pub struct Tags {
 pub struct Times {
     pub version: u32,
     pub at: Vec<f64>,
+    /// How sure they are, from 0 to 100.
+    pub confidence: u8,
+}
+
+/// The tempo as heard: the whole track's, and the other octave when it's nearly as likely (the doubt).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rhythm {
+    pub bpm: Sure,
+    pub doubt: Option<Sure>,
 }
 
 /// Something that starts at a time: a phrase (`what` is its bars), a tempo (its BPM), a key, or a section (intro,
@@ -150,6 +162,7 @@ pub struct Later {
     pub bars: Times,
     pub phrases: Marks,
     pub tempo: Marks,
+    pub rhythm: Rhythm,
     pub keys: Marks,
     pub sections: Marks,
     pub vocals: Curve,
@@ -217,16 +230,17 @@ pub struct Parts {
     pub shape: bool,
     pub curve: bool,
     pub tags: bool,
+    pub beats: bool,
 }
 
 impl Parts {
     pub fn any(self) -> bool {
-        self.loudness || self.silence || self.shape || self.curve || self.tags
+        self.loudness || self.silence || self.shape || self.curve || self.tags || self.beats
     }
 
     /// Whether any part needs the sound itself (the tags don't).
     pub fn needs_sound(self) -> bool {
-        self.loudness || self.silence || self.shape || self.curve
+        self.loudness || self.silence || self.shape || self.curve || self.beats
     }
 }
 
@@ -242,7 +256,7 @@ fn one_line(s: &str) -> String {
 impl Analysis {
     /// The parts whose analyser is newer than what's kept.
     pub fn outdated(&self) -> Parts {
-        Parts { loudness: self.loudness.version < LOUDNESS, silence: self.silence.version < SILENCE, shape: self.shape.version < SHAPE, curve: self.curve.version < CURVE, tags: self.tags.version < TAGS }
+        Parts { loudness: self.loudness.version < LOUDNESS, silence: self.silence.version < SILENCE, shape: self.shape.version < SHAPE, curve: self.curve.version < CURVE, tags: self.tags.version < TAGS, beats: self.later.beats.version < BEATS }
     }
 
     /// Takes in what was heard, for the parts asked for only, rounded as the file keeps them (so a file read back is
@@ -259,6 +273,36 @@ impl Analysis {
         }
         if parts.curve {
             self.curve = Curve { version: CURVE, step: 0.1, values: m.curve.clone() };
+        }
+    }
+
+    /// Takes in the rhythm that was heard (its own part, so the rest of the file is as it was).
+    pub fn take_beats(&mut self, b: &Beats) {
+        let at = |v: &[f64]| v.iter().map(|t| round(*t, 3)).collect::<Vec<f64>>();
+        self.later.beats = Times { version: BEATS, at: at(&b.beats), confidence: b.confidence };
+        self.later.bars = Times { version: BEATS, at: at(&b.bars), confidence: b.bars_confidence };
+        self.later.rhythm = Rhythm { bpm: b.bpm, doubt: b.doubt };
+        let marks = b.sections.iter().map(|(t, bpm, c)| Mark { at: round(*t, 3), what: format!("{bpm:.2}"), confidence: *c }).collect();
+        self.later.tempo = Marks { version: BEATS, marks };
+    }
+
+    /// The tempo the person has set, in beats a minute.
+    pub fn tempo_by_hand(&self) -> Option<f64> {
+        self.by_hand("tempo").and_then(|v| v.parse::<f64>().ok()).filter(|b| b.is_finite() && *b >= 20.0 && *b <= 400.0)
+    }
+
+    /// The time of a bar's first beat that the person has set.
+    pub fn downbeat_by_hand(&self) -> Option<f64> {
+        self.by_hand("downbeat").and_then(|v| v.parse::<f64>().ok()).filter(|t| t.is_finite() && *t >= 0.0)
+    }
+
+    /// Sets (or, with None, clears) one of the person's corrections of the rhythm, `tempo` or `downbeat`, keeping
+    /// every other by-hand line as it was.
+    pub fn set_rhythm_by_hand(&mut self, name: &str, value: Option<f64>) {
+        let prefix = format!("{name} ");
+        self.by_hand.retain(|line| !line.starts_with(&prefix));
+        if let Some(v) = value {
+            self.by_hand.push(format!("{name} {v:.3}"));
         }
     }
 
@@ -353,6 +397,12 @@ impl Analysis {
         times_text(&mut out, "bars", &later.bars);
         for (name, marks) in [("phrases", &later.phrases), ("tempo", &later.tempo), ("keys", &later.keys), ("sections", &later.sections)] {
             out.push_str(&format!("[{name} {}]\n", marks.version));
+            if name == "tempo" {
+                out.push_str(&format!("bpm {:.2} {}\n", later.rhythm.bpm.value, later.rhythm.bpm.confidence));
+                if let Some(d) = &later.rhythm.doubt {
+                    out.push_str(&format!("doubt {:.2} {}\n", d.value, d.confidence));
+                }
+            }
             for m in &marks.marks {
                 out.push_str(&format!("at {:.3} {} {}\n", m.at, one_line(&m.what).replace(' ', "_"), m.confidence));
             }
@@ -441,6 +491,10 @@ impl Analysis {
                         a.tags.key = Some((k.replace('_', " "), w.next().and_then(|c| c.parse().ok()).unwrap_or(0)));
                     }
                 }
+                ("beats", "confidence") => a.later.beats.confidence = rest.trim().parse().unwrap_or(0),
+                ("bars", "confidence") => a.later.bars.confidence = rest.trim().parse().unwrap_or(0),
+                ("tempo", "bpm") => a.later.rhythm.bpm = sure(rest),
+                ("tempo", "doubt") => a.later.rhythm.doubt = Some(sure(rest)),
                 ("beats", "times") => a.later.beats.at = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect(),
                 ("bars", "times") => a.later.bars.at = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect(),
                 ("phrases" | "tempo" | "keys" | "sections", "at") => {
@@ -483,7 +537,7 @@ fn read_curve(curve: &mut Curve, key: &str, rest: &str) {
 }
 
 fn times_text(out: &mut String, name: &str, times: &Times) {
-    out.push_str(&format!("[{name} {}]\ntimes", times.version));
+    out.push_str(&format!("[{name} {}]\nconfidence {}\ntimes", times.version, times.confidence));
     for t in &times.at {
         out.push_str(&format!(" {t:.3}"));
     }
@@ -579,13 +633,31 @@ impl Shelf {
     /// from now on, and in the track's data file. False when the track hasn't been analysed yet, so there's no data
     /// file to put it in.
     pub fn set_transition(&self, file: &str, hand: Option<Hand>) -> bool {
+        self.edit_by_hand(file, |a| a.set_transition_by_hand(hand))
+    }
+
+    /// Sets the person's correction of a track's tempo or first downbeat (None for a part leaves it as it is, and
+    /// Some(None) clears it, so the analysis is used again). False when the track isn't analysed yet.
+    pub fn set_rhythm(&self, file: &str, tempo: Option<Option<f64>>, downbeat: Option<Option<f64>>) -> bool {
+        self.edit_by_hand(file, |a| {
+            if let Some(t) = tempo {
+                a.set_rhythm_by_hand("tempo", t);
+            }
+            if let Some(d) = downbeat {
+                a.set_rhythm_by_hand("downbeat", d);
+            }
+        })
+    }
+
+    /// Changes a track's by-hand part, on the shelf and in its data file.
+    fn edit_by_hand(&self, file: &str, change: impl FnOnce(&mut Analysis)) -> bool {
         // The shelf is held only for the change: the data file is written after, so the player's looks at the shelf
         // (which never wait for it) aren't kept out while the disk is busy.
         let changed = {
             let mut done = lock(&self.done);
             let Some(kept) = done.get(file) else { return false };
             let mut a = (**kept).clone();
-            a.set_transition_by_hand(hand);
+            change(&mut a);
             done.insert(file.to_string(), Arc::new(a.clone()));
             self.edits.fetch_add(1, Ordering::Relaxed);
             a
@@ -697,8 +769,11 @@ impl Shelf {
         }
         let module = crate::theme_music::is_module(path) || crate::theme_music::is_chip(path);
         if parts.needs_sound() {
-            let (measured, made) = self.measure(path, open, rate, stop)?;
+            let (measured, beats, made) = self.measure(path, open, rate, stop, parts.beats)?;
             a.take(&measured, made || module, parts);
+            if parts.beats {
+                a.take_beats(&beats);
+            }
         }
         if parts.tags {
             if bytes.is_none() && !module && meta.len() <= MOST_READ_WHOLE {
@@ -715,11 +790,12 @@ impl Shelf {
 
     /// Plays the track through the player's own opener, at the player's rate, into a meter. Music that would go on
     /// for ever is played as far as the player plays it (and at most a few hours), and its end said to be made.
-    fn measure(&self, path: &Path, open: &Opener, rate: u32, stop: &dyn Fn() -> bool) -> Option<(Measured, bool)> {
+    fn measure(&self, path: &Path, open: &Opener, rate: u32, stop: &dyn Fn() -> bool, beats: bool) -> Option<(Measured, Beats, bool)> {
         let mut source = open(path, rate, None).ok()?;
         source.loop_by_itself(false);
         self.decoded.fetch_add(1, Ordering::Relaxed);
         let mut meter = Meter::new(rate);
+        let mut beat_meter = crate::autodj_beats::BeatMeter::new(rate);
         let mut block = vec![0.0f32; 2048];
         let mut pieces = 0u32;
         let mut made = false;
@@ -736,6 +812,9 @@ impl Shelf {
             }
             source.render(&mut block);
             meter.push(&block);
+            if beats {
+                beat_meter.push(&block);
+            }
             pieces += 1;
             if pieces.is_multiple_of(16) {
                 std::thread::yield_now();
@@ -752,7 +831,7 @@ impl Shelf {
             measured.seconds = played;
             measured.end.0 = measured.end.0.min(played);
         }
-        Some((measured, made))
+        Some((measured, if beats { beat_meter.finish() } else { Beats::default() }, made))
     }
 
     fn write(&self, a: &Analysis) {
@@ -920,14 +999,15 @@ mod tests {
         a.shape = Shape { version: SHAPE, fade_in: Sure::new(3.25, 70), ending: Ending::FadeOut, ending_at: Sure::new(231.2, 85) };
         a.curve = Curve { version: CURVE, step: 0.1, values: vec![-23.1, -22.0, -70.0, -9.9] };
         a.tags = Tags { version: TAGS, album: "An Album".into(), artist: "The Band".into(), track_gain: Some(Sure::new(-6.2, 30)), album_gain: None, bpm: Some(Sure::new(128.0, 20)), key: Some(("A minor".into(), 20)) };
-        a.later.beats = Times { version: 1, at: vec![0.5, 1.0, 1.5] };
-        a.later.bars = Times { version: 1, at: vec![0.5] };
+        a.later.beats = Times { version: 1, at: vec![0.5, 1.0, 1.5], confidence: 80 };
+        a.later.bars = Times { version: 1, at: vec![0.5], confidence: 55 };
         a.later.phrases = Marks { version: 1, marks: vec![Mark { at: 0.5, what: "16".into(), confidence: 60 }] };
         a.later.tempo = Marks { version: 1, marks: vec![Mark { at: 0.0, what: "128.00".into(), confidence: 80 }] };
+        a.later.rhythm = Rhythm { bpm: Sure::new(128.0, 70), doubt: Some(Sure::new(64.0, 55)) };
         a.later.keys = Marks { version: 1, marks: vec![Mark { at: 0.0, what: "8A".into(), confidence: 50 }] };
         a.later.sections = Marks { version: 1, marks: vec![Mark { at: 0.0, what: "intro".into(), confidence: 40 }, Mark { at: 30.0, what: "chorus".into(), confidence: 40 }] };
         a.later.vocals = Curve { version: 1, step: 0.5, values: vec![0.0, 0.8] };
-        a.by_hand = vec!["start 0.5".into(), "# the singer comes in late".into()];
+        a.by_hand = vec!["start 0.5".into(), "# the singer comes in late".into(), "tempo 128.000".into(), "downbeat 0.500".into()];
         a.unknown = vec![vec!["[stems 2]".into(), "vocals yes".into()]];
         a
     }
@@ -1183,6 +1263,94 @@ mod tests {
         assert!(shelf.set_transition("/music/a song.flac", None));
         assert_eq!(read_data(&store, &a.hash).unwrap().by_hand, vec!["start 0.5".to_string()], "automatic again: only the line is gone");
         assert!(!shelf.set_transition("/music/not analysed.flac", Some(hand)), "a track not analysed has no data file to put it in");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A WAV of made drums at `bpm`, at the rate the tests analyse at.
+    fn drum_track(dir: &Path, name: &str, bpm: f64, seconds: f64) -> String {
+        let x = crate::theme_audio::tests::drums(bpm, 0.3, seconds);
+        let frames: Vec<f32> = x.iter().flat_map(|v| [*v, *v]).collect();
+        let path = dir.join(name);
+        std::fs::write(&path, crate::music_export::wav(&frames, 8000)).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn a_track_of_drums_is_analysed_for_its_tempo_beats_and_bars_and_kept() {
+        let dir = temp("drums");
+        let store = dir.join("autodj");
+        let file = drum_track(&dir, "drums.wav", 124.0, 40.0);
+        let a = Shelf::new(Some(store.clone())).analyse(&file, &real_opener(), 8000, &never).unwrap();
+        assert_eq!(a.later.beats.version, BEATS);
+        assert!(a.later.beats.confidence >= 80, "{}", a.later.beats.confidence);
+        assert!((a.later.rhythm.bpm.value - 124.0).abs() < 0.5 && a.later.rhythm.bpm.confidence >= 60, "{:?}", a.later.rhythm);
+        assert!(a.later.beats.at.len() > 60 && !a.later.bars.at.is_empty(), "{} beats, {} bars", a.later.beats.at.len(), a.later.bars.at.len());
+        assert!((a.later.beats.at[0] - 0.3).abs() < 0.02, "the first beat: {}", a.later.beats.at[0]);
+        // The grid is what the planner reads.
+        let grid = crate::autodj_beats::Grid::of(&a).unwrap();
+        assert!((grid.bpm - 124.0).abs() < 0.5 && !grid.by_hand);
+        // It's in the data file, and read back the same.
+        let data = store.join(format!("{}.txt", a.hash));
+        assert_eq!(Analysis::from_text(&std::fs::read_to_string(&data).unwrap()).unwrap(), a);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_beats_are_heard_again_for_a_file_analysed_before_and_by_hand_is_kept() {
+        let dir = temp("beats-only");
+        let store = dir.join("autodj");
+        let file = drum_track(&dir, "drums.wav", 110.0, 30.0);
+        let opened = Arc::new(AtomicUsize::new(0));
+        let a = Shelf::new(Some(store.clone())).analyse(&file, &counting(opened.clone()), 8000, &never).unwrap();
+        // A file from stage 1: the beat part empty at version 0, every other part current and with something of its own.
+        let mut old = a.clone();
+        old.later = Later::default();
+        old.loudness.integrated = Sure::new(-77.7, 9);
+        old.by_hand = vec!["tempo 55.000".into(), "gain 1.5".into()];
+        let data = store.join(format!("{}.txt", a.hash));
+        std::fs::write(&data, old.to_text()).unwrap();
+        assert_eq!(old.outdated(), Parts { beats: true, ..Parts::default() });
+        let before = opened.load(Ordering::Relaxed);
+        let b = Shelf::new(Some(store.clone())).analyse(&file, &counting(opened.clone()), 8000, &never).unwrap();
+        assert_eq!(opened.load(Ordering::Relaxed), before + 1, "listened to once, for the beats");
+        assert_eq!(b.later.beats, a.later.beats, "the beats are heard again");
+        assert_eq!(b.loudness.integrated, Sure::new(-77.7, 9), "the other parts are kept as they were");
+        assert_eq!(b.by_hand, old.by_hand, "and so is what the person set");
+        // Their tempo is used, not the heard one, and the analysis' own is kept beside it.
+        assert!((crate::autodj_beats::Grid::of(&b).unwrap().bpm - 55.0).abs() < 1e-9);
+        assert!((b.later.rhythm.bpm.value - 110.0).abs() < 0.5);
+        // Now up to date: nothing to hear.
+        let c = Shelf::new(Some(store)).analyse(&file, &counting(opened.clone()), 8000, &never).unwrap();
+        assert_eq!(opened.load(Ordering::Relaxed), before + 1);
+        assert_eq!(c, b);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_correction_of_the_tempo_or_first_downbeat_goes_in_the_by_hand_part_and_is_cleared_again() {
+        let dir = temp("rhythm-hand");
+        let store = dir.join("autodj");
+        let file = drum_track(&dir, "drums.wav", 124.0, 30.0);
+        let shelf = Shelf::new(Some(store.clone()));
+        let a = shelf.analyse(&file, &real_opener(), 8000, &never).unwrap();
+        assert!(!shelf.set_rhythm(&file, Some(Some(62.0)), None), "a track not on the shelf yet can't be corrected");
+        shelf.put(&file, a.clone());
+        let edits = shelf.edits.load(Ordering::Relaxed);
+        assert!(shelf.set_rhythm(&file, Some(Some(62.0)), Some(Some(0.31))));
+        assert_eq!(shelf.edits.load(Ordering::Relaxed), edits + 1, "the player is told to look again");
+        let kept = shelf.peek(&file).unwrap();
+        assert!(kept.by_hand.iter().any(|l| l == "tempo 62.000") && kept.by_hand.iter().any(|l| l == "downbeat 0.310"));
+        let grid = crate::autodj_beats::Grid::of(&kept).unwrap();
+        assert!(grid.by_hand && (grid.bpm - 62.0).abs() < 1e-9 && (grid.beats[0] - 0.31).abs() < 1e-9);
+        // In the data file too, where a new shelf finds it, and analysis doesn't touch it.
+        let again = Shelf::new(Some(store.clone())).analyse(&file, &real_opener(), 8000, &never).unwrap();
+        assert_eq!(again.by_hand, kept.by_hand);
+        // One part alone changes only that part; Some(None) puts it back.
+        assert!(shelf.set_rhythm(&file, Some(None), None));
+        let kept = shelf.peek(&file).unwrap();
+        assert!(kept.tempo_by_hand().is_none() && kept.downbeat_by_hand() == Some(0.31));
+        assert!(shelf.set_rhythm(&file, None, Some(None)));
+        assert!(shelf.peek(&file).unwrap().by_hand.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

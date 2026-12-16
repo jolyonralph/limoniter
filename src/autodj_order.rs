@@ -102,7 +102,10 @@ impl Traits {
     /// Reads what the analysis knows. Measured tempo and key (the later phases') come before the tags' hints.
     pub fn of(analysis: Option<&Analysis>) -> Traits {
         let Some(a) = analysis else { return Traits::default() };
-        let measured_tempo = a.later.tempo.marks.iter().filter(|m| m.confidence >= 50).find_map(|m| m.what.trim().parse::<f64>().ok());
+        // The beat grid's overall tempo first (with the person's own correction laid over it), then the first tempo
+        // section, then the tags.
+        let grid_tempo = crate::autodj_beats::Grid::of(a).filter(|g| g.bpm_confidence >= 60 && g.bpm > 0.0).map(|g| g.bpm);
+        let measured_tempo = grid_tempo.or_else(|| a.later.tempo.marks.iter().filter(|m| m.confidence >= 50).find_map(|m| m.what.trim().parse::<f64>().ok()));
         let tempo = measured_tempo.or_else(|| a.tags.bpm.map(|b| b.value)).filter(|b| b.is_finite() && *b > 0.0);
         let measured_key = a.later.keys.marks.iter().filter(|m| m.confidence >= 50).find_map(|m| Camelot::parse(&m.what));
         let key = measured_key.or_else(|| a.tags.key.as_ref().and_then(|(k, _)| Camelot::parse(k)));

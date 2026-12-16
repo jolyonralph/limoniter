@@ -200,8 +200,18 @@ pub fn demo(choice: Choice) -> Model {
                 let fade = ((t - (length - 14.0)) / 14.0).clamp(0.0, 1.0);
                 (body - 40.0 * fade * fade).max(-70.0) as f32
             }).collect();
+            // A steady beat, a little different for each track.
+            let bpm = 118.0 + 2.5 * k as f64;
+            let beats: Vec<f64> = (0..).map(|i| 0.5 + i as f64 * 60.0 / bpm).take_while(|t| *t < length - 1.0).collect();
+            let bars: Vec<f64> = beats.iter().step_by(4).copied().collect();
             let analysis = Analysis {
                 file: file.clone(),
+                later: crate::autodj_store::Later {
+                    beats: crate::autodj_store::Times { version: 1, at: beats, confidence: 92 },
+                    bars: crate::autodj_store::Times { version: 1, at: bars, confidence: 85 },
+                    rhythm: crate::autodj_store::Rhythm { bpm: Sure::new(bpm, 90), doubt: None },
+                    ..crate::autodj_store::Later::default()
+                },
                 loudness: Loudness { version: 1, integrated: Sure::new(-13.0 - k as f64, 95), blocks: 1000, true_peak: Sure::new(-0.8, 95) },
                 silence: Silence { version: 1, length: *length, made: false, start: Sure::new(0.4, 90), end: Sure::new(length - 1.0, 90) },
                 shape: Shape { version: 1, fade_in: Sure::new(0.0, 85), ending: Ending::FadeOut, ending_at: Sure::new(length - 14.0, 85) },
@@ -239,7 +249,7 @@ pub fn dial_stops() -> [(&'static str, Option<Mode>); 7] {
         (crate::i18n::tr("Off"), Some(Mode::Off)),
         (crate::i18n::tr("Radio"), Some(Mode::Radio)),
         (crate::i18n::tr("Smooth"), Some(Mode::Smooth)),
-        (crate::i18n::tr("DJ"), None),
+        (crate::i18n::tr("DJ"), Some(Mode::Dj)),
         (crate::i18n::tr("Club"), None),
         (crate::i18n::tr("Album"), Some(Mode::Album)),
         (crate::i18n::tr("Crazy"), None),
@@ -253,7 +263,7 @@ pub fn stop_of(mode: Mode) -> usize {
 
 /// What hovering over a stop that isn't built yet says.
 pub fn later_words(name: &str) -> String {
-    crate::i18n::tf!("{name} comes in a later version of Auto DJ: it needs the beats and keys of the music, which aren't measured yet")
+    crate::i18n::tf!("{name} comes in a later version of Auto DJ: it needs the keys and the phrases of the music, which aren't measured yet")
 }
 
 /// The angle of a stop round the dial, in radians clockwise from upright: seven stops across 270 degrees, the first at
@@ -266,6 +276,7 @@ pub fn dial_angle(stop: usize) -> f32 {
 pub fn describe(plan: &Plan) -> String {
     match plan.kind {
         Kind::Gapless => Kind::Gapless.label(),
+        Kind::Crossfade if plan.beat.is_some() => crate::i18n::tf!("Beatmatched blend, {seconds} s", seconds = format!("{:.1}", overlap_seconds(plan))),
         _ => crate::i18n::tf!("{kind}, {seconds} s", kind = plan.kind.label(), seconds = format!("{:.1}", overlap_seconds(plan))),
     }
 }

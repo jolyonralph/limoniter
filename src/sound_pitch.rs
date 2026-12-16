@@ -160,6 +160,234 @@ pub fn detect(x: &[f32], rate: f64) -> Option<Pitch> {
     Some(Pitch { hz, clarity })
 }
 
+/// The stretching of sound as a stream, by the same waveform-similarity overlap-add as `stretch`: sound is pushed in
+/// as it comes and stretched sound pulled out, and the ratio may be changed at any moment, so a tempo can be eased
+/// from one value to another while it plays. Frames are interleaved, `channels` to a frame.
+///
+/// Each frame of the output is taken from near where it belongs in the input and shifted to where it fits best on
+/// what was laid down before it, and the input is advanced by `hop / ratio` for each output hop, so the ratio of the
+/// moment sets how fast the input is used. At a ratio of exactly one the search is skipped and the sound passes as it
+/// was, at no cost.
+pub struct Stretcher {
+    channels: usize,
+    size: usize,
+    hop: usize,
+    tol: usize,
+    step: usize,
+    window: Vec<f32>,
+    /// The input kept, from frame `base` of the whole stream.
+    input: Vec<Vec<f32>>,
+    base: usize,
+    /// No more input will come: what's past its end is silence.
+    finished: bool,
+    /// Where the next frame belongs in the input (a fraction of a frame), and where the last was taken from.
+    ideal: f64,
+    chosen: usize,
+    frames_made: usize,
+    acc: Vec<Vec<f32>>,
+    ready: std::collections::VecDeque<f32>,
+    ratio: f64,
+    /// Where in the input the end of what's ready is.
+    end_position: f64,
+    /// Frames brought out so far, and where in the input each hop of output not yet all brought out was taken from
+    /// (from hop number `log_first`), so that `position` can say where the sound being given is from.
+    pulled: usize,
+    log: std::collections::VecDeque<usize>,
+    log_first: usize,
+}
+
+impl Stretcher {
+    pub fn new(channels: usize, rate: f64) -> Stretcher {
+        let channels = channels.max(1);
+        let size = (((rate * 0.04) as usize) & !1).clamp(128, 4096);
+        let window = (0..size).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / size as f32).cos()).collect();
+        Stretcher { channels, size, hop: size / 2, tol: size / 4, step: ((rate / 8000.0) as usize).clamp(1, 8), window, input: vec![Vec::new(); channels], base: 0, finished: false, ideal: 0.0, chosen: 0, frames_made: 0, acc: vec![vec![0.0; size]; channels], ready: std::collections::VecDeque::new(), ratio: 1.0, end_position: 0.0, pulled: 0, log: std::collections::VecDeque::new(), log_first: 0 }
+    }
+
+    /// How long the output is for the input: 2 is twice as long (half as fast), 0.5 half as long. It may be changed
+    /// whenever; it takes effect from the next frame.
+    pub fn set_ratio(&mut self, ratio: f64) {
+        self.ratio = if ratio.is_finite() { ratio.clamp(0.25, 4.0) } else { 1.0 };
+    }
+
+    /// The same, as a speed: 1.05 plays 5% faster.
+    pub fn set_speed(&mut self, speed: f64) {
+        self.set_ratio(1.0 / speed);
+    }
+
+    /// Starts again from nothing, with the input's next frame as its first.
+    pub fn reset(&mut self) {
+        self.input.iter_mut().for_each(Vec::clear);
+        self.base = 0;
+        self.finished = false;
+        self.ideal = 0.0;
+        self.chosen = 0;
+        self.frames_made = 0;
+        self.acc.iter_mut().for_each(|a| a.fill(0.0));
+        self.ready.clear();
+        self.end_position = 0.0;
+        self.pulled = 0;
+        self.log.clear();
+        self.log_first = 0;
+    }
+
+    /// Takes in frames of the input.
+    pub fn push(&mut self, frames: &[f32]) {
+        for chunk in frames.chunks_exact(self.channels) {
+            for (c, v) in chunk.iter().enumerate() {
+                self.input[c].push(*v);
+            }
+        }
+    }
+
+    /// Says the input has ended: what comes after it is silence, so the last of it is all brought out.
+    pub fn finish_input(&mut self) {
+        self.finished = true;
+    }
+
+    /// How many frames of the input have been given, counted from the start (or the last reset).
+    pub fn given(&self) -> usize {
+        self.base + self.input[0].len()
+    }
+
+    /// Where in the input (in frames, a fraction) the next frame to be pulled is from: each hop of the output is a
+    /// copy of a stretch of the input, so this is as true as the copy is.
+    pub fn position(&self) -> f64 {
+        let hop_number = self.pulled / self.hop;
+        match hop_number.checked_sub(self.log_first).and_then(|i| self.log.get(i)) {
+            Some(&from) => (from + self.pulled - hop_number * self.hop) as f64,
+            None => self.end_position,
+        }
+    }
+
+    /// Whether everything has been brought out: the input is finished and used up.
+    pub fn done(&self) -> bool {
+        self.ready.is_empty() && self.finished && self.ideal >= self.given() as f64
+    }
+
+    fn at(&self, channel: usize, frame: usize) -> f32 {
+        frame.checked_sub(self.base).and_then(|i| self.input[channel].get(i)).copied().unwrap_or(0.0)
+    }
+
+    fn mono(&self, frame: usize) -> f32 {
+        (0..self.channels).map(|c| self.at(c, frame)).sum::<f32>() / self.channels as f32
+    }
+
+    /// Makes one more frame if the input has enough for it; false when it hasn't (or all is done).
+    fn make_frame(&mut self) -> bool {
+        let (size, hop, tol) = (self.size, self.hop, self.tol);
+        let k = self.frames_made;
+        let given = self.given();
+        if self.finished && self.ideal >= given as f64 {
+            return false;
+        }
+        // The farthest the frame could reach into the input.
+        let reach = if k == 0 { size } else { ((self.ideal.round() as usize) + tol + size).max(self.chosen + 2 * hop) };
+        if given < reach && !self.finished {
+            return false;
+        }
+        let start = if k == 0 {
+            0
+        } else if (self.ratio - 1.0).abs() < 1e-12 {
+            // Nothing to stretch: the sound goes on from where it was.
+            self.chosen + hop
+        } else {
+            self.best_start()
+        };
+        for c in 0..self.channels {
+            for j in 0..size {
+                // The first frame's rising half is left whole, so the sound starts at full level.
+                let w = if k == 0 && j < hop { 1.0 } else { self.window[j] };
+                self.acc[c][j] += self.at(c, start + j) * w;
+            }
+        }
+        for j in 0..hop {
+            for c in 0..self.channels {
+                self.ready.push_back(self.acc[c][j]);
+            }
+        }
+        for a in &mut self.acc {
+            a.copy_within(hop.., 0);
+            a[hop..].fill(0.0);
+        }
+        self.chosen = start;
+        self.log.push_back(start);
+        self.frames_made += 1;
+        self.ideal += hop as f64 / self.ratio;
+        self.end_position = (start + hop) as f64;
+        // What can no longer be wanted is let go: nothing before this frame's continuation, or the earliest the
+        // next frame could be taken from.
+        let keep = (self.ideal.round() as usize).saturating_sub(tol + 1).min(start + hop);
+        if keep > self.base + 4096 {
+            let drop = (keep - self.base).min(self.input[0].len());
+            for v in &mut self.input {
+                v.drain(..drop);
+            }
+            self.base += drop;
+        }
+        true
+    }
+
+    /// Where the next frame is best taken from: near its ideal place, where it follows on from the last one most
+    /// closely (the correlation of what follows the last frame in the input with the candidate's start).
+    fn best_start(&self) -> usize {
+        let (hop, tol, step) = (self.hop, self.tol, self.step);
+        let ideal = self.ideal.round() as usize;
+        let want = self.chosen + hop;
+        let (lo, hi) = (ideal.saturating_sub(tol), ideal + tol);
+        let span = hop;
+        let score = |cand: usize, stride: usize| -> f32 {
+            let mut dot = 0.0f32;
+            let mut norm = 1e-9f32;
+            let mut i = 0;
+            while i < span {
+                let (a, b) = (self.mono(want + i), self.mono(cand + i));
+                dot += a * b;
+                norm += b * b;
+                i += stride;
+            }
+            dot / norm.sqrt()
+        };
+        let mut best = lo;
+        let mut best_score = f32::MIN;
+        let mut cand = lo;
+        while cand <= hi {
+            let s = score(cand, step.max(2));
+            if s > best_score {
+                (best, best_score) = (cand, s);
+            }
+            cand += step;
+        }
+        // Refined at the full rate.
+        let (from, to) = (best.saturating_sub(step).max(lo), (best + step).min(hi));
+        let mut fine = best;
+        let mut fine_score = f32::MIN;
+        for cand in from..=to.max(from) {
+            let s = score(cand, 1);
+            if s > fine_score {
+                (fine, fine_score) = (cand, s);
+            }
+        }
+        fine
+    }
+
+    /// Brings out up to `out.len() / channels` frames, as many as the input given so far allows. Returns how many.
+    pub fn pull(&mut self, out: &mut [f32]) -> usize {
+        let want = out.len() / self.channels;
+        while self.ready.len() < want * self.channels && self.make_frame() {}
+        let n = want.min(self.ready.len() / self.channels);
+        for (o, v) in out.iter_mut().zip(self.ready.drain(..n * self.channels)) {
+            *o = v;
+        }
+        self.pulled += n;
+        while (self.log_first + 1) * self.hop <= self.pulled && !self.log.is_empty() {
+            self.log.pop_front();
+            self.log_first += 1;
+        }
+        n
+    }
+}
+
 /// `x` stretched to `ratio` times its length with its pitch kept (waveform-similarity overlap-add): frames of the
 /// input, each taken from near where it should be and shifted to the place where it fits best on what was laid down.
 pub fn stretch(chans: &[Vec<f32>], ratio: f64, rate: f64) -> Vec<Vec<f32>> {
@@ -171,80 +399,26 @@ pub fn stretch(chans: &[Vec<f32>], ratio: f64, rate: f64) -> Vec<Vec<f32>> {
     if (ratio - 1.0).abs() < 1e-9 {
         return chans.to_vec();
     }
-    let size = (((rate * 0.04) as usize) & !1).clamp(128, 4096);
-    let hop = size / 2;
-    let tol = size / 4;
-    // The input padded so every frame fits.
-    let padded = n_in + size + 2 * tol;
-    let pad = |c: &Vec<f32>| {
-        let mut v = c.clone();
-        v.resize(padded, 0.0);
-        v
-    };
-    let input: Vec<Vec<f32>> = chans.iter().map(pad).collect();
-    let mono: Vec<f32> = (0..padded).map(|i| input.iter().map(|c| c[i]).sum::<f32>() / input.len() as f32).collect();
-    let step = ((rate / 8000.0) as usize).clamp(1, 8);
-    let window: Vec<f32> = (0..size).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / size as f32).cos()).collect();
-    let mut out: Vec<Vec<f32>> = chans.iter().map(|_| vec![0.0; n_out + size]).collect();
-    let mut chosen = 0usize;
-    let mut k = 0usize;
-    while k * hop < n_out {
-        let ideal = (k as f64 * hop as f64 / ratio).round() as usize;
-        let start = if k == 0 {
-            0
-        } else {
-            // What follows the last frame in the input is what should come next; the best match for it, near where this one belongs.
-            let want = chosen + hop;
-            let lo = ideal.saturating_sub(tol);
-            let hi = (ideal + tol).min(n_in.saturating_sub(1));
-            let span = hop;
-            let score = |cand: usize, stride: usize| -> f32 {
-                let mut dot = 0.0f32;
-                let mut norm = 1e-9f32;
-                let mut i = 0;
-                while i < span {
-                    let (a, b) = (mono[want + i], mono[cand + i]);
-                    dot += a * b;
-                    norm += b * b;
-                    i += stride;
-                }
-                dot / norm.sqrt()
-            };
-            let mut best = lo.min(hi);
-            let mut best_score = f32::MIN;
-            let mut cand = lo;
-            while cand <= hi {
-                let s = score(cand, step.max(2));
-                if s > best_score {
-                    (best, best_score) = (cand, s);
-                }
-                cand += step;
-            }
-            // Refined at the full rate.
-            let (from, to) = (best.saturating_sub(step), (best + step).min(hi));
-            let mut fine = best;
-            let mut fine_score = f32::MIN;
-            for cand in from..=to.max(from) {
-                let s = score(cand, 1);
-                if s > fine_score {
-                    (fine, fine_score) = (cand, s);
-                }
-            }
-            fine
-        };
-        chosen = start;
-        let at = k * hop;
-        for (o, i) in out.iter_mut().zip(&input) {
-            for j in 0..size {
-                // The first frame's rising half is left whole, so the sound starts at full level.
-                let w = if k == 0 && j < hop { 1.0 } else { window[j] };
-                o[at + j] += i[start + j] * w;
+    let mut s = Stretcher::new(chans.len(), rate);
+    s.set_ratio(ratio);
+    let interleaved: Vec<f32> = (0..n_in).flat_map(|i| chans.iter().map(move |c| c[i])).collect();
+    s.push(&interleaved);
+    s.finish_input();
+    let mut out: Vec<Vec<f32>> = chans.iter().map(|_| Vec::with_capacity(n_out)).collect();
+    let mut block = vec![0.0f32; 4096 * chans.len()];
+    while out[0].len() < n_out {
+        let n = s.pull(&mut block);
+        if n == 0 {
+            break;
+        }
+        for frame in block.chunks_exact(chans.len()).take(n) {
+            for (o, v) in out.iter_mut().zip(frame) {
+                o.push(*v);
             }
         }
-        k += 1;
     }
     for o in &mut out {
-        o.truncate(n_out);
+        o.resize(n_out, 0.0);
     }
     out
 }
@@ -340,5 +514,82 @@ mod tests {
         assert!((down[0].len() as f64 - x.len() as f64 * 2.0).abs() < 4.0);
         let p = detect(&down[0], 22_050.0).unwrap();
         assert!((p.hz - 110.0).abs() < 1.5, "{}", p.hz);
+    }
+
+    /// All of `x` (one channel) through a stretcher at a ratio, pushed and pulled in blocks of the sizes given.
+    fn streamed(x: &[f32], ratio: f64, push: usize, pull: usize) -> Vec<f32> {
+        let mut s = Stretcher::new(1, 22_050.0);
+        s.set_ratio(ratio);
+        let mut out = Vec::new();
+        let mut block = vec![0.0f32; pull];
+        for chunk in x.chunks(push) {
+            s.push(chunk);
+            loop {
+                let n = s.pull(&mut block);
+                out.extend_from_slice(&block[..n]);
+                if n < pull {
+                    break;
+                }
+            }
+        }
+        s.finish_input();
+        while !s.done() {
+            let n = s.pull(&mut block);
+            out.extend_from_slice(&block[..n]);
+            if n == 0 {
+                break;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_streaming_stretcher_gives_the_same_sound_whatever_the_sizes_of_the_blocks() {
+        let x = sine(330.0, 22_050.0, 2.0);
+        let whole = streamed(&x, 1.3, x.len(), 4096);
+        for (push, pull) in [(1000, 64), (333, 1024), (4096, 7)] {
+            assert!(streamed(&x, 1.3, push, pull) == whole, "push {push}, pull {pull}");
+        }
+        // And it's the length it should be, give or take a frame.
+        assert!((whole.len() as f64 - x.len() as f64 * 1.3).abs() < 1000.0, "{}", whole.len());
+    }
+
+    #[test]
+    fn at_a_ratio_of_one_the_sound_passes_as_it_was() {
+        let x = sine(440.0, 22_050.0, 1.0);
+        let y = streamed(&x, 1.0, 512, 300);
+        assert!(y.len() >= x.len());
+        assert!(x.iter().zip(&y).all(|(a, b)| (a - b).abs() < 1e-5));
+    }
+
+    #[test]
+    fn the_ratio_can_change_as_it_goes_with_the_pitch_kept_and_the_place_followed() {
+        let rate = 22_050.0;
+        let x = sine(262.0, rate, 12.0);
+        let mut s = Stretcher::new(1, rate);
+        s.push(&x);
+        s.finish_input();
+        let mut out = Vec::new();
+        let mut block = vec![0.0f32; 1000];
+        // Four seconds slower (ratio 1.25), then four seconds faster (0.8), by the heard clock.
+        let mut heard = 0.0;
+        while heard < 8.0 {
+            s.set_ratio(if heard < 4.0 { 1.25 } else { 0.8 });
+            let n = s.pull(&mut block);
+            assert_eq!(n, 1000);
+            out.extend_from_slice(&block);
+            heard += 1000.0 / rate;
+        }
+        // The input used is 4/1.25 + 4/0.8 = 8.2 seconds.
+        let at = s.position() / rate;
+        assert!((at - 8.2).abs() < 0.05, "{at}");
+        for (from, to) in [(1.0, 3.0), (5.0, 7.0)] {
+            let part = &out[(from * rate) as usize..(to * rate) as usize];
+            let pitch = detect(part, rate).unwrap();
+            assert!((pitch.hz - 262.0).abs() < 3.0, "{} Hz at {from} s", pitch.hz);
+        }
+        let steepest = 0.7 * std::f32::consts::TAU * 262.0 / rate as f32;
+        let worst = out.windows(2).skip(500).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        assert!(worst < steepest * 2.0, "no click: {worst} against {steepest}");
     }
 }

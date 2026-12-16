@@ -56,6 +56,9 @@ pub(super) enum Ask {
     Preview,
     /// A transition set by hand (or, with None, back to automatic), for the track going out.
     Hand(String, Option<Hand>),
+    /// The tempo and the first downbeat of a track corrected by hand: each None to leave it, Some(None) to put it back
+    /// to what was heard.
+    Rhythm(String, Option<Option<f64>>, Option<Option<f64>>),
     Play(String),
     Decade(Decade),
     /// Export the mix as a file, suggest a new order, or bring the old order back.
@@ -218,6 +221,10 @@ impl Limoniter {
                 let shelf = lock(&self.theme_music.engine.mixer).shelf();
                 shelf.set_transition(&file, hand);
             }
+            Ask::Rhythm(file, tempo, downbeat) => {
+                let shelf = lock(&self.theme_music.engine.mixer).shelf();
+                shelf.set_rhythm(&file, tempo, downbeat);
+            }
             Ask::Play(file) => self.limamp_play(Some(file)),
             Ask::Export => {
                 self.limamp_ensure_list();
@@ -321,16 +328,16 @@ fn draw(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, decade: Dec
                     let deck_w = ((width - CENTRE_W - 24.0) / 2.0).floor();
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
-                        deck(ui, tab, model, 0, vec2(deck_w, DECK_H), look);
+                        deck(ui, tab, model, 0, vec2(deck_w, DECK_H), look, &mut asks);
                         centre(ui, model, vec2(CENTRE_W, DECK_H), look, &mut asks);
-                        deck(ui, tab, model, 1, vec2(deck_w, DECK_H), look);
+                        deck(ui, tab, model, 1, vec2(deck_w, DECK_H), look, &mut asks);
                     });
                 } else {
-                    deck(ui, tab, model, 0, vec2(width, DECK_H), look);
+                    deck(ui, tab, model, 0, vec2(width, DECK_H), look, &mut asks);
                     ui.add_space(8.0);
                     centre(ui, model, vec2(width, DECK_H), look, &mut asks);
                     ui.add_space(8.0);
-                    deck(ui, tab, model, 1, vec2(width, DECK_H), look);
+                    deck(ui, tab, model, 1, vec2(width, DECK_H), look, &mut asks);
                 }
                 ui.add_space(10.0);
                 display(ui, tab, model, look, decade, crt, scope, rate, &mut asks);
@@ -359,7 +366,7 @@ fn display(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, decade: 
 }
 
 /// One deck: its letter, cover, name, the readouts that wait for the beat analysis, the times, and the waveform.
-fn deck(ui: &mut Ui, tab: &AutoDjTab, model: &Model, which: usize, size: egui::Vec2, look: Look) {
+fn deck(ui: &mut Ui, tab: &AutoDjTab, model: &Model, which: usize, size: egui::Vec2, look: Look, asks: &mut Vec<Ask>) {
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect(rect, 6.0, look.panel, egui::Stroke::new(1.0, if model.decks[which].audible { look.current } else { look.faint }), egui::StrokeKind::Inside);
@@ -391,45 +398,115 @@ fn deck(ui: &mut Ui, tab: &AutoDjTab, model: &Model, which: usize, size: egui::V
     }
     let state = if d.audible { crate::i18n::tr("ON AIR") } else if row.is_some() { crate::i18n::tr("CUED") } else { "" };
     painter.text(pos2(rect.right() - pad, rect.top() + pad + 54.0), egui::Align2::RIGHT_BOTTOM, state, egui::FontId::proportional(10.5), if d.audible { look.lit } else { look.dim });
-    // The readouts that need the beat and key analysis, which Auto DJ doesn't do yet: they say so, and stay dark.
+    // The tempo as heard (or as the person corrected it), and the key, which Auto DJ doesn't measure yet.
     let y = rect.top() + 78.0;
     let seg_h = 24.0;
+    let grid = row.and_then(|r| r.analysis.as_deref()).and_then(crate::autodj_beats::Grid::of);
     painter.text(pos2(rect.left() + pad, y), egui::Align2::LEFT_TOP, crate::i18n::tr("BPM"), egui::FontId::proportional(10.0), look.dim);
-    let w = seven_segment(&painter, pos2(rect.left() + pad, y + 13.0), seg_h, "---", look.lit, look.faint);
-    let key_x = rect.left() + pad + w + 24.0;
+    let sure = grid.as_ref().is_some_and(|g| g.confidence >= crate::autodj_beats::SURE);
+    let tempo_text = grid.as_ref().map_or_else(|| "---".to_string(), |g| format!("{:.1}", g.bpm));
+    let w = seven_segment(&painter, pos2(rect.left() + pad, y + 13.0), seg_h, &tempo_text, if sure { look.lit } else { look.dim }, look.faint);
+    if let Some(g) = &grid {
+        // How sure it is, and whether the person set it or half or double is as likely.
+        let words = if g.by_hand {
+            crate::i18n::tr("by hand").to_string()
+        } else if let Some(d) = g.doubt.filter(|d| d.confidence >= 50) {
+            crate::i18n::tf!("{percent}% or {other}", percent = g.bpm_confidence, other = format!("{:.0}", d.value))
+        } else {
+            crate::i18n::tf!("{percent}%", percent = g.bpm_confidence)
+        };
+        painter.text(pos2(rect.left() + pad + w + 6.0, y + 13.0 + seg_h), egui::Align2::LEFT_BOTTOM, words, egui::FontId::proportional(10.0), look.dim);
+    }
+    let key_x = rect.left() + pad + w.max(seg_h * 2.4) + 62.0;
     painter.text(pos2(key_x, y), egui::Align2::LEFT_TOP, crate::i18n::tr("KEY"), egui::FontId::proportional(10.0), look.dim);
     seven_segment(&painter, pos2(key_x, y + 13.0), seg_h, "---", look.lit, look.faint);
-    let readouts = Rect::from_min_size(rect.min + vec2(pad, y - rect.top()), vec2(w * 2.0 + 60.0, seg_h + 14.0));
-    ui.interact(readouts, egui::Id::unique(("autodj-readouts", which)), Sense::hover()).on_hover_text(crate::i18n::tr("Auto DJ doesn't measure the tempo or the key yet, so these stay dark until a later version does"));
+    let readouts = Rect::from_min_size(rect.min + vec2(pad, y - rect.top()), vec2(key_x - rect.left() - pad - 8.0, seg_h + 14.0));
+    let tempo_box = ui.interact(readouts, egui::Id::unique(("autodj-readouts", which)), Sense::click());
+    tempo_box.clone().on_hover_text(match &grid {
+        Some(g) if g.by_hand => crate::i18n::tr("The tempo or the first beat of a bar was set by hand. Right-click to change it or to go back to what Auto DJ heard"),
+        Some(_) => crate::i18n::tr("The tempo Auto DJ heard, and how sure it is. Right-click to correct the tempo or the first beat of a bar"),
+        None if row.is_some() => crate::i18n::tr("No steady beat was found in this track (or it isn't listened to yet)"),
+        None => crate::i18n::tr("The tempo of the track on this deck"),
+    });
+    if let (Some(r), true) = (row, row.is_some_and(|r| r.analysis.is_some())) {
+        let (file, position) = (r.file.clone(), d.position);
+        crate::fit::context_menu(&tempo_box, |ui| rhythm_menu(ui, &file, grid.as_ref(), position, asks));
+    }
     // The time played and the time left.
     let length = row.and_then(Row::length);
     let played = crate::limamp::clock(d.position);
     let left = length.map_or_else(|| "-?:??".to_string(), |l| format!("-{}", crate::limamp::clock((l - d.position).max(0.0))));
     painter.text(pos2(rect.right() - pad, y + 2.0), egui::Align2::RIGHT_TOP, played, egui::FontId::monospace(18.0), look.text);
     painter.text(pos2(rect.right() - pad, y + 24.0), egui::Align2::RIGHT_TOP, left, egui::FontId::monospace(13.0), look.dim);
-    // The four beat lights, dark until the beats are known.
+    // The four beat lights: the one the heard sound is on (the bar's first is bigger), dark where there's no grid.
     let lights_y = y + seg_h + 24.0;
+    let on_beat = grid.as_ref().filter(|g| d.audible && g.covers(d.position)).map(|g| beat_in_bar(g, d.position));
     for k in 0..4 {
         let at = pos2(rect.left() + pad + 8.0 + k as f32 * 20.0, lights_y);
-        painter.circle_filled(at, if k == 0 { 6.0 } else { 4.5 }, look.faint);
+        painter.circle_filled(at, if k == 0 { 6.0 } else { 4.5 }, if on_beat == Some(k) { look.lit } else { look.faint });
         painter.circle_stroke(at, if k == 0 { 6.0 } else { 4.5 }, egui::Stroke::new(1.0, look.bg));
     }
-    painter.text(pos2(rect.left() + pad + 92.0, lights_y), egui::Align2::LEFT_CENTER, crate::i18n::tr("beat grid: later"), egui::FontId::proportional(10.0), look.faint);
+    let bars_known = grid.as_ref().is_some_and(|g| !g.bars.is_empty());
+    let grid_words = match &grid {
+        Some(_) if !bars_known => crate::i18n::tr("bars not told"),
+        Some(_) => "",
+        None => crate::i18n::tr("no beat grid"),
+    };
+    painter.text(pos2(rect.left() + pad + 92.0, lights_y), egui::Align2::LEFT_CENTER, grid_words, egui::FontId::proportional(10.0), look.faint);
     // How loud the track is, as measured (the integrated loudness, in LUFS).
     let loudness = row.and_then(|r| r.analysis.as_ref()).map(|a| a.loudness.integrated).filter(|l| l.confidence > 0);
     let words = loudness.map_or_else(|| crate::i18n::tr("--- LUFS").to_string(), |l| crate::i18n::tf!("{value} LUFS", value = format!("{:.1}", l.value)));
     painter.text(pos2(rect.right() - pad, lights_y), egui::Align2::RIGHT_CENTER, words, egui::FontId::monospace(11.0), look.dim);
     let wave = Rect::from_min_max(pos2(rect.left() + pad, lights_y + 14.0), pos2(rect.right() - pad, rect.bottom() - pad));
-    waveform(&painter, wave, d, row, look);
+    waveform(&painter, wave, d, row, grid.as_ref(), look);
     response.on_hover_text(match row {
         Some(r) => r.name(),
         None => crate::i18n::tr("Empty").to_string(),
     });
 }
 
+/// Which beat of its bar a time is on, 0 to 3 (counted from the first beat of the grid when bars aren't known).
+fn beat_in_bar(g: &crate::autodj_beats::Grid, at: f64) -> usize {
+    let beat = g.beat_at(at).floor();
+    let first = g.bars.iter().rev().find(|b| **b <= at + 1e-6).map_or(0.0, |b| g.beat_at(*b).round());
+    (beat - first).rem_euclid(4.0) as usize
+}
+
+/// What right-clicking the tempo offers: half, double, a step either way, the first beat of a bar set to where the
+/// deck is now, and back to what Auto DJ heard. Each goes in the track's by-hand part, which analysis never touches.
+fn rhythm_menu(ui: &mut Ui, file: &str, grid: Option<&crate::autodj_beats::Grid>, position: f64, asks: &mut Vec<Ask>) {
+    // What was chosen: a tempo and a downbeat to set (None leaves it, Some(None) puts it back).
+    let mut chosen: Option<(Option<Option<f64>>, Option<Option<f64>>)> = None;
+    if let Some(g) = grid {
+        let bpm = g.bpm;
+        for (label, to, hover) in [
+            ("Half the tempo", bpm / 2.0, "Counts every second beat as one: for a track whose beat was found at double speed"),
+            ("Double the tempo", bpm * 2.0, "Counts each beat as two: for a track whose beat was found at half speed"),
+            ("Slower by 0.1", bpm - 0.1, "A little slower, for a tempo that is nearly right"),
+            ("Faster by 0.1", bpm + 0.1, "A little faster, for a tempo that is nearly right"),
+        ] {
+            if ui.button(crate::i18n::tr(label)).on_hover_text(crate::i18n::tr(hover)).clicked() {
+                chosen = Some((Some(Some(to)), None));
+            }
+        }
+    }
+    if ui.button(crate::i18n::tr("The first beat of a bar is here")).on_hover_text(crate::i18n::tr("Sets the first beat of a bar to the beat nearest to where this deck is now, and counts the bars from it")).clicked() {
+        let near = grid.and_then(|g| g.beats.iter().copied().min_by(|a, b| (a - position).abs().total_cmp(&(b - position).abs()))).unwrap_or(position);
+        chosen = Some((None, Some(Some(near))));
+    }
+    ui.separator();
+    if ui.button(crate::i18n::tr("Back to what Auto DJ heard")).on_hover_text(crate::i18n::tr("Takes away what you set for this track's tempo and first beat")).clicked() {
+        chosen = Some((Some(None), Some(None)));
+    }
+    if let Some((tempo, downbeat)) = chosen {
+        asks.push(Ask::Rhythm(file.to_string(), tempo, downbeat));
+        ui.close();
+    }
+}
+
 /// The deck's waveform: the loudness of the track scrolling past a playhead, with the mix-in and mix-out points and
-/// the stretch of a transition marked. (There's no beat grid on it until beats are measured.)
-fn waveform(painter: &Painter, rect: Rect, d: &autodj_tab::DeckModel, row: Option<&Row>, look: Look) {
+/// the stretch of a transition marked, and the beat grid (the first beat of each bar taller) where there is one.
+fn waveform(painter: &Painter, rect: Rect, d: &autodj_tab::DeckModel, row: Option<&Row>, grid: Option<&crate::autodj_beats::Grid>, look: Look) {
     painter.rect_filled(rect, 3.0, look.bg);
     let painter = painter.with_clip_rect(rect);
     let head_x = rect.left() + rect.width() * BEHIND as f32;
@@ -461,6 +538,17 @@ fn waveform(painter: &Painter, rect: Rect, d: &autodj_tab::DeckModel, row: Optio
             }
         }
         x += 2.0;
+    }
+    // The beats, as thin lines, and the first beat of each bar longer.
+    if let Some(g) = grid {
+        let (from, to) = (d.position - f64::from(head_x - rect.left()) / per_second, d.position + f64::from(rect.right() - head_x) / per_second);
+        let first = g.beats.partition_point(|b| *b < from);
+        for b in g.beats[first..].iter().take_while(|b| **b <= to) {
+            let at = x_of(*b);
+            let bar = g.bars.binary_search_by(|x| x.total_cmp(b)).is_ok();
+            let reach = if bar { rect.height() } else { rect.height() * 0.3 };
+            painter.line_segment([pos2(at, rect.bottom() - reach), pos2(at, rect.bottom())], egui::Stroke::new(if bar { 1.5 } else { 1.0 }, look.lit.gamma_multiply(if bar { 0.8 } else { 0.5 })));
+        }
     }
     // The mix-in point where the sound starts, and the mix-out point where the transition begins.
     if let Some(t) = d.mix_in {
@@ -680,6 +768,7 @@ fn marker(painter: &Painter, rect: Rect, link: &autodj_tab::Link, response: &egu
     match &link.plan {
         Some(p) => {
             let kind = match p.kind {
+                Kind::Crossfade if p.beat.is_some() => crate::i18n::tr("Beat"),
                 Kind::Crossfade => crate::i18n::tr("Fade"),
                 Kind::Overlap => crate::i18n::tr("Overlap"),
                 Kind::Gapless => crate::i18n::tr("Gapless"),
@@ -832,7 +921,7 @@ fn segments_of(c: char) -> u8 {
 
 fn seven_segment_width(height: f32, text: &str) -> f32 {
     let w = height * 0.55;
-    text.chars().map(|c| if c == ':' { height * 0.3 } else { w + height * 0.2 }).sum::<f32>() - height * 0.2
+    text.chars().map(|c| if c == ':' || c == '.' { height * 0.3 } else { w + height * 0.2 }).sum::<f32>() - height * 0.2
 }
 
 /// Text in seven-segment digits from `at` (its top left), the bars not lit shown faintly behind: the digits 0 to 9,
@@ -841,6 +930,11 @@ fn seven_segment(painter: &Painter, at: Pos2, height: f32, text: &str, on: Color
     let (w, t) = (height * 0.55, (height * 0.12).max(1.5));
     let mut x = at.x;
     for c in text.chars() {
+        if c == '.' {
+            painter.rect_filled(Rect::from_min_size(pos2(x, at.y + height - t * 1.4), vec2(t * 1.4, t * 1.4)), 0.0, on);
+            x += height * 0.3;
+            continue;
+        }
         if c == ':' {
             for y in [0.3, 0.7] {
                 painter.rect_filled(Rect::from_center_size(pos2(x + height * 0.1, at.y + height * y), vec2(t, t)), 0.0, on);
