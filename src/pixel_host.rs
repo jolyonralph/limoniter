@@ -509,6 +509,7 @@ impl Limoniter {
             }
             let screen = crate::terminal::draw(ui, terminal, font_size);
             crate::fit::context_menu(&screen, |ui| {
+                crate::terminal::edit_menu(ui, terminal);
                 if let Some(choice) = super::terminal_kept_host::menu(ui, front, &info_of(front)) {
                     menu_choice = Some(choice);
                 }

@@ -274,11 +274,11 @@ impl Limoniter {
             let _ = crate::platform::open_web_page(&address);
         }
         if let Some(path) = chosen_to_use {
-            self.limamp.prefs.skin = Some(path);
+            self.limamp_skin_chosen(Some(path));
         }
         for e in events {
             match e {
-                Event::Use(path) => self.limamp.prefs.skin = Some(path),
+                Event::Use(path) => self.limamp_skin_chosen(Some(path)),
                 Event::Note(n) => self.limamp.note = n,
             }
         }

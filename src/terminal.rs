@@ -32,6 +32,9 @@ pub struct Terminal {
     refusal: Arc<Mutex<Option<Refused>>>,
     /// A password or passphrase the person typed that the server accepted, to be kept for this session.
     learned: Arc<Mutex<Option<Secret>>>,
+    /// What's selected on the screen with the mouse, as the cell it started at and the cell it reaches (row,
+    /// column), both included, in either order.
+    pub selection: Option<((u16, u16), (u16, u16))>,
 }
 
 /// What a terminal's shell is on the other end of: a pseudo-terminal here, or an SSH channel, which one thread
@@ -241,7 +244,20 @@ impl Terminal {
             done.store(true, Ordering::Relaxed);
             fresh.store(true, Ordering::Relaxed);
         });
-        Ok(Terminal { parser, writer, backend: Backend::Pty { master: pair.master, child }, size: (rows, cols), ended, changed, folder: folder.to_path_buf(), shell: Shell::Usual, ssh: None, extras: Default::default(), refusal: Arc::default(), learned: Arc::default() })
+        Ok(Terminal { parser, writer, backend: Backend::Pty { master: pair.master, child }, size: (rows, cols), ended, changed, folder: folder.to_path_buf(), shell: Shell::Usual, ssh: None, extras: Default::default(), refusal: Arc::default(), learned: Arc::default(), selection: None })
+    }
+
+    /// The text selected with the mouse; None with nothing, or only blanks, selected.
+    pub fn selected_text(&self) -> Option<String> {
+        let selection = self.selection?;
+        let parser = self.parser.lock().ok()?;
+        let text = selected_on(parser.screen(), selection);
+        (!text.trim().is_empty()).then_some(text)
+    }
+
+    /// Text pasted in, with its line ends as Enter sends them.
+    pub fn paste(&mut self, text: &str) {
+        self.send(text.replace("\r\n", "\r").replace('\n', "\r").as_bytes());
     }
 
     pub fn send(&mut self, bytes: &[u8]) {
@@ -511,6 +527,7 @@ impl Terminal {
             extras: Default::default(),
             refusal: shared.refusal.clone(),
             learned: shared.learned.clone(),
+            selection: None,
         };
         let start = SshStart { site, secret, known, folder, then, size: (rows, cols) };
         std::thread::spawn(move || {
@@ -610,8 +627,102 @@ pub(crate) fn colour(c: vt100::Color, default: Color32) -> Color32 {
     }
 }
 
+/// A selection's two ends in reading order.
+fn in_order(selection: ((u16, u16), (u16, u16))) -> ((u16, u16), (u16, u16)) {
+    let (a, b) = selection;
+    if a <= b { (a, b) } else { (b, a) }
+}
+
+/// Whether a cell is inside a selection.
+fn is_selected(selection: Option<((u16, u16), (u16, u16))>, row: u16, col: u16) -> bool {
+    selection.is_some_and(|s| {
+        let (a, b) = in_order(s);
+        (row, col) >= a && (row, col) <= b
+    })
+}
+
+/// The text of a selection on a screen: each row's trailing spaces left off, and a long line that ran on to the next
+/// row kept as one line, as vt100 knows them.
+fn selected_on(screen: &vt100::Screen, selection: ((u16, u16), (u16, u16))) -> String {
+    let cols = screen.size().1;
+    let ((r1, c1), (r2, c2)) = in_order(selection);
+    let text = screen.contents_between(r1, c1, r2, (c2 + 1).min(cols));
+    text.split('\n').map(str::trim_end).collect::<Vec<_>>().join("\n")
+}
+
+/// The run of cells that aren't blank around a column of a row, as a double-click selects it.
+fn word_around(screen: &vt100::Screen, row: u16, col: u16) -> (u16, u16) {
+    let cols = screen.size().1;
+    let blank = |c: u16| screen.cell(row, c).is_none_or(|cell| !cell.is_wide_continuation() && cell.contents().trim().is_empty());
+    if blank(col) {
+        return (col, col);
+    }
+    let (mut start, mut end) = (col, col);
+    while start > 0 && !blank(start - 1) {
+        start -= 1;
+    }
+    while end + 1 < cols && !blank(end + 1) {
+        end += 1;
+    }
+    (start, end)
+}
+
+/// What a key or clipboard event does in a terminal.
+#[derive(Debug, PartialEq, Eq)]
+enum Does {
+    Send(Vec<u8>),
+    Copy(String),
+    Paste(String),
+    /// Paste what's on the clipboard, which egui hasn't read (Ctrl+Shift+V).
+    PasteClipboard,
+    Nothing,
+}
+
+/// What an event does, given the text selected and whether this is a Mac.
+///
+/// egui gives Ctrl+C and Ctrl+X (Cmd on a Mac) as Copy and Cut, never as keys. In a terminal Ctrl+C copies what's
+/// selected, and with nothing selected is the interrupt it always is; Ctrl+X goes to the program (nano's Exit). On a
+/// Mac those are Cmd+C and Cmd+X, which only copy, and Ctrl+C comes as a key. Ctrl+Shift+C and Ctrl+Shift+V copy and
+/// paste and never reach the program, as in most terminals.
+fn what_it_does(event: &egui::Event, selected: Option<String>, application: bool, mac: bool) -> Does {
+    match event {
+        egui::Event::Text(text) => Does::Send(text.as_bytes().to_vec()),
+        egui::Event::Paste(text) => Does::Paste(text.clone()),
+        egui::Event::Copy => match selected {
+            Some(text) => Does::Copy(text),
+            None if !mac => Does::Send(vec![3]),
+            None => Does::Nothing,
+        },
+        egui::Event::Cut if !mac => Does::Send(vec![24]),
+        egui::Event::Key { key: Key::C, pressed: true, modifiers, .. } if modifiers.ctrl && modifiers.shift => selected.map_or(Does::Nothing, Does::Copy),
+        egui::Event::Key { key: Key::V, pressed: true, modifiers, .. } if modifiers.ctrl && modifiers.shift => Does::PasteClipboard,
+        egui::Event::Key { key, pressed: true, modifiers, .. } => key_bytes(*key, *modifiers, application).map_or(Does::Nothing, Does::Send),
+        _ => Does::Nothing,
+    }
+}
+
+/// Copy and Paste, at the top of the menu on a terminal's screen.
+pub fn edit_menu(ui: &mut Ui, terminal: &mut Terminal) {
+    let text = terminal.selected_text();
+    let copy = ui.add_enabled(text.is_some(), egui::Button::new(crate::i18n::tr("Copy")).shortcut_text(if cfg!(target_os = "macos") { "Cmd+C" } else { "Ctrl+C" }));
+    if copy.on_disabled_hover_text(crate::i18n::tr("Select some text first: drag across it, or double-click a word")).clicked() {
+        if let Some(text) = text {
+            ui.ctx().copy_text(text);
+        }
+        terminal.selection = None;
+        ui.close();
+    }
+    if ui.add(egui::Button::new(crate::i18n::tr("Paste")).shortcut_text(if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+V" })).clicked() {
+        if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+            terminal.paste(&text);
+        }
+        ui.close();
+    }
+    ui.separator();
+}
+
 /// Draws the terminal to fill the space, and passes it the keyboard while it has the focus. Clicking it gives it
-/// the focus.
+/// the focus; dragging across it selects, as does a double-click (a word) or a triple-click (a row).
 /// Draws the terminal and takes its keys; gives the response of its screen, for a menu to hang on.
 pub fn draw(ui: &mut Ui, terminal: &mut Terminal, font_size: f32) -> egui::Response {
     let font = FontId::monospace(font_size);
@@ -622,9 +733,37 @@ pub fn draw(ui: &mut Ui, terminal: &mut Terminal, font_size: f32) -> egui::Respo
     let cols = ((area.width() / cell.x).floor() as u16).max(10);
     terminal.resize(rows, cols);
     let id = ui.scope_id().with("terminal");
-    let response = ui.interact(area, id, Sense::click());
-    if response.clicked() {
+    let response = ui.interact(area, id, Sense::click_and_drag());
+    let cell_at = |p: egui::Pos2| -> (u16, u16) {
+        let row = ((p.y - area.min.y) / cell.y).floor().max(0.0) as u16;
+        let col = ((p.x - area.min.x) / cell.x).floor().max(0.0) as u16;
+        (row.min(rows - 1), col.min(cols - 1))
+    };
+    if response.clicked() || response.drag_started() {
         response.request_focus();
+    }
+    if response.clicked_by(egui::PointerButton::Primary) {
+        terminal.selection = None;
+    }
+    if response.drag_started_by(egui::PointerButton::Primary)
+        && let Some(origin) = ui.input(|i| i.pointer.press_origin())
+    {
+        let at = cell_at(origin);
+        terminal.selection = Some((at, at));
+    }
+    if response.dragged_by(egui::PointerButton::Primary)
+        && let (Some((from, _)), Some(to)) = (terminal.selection, response.interact_pointer_pos())
+    {
+        terminal.selection = Some((from, cell_at(to)));
+    }
+    if let Some(p) = response.interact_pointer_pos() {
+        let (row, col) = cell_at(p);
+        if response.triple_clicked() {
+            terminal.selection = Some(((row, 0), (row, cols - 1)));
+        } else if response.double_clicked() {
+            let word = terminal.parser.lock().ok().map(|parser| word_around(parser.screen(), row, col));
+            terminal.selection = word.map(|(a, b)| ((row, a), (row, b)));
+        }
     }
     let focused = response.has_focus();
     if focused {
@@ -633,15 +772,23 @@ pub fn draw(ui: &mut Ui, terminal: &mut Terminal, font_size: f32) -> egui::Respo
         let events = ui.input(|i| i.events.clone());
         let application = terminal.application_cursor();
         for event in events {
-            match event {
-                egui::Event::Text(text) => terminal.send(text.as_bytes()),
-                egui::Event::Paste(text) => terminal.send(text.replace("\r\n", "\r").replace('\n', "\r").as_bytes()),
-                egui::Event::Key { key, pressed: true, modifiers, .. } => {
-                    if let Some(bytes) = key_bytes(key, modifiers, application) {
-                        terminal.send(&bytes);
+            match what_it_does(&event, terminal.selected_text(), application, cfg!(target_os = "macos")) {
+                Does::Send(bytes) => {
+                    // Typing to the program lets go of the selection, as other terminals do.
+                    terminal.selection = None;
+                    terminal.send(&bytes);
+                }
+                Does::Copy(text) => {
+                    ui.ctx().copy_text(text);
+                    terminal.selection = None;
+                }
+                Does::Paste(text) => terminal.paste(&text),
+                Does::PasteClipboard => {
+                    if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                        terminal.paste(&text);
                     }
                 }
-                _ => {}
+                Does::Nothing => {}
             }
         }
     }
@@ -653,6 +800,9 @@ pub fn draw(ui: &mut Ui, terminal: &mut Terminal, font_size: f32) -> egui::Respo
         return response;
     };
     let screen = parser.screen();
+    let selection = terminal.selection;
+    // The selection as VS Code's terminal draws it.
+    let selected = Color32::from_rgb(0x26, 0x4F, 0x78);
     for row in 0..rows {
         for col in 0..cols {
             let Some(c) = screen.cell(row, col) else {
@@ -663,7 +813,9 @@ pub fn draw(ui: &mut Ui, terminal: &mut Terminal, font_size: f32) -> egui::Respo
                 std::mem::swap(&mut fg, &mut bg);
             }
             let at = pos2(area.min.x + f32::from(col) * cell.x, area.min.y + f32::from(row) * cell.y);
-            if bg != background {
+            if is_selected(selection, row, col) {
+                painter.rect_filled(Rect::from_min_size(at, cell), 0.0, selected);
+            } else if bg != background {
                 painter.rect_filled(Rect::from_min_size(at, cell), 0.0, bg);
             }
             if c.has_contents() {
@@ -689,6 +841,45 @@ pub fn draw(ui: &mut Ui, terminal: &mut Terminal, font_size: f32) -> egui::Respo
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_selection_s_text_is_read_off_the_screen_in_either_direction() {
+        let mut parser = vt100::Parser::new(4, 20, 0);
+        parser.process(b"hello world\r\nsecond line   \r\nthird");
+        let screen = parser.screen();
+        assert_eq!(selected_on(screen, ((0, 6), (1, 5))), "world\nsecond");
+        assert_eq!(selected_on(screen, ((1, 5), (0, 6))), "world\nsecond", "dragged back up, the same");
+        assert_eq!(selected_on(screen, ((1, 0), (1, 19))), "second line", "trailing spaces left off");
+        assert_eq!(selected_on(screen, ((0, 0), (0, 4))), "hello");
+        assert_eq!(word_around(screen, 0, 2), (0, 4));
+        assert_eq!(word_around(screen, 0, 8), (6, 10));
+        assert_eq!(word_around(screen, 0, 5), (5, 5), "a blank is only itself");
+        assert!(is_selected(Some(((0, 6), (1, 5))), 0, 19) && is_selected(Some(((1, 5), (0, 6))), 1, 0));
+        assert!(!is_selected(Some(((0, 6), (1, 5))), 1, 6) && !is_selected(None, 0, 0));
+        // A long line that ran on to the next row comes back as one line.
+        let mut long = vt100::Parser::new(3, 10, 0);
+        long.process(b"0123456789abcdef");
+        assert_eq!(selected_on(long.screen(), ((0, 0), (1, 5))), "0123456789abcdef");
+    }
+
+    #[test]
+    fn ctrl_c_copies_a_selection_and_interrupts_without_one() {
+        use egui::{Event, Key, Modifiers};
+        let key = |key: Key, modifiers: Modifiers| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        let some = || Some("picked".to_string());
+        assert_eq!(what_it_does(&Event::Copy, some(), false, false), Does::Copy("picked".into()));
+        assert_eq!(what_it_does(&Event::Copy, None, false, false), Does::Send(vec![3]), "the interrupt");
+        assert_eq!(what_it_does(&Event::Copy, None, false, true), Does::Nothing, "Cmd+C on a Mac only copies");
+        assert_eq!(what_it_does(&Event::Cut, some(), false, false), Does::Send(vec![24]), "Ctrl+X reaches the program");
+        let ctrl_shift = Modifiers { ctrl: true, shift: true, ..Modifiers::NONE };
+        assert_eq!(what_it_does(&key(Key::C, ctrl_shift), some(), false, false), Does::Copy("picked".into()));
+        assert_eq!(what_it_does(&key(Key::C, ctrl_shift), None, false, false), Does::Nothing, "never an interrupt");
+        assert_eq!(what_it_does(&key(Key::V, ctrl_shift), None, false, false), Does::PasteClipboard);
+        assert_eq!(what_it_does(&key(Key::C, Modifiers::CTRL), None, false, true), Does::Send(vec![3]), "Ctrl+C on a Mac comes as a key");
+        assert_eq!(what_it_does(&Event::Paste("a\nb".into()), None, false, false), Does::Paste("a\nb".into()));
+        assert_eq!(what_it_does(&Event::Text("x".into()), some(), false, false), Does::Send(b"x".to_vec()));
+        assert_eq!(what_it_does(&key(Key::ArrowUp, Modifiers::NONE), None, true, false), Does::Send(b"\x1bOA".to_vec()));
+    }
+
     #[test]
     fn wsl_s_list_is_read_and_shells_are_kept_by_id() {
         // UTF-16, as wsl -l -q writes it, with Docker Desktop's own left out.

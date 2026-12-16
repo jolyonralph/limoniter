@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.23.2" date="2026-12-15">
+      <description>
+        <p>LimAmp's Auto DJ plays a playlist as one continuous mix (Radio, Smooth or Album), each song's loudness levelled; terminals open again with their project, and text in them can be selected and copied; a question from an AI agent stands out until it's answered; signing in to Claude from a WSL terminal works; a LimAmp skin chosen while a theme brings its own shows at once.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.23.2</url>
+    </release>
     <release version="0.23.1" date="2026-12-15">
       <description>
         <p>AI agents get environment variables (tokens, passwords) for each account and project, kept in a file only you can read; a selection is sent to the agent once rather than with every message; terminals are renamed on their tabs and kept with the project.</p>

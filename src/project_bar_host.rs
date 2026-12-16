@@ -705,8 +705,10 @@ impl Limoniter {
                 let docs: Vec<&Document> = behind.docs.iter().map(|(_, doc)| doc).chain(self.docs.iter().filter(|doc| doc.owner.is(&path))).filter(|doc| Self::doc_in_project_folder(doc, &behind.project)).collect();
                 let (state, front) = project_close_host::tabs_kept(&docs, behind.front_doc);
                 project_close_host::keep_tabs(&mut behind.project, state, front);
+                behind.project.open_terminals = self.terminals_left_open(&self.terminal_numbers_of(&behind.project), &behind.project.folder());
             } else {
                 project_close_host::keep_tabs(&mut behind.project, Vec::new(), None);
+                behind.project.open_terminals.clear();
             }
             // Nobody's left to be told about a failure, as the window is going.
             let _ = behind.project.save();

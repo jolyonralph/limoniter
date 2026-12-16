@@ -67,6 +67,9 @@ pub struct Project {
     /// were open), and the one in front. Personal, so always in the project's own file.
     pub tab_state: Vec<crate::project_tabs::TabKept>,
     pub front_file: Option<PathBuf>,
+    /// The terminals that were open in the project when it was closed and that it doesn't keep: opened again with
+    /// it, in their folders, but without running anything. Personal, so always in the project's own file.
+    pub open_terminals: Vec<crate::terminal_kept::Kept>,
     /// The document theme the project's files are drawn in, by name, unless a file has a theme of its own.
     pub theme: Option<String>,
     /// The pictures behind the Project and Functions panels while this project is open.
@@ -223,6 +226,9 @@ impl Project {
         if self.root.is_none() && !self.terminals.is_empty() {
             value["terminals"] = crate::terminal_kept::list_to_json(&self.terminals);
         }
+        if !self.open_terminals.is_empty() {
+            value["open_terminals"] = crate::terminal_kept::list_to_json(&self.open_terminals);
+        }
         // A folder project's go in the folder instead (see `save`).
         if self.root.is_none() && !self.prefs.is_empty() {
             value["settings"] = self.prefs.to_json();
@@ -249,8 +255,9 @@ impl Project {
         let explorer = crate::explorer_kept::Kept::from_json(value.get("explorer"), &base);
         let colours = crate::file_colours::Colours::from_json(value.get("colours"));
         let databases = crate::database::list_from_json(value.get("databases"), Some(&base));
-        let mut project = Self { path: path.to_path_buf(), name: text_of("name"), notes: text_of("notes"), files: list("files"), open_files: list("open_files"), tasks, comparisons, root, remote, debug, assemblers, explorer, colours, databases, autosave: value.get("autosave").and_then(Value::as_str).and_then(crate::settings::AutosaveChoice::from_id), prefs: crate::project_prefs::Prefs::from_json(value.get("settings")), vscode: Default::default(), workspace_file: value.get("code_workspace").and_then(Value::as_str).map(|w| resolved(&base, w)), vscode_offered: value.get("vscode_offered").and_then(Value::as_bool).unwrap_or(false), words: Vec::new(), terminals: Vec::new(), tab_state: crate::project_tabs::list_from_json(value.get("open_tabs"), &base), front_file: value.get("front_file").and_then(Value::as_str).map(|f| resolved(&base, f)), theme: value.get("theme").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string), panel_pictures: crate::panel_pictures::PanelPictures::from_json(value.get("panel_pictures")) };
+        let mut project = Self { path: path.to_path_buf(), name: text_of("name"), notes: text_of("notes"), files: list("files"), open_files: list("open_files"), tasks, comparisons, root, remote, debug, assemblers, explorer, colours, databases, autosave: value.get("autosave").and_then(Value::as_str).and_then(crate::settings::AutosaveChoice::from_id), prefs: crate::project_prefs::Prefs::from_json(value.get("settings")), vscode: Default::default(), workspace_file: value.get("code_workspace").and_then(Value::as_str).map(|w| resolved(&base, w)), vscode_offered: value.get("vscode_offered").and_then(Value::as_bool).unwrap_or(false), words: Vec::new(), terminals: Vec::new(), open_terminals: Vec::new(), tab_state: crate::project_tabs::list_from_json(value.get("open_tabs"), &base), front_file: value.get("front_file").and_then(Value::as_str).map(|f| resolved(&base, f)), theme: value.get("theme").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string), panel_pictures: crate::panel_pictures::PanelPictures::from_json(value.get("panel_pictures")) };
         project.terminals = crate::terminal_kept::list_from_json(value.get("terminals"));
+        project.open_terminals = crate::terminal_kept::list_from_json(value.get("open_terminals"));
         if project.root.is_some() {
             project.read_words_file();
         } else {

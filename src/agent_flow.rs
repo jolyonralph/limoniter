@@ -181,7 +181,7 @@ pub enum AskAct {
 /// more than one may be picked) with what each means, and Other with a place to type.
 pub fn draw_ask(ui: &mut Ui, ask: &Ask, state: &AskState, drafts: &mut Drafts) -> Option<AskAct> {
     let mut act = None;
-    egui::Frame::new().stroke(egui::Stroke::new(1.0, theme::border())).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
+    crate::agent_panel::question_frame(ui, &ask.id, matches!(state, AskState::Waiting), |ui| {
         ui.set_width(ui.available_width());
         match state {
             AskState::Answered(lines) => {

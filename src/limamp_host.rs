@@ -445,21 +445,43 @@ impl Limoniter {
 
     /// Switches LimAmp to the skin file at once, reading it again if it is the one already in use.
     pub(super) fn limamp_use_skin(&mut self, path: &std::path::Path) {
-        self.limamp.prefs.skin = Some(path.to_string_lossy().into_owned());
+        self.limamp_skin_chosen(Some(path.to_string_lossy().into_owned()));
+    }
+
+    /// A skin chosen in LimAmp itself (its Skin menu, a skin file, the museum, Paint) shows at once. The document theme
+    /// in front, or else the window theme, can bring a skin of its own, which is shown instead of LimAmp's choice;
+    /// left as it was, the choice would seem to do nothing. So that theme now brings the one chosen.
+    pub(super) fn limamp_skin_chosen(&mut self, setting: Option<String>) {
+        self.limamp.prefs.skin = setting.clone();
         self.limamp.skin_for = None;
         self.limamp.prefs.open = true;
+        let document = self.document_theme_of(self.active).name.clone();
+        let window = self.window_theme_wanted().name.clone();
+        let in_force = if self.themes.skins.get(crate::theme_skins::Kind::Document, &document).is_some() {
+            Some((crate::theme_skins::Kind::Document, document))
+        } else if self.themes.skins.get(crate::theme_skins::Kind::Window, &window).is_some() {
+            Some((crate::theme_skins::Kind::Window, window))
+        } else {
+            None
+        };
+        let Some((kind, name)) = in_force else { return };
+        let choice = match setting {
+            Some(s) if s.starts_with("limamp:") => if crate::limamp_look::Look::from_setting(Some(&s)) == crate::limamp_look::Look::Theme { crate::theme_skins::Choice::Own } else { crate::theme_skins::Choice::Fixed(s) },
+            Some(path) => crate::theme_skins::Choice::File(path),
+            None => crate::theme_skins::Choice::Own,
+        };
+        self.themes.skins.set(kind, &name, Some(choice));
+        self.save_settings_if_changed();
     }
 
     /// Switches LimAmp to a skin of its own or a classic one, as the Skin menu chooses.
     pub(super) fn limamp_set_look(&mut self, look: &crate::limamp_look::Look) {
-        self.limamp.prefs.skin = look.setting();
-        self.limamp.skin_for = None;
-        self.limamp.prefs.open = true;
+        self.limamp_skin_chosen(look.setting());
     }
 
     fn limamp_choose_skin(&mut self) {
         if let Some(path) = crate::sys_dialogs::file_dialog().add_filter(crate::i18n::tr("Winamp classic skins"), &["wsz", "zip"]).pick_file() {
-            self.limamp.prefs.skin = Some(path.to_string_lossy().into_owned());
+            self.limamp_skin_chosen(Some(path.to_string_lossy().into_owned()));
         }
     }
 

@@ -472,3 +472,58 @@ fn the_terminal_settings_warn_that_the_environment_goes_into_the_projects_file()
     app.close_dialog();
     clean_up(&mut app, &root);
 }
+
+/// Every terminal running, as (its title, its folder, whether the project keeps it), sorted.
+fn terminals_now(app: &Limoniter) -> Vec<(String, PathBuf, bool)> {
+    let mut found: Vec<(String, PathBuf, bool)> = app.terminal.iter().map(|t| &**t).chain(app.terminals_behind.iter().map(|(_, t)| &**t)).map(|t| (t.title(), t.folder.clone(), t.extras.kept.is_some())).collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn terminals_left_open_in_a_project_come_back_with_it_without_running_anything() {
+    let (mut app, ctx) = app_with("");
+    let root = folder_project(&mut app, "left");
+    // A kept terminal in web, a plain shell beside it, and two plain shells in the project's folder.
+    let mut server = kept_in("web", "dev server");
+    server.start = "echo started".into();
+    server.run = true;
+    app.project.as_mut().unwrap().terminals = vec![server];
+    app.reopen_kept_terminals();
+    // (Not renamed: in a project, renaming a terminal keeps it.)
+    app.new_terminal(Some(root.join("web")));
+    app.new_terminal(Some(root.clone()));
+    app.new_terminal(Some(root.clone()));
+    let before = terminals_now(&app);
+    assert_eq!(before.len(), 4);
+    command(&mut app, &ctx, Command::ProjectClose);
+    let Dialog::CloseProject(ask) = std::mem::replace(&mut app.dialog, Dialog::None) else { panic!("it asked") };
+    assert!(ask.close_tabs && ask.reopen);
+    app.answered_close_project(*ask);
+    assert!(app.project.is_none() && app.terminal.is_none() && app.terminals_behind.is_empty(), "its terminals closed with it");
+    // The three it doesn't keep are noted in the person's own file, not the folder's, and with no start command.
+    let personal = std::fs::read_to_string(&app.recent_projects[0]).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&personal).unwrap();
+    let left = crate::terminal_kept::list_from_json(value.get("open_terminals"));
+    assert_eq!(left.len(), 3, "{personal}");
+    assert!(left.iter().all(|k| k.start.is_empty() && !k.run));
+    let mut folders: Vec<&str> = left.iter().map(|k| k.folder.as_str()).collect();
+    folders.sort_unstable();
+    assert_eq!(folders, ["", "", "web"], "each in its folder, relative to the project's");
+    let shared = std::fs::read_to_string(crate::project_prefs::file_in(&root)).unwrap();
+    assert!(!shared.contains("open_terminals") && shared.contains("dev server"), "{shared}");
+    // Opened again: all four come back as they were, the kept one still kept and the others not taken for it.
+    app.open_folder(&root);
+    assert_eq!(terminals_now(&app), before);
+    // Opened a second time while they're running, none is opened twice.
+    app.reopen_kept_terminals();
+    assert_eq!(terminals_now(&app).len(), 4);
+    // Closed with the Reopen tick off, only the kept one comes back.
+    command(&mut app, &ctx, Command::ProjectClose);
+    let Dialog::CloseProject(mut ask) = std::mem::replace(&mut app.dialog, Dialog::None) else { panic!("it asked") };
+    ask.reopen = false;
+    app.answered_close_project(*ask);
+    app.open_folder(&root);
+    assert_eq!(terminals_now(&app), [("dev server".to_string(), root.join("web"), true)]);
+    clean_up(&mut app, &root);
+}

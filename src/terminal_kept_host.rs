@@ -221,10 +221,9 @@ impl Limoniter {
         }
     }
 
-    /// Writes a terminal into the open project's list, so it opens again with it.
-    pub(super) fn keep_terminal(&mut self, number: u32) {
-        let Some(root) = self.project.as_ref().map(Project::folder) else { return };
-        let Some(terminal) = self.terminal_numbered(number) else { return };
+    /// A running terminal written down as an entry, with its folder relative to `root`; None for a session on a
+    /// server that isn't saved on this computer.
+    fn written_down(&self, terminal: &Terminal, root: &Path) -> Option<Kept> {
         let mut kept = Kept::new();
         kept.name = terminal.extras.name.clone().unwrap_or_default();
         kept.env = terminal.extras.env.clone();
@@ -232,15 +231,37 @@ impl Limoniter {
         kept.run = terminal.extras.run;
         match &terminal.ssh {
             Some((site, folder)) => {
-                let Some(saved) = self.remote_sites.iter().find(|s| s.site.key() == site.key()) else { return };
+                let saved = self.remote_sites.iter().find(|s| s.site.key() == site.key())?;
                 kept.ssh = Some(saved.name.clone());
                 kept.folder = folder.clone().unwrap_or_default();
             }
             None => {
                 kept.shell = terminal.shell.id();
-                kept.folder = terminal_kept::folder_written(&root, &terminal.folder);
+                kept.folder = terminal_kept::folder_written(root, &terminal.folder);
             }
         }
+        Some(kept)
+    }
+
+    /// The terminals of `numbers` that a project doesn't keep, written down to be opened again with it: in the
+    /// order they were opened, and without their start commands, which aren't run again unless the terminal is kept.
+    pub(super) fn terminals_left_open(&self, numbers: &[u32], root: &Path) -> Vec<Kept> {
+        let mut numbers = numbers.to_vec();
+        numbers.sort_unstable();
+        numbers
+            .iter()
+            .filter_map(|&n| self.terminal_numbered(n))
+            .filter(|t| t.extras.kept.is_none())
+            .filter_map(|t| self.written_down(t, root))
+            .map(|kept| Kept { start: String::new(), run: false, ..kept })
+            .collect()
+    }
+
+    /// Writes a terminal into the open project's list, so it opens again with it.
+    pub(super) fn keep_terminal(&mut self, number: u32) {
+        let Some(root) = self.project.as_ref().map(Project::folder) else { return };
+        let Some(terminal) = self.terminal_numbered(number) else { return };
+        let Some(kept) = self.written_down(terminal, &root) else { return };
         let uid = kept.uid;
         if let Some(project) = &mut self.project {
             project.terminals.push(kept);
@@ -375,11 +396,11 @@ impl Limoniter {
         }
     }
 
-    /// Opens the open project's kept terminals, each in its place; a terminal already running as one of them is
-    /// taken over rather than opened twice.
+    /// Opens the open project's kept terminals, each in its place, and then those that were left open in it when it
+    /// was closed; a terminal already running as one of them is taken over rather than opened twice.
     pub(super) fn reopen_kept_terminals(&mut self) {
         let Some(project) = &self.project else { return };
-        let (root, list) = (project.folder(), project.terminals.clone());
+        let (root, list, left) = (project.folder(), project.terminals.clone(), project.open_terminals.clone());
         let mut notes = Vec::new();
         for kept in &list {
             let already = self.terminal.iter().map(|t| &**t).chain(self.terminals_behind.iter().map(|(_, t)| &**t)).any(|t| t.extras.kept == Some(kept.uid));
@@ -402,17 +423,43 @@ impl Limoniter {
                 continue;
             }
             if let Some(terminal) = self.start_kept(kept, &root, &mut notes) {
-                if let Shell::Wsl(distribution) = &terminal.shell {
-                    let distribution = distribution.clone();
-                    self.show_terminal_plain(terminal);
-                    self.wsl_terminal_started(&distribution);
-                } else {
-                    self.show_terminal_plain(terminal);
-                }
+                self.show_reopened_terminal(terminal);
+            }
+        }
+        // Then those left open, after the kept ones so none of these is taken over as a kept one. One still running
+        // (the project was closed with its terminals left open) stands for one of them, each only once, so two
+        // shells left in the same folder come back as two.
+        let mut free: Vec<u32> = self.terminal.iter().map(|_| self.terminal_number).chain(self.terminals_behind.iter().map(|(n, _)| *n)).filter(|&n| self.terminal_numbered(n).is_some_and(|t| t.extras.kept.is_none())).collect();
+        for kept in &left {
+            let want_folder = terminal_kept::folder_read(&root, &kept.folder);
+            let same = |t: &Terminal| match (&kept.ssh, &t.ssh) {
+                (Some(name), Some((site, _))) => self.remote_sites.iter().any(|s| &s.name == name && s.site.key() == site.key()),
+                (None, None) => t.shell.id() == kept.shell && t.folder == want_folder,
+                _ => false,
+            };
+            if let Some(at) = free.iter().position(|&n| self.terminal_numbered(n).is_some_and(same)) {
+                free.remove(at);
+                continue;
+            }
+            if let Some(mut terminal) = self.start_kept(kept, &root, &mut notes) {
+                // Opened again, but still not one the project keeps.
+                terminal.extras.kept = None;
+                self.show_reopened_terminal(terminal);
             }
         }
         if !notes.is_empty() {
             self.message("Terminals", notes.join("\n"));
+        }
+    }
+
+    /// A terminal opened again with its project, in front of the others.
+    fn show_reopened_terminal(&mut self, terminal: Terminal) {
+        if let Shell::Wsl(distribution) = &terminal.shell {
+            let distribution = distribution.clone();
+            self.show_terminal_plain(terminal);
+            self.wsl_terminal_started(&distribution);
+        } else {
+            self.show_terminal_plain(terminal);
         }
     }
 }

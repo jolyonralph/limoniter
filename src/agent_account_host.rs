@@ -28,15 +28,19 @@ pub(super) struct AccountState {
     pub(super) env_edit: Option<(Tool, String, Vec<crate::agent_env::Var>)>,
 }
 
-/// What to type to a shell to run a tool's own command: its name if that's plain, otherwise quoted.
-pub(super) fn typed_command(program: &str, args: &str) -> String {
+/// What to type to a shell to run a tool's own command: its name if that's plain, otherwise quoted as that shell
+/// quotes (PowerShell, the usual shell on Windows, runs a quoted path with `&`; cmd takes double quotes; bash, in WSL,
+/// Git Bash or the usual shell elsewhere, single quotes and no `&`, which it would refuse).
+pub(super) fn typed_command(shell: &crate::terminal::Shell, program: &str, args: &str) -> String {
+    use crate::terminal::Shell;
     let plain = program.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
     if plain {
-        format!("{program} {args}")
-    } else if cfg!(windows) {
-        format!("& '{}' {args}", program.replace('\'', "''"))
-    } else {
-        format!("{} {args}", crate::terminal::shell_quote(program))
+        return format!("{program} {args}");
+    }
+    match shell {
+        Shell::Usual if cfg!(windows) => format!("& '{}' {args}", program.replace('\'', "''")),
+        Shell::Cmd => format!("\"{program}\" {args}"),
+        _ => format!("{} {args}", crate::terminal::shell_quote(program)),
     }
 }
 
@@ -97,7 +101,7 @@ impl Limoniter {
         };
         // A new account is signed in to in its own folder, which the variable names; the person's usual one isn't set.
         let env = self.profile_env(Tool::Claude, place.as_deref(), profile);
-        let extras = crate::terminal_kept::Extras { start: format!("{}{}", crate::agent_profile::typed_prefix(&shell, &env), typed_command(&program, "auth login")), run: true, ..Default::default() };
+        let extras = crate::terminal_kept::Extras { start: format!("{}{}", crate::agent_profile::typed_prefix(&shell, &env), typed_command(&shell, &program, "auth login")), run: true, ..Default::default() };
         self.new_terminal_full(Some(folder), &shell, &extras);
     }
 
@@ -349,6 +353,27 @@ impl Limoniter {
         }
         if dismiss {
             account.login_said = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::typed_command;
+    use crate::terminal::Shell;
+
+    #[test]
+    fn the_sign_in_command_is_quoted_as_the_shell_it_is_typed_into_quotes() {
+        assert_eq!(typed_command(&Shell::Wsl("Ubuntu".into()), "claude", "auth login"), "claude auth login");
+        // bash in WSL, the one that was given PowerShell's & and refused it.
+        assert_eq!(typed_command(&Shell::Wsl("Ubuntu".into()), "/home/me/.local/bin/claude", "auth login"), "'/home/me/.local/bin/claude' auth login");
+        assert_eq!(typed_command(&Shell::GitBash("bash.exe".into()), "C:\\Tools\\claude.exe", "auth login"), "'C:\\Tools\\claude.exe' auth login");
+        assert_eq!(typed_command(&Shell::Cmd, "C:\\Program Files\\claude.exe", "auth login"), "\"C:\\Program Files\\claude.exe\" auth login");
+        let usual = typed_command(&Shell::Usual, "/opt/it's/claude", "auth login");
+        if cfg!(windows) {
+            assert_eq!(usual, "& '/opt/it''s/claude' auth login");
+        } else {
+            assert_eq!(usual, "'/opt/it'\\''s/claude' auth login");
         }
     }
 }

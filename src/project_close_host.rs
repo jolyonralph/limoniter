@@ -34,7 +34,7 @@ pub(super) fn window(ctx: &Context, ask: &mut Ask) -> Answer {
     crate::fit::Dialog::new(title).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
         let tabs = if ask.count == 1 { crate::i18n::tr("Also close its tab (a file in the project, a comparison, a terminal)").to_string() } else { crate::i18n::tf!("Also close its {} tabs (files in the project, its comparisons, its terminals)", ask.count) };
         ui.checkbox(&mut ask.close_tabs, tabs);
-        ui.checkbox(&mut ask.reopen, crate::i18n::tr("Reopen these tabs next time the project is opened")).on_hover_text(crate::i18n::tr("The files, in the order they are in, with the cursor and scroll of each and the one in front. Kept in your own project file, not in the folder."));
+        ui.checkbox(&mut ask.reopen, crate::i18n::tr("Reopen these tabs next time the project is opened")).on_hover_text(crate::i18n::tr("The files, in the order they are in, with the cursor and scroll of each and the one in front, and the terminals, each in its folder. Kept in your own project file, not in the folder."));
         ui.checkbox(&mut ask.dont_ask, crate::i18n::tr("Don't ask again (Settings, Projects)"));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -84,7 +84,11 @@ impl Limoniter {
     /// The terminals that belong to the open project: those it keeps, and those working in its folder (and not
     /// another open project's).
     fn project_terminal_numbers(&self) -> Vec<u32> {
-        let Some(project) = &self.project else { return Vec::new() };
+        self.project.as_ref().map_or_else(Vec::new, |project| self.terminal_numbers_of(project))
+    }
+
+    /// The terminals that belong to a project, in front or behind: as `project_terminal_numbers`.
+    pub(super) fn terminal_numbers_of(&self, project: &Project) -> Vec<u32> {
         let root = project.root.clone();
         let belongs = |t: &crate::terminal::Terminal| t.extras.kept.is_some() || (t.ssh.is_none() && root.as_deref().is_some_and(|root| inside(root, &t.folder)));
         let its_own = |number: u32| self.terminal_owner(number).is_none_or(|owner| owner.is(&project.path));
@@ -153,14 +157,20 @@ impl Limoniter {
     }
 
     /// Notes the project's open files, as they are, for it to open again: in the order they're in, the cursor and
-    /// scroll of each, and the one in front. Nothing when the project isn't to bring them back.
+    /// scroll of each, and the one in front; and the terminals open in it that it doesn't keep. Nothing when the
+    /// project isn't to bring them back.
     fn note_open_tabs(&mut self, reopen: bool) {
         let places = if reopen { self.project_tab_places() } else { Vec::new() };
         let docs: Vec<&Document> = places.iter().map(|&i| &self.docs[i]).collect();
         let front = self.docs.get(self.active).map(|doc| doc.id);
         let (state, front) = tabs_kept(&docs, front);
+        let left = match (&self.project, reopen) {
+            (Some(project), true) => self.terminals_left_open(&self.project_terminal_numbers(), &project.folder()),
+            _ => Vec::new(),
+        };
         if let Some(project) = &mut self.project {
             keep_tabs(project, state, front);
+            project.open_terminals = left;
         }
     }
 

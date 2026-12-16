@@ -554,3 +554,30 @@ fn auto_dj_is_chosen_for_each_playlist_kept_with_it_and_given_to_the_mixer() {
     app.limamp.show_autodj_menu = true;
     draw(&mut app, &ctx, Vec::new());
 }
+
+#[test]
+fn a_skin_chosen_shows_even_when_the_theme_in_front_brings_its_own() {
+    use crate::limamp_look::Look;
+    use crate::theme_skins::{Choice, Kind};
+    let (mut app, ctx) = quiet_app();
+    app.limamp_run(Act::Toggle);
+    // The document theme in front brings LimAmp Light, as the person's own image themes did.
+    let document = app.document_theme_of(app.active).name.clone();
+    app.themes.skins.set(Kind::Document, &document, Some(Choice::Fixed("limamp:light".into())));
+    app.limamp_load_skin(&ctx);
+    assert_eq!(app.limamp.skin().name, "LimAmp Light");
+    // Grey from the Skin menu shows at once, and that theme now brings Grey.
+    app.limamp_set_look(&Look::Grey);
+    app.limamp_load_skin(&ctx);
+    assert_eq!(app.limamp.skin().name, "LimAmp Grey", "the choice isn't hidden by the theme's own");
+    assert_eq!(app.themes.skins.get(Kind::Document, &document), Some(&Choice::Fixed("limamp:grey".into())));
+    // Following the window theme is kept as such.
+    app.limamp_set_look(&Look::Theme);
+    assert_eq!(app.themes.skins.get(Kind::Document, &document), Some(&Choice::Own));
+    // With no theme bringing a skin, nothing is tied to one.
+    app.themes.skins.set(Kind::Document, &document, None);
+    app.limamp_set_look(&Look::Dark);
+    let window = app.themes.window.clone();
+    assert_eq!((app.themes.skins.get(Kind::Document, &document), app.themes.skins.get(Kind::Window, &window)), (None, None));
+    assert_eq!(app.limamp_skin_wanted().as_deref(), Some("limamp:dark"));
+}

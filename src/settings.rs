@@ -805,7 +805,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Heading("Projects"),
             Row::Flag("Ask about closing a project's tabs", "Closing a project (or opening another in its place) asks whether to close the tabs that belong to it and whether to open them again next time. Off, what you chose last is done without asking", |t| &mut t.prefs.close_project_ask),
             Row::Flag("Closing a project closes its tabs", "Its files, comparisons, Paint pictures and terminals. Other tabs stay. Anything unsaved is asked about first", |t| &mut t.prefs.close_project_tabs),
-            Row::Flag("Open a project's tabs again next time", "The project remembers its open files, where the cursor and scroll were, and the one in front. Kept in your own project file, never in the folder", |t| &mut t.prefs.reopen_project_tabs),
+            Row::Flag("Open a project's tabs again next time", "The project remembers its open files, where the cursor and scroll were, and the one in front, and its terminals, each in its folder (without running a start command again: a kept terminal does that). Kept in your own project file, never in the folder", |t| &mut t.prefs.reopen_project_tabs),
             Row::Special("Show the project bar", Special::ProjectBar),
             Row::Heading("Terminal"),
             Row::Flag("New terminals in a project are kept with it", "A terminal opened while a project is open is recorded in the project (in .limoniter/project.json for a folder, so Git has it) and opens again with it. A terminal's right-click menu can still stop keeping it", |t| &mut t.prefs.keep_new_terminals),

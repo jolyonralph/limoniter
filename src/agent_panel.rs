@@ -252,8 +252,51 @@ fn tool_line(ui: &mut Ui, id: &str, summary: &str, kind: &ToolKind, result: Opti
     }
 }
 
+/// How long a question waiting for the person pulses when it first shows, in seconds.
+const WAITING_PULSE: f64 = 4.0;
+
+/// The box around a question or request: plain once it's answered; while it waits for the person, tinted with the
+/// accent and edged with it, pulsing slowly for its first seconds, so it isn't missed. The first time a waiting one
+/// is drawn, it's scrolled to (its top, so a long one is read from its start).
+pub(crate) fn question_frame<R>(ui: &mut Ui, key: &str, waiting: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if !waiting {
+        let frame = egui::Frame::new().stroke(egui::Stroke::new(1.0, theme::border())).corner_radius(4.0).inner_margin(6.0);
+        return frame.show(ui, add).inner;
+    }
+    let now = ui.input(|i| i.time);
+    let seen = egui::Id::unique(("agent-waiting-since", key));
+    let since = ui.data_mut(|d| d.get_temp::<f64>(seen));
+    let first = since.is_none();
+    let since = since.unwrap_or(now);
+    if first {
+        ui.data_mut(|d| d.insert_temp(seen, now));
+    }
+    let strength = waiting_tint(now - since);
+    if now - since < WAITING_PULSE {
+        ui.ctx().request_repaint();
+    }
+    let fill = theme::mix(theme::window(), theme::accent(), strength);
+    let frame = egui::Frame::new().fill(fill).stroke(egui::Stroke::new(1.5, theme::accent())).corner_radius(4.0).inner_margin(6.0);
+    let shown = frame.show(ui, add);
+    if first {
+        shown.response.scroll_to_me(Some(egui::Align::TOP));
+    }
+    shown.inner
+}
+
+/// How much of the accent is in a waiting question's background, `age` seconds after it first showed: a slow pulse
+/// at first, then steady until it's answered.
+fn waiting_tint(age: f64) -> f32 {
+    const STEADY: f32 = 0.16;
+    if !(0.0..WAITING_PULSE).contains(&age) {
+        return STEADY;
+    }
+    let pulse = 0.5 - 0.5 * (age * std::f64::consts::TAU / 1.3).cos();
+    STEADY + 0.24 * pulse as f32
+}
+
 fn permission_box(ui: &mut Ui, permission: &Permission, decided: Decided, reviewing: bool, acts: &mut Vec<Act>, answers: &mut Vec<(String, Answer)>) {
-    egui::Frame::new().stroke(egui::Stroke::new(1.0, theme::border())).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
+    question_frame(ui, &permission.id, decided == Decided::Waiting, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new(&permission.title).strong().color(theme::strong_text()).size(12.5));
         if !permission.detail.is_empty() {
@@ -434,7 +477,7 @@ fn transcript(ui: &mut Ui, tab: &mut Tab, reviewing: &dyn Fn(&str) -> bool, acts
 
 /// The plan waiting to be agreed to: all of it, and the buttons, with Edit to change it first.
 fn plan_box(ui: &mut Ui, permission: &Permission, flow: &mut crate::agent_flow::Drafts, plans: &mut Vec<(String, crate::agent_flow::PlanAct)>) {
-    egui::Frame::new().stroke(egui::Stroke::new(1.0, theme::border())).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
+    question_frame(ui, &permission.id, true, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new(&permission.title).strong().color(theme::strong_text()).size(12.5));
         if !flow.plans.contains_key(&permission.id) && !permission.detail.is_empty() {
@@ -770,5 +813,26 @@ mod tests {
         assert_eq!((prompt.text.as_str(), prompt.images.len()), ("", 1));
         assert!(tab.session.pictures.is_empty());
         assert!(matches!(&tab.session.items[..], [Item::You(_), Item::Sent(t)] if t == "1 picture"), "{:?}", tab.session.items);
+    }
+
+    #[test]
+    fn a_waiting_question_pulses_at_first_then_stays_tinted_until_answered() {
+        assert!((waiting_tint(0.0) - 0.16).abs() < 1e-6, "it starts from the steady tint");
+        assert!(waiting_tint(0.65) > 0.39, "and brightens half a pulse later");
+        assert!((waiting_tint(10.0) - 0.16).abs() < 1e-6, "then stays tinted");
+        // Drawn waiting, it notes when it first showed; drawn answered, it's the plain box.
+        let ctx = egui::Context::default();
+        let mut first = None;
+        for _ in 0..2 {
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                question_frame(ui, "ask-1", true, |ui| ui.label("Which?"));
+                question_frame(ui, "ask-2", false, |ui| ui.label("Answered"));
+            });
+            let since = ctx.data_mut(|d| d.get_temp::<f64>(egui::Id::unique(("agent-waiting-since", "ask-1"))));
+            assert!(since.is_some());
+            assert!(first.is_none() || first == since, "noted once, not again each frame");
+            first = since;
+            assert!(ctx.data_mut(|d| d.get_temp::<f64>(egui::Id::unique(("agent-waiting-since", "ask-2")))).is_none());
+        }
     }
 }
