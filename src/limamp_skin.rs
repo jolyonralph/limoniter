@@ -451,6 +451,84 @@ fn luma(c: Rgb) -> f32 {
     0.299 * f32::from(c[0]) + 0.587 * f32::from(c[1]) + 0.114 * f32::from(c[2])
 }
 
+/// What the readable palettes are held to: contrast ratios as WCAG counts them, and how much lighter and darker
+/// than the body (in 0 to 255 of brightness) the bevels are. The body is kept far enough from white and black for
+/// both bevels to have room.
+const TEXT_CONTRAST: f32 = 4.5;
+const GLYPH_CONTRAST: f32 = 3.0;
+const LIT_CONTRAST: f32 = 3.0;
+const BEVEL_LUMA: f32 = 12.0;
+const BODY_LUMA: (f32, f32) = (14.0, 241.0);
+
+/// A colour as hue, saturation and lightness (each 0 to 1, the hue in turns).
+fn to_hsl(c: Rgb) -> [f32; 3] {
+    let [r, g, b] = c.map(|v| f32::from(v) / 255.0);
+    let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (hi + lo) / 2.0;
+    if hi == lo {
+        return [0.0, 0.0, l];
+    }
+    let d = hi - lo;
+    let s = d / (1.0 - (2.0 * l - 1.0).abs());
+    let h = if hi == r { ((g - b) / d).rem_euclid(6.0) } else if hi == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+    [h / 6.0, s, l]
+}
+
+fn from_hsl([h, s, l]: [f32; 3]) -> Rgb {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - ((h * 6.0).rem_euclid(2.0) - 1.0).abs());
+    let m = l - c / 2.0;
+    let (r, g, b) = match (h * 6.0).floor() as i32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    [r, g, b].map(|v| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8)
+}
+
+/// The colour with its lightness moved a fraction `t` of the way to white (`up`) or to black, hue and saturation kept.
+fn shifted(c: Rgb, t: f32, up: bool) -> Rgb {
+    let [h, s, l] = to_hsl(c);
+    from_hsl([h, s, if up { l + (1.0 - l) * t } else { l - l * t }])
+}
+
+/// The first colour on the way from `c` towards white or black (in a hundred steps) that `ok` accepts.
+fn first_shift(c: Rgb, up: bool, ok: impl Fn(Rgb) -> bool) -> Option<Rgb> {
+    (1..=100).map(|i| shifted(c, i as f32 / 100.0, up)).find(|n| ok(*n))
+}
+
+/// `fg` as it is if it reaches `ratio` of contrast against `bg`, else the nearest lightness of the same hue that
+/// does, moving away from `bg` first (and the other way only when that can't reach it).
+fn readable(fg: Rgb, bg: Rgb, ratio: f32) -> Rgb {
+    let enough = |c: Rgb| crate::picture_theme::contrast(c, bg) >= ratio;
+    if enough(fg) {
+        return fg;
+    }
+    let bg_is_light = crate::picture_theme::luminance(bg) > 0.18;
+    first_shift(fg, !bg_is_light, enough).or_else(|| first_shift(fg, bg_is_light, enough)).unwrap_or(if bg_is_light { BLACK } else { WHITE })
+}
+
+/// A bevel colour at least `gap` of brightness lighter (`up`) or darker than the body, by moving its lightness.
+fn apart(edge: Rgb, body: Rgb, gap: f32, up: bool) -> Rgb {
+    let enough = |c: Rgb| if up { luma(c) - luma(body) >= gap } else { luma(body) - luma(c) >= gap };
+    if enough(edge) { edge } else { first_shift(edge, up, enough).unwrap_or(if up { WHITE } else { BLACK }) }
+}
+
+/// A colour whose brightness is within `lo` to `hi`, moving its lightness only if it is outside them.
+fn keep_luma(c: Rgb, lo: f32, hi: f32) -> Rgb {
+    let l = luma(c);
+    if l < lo {
+        first_shift(c, true, |n| luma(n) >= lo).unwrap_or(c)
+    } else if l > hi {
+        first_shift(c, false, |n| luma(n) <= hi).unwrap_or(c)
+    } else {
+        c
+    }
+}
+
 impl Palette {
     /// LimAmp Grey: the first own skin, in its green-grey and lemon.
     pub fn grey() -> Palette {
@@ -511,13 +589,35 @@ impl Palette {
         }
     }
 
-    /// LimAmp Light or Dark, from a window theme's colours: the same bevels (light at the top left, dark at the
-    /// bottom right), the displays dark glass in both, the controls in the theme's accent where it shows.
+    /// LimAmp Light or Dark, or the skin that matches any window theme, from that theme's colours: the same bevels
+    /// (light at the top left, dark at the bottom right), the displays dark glass in both, the controls in the
+    /// theme's accent where it shows. A theme made from a photo can have colours Limoniter's own never have, so what
+    /// has to be readable is held to it: the text against the body and the playlist's, the displays' lit parts
+    /// against their glass, and the bevels against the body. Only a colour's lightness is moved, never its hue, and
+    /// only where it falls short, so a theme that was already readable comes out exactly as it is.
     pub fn from_theme(t: &ThemeColours) -> Palette {
+        let t = &ThemeColours { window: keep_luma(t.window, BODY_LUMA.0, BODY_LUMA.1), ribbon: keep_luma(t.ribbon, BODY_LUMA.0, BODY_LUMA.1), ..*t };
+        let mut p = Palette::from_theme_drawn(t);
+        p.label = readable(p.label, p.body, TEXT_CONTRAST);
+        p.ink = readable(p.ink, p.well, TEXT_CONTRAST);
+        p.glyph = readable(p.glyph, p.btn_up_bot, GLYPH_CONTRAST);
+        p.lit = readable(p.lit, p.well, LIT_CONTRAST);
+        p.lit_lt = readable(p.lit_lt, p.well, LIT_CONTRAST);
+        p.pl.normal = readable(p.pl.normal, p.pl.normal_bg, TEXT_CONTRAST);
+        p.pl.current = readable(p.pl.current, p.pl.normal_bg, TEXT_CONTRAST);
+        p.pl.selected_bg = readable(p.pl.selected_bg, p.pl.normal, TEXT_CONTRAST);
+        p
+    }
+
+    fn from_theme_drawn(t: &ThemeColours) -> Palette {
         let light = t.light;
         let body = if light { mix(t.window, t.ribbon, 0.5) } else { t.ribbon };
         let body_hi = if light { mix(body, WHITE, 0.7) } else { mix(body, WHITE, 0.2) };
         let body_lo = if light { mix(body, t.text, 0.4) } else { mix(body, BLACK, 0.55) };
+        // Light at the top left and dark at the bottom right must show, even on a body nearly as light or dark as
+        // they can go, or with a text colour close to the body's.
+        let body_hi = apart(body_hi, body, BEVEL_LUMA, true);
+        let body_lo = apart(body_lo, body, BEVEL_LUMA, false);
         // Light: displays are tinted paper with dark ink, framed by the bevel; dark: dark glass.
         let well = if light { mix(t.field, t.accent, 0.08) } else { mix(t.field, BLACK, 0.4) };
         let lit = mix(t.text, t.accent, 0.35);
@@ -1238,6 +1338,15 @@ fn draw_pledit(p: &Palette) -> Image {
 
 #[cfg(test)]
 pub mod tests {
+    #[test]
+    fn limamps_own_light_and_dark_come_out_as_the_plain_formulas_give_them() {
+        // Making a palette readable only acts on what falls short, so the two own looks are not touched by it.
+        for light in [false, true] {
+            let t = crate::limamp_look::theme_colours(light);
+            assert_eq!(super::Palette::from_theme(&t), super::Palette::from_theme_drawn(&t), "light {light}");
+        }
+    }
+
     const GREY_FINGERPRINT: u64 = 13_753_662_385_994_338_020;
     use super::*;
 

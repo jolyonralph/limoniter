@@ -381,3 +381,72 @@ fn the_tracks_choice_is_offered_only_with_an_audioscape() {
     assert!(turn_choices(true, crate::backdrop::Turn::Stay).contains(&crate::backdrop::Turn::Tracks));
     assert!(turn_choices(false, crate::backdrop::Turn::Tracks).contains(&crate::backdrop::Turn::Tracks));
 }
+
+#[test]
+fn new_window_themes_link_to_the_matching_skin_and_the_picture_skin_is_two_files() {
+    use crate::theme_skins::{Choice, Kind};
+    let skins = folder("skins");
+    let _ = std::fs::remove_dir_all(&skins);
+    // Matching skins are on at first, and the picture in the skin is off.
+    let fresh = PictureBox::default();
+    assert!(fresh.skin_matches && !fresh.skin_picture);
+    // 1. Ticks as they start: both window themes bring the Theme colours look, and no file is written.
+    let (mut app, _ctx) = app_with("");
+    app.open_picture_theme();
+    let Dialog::PictureTheme(state) = &mut app.dialog else { panic!() };
+    state.folder = Some(folder("skin-pictures"));
+    state.skin_folder = Some(skins.clone());
+    state.take("sunny_hill.png", picture());
+    state.name = "Matched".into();
+    state.window = true;
+    app.make_picture_themes(&[]);
+    for name in ["Matched Dark", "Matched Light"] {
+        assert_eq!(app.themes.skins.get(Kind::Window, name), Some(&Choice::Fixed("limamp:matched".into())), "{name}");
+    }
+    assert!(!skins.exists(), "colours only, so nothing is written");
+    // 2. Without the window themes there is nothing to link; with the tick off there is no link either.
+    app.open_picture_theme();
+    let Dialog::PictureTheme(state) = &mut app.dialog else { panic!() };
+    state.skin_folder = Some(skins.clone());
+    state.take("sunny_hill.png", picture());
+    state.name = "Unlinked".into();
+    state.window = true;
+    state.skin_matches = false;
+    app.make_picture_themes(&[]);
+    assert!(app.themes.skins.get(Kind::Window, "Unlinked Dark").is_none());
+    // 3. The picture in the skin: two files named after the themes, linked as files, never over an existing one.
+    for round in 0..2 {
+        app.open_picture_theme();
+        let Dialog::PictureTheme(state) = &mut app.dialog else { panic!() };
+        state.skin_folder = Some(skins.clone());
+        state.take("sunny_hill.png", picture());
+        state.name = "Photo".into();
+        state.window = true;
+        state.skin_picture = true;
+        app.make_picture_themes(&[]);
+        let (dark, light) = if round == 0 { ("Photo Dark", "Photo Light") } else { ("Photo Dark 2", "Photo Light 2") };
+        for (name, want_light) in [(dark, false), (light, true)] {
+            let Some(Choice::File(path)) = app.themes.skins.get(Kind::Window, name).cloned() else { panic!("{name} brings a file") };
+            assert!(path.contains(name), "named after the theme: {path}");
+            let skin = crate::limamp_skin::Skin::from_wsz(std::fs::read(&path).unwrap(), name).unwrap();
+            // The body's text is readable on every pixel of the picture behind it.
+            let window = app.themes.windows.iter().find(|t| t.name == name).unwrap().clone();
+            assert_eq!(window.light, want_light);
+            let palette = crate::limamp_skin::Palette::from_theme(&crate::limamp_look::colours_of(&window));
+            let main = &skin.sheets[&crate::limamp_skin::Sheet::Main];
+            let plain = crate::limamp_skin::Skin::drawn("x", &palette).sheets[&crate::limamp_skin::Sheet::Main].clone();
+            let mut on_picture = 0;
+            for (a, b) in main.px.iter().zip(&plain.px) {
+                if b[..3] == palette.body {
+                    on_picture += 1;
+                    assert!(crate::picture_theme::contrast(palette.label, [a[0], a[1], a[2]]) >= 4.5, "text on the picture reads");
+                }
+            }
+            assert!(on_picture > 5000, "much of the body is picture: {on_picture}");
+            assert_ne!(*main, plain, "the picture shows in the body");
+        }
+    }
+    assert_eq!(std::fs::read_dir(&skins).unwrap().count(), 4, "two files each time, none overwritten");
+    let _ = std::fs::remove_dir_all(&skins);
+    let _ = std::fs::remove_dir_all(folder("skin-pictures"));
+}

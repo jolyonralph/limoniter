@@ -265,7 +265,7 @@ pub const PLAY_RECT: &str = "test-decade-play";
 pub const REPEAT_RECT: &str = "test-decade-repeat";
 
 #[allow(clippy::too_many_arguments)]
-pub fn show(ui: &mut Ui, id: Id, rect: Rect, pocket: &Pocket, covers: &Covers, track: &Track, controls: &Controls, shown: &mut Shown) {
+pub fn show(ui: &mut Ui, id: Id, rect: Rect, pocket: &Pocket, covers: &Covers, track: &Track, controls: &Controls, shown: &mut Shown, display_only: bool) {
     let painter = ui.painter_at(rect);
     let h = rect.height();
     let radius = (h * 0.2).min(12.0);
@@ -288,30 +288,35 @@ pub fn show(ui: &mut Ui, id: Id, rect: Rect, pocket: &Pocket, covers: &Covers, t
         fitted(&painter, pos2(x, rect.top() + h * 0.66), &track.artist, egui::FontId::proportional(10.5), Color32::from_rgba_unmultiplied(255, 255, 255, 170), column);
         x += column + 8.0;
     }
-    // Thin play (or pause) and repeat icons, which work.
-    let icon_r = (h * 0.2).clamp(8.0, 12.0);
-    let play = pos2(x + icon_r, rect.center().y - h * 0.1);
-    let play_rect = Rect::from_center_size(play, egui::Vec2::splat(icon_r * 2.0 + 4.0));
-    ui.ctx().data_mut(|d| d.insert_temp(Id::unique(PLAY_RECT), play_rect));
-    let response = ui.interact(play_rect, id.with("play"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if controls.paused { crate::i18n::tr("Play") } else { crate::i18n::tr("Pause") });
-    shown.over_control |= response.hovered();
-    if response.clicked() {
-        shown.actions.push(Action::PlayPause);
+    // Thin play (or pause) and repeat icons, which work. For looking at only they're left off, and the waveform
+    // takes their room.
+    if display_only {
+        x += 4.0;
+    } else {
+        let icon_r = (h * 0.2).clamp(8.0, 12.0);
+        let play = pos2(x + icon_r, rect.center().y - h * 0.1);
+        let play_rect = Rect::from_center_size(play, egui::Vec2::splat(icon_r * 2.0 + 4.0));
+        ui.ctx().data_mut(|d| d.insert_temp(Id::unique(PLAY_RECT), play_rect));
+        let response = ui.interact(play_rect, id.with("play"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if controls.paused { crate::i18n::tr("Play") } else { crate::i18n::tr("Pause") });
+        shown.over_control |= response.hovered();
+        if response.clicked() {
+            shown.actions.push(Action::PlayPause);
+        }
+        play_icon(&painter, play, icon_r, controls.paused, response.hovered());
+        let repeat = pos2(play.x, rect.top() + h * 0.84);
+        let repeat_rect = Rect::from_center_size(repeat, vec2(icon_r * 2.0, h * 0.24));
+        ui.ctx().data_mut(|d| d.insert_temp(Id::unique(REPEAT_RECT), repeat_rect));
+        let response = ui.interact(repeat_rect, id.with("repeat"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(crate::i18n::tr("Repeat: start again when it ends"));
+        shown.over_control |= response.hovered();
+        if response.clicked() {
+            shown.actions.push(Action::Loop);
+        }
+        repeat_icon(&painter, repeat, icon_r * 0.7, controls.looping);
+        x = play.x + icon_r + 12.0;
     }
-    play_icon(&painter, play, icon_r, controls.paused, response.hovered());
-    let repeat = pos2(play.x, rect.top() + h * 0.84);
-    let repeat_rect = Rect::from_center_size(repeat, vec2(icon_r * 2.0, h * 0.24));
-    ui.ctx().data_mut(|d| d.insert_temp(Id::unique(REPEAT_RECT), repeat_rect));
-    let response = ui.interact(repeat_rect, id.with("repeat"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(crate::i18n::tr("Repeat: start again when it ends"));
-    shown.over_control |= response.hovered();
-    if response.clicked() {
-        shown.actions.push(Action::Loop);
-    }
-    repeat_icon(&painter, repeat, icon_r * 0.7, controls.looping);
-    x = play.x + icon_r + 12.0;
     let area = Rect::from_min_max(pos2(x, rect.top() + 6.0), pos2(rect.right() - 12.0, rect.bottom() - 4.0));
     if area.width() >= 30.0 {
-        waveform(ui, id, &painter, area, pocket, controls, shown);
+        waveform(ui, id, &painter, area, pocket, controls, shown, display_only);
     }
 }
 
@@ -413,7 +418,8 @@ fn repeat_icon(painter: &Painter, centre: Pos2, r: f32, on: bool) {
 }
 
 /// The waveform as bars, the hairline under it, the times at its ends, and the place under the pointer.
-fn waveform(ui: &mut Ui, id: Id, painter: &Painter, area: Rect, pocket: &Pocket, controls: &Controls, shown: &mut Shown) {
+#[allow(clippy::too_many_arguments)]
+fn waveform(ui: &mut Ui, id: Id, painter: &Painter, area: Rect, pocket: &Pocket, controls: &Controls, shown: &mut Shown, display_only: bool) {
     let h = area.height();
     let baseline = area.top() + h * 0.54;
     let (up, down) = (h * 0.5, h * 0.2);
@@ -460,7 +466,10 @@ fn waveform(ui: &mut Ui, id: Id, painter: &Painter, area: Rect, pocket: &Pocket,
     painter.line_segment([pos2(line_left, line_y), pos2(now, line_y)], Stroke::new(1.0, PLAYED));
     painter.line_segment([pos2(now, line_y), pos2(line_right, line_y)], Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 90)));
     painter.circle_filled(pos2(now, line_y), 2.5, Color32::WHITE);
-    // Hovering shows the time there; a click goes to it.
+    // Hovering shows the time there; a click goes to it. (Not for looking at only.)
+    if display_only {
+        return;
+    }
     let target = Rect::from_min_max(bars_rect.min, pos2(bars_rect.right(), line_y + 4.0));
     ui.ctx().data_mut(|d| d.insert_temp(Id::unique(WAVEFORM_RECT), target));
     let response = ui.interact(target, id.with("waveform"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);

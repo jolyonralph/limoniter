@@ -556,9 +556,17 @@ impl Pill {
 
 /// Draws the glass and works its mouse and its options.
 #[allow(clippy::too_many_arguments)]
-pub fn show(ui: &mut Ui, id: Id, rect: Rect, ribbons: &mut Ribbons, controls: &Controls, cover: Option<&[Hsva]>, has_cover: bool, playing: bool, shown: &mut Shown) {
+pub fn show(ui: &mut Ui, id: Id, rect: Rect, ribbons: &mut Ribbons, controls: &Controls, cover: Option<&[Hsva]>, has_cover: bool, playing: bool, shown: &mut Shown, display_only: bool) {
     let prefs = controls.spatial;
     let radius = (rect.height() * 0.2).min(12.0);
+    // For looking at only: the glass and its label, with no pills, and no mouse to turn, pull or push the ribbons.
+    if display_only {
+        let painter = ui.painter_at(rect);
+        paint(&painter, rect, ribbons, prefs, palette(prefs, cover));
+        let font = egui::FontId::proportional((rect.height() * 0.12).clamp(6.5, 8.5));
+        label(&painter, rect, radius, &font, playing, ribbons, true);
+        return;
+    }
     // The mouse on the glass: a well where it is, a shockwave where it clicks, a turn as it drags, depth as it scrolls.
     let cursor = if ribbons.field.dragging { CursorIcon::Grabbing } else { CursorIcon::Crosshair };
     let response = ui.interact(rect, id.with("glass"), Sense::click_and_drag()).on_hover_cursor(cursor);

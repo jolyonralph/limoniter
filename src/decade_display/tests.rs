@@ -941,3 +941,74 @@ fn limamps_time_and_buttons_fit_between_the_1990s_displays_only_when_there_is_ro
     assert_eq!(chunky::controls_scale(vec2(200.0, 80.0)), Some(1.5), "larger in half steps");
     assert_eq!(chunky::controls_scale(vec2(1000.0, 400.0)), Some(3.0), "and no larger than three times");
 }
+
+/// Runs a look for two frames with the pointer at `at` (and a click there on the second, if asked): what it asked for,
+/// whether the pointer is over a control, and the cursor it asked for.
+fn look_run(ctx: &egui::Context, state: &mut State, decade: Decade, rect: Rect, only: bool, at: Pos2, click: bool) -> (Shown, egui::CursorIcon) {
+    let tone = sine(220.0, 0.6, 4096);
+    let busy = levels(&[0.9, 0.7, 0.5, 0.3, 0.6, 0.8, 0.4, 0.2], &[1.0; 8]);
+    let inputs = Inputs { bands: [&busy, &busy], samples: [&tone, &tone], rate: RATE, playing: true };
+    let controls = Controls { time: 3.0, length: Some(10.0), volume: 60, ..Controls::default() };
+    let mut result = (Shown::default(), egui::CursorIcon::Default);
+    for frame in 0..3 {
+        let mut events = vec![egui::Event::PointerMoved(at)];
+        if click && frame == 1 {
+            events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() });
+        }
+        if click && frame == 2 {
+            events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+        }
+        let mut shown = Shown::default();
+        let output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+            shown = if only { state.show_display_only(ui, rect, decade, &inputs, &controls) } else { state.show(ui, rect, decade, &inputs, &controls) };
+        });
+        result = (shown, output.platform_output.cursor_icon);
+    }
+    result
+}
+
+#[test]
+fn display_only_draws_no_controls_in_any_of_the_six_looks_and_the_previews_own_are_unchanged() {
+    use eframe::egui::Id;
+    let rects = [deck::KEY_RECTS, deck::COUNTER_RECT, car::KNOB_RECT, car::PRESETS_RECT, car::RELEASE_RECT, car::DISPLAY_RECT, chunky::TIME_RECT, chunky::BUTTON_RECTS, pocket::WAVEFORM_RECT, pocket::PLAY_RECT, pocket::REPEAT_RECT, spatial::PILL_RECTS];
+    let drawn = |ctx: &egui::Context| -> Vec<&'static str> { rects.into_iter().filter(|name| ctx.data(|d| d.get_temp::<Rect>(Id::unique(*name)).is_some() || d.get_temp::<Vec<Rect>>(Id::unique(*name)).is_some())).collect() };
+    for decade in Decade::ALL {
+        if decade == Decade::Eighties {
+            continue;
+        }
+        // A strip as wide and as tall as the preview gives each look (the 1970s one tall enough for its whole deck).
+        let tall = match decade {
+            Decade::Seventies => 150.0,
+            // (As tall as the preview's usual strip: LimAmp's time and buttons need room between the two displays.)
+            Decade::Nineties => 60.0,
+            _ => 70.0,
+        };
+        let (only_rect, own_rect) = (Rect::from_min_size(pos2(10.0, 10.0), vec2(640.0, if decade == Decade::Seventies { deck::display_only_height(640.0) } else { tall })), Rect::from_min_size(pos2(10.0, 10.0), vec2(640.0, tall)));
+        // The preview's own: its controls are there, and (somewhere on the strip) they answer the pointer.
+        let ctx = egui::Context::default();
+        let mut state = State::new(3, None);
+        look_run(&ctx, &mut state, decade, own_rect, false, pos2(11.0, 11.0), false);
+        assert!(!drawn(&ctx).is_empty(), "{decade:?}: the preview's own look has its controls");
+        let mut answered = false;
+        for k in 0..60 {
+            let at = pos2(10.0 + 640.0 * (k % 15) as f32 / 14.0, 10.0 + tall * (k / 15) as f32 / 3.0);
+            let (shown, _) = look_run(&ctx, &mut state, decade, own_rect, false, at, true);
+            answered |= shown.over_control || !shown.actions.is_empty();
+        }
+        assert!(answered, "{decade:?}: and they answer the pointer");
+        // For looking at only: none drawn, nothing asked for, nothing under the pointer, and no hand, grab or crosshair.
+        let ctx = egui::Context::default();
+        let mut state = State::new(3, None);
+        for k in 0..60 {
+            let at = pos2(10.0 + 640.0 * (k % 15) as f32 / 14.0, 10.0 + only_rect.height() * (k / 15) as f32 / 3.0);
+            let (shown, cursor) = look_run(&ctx, &mut state, decade, only_rect, true, at, true);
+            assert!(shown.actions.is_empty() && !shown.over_control, "{decade:?} at {at:?}: {shown:?}");
+            assert_eq!(cursor, egui::CursorIcon::Default, "{decade:?} at {at:?}");
+        }
+        assert!(drawn(&ctx).is_empty(), "{decade:?}: no control was drawn: {:?}", drawn(&ctx));
+    }
+    // The 1980s look is drawn by the display's own code, which leaves out its links for looking at only.
+    assert_eq!(deck::display_only_height(1036.0), deck::DISPLAY_ONLY_HEIGHT);
+    assert!(display_only_height(Decade::Seventies, 640.0, 56.0) >= 56.0 && display_only_height(Decade::Seventies, 300.0, 56.0) == 56.0, "narrow, the meters alone");
+    assert_eq!(display_only_height(Decade::Noughties, 640.0, 56.0), 56.0);
+}

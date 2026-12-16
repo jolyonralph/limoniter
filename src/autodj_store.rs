@@ -175,6 +175,40 @@ pub struct Analysis {
     pub unknown: Vec<Vec<String>>,
 }
 
+/// How the person has set one track to go into the next, kept in the outgoing track's by-hand part as a line like
+/// `transition crossfade 6.0 at 190.0`: the kind, how long it takes, and (optionally) where in the outgoing track it
+/// starts. Without a line, the transition is automatic.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hand {
+    pub kind: crate::autodj::Kind,
+    /// How long the overlap lasts, in seconds (nothing for a gapless one).
+    pub length: f64,
+    /// Where in the outgoing track it starts, in seconds from its start; None lets Auto DJ place it.
+    pub at: Option<f64>,
+}
+
+impl Hand {
+    /// The by-hand line that says it.
+    pub fn line(self) -> String {
+        let at = self.at.map_or(String::new(), |a| format!(" at {a:.1}"));
+        format!("transition {} {:.1}{at}", self.kind.word(), self.length)
+    }
+
+    /// Reads what follows the word `transition` in a by-hand line; None if it isn't sensible (it's then ignored, and
+    /// the transition stays automatic).
+    fn parse(rest: &str) -> Option<Hand> {
+        let mut words = rest.split_whitespace();
+        let kind = crate::autodj::Kind::from_word(words.next()?)?;
+        let length: f64 = words.next()?.parse().ok().filter(|l: &f64| l.is_finite() && *l >= 0.0)?;
+        let at = match (words.next(), words.next()) {
+            (Some("at"), Some(v)) => Some(v.parse::<f64>().ok().filter(|a| a.is_finite() && *a >= 0.0)?),
+            (None, _) => None,
+            _ => return None,
+        };
+        Some(Hand { kind, length, at })
+    }
+}
+
 /// The parts an analyser makes, to say which need doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Parts {
@@ -251,6 +285,20 @@ impl Analysis {
             }
         }
         (self.shape.ending, self.shape.ending_at)
+    }
+
+    /// How the person has set this track's transition into the next, if they have.
+    pub fn transition_by_hand(&self) -> Option<Hand> {
+        self.by_hand("transition").and_then(Hand::parse)
+    }
+
+    /// Sets (or, with None, clears) the person's choice of how this track goes into the next, keeping every other
+    /// by-hand line as it was.
+    pub fn set_transition_by_hand(&mut self, hand: Option<Hand>) {
+        self.by_hand.retain(|line| !line.starts_with("transition "));
+        if let Some(hand) = hand {
+            self.by_hand.push(hand.line());
+        }
     }
 
     /// The person's own change of level, in dB.
@@ -507,11 +555,14 @@ pub struct Shelf {
     pub written: AtomicUsize,
     /// Each path's size, modified time and hash, read from the index when first needed.
     index: Mutex<Option<HashMap<String, (u64, u128, String)>>>,
+    /// How many times the person has changed a track's by-hand part: the player looks again at what it kept when
+    /// this moves.
+    pub edits: AtomicUsize,
 }
 
 impl Shelf {
     pub fn new(folder: Option<PathBuf>) -> Arc<Shelf> {
-        Arc::new(Shelf { folder, done: Mutex::new(HashMap::new()), tried: Mutex::new(HashSet::new()), wanted: Mutex::new(Vec::new()), short: AtomicBool::new(false), alive: AtomicUsize::new(0), decoded: AtomicUsize::new(0), written: AtomicUsize::new(0), index: Mutex::new(None) })
+        Arc::new(Shelf { folder, done: Mutex::new(HashMap::new()), tried: Mutex::new(HashSet::new()), wanted: Mutex::new(Vec::new()), short: AtomicBool::new(false), alive: AtomicUsize::new(0), decoded: AtomicUsize::new(0), written: AtomicUsize::new(0), index: Mutex::new(None), edits: AtomicUsize::new(0) })
     }
 
     /// What's known of a file, without waiting: None when it isn't analysed yet, or when the shelf is busy this moment.
@@ -522,6 +573,25 @@ impl Shelf {
     /// Puts an analysis on the shelf (the analysis thread does; so do the tests).
     pub fn put(&self, file: &str, analysis: Analysis) {
         lock(&self.done).insert(file.to_string(), Arc::new(analysis));
+    }
+
+    /// Sets how a track goes into the next by hand (None puts it back to automatic): in what the player will plan by
+    /// from now on, and in the track's data file. False when the track hasn't been analysed yet, so there's no data
+    /// file to put it in.
+    pub fn set_transition(&self, file: &str, hand: Option<Hand>) -> bool {
+        // The shelf is held only for the change: the data file is written after, so the player's looks at the shelf
+        // (which never wait for it) aren't kept out while the disk is busy.
+        let changed = {
+            let mut done = lock(&self.done);
+            let Some(kept) = done.get(file) else { return false };
+            let mut a = (**kept).clone();
+            a.set_transition_by_hand(hand);
+            done.insert(file.to_string(), Arc::new(a.clone()));
+            self.edits.fetch_add(1, Ordering::Relaxed);
+            a
+        };
+        self.write(&changed);
+        true
     }
 
     /// Says which files are wanted, the most wanted first, without waiting: false when the shelf was busy.
@@ -1063,6 +1133,56 @@ mod tests {
         assert!(a.silence.made, "its end is the player's");
         // Its two seconds, and the second of fade the player adds after.
         assert!((a.silence.length - (length + 1.0)).abs() < 0.1, "{} against {length} and the fade", a.silence.length);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_transition_set_by_hand_is_a_by_hand_line_that_reads_back_and_bad_lines_are_ignored() {
+        use crate::autodj::Kind;
+        for hand in [Hand { kind: Kind::Crossfade, length: 6.0, at: None }, Hand { kind: Kind::Overlap, length: 2.5, at: Some(190.5) }, Hand { kind: Kind::Gapless, length: 0.0, at: Some(12.0) }] {
+            let mut a = full();
+            a.by_hand = vec!["gain -2 dB".into()];
+            a.set_transition_by_hand(Some(hand));
+            assert_eq!(a.transition_by_hand(), Some(hand), "{}", hand.line());
+            let back = Analysis::from_text(&a.to_text()).unwrap();
+            assert_eq!(back.transition_by_hand(), Some(hand), "kept in the data file");
+            assert_eq!(back.gain_by_hand(), -2.0, "the person's other corrections stay");
+        }
+        for bad in ["transition", "transition wobble 3.0", "transition crossfade", "transition crossfade -1.0", "transition crossfade 3.0 at", "transition crossfade 3.0 by 4"] {
+            let mut a = full();
+            a.by_hand = vec![bad.to_string()];
+            assert_eq!(a.transition_by_hand(), None, "{bad}: it's ignored, so the transition stays automatic");
+        }
+        // Setting again replaces the line rather than adding another; None takes it away.
+        let mut a = full();
+        a.by_hand.clear();
+        a.set_transition_by_hand(Some(Hand { kind: Kind::Crossfade, length: 4.0, at: None }));
+        a.set_transition_by_hand(Some(Hand { kind: Kind::Overlap, length: 1.0, at: None }));
+        assert_eq!(a.by_hand.len(), 1);
+        a.set_transition_by_hand(None);
+        assert!(a.by_hand.is_empty() && a.transition_by_hand().is_none());
+    }
+
+    #[test]
+    fn the_shelf_writes_a_transition_set_by_hand_to_the_data_file_and_takes_it_out_again() {
+        use crate::autodj::Kind;
+        let dir = temp("hand");
+        let store = dir.join("autodj");
+        let shelf = Shelf::new(Some(store.clone()));
+        let mut a = full();
+        a.by_hand = vec!["start 0.5".into()];
+        shelf.put("/music/a song.flac", a.clone());
+        let before = shelf.edits.load(Ordering::Relaxed);
+        let hand = Hand { kind: Kind::Overlap, length: 3.0, at: Some(100.0) };
+        assert!(shelf.set_transition("/music/a song.flac", Some(hand)));
+        assert_eq!(shelf.edits.load(Ordering::Relaxed), before + 1, "the player is told to look again");
+        assert_eq!(shelf.peek("/music/a song.flac").unwrap().transition_by_hand(), Some(hand));
+        let on_disk = read_data(&store, &a.hash).expect("the data file was written");
+        assert_eq!(on_disk.by_hand, vec!["start 0.5".to_string(), "transition overlap 3.0 at 100.0".to_string()]);
+        assert_eq!(on_disk.loudness, a.loudness, "and nothing measured was touched");
+        assert!(shelf.set_transition("/music/a song.flac", None));
+        assert_eq!(read_data(&store, &a.hash).unwrap().by_hand, vec!["start 0.5".to_string()], "automatic again: only the line is gone");
+        assert!(!shelf.set_transition("/music/not analysed.flac", Some(hand)), "a track not analysed has no data file to put it in");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

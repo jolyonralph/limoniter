@@ -390,6 +390,7 @@ impl Writer<'_> {
                 None => self.words(&[Span { text: format!("[image: {alt}]"), italic: true, ..Span::default() }], left, width, BODY, false, faint()),
             },
             BlockKind::Diagram(source) => self.diagram(source, left, width),
+            BlockKind::Maths(source) => self.words(&[Span { text: source.clone(), italic: true, ..Span::default() }], left, width, BODY, false, faint()),
         }
         // A quote's bar down its left, on each page it reached.
         if block.quote > 0 {

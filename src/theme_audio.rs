@@ -67,6 +67,50 @@ pub struct Now {
     pub coming: Option<(crate::autodj::Kind, f64)>,
 }
 
+/// What Auto DJ is doing, for the Auto DJ tab. Times are as made, a little ahead of what is heard: `Mixer::dj_view`
+/// gives them as heard.
+#[derive(Clone, Debug)]
+pub struct DjNow {
+    /// The deck (0 for A, 1 for B) the track playing is on; in a transition, the one coming in. The decks take turns.
+    pub deck: u8,
+    /// The track playing (the one coming in, in a transition), how far into it, and how long it is when that's known.
+    pub file: String,
+    pub position: f64,
+    pub length: Option<f64>,
+    /// The next transition out of it: into which file, and how it's planned (not while one is going on).
+    pub next: Option<(String, Plan)>,
+    pub going: Option<Going>,
+}
+
+/// A transition going on: the track going out and how, and how far the one coming in has played.
+#[derive(Clone, Debug)]
+pub struct Going {
+    pub out_file: String,
+    pub out_position: f64,
+    pub out_length: Option<f64>,
+    pub plan: Plan,
+    pub into: f64,
+}
+
+/// Auto DJ as the tab shows it, in heard time.
+#[derive(Clone, Debug)]
+pub struct DjView {
+    pub deck: u8,
+    pub file: String,
+    /// How far into it the sound being heard is.
+    pub position: f64,
+    pub length: Option<f64>,
+    /// The next transition: into which file, how, and the seconds until it begins.
+    pub next: Option<(String, Plan, f64)>,
+    /// The transition going on: the file going out, how, and how far through it is, from 0 to 1.
+    pub going: Option<(String, Plan, f32)>,
+    /// How far the track going out has played, and its length.
+    pub out_position: f64,
+    pub out_length: Option<f64>,
+    /// The crossfader: 0 is all deck A, 1 all deck B. It moves by itself through a transition.
+    pub crossfader: f32,
+}
+
 /// A track to play: it's rendered a buffer at a time and can say where it has got to.
 pub trait Source: Send {
     /// Plays into `out`, left and right one after the other, at the rate it was opened for.
@@ -277,6 +321,8 @@ struct Ring {
     skipped: Vec<String>,
     /// Auto DJ's next transition and how far into the track (in seconds, as made) it begins.
     coming: Option<(crate::autodj::Kind, f64)>,
+    /// What Auto DJ is doing, for its tab; None with Auto DJ off.
+    dj: Option<DjNow>,
 }
 
 pub fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -503,6 +549,8 @@ const DJ_SAY_SECONDS: f64 = 20.0;
 struct Outgoing {
     source: Box<dyn Source>,
     file: String,
+    /// How long it is, when that's known.
+    length: Option<f64>,
     gain: f32,
     plan: Plan,
     /// Seconds of the incoming track played so far.
@@ -541,6 +589,10 @@ struct Desk {
     length: Option<f64>,
     /// Auto DJ is on (not just letting go after being turned off).
     on: bool,
+    /// How many tracks have started on the decks (the tab's A and B take turns).
+    swaps: u32,
+    /// How many by-hand changes the shelf had when `known` was last kept (more, and it's let go of).
+    edits_seen: usize,
     left: Vec<f32>,
     right: Vec<f32>,
     gains: Vec<f32>,
@@ -550,11 +602,16 @@ struct Desk {
 
 impl Desk {
     fn new(link: DjLink, rate: u32, lane_stop: Option<Arc<AtomicBool>>) -> Desk {
-        Desk { link, rate, lane_stop, analyst: None, known: HashMap::new(), outgoing: None, limiter: Limiter::new(rate, crate::autodj::CEILING_LEVELLED), gain: 1.0, gain_want: 1.0, slew: 1.0, levelled_for: None, asked: None, failed_next: None, trim_next: false, length: None, on: false, left: Vec::new(), right: Vec::new(), gains: Vec::new(), mixed: Vec::new(), out: Vec::new() }
+        Desk { link, rate, lane_stop, analyst: None, known: HashMap::new(), outgoing: None, limiter: Limiter::new(rate, crate::autodj::CEILING_LEVELLED), gain: 1.0, gain_want: 1.0, slew: 1.0, levelled_for: None, asked: None, failed_next: None, trim_next: false, length: None, on: false, swaps: 0, edits_seen: 0, left: Vec::new(), right: Vec::new(), gains: Vec::new(), mixed: Vec::new(), out: Vec::new() }
     }
 
     fn choice(&self) -> Choice {
         *lock(&self.link.choice)
+    }
+
+    /// The deck the track now on is on: the first track is on A, the next on B, and so on.
+    fn deck(&self) -> u8 {
+        (self.swaps.wrapping_sub(1) % 2) as u8
     }
 
     /// Still doing something after being turned off: a transition to finish, a level to bring back, sound held.
@@ -564,6 +621,13 @@ impl Desk {
 
     /// What's known of a file: kept once given, asked of the shelf (without waiting) until then.
     fn analysis(&mut self, file: &str) -> Option<Arc<Analysis>> {
+        // The person has changed something by hand: what was kept is looked at again.
+        let edits = self.link.shelf.edits.load(Ordering::Relaxed);
+        if edits != self.edits_seen {
+            self.edits_seen = edits;
+            self.known.clear();
+            self.levelled_for = None;
+        }
         if let Some(a) = self.known.get(file) {
             return Some(a.clone());
         }
@@ -651,6 +715,7 @@ impl Feeder {
                 return;
             }
             fresh = true;
+            desk.swaps = desk.swaps.wrapping_add(1);
             desk.length = self.source.as_ref().and_then(|s| s.about().seconds);
             desk.levelled_for = None;
             if trim
@@ -685,7 +750,11 @@ impl Feeder {
         let rate = f64::from(self.rate);
         let now = self.source.as_ref().map_or(0.0, |s| s.place().0);
         let next = if on { self.next_plan(desk, &choice) } else { None };
-        lock(ring).coming = next.as_ref().filter(|(_, p)| p.mix_at - now <= DJ_SAY_SECONDS).map(|(_, p)| (p.kind, p.mix_at));
+        {
+            let mut ring = lock(ring);
+            ring.coming = next.as_ref().filter(|(_, p)| p.mix_at - now <= DJ_SAY_SECONDS).map(|(_, p)| (p.kind, p.mix_at));
+            ring.dj = on.then(|| DjNow { deck: desk.deck(), file: self.current.clone(), position: now, length: desk.length, next: next.clone(), going: None });
+        }
         let mut todo = frames;
         if let Some((file, plan)) = next {
             let until = ((plan.mix_at - now) * rate).round();
@@ -716,7 +785,9 @@ impl Feeder {
         // and LimAmp plays on as it always did.
         if !on && desk.outgoing.is_none() && desk.gain == 1.0 && desk.gain_want == 1.0 {
             desk.flush(ring);
-            lock(ring).coming = None;
+            let mut ring = lock(ring);
+            ring.coming = None;
+            ring.dj = None;
         }
     }
 
@@ -829,7 +900,9 @@ impl Feeder {
         let about = About { file: file.clone(), ..incoming.about() };
         let going_file = std::mem::take(&mut self.current);
         let going_gain = desk.gain;
+        let going_length = desk.length;
         self.advance();
+        desk.swaps = desk.swaps.wrapping_add(1);
         desk.length = about.seconds;
         self.source = Some(incoming);
         self.current = file;
@@ -838,7 +911,7 @@ impl Feeder {
         desk.levelled_for = None;
         self.level(desk, choice);
         desk.gain = desk.gain_want;
-        desk.outgoing = Some(Outgoing { source: going, file: going_file, gain: going_gain, plan, into: 0.0, shown: false, title, about });
+        desk.outgoing = Some(Outgoing { source: going, file: going_file, length: going_length, gain: going_gain, plan, into: 0.0, shown: false, title, about });
         lock(ring).coming = None;
         true
     }
@@ -877,6 +950,7 @@ impl Feeder {
             ring.title = std::mem::take(&mut out.title);
             ring.about = std::mem::take(&mut out.about);
         }
+        lock(ring).dj = Some(DjNow { deck: desk.deck(), file: self.current.clone(), position: seconds, length: desk.length, next: None, going: Some(Going { out_file: out.file.clone(), out_position: a_at, out_length: out.length, plan: out.plan, into: out.into }) });
         let place = if out.shown {
             Place { file: self.current.clone(), seconds, order, row }
         } else {
@@ -1122,7 +1196,6 @@ impl Mixer {
     }
 
     /// What Auto DJ knows of the tracks.
-    #[cfg(test)]
     pub fn shelf(&self) -> Arc<Shelf> {
         self.shelf.clone()
     }
@@ -1211,6 +1284,42 @@ impl Mixer {
         // As far as it's been heard: what's made, less what's still waiting.
         let heard = (ring.at.seconds - ring.frames.len() as f64 / f64::from(self.rate.max(1))).max(0.0);
         Some(Now { about: ring.about.clone(), heard, coming: ring.coming.map(|(kind, at)| (kind, (at - heard).max(0.0))) })
+    }
+
+    /// What LimAmp's Auto DJ is doing, as heard (not as made, a little ahead): None when it's off, or LimAmp isn't the
+    /// theme in front.
+    pub fn dj_view(&self) -> Option<DjView> {
+        let front = self.front.as_ref()?;
+        let lane = self.lanes.iter().find(|l| &l.name == front && !l.quick && l.name == LIMAMP_LANE)?;
+        let ring = lock(&lane.ring);
+        let now = ring.dj.clone()?;
+        if ring.finished && ring.frames.is_empty() {
+            return None;
+        }
+        let lag = ring.frames.len() as f64 / f64::from(self.rate.max(1));
+        let heard = |made: f64| (made - lag).max(0.0);
+        let position = heard(now.position);
+        let next = now.next.map(|(file, plan)| (file, plan, (plan.mix_at - position).max(0.0)));
+        let going = now.going.as_ref().map(|g| {
+            let length = if g.plan.fade_in > 0.0 { g.plan.fade_in } else { (g.plan.out_end - g.plan.mix_at).max(0.001) };
+            (g.out_file.clone(), g.plan, (((g.into - lag) / length).clamp(0.0, 1.0)) as f32)
+        });
+        let own = f32::from(now.deck);
+        let crossfader = going.as_ref().map_or(own, |(_, _, progress)| (1.0 - own) + (own - (1.0 - own)) * progress);
+        Some(DjView { deck: now.deck, file: now.file, position, length: now.length, next, out_position: now.going.as_ref().map_or(0.0, |g| heard(g.out_position)), out_length: now.going.as_ref().and_then(|g| g.out_length), going, crossfader })
+    }
+
+    /// Preview: goes to `lead` seconds before the next transition begins, to hear it. Nothing happens (false) when
+    /// there's no transition to come, one is going on already, or it's nearer than that.
+    pub fn preview_next(&mut self, lead: f64) -> bool {
+        let Some(view) = self.dj_view() else { return false };
+        let Some((_, plan, _)) = view.next else { return false };
+        let to = (plan.mix_at - lead).max(0.0);
+        if view.going.is_some() || to <= view.position {
+            return false;
+        }
+        self.seek(to);
+        true
     }
 
     /// Goes to a time in the track of the theme in front, and plays from there at once.
@@ -2571,5 +2680,124 @@ pub(crate) mod tests {
         }
         assert!(mixer.is_idle());
         assert_eq!(shelf.alive(), 0, "the analysis stops with the lane");
+    }
+
+    // The Auto DJ tab's view of the mix.
+
+    /// A mixer (no threads) with two tracks of Auto DJ's made ready: a 30-second one with a fade-out from 22 s, then a
+    /// 20-second one, in Smooth mode.
+    fn dj_pair() -> (Mixer, Music) {
+        let open = made_opener(vec![("a.wav", recipe(30.0, LEFT, false, |t| if t < 22.0 { 0.3 } else { (0.3 * (1.0 - (t - 22.0) / 6.0)).max(0.0) as f32 })), ("b.wav", recipe(20.0, RIGHT, false, |_| 0.3)), ("c.wav", recipe(20.0, BOTH, false, |_| 0.3))]);
+        let music = dj_list(&["a.wav", "b.wav", "c.wav"]);
+        let mut mixer = Mixer::unthreaded(RATE, open);
+        mixer.configure(Settings { volume: 1.0, fade: 2.0, ducked: false, paused: false });
+        let shelf = mixer.shelf();
+        shelf.put(&music.files[0], known(&music.files[0], 30.0, 0.0, 28.0, Ending::FadeOut, 22.0, -14.0));
+        shelf.put(&music.files[1], known(&music.files[1], 20.0, 0.0, 20.0, Ending::Abrupt, 20.0, -14.0));
+        shelf.put(&music.files[2], known(&music.files[2], 20.0, 0.0, 20.0, Ending::Abrupt, 20.0, -14.0));
+        mixer.set_autodj(mode(Mode::Smooth, false));
+        mixer.set_front(Some((LIMAMP_LANE, &music)));
+        (mixer, music)
+    }
+
+    #[test]
+    fn the_crossfader_follows_the_transition_and_the_decks_take_turns() {
+        let (mut mixer, music) = dj_pair();
+        run(&mut mixer, 1.0);
+        let view = mixer.dj_view().expect("Auto DJ is on");
+        assert_eq!((view.deck, view.crossfader), (0, 0.0), "the first track is on deck A, the fader all the way to it");
+        assert_eq!(view.file, music.files[0]);
+        let (file, plan, seconds) = view.next.clone().expect("the next transition is planned from the start");
+        assert_eq!(file, music.files[1]);
+        assert!((plan.mix_at - 22.0).abs() < 1e-6 && plan.kind == Kind::Crossfade, "{plan:?}");
+        assert!((seconds - (22.0 - view.position)).abs() < 1e-6 && seconds > 20.0, "the countdown is the time left to its start, as heard: {seconds}");
+        // Through the transition (22 to 28 s) the fader moves from A to B, steadily and by itself.
+        let mut seen = Vec::new();
+        for _ in 0..160 {
+            run(&mut mixer, 0.25);
+            let v = mixer.dj_view().unwrap();
+            seen.push((v.position, v.deck, v.crossfader, v.going.clone().map(|(_, _, p)| p)));
+            if v.deck == 1 && v.going.is_none() {
+                break;
+            }
+        }
+        let during: Vec<f32> = seen.iter().filter(|s| s.3.is_some()).map(|s| s.2).collect();
+        assert!(during.len() >= 16, "about six seconds of it, a quarter second at a time: {}", during.len());
+        assert!(during.windows(2).all(|w| w[1] >= w[0] - 1e-6), "never back: {during:?}");
+        assert!(during.first().unwrap() < &0.2 && during.last().unwrap() > &0.8, "from A to B: {during:?}");
+        assert!(seen.iter().filter(|s| s.3.is_some()).all(|s| (s.2 - s.3.unwrap()).abs() < 1e-6), "the fader is the transition's progress");
+        let after = seen.last().unwrap();
+        assert_eq!((after.1, after.2, after.3), (1, 1.0, None), "after it, b is on deck B and the fader rests there");
+        // The next track is on the other deck again: c from b is B to A.
+        let v = mixer.dj_view().unwrap();
+        assert_eq!(v.file, music.files[1]);
+        assert_eq!(v.next.unwrap().0, music.files[2]);
+        // Off, there's nothing to show.
+        mixer.set_autodj(Choice::default());
+        run(&mut mixer, 1.0);
+        assert!(mixer.dj_view().is_none());
+    }
+
+    #[test]
+    fn preview_goes_to_a_few_seconds_before_the_next_transition() {
+        let (mut mixer, music) = dj_pair();
+        run(&mut mixer, 1.0);
+        assert!(mixer.preview_next(6.0));
+        run(&mut mixer, 0.2);
+        let v = mixer.dj_view().unwrap();
+        assert_eq!(v.file, music.files[0]);
+        assert!((v.position - 16.0).abs() < 0.5, "six seconds before 22 s: {}", v.position);
+        let (_, _, seconds) = v.next.unwrap();
+        assert!((seconds - 6.0).abs() < 0.5, "{seconds}");
+        // Nearer than that already, it stays where it is; and with a transition going on, it does nothing.
+        let before = v.position;
+        assert!(!mixer.preview_next(60.0), "already nearer than a minute: no jump back");
+        run(&mut mixer, 0.1);
+        assert!(mixer.dj_view().unwrap().position >= before);
+        run(&mut mixer, 7.0);
+        assert!(mixer.dj_view().unwrap().going.is_some());
+        assert!(!mixer.preview_next(6.0));
+        // Nothing to preview with Auto DJ off.
+        mixer.set_autodj(Choice::default());
+        run(&mut mixer, 1.0);
+        assert!(!mixer.preview_next(6.0));
+    }
+
+    #[test]
+    fn a_transition_set_by_hand_is_the_engines_next_plan_and_setting_it_back_clears_it() {
+        use crate::autodj_store::Hand;
+        let (mut mixer, music) = dj_pair();
+        let shelf = mixer.shelf();
+        run(&mut mixer, 1.0);
+        let own = mixer.dj_view().unwrap().next.unwrap().1;
+        assert!((own.mix_at - 22.0).abs() < 1e-6);
+        // The person sets it: an overlap, 4 seconds, from 18 s in.
+        let hand = Hand { kind: Kind::Overlap, length: 4.0, at: Some(18.0) };
+        assert!(shelf.set_transition(&music.files[0], Some(hand)));
+        run(&mut mixer, 0.5);
+        let plan = mixer.dj_view().unwrap().next.unwrap().1;
+        assert_eq!((plan.kind, plan.mix_at, plan.fade_out), (Kind::Overlap, 18.0, false), "the engine plans by it: {plan:?}");
+        assert!(shelf.peek(&music.files[0]).unwrap().by_hand.iter().any(|l| l == "transition overlap 4.0 at 18.0"));
+        // Set back to automatic: the line goes, and the plan is Auto DJ's own again.
+        assert!(shelf.set_transition(&music.files[0], None));
+        assert!(shelf.peek(&music.files[0]).unwrap().by_hand.is_empty());
+        run(&mut mixer, 0.5);
+        let plan = mixer.dj_view().unwrap().next.unwrap().1;
+        assert_eq!((plan.kind, plan.mix_at), (own.kind, own.mix_at), "automatic again: {plan:?}");
+        // A track the shelf doesn't know can't be set.
+        assert!(!shelf.set_transition("/nowhere/else.wav", Some(hand)));
+        // Set again, it's what happens: b comes in at 18 s while a plays on as it is.
+        assert!(shelf.set_transition(&music.files[0], Some(hand)));
+        let mut came_in = None;
+        for _ in 0..100 {
+            run(&mut mixer, 0.25);
+            if let Some(v) = mixer.dj_view().filter(|v| v.going.is_some()) {
+                came_in = Some(v);
+                break;
+            }
+        }
+        let v = came_in.expect("the transition began");
+        assert!((v.out_position - 18.0).abs() < 1.5, "at about 18 s into a: {}", v.out_position);
+        assert_eq!(v.going.unwrap().1.kind, Kind::Overlap);
     }
 }

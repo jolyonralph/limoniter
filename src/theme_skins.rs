@@ -12,7 +12,7 @@ pub enum Choice {
     Own,
     /// A classic `.wsz` skin, by its path.
     File(String),
-    /// One of LimAmp's own skins held fixed (`limamp:light`, `limamp:dark` or `limamp:grey`).
+    /// One of LimAmp's own skins held fixed (`limamp:light`, `limamp:dark`, `limamp:grey` or `limamp:matched`).
     Fixed(String),
 }
 
@@ -36,7 +36,7 @@ impl Choice {
     fn from_value(v: &str) -> Option<Choice> {
         match v {
             "own" => Some(Choice::Own),
-            "limamp:light" | "limamp:dark" | "limamp:grey" => Some(Choice::Fixed(v.to_string())),
+            "limamp:light" | "limamp:dark" | "limamp:grey" | "limamp:matched" => Some(Choice::Fixed(v.to_string())),
             _ => v.strip_prefix("file:").filter(|p| !p.is_empty()).map(|p| Choice::File(p.to_string())),
         }
     }

@@ -425,13 +425,17 @@ impl Limoniter {
         let mut tabs: Vec<(u32, String, String)> = self.terminals_behind.iter().map(|(n, t)| (*n, name_of(t), t.folder.display().to_string())).collect();
         tabs.push((self.terminal_number, name_of(terminal), folder.clone()));
         tabs.sort_by_key(|(n, ..)| *n);
+        let shown = tab_names(&tabs.iter().map(|(_, name, _)| name.clone()).collect::<Vec<_>>());
+        for ((_, name, _), label) in tabs.iter_mut().zip(shown) {
+            *name = label;
+        }
         let front = self.terminal_number;
         let (mut switch, mut new) = (None, false);
         Panel::bottom("terminal-panel").default_size(240.0).resizable(true).show(ui, |ui| {
             ui.horizontal(|ui| {
                 for (number, name, place) in &tabs {
                     let info = info_of(*number);
-                    let label = if info.kept { crate::i18n::tf!("{number}: {name} \u{2022}") } else { crate::i18n::tf!("{number}: {name}") };
+                    let label = if info.kept { format!("{name} \u{2022}") } else { name.clone() };
                     let hover = if info.kept { format!("{place}\n{}", crate::i18n::tr("Kept with the project")) } else { place.clone() };
                     if let Some(edit) = self.terminal_renaming.as_mut().filter(|r| r.number == *number) {
                         // The name is typed on the tab itself: Enter keeps it, Escape leaves it, clicking away keeps it.
@@ -564,8 +568,30 @@ impl Limoniter {
     }
 }
 
+/// The names on the terminals' tabs, in their order: each its own name (its folder, or the name it was given), and
+/// a name that's already on a tab before it told apart as "app (2)", "app (3)". There are no numbers: they'd change
+/// as terminals were closed, and the tab's place says which it is.
+fn tab_names(names: &[String]) -> Vec<String> {
+    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    names
+        .iter()
+        .map(|name| {
+            let count = seen.entry(name.as_str()).or_insert(0);
+            *count += 1;
+            if *count == 1 { name.clone() } else { format!("{name} ({count})") }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn terminal_tabs_show_their_names_with_a_repeated_one_told_apart() {
+        let names: Vec<String> = ["app", "web", "app", "app", "web"].map(String::from).to_vec();
+        assert_eq!(super::tab_names(&names), ["app", "web", "app (2)", "app (3)", "web (2)"]);
+        assert!(super::tab_names(&[]).is_empty());
+    }
+
     use super::super::tests::app_with;
     use super::*;
 

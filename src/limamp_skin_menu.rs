@@ -35,8 +35,12 @@ pub(super) fn listed() -> Vec<Installed> {
 /// The menu's items: `current` is the choice made, `installed` the classic skins there are.
 pub(super) fn skin_items(ui: &mut Ui, current: &Look, installed: &[Installed]) -> Option<Ask> {
     let mut ask = None;
-    for look in [Look::Theme, Look::Light, Look::Dark, Look::Grey] {
-        let name = if look == Look::Theme { crate::i18n::tr("LimAmp (matches the theme)") } else { look.title() };
+    for look in [Look::Theme, Look::Light, Look::Dark, Look::Grey, Look::Matched] {
+        let name = match look {
+            Look::Theme => crate::i18n::tr("LimAmp (matches the theme)"),
+            Look::Matched => crate::i18n::tr("Theme colours"),
+            _ => look.title(),
+        };
         if ui.radio(*current == look, name).clicked() {
             ask = Some(Ask::Look(look));
             ui.close();
@@ -60,12 +64,16 @@ pub(super) fn skin_items(ui: &mut Ui, current: &Look, installed: &[Installed]) -
     for (label, act) in [
         ("Choose a classic skin\u{2026}", Act::ChooseSkin),
         ("Get skins\u{2026}", Act::GetSkins),
+        ("Make a skin for this window theme", Act::MakeSkinForWindowTheme),
         ("Use this skin for this window theme", Act::SkinForWindowTheme),
         ("Use this skin for this document theme", Act::SkinForDocumentTheme),
         ("Edit this skin in Limonite Paint", Act::EditSkin),
         ("New skin in Limonite Paint", Act::NewSkin),
+        ("Save this look as a skin file (.wsz)\u{2026}", Act::SaveSkinFile),
     ] {
-        if ui.button(crate::i18n::tr(label)).clicked() {
+        // A classic skin is a file already; only LimAmp's own looks are written out.
+        let own = !(act == Act::SaveSkinFile && matches!(current, Look::File(_)));
+        if ui.add_enabled(own, eframe::egui::Button::new(crate::i18n::tr(label))).clicked() {
             ask = Some(Ask::Act(act));
             ui.close();
         }
@@ -112,10 +120,10 @@ mod tests {
     fn each_item_chooses_its_skin_and_the_classic_ones_are_listed() {
         let few = [skin("Aqua"), skin("Zinc")];
         let found = clicked_everywhere(&Look::Theme, &few);
-        for look in [Look::Theme, Look::Light, Look::Dark, Look::Grey, Look::File("/skins/Aqua.wsz".into()), Look::File("/skins/Zinc.wsz".into())] {
+        for look in [Look::Theme, Look::Light, Look::Dark, Look::Grey, Look::Matched, Look::File("/skins/Aqua.wsz".into()), Look::File("/skins/Zinc.wsz".into())] {
             assert!(found.contains(&Ask::Look(look.clone())), "{look:?}");
         }
-        for act in [Act::ChooseSkin, Act::GetSkins, Act::SkinForWindowTheme, Act::SkinForDocumentTheme, Act::EditSkin, Act::NewSkin] {
+        for act in [Act::ChooseSkin, Act::GetSkins, Act::SkinForWindowTheme, Act::SkinForDocumentTheme, Act::EditSkin, Act::NewSkin, Act::MakeSkinForWindowTheme, Act::SaveSkinFile] {
             assert!(found.contains(&Ask::Act(act)), "{act:?}");
         }
         // Many classic skins: the first few and More, which opens the file chooser.

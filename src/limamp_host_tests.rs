@@ -581,3 +581,90 @@ fn a_skin_chosen_shows_even_when_the_theme_in_front_brings_its_own() {
     assert_eq!((app.themes.skins.get(Kind::Document, &document), app.themes.skins.get(Kind::Window, &window)), (None, None));
     assert_eq!(app.limamp_skin_wanted().as_deref(), Some("limamp:dark"));
 }
+
+/// A window theme of colours Limoniter's own never has, added to the app and put in force.
+fn photo_window(app: &mut Limoniter, name: &str, window: [u8; 3], ribbon: [u8; 3], light: bool) {
+    let mut t = crate::theme::limoniter_dark_window();
+    let c = |v: [u8; 3]| egui::Color32::from_rgb(v[0], v[1], v[2]);
+    t.name = name.into();
+    t.light = light;
+    t.window = c(window);
+    t.ribbon = c(ribbon);
+    t.accent = c([40, 200, 120]);
+    app.themes.windows.push(std::rc::Rc::new(t));
+    app.themes.window = name.into();
+}
+
+#[test]
+fn the_skin_that_matches_is_drawn_again_when_the_window_theme_changes() {
+    use crate::limamp_look::Look;
+    let (mut app, ctx) = quiet_app();
+    app.limamp_run(Act::Toggle);
+    app.limamp_set_look(&Look::Matched);
+    photo_window(&mut app, "Teal photo", [10, 60, 60], [14, 80, 76], false);
+    app.limamp_load_skin(&ctx);
+    assert_eq!(app.limamp.skin().name, "LimAmp Theme colours");
+    let teal = app.limamp.skin().sheets[&Sheet::Main].clone();
+    let body = crate::limamp_skin::Palette::from_theme(&crate::limamp_look::colours_of(&app.window_theme_wanted())).body;
+    assert_eq!(teal.get(100, 5), Some([body[0], body[1], body[2], 255]), "the body is the theme's");
+    // The same theme again costs nothing: the skin in hand is kept.
+    let kept = app.limamp.skin.clone().unwrap();
+    app.limamp_load_skin(&ctx);
+    assert!(Arc::ptr_eq(&kept, &app.limamp.skin.clone().unwrap()), "switching tabs doesn't draw it again");
+    // Another theme, another skin, though the look's name hasn't changed.
+    photo_window(&mut app, "Plum photo", [70, 20, 60], [90, 30, 76], false);
+    app.limamp_load_skin(&ctx);
+    assert_ne!(app.limamp.skin().sheets[&Sheet::Main], teal);
+    assert_eq!(app.limamp.prefs.skin.as_deref(), Some("limamp:matched"));
+    // A theme edited in place (same name, new colours) is drawn again as well.
+    let before = app.limamp.skin().sheets[&Sheet::Main].clone();
+    let mut edited = (**app.themes.windows.last().unwrap()).clone();
+    edited.ribbon = egui::Color32::from_rgb(30, 90, 30);
+    edited.window = egui::Color32::from_rgb(20, 70, 20);
+    *app.themes.windows.last_mut().unwrap() = std::rc::Rc::new(edited);
+    app.limamp_load_skin(&ctx);
+    assert_ne!(app.limamp.skin().sheets[&Sheet::Main], before);
+}
+
+#[test]
+fn make_a_skin_for_this_window_theme_links_it_in_one_click() {
+    use crate::theme_skins::{Choice, Kind};
+    let (mut app, _ctx) = quiet_app();
+    app.limamp_run(Act::Toggle);
+    photo_window(&mut app, "Linked photo", [30, 20, 60], [36, 26, 70], false);
+    assert!(app.themes.skins.get(Kind::Window, "Linked photo").is_none());
+    app.limamp_run(Act::MakeSkinForWindowTheme);
+    assert_eq!(app.themes.skins.get(Kind::Window, "Linked photo"), Some(&Choice::Fixed("limamp:matched".into())));
+    assert_eq!(app.limamp.prefs.skin.as_deref(), Some("limamp:matched"));
+    assert_eq!(app.limamp_skin_wanted().as_deref(), Some("limamp:matched"));
+    // Written out and read back, the link is the same, and it comes back through a theme's file too.
+    let text = app.themes.skins.to_text();
+    assert_eq!(crate::theme_skins::ThemeSkins::from_text(&text).get(Kind::Window, "Linked photo"), Some(&Choice::Fixed("limamp:matched".into())));
+}
+
+#[test]
+fn a_look_is_saved_as_a_skin_file_that_reads_back_with_the_same_sheets() {
+    use crate::limamp_look::Look;
+    let (mut app, ctx) = quiet_app();
+    app.limamp_run(Act::Toggle);
+    photo_window(&mut app, "Saved photo", [40, 50, 20], [50, 62, 26], false);
+    app.limamp_set_look(&Look::Matched);
+    app.limamp_load_skin(&ctx);
+    let folder = std::env::temp_dir().join(format!("limamp-saved-skin-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let project = app.limamp_skin_project();
+    let first = crate::picture_skin::save_project(&project, &folder).unwrap();
+    let second = crate::picture_skin::save_project(&project, &folder).unwrap();
+    assert_ne!(first, second, "never over a file there is");
+    assert_eq!(first.extension().unwrap(), "wsz");
+    let read = Skin::from_wsz(std::fs::read(&first).unwrap(), "back").unwrap();
+    let drawn = app.limamp.skin();
+    for sheet in Sheet::ALL {
+        let (a, b) = (&read.sheets[&sheet], &drawn.sheets[&sheet]);
+        assert_eq!((a.w, a.h), (b.w, b.h), "{sheet:?}");
+        let same = a.px.iter().zip(&b.px).all(|(x, y)| x[..3] == y[..3] || (y[3] == 0 && x[..3] == [0, 0, 0]));
+        assert!(same, "{sheet:?} reads back as it was drawn");
+    }
+    assert_eq!(read.pl, drawn.pl);
+    let _ = std::fs::remove_dir_all(&folder);
+}

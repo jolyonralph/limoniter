@@ -137,11 +137,14 @@ pub struct Run {
     pub atomic: bool,
     /// Part of the code in a box of code, coloured as its language.
     pub content: bool,
+    /// A formula in the line of text (TeX, without its dollar signs), drawn in place of the source while the caret is
+    /// away from it.
+    pub maths: Option<String>,
 }
 
 impl Run {
     pub fn new(start: usize, text: &str, look: Look) -> Self {
-        Self { start, end: start + text.chars().count(), text: text.to_string(), look, link: None, task: None, replace: None, conceal: None, mark: false, atomic: false, content: false }
+        Self { start, end: start + text.chars().count(), text: text.to_string(), look, link: None, task: None, replace: None, conceal: None, mark: false, atomic: false, content: false, maths: None }
     }
 
     /// Whether the selection (as a stretch of this block's source) brings the run out of hiding.
@@ -192,6 +195,9 @@ pub enum BlockKind {
     /// A picture beside the file: its path and the words standing for it.
     Picture { path: String, alt: String },
     Table,
+    /// Source that is drawn as a picture of what it says (a diagram, a formula) by the caller. The source shows in a box
+    /// above the picture while the caret is in it, and is hidden otherwise. The word says what the source is.
+    Figure { what: String, source: String },
 }
 
 #[derive(Clone, Debug)]
@@ -254,7 +260,7 @@ impl RichBlock {
 
     /// Whether the source is what's drawn, rather than something made from it (a rule, a picture, a table's grid).
     fn object(&self) -> bool {
-        matches!(self.kind, BlockKind::Rule | BlockKind::Picture { .. } | BlockKind::Table)
+        matches!(self.kind, BlockKind::Rule | BlockKind::Picture { .. } | BlockKind::Table | BlockKind::Figure { .. })
     }
 
     /// A place the caret can stop at: one inside a mark that's stepped over whole goes to the mark's nearer edge (a
@@ -299,6 +305,38 @@ struct Piece {
     run: usize,
 }
 
+/// The rectangles a stretch of a galley's text takes up (counting every character drawn), one for each row it's on.
+pub fn text_rects(galley: &egui::Galley, from: usize, to: usize) -> Vec<Rect> {
+    let mut rects = Vec::new();
+    let mut start = 0;
+    for placed in &galley.rows {
+        let end = start + usize::from(placed.row.char_count_excluding_newline());
+        if to >= start && from <= end {
+            let (a, b) = (from.max(start) - start, to.min(end) - start);
+            let (left, right) = (placed.row.x_offset(a.into()), placed.row.x_offset(b.into()));
+            if right > left {
+                rects.push(Rect::from_min_max(Pos2::new(placed.pos.x + left, placed.pos.y), Pos2::new(placed.pos.x + right, placed.pos.y + placed.row.height())));
+            }
+        }
+        start += usize::from(placed.char_count_including_newline());
+    }
+    rects
+}
+
+/// Where the baseline is, from the galley's top left, at the character (counting every character) and its left edge.
+pub fn glyph_baseline(galley: &egui::Galley, index: usize) -> Option<(f32, f32)> {
+    let mut at = 0;
+    for placed in &galley.rows {
+        let count = placed.row.glyphs.len();
+        if index < at + count {
+            let glyph = &placed.row.glyphs[index - at];
+            return Some((placed.pos.x + glyph.pos.x, placed.pos.y + glyph.pos.y));
+        }
+        at += usize::from(placed.char_count_including_newline());
+    }
+    None
+}
+
 /// A block as laid out for a width, with the map between what's drawn and its source.
 pub struct Laid {
     pub galley: Arc<egui::Galley>,
@@ -323,6 +361,8 @@ pub struct Laid {
     pub heading_rule: Option<f32>,
     /// How far down the bars of a quote go.
     pub bar_height: f32,
+    /// Formulas in the line of text: the place in what's drawn where the room for each is, and the formula.
+    pub formulas: Vec<(usize, Arc<crate::maths_view::Formula>)>,
 }
 
 /// The spaces between blocks, which make the page look as the preview does. They're what egui's own spacing adds up
@@ -352,18 +392,7 @@ impl Spacing {
 
 /// The spacing in use.
 pub fn spacing() -> Spacing {
-    static SPACING: std::sync::OnceLock<Spacing> = std::sync::OnceLock::new();
-    *SPACING.get_or_init(|| {
-        let mut spacing = Spacing::DEFAULT;
-        if let Ok(text) = std::env::var("LIMONITER_VISUAL_SPACING") {
-            let n: Vec<f32> = text.split(',').filter_map(|part| part.trim().parse().ok()).collect();
-            let slots: [&mut f32; 11] = [&mut spacing.row_min, &mut spacing.para_below, &mut spacing.heading_above, &mut spacing.heading_below_rule, &mut spacing.heading_below_plain, &mut spacing.heading_rule_y, &mut spacing.code_below, &mut spacing.table_below, &mut spacing.rule_height, &mut spacing.rule_y, &mut spacing.nested_extra];
-            for (slot, value) in slots.into_iter().zip(n) {
-                *slot = value;
-            }
-        }
-        spacing
-    })
+    Spacing::DEFAULT
 }
 
 /// What colours code gets, remembered by language and text so a frame doesn't colour it again.
@@ -435,7 +464,7 @@ pub fn layout(ctx: &egui::Context, block: &RichBlock, touched: Option<(usize, us
     };
     // A table the caret is in is its own source, in a box.
     let table_source = matches!(block.kind, BlockKind::Table) && shows_source;
-    let boxed_kind = matches!(block.kind, BlockKind::Code(_) | BlockKind::Raw | BlockKind::Front) || table_source;
+    let boxed_kind = matches!(block.kind, BlockKind::Code(_) | BlockKind::Raw | BlockKind::Front) || table_source || (matches!(block.kind, BlockKind::Figure { .. }) && shows_source);
 
     let mut job = LayoutJob::default();
     let mut pieces = Vec::with_capacity(block.runs.len());
@@ -449,23 +478,35 @@ pub fn layout(ctx: &egui::Context, block: &RichBlock, touched: Option<(usize, us
         _ => None,
     };
     let mut walk = ColourWalk::new(colours.as_deref());
+    let mut formulas: Vec<(usize, Arc<crate::maths_view::Formula>)> = Vec::new();
     for (number, run) in block.runs.iter().enumerate() {
         let mut look = run.look;
         if boxed_kind {
             look.mono = true;
         }
-        let (text, linear): (&str, bool) = match run.shown(touched) {
-            Shown::Source => {
+        let shown = run.shown(touched);
+        // A formula in the line is room left in the text, with the formula drawn over it.
+        let stand = match (&run.maths, &shown) {
+            (Some(tex), Shown::Hidden) => Some(crate::maths_view::stand_in(ctx, tex, size)),
+            _ => None,
+        };
+        let (text, linear): (&str, bool) = match (&stand, shown) {
+            (Some(stand), _) => (&stand.spaces, false),
+            (None, Shown::Source) => {
                 if run.mark {
                     look.dim = true;
                 }
                 (&run.text, true)
             }
-            Shown::Replace(text) => (text, false),
-            Shown::Hidden => ("", false),
+            (None, Shown::Replace(text)) => (text, false),
+            (None, Shown::Hidden) => ("", false),
         };
         let start = shown_len;
-        let format = text_format(look, size, heading);
+        let mut format = text_format(look, size, heading);
+        if let Some(stand) = &stand {
+            format.font_id = FontId::proportional(stand.font_size);
+            formulas.push((start, stand.formula.clone()));
+        }
         let length = text.chars().count();
         if run.content && colours.is_some() {
             if linear {
@@ -515,6 +556,7 @@ pub fn layout(ctx: &egui::Context, block: &RichBlock, touched: Option<(usize, us
         BlockKind::Code(_) | BlockKind::Raw | BlockKind::Front => (0.0, sp.code_below),
         BlockKind::Table => (0.0, sp.table_below),
         BlockKind::Rule | BlockKind::Picture { .. } => (0.0, 0.0),
+        BlockKind::Figure { .. } => (0.0, sp.code_below),
         BlockKind::Blank => (0.0, 0.0),
     };
     let boxed = boxed_kind.then(|| Rect::from_min_size(Pos2::new(left, above), Vec2::new((width - left).max(0.0), text_height + 2.0 * pad)));
@@ -523,7 +565,7 @@ pub fn layout(ctx: &egui::Context, block: &RichBlock, touched: Option<(usize, us
     let extra = if (block.indent > 0 || block.quote > 0) && !blank_hidden { sp.nested_extra } else { 0.0 };
     let height = if blank_hidden { 0.0 } else { object_top + object_height + below + extra };
     let marker = marker.map(|galley| (galley, Pos2::new(left, above)));
-    Laid { display_len: shown_len, galley, pieces, text_pos: Vec2::new(text_left + pad, above + pad), boxed, marker, height, object_top, object_height, row_height, shows_source, width, end_of_row: false, bar_height: height - extra, heading_rule: matches!(block.kind, BlockKind::Text { heading: 1 | 2 }).then_some(above + text_height + sp.heading_rule_y) }
+    Laid { display_len: shown_len, galley, pieces, text_pos: Vec2::new(text_left + pad, above + pad), boxed, marker, height, object_top, object_height, row_height, shows_source, width, end_of_row: false, bar_height: height - extra, formulas, heading_rule: matches!(block.kind, BlockKind::Text { heading: 1 | 2 }).then_some(above + text_height + sp.heading_rule_y) }
 }
 
 /// A rough height for a block not yet laid out.
@@ -535,6 +577,7 @@ pub fn estimate(block: &RichBlock, width: f32) -> f32 {
         BlockKind::Blank => 0.0,
         BlockKind::Rule => spacing().rule_height,
         BlockKind::Picture { .. } => 120.0,
+        BlockKind::Figure { .. } => 140.0,
         BlockKind::Table => 24.0 * lines as f32,
         BlockKind::Code(_) | BlockKind::Raw | BlockKind::Front => 17.0 * lines.saturating_sub(2).max(1) as f32 + 12.0 + 9.0,
         BlockKind::Text { heading } => {
@@ -580,6 +623,27 @@ impl Laid {
         }
         let span = piece.src.1 - piece.src.0;
         if span == 0 || (source - piece.src.0) * 2 < span { piece.disp.0 } else { piece.disp.1 }
+    }
+
+    /// Where the baseline is, from the galley's top left, at the character drawn at a place (its left edge).
+    fn glyph_baseline(&self, display: usize) -> Option<Pos2> {
+        glyph_baseline(&self.galley, display).map(|(x, y)| Pos2::new(x, y))
+    }
+
+    /// The words that are drawn, for checking spelling: the text as it's drawn with everything that isn't prose (code,
+    /// markup that's showing, formulas, tick boxes) made into spaces, so that the marks the checker gives line up with
+    /// the drawing.
+    pub fn prose(&self, block: &RichBlock) -> String {
+        let mut chars: Vec<char> = self.galley.text().chars().collect();
+        for piece in &self.pieces {
+            let Some(run) = block.runs.get(piece.run) else { continue };
+            if run.look.code || run.look.mono || run.mark || run.maths.is_some() || run.task.is_some() || run.replace.is_some() {
+                for c in chars.iter_mut().take(piece.disp.1).skip(piece.disp.0) {
+                    *c = ' ';
+                }
+            }
+        }
+        chars.into_iter().collect()
     }
 
     /// The run that's drawn at a place in what's drawn.
@@ -748,6 +812,11 @@ pub fn paint(laid: &Laid, block: &RichBlock, painter: &egui::Painter, origin: Po
     }
     if !laid.galley.rows.is_empty() {
         painter.galley(text_origin, laid.galley.clone(), theme::text());
+    }
+    for (at, formula) in &laid.formulas {
+        if let Some(base) = laid.glyph_baseline(*at) {
+            crate::maths_view::paint(painter, formula, text_origin + Vec2::new(base.x, base.y - formula.baseline), theme::text());
+        }
     }
     if let Some(at) = caret {
         let rect = laid.caret_rect(at).translate(origin.to_vec2());

@@ -1213,6 +1213,8 @@ struct Document {
     gamekit: Option<Box<crate::gamekit::tab::GameTab>>,
     /// An entry of the software catalogue, its page shown in the text's place.
     catalogue: Option<Box<catalogue_host::EntryTab>>,
+    /// The Auto DJ tab: LimAmp's playlist as a mix, shown in the text's place.
+    autodj: Option<Box<autodj_tab_host::AutoDjTab>>,
     /// A magazine's PDF shown as pages to draw boxes round listings on, read into programs (Load from paper).
     paper: Option<Box<crate::paper_tab::PaperTab>>,
 }
@@ -1336,6 +1338,7 @@ impl Document {
             paper: None,
             gamekit: None,
             catalogue: None,
+            autodj: None,
             tab_cover: crate::tab_cover::TabCover::default(),
         }
     }
@@ -1759,7 +1762,7 @@ impl Document {
     }
 
     fn is_blank(&self) -> bool {
-        self.placeholder || self.path.is_none() && self.compare.is_none() && self.paint.is_none() && self.tracker.is_none() && self.sound.is_none() && self.chip.is_none() && self.gamekit.is_none() && self.catalogue.is_none() && self.paper.is_none() && self.data.is_none() && !self.is_modified() && !self.hex_mode && self.text.line_count() == 1 && self.text.line(0).is_empty()
+        self.placeholder || self.path.is_none() && self.compare.is_none() && self.paint.is_none() && self.tracker.is_none() && self.sound.is_none() && self.chip.is_none() && self.gamekit.is_none() && self.catalogue.is_none() && self.autodj.is_none() && self.paper.is_none() && self.data.is_none() && !self.is_modified() && !self.hex_mode && self.text.line_count() == 1 && self.text.line(0).is_empty()
     }
 }
 
@@ -3104,7 +3107,7 @@ impl Limoniter {
     fn keep_for_next_start(&mut self, index: usize) -> bool {
         let doc = &self.docs[index];
         // An encrypted file's plain text is never kept in a recovery copy, so it's asked about instead.
-        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.catalogue.is_some() || doc.paper.is_some() || doc.saving.is_some() || doc.password.is_some() {
+        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.paper.is_some() || doc.saving.is_some() || doc.password.is_some() {
             return false;
         }
         let kept = self.recovery.as_mut().is_some_and(|session| session.write_now(&doc.snapshot()).is_ok());
@@ -3725,8 +3728,8 @@ impl Limoniter {
         if self.docs[index].gamekit.is_some() {
             return self.gamekit_save(index);
         }
-        // A catalogue entry's page is read, never saved.
-        if self.docs[index].catalogue.is_some() {
+        // A catalogue entry's page is read, never saved; nor is the Auto DJ tab.
+        if self.docs[index].catalogue.is_some() || self.docs[index].autodj.is_some() {
             return false;
         }
         if self.docs[index].data.is_some() {
@@ -3780,8 +3783,8 @@ impl Limoniter {
         if self.docs[index].gamekit.is_some() {
             return self.gamekit_save_as(index);
         }
-        // A catalogue entry's page is read, never saved.
-        if self.docs[index].catalogue.is_some() {
+        // A catalogue entry's page is read, never saved; nor is the Auto DJ tab.
+        if self.docs[index].catalogue.is_some() || self.docs[index].autodj.is_some() {
             return false;
         }
         if self.docs[index].data.is_some() {
@@ -7673,13 +7676,17 @@ impl Limoniter {
     }
 
     fn draw_beside_in_its_colours(&mut self, ui: &mut Ui, index: usize, view: ViewOptions) {
+        if self.docs[index].autodj.is_some() {
+            self.autodj_tab_beside(ui, index);
+            return;
+        }
         let shown_as_notebook = self.notebook_shown(index);
         let doc = &mut self.docs[index];
         if let Some(tab) = doc.paper.as_mut() {
             crate::paper_screen::beside(ui, tab);
             return;
         }
-        let plain =!doc.hex_mode && !doc.placeholder && doc.browser.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.catalogue.is_none() && doc.paper.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && doc.table.is_none() && doc.data.is_none() && !shown_as_notebook;
+        let plain =!doc.hex_mode && !doc.placeholder && doc.browser.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.catalogue.is_none() && doc.autodj.is_none() && doc.paper.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && doc.table.is_none() && doc.data.is_none() && !shown_as_notebook;
         if plain {
             doc.update_syntax();
             views::text_pane(ui, &mut doc.text, &mut doc.text_state, &mut self.clip, view, false, Pane { number: 2, active: false, ..Pane::default() });
@@ -7740,6 +7747,10 @@ impl Limoniter {
         }
         if self.docs[index].catalogue.is_some() {
             self.catalogue_tab_view(ui);
+            return None;
+        }
+        if self.docs[index].autodj.is_some() {
+            self.autodj_tab_view(ui);
             return None;
         }
         if self.docs[index].tracker.is_some() {
@@ -9999,6 +10010,8 @@ impl Limoniter {
                 "link-demo" => self.link_demo_step(value),
                 // LimAmp, the music player, opened and set up for a picture.
                 "limamp" => self.limamp_screenshot_step(value),
+                // The Auto DJ tab on a made-up mix: `autodj-tab:1970s+radio+width=420`.
+                "autodj-tab" => self.autodj_screenshot_step(value),
                 // The Spotify panel (with LIMONITER_FAKE_SPOTIFY=1): `panel=right|left|bottom|float`, `list=liked|ID`.
                 "spotify" => self.spotify_screenshot_step(value),
                 // A module at a path opened in the tracker, with the cursor at a row.
@@ -11466,7 +11479,7 @@ impl Limoniter {
             }
             let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
             // Files dropped on an image that can be changed are put on it; anywhere else they open.
-            if !self.drop_on_agent_panel(ctx, &dropped) && !self.drop_on_limamp(ctx, &dropped) && !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) && !self.drop_on_paint(ctx, &dropped) {
+            if !self.drop_on_visual_md(ctx, &dropped) && !self.drop_on_agent_panel(ctx, &dropped) && !self.drop_on_autodj_tab(ctx, &dropped) && !self.drop_on_limamp(ctx, &dropped) && !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) && !self.drop_on_paint(ctx, &dropped) {
                 for path in dropped {
                     // A folder dropped on the window is opened as a project, as File, Open folder opens one.
                     if path.is_dir() {
@@ -12102,7 +12115,7 @@ fn offer_changes<'a>(session: &mut recovery::Session, docs: impl IntoIterator<It
             continue;
         }
         // A comparison's own text is nothing; its sides are its own files.
-        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.catalogue.is_some() || doc.paper.is_some() || doc.password.is_some() {
+        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.paper.is_some() || doc.password.is_some() {
             doc.recovery_key = None;
             session.remove(doc.id);
             continue;
@@ -12132,7 +12145,7 @@ fn offer_changes<'a>(session: &mut recovery::Session, docs: impl IntoIterator<It
 fn save_everything_now<'a>(session: &mut recovery::Session, docs: impl IntoIterator<Item = &'a Document>) {
     for doc in docs {
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if doc.scanning.is_none() && doc.compare.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.catalogue.is_none() && doc.paper.is_none() && doc.password.is_none() && doc.is_modified() {
+            if doc.scanning.is_none() && doc.compare.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.catalogue.is_none() && doc.autodj.is_none() && doc.paper.is_none() && doc.password.is_none() && doc.is_modified() {
                 let _ = session.write_now(&doc.snapshot());
             }
         }));
@@ -12819,6 +12832,8 @@ mod now_playing_host;
 mod play_link_host;
 #[path = "limamp_host.rs"]
 mod limamp_host;
+#[path = "autodj_tab_host.rs"]
+mod autodj_tab_host;
 #[path = "spotify_host.rs"]
 mod spotify_host;
 #[path = "limamp_museum_host.rs"]

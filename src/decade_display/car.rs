@@ -288,9 +288,16 @@ fn around(centre: Pos2, angle: f32, radius: f32) -> Pos2 {
 
 /// Draws the stereo and works its controls.
 #[allow(clippy::too_many_arguments)]
-pub fn show(ui: &mut Ui, id: Id, rect: Rect, inputs: &Inputs, controls: &Controls, track: &Track, car: &mut Car, shown: &mut Shown) {
+pub fn show(ui: &mut Ui, id: Id, rect: Rect, inputs: &Inputs, controls: &Controls, track: &Track, car: &mut Car, shown: &mut Shown, display_only: bool) {
     let painter = ui.painter_at(rect);
-    let place = layout(rect);
+    let mut place = layout(rect);
+    if display_only {
+        // No knob, preset buttons or release button: the display takes their room, and nothing answers the pointer.
+        place.presets = None;
+        place.display = Rect::from_min_max(pos2(place.plate.left() + rect.height() * 0.2, place.plate.top() + rect.height() * 0.16), pos2(place.plate.right() - rect.height() * 0.2, place.plate.bottom() - rect.height() * 0.16));
+        faceplate(&painter, rect, &place, egui::Vec2::ZERO, inputs, controls, track, car, &palette(controls.car_colour), true);
+        return;
+    }
     let colours = palette(controls.car_colour);
     if car.off > 0.0 {
         chassis(&painter, rect, car.blink);
@@ -300,7 +307,7 @@ pub fn show(ui: &mut Ui, id: Id, rect: Rect, inputs: &Inputs, controls: &Control
         let mut plate_painter = painter.clone();
         plate_painter.multiply_opacity(1.0 - car.off);
         let drop = vec2(0.0, car.off * car.off * rect.height() * 0.9);
-        faceplate(&plate_painter, rect, &place, drop, inputs, controls, track, car, &colours);
+        faceplate(&plate_painter, rect, &place, drop, inputs, controls, track, car, &colours, false);
     }
     if car.detached || car.off > 0.0 {
         let back = ui.interact(rect, id.with("chassis"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(crate::i18n::tr("Put the faceplate back"));
@@ -393,7 +400,7 @@ pub const DISPLAY_RECT: &str = "test-decade-display";
 
 /// The faceplate, moved down by `drop` as it falls away.
 #[allow(clippy::too_many_arguments)]
-fn faceplate(painter: &Painter, rect: Rect, place: &Layout, drop: egui::Vec2, inputs: &Inputs, controls: &Controls, track: &Track, car: &Car, colours: &Palette) {
+fn faceplate(painter: &Painter, rect: Rect, place: &Layout, drop: egui::Vec2, inputs: &Inputs, controls: &Controls, track: &Track, car: &Car, colours: &Palette, display_only: bool) {
     let h = rect.height();
     let plate = place.plate.translate(drop);
     painter.rect_filled(rect.translate(drop), h * 0.18, Color32::from_rgb(8, 9, 12));
@@ -401,13 +408,16 @@ fn faceplate(painter: &Painter, rect: Rect, place: &Layout, drop: egui::Vec2, in
     let mut gloss = egui::Mesh::default();
     gradient(&mut gloss, Rect::from_min_max(plate.min + vec2(h * 0.15, 1.0), pos2(plate.right() - h * 0.15, plate.center().y)), Color32::from_rgba_unmultiplied(255, 255, 255, 30), Color32::from_rgba_unmultiplied(255, 255, 255, 0));
     painter.add(gloss);
-    knob(painter, place.knob + drop, place.knob_r, controls, colours);
-    // The release button, with its eject mark.
-    let release = place.release.translate(drop);
-    painter.rect_filled(release, 2.0, Color32::from_rgb(40, 44, 52));
-    let (mark, s) = (release.center(), release.height() * 0.26);
-    painter.add(egui::Shape::convex_polygon(vec![mark + vec2(0.0, -s * 1.2), mark + vec2(s * 1.3, s * 0.2), mark + vec2(-s * 1.3, s * 0.2)], Color32::from_rgb(150, 160, 178), Stroke::NONE));
-    painter.line_segment([mark + vec2(-s * 1.3, s * 0.8), mark + vec2(s * 1.3, s * 0.8)], Stroke::new(1.0, Color32::from_rgb(150, 160, 178)));
+    // For looking at only, the knob and the release button are left off.
+    if !display_only {
+        knob(painter, place.knob + drop, place.knob_r, controls, colours);
+        // The release button, with its eject mark.
+        let release = place.release.translate(drop);
+        painter.rect_filled(release, 2.0, Color32::from_rgb(40, 44, 52));
+        let (mark, s) = (release.center(), release.height() * 0.26);
+        painter.add(egui::Shape::convex_polygon(vec![mark + vec2(0.0, -s * 1.2), mark + vec2(s * 1.3, s * 0.2), mark + vec2(-s * 1.3, s * 0.2)], Color32::from_rgb(150, 160, 178), Stroke::NONE));
+        painter.line_segment([mark + vec2(-s * 1.3, s * 0.8), mark + vec2(s * 1.3, s * 0.8)], Stroke::new(1.0, Color32::from_rgb(150, 160, 178)));
+    }
     if let Some(presets) = place.presets {
         for (n, button) in presets.iter().enumerate() {
             let button = button.translate(drop);

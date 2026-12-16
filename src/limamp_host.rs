@@ -52,6 +52,12 @@ pub(super) enum Act {
     /// Use the skin for the window theme in force, or for the document theme in front.
     SkinForWindowTheme,
     SkinForDocumentTheme,
+    /// Make the skin that matches the window theme in force and tie it to that theme.
+    MakeSkinForWindowTheme,
+    /// Write the skin showing as a `.wsz` file.
+    SaveSkinFile,
+    /// Show the Auto DJ tab: LimAmp's playlist as a mix.
+    AutoDjTab,
 }
 
 /// Where the status bar leaves an act, to be done at the start of the next frame.
@@ -145,6 +151,8 @@ pub(super) struct Runtime {
     pub grace: u8,
     skin: Option<Arc<Skin>>,
     skin_for: Option<Option<String>>,
+    /// The window theme's colours the skin that matches it was drawn from, to draw it again when they change.
+    skin_colours: Option<crate::limamp_skin::ThemeColours>,
     textures: HashMap<Sheet, TextureHandle>,
     prober: Prober,
     sel: BTreeSet<usize>,
@@ -178,6 +186,9 @@ pub(super) struct Runtime {
     show_skin_menu: bool,
     /// For a picture: the Auto DJ menu shown open.
     show_autodj_menu: bool,
+    /// For a picture: the Auto DJ tab shows a made-up mix in the middle of a transition (and no wider than this, if
+    /// it says).
+    pub demo_tab: Option<(Option<f32>, Option<f32>)>,
     pub museum: super::limamp_museum_host::State,
     /// How many times each part was drawn this frame (it should be once).
     pub drawn: [u8; 3],
@@ -189,7 +200,7 @@ impl Runtime {
     }
 
     /// The list being shown, as files.
-    fn skin(&self) -> Arc<Skin> {
+    pub(super) fn skin(&self) -> Arc<Skin> {
         self.skin.clone().unwrap_or_else(|| Arc::new(Skin::own()))
     }
 }
@@ -234,7 +245,7 @@ fn resolve(prefs: &Prefs, screen: Rect) -> [Option<Box2>; 3] {
 }
 
 impl Limoniter {
-    fn limamp_files(&self) -> Vec<String> {
+    pub(super) fn limamp_files(&self) -> Vec<String> {
         match &self.limamp.prefs.list {
             ListRef::Audioscape(n) => self.themes.audioscapes.get(n).map(|m| m.files.clone()).unwrap_or_default(),
             ListRef::Own(n) => self.limamp.own.get(n).cloned().unwrap_or_default(),
@@ -276,6 +287,10 @@ impl Limoniter {
         }
         match act {
             Act::Toggle => self.limamp.prefs.open = !self.limamp.prefs.open,
+            Act::AutoDjTab => {
+                self.limamp_ensure_list();
+                self.open_autodj_tab();
+            }
             Act::Play => {
                 if self.limamp.state == Transport::Paused {
                     self.limamp.state = Transport::Playing;
@@ -371,6 +386,8 @@ impl Limoniter {
             Act::GetSkins => self.limamp.museum.open = true,
             Act::SkinForWindowTheme => self.limamp_skin_for_theme(false),
             Act::SkinForDocumentTheme => self.limamp_skin_for_theme(true),
+            Act::MakeSkinForWindowTheme => self.limamp_skin_made_for_theme(),
+            Act::SaveSkinFile => self.limamp_save_skin_file(),
         }
         if matches!(act, Act::Play | Act::Equaliser | Act::DockToggle | Act::DockPanel | Act::DockLeft | Act::DockRight | Act::DockBottom | Act::GetSkins | Act::Playlist | Act::AddFiles | Act::AddFolder | Act::ChooseSkin) || (act == Act::Toggle && self.limamp.prefs.open) {
             self.limamp.prefs.open = true;
@@ -486,7 +503,7 @@ impl Limoniter {
     }
 
     /// A playlist is always there to show: the one kept, or the first of LimAmp's own (made if there isn't one).
-    fn limamp_ensure_list(&mut self) {
+    pub(super) fn limamp_ensure_list(&mut self) {
         let ok = match &self.limamp.prefs.list {
             ListRef::Audioscape(n) => self.themes.audioscapes.get(n).is_some(),
             ListRef::Own(n) => self.limamp.own.get(n).is_some(),
@@ -579,14 +596,16 @@ impl Limoniter {
 
     fn limamp_load_skin(&mut self, ctx: &Context) {
         let want = self.limamp_skin_wanted();
-        if self.limamp.skin_for.as_ref() == Some(&want) && self.limamp.skin.is_some() {
+        let look = crate::limamp_look::Look::from_setting(want.as_deref());
+        let colours = crate::limamp_look::colours_of(&self.window_theme_wanted());
+        // The skin that matches the theme is drawn again when the theme's colours change, not only when its name does.
+        if self.limamp.skin_for.as_ref() == Some(&want) && self.limamp.skin.is_some() && (look != crate::limamp_look::Look::Matched || self.limamp.skin_colours == Some(colours)) {
             return;
         }
-        let light = self.window_theme_wanted().light;
         let mut loaded = Skin::own();
         self.limamp.note.clear();
-        let look = crate::limamp_look::Look::from_setting(want.as_deref());
-        if let Some(own) = look.drawn(light) {
+        self.limamp.skin_colours = Some(colours);
+        if let Some(own) = look.drawn_for(&colours) {
             loaded = own;
         } else if let Some(path) = &want {
             let name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -799,6 +818,20 @@ impl Limoniter {
         if !self.limamp.boxes.iter().flatten().any(|b| Rect::from_min_size(pos2(b.x, b.y), vec2(b.w, b.h)).contains(at)) {
             return false;
         }
+        self.limamp_add_dropped(paths);
+        true
+    }
+
+    /// Auto DJ as chosen for the playlist shown (from the tab's dial), told to the mixer at once.
+    pub(super) fn limamp_set_autodj(&mut self, choice: crate::autodj::Choice) {
+        let list = self.limamp.prefs.list.clone();
+        self.limamp.autodj.set(&list, choice);
+        lock(&self.theme_music.engine.mixer).set_autodj(choice);
+    }
+
+    /// Files put on the playlist shown, from a drop on LimAmp or on the Auto DJ tab: the music in them is added, and a
+    /// single folder is followed from then on.
+    pub(super) fn limamp_add_dropped(&mut self, paths: &[PathBuf]) {
         let found = limamp::expand(paths);
         let added = self.limamp_files_mut().map_or(0, |f| limamp::add_files(f, found));
         self.limamp.note = if added == 0 { crate::i18n::tr("None of those is music LimAmp can play.").to_string() } else { String::new() };
@@ -809,7 +842,6 @@ impl Limoniter {
             self.limamp_follow(folder.clone());
         }
         self.save_settings_if_changed();
-        true
     }
 
     /// The playlist shown follows `folder` from now: music put in it joins the list, music taken away leaves it.
@@ -1350,6 +1382,19 @@ impl Limoniter {
 }
 
 impl Runtime {
+    /// A file's title, artist and length as the playlist knows them (its name, and no artist, until its tags are read).
+    pub(super) fn title_artist(&mut self, file: &str) -> (String, String, Option<f64>) {
+        let seconds = self.prober.get(file).and_then(|i| i.seconds);
+        if let Some((title, artist)) = self.prober.renamed(file) {
+            let title = if title.is_empty() { limamp::plain_title(file) } else { title.clone() };
+            return (title, artist.clone(), seconds);
+        }
+        match self.prober.get(file) {
+            Some(i) => (if i.title.is_empty() { limamp::plain_title(file) } else { i.title.clone() }, i.artist.clone(), i.seconds),
+            None => (limamp::plain_title(file), String::new(), None),
+        }
+    }
+
     /// What a file is called in the list: its tags if they're known, else its name.
     fn prober_title(&mut self, file: &str) -> String {
         if let Some((title, artist)) = self.prober.renamed(file) {
@@ -2145,6 +2190,11 @@ fn autodj_items(rt: &mut Runtime, ui: &mut Ui) {
         }
         if ui.checkbox(&mut now.whole.clone(), crate::i18n::tr("Keep songs whole")).on_hover_text(crate::i18n::tr("A transition never cuts into a song: it overlaps only the song's own fade-out or its final silence")).clicked() {
             rt.todo.push(Do::AutoDj(crate::autodj::Choice { whole: !now.whole, ..now }));
+        }
+        ui.separator();
+        if ui.button(crate::i18n::tr("Show the Auto DJ tab")).on_hover_text(crate::i18n::tr("The playlist as a mix: the two decks, the crossfader, what comes next, and each transition to change")).clicked() {
+            rt.todo.push(Do::Act(Act::AutoDjTab));
+            ui.close();
         }
     }
 }

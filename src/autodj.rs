@@ -7,7 +7,7 @@
 //! and when the analysis isn't sure, a clean, well-timed fade is used.
 
 use crate::autodj_measure::Ending;
-use crate::autodj_store::Analysis;
+use crate::autodj_store::{Analysis, Hand};
 use crate::limamp::ListRef;
 use std::path::PathBuf;
 
@@ -190,6 +190,28 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// The word the by-hand part of a data file keeps it by.
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Crossfade => "crossfade",
+            Kind::Overlap => "overlap",
+            Kind::Gapless => "gapless",
+        }
+    }
+
+    pub fn from_word(word: &str) -> Option<Kind> {
+        [Kind::Crossfade, Kind::Overlap, Kind::Gapless].into_iter().find(|k| k.word() == word)
+    }
+
+    /// Its name, for the person to see.
+    pub fn label(self) -> String {
+        match self {
+            Kind::Crossfade => crate::i18n::tr("Crossfade").to_string(),
+            Kind::Overlap => crate::i18n::tr("Overlap").to_string(),
+            Kind::Gapless => crate::i18n::tr("Gapless").to_string(),
+        }
+    }
+
     /// Said after the song's name in the scrolling title while the transition is coming.
     pub fn coming(self, seconds: f64) -> String {
         let n = seconds.max(0.0).ceil() as u64;
@@ -269,8 +291,41 @@ impl Track<'_> {
 }
 
 /// The plan for going from `out` into `inc`, or None when there's nothing to plan by (the outgoing track's length
-/// isn't known: it then runs to its end and the next follows straight on).
+/// isn't known: it then runs to its end and the next follows straight on). What the person has set by hand for the
+/// outgoing track is used in place of Auto DJ's own choice.
 pub fn plan(choice: &Choice, out: Track, inc: Track, same_album: bool) -> Option<Plan> {
+    let own = automatic(choice, out, inc, same_album)?;
+    match out.analysis.and_then(|a| a.transition_by_hand()) {
+        Some(hand) => Some(by_hand(own, hand, out.length()?)),
+        None => Some(own),
+    }
+}
+
+/// Auto DJ's own plan, moved to what the person set: the kind and length, and where it starts if they said. The end
+/// of the outgoing sound (and the incoming track's trimmed start) stay as Auto DJ found them.
+fn by_hand(own: Plan, hand: Hand, end: f64) -> Plan {
+    let most = end.max(0.0);
+    let length = hand.length.clamp(0.0, most);
+    let last = own.out_end.clamp(0.0, most);
+    match hand.kind {
+        Kind::Gapless => {
+            let at = hand.at.map_or(last, |a| a.clamp(0.0, most));
+            Plan { kind: Kind::Gapless, mix_at: at, out_end: at, fade_out: false, fade_in: 0.0, confidence: 100, ..own }
+        }
+        Kind::Overlap => {
+            // The next comes in while this one is left as it is, until the end of its sound.
+            let from = hand.at.unwrap_or(last - length).clamp(0.0, last);
+            Plan { kind: Kind::Overlap, mix_at: from, out_end: last, fade_out: false, fade_in: 0.0, confidence: 100, ..own }
+        }
+        Kind::Crossfade => {
+            let from = hand.at.unwrap_or(last - length).clamp(0.0, most);
+            let to = (from + length).min(most).max(from);
+            Plan { kind: Kind::Crossfade, mix_at: from, out_end: to, fade_out: true, fade_in: to - from, confidence: 100, ..own }
+        }
+    }
+}
+
+fn automatic(choice: &Choice, out: Track, inc: Track, same_album: bool) -> Option<Plan> {
     let end = out.length()?;
     let gapless = |at: f64, confidence: u8| Plan { kind: Kind::Gapless, mix_at: at, out_end: at, fade_out: false, in_start: 0.0, fade_in: 0.0, confidence };
     // The incoming track's dead air, trimmed in Radio and Smooth when the analysis is sure of it.
@@ -561,5 +616,47 @@ mod tests {
         assert_eq!(c.of(&ListRef::Own("Dancing".into())).mode, Mode::Radio);
         c.set(&ListRef::Own("Dancing".into()), Choice::default());
         assert_eq!(c.all.len(), 1, "a list set back to Off is forgotten");
+    }
+
+    #[test]
+    fn what_the_person_set_by_hand_takes_the_place_of_auto_djs_own_plan() {
+        let b = made(180.0, 178.0, Ending::FadeOut, 170.0, 85);
+        let mut a = made(200.0, 196.0, Ending::FadeOut, 185.0, 85);
+        let own = plan(&choice(Mode::Smooth), known(&a), known(&b), true).unwrap();
+        assert_eq!(own.kind, Kind::Crossfade);
+        let mut with = |hand: Hand| {
+            a.set_transition_by_hand(Some(hand));
+            plan(&choice(Mode::Smooth), known(&a), known(&b), true).unwrap()
+        };
+        // A crossfade of a length ends where the sound does, or runs from where the person put it.
+        let p = with(Hand { kind: Kind::Crossfade, length: 4.0, at: None });
+        assert_eq!((p.kind, p.mix_at, p.out_end, p.fade_out, p.fade_in, p.confidence), (Kind::Crossfade, 192.0, 196.0, true, 4.0, 100));
+        assert_eq!(p.in_start, own.in_start, "the next one's trimmed start is still Auto DJ's");
+        let p = with(Hand { kind: Kind::Crossfade, length: 4.0, at: Some(150.0) });
+        assert_eq!((p.mix_at, p.out_end), (150.0, 154.0));
+        // An overlap leaves the one going out as it is, to the end of its sound.
+        let p = with(Hand { kind: Kind::Overlap, length: 2.0, at: None });
+        assert_eq!((p.kind, p.mix_at, p.out_end, p.fade_out, p.fade_in), (Kind::Overlap, 194.0, 196.0, false, 0.0));
+        let p = with(Hand { kind: Kind::Overlap, length: 2.0, at: Some(170.0) });
+        assert_eq!((p.mix_at, p.out_end), (170.0, 196.0));
+        // Gapless goes on at the end of the sound, or where the person put it (cutting the song there).
+        let p = with(Hand { kind: Kind::Gapless, length: 0.0, at: None });
+        assert_eq!((p.kind, p.mix_at, p.out_end, p.fade_out), (Kind::Gapless, 196.0, 196.0, false));
+        let p = with(Hand { kind: Kind::Gapless, length: 0.0, at: Some(120.0) });
+        assert_eq!((p.mix_at, p.out_end), (120.0, 120.0));
+        // Whatever it's set to stays inside the track.
+        for hand in [Hand { kind: Kind::Crossfade, length: 500.0, at: None }, Hand { kind: Kind::Crossfade, length: 30.0, at: Some(1000.0) }, Hand { kind: Kind::Overlap, length: 9.0, at: Some(1000.0) }] {
+            let p = with(hand);
+            assert!(0.0 <= p.mix_at && p.mix_at <= p.out_end && p.out_end <= 200.0, "{hand:?}: {p:?}");
+        }
+        // And in every mode, and with Keep songs whole on, the person's word is used.
+        for mode in [Mode::Radio, Mode::Smooth, Mode::Album] {
+            a.set_transition_by_hand(Some(Hand { kind: Kind::Crossfade, length: 3.0, at: Some(100.0) }));
+            let p = plan(&Choice { whole: true, ..choice(mode) }, known(&a), known(&b), true).unwrap();
+            assert_eq!((p.kind, p.mix_at), (Kind::Crossfade, 100.0), "{mode:?}");
+        }
+        // Set back to automatic, it's Auto DJ's own again.
+        a.set_transition_by_hand(None);
+        assert_eq!(plan(&choice(Mode::Smooth), known(&a), known(&b), true).unwrap(), own);
     }
 }

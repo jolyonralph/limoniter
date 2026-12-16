@@ -26,6 +26,7 @@ pub(super) enum Choice {
     Rename(u32),
     /// Move all the terminals into a window of their own, or back.
     OwnWindow,
+    Close(u32),
 }
 
 /// The menu: the tick, and the settings box.
@@ -58,6 +59,11 @@ pub(super) fn menu(ui: &mut Ui, number: u32, info: &MenuInfo) -> Option<Choice> 
     };
     if ui.button(label).on_hover_text(tip).clicked() {
         chosen = Some(Choice::OwnWindow);
+        ui.close();
+    }
+    ui.separator();
+    if ui.button(crate::i18n::tr("Close")).on_hover_text(crate::i18n::tr("Close this terminal, ending its shell")).clicked() {
+        chosen = Some(Choice::Close(number));
         ui.close();
     }
     chosen
@@ -203,6 +209,7 @@ impl Limoniter {
             Choice::StopKeeping(number) => self.stop_keeping_terminal(number),
             Choice::Settings(number) => self.open_terminal_settings(number),
             Choice::Rename(number) => self.start_renaming_terminal(number),
+            Choice::Close(number) => self.request_close_terminal_numbered(number),
             Choice::OwnWindow => {
                 let held = crate::popout::Held::Terminals;
                 if self.popouts.holds(held) {
@@ -357,11 +364,18 @@ impl Limoniter {
 
     /// Closing the terminal in front: a kept one asks first whether it's to stay kept.
     pub(super) fn request_close_terminal(&mut self) {
-        let number = self.terminal_number;
-        if self.terminal.is_some() && self.terminal_menu_info(number).kept {
+        self.request_close_terminal_numbered(self.terminal_number);
+    }
+
+    /// Closes the terminal of `number`, in front or behind (its tab's Close), asking first if the project keeps it.
+    pub(super) fn request_close_terminal_numbered(&mut self, number: u32) {
+        if self.terminal_numbered(number).is_none() {
+            return;
+        }
+        if self.terminal_menu_info(number).kept {
             self.dialog = Dialog::StopKeeping(number);
         } else {
-            self.close_terminal();
+            self.drop_terminal(number);
         }
     }
 

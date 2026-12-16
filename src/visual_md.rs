@@ -91,6 +91,8 @@ enum What {
     Task(bool),
     Image(String, String),
     CodeSpan,
+    /// A formula written between dollar signs, and whether it has two on each side.
+    Math(String, bool),
 }
 
 #[derive(Clone, Debug)]
@@ -321,6 +323,16 @@ fn walk(text: &str, base: usize) -> Vec<Leaf> {
                 let look = Look { code: true, ..Look::default() };
                 w.push_seg(start, end, What::Html, look);
             }
+            Event::InlineMath(tex) if !w.in_table && w.image.is_none() => {
+                w.ensure(start, end);
+                let look = w.look();
+                w.push_seg(start, end, What::Math(tex.to_string(), false), look);
+            }
+            Event::DisplayMath(tex) if !w.in_table && w.image.is_none() => {
+                w.ensure(start, end);
+                let look = w.look();
+                w.push_seg(start, end, What::Math(tex.to_string(), true), look);
+            }
             Event::SoftBreak if w.current.is_some() && !w.in_table => w.push_seg(start, end, What::SoftBreak, Look::default()),
             Event::HardBreak if w.current.is_some() && !w.in_table => w.push_seg(start, end, What::HardBreak, Look::default()),
             Event::TaskListMarker(done) => {
@@ -440,14 +452,34 @@ fn leaf_to_block(src: &Source, leaf: &Leaf, first_line: usize, last_line: usize,
     // A paragraph of only a picture is the picture.
     if let (LeafKind::Paragraph, [seg]) = (&leaf.kind, leaf.segs.as_slice())
         && let What::Image(dest, alt) = &seg.what
-        && let Some(path) = crate::preview::local_path(dest).filter(|path| crate::preview::is_picture_file(path))
-        && folder_picture
     {
-        kind = BlockKind::Picture { path, alt: alt.clone() };
+        // A picture beside the file, if the file has a place to be beside; or one from the internet, shown when asked for.
+        let dest = dest.trim();
+        if dest.starts_with("http://") || dest.starts_with("https://") {
+            kind = BlockKind::Picture { path: dest.to_string(), alt: alt.clone() };
+        } else if let Some(path) = crate::preview::local_path(dest).filter(|path| crate::preview::is_picture_file(path))
+            && folder_picture
+        {
+            kind = BlockKind::Picture { path, alt: alt.clone() };
+        }
+    }
+
+    // A box of Mermaid, or a paragraph of only a displayed formula, is drawn as what it says.
+    if let LeafKind::Code(Some(language)) = &leaf.kind
+        && language.eq_ignore_ascii_case("mermaid")
+    {
+        let source: String = leaf.segs.iter().filter_map(|seg| if let What::Text(text) = &seg.what { Some(text.as_str()) } else { None }).collect();
+        kind = BlockKind::Figure { what: "mermaid".to_string(), source };
+    }
+    if let (LeafKind::Paragraph, [seg]) = (&leaf.kind, leaf.segs.as_slice())
+        && let What::Math(tex, true) = &seg.what
+    {
+        kind = BlockKind::Figure { what: "math".to_string(), source: tex.trim().to_string() };
     }
 
     match &kind {
         BlockKind::Rule | BlockKind::Picture { .. } => mark_run(&mut runs, 0, text, whole, false, ""),
+        BlockKind::Figure { what, .. } if what == "math" => mark_run(&mut runs, 0, text, whole, false, ""),
         BlockKind::Table => {
             let mut template = Run::new(0, "", Look { mono: true, ..Look::default() });
             template.conceal = Some(Conceal { zone: whole, instead: String::new() });
@@ -462,6 +494,14 @@ fn leaf_to_block(src: &Source, leaf: &Leaf, first_line: usize, last_line: usize,
             push_text(&mut runs, 0, text, &template);
         }
         _ => text_runs(&b, leaf, &kind, end_byte, &mut runs, &mut spans),
+    }
+    // Everything of a figure's source comes and goes together.
+    if matches!(kind, BlockKind::Figure { .. }) {
+        for run in &mut runs {
+            if run.conceal.is_none() {
+                run.conceal = Some(Conceal { zone: whole, instead: String::new() });
+            }
+        }
     }
     if runs.is_empty() {
         let mut empty = Run::new(0, "", Look::default());
@@ -483,7 +523,7 @@ fn leaf_to_block(src: &Source, leaf: &Leaf, first_line: usize, last_line: usize,
 
 /// The runs of a paragraph, heading or box of code: what the parser found as text, and everything between as markup.
 fn text_runs(b: &Builder, leaf: &Leaf, kind: &BlockKind, end_byte: usize, runs: &mut Vec<Run>, spans: &mut Vec<Span>) {
-    let code = matches!(kind, BlockKind::Code(_));
+    let code = matches!(kind, BlockKind::Code(_) | BlockKind::Figure { .. });
     let heading = matches!(kind, BlockKind::Text { heading } if *heading > 0);
     let whole_zone = code || heading;
     let mut segs: Vec<Seg> = leaf.segs.clone();
@@ -639,6 +679,14 @@ fn emit_seg(b: &Builder, seg: &Seg, start: usize, end: usize, runs: &mut Vec<Run
             run.mark = true;
             runs.push(run);
         }
+        What::Math(tex, _) => {
+            let mut run = Run::new(rel, source, Look::default());
+            run.conceal = Some(Conceal { zone: (rel, b.rel(end)), instead: String::new() });
+            run.maths = Some(tex.clone());
+            run.atomic = true;
+            run.mark = true;
+            runs.push(run);
+        }
         What::Image(_, alt) => {
             let mut run = Run::new(rel, source, Look::default());
             run.conceal = Some(Conceal { zone: (rel, b.rel(end)), instead: format!("[image: {alt}]") });
@@ -732,13 +780,18 @@ fn is_blank_like(line: &str) -> bool {
 /// The lines as blocks, and which block each line is in. `folder_picture` says whether pictures beside the file can
 /// be shown (the file has a place on disk).
 pub fn parse(lines: &[Arc<str>], folder_picture: bool) -> Parsed {
+    parse_inner(lines, folder_picture, true)
+}
+
+fn parse_inner(lines: &[Arc<str>], folder_picture: bool, front_matter: bool) -> Parsed {
     let src = Source::new(lines);
     let count = lines.len();
     let mut blocks: Vec<RichBlock> = Vec::new();
 
     // Settings at the top of a file.
     let mut start_line = 0;
-    if count >= 2
+    if front_matter
+        && count >= 2
         && lines[0].trim_end() == "---"
         && let Some(end) = (1..count).find(|line| matches!(lines[*line].trim_end(), "---" | "..."))
     {
@@ -809,6 +862,122 @@ pub fn parse(lines: &[Arc<str>], folder_picture: bool) -> Parsed {
         }
     }
     Parsed { blocks, line_block }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Reading again only where the text changed
+
+/// Files shorter than this are simply read again whole after an edit, which is quick.
+pub const WHOLE_FILE_BELOW: usize = 1500;
+
+/// Whether a line is one that can change how the lines round it, or those far from it, are read: a fence, a formula
+/// block, a comment, a web page's tag, a definition of a link or note.
+fn risky(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    line.contains("```") || line.contains("~~~") || line.contains("$$") || line.contains("<!--") || trimmed.starts_with('<') || (trimmed.starts_with('[') && (line.contains("]:") || line.contains("[^")))
+}
+
+/// Whether a block is the start of something at the top level of the page, after a blank line: a place the reading of
+/// the text can start from without needing to know what was before it.
+fn starts_afresh(blocks: &[RichBlock], number: usize) -> bool {
+    let block = &blocks[number];
+    let plain = block.indent == 0 && block.quote == 0 && !matches!(block.kind, BlockKind::Blank | BlockKind::Rule | BlockKind::Front);
+    plain && (number == 0 || matches!(blocks[number - 1].kind, BlockKind::Blank))
+}
+
+/// The blocks of the text after an edit, made by reading again only what's round the edit and keeping the blocks
+/// either side, which are as they were (moved up or down the page if lines came or went). Gives None when the edit is
+/// one that might change how the rest is read (it touches a fence, a definition, the settings at the top), or the
+/// file is small enough to be read again whole: the caller then does that.
+pub fn reparse(old: Parsed, old_lines: &[Arc<str>], new_lines: &[Arc<str>], folder_picture: bool) -> Option<Parsed> {
+    let (old_n, new_n) = (old_lines.len(), new_lines.len());
+    if new_n < WHOLE_FILE_BELOW || old_n < WHOLE_FILE_BELOW || old.blocks.is_empty() || old.line_block.len() != old_n {
+        return None;
+    }
+    let same = |a: &Arc<str>, b: &Arc<str>| Arc::ptr_eq(a, b) || **a == **b;
+    let most = old_n.min(new_n);
+    let prefix = (0..most).take_while(|n| same(&old_lines[*n], &new_lines[*n])).count();
+    if prefix == old_n && prefix == new_n {
+        return Some(old);
+    }
+    let suffix = (0..most - prefix).take_while(|n| same(&old_lines[old_n - 1 - n], &new_lines[new_n - 1 - n])).count();
+    let (old_end, new_end) = (old_n - suffix, new_n - suffix);
+    // Anything that could change how the rest is read, in what went or what came.
+    if old_lines[prefix..old_end].iter().chain(&new_lines[prefix..new_end]).any(|line| risky(line)) {
+        return None;
+    }
+    if old.blocks[0].kind == BlockKind::Front && prefix <= old.blocks[0].last_line + 1 || prefix == 0 && new_lines[0].trim_end() == "---" {
+        return None;
+    }
+    if old.blocks.iter().any(|block| matches!(block.kind, BlockKind::Raw) && block.runs.first().is_some_and(|run| run.text.starts_with('[') && run.text.contains("]:"))) {
+        return None;
+    }
+
+    // The blocks to read again: from the one before the one the edit starts in, to the one after the one it ends in.
+    let first = old.line_block[prefix.min(old_n - 1)];
+    let last = old.line_block[old_end.max(prefix + 1).min(old_n) - 1];
+    // Two places to start from back, and two to stop at on, so that blocks the edit joins to or splits from are read too.
+    let mut from = first;
+    let mut seen = 0;
+    loop {
+        if starts_afresh(&old.blocks, from) {
+            seen += 1;
+            if seen == 2 {
+                break;
+            }
+        }
+        if from == 0 {
+            break;
+        }
+        from -= 1;
+    }
+    if old.blocks[from].kind == BlockKind::Front {
+        from += 1;
+    }
+    let mut to = last + 1;
+    seen = 0;
+    while to < old.blocks.len() {
+        if starts_afresh(&old.blocks, to) {
+            seen += 1;
+            if seen == 2 {
+                break;
+            }
+        }
+        to += 1;
+    }
+    if from >= old.blocks.len() || from > first {
+        return None;
+    }
+    let start_line = old.blocks[from].first_line;
+    let old_stop = old.blocks.get(to).map_or(old_n, |block| block.first_line);
+    let new_stop = old_stop + new_n - old_n;
+    if old_stop < old_end || new_stop < new_end || new_stop > new_n {
+        return None;
+    }
+
+    let window = parse_inner(&new_lines[start_line..new_stop], folder_picture, false);
+    let (mut blocks, line_block_old) = (old.blocks, old.line_block);
+    let tail: Vec<RichBlock> = blocks.split_off(to);
+    blocks.truncate(from);
+    let moved_blocks = window.blocks.len() as isize - (to - from) as isize;
+    let moved_lines = new_n as isize - old_n as isize;
+    let kept_before = blocks.len();
+    for mut block in window.blocks {
+        block.first_line += start_line;
+        block.last_line += start_line;
+        blocks.push(block);
+    }
+    for mut block in tail {
+        block.first_line = (block.first_line as isize + moved_lines) as usize;
+        block.last_line = (block.last_line as isize + moved_lines) as usize;
+        blocks.push(block);
+    }
+    let mut line_block = Vec::with_capacity(new_n);
+    line_block.extend_from_slice(&line_block_old[..start_line]);
+    line_block.extend(window.line_block.iter().map(|n| n + kept_before));
+    line_block.extend(line_block_old[old_stop..].iter().map(|n| (*n as isize + moved_blocks) as usize));
+    debug_assert_eq!(line_block.len(), new_n);
+    Some(Parsed { blocks, line_block })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1024,6 +1193,40 @@ pub fn make_link(buffer: &mut TextBuffer, block: &RichBlock, picture: bool) {
     // The caret goes in the address when there are words, in the brackets when there aren't.
     let target = if from == to { from + width } else { to + width + 2 };
     edit_block(buffer, block, &edits, target, target);
+}
+
+/// Whether some words are an address on the internet (or a mail address), as they'd be pasted.
+pub fn is_address(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty() && !text.chars().any(char::is_whitespace) && ["http://", "https://", "ftp://", "mailto:"].iter().any(|scheme| text.len() > scheme.len() && text[..scheme.len()].eq_ignore_ascii_case(scheme))
+}
+
+/// Makes a link to an address: the selected words in brackets and the address after them in brackets. With nothing
+/// selected the brackets are empty, with the caret between them for the words. With no address the caret goes in
+/// its brackets, to be typed (the quick way, which a Picture button uses).
+pub fn make_link_to(buffer: &mut TextBuffer, block: &RichBlock, picture: bool, address: &str) {
+    if address.is_empty() {
+        make_link(buffer, block, picture);
+        return;
+    }
+    let (anchor, caret) = (buffer.anchor_char_position(), buffer.caret_char_position());
+    let (a, c) = (rel_of(buffer, block, anchor.0, anchor.1), rel_of(buffer, block, caret.0, caret.1));
+    let (from, to) = (a.min(c), a.max(c));
+    let open = if picture { "![" } else { "[" };
+    let width = open.chars().count();
+    let edits = vec![(to, to, format!("]({address})")), (from, from, open.to_string())];
+    // After the whole link when there are words, in the brackets for them when there aren't.
+    let target = if from == to { from + width } else { to + width + 2 + address.chars().count() + 1 };
+    edit_block(buffer, block, &edits, target, target);
+}
+
+/// Makes the selected address a link as it stands, between `<` and `>`.
+pub fn make_autolink(buffer: &mut TextBuffer, block: &RichBlock) {
+    let (anchor, caret) = (buffer.anchor_char_position(), buffer.caret_char_position());
+    let (a, c) = (rel_of(buffer, block, anchor.0, anchor.1), rel_of(buffer, block, caret.0, caret.1));
+    let (from, to) = (a.min(c), a.max(c));
+    let edits = vec![(to, to, ">".to_string()), (from, from, "<".to_string())];
+    edit_block(buffer, block, &edits, to + 2, to + 2);
 }
 
 /// Sets the level of the heading on the caret's line (0 for an ordinary paragraph).
@@ -1318,6 +1521,15 @@ pub fn bar_state(buffer: &TextBuffer, block: Option<&RichBlock>) -> BarState {
 /// A file with every kind of block in it, for the tests of here and of the view.
 #[cfg(test)]
 pub(crate) const SAMPLE: &str = "---\ntitle: A test\ntags: [a, b]\n---\n\n# Heading one\n\nA paragraph with **bold**, *italic*, ~~struck~~ and `code`, a [link](https://example.org \"title\") and an <https://example.org> address.\nIt goes over two lines, and has a hard break  \nhere and\\\nthere.\n\nSetext heading\n==============\n\nAnother\n-------\n\n> A quote\n> over two lines\n>\n> > nested\n\n- one\n- two\n  - nested with *emphasis*\n  - another\n\n    continued in the item\n- [ ] a task\n- [x] done\n\n1. first\n2. second\n3. third\n\n```rust\nfn main() {\n    println!(\"hi\");\n}\n```\n\n~~~\ntilde fence\n~~~\n\n    indented code\n    more\n\n| A | B |\n|---|:-:|\n| 1 | 2 |\n\n<div class=\"x\">\n  html\n</div>\n\n---\n\n![A picture](pic.png)\n\nTabs\tin\ttext\t and trailing spaces   \n\nA footnote[^1] and [a reference][ref].\n\n[^1]: The note.\n\n[ref]: https://example.org\n\n> - quoted list\n> - second\n\n&amp; and \\* escapes\n\n```\nunclosed fence\n";
+
+/// The file above with the things of stage 2 added: tables with padding and escaped pipes, Mermaid, formulas of both
+/// kinds (one that isn't understood), and pictures from the internet.
+#[cfg(test)]
+pub(crate) fn sample_two() -> String {
+    // Put in before the sample's last lines, which are a fence that's never closed.
+    let head = SAMPLE.strip_suffix("```\nunclosed fence\n").expect("the sample ends with an unclosed fence");
+    format!("{head}| Name  | Age |\n| ----- | --- |\n| Alice | 30  |\n\n| a \\| b | c |\n|---|:-:|\n| `x` | y |\n\n```mermaid\ngraph TD\n  A[Start] --> B[End]\n```\n\nInline $x^2 + y_1$ and $a < b$ here; unknown $\\foo{{x}}$.\n\n$$\n\\sum_{{i=1}}^{{n}} \\frac{{1}}{{i}}\n$$\n\n$$\\int_0^1 x\\,dx$$\n\n![Far](https://example.org/a.png)\n\n![Local](pic.png)\n\nPrice is $5 and $6 in text.\n\n```\nunclosed fence\n")
+}
 
 #[cfg(test)]
 mod tests {
@@ -1727,5 +1939,180 @@ mod tests {
         assert!(parsed.blocks.len() > 20_000);
         // Generous, for a slow machine running tests with others.
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    fn lines(text: &str) -> Vec<Arc<str>> {
+        text.split('\n').map(Arc::from).collect()
+    }
+
+    #[test]
+    fn mermaid_and_displayed_formulas_are_figures_and_the_rest_is_kept() {
+        let text = sample_two();
+        let all = lines(&text);
+        let parsed = parse(&all, true);
+        let figures: Vec<(&str, &str)> = parsed.blocks.iter().filter_map(|b| match &b.kind {
+            BlockKind::Figure { what, source } => Some((what.as_str(), source.as_str())),
+            _ => None,
+        }).collect();
+        assert_eq!(figures, vec![("mermaid", "graph TD\n  A[Start] --> B[End]\n"), ("math", "\\sum_{i=1}^{n} \\frac{1}{i}"), ("math", "\\int_0^1 x\\,dx")]);
+        // Every line is still in exactly one block, and a block's runs are all of its text.
+        let mut next = 0;
+        for block in &parsed.blocks {
+            assert_eq!(block.first_line, next);
+            next = block.last_line + 1;
+            let source: String = block.runs.iter().map(|r| r.text.as_str()).collect();
+            let expected: Vec<&str> = (block.first_line..=block.last_line).map(|l| &*all[l]).collect();
+            let expected = expected.join("\n");
+            // The runs are the block's characters, however they are drawn.
+            assert_eq!(source.chars().count(), expected.chars().count(), "{:?}", block.kind);
+        }
+        assert_eq!(next, all.len());
+        // Pictures from the internet are blocks of their own.
+        assert!(parsed.blocks.iter().any(|b| matches!(&b.kind, BlockKind::Picture { path, .. } if path == "https://example.org/a.png")));
+        // A dollar sign that isn't a formula is only text.
+        let price = parsed.blocks.iter().find(|b| b.runs.iter().any(|r| r.text.contains("Price"))).unwrap();
+        assert!(price.runs.iter().all(|r| r.maths.is_none()));
+    }
+
+    #[test]
+    fn a_formula_in_a_line_is_room_in_the_text_until_the_caret_comes() {
+        let ctx = eframe::egui::Context::default();
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let parsed = parse(&lines("Inline $x^2$ here."), true);
+        let block = &parsed.blocks[0];
+        assert_eq!(block.runs.iter().filter(|r| r.maths.as_deref() == Some("x^2")).count(), 1);
+        let away = layout(&ctx, block, None, 600.0, 0.0);
+        assert_eq!(away.formulas.len(), 1);
+        let spaces = away.display_len - "Inline  here.".chars().count();
+        assert!(spaces >= 2, "room is left for the formula: {spaces}");
+        let near = layout(&ctx, block, Some((8, 8)), 600.0, 0.0);
+        assert!(near.formulas.is_empty(), "the source shows with the caret in it");
+        assert_eq!(near.display_len, "Inline $x^2$ here.".chars().count());
+        // Spelling is checked in the words, and not in the room for the formula nor in code.
+        let words = parse(&lines("Hello `code` and $x$ **bold** word"), true);
+        let laid = layout(&ctx, &words.blocks[0], None, 600.0, 0.0);
+        let prose = laid.prose(&words.blocks[0]);
+        assert!(prose.starts_with("Hello "), "{prose:?}");
+        assert!(!prose.contains("code"), "{prose:?}");
+        assert!(prose.contains("bold") && prose.contains("word"));
+        assert_eq!(prose.chars().count(), laid.display_len);
+    }
+
+    #[test]
+    fn a_figure_shows_its_source_only_with_the_caret_in_it() {
+        let ctx = eframe::egui::Context::default();
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let parsed = parse(&lines("```mermaid\ngraph TD\n  A-->B\n```"), true);
+        let block = &parsed.blocks[0];
+        assert!(matches!(block.kind, BlockKind::Figure { .. }));
+        let away = layout(&ctx, block, None, 600.0, 80.0);
+        assert!(!away.shows_source);
+        assert_eq!(away.display_len, 0, "no source at all");
+        assert_eq!(away.object_height, 80.0);
+        let inside = layout(&ctx, block, Some((12, 12)), 600.0, 80.0);
+        assert!(inside.shows_source);
+        assert_eq!(inside.object_height, 80.0, "the drawing stays under the source");
+        assert!(inside.height > away.height + 30.0);
+        assert!(inside.boxed.is_some());
+    }
+
+    #[test]
+    fn link_addresses_and_links_made_to_an_address() {
+        assert!(is_address("https://example.org/a?b=c"));
+        assert!(is_address(" mailto:me@example.org "));
+        assert!(!is_address("example.org"));
+        assert!(!is_address("https://"));
+        assert!(!is_address("see https://example.org"));
+        let mut buffer = TextBuffer::default();
+        buffer.set_content(vec!["go to the site now".to_string()]);
+        let block = parse(&lines("go to the site now"), true).blocks.remove(0);
+        buffer.select_chars((0, 10), (0, 14));
+        make_link_to(&mut buffer, &block, false, "https://x.org");
+        assert_eq!(buffer.line(0).to_string(), "go to the [site](https://x.org) now");
+        assert_eq!(buffer.caret_char_position(), (0, 31), "after the link");
+        buffer.undo();
+        buffer.move_caret_to_char(0, 3);
+        make_link_to(&mut buffer, &block, false, "https://x.org");
+        assert_eq!(buffer.line(0).to_string(), "go [](https://x.org)to the site now");
+        assert_eq!(buffer.caret_char_position(), (0, 4), "in the brackets, for the words");
+        buffer.undo();
+        buffer.set_content(vec!["see https://x.org now".to_string()]);
+        let block = parse(&lines("see https://x.org now"), true).blocks.remove(0);
+        buffer.select_chars((0, 4), (0, 17));
+        make_autolink(&mut buffer, &block);
+        assert_eq!(buffer.line(0).to_string(), "see <https://x.org> now");
+    }
+
+    /// Where a block starts and ends, what it is and what it reads as, to compare two readings.
+    fn shape(parsed: &Parsed) -> Vec<(usize, usize, u64)> {
+        parsed.blocks.iter().map(|b| (b.first_line, b.last_line, b.id)).collect()
+    }
+
+    fn long_text(sections: usize) -> String {
+        let mut text = String::new();
+        for n in 0..sections {
+            text.push_str(&format!("## Heading {n}\n\nParagraph *with* **marks** {n}.\n\n- a\n- b\n\n> quote {n}\n\n| x | y |\n|---|---|\n| {n} | 2 |\n\n"));
+        }
+        text
+    }
+
+    #[test]
+    fn reading_again_only_round_an_edit_gives_what_reading_it_all_would() {
+        let base = lines(&long_text(500));
+        assert!(base.len() > WHOLE_FILE_BELOW);
+        let edits: Vec<(&str, usize, usize, Vec<&str>)> = vec![
+            ("a word in a paragraph", 1002, 1003, vec!["Paragraph *with* **marks** changed."]),
+            ("a line added to a paragraph", 1002, 1003, vec!["Paragraph *with*", "**marks** two lines now."]),
+            ("a blank line taken out, joining blocks", 1003, 1004, vec![]),
+            ("a new paragraph put in", 1004, 1004, vec!["", "A whole new paragraph.", ""]),
+            ("an item in a list", 1005, 1006, vec!["- a changed", "- and another"]),
+            ("a heading made a paragraph", 1000, 1001, vec!["Heading no more"]),
+            ("a cell in a table", 1011, 1012, vec!["| 5 | 6 | 7 |"]),
+            ("the first line", 0, 1, vec!["## Heading zero, changed"]),
+            ("the last line", base.len() - 2, base.len() - 1, vec!["the end"]),
+            ("a quote line", 1008, 1009, vec!["> quote changed", "> and more"]),
+        ];
+        for (what, from, to, replacement) in edits {
+            let mut changed: Vec<Arc<str>> = base[..from].to_vec();
+            changed.extend(replacement.iter().map(|l| Arc::<str>::from(*l)));
+            changed.extend_from_slice(&base[to..]);
+            let again = reparse(parse(&base, true), &base, &changed, true).unwrap_or_else(|| panic!("{what}: a long file is read in part"));
+            let whole = parse(&changed, true);
+            assert_eq!(shape(&again), shape(&whole), "{what}");
+            assert_eq!(again.line_block, whole.line_block, "{what}");
+        }
+        // Edits that could change the reading of lines far away are read whole.
+        for (what, line) in [("a fence", "```rust"), ("a formula block", "$$"), ("a comment", "<!-- hidden"), ("a link definition", "[x]: https://example.org")] {
+            let mut changed = base.clone();
+            changed.insert(1002, Arc::from(line));
+            assert!(reparse(parse(&base, true), &base, &changed, true).is_none(), "{what}");
+        }
+        // An edit that changes nothing, and a short file.
+        assert!(reparse(parse(&base, true), &base, &base, true).is_some());
+        let short = lines("a\n\nb");
+        assert!(reparse(parse(&short, true), &short, &lines("a\n\nc"), true).is_none());
+    }
+
+    #[test]
+    fn reading_again_follows_a_run_of_edits_in_a_long_file() {
+        let mut current = lines(&long_text(400));
+        let mut parsed = parse(&current, true);
+        for step in 0..30usize {
+            let at = 200 + step * 37;
+            let mut next = current.clone();
+            match step % 3 {
+                0 => next[at] = Arc::from(format!("{} {step}", next[at])),
+                1 => next.insert(at, Arc::from("")),
+                _ => {
+                    next.remove(at);
+                }
+            }
+            parsed = match reparse(parsed, &current, &next, true) {
+                Some(again) => again,
+                None => parse(&next, true),
+            };
+            assert_eq!(shape(&parsed), shape(&parse(&next, true)), "after step {step}");
+            current = next;
+        }
     }
 }

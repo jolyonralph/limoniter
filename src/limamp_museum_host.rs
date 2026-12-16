@@ -542,7 +542,7 @@ pub(super) fn skin_section(ui: &mut Ui, skins: &mut ThemeSkins, kind: Kind, them
                 skins.set(kind, theme, Some(Choice::Own));
                 changed = true;
             }
-            for look in [crate::limamp_look::Look::Light, crate::limamp_look::Look::Dark, crate::limamp_look::Look::Grey] {
+            for look in [crate::limamp_look::Look::Light, crate::limamp_look::Look::Dark, crate::limamp_look::Look::Grey, crate::limamp_look::Look::Matched] {
                 let choice = Choice::Fixed(look.setting().unwrap_or_default());
                 if ui.selectable_label(current.as_ref() == Some(&choice), look.title()).clicked() {
                     skins.set(kind, theme, Some(choice));
@@ -579,6 +579,36 @@ impl Limoniter {
         };
         // Following the theme is settled now, so the skin is drawn again when the theme changes.
         crate::limamp_look::Look::from_setting(setting.as_deref()).resolved(theme.light).setting()
+    }
+
+    /// From LimAmp's skin menu: the skin that matches the window theme in force is chosen and tied to that theme, in
+    /// one go.
+    pub(super) fn limamp_skin_made_for_theme(&mut self) {
+        let setting = crate::limamp_look::Look::Matched.setting();
+        let name = self.window_theme_wanted().name.clone();
+        self.limamp_skin_chosen(setting.clone());
+        self.themes.skins.set(Kind::Window, &name, setting.map(Choice::Fixed));
+        self.save_settings_if_changed();
+    }
+
+    /// From LimAmp's skin menu: the skin now showing is written as a `.wsz` skin file, which real Winamp reads too. The
+    /// person chooses where; it starts in the skins folder, which LimAmp lists skins from.
+    pub(super) fn limamp_save_skin_file(&mut self) {
+        let project = self.limamp_skin_project();
+        let folder = crate::limamp::skins_folder();
+        if let Some(folder) = &folder {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let mut dialog = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save this look as a skin file")).set_file_name(format!("{}.wsz", crate::picture_skin::file_stem(&project.name))).add_filter(crate::i18n::tr("Winamp classic skins"), &["wsz"]);
+        if let Some(folder) = &folder {
+            dialog = dialog.set_directory(folder);
+        }
+        let Some(path) = dialog.save_file() else { return };
+        let path = if path.extension().is_some() { path } else { path.with_extension("wsz") };
+        self.limamp.note = match crate::picture_skin::write_project(&project, &path) {
+            Ok(()) => crate::i18n::tf!("Saved the skin as {name}.", name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+            Err(why) => why,
+        };
     }
 
     /// From LimAmp's skin menu: the skin now showing goes to the window theme in force, or the document theme in front.

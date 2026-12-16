@@ -133,6 +133,12 @@ pub(super) struct PictureBox {
     /// Without a window theme of its own, whether the document theme is linked to the window theme nearest the one
     /// that would have been made. Off unless asked for.
     pub nearest: bool,
+    /// Whether the window themes made are linked to the LimAmp skin that matches them (on at first), and whether
+    /// that skin is a file with a slice of the picture behind its body (off at first).
+    pub skin_matches: bool,
+    pub skin_picture: bool,
+    /// Where the skin files are written; LimAmp's skins folder unless a test says otherwise.
+    pub skin_folder: Option<std::path::PathBuf>,
     pub backdrop: Option<Backdrop>,
     pub preview: Preview,
     thumb: Option<egui::TextureHandle>,
@@ -159,6 +165,9 @@ impl Default for PictureBox {
             preview_light: false,
             window: false,
             nearest: false,
+            skin_matches: true,
+            skin_picture: false,
+            skin_folder: None,
             backdrop: None,
             preview: Preview::default(),
             thumb: None,
@@ -364,6 +373,17 @@ impl Limoniter {
                     }
                     ui.label(RichText::new(crate::i18n::tr("Click a sample to see it in the editor behind this box.")).color(theme::text_faint()).small());
                 });
+                ui.horizontal(|ui| {
+                    ui.add_enabled_ui(state.window, |ui| {
+                        ui.checkbox(&mut state.skin_matches, crate::i18n::tr("Make a LimAmp skin to match")).on_hover_text(crate::i18n::tr("Links each window theme to LimAmp's skin in the same colours, so LimAmp changes with the window"));
+                        ui.add_enabled_ui(state.skin_matches, |ui| {
+                            ui.checkbox(&mut state.skin_picture, crate::i18n::tr("Put the picture in the skin")).on_hover_text(crate::i18n::tr("Saves a skin file for each window theme, with a slice of the picture behind the main window's body, quietened so the writing stays readable"));
+                        });
+                    });
+                    if !state.window {
+                        ui.label(RichText::new(crate::i18n::tr("Needs a window theme.")).color(theme::text_faint()).small());
+                    }
+                });
                 ui.columns(2, |columns| {
                     for (column, light) in columns.iter_mut().zip([false, true]) {
                         let document = state.document(light);
@@ -466,6 +486,10 @@ impl Limoniter {
             if state.window {
                 document.window_theme = Some(name.clone());
                 self.themes.folders.assign(crate::theme_folders::Kind::Window, &name, state.theme_folder.as_deref());
+                if state.skin_matches {
+                    let choice = skin_choice_for(&window, state.skin_picture.then_some(&*picture), state.skin_folder.clone().or_else(crate::limamp::skins_folder).as_deref());
+                    self.themes.skins.set(crate::theme_skins::Kind::Window, &name, Some(choice));
+                }
                 self.themes.windows.push(Rc::new(window));
             } else if state.nearest {
                 document.window_theme = self.themes.nearest_window(state, light).map(|t| t.name.clone());
@@ -481,6 +505,20 @@ impl Limoniter {
         if let (Dialog::Themes(state), Some(name)) = (&mut self.dialog, first) {
             state.document = name;
         }
+    }
+}
+
+/// The skin a new window theme brings: LimAmp's skin that matches the theme's colours, or (with a picture) a skin
+/// file of those colours with a slice of the picture behind its body, saved in the folder and named after the theme.
+/// If the file can't be written the matching skin is used instead.
+pub(super) fn skin_choice_for(window: &crate::theme::WindowTheme, picture: Option<&Image>, folder: Option<&std::path::Path>) -> crate::theme_skins::Choice {
+    let matched = || crate::theme_skins::Choice::Fixed(crate::limamp_look::Look::Matched.setting().unwrap_or_default());
+    let (Some(picture), Some(folder)) = (picture, folder) else { return matched() };
+    let palette = crate::limamp_skin::Palette::from_theme(&crate::limamp_look::colours_of(window));
+    let skin = crate::picture_skin::skin_with_picture(&window.name, &palette, picture);
+    match crate::picture_skin::save_wsz(&skin, folder) {
+        Ok(path) => crate::theme_skins::Choice::File(path.to_string_lossy().into_owned()),
+        Err(_) => matched(),
     }
 }
 

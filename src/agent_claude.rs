@@ -932,7 +932,12 @@ pub fn start_with(options: Options, more: &[String]) -> Result<Handle, String> {
     let stderr_pipe = child.stderr.take().ok_or("no error output")?;
     let stderr = Arc::new(Mutex::new(String::new()));
     let kept = stderr.clone();
+    // Set once the error output has been read to its end, so what the program said before it died is all there
+    // before the session says why it ended.
+    let stderr_read = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let read_to_end = stderr_read.clone();
     std::thread::spawn(move || {
+        let _done = SetOnDrop(read_to_end);
         for line in BufReader::new(stderr_pipe).lines().map_while(Result::ok) {
             if let Ok(mut text) = kept.lock() {
                 text.push_str(&line);
@@ -973,7 +978,7 @@ pub fn start_with(options: Options, more: &[String]) -> Result<Handle, String> {
 
     // Reading: what the program says.
     {
-        let (state, tx, running, wake, send_lines, paths) = (state.clone(), event_tx.clone(), running.clone(), wake.clone(), send_lines.clone(), paths.clone());
+        let (state, tx, running, wake, send_lines, paths, stderr_read) = (state.clone(), event_tx.clone(), running.clone(), wake.clone(), send_lines.clone(), paths.clone(), stderr_read.clone());
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 let line = paths.as_ref().map_or(line.clone(), |paths| paths.incoming(&line));
@@ -996,6 +1001,12 @@ pub fn start_with(options: Options, more: &[String]) -> Result<Handle, String> {
                     _ => break None,
                 }
             };
+            // The error output can still be on its way when the program has gone (on a busy machine, it was): wait
+            // for it a little, but not for ever, as a program it started may hold the pipe open.
+            let until = std::time::Instant::now() + Duration::from_secs(2);
+            while !stderr_read.load(std::sync::atomic::Ordering::Acquire) && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             let said = running.stderr.lock().map(|s| s.trim().to_string()).unwrap_or_default();
             let why = match status {
                 Some(status) if status.success() && said.is_empty() => crate::i18n::tr("Claude Code has finished.").to_string(),
@@ -1066,6 +1077,16 @@ pub fn probe_models(program: &str, prefix: &[String], folder: &Path) -> Result<V
     let _ = child.kill();
     let _ = child.wait();
     models
+}
+
+
+/// Sets its flag when it goes, however the thread holding it ends.
+struct SetOnDrop(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for SetOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
 }
 
 #[cfg(test)]

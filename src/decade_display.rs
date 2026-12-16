@@ -346,33 +346,49 @@ impl State {
 
     /// Draws the look in `rect`, with its controls working.
     pub fn show(&mut self, ui: &mut Ui, rect: Rect, decade: Decade, inputs: &Inputs, controls: &Controls) -> Shown {
+        self.show_as(ui, rect, decade, inputs, controls, false)
+    }
+
+    /// Draws the look in `rect` for looking at only, as the Auto DJ tab does: each look leaves out its controls (the
+    /// deck's keys, the car stereo's knob and buttons, the pocket player's touch icons, the glass's pills), nothing in
+    /// it answers the pointer, and so it never asks for anything.
+    pub fn show_display_only(&mut self, ui: &mut Ui, rect: Rect, decade: Decade, inputs: &Inputs, controls: &Controls) -> Shown {
+        self.show_as(ui, rect, decade, inputs, controls, true)
+    }
+
+    fn show_as(&mut self, ui: &mut Ui, rect: Rect, decade: Decade, inputs: &Inputs, controls: &Controls, display_only: bool) -> Shown {
         let mut shown = Shown::default();
         let id = egui::Id::unique("decade-look");
         match decade {
+            // The deck's meters with the counter between them, and nothing to press.
+            Decade::Seventies if display_only && rect.width() >= deck::DISPLAY_ONLY_NARROWEST => deck::show_display_only(ui, rect, &self.meters, &mut self.deck, controls),
             // The whole deck when the strip was made tall enough for it, the meters alone otherwise.
-            Decade::Seventies if rect.height() >= deck::height(deck::NARROWEST) - 1.0 => deck::show(ui, id, rect, &self.meters, &mut self.deck, controls, &mut shown),
+            Decade::Seventies if !display_only && rect.height() >= deck::height(deck::NARROWEST) - 1.0 => deck::show(ui, id, rect, &self.meters, &mut self.deck, controls, &mut shown),
             Decade::Seventies => tape::paint(&ui.painter_at(rect), rect, &self.meters),
             Decade::Eighties => {}
             Decade::Nineties => {
                 let panel = chunky::paint(&ui.painter_at(rect), rect, &self.analysers, inputs, controls.scope);
-                let response = ui.interact(rect, id.with("scope"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                if response.clicked() {
-                    shown.actions.push(Action::Scope);
+                if !display_only {
+                    let response = ui.interact(rect, id.with("scope"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if response.clicked() {
+                        shown.actions.push(Action::Scope);
+                    }
                 }
                 // LimAmp's time and buttons between the displays, when there's room (made after, so they're on top).
+                // For looking at only, the time alone.
                 if chunky::controls_scale(panel.size()).is_some() {
                     let art = self.limamp_art.get_or_insert_with(|| chunky::Art::new(ui.ctx()));
-                    chunky::controls(ui, id, panel, art, controls, &mut shown);
+                    chunky::controls(ui, id, panel, art, controls, &mut shown, display_only);
                 }
             }
-            Decade::Noughties => car::show(ui, id, rect, inputs, controls, &self.track, &mut self.car, &mut shown),
+            Decade::Noughties => car::show(ui, id, rect, inputs, controls, &self.track, &mut self.car, &mut shown, display_only),
             Decade::Tens => {
                 if self.covers.is_none() {
                     self.covers = Some(pocket::Covers::make(ui.ctx(), self.cover.as_ref()));
                 }
                 self.pocket.overview.start_if_wanted();
                 let covers = self.covers.as_ref().expect("made just above");
-                pocket::show(ui, id, rect, &self.pocket, covers, &self.track, controls, &mut shown);
+                pocket::show(ui, id, rect, &self.pocket, covers, &self.track, controls, &mut shown, display_only);
             }
             Decade::Twenties => {
                 if self.cover_colours.is_none() {
@@ -380,11 +396,17 @@ impl State {
                     self.cover_colours = Some(small.map_or_else(Vec::new, |s| spatial::dominant_colours(&s.rgba)));
                 }
                 let colours = self.cover_colours.as_deref();
-                spatial::show(ui, id, rect, &mut self.ribbons, controls, colours, self.cover.is_some(), inputs.playing, &mut shown);
+                spatial::show(ui, id, rect, &mut self.ribbons, controls, colours, self.cover.is_some(), inputs.playing, &mut shown, display_only);
             }
         }
         shown
     }
+}
+
+/// How tall the strip is for a look for looking at only: the usual height, or for the 1970s look the deck's upper half
+/// (its meters and counter) when the strip is wide enough for it.
+pub fn display_only_height(decade: Decade, width: f32, usual: f32) -> f32 {
+    if decade == Decade::Seventies && width >= deck::DISPLAY_ONLY_NARROWEST { deck::display_only_height(width).max(usual) } else { usual }
 }
 
 /// How tall the strip is for a look: the text's four rows (`usual`), or, for the 1970s look, the whole tape deck when

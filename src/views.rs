@@ -2372,7 +2372,7 @@ fn paint_udg(painter: &egui::Painter, rect: Rect, rows: &[u8; 8], letter: char, 
 }
 
 /// The wavy line under a spelling mistake.
-fn squiggle(painter: &egui::Painter, from: f32, to: f32, y: f32) {
+pub(crate) fn squiggle(painter: &egui::Painter, from: f32, to: f32, y: f32) {
     let mut points = Vec::new();
     let mut x = from;
     let mut up = true;
@@ -2408,7 +2408,7 @@ fn word_underline(painter: &egui::Painter, kind: crate::words_prose::Kind, from:
 /// The spelling mistakes in a line, by character. A line of prose is checked whole; in a file of code only the
 /// comments and strings are, and the words in names if the person has asked for that. The mistakes are
 /// remembered by the text that's checked, so a line is only sent to the checker once.
-fn spelling_marks(b: &TextBuffer, is_code: bool, coloured: Option<&highlight::ColouredLine>, raw: &str, line: usize) -> Vec<(usize, usize)> {
+pub(crate) fn spelling_marks(b: &TextBuffer, is_code: bool, coloured: Option<&highlight::ColouredLine>, raw: &str, line: usize) -> Vec<(usize, usize)> {
     let text = b.format.readable_text(raw);
     if !is_code {
         // The project's own words are accepted in prose too.

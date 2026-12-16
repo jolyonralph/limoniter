@@ -409,6 +409,7 @@ pub(super) const LIMAMP: &[Entry] = &[
     Line,
     Item("Equaliser", Command::LimAmp(LimAmpAct::Equaliser)),
     Item("Playlist editor", Command::LimAmp(LimAmpAct::Playlist)),
+    Item("Show the Auto DJ tab", Command::LimAmp(LimAmpAct::AutoDjTab)),
     Item("Double size", Command::LimAmp(LimAmpAct::DoubleSize)),
     Line,
     Item("Dock at the left", Command::LimAmp(LimAmpAct::DockLeft)),
@@ -2360,7 +2361,7 @@ impl Limoniter {
         let has_project = self.project.is_some();
         // A file shown as something other than its text (a notebook, a table, the data viewer, a picture or a disk)
         // isn't offered what works on the text underneath: tokenising it as BASIC, or reformatting it.
-        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.catalogue.is_some();
+        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.catalogue.is_some() || doc.autodj.is_some();
         if shown_otherwise && works_on_text(command) {
             return false;
         }

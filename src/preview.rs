@@ -354,6 +354,8 @@ pub struct Span {
     pub strike: bool,
     /// Only for addresses that are safe to hand to the browser.
     pub link: Option<String>,
+    /// The text is a formula (TeX), drawn as one in a paragraph.
+    pub maths: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -367,6 +369,8 @@ pub enum BlockKind {
     Picture(String, String),
     /// A Mermaid diagram's text, drawn as the diagram.
     Diagram(String),
+    /// A formula on a line of its own (TeX), drawn as maths.
+    Maths(String),
     /// An R Markdown or Quarto code chunk (```` ```{r} ````), coloured as its language, which this names.
     Chunk(String),
 }
@@ -753,7 +757,7 @@ struct Builder {
 
 impl Builder {
     fn push_text(&mut self, text: &str, code: bool) {
-        self.spans.push(Span { text: text.to_string(), strong: self.strong > 0, italic: self.italic > 0, code, strike: self.strike > 0, link: self.link.clone() });
+        self.spans.push(Span { text: text.to_string(), strong: self.strong > 0, italic: self.italic > 0, code, strike: self.strike > 0, link: self.link.clone(), maths: false });
     }
 
     fn push_block(&mut self, kind: BlockKind) {
@@ -787,7 +791,7 @@ impl Builder {
 }
 
 /// What Markdown understands, for the preview and for editing as the page reads.
-pub(crate) const MARKDOWN_OPTIONS: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH).union(Options::ENABLE_TASKLISTS);
+pub(crate) const MARKDOWN_OPTIONS: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH).union(Options::ENABLE_TASKLISTS).union(Options::ENABLE_MATH);
 
 pub(crate) fn markdown(text: &str) -> Vec<Block> {
     let mut b = Builder::default();
@@ -907,6 +911,11 @@ pub(crate) fn markdown(text: &str) -> Vec<Block> {
                 b.push_text(&text, in_code);
             }
             Event::Code(text) => b.push_text(&text, true),
+            Event::InlineMath(text) => b.spans.push(Span { text: text.to_string(), italic: true, maths: true, ..Span::default() }),
+            Event::DisplayMath(text) => {
+                b.flush();
+                b.push_block(BlockKind::Maths(text.trim().to_string()));
+            }
             // A comment, such as a table of contents' markers, isn't shown, as it isn't on a web page.
             Event::Html(text) | Event::InlineHtml(text) if text.trim().starts_with("<!--") && text.trim().ends_with("-->") => {}
             // Web page markup is shown as it's written: it's never acted on.
@@ -952,9 +961,38 @@ fn link_at(spans: &[Span], character: usize) -> Option<&str> {
 }
 
 fn draw_spans(ui: &mut Ui, spans: &[Span], size: f32, heading: bool) {
-    let job = job_for(spans, size, heading, ui.available_width());
+    // A formula in the line is room left in the text, with the formula drawn over it.
+    let mut formulas: Vec<(usize, std::sync::Arc<crate::maths_view::Formula>)> = Vec::new();
+    let job = if spans.iter().any(|span| span.maths) {
+        let mut job = LayoutJob::default();
+        job.wrap.max_width = ui.available_width();
+        let mut count = 0;
+        for span in spans {
+            if span.maths {
+                let stand = crate::maths_view::stand_in(ui.ctx(), &span.text, size);
+                let look = crate::rich_view::Look { ..Default::default() };
+                let mut format = crate::rich_view::text_format(look, size, heading);
+                format.font_id = egui::FontId::proportional(stand.font_size);
+                job.append(&stand.spaces, 0.0, format);
+                formulas.push((count, stand.formula.clone()));
+                count += stand.spaces.chars().count();
+            } else {
+                let look = crate::rich_view::Look { strong: span.strong, italic: span.italic, code: span.code, strike: span.strike, linked: span.link.is_some(), ..Default::default() };
+                job.append(&span.text, 0.0, crate::rich_view::text_format(look, size, heading));
+                count += span.text.chars().count();
+            }
+        }
+        job
+    } else {
+        job_for(spans, size, heading, ui.available_width())
+    };
     let (position, galley, response) = egui::Label::new(job).sense(egui::Sense::click()).layout_in_ui(ui);
     ui.painter().galley(position, galley.clone(), theme::text());
+    for (at, formula) in formulas {
+        if let Some((x, y)) = crate::rich_view::glyph_baseline(&galley, at) {
+            crate::maths_view::paint(ui.painter(), &formula, position + egui::vec2(x, y - formula.baseline), theme::text());
+        }
+    }
     follow_links(ui, response, position, &galley, spans);
 }
 
@@ -1022,11 +1060,11 @@ pub fn column_widths(natural: &[f32], available: f32) -> Vec<f32> {
     widths.into_iter().flatten().collect()
 }
 
-const TABLE_SIZE: f32 = 13.5;
-const TABLE_ROW_MARGIN: f32 = 3.0;
+pub(crate) const TABLE_SIZE: f32 = 13.5;
+pub(crate) const TABLE_ROW_MARGIN: f32 = 3.0;
 
 /// Each cell laid out, row by row, and how wide each column is. The first row is bold.
-fn table_galleys(ctx: &egui::Context, rows: &[Vec<Vec<Span>>], available: f32) -> (Vec<Vec<std::sync::Arc<egui::Galley>>>, Vec<f32>) {
+pub(crate) fn table_galleys(ctx: &egui::Context, rows: &[Vec<Vec<Span>>], available: f32) -> (Vec<Vec<std::sync::Arc<egui::Galley>>>, Vec<f32>) {
     let rows: Vec<Vec<Vec<Span>>> = rows
         .iter()
         .enumerate()
@@ -1129,6 +1167,10 @@ fn draw_block(ui: &mut Ui, block: &Block) {
             draw_diagram(ui, source);
             ui.add_space(6.0);
         }
+        BlockKind::Maths(source) => {
+            draw_maths(ui, source);
+            ui.add_space(6.0);
+        }
     }
 }
 
@@ -1147,6 +1189,21 @@ fn draw_chunk(ui: &mut Ui, language: &str, block: &Block) {
         }
         ui.label(job);
     });
+}
+
+/// A formula on a line of its own, in the middle, smaller if the room is short.
+fn draw_maths(ui: &mut Ui, source: &str) {
+    let width = ui.available_width();
+    let size = crate::rich_view::BODY * 1.3;
+    let mut formula = crate::maths_view::cached(ui.ctx(), source, size, true);
+    if formula.width > width {
+        formula = crate::maths_view::cached(ui.ctx(), source, (size * width / formula.width).max(6.0), true);
+    }
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, formula.height + 8.0), egui::Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let left = rect.min.x + ((width - formula.width) / 2.0).max(0.0);
+        crate::maths_view::paint(ui.painter(), &formula, egui::pos2(left, rect.min.y + 4.0), theme::text());
+    }
 }
 
 /// A Mermaid diagram, as large as it was laid out or smaller to fit; or, if it can't be drawn, why, and its text.
@@ -1186,6 +1243,10 @@ pub fn read_local_picture(path: &Path) -> Option<crate::pictures::Picture> {
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) {
         return svg_picture(&bytes, path.parent()).ok();
     }
+    png_picture(&bytes)
+}
+
+fn png_picture(bytes: &[u8]) -> Option<crate::pictures::Picture> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
     let mut reader = decoder.read_info().ok()?;
@@ -1198,6 +1259,28 @@ pub fn read_local_picture(path: &Path) -> Option<crate::pictures::Picture> {
         _ => return None,
     };
     Some(crate::pictures::Picture { width, height, rgba, aspect: 1.0, info: Vec::new(), cycling: None })
+}
+
+fn jpeg_picture(bytes: &[u8]) -> Option<crate::pictures::Picture> {
+    use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    let rgba = decoder.decode().ok()?;
+    let (width, height) = decoder.dimensions()?;
+    (width > 0 && height > 0 && width <= 8000 && height <= 8000 && rgba.len() >= width * height * 4).then(|| crate::pictures::Picture { width, height, rgba: rgba[..width * height * 4].to_vec(), aspect: 1.0, info: Vec::new(), cycling: None })
+}
+
+/// A picture from bytes that came from somewhere else (the internet): a PNG, a JPEG or an SVG, told by what they begin with.
+pub(crate) fn picture_from_bytes(bytes: &[u8]) -> Option<crate::pictures::Picture> {
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        jpeg_picture(bytes)
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        png_picture(bytes)
+    } else if String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]).contains("<svg") {
+        svg_picture(bytes, None).ok()
+    } else {
+        None
+    }
 }
 
 /// The temporary data a click on a link to a file beside the previewed one leaves, for the window to open it.
@@ -1591,5 +1674,18 @@ mod tests {
             }
         }
         theme::set_light(false);
+    }
+
+    #[test]
+    fn formulas_are_read_in_lines_and_on_lines_of_their_own() {
+        let blocks = markdown("Inline $x^2$ text, and $5 and $6 are prices.\n\n$$\n\\frac{a}{b}\n$$\n\nafter");
+        let first = &blocks[0];
+        let formulas: Vec<&Span> = first.spans.iter().filter(|span| span.maths).collect();
+        assert_eq!(formulas.len(), 1, "{:?}", first.spans);
+        assert_eq!(formulas[0].text, "x^2");
+        let plain: String = first.spans.iter().filter(|span| !span.maths).map(|span| span.text.as_str()).collect();
+        assert!(plain.contains("$5 and $6"), "dollar signs of prices are text: {plain:?}");
+        assert!(blocks.iter().any(|block| block.kind == BlockKind::Maths("\\frac{a}{b}".to_string())), "{blocks:?}");
+        assert!(blocks.iter().any(|block| block.spans.iter().any(|span| span.text == "after")));
     }
 }

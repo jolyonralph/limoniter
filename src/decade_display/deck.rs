@@ -238,40 +238,13 @@ pub fn show(ui: &mut Ui, id: Id, rect: Rect, meters: &tape::Meters, deck: &mut D
     let at = |x: f32, y: f32| origin + vec2(x, y) * scale;
     let block = |(x0, y0, x1, y1): (f32, f32, f32, f32)| Rect::from_min_max(at(x0, y0), at(x1, y1));
     let painter = ui.painter_at(rect);
-    panel(&painter, rect, scale, &at);
-    for (c, (window, lamp)) in place::METERS.iter().zip(place::LAMPS).enumerate() {
-        tape::meter(&painter, block(*window), meters.needles[c].at, if c == 0 { crate::i18n::tr("Left") } else { crate::i18n::tr("Right") });
-        tape::led(&painter, at(lamp.0, lamp.1), meters.lamp(c));
-        painter.text(at(lamp.0, lamp.1 + 9.0), egui::Align2::CENTER_TOP, crate::i18n::tr("Peak"), egui::FontId::proportional(10.0 * scale), Color32::from_rgb(70, 72, 78));
-    }
-    if deck.art.is_none() {
-        deck.art = Some(Art::load(ui.ctx()));
-    }
-    let art = deck.art.as_ref().and_then(Option::as_ref);
-    // The counter: its lettering, its bevelled window, and three wheels behind glass. A click sets it to 000.
-    spaced(&painter, at(518.0, 43.0), "TAPE COUNTER", 9.0 * scale, Color32::from_rgb(37, 35, 34));
-    let window = block(place::COUNTER);
-    bevel(&painter, window, scale, [Color32::from_rgb(88, 86, 85), Color32::from_rgb(238, 238, 238)], Color32::from_rgb(9, 8, 8));
-    let reading = counter(controls.time, deck.reset);
-    let (wx, wy, ww, wh) = place::WHEEL;
-    for (i, turned) in wheels(reading).into_iter().enumerate() {
-        let wheel = Rect::from_min_size(at(wx + i as f32 * 26.0, wy), vec2(ww, wh) * scale);
-        match art {
-            Some(art) => {
-                let top = turned * 32.0 / 352.0;
-                painter.image(art.digits.id(), wheel, Rect::from_min_max(pos2(0.0, top), pos2(1.0, top + 32.0 / 352.0)), Color32::WHITE);
-                painter.image(art.glass.id(), wheel, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
-            }
-            None => {
-                painter.rect_filled(wheel, 1.0, Color32::from_rgb(25, 24, 22));
-                painter.text(wheel.center(), egui::Align2::CENTER_CENTER, format!("{}", turned.floor() as u32 % 10), egui::FontId::monospace(20.0 * scale), Color32::from_rgb(255, 245, 220));
-            }
-        }
-    }
+    panel(&painter, rect, scale, &at, true);
+    let window = meters_and_counter(ui, &painter, scale, &at, meters, deck, controls);
     ui.ctx().data_mut(|d| d.insert_temp(Id::unique(COUNTER_RECT), window));
     let reset = ui.interact(window, id.with("counter"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(crate::i18n::tr("Tape counter: click to set it to 000 here"));
     shown.over_control |= reset.hovered();
     let reset_now = reset.clicked();
+    let art = deck.art.as_ref().and_then(Option::as_ref);
     // The keys in their well, each with its lettering above it.
     let well = block(place::WELL);
     bevel(&painter, well, scale, [Color32::from_rgb(69, 68, 64), Color32::from_rgb(255, 255, 255)], Color32::from_rgb(19, 18, 17));
@@ -317,14 +290,74 @@ pub fn show(ui: &mut Ui, id: Id, rect: Rect, meters: &tape::Meters, deck: &mut D
     }
 }
 
+/// The two meters with their lamps, and the counter's lettering, bevelled window and wheels behind glass; the window
+/// is given back. Shared by the whole deck and by the display-only half of it.
+fn meters_and_counter(ui: &mut Ui, painter: &Painter, scale: f32, at: &dyn Fn(f32, f32) -> Pos2, meters: &tape::Meters, deck: &mut Deck, controls: &Controls) -> Rect {
+    let block = |(x0, y0, x1, y1): (f32, f32, f32, f32)| Rect::from_min_max(at(x0, y0), at(x1, y1));
+    for (c, (window, lamp)) in place::METERS.iter().zip(place::LAMPS).enumerate() {
+        tape::meter(painter, block(*window), meters.needles[c].at, if c == 0 { crate::i18n::tr("Left") } else { crate::i18n::tr("Right") });
+        tape::led(painter, at(lamp.0, lamp.1), meters.lamp(c));
+        painter.text(at(lamp.0, lamp.1 + 9.0), egui::Align2::CENTER_TOP, crate::i18n::tr("Peak"), egui::FontId::proportional(10.0 * scale), Color32::from_rgb(70, 72, 78));
+    }
+    if deck.art.is_none() {
+        deck.art = Some(Art::load(ui.ctx()));
+    }
+    let art = deck.art.as_ref().and_then(Option::as_ref);
+    // The counter: its lettering, its bevelled window, and three wheels behind glass.
+    spaced(painter, at(518.0, 43.0), "TAPE COUNTER", 9.0 * scale, Color32::from_rgb(37, 35, 34));
+    let window = block(place::COUNTER);
+    bevel(painter, window, scale, [Color32::from_rgb(88, 86, 85), Color32::from_rgb(238, 238, 238)], Color32::from_rgb(9, 8, 8));
+    let reading = counter(controls.time, deck.reset);
+    let (wx, wy, ww, wh) = place::WHEEL;
+    for (i, turned) in wheels(reading).into_iter().enumerate() {
+        let wheel = Rect::from_min_size(at(wx + i as f32 * 26.0, wy), vec2(ww, wh) * scale);
+        match art {
+            Some(art) => {
+                let top = turned * 32.0 / 352.0;
+                painter.image(art.digits.id(), wheel, Rect::from_min_max(pos2(0.0, top), pos2(1.0, top + 32.0 / 352.0)), Color32::WHITE);
+                painter.image(art.glass.id(), wheel, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+            }
+            None => {
+                painter.rect_filled(wheel, 1.0, Color32::from_rgb(25, 24, 22));
+                painter.text(wheel.center(), egui::Align2::CENTER_CENTER, format!("{}", turned.floor() as u32 % 10), egui::FontId::monospace(20.0 * scale), Color32::from_rgb(255, 245, 220));
+            }
+        }
+    }
+    window
+}
+
+/// The deck's upper half alone, as high as it is in its own points: the meters with the counter between them.
+pub const DISPLAY_ONLY_HEIGHT: f32 = 125.0;
+/// Narrower than this, the display-only 1970s look is the meters alone.
+pub const DISPLAY_ONLY_NARROWEST: f32 = 480.0;
+
+/// The display-only deck's height for a strip this wide.
+pub fn display_only_height(width: f32) -> f32 {
+    DISPLAY_ONLY_HEIGHT * (width / WIDTH).min(1.0)
+}
+
+/// Draws the meters and the counter between them, with the keys left off the deck and nothing that answers the pointer.
+pub fn show_display_only(ui: &mut Ui, rect: Rect, meters: &tape::Meters, deck: &mut Deck, controls: &Controls) {
+    let scale = (rect.width() / WIDTH).min(rect.height() / DISPLAY_ONLY_HEIGHT);
+    let origin = pos2(rect.center().x - WIDTH * scale / 2.0, rect.top());
+    let at = |x: f32, y: f32| origin + vec2(x, y) * scale;
+    let painter = ui.painter_at(rect);
+    panel(&painter, rect, scale, &at, false);
+    meters_and_counter(ui, &painter, scale, &at, meters, deck, controls);
+}
+
 /// The panel: dark edges top and bottom, brushed aluminium in two tones, the lower one a little lighter, with fine
 /// lines across.
-fn panel(painter: &Painter, rect: Rect, scale: f32, at: &dyn Fn(f32, f32) -> Pos2) {
+fn panel(painter: &Painter, rect: Rect, scale: f32, at: &dyn Fn(f32, f32) -> Pos2, with_keys: bool) {
     let dark = Color32::from_rgb(30, 26, 23);
     painter.rect_filled(rect, 0.0, dark);
     let upper = Rect::from_min_max(pos2(rect.left(), at(0.0, 25.0).y), pos2(rect.right(), at(0.0, 117.0).y));
     let lower = Rect::from_min_max(pos2(rect.left(), at(0.0, 117.0).y), pos2(rect.right(), at(0.0, 232.0).y));
     tape::aluminium(painter, upper);
+    if !with_keys {
+        painter.line_segment([upper.left_bottom(), upper.right_bottom()], Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 60)));
+        return;
+    }
     let mut mesh = egui::Mesh::default();
     super::gradient(&mut mesh, lower, Color32::from_rgb(200, 200, 202), Color32::from_rgb(168, 167, 170));
     painter.add(mesh);

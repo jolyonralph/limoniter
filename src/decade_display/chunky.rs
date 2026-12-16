@@ -244,7 +244,7 @@ pub const BUTTON_RECTS: &str = "test-decade-1990s-buttons";
 
 /// LimAmp's time display and transport buttons in the panel between the displays, if there's room for them; they
 /// work the preview.
-pub fn controls(ui: &mut Ui, id: Id, panel: Rect, art: &Art, controls: &Controls, shown: &mut Shown) {
+pub fn controls(ui: &mut Ui, id: Id, panel: Rect, art: &Art, controls: &Controls, shown: &mut Shown, display_only: bool) {
     let Some(scale) = controls_scale(panel.size()) else { return };
     let painter = ui.painter_at(panel);
     let origin = pos2((panel.center().x - BLOCK_W * scale / 2.0).round(), (panel.center().y - BLOCK_H * scale / 2.0).round());
@@ -268,6 +268,10 @@ pub fn controls(ui: &mut Ui, id: Id, panel: Rect, art: &Art, controls: &Controls
     }
     for y in [3.0, 8.0] {
         painter.rect_filled(Rect::from_min_size(at(tx + 45.0, ty + y), vec2(2.0, 2.0) * scale), 0.0, colour(11));
+    }
+    // For looking at only: the time, and nothing to click or press.
+    if display_only {
+        return;
     }
     ui.ctx().data_mut(|d| d.insert_temp(Id::unique(TIME_RECT), display));
     let tip = if left { crate::i18n::tr("The time left: click for the time played") } else { crate::i18n::tr("The time played: click for the time left") };

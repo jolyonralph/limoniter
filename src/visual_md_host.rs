@@ -15,7 +15,12 @@ impl Limoniter {
         doc.update_syntax();
         let folder = doc.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
         let state = self.visual_md.entry(doc.id).or_default();
+        state.path = doc.path.clone();
         crate::visual_md_view::show(ui, &mut doc.text, state, &mut self.clip, folder.as_deref(), input_on);
+        if let Some(why) = state.notice.take() {
+            self.message("Picture", why);
+        }
+        let state = self.visual_md.entry(self.docs[index].id).or_default();
         // A link to a file beside this one, Ctrl+clicked: opened here, keeping the way of looking at it.
         if let (Some(link), Some(folder)) = (state.followed.take(), folder) {
             let path = folder.join(link);
@@ -23,6 +28,31 @@ impl Limoniter {
                 self.docs[self.active].preview_view = settings::PreviewView::Visual;
             }
         }
+    }
+
+    /// Pictures dropped on the page of a Markdown file being edited as it reads are saved beside the file and linked at
+    /// the caret. False if they aren't for that (the page isn't in front, the pointer isn't over it, or something
+    /// that isn't a picture was dropped), so that they open as files do.
+    pub(super) fn drop_on_visual_md(&mut self, ctx: &egui::Context, dropped: &[PathBuf]) -> bool {
+        if dropped.is_empty() || !dropped.iter().all(|path| path.is_file() && crate::visual_md_pictures::is_picture(path)) {
+            return false;
+        }
+        let index = self.active;
+        let doc = &self.docs[index];
+        if doc.preview_view != settings::PreviewView::Visual || doc.table.is_some() || doc.split.is_some() || !Self::visual_md_allowed(doc) {
+            return false;
+        }
+        let Some(pointer) = ctx.input(|i| i.pointer.hover_pos().or(i.pointer.latest_pos())) else { return false };
+        if !self.visual_md.get(&doc.id).is_some_and(|state| state.area.contains(pointer)) {
+            return false;
+        }
+        let pictures: Vec<crate::visual_md_pictures::Picture> = dropped.iter().cloned().map(crate::visual_md_pictures::Picture::File).collect();
+        let doc = &mut self.docs[index];
+        let path = doc.path.clone();
+        if let Err(why) = crate::visual_md_pictures::insert(&mut doc.text, path.as_deref(), &pictures) {
+            self.message("Picture", why);
+        }
+        true
     }
 
     /// Screenshot step: the file in front, edited as it reads, with the caret at `line/column` (both from 1), and

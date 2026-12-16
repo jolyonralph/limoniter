@@ -527,3 +527,27 @@ fn terminals_left_open_in_a_project_come_back_with_it_without_running_anything()
     assert_eq!(terminals_now(&app), [("dev server".to_string(), root.join("web"), true)]);
     clean_up(&mut app, &root);
 }
+
+#[test]
+fn close_on_a_tab_s_menu_closes_that_terminal_and_asks_first_about_a_kept_one() {
+    let (mut app, _ctx) = app_with("");
+    let root = folder_project(&mut app, "close");
+    app.new_terminal(Some(root.join("web")));
+    let web = app.terminal_number;
+    app.keep_terminal(web);
+    app.new_terminal(Some(root.join("api")));
+    let api = app.terminal_number;
+    app.new_terminal(Some(root.clone()));
+    let front = app.terminal_number;
+    // A plain one behind closes at once; the one in front stays in front.
+    app.terminal_choice(crate::app::terminal_kept_host::Choice::Close(api));
+    assert!(app.terminal_numbered(api).is_none() && app.terminal_number == front);
+    // A kept one asks first, and closes once that's answered.
+    app.terminal_choice(crate::app::terminal_kept_host::Choice::Close(web));
+    assert!(matches!(app.dialog, Dialog::StopKeeping(n) if n == web));
+    app.dialog = Dialog::None;
+    app.answered_closing_kept(web, false);
+    assert!(app.terminal_numbered(web).is_none());
+    assert_eq!(app.project.as_ref().unwrap().terminals.len(), 1, "still kept: only closed");
+    clean_up(&mut app, &root);
+}

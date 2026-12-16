@@ -1,0 +1,320 @@
+//! What the Auto DJ tab shows, worked out from what LimAmp and its Auto DJ know, with nothing drawn: the playlist as
+//! tracks and the transition between each pair, the two decks (which track is on which, how far in, where its mix-in
+//! and mix-out points are), the crossfader, the next transition and its countdown. `autodj_tab_host` draws it.
+//!
+//! What stage 1 of Auto DJ doesn't measure yet (beats, tempo, key) isn't made up: the tab says so with `---`.
+
+use crate::autodj::{self, Choice, Kind, Mode, Plan};
+use crate::autodj_store::{Analysis, Hand};
+use crate::theme_audio::DjView;
+use std::sync::Arc;
+
+/// How many seconds before the next transition Preview goes to.
+pub const PREVIEW_LEAD: f64 = 6.0;
+
+/// A track of the playlist, as the tab shows it.
+#[derive(Clone, Debug, Default)]
+pub struct Row {
+    pub file: String,
+    pub title: String,
+    pub artist: String,
+    pub seconds: Option<f64>,
+    pub analysis: Option<Arc<Analysis>>,
+}
+
+impl Row {
+    /// How long it is: the player's word if there is one, else what the analysis heard.
+    pub fn length(&self) -> Option<f64> {
+        self.seconds.or_else(|| self.analysis.as_ref().map(|a| a.silence.length).filter(|l| *l > 0.0))
+    }
+
+    /// "Artist - Title", or just the title.
+    pub fn name(&self) -> String {
+        if self.artist.is_empty() { self.title.clone() } else { format!("{} - {}", self.artist, self.title) }
+    }
+}
+
+/// How one track goes into the next.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Link {
+    /// Auto DJ's plan for it, with what the person set by hand in place of its own; None with Auto DJ off, or when the
+    /// outgoing track's length isn't known.
+    pub plan: Option<Plan>,
+    /// What the person set by hand for it, if they have.
+    pub hand: Option<Hand>,
+    /// The outgoing track has been analysed, so a change by hand has a data file to go into.
+    pub analysed: bool,
+}
+
+/// One of the two decks.
+#[derive(Clone, Debug, Default)]
+pub struct DeckModel {
+    /// Which track of the playlist is on it, if any.
+    pub row: Option<usize>,
+    /// How far into it the sound being heard is.
+    pub position: f64,
+    /// It's heard: playing, or part of a transition.
+    pub audible: bool,
+    /// Where its sound starts (the mix-in point), and where its transition out begins and its sound is let go.
+    pub mix_in: Option<f64>,
+    pub mix_out: Option<(f64, f64)>,
+}
+
+/// The next transition and how long until it begins.
+#[derive(Clone, Copy, Debug)]
+pub struct Coming {
+    /// The track it goes out of.
+    pub from: usize,
+    pub plan: Plan,
+    pub seconds: f64,
+}
+
+/// Everything the tab draws.
+#[derive(Clone, Debug, Default)]
+pub struct Model {
+    pub rows: Vec<Row>,
+    /// `links[i]` is how row `i` goes into row `i + 1`.
+    pub links: Vec<Link>,
+    /// The track playing (the one coming in, in a transition).
+    pub current: Option<usize>,
+    pub decks: [DeckModel; 2],
+    /// 0 is all deck A, 1 all deck B.
+    pub crossfader: f32,
+    /// How far through a transition going on now: None when there isn't one.
+    pub going: Option<f32>,
+    /// And how that transition is planned.
+    pub going_plan: Option<Plan>,
+    pub choice: Choice,
+    pub next: Option<Coming>,
+    /// How far into the whole mix the sound heard is, for the 1970s counter.
+    pub mix_time: f64,
+    pub playing: bool,
+}
+
+/// What `build` is given.
+pub struct Inputs<'a> {
+    /// The playlist, each track with its title, artist and length (as the playlist knows them).
+    pub tracks: Vec<(String, String, String, Option<f64>)>,
+    /// The file playing, if one is, and how far into it (when Auto DJ has no view of its own).
+    pub playing: Option<(String, f64)>,
+    pub view: Option<DjView>,
+    pub choice: Choice,
+    pub analysis: &'a dyn Fn(&str) -> Option<Arc<Analysis>>,
+    pub transport_playing: bool,
+}
+
+/// The album a track is on, as Auto DJ tells albums apart.
+fn album_of(row: &Row) -> String {
+    row.analysis.as_ref().map_or_else(|| crate::autodj_store::folder_key(&row.file), |a| a.album_key())
+}
+
+pub fn build(input: Inputs) -> Model {
+    let mut rows: Vec<Row> = input.tracks.into_iter().map(|(file, title, artist, seconds)| Row { analysis: (input.analysis)(&file), file, title, artist, seconds }).collect();
+    // What the player says of the lengths of the two tracks it has open, where the playlist doesn't know them yet.
+    if let Some(view) = &input.view {
+        for (file, length) in [(Some(&view.file), view.length), (view.going.as_ref().map(|g| &g.0), view.out_length)] {
+            if let (Some(file), Some(length)) = (file, length)
+                && let Some(row) = rows.iter_mut().find(|r| r.file == *file && r.seconds.is_none())
+            {
+                row.seconds = Some(length);
+            }
+        }
+    }
+    let choice = input.choice;
+    let links: Vec<Link> = rows
+        .windows(2)
+        .map(|pair| {
+            let (a, b) = (&pair[0], &pair[1]);
+            let hand = a.analysis.as_ref().and_then(|x| x.transition_by_hand());
+            let plan = (choice.mode != Mode::Off)
+                .then(|| autodj::plan(&choice, autodj::Track { analysis: a.analysis.as_deref(), seconds: a.length() }, autodj::Track { analysis: b.analysis.as_deref(), seconds: None }, album_of(a) == album_of(b)))
+                .flatten();
+            Link { plan, hand, analysed: a.analysis.is_some() }
+        })
+        .collect();
+    let at = |file: &str| rows.iter().position(|r| r.file == file);
+    let mut model = Model { choice, playing: input.transport_playing, links, ..Model::default() };
+    let sound_start = |row: Option<usize>| row.and_then(|i| rows[i].analysis.as_ref()).map(|a| a.sound_start()).filter(|s| s.confidence > 0).map(|s| s.value);
+    if let Some(view) = input.view {
+        let current = at(&view.file);
+        let (own, other) = (usize::from(view.deck), 1 - usize::from(view.deck));
+        model.current = current;
+        model.crossfader = view.crossfader;
+        model.going = view.going.as_ref().map(|(_, _, progress)| *progress);
+        model.going_plan = view.going.as_ref().map(|(_, plan, _)| *plan);
+        model.decks[own] = DeckModel { row: current, position: view.position, audible: true, mix_in: sound_start(current), mix_out: None };
+        match (&view.going, &view.next) {
+            (Some((out_file, plan, _)), _) => {
+                let row = at(out_file);
+                model.decks[other] = DeckModel { row, position: view.out_position, audible: true, mix_in: sound_start(row), mix_out: Some((plan.mix_at, plan.out_end)) };
+            }
+            (None, Some((file, plan, seconds))) => {
+                let row = at(file);
+                model.decks[own].mix_out = Some((plan.mix_at, plan.out_end));
+                // The next track waits on the other deck, cued at its first sound.
+                model.decks[other] = DeckModel { row, position: 0.0, audible: false, mix_in: sound_start(row), mix_out: None };
+                if let Some(from) = current {
+                    model.next = Some(Coming { from, plan: *plan, seconds: *seconds });
+                }
+            }
+            (None, None) => {}
+        }
+        let before: f64 = current.map_or(0.0, |c| rows[..c].iter().filter_map(Row::length).sum());
+        model.mix_time = before + view.position;
+    } else if let Some((file, position)) = input.playing {
+        // Auto DJ is off: the tracks take the decks in turn by their places in the list.
+        let current = at(&file);
+        model.current = current;
+        if let Some(c) = current {
+            let (own, other) = (c % 2, 1 - c % 2);
+            model.crossfader = own as f32;
+            model.decks[own] = DeckModel { row: Some(c), position, audible: true, mix_in: sound_start(Some(c)), mix_out: None };
+            let next = (c + 1 < rows.len()).then_some(c + 1);
+            model.decks[other] = DeckModel { row: next, position: 0.0, audible: false, mix_in: sound_start(next), mix_out: None };
+            // Out of Auto DJ's hands, the next transition is whatever the plan for the list would be.
+            if let Some(plan) = model.links.get(c).and_then(|l| l.plan) {
+                model.decks[own].mix_out = Some((plan.mix_at, plan.out_end));
+                model.next = Some(Coming { from: c, plan, seconds: (plan.mix_at - position).max(0.0) });
+            }
+            model.mix_time = rows[..c].iter().filter_map(Row::length).sum::<f64>() + position;
+        }
+    }
+    model.rows = rows;
+    model
+}
+
+/// A made-up mix in the middle of a transition, for pictures of the tab: five tracks of the lemon band's, the first
+/// going out into the second.
+pub fn demo(choice: Choice) -> Model {
+    use crate::autodj_measure::Ending;
+    use crate::autodj_store::{Curve, Loudness, Shape, Silence, Sure};
+    let names = [("Lemon Drops", "The Zesters", 213.0), ("Zest of Life", "The Zesters", 205.0), ("Pith and Vinegar", "Citrus Sound System", 232.0), ("Marmalade Sunset", "Rind", 198.0), ("Sherbet Rain", "The Zesters", 244.0)];
+    let analyses: Vec<(String, Arc<Analysis>)> = names
+        .iter()
+        .enumerate()
+        .map(|(k, (title, _, length))| {
+            let file = format!("/music/{title}.flac");
+            let values: Vec<f32> = (0..(*length as usize * 10)).map(|i| {
+                let t = i as f64 / 10.0;
+                let body = -17.0 + 4.0 * (t * 0.35 + k as f64).sin() + 2.5 * (t * 1.9).sin() * (t * 0.07).cos();
+                let fade = ((t - (length - 14.0)) / 14.0).clamp(0.0, 1.0);
+                (body - 40.0 * fade * fade).max(-70.0) as f32
+            }).collect();
+            let analysis = Analysis {
+                file: file.clone(),
+                loudness: Loudness { version: 1, integrated: Sure::new(-13.0 - k as f64, 95), blocks: 1000, true_peak: Sure::new(-0.8, 95) },
+                silence: Silence { version: 1, length: *length, made: false, start: Sure::new(0.4, 90), end: Sure::new(length - 1.0, 90) },
+                shape: Shape { version: 1, fade_in: Sure::new(0.0, 85), ending: Ending::FadeOut, ending_at: Sure::new(length - 14.0, 85) },
+                curve: Curve { version: 1, step: 0.1, values },
+                ..Analysis::default()
+            };
+            (file, Arc::new(analysis))
+        })
+        .collect();
+    let tracks: Vec<(String, String, String, Option<f64>)> = names.iter().zip(&analyses).map(|((title, artist, length), (file, _))| (file.clone(), (*title).to_string(), (*artist).to_string(), Some(*length))).collect();
+    let lookup = |file: &str| analyses.iter().find(|(f, _)| f == file).map(|(_, a)| a.clone());
+    let mode = if choice.mode == Mode::Off { Mode::Smooth } else { choice.mode };
+    let choice = Choice { mode, ..choice };
+    let (a, b) = (lookup(&analyses[0].0), lookup(&analyses[1].0));
+    let plan = autodj::plan(&choice, autodj::Track { analysis: a.as_deref(), seconds: Some(213.0) }, autodj::Track { analysis: b.as_deref(), seconds: None }, true).expect("a made-up track has a length");
+    let progress = 0.45;
+    let length = (plan.out_end - plan.mix_at).max(0.1);
+    let view = DjView {
+        deck: 1,
+        file: analyses[1].0.clone(),
+        position: plan.in_start + progress * length,
+        length: Some(205.0),
+        next: None,
+        going: Some((analyses[0].0.clone(), plan, progress as f32)),
+        out_position: plan.mix_at + progress * length,
+        out_length: Some(213.0),
+        crossfader: progress as f32,
+    };
+    build(Inputs { tracks, playing: None, view: Some(view), choice, analysis: &lookup, transport_playing: true })
+}
+
+/// The mode dial's stops, as they go round: a name, and the mode if it's built yet.
+pub fn dial_stops() -> [(&'static str, Option<Mode>); 7] {
+    [
+        (crate::i18n::tr("Off"), Some(Mode::Off)),
+        (crate::i18n::tr("Radio"), Some(Mode::Radio)),
+        (crate::i18n::tr("Smooth"), Some(Mode::Smooth)),
+        (crate::i18n::tr("DJ"), None),
+        (crate::i18n::tr("Club"), None),
+        (crate::i18n::tr("Album"), Some(Mode::Album)),
+        (crate::i18n::tr("Crazy"), None),
+    ]
+}
+
+/// The dial stop a mode is at.
+pub fn stop_of(mode: Mode) -> usize {
+    dial_stops().iter().position(|(_, m)| *m == Some(mode)).unwrap_or(0)
+}
+
+/// What hovering over a stop that isn't built yet says.
+pub fn later_words(name: &str) -> String {
+    crate::i18n::tf!("{name} comes in a later version of Auto DJ: it needs the beats and keys of the music, which aren't measured yet")
+}
+
+/// The angle of a stop round the dial, in radians clockwise from upright: seven stops across 270 degrees, the first at
+/// the lower left.
+pub fn dial_angle(stop: usize) -> f32 {
+    (-135.0 + 270.0 * stop as f32 / 6.0).to_radians()
+}
+
+/// A transition in a few words, for its marker and its hover: "Crossfade, 6.0 s".
+pub fn describe(plan: &Plan) -> String {
+    match plan.kind {
+        Kind::Gapless => Kind::Gapless.label(),
+        _ => crate::i18n::tf!("{kind}, {seconds} s", kind = plan.kind.label(), seconds = format!("{:.1}", overlap_seconds(plan))),
+    }
+}
+
+/// How long two tracks are heard together in a plan.
+pub fn overlap_seconds(plan: &Plan) -> f64 {
+    (plan.out_end - plan.mix_at).max(0.0)
+}
+
+/// A countdown, as "0:42".
+pub fn countdown(seconds: f64) -> String {
+    crate::limamp::clock(seconds.max(0.0).ceil())
+}
+
+/// The shortest and longest a transition set by hand can be, and the steps its buttons take.
+pub const LEAST_LENGTH: f64 = 0.5;
+pub const MOST_LENGTH: f64 = 30.0;
+pub const LENGTH_STEP: f64 = 0.5;
+pub const AT_STEP: f64 = 1.0;
+
+/// What the person has set, or Auto DJ's plan as the start of one they can change.
+pub fn hand_of(link: &Link) -> Hand {
+    link.hand.or_else(|| link.plan.map(|p| Hand { kind: p.kind, length: overlap_seconds(&p), at: None })).unwrap_or(Hand { kind: Kind::Crossfade, length: 4.0, at: None })
+}
+
+/// The same transition with another type: a crossfade and an overlap keep their length, a gapless one gets a usual
+/// length if it's changed to one that has one.
+pub fn with_kind(hand: Hand, kind: Kind) -> Hand {
+    let length = match kind {
+        Kind::Gapless => 0.0,
+        _ if hand.length < LEAST_LENGTH => 2.0,
+        _ => hand.length,
+    };
+    Hand { kind, length, at: hand.at }
+}
+
+/// The same transition a step longer or shorter (a gapless one has no length).
+pub fn with_length(hand: Hand, steps: i32) -> Hand {
+    if hand.kind == Kind::Gapless {
+        return hand;
+    }
+    Hand { length: (hand.length + f64::from(steps) * LENGTH_STEP).clamp(LEAST_LENGTH, MOST_LENGTH), ..hand }
+}
+
+/// The same transition starting a step earlier or later in the outgoing track, from where it starts now.
+pub fn with_start(hand: Hand, from: f64, steps: i32, longest: f64) -> Hand {
+    Hand { at: Some((hand.at.unwrap_or(from) + f64::from(steps) * AT_STEP).clamp(0.0, longest.max(0.0))), ..hand }
+}
+
+#[cfg(test)]
+#[path = "autodj_tab_tests.rs"]
+mod tests;

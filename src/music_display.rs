@@ -20,11 +20,13 @@ pub(super) struct Display {
     pub(super) recent: [Vec<f32>; 2],
     /// What those looks keep from frame to frame (see `decade_display`).
     pub(super) looks: State,
+    /// For looking at only (the Auto DJ tab): no links or controls on any look, and nothing answers the pointer.
+    pub(super) display_only: bool,
 }
 
 impl Default for Display {
     fn default() -> Self {
-        Display { whole_levels: Smoothed::default(), right_levels: Smoothed::default(), split: false, columns: crate::text_spectrum::WIDE_BANDS, recent: Default::default(), looks: State::default() }
+        Display { whole_levels: Smoothed::default(), right_levels: Smoothed::default(), split: false, columns: crate::text_spectrum::WIDE_BANDS, recent: Default::default(), looks: State::default(), display_only: false }
     }
 }
 
@@ -128,7 +130,10 @@ impl Display {
                 for (row, text) in rows.into_iter().enumerate() {
                     ui.label(RichText::new(text).font(font.clone()).color(text_colour(row, still))).on_hover_text(hover);
                 }
-                // Text-mode links under the bands, as a 1980s screen's menu line was.
+                // Text-mode links under the bands, as a 1980s screen's menu line was (not for looking at only).
+                if self.display_only {
+                    return;
+                }
                 ui.add_space(4.0);
                 // Stopped is paused back at the start (what STOP does), or the end reached; paused is held anywhere
                 // else, where PAUSE carries on from.
@@ -165,13 +170,13 @@ impl Display {
             // The same strip the text's four rows take. (The 1970s look's whole deck makes it taller, when there's
             // room.)
             let usual = (ui.ctx().fonts_mut(|f| f.row_height(&font)) * crate::text_spectrum::ROWS as f32).max(56.0);
-            let height = crate::decade_display::strip_height(decade, width, usual, ui.available_height());
+            let height = if self.display_only { crate::decade_display::display_only_height(decade, width, usual) } else { crate::decade_display::strip_height(decade, width, usual, ui.available_height()) };
             let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
             ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(super::music_host::DECADE_STRIP), rect));
             // What the looks are given: each channel's bands (the whole sound's for both, when it's mono), the latest
             // sound, and whether it's playing.
             let inputs = Inputs { bands: [&self.whole_levels, if self.split { &self.right_levels } else { &self.whole_levels }], samples: [&self.recent[0], &self.recent[1]], rate, playing: moving };
-            let shown = self.looks.show(ui, rect, decade, &inputs, controls);
+            let shown = if self.display_only { self.looks.show_display_only(ui, rect, decade, &inputs, controls) } else { self.looks.show(ui, rect, decade, &inputs, controls) };
             // The strip's own tooltip, unless the pointer is on one of the look's controls, which have their own.
             if !shown.over_control {
                 response.on_hover_text(decade.hover(scope));
