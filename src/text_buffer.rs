@@ -312,6 +312,8 @@ pub struct TextBuffer {
     pub zx: Option<Box<crate::zx_graphics::ZxText>>,
     /// What's known about the code, for completion, hover, going to definitions and the outline.
     pub intel: Option<Box<crate::code_intel::CodeIntel>>,
+    /// For a disassembly: the investigation notes on its lines (agent_notes.rs), shown as marks with the note on hover.
+    pub note_marks: Option<std::sync::Arc<std::collections::BTreeMap<usize, Vec<crate::agent_notes::LineNote>>>>,
     /// HTML or XML (true for HTML, whose empty elements have no closing tag): closing tags go in as opening ones
     /// are typed, and a tag's partner is renamed with it. None for anything else.
     pub markup: Option<bool>,
@@ -454,6 +456,7 @@ impl Default for TextBuffer {
             code: None,
             zx: None,
             intel: None,
+            note_marks: None,
             markup: None,
             emmet: None,
             jsx: false,

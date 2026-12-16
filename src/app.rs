@@ -390,6 +390,8 @@ enum Command {
     FindUses,
     RenameLabel,
     Disassemble,
+    /// Lists the investigation notes agents have recorded about programs, and goes to one.
+    InvestigationNotes,
     /// Saves what an Amiga file crunched with PowerPacker, Imploder, StoneCracker, CrunchMania or ByteKiller
     /// decrunches to: the data, or the program built again.
     SaveDecrunched,
@@ -736,6 +738,7 @@ impl Command {
                 | Command::UseClipboard(_)
                 | Command::Features
                 | Command::Disassemble
+                | Command::InvestigationNotes
                 | Command::SaveDecrunched
                 | Command::BuildTask
                 | Command::TestTask
@@ -1094,6 +1097,8 @@ struct HiddenWindow {
 
 /// One open file: a text view and a hex view of the same content.
 struct Document {
+    /// For a disassembly tab: the program it is of, and where its lines are, for the investigation notes on them.
+    listing: Option<agent_notes_host::Listing>,
     /// The cover shown as the tab's icon while a sound is open as a file.
     tab_cover: crate::tab_cover::TabCover,
     /// For a page of a How To Code guide, the pages it was reached from (the last the one before) and those gone
@@ -1342,6 +1347,7 @@ impl Document {
             catalogue: None,
             autodj: None,
             tab_cover: crate::tab_cover::TabCover::default(),
+            listing: None,
         }
     }
 
@@ -5862,6 +5868,7 @@ impl Limoniter {
             Command::FindUses => self.find_uses(),
             Command::RenameLabel => self.open_rename_box(),
             Command::Disassemble => self.open_disassemble_box(),
+            Command::InvestigationNotes => self.open_notes_window(),
             Command::SaveDecrunched => self.save_decrunched(),
             Command::NewImage => self.open_new_image_box(),
             Command::OpenUrl => self.open_web_box(),
@@ -10510,6 +10517,7 @@ impl Limoniter {
                 "relay-host" => self.relay_host_screenshot_step(value),
                 // The New session box.
                 "agent-new" => self.agents_dialog_screenshot_step(value),
+                "notes" => self.notes_screenshot_step(value),
                 "agent-copy" => self.worktree_screenshot_step(value),
                 "stacked" => {
                     self.panels.project = true;
@@ -11966,6 +11974,7 @@ impl Limoniter {
         self.ripper_window(&ctx);
         self.boot_disk_window(&ctx);
         self.agent_dialog(&ctx);
+        self.notes_window(&ctx);
         self.team_windows(&ctx);
         self.worktree_dialogs(&ctx);
         self.usage_window(&ctx);
@@ -12973,6 +12982,9 @@ mod manuscript_compile_host;
 
 #[path = "disasm_host.rs"]
 mod disasm_host;
+
+#[path = "agent_notes_host.rs"]
+mod agent_notes_host;
 
 #[path = "pixel_host.rs"]
 mod pixel_host;

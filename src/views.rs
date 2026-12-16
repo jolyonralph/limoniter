@@ -1298,6 +1298,25 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
             });
         }
     }
+    // A disassembly's investigation notes: on hover over the mark in the margin, or past the end of the line.
+    if let Some(marks) = buffer.note_marks.as_ref()
+        && let Some(p) = response.hover_pos()
+        && !response.dragged()
+    {
+        let (line, col) = to_position(pos2(p.x.max(view.min.x + gutter + 1.0) - cell.x / 2.0, p.y));
+        let past_text = p.x < view.min.x + gutter || col >= display_text(&buffer.line(line.min(buffer.line_count().saturating_sub(1)))).trim_end().chars().count();
+        if line < buffer.line_count()
+            && past_text
+            && let Some(notes) = marks.get(&line)
+        {
+            response.clone().on_hover_ui_at_pointer(|ui| {
+                ui.set_max_width(420.0);
+                for note in notes {
+                    ui.label(egui::RichText::new(&note.words).color(note.kind.colour()).size(12.5));
+                }
+            });
+        }
+    }
     let columns = match buffer.delimited {
         Some(delimiter) if options.rainbow_csv => {
             let mut lines: Vec<usize> = slots.iter().map(|slot| slot.line).collect();
@@ -2823,6 +2842,20 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
         }
     }
 
+    // A disassembly's investigation notes, written after the line, in the note's colour.
+    if let Some(marks) = b.note_marks.as_ref() {
+        let small = FontId::monospace((f.size * 0.85).round());
+        for (index, slot) in l.slots.iter().enumerate() {
+            if l.slots.get(index + 1).is_some_and(|next| next.line == slot.line) {
+                continue;
+            }
+            let Some(note) = marks.get(&slot.line).and_then(|n| n.first()) else { continue };
+            let end = col_at(slot.start, display_text(&b.line(slot.line)).trim_end().chars().count());
+            let words: String = note.words.lines().next().unwrap_or("").chars().take(120).collect();
+            painter.text(pos2(end + cell.x * 3.0, row_y(index) + 1.0 + l.pad), Align2::LEFT_TOP, format!("\u{25C6} {words}"), small.clone(), note.kind.colour().gamma_multiply(if note.settled { 0.5 } else { 0.9 }));
+        }
+    }
+
     // In 6502, Z80, 6809 and 68000 source, each line's cycles at the right, where the line leaves room.
     if let (Some(intel), Some(top), Some(bottom)) = (b.intel.as_deref(), l.slots.first(), l.slots.last()) {
         let notes = crate::m6502_timing::line_notes(intel, b.version(), top.line, bottom.line);
@@ -2927,6 +2960,16 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
             if slot.sub == 0 && code.stopped == Some(slot.line) {
                 let r = (cell.y * 0.32).min(6.0);
                 painter.add(egui::Shape::convex_polygon(vec![pos2(middle.x - r, middle.y - r), pos2(middle.x + r, middle.y), pos2(middle.x - r, middle.y + r)], theme::stopped_mark(), Stroke::new(1.0, theme::gutter_back())));
+            }
+        }
+        if let Some(note) = b.note_marks.as_ref().and_then(|m| m.get(&slot.line)).and_then(|n| n.first()) {
+            let middle = pos2(view.min.x + cell.x.max(8.0) / 2.0, row_y(index) + cell.y / 2.0);
+            let r = (cell.y * 0.3).min(5.5);
+            let diamond = vec![pos2(middle.x, middle.y - r), pos2(middle.x + r, middle.y), pos2(middle.x, middle.y + r), pos2(middle.x - r, middle.y)];
+            if note.settled {
+                painter.add(egui::Shape::closed_line(diamond, Stroke::new(1.5, note.kind.colour())));
+            } else {
+                painter.add(egui::Shape::convex_polygon(diamond, note.kind.colour(), Stroke::NONE));
             }
         }
         if l.options.bookmark_gutter && b.is_bookmarked(slot.line) {

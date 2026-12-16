@@ -30,11 +30,15 @@ pub(super) struct Choice {
     pub profile: String,
     /// agent22: MCP servers started switched off (Codex, where that means starting it again).
     pub mcp_off: Vec<String>,
+    /// Approve by rule and the limits, as they are set for the session, and the account they were last filled in from.
+    pub rules: crate::agent_rules::Rules,
+    pub budget: crate::agent_limits::Budget,
+    pub kept_for: Option<(Tool, String)>,
 }
 
 impl Default for Choice {
     fn default() -> Self {
-        Choice { tool: Tool::Claude, mode: Mode::Ask, model: "default".into(), effort: String::new(), place: None, separate: false, carry: Default::default(), task: String::new(), profile: String::new(), mcp_off: Vec::new() }
+        Choice { tool: Tool::Claude, mode: Mode::Ask, model: "default".into(), effort: String::new(), place: None, separate: false, carry: Default::default(), task: String::new(), profile: String::new(), mcp_off: Vec::new(), rules: Default::default(), budget: Default::default(), kept_for: None }
     }
 }
 
@@ -107,6 +111,8 @@ pub(super) struct State {
     pub profile_root: Option<PathBuf>,
     /// Running as another user: the passwords kept for this run, and the boxes (runas24).
     pub(super) runas: super::agent_runas_host::RunasState,
+    /// The window of investigation notes, and where the next disassembly comes from.
+    pub(super) notes: super::agent_notes_host::NotesUi,
 }
 
 /// What looking in the WSL distributions found.
@@ -154,6 +160,7 @@ impl Default for State {
             env: crate::agent_env::Store::load(),
             profile_root: None,
             runas: Default::default(),
+            notes: Default::default(),
         }
     }
 }
@@ -209,6 +216,7 @@ impl Limoniter {
         self.panels.agents = true;
         let mut choice = self.agents.last.clone();
         choice.profile = self.agents.profiles.chosen(choice.tool).to_string();
+        choice.kept_for = None;
         self.agents.dialog = Some(choice);
         self.worktree_forget_offer();
     }
@@ -272,7 +280,16 @@ impl Limoniter {
         session.profile = choice.profile.clone();
         session.runas = runas.map(|r| r.user);
         session.mcp_off = choice.mcp_off.clone();
+        session.rules = choice.rules.clone();
+        session.budget = choice.budget;
+        // What the choices were is what the account starts with next time.
+        crate::agent_rules::with_store(|store| {
+            store.set(choice.tool, &choice.profile, crate::agent_rules::Kept { rules: choice.rules.clone(), budget: choice.budget });
+            store.save();
+        });
         if let Some(past) = resume {
+            // The same conversation taken up again has already used what it used before, so a limit isn't got round by restarting.
+            session.carry(crate::agent_limits::used_by(session.ledger_file.as_deref(), &past.id));
             session.items = match past.tool {
                 // A log from WSL names its files as WSL does, so they're shortened against the folder in that form.
                 Tool::Claude => agent_logs::transcript(&past.path, &log_folder_of(past, folder)),
@@ -410,6 +427,7 @@ impl Limoniter {
     /// Everything the window does for the sessions, each time round.
     pub(super) fn agents_tick(&mut self, ctx: &Context) {
         self.team_tick();
+        self.notes_tick();
         self.account_tick(ctx);
         self.mcp_tick(ctx);
         self.pictures_tick();
@@ -805,6 +823,13 @@ impl Limoniter {
             self.agent_probe(ctx, tool, &folder, choice.place.as_deref());
         }
         let efforts = models.iter().find(|m| m.value == choice.model).map(|m| m.efforts.clone()).filter(|e| !e.is_empty()).unwrap_or_else(|| crate::agent_session::EFFORTS.iter().map(|e| e.to_string()).collect());
+        // The rules and limits the account was last given.
+        if choice.kept_for.as_ref() != Some(&(choice.tool, choice.profile.clone())) {
+            let kept = crate::agent_rules::with_store(|store| store.get(choice.tool, &choice.profile));
+            choice.rules = kept.rules;
+            choice.budget = kept.budget;
+            choice.kept_for = Some((choice.tool, choice.profile.clone()));
+        }
         let mut open = true;
         let mut start = false;
         let mut cancel = false;
@@ -889,6 +914,8 @@ impl Limoniter {
             let colour = if warning { theme::rainbow_mistake() } else { theme::text_dim() };
             ui.label(egui::RichText::new(crate::i18n::tr(choice.mode.explain_for(choice.tool))).color(colour).size(12.0));
             ui.add_space(6.0);
+            crate::agent_rules_ui::rows(ui, choice.tool, &mut choice.rules, &mut choice.budget, None);
+            ui.add_space(6.0);
             let waiting = self.worktree_choice(ui, &folder, &mut choice);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
@@ -930,6 +957,11 @@ impl Limoniter {
         if let Some(choice) = self.agents.dialog.as_mut() {
             choice.tool = if value.contains("codex") { Tool::Codex } else { Tool::Claude };
             choice.mode = Mode::AcceptEdits;
+            if value.contains("rules") {
+                choice.kept_for = Some((choice.tool, choice.profile.clone()));
+                choice.rules = crate::agent_rules::Rules { on: true, text: "cargo build\ncargo test\nmake".into() };
+                choice.budget = crate::agent_limits::Budget { rounds: Some(60), minutes: Some(30), spend: Some(2.5) };
+            }
         }
     }
 
@@ -967,7 +999,18 @@ impl Limoniter {
             session.apply(event);
         }
         session.busy = true;
-        if value.contains("question") {
+        if value.contains("limit") {
+            // A session stopped at its limit of rounds, with the rules switched on and a few of its steps let through.
+            session.rules = crate::agent_rules::Rules { on: true, text: "cargo build\ncargo test".into() };
+            session.budget = crate::agent_limits::Budget { rounds: Some(6), minutes: Some(45), spend: Some(2.0) };
+            session.apply(&Event::Notice(crate::i18n::tr("Let through by rule: Run cargo test").to_string()));
+            for n in 0..3 {
+                session.apply(&Event::ToolUse { id: format!("l{n}"), name: "Read".into(), summary: "Read src/lib.rs".into(), kind: ToolKind::Other, parent: None });
+                session.apply(&Event::ToolResult { id: format!("l{n}"), text: "ok".into(), is_error: false });
+            }
+            session.apply(&Event::TurnFinished);
+            session.busy = false;
+        } else if value.contains("question") {
             // The form for a question with choices, as Claude Code asks it.
             self.flow_screenshot_question(&mut session, value.contains("answered"));
         } else if !value.contains("top") {

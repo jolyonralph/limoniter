@@ -619,6 +619,7 @@ pub(super) const TABLE: &[Entry] = &[Item("Comma-separated to fixed columns\u{20
 
 pub(super) const GENERAL: &[Entry] = &[
             Item("Disassemble\u{2026}", Command::Disassemble),
+            Item("Investigation notes\u{2026}", Command::InvestigationNotes),
             Item("Save the decrunched program\u{2026}", Command::SaveDecrunched),
             Item("Character and sprite editor", Command::PixelEditor),
             Item("Tile map and level editor", Command::TileMapEditor),
@@ -2603,6 +2604,7 @@ impl Limoniter {
             | Command::KeyboardShortcuts
             // With nothing open, it asks for a file to disassemble.
             | Command::Disassemble
+            | Command::InvestigationNotes
             | Command::SaveDecrunched
             | Command::RasterDesigner
             // The Retro menu's tools and converters: each opens its own box, taking the file in front if it suits.

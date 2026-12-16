@@ -803,6 +803,8 @@ fn check_handshake(token: &str, request: &Request, mut response: Response) -> Re
 struct Pending {
     id: Value,
     reply: Receiver<Vec<String>>,
+    /// How long to wait for it: a question put to the person takes longer than the window's own work.
+    wait: Duration,
 }
 
 fn result_of(texts: &[String]) -> Value {
@@ -915,6 +917,8 @@ fn is_plain_http(stream: &TcpStream) -> bool {
 const MOST_BODY: usize = 4 * 1024 * 1024;
 /// How long a tool call is waited for: the window answers within a moment, but a person may take longer on a diff.
 const WAIT_FOR_WINDOW: Duration = Duration::from_secs(600);
+/// How long a question to the person is waited for.
+const WAIT_FOR_PERSON: Duration = Duration::from_secs(3 * 3600);
 
 fn http_reply(stream: &mut TcpStream, status: &str, body: &str) {
     use std::io::Write;
@@ -972,7 +976,7 @@ fn serve_http(mut stream: TcpStream, shared: &Arc<Shared>) {
     match handle(&message, id, shared, &style, true, session.as_deref()) {
         Handled::Reply(reply) => http_reply(&mut stream, "200 OK", &reply.to_string()),
         Handled::Wait(pend) => {
-            let answer = match pend.reply.recv_timeout(WAIT_FOR_WINDOW) {
+            let answer = match pend.reply.recv_timeout(pend.wait) {
                 Ok(texts) => json!({ "jsonrpc": "2.0", "id": pend.id, "result": result_of(&texts) }),
                 Err(_) => json!({ "jsonrpc": "2.0", "id": pend.id, "error": { "code": -32603, "message": "Limoniter couldn't do that" } }),
             };
@@ -1031,6 +1035,16 @@ fn handle(message: &Value, client: u64, shared: &Shared, style: &AtomicU8, http:
                 (shared.wake)();
                 return ok(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }));
             }
+            // A question for the person is shown by the session it came from, which gives the answer back.
+            if crate::agent_ask_tool::is_tool(name) {
+                return match crate::agent_ask_tool::post(who, &args) {
+                    Ok(reply) => {
+                        (shared.wake)();
+                        Handled::Wait(Pending { id, reply, wait: WAIT_FOR_PERSON })
+                    }
+                    Err(why) => ok(json!({ "content": [{ "type": "text", "text": why }], "isError": true })),
+                };
+            }
             let (reply, wait) = channel();
             let asked = match name {
                 "openDiff" => {
@@ -1076,7 +1090,7 @@ fn handle(message: &Value, client: u64, shared: &Shared, style: &AtomicU8, http:
                 return error(&id, -32603, "Limoniter isn't listening");
             }
             (shared.wake)();
-            Handled::Wait(Pending { id, reply: wait })
+            Handled::Wait(Pending { id, reply: wait, wait: WAIT_FOR_WINDOW })
         }
         _ => error(&id, -32601, "Method not found"),
     }
@@ -1245,7 +1259,8 @@ mod tests {
         // The task board's tools and the catalogue's, and the team's when this repository is in one (another test
         // may have made one for the whole program while this one ran).
         let (team, catalogue) = (crate::team_tools::tools().as_array().unwrap().len(), crate::catalogue_tools::tools().as_array().unwrap().len());
-        assert!([8 + catalogue, 8 + team + catalogue].contains(&names[5..].len()), "and the task board's tools, the catalogue's, and the team's in a team");
+        let mine = 1 + crate::agent_notes::tools().as_array().unwrap().len();
+        assert!([8 + mine + catalogue, 8 + mine + team + catalogue].contains(&names[5..].len()), "and the task board's tools, the catalogue's, and the team's in a team");
         for tool in listed["result"]["tools"].as_array().unwrap() {
             assert_eq!(tool["inputSchema"]["type"], "object");
         }

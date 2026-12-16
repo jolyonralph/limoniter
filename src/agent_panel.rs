@@ -689,6 +689,7 @@ pub fn draw(ui: &mut Ui, tab: &mut Tab, files: &[String], reviewing: &dyn Fn(&st
     let mut acts = Vec::new();
     top(ui, tab);
     crate::agent_account_ui::bar(ui, tab, accounts, &mut acts);
+    crate::agent_rules_ui::bar(ui, tab);
     ui.separator();
     let height = ui.available_height();
     // The box at the bottom keeps its room; the transcript has the rest.

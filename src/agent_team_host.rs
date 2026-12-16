@@ -46,6 +46,7 @@ impl Limoniter {
     /// Puts a session just started on the team.
     pub(super) fn team_join(&self, session: &mut Session, handle: &str) {
         session.key = handle.to_string();
+        crate::agent_notes::set_session_folder(handle, &session.folder);
         agent_team::team().add_member(handle, session.tool.name(), &session.title);
     }
 
@@ -53,6 +54,7 @@ impl Limoniter {
     /// changed by something else; the sessions' titles are kept up to date.
     pub(super) fn team_tick(&mut self) {
         let folder = self.project.as_ref().map(|p| p.folder()).or_else(|| self.agents.tabs.first().map(|t| t.session.folder.clone())).or_else(|| self.agent_folder());
+        crate::agent_notes::set_project(folder.as_deref());
         let mut team = agent_team::team();
         // The tests of the whole program share this one board, so the window's tests don't move it about.
         if !cfg!(test) {

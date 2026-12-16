@@ -32,6 +32,9 @@ pub struct Question {
     pub multi: bool,
     /// Whatever is typed is a secret (Codex says so): it's hidden as it's typed, and not shown afterwards.
     pub secret: bool,
+    /// The person may type an answer of their own (Other). False only for a question an agent asked through
+    /// Limoniter's `ask_the_person` tool, saying it wants one of its choices.
+    pub typed: bool,
 }
 
 /// What the agent asked, all at once.
@@ -78,6 +81,7 @@ pub fn from_claude(id: &str, input: &Value) -> Option<Ask> {
             options: q.get("options").and_then(Value::as_array).map(|o| o.iter().map(|o| Choice { label: text_of(o, "label").to_string(), description: text_of(o, "description").to_string() }).collect()).unwrap_or_default(),
             multi: q.get("multiSelect").and_then(Value::as_bool).unwrap_or(false),
             secret: false,
+            typed: true,
         })
         .collect();
     (!questions.is_empty()).then(|| Ask { id: id.to_string(), questions })
@@ -96,6 +100,7 @@ pub fn from_codex(id: &str, params: &Value) -> Option<Ask> {
             options: q.get("options").and_then(Value::as_array).map(|o| o.iter().map(|o| Choice { label: text_of(o, "label").to_string(), description: text_of(o, "description").to_string() }).collect()).unwrap_or_default(),
             multi: false,
             secret: q.get("isSecret").and_then(Value::as_bool).unwrap_or(false),
+            typed: true,
         })
         .collect();
     (!questions.is_empty()).then(|| Ask { id: id.to_string(), questions })
@@ -225,7 +230,7 @@ pub fn draw_ask(ui: &mut Ui, ask: &Ask, state: &AskState, drafts: &mut Drafts) -
             if q.options.is_empty() {
                 let edit = egui::TextEdit::singleline(&mut reply.other).password(q.secret).desired_width(ui.available_width() - 8.0);
                 ui.add(edit);
-            } else {
+            } else if q.typed {
                 ui.horizontal(|ui| {
                     let mut now = reply.other_on;
                     let response = if q.multi { ui.checkbox(&mut now, crate::i18n::tr("Other")) } else { ui.radio(reply.other_on, crate::i18n::tr("Other")) };

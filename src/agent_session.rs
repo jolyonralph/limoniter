@@ -448,6 +448,25 @@ pub struct Session {
     /// Checkpoints of the project's files, made at the start of each turn; none until the window gives the session some.
     pub checkpoints: Option<std::sync::Arc<crate::agent_checkpoint::Checkpoints>>,
     snapshots: (Sender<(usize, Result<String, crate::agent_checkpoint::Skip>)>, Receiver<(usize, Result<String, crate::agent_checkpoint::Skip>)>),
+    /// What may go through without asking (Approve by rule), and what this session may use (its limits).
+    pub rules: crate::agent_rules::Rules,
+    pub budget: crate::agent_limits::Budget,
+    /// What this run of the tool has used, and what the same conversation used in the runs before it.
+    run: crate::agent_limits::Used,
+    carried: crate::agent_limits::Used,
+    /// Milliseconds at work in this run, which `run.seconds` is made from.
+    work_ms: u64,
+    last_tick: Option<std::time::Instant>,
+    last_kept: Option<std::time::Instant>,
+    /// A limit reached that the session is to be stopped for after the step it's on, and one it has stopped for.
+    stop_pending: Option<crate::agent_limits::Which>,
+    pub limit_hit: Option<crate::agent_limits::Which>,
+    /// The limits are put aside until the session next stops (the person pressed Continue once).
+    pub continued: bool,
+    /// The file what's used is kept in, by the conversation's name.
+    pub ledger_file: Option<PathBuf>,
+    /// Questions an agent put through the MCP tool `ask_the_person`, by the form's id, with where the answer goes.
+    tool_asks: HashMap<String, std::sync::mpsc::Sender<Vec<String>>>,
 }
 
 /// An answer to a build or test, waiting its turn.
@@ -519,6 +538,18 @@ impl Session {
             marks: Vec::new(),
             checkpoints: None,
             snapshots: channel(),
+            rules: Default::default(),
+            budget: Default::default(),
+            run: Default::default(),
+            carried: Default::default(),
+            work_ms: 0,
+            last_tick: None,
+            last_kept: None,
+            stop_pending: None,
+            limit_hit: None,
+            continued: false,
+            ledger_file: crate::agent_limits::file(),
+            tool_asks: HashMap::new(),
         }
     }
 
@@ -544,6 +575,17 @@ impl Session {
     pub fn say_prompt(&mut self, mut prompt: Prompt) {
         prompt.text = prompt.text.trim().to_string();
         if prompt.is_empty() || self.finished.is_some() {
+            return;
+        }
+        // Past a limit nothing new is begun; what was typed stays in the box.
+        if !self.busy
+            && let Some(which) = self.over()
+        {
+            self.items.push(Item::Notice(crate::agent_limits::reached_text(which, &self.budget, &self.used())));
+            if self.draft.is_empty() && self.pictures.is_empty() {
+                self.draft = prompt.text;
+                self.pictures = prompt.images;
+            }
             return;
         }
         if self.busy {
@@ -708,6 +750,11 @@ impl Session {
             }
         }
         if let Some(ask) = found {
+            // A question the agent put through the tool goes back to the tool's own answer, not to the driver.
+            if let Some(reply) = self.tool_asks.remove(id) {
+                let _ = reply.send(vec![replies.as_deref().map_or_else(crate::agent_ask_tool::cancelled_text, |replies| crate::agent_ask_tool::answer_text(&ask, replies))]);
+                return;
+            }
             self.send_command(Command::AnswerAsk { id: id.to_string(), ask, replies });
         }
     }
@@ -869,10 +916,12 @@ impl Session {
         self.take_snapshots();
         while let Ok(event) = self.events.try_recv() {
             self.apply(&event);
-            if !self.referee(&event) {
+            if !(self.referee(&event) || self.by_rule(&event)) {
                 seen.push(event);
             }
         }
+        self.tick(std::time::Instant::now());
+        self.questions_from_tools();
         self.team_work();
         seen
     }
@@ -965,8 +1014,129 @@ impl Session {
         }
     }
 
-    /// Does what one event says to the session's state.
+    // ---------- Approve by rule ----------
+
+    /// A request the person's rules let through is answered at once and said in the transcript; any other is
+    /// left for the person. Returns true for one that was let through.
+    fn by_rule(&mut self, event: &Event) -> bool {
+        let Event::Permission(permission) = event else { return false };
+        let Some(said) = crate::agent_rules::decide(&self.rules, &self.folder, permission) else { return false };
+        self.answer(&permission.id, Answer::Allow { text: None, for_session: false });
+        self.items.push(Item::Notice(said));
+        true
+    }
+
+    // ---------- Limits ----------
+
+    /// What the session has used, in all the runs of its conversation.
+    pub fn used(&self) -> crate::agent_limits::Used {
+        crate::agent_limits::Used { seconds: self.work_ms / 1000, ..self.run }.plus(self.carried)
+    }
+
+    /// Takes up what the same conversation used before this run of the tool (from the file, by its name).
+    pub fn carry(&mut self, before: crate::agent_limits::Used) {
+        self.carried = before;
+    }
+
+    /// The limit that is reached now, unless the person has let it go on once.
+    pub fn over(&self) -> Option<crate::agent_limits::Which> {
+        if self.continued { None } else { self.budget.reached(&self.used()) }
+    }
+
+    /// Time at work is counted from how long the session is busy between one look and the next.
+    pub fn tick(&mut self, now: std::time::Instant) {
+        if let Some(before) = self.last_tick.filter(|_| self.busy) {
+            self.work_ms += u64::try_from(now.saturating_duration_since(before).as_millis()).unwrap_or(0);
+            if self.over().is_some() && self.stop_pending.is_none() && self.limit_hit.is_none() {
+                self.stop_pending = self.over();
+            }
+            // Kept now and then while it works, so a session that is closed in the middle isn't forgotten.
+            if self.last_kept.is_none_or(|kept| now.saturating_duration_since(kept) > std::time::Duration::from_secs(20)) {
+                self.last_kept = Some(now);
+                self.keep_used();
+            }
+        }
+        self.last_tick = Some(now);
+    }
+
+    fn keep_used(&self) {
+        if let Some(name) = &self.session_id {
+            crate::agent_limits::keep(self.ledger_file.as_deref(), name, self.used());
+        }
+    }
+
+    /// A round is a step the agent takes: a tool it uses, or a reply it gives.
+    fn count(&mut self, event: &Event) {
+        match event {
+            Event::ToolUse { parent: None, .. } | Event::TurnFinished => self.run.rounds += 1,
+            Event::Usage { cost: Some(cost), .. } => self.run.spend = *cost,
+            _ => {}
+        }
+    }
+
+    /// After an event: if a limit has been reached the session is stopped, after the step it is on (the next
+    /// result of a tool, or the end of the turn), and the transcript says which limit and how to go on.
+    fn limits_after(&mut self, event: &Event) {
+        if matches!(event, Event::Started { .. } | Event::TurnFinished | Event::Finished(_)) {
+            self.keep_used();
+        }
+        let Some(which) = self.over() else {
+            self.stop_pending = None;
+            self.limit_hit = None;
+            return;
+        };
+        if self.limit_hit.is_some() {
+            return;
+        }
+        self.stop_pending.get_or_insert(which);
+        let at_step_end = matches!(event, Event::ToolResult { .. } | Event::TurnFinished);
+        if !at_step_end || self.finished.is_some() {
+            return;
+        }
+        let which = self.stop_pending.take().unwrap_or(which);
+        self.limit_hit = Some(which);
+        if self.busy {
+            self.send_command(Command::Interrupt);
+        }
+        self.items.push(Item::Notice(crate::agent_limits::reached_text(which, &self.budget, &self.used())));
+        self.keep_used();
+    }
+
+    /// Lets the session go on once, without its limits, until it next stops; if it's idle it's told to carry on.
+    pub fn continue_once(&mut self) {
+        if self.finished.is_some() {
+            return;
+        }
+        self.continued = true;
+        self.limit_hit = None;
+        self.stop_pending = None;
+        if !self.busy {
+            let next = if self.queue.is_empty() { Prompt::text(crate::i18n::tr("Carry on where you stopped.")) } else { self.queue.remove(0) };
+            self.prompt(next);
+        }
+    }
+
+    // ---------- Questions the agent put through a tool ----------
+
+    /// The questions agents have put through `ask_the_person` for this session become forms in the transcript.
+    fn questions_from_tools(&mut self) {
+        if self.key.is_empty() {
+            return;
+        }
+        for request in crate::agent_ask_tool::take_for(&self.key) {
+            self.tool_asks.insert(request.ask.id.clone(), request.reply);
+            self.apply(&Event::Ask(request.ask));
+        }
+    }
+
+    /// Does what one event says to the session's state, and sees whether it brought the session to a limit.
     pub fn apply(&mut self, event: &Event) {
+        self.count(event);
+        self.apply_event(event);
+        self.limits_after(event);
+    }
+
+    fn apply_event(&mut self, event: &Event) {
         // The agent can carry on by itself after a turn has ended, when something it left running in the background
         // finishes: that's a turn too, so the panel shows it working and can stop it.
         if !self.busy
@@ -1135,7 +1305,10 @@ impl Session {
             }
             Event::TurnFinished => {
                 self.busy = false;
-                if self.queue.is_empty() {
+                // Past a limit, what was queued waits for the person to raise it or press Continue once.
+                let held_back = self.over().is_some();
+                self.continued = false;
+                if self.queue.is_empty() || held_back {
                     self.ask_after_turn();
                 } else {
                     let next = self.queue.remove(0);
@@ -1160,6 +1333,9 @@ impl Session {
                     {
                         *state = AskState::Cancelled;
                     }
+                }
+                for (_, reply) in self.tool_asks.drain() {
+                    let _ = reply.send(vec![crate::agent_ask_tool::cancelled_text()]);
                 }
             }
         }

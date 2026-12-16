@@ -204,6 +204,8 @@ impl Limoniter {
             }
         }
         let doc = &self.docs[self.active];
+        self.agents.notes.source = doc.path.clone();
+        let doc = &self.docs[self.active];
         let name = doc.path_or_name().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let stem = Path::new(&name).file_stem().map_or_else(|| "program".to_string(), |s| s.to_string_lossy().into_owned());
         let load_address = doc.load_address;
@@ -477,7 +479,7 @@ impl Limoniter {
                     doc.set_language(Language::Named(*syntax));
                 }
                 doc.update_syntax();
-                self.docs.push(doc);
+                self.push_listing(doc, Some(Cpu::X86));
                 self.active = self.docs.len() - 1;
                 self.pending_focus = true;
                 return true;
@@ -495,7 +497,7 @@ impl Limoniter {
                     doc.set_language(Language::Named(*syntax));
                 }
                 doc.update_syntax();
-                self.docs.push(doc);
+                self.push_listing(doc, Some(Cpu::M6502));
                 self.active = self.docs.len() - 1;
                 self.pending_focus = true;
                 return true;
@@ -535,7 +537,7 @@ impl Limoniter {
                     doc.set_language(Language::Named(*syntax));
                 }
                 doc.update_syntax();
-                self.docs.push(doc);
+                self.push_listing(doc, Some(Cpu::M68k));
                 self.active = self.docs.len() - 1;
                 self.pending_focus = true;
                 return true;
@@ -555,7 +557,7 @@ impl Limoniter {
                 self.dialog = Dialog::None;
                 let mut doc = Document::untitled(format!("{stem}.s"), &PRESETS[0]);
                 doc.text.set_content(crate::i18n::comments(&crate::arm_modern::disassemble(&program)).lines().map(str::to_string).collect());
-                self.docs.push(doc);
+                self.push_listing(doc, None);
                 self.active = self.docs.len() - 1;
                 self.pending_focus = true;
                 return true;
@@ -575,7 +577,7 @@ impl Limoniter {
                     doc.set_language(Language::Named(*syntax));
                 }
                 doc.update_syntax();
-                self.docs.push(doc);
+                self.push_listing(doc, Some(Cpu::Arm));
                 self.active = self.docs.len() - 1;
                 self.pending_focus = true;
                 return true;
@@ -590,7 +592,7 @@ impl Limoniter {
                 self.dialog = Dialog::None;
                 let mut doc = Document::untitled(format!("{stem}.sfl"), &PRESETS[0]);
                 doc.text.set_content(crate::i18n::comments(&listing).lines().map(str::to_string).collect());
-                self.docs.push(doc);
+                self.push_listing(doc, None);
                 self.active = self.docs.len() - 1;
                 self.pending_focus = true;
                 return true;
@@ -631,7 +633,7 @@ impl Limoniter {
                 doc.set_language(Language::Named(*syntax));
             }
             doc.update_syntax();
-            self.docs.push(doc);
+            self.push_listing(doc, Some(cpu));
             self.active = self.docs.len() - 1;
             self.pending_focus = true;
         } else if close {
