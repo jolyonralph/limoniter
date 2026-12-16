@@ -17,6 +17,9 @@ pub struct Profiles {
     pub codex: Vec<String>,
     pub use_claude: String,
     pub use_codex: String,
+    /// The user an account's sessions run as: the tool, the account (empty for the usual one) and the user.
+    /// An account with none runs as the person.
+    pub users: Vec<(Tool, String, String)>,
 }
 
 /// The variable a tool is told its folder by.
@@ -70,6 +73,25 @@ impl Profiles {
         }
     }
 
+    /// The user an account's sessions run as, if one is named.
+    pub fn user_of(&self, tool: Tool, profile: &str) -> Option<&str> {
+        self.users.iter().find(|(t, p, _)| *t == tool && p == profile).map(|(_, _, user)| user.as_str())
+    }
+
+    /// Names the user an account runs as; empty puts it back to the person's own. Says why not if the name can't be a
+    /// user's.
+    pub fn set_user(&mut self, tool: Tool, profile: &str, user: &str) -> Result<(), String> {
+        let user = user.trim();
+        if !user.is_empty() && !crate::agent_runas::good_user(user) {
+            return Err(crate::i18n::tr("A user's name needs letters, digits, - _ or . only, and at most 32 of them.").to_string());
+        }
+        self.users.retain(|(t, p, _)| !(*t == tool && p == profile));
+        if !user.is_empty() {
+            self.users.push((tool, profile.to_string(), user.to_string()));
+        }
+        Ok(())
+    }
+
     /// Adds a profile; says why not if the name can't be one.
     pub fn add(&mut self, tool: Tool, name: &str) -> Result<(), String> {
         let name = name.trim();
@@ -87,6 +109,7 @@ impl Profiles {
     /// conversations, which are the person's to delete.
     pub fn remove(&mut self, tool: Tool, name: &str) {
         self.list_mut(tool).retain(|n| n != name);
+        self.users.retain(|(t, p, _)| !(*t == tool && p == name));
         if self.chosen(tool) != self.use_of(tool) {
             self.choose(tool, "");
         }
@@ -107,6 +130,11 @@ impl Profiles {
             }
             text.push_str(&format!("use-{}={}\n", kind(tool), self.use_of(tool)));
         }
+        // The user an account runs as, written `runas-TOOL=ACCOUNT:USER` (the usual account's name is empty). An
+        // older Limoniter skips these lines, and this one reads a file without them.
+        for (tool, profile, user) in &self.users {
+            text.push_str(&format!("runas-{}={profile}:{user}\n", kind(*tool)));
+        }
         text
     }
 
@@ -120,6 +148,15 @@ impl Profiles {
                 "codex" if good_name(value) && !profiles.codex.iter().any(|n| n == value) => profiles.codex.push(value.to_string()),
                 "use-claude" => profiles.use_claude = value.to_string(),
                 "use-codex" => profiles.use_codex = value.to_string(),
+                key @ ("runas-claude" | "runas-codex") => {
+                    let tool = if key == "runas-claude" { Tool::Claude } else { Tool::Codex };
+                    if let Some((profile, user)) = value.split_once(':')
+                        && (profile.is_empty() || good_name(profile))
+                        && crate::agent_runas::good_user(user)
+                    {
+                        let _ = profiles.set_user(tool, profile, user);
+                    }
+                }
                 _ => {}
             }
         }
@@ -159,8 +196,8 @@ impl Profiles {
     }
 }
 
-/// Where a profile's folder is. On this computer it is in Limoniter's own data folder; in WSL it is in the
-/// distribution, in the person's home there, written `~/...` for the shell there to expand.
+/// Where a profile's folder is. On this computer it is in Limoniter's own data folder; in WSL, or when the sessions run
+/// as another user (`in_wsl` says either), it is in that home, written `~/...` for the shell there to expand.
 pub fn folder_of(tool: Tool, name: &str, in_wsl: bool, data: Option<&Path>) -> Option<String> {
     if in_wsl {
         return Some(format!("~/.limoniter-accounts/{}/{name}", kind(tool)));

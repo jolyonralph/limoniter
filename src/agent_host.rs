@@ -105,6 +105,8 @@ pub(super) struct State {
     pub env: crate::agent_env::Store,
     /// Where the accounts' folders are made, in place of Limoniter's data folder (a test's own).
     pub profile_root: Option<PathBuf>,
+    /// Running as another user: the passwords kept for this run, and the boxes (runas24).
+    pub(super) runas: super::agent_runas_host::RunasState,
 }
 
 /// What looking in the WSL distributions found.
@@ -151,6 +153,7 @@ impl Default for State {
             profiles: crate::agent_profile::Profiles::load(),
             env: crate::agent_env::Store::load(),
             profile_root: None,
+            runas: Default::default(),
         }
     }
 }
@@ -218,20 +221,32 @@ impl Limoniter {
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || wake.request_repaint());
         let model = Some(choice.model.clone()).filter(|m| m != "default");
         let effort = Some(choice.effort.clone()).filter(|e| !e.is_empty());
-        let env = self.profile_env(choice.tool, choice.place.as_deref(), &choice.profile);
-        let (program, prefix, wsl) = self.agent_command_env(choice.tool, choice.place.as_deref(), folder, &env)?;
         // The person's own variables (tokens and so on). In WSL the account's folder is set by what runs the program,
         // but these go in `wsl.exe`'s own environment and are passed on by WSLENV, so no value is on a command line.
-        let extra = self.agent_extra_env(choice.tool, &choice.profile);
-        let env = if wsl.is_some() { crate::agent_wsl::through_wslenv(&extra, std::env::var("WSLENV").ok().as_deref()) } else { env.into_iter().chain(extra).collect() };
-        crate::agent_profile::prepare(&env);
+        let mut extra = self.agent_extra_env(choice.tool, &choice.profile);
+        if let Some(token) = self.runas_mcp_token(choice) {
+            extra.push((crate::agent_claude::MCP_TOKEN_VAR.to_string(), token));
+        }
+        let (program, prefix, wsl, env, runas) = match self.runas_launch(choice.tool, &choice.profile, choice.place.as_deref(), folder, &extra) {
+            Some(ready) => {
+                let ready = ready?;
+                (ready.program, ready.prefix, ready.wsl, ready.env, Some(ready.launch))
+            }
+            None => {
+                let env = self.profile_env(choice.tool, choice.place.as_deref(), &choice.profile);
+                let (program, prefix, wsl) = self.agent_command_env(choice.tool, choice.place.as_deref(), folder, &env)?;
+                let env = if wsl.is_some() { crate::agent_wsl::through_wslenv(&extra, std::env::var("WSLENV").ok().as_deref()) } else { env.into_iter().chain(extra).collect() };
+                crate::agent_profile::prepare(&env);
+                (program, prefix, wsl, env, None)
+            }
+        };
         let name = self.team_new_handle(choice.tool);
         let (handle, known) = match choice.tool {
             Tool::Claude => {
                 // Tried with Claude Code 2.1.332 and Limoniter's own IDE server: a `claude -p` session didn't connect to it,
                 // with `--ide`, the port in CLAUDE_CODE_SSE_PORT and a matching lock file, so no port is passed (see NOTES).
                 let ide_port = None;
-                let options = crate::agent_claude::Options { program, prefix, folder: folder.to_path_buf(), mode: choice.mode, model, effort, resume: resume.map(|p| p.id.clone()), ide_port, mcp: self.team_mcp("127.0.0.1", &name).filter(|_| wsl.is_none()), wsl, env, wake };
+                let options = crate::agent_claude::Options { program, prefix, folder: folder.to_path_buf(), mode: choice.mode, model, effort, resume: resume.map(|p| p.id.clone()), ide_port, mcp: self.team_mcp("127.0.0.1", &name).filter(|_| wsl.is_none()), wsl, env, runas: runas.clone(), wake };
                 (crate::agent_claude::start_with(options, &self.flow_more_arguments())?, self.agents.models.clone())
             }
             Tool::Codex => {
@@ -242,7 +257,7 @@ impl Limoniter {
                     _ => "127.0.0.1".to_string(),
                 };
                 let mcp = self.team_mcp(&host, &name);
-                let options = crate::agent_codex::Options { program, prefix, folder: folder.to_path_buf(), mode: choice.mode, model, effort, resume: resume.map(|p| p.id.clone()), mcp, wsl, env, mcp_off: choice.mcp_off.clone(), wake };
+                let options = crate::agent_codex::Options { program, prefix, folder: folder.to_path_buf(), mode: choice.mode, model, effort, resume: resume.map(|p| p.id.clone()), mcp, wsl, env, mcp_off: choice.mcp_off.clone(), runas: runas.clone(), wake };
                 (crate::agent_codex::start(options)?, self.agents.codex_models.clone())
             }
         };
@@ -255,6 +270,7 @@ impl Limoniter {
         session.models = known;
         session.place = choice.place.clone();
         session.profile = choice.profile.clone();
+        session.runas = runas.map(|r| r.user);
         session.mcp_off = choice.mcp_off.clone();
         if let Some(past) = resume {
             session.items = match past.tool {
@@ -266,6 +282,12 @@ impl Limoniter {
             session.session_id = Some(past.id.clone());
         }
         self.flow_restarted(&mut session);
+        if let Some(user) = &session.runas {
+            let said = crate::i18n::tf!("This session runs as the user {}. It can only touch what that user can, and its sign-in and settings are theirs.", user);
+            if !session.items.iter().any(|item| matches!(item, crate::agent_session::Item::Notice(text) if *text == said)) {
+                session.items.insert(0, crate::agent_session::Item::Notice(said));
+            }
+        }
         let number = self.agents.next_number;
         self.agents.next_number += 1;
         let mut tab = Tab::new(session, number);
@@ -337,7 +359,9 @@ impl Limoniter {
 
     /// The environment that puts a tool on an account (a profile): none for the usual one.
     pub(super) fn profile_env(&self, tool: Tool, distribution: Option<&str>, profile: &str) -> Vec<(String, String)> {
-        crate::agent_profile::environment(tool, profile, distribution.is_some(), self.agents.profile_root.clone().or_else(crate::settings::data_folder).as_deref())
+        // An account that runs as another user keeps its folder in that user's home, as one in WSL does.
+        let theirs = distribution.is_some() || self.agents.profiles.user_of(tool, profile).is_some();
+        crate::agent_profile::environment(tool, profile, theirs, self.agents.profile_root.clone().or_else(crate::settings::data_folder).as_deref())
     }
 
     /// Looks for the tools in WSL, once, on a thread of their own (only on Windows, where WSL is).
@@ -562,6 +586,10 @@ impl Limoniter {
                     continue;
                 }
                 let title = if tab.worktree.is_some() { crate::i18n::tf!("{} (copy)", tab.session.title) } else { tab.session.title.clone() };
+                let title = match &tab.session.runas {
+                    Some(user) => crate::i18n::tf!("{} (as {})", title, user),
+                    None => title,
+                };
                 let label = egui::RichText::new(title).color(agent_panel::tab_colour(tab));
                 let mut response = ui.selectable_label(n == self.agents.active, label);
                 if let Some(copy) = &tab.worktree {
@@ -688,7 +716,10 @@ impl Limoniter {
         if let Some(past) = resume {
             self.agents.showing_past = false;
             let choice = self.agents.last.clone();
-            if let Err(why) = self.agent_start(&ctx, &folder, &Choice { tool: past.tool, place: past.wsl.clone(), model: if choice.tool == past.tool { choice.model.clone() } else { "default".into() }, effort: if choice.tool == past.tool { choice.effort.clone() } else { String::new() }, profile: String::new(), ..choice }, Some(&past)) {
+            let choice = Choice { tool: past.tool, place: past.wsl.clone(), model: if choice.tool == past.tool { choice.model.clone() } else { "default".into() }, effort: if choice.tool == past.tool { choice.effort.clone() } else { String::new() }, profile: String::new(), ..choice };
+            if !self.runas_gate(&folder, &choice, Some(&past))
+                && let Err(why) = self.agent_start(&ctx, &folder, &choice, Some(&past))
+            {
                 self.message("AI agents", why);
             }
         }
@@ -871,7 +902,10 @@ impl Limoniter {
         });
         if start {
             self.agents.dialog = None;
-            if let Err(why) = self.agent_start(ctx, &folder, &choice, None) {
+            // An account that runs as another user may need sudo's password first, which is asked for in a box.
+            if !self.runas_gate(&folder, &choice, None)
+                && let Err(why) = self.agent_start(ctx, &folder, &choice, None)
+            {
                 self.message("AI agents", why);
             }
         } else if open && !cancel {

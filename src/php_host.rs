@@ -128,6 +128,8 @@ pub(super) struct PhpState {
     marked: Vec<(u64, Vec<(usize, String)>)>,
     pub preview: Option<Preview>,
     server: Option<Server>,
+    /// A page to open once its server is listening: the address comes from the thread that waits for it.
+    ready: Option<(std::sync::mpsc::Receiver<String>, PathBuf)>,
 }
 
 impl PhpState {
@@ -690,7 +692,20 @@ impl Limoniter {
             self.php_lint_done(id, result);
         }
         let serving = self.php_server_tick();
-        !self.php.linting.is_empty() || serving
+        let mut waiting = false;
+        if let Some((receive, folder)) = self.php.ready.take() {
+            match receive.try_recv() {
+                Ok(address) => {
+                    let _ = self.show_web_page(&address, &folder);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.php.ready = Some((receive, folder));
+                    waiting = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+            }
+        }
+        !self.php.linting.is_empty() || serving || waiting
     }
 
     fn php_lint_done(&mut self, id: u64, result: Result<Vec<php_tools::LintProblem>, String>) {
@@ -768,7 +783,8 @@ impl Limoniter {
         // The project's folder, if the file is in it, or else the file's own, as the live server serves.
         let folder = self.project.as_ref().map(|p| p.folder()).filter(|f| path.starts_with(f)).or_else(|| path.parent().map(Path::to_path_buf)).unwrap_or_default();
         if let Some(server) = self.php.server.as_ref().filter(|s| same_path(&s.folder, &folder)) {
-            let _ = crate::platform::open_web_page(&address_of(server.port, &folder, Some(&path)));
+            let address = address_of(server.port, &folder, Some(&path));
+            let _ = self.show_web_page(&address, &folder);
             return;
         }
         self.php.server = None;
@@ -787,13 +803,19 @@ impl Limoniter {
                 self.script_print(crate::i18n::tf!("Serving {} at http://localhost:{port}/ on this computer only. Code, Languages, PHP, Stop serving ends it.", folder.display()), false);
                 let address = address_of(port, &folder, Some(&path));
                 // The browser's sent there once the server's listening, which takes it a moment.
+                let (send, receive) = std::sync::mpsc::channel();
+                let wake = self.waker.clone();
                 std::thread::spawn(move || {
                     let began = Instant::now();
                     while began.elapsed() < Duration::from_secs(5) && std::net::TcpStream::connect(("localhost", port)).is_err() {
                         std::thread::sleep(Duration::from_millis(50));
                     }
-                    let _ = crate::platform::open_web_page(&address);
+                    let _ = send.send(address);
+                    if let Some(ctx) = &wake {
+                        ctx.request_repaint();
+                    }
                 });
+                self.php.ready = Some((receive, folder.clone()));
                 self.php.server = Some(Server { job, folder, port });
             }
             Err(problem) => self.message("Serve with PHP", problem),

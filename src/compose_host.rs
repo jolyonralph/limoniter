@@ -131,7 +131,7 @@ impl Limoniter {
                 }
             }
             Act::Open(address) => {
-                if let Err(problem) = crate::platform::open_web_page(&address) {
+                if let Err(problem) = self.show_web_page(&address, &folder) {
                     self.message("Containers", problem);
                 }
             }

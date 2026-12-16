@@ -168,9 +168,11 @@ impl Limoniter {
             (Some(project), true) => self.terminals_left_open(&self.project_terminal_numbers(), &project.folder()),
             _ => Vec::new(),
         };
+        let popouts = if reopen { self.popouts_kept() } else { Vec::new() };
         if let Some(project) = &mut self.project {
             keep_tabs(project, state, front);
             project.open_terminals = left;
+            project.popouts = popouts;
         }
     }
 
@@ -224,6 +226,9 @@ impl Limoniter {
             self.active = at;
             self.pending_focus = true;
         }
+        // The windows the project had, put as they were.
+        let popouts = self.project.as_ref().map(|project| project.popouts.clone()).unwrap_or_default();
+        self.restore_popouts(&popouts);
     }
 }
 

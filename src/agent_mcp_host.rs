@@ -61,16 +61,25 @@ impl Limoniter {
     fn mcp_run(&self, ctx: &Context, tab: u64, args: Vec<String>) -> Result<Done, String> {
         let tab = self.agents.tabs.iter().find(|t| t.number == tab).ok_or_else(|| crate::i18n::tr("That session has gone.").to_string())?;
         let session = &tab.session;
-        let env = self.profile_env(session.tool, session.place.as_deref(), &session.profile);
-        let (program, prefix, wsl) = self.agent_command_env(session.tool, session.place.as_deref(), &session.folder, &env)?;
-        let env = if wsl.is_some() { Vec::new() } else { env };
-        crate::agent_profile::prepare(&env);
+        let (program, prefix, wsl, env, input) = match self.runas_launch(session.tool, &session.profile, session.place.as_deref(), &session.folder, &[]) {
+            Some(ready) => {
+                let ready = ready?;
+                (ready.program, ready.prefix, ready.wsl, ready.env, ready.launch.first_input())
+            }
+            None => {
+                let env = self.profile_env(session.tool, session.place.as_deref(), &session.profile);
+                let (program, prefix, wsl) = self.agent_command_env(session.tool, session.place.as_deref(), &session.folder, &env)?;
+                let env = if wsl.is_some() { Vec::new() } else { env };
+                crate::agent_profile::prepare(&env);
+                (program, prefix, wsl, env, None)
+            }
+        };
         // The folder matters for a server kept for the project: `claude mcp add` looks at where it's run.
         let folder = wsl.is_none().then(|| session.folder.clone());
         let (tx, rx) = std::sync::mpsc::channel();
         let wake = ctx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(crate::agent_account::run_short_in(&program, &prefix, &args, folder.as_deref(), &env));
+            let _ = tx.send(crate::agent_account::run_short_as(&program, &prefix, &args, folder.as_deref(), &env, input.as_deref()));
             wake.request_repaint();
         });
         Ok(rx)

@@ -396,6 +396,8 @@ pub struct Session {
     pub place: Option<String>,
     /// agent22: the account it runs on, by its name in the list of accounts; empty for the person's usual one.
     pub profile: String,
+    /// The user it runs as, when it isn't the person.
+    pub runas: Option<String>,
     /// MCP servers it was started with switched off (Codex: switching one restarts it).
     pub mcp_off: Vec<String>,
     /// A sign-in to one of its MCP servers that is under way, or has just ended.
@@ -491,6 +493,7 @@ impl Session {
             sign_in_needed: false,
             place: None,
             profile: String::new(),
+            runas: None,
             mcp_off: Vec::new(),
             mcp_auth: None,
             busy: false,

@@ -66,6 +66,10 @@ impl Limoniter {
                 self.agents.profiles.save();
             }
             Ask::Forget(tool, name) => self.agents.account.forget = Some((tool, name)),
+            Ask::RunAs(tool, name) => {
+                let user = self.agents.profiles.user_of(tool, &name).unwrap_or("").to_string();
+                self.agents.runas.edit = Some((tool, name, user, None));
+            }
             Ask::Environment(tool, name) => {
                 let vars = self.agents.env.account(tool, &name).to_vec();
                 self.agents.account.env_edit = Some((tool, name, vars));
@@ -101,7 +105,13 @@ impl Limoniter {
         };
         // A new account is signed in to in its own folder, which the variable names; the person's usual one isn't set.
         let env = self.profile_env(Tool::Claude, place.as_deref(), profile);
-        let extras = crate::terminal_kept::Extras { start: format!("{}{}", crate::agent_profile::typed_prefix(&shell, &env), typed_command(&shell, &program, "auth login")), run: true, ..Default::default() };
+        // An account that runs as another user signs in as that user, so the sign-in is theirs.
+        let start = match self.runas_user(Tool::Claude, profile) {
+            Some(_) if place.is_none() && crate::agent_runas::way(false) == crate::agent_runas::Way::No => return self.message("AI agents", crate::agent_runas::windows_unsupported()),
+            Some(_) => self.runas_typed_sign_in(Tool::Claude, profile, &program, "auth login", &env).unwrap_or_default(),
+            None => format!("{}{}", crate::agent_profile::typed_prefix(&shell, &env), typed_command(&shell, &program, "auth login")),
+        };
+        let extras = crate::terminal_kept::Extras { start, run: true, ..Default::default() };
         self.new_terminal_full(Some(folder), &shell, &extras);
     }
 
@@ -113,11 +123,14 @@ impl Limoniter {
         let env = self.profile_env(Tool::Codex, place.as_deref(), profile);
         let wake = ctx.clone();
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || wake.request_repaint());
-        let started = self.agent_command_env(Tool::Codex, place.as_deref(), &folder, &env).and_then(|(program, prefix, wsl)| {
-            let env = if wsl.is_some() { Vec::new() } else { env };
-            crate::agent_profile::prepare(&env);
-            agent_account::start_device_login_with(&program, &prefix, &["login", "--device-auth"], &env, wake)
-        });
+        let started = match self.runas_launch(Tool::Codex, profile, place.as_deref(), &folder, &[]) {
+            Some(ready) => ready.and_then(|r| agent_account::start_device_login_as(&r.program, &r.prefix, &["login", "--device-auth"], &r.env, r.launch.first_input().as_deref(), wake)),
+            None => self.agent_command_env(Tool::Codex, place.as_deref(), &folder, &env).and_then(|(program, prefix, wsl)| {
+                let env = if wsl.is_some() { Vec::new() } else { env };
+                crate::agent_profile::prepare(&env);
+                agent_account::start_device_login_with(&program, &prefix, &["login", "--device-auth"], &env, wake)
+            }),
+        };
         match started {
             Ok(login) => {
                 self.agents.account.login = Some(login);
@@ -175,6 +188,7 @@ impl Limoniter {
         }
         self.account_confirm(ctx);
         self.account_names(ctx);
+        self.runas_boxes(ctx);
     }
 
     /// "Sign out of Claude Code?", before it's done.
@@ -196,14 +210,17 @@ impl Limoniter {
         if yes {
             let (place, folder, profile) = self.account_session(tool);
             let env = self.profile_env(tool, place.as_deref(), &profile);
-            match self.agent_command_env(tool, place.as_deref(), &folder, &env) {
-                Ok((program, prefix, wsl)) => {
-                    let env = if wsl.is_some() { Vec::new() } else { env };
+            let command = match self.runas_launch(tool, &profile, place.as_deref(), &folder, &[]) {
+                Some(ready) => ready.map(|r| (r.program, r.prefix, r.env, r.launch.first_input())),
+                None => self.agent_command_env(tool, place.as_deref(), &folder, &env).map(|(program, prefix, wsl)| (program, prefix, if wsl.is_some() { Vec::new() } else { env }, None)),
+            };
+            match command {
+                Ok((program, prefix, env, input)) => {
                     let (tx, rx) = std::sync::mpsc::channel();
                     let args: Vec<&'static str> = if tool == Tool::Claude { vec!["auth", "logout"] } else { vec!["logout"] };
                     let wake = ctx.clone();
                     std::thread::spawn(move || {
-                        let _ = tx.send(agent_account::run_short_in(&program, &prefix, &args, None, &env));
+                        let _ = tx.send(agent_account::run_short_as(&program, &prefix, &args, None, &env, input.as_deref()));
                         wake.request_repaint();
                     });
                     self.agents.account.signing_out = Some((tool, rx));

@@ -26,6 +26,8 @@ pub enum Ask {
     Forget(Tool, String),
     /// Open the box for the variables given to sessions on this account ("" for the usual one).
     Environment(Tool, String),
+    /// Name the user an account's sessions run as.
+    RunAs(Tool, String),
     /// Open the box for a new session on this account.
     StartWith(Tool, String),
 }
@@ -137,6 +139,15 @@ pub fn accounts_menu(ui: &mut Ui, tool: Tool, accounts: &Profiles, acts: &mut Ve
             }
             if ui.small_button(crate::i18n::tr("Environment\u{2026}")).on_hover_text(crate::i18n::tr("Variables, such as a token, given to the program for sessions on this account")).clicked() {
                 acts.push(Act::Account(Ask::Environment(tool, name.clone())));
+                ui.close();
+            }
+            let user = accounts.user_of(tool, &name);
+            let label = match user {
+                Some(user) => crate::i18n::tf!("As {}\u{2026}", user),
+                None => crate::i18n::tr("Run as\u{2026}").to_string(),
+            };
+            if ui.small_button(label).on_hover_text(crate::agent_runas::setting_hover()).clicked() {
+                acts.push(Act::Account(Ask::RunAs(tool, name.clone())));
                 ui.close();
             }
             if !name.is_empty() && ui.small_button("\u{d7}").on_hover_text(crate::i18n::tr("Forget this account here. Its sign-in and conversations stay in its folder.")).clicked() {

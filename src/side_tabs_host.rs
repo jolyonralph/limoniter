@@ -5,8 +5,8 @@ use crate::side_tabs;
 
 /// One tab of the list, with what's needed to draw it, found before any drawing so the window isn't borrowed while
 /// the list is being drawn.
-struct Entry {
-    doc: usize,
+pub(super) struct Entry {
+    pub(super) doc: usize,
     number: u32,
     name: String,
     file_name: String,
@@ -28,9 +28,12 @@ impl Limoniter {
         self.active = side_tabs::follow(self.active, from, to);
     }
 
-    fn side_entries(&self) -> Vec<Entry> {
+    pub(super) fn side_entries(&self) -> Vec<Entry> {
         let mut entries = Vec::new();
         for (i, doc) in self.docs.iter().enumerate() {
+            if self.popouts.holds_doc(doc.id) {
+                continue;
+            }
             let numbers = doc.window_numbers();
             let several = numbers.len() > 1;
             for number in numbers {
@@ -110,6 +113,14 @@ impl Limoniter {
 
     /// A tab clicked: its file, and the window of it, come to the front.
     pub(super) fn choose_tab_window(&mut self, i: usize, number: usize) {
+        // A tab that's in a window of its own is gone to by bringing that window forward.
+        if let Some(doc) = self.docs.get(i).filter(|doc| self.popouts.holds_doc(doc.id)) {
+            let ctx = self.waker.clone();
+            if let Some(ctx) = ctx {
+                ctx.send_viewport_cmd_to(Self::popout_viewport(doc.id), egui::ViewportCommand::Focus);
+            }
+            return;
+        }
         if i < self.docs.len() {
             self.active = i;
             self.docs[i].switch_window(number);

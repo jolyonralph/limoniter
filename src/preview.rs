@@ -4,7 +4,7 @@
 //! files beside the one previewed (a Markdown guide's own pictures); nothing is fetched from the web.
 
 use crate::theme;
-use eframe::egui::{self, Color32, FontFamily, FontId, RichText, Stroke, TextFormat, Ui, text::LayoutJob};
+use eframe::egui::{self, FontFamily, RichText, Stroke, Ui, text::LayoutJob};
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::path::Path;
 
@@ -709,7 +709,7 @@ fn safe_link(address: &str) -> Option<String> {
 /// What a link written in Markdown is followed as: a web address, or a file beside the one previewed (by its path
 /// from that file's folder, marked "local:"), which Limoniter opens itself. A file further up than the folder, or by
 /// a whole path, stays plain text.
-fn markdown_link(address: &str) -> Option<String> {
+pub(crate) fn markdown_link(address: &str) -> Option<String> {
     let address = address.trim();
     // A heading in the same file, as a table of contents links to them.
     if address.starts_with('#') && address.len() > 1 && !address.contains(char::is_whitespace) {
@@ -722,7 +722,7 @@ fn markdown_link(address: &str) -> Option<String> {
 pub const LOCAL: &str = "local:";
 
 /// A path from the previewed file's folder, if it's a plain one: no scheme, not from the top, nothing above.
-fn local_path(address: &str) -> Option<String> {
+pub(crate) fn local_path(address: &str) -> Option<String> {
     let address = address.trim().split('#').next()?.trim();
     let plain = !address.is_empty() && !address.contains(':') && !address.starts_with(['/', '\\']) && !address.split(['/', '\\']).any(|part| part == "..");
     plain.then(|| address.to_string())
@@ -786,10 +786,12 @@ impl Builder {
     }
 }
 
-fn markdown(text: &str) -> Vec<Block> {
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+/// What Markdown understands, for the preview and for editing as the page reads.
+pub(crate) const MARKDOWN_OPTIONS: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH).union(Options::ENABLE_TASKLISTS);
+
+pub(crate) fn markdown(text: &str) -> Vec<Block> {
     let mut b = Builder::default();
-    for event in Parser::new_ext(text, options) {
+    for event in Parser::new_ext(text, MARKDOWN_OPTIONS) {
         match event {
             Event::Start(tag) => match tag {
                 Tag::Strong => b.strong += 1,
@@ -924,43 +926,15 @@ fn markdown(text: &str) -> Vec<Block> {
 }
 
 fn heading_size(level: u8) -> f32 {
-    match level {
-        1 => 24.0,
-        2 => 20.0,
-        3 => 17.0,
-        _ => 15.0,
-    }
+    crate::rich_view::heading_size(level)
 }
 
 fn job_for(spans: &[Span], size: f32, heading: bool, width: f32) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = width;
     for span in spans {
-        let bold = (span.strong || heading) && HAS_BOLD.load(std::sync::atomic::Ordering::Relaxed);
-        let family = if span.code {
-            FontFamily::Monospace
-        } else if bold {
-            FontFamily::Name(BOLD_FAMILY.into())
-        } else {
-            FontFamily::Proportional
-        };
-        let color: Color32 = if span.link.is_some() {
-            theme::accent()
-        } else if span.strong || heading {
-            theme::strong_text()
-        } else {
-            theme::text()
-        };
-        let format = TextFormat {
-            font_id: FontId::new(if span.code { size - 1.0 } else { size }, family),
-            color,
-            italics: span.italic,
-            underline: if span.link.is_some() { Stroke::new(1.0, color) } else { Stroke::NONE },
-            strikethrough: if span.strike { Stroke::new(1.0, color) } else { Stroke::NONE },
-            background: if span.code { theme::ruler_back() } else { Color32::TRANSPARENT },
-            ..TextFormat::default()
-        };
-        job.append(&span.text, 0.0, format);
+        let look = crate::rich_view::Look { strong: span.strong, italic: span.italic, code: span.code, strike: span.strike, linked: span.link.is_some(), ..Default::default() };
+        job.append(&span.text, 0.0, crate::rich_view::text_format(look, size, heading));
     }
     job
 }
@@ -985,7 +959,7 @@ fn draw_spans(ui: &mut Ui, spans: &[Span], size: f32, heading: bool) {
 }
 
 /// Shows and follows a link under the pointer.
-fn follow_links(ui: &Ui, response: egui::Response, position: egui::Pos2, galley: &egui::Galley, spans: &[Span]) {
+pub(crate) fn follow_links(ui: &Ui, response: egui::Response, position: egui::Pos2, galley: &egui::Galley, spans: &[Span]) {
     if let Some(pointer) = response.hover_pos() {
         let cursor = galley.cursor_from_pos(pointer - position);
         if let Some(address) = link_at(spans, cursor.index.into()) {
@@ -1048,11 +1022,11 @@ pub fn column_widths(natural: &[f32], available: f32) -> Vec<f32> {
     widths.into_iter().flatten().collect()
 }
 
-/// Draws a table across the room there is. A row is as tall as its tallest cell.
-fn draw_table(ui: &mut Ui, rows: &[Vec<Vec<Span>>]) {
-    const SIZE: f32 = 13.5;
-    const ROW_MARGIN: f32 = 3.0;
-    let table_id = ui.next_auto_id();
+const TABLE_SIZE: f32 = 13.5;
+const TABLE_ROW_MARGIN: f32 = 3.0;
+
+/// Each cell laid out, row by row, and how wide each column is. The first row is bold.
+fn table_galleys(ctx: &egui::Context, rows: &[Vec<Vec<Span>>], available: f32) -> (Vec<Vec<std::sync::Arc<egui::Galley>>>, Vec<f32>) {
     let rows: Vec<Vec<Vec<Span>>> = rows
         .iter()
         .enumerate()
@@ -1064,25 +1038,40 @@ fn draw_table(ui: &mut Ui, rows: &[Vec<Vec<Span>>]) {
             row
         })
         .collect();
-    let layout = |ui: &Ui, spans: &[Span], width: f32| ui.ctx().fonts_mut(|fonts| fonts.layout_job(job_for(spans, SIZE, false, width)));
+    let layout = |spans: &[Span], width: f32| ctx.fonts_mut(|fonts| fonts.layout_job(job_for(spans, TABLE_SIZE, false, width)));
     let mut natural = vec![0.0_f32; rows.iter().map(Vec::len).max().unwrap_or(0)];
     for row in &rows {
         for (cell, width) in row.iter().zip(&mut natural) {
-            *width = width.max(layout(ui, cell, f32::INFINITY).size().x.ceil());
+            *width = width.max(layout(cell, f32::INFINITY).size().x.ceil());
         }
     }
-    let available = ui.available_width();
     let widths = column_widths(&natural, available);
-    for (number, row) in rows.iter().enumerate() {
-        let galleys: Vec<_> = row.iter().zip(&widths).map(|(cell, width)| layout(ui, cell, *width)).collect();
+    let galleys = rows.iter().map(|row| row.iter().zip(&widths).map(|(cell, width)| layout(cell, *width)).collect()).collect();
+    (galleys, widths)
+}
+
+/// How tall a table is across the room there is, with the space the rows put between them.
+pub(crate) fn table_height(ctx: &egui::Context, rows: &[Vec<Vec<Span>>], available: f32) -> f32 {
+    let (galleys, _) = table_galleys(ctx, rows, available);
+    let spacing = ctx.global_style().spacing.item_spacing.y;
+    galleys.iter().map(|row| row.iter().map(|galley| galley.size().y).fold(0.0, f32::max) + TABLE_ROW_MARGIN * 2.0 + spacing).sum()
+}
+
+/// Draws a table across the room there is. A row is as tall as its tallest cell.
+pub(crate) fn draw_table(ui: &mut Ui, rows: &[Vec<Vec<Span>>]) {
+    let table_id = ui.next_auto_id();
+    let available = ui.available_width();
+    let (galleys, widths) = table_galleys(ui.ctx(), rows, available);
+    let rows: Vec<Vec<Vec<Span>>> = rows.to_vec();
+    for (number, (row, galleys)) in rows.iter().zip(galleys).enumerate() {
         let tallest = galleys.iter().map(|galley| galley.size().y).fold(0.0, f32::max);
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(available, tallest + ROW_MARGIN * 2.0), egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(available, tallest + TABLE_ROW_MARGIN * 2.0), egui::Sense::hover());
         if number % 2 == 1 {
             ui.painter().rect_filled(rect, 0.0, theme::ruler_back());
         }
         let mut x = rect.min.x;
         for (place, ((galley, width), cell)) in galleys.into_iter().zip(&widths).zip(row).enumerate() {
-            let position = egui::pos2(x, rect.min.y + ROW_MARGIN);
+            let position = egui::pos2(x, rect.min.y + TABLE_ROW_MARGIN);
             ui.painter().galley(position, galley.clone(), theme::text());
             if cell.iter().any(|span| span.link.is_some()) {
                 let area = egui::Rect::from_min_size(position, galley.size());
@@ -1214,7 +1203,7 @@ pub fn read_local_picture(path: &Path) -> Option<crate::pictures::Picture> {
 /// The temporary data a click on a link to a file beside the previewed one leaves, for the window to open it.
 pub const OPEN_LOCAL: &str = "preview-open-local";
 /// The heading a click on a link to one leaves, for the preview to scroll to.
-const SCROLL_TO: &str = "preview-scroll-to";
+pub(crate) const SCROLL_TO: &str = "preview-scroll-to";
 
 /// Each block's link name if it's a heading, as GitHub makes them (and the table of contents links to them): a
 /// second heading with the same words gets -1 on the end, a third -2.
@@ -1235,14 +1224,14 @@ pub fn heading_anchors(blocks: &[Block]) -> Vec<Option<String>> {
 }
 
 /// A picture beside the file, read once and kept as a texture.
-fn local_picture(ui: &Ui, path: &Path) -> Option<egui::TextureHandle> {
+pub(crate) fn local_picture(ctx: &egui::Context, path: &Path) -> Option<egui::TextureHandle> {
     let id = egui::Id::unique("preview-picture").with(path.to_path_buf());
-    if let Some(texture) = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return Some(texture);
     }
     let picture = read_local_picture(path)?;
-    let texture = ui.ctx().load_texture(path.display().to_string(), egui::ColorImage::from_rgba_unmultiplied([picture.width, picture.height], &picture.rgba), egui::TextureOptions::LINEAR);
-    ui.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
+    let texture = ctx.load_texture(path.display().to_string(), egui::ColorImage::from_rgba_unmultiplied([picture.width, picture.height], &picture.rgba), egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
     Some(texture)
 }
 
@@ -1268,7 +1257,7 @@ pub fn draw_in(ui: &mut Ui, blocks: &[Block], folder: Option<&Path>) {
                 ui.ctx().data_mut(|d| d.remove::<String>(egui::Id::unique(SCROLL_TO)));
             }
             if let BlockKind::Picture(path, alt) = &block.kind {
-                match folder.and_then(|f| local_picture(ui, &f.join(path))) {
+                match folder.and_then(|f| local_picture(ui.ctx(), &f.join(path))) {
                     Some(texture) => {
                         // At its own size, or smaller to fit.
                         let size = texture.size_vec2();

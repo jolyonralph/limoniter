@@ -770,7 +770,7 @@ impl Limoniter {
         match crate::live_server::Server::start(&folder) {
             Ok(server) => {
                 let address = server.address_of(front.as_deref().filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))));
-                let _ = crate::platform::open_web_page(&address);
+                let _ = self.show_web_page(&address, &folder);
                 self.live_server = Some(server);
                 self.message("Live server", crate::i18n::tf!("{} is served at {address}, on this computer only. Its pages reload each time a file's saved. Choose Run, Serve this folder again to stop.", folder.display()));
             }

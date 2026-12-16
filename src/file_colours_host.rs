@@ -17,6 +17,10 @@ pub(super) enum TabPick {
     Usages,
     /// Flagged for the team, unflagged, or sent to someone in it.
     Team(crate::team_view::FileAct),
+    /// Moved into a window of its own, which can go to another monitor.
+    PopOut,
+    /// The machine run from this file, in a window of its own, or back.
+    PopOutMachine,
     Close,
     /// Every other tab.
     CloseOthers,
@@ -169,6 +173,25 @@ impl Limoniter {
             pick = Some(TabPick::Team(act));
         }
         ui.separator();
+        let can = self.can_pop_out(index);
+        let mut hover = crate::i18n::tr("Opens this tab in a window of its own, which you can drag to any monitor. Closing that window puts it back").to_string();
+        if crate::popout::on_wayland() {
+            hover.push_str("\n\n");
+            hover.push_str(crate::i18n::tr("On Wayland the desktop chooses where a new window goes, so drag it where you want it. Full screen still works"));
+        }
+        if ui.add_enabled(can, egui::Button::new(crate::i18n::tr("Move to its own window"))).on_hover_text(hover).on_disabled_hover_text(crate::i18n::tr("The main window keeps at least one tab, so this one has to stay")).clicked() {
+            pick = Some(TabPick::PopOut);
+            ui.close();
+        }
+        // A machine running from this file has its screen in a window of its own too.
+        if let Some(doc) = self.docs.get(index).filter(|doc| self.machine_docs().contains(&doc.id)) {
+            let out = self.popouts.holds_machine(doc.id);
+            if ui.button(crate::i18n::tr(if out { "Put its machine back in the main window" } else { "Move its machine to its own window" })).on_hover_text(crate::i18n::tr("The machine keeps running. Its screen and controls go in a window you can drag to any monitor, with full screen in it too")).clicked() {
+                pick = Some(TabPick::PopOutMachine);
+                ui.close();
+            }
+        }
+        ui.separator();
         for (label, choice) in [("Close", TabPick::Close), ("Close the others", TabPick::CloseOthers), ("Close all", TabPick::CloseAll)] {
             if ui.button(crate::i18n::tr(label)).clicked() {
                 pick = Some(choice);
@@ -195,6 +218,19 @@ impl Limoniter {
                 }
             }
             TabPick::Team(act) => self.team_file_act(act),
+            TabPick::PopOut => {
+                self.pop_out_doc(index, crate::popout::Place::default());
+            }
+            TabPick::PopOutMachine => {
+                if let Some(id) = self.docs.get(index).map(|doc| doc.id) {
+                    let held = crate::popout::Held::Machine(id);
+                    if self.popouts.holds(held) {
+                        self.put_back_panel(held);
+                    } else {
+                        self.pop_out_panel(held);
+                    }
+                }
+            }
             TabPick::Close => self.close_tab(index),
             TabPick::CloseOthers => self.close_all(Some(index)),
             TabPick::CloseAll => self.close_all(None),

@@ -23,6 +23,7 @@ if config.get("log"):
         log.write(json.dumps(args) + "\n")
 
 distribution = None
+user = None
 folder = None
 command = []
 while args:
@@ -31,6 +32,8 @@ while args:
         distribution = args.pop(0)
     elif word == "--cd":
         folder = args.pop(0)
+    elif word in ("-u", "--user"):
+        user = args.pop(0)
     elif word in ("--exec", "-e", "--"):
         command = args
         break
@@ -41,6 +44,14 @@ while args:
 if distribution not in config.get("distributions", [distribution]):
     sys.stderr.write("There is no distribution with the supplied name.\n")
     sys.exit(1)
+
+if user is not None and user not in config.get("users", [user]):
+    sys.stderr.write("There is no user with the supplied name.\n")
+    sys.exit(1)
+
+# `test -w DIR ...`, as the user: "unwritable" is {"user": ["/folder", ...]}, the folders that user can't write.
+if command[:1] == ["test"]:
+    sys.exit(1 if command[2] in config.get("unwritable", {}).get(user, []) else 0)
 
 # sh -lc SCRIPT [NAME ARGS...]
 if command[:2] == ["sh", "-lc"]:

@@ -43,6 +43,8 @@ pub(super) enum Flag {
     PanelsHide,
     /// Project and Functions in one strip at the left.
     StackPanels,
+    /// Web pages open in Limoniter's own Chrome or Edge window.
+    OwnBrowser,
     /// LimAmp docked in a panel (and showing).
     LimAmpPanel,
     /// The Spotify panel docked (and showing).
@@ -445,7 +447,7 @@ pub(super) const SHOW: &[Entry] = &[
 
 pub(super) const FOLDING: &[Entry] = &[Item("Fold everything", Command::CollapseAll), Item("Unfold everything", Command::ExpandAll), Line, Item("Hide the selected lines", Command::HideLines), Item("Show the selected lines", Command::ShowLines)];
 
-pub(super) const PREVIEW: &[Entry] = &[Keyed("On or off", Command::TogglePreview, "Ctrl+Shift+V"), Line, Item("Off", Command::SetPreview(settings::PreviewView::Text)), Item("Beside the text", Command::SetPreview(settings::PreviewView::Split)), Item("Instead of the text", Command::SetPreview(settings::PreviewView::Full))];
+pub(super) const PREVIEW: &[Entry] = &[Keyed("On or off", Command::TogglePreview, "Ctrl+Shift+V"), Line, Item("Off", Command::SetPreview(settings::PreviewView::Text)), Item("Beside the text", Command::SetPreview(settings::PreviewView::Split)), Item("Instead of the text", Command::SetPreview(settings::PreviewView::Full)), Item("Visual editing", Command::SetPreview(settings::PreviewView::Visual))];
 
 pub(super) const HEX: &[Entry] = &[
             Item("As text", Command::ViewRegular),
@@ -765,6 +767,7 @@ pub(super) const RUN: &[Entry] = &[
             Keyed("Step back", Command::DebugStepBack, "Shift+F10"),
             Line,
             Item("Serve this folder in a browser (live server)", Command::ServeFolder),
+            Check("Open web pages in Limoniter's own browser window", Flag::OwnBrowser),
             Item("Limoniter command in WSL\u{2026}", Command::WslCommands),
             Line,
             Check("Output panel", Flag::OutputWindow),
@@ -2185,6 +2188,7 @@ impl Limoniter {
             Flag::HideComments => v.hide_comments,
             Flag::PanelsHide => v.panels_hide,
             Flag::StackPanels => self.panels.stacked,
+            Flag::OwnBrowser => self.prefs.own_browser,
             Flag::LimAmpPanel => self.limamp.prefs.open && self.limamp.prefs.dock != crate::limamp::Dock::Floating,
             Flag::SpotifyPanel => self.spotify_panel_on(),
             Flag::StickyScroll => v.sticky_scroll,
@@ -2239,6 +2243,7 @@ impl Limoniter {
             Flag::HideComments => &mut v.hide_comments,
             Flag::PanelsHide => &mut v.panels_hide,
             Flag::StackPanels => &mut self.panels.stacked,
+            Flag::OwnBrowser => &mut self.prefs.own_browser,
             Flag::StickyScroll => &mut v.sticky_scroll,
             Flag::BookmarkGutter => &mut v.bookmark_gutter,
             Flag::FoldLines => &mut v.fold_lines,

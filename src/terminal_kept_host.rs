@@ -13,6 +13,8 @@ pub(super) struct MenuInfo {
     pub kept: bool,
     /// Why it can't be kept, when it can't.
     pub cannot: Option<String>,
+    /// The terminals are in a window of their own already.
+    pub popped: bool,
 }
 
 /// What a choice in the menu asks for.
@@ -22,6 +24,8 @@ pub(super) enum Choice {
     StopKeeping(u32),
     Settings(u32),
     Rename(u32),
+    /// Move all the terminals into a window of their own, or back.
+    OwnWindow,
 }
 
 /// The menu: the tick, and the settings box.
@@ -44,6 +48,16 @@ pub(super) fn menu(ui: &mut Ui, number: u32, info: &MenuInfo) -> Option<Choice> 
     }
     if ui.button(crate::i18n::tr("Terminal settings\u{2026}")).clicked() {
         chosen = Some(Choice::Settings(number));
+        ui.close();
+    }
+    ui.separator();
+    let (label, tip) = if info.popped {
+        (crate::i18n::tr("Put back in the main window"), crate::i18n::tr("The terminals go back to the bottom of the main window"))
+    } else {
+        (crate::i18n::tr("Move to its own window"), crate::i18n::tr("Puts the terminals in a window of their own, which you can drag to any monitor. Closing that window puts them back"))
+    };
+    if ui.button(label).on_hover_text(tip).clicked() {
+        chosen = Some(Choice::OwnWindow);
         ui.close();
     }
     chosen
@@ -172,7 +186,7 @@ impl Limoniter {
         let has_project = self.project.is_some();
         let Some(terminal) = self.terminal_numbered(number) else { return MenuInfo::default() };
         let cannot = terminal.ssh.as_ref().and_then(|(site, _)| (!self.remote_sites.iter().any(|s| s.site.key() == site.key())).then(|| crate::i18n::tr("Save this server first (File, Open remote, A terminal on a server) so the project can name it").to_string()));
-        MenuInfo { has_project, kept: terminal.extras.kept.is_some() && self.project.as_ref().is_some_and(|p| p.terminals.iter().any(|k| Some(k.uid) == terminal.extras.kept)), cannot }
+        MenuInfo { popped: self.popouts.holds(crate::popout::Held::Terminals), has_project, kept: terminal.extras.kept.is_some() && self.project.as_ref().is_some_and(|p| p.terminals.iter().any(|k| Some(k.uid) == terminal.extras.kept)), cannot }
     }
 
     pub(super) fn terminal_numbered(&self, number: u32) -> Option<&Terminal> {
@@ -189,6 +203,14 @@ impl Limoniter {
             Choice::StopKeeping(number) => self.stop_keeping_terminal(number),
             Choice::Settings(number) => self.open_terminal_settings(number),
             Choice::Rename(number) => self.start_renaming_terminal(number),
+            Choice::OwnWindow => {
+                let held = crate::popout::Held::Terminals;
+                if self.popouts.holds(held) {
+                    self.put_back_panel(held);
+                } else {
+                    self.pop_out_panel(held);
+                }
+            }
         }
     }
 

@@ -10,6 +10,7 @@ use std::time::Instant;
 
 /// A dev server started by F9: where its output starts in the Output panel, and the address once it's said.
 struct DevServer {
+    folder: PathBuf,
     from: usize,
     url: Option<String>,
 }
@@ -70,13 +71,13 @@ impl Limoniter {
     /// none yet), or, if it's running already, opens it in the browser again.
     pub(super) fn start_dev_server(&mut self, folder: PathBuf, script: &str) {
         if self.tool_running() {
-            match self.node.dev.as_ref().map(|d| d.url.clone()) {
-                Some(Some(url)) => {
-                    if let Err(problem) = crate::platform::open_web_page(&url) {
+            match self.node.dev.as_ref().map(|d| (d.url.clone(), d.folder.clone())) {
+                Some((Some(url), served)) => {
+                    if let Err(problem) = self.show_web_page(&url, &served) {
                         self.message("Dev server", problem);
                     }
                 }
-                Some(None) => self.message("Dev server", crate::i18n::tr("The server is still starting. The browser opens once it says where it's listening.").into()),
+                Some((None, _)) => self.message("Dev server", crate::i18n::tr("The server is still starting. The browser opens once it says where it's listening.").into()),
                 None => self.message("Dev server", crate::i18n::tr("A command is still running. Stop it first, in the Output panel.").into()),
             }
             return;
@@ -88,10 +89,11 @@ impl Limoniter {
         let run = manager.run_script(script);
         let line = if folder.join("node_modules").is_dir() { run } else { format!("{} && {run}", manager.install()) };
         let from = self.script_output.len();
+        let served = folder.clone();
         match self.run_tool_in(&line, true, Some(folder)) {
             Ok(()) => {
                 let from = if self.script_output.len() <= from { 0 } else { from };
-                self.node.dev = Some(DevServer { from, url: None });
+                self.node.dev = Some(DevServer { folder: served, from, url: None });
             }
             Err(problem) => self.message("Dev server", problem),
         }
@@ -111,11 +113,12 @@ impl Limoniter {
         if dev.from > self.script_output.len() {
             dev.from = 0;
         }
+        let served = dev.folder.clone();
         let found = self.script_output[dev.from..].iter().find_map(|line| node_tools::listening_url(line));
         dev.from = self.script_output.len();
         if let Some(url) = found {
             dev.url = Some(url.clone());
-            match crate::platform::open_web_page(&url) {
+            match self.show_web_page(&url, &served) {
                 Ok(()) => self.script_print(crate::i18n::tf!("The server is listening at {url}. It's opened in the browser."), false),
                 Err(problem) => self.script_print(problem, false),
             }

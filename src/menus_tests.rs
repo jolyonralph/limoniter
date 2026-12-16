@@ -27,8 +27,8 @@ fn places_now() -> Vec<String> {
     every_command_in_english().into_iter().map(|found| found.path).collect()
 }
 
-/// Commands added since 0.21, so not in its menus. 0.23: Retro, Load from paper.
-const NEWER_THAN_0_21: &[Command] = &[Command::LoadFromPaper, Command::GetBios, Command::ProjectNone];
+/// Commands added since 0.21, so not in its menus. 0.23: Retro, Load from paper. 0.24: Visual editing.
+const NEWER_THAN_0_21: &[Command] = &[Command::LoadFromPaper, Command::GetBios, Command::ProjectNone, Command::SetPreview(crate::settings::PreviewView::Visual)];
 
 #[test]
 fn every_command_of_0_21_is_still_in_the_menus() {
@@ -43,7 +43,7 @@ fn every_command_of_0_21_is_still_in_the_menus() {
     let all: Vec<_> = every_command_in_english().into_iter().filter(|found| !NEWER_THAN_0_21.contains(&found.command)).collect();
     let arrived: Vec<Command> = old.iter().filter_map(|(place, _)| all.iter().find(|found| found.path == place_now(place))).map(|found| found.command).collect();
     // Commands put in the menus since 0.22: each release's work adds its own here.
-    let added_since: [&str; 3] = ["View \u{203A} Panels \u{203A} Software catalogue", "File \u{203A} Open retro \u{203A} From the software catalogue\u{2026}", "File \u{203A} Open retro \u{203A} From ZXDB\u{2026}"];
+    let added_since: [&str; 4] = ["Code \u{203A} Run \u{203A} Open web pages in Limoniter's own browser window", "View \u{203A} Panels \u{203A} Software catalogue", "File \u{203A} Open retro \u{203A} From the software catalogue\u{2026}", "File \u{203A} Open retro \u{203A} From ZXDB\u{2026}"];
     let new: Vec<&str> = all.iter().filter(|found| !arrived.contains(&found.command)).map(|found| found.path.as_str()).filter(|place| !added_since.contains(place)).collect();
     assert!(new.is_empty(), "commands that weren't in 0.21's menus: {new:?}");
     let more: Vec<&str> = all.iter().map(|found| found.path.as_str()).filter(|place| !old.iter().any(|(was, _)| place_now(was) == *place)).filter(|place| !added_since.contains(place)).collect();
@@ -112,7 +112,7 @@ fn the_old_place_is_known_for_each_moved_command() {
     // Every old place worked out is a place 0.21 had.
     let old: Vec<&str> = places_0_21().into_iter().map(|(place, _)| place).collect();
     for each in &found {
-        if let Some(was) = each.was {
+        if let Some(was) = each.was.filter(|_| !NEWER_THAN_0_21.contains(&each.command)) {
             assert!(old.contains(&was), "{} was at {was}, which 0.21 didn't have", each.path);
         }
     }

@@ -77,6 +77,8 @@ pub struct Options {
     pub env: Vec<(String, String)>,
     /// MCP servers to start the program with switched off, for this thread only (`-c mcp_servers.NAME.enabled=false`).
     pub mcp_off: Vec<String>,
+    /// Set when the program runs as another user: sudo's password goes to its input first.
+    pub runas: Option<crate::agent_runas::Launch>,
     /// Called when there's something new for the window to look at.
     pub wake: Arc<dyn Fn() + Send + Sync>,
 }
@@ -1235,6 +1237,10 @@ pub fn start(options: Options) -> Result<Handle, String> {
             })
         }
     };
+    // sudo reads its password from the first line of the input; it leaves the rest for the program.
+    if let Some(first) = options.runas.as_ref().and_then(|r| r.first_input()) {
+        let _ = stdin.lock().map(|mut s| s.as_mut().map(|s| s.write_all(first.as_bytes()).and_then(|()| s.flush())));
+    }
     let first = state.lock().map(|mut s| s.initialize()).unwrap_or_default();
     send_lines(vec![first]);
 
@@ -1308,7 +1314,7 @@ pub fn start(options: Options) -> Result<Handle, String> {
 
 /// Asks a `codex` which models it has, without starting a conversation (nothing is sent to the service).
 pub fn probe_models(program: &str, prefix: &[String], folder: &Path) -> Result<Vec<ModelChoice>, String> {
-    let options = Options { program: program.to_string(), prefix: prefix.to_vec(), folder: folder.to_path_buf(), mode: Mode::Ask, model: None, effort: None, resume: None, mcp: None, wsl: None, env: Vec::new(), mcp_off: Vec::new(), wake: Arc::new(|| {}) };
+    let options = Options { program: program.to_string(), prefix: prefix.to_vec(), folder: folder.to_path_buf(), mode: Mode::Ask, model: None, effort: None, resume: None, mcp: None, wsl: None, env: Vec::new(), mcp_off: Vec::new(), runas: None, wake: Arc::new(|| {}) };
     let (running, mut stdin, stdout) = spawn(program, &arguments(&options), Some(folder), &[])?;
     let mut state = State::new(&options);
     state.probe = true;

@@ -59,6 +59,9 @@ pub struct Options {
     pub wsl: Option<crate::agent_wsl::Paths>,
     /// Environment for the program on this computer (an account's folder). In WSL it goes in what runs the program.
     pub env: Vec<(String, String)>,
+    /// Set when the program runs as another user: sudo's password goes to its input first, and the MCP settings are
+    /// given inline (a file of the person's own isn't the user's to read).
+    pub runas: Option<crate::agent_runas::Launch>,
     /// Called when there's something new for the window to look at.
     pub wake: Arc<dyn Fn() + Send + Sync>,
 }
@@ -67,6 +70,18 @@ pub struct Options {
 /// person's only and holds the key to Limoniter's server, so it's made readable by them alone where that's a thing.
 pub fn mcp_config(mcp: &crate::agent_codex::Mcp) -> Value {
     json!({"mcpServers": {"limoniter": {"type": "http", "url": mcp.url, "headers": {"Authorization": format!("Bearer {}", mcp.token), crate::claude_ide::SESSION_HEADER: mcp.who}}}})
+}
+
+/// The variable that carries the key to Limoniter's server for a session run as another user, so that the key is
+/// never on a command line: the settings name it as `${LIMONITER_MCP_TOKEN}` and the program fills it in.
+pub const MCP_TOKEN_VAR: &str = "LIMONITER_MCP_TOKEN";
+
+/// The MCP settings as text for `--mcp-config` itself, for a session run as another user: a file made by the person
+/// (mode 0600) can't be read by that user, and a file they could read could be read by anyone. The key is in the
+/// environment ([`MCP_TOKEN_VAR`]), not in the text.
+pub fn inline_mcp_config(mcp: &crate::agent_codex::Mcp) -> String {
+    let named = crate::agent_codex::Mcp { token: format!("${{{MCP_TOKEN_VAR}}}"), ..mcp.clone() };
+    mcp_config(&named).to_string()
 }
 
 fn write_mcp_config(mcp: &crate::agent_codex::Mcp) -> Option<PathBuf> {
@@ -891,9 +906,12 @@ pub fn rewind_arguments(kept: &str, dropped: &str) -> Vec<String> {
 /// [`start`], with more arguments for the program.
 pub fn start_with(options: Options, more: &[String]) -> Result<Handle, String> {
     let mut command = crate::platform::command(&options.program);
-    let mcp_file = options.mcp.as_ref().and_then(write_mcp_config);
+    let as_user = options.runas.is_some();
+    let mcp_file = options.mcp.as_ref().filter(|_| !as_user).and_then(write_mcp_config);
     command.args(arguments(&options)).args(more);
-    if let Some(file) = &mcp_file {
+    if let (true, Some(mcp)) = (as_user, &options.mcp) {
+        command.arg("--mcp-config").arg(inline_mcp_config(mcp)).args(["--allowedTools", "mcp__limoniter"]);
+    } else if let Some(file) = &mcp_file {
         // Its own tools are allowed without asking each time: they only touch the board, which the person sees.
         command.arg("--mcp-config").arg(file).args(["--allowedTools", "mcp__limoniter"]);
     }
@@ -946,6 +964,10 @@ pub fn start_with(options: Options, more: &[String]) -> Result<Handle, String> {
             })
         }
     };
+    // sudo reads its password from the first line of the input; it leaves the rest for the program.
+    if let Some(first) = options.runas.as_ref().and_then(|r| r.first_input()) {
+        let _ = stdin.lock().map(|mut s| s.as_mut().map(|s| s.write_all(first.as_bytes()).and_then(|()| s.flush())));
+    }
     let first = state.lock().map(|mut s| s.initialize()).unwrap_or_default();
     send_lines(vec![first]);
 

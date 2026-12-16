@@ -290,10 +290,20 @@ pub fn start_device_login(program: &str, prefix: &[String], args: &[&str], wake:
 
 /// [`start_device_login`] with environment for the program (an account's folder).
 pub fn start_device_login_with(program: &str, prefix: &[String], args: &[&str], env: &[(String, String)], wake: std::sync::Arc<dyn Fn() + Send + Sync>) -> Result<DeviceLogin, String> {
+    start_device_login_as(program, prefix, args, env, None, wake)
+}
+
+/// [`start_device_login_with`] for a program run as another user through sudo, which is given its password (`input`)
+/// on its input. Nothing else is written to it.
+pub fn start_device_login_as(program: &str, prefix: &[String], args: &[&str], env: &[(String, String)], input: Option<&str>, wake: std::sync::Arc<dyn Fn() + Send + Sync>) -> Result<DeviceLogin, String> {
     let mut command = crate::platform::command(program);
     command.envs(env.iter().map(|(k, v)| (k, v)));
-    command.args(prefix).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command.args(prefix).args(args).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|e| crate::i18n::tf!("Couldn't start {}: {}", program, e))?;
+    if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
+        use std::io::Write;
+        let _ = pipe.write_all(input.as_bytes());
+    }
     let (tx, events) = channel::<LoginEvent>();
     let (line_tx, lines) = channel::<String>();
     for pipe in [child.stdout.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>), child.stderr.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>)].into_iter().flatten() {
@@ -347,12 +357,23 @@ pub fn run_short(program: &str, prefix: &[String], args: &[&str]) -> Result<Stri
 /// [`run_short`] in a folder (for a program that works by the folder it's in, as `claude mcp add` does) and with
 /// environment for it.
 pub fn run_short_in<S: AsRef<std::ffi::OsStr>>(program: &str, prefix: &[String], args: &[S], folder: Option<&std::path::Path>, env: &[(String, String)]) -> Result<String, String> {
+    run_short_as(program, prefix, args, folder, env, None)
+}
+
+/// [`run_short_in`] for a program run as another user through sudo, which is given its password (`input`) on its
+/// input. Nothing else is written to it.
+pub fn run_short_as<S: AsRef<std::ffi::OsStr>>(program: &str, prefix: &[String], args: &[S], folder: Option<&std::path::Path>, env: &[(String, String)], input: Option<&str>) -> Result<String, String> {
+    use std::io::Write;
     let mut command = crate::platform::command(program);
-    command.args(prefix).args(args).envs(env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null());
+    command.args(prefix).args(args).envs(env.iter().map(|(k, v)| (k, v))).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(folder) = folder {
         command.current_dir(folder);
     }
-    let output = command.output().map_err(|e| e.to_string())?;
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
+        let _ = pipe.write_all(input.as_bytes());
+    }
+    let output = child.wait_with_output().map_err(|e| e.to_string())?;
     let text = strip_ansi(&String::from_utf8_lossy(&output.stdout)).trim().to_string();
     if output.status.success() { Ok(text) } else { Err(format!("{} {}", text, strip_ansi(&String::from_utf8_lossy(&output.stderr)).trim()).trim().to_string()) }
 }

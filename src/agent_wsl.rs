@@ -81,8 +81,18 @@ pub fn wsl_script(env: &[(String, String)]) -> String {
 
 /// [`runner`], with environment for the tool.
 pub fn runner_with_env(wsl: &(String, Vec<String>), distribution: &str, linux_folder: &str, tool: &str, env: &[(String, String)]) -> (String, Vec<String>) {
+    runner_as(wsl, distribution, None, linux_folder, tool, env)
+}
+
+/// [`runner_with_env`] as another user of the distribution (`wsl.exe -d NAME -u USER`), which WSL lets be done with no
+/// password. HOME is then that user's, so the tool's own sign-in and settings, and `~/...` folders, are theirs.
+pub fn runner_as(wsl: &(String, Vec<String>), distribution: &str, user: Option<&str>, linux_folder: &str, tool: &str, env: &[(String, String)]) -> (String, Vec<String>) {
     let mut prefix = wsl.1.clone();
-    prefix.extend(["-d", distribution, "--cd", linux_folder, "--exec", "sh", "-lc"].map(String::from));
+    prefix.extend(["-d", distribution].map(String::from));
+    if let Some(user) = user {
+        prefix.extend(["-u", user].map(String::from));
+    }
+    prefix.extend(["--cd", linux_folder, "--exec", "sh", "-lc"].map(String::from));
     prefix.push(wsl_script(env));
     prefix.extend(["sh", tool].map(String::from));
     (wsl.0.clone(), prefix)

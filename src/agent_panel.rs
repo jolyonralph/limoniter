@@ -107,7 +107,11 @@ fn model_name(session: &Session) -> String {
 fn top(ui: &mut Ui, tab: &mut Tab) {
     let session = &mut tab.session;
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(session.tool.name()).color(theme::text_dim()).strong());
+        let name = match &session.runas {
+            Some(user) => crate::i18n::tf!("{} as {}", session.tool.name(), user),
+            None => session.tool.name().to_string(),
+        };
+        ui.label(RichText::new(name).color(theme::text_dim()).strong());
         if !session.models.is_empty() {
             let mut picked = None;
             egui::ComboBox::from_id_salt(("agent-model", tab.number)).selected_text(model_name(session)).width(130.0).show_ui(ui, |ui| {

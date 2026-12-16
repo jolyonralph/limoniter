@@ -874,7 +874,9 @@ impl Limoniter {
 
     /// The Debug panel, at the right.
     pub(super) fn debug_panel(&mut self, ui: &mut Ui) {
+        let in_own_window = self.popouts.holds(crate::popout::Held::Debugger);
         let Some(d) = self.debugging.as_mut() else { return };
+        let mut pop_out = false;
         let (mut control, mut close, mut again, mut frame_chosen, mut evaluate) = (None, false, false, None, None);
         let (mut profile, mut go_to): (bool, Option<(PathBuf, usize)>) = (false, None);
         let (mut show_window, mut look) = (None, false);
@@ -885,6 +887,9 @@ impl Limoniter {
                 ui.label(RichText::new(crate::i18n::tf!("Debugging {name}")).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     close = crate::access::called(ui.small_button(crate::i18n::tr("\u{D7}")), "Close").on_hover_text(crate::i18n::tr("Close")).clicked();
+                    if !in_own_window && ui.small_button(crate::i18n::tr("Own window")).on_hover_text(crate::i18n::tr("Moves the debugger into a window of its own, which you can drag to another monitor")).clicked() {
+                        pop_out = true;
+                    }
                 });
             });
             ui.horizontal_wrapped(|ui| {
@@ -1038,6 +1043,9 @@ impl Limoniter {
         }
         if let Some(what) = control {
             self.debug_control(what);
+        }
+        if pop_out {
+            self.pop_out_panel(crate::popout::Held::Debugger);
         }
         if again {
             let config = self.debugging.as_ref().unwrap().config.clone();

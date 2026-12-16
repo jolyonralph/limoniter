@@ -72,10 +72,12 @@ pub enum PreviewView {
     Text,
     Split,
     Full,
+    /// Markdown edited as it reads, the markup showing only where the caret is.
+    Visual,
 }
 
 impl PreviewView {
-    pub const ALL: [Self; 3] = [Self::Text, Self::Split, Self::Full];
+    pub const ALL: [Self; 4] = [Self::Text, Self::Split, Self::Full, Self::Visual];
 
     /// As the settings file has it.
     fn id(self) -> &'static str {
@@ -83,6 +85,7 @@ impl PreviewView {
             Self::Text => "markup",
             Self::Split => "split",
             Self::Full => "full",
+            Self::Visual => "visual",
         }
     }
 
@@ -92,6 +95,7 @@ impl PreviewView {
             Self::Text => "Markdown markup",
             Self::Split => "Live preview, split screen",
             Self::Full => "Live preview, full screen",
+            Self::Visual => "Visual editing",
         }
     }
 
@@ -175,6 +179,8 @@ pub struct Prefs {
     pub fade_window_theme: bool,
     /// The file tabs on one row that scrolls sideways, rather than wrapping onto more rows.
     pub tabs_scroll: bool,
+    /// F9 on a web page opens it in a Chrome or Edge window of Limoniter's own, where Chrome or Edge is installed.
+    pub own_browser: bool,
     /// Music that goes with document themes (see theme_audio.rs).
     pub theme_music: crate::theme_music::MusicPrefs,
     /// What goes into an AI agent's prompts besides the words (see agent_prompt.rs).
@@ -248,7 +254,7 @@ impl AutosaveWhen {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { light: true, edit: EditPrefs::default(), find_from_selection: true, find_in_file_folder: false, watch_files: true, watch_often: false, reload_quietly: false, hex_row: 16, print_header: true, print_line_numbers: false, script_a4: false, script_contd: true, geo_osm: false, paragraph: ParagraphSetup::default(), markdown_view: PreviewView::Text, keep_undo_history: true, new_window_per_file: false, spelling: false, code_spelling: crate::code_spelling::CodeSpelling::Comments, open_tables: false, autosave: false, autosave_seconds: 1, autosave_when: AutosaveWhen::AfterDelay, autosave_skip_errors: false, autosave_folder_only: false, hot_exit: true, reopen_project: false, close_project_ask: true, close_project_tabs: true, reopen_project_tabs: true, keep_new_terminals: false, backup_on_save: false, zx_notation: crate::zx_graphics::Notation::Limoniter, m68k_processor: crate::asm::m68k::Processor::M68000, m68k_fpu: crate::asm::m68k::Fpu::None, m68k_mmu: crate::asm::m68k::Mmu::None, opticos_updates: true, update_checks: true, update_download: false, claude_ide: true, claude_limits: false, window_follows_document: true, fade_window_theme: true, tabs_scroll: true, theme_music: crate::theme_music::MusicPrefs::default(), agent_prompt: crate::agent_prompt::PromptPrefs::default(), git: crate::git_schedule::GitPrefs::default(), bar: crate::project_bar::BarPrefs { shown: crate::project_bar::BarShown::WhenTwo }, language: "en" }
+        Self { light: true, edit: EditPrefs::default(), find_from_selection: true, find_in_file_folder: false, watch_files: true, watch_often: false, reload_quietly: false, hex_row: 16, print_header: true, print_line_numbers: false, script_a4: false, script_contd: true, geo_osm: false, paragraph: ParagraphSetup::default(), markdown_view: PreviewView::Text, keep_undo_history: true, new_window_per_file: false, spelling: false, code_spelling: crate::code_spelling::CodeSpelling::Comments, open_tables: false, autosave: false, autosave_seconds: 1, autosave_when: AutosaveWhen::AfterDelay, autosave_skip_errors: false, autosave_folder_only: false, hot_exit: true, reopen_project: false, close_project_ask: true, close_project_tabs: true, reopen_project_tabs: true, keep_new_terminals: false, backup_on_save: false, zx_notation: crate::zx_graphics::Notation::Limoniter, m68k_processor: crate::asm::m68k::Processor::M68000, m68k_fpu: crate::asm::m68k::Fpu::None, m68k_mmu: crate::asm::m68k::Mmu::None, opticos_updates: true, update_checks: true, update_download: false, claude_ide: true, claude_limits: false, window_follows_document: true, fade_window_theme: true, tabs_scroll: true, own_browser: true, theme_music: crate::theme_music::MusicPrefs::default(), agent_prompt: crate::agent_prompt::PromptPrefs::default(), git: crate::git_schedule::GitPrefs::default(), bar: crate::project_bar::BarPrefs { shown: crate::project_bar::BarShown::WhenTwo }, language: "en" }
     }
 }
 
@@ -256,7 +262,7 @@ impl Prefs {
     /// One "name=value" per line, for the settings file.
     pub fn to_settings(self) -> String {
         format!(
-            "theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nscript_a4={}\nscript_contd={}\ngeo_osm={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\nscreenplay_keys={}\nfragile_read_only={}\n{}{}{}{}",
+            "theme={}\nspaces_for_tab={}\nauto_indent={}\nlock_insert={}\nhome_to_start={}\nwhole_line_copy={}\nnulls_open_in_hex={}\ncopy_before_paste={}\nkeep_undo_history={}\nmarkdown_view={}\nfind_from_selection={}\nfind_in_file_folder={}\nwatch_files={}\nwatch_often={}\nreload_quietly={}\nhex_row={}\nprint_header={}\nprint_line_numbers={}\nscript_a4={}\nscript_contd={}\ngeo_osm={}\nparagraph_width={}\nparagraph_left={}\nparagraph_first={}\nparagraph_align={}\nnew_window_per_file={}\nspelling={}\nopen_tables={}\nautosave={}\nautosave_seconds={}\nbackup_on_save={}\nzx_notation={}\nm68k_processor={}\nm68k_fpu={}\nm68k_mmu={}\nopticos_updates={}\nupdate_checks={}\nupdate_download={}\nlanguage={}\nautosave_when={}\nautosave_skip_errors={}\nautosave_folder_only={}\nhot_exit={}\ncode_spelling={}\nreopen_project={}\nclaude_ide={}\nclaude_limits={}\nclose_project_ask={}\nclose_project_tabs={}\nreopen_project_tabs={}\nkeep_new_terminals={}\nwindow_follows_document={}\nfade_window_theme={}\ntabs_scroll={}\nown_browser={}\nscreenplay_keys={}\nfragile_read_only={}\n{}{}{}{}",
             if self.light { "light" } else { "dark" },
             self.edit.spaces_for_tab,
             self.edit.auto_indent,
@@ -311,6 +317,7 @@ impl Prefs {
             self.window_follows_document,
             self.fade_window_theme,
             self.tabs_scroll,
+            self.own_browser,
             self.edit.screenplay_keys,
             self.edit.fragile_read_only,
             self.theme_music.to_settings(),
@@ -443,6 +450,7 @@ impl Prefs {
                 "window_follows_document" => &mut prefs.window_follows_document,
                 "fade_window_theme" => &mut prefs.fade_window_theme,
                 "tabs_scroll" => &mut prefs.tabs_scroll,
+                "own_browser" => &mut prefs.own_browser,
                 "find_from_selection" => &mut prefs.find_from_selection,
                 "find_in_file_folder" => &mut prefs.find_in_file_folder,
                 "watch_files" => &mut prefs.watch_files,
@@ -807,6 +815,8 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Flag("Closing a project closes its tabs", "Its files, comparisons, Paint pictures and terminals. Other tabs stay. Anything unsaved is asked about first", |t| &mut t.prefs.close_project_tabs),
             Row::Flag("Open a project's tabs again next time", "The project remembers its open files, where the cursor and scroll were, and the one in front, and its terminals, each in its folder (without running a start command again: a kept terminal does that). Kept in your own project file, never in the folder", |t| &mut t.prefs.reopen_project_tabs),
             Row::Special("Show the project bar", Special::ProjectBar),
+            Row::Heading("Web pages"),
+            Row::Flag("Open web pages in Limoniter's own Chrome or Edge window", "F9 on a web page, and Serve this folder, open it in a browser window of Limoniter's own, with its own profile. The window comes back where you last put it for each project, F9 again reloads the page rather than opening another, and the page's console shows in the Output panel, each message linked to its file and line. Needs Chrome or Edge; without it, or with this off, the default browser is used", |t| &mut t.prefs.own_browser),
             Row::Heading("Terminal"),
             Row::Flag("New terminals in a project are kept with it", "A terminal opened while a project is open is recorded in the project (in .limoniter/project.json for a folder, so Git has it) and opens again with it. A terminal's right-click menu can still stop keeping it", |t| &mut t.prefs.keep_new_terminals),
             Row::Heading("Source control"),
@@ -1390,6 +1400,7 @@ mod tests {
             window_follows_document: false,
             fade_window_theme: false,
             tabs_scroll: false,
+            own_browser: false,
             agent_prompt: crate::agent_prompt::PromptPrefs { send_context: false, open_pictures: true },
             git: crate::git_schedule::GitPrefs { fetch_minutes: 30 },
             bar: crate::project_bar::BarPrefs { shown: crate::project_bar::BarShown::Always },

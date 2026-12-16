@@ -2133,6 +2133,14 @@ pub struct Limoniter {
     /// The frame the library last did a one-shot action in, and the frame now (egui may replay a frame).
     inslib_acted: Option<u64>,
     inslib_frame: u64,
+    /// Tabs in windows of their own, the layout last written for them, and whether the kept layout has been opened.
+    popouts: crate::popout::Popouts,
+    popouts_saved: String,
+    popouts_started: bool,
+    /// Whether a window has been made this run (or one read back), so an empty layout is worth writing.
+    popouts_live: bool,
+    /// Where the terminals' window was kept, until the terminals have started.
+    popouts_waiting_for_terminals: Option<crate::popout::Place>,
     /// A folder to use as the library while testing, so no test touches the real one.
     inslib_root: Option<PathBuf>,
     sound_convert: Option<Box<sound_edit_host::ConvertFiles>>,
@@ -2349,6 +2357,8 @@ pub struct Limoniter {
     geo: geo_host::GeoHost,
     /// The JSON tree's state for each document that has shown one, by document.
     json_trees: std::collections::HashMap<u64, crate::json_view::JsonState>,
+    /// What each Markdown tab edited as it reads (Visual editing) remembers between frames.
+    visual_md: std::collections::HashMap<u64, crate::visual_md_view::VisualState>,
     /// What the last Format, Convert couldn't keep, with the tab and text version it was said for.
     convert_note: Option<(String, u64, u64)>,
     /// The project's manuscript, if it is one: its chapters read, the panel, the corkboard.
@@ -2498,6 +2508,7 @@ pub struct Limoniter {
     formatters_open: bool,
     /// The folder served for a browser, reloading its pages as files are saved.
     live_server: Option<crate::live_server::Server>,
+    dev_browser: dev_browser_host::DevBrowser,
     /// Time spent working, kept if switched on; and whether its window is open, and for how many days.
     time_spent: crate::time_spent::Tracker,
     time_spent_open: Option<i64>,
@@ -2807,6 +2818,7 @@ impl Limoniter {
             },
             formatters_open: false,
             live_server: None,
+            dev_browser: dev_browser_host::DevBrowser::default(),
             time_spent: crate::time_spent::Tracker::load(if cfg!(test) { None } else { settings::data_folder().map(|d| d.join("time-spent.tsv")) }),
             time_spent_open: None,
             language_picker: None,
@@ -2887,6 +2899,11 @@ impl Limoniter {
             inslib_done: None,
             inslib_acted: None,
             inslib_frame: 0,
+            popouts: Default::default(),
+            popouts_saved: String::new(),
+            popouts_started: false,
+            popouts_live: false,
+            popouts_waiting_for_terminals: None,
             inslib_root: None,
             sound_convert: None,
             raw_open: None,
@@ -3024,6 +3041,7 @@ impl Limoniter {
             manuscript: Default::default(),
             script_followed: None,
             json_trees: std::collections::HashMap::new(),
+            visual_md: std::collections::HashMap::new(),
             convert_note: None,
             music: None,
             music_note: None,
@@ -4450,6 +4468,7 @@ impl Limoniter {
         self.database.ctx = Some(ctx.clone());
         busy |= self.database_tick();
         busy |= self.node_tick();
+        self.dev_browser_tick();
         busy |= self.python_tick(ctx);
         busy |= self.check_split();
         busy |= self.check_assistant();
@@ -4929,7 +4948,7 @@ impl Limoniter {
 
     /// Every tab in order, as a document and which of its windows.
     fn all_tabs(&self) -> Vec<(usize, usize)> {
-        self.docs.iter().enumerate().flat_map(|(index, doc)| doc.window_numbers().into_iter().map(move |number| (index, number))).collect()
+        self.docs.iter().enumerate().filter(|(_, doc)| !self.popouts.holds_doc(doc.id)).flat_map(|(index, doc)| doc.window_numbers().into_iter().map(move |number| (index, number))).collect()
     }
 
     fn step_tab(&mut self, forward: bool) {
@@ -6108,7 +6127,10 @@ impl Limoniter {
                 self.pending_focus = true;
             }
             Command::SetPreview(view) => {
-                self.doc().preview_view = view;
+                // Visual editing is for Markdown; for anything else the choice does nothing.
+                if view != settings::PreviewView::Visual || Self::visual_md_allowed(&self.docs[self.active]) {
+                    self.doc().preview_view = view;
+                }
                 self.pending_focus = true;
             }
             Command::Compare => self.begin_compare(),
@@ -7037,6 +7059,7 @@ impl Limoniter {
             return;
         }
         self.save_profile_if_changed();
+        self.save_popouts_if_changed();
         self.save_open_projects();
         self.themes.save_audioscapes();
         self.themes.save_skins();
@@ -7316,6 +7339,10 @@ impl Limoniter {
     fn preview_panel(&mut self, ui: &mut Ui) -> bool {
         let doc = &self.docs[self.active];
         let view = doc.preview_view;
+        // Edited as it reads, the page is the text's own view: there's no panel for it.
+        if view == settings::PreviewView::Visual {
+            return false;
+        }
         let kind = Self::preview_kind(doc);
         let mut note = None;
         match kind {
@@ -7780,6 +7807,10 @@ impl Limoniter {
         let folded = doc.filter.is_none() && doc.fold_view_of.is_some();
         let total = doc.text.line_count();
         let filter = doc.filter.as_ref().map(|filter| views::Shown::Lines(filter.lines.as_slice())).or(folded.then_some(views::Shown::AllBut { hidden: doc.fold_view.as_slice(), total }));
+        if doc.preview_view == settings::PreviewView::Visual && doc.table.is_none() && doc.split.is_none() && Self::visual_md_allowed(doc) {
+            self.visual_md_view(ui, index, input_on);
+            return None;
+        }
         if doc.table.is_some() && !doc.hex_mode {
             self.table_view(ui, input_on);
             return None;
@@ -7797,10 +7828,13 @@ impl Limoniter {
     /// The switch between the formatted page, the page beside the text and the plain text, the same in each of the
     /// three states and in the same place (the top right), so the way back is always where the person is looking. Its
     /// buttons are added right to left, so call it inside a right-to-left layout. Gives the view chosen, if any.
-    fn preview_switch(ui: &mut Ui, now: settings::PreviewView) -> Option<settings::PreviewView> {
-        use settings::PreviewView::{Full, Split, Text};
+    fn preview_switch(ui: &mut Ui, now: settings::PreviewView, visual: bool) -> Option<settings::PreviewView> {
+        use settings::PreviewView::{Full, Split, Text, Visual};
         let mut chosen = None;
-        for (view, label, hover) in [(Text, "Plain text", "Show the file as plain text, to edit it"), (Split, "Side by side", "The text and the formatted page side by side"), (Full, "Formatted", "Show the file as the formatted page it makes")] {
+        for (view, label, hover) in [(Text, "Plain text", "Show the file as plain text, to edit it"), (Split, "Side by side", "The text and the formatted page side by side"), (Full, "Formatted", "Show the file as the formatted page it makes"), (Visual, "Visual", "Edit the file as the formatted page, with the marks showing only where the cursor is")] {
+            if view == Visual && !visual {
+                continue;
+            }
             if ui.selectable_label(now == view, crate::i18n::tr(label)).on_hover_text(crate::i18n::tr(hover)).clicked() && now != view {
                 chosen = Some(view);
             }
@@ -7820,11 +7854,12 @@ impl Limoniter {
             return;
         }
         let now = doc.preview_view;
+        let markdown_kind = matches!(Self::preview_kind(doc), Some(preview::Kind::Markdown));
         let mut chosen = None;
         egui::Frame::new().fill(theme::editor_back()).inner_margin(egui::Margin { left: 8, right: 8, top: 1, bottom: 1 }).show(ui, |ui| {
             // A row of its own height: a right-to-left layout would otherwise take all the room below.
             ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 22.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                chosen = Self::preview_switch(ui, now);
+                chosen = Self::preview_switch(ui, now, markdown_kind);
             });
         });
         if let Some(view) = chosen {
@@ -7835,12 +7870,13 @@ impl Limoniter {
 
     fn full_preview(&mut self, ui: &mut Ui) {
         self.doc().update_syntax();
+        let markdown_kind = matches!(Self::preview_kind(&self.docs[self.active]), Some(preview::Kind::Markdown));
         let mut chosen = None;
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(crate::i18n::tr("Preview, full screen")).color(theme::text_dim()).size(12.5));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    chosen = Self::preview_switch(ui, settings::PreviewView::Full);
+                    chosen = Self::preview_switch(ui, settings::PreviewView::Full, markdown_kind);
                 });
             });
             ui.separator();
@@ -8878,6 +8914,9 @@ impl Limoniter {
         let mut front = None;
         let mut names = Vec::new();
         for i in 0..if self.no_file() { 0 } else { self.docs.len() } {
+            if self.doc_popped(i) {
+                continue;
+            }
             let numbers = self.docs[i].window_numbers();
             let several = numbers.len() > 1;
             for number in numbers {
@@ -10438,6 +10477,7 @@ impl Limoniter {
                 "agents" => self.agents_screenshot_step(value),
                 // The Usage window with made-up figures.
                 "usage" => self.usage_screenshot_step(value),
+                "visual-md" => self.visual_md_screenshot_step(value),
                 // Team › Host the relay here, running in a folder of its own with two passes.
                 "relay-host" => self.relay_host_screenshot_step(value),
                 // The New session box.
@@ -10572,6 +10612,13 @@ impl Limoniter {
                         self.active = index;
                     }
                 }
+                // A tab moved to a window of its own, by its place along the bar from 0; and the terminals.
+                "pop-out" => {
+                    if let Ok(index) = value.parse::<usize>() {
+                        self.pop_out_doc(index, Default::default());
+                    }
+                }
+                "pop-out-terminals" => self.pop_out_panel(crate::popout::Held::Terminals),
                 "beside" => {
                     // Another file opened beside the one in front.
                     let front = self.docs[self.active].id;
@@ -11518,9 +11565,84 @@ impl eframe::App for Limoniter {
 }
 
 impl Limoniter {
+    /// What the document in front needs set on it before it's drawn: its markup, its language's rules and its tags.
+    pub(super) fn prepare_front_doc(&mut self) {
+        // In HTML and XML, closing tags go in by themselves and a tag's partner follows its name.
+        if !self.no_file() {
+            let language = self.docs[self.active].language_name();
+            let markup = markup_of(&language);
+            let doc = self.doc();
+            doc.text.markup = markup;
+            // JSX files are told by their names, as the grammar they're coloured with is JavaScript's.
+            let jsx_file = language == "TypeScriptReact" || doc.path.as_deref().and_then(Path::extension).is_some_and(|e| e.eq_ignore_ascii_case("jsx") || e.eq_ignore_ascii_case("tsx"));
+            doc.text.jsx = jsx_file;
+            doc.text.emmet = if jsx_file { Some(crate::emmet::Syntax::Jsx) } else { crate::emmet::Syntax::of_language(&language) };
+            if jsx_file {
+                doc.text.markup = Some(false);
+            }
+            doc.text.hide_values = crate::env_file::is_env_file(&doc.path_or_name());
+            doc.text.markdown = matches!(language.as_str(), "Markdown" | "MultiMarkdown");
+            doc.text.rules = crate::vsix::rules_for(&language);
+            // Markdown's usual problems, marked as a language server's are, when it has none of its own.
+            if doc.text.markdown && !doc.hex_mode && !doc.text.is_disk_backed() && doc.text.markdown_checked != Some(doc.text.version()) && doc.text.intel.as_ref().is_none_or(|i| !i.lsp) {
+                doc.text.markdown_checked = Some(doc.text.version());
+                let lines = doc.text.all_lines();
+                let found = crate::markdown_tools::problems(&lines);
+                doc.text.intel.get_or_insert_with(Box::default).diagnostics = found;
+            }
+            doc.text_state.folder = doc.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+            if !doc.hex_mode {
+                doc.text.follow_tags();
+            }
+        }
+    }
+
+    /// What a right-click in the text chose, done once the text is drawn.
+    pub(super) fn run_context_command(&mut self, context_command: Option<ContextCommand>, ui: &mut Ui) {
+        if let Some(ContextCommand::Explain(word)) = &context_command {
+            self.open_autodocs(Some(word.clone()));
+        } else if let Some(ContextCommand::DebugScript(name)) = &context_command {
+            if let Some(folder) = self.docs[self.active].path.as_deref().and_then(Path::parent).map(Path::to_path_buf) {
+                self.debug_npm_script(&folder, name);
+            }
+        } else if let Some(ContextCommand::AddProjectWord(word)) = &context_command {
+            self.add_project_word(word);
+        } else if let Some(command) = context_command {
+            self.run(
+                match command {
+                    ContextCommand::Cut => Command::Cut,
+                    ContextCommand::Copy => Command::Copy,
+                    ContextCommand::Paste => Command::Paste,
+                    ContextCommand::SelectAll => Command::SelectAll,
+                    ContextCommand::Tag(colour) => Command::Tag(colour),
+                    ContextCommand::Untag => Command::Untag,
+                    ContextCommand::Assist => Command::Assist(assistant::Task::Fix),
+                    ContextCommand::MentionInClaude => Command::MentionInClaude,
+                    ContextCommand::GoToDefinition => Command::GoToDefinition,
+                    ContextCommand::PeekDefinition => Command::PeekDefinition,
+                    ContextCommand::FindUses => Command::FindUses,
+                    ContextCommand::Rename => Command::RenameLabel,
+                    ContextCommand::StageSelection => Command::GitStageSelection,
+                    ContextCommand::UndoSelection => Command::GitUndoSelection,
+                    ContextCommand::OpenRawSound => Command::Sound(sound_edit_host::SoundCmd::OpenRawHex),
+                    ContextCommand::MoveToList => Command::GitMoveToList,
+                    ContextCommand::TeamSendSelection => Command::Team(team_host::TeamAct::SendSelection),
+                    ContextCommand::Rhymes => Command::Words(words_host::Action::Rhymes),
+                    ContextCommand::Thesaurus => Command::Words(words_host::Action::Thesaurus),
+                    ContextCommand::Explain(_) | ContextCommand::DebugScript(_) | ContextCommand::AddProjectWord(_) => Command::AutoDocs,
+                    ContextCommand::RunCell(line) => Command::PyR(python_host::PyAction::RunCellAt(line)),
+                    ContextCommand::SendRequest(number) => Command::SendRequestNumber(number),
+                    ContextCommand::RunCellsAbove(line) => Command::PyR(python_host::PyAction::RunAboveAt(line)),
+                },
+                ui,
+            );
+        }
+    }
+
     fn draw_frame(&mut self, ui: &mut Ui) {
         self.inslib_frame = ui.ctx().cumulative_frame_nr();
         let ctx = ui.ctx().clone();
+        self.popout_settle(&ctx);
         // The window at the size chosen; the text's own size is kept apart (see `text_view_options`).
         if (ctx.zoom_factor() - self.window_scale).abs() > 0.001 {
             ctx.set_zoom_factor(self.window_scale);
@@ -11573,34 +11695,7 @@ impl Limoniter {
             let file = doc.path.as_deref().map_or_else(|| doc.name(), |p| crate::time_spent::file_label(p, folder.as_deref()));
             self.time_spent.activity(&project, &file, &doc.language_name(), std::time::Instant::now());
         }
-        // In HTML and XML, closing tags go in by themselves and a tag's partner follows its name.
-        if !self.no_file() {
-            let language = self.docs[self.active].language_name();
-            let markup = markup_of(&language);
-            let doc = self.doc();
-            doc.text.markup = markup;
-            // JSX files are told by their names, as the grammar they're coloured with is JavaScript's.
-            let jsx_file = language == "TypeScriptReact" || doc.path.as_deref().and_then(Path::extension).is_some_and(|e| e.eq_ignore_ascii_case("jsx") || e.eq_ignore_ascii_case("tsx"));
-            doc.text.jsx = jsx_file;
-            doc.text.emmet = if jsx_file { Some(crate::emmet::Syntax::Jsx) } else { crate::emmet::Syntax::of_language(&language) };
-            if jsx_file {
-                doc.text.markup = Some(false);
-            }
-            doc.text.hide_values = crate::env_file::is_env_file(&doc.path_or_name());
-            doc.text.markdown = matches!(language.as_str(), "Markdown" | "MultiMarkdown");
-            doc.text.rules = crate::vsix::rules_for(&language);
-            // Markdown's usual problems, marked as a language server's are, when it has none of its own.
-            if doc.text.markdown && !doc.hex_mode && !doc.text.is_disk_backed() && doc.text.markdown_checked != Some(doc.text.version()) && doc.text.intel.as_ref().is_none_or(|i| !i.lsp) {
-                doc.text.markdown_checked = Some(doc.text.version());
-                let lines = doc.text.all_lines();
-                let found = crate::markdown_tools::problems(&lines);
-                doc.text.intel.get_or_insert_with(Box::default).diagnostics = found;
-            }
-            doc.text_state.folder = doc.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
-            if !doc.hex_mode {
-                doc.text.follow_tags();
-            }
-        }
+        self.prepare_front_doc();
         hex_buffer::set_bytes_per_row(self.prefs.hex_row);
         self.apply_tab_size();
         self.apply_source_view();
@@ -11708,13 +11803,16 @@ impl Limoniter {
             self.side_panels(ui);
             self.git_panel(ui);
             self.assistant_panel(ui);
-            self.machine_panel(ui);
-            self.atari2600_panel(ui);
-            self.retro_panel(ui);
-            self.vectrex_panel(ui);
-            self.micro_panel(ui);
-            self.acorn_panel(ui);
-            self.teaching_panel(ui);
+            // A machine in a window of its own isn't drawn here as well.
+            if !self.front_machine_popped() {
+                self.machine_panel(ui);
+                self.atari2600_panel(ui);
+                self.retro_panel(ui);
+                self.vectrex_panel(ui);
+                self.micro_panel(ui);
+                self.acorn_panel(ui);
+                self.teaching_panel(ui);
+            }
             self.remote_debug_panel(ui);
             self.st_profile_panel(ui);
         }
@@ -11745,10 +11843,10 @@ impl Limoniter {
             self.team_bars(ui);
         }
         if !zen {
-            if self.terminal.is_some() && !self.terminal_hidden {
+            if self.terminal.is_some() && !self.terminal_hidden && !self.popouts.holds(crate::popout::Held::Terminals) {
                 self.terminal_panel(ui);
             }
-            if self.debugging.is_some() {
+            if self.debugging.is_some() && !self.popouts.holds(crate::popout::Held::Debugger) {
                 self.debug_panel(ui);
             }
             self.compose_logs_panel(ui);
@@ -11792,44 +11890,7 @@ impl Limoniter {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::editor_back())).show(ui, |ui| {
             context_command = self.central(ui, full_preview, view, input_on);
         });
-        if let Some(ContextCommand::Explain(word)) = &context_command {
-            self.open_autodocs(Some(word.clone()));
-        } else if let Some(ContextCommand::DebugScript(name)) = &context_command {
-            if let Some(folder) = self.docs[self.active].path.as_deref().and_then(Path::parent).map(Path::to_path_buf) {
-                self.debug_npm_script(&folder, name);
-            }
-        } else if let Some(ContextCommand::AddProjectWord(word)) = &context_command {
-            self.add_project_word(word);
-        } else if let Some(command) = context_command {
-            self.run(
-                match command {
-                    ContextCommand::Cut => Command::Cut,
-                    ContextCommand::Copy => Command::Copy,
-                    ContextCommand::Paste => Command::Paste,
-                    ContextCommand::SelectAll => Command::SelectAll,
-                    ContextCommand::Tag(colour) => Command::Tag(colour),
-                    ContextCommand::Untag => Command::Untag,
-                    ContextCommand::Assist => Command::Assist(assistant::Task::Fix),
-                    ContextCommand::MentionInClaude => Command::MentionInClaude,
-                    ContextCommand::GoToDefinition => Command::GoToDefinition,
-                    ContextCommand::PeekDefinition => Command::PeekDefinition,
-                    ContextCommand::FindUses => Command::FindUses,
-                    ContextCommand::Rename => Command::RenameLabel,
-                    ContextCommand::StageSelection => Command::GitStageSelection,
-                    ContextCommand::UndoSelection => Command::GitUndoSelection,
-                    ContextCommand::OpenRawSound => Command::Sound(sound_edit_host::SoundCmd::OpenRawHex),
-                    ContextCommand::MoveToList => Command::GitMoveToList,
-                    ContextCommand::TeamSendSelection => Command::Team(team_host::TeamAct::SendSelection),
-                    ContextCommand::Rhymes => Command::Words(words_host::Action::Rhymes),
-                    ContextCommand::Thesaurus => Command::Words(words_host::Action::Thesaurus),
-                    ContextCommand::Explain(_) | ContextCommand::DebugScript(_) | ContextCommand::AddProjectWord(_) => Command::AutoDocs,
-                    ContextCommand::RunCell(line) => Command::PyR(python_host::PyAction::RunCellAt(line)),
-                    ContextCommand::SendRequest(number) => Command::SendRequestNumber(number),
-                    ContextCommand::RunCellsAbove(line) => Command::PyR(python_host::PyAction::RunAboveAt(line)),
-                },
-                ui,
-            );
-        }
+        self.run_context_command(context_command, ui);
 
         if let Some(notice) = self.docs[self.active].text.notice.take() {
             self.message("Limoniter", notice);
@@ -11911,6 +11972,7 @@ impl Limoniter {
         self.st_tools_windows(&ctx);
         self.c64_tools_windows(&ctx);
         self.c64_hw_windows(&ctx);
+        self.draw_popouts(&ctx);
         self.recovery_tick(&ctx);
         let doc = &self.docs[self.active];
         if !doc.hex_mode && !doc.placeholder && doc.scanning.is_none() {
@@ -12869,6 +12931,8 @@ mod mindat_host;
 mod paper_host;
 #[path = "json_host.rs"]
 mod json_host;
+#[path = "visual_md_host.rs"]
+mod visual_md_host;
 #[path = "manuscript_host.rs"]
 mod manuscript_host;
 #[path = "manuscript_compile_host.rs"]
@@ -13008,6 +13072,8 @@ mod workspace_host;
 mod project_settings_host;
 #[path = "project_close_host.rs"]
 mod project_close_host;
+#[path = "popout_host.rs"]
+mod popout_host;
 #[path = "project_bar_host.rs"]
 mod project_bar_host;
 #[cfg(test)]
@@ -13027,6 +13093,8 @@ mod busy_tests;
 mod vscode_host;
 #[path = "binary_tools_host.rs"]
 mod binary_tools_host;
+#[path = "dev_browser_host.rs"]
+mod dev_browser_host;
 #[path = "serial_host.rs"]
 mod serial_host;
 #[path = "eprom_host.rs"]
@@ -13082,6 +13150,9 @@ mod side_tabs_host;
 #[cfg(test)]
 #[path = "tab_row_tests.rs"]
 mod tab_row_tests;
+#[cfg(test)]
+#[path = "popout_host_tests.rs"]
+mod popout_host_tests;
 #[path = "toolbar_host.rs"]
 mod toolbar_host;
 #[path = "keys_host.rs"]
@@ -13145,6 +13216,8 @@ mod team_host_tests;
 mod fragile_host_tests;
 #[path = "agent_account_host.rs"]
 mod agent_account_host;
+#[path = "agent_runas_host.rs"]
+mod agent_runas_host;
 #[path = "agent_mcp_host.rs"]
 mod agent_mcp_host;
 #[path = "usage_host.rs"]

@@ -662,7 +662,7 @@ pub(crate) fn cell_size(ui: &Ui, f: &FontId) -> Vec2 {
 }
 
 /// Takes the keyboard for the editor, so arrows and Tab reach it rather than moving focus.
-fn hold_focus(ui: &Ui, id: Id) -> bool {
+pub(crate) fn hold_focus(ui: &Ui, id: Id) -> bool {
     take_focus(ui, id, true)
 }
 
@@ -678,7 +678,7 @@ fn take_focus(ui: &Ui, id: Id, when_free: bool) -> bool {
 }
 
 /// Alt+letter is a shortcut, not typing. AltGr characters on other layouts still get through.
-fn is_typed(text: &str, modifiers: Modifiers) -> bool {
+pub(crate) fn is_typed(text: &str, modifiers: Modifiers) -> bool {
     !(modifiers.alt && text.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
