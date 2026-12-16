@@ -301,6 +301,8 @@ fn the_variables_set_for_an_account_and_a_project_reach_the_started_program() {
     app.agents.env.set_account(Tool::Codex, "", &[crate::agent_env::Var::new("LIM_TEST_TOKEN", "for-codex")]);
     app.agent_start(&ctx, &dir, &Choice { tool: Tool::Codex, ..Choice::default() }, None).unwrap();
     until(&mut app, &ctx, "both up", |app| app.agents.tabs.iter().all(|t| !t.session.models.is_empty()));
+    // The program writes down how it was started as it starts, which a slow machine can be a moment behind.
+    until(&mut app, &ctx, "the session's start written down", |_| lines_of(&dir.join("log.txt.argv")).iter().any(|l| l["mine"] == "for-codex"));
     let started = lines_of(&dir.join("log.txt.argv"));
     assert!(started.iter().any(|l| l["mine"] == "for-codex"), "{started:?}");
     // Nothing of it is in what the person sees, or the project's file.
