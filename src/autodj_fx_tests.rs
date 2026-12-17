@@ -161,9 +161,16 @@ fn smooth_radio_album_and_off_never_get_any_of_it() {
 fn a_natural_ending_a_hand_set_transition_and_unknown_tracks_are_left_alone() {
     let (a, b) = (track("a", 200.0, Ending::Decay, Some(124.0)), track("b", 200.0, Ending::FadeOut, Some(124.0)));
     for mode in [Mode::Dj, Mode::Crazy] {
+        // Mixed out before its last sound rings away: the bass swap, but never an effect or a trick on it.
         let plan = planned(mode, &a, &b);
-        assert_eq!(design(&choice(mode), &plan, Some(&a), Some(&b), 1.0), Fx::default(), "a decay is never worked on");
+        assert!(plan.beat.is_some(), "{plan:?}");
+        let fx = design(&choice(mode), &plan, Some(&a), Some(&b), 1.0);
+        assert!(fx.moves.is_some() && fx.effect.is_none(), "{fx:?}");
         assert_eq!(crazy_plan(&choice(mode), plan, &a, &b), None);
+        // With Keep songs whole, a decay is never worked on at all.
+        let whole = Choice { whole: true, ..choice(mode) };
+        let plan = crate::autodj::plan(&whole, crate::autodj::Track { analysis: Some(&a), seconds: None }, crate::autodj::Track { analysis: Some(&b), seconds: None }, false).unwrap();
+        assert_eq!(design(&whole, &plan, Some(&a), Some(&b), 1.0), Fx::default(), "a decay kept whole is never worked on");
     }
     let (a, b) = (track("a", 200.0, Ending::Abrupt, Some(124.0)), track("b", 200.0, Ending::FadeOut, Some(80.0)));
     let plan = planned(Mode::Dj, &a, &b);

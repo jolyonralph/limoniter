@@ -73,6 +73,8 @@ pub(super) enum Ask {
     Export,
     Suggest,
     UndoOrder,
+    SaveSet,
+    OpenSet,
     /// A right click on a track chose the start or end of the mix, or a swap.
     Want(super::autodj_swap_host::Want),
     /// The pointer is on a track while a swap is suggested (a press elsewhere lets go of the swap).
@@ -281,6 +283,8 @@ impl Limoniter {
                 self.open_autodj_order();
             }
             Ask::UndoOrder => self.autodj_undo_order(),
+            Ask::SaveSet => self.save_dj_set(),
+            Ask::OpenSet => self.open_dj_set(),
             Ask::Want(want) => self.autodj_want(want),
             Ask::Touch => {
                 if let Some(s) = self.limamp.swap.as_mut() {
@@ -859,6 +863,12 @@ fn mix(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, wide: bool, 
         ui.add_space(12.0);
         if ui.button(crate::i18n::tr("Export the mix\u{2026}")).on_hover_text(crate::i18n::tr("The playlist mixed as Auto DJ plays it, saved as one WAV, FLAC or MP3 file")).clicked() {
             asks.push(Ask::Export);
+        }
+        if ui.add_enabled(!model.rows.is_empty(), egui::Button::new(crate::i18n::tr("Save the DJ set\u{2026}"))).on_hover_text(crate::i18n::tr("The playlist saved as an ordinary M3U8 file any player can play, with what Auto DJ was told about it (start, end, kept places, groups, shape) and what you set by hand for each track")).clicked() {
+            asks.push(Ask::SaveSet);
+        }
+        if ui.button(crate::i18n::tr("Open a DJ set\u{2026}")).on_hover_text(crate::i18n::tr("A saved DJ set becomes a playlist of its own, with its Auto DJ choice and rules and the settings you made by hand for its tracks")).clicked() {
+            asks.push(Ask::OpenSet);
         }
         if ui.add_enabled(model.rows.len() > 1, egui::Button::new(crate::i18n::tr("Suggest an order\u{2026}"))).on_hover_text(crate::i18n::tr("A new order by tempo, key and loudness, shown beside the old one to accept or not")).clicked() {
             asks.push(Ask::Suggest);

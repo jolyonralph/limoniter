@@ -3,8 +3,9 @@
 //! the analysis (`autodj_store`) knows of the two tracks. The mixing itself is done by LimAmp's lane in
 //! `theme_audio`, which follows these plans.
 //!
-//! The rule over everything: a good automatic DJ knows when to leave a song alone. A natural ending is never cut,
-//! and when the analysis isn't sure, a clean, well-timed fade is used.
+//! The rule over everything: a good automatic DJ knows when to leave a song alone. A natural ending is never cut by
+//! a fade (DJ, Club and Crazy may beatmatch out before its last sound rings away, as a DJ does, unless songs are kept
+//! whole), and when the analysis isn't sure, a clean, well-timed fade is used.
 
 use crate::autodj_choose::{Pick, Why};
 use crate::autodj_measure::Ending;
@@ -467,9 +468,12 @@ pub fn plan_at_speed(choice: &Choice, out: Track, inc: Track, same_album: bool, 
         match (out.analysis, inc.analysis) {
             (Some(a), Some(b)) => {
                 let end = out.length()?;
+                // A song that ends naturally is mixed out before its last sound rings away (unless songs are kept
+                // whole); where it can't be beatmatched, it's left to end by itself as Smooth leaves it.
+                let base = before_natural_end(choice, smooth, a, end).unwrap_or(smooth);
                 let mut tried = None;
                 if choice.mode == Mode::Club {
-                    let chosen = crate::autodj_choose::choose(choice, smooth, a, b, end, out_speed);
+                    let chosen = crate::autodj_choose::choose(choice, base, a, b, end, out_speed);
                     if chosen.plan.is_some() {
                         return finish(chosen.plan, out, end);
                     }
@@ -477,7 +481,7 @@ pub fn plan_at_speed(choice: &Choice, out: Track, inc: Track, same_album: bool, 
                 }
                 // What Club tried and why it didn't play any of it goes with the fall back.
                 let why = |pick| tried.and_then(|t| t.turned_down).map(|w| Why { pick, bars: 0, ..w });
-                let blend = match beatmatch(choice, smooth, a, b, end, out_speed) {
+                let blend = match beatmatch(choice, base, a, b, end, out_speed) {
                     Some(p) => Plan { why: why(Pick::Dj), ..p },
                     None => Plan { why: why(Pick::Fade), ..smooth },
                 };
@@ -511,7 +515,7 @@ const MOST_INTRO: f64 = 60.0;
 
 /// A beatmatched transition from `out` into `inc`, on a bar of the outgoing track's own, if both tracks' beats are
 /// sure and one's tempo can be brought to the other's within the largest change (taking half or double time if that
-/// does it); None leaves Smooth's fade (`smooth`) to be used. A track that ends naturally is never cut into.
+/// does it); None leaves Smooth's fade (`smooth`) to be used.
 fn beatmatch(choice: &Choice, smooth: Plan, out: &Analysis, inc: &Analysis, end: f64, out_speed: f64) -> Option<Plan> {
     use crate::autodj_beats::{Grid, SURE as BEATS_SURE};
     if smooth.kind != Kind::Crossfade || !smooth.fade_out {
@@ -550,6 +554,23 @@ fn beatmatch(choice: &Choice, smooth: Plan, out: &Analysis, inc: &Analysis, end:
     let bars = !go.bars.is_empty() && !gi.bars.is_empty();
     // The incoming track's fade-in is in heard seconds.
     Some(Plan { kind: Kind::Crossfade, mix_at, out_end, fade_out: true, in_start, fade_in: blend / out_speed, confidence: go.confidence.min(gi.confidence), beat: Some(Beat { speed, factor, bars }), why: None })
+}
+
+/// What DJ, Club and Crazy beatmatch against for a song that ends naturally (its last sound ringing away, or a
+/// final silence), as a DJ mixes out before the very end: a fade that ends where the decay begins (or the sound ends).
+/// None when songs are kept whole, the ending isn't a sure natural one, or there's no room.
+fn before_natural_end(choice: &Choice, smooth: Plan, a: &Analysis, end: f64) -> Option<Plan> {
+    if choice.whole || smooth.kind == Kind::Crossfade || a.silence.made {
+        return None;
+    }
+    let (kind, at) = a.ending();
+    if at.confidence < SURE || !kind.natural() {
+        return None;
+    }
+    let sound_end = a.sound_end();
+    let last = if sound_end.confidence >= SURE { sound_end.value.min(end) } else { end };
+    let stop = if kind == Ending::Decay { at.value.min(last) } else { last };
+    (stop > 2.0 * SMOOTH).then_some(Plan { kind: Kind::Crossfade, mix_at: stop - SMOOTH, out_end: stop, fade_out: true, in_start: smooth.in_start, fade_in: SMOOTH, confidence: at.confidence, beat: None, why: None })
 }
 
 /// Auto DJ's own plan, moved to what the person set: the kind and length, and where it starts if they said. The end
@@ -964,12 +985,19 @@ mod tests {
         assert_eq!(plan(&dj(6.0), known(&a), known(&b), true).unwrap(), smooth(&a, &b));
         // ...but a larger change allowed, and it's matched.
         assert!(plan(&dj(16.0), known(&a), known(&b), true).unwrap().beat.is_some());
-        // A track that ends naturally is never cut into, however sure the beats.
+        // A track that ends naturally is mixed out before its last sound rings away (its decay begins at 195), as a
+        // DJ does; with Keep songs whole it's left to end by itself, as Smooth leaves it.
         let natural = beaten(made(200.0, 198.0, Ending::Decay, 195.0, 90), 124.0, 0.3, 90, true);
         let b = beaten(base_b, 124.0, 0.3, 90, true);
         let p = plan(&dj(6.0), known(&natural), known(&b), true).unwrap();
+        assert!(p.beat.is_some() && p.fade_out && p.out_end <= 195.0 + 1e-9 && p.out_end > 195.0 - 4.0 * 60.0 / 124.0, "{p:?}");
+        let whole = Choice { whole: true, ..dj(6.0) };
+        let p = plan(&whole, known(&natural), known(&b), true).unwrap();
         assert!(p.beat.is_none() && !p.fade_out, "{p:?}");
-        assert_eq!(p, smooth(&natural, &b));
+        assert_eq!(p, plan(&Choice { whole: true, ..choice(Mode::Smooth) }, known(&natural), known(&b), true).unwrap());
+        // And where it can't be beatmatched (the other's beats unsure), it's left to end by itself as in Smooth.
+        let unsure = beaten(made(180.0, 178.0, Ending::Abrupt, 178.0, 85), 124.0, 0.3, 40, true);
+        assert_eq!(plan(&dj(6.0), known(&natural), known(&unsure), true).unwrap(), smooth(&natural, &unsure));
     }
 
     #[test]

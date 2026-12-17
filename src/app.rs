@@ -1984,6 +1984,7 @@ enum Dialog {
     MoveToList(Box<changelists_host::MoveBox>),
     AutoDjExport(Box<autodj_export_host::ExportBox>),
     AutoDjOrder(Box<autodj_export_host::OrderBox>),
+    DjSetAsk(Box<autodj_set_host::SetAsk>),
     Palette(menus::PaletteState),
     Script(script_host::ScriptBox),
     GoTo { value: String, error: String },
@@ -9640,7 +9641,7 @@ impl Limoniter {
         self.sound_boxes(ctx);
         self.library_boxes(ctx);
         self.mindat_windows(ctx);
-        if self.project_bar_dialog(ctx) || self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.module_open_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.restore_samples_dialog(ctx) || self.audio_out_dialog(ctx) || self.autodj_export_dialog(ctx) || self.autodj_order_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.rebuild_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.compile_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
+        if self.project_bar_dialog(ctx) || self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.module_open_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.restore_samples_dialog(ctx) || self.audio_out_dialog(ctx) || self.autodj_export_dialog(ctx) || self.autodj_order_dialog(ctx) || self.dj_set_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.rebuild_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.compile_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
             return;
         }
         let mut close = false;
@@ -10044,6 +10045,7 @@ impl Limoniter {
                 // The Auto DJ export and suggested-order boxes on a made-up playlist.
                 "autodj-export" => self.autodj_box_screenshot_step("export", value),
                 "autodj-order" => self.autodj_box_screenshot_step("order", value),
+                "dj-set-ask" => self.dj_set_screenshot_step(),
                 // The Spotify panel (with LIMONITER_FAKE_SPOTIFY=1): `panel=right|left|bottom|float`, `list=liked|ID`.
                 "spotify" => self.spotify_screenshot_step(value),
                 // A module at a path opened in the tracker, with the cursor at a row.
@@ -12877,6 +12879,8 @@ mod autodj_tab_host;
 mod autodj_export_host;
 #[path = "autodj_swap_host.rs"]
 mod autodj_swap_host;
+#[path = "autodj_set_host.rs"]
+mod autodj_set_host;
 #[path = "spotify_host.rs"]
 mod spotify_host;
 #[path = "limamp_museum_host.rs"]

@@ -188,7 +188,10 @@ pub fn design(choice: &Choice, plan: &Plan, out: Option<&Analysis>, inc: Option<
     {
         return Fx { moves: None, effect: Some(Effect::Trick(trick)), period, tail: 0.0 };
     }
-    if !plan.fade_out || plan.kind != Kind::Crossfade || !leaves_room(out) {
+    // A beatmatched blend out of a song that ends naturally (before its last sound rings away) gets the bass swap too;
+    // the effects below never touch a natural ending.
+    let natural_blend = plan.beat.is_some() && out.ending().0.natural();
+    if !plan.fade_out || plan.kind != Kind::Crossfade || !(leaves_room(out) || natural_blend) {
         return none;
     }
     if let (Some(_), Some(grid)) = (plan.beat, &grid) {

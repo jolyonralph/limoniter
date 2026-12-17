@@ -207,3 +207,7 @@ pub fn folder(name: &str) -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).expect("the test folder is made");
     dir
 }
+
+#[cfg(test)]
+#[path = "autodj_tune_tests.rs"]
+mod tune;

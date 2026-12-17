@@ -260,6 +260,50 @@ fn round(value: f64, places: i32) -> f64 {
     (value * scale).round() / scale
 }
 
+/// The kinds of by-hand setting a DJ set carries: the transition into the next track, the level, the tempo, the
+/// first downbeat and the key.
+pub const SET_KINDS: [&str; 5] = ["transition", "gain", "tempo", "downbeat", "key"];
+
+/// A track's by-hand settings of the kinds a DJ set carries, each as one tidy line (`gain -2.0 dB`), so that the same
+/// setting always reads the same however it was written. Lines that make no sense are left out.
+pub fn hand_lines(a: &Analysis) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(h) = a.transition_by_hand() {
+        out.push(h.line());
+    }
+    if let Some(g) = a.by_hand("gain").and_then(|v| v.trim_end_matches("dB").trim().parse::<f64>().ok()).filter(|g| g.is_finite()) {
+        out.push(format!("gain {g:.1} dB"));
+    }
+    if let Some(t) = a.tempo_by_hand() {
+        out.push(format!("tempo {t:.3}"));
+    }
+    if let Some(d) = a.downbeat_by_hand() {
+        out.push(format!("downbeat {d:.3}"));
+    }
+    if let Some(k) = a.key_by_hand() {
+        out.push(format!("key {}", k.name()));
+    }
+    out
+}
+
+/// A line of a DJ set in its tidy form, if it is one of the kinds and makes sense; None otherwise.
+pub fn tidy_line(line: &str) -> Option<String> {
+    let a = Analysis { by_hand: vec![line.trim().to_string()], ..Analysis::default() };
+    hand_lines(&a).into_iter().next()
+}
+
+/// The kind of a by-hand line: its first word.
+pub fn line_kind(line: &str) -> &str {
+    line.split_whitespace().next().unwrap_or("")
+}
+
+/// Puts a tidy by-hand line on a track in place of its own of that kind.
+fn lay_line(a: &mut Analysis, line: &str) {
+    let prefix = format!("{} ", line_kind(line));
+    a.by_hand.retain(|l| !l.starts_with(&prefix));
+    a.by_hand.push(line.to_string());
+}
+
 fn one_line(s: &str) -> String {
     s.replace(['\n', '\r'], " ").trim().to_string()
 }
@@ -695,6 +739,40 @@ impl Shelf {
     /// Sets (or, with None, clears) the key the person says a track is in. False when the track isn't analysed yet.
     pub fn set_key(&self, file: &str, key: Option<crate::autodj_order::Camelot>) -> bool {
         self.edit_by_hand(file, |a| a.set_key_by_hand(key))
+    }
+
+    /// What the person has set by hand for a track on this computer, as the lines a DJ set carries (see
+    /// `hand_lines`): from the shelf if the track is on it, else from its data file when the index knows the file as it
+    /// is now. Nothing is hashed or measured here, so a track never analysed has none.
+    pub fn hand_known(&self, file: &str) -> Vec<String> {
+        if let Some(a) = lock(&self.done).get(file) {
+            return hand_lines(a);
+        }
+        let (Some(folder), Ok(meta)) = (&self.folder, std::fs::metadata(file)) else { return Vec::new() };
+        self.index_lookup(folder, file, stamp(&meta)).and_then(|h| read_data(folder, &h)).map(|a| hand_lines(&a)).unwrap_or_default()
+    }
+
+    /// Lays by-hand lines from a DJ set on a track (each replaces what the track had of its kind). A track on the
+    /// shelf is changed there; any other has its data file made or changed, which hashes the file, so this belongs on
+    /// a thread of its own. False when there was nowhere to put them.
+    pub fn lay_by_hand(&self, file: &str, lines: &[String]) -> bool {
+        let lay = |a: &mut Analysis| lines.iter().for_each(|l| lay_line(a, l));
+        if self.edit_by_hand(file, lay) {
+            return true;
+        }
+        let Some(folder) = &self.folder else { return false };
+        let Some(meta) = std::fs::metadata(file).ok().filter(std::fs::Metadata::is_file) else { return false };
+        let stamp = stamp(&meta);
+        let Some(hash) = self.index_lookup(folder, file, stamp).or_else(|| hash_file(Path::new(file), meta.len(), &|| false).map(|(h, _)| h)) else { return false };
+        let mut a = read_data(folder, &hash).unwrap_or_default();
+        a.hash = hash.clone();
+        a.file = file.to_string();
+        lay(&mut a);
+        self.write(&a);
+        self.index_add(folder, file, stamp, &hash);
+        // The track may have reached the shelf while the file was being read: it is told as well.
+        self.edit_by_hand(file, lay);
+        true
     }
 
     /// Changes a track's by-hand part, on the shelf and in its data file.

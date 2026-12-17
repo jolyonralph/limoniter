@@ -249,6 +249,7 @@ mod autodj_measure;
 mod autodj_order;
 mod autodj_pairs;
 mod autodj_rules;
+mod autodj_set;
 mod autodj_swap;
 mod autodj_store;
 mod autodj_tab;

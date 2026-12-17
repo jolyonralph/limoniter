@@ -62,6 +62,9 @@ pub(super) enum Act {
     AutoDjExport,
     /// Suggest a new order for the playlist.
     AutoDjSuggest,
+    /// Save the playlist and what Auto DJ was told about it as a DJ set, or open one.
+    AutoDjSaveSet,
+    AutoDjOpenSet,
     /// Bring back the order before the last suggestion was accepted.
     AutoDjUndoOrder,
 }
@@ -170,7 +173,7 @@ pub(super) struct Runtime {
     /// A swap being suggested for a track: the tints of the other tracks.
     pub swap: Option<super::autodj_swap_host::SwapState>,
     anchor: Option<usize>,
-    scroll: usize,
+    pub(super) scroll: usize,
     analyser: Analyser,
     scope: Option<[u8; limamp_vis::SCOPE_POINTS]>,
     started: Option<Instant>,
@@ -317,6 +320,8 @@ impl Limoniter {
                 self.open_autodj_order();
             }
             Act::AutoDjUndoOrder => self.autodj_undo_order(),
+            Act::AutoDjSaveSet => self.save_dj_set(),
+            Act::AutoDjOpenSet => self.open_dj_set(),
             Act::Play => {
                 if self.limamp.state == Transport::Paused {
                     self.limamp.state = Transport::Playing;
@@ -859,6 +864,10 @@ impl Limoniter {
     /// Files put on the playlist shown, from a drop on LimAmp or on the Auto DJ tab: the music in them is added, and a
     /// single folder is followed from then on.
     pub(super) fn limamp_add_dropped(&mut self, paths: &[PathBuf]) {
+        if let Some(set) = limamp::dj_set_in(paths) {
+            self.open_dj_set_from(&set);
+            return;
+        }
         let found = limamp::expand(paths);
         let added = self.limamp_files_mut().map_or(0, |f| limamp::add_files(f, found));
         self.limamp.note = if added == 0 { crate::i18n::tr("None of those is music LimAmp can play.").to_string() } else { String::new() };
@@ -995,6 +1004,10 @@ impl Limoniter {
             match d {
                 Do::Act(Act::AddFiles) => {
                     if let Some(paths) = crate::sys_dialogs::file_dialog().add_filter(crate::i18n::tr("Music"), &crate::theme_music::ENDINGS).add_filter(crate::i18n::tr("Playlists"), &["m3u", "m3u8", "pls"]).pick_files() {
+                        if let Some(set) = limamp::dj_set_in(&paths) {
+                            self.open_dj_set_from(&set);
+                            continue;
+                        }
                         let found = limamp::expand(&paths);
                         changed_list |= self.limamp_files_mut().is_some_and(|f| limamp::add_files(f, found) > 0);
                     }
@@ -1067,6 +1080,10 @@ impl Limoniter {
                 Do::ToAudioscape => changed_list |= self.limamp_to_audioscape(),
                 Do::AddPlaylistFile => {
                     if let Some(path) = crate::sys_dialogs::file_dialog().add_filter(crate::i18n::tr("Playlists"), &["m3u", "m3u8", "pls"]).pick_file() {
+                        if limamp::dj_set_in(std::slice::from_ref(&path)).is_some() {
+                            self.open_dj_set_from(&path);
+                            continue;
+                        }
                         match limamp::read_playlist_file(&path) {
                             Ok(found) => {
                                 let found: Vec<String> = found.into_iter().filter(|f| limamp::playable(std::path::Path::new(f))).collect();
@@ -1435,6 +1452,11 @@ impl Runtime {
             Some(i) => (if i.title.is_empty() { limamp::plain_title(file) } else { i.title.clone() }, i.artist.clone(), i.seconds),
             None => (limamp::plain_title(file), String::new(), None),
         }
+    }
+
+    /// The playlist's tracks as a DJ set writes them: each with its length and the title the list shows.
+    pub(super) fn dj_entries(&mut self, files: &[String]) -> Vec<crate::autodj_set::Entry> {
+        files.iter().map(|f| crate::autodj_set::Entry { file: f.clone(), seconds: self.prober.get(f).and_then(|i| i.seconds), title: self.prober_title(f) }).collect()
     }
 
     /// What a file is called in the list: its tags if they're known, else its name.
@@ -2304,6 +2326,15 @@ fn autodj_items(rt: &mut Runtime, ui: &mut Ui) {
         }
         if ui.button(crate::i18n::tr("Suggest an order\u{2026}")).on_hover_text(crate::i18n::tr("A new order by tempo, key and loudness, shown beside the old one to accept or not")).clicked() {
             rt.todo.push(Do::Act(Act::AutoDjSuggest));
+            ui.close();
+        }
+        ui.separator();
+        if ui.button(crate::i18n::tr("Save the DJ set\u{2026}")).on_hover_text(crate::i18n::tr("The playlist saved as an ordinary M3U8 file any player can play, with what Auto DJ was told about it (start, end, kept places, groups, shape) and what you set by hand for each track")).clicked() {
+            rt.todo.push(Do::Act(Act::AutoDjSaveSet));
+            ui.close();
+        }
+        if ui.button(crate::i18n::tr("Open a DJ set\u{2026}")).on_hover_text(crate::i18n::tr("A saved DJ set becomes a playlist of its own, with its Auto DJ choice and rules and the settings you made by hand for its tracks")).clicked() {
+            rt.todo.push(Do::Act(Act::AutoDjOpenSet));
             ui.close();
         }
         if rt.order_undo.as_ref().is_some_and(|(l, _, _)| *l == rt.prefs.list) && ui.button(crate::i18n::tr("Undo the new order")).on_hover_text(crate::i18n::tr("Put the playlist back in the order it had before the suggested one was accepted")).clicked() {

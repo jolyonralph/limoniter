@@ -34,7 +34,7 @@ pub fn expand(paths: &[PathBuf]) -> Vec<String> {
 // ---------------------------------------------------------------------------------------------------------------
 // M3U and PLS
 
-fn resolve(entry: &str, base: &Path) -> String {
+pub(crate) fn resolve(entry: &str, base: &Path) -> String {
     let entry = entry.trim();
     let p = Path::new(entry);
     if p.is_absolute() || entry.starts_with('/') || entry.chars().nth(1) == Some(':') {
@@ -82,10 +82,22 @@ pub fn write_pls(entries: &[(String, Option<f64>, String)]) -> String {
     out
 }
 
-pub fn read_playlist_file(path: &Path) -> Result<Vec<String>, String> {
+/// A playlist file's text. M3U (not M3U8) is traditionally in the system's code page; text that isn't UTF-8 is read
+/// as Latin-1.
+pub fn read_text(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| crate::i18n::tf!("The playlist couldn't be read ({e})."))?;
-    // M3U (not M3U8) is traditionally in the system's code page; text that isn't UTF-8 is read as Latin-1.
-    let text = String::from_utf8(bytes.clone()).unwrap_or_else(|_| bytes.iter().map(|&b| b as char).collect());
+    Ok(String::from_utf8(bytes.clone()).unwrap_or_else(|_| bytes.iter().map(|&b| b as char).collect()))
+}
+
+/// The one file in a list of dropped or chosen paths when it is a DJ set (an M3U or M3U8 with Limoniter's lines).
+pub fn dj_set_in(paths: &[PathBuf]) -> Option<PathBuf> {
+    let [one] = paths else { return None };
+    let m3u = one.extension().is_some_and(|e| matches!(e.to_ascii_lowercase().to_str(), Some("m3u" | "m3u8")));
+    (m3u && one.is_file() && read_text(one).is_ok_and(|t| crate::autodj_set::is_set(&t))).then(|| one.clone())
+}
+
+pub fn read_playlist_file(path: &Path) -> Result<Vec<String>, String> {
+    let text = read_text(path)?;
     let base = path.parent().unwrap_or(Path::new(""));
     let pls = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pls"));
     Ok(if pls { parse_pls(&text, base) } else { parse_m3u(&text, base) })
