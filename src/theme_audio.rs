@@ -344,16 +344,17 @@ pub fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// The settings of a running list that can change without starting it again: the person can turn shuffle or repeat
 /// on or off while it plays, and the sound goes on as it was.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Live {
     shuffle: bool,
     looping: bool,
     repeat_one: bool,
+    requests: Vec<(String, String)>,
 }
 
 impl Live {
     fn of(music: &Music) -> Live {
-        Live { shuffle: music.shuffle, looping: music.looping, repeat_one: music.repeat_one }
+        Live { shuffle: music.shuffle, looping: music.looping, repeat_one: music.repeat_one, requests: music.requests.clone() }
     }
 }
 
@@ -364,8 +365,10 @@ struct Feeder {
     live: Arc<Mutex<Live>>,
     rate: u32,
     open: Opener,
-    /// The files in the order they play: the list's, or shuffled.
+    /// The files in the order they play: the list's, or shuffled, with any replay requests put in.
     order: Vec<usize>,
+    /// The entries of `order` put in for a replay request (taken out and put back as the requests change).
+    asked: Vec<bool>,
     at: usize,
     source: Option<Box<dyn Source>>,
     current: String,
@@ -380,7 +383,7 @@ struct Feeder {
 
 impl Feeder {
     fn new(spec: Music, live: Arc<Mutex<Live>>, rate: u32, resume: Option<Place>, open: Opener, seed: u64) -> Feeder {
-        let mut feeder = Feeder { spec, live, rate, open, order: Vec::new(), at: 0, source: None, current: String::new(), resume: None, seed: seed | 1, failed_in_a_row: 0, dj: None };
+        let mut feeder = Feeder { spec, live, rate, open, order: Vec::new(), asked: Vec::new(), at: 0, source: None, current: String::new(), resume: None, seed: seed | 1, failed_in_a_row: 0, dj: None };
         feeder.plan();
         if let Some(place) = resume
             && let Some(index) = feeder.spec.files.iter().position(|f| *f == place.file)
@@ -389,6 +392,7 @@ impl Feeder {
             feeder.at = at;
             feeder.resume = Some(place);
         }
+        feeder.place_requests();
         feeder
     }
 
@@ -408,15 +412,49 @@ impl Feeder {
                 self.order.swap(i, j);
             }
         }
+        self.asked = vec![false; self.order.len()];
+    }
+
+    /// Puts the replay requests into the order still to come: each just after the next time the track it follows
+    /// plays, and never last. With shuffle on there's no order to fit them into, and they wait.
+    fn place_requests(&mut self) {
+        if self.spec.shuffle || self.order.is_empty() {
+            return;
+        }
+        for (file, after) in self.spec.requests.clone() {
+            let position = |name: &str| self.spec.files.iter().position(|f| f == name);
+            let (Some(f), Some(a)) = (position(&file), position(&after)) else { continue };
+            let Some(p) = (self.at..self.order.len()).find(|&p| self.order[p] == a && !self.asked[p]) else { continue };
+            // (The track playing is at `at`, the incoming one once a transition has begun, so this never cuts in.)
+            if p + 1 >= self.order.len() {
+                continue;
+            }
+            self.order.insert(p + 1, f);
+            self.asked.insert(p + 1, true);
+        }
+    }
+
+    /// Takes the requests still to come out of the order (the one playing, if it is one, stays).
+    fn take_out_requests(&mut self) {
+        let mut k = self.at + 1;
+        while k < self.order.len() {
+            if self.asked[k] {
+                self.order.remove(k);
+                self.asked.remove(k);
+            } else {
+                k += 1;
+            }
+        }
     }
 
     /// Takes up a change to shuffle or repeat. The track playing goes on: turning shuffle on mixes up only the tracks
     /// still to come, and turning it off carries on from this track in the list's own order.
     fn sync(&mut self) {
-        let now = *lock(&self.live);
+        let now = lock(&self.live).clone();
         if now == Live::of(&self.spec) {
             return;
         }
+        self.take_out_requests();
         let shuffle_changed = now.shuffle != self.spec.shuffle;
         self.spec.shuffle = now.shuffle;
         self.spec.looping = now.looping;
@@ -431,8 +469,11 @@ impl Feeder {
             } else {
                 self.at = self.order[self.at.min(self.order.len() - 1)];
                 self.order = (0..self.spec.files.len()).collect();
+                self.asked = vec![false; self.order.len()];
             }
         }
+        self.spec.requests = now.requests;
+        self.place_requests();
         let by_itself = self.loops_by_itself();
         if let Some(source) = self.source.as_mut() {
             source.loop_by_itself(by_itself);
@@ -1147,7 +1188,7 @@ pub struct Mixed {
 /// made.
 #[allow(clippy::too_many_arguments)]
 pub fn render_mix(files: &[String], choice: Choice, open: &Opener, shelf: &Arc<Shelf>, rate: u32, most: f64, stop: &dyn Fn() -> bool, progress: &mut dyn FnMut(f64), sink: &mut dyn FnMut(&[[f32; 2]])) -> Option<Mixed> {
-    let music = Music { files: files.to_vec(), shuffle: false, looping: false, repeat_one: false, volume: 100 };
+    let music = Music { files: files.to_vec(), shuffle: false, looping: false, repeat_one: false, volume: 100, requests: Vec::new() };
     let mut feeder = Feeder::new(music.clone(), Arc::new(Mutex::new(Live::of(&music))), rate, None, open.clone(), 1);
     feeder.dj = Some(Desk::new(DjLink { choice: Arc::new(Mutex::new(choice)), shelf: shelf.clone() }, rate, None));
     let ring = Mutex::new(Ring::default());
@@ -2344,6 +2385,56 @@ pub(crate) mod tests {
         mixer.skip();
         run(&mut mixer, 0.2);
         assert_eq!(opened_names(&opened).last().unwrap(), "t2.mp3");
+    }
+
+    /// A replay request: the track asked for plays once more after the one it follows, the list then goes on as it
+    /// was, nothing starts again, and the playlist itself is left alone.
+    #[test]
+    fn a_replay_request_plays_once_where_it_was_put_and_the_list_goes_on() {
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let mut mixer = mixer(&opened);
+        let music = Music { looping: false, ..files(&["s1.mp3", "s2.mp3", "s3.mp3", "s4.mp3"]) };
+        mixer.set_front(Some(("LimAmp", &music)));
+        run(&mut mixer, 0.6);
+        assert_eq!(opened_names(&opened), ["s1.mp3", "s2.mp3"]);
+        // s1 has played: asked for again after s3.
+        let asked = Music { requests: vec![(music.files[0].clone(), music.files[2].clone())], ..music.clone() };
+        mixer.set_front(Some(("LimAmp", &asked)));
+        run(&mut mixer, 0.1);
+        assert!(mixer.lanes.iter().all(|l| !l.quick) && mixer.lanes.len() == 1, "the music goes on, not started again");
+        run(&mut mixer, 2.5);
+        assert_eq!(opened_names(&opened), ["s1.mp3", "s2.mp3", "s3.mp3", "s1.mp3", "s4.mp3"]);
+    }
+
+    #[test]
+    fn a_replay_request_is_never_put_last_and_one_taken_back_doesnt_play() {
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let mut first = mixer(&opened);
+        let music = Music { looping: false, ..files(&["s1.mp3", "s2.mp3", "s3.mp3"]) };
+        first.set_front(Some(("LimAmp", &music)));
+        run(&mut first, 0.6);
+        // After the last track: refused.
+        first.set_front(Some(("LimAmp", &Music { requests: vec![(music.files[0].clone(), music.files[2].clone())], ..music.clone() })));
+        run(&mut first, 0.1);
+        // After s3, then taken back before it comes.
+        let opened2 = Arc::new(Mutex::new(Vec::new()));
+        let mut second = mixer(&opened2);
+        let longer = Music { looping: false, ..files(&["s1.mp3", "s2.mp3", "s3.mp3", "s4.mp3"]) };
+        second.set_front(Some(("LimAmp", &longer)));
+        run(&mut second, 0.6);
+        second.set_front(Some(("LimAmp", &Music { requests: vec![(longer.files[0].clone(), longer.files[2].clone())], ..longer.clone() })));
+        run(&mut second, 0.1);
+        second.set_front(Some(("LimAmp", &longer)));
+        run(&mut second, 2.5);
+        run(&mut first, 2.0);
+        assert_eq!(opened_names(&opened), ["s1.mp3", "s2.mp3", "s3.mp3"], "never after the last track");
+        assert_eq!(opened_names(&opened2), ["s1.mp3", "s2.mp3", "s3.mp3", "s4.mp3"], "taken back, it doesn't play");
+    }
+
+    #[test]
+    fn requests_are_never_written_with_the_audioscape() {
+        let music = Music { requests: vec![("a.mp3".into(), "b.mp3".into())], ..files(&["a.mp3", "b.mp3"]) };
+        assert!(!music.to_text().contains("request"), "{}", music.to_text());
     }
 
     #[test]

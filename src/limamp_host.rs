@@ -39,6 +39,10 @@ pub(super) enum Act {
     NewSkin,
     Shuffle,
     Repeat,
+    /// The list plays once: the last track plays out, then silence (Repeat off).
+    PlayOnce,
+    /// The list starts again after its last track (Repeat the list).
+    LoopList,
     /// Dock LimAmp in a panel at the side it was last docked at, or put it back to floating.
     DockToggle,
     /// Dock at the side it was last docked at (View, Panels): from floating, docks; always shows.
@@ -172,6 +176,9 @@ pub(super) struct Runtime {
     pub order_undo: Option<(ListRef, Vec<String>, Vec<String>)>,
     /// A swap being suggested for a track: the tints of the other tracks.
     pub swap: Option<super::autodj_swap_host::SwapState>,
+    /// Replay requests for this run (never saved), and one waiting for its scores.
+    pub requests: Vec<crate::autodj_request::Request>,
+    pub replaying: Option<super::autodj_request_host::Replaying>,
     anchor: Option<usize>,
     pub(super) scroll: usize,
     analyser: Analyser,
@@ -294,7 +301,8 @@ impl Limoniter {
             return None;
         }
         let p = &self.limamp.prefs;
-        Some(Music { files, shuffle: p.shuffle, looping: p.repeat == Repeat::List, repeat_one: p.repeat == Repeat::Track, volume: p.volume })
+        let requests = self.limamp.requests.iter().filter(|r| !r.started).map(|r| (r.file.clone(), r.after.clone())).collect();
+        Some(Music { files, shuffle: p.shuffle, looping: p.repeat == Repeat::List, repeat_one: p.repeat == Repeat::Track, volume: p.volume, requests })
     }
 
     /// The tracker of what's keyed in at the status bar and the menus.
@@ -386,6 +394,8 @@ impl Limoniter {
             Act::NewSkin => self.paint_new_skin(false),
             Act::Shuffle => self.limamp.prefs.shuffle = !self.limamp.prefs.shuffle,
             Act::Repeat => self.limamp.prefs.repeat = self.limamp.prefs.repeat.next(),
+            Act::PlayOnce => self.limamp.prefs.repeat = Repeat::None,
+            Act::LoopList => self.limamp.prefs.repeat = Repeat::List,
             Act::DockToggle => {
                 let p = &mut self.limamp.prefs;
                 if p.dock == Dock::Floating {
@@ -596,6 +606,7 @@ impl Limoniter {
         }
         self.limamp_load_skin(ctx);
         self.autodj_swap_tick(ctx);
+        self.autodj_requests_tick(ctx);
         self.limamp_follow_tick(ctx);
         // A track that has played through (and a list that has) leaves LimAmp stopped.
         if self.limamp.state == Transport::Playing {

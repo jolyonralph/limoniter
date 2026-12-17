@@ -157,7 +157,7 @@ impl RestoreBox {
         let mut places = std::collections::HashMap::new();
         places.insert(name.to_string(), Place { file: file.clone(), seconds: if self.playing.is_some() { heard } else { 0.0 }, order: 0, row: 0 });
         mixer.set_places(places);
-        mixer.set_front(Some((name, &Music { files: vec![file], shuffle: false, looping: self.repeat, repeat_one: self.repeat, volume: 100 })));
+        mixer.set_front(Some((name, &Music { files: vec![file], shuffle: false, looping: self.repeat, repeat_one: self.repeat, volume: 100, requests: Vec::new() })));
         drop(mixer);
         self.playing = Some(side);
     }

@@ -109,7 +109,7 @@ impl AudioOutBox {
         let mut places = std::collections::HashMap::new();
         places.insert(name.clone(), Place { file: file.clone(), seconds: 0.0, order: 0, row: 0 });
         mixer.set_places(places);
-        mixer.set_front(Some((&name, &Music { files: vec![file], shuffle: false, looping: false, repeat_one: false, volume: 100 })));
+        mixer.set_front(Some((&name, &Music { files: vec![file], shuffle: false, looping: false, repeat_one: false, volume: 100, requests: Vec::new() })));
         drop(mixer);
         self.playing = Some(name);
     }

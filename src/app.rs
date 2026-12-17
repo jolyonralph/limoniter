@@ -12926,6 +12926,8 @@ mod autodj_tab_host;
 mod autodj_export_host;
 #[path = "autodj_swap_host.rs"]
 mod autodj_swap_host;
+#[path = "autodj_request_host.rs"]
+mod autodj_request_host;
 #[path = "autodj_set_host.rs"]
 mod autodj_set_host;
 #[path = "spotify_host.rs"]

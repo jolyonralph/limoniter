@@ -668,3 +668,45 @@ fn a_look_is_saved_as_a_skin_file_that_reads_back_with_the_same_sheets() {
     assert_eq!(read.pl, drawn.pl);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Replay request on a track that has played: put in the place it fits best among the tracks still to come (never
+/// after the last), handed to the player for this run only, the playlist left as it is; and taken back.
+#[test]
+fn a_replay_request_goes_before_the_end_for_this_run_only_and_can_be_taken_back() {
+    let (mut app, ctx) = opened_with(vec![tone("ra.wav", 300.0), tone("rb.wav", 400.0), tone("rc.wav", 500.0), tone("rd.wav", 600.0)]);
+    app.limamp.prefs.repeat = crate::theme_music::Repeat::None;
+    let files = app.limamp_files();
+    app.limamp_run(Act::Play);
+    for _ in 0..3 {
+        draw(&mut app, &ctx, Vec::new());
+    }
+    app.limamp_run(Act::Next);
+    let began = std::time::Instant::now();
+    while lock(&app.theme_music.engine.mixer).now_playing().is_none_or(|n| n.about.file != files[1]) && began.elapsed().as_secs() < 10 {
+        draw(&mut app, &ctx, Vec::new());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    app.autodj_replay(files[0].clone());
+    let began = std::time::Instant::now();
+    while app.limamp.requests.is_empty() && began.elapsed().as_secs() < 30 {
+        draw(&mut app, &ctx, Vec::new());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let r = app.limamp.requests.first().cloned().expect("placed");
+    assert_eq!(r.file, files[0]);
+    assert!(r.after == files[1] || r.after == files[2], "after the track playing or the next, never after the last: {r:?}");
+    assert_eq!(app.limamp_music().unwrap().requests, vec![(r.file.clone(), r.after.clone())], "the player is told");
+    assert_eq!(app.limamp_files(), files, "the playlist itself is left alone");
+    // Asked for again while it waits: still one request.
+    app.autodj_replay(files[0].clone());
+    assert_eq!(app.limamp.requests.len(), 1);
+    app.autodj_replay_cancel(&files[0]);
+    assert!(app.limamp.requests.is_empty() && app.limamp_music().unwrap().requests.is_empty(), "taken back");
+    // Stopping lets go of requests.
+    app.autodj_replay(files[0].clone());
+    app.limamp_run(Act::Stop);
+    for _ in 0..3 {
+        draw(&mut app, &ctx, Vec::new());
+    }
+    assert!(app.limamp.requests.is_empty() && app.limamp.replaying.is_none());
+}

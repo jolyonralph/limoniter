@@ -601,7 +601,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { open: false, volume: 80, balance: 0, shuffle: false, repeat: Repeat::List, eq: limamp_eq::Settings::default(), presets: Vec::new(), skin: None, double: false, shade: [false; 3], shown: [true; 3], pos: [None; 3], tiles: 4, vis: Mode::Analyser, remaining: false, list: ListRef::Own(String::new()), last: String::new(), dock: Dock::Right, side: Dock::Right, nsfw: crate::limamp_museum::Nsfw::No }
+        Prefs { open: false, volume: 80, balance: 0, shuffle: false, repeat: Repeat::None, eq: limamp_eq::Settings::default(), presets: Vec::new(), skin: None, double: false, shade: [false; 3], shown: [true; 3], pos: [None; 3], tiles: 4, vis: Mode::Analyser, remaining: false, list: ListRef::Own(String::new()), last: String::new(), dock: Dock::Right, side: Dock::Right, nsfw: crate::limamp_museum::Nsfw::No }
     }
 }
 

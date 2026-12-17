@@ -108,6 +108,13 @@ pub struct Model {
     /// LimAmp is paused (not stopped), and what it last said about the list (a drag the rules refused, and so on).
     pub paused: bool,
     pub note: String,
+    /// The list starts again after its last track (LimAmp's Repeat the list); otherwise the last track plays out
+    /// and then there is silence. `repeat_one`: LimAmp repeats the track playing.
+    pub looping: bool,
+    pub repeat_one: bool,
+    /// Replay requests for this run, and whether shuffle is on (when there are none).
+    pub requests: Vec<crate::autodj_request::Request>,
+    pub shuffle: bool,
 }
 
 /// What `build` is given.

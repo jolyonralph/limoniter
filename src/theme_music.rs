@@ -42,11 +42,14 @@ pub struct Music {
     pub repeat_one: bool,
     /// This Audioscape's own volume, in percent.
     pub volume: u8,
+    /// Replay requests for this run only (LimAmp's): a file of the list to play again, and the file it plays after.
+    /// Never saved: the Audioscape's file and LimAmp's playlist leave them out.
+    pub requests: Vec<(String, String)>,
 }
 
 impl Default for Music {
     fn default() -> Self {
-        Music { files: Vec::new(), shuffle: false, looping: true, repeat_one: false, volume: 100 }
+        Music { files: Vec::new(), shuffle: false, looping: true, repeat_one: false, volume: 100, requests: Vec::new() }
     }
 }
 
@@ -546,7 +549,7 @@ mod tests {
 
     #[test]
     fn a_theme_file_reads_old_music_lines_but_no_longer_writes_them() {
-        let music = Music { files: vec!["/music/a b.mp3".into(), "C:\\songs\\two.ogg".into()], shuffle: true, looping: false, repeat_one: false, volume: 35 };
+        let music = Music { files: vec!["/music/a b.mp3".into(), "C:\\songs\\two.ogg".into()], shuffle: true, looping: false, repeat_one: false, volume: 35, requests: Vec::new() };
         let mut theme = crate::theme::limoniter_dark_document();
         theme.name = "Rainy".into();
         let old = format!("{}{}", theme.to_text(), music.to_text());
@@ -613,7 +616,7 @@ mod tests {
     #[test]
     fn audioscapes_and_links_are_kept_in_a_file_and_read_back() {
         let mut all = Audioscapes::default();
-        let a = all.add("Rain", Music { files: vec!["/m/a b.mp3".into(), "/m/c.ogg".into()], shuffle: true, looping: false, repeat_one: false, volume: 40 });
+        let a = all.add("Rain", Music { files: vec!["/m/a b.mp3".into(), "/m/c.ogg".into()], shuffle: true, looping: false, repeat_one: false, volume: 40, requests: Vec::new() });
         all.add("Wind", Music::default());
         all.link("Rainy", &a);
         all.link("Stormy", &a);

@@ -91,6 +91,9 @@ pub(super) enum Ask {
     Said(String),
     /// Play, Pause, Next or Previous, as LimAmp's own buttons do them.
     Transport(super::limamp_host::Act),
+    /// Play a track that has played again, where it fits best in what's still to come; or take that back.
+    Replay(String),
+    ReplayCancel(String),
 }
 
 /// The skin's colours, and the shades worked out from them.
@@ -178,6 +181,19 @@ impl Limoniter {
         model.wishes = self.autodj_wishes();
         model.swap = self.limamp.swap.as_ref().filter(|s| s.order == files).and_then(|s| s.show());
         model.paused = self.limamp.state == super::limamp_host::Transport::Paused;
+        model.looping = self.limamp.prefs.repeat == crate::theme_music::Repeat::List;
+        model.repeat_one = self.limamp.prefs.repeat == crate::theme_music::Repeat::Track;
+        model.shuffle = self.limamp.prefs.shuffle;
+        model.requests.clone_from(&self.limamp.requests);
+        // The line after the track a request follows says what will play there.
+        for r in model.requests.iter().filter(|r| !r.started) {
+            if let Some(i) = model.rows.iter().position(|row| row.file == r.after)
+                && let Some(link) = model.links.get_mut(i)
+            {
+                let name = model.rows.iter().find(|row| row.file == r.file).map_or_else(|| r.file.clone(), crate::autodj_tab::Row::name);
+                link.says.words = crate::i18n::tf!("Replay request: {name} plays here");
+            }
+        }
         model.note.clone_from(&self.limamp.note);
         model
     }
@@ -328,6 +344,8 @@ impl Limoniter {
             Ask::Reorder(file, to) => self.autodj_reorder(&file, to),
             Ask::Said(words) => self.limamp.note = words,
             Ask::Transport(act) => self.limamp_run(act),
+            Ask::Replay(file) => self.autodj_replay(file),
+            Ask::ReplayCancel(file) => self.autodj_replay_cancel(&file),
             Ask::Decade(decade) => {
                 self.prefs.theme_music.decade = decade;
                 self.save_settings_if_changed();
@@ -851,7 +869,7 @@ fn centre(ui: &mut Ui, model: &Model, size: egui::Vec2, look: Look, asks: &mut V
         }
     }
     // Preview: a few seconds before the next transition.
-    let button = Rect::from_center_size(pos2(cx, rect.bottom() - 48.0), vec2(96.0, 22.0));
+    let button = Rect::from_center_size(pos2(cx - 40.0, rect.bottom() - 48.0), vec2(96.0, 22.0));
     let usable = model.next.is_some() && model.going_plan.is_none() && model.choice.mode != Mode::Off;
     let response = ui.interact(button, egui::Id::unique("autodj-preview"), if usable { Sense::click() } else { Sense::hover() });
     let fill = if !usable { look.faint } else if response.hovered() { look.selected } else { look.panel };
@@ -861,7 +879,29 @@ fn centre(ui: &mut Ui, model: &Model, size: egui::Vec2, look: Look, asks: &mut V
     if usable && response.clicked() {
         asks.push(Ask::Preview);
     }
+    ends(ui, &painter, Rect::from_center_size(pos2(cx + 62.0, rect.bottom() - 48.0), vec2(76.0, 22.0)), model, look, asks);
     transport(ui, &painter, pos2(cx, rect.bottom() - 17.0), model, look, asks);
+}
+
+/// How the list ends: Play once (the last track plays out, then silence) or Loop (the list starts again), which is
+/// LimAmp's Repeat. A click turns it over.
+fn ends(ui: &mut Ui, painter: &Painter, button: Rect, model: &Model, look: Look, asks: &mut Vec<Ask>) {
+    use super::limamp_host::Act;
+    let response = ui.interact(button, egui::Id::unique("autodj-ends"), Sense::click());
+    let fill = if response.hovered() { look.selected } else { look.panel };
+    painter.rect(button, 4.0, fill, egui::Stroke::new(1.0, if model.looping { look.lit } else { look.current }), egui::StrokeKind::Inside);
+    let (word, ink) = if model.looping { (crate::i18n::tr("Loop"), look.lit) } else if model.repeat_one { (crate::i18n::tr("Repeat one"), look.lit) } else { (crate::i18n::tr("Play once"), look.text) };
+    fitted_centre(painter, button.center() - vec2(0.0, 7.0), word, egui::FontId::proportional(12.5), ink, button.width() - 6.0);
+    let about = if model.looping {
+        crate::i18n::tr("Loop: after the last track the list starts again, mixed in as any other. Click to play the list once instead")
+    } else if model.repeat_one {
+        crate::i18n::tr("LimAmp repeats the track playing. Click to play the list once")
+    } else {
+        crate::i18n::tr("Play once: the last track plays out to its end, then silence. Click to loop the list instead")
+    };
+    if response.on_hover_text(about).clicked() {
+        asks.push(Ask::Transport(if model.looping || model.repeat_one { Act::PlayOnce } else { Act::LoopList }));
+    }
 }
 
 /// Previous, Play, Pause and Next, as LimAmp's own buttons do them. With Auto DJ on, a pause fades out and play fades in.
@@ -989,7 +1029,15 @@ fn mix(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, wide: bool, 
 
 /// What the person has tied a track down with, as a mark on it (start, end, kept place, group), or nothing.
 fn end_mark(model: &Model, i: usize) -> String {
-    model.rows.get(i).map_or_else(String::new, |r| crate::autodj_swap::place_mark(&model.ends, &model.wishes, &r.file))
+    let Some(row) = model.rows.get(i) else { return String::new() };
+    let mut mark = crate::autodj_swap::place_mark(&model.ends, &model.wishes, &row.file);
+    if let Some(r) = model.requests.iter().find(|r| r.file == row.file) {
+        if !mark.is_empty() {
+            mark.push_str(", ");
+        }
+        mark.push_str(if r.started { crate::i18n::tr("replay") } else { crate::i18n::tr("requested") }.as_ref());
+    }
+    mark
 }
 
 /// A tint's colour made see-through, so the writing on it reads.
@@ -1019,10 +1067,37 @@ fn track_response(ui: &mut Ui, response: egui::Response, model: &Model, i: usize
         let mode = model.swap.as_ref().map(|s| s.mode).unwrap_or_default();
         let info = super::autodj_swap_host::MenuInfo { ends: &model.ends, wishes: &model.wishes, together: None, swapping: chosen.map(|c| c.file.as_str()).zip(chosen_name.as_deref()).map(|(f, n)| (f, n, mode)), tint };
         super::autodj_swap_host::menu_items(ui, &row.file, &info, &mut wants);
+        replay_items(ui, model, i, row, asks);
     });
     asks.extend(wants.into_iter().map(Ask::Want));
     let _ = ui;
     response
+}
+
+/// A track that has played can be asked for again (or the request taken back), for this run only.
+fn replay_items(ui: &mut Ui, model: &Model, i: usize, row: &Row, asks: &mut Vec<Ask>) {
+    if model.requests.iter().any(|r| r.file == row.file && !r.started) {
+        ui.separator();
+        if ui.button(crate::i18n::tr("Cancel replay request")).on_hover_text(crate::i18n::tr("It won't play again after all")).clicked() {
+            asks.push(Ask::ReplayCancel(row.file.clone()));
+            ui.close();
+        }
+        return;
+    }
+    if !model.current.is_some_and(|c| i < c) {
+        return;
+    }
+    ui.separator();
+    let usable = !model.shuffle;
+    let about = if usable {
+        crate::i18n::tr("Play it again later in the mix, where it fits best with the tracks still to come (never last). For now only: it isn't kept with the playlist")
+    } else {
+        crate::i18n::tr("Turn shuffle off first: with it on there's no order to fit the track into")
+    };
+    if ui.add_enabled(usable, egui::Button::new(crate::i18n::tr("Replay request"))).on_hover_text(about).on_disabled_hover_text(about).clicked() {
+        asks.push(Ask::Replay(row.file.clone()));
+        ui.close();
+    }
 }
 
 /// What a click on a transition opens: its type, length and start, and a way back to automatic.

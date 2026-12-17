@@ -251,6 +251,7 @@ mod autodj_order;
 mod autodj_pairs;
 mod autodj_list;
 mod autodj_rules;
+mod autodj_request;
 mod autodj_set;
 mod autodj_says;
 mod autodj_swap;
