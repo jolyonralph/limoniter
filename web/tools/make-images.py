@@ -49,6 +49,9 @@ CLOSE = {
     "paper": (0, 40),
     "tape128": None,
     "machine": (938, 58, 982),
+    "visual-md": (0, 100, 1600),
+    "old-doc": None,
+    "autodj": None,
 }
 THEMES = ["t-c64", "t-solar", "t-nord", "t-amber"]
 

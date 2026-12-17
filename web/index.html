@@ -50,7 +50,7 @@
     <section class="hero">
       <div class="wrap hero-inner">
         <div class="hero-text">
-          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.23: Load from paper, a software catalogue and the Acorn machines built in</a> · Free and open source · Windows, macOS and Linux</p>
+          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.24: Markdown and RTF edited as pages, old documents opened, windows for a second monitor and an Auto DJ that beatmatches</a> · Free and open source · Windows, macOS and Linux</p>
           <h1>A full IDE for today's code, and one that speaks <span class="speaks-line"><span class="speaks">PETSCII</span><span class="cursor" aria-hidden="true"></span></span></h1>
           <p class="lead">Limoniter is a full-strength text and hex editor, and now <a href="#ide">a full IDE</a>. Open a folder and you get an Explorer with Git's status, Go to file and symbol, a Search panel that shows every replacement before it's made, language servers it installs for you, and debugging for Python, C, C++ and Rust. It has column editing, an undo tree, Find in Files, <a href="#compare">folder and file compare with three-way merge</a>, code layout, macros, scripts and add-ons, and files of 10 GB open in milliseconds.</p>
           <p class="lead">It's also the only editor that knows the files of older computers, and a workshop for making new software for them. It edits their text byte for byte in the machine's own character set, opens their disks and tapes, lists their BASIC, and reads the type-in listings of old magazines from their scans. It <a href="#develop">assembles and disassembles</a> Z80, 6502, the Game Boy's SM83, 6809, 6309, 68000, x86 and ARM code, compiles BASIC and C for them, runs it on a built-in machine or in an emulator with <kbd>F9</kbd>, debugs it there at your source line, and sends your work back to the machine. <a href="#paint">Limonite Paint</a> draws their pictures within each machine's own limits, <a href="#new">a tracker</a> writes music for their sound chips, and a game kit makes platform games for the ZX Spectrum and the Spectrum Next.</p>
@@ -117,7 +117,7 @@
     <section class="numbers" aria-label="Limoniter in numbers">
       <div class="wrap numbers-grid">
         <div><strong>10 GB</strong><span>files opened in milliseconds, edited and searched</span></div>
-        <div><strong>7,300+</strong><span>automated tests, on Windows, macOS and Linux</span></div>
+        <div><strong>7,900+</strong><span>automated tests, on Windows, macOS and Linux</span></div>
         <div><strong>201</strong><span>single-byte character sets, from CP437 to Mode 7</span></div>
         <div><strong>50+</strong><span>disk, tape and archive formats</span></div>
       </div>
@@ -125,7 +125,55 @@
 
     <section id="new" class="section">
       <div class="wrap">
-        <p class="eyebrow">New in 0.23</p>
+        <p class="eyebrow">New in 0.24</p>
+        <h2>Edit what you see, and mix what you hear</h2>
+        <p class="section-lead">Markdown and RTF are edited as the pages they make, the old word processors' files open as pages, tabs and terminals go to a second monitor, AI agents work by rules and within limits, and LimAmp's Auto DJ beatmatches and blends from phrase to phrase. <a href="whats-new.html">Everything new in 0.24</a></p>
+        <div class="cards">
+          <article class="card">
+            <h3>Markdown and RTF as pages</h3>
+            <p>A Markdown file edited as it reads, its marks showing only where the caret is: tables as grids, pictures dropped in, <strong>Mermaid diagrams</strong> and <strong>TeX maths</strong> drawn in place. RTF files edited as WordPad did, with fonts, lists, tables and pictures. Neither view ever rewrites the file: every edit is an edit of its text.</p>
+          </article>
+          <article class="card">
+            <h3>Old documents, opened</h3>
+            <p>The files of <strong>the old word processors</strong> open as pages: WordStar, Windows Write, Word for DOS, VIEW, SpeedScript, Quill, LocoScript, Tasword, AtariWriter, AppleWorks, geoWrite, Psion Word, MacWrite and more, straight out of their disk images. Each says how sure it is and why, shows its bytes beside the page, and converts to RTF, one at a time or a whole disk at once.</p>
+          </article>
+          <article class="card">
+            <h3>A second monitor, and a browser of its own</h3>
+            <p>Tabs, terminals, a running machine's screen and the debugger move to <strong>windows of their own</strong> on any monitor, and come back where they were with the project. <kbd>F9</kbd> on a web project opens it in a <strong>Chrome or Edge window of Limoniter's own</strong>, reloaded in place, with its console in the Output panel and links to the line.</p>
+          </article>
+          <article class="card">
+            <h3>Agents on a longer lead</h3>
+            <p>Let an agent edit inside its own folder and run the commands you list <strong>without asking</strong>, within limits of rounds, minutes and spending. It can ask you questions with choices, keep investigation notes on a disassembly, run <strong>as another user</strong>, and <strong>rebuild a Spectrum program</strong> from its tape, checked by Limoniter byte for byte and screen for screen.</p>
+          </article>
+          <article class="card">
+            <h3>An Auto DJ that beatmatches</h3>
+            <p>LimAmp's Auto DJ hears each song's beats, bars, key and phrases. <strong>DJ mode</strong> beatmatches on a bar with the basses swapped, <strong>Club mode</strong> blends from phrase to phrase, and Crazy throws in spinbacks and scratches. It all happens on the <strong>Auto DJ tab</strong>, which says what each transition will do and why.</p>
+          </article>
+          <article class="card">
+            <h3>Your set, your way</h3>
+            <p><strong>Suggest an order</strong> finds the order that mixes best, with your say over where it starts and ends and what stays together. Play once or loop, ask for a song again with a <strong>replay request</strong>, save <strong>DJ sets</strong> any player can play, and <strong>export the mix</strong>. Themes gain <strong>gradient backdrops</strong> and a LimAmp skin to match.</p>
+          </article>
+        </div>
+        <div class="gallery">
+          <figure>
+            <button class="shot" data-full="images/visual-md.webp" aria-label="Enlarge: Markdown edited as it reads"><img src="images/visual-md-close.webp" alt="A Markdown checklist edited as it reads: headings, task boxes, a table, maths and a Mermaid diagram drawn in place, the bold marks showing only where the caret is" loading="lazy" width="1280" height="720"></button>
+            <figcaption>Markdown edited as it reads, maths and a diagram drawn in place.</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" data-full="images/old-doc.webp" aria-label="Enlarge: an old document as a page"><img src="images/old-doc-close.webp" alt="A made-up club newsletter written in Acorn VIEW, shown as a page beside its bytes, the words selected in the page marked in the bytes" loading="lazy" width="1280" height="720"></button>
+            <figcaption>A BBC Micro VIEW document as a page, its bytes beside it.</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" data-full="images/autodj.webp" aria-label="Enlarge: the Auto DJ tab"><img src="images/autodj-close.webp" alt="The Auto DJ tab halfway through a blend: two decks with tempo, key and waveforms, the crossfader and the mode dial, and the mix as a list with each transition explained" loading="lazy" width="1280" height="720"></button>
+            <figcaption>The Auto DJ tab in Club mode, halfway through a blend.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="since-023" class="section alt">
+      <div class="wrap">
+        <p class="eyebrow">Since 0.23</p>
         <h2>The release that reads from paper</h2>
         <p class="section-lead">Limoniter reads a 1980s magazine's type-in listing from its scan into a program that runs, finds old software in one catalogue for every source, has the BBC Micro, BBC Master, Electron and Atom built in, and runs every target machine from <kbd>F9</kbd>. <a href="whats-new.html">Everything new in 0.23</a></p>
         <div class="cards">
@@ -169,54 +217,6 @@
           </figure>
         </div>
         <p class="section-lead">And every new piece of text in 0.23.0 is in German, French, Italian and Spanish.</p>
-      </div>
-    </section>
-
-    <section id="since-022" class="section alt">
-      <div class="wrap">
-        <p class="eyebrow">Since 0.22</p>
-        <h2>The working-together release</h2>
-        <p class="section-lead">People on the same repository in different places see each other's work, talk, send files and give each other's AI agents tasks, through Git or a relay of their own. Several projects share one window, F9 builds and runs Rust, every key is yours to change, and the menus have been tidied. <a href="whats-new.html">Everything that's new</a>.</p>
-        <div class="cards">
-          <article class="card">
-            <h3>Teams</h3>
-            <p>Who's online, which files each person has <strong>flagged</strong> (a flag, not a lock) and where your uncommitted lines overlap. Messages with links into the code, files and patches sent across, <strong>tasks for each other's AI agents</strong> if the other person allows it, and a shared memory that Claude Code and Codex read. It all travels through Git, signed and encrypted with keys no server sees.</p>
-          </article>
-          <article class="card">
-            <h3>A relay of your own</h3>
-            <p>One command installs <code>limoniter-relay</code> on a Linux server and prints each person's pass: <code>curl -fsSL https://limoniter.com/relay/install.sh | sudo sh</code>. Or run it as a container, or from Limoniter itself. Members link directly when their routers allow, and a summary says what happened while you were away.</p>
-          </article>
-          <article class="card">
-            <h3>Several projects, one window</h3>
-            <p>A <strong>project bar</strong> above the tabs. Each project keeps its own tabs, Explorer, Git, tasks, terminals, agent sessions and team, and the ones behind keep running. <strong>All</strong> shows every tab with a colour stripe for its project.</p>
-          </article>
-          <article class="card">
-            <h3>Build, run and ask</h3>
-            <p><kbd>F9</kbd> on a Rust project builds it in release and starts its program. The agent panel adds and signs in to MCP servers through each program's own command, and keeps Claude Code and Codex accounts as named profiles chosen for each session.</p>
-          </article>
-          <article class="card">
-            <h3>Every key yours</h3>
-            <p>A <strong>Vim keymap</strong> with modes, motions, operators, text objects, counts, registers, <code>.</code> and <code>:</code> commands. Two-key chords, and Paint's and the debugger's keys changeable too. The menus are tidier, and your buttons and keys followed their commands.</p>
-          </article>
-          <article class="card">
-            <h3>Maps, books and music</h3>
-            <p>GeoJSON maps of the Moon and the poles in their own projections. <strong>Compile manuscript</strong> makes a book's chapters into DOCX, EPUB or PDF. Screenplays get revision pages and locked numbers. The music preview's <strong>Decade slider</strong> runs from 1970s VU meters to a 2020s ribbon.</p>
-          </article>
-        </div>
-        <div class="gallery">
-          <figure>
-            <button class="shot" data-full="images/team.webp" aria-label="Enlarge: a team"><img src="images/team-close.webp" alt="The Team panel beside the code, showing who's online, a file Pavel has flagged and a message with a link into the code" loading="lazy"></button>
-            <figcaption>A team: who's online, what's flagged, and messages linked to the code.</figcaption>
-          </figure>
-          <figure>
-            <button class="shot" data-full="images/projects.webp" aria-label="Enlarge: the project bar"><img src="images/projects-close.webp" alt="Two projects open in one window, the project bar above the tabs showing every tab with a colour stripe for its project" loading="lazy"></button>
-            <figcaption>Two projects in one window, every tab striped by its project.</figcaption>
-          </figure>
-          <figure>
-            <button class="shot" data-full="images/decade.webp" aria-label="Enlarge: the 1970s tape deck"><img src="images/decade-close.webp" alt="The music preview in its 1970s look: VU meters and a tape counter with turning wheels" loading="lazy"></button>
-            <figcaption>The Decade slider's 1970s look: VU meters and a turning tape counter.</figcaption>
-          </figure>
-        </div>
       </div>
     </section>
 
