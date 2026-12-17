@@ -18,7 +18,7 @@ use crate::autodj_store::{Analysis, Mark};
 use crate::limamp_vis::fft;
 
 /// The part's analyser version, kept in the data file.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// How much of a track is listened to for its key.
 const MOST_SECONDS: f64 = 20.0 * 60.0;
 /// Frames are this far apart, in seconds.
@@ -26,6 +26,11 @@ pub const STEP: f64 = 0.1;
 /// The notes counted lie between these pitches, in hertz.
 const LOWEST: f32 = 110.0;
 const HIGHEST: f32 = 4000.0;
+/// How much of a note's sound is found again a fifth above it (its third overtone) and a major third above (its fifth
+/// overtone), as a share of the note's own, in the peaks the notes are counted from. Found by making chords in all
+/// twenty-four keys with the overtones of a plain wave, and checked on real music, where tracks in D no longer showed A.
+const THIRD_OVERTONE: f32 = 0.4;
+const FIFTH_OVERTONE: f32 = 0.15;
 /// The part of the sound the change is measured over, in hertz.
 const CHANGE_FROM: f32 = 100.0;
 const CHANGE_TO: f32 = 8000.0;
@@ -69,6 +74,103 @@ impl Camelot {
     }
 }
 
+/// The way a spectrum is turned into the twelve notes: the peaks of the spectrum, each shared between the two nearest
+/// semitones, and then what the overtones add is taken away. Every note sounds its own overtones, and the third one is a
+/// fifth above (and the fifth one a major third), so a plain count of the peaks leans toward the fifth above the key:
+/// a track in D shows a good deal of A. Each note's share of the note a fifth and a major third below it is taken off.
+pub struct Harmonics {
+    /// The bins the notes are counted in, and the width of a bin in hertz.
+    bins: (usize, usize),
+    bin_hz: f32,
+}
+
+impl Harmonics {
+    pub fn new(rate: f32, size: usize) -> Harmonics {
+        let bin_hz = rate / size as f32;
+        let bin = |hz: f32| ((hz / bin_hz).round() as usize).clamp(2, size / 2 - 2);
+        Harmonics { bins: (bin(LOWEST), bin(HIGHEST)), bin_hz }
+    }
+
+    /// The twelve notes of a frame's spectrum (magnitudes as amplitudes), all zero for a silent frame.
+    pub fn chroma(&self, mag: &[f32]) -> [f32; 12] {
+        let (from, to) = self.bins;
+        let top = mag[from..to].iter().copied().fold(0.0f32, f32::max);
+        let mut chroma = [0.0f32; 12];
+        if top <= 1e-4 {
+            return chroma;
+        }
+        for k in from..to {
+            if mag[k] < top * 0.05 || mag[k] < mag[k - 1] || mag[k] < mag[k + 1] {
+                continue;
+            }
+            // The peak's true place, between the bins, from the three around it.
+            let (a, b, c) = (mag[k - 1], mag[k], mag[k + 1]);
+            let denominator = a - 2.0 * b + c;
+            let shift = if denominator.abs() > 1e-12 { (0.5 * (a - c) / denominator).clamp(-0.5, 0.5) } else { 0.0 };
+            let hz = (k as f32 + shift) * self.bin_hz;
+            let midi = 69.0 + 12.0 * (hz / 440.0).log2();
+            let low = midi.floor();
+            let part = midi - low;
+            let weight = mag[k].sqrt();
+            let note = (low as i32).rem_euclid(12) as usize;
+            chroma[note] += weight * (1.0 - part);
+            chroma[(note + 1) % 12] += weight * part;
+        }
+        let heard = chroma;
+        for (n, c) in chroma.iter_mut().enumerate() {
+            *c = (heard[n] - THIRD_OVERTONE * heard[(n + 5) % 12] - FIFTH_OVERTONE * heard[(n + 8) % 12]).max(0.0);
+        }
+        chroma
+    }
+}
+
+/// The notes of a track heard on their own, a frame every `STEP` seconds: for the bar finder, which looks for where the
+/// harmony changes.
+pub struct Chromagram {
+    rate: f64,
+    size: usize,
+    hop: usize,
+    window: Vec<f32>,
+    pending: Vec<f32>,
+    re: Vec<f32>,
+    im: Vec<f32>,
+    harmonics: Harmonics,
+    pub frames: Vec<[f32; 12]>,
+}
+
+impl Chromagram {
+    pub fn new(rate: u32) -> Chromagram {
+        let rate = rate.max(8000);
+        let size = ((f64::from(rate) * 0.25) as usize).next_power_of_two().clamp(2048, 16384) / 2;
+        let size = size.clamp(2048, 16384);
+        let window = (0..size).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / size as f32).cos()).collect();
+        Chromagram { rate: f64::from(rate), size, hop: (f64::from(rate) * STEP).round() as usize, window, pending: Vec::new(), re: vec![0.0; size], im: vec![0.0; size], harmonics: Harmonics::new(rate as f32, size), frames: Vec::new() }
+    }
+
+    /// How far into a frame's window the sound it describes is centred, in seconds.
+    pub fn lag(&self) -> f64 {
+        self.size as f64 / 2.0 / self.rate
+    }
+
+    /// Takes in mono sound.
+    pub fn push(&mut self, mono: &[f32]) {
+        self.pending.extend_from_slice(mono);
+        let mut at = 0;
+        while at + self.size <= self.pending.len() {
+            for i in 0..self.size {
+                self.re[i] = self.pending[at + i] * self.window[i];
+                self.im[i] = 0.0;
+            }
+            fft(&mut self.re, &mut self.im);
+            let scale = 2.0 / self.size as f32;
+            let mag: Vec<f32> = (0..self.size / 2).map(|k| scale * (self.re[k] * self.re[k] + self.im[k] * self.im[k]).sqrt()).collect();
+            self.frames.push(self.harmonics.chroma(&mag));
+            at += self.hop;
+        }
+        self.pending.drain(..at.min(self.pending.len()));
+    }
+}
+
 /// What was heard of a track's tonality.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Heard {
@@ -90,8 +192,9 @@ pub struct KeyMeter {
     re: Vec<f32>,
     im: Vec<f32>,
     last: Vec<f32>,
-    /// The bins the notes are counted in, and the bins the change is measured over.
-    notes: (usize, usize),
+    /// The notes, found by adding up each pitch's overtones.
+    harmonics: Harmonics,
+    /// The bins the change is measured over.
     changes: (usize, usize),
     chroma: Vec<[f32; 12]>,
     change: Vec<f32>,
@@ -117,7 +220,7 @@ impl KeyMeter {
             re: vec![0.0; size],
             im: vec![0.0; size],
             last: vec![0.0; size / 2],
-            notes: (bin(LOWEST, half), bin(HIGHEST, half)),
+            harmonics: Harmonics::new(rate as f32, size),
             changes: (bin(CHANGE_FROM, half), bin(CHANGE_TO, half)),
             chroma: Vec::new(),
             change: Vec::new(),
@@ -157,30 +260,7 @@ impl KeyMeter {
             self.last[k] = now;
         }
         self.change.push(rise / (to - from).max(1) as f32);
-        // The notes: the peaks of the spectrum, each shared between the two nearest semitones.
-        let (from, to) = self.notes;
-        let top = mag[from..to].iter().copied().fold(0.0f32, f32::max);
-        let mut chroma = [0.0f32; 12];
-        if top > 1e-4 {
-            let bin_hz = self.rate as f32 / self.size as f32;
-            for k in from..to {
-                if mag[k] < top * 0.05 || mag[k] < mag[k - 1] || mag[k] < mag[k + 1] {
-                    continue;
-                }
-                // The peak's true place, between the bins, from the three around it.
-                let (a, b, c) = (mag[k - 1], mag[k], mag[k + 1]);
-                let denominator = a - 2.0 * b + c;
-                let shift = if denominator.abs() > 1e-12 { (0.5 * (a - c) / denominator).clamp(-0.5, 0.5) } else { 0.0 };
-                let hz = (k as f32 + shift) * bin_hz;
-                let midi = 69.0 + 12.0 * (hz / 440.0).log2();
-                let low = midi.floor();
-                let part = midi - low;
-                let weight = mag[k].sqrt();
-                let note = (low as i32).rem_euclid(12) as usize;
-                chroma[note] += weight * (1.0 - part);
-                chroma[(note + 1) % 12] += weight * part;
-            }
-        }
+        let chroma = self.harmonics.chroma(&mag);
         self.chroma.push(chroma);
     }
 
@@ -225,15 +305,17 @@ fn best_of(chroma: &[f32; 12]) -> Option<(usize, u8)> {
     Some((best, confidence(best, &r)))
 }
 
-/// How sure a key is, from how well it fits and how far ahead it is of the best key that would not mix with it. A
-/// near tie with the relative major or minor, or a neighbour on the wheel, costs nothing: the two mix with the same
-/// tracks, so telling them apart doesn't matter to a mix.
+/// How sure a key is: how well it fits, how far ahead it is of the best key that would not mix with it, and, less
+/// strictly, how far ahead of the keys that would (the relative major or minor and the two neighbours on the wheel).
+/// A near tie with those costs only half, since the two mix with the same tracks, but it is not a clear call either.
 fn confidence(best: usize, r: &[f32; 24]) -> u8 {
     let key = key_of(best);
     let runner = (0..24).filter(|k| key_of(*k).distance(key) > 0.1 + 1e-9).map(|k| r[k]).fold(f32::MIN, f32::max);
+    let near = (0..24).filter(|k| *k != best && key_of(*k).distance(key) <= 0.1 + 1e-9).map(|k| r[k]).fold(f32::MIN, f32::max);
     let ahead = ((r[best] - runner) / 0.08).clamp(0.0, 1.0);
+    let clear = (0.5 + 0.5 * ((r[best] - near) / 0.06)).clamp(0.5, 1.0);
     let fit = ((r[best] - 0.45) / 0.25).clamp(0.0, 1.0);
-    (100.0 * ahead * fit).round() as u8
+    (100.0 * ahead * clear * fit).round() as u8
 }
 
 /// The key sections and the overall key from a track's chroma.
@@ -300,6 +382,18 @@ fn keys_of(frames: &[[f32; 12]]) -> (Vec<(f64, Camelot, u8)>, Option<(Camelot, u
         let end = (j..chunks).find(|n| path[*n] != key).unwrap_or(chunks);
         let (sum, n) = add(j * CHUNK..(end * CHUNK).min(normal.len()));
         let c = if n >= 10 { confidence(key, &correlations(&sum)) } else { 0 };
+        // How steadily the key holds: the share of the section's chunks that, on their own, call this key (or, for
+        // half, one that mixes with it). A key the chunks keep disagreeing about is not a clear one.
+        let held: f32 = (j..end)
+            .filter_map(|n| r[n].as_ref())
+            .map(|c| {
+                let own = (0..24).max_by(|a, b| c[*a].total_cmp(&c[*b])).unwrap_or(0);
+                if own == key { 1.0 } else if key_of(own).distance(key_of(key)) <= 0.1 + 1e-9 { 0.5 } else { 0.0 }
+            })
+            .sum();
+        let counted = (j..end).filter(|n| r[*n].is_some()).count();
+        let steady = if counted == 0 { 1.0 } else { held / counted as f32 };
+        let c = (f32::from(c) * ((steady - 0.15) / 0.45).clamp(0.0, 1.0)).round() as u8;
         sections.push((if j == 0 { 0.0 } else { (j * CHUNK) as f64 * STEP }, key_of(key), c));
         j = end;
     }

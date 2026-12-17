@@ -39,6 +39,12 @@ fn tune_on_a_folder_of_music() {
             a.loudness.integrated.value,
             began.elapsed().as_secs_f64()
         );
+        if let Some(out) = std::env::var_os("LIMONITER_AUTODJ_DUMP") {
+            // For prototyping outside the program: the beats and bars found, written to a folder of the tuner's own.
+            let line = |v: &[f64]| v.iter().map(|t| format!("{t:.3}")).collect::<Vec<_>>().join(" ");
+            let text = format!("{}\n{}\n", line(&a.later.beats.at), line(&a.later.bars.at));
+            let _ = std::fs::write(std::path::Path::new(&out).join(format!("beats-{i:02}.txt")), text);
+        }
         done.push(a);
     }
     let n = done.len();

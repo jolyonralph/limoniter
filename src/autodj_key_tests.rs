@@ -198,3 +198,21 @@ fn the_shelf_keeps_a_key_set_by_hand_in_the_data_file_and_takes_it_out_again() {
     assert!(!shelf.set_key("/music/not analysed.flac", Some(key)));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_key_that_could_be_two_is_less_sure_than_one_that_cannot() {
+    // C major (index 0) fits well. With nothing close behind it, it is sure; with its relative minor (A minor, index 21)
+    // a hair behind it is less so, though the two mix with the same tracks; with a key that does not mix (F sharp
+    // major, index 6) a hair behind, it is not sure at all.
+    let mut r = [0.0f32; 24];
+    r[0] = 0.8;
+    let clear = confidence(0, &r);
+    r[21] = 0.79;
+    let relative = confidence(0, &r);
+    r[21] = 0.0;
+    r[6] = 0.79;
+    let far = confidence(0, &r);
+    println!("KEYFIGURES a tie: {clear} when clear, {relative} against the relative minor, {far} against a key that does not mix");
+    assert!(clear == 100 && relative < clear && relative >= 40, "{clear} {relative}");
+    assert!(far < relative, "{far} {relative}");
+}

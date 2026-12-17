@@ -8,12 +8,13 @@
 //! Hearing is `BeatMeter`, which is given the sound a block at a time as the track is played through. Using the
 //! result is `Grid` (see below), which also applies what the person has corrected by hand.
 
+use crate::autodj_key::Chromagram;
 use crate::autodj_store::{Analysis, Sure};
 use crate::limamp_vis::fft;
 
 /// The part's analyser version, kept in the data file: bump it when the listening gets better, and only this part is
 /// redone for files already analysed.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Only the first stretch of a track is listened to for beats: a longer one (a whole DJ set) has a grid for this much.
 pub const MOST_SECONDS: f64 = 20.0 * 60.0;
 /// The tempos looked for, in beats a minute, and the one most music is nearest to (which settles half and double).
@@ -66,6 +67,14 @@ pub struct BeatMeter {
     flux: Vec<f32>,
     power: Vec<f32>,
     low_power: Vec<f32>,
+    /// The loudness (logarithmic) in each band of each frame, one frame after another, and what was new in the middle
+    /// bands (where a snare is heard): these let the bar finder hear where the sound changes.
+    spectrum: Vec<f32>,
+    mid_flux: Vec<f32>,
+    low_flux: Vec<f32>,
+    mid_bands: (usize, usize),
+    /// The notes, to hear where the harmony changes.
+    notes: Chromagram,
     seconds: f64,
 }
 
@@ -82,10 +91,14 @@ impl BeatMeter {
         let mut from = ((40.0 / bin_hz).round() as usize).max(1);
         let mut hz = 40.0;
         let mut low_bands = 0;
+        let mut mid_bands = (usize::MAX, 0);
         while hz < top {
             hz *= 2f64.powf(1.0 / 3.0);
             let to = ((hz / bin_hz).round() as usize).max(from + 1).min(size / 2);
             if to > from {
+                if hz > 1000.0 && hz <= 6000.0 {
+                    mid_bands = (mid_bands.0.min(bands.len()), bands.len() + 1);
+                }
                 bands.push((from, to));
                 if hz <= 160.0 {
                     low_bands += 1;
@@ -97,7 +110,7 @@ impl BeatMeter {
             }
         }
         let n = bands.len();
-        BeatMeter { rate, size, hop, window, pending: Vec::new(), bands, low_bands: low_bands.max(1), last: vec![0.0; n], re: vec![0.0; size], im: vec![0.0; size], flux: Vec::new(), power: Vec::new(), low_power: Vec::new(), seconds: 0.0 }
+        BeatMeter { rate, size, hop, window, pending: Vec::new(), bands, low_bands: low_bands.max(1), last: vec![0.0; n], re: vec![0.0; size], im: vec![0.0; size], flux: Vec::new(), power: Vec::new(), low_power: Vec::new(), spectrum: Vec::new(), mid_flux: Vec::new(), low_flux: Vec::new(), mid_bands: if mid_bands.0 < mid_bands.1 { mid_bands } else { (0, 0) }, notes: Chromagram::new(rate as u32), seconds: 0.0 }
     }
 
     /// Takes in frames, left and right one after the other.
@@ -106,7 +119,9 @@ impl BeatMeter {
             return;
         }
         self.seconds += (frames.len() / 2) as f64 / self.rate;
+        let from = self.pending.len();
         self.pending.extend(frames.as_chunks::<2>().0.iter().map(|f| (f[0] + f[1]) * 0.5));
+        self.notes.push(&self.pending[from..]);
         let mut at = 0;
         while at + self.size <= self.pending.len() {
             self.frame(at);
@@ -122,7 +137,7 @@ impl BeatMeter {
         }
         fft(&mut self.re, &mut self.im);
         let scale = 2.0 / self.size as f32;
-        let (mut total, mut power, mut low_power) = (0.0f32, 0.0f32, 0.0f32);
+        let (mut total, mut power, mut low_power, mut mid, mut low_rise) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
         for (b, &(from, to)) in self.bands.iter().enumerate() {
             let mut sum = 0.0;
             for k in from..to {
@@ -138,7 +153,16 @@ impl BeatMeter {
             let rise = (now - self.last[b]).max(0.0);
             self.last[b] = now;
             total += rise;
+            self.spectrum.push(now);
+            if b < self.low_bands {
+                low_rise += rise;
+            }
+            if b >= self.mid_bands.0 && b < self.mid_bands.1 {
+                mid += rise;
+            }
         }
+        self.mid_flux.push(mid / (self.mid_bands.1 - self.mid_bands.0).max(1) as f32);
+        self.low_flux.push(low_rise / self.low_bands as f32);
         self.flux.push(total / self.bands.len() as f32);
         self.power.push(power / self.bands.len() as f32);
         self.low_power.push(low_power / self.low_bands as f32);
@@ -149,7 +173,8 @@ impl BeatMeter {
         let fps = self.rate / self.hop as f64;
         // A frame's flux is the change as the window slid on: the onset in it is about this far into the window.
         let lag = self.size as f64 * ONSET_AT / self.rate;
-        track(&Features { flux: &self.flux, power: &self.power, low_power: &self.low_power }, fps, lag)
+        let features = Features { flux: &self.flux, power: &self.power, low_power: &self.low_power, spectrum: &self.spectrum, bands: self.bands.len(), mid_flux: &self.mid_flux, low_flux: &self.low_flux, chroma: &self.notes.frames, chroma_lag: self.notes.lag() };
+        track(&features, fps, lag)
     }
 }
 
@@ -162,6 +187,14 @@ pub struct Features<'a> {
     pub flux: &'a [f32],
     pub power: &'a [f32],
     pub low_power: &'a [f32],
+    /// The loudness in each band of each frame (`bands` of them for each), what was new in the middle bands and in the low ones, and the
+    /// notes (a frame every `autodj_key::STEP` seconds, each describing the sound `chroma_lag` seconds after its start).
+    pub spectrum: &'a [f32],
+    pub bands: usize,
+    pub mid_flux: &'a [f32],
+    pub low_flux: &'a [f32],
+    pub chroma: &'a [[f32; 12]],
+    pub chroma_lag: f64,
 }
 
 /// The moving mean of `x` over `2 * reach + 1` values, with the edges as far as there are values.
@@ -484,50 +517,229 @@ pub fn track(features: &Features, fps: f64, lag: f64) -> Beats {
     // How nearly the other octave is as likely, which lowers how sure of the tempo (not the beats) we are.
     let doubt = doubt.map(|(lag, near)| Sure::new((bpm_of(lag, fps) * 100.0).round() / 100.0, (near * 100.0).round().clamp(0.0, 100.0) as u8));
     let tempo_conf = doubt.map_or(confidence, |d| (f32::from(confidence) * (1.0 - 0.5 * f32::from(d.confidence) / 100.0)).round() as u8);
-    let (bars, bars_confidence) = downbeats(&beats);
+    let (bars, bars_confidence) = downbeats(&beats, features, fps, lag);
     let sections = tempo_sections(&times, confidence);
     Beats { beats: times, confidence, bars, bars_confidence, bpm: Sure::new((bpm * 100.0).round() / 100.0, tempo_conf), doubt, sections }
 }
 
-/// The first beat of every bar, where the beats say which they are: the beat of each four that is regularly hit
-/// hardest (the low drums' strength counts for most). Each beat is (time, low strength, strength). Empty, and a low confidence, when none stands out.
-fn downbeats(beats: &[(f64, f32, f32)]) -> (Vec<f64>, u8) {
-    if beats.len() < PER_BAR * 3 {
-        return (Vec::new(), 0);
+/// What each beat sounded like, for finding which of every four is the first of a bar.
+struct BeatCues {
+    /// How hard the low drums were hit, how sharply the low bands rose, and how sharply the middle (snare) bands rose,
+    /// each against the beats around it.
+    kick: Vec<f32>,
+    attack: Vec<f32>,
+    snare: Vec<f32>,
+    /// How much the spectrum, and the notes, differ between the four beats before each beat and the four after it.
+    timbre_change: Vec<f32>,
+    notes_change: Vec<f32>,
+}
+
+/// The cues that speak for themselves, in the order their strengths are kept, and how big a lead counts as a clear one
+/// for each. (The backbeat, which says only which beats are odd and which even, is counted with them but cannot
+/// carry the decision.)
+const CUES: usize = 4;
+const CLEAR: [f32; CUES] = [0.3, 0.3, 0.2, 0.15];
+/// The smallest level a cue's lead is measured against: the drums' are ratios (about one), the others are distances.
+const FLOOR: [f32; CUES] = [0.05; CUES];
+
+impl BeatCues {
+    fn series(&self, cue: usize) -> &[f32] {
+        [&self.kick, &self.attack, &self.notes_change, &self.timbre_change][cue]
     }
-    let mean = |f: &dyn Fn(&(f64, f32, f32)) -> f32| beats.iter().map(f).sum::<f32>() / beats.len() as f32;
-    let (mean_low, mean_all) = (mean(&|b| b.1).max(1e-9), mean(&|b| b.2).max(1e-9));
-    let weight: Vec<f32> = beats.iter().map(|b| 0.6 * b.1 / mean_low + 0.4 * b.2 / mean_all).collect();
-    let mut phase_mean = [0.0f32; PER_BAR];
+
+    /// Each cue's score for each of the four places a bar could start, over beats `from..to`, and the backbeat's.
+    fn scores(&self, from: usize, to: usize) -> ([[f32; PER_BAR]; CUES], [f32; PER_BAR]) {
+        let mean_at = |v: &[f32]| {
+            let mut sum = [0.0f32; PER_BAR];
+            let mut count = [0usize; PER_BAR];
+            for (i, x) in v.iter().enumerate().take(to).skip(from) {
+                sum[i % PER_BAR] += x;
+                count[i % PER_BAR] += 1;
+            }
+            let mut out = [0.0f32; PER_BAR];
+            for p in 0..PER_BAR {
+                out[p] = sum[p] / count[p].max(1) as f32;
+            }
+            out
+        };
+        let snare = mean_at(&self.snare);
+        // A bar that starts here has its snare on the second and fourth beats.
+        let mut back = [0.0f32; PER_BAR];
+        for p in 0..PER_BAR {
+            back[p] = (snare[(p + 1) % PER_BAR] + snare[(p + 3) % PER_BAR] - snare[p] - snare[(p + 2) % PER_BAR]) / 2.0;
+        }
+        (std::array::from_fn(|c| mean_at(self.series(c))), back)
+    }
+
+    /// How clearly each cue speaks over beats `from..to`: its lead in size, held back by how likely it is to be chance.
+    fn strengths(&self, from: usize, to: usize) -> [f32; CUES] {
+        let (scores, _) = self.scores(from, to);
+        std::array::from_fn(|c| {
+            let sure = ((significance(self.series(c), from, to) - 1.0) / 3.0).clamp(0.0, 1.0);
+            (lead_of(&scores[c], FLOOR[c]) / CLEAR[c]).clamp(0.0, 1.0).min(sure)
+        })
+    }
+
+    /// The place the cues, weighed by `strength`, favour over beats `from..to`; each cue's own favourite; the scores.
+    fn weigh(&self, from: usize, to: usize, strength: &[f32; CUES]) -> (usize, [usize; CUES], [f32; PER_BAR]) {
+        let (scores, back) = self.scores(from, to);
+        let mut total = [0.0f32; PER_BAR];
+        for c in 0..CUES {
+            let z = spread_of(&scores[c]);
+            for p in 0..PER_BAR {
+                total[p] += strength[c] * z[p];
+            }
+        }
+        // The backbeat counts for less, and only where something else is clear too.
+        let z = spread_of(&back);
+        let loudest = strength.iter().copied().fold(0.0f32, f32::max);
+        for p in 0..PER_BAR {
+            total[p] += 0.3 * loudest * z[p];
+        }
+        (argmax4(&total), std::array::from_fn(|c| argmax4(&scores[c])), total)
+    }
+}
+
+/// How many standard errors the best place's mean is above the other places' (over beats `from..to`): a cue whose
+/// scores differ between places only by chance has this near zero, one that really marks a place has it large.
+fn significance(v: &[f32], from: usize, to: usize) -> f32 {
+    let mut sum = [0.0f64; PER_BAR];
+    let mut square = [0.0f64; PER_BAR];
     let mut count = [0usize; PER_BAR];
-    for (i, w) in weight.iter().enumerate() {
-        phase_mean[i % PER_BAR] += w;
+    for (i, x) in v.iter().enumerate().take(to).skip(from) {
+        sum[i % PER_BAR] += f64::from(*x);
+        square[i % PER_BAR] += f64::from(*x) * f64::from(*x);
         count[i % PER_BAR] += 1;
     }
-    for p in 0..PER_BAR {
-        phase_mean[p] /= count[p].max(1) as f32;
+    let mean: Vec<f64> = (0..PER_BAR).map(|p| sum[p] / count[p].max(1) as f64).collect();
+    let error = |p: usize| (square[p] / count[p].max(1) as f64 - mean[p] * mean[p]).max(0.0) / count[p].max(1) as f64;
+    let best = (0..PER_BAR).max_by(|a, b| mean[*a].total_cmp(&mean[*b])).unwrap_or(0);
+    let others: Vec<usize> = (0..PER_BAR).filter(|p| *p != best).collect();
+    let lead = mean[best] - others.iter().map(|p| mean[*p]).sum::<f64>() / others.len() as f64;
+    let spread = (error(best) + others.iter().map(|p| error(*p)).sum::<f64>() / (others.len() * others.len()) as f64).sqrt();
+    (lead / spread.max(1e-12)) as f32
+}
+
+/// Four scores as how many spreads each is from their mean.
+fn spread_of(v: &[f32; PER_BAR]) -> [f32; PER_BAR] {
+    let mean = v.iter().sum::<f32>() / PER_BAR as f32;
+    let sd = (v.iter().map(|x| (x - mean) * (x - mean)).sum::<f32>() / PER_BAR as f32).sqrt();
+    if sd < 1e-9 { [0.0; PER_BAR] } else { v.map(|x| (x - mean) / sd) }
+}
+
+fn argmax4(v: &[f32; PER_BAR]) -> usize {
+    (0..PER_BAR).max_by(|a, b| v[*a].total_cmp(&v[*b])).unwrap_or(0)
+}
+
+/// How strongly one cue picks one place: the winner's lead over the others as a share of the cue's own level (at
+/// least `floor`, so that a cue with next to nothing in it, whose scores differ only by rounding, does not look strong).
+fn lead_of(v: &[f32; PER_BAR], floor: f32) -> f32 {
+    let best = argmax4(v);
+    let others = (0..PER_BAR).filter(|p| *p != best).map(|p| v[p]).sum::<f32>() / (PER_BAR - 1) as f32;
+    (v[best] - others) / (v.iter().sum::<f32>() / PER_BAR as f32).abs().max(floor)
+}
+
+/// The first beat of every bar. Real music marks it in several ways at once, none of them always: the kick drum falls
+/// there, the snare on the second and fourth beats, the chords change, the sound of the band changes. Each cue is
+/// worked over the whole track for which of the four places in a bar it favours, and the places are scored with all
+/// the cues weighed by how clearly each speaks. The confidence is how clear the cues are, how far the winner leads, how
+/// well the cues agree with one another, and how steadily one place wins through the track (in stretches of eight bars).
+/// Each beat is (time, low strength, strength).
+fn downbeats(beats: &[(f64, f32, f32)], features: &Features, fps: f64, lag: f64) -> (Vec<f64>, u8) {
+    /// How many beats make a stretch for judging how steadily one place wins.
+    const STRETCH: usize = 32;
+    let n = beats.len();
+    if n < PER_BAR * 3 {
+        return (Vec::new(), 0);
     }
-    let best = (0..PER_BAR).max_by(|a, b| phase_mean[*a].total_cmp(&phase_mean[*b])).unwrap_or(0);
-    let others = (0..PER_BAR).filter(|p| *p != best).map(|p| phase_mean[p]).sum::<f32>() / (PER_BAR - 1) as f32;
-    let contrast = (phase_mean[best] - others) / phase_mean[best].max(1e-6);
-    // How often this beat is the strongest of its bar.
-    let mut wins = 0;
-    let mut bars = 0;
-    let mut i = best;
-    while i + PER_BAR <= weight.len() {
-        bars += 1;
-        if (i..i + PER_BAR).all(|j| j == i || weight[j] < weight[i]) {
-            wins += 1;
+    let frame_of = |t: f64| (((t - lag) * fps).round().max(0.0)) as usize;
+    let frames: Vec<usize> = beats.iter().map(|b| frame_of(b.0)).collect();
+    let bands = features.bands.max(1);
+    let spectrum_frames = features.spectrum.len() / bands;
+    // What was heard in each beat: the snare's rise, the mean spectrum and the mean notes until the next beat.
+    let mut snare = vec![0.0f32; n];
+    let mut attack = vec![0.0f32; n];
+    let mut spectra = vec![vec![0.0f32; bands]; n];
+    let mut notes = vec![[0.0f32; 12]; n];
+    for i in 0..n {
+        let f = frames[i];
+        let next = if i + 1 < n { frames[i + 1] } else { f + (fps * 0.5) as usize };
+        let end = next.clamp(f + 1, spectrum_frames.max(f + 1));
+        attack[i] = (f.saturating_sub(2)..(f + 3).min(features.low_flux.len())).map(|j| features.low_flux[j]).fold(0.0, f32::max);
+        snare[i] = (f.saturating_sub(2)..(f + 6).min(features.mid_flux.len())).map(|j| features.mid_flux[j]).fold(0.0, f32::max);
+        let counted = end.min(spectrum_frames).saturating_sub(f.min(spectrum_frames));
+        if counted > 0 {
+            for j in f..end.min(spectrum_frames) {
+                for (b, s) in spectra[i].iter_mut().enumerate() {
+                    *s += features.spectrum[j * bands + b] / counted as f32;
+                }
+            }
         }
-        i += PER_BAR;
+        let step = crate::autodj_key::STEP;
+        let (a, e) = (((beats[i].0 - features.chroma_lag) / step).round().max(0.0) as usize, ((beats.get(i + 1).map_or(beats[i].0 + 0.5, |b| b.0) - features.chroma_lag) / step).round().max(0.0) as usize);
+        let e = e.max(a + 1).min(features.chroma.len());
+        if a < e {
+            for frame in &features.chroma[a..e] {
+                for (k, v) in frame.iter().enumerate() {
+                    notes[i][k] += v / (e - a) as f32;
+                }
+            }
+        }
     }
-    let consistent = wins as f32 / bars.max(1) as f32;
-    let confidence = (100.0 * (contrast / 0.3).clamp(0.0, 1.0) * ((consistent - 0.25) / 0.6).clamp(0.0, 1.0)).round() as u8;
+    // Each beat's low strength against the beats around it, so that a louder verse does not look like a downbeat.
+    let around = |v: &[f32]| -> Vec<f32> {
+        let m = moving_mean(v, 8);
+        v.iter().zip(&m).map(|(x, m)| x / m.max(1e-9)).collect()
+    };
+    let low: Vec<f32> = beats.iter().map(|b| b.1).collect();
+    let kick = around(&low);
+    let snare = around(&snare);
+    let attack = around(&attack);
+    // The distance between the sound before a beat and the sound after it, with the track's usual sound taken out.
+    let change = |vectors: &[Vec<f32>]| -> Vec<f32> {
+        let width = vectors[0].len();
+        let over = |range: std::ops::Range<usize>| -> Vec<f32> {
+            let mut sum = vec![0.0f32; width];
+            for v in &vectors[range] {
+                for (s, x) in sum.iter_mut().zip(v) {
+                    *s += x;
+                }
+            }
+            sum
+        };
+        let mut out = vec![0.0f32; n];
+        for (i, slot) in out.iter_mut().enumerate().take(n.saturating_sub(PER_BAR)).skip(PER_BAR) {
+            let (before, after) = (over(i - PER_BAR..i), over(i..i + PER_BAR));
+            let dot: f32 = before.iter().zip(&after).map(|(a, b)| a * b).sum();
+            let (la, lb) = (before.iter().map(|x| x * x).sum::<f32>().sqrt(), after.iter().map(|x| x * x).sum::<f32>().sqrt());
+            *slot = 1.0 - dot / (la * lb).max(1e-9);
+        }
+        out
+    };
+    let note_vectors: Vec<Vec<f32>> = notes.iter().map(|v| v.to_vec()).collect();
+    let cues = BeatCues { kick, attack, snare, timbre_change: change(&spectra), notes_change: change(&note_vectors) };
+    let strength = cues.strengths(0, n);
+    let (best, votes, total) = cues.weigh(0, n, &strength);
+    let weight: f32 = strength.iter().sum();
+    // How clearly the cues speak at all, how well they agree, how far ahead the winner is, how steady it is.
+    let clear = weight.clamp(0.0, 1.0);
+    let agreeing: f32 = (0..CUES).filter(|c| votes[*c] == best).map(|c| strength[c]).sum::<f32>() / weight.max(1e-9);
+    let mut sorted = total;
+    sorted.sort_by(f32::total_cmp);
+    let lead = ((sorted[PER_BAR - 1] - sorted[PER_BAR - 2]) / weight.max(1e-9)).clamp(0.0, 1.0);
+    let (mut held, mut stretches) = (0, 0);
+    let mut from = 0;
+    while from + STRETCH <= n {
+        stretches += 1;
+        held += usize::from(cues.weigh(from, from + STRETCH, &strength).0 == best);
+        from += STRETCH;
+    }
+    let steady = if stretches == 0 { 1.0 } else { held as f32 / stretches as f32 };
+    let confidence = (100.0 * clear * agreeing * lead * ((steady - 0.25) / 0.5).clamp(0.0, 1.0)).round() as u8;
     if confidence < 40 {
         return (Vec::new(), confidence);
     }
-    let first = best;
-    let bars: Vec<f64> = (first..beats.len()).step_by(PER_BAR).map(|i| beats[i].0).collect();
+    let bars: Vec<f64> = (best..n).step_by(PER_BAR).map(|i| beats[i].0).collect();
     (bars, confidence)
 }
 
@@ -936,6 +1148,38 @@ pub(crate) mod tests {
         // With no accent anywhere, the bars aren't told.
         let b = hear(&pattern(&truth, 64.0, false, false));
         assert!(b.bars.is_empty() || b.bars_confidence < 60, "uniform: bars confidence {}", b.bars_confidence);
+    }
+
+    #[test]
+    fn the_bar_is_found_from_the_chords_and_the_backbeat_when_the_kick_does_not_say() {
+        use crate::autodj_made::{self as made, Timbre};
+        // Every kick equally hard, the snare on the second and fourth beats, a new chord at the start of each bar: the
+        // way real pop marks its bars. The kick says nothing here; the chords and the snare must.
+        let period = 60.0 / 120.0;
+        let truth = steady(120.0, 0.3, 64.0);
+        let mut x = vec![0.0f32; 64 * RATE as usize];
+        let mut noise = Noise(11);
+        for (i, t) in truth.iter().enumerate() {
+            kick(&mut x, *t, 0.6);
+            // The first beat counted is the third of its bar, so that a fixed guess would be wrong.
+            if (i + 2) % 4 == 1 || (i + 2) % 4 == 3 {
+                for _ in 0..4 {
+                    hat(&mut x, *t + 0.002, 0.5, &mut noise);
+                }
+            }
+            if (i + 2) % 4 == 0 {
+                let chord: [f64; 3] = if (i + 2) / 4 % 2 == 0 { [60.0, 64.0, 67.0] } else { [62.0, 65.0, 69.0] };
+                for midi in chord {
+                    made::note(&mut x, *t, period * 4.0, midi, 0.1, Timbre::Soft);
+                }
+            }
+        }
+        let b = hear(&x);
+        let wanted: Vec<f64> = truth.iter().copied().enumerate().filter(|(i, _)| (i + 2) % 4 == 0).map(|(_, t)| t).collect();
+        println!("BEATFIGURES chords and snare: bars confidence {}, {} bars", b.bars_confidence, b.bars.len());
+        assert!(b.bars_confidence >= 60, "bars confidence {}", b.bars_confidence);
+        let (hit, _) = within(&b.bars, &wanted, 25.0);
+        assert!(hit as f64 >= b.bars.len() as f64 * 0.95, "{hit} of {} bars", b.bars.len());
     }
 
     #[test]
