@@ -12875,6 +12875,8 @@ mod limamp_host;
 mod autodj_tab_host;
 #[path = "autodj_export_host.rs"]
 mod autodj_export_host;
+#[path = "autodj_swap_host.rs"]
+mod autodj_swap_host;
 #[path = "spotify_host.rs"]
 mod spotify_host;
 #[path = "limamp_museum_host.rs"]

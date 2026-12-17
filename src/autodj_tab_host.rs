@@ -30,9 +30,15 @@ const BEHIND: f64 = 0.3;
 /// What the tab keeps from one frame to the next.
 pub(super) struct AutoDjTab {
     display: Display,
-    covers: HashMap<String, TextureHandle>,
-    /// The track whose cover and name the decade looks were last given.
+    /// Each deck's track's cover, read from the track's own file (None: it has none).
+    covers: HashMap<String, Option<TextureHandle>>,
+    pictures: HashMap<String, Option<crate::sound::Picture>>,
+    /// Covers being read on threads, and where they come back.
+    asked: std::collections::HashSet<String>,
+    read: (std::sync::mpsc::Sender<(String, Option<crate::sound::Picture>)>, std::sync::mpsc::Receiver<(String, Option<crate::sound::Picture>)>),
+    /// The track whose name the decade looks were last given, and the one whose cover.
     shown_for: Option<String>,
+    cover_for: Option<String>,
     /// Where the tab was last drawn, for files dropped on it.
     pub(super) rect: Rect,
     /// The track playing when the mix was last scrolled to it.
@@ -45,7 +51,7 @@ impl AutoDjTab {
     fn new() -> AutoDjTab {
         // For looking at only: no look has controls here.
         let display = Display { display_only: true, ..Display::default() };
-        AutoDjTab { display, covers: HashMap::new(), shown_for: None, rect: Rect::NOTHING, scrolled_for: None, can_undo: false }
+        AutoDjTab { display, covers: HashMap::new(), pictures: HashMap::new(), asked: Default::default(), read: std::sync::mpsc::channel(), shown_for: None, cover_for: None, rect: Rect::NOTHING, scrolled_for: None, can_undo: false }
     }
 }
 
@@ -67,6 +73,10 @@ pub(super) enum Ask {
     Export,
     Suggest,
     UndoOrder,
+    /// A right click on a track chose the start or end of the mix, or a swap.
+    Want(super::autodj_swap_host::Want),
+    /// The pointer is on a track while a swap is suggested (a press elsewhere lets go of the swap).
+    Touch,
 }
 
 /// The skin's colours, and the shades worked out from them.
@@ -125,7 +135,11 @@ impl Limoniter {
         let list = self.limamp.prefs.list.clone();
         let choice = self.limamp.autodj.of(&list);
         if self.limamp.demo_tab.is_some() {
-            return autodj_tab::demo(choice);
+            let mut model = autodj_tab::demo(choice);
+            if self.limamp.demo_swap {
+                self.autodj_demo_swap(&mut model);
+            }
+            return model;
         }
         let tracks: Vec<(String, String, String, Option<f64>)> = files
             .iter()
@@ -141,7 +155,11 @@ impl Limoniter {
         };
         let playing = now.as_ref().map(|n| (n.about.file.clone(), n.heard));
         let analysis = move |file: &str| shelf.peek(file);
-        autodj_tab::build(autodj_tab::Inputs { tracks, playing, view, choice, analysis: &analysis, transport_playing: self.limamp.state == super::limamp_host::Transport::Playing })
+        let mut model = autodj_tab::build(autodj_tab::Inputs { tracks, playing, view, choice, analysis: &analysis, transport_playing: self.limamp.state == super::limamp_host::Transport::Playing });
+        model.ends = self.autodj_ends();
+        model.wishes = self.autodj_wishes();
+        model.swap = self.limamp.swap.as_ref().filter(|s| s.order == files).and_then(|s| s.show());
+        model
     }
 
     /// The tab in front, in the middle of the window.
@@ -172,24 +190,46 @@ impl Limoniter {
         };
         let controls = Controls { time: model.mix_time, length: None, paused: !model.playing, looping: false, volume: 100, muted: false, scope: prefs.decade_scope, car_colour: prefs.car_colour, spatial: prefs.spatial, keys: Default::default(), car_name: false, remaining: false };
         tab.display.update(if model.playing { left } else { Vec::new() }, if model.playing { right } else { Vec::new() }, rate, model.playing, prefs.decade, &controls, false);
-        // The decade looks that show a name and a cover are given the track playing.
+        // Each deck's cover is read from its own track's file, once, on a thread. (Not from what the player says is
+        // playing: that runs ahead of what's heard, and is only ever the one track.)
+        let wanted: Vec<String> = model.decks.iter().filter_map(|d| d.row).chain(model.current).map(|i| model.rows[i].file.clone()).collect();
+        for f in wanted {
+            if tab.asked.insert(f.clone()) {
+                let (send, wake, path) = (tab.read.0.clone(), ui.ctx().clone(), f.clone());
+                let started = std::thread::Builder::new().name("autodj-cover".into()).spawn(move || {
+                    let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let picture = std::fs::read(&path).ok().and_then(|bytes| crate::sound::info(&bytes, &name).ok()).and_then(|info| info.cover);
+                    let _ = send.send((path, picture));
+                    wake.request_repaint();
+                });
+                if started.is_err() {
+                    tab.pictures.insert(f.clone(), None);
+                    tab.covers.insert(f, None);
+                }
+            }
+        }
+        while let Ok((f, picture)) = tab.read.1.try_recv() {
+            let texture = picture.as_ref().and_then(|p| crate::cover_art::small(p, 96)).map(|small| ui.ctx().load_texture(format!("autodj-cover-{f}"), egui::ColorImage::from_rgba_unmultiplied([small.width, small.height], &small.rgba), egui::TextureOptions::LINEAR));
+            tab.covers.insert(f.clone(), texture);
+            tab.pictures.insert(f, picture);
+        }
+        // The decade looks that show a name and a cover are given the track playing, and its cover once it's read.
         let file = model.current.map(|i| model.rows[i].file.clone());
         if tab.shown_for != file {
             tab.shown_for.clone_from(&file);
-            let cover = lock(&self.theme_music.engine.mixer).now_playing().and_then(|n| n.about.cover);
-            tab.display.looks.set_cover(cover);
+            tab.cover_for = None;
+            tab.display.looks.set_cover(None);
             if let Some(i) = model.current {
                 let row = &model.rows[i];
                 tab.display.looks.set_track(crate::decade_display::Track { title: row.title.clone(), artist: row.artist.clone(), tagged: !row.artist.is_empty() });
             }
         }
-        // A cover for the deck's picture, made once for each track that has one.
         if let Some(f) = &file
-            && !tab.covers.contains_key(f)
-            && let Some(picture) = lock(&self.theme_music.engine.mixer).now_playing().and_then(|n| n.about.cover).filter(|_| model.playing)
-            && let Some(small) = crate::cover_art::small(&picture, 96)
+            && tab.cover_for.as_ref() != Some(f)
+            && let Some(picture) = tab.pictures.get(f)
         {
-            tab.covers.insert(f.clone(), ui.ctx().load_texture(format!("autodj-cover-{f}"), egui::ColorImage::from_rgba_unmultiplied([small.width, small.height], &small.rgba), egui::TextureOptions::LINEAR));
+            tab.display.looks.set_cover(picture.clone());
+            tab.cover_for = Some(f.clone());
         }
         // A picture can ask for the tab no wider than some width, to show it as it is beside another.
         let (narrowest, scrolled) = self.limamp.demo_tab.unwrap_or((None, None));
@@ -241,6 +281,12 @@ impl Limoniter {
                 self.open_autodj_order();
             }
             Ask::UndoOrder => self.autodj_undo_order(),
+            Ask::Want(want) => self.autodj_want(want),
+            Ask::Touch => {
+                if let Some(s) = self.limamp.swap.as_mut() {
+                    s.touched = true;
+                }
+            }
             Ask::Decade(decade) => {
                 self.prefs.theme_music.decade = decade;
                 self.save_settings_if_changed();
@@ -264,6 +310,8 @@ impl Limoniter {
                 width = w.parse::<f32>().ok();
             } else if let Some(y) = part.strip_prefix("scroll=") {
                 scrolled = y.parse::<f32>().ok();
+            } else if part == "swap" {
+                self.limamp.demo_swap = true;
             } else if part == "scope" {
                 self.prefs.theme_music.decade_scope = true;
             }
@@ -385,7 +433,7 @@ fn deck(ui: &mut Ui, tab: &AutoDjTab, model: &Model, which: usize, size: egui::V
     painter.text(badge.center(), egui::Align2::CENTER_CENTER, if which == 0 { "A" } else { "B" }, egui::FontId::proportional(20.0), look.bg);
     // The cover, or a note where it has none.
     let cover = Rect::from_min_size(rect.min + vec2(pad + 38.0, pad), vec2(54.0, 54.0));
-    match row.and_then(|r| tab.covers.get(&r.file)) {
+    match row.and_then(|r| tab.covers.get(&r.file)).and_then(Option::as_ref) {
         Some(texture) => {
             painter.image(texture.id(), cover, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
@@ -815,6 +863,10 @@ fn mix(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, wide: bool, 
         if ui.add_enabled(model.rows.len() > 1, egui::Button::new(crate::i18n::tr("Suggest an order\u{2026}"))).on_hover_text(crate::i18n::tr("A new order by tempo, key and loudness, shown beside the old one to accept or not")).clicked() {
             asks.push(Ask::Suggest);
         }
+        if model.swap.is_some() {
+            ui.add_space(8.0);
+            super::autodj_swap_host::legend(ui);
+        }
         if tab.can_undo && ui.button(crate::i18n::tr("Undo the new order")).on_hover_text(crate::i18n::tr("Put the playlist back in the order it had before the suggested one was accepted")).clicked() {
             asks.push(Ask::UndoOrder);
         }
@@ -834,8 +886,10 @@ fn mix(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, wide: bool, 
                     if scroll_to == Some(i) {
                         ui.scroll_to_rect(rect.expand2(vec2(BLOCK_W, 0.0)), None);
                     }
-                    block(ui.painter(), rect, i, row, current, look);
-                    if response.on_hover_text(crate::i18n::tr("Double-click to play it")).double_clicked() {
+                    let tint = model.swap.as_ref().and_then(|s| s.tint(i).copied());
+                    block(ui.painter(), rect, i, row, current, look, tint.as_ref(), &end_mark(model, i));
+                    let response = track_response(ui, response, model, i, row, tint.as_ref(), asks);
+                    if response.double_clicked() {
                         asks.push(Ask::Play(row.file.clone()));
                     }
                     if let Some(link) = model.links.get(i) {
@@ -857,10 +911,18 @@ fn mix(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, wide: bool, 
                 if current {
                     ui.painter().rect_filled(rect, 3.0, look.selected);
                 }
+                let tint = model.swap.as_ref().and_then(|s| s.tint(i).copied());
+                if let Some(c) = tint.and_then(|t| t.colour()) {
+                    ui.painter().rect_filled(rect, 3.0, tinted(c));
+                }
                 let colour = if current { look.current } else { look.text };
-                fitted(&ui.painter_at(rect), pos2(rect.left() + 6.0, rect.center().y), &format!("{}. {}", i + 1, row.name()), egui::FontId::proportional(13.0), colour, rect.width() - 56.0);
+                let mark = end_mark(model, i);
+                let mark = format!("{}{mark}", tint.map_or("", |t| t.mark()));
+                let name = if mark.is_empty() { row.name() } else { format!("{} [{}]", row.name(), mark.trim()) };
+                fitted(&ui.painter_at(rect), pos2(rect.left() + 6.0, rect.center().y), &format!("{}. {}", i + 1, name), egui::FontId::proportional(13.0), colour, rect.width() - 56.0);
                 ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), egui::Align2::RIGHT_CENTER, row.length().map_or_else(String::new, crate::limamp::clock), egui::FontId::monospace(12.0), look.dim);
-                if response.on_hover_text(crate::i18n::tr("Double-click to play it")).double_clicked() {
+                let response = track_response(ui, response, model, i, row, tint.as_ref(), asks);
+                if response.double_clicked() {
                     asks.push(Ask::Play(row.file.clone()));
                 }
                 if let Some(link) = model.links.get(i) {
@@ -883,14 +945,65 @@ fn mix(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, wide: bool, 
     tab.scrolled_for = model.current;
 }
 
+/// What the person has tied a track down with, as a mark on it (start, end, kept place, group), or nothing.
+fn end_mark(model: &Model, i: usize) -> String {
+    model.rows.get(i).map_or_else(String::new, |r| crate::autodj_swap::place_mark(&model.ends, &model.wishes, &r.file))
+}
+
+/// A tint's colour made see-through, so the writing on it reads.
+fn tinted(c: Color32) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 110)
+}
+
+/// What a track's block or row answers to: hovering (the words of a swap, or how to play it), the right click menu
+/// (start and end of the mix, suggest a swap) and a click on a tinted track, which makes the swap.
+fn track_response(ui: &mut Ui, response: egui::Response, model: &Model, i: usize, row: &Row, tint: Option<&crate::autodj_swap::Tint>, asks: &mut Vec<Ask>) -> egui::Response {
+    let response = match &model.swap {
+        Some(s) => {
+            if response.hovered() {
+                asks.push(Ask::Touch);
+            }
+            if response.clicked() && let Some((a, b)) = s.click(i) {
+                asks.push(Ask::Want(if s.mode == crate::autodj_swap::Mode::Move { super::autodj_swap_host::Want::MoveTo(a, b) } else { super::autodj_swap_host::Want::SwapWith(a, b) }));
+            }
+            response.on_hover_text(s.words(i))
+        }
+        None => response.on_hover_text(crate::i18n::tr("Double-click to play it")),
+    };
+    let chosen = model.swap.as_ref().map(|s| &model.rows[s.chosen.min(model.rows.len() - 1)]);
+    let chosen_name = chosen.map(Row::name);
+    let mut wants = Vec::new();
+    crate::fit::context_menu(&response, |ui| {
+        let mode = model.swap.as_ref().map(|s| s.mode).unwrap_or_default();
+        let info = super::autodj_swap_host::MenuInfo { ends: &model.ends, wishes: &model.wishes, together: None, swapping: chosen.map(|c| c.file.as_str()).zip(chosen_name.as_deref()).map(|(f, n)| (f, n, mode)), tint };
+        super::autodj_swap_host::menu_items(ui, &row.file, &info, &mut wants);
+    });
+    asks.extend(wants.into_iter().map(Ask::Want));
+    let _ = ui;
+    response
+}
+
 /// A track's block in the row.
-fn block(painter: &Painter, rect: Rect, i: usize, row: &Row, current: bool, look: Look) {
+fn block(painter: &Painter, rect: Rect, i: usize, row: &Row, current: bool, look: Look, tint: Option<&crate::autodj_swap::Tint>, ends: &str) {
     let rect = rect.shrink2(vec2(0.0, 2.0));
     painter.rect(rect, 4.0, if current { look.selected } else { look.panel }, egui::Stroke::new(if current { 2.0 } else { 1.0 }, if current { look.current } else { look.faint }), egui::StrokeKind::Inside);
+    if let Some(c) = tint.and_then(crate::autodj_swap::Tint::colour) {
+        painter.rect_filled(rect.shrink(1.0), 4.0, tinted(c));
+    }
+    if tint.is_some_and(|t| t.kind == crate::autodj_swap::Kind::Chosen) {
+        painter.rect_stroke(rect, 4.0, egui::Stroke::new(2.0, look.lit), egui::StrokeKind::Inside);
+    }
     let p = painter.with_clip_rect(rect);
-    fitted(&p, pos2(rect.left() + 6.0, rect.top() + 12.0), &format!("{}. {}", i + 1, row.title), egui::FontId::proportional(12.0), if current { look.current } else { look.text }, rect.width() - 12.0);
+    let tag = format!("{} {}", ends, tint.map_or("", |t| t.mark())).trim().to_string();
+    // The title stops short of the mark.
+    let room = rect.width() - 12.0 - if tag.is_empty() { 0.0 } else { tag.chars().count() as f32 * 5.2 + 12.0 };
+    fitted(&p, pos2(rect.left() + 6.0, rect.top() + 12.0), &format!("{}. {}", i + 1, row.title), egui::FontId::proportional(12.0), if current { look.current } else { look.text }, room);
     fitted(&p, pos2(rect.left() + 6.0, rect.top() + 28.0), &row.artist, egui::FontId::proportional(10.5), look.dim, rect.width() - 50.0);
     p.text(pos2(rect.right() - 6.0, rect.bottom() - 6.0), egui::Align2::RIGHT_BOTTOM, row.length().map_or_else(String::new, crate::limamp::clock), egui::FontId::monospace(10.5), look.dim);
+    // A mark for the start or the end of the mix, and (for those who can't tell green from red) for a tint.
+    if !tag.is_empty() {
+        p.text(pos2(rect.right() - 6.0, rect.top() + 11.0), egui::Align2::RIGHT_CENTER, format!("[{tag}]"), egui::FontId::proportional(10.0), look.current);
+    }
 }
 
 /// A transition's marker between two blocks: its type and length, and how sure the analysis is as a little bar.
@@ -1106,3 +1219,18 @@ fn seven_segment(painter: &Painter, at: Pos2, height: f32, text: &str, on: Color
 #[cfg(test)]
 #[path = "autodj_tab_host_tests.rs"]
 mod tests;
+
+impl Limoniter {
+    /// For a picture: a swap suggested for the second track of the tab's made-up mix, with a start, an end and a kept place.
+    fn autodj_demo_swap(&mut self, model: &mut Model) {
+        let files: Vec<String> = model.rows.iter().map(|r| r.file.clone()).collect();
+        let n = files.len();
+        let traits: Vec<crate::autodj_order::Traits> = (0..n).map(|i| crate::autodj_order::Traits { tempo: Some(if i == 3 { 172.0 } else { 120.0 + 2.0 * i as f64 }), key: crate::autodj_order::Camelot::parse(["8A", "9A", "8A", "3B", "9A"][i % 5]), energy: Some(if i == 3 { -7.0 } else { -13.0 }) }).collect();
+        let scores = std::sync::Arc::new(crate::autodj_pairs::Scores::from_traits(&files, &traits));
+        model.ends = crate::autodj_pairs::Ends { start: Some(files[0].clone()), end: Some(files[n - 1].clone()) };
+        model.wishes = crate::autodj_rules::Wishes { pins: vec![(files[2].clone(), 2)], ..Default::default() };
+        let rules = crate::autodj_rules::Rules { ends: model.ends.clone(), wishes: model.wishes.clone(), frozen: 0 };
+        let tints = crate::autodj_swap::tints(&scores, &files, 1, &rules);
+        model.swap = Some(std::sync::Arc::new(crate::autodj_swap::SwapShow { order: files, chosen: 1, tints, scores, mode: crate::autodj_swap::Mode::Swap }));
+    }
+}

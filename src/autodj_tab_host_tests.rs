@@ -186,3 +186,35 @@ fn the_transition_editor_draws_for_automatic_set_by_hand_and_unanalysed_transiti
     // Out of range is ignored.
     let _ = ctx.run_ui(egui::RawInput::default(), |ui| transition_editor(ui, &model, 99, &mut Vec::new()));
 }
+
+/// Puts a cover `size` pixels across into a track's own tags, so each track's picture can be told apart.
+fn give_cover(path: &str, size: u32) -> Vec<u8> {
+    let bytes = std::fs::read(path).unwrap();
+    let mut tags = crate::sound_tags::read(&bytes).unwrap();
+    let png = crate::cover_art::tests::png_of(size, size);
+    tags.pictures.push(crate::sound_tags::Picture { kind: 3, media_type: "image/png".into(), description: String::new(), bytes: png.clone().into() });
+    std::fs::write(path, crate::sound_tags::write(&bytes, &tags).unwrap()).unwrap();
+    png
+}
+
+#[test]
+fn each_deck_shows_its_own_tracks_cover_read_from_its_own_file() {
+    let (mut app, ctx) = with_tab(&["a.wav", "b.wav", "c.wav"]);
+    let files = app.limamp_files();
+    let pngs: Vec<Vec<u8>> = files.iter().enumerate().map(|(i, f)| give_cover(f, 4 + 4 * i as u32)).collect();
+    let tab_of = |app: &Limoniter| app.docs.iter().find_map(|d| d.autodj.as_ref()).map(|t| (t.pictures.clone(), t.covers.iter().filter(|(_, c)| c.is_some()).count(), t.cover_for.clone()));
+    let picture = |app: &Limoniter, f: &str| tab_of(app).and_then(|(p, _, _)| p.get(f).cloned().flatten()).map(|p| p.bytes.to_vec());
+    app.limamp_run(Act::Play);
+    assert!(until(&mut app, &ctx, |a| a.autodj_model().current == Some(0)), "the first track is on");
+    // Both decks' covers: A's own and the cued B's own (the cued deck used to get none).
+    assert!(until(&mut app, &ctx, |a| tab_of(a).is_some_and(|(p, _, _)| p.contains_key(&files[0]) && p.contains_key(&files[1]))), "both decks' covers are read");
+    assert_eq!(picture(&app, &files[0]).as_deref(), Some(&pngs[0][..]), "deck A shows a's cover");
+    assert_eq!(picture(&app, &files[1]).as_deref(), Some(&pngs[1][..]), "deck B shows b's cover, not another's");
+    assert!(tab_of(&app).unwrap().1 >= 2, "both made into pictures for the decks");
+    // The next track: its own cover, never the one before (the player runs ahead of what's heard).
+    app.limamp_run(Act::Next);
+    assert!(until(&mut app, &ctx, |a| a.autodj_model().current == Some(1) && tab_of(a).is_some_and(|(_, _, c)| c.as_deref() == Some(files[1].as_str()))), "the decade looks get b's cover");
+    assert!(until(&mut app, &ctx, |a| tab_of(a).is_some_and(|(p, _, _)| p.contains_key(&files[2]))), "and the next cued track's");
+    assert_eq!(picture(&app, &files[2]).as_deref(), Some(&pngs[2][..]));
+    assert_eq!(picture(&app, &files[1]).as_deref(), Some(&pngs[1][..]), "b's is still b's");
+}

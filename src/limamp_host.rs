@@ -96,6 +96,8 @@ enum Do {
     Show(Part),
     Op(ListOp),
     MoveRow(usize, usize),
+    /// What a right click on a track asked: the start or end of the mix, or a swap.
+    Want(super::autodj_swap_host::Want),
     AddPlaylistFile,
     /// The own playlist shown made into an Audioscape of its name, or the Audioscape of its name given its tracks.
     ToAudioscape,
@@ -165,6 +167,8 @@ pub(super) struct Runtime {
     /// The playlist's order before a suggested order was accepted, and the order that put in: the list shown, the old
     /// files and the new.
     pub order_undo: Option<(ListRef, Vec<String>, Vec<String>)>,
+    /// A swap being suggested for a track: the tints of the other tracks.
+    pub swap: Option<super::autodj_swap_host::SwapState>,
     anchor: Option<usize>,
     scroll: usize,
     analyser: Analyser,
@@ -195,6 +199,10 @@ pub(super) struct Runtime {
     show_skin_menu: bool,
     /// For a picture: the Auto DJ menu shown open.
     show_autodj_menu: bool,
+    /// For a picture: a track's right-click menu shown open.
+    show_track_menu: bool,
+    /// For a picture: the Auto DJ tab's made-up mix has a swap suggested.
+    pub demo_swap: bool,
     /// For a picture: the Auto DJ tab shows a made-up mix in the middle of a transition (and no wider than this, if
     /// it says).
     pub demo_tab: Option<(Option<f32>, Option<f32>)>,
@@ -579,6 +587,7 @@ impl Limoniter {
             mixer.set_autodj(self.limamp.autodj.of(&p.list));
         }
         self.limamp_load_skin(ctx);
+        self.autodj_swap_tick(ctx);
         self.limamp_follow_tick(ctx);
         // A track that has played through (and a list that has) leaves LimAmp stopped.
         if self.limamp.state == Transport::Playing {
@@ -1046,6 +1055,7 @@ impl Limoniter {
                     }
                     self.limamp.sel = sel;
                 }
+                Do::Want(want) => self.autodj_want(want),
                 Do::MoveRow(from, to) => {
                     let mut at = to;
                     if let Some(files) = self.limamp_files_mut() {
@@ -1243,6 +1253,9 @@ impl Limoniter {
             "demo" => self.limamp.demo = true,
             "skin-menu" => self.limamp.show_skin_menu = true,
             "autodj-menu" => self.limamp.show_autodj_menu = true,
+            // A swap or move suggested for the second track (`limamp:swap` or `limamp:swap=move`), and a track's menu.
+            "swap" => self.autodj_swap_screenshot(if rest == "move" { crate::autodj_swap::Mode::Move } else { crate::autodj_swap::Mode::Swap }),
+            "track-menu" => self.limamp.show_track_menu = true,
             // Auto DJ's mode for the list shown (`limamp:autodj=radio`), with the title saying a crossfade is coming.
             "autodj" => {
                 self.limamp_ensure_list();
@@ -1297,6 +1310,17 @@ impl Limoniter {
                 });
             });
             rt.todo.clear();
+        }
+        if self.limamp.show_track_menu {
+            let file = self.limamp_files().get(1).cloned().unwrap_or_default();
+            let (ends, wishes) = (self.autodj_ends(), self.autodj_wishes());
+            egui::Area::new(Id::unique("limamp-track-menu-shown")).order(egui::Order::Foreground).fixed_pos(pos2(300.0, 60.0)).show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_min_width(220.0);
+                    let info = super::autodj_swap_host::MenuInfo { ends: &ends, wishes: &wishes, together: Some(vec![file.clone(), file.clone()]), swapping: None, tint: None };
+                    super::autodj_swap_host::menu_items(ui, &file, &info, &mut Vec::new());
+                });
+            });
         }
         if self.limamp.prefs.dock != Dock::Floating {
             return;
@@ -2085,6 +2109,10 @@ fn playlist_window(rt: &mut Runtime, view: &View, win: &Win) {
     for f in view.files {
         total_len.push(rt.prober.get(f).and_then(|i| i.seconds));
     }
+    // The tracks the mix starts and ends with, and the tints of a swap being suggested.
+    let ends = rt.autodj.ends_of(&rt.prefs.list).kept_in(view.files);
+    let wishes = rt.autodj.wishes_of(&rt.prefs.list).kept_in(view.files);
+    let swap_show = rt.swap.as_ref().filter(|s| s.order == view.files).and_then(|s| s.show());
     for row in 0..visible {
         let i = rt.scroll + row;
         let Some(file) = view.files.get(i) else { break };
@@ -2095,14 +2123,42 @@ fn playlist_window(rt: &mut Runtime, view: &View, win: &Win) {
         if selected {
             win.fill(lx, y, lw, ROW, pl.selected_bg);
         }
+        let tint = swap_show.as_ref().and_then(|s| s.tint(i).copied());
+        if let Some(t) = &tint {
+            if let Some(c) = t.colour() {
+                list_painter.rect_filled(win.rect(lx, y, lw, ROW), 0.0, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 120));
+            }
+            if t.kind == crate::autodj_swap::Kind::Chosen {
+                list_painter.rect_stroke(win.rect(lx, y, lw, ROW), 0.0, egui::Stroke::new(1.0, Color32::from_rgb(pl.current[0], pl.current[1], pl.current[2])), egui::StrokeKind::Inside);
+            }
+        }
+        if swap_show.is_some() && r.hovered() && let Some(s) = rt.swap.as_mut() {
+            s.touched = true;
+        }
         let colour = if view.current == Some(i) { pl.current } else { pl.normal };
         let c = Color32::from_rgb(colour[0], colour[1], colour[2]);
         let text_at = win.rect(lx + 2.0, y + 1.0, 0.0, 0.0).min;
+        let mark = crate::autodj_swap::place_mark(&ends, &wishes, file);
+        let tag = tint.map_or("", |t| t.mark());
+        let mark = if tag.is_empty() { mark } else { format!("{mark} {tag}").trim().to_string() };
         list_painter.text(text_at, Align2::LEFT_TOP, format!("{}. {}", i + 1, title), font.clone(), c);
+        let mut right = lx + lw - 2.0;
         if let Some(l) = length {
-            list_painter.text(win.rect(lx + lw - 2.0, y + 1.0, 0.0, 0.0).min, Align2::RIGHT_TOP, limamp::clock(l), font.clone(), c);
+            list_painter.text(win.rect(right, y + 1.0, 0.0, 0.0).min, Align2::RIGHT_TOP, limamp::clock(l), font.clone(), c);
+            right -= 34.0;
         }
-        if r.clicked() {
+        if !mark.is_empty() {
+            let dim = Color32::from_rgb(pl.current[0], pl.current[1], pl.current[2]);
+            list_painter.text(win.rect(right, y + 1.0, 0.0, 0.0).min, Align2::RIGHT_TOP, format!("[{mark}]"), egui::FontId::proportional(8.5 * win.s.max(1.0)), dim);
+        }
+        if let Some(s) = &swap_show {
+            r.clone().on_hover_text(s.words(i));
+        }
+        let swap_click = swap_show.as_ref().and_then(|s| s.click(i));
+        if r.clicked() && let Some((a, b)) = swap_click {
+            let move_mode = swap_show.as_ref().is_some_and(|s| s.mode == crate::autodj_swap::Mode::Move);
+            rt.todo.push(Do::Want(if move_mode { super::autodj_swap_host::Want::MoveTo(a, b) } else { super::autodj_swap_host::Want::SwapWith(a, b) }));
+        } else if r.clicked() {
             let (shift, ctrl) = win.ui.input(|inp| (inp.modifiers.shift, inp.modifiers.command));
             if shift && let Some(a) = rt.anchor {
                 rt.sel = (a.min(i)..=a.max(i)).collect();
@@ -2133,6 +2189,14 @@ fn playlist_window(rt: &mut Runtime, view: &View, win: &Win) {
                 rt.todo.push(Do::OpenRow(i));
                 ui.close();
             }
+            ui.separator();
+            let chosen = swap_show.as_ref().map(|s| (s.order[s.chosen].clone(), s.mode));
+            let chosen_name = chosen.as_ref().map(|(c, _)| rt.prober.get(c).map_or_else(|| limamp::plain_title(c), |t| t.display()));
+            let together = (rt.sel.len() >= 2 && rt.sel.contains(&i)).then(|| rt.sel.iter().filter_map(|k| view.files.get(*k).cloned()).collect::<Vec<_>>());
+            let mut wants = Vec::new();
+            let info = super::autodj_swap_host::MenuInfo { ends: &ends, wishes: &wishes, together, swapping: chosen.as_ref().zip(chosen_name.as_deref()).map(|((c, m), n)| (c.as_str(), n, *m)), tint: tint.as_ref() };
+            super::autodj_swap_host::menu_items(ui, file, &info, &mut wants);
+            rt.todo.extend(wants.into_iter().map(Do::Want));
         });
         if r.drag_started() {
             rt.row_drag = Some(i);
@@ -2154,7 +2218,19 @@ fn playlist_window(rt: &mut Runtime, view: &View, win: &Win) {
             }
         }
     }
-    if let Some(text) = &rt.jump {
+    if let Some(s) = &swap_show {
+        // The legend: green is easy, red is hard.
+        let (y, small) = (ly + lh - ROW, egui::FontId::proportional(8.5 * win.s.max(1.0)));
+        win.fill(lx, y, lw, ROW, [0, 0, 0]);
+        let edge = crate::autodj_swap::Tint { kind: crate::autodj_swap::Kind::Swap, delta: 0.0, heat: 0.0 };
+        let hard = crate::autodj_swap::Tint { heat: 1.0, ..edge };
+        for (k, (t, words)) in [(edge, crate::i18n::tr("+ easy")), (hard, crate::i18n::tr("x hard"))].into_iter().enumerate() {
+            let x = lx + 2.0 + 70.0 * k as f32;
+            list_painter.rect_filled(win.rect(x, y + 2.0, 10.0, ROW - 4.0), 1.0, t.colour().unwrap_or(Color32::GRAY));
+            list_painter.text(win.rect(x + 13.0, y + 1.0, 0.0, 0.0).min, Align2::LEFT_TOP, words, small.clone(), Color32::from_gray(210));
+        }
+        let _ = s;
+    } else if let Some(text) = &rt.jump {
         win.fill(lx, ly + lh - ROW, lw, ROW, [0, 0, 0]);
         list_painter.text(win.rect(lx + 2.0, ly + lh - ROW + 1.0, 0.0, 0.0).min, Align2::LEFT_TOP, crate::i18n::tf!("Jump to: {text}"), font.clone(), Color32::from_rgb(pl.current[0], pl.current[1], pl.current[2]));
     }

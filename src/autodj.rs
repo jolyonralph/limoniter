@@ -133,6 +133,11 @@ impl Default for Choice {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Choices {
     pub all: Vec<(ListRef, Choice)>,
+    /// The track each playlist's mix is to start and end with, when the person has chosen. They're kept on lines of
+    /// their own that start with `ends`, which an older Limoniter reading the file skips.
+    pub ends: Vec<(ListRef, crate::autodj_pairs::Ends)>,
+    /// The tracks kept in their places or together, and the shape of the set, on `pin`, `group` and `shape` lines.
+    pub wishes: Vec<(ListRef, crate::autodj_rules::Wishes)>,
 }
 
 impl Choices {
@@ -152,10 +157,41 @@ impl Choices {
         for (l, _) in self.all.iter_mut().filter(|(l, _)| l == old) {
             *l = new.clone();
         }
+        for (l, _) in self.ends.iter_mut().filter(|(l, _)| l == old) {
+            *l = new.clone();
+        }
+        for (l, _) in self.wishes.iter_mut().filter(|(l, _)| l == old) {
+            *l = new.clone();
+        }
     }
 
     pub fn forget(&mut self, list: &ListRef) {
         self.all.retain(|(l, _)| l != list);
+        self.ends.retain(|(l, _)| l != list);
+        self.wishes.retain(|(l, _)| l != list);
+    }
+
+    /// The tracks the playlist's mix starts and ends with (neither, if none were chosen).
+    pub fn ends_of(&self, list: &ListRef) -> crate::autodj_pairs::Ends {
+        self.ends.iter().find(|(l, _)| l == list).map(|(_, e)| e.clone()).unwrap_or_default()
+    }
+
+    pub fn wishes_of(&self, list: &ListRef) -> crate::autodj_rules::Wishes {
+        self.wishes.iter().find(|(l, _)| l == list).map(|(_, w)| w.clone()).unwrap_or_default()
+    }
+
+    pub fn set_wishes(&mut self, list: &ListRef, wishes: crate::autodj_rules::Wishes) {
+        self.wishes.retain(|(l, _)| l != list);
+        if !wishes.is_empty() {
+            self.wishes.push((list.clone(), wishes));
+        }
+    }
+
+    pub fn set_ends(&mut self, list: &ListRef, ends: crate::autodj_pairs::Ends) {
+        self.ends.retain(|(l, _)| l != list);
+        if !ends.is_empty() {
+            self.ends.push((list.clone(), ends));
+        }
     }
 
     /// A line for each playlist: `own` or `audioscape`, its name, the mode, the two ticks and Smooth's length,
@@ -171,14 +207,90 @@ impl Choices {
             let smooth = c.smooth.map_or("auto".to_string(), |s| format!("{s:.1}"));
             out.push_str(&format!("{kind}\t{}\t{}\t{}\t{}\t{smooth}\t{:.1}\n", name.replace(['\t', '\n', '\r'], " "), c.mode.word(), yes(c.level), yes(c.whole), c.tempo));
         }
+        // A line for each playlist with a start or an end track: `ends`, `own` or `audioscape`, its name, the start
+        // and the end (empty if none).
+        for (list, e) in &self.ends {
+            let (kind, name) = match list {
+                ListRef::Own(n) => ("own", n),
+                ListRef::Audioscape(n) => ("audioscape", n),
+            };
+            let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+            out.push_str(&format!("ends\t{kind}\t{}\t{}\t{}\n", clean(name), clean(e.start.as_deref().unwrap_or("")), clean(e.end.as_deref().unwrap_or(""))));
+        }
+        // Tracks kept in their places (`pin`, with the place), tracks kept together (`group`, with the files in
+        // order) and the shape of the set (`shape`): all lines an older reader skips.
+        for (list, w) in &self.wishes {
+            let (kind, name) = match list {
+                ListRef::Own(n) => ("own", n),
+                ListRef::Audioscape(n) => ("audioscape", n),
+            };
+            let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+            for (file, place) in &w.pins {
+                out.push_str(&format!("pin\t{kind}\t{}\t{place}\t{}\n", clean(name), clean(file)));
+            }
+            for g in &w.groups {
+                let files: Vec<String> = g.iter().map(|f| clean(f)).collect();
+                out.push_str(&format!("group\t{kind}\t{}\t{}\n", clean(name), files.join("\t")));
+            }
+            if w.shape != crate::autodj_rules::Shape::Steady {
+                out.push_str(&format!("shape\t{kind}\t{}\t{}\n", clean(name), w.shape.word()));
+            }
+        }
         out
     }
 
     pub fn from_text(text: &str) -> Choices {
         let mut all = Vec::new();
+        let mut ends = Vec::new();
+        let mut wishes: Vec<(ListRef, crate::autodj_rules::Wishes)> = Vec::new();
         for line in text.lines() {
             let parts: Vec<&str> = line.split('\t').collect();
             if parts.len() < 3 {
+                continue;
+            }
+            if matches!(parts[0], "pin" | "group" | "shape") && parts.len() >= 4 {
+                let list = match parts[1] {
+                    "own" => ListRef::Own(parts[2].to_string()),
+                    "audioscape" => ListRef::Audioscape(parts[2].to_string()),
+                    _ => continue,
+                };
+                let at = match wishes.iter().position(|(l, _)| *l == list) {
+                    Some(i) => i,
+                    None => {
+                        wishes.push((list, crate::autodj_rules::Wishes::default()));
+                        wishes.len() - 1
+                    }
+                };
+                let w = &mut wishes[at].1;
+                match parts[0] {
+                    "pin" => {
+                        if let (Ok(place), Some(file)) = (parts[3].parse::<usize>(), parts.get(4).filter(|f| !f.is_empty())) {
+                            w.pins.push(((*file).to_string(), place));
+                        }
+                    }
+                    "group" => {
+                        let files: Vec<String> = parts[3..].iter().filter(|f| !f.is_empty()).map(|f| (*f).to_string()).collect();
+                        if files.len() >= 2 {
+                            w.groups.push(files);
+                        }
+                    }
+                    _ => w.shape = crate::autodj_rules::Shape::from_word(parts[3]).unwrap_or_default(),
+                }
+                continue;
+            }
+            if parts[0] == "ends" {
+                let list = match parts[1] {
+                    "own" => ListRef::Own(parts[2].to_string()),
+                    "audioscape" => ListRef::Audioscape(parts[2].to_string()),
+                    _ => continue,
+                };
+                let file = |i: usize| parts.get(i).filter(|f| !f.is_empty()).map(|f| (*f).to_string());
+                let found = crate::autodj_pairs::Ends { start: file(3), end: file(4) };
+                // A start that is also the end is nonsense (a file edited by hand): the end is dropped.
+                let found = crate::autodj_pairs::Ends { end: found.end.filter(|e| Some(e) != found.start.as_ref()), ..found };
+                if !found.is_empty() {
+                    ends.push((list, found));
+                }
                 continue;
             }
             let list = match parts[0] {
@@ -193,7 +305,8 @@ impl Choices {
             let tempo = parts.get(6).and_then(|v| v.parse::<f32>().ok()).filter(|t| t.is_finite() && *t >= 0.0 && *t <= 50.0).unwrap_or(defaults.tempo);
             all.push((list, Choice { mode, level: tick(3, defaults.level), whole: tick(4, defaults.whole), smooth, tempo }));
         }
-        Choices { all }
+        wishes.retain(|(_, w)| !w.is_empty());
+        Choices { all, ends, wishes }
     }
 }
 

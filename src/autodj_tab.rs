@@ -93,6 +93,10 @@ pub struct Model {
     /// The decks' equalisers and the effect in play, through a transition, and which deck is going out.
     pub fx: crate::autodj_fx::View,
     pub out_deck: Option<usize>,
+    /// The places of the tracks the mix is to start and end with, and a swap being suggested.
+    pub ends: crate::autodj_pairs::Ends,
+    pub wishes: crate::autodj_rules::Wishes,
+    pub swap: Option<std::sync::Arc<crate::autodj_swap::SwapShow>>,
 }
 
 /// What `build` is given.

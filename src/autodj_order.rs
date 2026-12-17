@@ -7,7 +7,10 @@
 //! the analysis's own `later` parts, which `Traits::of` already looks at first, so this order gets better without
 //! being touched.
 
-use crate::autodj_store::Analysis;
+use crate::autodj_pairs::Scores;
+use crate::autodj_rules::Rules;
+use crate::autodj_store::{Analysis, Shelf};
+use std::sync::Arc;
 
 /// A key on the Camelot wheel: its number (1 to 12) and whether it's the minor (A) or the major (B) ring.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,19 +123,19 @@ impl Traits {
 }
 
 /// How different two tempos are, from 0 to 1: half and double time count as near (a little worse than the same).
-fn tempo_distance(a: f64, b: f64) -> f64 {
+pub(crate) fn tempo_distance(a: f64, b: f64) -> f64 {
     let ln = |x: f64, y: f64| (x / y).ln().abs();
     let near = ln(a, b).min(ln(a, b * 2.0) + 0.1).min(ln(a * 2.0, b) + 0.1);
     (near / 1.15f64.ln()).min(1.0)
 }
 
 /// How different two energies are, from 0 to 1 (8 dB or more apart is as different as it gets).
-fn energy_distance(a: f64, b: f64) -> f64 {
+pub(crate) fn energy_distance(a: f64, b: f64) -> f64 {
     ((a - b).abs() / 8.0).min(1.0)
 }
 
 /// How well `b` follows `a`, from 0 (as well as can be) up.
-fn cost(a: &Traits, b: &Traits) -> f64 {
+pub(crate) fn cost(a: &Traits, b: &Traits) -> f64 {
     let unknown = 0.5;
     let tempo = a.tempo.zip(b.tempo).map_or(unknown, |(x, y)| tempo_distance(x, y));
     let key = a.key.zip(b.key).map_or(unknown, |(x, y)| x.distance(y));
@@ -159,6 +162,8 @@ pub struct Suggestion {
     pub new: Vec<String>,
     /// The tracks that moved, in the new order.
     pub moves: Vec<Move>,
+    /// What of the person's rules had to give way, in words (empty when all were kept).
+    pub notes: Vec<String>,
 }
 
 impl Suggestion {
@@ -168,37 +173,55 @@ impl Suggestion {
     }
 }
 
-/// Puts the tracks in the order that flows best. The first track stays first (it's the person's opener); each next
-/// one is the track that follows the one before best by tempo, key and energy, with a pull towards where it was so
-/// that tracks nothing is known of stay beside their old neighbours.
+/// Puts the tracks in the order that flows best from what's known of each, with no analyses to ask (the first track
+/// stays first). See `suggest_with` for the real thing.
+#[cfg(test)]
 pub fn suggest(files: &[String], traits: &[Traits]) -> Suggestion {
-    let n = files.len();
-    let traits = |i: usize| traits.get(i).copied().unwrap_or_default();
-    let mut left: Vec<usize> = (1..n).collect();
-    let mut order: Vec<usize> = Vec::with_capacity(n);
-    if n > 0 {
-        order.push(0);
-    }
-    while !left.is_empty() {
-        let last = *order.last().unwrap_or(&0);
-        let (best, _) = left
-            .iter()
-            .enumerate()
-            .map(|(k, &i)| {
-                let pull = 0.3 * (i as f64 - last as f64).abs() / n.max(1) as f64;
-                (k, cost(&traits(last), &traits(i)) + pull)
-            })
-            .fold((0, f64::MAX), |best, now| if now.1 < best.1 - 1e-9 { now } else { best });
-        order.push(left.remove(best));
-    }
+    let scores = Scores::from_traits(files, traits);
+    suggest_rules(files, &scores, &Rules::default(), crate::autodj_pairs::SEARCH_TIME)
+}
+
+/// Puts the tracks in the order that flows best by the pair scores, keeping to the rules: the start track (the
+/// playlist's first, unless the person chose one) stays first, the end track last, pinned tracks in their places, runs
+/// kept together back to back. The order is made by going to the track that follows best each time and then improved
+/// by moving tracks about for as long as that helps, within `limit`. Rules that couldn't all be met are eased, and
+/// `notes` says which.
+pub fn suggest_rules(files: &[String], scores: &Scores, rules: &Rules, limit: std::time::Duration) -> Suggestion {
+    let (order, notes) = rules.search(files, scores, limit);
+    let new: Vec<String> = order.iter().map(|&i| files[i].clone()).collect();
+    Suggestion { moves: moves_between(files, &new, scores, rules), old: files.to_vec(), new, notes }
+}
+
+/// The tracks that are in a different place in `new` than in `old`, with why they follow the track before them.
+pub fn moves_between(old: &[String], new: &[String], scores: &Scores, rules: &Rules) -> Vec<Move> {
+    let traits = |f: &str| scores.index(f).map(|i| scores.traits[i]).unwrap_or_default();
     let mut moves = Vec::new();
-    for (at, &i) in order.iter().enumerate() {
-        if at != i {
-            let before = at.checked_sub(1).map(|b| order[b]);
-            moves.push(Move { file: files[i].clone(), from: i + 1, to: at + 1, why: reasons(&traits(i), before.map(traits).as_ref(), before.map(|b| files[b].as_str())) });
+    for (at, file) in new.iter().enumerate() {
+        if old.get(at) != Some(file) {
+            let before = at.checked_sub(1).map(|b| new[b].as_str());
+            let from = old.iter().position(|f| f == file).map_or(at + 1, |p| p + 1);
+            let mut why = Vec::new();
+            if rules.ends.start.as_deref() == Some(file.as_str()) {
+                why.push(crate::i18n::tr("you start the mix with it").to_string());
+            } else if rules.ends.end.as_deref() == Some(file.as_str()) {
+                why.push(crate::i18n::tr("you end the mix with it").to_string());
+            }
+            if let Some(p) = rules.wishes.pin_of(file) {
+                let n = p + 1;
+                why.push(crate::i18n::tf!("you keep it at place {n}"));
+            }
+            if let Some(g) = rules.wishes.group_of(file) {
+                let n = g + 1;
+                why.push(crate::i18n::tf!("it is kept together with the others in group {n}"));
+            }
+            if at == 0 && why.is_empty() {
+                why.push(crate::i18n::tr("the first track stays first").to_string());
+            }
+            why.extend(reasons(&traits(file), before.map(traits).as_ref(), before));
+            moves.push(Move { file: file.clone(), from, to: at + 1, why });
         }
     }
-    Suggestion { old: files.to_vec(), new: order.iter().map(|&i| files[i].clone()).collect(), moves }
+    moves
 }
 
 /// Why a track follows the one before it, in words.
@@ -235,50 +258,73 @@ fn reasons(t: &Traits, before: Option<&Traits>, name: Option<&str>) -> Vec<Strin
     out
 }
 
+/// What a finished search gives: the suggestion, and the pair scores it was made from (the box uses them to tell
+/// which swaps would help).
+pub struct Made {
+    pub suggestion: Suggestion,
+    pub scores: Arc<Scores>,
+}
+
 /// A suggestion being worked out: the tracks not yet analysed are analysed first, which can take a while.
 pub struct Pending {
     /// Tracks looked at so far, and how many there are.
-    pub progress: std::sync::Arc<(std::sync::atomic::AtomicUsize, usize)>,
-    pub stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    result: std::sync::mpsc::Receiver<Option<Suggestion>>,
+    pub progress: Arc<(std::sync::atomic::AtomicUsize, usize)>,
+    pub stop: Arc<std::sync::atomic::AtomicBool>,
+    result: std::sync::mpsc::Receiver<Option<Made>>,
 }
 
 impl Pending {
     /// The suggestion, once it's made (None inside if it was stopped).
-    pub fn poll(&self) -> Option<Option<Suggestion>> {
+    pub fn poll(&self) -> Option<Option<Made>> {
         self.result.try_recv().ok()
     }
 }
 
+/// Looks at every track, analysing those not yet on the shelf, and works out the pair scores. None if it was stopped.
+/// `seen` counts the tracks looked at.
+pub fn score_files(files: &[String], shelf: &Shelf, seen: &std::sync::atomic::AtomicUsize, stopped: &(dyn Fn() -> bool + Sync)) -> Option<Scores> {
+    use std::sync::atomic::Ordering;
+    let open = crate::theme_audio::real_opener();
+    let mut analyses = Vec::with_capacity(files.len());
+    for file in files {
+        if stopped() {
+            return None;
+        }
+        if shelf.peek(file).is_none()
+            && let Some(a) = shelf.analyse(file, &open, crate::music_export::RATE, stopped)
+        {
+            shelf.put(file, a);
+        }
+        // The shelf may be busy for a moment: look again.
+        let mut found = shelf.peek(file);
+        for _ in 0..20 {
+            if found.is_some() || stopped() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            found = shelf.peek(file);
+        }
+        analyses.push(found);
+        seen.fetch_add(1, Ordering::Relaxed);
+    }
+    let scores = Scores::build(files, &analyses, stopped);
+    (!stopped()).then_some(scores)
+}
+
 /// Works out a suggestion for `files` on a thread of its own, calling `wake` when it's done.
-pub fn start(files: Vec<String>, wake: impl Fn() + Send + 'static) -> Pending {
+pub fn start(files: Vec<String>, rules: Rules, shelf: Arc<Shelf>, wake: impl Fn() + Send + 'static) -> Pending {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    let progress = std::sync::Arc::new((AtomicUsize::new(0), files.len()));
-    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let progress = Arc::new((AtomicUsize::new(0), files.len()));
+    let stop = Arc::new(AtomicBool::new(false));
     let (send, result) = std::sync::mpsc::channel();
     let (seen, halt) = (progress.clone(), stop.clone());
     std::thread::spawn(move || {
-        let shelf = crate::autodj_store::Shelf::new(crate::autodj_store::folder());
-        let open = crate::theme_audio::real_opener();
         let stopped = || halt.load(Ordering::Relaxed);
-        let mut traits = Vec::with_capacity(files.len());
-        let mut out = None;
-        for file in &files {
-            if stopped() {
-                break;
-            }
-            if shelf.peek(file).is_none()
-                && let Some(a) = shelf.analyse(file, &open, crate::music_export::RATE, &stopped)
-            {
-                shelf.put(file, a);
-            }
-            traits.push(Traits::of(shelf.peek(file).as_deref()));
-            seen.0.fetch_add(1, Ordering::Relaxed);
-        }
-        if !stopped() {
-            out = Some(suggest(&files, &traits));
-        }
-        let _ = send.send(out);
+        let made = score_files(&files, &shelf, &seen.0, &stopped).map(|scores| {
+            let suggestion = suggest_rules(&files, &scores, &rules, crate::autodj_pairs::SEARCH_TIME);
+            Made { suggestion, scores: Arc::new(scores) }
+        });
+        let _ = send.send(made);
         wake();
     });
     Pending { progress, stop, result }
