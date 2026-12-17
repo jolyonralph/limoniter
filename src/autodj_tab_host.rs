@@ -277,6 +277,9 @@ impl Limoniter {
         }).inner;
         if model.playing || tab.display.settling(prefs.decade) {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+        } else {
+            // The time bar's clock still ticks with the music stopped.
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
         }
         self.docs[index].autodj = Some(tab);
         for ask in asks {
@@ -445,6 +448,8 @@ fn draw(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, decade: Dec
             ui.add_space(8.0);
             ui.vertical(|ui| {
                 ui.set_width(width);
+                time_bar(ui, model, look);
+                ui.add_space(8.0);
                 if wide {
                     let deck_w = ((width - CENTRE_W - 24.0) / 2.0).floor();
                     ui.horizontal(|ui| {
@@ -470,6 +475,45 @@ fn draw(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, decade: Dec
         ui.add_space(12.0);
     });
     asks
+}
+
+/// The time bar: the time of day, how long the whole list plays for, when it will end and how much is left. With
+/// nothing playing, the end and what's left are dashes; with the music paused, the end moves on as the clock does.
+fn time_bar(ui: &mut Ui, model: &Model, look: Look) {
+    let times = model.times();
+    let now = chrono::Local::now();
+    let dashes = "--:--:--".to_string();
+    let end = times.left.map_or(dashes.clone(), |left| {
+        let end = now + chrono::Duration::milliseconds((left * 1000.0) as i64);
+        let days = (end.date_naive() - now.date_naive()).num_days();
+        let time = end.format("%H:%M:%S").to_string();
+        if days > 0 { format!("{time} +{days}") } else { time }
+    });
+    let left = times.left.map_or(dashes, autodj_tab::clock);
+    let fields = [
+        (crate::i18n::tr("Current Time:"), now.format("%H:%M:%S").to_string()),
+        (crate::i18n::tr("Total Play Time:"), autodj_tab::clock(times.total)),
+        (crate::i18n::tr("End Time:"), end),
+        (crate::i18n::tr("Time Left:"), left),
+    ];
+    egui::Frame::new().fill(look.panel).corner_radius(4.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for (i, (label, value)) in fields.into_iter().enumerate() {
+                if i > 0 {
+                    ui.add_space(18.0);
+                }
+                ui.label(egui::RichText::new(label).color(look.dim));
+                ui.label(egui::RichText::new(value).font(egui::FontId::monospace(15.0)).color(look.text));
+            }
+            if times.unknown > 0 {
+                ui.add_space(18.0);
+                ui.label(egui::RichText::new(if times.unknown == 1 { crate::i18n::tr("(1 track's length not known yet)").to_string() } else { crate::i18n::tf!("({count} tracks' lengths not known yet)", count = times.unknown) }).color(look.dim))
+                    .on_hover_text(crate::i18n::tr("The times leave out the tracks whose lengths LimAmp doesn't know yet, so they're short by those."));
+            }
+        });
+    });
 }
 
 /// The decade display: the Decade slider and the chosen look, for looking at only.

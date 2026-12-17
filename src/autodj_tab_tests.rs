@@ -218,3 +218,40 @@ fn the_demo_mix_has_a_line_for_every_mode_and_says_what_dj_club_and_crazy_do() {
     let dj = demo(Choice { mode: Mode::Dj, ..Choice::default() });
     assert!(dj.links[0].says.words.starts_with("Beatmatched blend, "), "{}", dj.links[0].says.words);
 }
+
+#[test]
+fn the_time_bar_counts_the_mix_with_the_transitions_overlaps_taken_off() {
+    let row = |file: &str, seconds: Option<f64>| Row { file: file.into(), title: file.into(), seconds, ..Row::default() };
+    let plan = |mix_at: f64, in_start: f64| Plan { kind: Kind::Crossfade, mix_at, out_end: mix_at + 8.0, fade_out: true, in_start, fade_in: 4.0, confidence: 2, beat: None, why: None };
+    let link = |p: Option<Plan>| Link { plan: p, ..Link::default() };
+    // a is 200 s, into b at 190; b is 300 s, into c at 290; c (100 s) is heard from 2 s, its dead air trimmed. The
+    // list's last link (back to the start, when it repeats) is left out of the total.
+    let mut m = Model {
+        rows: vec![row("a", Some(200.0)), row("b", Some(300.0)), row("c", Some(100.0))],
+        links: vec![link(Some(plan(190.0, 0.0))), link(Some(plan(290.0, 2.0))), link(Some(plan(95.0, 0.0)))],
+        ..Model::default()
+    };
+    assert_eq!(m.times(), Times { total: 190.0 + 290.0 + 98.0, left: None, unknown: 0 });
+    // Twelve seconds into b, on deck B: what's left is the rest of b to its mix point, then c.
+    m.current = Some(1);
+    m.decks[1] = DeckModel { row: Some(1), position: 12.0, audible: true, ..DeckModel::default() };
+    assert_eq!(m.times().left, Some(290.0 - 12.0 + 98.0));
+    // With Auto DJ off there are no plans: the tracks play end to end.
+    for l in &mut m.links {
+        l.plan = None;
+    }
+    assert_eq!(m.times(), Times { total: 600.0, left: Some(300.0 - 12.0 + 100.0), unknown: 0 });
+    // A track whose length isn't known counts as nothing, and is counted as unknown.
+    m.rows[2].seconds = None;
+    assert_eq!(m.times().unknown, 1);
+    assert_eq!(m.times().total, 500.0);
+}
+
+#[test]
+fn the_time_bar_shows_hours_minutes_and_seconds() {
+    assert_eq!(clock(0.0), "00:00:00");
+    assert_eq!(clock(59.6), "00:01:00");
+    assert_eq!(clock(3723.0), "01:02:03");
+    assert_eq!(clock(100.0 * 3600.0), "100:00:00");
+    assert_eq!(clock(-5.0), "00:00:00");
+}

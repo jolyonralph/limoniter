@@ -416,6 +416,52 @@ pub fn with_start(hand: Hand, from: f64, steps: i32, longest: f64) -> Hand {
     Hand { at: Some((hand.at.unwrap_or(from) + f64::from(steps) * AT_STEP).clamp(0.0, longest.max(0.0))), ..hand }
 }
 
+/// The time bar's figures, in seconds of the mix.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Times {
+    /// How long the whole list plays for, first track to last, with what the transitions overlap taken off.
+    pub total: f64,
+    /// How much of it is still to come from the sound heard now; None when nothing is playing.
+    pub left: Option<f64>,
+    /// How many tracks' lengths aren't known yet, so the figures are short by them.
+    pub unknown: usize,
+}
+
+impl Model {
+    /// How long the list plays for and how much is left. Each track is heard from where its sound starts (the
+    /// previous transition's `in_start`; the first track from its beginning) to where the next one comes in (its
+    /// transition's `mix_at`), or to its end when it's the last or has no plan. A beatmatched track's change of speed
+    /// is small enough to leave out.
+    pub fn times(&self) -> Times {
+        let count = self.rows.len();
+        // Where in the mix each track's own second 0 falls.
+        let mut zero = Vec::with_capacity(count);
+        let (mut at, mut entry, mut unknown) = (0.0, 0.0, 0);
+        for (i, row) in self.rows.iter().enumerate() {
+            zero.push(at - entry);
+            let plan = if i + 1 < count { self.links.get(i).and_then(|l| l.plan) } else { None };
+            let length = row.length();
+            if length.is_none() {
+                unknown += 1;
+            }
+            let out = plan.map(|p| p.mix_at).or(length).unwrap_or(entry);
+            at += (out - entry).max(0.0);
+            entry = plan.map_or(0.0, |p| p.in_start);
+        }
+        let left = self.current.filter(|&c| c < count).map(|c| {
+            let position = self.decks.iter().find(|d| d.row == Some(c)).map_or(0.0, |d| d.position);
+            (at - (zero[c] + position)).max(0.0)
+        });
+        Times { total: at, left, unknown }
+    }
+}
+
+/// Seconds as hours, minutes and seconds ("01:02:03"); the hours go past 24 for a very long list.
+pub fn clock(seconds: f64) -> String {
+    let s = seconds.max(0.0).round() as u64;
+    format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
 #[cfg(test)]
 #[path = "autodj_tab_tests.rs"]
 mod tests;
