@@ -180,7 +180,7 @@ fn read_form(bytes: &[u8]) -> Doc {
     if pictures > 0 {
         notes.push(crate::i18n::tf!("{pictures} picture(s) aren't carried over."));
     }
-    Doc { format: "Wordworth".into(), blocks, notes }
+    Doc { format: "Wordworth".into(), blocks, notes, ..Doc::default() }
 }
 
 #[cfg(test)]

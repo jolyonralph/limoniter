@@ -28,7 +28,7 @@ fn places_now() -> Vec<String> {
 }
 
 /// Commands added since 0.21, so not in its menus. 0.23: Retro, Load from paper. 0.24: Visual editing, the Auto DJ tab, Open as a document, Investigation notes, Rebuild a program and its rounds.
-const NEWER_THAN_0_21: &[Command] = &[Command::LoadFromPaper, Command::GetBios, Command::ProjectNone, Command::SetPreview(crate::settings::PreviewView::Visual), Command::OpenAsDocument, Command::LimAmp(LimAmpAct::AutoDjTab), Command::InvestigationNotes, Command::RebuildNewProject, Command::RebuildWindow];
+const NEWER_THAN_0_21: &[Command] = &[Command::LoadFromPaper, Command::GetBios, Command::ProjectNone, Command::SetPreview(crate::settings::PreviewView::Visual), Command::OpenAsDocument, Command::ReadAsDocument, Command::LimAmp(LimAmpAct::AutoDjTab), Command::InvestigationNotes, Command::RebuildNewProject, Command::RebuildWindow];
 
 #[test]
 fn every_command_of_0_21_is_still_in_the_menus() {

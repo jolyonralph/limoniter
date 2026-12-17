@@ -42,7 +42,7 @@ impl Preview {
 
 /// The sliders and choices that make a picture a backdrop, with a small preview of the result and where the limit
 /// of readability is. True if anything changed.
-pub(super) fn backdrop_controls(ui: &mut Ui, b: &mut Backdrop, preview: &mut Preview, source: Option<&Image>, back: Color32, text: Color32) -> bool {
+pub(super) fn backdrop_controls(ui: &mut Ui, b: &mut Backdrop, preview: &mut Preview, source: Option<&Image>, back: Color32, text: Color32, gradient: bool) -> bool {
     let mut changed = false;
     if let Some(source) = source {
         preview.update(ui.ctx(), source, b, back, text);
@@ -64,9 +64,14 @@ pub(super) fn backdrop_controls(ui: &mut Ui, b: &mut Backdrop, preview: &mut Pre
             changed |= slider(ui, &mut b.brightness, -100..=100, "Brightness");
             changed |= slider(ui, &mut b.contrast, -100..=100, "Contrast");
             changed |= slider(ui, &mut b.saturation, -100..=100, "Saturation");
-            changed |= slider(ui, &mut b.blur, 0..=100, "Blur");
+            // A gradient is smooth already and always covers the whole view, so Blur, Zoom and placing don't apply.
+            if !gradient {
+                changed |= slider(ui, &mut b.blur, 0..=100, "Blur");
+            }
             changed |= slider(ui, &mut b.tint, 0..=100, "Tint towards the background");
-            changed |= slider(ui, &mut b.zoom, 100..=400, "Zoom");
+            if !gradient {
+                changed |= slider(ui, &mut b.zoom, 100..=400, "Zoom");
+            }
             changed |= ui.checkbox(&mut b.keep_readable, crate::i18n::tr("Keep the writing readable")).on_hover_text(crate::i18n::tr("Holds the picture back until the text has at least 4.5 to 1 contrast against every part of it")).changed();
             if b.keep_readable && source.is_some() {
                 let text = if preview.limit >= 1.0 {
@@ -81,6 +86,11 @@ pub(super) fn backdrop_controls(ui: &mut Ui, b: &mut Backdrop, preview: &mut Pre
         ui.vertical(|ui| {
             if let Some(texture) = &preview.texture {
                 ui.add(egui::Image::new((texture.id(), egui::vec2(256.0, 160.0))));
+            }
+            if gradient {
+                ui.label(RichText::new(crate::i18n::tr("A gradient is stretched over the whole editor.")).color(theme::text_faint()).small());
+                changed |= ui.checkbox(&mut b.behind_panels, crate::i18n::tr("Behind panels too")).on_hover_text(crate::i18n::tr("Shows through the line number margin as well")).changed();
+                return;
             }
             ui.horizontal(|ui| {
                 ui.label(crate::i18n::tr("Fit:"));
@@ -403,7 +413,7 @@ impl Limoniter {
                 }
                 if let Some(mut backdrop) = state.backdrop.take() {
                     let document = state.document(state.preview_light);
-                    backdrop_controls(ui, &mut backdrop, &mut state.preview, Some(&picture), document.editor_back, document.editor_text);
+                    backdrop_controls(ui, &mut backdrop, &mut state.preview, Some(&picture), document.editor_back, document.editor_text, false);
                     state.backdrop = Some(backdrop);
                 }
             });
@@ -553,10 +563,16 @@ pub(super) fn backdrop_section(ui: &mut Ui, theme: &mut DocumentTheme, state: &m
             theme.backdrop = Some(Backdrop::new(&file));
             changed = true;
         }
+        ui.add_space(2.0);
+        if ui.button(crate::i18n::tr("Backdrop gradient\u{2026}")).on_hover_text(crate::i18n::tr("Puts a gradient quietly behind the text of this theme, made from its background and accent colours to begin with")).clicked() {
+            theme.backdrop = Some(Backdrop::new(&crate::backdrop_gradient::BackdropGradient::from_colours(theme.editor_back, theme.caret, true).to_text()));
+            changed = true;
+        }
         return changed;
     }
     let mut remove = false;
     let mut other = None;
+    let mut gradient = None;
     egui::CollapsingHeader::new(crate::i18n::tr("Backdrop picture")).id_salt("backdrop-section").default_open(true).show(ui, |ui| {
         if let Some(b) = &mut theme.backdrop {
             state.selected = state.selected.min(b.more.len());
@@ -567,19 +583,36 @@ pub(super) fn backdrop_section(ui: &mut Ui, theme: &mut DocumentTheme, state: &m
             }
             let source = state.source.as_ref().map(|(_, image)| image.clone());
             changed |= pictures_row(ui, b, state, folder, tracks);
-            changed |= backdrop_controls(ui, b, &mut state.preview, source.as_deref(), theme.editor_back, theme.editor_text);
+            changed |= backdrop_controls(ui, b, &mut state.preview, source.as_deref(), theme.editor_back, theme.editor_text, crate::backdrop_gradient::is_gradient(&wanted));
+            if crate::backdrop_gradient::is_gradient(&wanted) {
+                let mut g = crate::backdrop_gradient::BackdropGradient::from_text(&wanted).unwrap_or_default();
+                if super::panel_backdrop_host::gradient_editor(ui, "editor-gradient", &mut g, theme.editor_back, theme.caret) {
+                    let text = g.to_text();
+                    if state.selected == 0 {
+                        b.file = text;
+                    } else if let Some(slot) = b.more.get_mut(state.selected - 1) {
+                        *slot = text;
+                    }
+                    changed = true;
+                }
+            }
             ui.horizontal(|ui| {
                 if ui.button(crate::i18n::tr("Choose another picture\u{2026}")).on_hover_text(crate::i18n::tr("Swaps the picture selected above for another")).clicked() {
                     other = pick_backdrop_picture(state, folder);
                 }
-                open_picture_button(ui, state, &wanted, folder);
+                if ui.button(crate::i18n::tr("Use a gradient\u{2026}")).on_hover_text(crate::i18n::tr("Swaps the picture selected above for a gradient made from the theme's colours")).clicked() {
+                    gradient = Some(crate::backdrop_gradient::BackdropGradient::from_colours(theme.editor_back, theme.caret, true).to_text());
+                }
+                if !crate::backdrop_gradient::is_gradient(&wanted) {
+                    open_picture_button(ui, state, &wanted, folder);
+                }
                 if ui.button(crate::i18n::tr("Remove the backdrop")).clicked() {
                     remove = true;
                 }
             });
         }
     });
-    if let (Some(file), Some(b)) = (other, theme.backdrop.as_mut()) {
+    if let (Some(file), Some(b)) = (other.or(gradient), theme.backdrop.as_mut()) {
         if state.selected == 0 {
             b.file = file;
         } else if let Some(slot) = b.more.get_mut(state.selected - 1) {
@@ -731,6 +764,15 @@ fn pictures_row(ui: &mut Ui, b: &mut Backdrop, state: &mut BackdropEditor, folde
             && let Some(paths) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Choose pictures")).add_filter(crate::i18n::tr("Pictures"), &["png", "jpg", "jpeg", "gif", "bmp", "webp", "iff", "ilbm"]).pick_files()
         {
             changed |= add_backdrop_pictures(state, b, &paths, folder) > 0;
+        }
+        if ui.button(crate::i18n::tr("Add a gradient")).on_hover_text(crate::i18n::tr("Adds a gradient, made from the theme's colours, to take its turn with the pictures")).clicked() {
+            // A different one each time (the angle moves on), as the same gradient twice would be one entry.
+            let angle = (135 + 45 * b.more.len() as i32) % 360;
+            let g = crate::backdrop_gradient::BackdropGradient { angle, ..crate::backdrop_gradient::BackdropGradient::from_colours(theme::window(), theme::accent(), true) };
+            if b.add(&g.to_text()) {
+                state.selected = b.more.len();
+                changed = true;
+            }
         }
         let place = state.selected;
         if ui.add_enabled(place > 0, egui::Button::new("\u{25C0}")).on_hover_text(crate::i18n::tr("Moves the picture selected earlier in the order")).clicked() {

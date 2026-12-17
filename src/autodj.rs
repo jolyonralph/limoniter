@@ -513,28 +513,69 @@ const BLEND_SECONDS: f64 = 8.0;
 /// The incoming track's first bar (or beat) is looked for no later than this far into it.
 const MOST_INTRO: f64 = 60.0;
 
+/// Why DJ's beatmatch isn't used for a transition: what stopped it, for the Auto DJ tab to say (the plan falls back to
+/// Smooth's fade, with nothing else said).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NoBeat {
+    /// The song going out ends by itself (or isn't faded), so there is nothing to blend over.
+    Ending,
+    /// No beats were found in the song going out, the one coming in, or both.
+    NoBeats { out: bool, inc: bool },
+    /// The beats found aren't sure enough (the surenesses of the ones that aren't, in percent).
+    Unsure { out: Option<u8>, inc: Option<u8> },
+    /// The tempos (as heard going out, and the incoming song's own) are further apart than the largest change allows,
+    /// even at half or double time.
+    Tempo { out_bpm: f64, in_bpm: f64, most: f32 },
+    /// No bar of the song going out leaves room for the blend (or Keep songs whole forbids it).
+    NoRoom,
+    /// The first bar of the incoming song, from where its sound starts, couldn't be found soon enough.
+    NoIntro,
+}
+
 /// A beatmatched transition from `out` into `inc`, on a bar of the outgoing track's own, if both tracks' beats are
 /// sure and one's tempo can be brought to the other's within the largest change (taking half or double time if that
 /// does it); None leaves Smooth's fade (`smooth`) to be used.
 fn beatmatch(choice: &Choice, smooth: Plan, out: &Analysis, inc: &Analysis, end: f64, out_speed: f64) -> Option<Plan> {
+    try_beatmatch(choice, smooth, out, inc, end, out_speed).ok()
+}
+
+/// The reason a beatmatch isn't made for a transition from `out` into `inc` in `choice`'s mode, or None when it is
+/// (or when there is nothing to say it by: a track not analysed yet, or one whose length isn't known). It is the same
+/// work `plan_at_speed` does, asked what stopped it.
+pub fn beatmatch_reason(choice: &Choice, out: Track, inc: Track, same_album: bool, out_speed: f64) -> Option<NoBeat> {
+    let (a, b) = (out.analysis?, inc.analysis?);
+    let end = out.length()?;
+    let smooth = automatic(&Choice { mode: Mode::Smooth, ..*choice }, out, inc, same_album)?;
+    // The same base as `plan_at_speed`: a song that dies away is tried before its natural end.
+    let base = before_natural_end(choice, smooth, a, end).unwrap_or(smooth);
+    try_beatmatch(choice, base, a, b, end, out_speed).err()
+}
+
+fn try_beatmatch(choice: &Choice, smooth: Plan, out: &Analysis, inc: &Analysis, end: f64, out_speed: f64) -> Result<Plan, NoBeat> {
     use crate::autodj_beats::{Grid, SURE as BEATS_SURE};
     if smooth.kind != Kind::Crossfade || !smooth.fade_out {
-        return None;
+        return Err(NoBeat::Ending);
     }
-    let (go, gi) = (Grid::of(out)?, Grid::of(inc)?);
-    if go.confidence < BEATS_SURE || gi.confidence < BEATS_SURE || !(out_speed.is_finite() && out_speed > 0.0) {
-        return None;
+    let (go, gi) = (Grid::of(out), Grid::of(inc));
+    let (Some(go), Some(gi)) = (go, gi) else {
+        return Err(NoBeat::NoBeats { out: Grid::of(out).is_none(), inc: Grid::of(inc).is_none() });
+    };
+    if go.confidence < BEATS_SURE || gi.confidence < BEATS_SURE {
+        return Err(NoBeat::Unsure { out: (go.confidence < BEATS_SURE).then_some(go.confidence), inc: (gi.confidence < BEATS_SURE).then_some(gi.confidence) });
+    }
+    if !(out_speed.is_finite() && out_speed > 0.0) {
+        return Err(NoBeat::NoRoom);
     }
     let most = f64::from(choice.tempo.max(0.0)) / 100.0;
     let available = if choice.whole { smooth.out_end - smooth.mix_at } else { f64::INFINITY };
     // How long the blend is, in the outgoing track's own seconds: the nearest to eight heard seconds that fits.
     let period = 60.0 / go.bpm_at((smooth.out_end - BLEND_SECONDS).max(0.0)).max(1.0);
     let wanted = BLEND_SECONDS * out_speed;
-    let blend = BLEND_BEATS.iter().map(|n| n * period).filter(|l| *l <= available + 1e-6 && *l <= end / 2.0).min_by(|a, b| (a - wanted).abs().total_cmp(&(b - wanted).abs()))?;
+    let blend = BLEND_BEATS.iter().map(|n| n * period).filter(|l| *l <= available + 1e-6 && *l <= end / 2.0).min_by(|a, b| (a - wanted).abs().total_cmp(&(b - wanted).abs())).ok_or(NoBeat::NoRoom)?;
     // It ends where Smooth's would, and starts on the last bar (or beat) that leaves room for it.
-    let mix_at = go.last_start_to(smooth.out_end - blend)?;
+    let mix_at = go.last_start_to(smooth.out_end - blend).ok_or(NoBeat::NoRoom)?;
     if !go.covers(mix_at) || (choice.whole && mix_at < smooth.mix_at - 1e-6) {
-        return None;
+        return Err(NoBeat::NoRoom);
     }
     let out_end = mix_at + blend;
     // The incoming track's own start: its first bar from where its sound starts, read at the multiple of its tempo
@@ -543,17 +584,20 @@ fn beatmatch(choice: &Choice, smooth: Plan, out: &Analysis, inc: &Analysis, end:
     let heard_bpm = go.bpm_at(mix_at) * out_speed;
     let mut best: Option<(f64, f64)> = None;
     for factor in [1.0, 2.0, 0.5] {
-        let bpm = gi.bpm_at(gi.first_start_from(sound_start)?) * factor;
+        let bpm = gi.bpm_at(gi.first_start_from(sound_start).ok_or(NoBeat::NoIntro)?) * factor;
         let speed = heard_bpm / bpm;
         if speed.is_finite() && (speed - 1.0).abs() <= most + 1e-9 && best.is_none_or(|(_, s)| (speed - 1.0).abs() < (s - 1.0).abs() - 1e-9) {
             best = Some((factor, speed));
         }
     }
-    let (factor, speed) = best?;
-    let in_start = gi.scaled(factor).first_start_from(sound_start).filter(|t| *t <= MOST_INTRO)?;
+    let Some((factor, speed)) = best else {
+        let own = gi.bpm_at(gi.first_start_from(sound_start).ok_or(NoBeat::NoIntro)?);
+        return Err(NoBeat::Tempo { out_bpm: heard_bpm, in_bpm: own, most: choice.tempo });
+    };
+    let in_start = gi.scaled(factor).first_start_from(sound_start).filter(|t| *t <= MOST_INTRO).ok_or(NoBeat::NoIntro)?;
     let bars = !go.bars.is_empty() && !gi.bars.is_empty();
     // The incoming track's fade-in is in heard seconds.
-    Some(Plan { kind: Kind::Crossfade, mix_at, out_end, fade_out: true, in_start, fade_in: blend / out_speed, confidence: go.confidence.min(gi.confidence), beat: Some(Beat { speed, factor, bars }), why: None })
+    Ok(Plan { kind: Kind::Crossfade, mix_at, out_end, fade_out: true, in_start, fade_in: blend / out_speed, confidence: go.confidence.min(gi.confidence), beat: Some(Beat { speed, factor, bars }), why: None })
 }
 
 /// What DJ, Club and Crazy beatmatch against for a song that ends naturally (its last sound ringing away, or a
@@ -1068,6 +1112,87 @@ mod tests {
         a.set_rhythm_by_hand("downbeat", Some(0.3 + 2.0 * 60.0 / 62.0 + 0.01));
         let grid = Grid::of(&a).unwrap();
         assert!((grid.bars[0] - (0.3 + 2.0 * 60.0 / 62.0)).abs() < 1e-9 && grid.beats == heard.beats, "{:?}", &grid.bars[..2]);
+    }
+
+    /// DJ's beatmatch exactly as it was before the reasons for its fall-backs were added (BLEND_BEATS and the others
+    /// are the module's own, unchanged), kept to show that what is planned has not changed.
+    fn beatmatch_before(choice: &Choice, smooth: Plan, out: &Analysis, inc: &Analysis, end: f64, out_speed: f64) -> Option<Plan> {
+        use crate::autodj_beats::{Grid, SURE as BEATS_SURE};
+        if smooth.kind != Kind::Crossfade || !smooth.fade_out {
+            return None;
+        }
+        let (go, gi) = (Grid::of(out)?, Grid::of(inc)?);
+        if go.confidence < BEATS_SURE || gi.confidence < BEATS_SURE || !(out_speed.is_finite() && out_speed > 0.0) {
+            return None;
+        }
+        let most = f64::from(choice.tempo.max(0.0)) / 100.0;
+        let available = if choice.whole { smooth.out_end - smooth.mix_at } else { f64::INFINITY };
+        // How long the blend is, in the outgoing track's own seconds: the nearest to eight heard seconds that fits.
+        let period = 60.0 / go.bpm_at((smooth.out_end - BLEND_SECONDS).max(0.0)).max(1.0);
+        let wanted = BLEND_SECONDS * out_speed;
+        let blend = BLEND_BEATS.iter().map(|n| n * period).filter(|l| *l <= available + 1e-6 && *l <= end / 2.0).min_by(|a, b| (a - wanted).abs().total_cmp(&(b - wanted).abs()))?;
+        // It ends where Smooth's would, and starts on the last bar (or beat) that leaves room for it.
+        let mix_at = go.last_start_to(smooth.out_end - blend)?;
+        if !go.covers(mix_at) || (choice.whole && mix_at < smooth.mix_at - 1e-6) {
+            return None;
+        }
+        let out_end = mix_at + blend;
+        // The incoming track's own start: its first bar from where its sound starts, read at the multiple of its tempo
+        // that comes nearest to the outgoing tempo.
+        let sound_start = Some(inc.sound_start()).filter(|s| s.confidence >= crate::autodj::SURE).map_or(0.0, |s| (s.value - 0.05).max(0.0));
+        let heard_bpm = go.bpm_at(mix_at) * out_speed;
+        let mut best: Option<(f64, f64)> = None;
+        for factor in [1.0, 2.0, 0.5] {
+            let bpm = gi.bpm_at(gi.first_start_from(sound_start)?) * factor;
+            let speed = heard_bpm / bpm;
+            if speed.is_finite() && (speed - 1.0).abs() <= most + 1e-9 && best.is_none_or(|(_, s)| (speed - 1.0).abs() < (s - 1.0).abs() - 1e-9) {
+                best = Some((factor, speed));
+            }
+        }
+        let (factor, speed) = best?;
+        let in_start = gi.scaled(factor).first_start_from(sound_start).filter(|t| *t <= MOST_INTRO)?;
+        let bars = !go.bars.is_empty() && !gi.bars.is_empty();
+        // The incoming track's fade-in is in heard seconds.
+        Some(Plan { kind: Kind::Crossfade, mix_at, out_end, fade_out: true, in_start, fade_in: blend / out_speed, confidence: go.confidence.min(gi.confidence), beat: Some(Beat { speed, factor, bars }), why: None })
+    }
+
+    /// Over a spread of tracks, tempos, surenesses and choices, the beatmatch is what it was, and the reason for its
+    /// not being made is given exactly when it isn't made.
+    #[test]
+    fn plans_are_exactly_what_they_were_before_the_reasons_were_added() {
+        let endings = [(Ending::FadeOut, 190.0), (Ending::Abrupt, 198.0), (Ending::Decay, 195.0)];
+        let mut tried = 0;
+        let mut reasons = std::collections::HashSet::new();
+        for (kind, at) in endings {
+            for (bpm_a, bpm_b) in [(124.0, 120.0), (124.0, 140.0), (128.0, 64.5), (70.0, 140.0), (90.0, 92.0)] {
+                for (conf_a, conf_b) in [(90, 90), (40, 90), (90, 59), (60, 60), (0, 0)] {
+                    for bars in [true, false] {
+                        let a = beaten(made(200.0, 198.0, kind, at, 85), bpm_a, 0.3, conf_a, bars);
+                        let b = beaten(made(180.0, 178.0, Ending::Abrupt, 178.0, 85), bpm_b, 0.52, conf_b, bars);
+                        for mode in [Mode::Dj, Mode::Club, Mode::Crazy] {
+                            for whole in [false, true] {
+                                for tempo in [3.0, 6.0, 16.0] {
+                                    for speed in [1.0, 1.03, 1.08, 0.0] {
+                                        let c = Choice { mode, whole, tempo, ..Choice::default() };
+                                        let smooth = automatic(&Choice { mode: Mode::Smooth, ..c }, known(&a), known(&b), true).unwrap();
+                                        // From the same base `plan_at_speed` and `beatmatch_reason` start from.
+                                        let base = before_natural_end(&c, smooth, &a, 200.0).unwrap_or(smooth);
+                                        let now = beatmatch(&c, base, &a, &b, 200.0, speed);
+                                        assert_eq!(now, beatmatch_before(&c, base, &a, &b, 200.0, speed), "{kind:?} {bpm_a}/{bpm_b} {conf_a}/{conf_b} bars {bars} {mode:?} whole {whole} tempo {tempo} speed {speed}");
+                                        let why = beatmatch_reason(&c, known(&a), known(&b), true, speed);
+                                        // (With a speed that isn't one the plan can't be asked for, so the reason is a made one.)
+                                        assert_eq!(now.is_none(), why.is_some(), "a reason exactly when there is no beatmatch");
+                                        reasons.extend(why.map(|w| std::mem::discriminant(&w)));
+                                        tried += 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(tried > 5000 && reasons.len() >= 4, "{tried} tried, {} kinds of reason", reasons.len());
     }
 
     #[test]

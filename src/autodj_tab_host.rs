@@ -18,14 +18,14 @@ use std::collections::HashMap;
 
 /// Wide enough for the two decks side by side with the controls between them.
 pub(super) const WIDE_FROM: f32 = 760.0;
-const DECK_H: f32 = 236.0;
+const DECK_H: f32 = 264.0;
 const CENTRE_W: f32 = 212.0;
-const BLOCK_W: f32 = 120.0;
-const MARKER_W: f32 = 66.0;
-const BLOCK_H: f32 = 48.0;
 /// How many seconds of a track the decks' waveforms show, and how much of it is behind the playhead.
 const WINDOW: f64 = 24.0;
 const BEHIND: f64 = 0.3;
+
+#[path = "autodj_list_host.rs"]
+mod list;
 
 /// What the tab keeps from one frame to the next.
 pub(super) struct AutoDjTab {
@@ -45,13 +45,19 @@ pub(super) struct AutoDjTab {
     scrolled_for: Option<usize>,
     /// A suggested order was accepted and can be undone.
     can_undo: bool,
+    /// A song of the list being dragged to another place.
+    drag: Option<list::Drag>,
+    /// Where each song's line (and the foot of the last) was last drawn, from the top of the screen.
+    row_tops: Vec<f32>,
+    /// For a picture: a drag of this song held over the place of that one.
+    demo_drag: Option<(usize, usize)>,
 }
 
 impl AutoDjTab {
     fn new() -> AutoDjTab {
         // For looking at only: no look has controls here.
         let display = Display { display_only: true, ..Display::default() };
-        AutoDjTab { display, covers: HashMap::new(), pictures: HashMap::new(), asked: Default::default(), read: std::sync::mpsc::channel(), shown_for: None, cover_for: None, rect: Rect::NOTHING, scrolled_for: None, can_undo: false }
+        AutoDjTab { display, covers: HashMap::new(), pictures: HashMap::new(), asked: Default::default(), read: std::sync::mpsc::channel(), shown_for: None, cover_for: None, rect: Rect::NOTHING, scrolled_for: None, can_undo: false, drag: None, row_tops: Vec::new(), demo_drag: None }
     }
 }
 
@@ -79,6 +85,12 @@ pub(super) enum Ask {
     Want(super::autodj_swap_host::Want),
     /// The pointer is on a track while a swap is suggested (a press elsewhere lets go of the swap).
     Touch,
+    /// A song dragged to a new place in the list (its file, and its place in the new order).
+    Reorder(String, usize),
+    /// Something to tell the person (a drag the rules refused).
+    Said(String),
+    /// Play, Pause, Next or Previous, as LimAmp's own buttons do them.
+    Transport(super::limamp_host::Act),
 }
 
 /// The skin's colours, and the shades worked out from them.
@@ -156,11 +168,17 @@ impl Limoniter {
             (if transport { mixer.dj_view() } else { None }, if transport { mixer.now_playing() } else { None }, mixer.shelf())
         };
         let playing = now.as_ref().map(|n| (n.about.file.clone(), n.heard));
-        let analysis = move |file: &str| shelf.peek(file);
-        let mut model = autodj_tab::build(autodj_tab::Inputs { tracks, playing, view, choice, analysis: &analysis, transport_playing: self.limamp.state == super::limamp_host::Transport::Playing });
+        let analysis = {
+            let shelf = shelf.clone();
+            move |file: &str| shelf.peek(file)
+        };
+        let listen = move |file: &str| shelf.listening(file);
+        let mut model = autodj_tab::build(autodj_tab::Inputs { tracks, playing, view, choice, analysis: &analysis, listen: &listen, transport_playing: self.limamp.state == super::limamp_host::Transport::Playing });
         model.ends = self.autodj_ends();
         model.wishes = self.autodj_wishes();
         model.swap = self.limamp.swap.as_ref().filter(|s| s.order == files).and_then(|s| s.show());
+        model.paused = self.limamp.state == super::limamp_host::Transport::Paused;
+        model.note.clone_from(&self.limamp.note);
         model
     }
 
@@ -250,6 +268,22 @@ impl Limoniter {
         }
     }
 
+    /// A song dragged to a new place: the playlist is put in the new order, the rules the person has set kept (or the
+    /// move refused, with a note), and undone like an accepted order. The song playing goes on playing.
+    pub(super) fn autodj_reorder(&mut self, file: &str, to: usize) {
+        let files = self.limamp_files();
+        let Some(from) = files.iter().position(|f| f == file) else { return };
+        if to >= files.len() || to == from {
+            return;
+        }
+        if let Some(why) = crate::autodj_list::refused(&self.autodj_rules(), &files, from, to) {
+            self.limamp.note = why;
+            return;
+        }
+        let target = files[to].clone();
+        self.autodj_move_do(file, &target);
+    }
+
     /// Does what the tab asked.
     pub(super) fn autodj_ask(&mut self, ask: Ask) {
         match ask {
@@ -291,6 +325,9 @@ impl Limoniter {
                     s.touched = true;
                 }
             }
+            Ask::Reorder(file, to) => self.autodj_reorder(&file, to),
+            Ask::Said(words) => self.limamp.note = words,
+            Ask::Transport(act) => self.limamp_run(act),
             Ask::Decade(decade) => {
                 self.prefs.theme_music.decade = decade;
                 self.save_settings_if_changed();
@@ -300,10 +337,11 @@ impl Limoniter {
 
     /// For a picture: the tab open on a made-up mix in the middle of a transition. `+` joins what to show: a decade
     /// ("1970s" to "2020s"), a mode ("radio", "smooth", "album"), "width=420" for the tab no wider than that, and
-    /// "scope" for the 1990s look's oscilloscopes.
+    /// "scope" for the 1990s look's oscilloscopes, "drag=0-3" for the first song being dragged over the fourth.
     pub(super) fn autodj_screenshot_step(&mut self, value: &str) {
         let mut width = None;
         let mut scrolled = None;
+        let mut drag = None;
         let mut mode = Mode::Smooth;
         for part in value.split('+') {
             if let Some(d) = Decade::from_id(part) {
@@ -316,6 +354,9 @@ impl Limoniter {
                 scrolled = y.parse::<f32>().ok();
             } else if part == "swap" {
                 self.limamp.demo_swap = true;
+            } else if let Some(d) = part.strip_prefix("drag=") {
+                // "drag=0-3": the first song held over the fourth.
+                drag = d.split_once('-').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)));
             } else if part == "scope" {
                 self.prefs.theme_music.decade_scope = true;
             }
@@ -325,6 +366,9 @@ impl Limoniter {
         self.limamp.autodj.set(&list, Choice { mode, ..Choice::default() });
         self.limamp.demo_tab = Some((width, scrolled));
         self.open_autodj_tab();
+        if let Some(tab) = self.docs.iter_mut().find_map(|d| d.autodj.as_mut()) {
+            tab.demo_drag = drag;
+        }
     }
 
     /// Files dropped on the tab join LimAmp's playlist, where its blocks end.
@@ -376,6 +420,7 @@ fn draw(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, decade: Dec
     }
     area.show(ui, |ui| {
         ui.visuals_mut().override_text_color = Some(look.text);
+        let origin = ui.cursor().top();
         ui.add_space(8.0);
         let width = ui.available_width() - 16.0;
         ui.horizontal(|ui| {
@@ -400,7 +445,8 @@ fn draw(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, decade: Dec
                 ui.add_space(10.0);
                 display(ui, tab, model, look, decade, crt, scope, rate, &mut asks);
                 ui.add_space(10.0);
-                mix(ui, tab, model, look, wide, &mut asks);
+                let used = ui.cursor().top() - origin;
+                mix(ui, tab, model, look, wide, used, &mut asks);
             });
         });
         ui.add_space(12.0);
@@ -805,7 +851,7 @@ fn centre(ui: &mut Ui, model: &Model, size: egui::Vec2, look: Look, asks: &mut V
         }
     }
     // Preview: a few seconds before the next transition.
-    let button = Rect::from_center_size(pos2(cx, rect.bottom() - 16.0), vec2(96.0, 24.0));
+    let button = Rect::from_center_size(pos2(cx, rect.bottom() - 48.0), vec2(96.0, 22.0));
     let usable = model.next.is_some() && model.going_plan.is_none() && model.choice.mode != Mode::Off;
     let response = ui.interact(button, egui::Id::unique("autodj-preview"), if usable { Sense::click() } else { Sense::hover() });
     let fill = if !usable { look.faint } else if response.hovered() { look.selected } else { look.panel };
@@ -814,6 +860,53 @@ fn centre(ui: &mut Ui, model: &Model, size: egui::Vec2, look: Look, asks: &mut V
     let response = response.on_hover_text(crate::i18n::tr("Jump to a few seconds before the next transition, to hear it"));
     if usable && response.clicked() {
         asks.push(Ask::Preview);
+    }
+    transport(ui, &painter, pos2(cx, rect.bottom() - 17.0), model, look, asks);
+}
+
+/// Previous, Play, Pause and Next, as LimAmp's own buttons do them. With Auto DJ on, a pause fades out and play fades in.
+fn transport(ui: &mut Ui, painter: &Painter, centre: Pos2, model: &Model, look: Look, asks: &mut Vec<Ask>) {
+    use super::limamp_host::Act;
+    let on = model.choice.mode != Mode::Off;
+    let buttons = [
+        (Act::Previous, crate::i18n::tr("Previous"), crate::i18n::tr("Back to the start of this song, or to the one before it")),
+        (Act::Play, crate::i18n::tr("Play"), if on { crate::i18n::tr("Play: after a pause the sound fades in from where it stopped") } else { crate::i18n::tr("Play: after a pause the sound carries on from where it stopped") }),
+        (Act::Pause, crate::i18n::tr("Pause"), if on { crate::i18n::tr("Pause: the sound fades out and then stops. Press it again to stop at once, or Play to fade back in") } else { crate::i18n::tr("Pause, or carry on if it's paused") }),
+        (Act::Next, crate::i18n::tr("Next"), crate::i18n::tr("On to the next song, mixed in as it would be")),
+    ];
+    for (k, (act, _name, about)) in buttons.into_iter().enumerate() {
+        let r = Rect::from_center_size(centre + vec2((k as f32 - 1.5) * 46.0, 0.0), vec2(40.0, 24.0));
+        // (Play does nothing while the music plays: it would start the song again.)
+        let usable = act != Act::Play || !model.playing;
+        let response = ui.interact(r, egui::Id::unique(("autodj-transport", k)), if usable { Sense::click() } else { Sense::hover() });
+        let lit = (act == Act::Play && model.playing) || (act == Act::Pause && model.paused);
+        let fill = if lit || (response.hovered() && usable) { look.selected } else { look.panel };
+        painter.rect(r, 4.0, fill, egui::Stroke::new(1.0, if lit { look.lit } else if usable { look.current } else { look.faint }), egui::StrokeKind::Inside);
+        let ink = if lit { look.lit } else if usable { look.text } else { look.dim };
+        let c = r.center();
+        let triangle = |at: Pos2, right: bool| {
+            let s = if right { 1.0 } else { -1.0 };
+            painter.add(egui::Shape::convex_polygon(vec![at + vec2(-4.0 * s, -6.0), at + vec2(-4.0 * s, 6.0), at + vec2(5.0 * s, 0.0)], ink, egui::Stroke::NONE));
+        };
+        match act {
+            Act::Previous => {
+                painter.rect_filled(Rect::from_center_size(c + vec2(-6.0, 0.0), vec2(2.0, 12.0)), 0.0, ink);
+                triangle(c + vec2(2.0, 0.0), false);
+            }
+            Act::Play => triangle(c, true),
+            Act::Pause => {
+                painter.rect_filled(Rect::from_center_size(c + vec2(-3.5, 0.0), vec2(3.5, 12.0)), 0.0, ink);
+                painter.rect_filled(Rect::from_center_size(c + vec2(3.5, 0.0), vec2(3.5, 12.0)), 0.0, ink);
+            }
+            _ => {
+                triangle(c + vec2(-2.0, 0.0), true);
+                painter.rect_filled(Rect::from_center_size(c + vec2(6.0, 0.0), vec2(2.0, 12.0)), 0.0, ink);
+            }
+        }
+        let response = response.on_hover_text(about);
+        if usable && response.clicked() {
+            asks.push(Ask::Transport(act));
+        }
     }
 }
 
@@ -856,8 +949,8 @@ fn mode_dial(ui: &mut Ui, painter: &Painter, centre: Pos2, radius: f32, mode: Mo
     painter.circle_filled(around(angle, radius * 0.62), 2.5, look.current);
 }
 
-/// The mix: the playlist as a row of blocks (a list, when narrow) with each transition between two of them.
-fn mix(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, wide: bool, asks: &mut Vec<Ask>) {
+/// The mix: the playlist as a vertical list, a song to a line, with each transition on a line between two of them.
+fn mix(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, wide: bool, used: f32, asks: &mut Vec<Ask>) {
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new(crate::i18n::tr("The mix")).strong().color(look.text));
         ui.add_space(12.0);
@@ -881,78 +974,17 @@ fn mix(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, wide: bool, 
             asks.push(Ask::UndoOrder);
         }
     });
+    // What the list comes to in the mode chosen (it changes at once with the dial), and the last thing said about it.
+    ui.label(egui::RichText::new(&model.summary).color(look.dim));
+    if !model.note.is_empty() {
+        ui.label(egui::RichText::new(&model.note).color(look.warn));
+    }
     if model.rows.is_empty() {
         ui.label(egui::RichText::new(crate::i18n::tr("LimAmp's playlist is empty. Drop music here to add it.")).color(look.dim));
         return;
     }
-    let scroll_to = (tab.scrolled_for != model.current).then_some(model.current).flatten();
-    if wide {
-        egui::ScrollArea::horizontal().id_salt("autodj-mix-row").auto_shrink([false, true]).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                for (i, row) in model.rows.iter().enumerate() {
-                    let current = model.current == Some(i);
-                    let (rect, response) = ui.allocate_exact_size(vec2(BLOCK_W, BLOCK_H), Sense::click());
-                    if scroll_to == Some(i) {
-                        ui.scroll_to_rect(rect.expand2(vec2(BLOCK_W, 0.0)), None);
-                    }
-                    let tint = model.swap.as_ref().and_then(|s| s.tint(i).copied());
-                    block(ui.painter(), rect, i, row, current, look, tint.as_ref(), &end_mark(model, i));
-                    let response = track_response(ui, response, model, i, row, tint.as_ref(), asks);
-                    if response.double_clicked() {
-                        asks.push(Ask::Play(row.file.clone()));
-                    }
-                    if let Some(link) = model.links.get(i) {
-                        let (rect, response) = ui.allocate_exact_size(vec2(MARKER_W, BLOCK_H), Sense::click());
-                        marker(ui.painter(), rect, link, &response, look);
-                        crate::fit::popup_menu_kept_open(&response, |ui| transition_editor(ui, model, i, asks));
-                    }
-                }
-            });
-        });
-    } else {
-        egui::ScrollArea::vertical().id_salt("autodj-mix-list").max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
-            for (i, row) in model.rows.iter().enumerate() {
-                let current = model.current == Some(i);
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
-                if scroll_to == Some(i) {
-                    ui.scroll_to_rect(rect, None);
-                }
-                if current {
-                    ui.painter().rect_filled(rect, 3.0, look.selected);
-                }
-                let tint = model.swap.as_ref().and_then(|s| s.tint(i).copied());
-                if let Some(c) = tint.and_then(|t| t.colour()) {
-                    ui.painter().rect_filled(rect, 3.0, tinted(c));
-                }
-                let colour = if current { look.current } else { look.text };
-                let mark = end_mark(model, i);
-                let mark = format!("{}{mark}", tint.map_or("", |t| t.mark()));
-                let name = if mark.is_empty() { row.name() } else { format!("{} [{}]", row.name(), mark.trim()) };
-                fitted(&ui.painter_at(rect), pos2(rect.left() + 6.0, rect.center().y), &format!("{}. {}", i + 1, name), egui::FontId::proportional(13.0), colour, rect.width() - 56.0);
-                ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), egui::Align2::RIGHT_CENTER, row.length().map_or_else(String::new, crate::limamp::clock), egui::FontId::monospace(12.0), look.dim);
-                let response = track_response(ui, response, model, i, row, tint.as_ref(), asks);
-                if response.double_clicked() {
-                    asks.push(Ask::Play(row.file.clone()));
-                }
-                if let Some(link) = model.links.get(i) {
-                    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
-                    let words = match &link.plan {
-                        Some(p) => crate::i18n::tf!("\u{2193} {what}, {sure}% sure", what = autodj_tab::describe(p), sure = p.confidence),
-                        None => crate::i18n::tr("\u{2193} automatic").to_string(),
-                    };
-                    let hand = link.hand.is_some();
-                    if response.hovered() {
-                        ui.painter().rect_filled(rect, 3.0, look.panel);
-                    }
-                    fitted(&ui.painter_at(rect), pos2(rect.left() + 24.0, rect.center().y), &if hand { crate::i18n::tf!("{words} (by hand)") } else { words }, egui::FontId::proportional(11.5), if hand { look.current } else { look.dim }, rect.width() - 30.0);
-                    let response = response.on_hover_text(crate::i18n::tr("Click to change this transition"));
-                    crate::fit::popup_menu_kept_open(&response, |ui| transition_editor(ui, model, i, asks));
-                }
-            }
-        });
-    }
-    tab.scrolled_for = model.current;
+    ui.add_space(4.0);
+    list::show(ui, tab, model, look, wide, used, asks);
 }
 
 /// What the person has tied a track down with, as a mark on it (start, end, kept place, group), or nothing.
@@ -991,69 +1023,6 @@ fn track_response(ui: &mut Ui, response: egui::Response, model: &Model, i: usize
     asks.extend(wants.into_iter().map(Ask::Want));
     let _ = ui;
     response
-}
-
-/// A track's block in the row.
-fn block(painter: &Painter, rect: Rect, i: usize, row: &Row, current: bool, look: Look, tint: Option<&crate::autodj_swap::Tint>, ends: &str) {
-    let rect = rect.shrink2(vec2(0.0, 2.0));
-    painter.rect(rect, 4.0, if current { look.selected } else { look.panel }, egui::Stroke::new(if current { 2.0 } else { 1.0 }, if current { look.current } else { look.faint }), egui::StrokeKind::Inside);
-    if let Some(c) = tint.and_then(crate::autodj_swap::Tint::colour) {
-        painter.rect_filled(rect.shrink(1.0), 4.0, tinted(c));
-    }
-    if tint.is_some_and(|t| t.kind == crate::autodj_swap::Kind::Chosen) {
-        painter.rect_stroke(rect, 4.0, egui::Stroke::new(2.0, look.lit), egui::StrokeKind::Inside);
-    }
-    let p = painter.with_clip_rect(rect);
-    let tag = format!("{} {}", ends, tint.map_or("", |t| t.mark())).trim().to_string();
-    // The title stops short of the mark.
-    let room = rect.width() - 12.0 - if tag.is_empty() { 0.0 } else { tag.chars().count() as f32 * 5.2 + 12.0 };
-    fitted(&p, pos2(rect.left() + 6.0, rect.top() + 12.0), &format!("{}. {}", i + 1, row.title), egui::FontId::proportional(12.0), if current { look.current } else { look.text }, room);
-    fitted(&p, pos2(rect.left() + 6.0, rect.top() + 28.0), &row.artist, egui::FontId::proportional(10.5), look.dim, rect.width() - 50.0);
-    p.text(pos2(rect.right() - 6.0, rect.bottom() - 6.0), egui::Align2::RIGHT_BOTTOM, row.length().map_or_else(String::new, crate::limamp::clock), egui::FontId::monospace(10.5), look.dim);
-    // A mark for the start or the end of the mix, and (for those who can't tell green from red) for a tint.
-    if !tag.is_empty() {
-        p.text(pos2(rect.right() - 6.0, rect.top() + 11.0), egui::Align2::RIGHT_CENTER, format!("[{tag}]"), egui::FontId::proportional(10.0), look.current);
-    }
-}
-
-/// A transition's marker between two blocks: its type and length, and how sure the analysis is as a little bar.
-fn marker(painter: &Painter, rect: Rect, link: &autodj_tab::Link, response: &egui::Response, look: Look) {
-    let rect = rect.shrink2(vec2(4.0, 6.0));
-    let hand = link.hand.is_some();
-    painter.rect(rect, 5.0, if response.hovered() { look.selected } else { look.bg }, egui::Stroke::new(if hand { 2.0 } else { 1.0 }, if hand { look.current } else { look.faint }), egui::StrokeKind::Inside);
-    match &link.plan {
-        Some(p) => {
-            let kind = match p.kind {
-                Kind::Crossfade if p.beat.is_some() => crate::i18n::tr("Beat"),
-                Kind::Crossfade => crate::i18n::tr("Fade"),
-                Kind::Overlap => crate::i18n::tr("Overlap"),
-                Kind::Gapless => crate::i18n::tr("Gapless"),
-            };
-            painter.text(pos2(rect.center().x, rect.top() + 9.0), egui::Align2::CENTER_CENTER, kind, egui::FontId::proportional(10.5), look.text);
-            let length = if p.kind == Kind::Gapless { String::new() } else { format!("{:.1} s", autodj_tab::overlap_seconds(p)) };
-            painter.text(pos2(rect.center().x, rect.top() + 20.0), egui::Align2::CENTER_CENTER, length, egui::FontId::proportional(10.0), look.dim);
-            // How sure: a bar along the bottom.
-            let bar = Rect::from_min_max(pos2(rect.left() + 6.0, rect.bottom() - 6.0), pos2(rect.right() - 6.0, rect.bottom() - 3.0));
-            painter.rect_filled(bar, 1.5, look.faint);
-            painter.rect_filled(Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * f32::from(p.confidence.min(100)) / 100.0, bar.bottom())), 1.5, if p.confidence >= 60 { look.lit } else { look.warn });
-        }
-        None => {
-            painter.text(rect.center(), egui::Align2::CENTER_CENTER, "\u{2022}\u{2022}\u{2022}", egui::FontId::proportional(12.0), look.faint);
-        }
-    }
-    let hover = match &link.plan {
-        Some(p) => {
-            let mut words = crate::i18n::tf!("{what}; the analysis is {sure}% sure of it. Click to change it.", what = autodj_tab::describe(p), sure = p.confidence);
-            if hand {
-                words = crate::i18n::tf!("{words} It was set by hand.");
-            } else if let Some(why) = autodj_tab::why_text(p) {
-                words = crate::i18n::tf!("{words}\n{why}");
-            }
-            words
-        }
-        None => crate::i18n::tr("Auto DJ is off, or doesn't know how long this track is yet. Click to set a transition by hand.").to_string(),
-    };
-    response.clone().on_hover_text(hover);
 }
 
 /// What a click on a transition opens: its type, length and start, and a way back to automatic.

@@ -14,6 +14,9 @@ mod signum;
 mod wordperfect;
 mod wordworth;
 mod wordstar;
+pub(crate) mod acorn_view;
+pub(crate) mod speedscript;
+pub mod batch;
 
 /// How a stretch of text looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -34,6 +37,9 @@ pub struct Style {
 pub struct Run {
     pub text: String,
     pub style: Style,
+    /// The bytes of the original file this text was read from, as (first, one past the last), where the reader
+    /// knows them. It's what links a selection on the page to the bytes beside it.
+    pub src: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -64,6 +70,29 @@ pub struct Doc {
     pub format: String,
     pub blocks: Vec<Block>,
     pub notes: Vec<String>,
+    /// Where decoding stopped or something was skipped, each with its place in the file and in the blocks, for a
+    /// marker in the page. Each is also in `notes`, with its byte offset.
+    pub problems: Vec<Problem>,
+}
+
+/// Something a reader skipped or stopped at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    /// The byte of the file it happened at.
+    pub at: usize,
+    /// How many blocks had been made when it happened: the marker goes before the block with this number.
+    pub block: usize,
+    pub text: String,
+    /// Whether the reader gave up here, so that nothing after it is shown.
+    pub stopped: bool,
+}
+
+impl Doc {
+    /// Adds a problem, and its note with the byte offset in it.
+    pub fn problem(&mut self, at: usize, block: usize, text: String, stopped: bool) {
+        self.notes.push(crate::i18n::tf!("At byte 0x{:X}: {}", at, text));
+        self.problems.push(Problem { at, block, text, stopped });
+    }
 }
 
 /// A document format a reader here knows.
@@ -90,6 +119,10 @@ pub enum Kind {
     Wordworth,
     /// PipeDream, the Cambridge Z88's word processor and spreadsheet.
     PipeDream,
+    /// Acorn's VIEW, on the BBC Micro and the Electron.
+    AcornView,
+    /// SpeedScript, the Commodore 64's type-in word processor.
+    SpeedScript,
 }
 
 impl Kind {
@@ -106,48 +139,151 @@ impl Kind {
             Kind::FinalWriter => "Final Writer",
             Kind::Wordworth => "Wordworth",
             Kind::PipeDream => "PipeDream",
+            Kind::AcornView => "Acorn VIEW",
+            Kind::SpeedScript => "SpeedScript",
         }
     }
 }
 
-/// Which format a file is in, if it's one of these: by its bytes, as old word processors' files seldom have
-/// endings that say.
-pub fn detect(name: &str, bytes: &[u8]) -> Option<Kind> {
-    if let Some(kind) = detect_amiga_st(name, bytes) {
-        return Some(kind);
-    }
-    for (looks_like, kind) in [(signum::looks_like as fn(&[u8]) -> bool, Kind::Signum), (finalwriter::looks_like, Kind::FinalWriter), (wordworth::looks_like, Kind::Wordworth), (wordperfect::looks_like, Kind::WordPerfect)] {
-        if looks_like(bytes) {
-            return Some(kind);
+/// How sure a reader is that a file is its format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Confidence {
+    /// Only habits of the bytes say so, and plain text may share them.
+    Low,
+    /// The bytes fit the format and little else, but the format has no mark of its own.
+    Medium,
+    /// The format's own mark is there, or the bytes fit so closely that nothing else would.
+    High,
+}
+
+impl Confidence {
+    pub fn name(self) -> &'static str {
+        match self {
+            Confidence::Low => "low",
+            Confidence::Medium => "medium",
+            Confidence::High => "high",
         }
     }
-    wordstar::looks_like(bytes).then_some(Kind::WordStar)
+}
+
+/// What a reader makes of a file's bytes: the format, how sure it is and why, in a few words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Probe {
+    pub kind: Kind,
+    pub confidence: Confidence,
+    /// The evidence, in words, as shown to the person.
+    pub evidence: String,
+}
+
+fn found(kind: Kind, confidence: Confidence, evidence: String) -> Option<Probe> {
+    Some(Probe { kind, confidence, evidence })
+}
+
+/// Every reader asked in turn what it makes of the bytes; the one that's surest wins, the earlier one on a tie.
+pub fn probe(name: &str, bytes: &[u8]) -> Option<Probe> {
+    use crate::i18n::tr;
+    let mut best: Option<Probe> = None;
+    let mut offer = |candidate: Option<Probe>| {
+        if let Some(c) = candidate
+            && best.as_ref().is_none_or(|b| c.confidence > b.confidence)
+        {
+            best = Some(c);
+        }
+    };
+    let lower = name.to_lowercase();
+    match ftxt::form_type(bytes) {
+        Some(b"FTXT") => offer(found(Kind::Ftxt, Confidence::High, tr("an IFF form of type FTXT").into())),
+        Some(b"WORD") => offer(found(Kind::ProWrite, Confidence::High, tr("an IFF form of type WORD").into())),
+        _ => {}
+    }
+    if amigaguide::looks_like(name, bytes) {
+        let head = bytes[..bytes.len().min(4096)].iter().position(|c| !c.is_ascii_whitespace()).is_some_and(|i| bytes[i..].len() >= 9 && bytes[i..i + 9].eq_ignore_ascii_case(b"@database"));
+        offer(if head { found(Kind::AmigaGuide, Confidence::High, tr("starts with @database").into()) } else { found(Kind::AmigaGuide, Confidence::Medium, tr("named .guide, with @node lines").into()) });
+    }
+    if firstword::looks_like(bytes) {
+        offer(found(Kind::FirstWord, Confidence::High, tr("a layout line, then a ruler, near the start").into()));
+    }
+    if protext::looks_like(bytes) {
+        offer(found(Kind::Protext, Confidence::Medium, tr("soft line ends and Protext's own codes in text").into()));
+    }
+    if pipedream::looks_like(bytes) {
+        offer(found(Kind::PipeDream, Confidence::High, tr("starts with PipeDream's %OP% or %CO: line").into()));
+    }
+    if signum::looks_like(bytes) {
+        offer(found(Kind::Signum, Confidence::High, tr("starts with sdoc and a version").into()));
+    }
+    if finalwriter::looks_like(bytes) {
+        offer(found(Kind::FinalWriter, Confidence::High, tr("an IFF form of type SWRT").into()));
+    }
+    if wordworth::looks_like(bytes) {
+        offer(found(Kind::Wordworth, Confidence::High, tr("an IFF form of type WOWO").into()));
+    }
+    if wordperfect::looks_like(bytes) {
+        offer(if bytes.starts_with(b"\xFFWPC") {
+            found(Kind::WordPerfect, Confidence::High, tr("starts with WordPerfect 5's header").into())
+        } else if bytes.starts_with(&[0xFE, 0xFF, 0x61, 0x61]) {
+            found(Kind::WordPerfect, Confidence::High, tr("a locked WordPerfect 4 file's mark").into())
+        } else {
+            found(Kind::WordPerfect, Confidence::Medium, tr("text whose codes are all WordPerfect 4's, closed as they should be").into())
+        });
+    }
+    if let Some((confidence, why)) = acorn_view::probe(bytes) {
+        offer(found(Kind::AcornView, confidence, why));
+    }
+    if wordstar::looks_like(bytes) {
+        let soft_ends = bytes.windows(2).filter(|w| w == &[0x8D, 0x0A]).count();
+        offer(if bytes.starts_with(&[0x1D, 0x7D]) {
+            found(Kind::WordStar, Confidence::High, tr("WordStar 5's 128-byte header").into())
+        } else if soft_ends >= 2 {
+            found(Kind::WordStar, Confidence::Medium, tr("WordStar's soft line ends (&8D &0A)").into())
+        } else {
+            found(Kind::WordStar, Confidence::Low, tr("word ends marked by a top bit, as WordStar writes them").into())
+        });
+    }
+    if let Some((confidence, why)) = speedscript::probe(&lower, bytes) {
+        offer(found(Kind::SpeedScript, confidence, why));
+    }
+    best
+}
+
+/// Which format a file is in, if it's one of these, whatever the reader's confidence: by its bytes, as old word
+/// processors' files seldom have endings that say.
+pub fn detect(name: &str, bytes: &[u8]) -> Option<Kind> {
+    probe(name, bytes).map(|p| p.kind)
 }
 
 /// The most of a file read as an old word processor's document when it's opened by itself.
 pub const MOST_OPENED_BYTES: usize = 4 * 1024 * 1024;
 
-/// Which format a file opened by itself is in. WordStar and Protext are told apart from other text only by their
-/// bytes' habits, so a file that's valid UTF-8 is taken for text rather than either.
-pub fn detect_opened(name: &str, bytes: &[u8]) -> Option<Kind> {
+/// What a file opened by itself is taken for. WordStar and Protext are told apart from other text only by their
+/// bytes' habits, so a file that's valid UTF-8 is taken for text rather than either; and so is any file whose reader
+/// is no more than guessing and whose bytes are text in a character set Limoniter knows.
+pub fn probe_opened(name: &str, bytes: &[u8]) -> Option<Probe> {
     if bytes.len() > MOST_OPENED_BYTES {
         return None;
     }
-    detect(name, bytes).filter(|kind| !matches!(kind, Kind::WordStar | Kind::Protext) || std::str::from_utf8(bytes).is_err())
+    probe(name, bytes).filter(|p| !matches!(p.kind, Kind::WordStar | Kind::Protext) || std::str::from_utf8(bytes).is_err())
 }
 
-/// The Amiga's and the Atari ST's formats: IFF forms by their type, the others by their own marks.
-fn detect_amiga_st(name: &str, bytes: &[u8]) -> Option<Kind> {
-    match ftxt::form_type(bytes) {
-        Some(b"FTXT") => Some(Kind::Ftxt),
-        Some(b"WORD") => Some(Kind::ProWrite),
-        _ if amigaguide::looks_like(name, bytes) => Some(Kind::AmigaGuide),
-        _ if firstword::looks_like(bytes) => Some(Kind::FirstWord),
-        _ if protext::looks_like(bytes) => Some(Kind::Protext),
-        _ if pipedream::looks_like(bytes) => Some(Kind::PipeDream),
-        _ => None,
-    }
+/// The format of a file opened by itself when a reader is sure of it.
+#[cfg(test)]
+pub fn detect_opened(name: &str, bytes: &[u8]) -> Option<Kind> {
+    probe_opened(name, bytes).filter(|p| p.confidence == Confidence::High).map(|p| p.kind)
 }
+
+/// A VIEW document and a SpeedScript one, as the tests of other modules use them.
+#[cfg(test)]
+pub fn view_sample() -> Vec<u8> {
+    acorn_view::tests::sample()
+}
+
+#[cfg(test)]
+pub fn speedscript_sample() -> Vec<u8> {
+    speedscript::tests::sample()
+}
+
+/// Every reader, for choosing one by hand.
+pub const ALL_KINDS: [Kind; 13] = [Kind::WordStar, Kind::Ftxt, Kind::ProWrite, Kind::AmigaGuide, Kind::Protext, Kind::FirstWord, Kind::WordPerfect, Kind::Signum, Kind::FinalWriter, Kind::Wordworth, Kind::PipeDream, Kind::AcornView, Kind::SpeedScript];
 
 pub fn convert(kind: Kind, bytes: &[u8]) -> Result<Doc, String> {
     match kind {
@@ -162,6 +298,8 @@ pub fn convert(kind: Kind, bytes: &[u8]) -> Result<Doc, String> {
         Kind::FinalWriter => finalwriter::read(bytes),
         Kind::Wordworth => wordworth::read(bytes),
         Kind::PipeDream => pipedream::read(bytes),
+        Kind::AcornView => Ok(acorn_view::read(bytes)),
+        Kind::SpeedScript => Ok(speedscript::read(bytes)),
     }
 }
 
@@ -301,7 +439,7 @@ pub fn to_markdown(doc: &Doc) -> String {
                     let taken = skip.min(run.text.len());
                     skip -= taken;
                     if taken < run.text.len() {
-                        line.push_str(&markdown_run(&Run { text: run.text[taken..].to_string(), style: run.style }, &anchors));
+                        line.push_str(&markdown_run(&Run { text: run.text[taken..].to_string(), style: run.style, src: None }, &anchors));
                     }
                 }
                 // Leading spaces would make a code block; an indented first line is indented by nothing here.
@@ -557,14 +695,30 @@ pub struct Builder {
     runs: Vec<Run>,
     pub style: Style,
     pub align: Align,
+    /// The byte of the file the next character comes from, set by a reader that keeps track.
+    pub at: Option<usize>,
+    /// How many bytes a character takes in the file.
+    pub width: usize,
 }
 
 impl Builder {
     pub fn push(&mut self, c: char) {
+        let src = self.at.map(|at| (at, at + self.width.max(1)));
         match self.runs.last_mut() {
-            Some(run) if run.style == self.style => run.text.push(c),
-            _ => self.runs.push(Run { text: c.to_string(), style: self.style }),
+            Some(run) if run.style == self.style => {
+                run.text.push(c);
+                if let (Some(have), Some(new)) = (run.src.as_mut(), src) {
+                    have.0 = have.0.min(new.0);
+                    have.1 = have.1.max(new.1);
+                }
+            }
+            _ => self.runs.push(Run { text: c.to_string(), style: self.style, src }),
         }
+    }
+
+    /// How many paragraphs and blocks there are so far, for a marker's place.
+    pub fn blocks_so_far(&self) -> usize {
+        self.blocks.len() + usize::from(!self.runs.is_empty())
     }
 
     /// The text of the paragraph so far.
@@ -598,7 +752,7 @@ mod tests {
     use super::*;
 
     fn run(text: &str, style: Style) -> Run {
-        Run { text: text.into(), style }
+        Run { text: text.into(), style, src: None }
     }
 
     fn sample() -> Doc {
@@ -616,6 +770,7 @@ mod tests {
                 Block::Paragraph { runs: vec![run("Caf\u{E9}", Style::default())], align: Align::Centre },
             ],
             notes: vec![],
+            problems: vec![],
         }
     }
 
@@ -780,5 +935,86 @@ mod detecting {
             let Ok(bytes) = std::fs::read(folder.join(name)) else { continue };
             assert_eq!(detect(name, &bytes), Some(kind), "{name}");
         }
+    }
+    /// A file with an IFF form of this type, as short as can be.
+    fn iff(kind: &[u8; 4]) -> Vec<u8> {
+        let mut bytes = b"FORM\0\0\0\x04".to_vec();
+        bytes.extend(kind);
+        bytes
+    }
+
+    #[test]
+    fn each_reader_says_how_sure_it_is_and_why() {
+        let high = |name: &str, bytes: &[u8], kind: Kind| {
+            let p = probe(name, bytes).unwrap_or_else(|| panic!("{kind:?} not found"));
+            assert_eq!((p.kind, p.confidence), (kind, Confidence::High), "{kind:?}: {}", p.evidence);
+            assert!(p.evidence.len() > 8, "evidence in words: {}", p.evidence);
+            assert_eq!(detect(name, bytes), Some(kind), "detect still works for its callers");
+            assert_eq!(detect_opened(name, bytes), Some(kind));
+        };
+        high("x", &iff(b"FTXT"), Kind::Ftxt);
+        high("x", &iff(b"WORD"), Kind::ProWrite);
+        high("x", &iff(b"SWRT"), Kind::FinalWriter);
+        high("x", &iff(b"WOWO"), Kind::Wordworth);
+        high("x", b"sdoc0001\0\0\0\0\0\0\0\0", Kind::Signum);
+        high("x", b"@database test\n@node main\n", Kind::AmigaGuide);
+        high("x", b"%OP%C00\r\n%CO:A,0,10%\r\n", Kind::PipeDream);
+        let mut ws5 = vec![0x1D, 0x7D];
+        ws5.resize(140, b' ');
+        ws5.push(0xE1);
+        high("x", &ws5, Kind::WordStar);
+        let mut wp5 = b"\xFFWPC".to_vec();
+        wp5.extend(16u32.to_le_bytes());
+        wp5.extend([0, 0x0A, 0, 1, 0, 0, 0, 0]);
+        wp5.extend(b"text");
+        high("x", &wp5, Kind::WordPerfect);
+        high("x", &crate::legacy_docs::view_sample(), Kind::AcornView);
+        high("x", &crate::legacy_docs::speedscript_sample(), Kind::SpeedScript);
+    }
+
+    #[test]
+    fn a_reader_that_only_suspects_says_medium_and_the_page_is_not_opened() {
+        let ws = b"Dear Sir, this letter\x8D\nis written in\x8D\nWordStar, as they were.\r\n";
+        let p = probe_opened("LETTER.WS", ws).unwrap();
+        assert_eq!((p.kind, p.confidence), (Kind::WordStar, Confidence::Medium));
+        assert!(p.evidence.contains("soft line ends"));
+        assert_eq!(Confidence::Low.name(), "low");
+        assert_eq!(detect_opened("LETTER.WS", ws), None, "medium isn't enough to open as a page");
+        assert_eq!(detect("LETTER.WS", ws), Some(Kind::WordStar));
+    }
+
+    #[test]
+    fn files_that_are_not_documents_are_not_taken_for_any() {
+        let mut random = Vec::new();
+        let mut x: u32 = 0x1234_5678;
+        for _ in 0..4096 {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            random.push((x >> 24) as u8);
+        }
+        let spectrum_basic: &[u8] = &[0x00, 0x0A, 0x0C, 0x00, 0xF5, 0x22, 0x48, 0x49, 0x22, 0x0D, 0x00, 0x14, 0x05, 0x00, 0xEC, 0x31, 0x0E, 0, 0, 1, 0, 0, 0x0D];
+        let bbc_basic: &[u8] = &[0x0D, 0, 10, 20, 0xE5, 0x8D, 0x54, 0x4A, 0x40, b':', 0xF1, b'"', b'H', b'I', b' ', b'T', b'H', b'E', b'R', b'E', b'"', 0x0D, 0xFF];
+        let c64_basic: &[u8] = &[0x01, 0x08, 0x0C, 0x08, 0x0A, 0x00, 0x99, 0x22, 0x48, 0x49, 0x22, 0x00, 0x00, 0x00];
+        let ilbm = iff(b"ILBM");
+        let text = "Dear all,\nThis is an ordinary note in UTF-8, with caf\u{E9} and a list:\n- one\n- two\n".as_bytes();
+        let crlf = b"Plain text with DOS line ends.\r\nSecond line.\r\nThird line here too.\r\n";
+        for (what, bytes) in [("random bytes", &random[..]), ("Spectrum BASIC", spectrum_basic), ("BBC BASIC", bbc_basic), ("C64 BASIC", c64_basic), ("an IFF picture", &ilbm), ("UTF-8 text", text), ("DOS text", crlf), ("zeros", &[0u8; 300][..]), ("nothing", &[][..])] {
+            assert_eq!(probe_opened("FILE", bytes), None, "{what}");
+        }
+    }
+
+    #[test]
+    fn saved_as_rtf_a_document_reads_back_with_its_text_and_styles() {
+        let doc = convert(Kind::AcornView, &view_sample()).unwrap();
+        let rtf = to_rtf(&doc);
+        let page = crate::rtf::parse(rtf.chars().collect());
+        let text = page.plain_text(0, page.chars.len());
+        assert!(text.contains("This is bold and under, for \u{A3}5."), "{text}");
+        assert!(text.contains("Dear Dad") && text.contains("Page two"));
+        let paragraph = page.items.iter().find_map(|i| match i {
+            crate::rtf::Item::Para(u) if u.block.runs.iter().any(|r| r.text.contains("bold")) => Some(u),
+            _ => None,
+        });
+        let runs = &paragraph.unwrap().block.runs;
+        assert!(runs.iter().any(|r| r.look.strong && r.text == "bold") && runs.iter().any(|r| r.look.underline && r.text == "under"));
     }
 }

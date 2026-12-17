@@ -67,9 +67,7 @@ impl Limoniter {
         let doc = &self.docs[self.active];
         let whole = doc.path_or_name().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let name = whole.rsplit('\u{203A}').next().unwrap_or(&whole).trim().to_string();
-        let bytes = self.document_bytes();
-        let converted = crate::legacy_docs::detect(&name, &bytes).ok_or_else(|| crate::i18n::tr("This isn't a document Limoniter can convert.").to_string()).and_then(|kind| crate::legacy_docs::convert(kind, &bytes));
-        let converted = match converted {
+        let converted = match self.legacy_converted() {
             Ok(converted) => converted,
             Err(problem) => return self.message("Open as a document", problem),
         };

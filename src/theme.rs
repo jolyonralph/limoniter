@@ -84,7 +84,7 @@ colour_set! {
 
 colour_set! {
     /// A document's colours: the text and everything drawn with it.
-    DocumentTheme, DOCUMENT, "document", { syntax: String, backdrop: Option<crate::backdrop::Backdrop>, window_theme: Option<String>, music: Option<crate::theme_music::Music>, kept: Vec<(String, String)> },
+    DocumentTheme, DOCUMENT, "document", { syntax: String, backdrop: Option<crate::backdrop::Backdrop>, panels: crate::panel_backdrops::PanelBackdrops, window_theme: Option<String>, music: Option<crate::theme_music::Music>, kept: Vec<(String, String)> },
     "Text" => [editor_back: "Background", editor_text: "Text", active_line: "The cursor's line", selection: "Selection", highlight_all: "Other copies of the selection", other_pane: "The other pane's selection", caret: "Cursor", overwrite_caret: "Cursor when overwriting", whitespace: "Spaces, tabs and line ends", mistake: "Mistakes and unmatched brackets"],
     "Margins" => [gutter_back: "Line number margin", gutter_text: "Line numbers", ruler_back: "Ruler", ruler_text: "Ruler numbers", ruler_mark: "Ruler's cursor mark", change_unsaved: "Changed, not saved", change_saved: "Changed and saved", map_back: "Document map", map_view: "Map: what's in view", map_text: "Map: text"],
     "Bytes and codes" => [zero_byte: "Zero bytes in hex", strong_line: "Dividing lines", token_back: "Control codes", token_undefined: "Bytes with no character", token_state: "Character set changes", token_text: "Control codes' names", sequence: "Escape sequences"],
@@ -157,6 +157,7 @@ impl DocumentTheme {
         if let Some(backdrop) = &self.backdrop {
             out += &backdrop.to_text();
         }
+        out += &self.panels.to_text();
         for (key, value) in &self.kept {
             out += &format!("{key} = {value}\n");
         }
@@ -168,6 +169,7 @@ impl DocumentTheme {
             self.syntax.clone_from(syntax);
         }
         self.backdrop = crate::backdrop::Backdrop::from_values(values);
+        self.panels = crate::panel_backdrops::PanelBackdrops::from_values(values);
         self.music = crate::theme_music::Music::from_values(values);
         self.window_theme = values.get("window_theme").filter(|name| !name.is_empty()).cloned();
         // What a newer Limoniter wrote that this one doesn't know is kept and written back, so that running an older
@@ -175,6 +177,7 @@ impl DocumentTheme {
         let known = |key: &str| {
             matches!(key, "kind" | "name" | "light" | "syntax" | "window_theme")
                 || key.starts_with("backdrop")
+                || crate::panel_backdrops::PanelBackdrops::knows(key)
                 || key.starts_with("music_")
                 || Self::COLOURS.iter().any(|(colour, _, _)| *colour == key)
         };
@@ -222,6 +225,7 @@ pub fn document_from(name: &str, light: bool, back: Color32, text: Color32, acce
         light,
         syntax: syntax.to_string(),
         backdrop: None,
+        panels: Default::default(),
         window_theme: None,
         music: None,
         kept: Vec::new(),

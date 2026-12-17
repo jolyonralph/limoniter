@@ -149,7 +149,7 @@ pub fn read(bytes: &[u8]) -> Doc {
         notes.push(crate::i18n::tf!("{} other command line(s) aren't carried over.", dropped.commands));
     }
     let format = if database.is_empty() { "AmigaGuide".to_string() } else { format!("AmigaGuide ({database})") };
-    Doc { format, blocks, notes }
+    Doc { format, blocks, notes, ..Doc::default() }
 }
 
 /// One line of a node's text, with its links and attributes. With smart wrapping, lines run together into

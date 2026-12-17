@@ -29,6 +29,9 @@ const LIMAMP_FADE: f32 = 0.12;
 pub const DUCKED: f32 = 0.2;
 /// How long the theme music takes to stop and start when it's paused or resumed, in seconds.
 const PAUSE_SECONDS: f32 = 0.4;
+/// The same for LimAmp's music while Auto DJ is on: a pause fades out, and playing again fades in, the way a deck's
+/// fader is pulled down and pushed up.
+const DJ_PAUSE_SECONDS: f32 = 1.5;
 /// How long a level takes to move to a new one when a volume is changed, in seconds: too quick to notice, too slow to click.
 const LEVEL_SECONDS: f32 = 0.02;
 /// How long a track that has to make way for a third takes to fade out.
@@ -1466,6 +1469,23 @@ impl Mixer {
         self.settings = settings;
     }
 
+    /// Whether a long pause (Auto DJ's) is fading the sound out now: paused, but not yet silent.
+    pub fn pause_fading(&self) -> bool {
+        self.settings.paused && self.pause_gain > 0.0 && self.pause_is_long()
+    }
+
+    /// A pause that is fading out is finished at once: pressing Pause again while it fades.
+    pub fn pause_now(&mut self) {
+        if self.settings.paused {
+            self.pause_gain = 0.0;
+        }
+    }
+
+    /// LimAmp's music with Auto DJ on is paused and started with a long fade (the other lanes keep the short one).
+    fn pause_is_long(&self) -> bool {
+        self.front.as_deref() == Some(LIMAMP_LANE) && lock(&self.dj_choice).mode != Mode::Off
+    }
+
     /// How many tracks are being decoded now.
     #[cfg(test)]
     pub fn decoding(&self) -> usize {
@@ -1680,7 +1700,8 @@ impl Mixer {
         let frames = out.len() / 2;
         let rate = self.rate as f32;
         // Paused is silence that doesn't use up the queues, so it carries on from where it stopped.
-        let pause_step = 1.0 / (PAUSE_SECONDS * rate);
+        let long = self.pause_is_long();
+        let pause_step = 1.0 / (if long { DJ_PAUSE_SECONDS } else { PAUSE_SECONDS } * rate);
         let pause_target = if self.settings.paused { 0.0 } else { 1.0 };
         if self.settings.paused && self.pause_gain <= 0.0 {
             return;
@@ -1704,7 +1725,9 @@ impl Mixer {
                 pause = if pause < pause_target { (pause + pause_step).min(pause_target) } else { (pause - pause_step).max(pause_target) };
                 lane.presence = if lane.presence < lane.target { (lane.presence + step).min(lane.target) } else { (lane.presence - step).max(lane.target) };
                 lane.level += (want - lane.level) * slew.min(1.0);
-                let gain = (lane.presence * std::f32::consts::FRAC_PI_2).sin() * lane.level * pause;
+                // The long fade is equal-power (a quarter of a sine), which has no corner to click at either end.
+                let shaped = if long { (pause * std::f32::consts::FRAC_PI_2).sin() } else { pause };
+                let gain = (lane.presence * std::f32::consts::FRAC_PI_2).sin() * lane.level * shaped;
                 let mut got = ring.frames.pop_front().unwrap_or([0.0, 0.0]);
                 if is_limamp {
                     if eq_on {
@@ -3058,6 +3081,143 @@ pub(crate) mod tests {
         let v = came_in.expect("the transition began");
         assert!((v.out_position - 18.0).abs() < 1.5, "at about 18 s into a: {}", v.out_position);
         assert_eq!(v.going.unwrap().1.kind, Kind::Overlap);
+    }
+
+    // ---- Pausing with Auto DJ on fades out and in ----
+
+    /// Everything the mixer plays for `seconds`, frame by frame.
+    fn heard(mixer: &mut Mixer, seconds: f32) -> Vec<[f32; 2]> {
+        let mut all = Vec::new();
+        let mut left = (seconds * RATE as f32).round() as usize;
+        while left > 0 {
+            let now = left.min(256);
+            mixer.pump();
+            let mut out = vec![0.0; now * 2];
+            mixer.render(&mut out);
+            all.extend(out.as_chunks::<2>().0.iter().copied());
+            left -= now;
+        }
+        all
+    }
+
+    fn pause(mixer: &mut Mixer, on: bool) {
+        mixer.configure(Settings { paused: on, ..mixer.settings() });
+    }
+
+    #[test]
+    fn with_auto_dj_on_a_pause_fades_out_and_stops_where_it_was_and_play_fades_in_from_there() {
+        let (mut mixer, _) = dj_pair();
+        let level = heard(&mut mixer, 2.0).last().unwrap()[0];
+        assert!(level > 0.25, "the first track is heard: {level}");
+        let before = mixer.dj_view().unwrap();
+        // Pause: about a second and a half, equal power, no click, silent at the end.
+        pause(&mut mixer, true);
+        let out = heard(&mut mixer, 2.5);
+        assert!(biggest_step(&out) < 1e-3, "no click: {}", biggest_step(&out));
+        assert!((out[0][0] - level).abs() < 0.01, "it starts from the level it was at: {}", out[0][0]);
+        let half = out[frame_at(0.75)][0] / level;
+        assert!((half - std::f32::consts::FRAC_1_SQRT_2).abs() < 0.03, "half way down is equal power: {half}");
+        assert!(out[frame_at(1.0)][0] > 0.0 && out[frame_at(1.0)][0] < out[frame_at(0.5)][0], "going down through the second");
+        assert!(out[frame_at(1.5) + 8..].iter().all(|f| *f == [0.0, 0.0]), "silent from 1.5 s");
+        // The place is held, however long it waits.
+        let held = mixer.dj_view().unwrap().position;
+        assert!(held > before.position + 1.0, "it played on through the fade: {held}");
+        assert_eq!(heard(&mut mixer, 3.0).iter().map(|f| f[0].abs()).fold(0.0, f32::max), 0.0);
+        assert!((mixer.dj_view().unwrap().position - held).abs() < 0.3, "it stayed put (but for what was ready in the queue)");
+        // Play: a fade in from nothing, to the same level, with no click, and on from where it stopped.
+        pause(&mut mixer, false);
+        let out = heard(&mut mixer, 2.5);
+        assert!(out[0][0].abs() < 0.01, "from nothing: {}", out[0][0]);
+        assert!(biggest_step(&out) < 1e-3, "no click: {}", biggest_step(&out));
+        assert!(out[frame_at(0.5)][0] > out[frame_at(0.2)][0] && out[frame_at(1.0)][0] > out[frame_at(0.5)][0], "coming up");
+        assert!((out[frame_at(2.0)][0] - level).abs() < 0.01, "back to its own level: {}", out[frame_at(2.0)][0]);
+        assert!(mixer.dj_view().unwrap().position > held + 1.5, "on from where it stopped");
+    }
+
+    #[test]
+    fn pause_pressed_again_while_it_fades_pauses_at_once_and_play_while_it_fades_comes_back_from_the_level_reached() {
+        let (mut mixer, _) = dj_pair();
+        let level = heard(&mut mixer, 2.0).last().unwrap()[0];
+        // Pause again: silent at once.
+        pause(&mut mixer, true);
+        heard(&mut mixer, 0.5);
+        assert!(mixer.pause_fading(), "it is fading out");
+        mixer.pause_now();
+        assert!(!mixer.pause_fading());
+        assert!(heard(&mut mixer, 0.2).iter().all(|f| *f == [0.0, 0.0]), "silent at once");
+        pause(&mut mixer, false);
+        assert!(heard(&mut mixer, 0.1)[0][0].abs() < 0.01, "and Play fades in from nothing");
+        heard(&mut mixer, 2.0);
+        // Play while it fades out: from the level reached, not from nothing, and not with a jump.
+        pause(&mut mixer, true);
+        let down = heard(&mut mixer, 0.75);
+        let reached = down.last().unwrap()[0];
+        assert!(reached < level * 0.8 && reached > level * 0.5, "partway down: {reached} of {level}");
+        pause(&mut mixer, false);
+        let up = heard(&mut mixer, 1.0);
+        assert!((up[0][0] - reached).abs() < 0.01, "it comes back from {reached}: {}", up[0][0]);
+        assert!(biggest_step(&up) < 1e-3, "with no click: {}", biggest_step(&up));
+        assert!((up.last().unwrap()[0] - level).abs() < 0.01, "to the level it had");
+        assert!(up.windows(2).all(|w| w[1][0] >= w[0][0] - 1e-6), "never down on the way up");
+    }
+
+    #[test]
+    fn a_pause_in_the_middle_of_a_transition_leaves_it_where_it_was_and_the_plan_unchanged() {
+        let (mut mixer, music) = dj_pair();
+        heard(&mut mixer, 24.0);
+        let view = mixer.dj_view().unwrap();
+        let progress = view.going.as_ref().map(|g| g.2).expect("a is going out into b");
+        let plan = view.going.as_ref().map(|g| g.1).unwrap();
+        pause(&mut mixer, true);
+        heard(&mut mixer, 2.0);
+        let held = mixer.dj_view().unwrap().going.as_ref().map(|g| g.2).unwrap();
+        assert!(held > progress, "it went on while the sound faded out: {held} from {progress}");
+        heard(&mut mixer, 4.0);
+        let still = mixer.dj_view().unwrap();
+        assert!((still.going.as_ref().unwrap().2 - held).abs() < 0.05, "and then stood still");
+        pause(&mut mixer, false);
+        heard(&mut mixer, 8.0);
+        let after = mixer.dj_view().unwrap();
+        assert_eq!((after.file.as_str(), after.deck), (music.files[1].as_str(), 1), "b is on, as it would have been");
+        assert_eq!(after.next.map(|n| n.0), Some(music.files[2].clone()), "and c is next");
+        assert_eq!(plan.kind, Kind::Crossfade, "the plan was Smooth's fade throughout: {plan:?}");
+    }
+
+    #[test]
+    fn with_auto_dj_off_a_pause_is_the_short_fade_it_always_was() {
+        let off = |paused: bool| {
+            let (mut mixer, _) = dj_pair();
+            mixer.set_autodj(Choice::default());
+            let mut out = heard(&mut mixer, 2.0);
+            pause(&mut mixer, paused);
+            assert!(!mixer.pause_fading(), "with Auto DJ off there is nothing to finish early");
+            out.extend(heard(&mut mixer, 1.0));
+            out
+        };
+        let (paused, playing) = (off(true), off(false));
+        let from = frame_at(2.0);
+        assert_eq!(paused[..from], playing[..from], "the same up to the pause");
+        for n in 0..frame_at(1.0) {
+            // A straight fall to nothing in 0.4 s, sample for sample.
+            let gain = (1.0 - (n + 1) as f32 / (0.4 * RATE as f32)).max(0.0);
+            let (a, b) = (paused[from + n], playing[from + n]);
+            assert!((a[0] - b[0] * gain).abs() < 1e-3 && (a[1] - b[1] * gain).abs() < 1e-3, "frame {n}: {a:?} against {b:?} at {gain}");
+        }
+    }
+
+    #[test]
+    fn another_lane_keeps_its_short_pause_even_with_auto_dj_on() {
+        // An Audioscape (not LimAmp's lane) pauses in 0.4 s whatever Auto DJ is doing for LimAmp.
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let mut mixer = mixer(&opened);
+        mixer.set_autodj(mode(Mode::Smooth, false));
+        let music = files(&["a.mp3"]);
+        mixer.set_front(Some(("Rainy", &music)));
+        run(&mut mixer, 3.0);
+        mixer.configure(Settings { paused: true, ..mixer.settings() });
+        assert!(!mixer.pause_fading());
+        run(&mut mixer, 0.6);
+        assert_eq!(run(&mut mixer, 0.1), 0.0, "silent after 0.4 s");
     }
 
     // ---- Auto DJ's beatmatching (phase 2) ----

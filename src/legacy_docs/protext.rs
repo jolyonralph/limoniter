@@ -223,7 +223,7 @@ pub fn read(bytes: &[u8]) -> Doc {
     if markers > 0 {
         notes.push(crate::i18n::tf!("{markers} place and block marker(s) were left out."));
     }
-    Doc { format: if sixteen { "Protext".into() } else { crate::i18n::tr("Protext (CPC)").into() }, blocks, notes }
+    Doc { format: if sixteen { "Protext".into() } else { crate::i18n::tr("Protext (CPC)").into() }, blocks, notes, ..Doc::default() }
 }
 
 /// A line starting >: a stored command, a comment, or a ruler.

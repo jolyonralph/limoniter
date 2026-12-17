@@ -264,7 +264,7 @@ pub fn read(bytes: &[u8]) -> Result<Doc, String> {
     if items.iter().any(|item| matches!(item, Item::Line { flags, chars, .. } if flags & OUTSIDE != 0 && !chars.is_empty())) {
         notes.push(crate::i18n::tr("Text placed outside the lines, such as formulas, is given line by line.").into());
     }
-    Ok(Doc { format: "Signum!".into(), blocks: b.finish(), notes })
+    Ok(Doc { format: "Signum!".into(), blocks: b.finish(), notes, ..Doc::default() })
 }
 
 #[cfg(test)]

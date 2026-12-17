@@ -127,32 +127,9 @@ fn place_row(ui: &mut Ui, label: &str, hint: &str, value: &mut Option<String>, b
     });
 }
 
-/// One picture for a panel: the button that chooses it, one that takes it away, and how strongly it shows.
-fn picture_row(ui: &mut Ui, label: &str, picture: &mut Option<crate::panel_pictures::Picture>, state: &mut super::picture_theme_host::BackdropEditor, folder: Option<&Path>) {
-    ui.horizontal(|ui| {
-        ui.label(crate::i18n::tr(label));
-        let button = if picture.is_some() { "Choose another picture\u{2026}" } else { "Choose a picture\u{2026}" };
-        if ui.button(crate::i18n::tr(button)).clicked()
-            && let Some(file) = super::picture_theme_host::pick_backdrop_picture(state, folder)
-        {
-            match picture {
-                Some(p) => p.file = file,
-                None => *picture = Some(crate::panel_pictures::Picture::new(&file)),
-            }
-        }
-        if let Some(p) = picture.as_ref() {
-            super::picture_theme_host::open_picture_button(ui, state, &p.file, folder);
-        }
-        if picture.is_some() && ui.button(crate::i18n::tr("Remove the picture")).clicked() {
-            *picture = None;
-        }
-    });
-    if let Some(p) = picture {
-        ui.horizontal(|ui| {
-            ui.label(crate::i18n::tr("Strength:"));
-            ui.add(egui::Slider::new(&mut p.strength, 0..=100).suffix("%"));
-        });
-    }
+/// One picture or gradient for a panel: what chooses it, and how strongly it shows.
+fn picture_row(ui: &mut Ui, label: &str, salt: &str, picture: &mut Option<crate::panel_pictures::Picture>, state: &mut super::picture_theme_host::BackdropEditor, folder: Option<&Path>) {
+    super::panel_backdrop_host::backdrop_choice(ui, label, salt, picture, state, folder, false, theme::window(), theme::accent());
 }
 
 fn patterns_box(ui: &mut Ui, id: &str, text: &mut String) {
@@ -443,14 +420,15 @@ impl Draft {
         });
     }
 
-    /// The pictures behind the Project and Functions panels.
+    /// The pictures and gradients behind the Project, Functions and AI agents panels.
     fn panel_pictures(&mut self, ui: &mut Ui) {
         heading(ui, "Panel pictures");
-        note(ui, "A picture quietly behind the panel at the side, held back where it would make the panel's text hard to read. They show only while this project is open.");
+        note(ui, "A picture or a gradient quietly behind the panel at the side, held back where it would make the panel's text hard to read. They show only while this project is open, and come before the theme's own backdrops for panels.");
         let folder = crate::backdrop::folder();
         let state = &mut self.picture_state;
-        picture_row(ui, "Behind the Project panel", &mut self.pictures.project, state, folder.as_deref());
-        picture_row(ui, "Behind the Functions panel", &mut self.pictures.functions, state, folder.as_deref());
+        picture_row(ui, "Behind the Project panel", "pp-project", &mut self.pictures.project, state, folder.as_deref());
+        picture_row(ui, "Behind the Functions panel", "pp-functions", &mut self.pictures.functions, state, folder.as_deref());
+        picture_row(ui, "Behind the AI agents panel", "pp-agents", &mut self.pictures.agents, state, folder.as_deref());
         ui.horizontal(|ui| {
             ui.label(crate::i18n::tr("When they're stacked:"));
             egui::ComboBox::from_id_salt("project-panel-stack").selected_text(crate::i18n::tr(if self.pictures.one_over_both { "One picture over both" } else { "Each its own" })).show_ui(ui, |ui| {
@@ -459,7 +437,7 @@ impl Draft {
             });
         });
         if self.pictures.one_over_both {
-            picture_row(ui, "Behind both", &mut self.pictures.both, state, folder.as_deref());
+            picture_row(ui, "Behind both", "pp-both", &mut self.pictures.both, state, folder.as_deref());
         }
         if !state.problem.is_empty() {
             ui.label(RichText::new(state.problem.as_str()).color(theme::text_faint()).size(12.5));

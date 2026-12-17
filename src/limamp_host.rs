@@ -332,6 +332,9 @@ impl Limoniter {
             }
             Act::Pause => match self.limamp.state {
                 Transport::Playing => self.limamp.state = Transport::Paused,
+                // Pause pressed again while a pause is still fading out finishes it at once; it is Play that fades
+                // back in.
+                Transport::Paused if lock(&self.theme_music.engine.mixer).pause_fading() => lock(&self.theme_music.engine.mixer).pause_now(),
                 Transport::Paused => self.limamp.state = Transport::Playing,
                 Transport::Stopped => {}
             },

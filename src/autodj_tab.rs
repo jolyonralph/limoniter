@@ -6,7 +6,8 @@
 
 use crate::autodj_choose::{Held, Pick};
 use crate::autodj::{self, Choice, Kind, Mode, Plan};
-use crate::autodj_store::{Analysis, Hand};
+use crate::autodj_says::{Pair, Says};
+use crate::autodj_store::{Analysis, Hand, Listen};
 use crate::theme_audio::DjView;
 use std::sync::Arc;
 
@@ -21,6 +22,8 @@ pub struct Row {
     pub artist: String,
     pub seconds: Option<f64>,
     pub analysis: Option<Arc<Analysis>>,
+    /// Where it is in being listened to.
+    pub listen: Listen,
 }
 
 impl Row {
@@ -36,7 +39,7 @@ impl Row {
 }
 
 /// How one track goes into the next.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Link {
     /// Auto DJ's plan for it, with what the person set by hand in place of its own; None with Auto DJ off, or when the
     /// outgoing track's length isn't known.
@@ -45,6 +48,8 @@ pub struct Link {
     pub hand: Option<Hand>,
     /// The outgoing track has been analysed, so a change by hand has a data file to go into.
     pub analysed: bool,
+    /// What it will really do in the mode chosen and, where it falls back to a plain fade, why.
+    pub says: Says,
 }
 
 /// One of the two decks.
@@ -97,6 +102,12 @@ pub struct Model {
     pub ends: crate::autodj_pairs::Ends,
     pub wishes: crate::autodj_rules::Wishes,
     pub swap: Option<std::sync::Arc<crate::autodj_swap::SwapShow>>,
+    /// One line for the whole list in the mode chosen, and how many of its tracks are listened to.
+    pub summary: String,
+    pub listened: usize,
+    /// LimAmp is paused (not stopped), and what it last said about the list (a drag the rules refused, and so on).
+    pub paused: bool,
+    pub note: String,
 }
 
 /// What `build` is given.
@@ -108,6 +119,8 @@ pub struct Inputs<'a> {
     pub view: Option<DjView>,
     pub choice: Choice,
     pub analysis: &'a dyn Fn(&str) -> Option<Arc<Analysis>>,
+    /// How far a track is in being listened to.
+    pub listen: &'a dyn Fn(&str) -> Listen,
     pub transport_playing: bool,
 }
 
@@ -117,7 +130,7 @@ fn album_of(row: &Row) -> String {
 }
 
 pub fn build(input: Inputs) -> Model {
-    let mut rows: Vec<Row> = input.tracks.into_iter().map(|(file, title, artist, seconds)| Row { analysis: (input.analysis)(&file), file, title, artist, seconds }).collect();
+    let mut rows: Vec<Row> = input.tracks.into_iter().map(|(file, title, artist, seconds)| Row { analysis: (input.analysis)(&file), listen: Listen::Idle, file, title, artist, seconds }).collect();
     // What the player says of the lengths of the two tracks it has open, where the playlist doesn't know them yet.
     if let Some(view) = &input.view {
         for (file, length) in [(Some(&view.file), view.length), (view.going.as_ref().map(|g| &g.0), view.out_length)] {
@@ -128,16 +141,20 @@ pub fn build(input: Inputs) -> Model {
             }
         }
     }
+    for row in &mut rows {
+        row.listen = if row.analysis.is_some() { Listen::Done } else { (input.listen)(&row.file) };
+    }
     let choice = input.choice;
     let links: Vec<Link> = rows
         .windows(2)
         .map(|pair| {
             let (a, b) = (&pair[0], &pair[1]);
             let hand = a.analysis.as_ref().and_then(|x| x.transition_by_hand());
-            let plan = (choice.mode != Mode::Off)
-                .then(|| autodj::plan(&choice, autodj::Track { analysis: a.analysis.as_deref(), seconds: a.length() }, autodj::Track { analysis: b.analysis.as_deref(), seconds: None }, album_of(a) == album_of(b)))
-                .flatten();
-            Link { plan, hand, analysed: a.analysis.is_some() }
+            let (out, inc) = (autodj::Track { analysis: a.analysis.as_deref(), seconds: a.length() }, autodj::Track { analysis: b.analysis.as_deref(), seconds: None });
+            let same_album = album_of(a) == album_of(b);
+            let plan = (choice.mode != Mode::Off).then(|| autodj::plan(&choice, out, inc, same_album)).flatten();
+            let says = crate::autodj_says::says(&Pair { choice, out, inc, out_title: &a.title, inc_title: &b.title, plan, by_hand: hand.is_some(), same_album });
+            Link { plan, hand, analysed: a.analysis.is_some(), says }
         })
         .collect();
     let at = |file: &str| rows.iter().position(|r| r.file == file);
@@ -189,6 +206,9 @@ pub fn build(input: Inputs) -> Model {
             model.mix_time = rows[..c].iter().filter_map(Row::length).sum::<f64>() + position;
         }
     }
+    let listened = rows.iter().filter(|r| r.listen == Listen::Done).count();
+    model.summary = crate::autodj_says::summary(&choice, &model.links.iter().map(|l| l.says.clone()).collect::<Vec<_>>(), listened, rows.len());
+    model.listened = listened;
     model.rows = rows;
     model
 }
@@ -263,7 +283,7 @@ pub fn demo(choice: Choice) -> Model {
         out_length: Some(213.0),
         crossfader: progress as f32,
     };
-    build(Inputs { tracks, playing: None, view: Some(view), choice, analysis: &lookup, transport_playing: true })
+    build(Inputs { tracks, playing: None, view: Some(view), choice, analysis: &lookup, transport_playing: true, listen: &|_| Listen::Done })
 }
 
 /// The mode dial's stops, as they go round: a name, and the mode if it's built yet.

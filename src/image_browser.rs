@@ -73,6 +73,8 @@ enum BrowserAction {
     Convert(usize, Option<Target>),
     /// Changes the image.
     Edit(EditAction),
+    /// Converts every document in this folder of the image to RTF, into a folder chosen.
+    ConvertAllToRtf,
 }
 
 impl ImageBrowser {
@@ -302,6 +304,9 @@ impl ImageBrowser {
                         }
                     }
                 });
+            }
+            if ui.button(crate::i18n::tr("All documents to RTF\u{2026}")).on_hover_text(crate::i18n::tr("Convert every old word processor's document in this folder to RTF, into a folder you choose, and report what each one lost")).clicked() {
+                action = Some(BrowserAction::ConvertAllToRtf);
             }
             if self.levels.len() == 1 && ui.button(crate::i18n::tr("Show the image in hex")).on_hover_text(crate::i18n::tr("Open the image file itself, read only, as bytes")).clicked() {
                 action = Some(BrowserAction::ImageInHex);
@@ -670,6 +675,26 @@ impl Limoniter {
                     }
                 }
             }
+            Some(BrowserAction::ConvertAllToRtf) => {
+                // Every file here that a reader recognises, taken out of the image (and unpacked, if it's crunched).
+                let mut files = Vec::new();
+                for i in 0..browser.level().entries.len() {
+                    if browser.level().entries[i].is_dir || browser.level().entries[i].size > MOST_DOCUMENT_BYTES {
+                        continue;
+                    }
+                    match browser.take(i) {
+                        Ok((name, bytes)) => {
+                            let bytes = unpacked(&bytes);
+                            if legacy_docs::detect(&name, &bytes).is_some() {
+                                files.push((name, Ok(bytes)));
+                            }
+                        }
+                        Err(why) => files.push((browser.level().entries[i].open_name.clone(), Err(why))),
+                    }
+                }
+                let start = self.docs[index].path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+                self.convert_documents_to_rtf(files, start);
+            }
             Some(BrowserAction::ToggleInfo) => {
                 self.panels.file_properties = !info_open;
             }
@@ -811,6 +836,47 @@ mod tests {
         let doc = legacy_docs::convert(legacy_docs::detect(&name, &bytes).unwrap(), &bytes).unwrap();
         assert_eq!(Target::Text.write(&doc), "Dear Dad,\nThe deck chairs are late again.\n");
         assert_eq!(Target::Markdown.write(&doc), "Dear Dad,\\\nThe deck chairs are <u>late</u> again.\n");
+    }
+
+    /// A disk image of this kind with each file put on it, written to a folder of its own.
+    fn image_with(folder: &str, kind: crate::media::write::Blank, name: &str, files: &[(&str, Vec<u8>)]) -> PathBuf {
+        let mut writer = crate::media::write::writer(name, kind.make("DOCS")).unwrap();
+        for (file, bytes) in files {
+            let addition = writer.guess(file, bytes);
+            writer.add(None, &addition).unwrap();
+        }
+        let dir = std::env::temp_dir().join(format!("limoniter-test-data-legacy24-{}-{folder}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, writer.bytes()).unwrap();
+        path
+    }
+
+    #[test]
+    fn view_on_a_bbc_disk_and_speedscript_on_a_c64_disk_are_found_and_converted_in_a_batch() {
+        use crate::media::write::Blank;
+        let (mut app, _ctx) = app_with("");
+        let view = legacy_docs::view_sample();
+        let speed = legacy_docs::speedscript_sample();
+        for (folder, blank, image, file, bytes, kind) in [("bbc", Blank::BbcSsd40, "docs.ssd", "LETTER", view, legacy_docs::Kind::AcornView), ("c64", Blank::D64, "docs.d64", "NOTE", speed, legacy_docs::Kind::SpeedScript)] {
+            let path = image_with(folder, blank, image, &[(file, bytes), ("JUNK", b"nothing in particular, just a few words".to_vec())]);
+            assert!(app.open_path(&path));
+            let browser = app.docs[app.active].browser.as_mut().unwrap();
+            let names: Vec<String> = browser.level().entries.iter().map(|e| e.name.clone()).collect();
+            let found = names.iter().position(|n| n.contains(file)).unwrap();
+            assert_eq!(browser.document_kind(found).0, Some(kind), "{image}");
+            let junk = names.iter().position(|n| n.contains("JUNK")).unwrap();
+            assert_eq!(browser.document_kind(junk).0, None);
+            // What the batch button hands the converter: every recognised file, and the junk is left out.
+            let documents: Vec<(String, Result<Vec<u8>, String>)> = (0..names.len()).filter_map(|i| browser.take(i).ok()).filter(|(n, b)| legacy_docs::detect(n, b).is_some()).map(|(n, b)| (n, Ok(b))).collect();
+            assert_eq!(documents.len(), 1, "{names:?}");
+            let out = path.parent().unwrap().join("out");
+            std::fs::create_dir_all(&out).unwrap();
+            let reports = legacy_docs::batch::convert_all(documents, &out);
+            assert!(reports[0].outcome.is_ok(), "{:?}", reports[0].outcome);
+            assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
+            let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        }
     }
 
     #[test]

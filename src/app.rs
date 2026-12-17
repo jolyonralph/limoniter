@@ -200,6 +200,8 @@ enum Command {
     SaveDocumentAs(crate::legacy_docs::Target),
     /// An old word processor's document made into RTF, in a new tab, shown as a page to be edited.
     OpenAsDocument,
+    /// File, Export, Read as a document: the file read by a reader chosen from all of them.
+    ReadAsDocument,
     GatherWindows,
     Surround(char, char),
     SurroundTag,
@@ -1145,6 +1147,10 @@ struct Document {
     picture: Option<crate::pictures::Format>,
     /// The old word processor whose document this is, when it's opened by itself.
     legacy: Option<crate::legacy_docs::Kind>,
+    /// A reader that isn't sure its format is this one: what it thinks, offered above the bytes.
+    legacy_hint: Option<crate::legacy_docs::Probe>,
+    /// The converted document shown as a page, while it is.
+    legacy_page: Option<Box<crate::legacy_page::LegacyPage>>,
     /// Set while only part of the file is showing. `text` then holds just that part.
     narrow: Option<edit_tools::Narrow>,
     language: Language,
@@ -1288,6 +1294,8 @@ impl Document {
             guide_forward: Vec::new(),
             picture: None,
             legacy: None,
+            legacy_hint: None,
+            legacy_page: None,
             narrow: None,
             language: Language::Auto,
             resolved_syntax: None,
@@ -1618,7 +1626,20 @@ impl Document {
         let doc = self;
         let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         doc.picture = crate::pictures::detect(&file_name, &bytes);
-        doc.legacy = if doc.picture.is_none() { crate::legacy_docs::detect_opened(&file_name, &bytes) } else { None };
+        let probe = if doc.picture.is_none() { crate::legacy_docs::probe_opened(&file_name, &bytes) } else { None };
+        // A reader that's sure opens the document as a page; one that only suspects offers it above the bytes.
+        doc.legacy = None;
+        doc.legacy_hint = None;
+        doc.legacy_page = None;
+        if let Some(probe) = probe {
+            if probe.confidence == crate::legacy_docs::Confidence::High {
+                doc.legacy_page = crate::legacy_page::LegacyPage::build(&file_name, &bytes, probe.kind, Some(probe.clone()), false).ok().map(Box::new);
+                doc.legacy = doc.legacy_page.as_ref().map(|_| probe.kind);
+            }
+            if doc.legacy_page.is_none() {
+                doc.legacy_hint = Some(probe);
+            }
+        }
         let found = codec::detect(&bytes);
         // A retro format named by its file ending is read as that, rather than guessed at or opened as binary.
         let by_ending = if chosen.is_none() && !found.has_bom { codec::preset_for_extension(path).or(hint) } else { None };
@@ -1985,6 +2006,10 @@ enum Dialog {
     AutoDjExport(Box<autodj_export_host::ExportBox>),
     AutoDjOrder(Box<autodj_export_host::OrderBox>),
     DjSetAsk(Box<autodj_set_host::SetAsk>),
+    /// Which reader to use for an old document.
+    ReadAs(Box<legacy_page_host::ReadAsBox>),
+    /// What came of converting many documents to RTF.
+    DocBatch(Box<legacy_page_host::BatchReport>),
     Palette(menus::PaletteState),
     Script(script_host::ScriptBox),
     GoTo { value: String, error: String },
@@ -3387,7 +3412,8 @@ impl Limoniter {
         if doc.picture.is_some() {
             return Some(preview::Kind::Picture);
         }
-        if doc.legacy.is_some() {
+        // A document shown as a page has no preview beside it: the page is the preview.
+        if doc.legacy.is_some() && doc.legacy_page.is_none() {
             return Some(preview::Kind::Document);
         }
         if doc.hex_mode && (crate::protracker::has_module_tag(&doc.hex.read(0, 1084)) || crate::sid::looks_like(&doc.hex.read(0, 0x7C))) {
@@ -6308,6 +6334,10 @@ impl Limoniter {
             Command::SaveScriptFdx => self.save_script_fdx(),
             Command::SaveDocumentAs(target) => self.save_document_as(target),
             Command::OpenAsDocument => self.open_as_document(),
+            Command::ReadAsDocument => {
+                let guess = self.docs[self.active].legacy_hint.as_ref().map(|p| p.kind).or(self.docs[self.active].legacy);
+                self.open_read_as(guess);
+            }
             Command::Features => self.open_features(),
             Command::SaveSpectrumTape => self.dialog = Dialog::SaveBasic { machine: basic::Machine::Spectrum, run_from: String::new(), error: String::new() },
             Command::SaveNextProgram => self.dialog = Dialog::SaveBasic { machine: basic::Machine::Next, run_from: String::new(), error: String::new() },
@@ -7257,6 +7287,7 @@ impl Limoniter {
         let mut project_changed = false;
         let mut compare_wanted = Vec::new();
         panels::reveal_sides(ui.ctx(), self.view.panels_hide);
+        panels::set_backdrops(crate::panel_backdrops::resolve(self.project.as_ref().map(|p| &p.panel_pictures), self.panels.stacked, &theme::document_theme_now()));
         self.search_panel(ui);
         self.usages_panel(ui);
         let doc = &self.docs[active];
@@ -7789,6 +7820,13 @@ impl Limoniter {
         if self.docs[index].browser.is_some() {
             self.browser_view(ui);
             return None;
+        }
+        if self.docs[index].legacy_page.is_some() {
+            self.legacy_page_view(ui, index, view, input_on);
+            return None;
+        }
+        if self.docs[index].legacy_hint.is_some() && !self.docs[index].placeholder {
+            self.legacy_hint_strip(ui, index);
         }
         if self.docs[index].data.is_some() {
             self.data_view(ui, input_on);
@@ -9641,7 +9679,7 @@ impl Limoniter {
         self.sound_boxes(ctx);
         self.library_boxes(ctx);
         self.mindat_windows(ctx);
-        if self.project_bar_dialog(ctx) || self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.module_open_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.restore_samples_dialog(ctx) || self.audio_out_dialog(ctx) || self.autodj_export_dialog(ctx) || self.autodj_order_dialog(ctx) || self.dj_set_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.rebuild_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.compile_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
+        if self.project_bar_dialog(ctx) || self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.module_open_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.restore_samples_dialog(ctx) || self.audio_out_dialog(ctx) || self.autodj_export_dialog(ctx) || self.autodj_order_dialog(ctx) || self.dj_set_dialog(ctx) || self.read_as_dialog(ctx) || self.doc_batch_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.rebuild_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.compile_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
             return;
         }
         let mut close = false;
@@ -10526,6 +10564,7 @@ impl Limoniter {
                 "usage" => self.usage_screenshot_step(value),
                 "visual-md" => self.visual_md_screenshot_step(value),
                 "visual-rtf" => self.visual_rtf_screenshot_step(value),
+                "legacy" => self.legacy_screenshot_step(value),
                 "rtf-act" => self.visual_rtf_act_step(value),
                 // Team › Host the relay here, running in a folder of its own with two passes.
                 "relay-host" => self.relay_host_screenshot_step(value),
@@ -11111,6 +11150,14 @@ impl Limoniter {
                 "readability" | "readability-marks" => self.readability_screenshot_step(step),
                 "name-maker" | "name-maker-invented" | "name-maker-france" | "name-maker-norway" => self.name_maker_screenshot_step(step),
                 "themes" => self.open_theme_box(theme_host::ThemePage::Documents),
+                // A theme with a gradient and backdrops for its panels in front ("panel-backdrops=light" for the light one),
+                // and the same with the Themes box open on it.
+                step if step.starts_with("panel-backdrops") || step.starts_with("themes-panels") => {
+                    self.panel_backdrops_screenshot_step(step);
+                    if step.starts_with("themes-panels") {
+                        self.open_theme_box(theme_host::ThemePage::Documents);
+                    }
+                }
                 // The ambient tracks box, over the Themes box.
                 "ambient" => {
                     self.open_theme_box(theme_host::ThemePage::Documents);
@@ -12997,6 +13044,8 @@ mod json_host;
 mod visual_md_host;
 #[path = "visual_rtf_host.rs"]
 mod visual_rtf_host;
+#[path = "legacy_page_host.rs"]
+mod legacy_page_host;
 #[path = "manuscript_host.rs"]
 mod manuscript_host;
 #[path = "manuscript_compile_host.rs"]
@@ -13361,6 +13410,8 @@ mod theme_folders_host;
 
 #[path = "picture_theme_host.rs"]
 mod picture_theme_host;
+#[path = "panel_backdrop_host.rs"]
+mod panel_backdrop_host;
 
 #[path = "file_colours_host.rs"]
 mod file_colours_host;
@@ -14758,16 +14809,59 @@ mod tests {
         let plain = folder.join("notes.txt");
         std::fs::write(&plain, "Caf\u{E9} au lait, et cr\u{E8}me br\u{FB}l\u{E9}e \u{E0} la carte.\n").unwrap();
         let (mut app, ctx) = app_with("");
+        use crate::legacy_docs::{Confidence, Kind};
+        // A reader that's sure (VIEW's stored commands) shows the page, read only, and never writes the file.
+        let view = folder.join("LETTER");
+        std::fs::write(&view, crate::legacy_docs::view_sample()).unwrap();
+        app.open_path(&view);
+        let doc = &app.docs[app.active];
+        assert_eq!(doc.legacy, Some(Kind::AcornView));
+        let page = doc.legacy_page.as_ref().expect("a sure reader shows the page");
+        assert!(page.buffer.read_only && page.hex.read_only, "the page and its bytes are read only");
+        assert!(app.can(Command::SaveDocumentAs(crate::legacy_docs::Target::Markdown)) && app.can(Command::OpenAsDocument));
+        draw(&mut app, &ctx, Vec::new());
+        app.docs[app.active].legacy_page.as_mut().unwrap().show_bytes = true;
+        app.legacy_screenshot_step("select-text=bold");
+        draw(&mut app, &ctx, Vec::new());
+        let page = app.docs[app.active].legacy_page.as_ref().unwrap();
+        let (a, b) = (page.hex.anchor.min(page.hex.caret), page.hex.anchor.max(page.hex.caret));
+        assert_eq!(&std::fs::read(&view).unwrap()[a..b], b"bold", "selecting text on the page selects its bytes: {a}..{b}");
+        assert_eq!(std::fs::read(&view).unwrap(), crate::legacy_docs::view_sample(), "the file is never written");
+        // Raw file leaves the page; Read as brings one back with a reader chosen.
+        app.docs[app.active].legacy_page = None;
+        app.open_read_as(Some(Kind::AcornView));
+        assert!(matches!(app.dialog, Dialog::ReadAs(_)));
+        draw(&mut app, &ctx, Vec::new());
+        app.close_dialog();
+        // A reader that only suspects offers the conversion above the bytes, and the page on request.
         app.open_path(&file);
         let doc = &app.docs[app.active];
-        assert_eq!(doc.legacy, Some(crate::legacy_docs::Kind::WordStar));
-        assert_eq!(Limoniter::preview_kind(doc), Some(preview::Kind::Document));
-        assert!(app.can(Command::SaveDocumentAs(crate::legacy_docs::Target::Markdown)));
-        let bytes = std::fs::read(&file).unwrap();
-        assert!(matches!(preview::render_bytes(preview::Kind::Document, &bytes, &doc.text.format, Some(&file)), preview::FromBytes::Blocks(blocks) if !blocks.is_empty()));
+        assert_eq!(doc.legacy, None);
+        assert!(doc.legacy_page.is_none());
+        let hint = doc.legacy_hint.as_ref().expect("a hint");
+        assert_eq!((hint.kind, hint.confidence), (Kind::WordStar, Confidence::Medium));
+        assert!(!hint.evidence.is_empty());
+        assert!(!app.can(Command::SaveDocumentAs(crate::legacy_docs::Target::Markdown)), "not until the person says so");
         draw(&mut app, &ctx, Vec::new());
+        app.show_converted(None);
+        let doc = &app.docs[app.active];
+        assert_eq!(doc.legacy, Some(Kind::WordStar));
+        assert!(doc.legacy_page.is_some() && doc.legacy_hint.is_none());
+        assert!(app.can(Command::SaveDocumentAs(crate::legacy_docs::Target::Markdown)));
+        draw(&mut app, &ctx, Vec::new());
+        // Edit as RTF: the conversion in a tab of its own, shown as the visual page, and the old file untouched.
+        app.open_path(&view);
+        let tabs = app.docs.len();
+        app.open_as_document();
+        assert_eq!(app.docs.len(), tabs + 1);
+        let doc = &app.docs[app.active];
+        assert!(Limoniter::visual_rtf_allowed(doc) && doc.preview_view == settings::PreviewView::Visual);
+        assert!(doc.text.line(0).starts_with("{\\rtf1"));
+        assert_eq!(std::fs::read(&view).unwrap(), crate::legacy_docs::view_sample());
+        app.close_dialog();
         app.open_path(&plain);
-        assert_eq!(app.docs[app.active].legacy, None, "ordinary UTF-8 text isn't taken for WordStar");
+        let doc = &app.docs[app.active];
+        assert!(doc.legacy.is_none() && doc.legacy_hint.is_none() && doc.legacy_page.is_none(), "ordinary UTF-8 text isn't taken for a document");
         let _ = std::fs::remove_dir_all(&folder);
     }
 

@@ -452,6 +452,10 @@ impl Limoniter {
                 self.new_terminal(Some(folder));
                 false
             }
+            Act::ConvertToRtf(path) => {
+                self.convert_paths_to_rtf(&path);
+                false
+            }
             Act::ServerTerminal(folder) => {
                 self.open_server_terminal_here(Some(&folder));
                 false

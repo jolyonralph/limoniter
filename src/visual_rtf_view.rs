@@ -1312,6 +1312,12 @@ fn page(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut RtfState, focused: boo
     }
 }
 
+/// Selects from one character of the file to another, and has the page scroll to show it. For a link from elsewhere.
+pub fn select_flat(buffer: &mut TextBuffer, state: &RtfState, from: usize, to: usize) {
+    select_between(buffer, state, from, to);
+    buffer.reveal = true;
+}
+
 fn select_between(buffer: &mut TextBuffer, state: &RtfState, from: usize, to: usize) {
     let (a, b) = (state.place(from), state.place(to));
     buffer.select_chars(a, b);

@@ -699,16 +699,52 @@ pub struct Shelf {
     /// How many times the person has changed a track's by-hand part: the player looks again at what it kept when
     /// this moves.
     pub edits: AtomicUsize,
+    /// The file being listened to now, and how far through it the listening is, in thousandths.
+    working: Mutex<Option<String>>,
+    progress: AtomicUsize,
+}
+
+/// Where a track is in being listened to, for the Auto DJ tab.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Listen {
+    /// Listened to: its analysis is on the shelf.
+    Done,
+    /// Being listened to now, this far through (0 to 1).
+    Listening(f32),
+    /// Wanted, and waiting its turn.
+    Waiting,
+    /// It couldn't be listened to (not tried again).
+    Failed,
+    /// Not wanted (Auto DJ is off, or isn't listening yet).
+    #[default]
+    Idle,
 }
 
 impl Shelf {
     pub fn new(folder: Option<PathBuf>) -> Arc<Shelf> {
-        Arc::new(Shelf { folder, done: Mutex::new(HashMap::new()), tried: Mutex::new(HashSet::new()), wanted: Mutex::new(Vec::new()), short: AtomicBool::new(false), alive: AtomicUsize::new(0), decoded: AtomicUsize::new(0), written: AtomicUsize::new(0), index: Mutex::new(None), edits: AtomicUsize::new(0) })
+        Arc::new(Shelf { folder, done: Mutex::new(HashMap::new()), tried: Mutex::new(HashSet::new()), wanted: Mutex::new(Vec::new()), short: AtomicBool::new(false), alive: AtomicUsize::new(0), decoded: AtomicUsize::new(0), written: AtomicUsize::new(0), index: Mutex::new(None), edits: AtomicUsize::new(0), working: Mutex::new(None), progress: AtomicUsize::new(0) })
     }
 
     /// What's known of a file, without waiting: None when it isn't analysed yet, or when the shelf is busy this moment.
     pub fn peek(&self, file: &str) -> Option<Arc<Analysis>> {
         self.done.try_lock().ok().and_then(|done| done.get(file).cloned())
+    }
+
+    /// Where a track is in being listened to, without waiting (a busy shelf says it is waiting).
+    pub fn listening(&self, file: &str) -> Listen {
+        if self.done.try_lock().is_ok_and(|done| done.contains_key(file)) {
+            return Listen::Done;
+        }
+        let (Ok(tried), Ok(working), Ok(wanted)) = (self.tried.try_lock(), self.working.try_lock(), self.wanted.try_lock()) else { return Listen::Waiting };
+        if tried.contains(file) {
+            Listen::Failed
+        } else if working.as_deref() == Some(file) {
+            Listen::Listening(self.progress.load(Ordering::Relaxed) as f32 / 1000.0)
+        } else if wanted.iter().any(|f| f == file) {
+            Listen::Waiting
+        } else {
+            Listen::Idle
+        }
     }
 
     /// Puts an analysis on the shelf (the analysis thread does; so do the tests).
@@ -826,6 +862,8 @@ impl Shelf {
     /// Analyses the most wanted file not done yet; false when there's none. `stop` is asked between pieces of work.
     pub fn work_one(&self, open: &Opener, rate: u32, stop: &dyn Fn() -> bool) -> bool {
         let Some(file) = self.next_job() else { return false };
+        self.progress.store(0, Ordering::Relaxed);
+        *lock(&self.working) = Some(file.clone());
         match self.analyse(&file, open, rate, stop) {
             Some(a) => self.put(&file, a),
             None if !stop() => {
@@ -833,6 +871,8 @@ impl Shelf {
             }
             None => {}
         }
+        // (Let go of only once it is on the shelf, so the tab never sees it between the two.)
+        *lock(&self.working) = None;
         true
     }
 
@@ -937,6 +977,7 @@ impl Shelf {
         let mut block = vec![0.0f32; 2048];
         let mut pieces = 0u32;
         let mut made = false;
+        let length = source.about().seconds.filter(|l| *l > 0.0);
         while !source.ended() {
             if stop() {
                 return None;
@@ -962,6 +1003,9 @@ impl Shelf {
             pieces += 1;
             if pieces.is_multiple_of(16) {
                 std::thread::yield_now();
+                if let Some(length) = length {
+                    self.progress.store(((source.place().0 / length).clamp(0.0, 1.0) * 1000.0) as usize, Ordering::Relaxed);
+                }
             }
             if meter.seconds() >= MOST_SECONDS {
                 made = true;

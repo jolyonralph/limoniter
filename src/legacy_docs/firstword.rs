@@ -106,7 +106,7 @@ pub fn read(bytes: &[u8]) -> Doc {
         notes.push(crate::i18n::tf!("{pictures} picture(s) aren't carried over."));
     }
     let format = if atari { "1st Word (Atari ST)" } else { "1st Word Plus (Archimedes)" };
-    Doc { format: format.into(), blocks: b.finish(), notes }
+    Doc { format: format.into(), blocks: b.finish(), notes, ..Doc::default() }
 }
 
 fn text_char(set: &crate::charset::Charset, c: u8) -> char {

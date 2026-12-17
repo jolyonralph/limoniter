@@ -138,7 +138,7 @@ pub fn read(bytes: &[u8]) -> Result<Doc, String> {
     if dropped.controls > 0 {
         notes.push(crate::i18n::tf!("{} control character(s) with no meaning in FTXT were left out.", dropped.controls));
     }
-    Ok(Doc { format: crate::i18n::tr("IFF FTXT").into(), blocks, notes })
+    Ok(Doc { format: crate::i18n::tr("IFF FTXT").into(), blocks, notes, ..Doc::default() })
 }
 
 /// One CHRS chunk's text and control sequences.

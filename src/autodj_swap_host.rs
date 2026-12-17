@@ -299,7 +299,7 @@ impl Limoniter {
     }
 
     /// Moves a track to another's place, the ones between shifting along.
-    fn autodj_move_do(&mut self, a: &str, b: &str) {
+    pub(super) fn autodj_move_do(&mut self, a: &str, b: &str) {
         let list = self.limamp.prefs.list.clone();
         let before = self.limamp_files();
         let (Some(i), Some(j)) = (before.iter().position(|f| f == a), before.iter().position(|f| f == b)) else { return };

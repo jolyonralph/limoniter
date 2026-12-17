@@ -23,7 +23,7 @@ fn smooth() -> Choice {
 
 fn model_of(names: &[&str], playing: Option<(&str, f64)>, view: Option<DjView>, choice: Choice, known: &HashMap<String, Analysis>) -> Model {
     let lookup = |f: &str| known.get(f).cloned().map(Arc::new);
-    build(Inputs { tracks: tracks(names), playing: playing.map(|(n, p)| (format!("/music/{n}.flac"), p)), view, choice, analysis: &lookup, transport_playing: true })
+    build(Inputs { tracks: tracks(names), playing: playing.map(|(n, p)| (format!("/music/{n}.flac"), p)), view, choice, analysis: &lookup, listen: &|_| crate::autodj_store::Listen::Done, transport_playing: true })
 }
 
 fn known(names: &[&str]) -> HashMap<String, Analysis> {
@@ -152,7 +152,7 @@ fn changing_a_transition_keeps_what_the_person_did_not_change() {
     assert_eq!(with_start(Hand { at: Some(99.5), ..crossfade }, 88.0, 3, 100.0).at, Some(100.0), "no later than the track ends");
     assert_eq!(with_start(Hand { at: Some(0.5), ..crossfade }, 88.0, -3, 100.0).at, Some(0.0));
     // The start of an editor on Auto DJ's own plan is that plan.
-    let link = Link { plan: Some(autodj::Plan { kind: Kind::Overlap, mix_at: 90.0, out_end: 93.5, fade_out: false, in_start: 0.0, fade_in: 0.0, confidence: 70, beat: None, why: None }), hand: None, analysed: true };
+    let link = Link { plan: Some(autodj::Plan { kind: Kind::Overlap, mix_at: 90.0, out_end: 93.5, fade_out: false, in_start: 0.0, fade_in: 0.0, confidence: 70, beat: None, why: None }), hand: None, analysed: true, says: Default::default() };
     assert_eq!(hand_of(&link), Hand { kind: Kind::Overlap, length: 3.5, at: None });
     assert_eq!(hand_of(&Link::default()).kind, Kind::Crossfade, "with no plan, a usual crossfade to start from");
 }
@@ -164,4 +164,57 @@ fn the_demo_mix_is_in_the_middle_of_a_transition() {
     assert!(m.going.is_some() && m.crossfader > 0.0 && m.crossfader < 1.0);
     assert!(m.decks.iter().all(|d| d.audible && d.row.is_some()));
     assert!(m.links.iter().all(|l| l.plan.is_some()));
+}
+
+#[test]
+fn every_transition_says_what_it_will_do_and_the_summary_follows_the_mode() {
+    // Tracks with no beats found: DJ can only fade, and says so.
+    let all = known(&["a", "b", "c"]);
+    let dj = model_of(&["a", "b", "c"], None, None, Choice { mode: Mode::Dj, ..Choice::default() }, &all);
+    assert!(dj.links[0].says.words.ends_with("no beat was found in a or b"), "{}", dj.links[0].says.words);
+    assert_eq!(dj.summary, "DJ: 0 of 2 transitions beatmatched, 2 fade (no beats found)");
+    // The same list in Smooth, and with Auto DJ off: the line is for the mode, at once.
+    let smooth_model = model_of(&["a", "b", "c"], None, None, smooth(), &all);
+    assert_eq!(smooth_model.summary, "Smooth: 2 crossfades");
+    assert!(smooth_model.links[1].says.words.starts_with("Crossfade, "), "{}", smooth_model.links[1].says.words);
+    let off = model_of(&["a", "b", "c"], None, None, Choice::default(), &all);
+    assert!(off.summary.starts_with("Auto DJ is off"), "{}", off.summary);
+    assert_eq!(off.links[0].says.fate, crate::autodj_says::Fate::Off);
+    // A transition set by hand says so.
+    let mut by_hand = known(&["a", "b"]);
+    by_hand.get_mut("/music/a.flac").unwrap().set_transition_by_hand(Some(Hand { kind: Kind::Overlap, length: 3.0, at: Some(50.0) }));
+    let m = model_of(&["a", "b"], None, None, smooth(), &by_hand);
+    assert!(m.links[0].says.words.starts_with("Set by hand: "), "{}", m.links[0].says.words);
+    assert!(m.summary.ends_with("1 set by hand"), "{}", m.summary);
+}
+
+#[test]
+fn each_song_says_how_far_it_is_listened_to_and_the_summary_says_how_many_are() {
+    use crate::autodj_store::Listen;
+    let all = known(&["a"]);
+    let lookup = |f: &str| all.get(f).cloned().map(Arc::new);
+    let listen = |f: &str| match f {
+        "/music/b.flac" => Listen::Listening(0.4),
+        "/music/c.flac" => Listen::Failed,
+        "/music/d.flac" => Listen::Waiting,
+        _ => Listen::Idle,
+    };
+    let m = build(Inputs { tracks: tracks(&["a", "b", "c", "d", "e"]), playing: None, view: None, choice: smooth(), analysis: &lookup, listen: &listen, transport_playing: false });
+    assert_eq!(m.rows.iter().map(|r| r.listen).collect::<Vec<_>>(), [Listen::Done, Listen::Listening(0.4), Listen::Failed, Listen::Waiting, Listen::Idle]);
+    assert_eq!(m.listened, 1);
+    assert!(m.summary.ends_with("Analysing 1 of 5 tracks"), "{}", m.summary);
+    assert!(m.links[0].says.words.contains("Crossfade"), "{}", m.links[0].says.words);
+    assert_eq!(m.links[1].says.fate, crate::autodj_says::Fate::NotYet, "the second isn't listened to, so its transition is a plain one: {:?}", m.links[1].says);
+}
+
+#[test]
+fn the_demo_mix_has_a_line_for_every_mode_and_says_what_dj_club_and_crazy_do() {
+    for mode in [Mode::Radio, Mode::Smooth, Mode::Dj, Mode::Club, Mode::Album, Mode::Crazy] {
+        let m = demo(Choice { mode, ..Choice::default() });
+        assert_eq!(m.links.len(), 4);
+        assert!(m.links.iter().all(|l| !l.says.words.is_empty()), "{mode:?}");
+        assert!(m.summary.starts_with(&mode.label()), "{}", m.summary);
+    }
+    let dj = demo(Choice { mode: Mode::Dj, ..Choice::default() });
+    assert!(dj.links[0].says.words.starts_with("Beatmatched blend, "), "{}", dj.links[0].says.words);
 }

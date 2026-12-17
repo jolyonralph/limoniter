@@ -537,7 +537,7 @@ pub fn read(bytes: &[u8]) -> Result<Doc, String> {
     if r.other > 0 {
         notes.push(crate::i18n::tf!("{} formatting code(s), such as margins, tab settings and spacing, aren't carried over.", r.other));
     }
-    Ok(Doc { format: format.into(), blocks, notes })
+    Ok(Doc { format: format.into(), blocks, notes, ..Doc::default() })
 }
 
 #[cfg(test)]

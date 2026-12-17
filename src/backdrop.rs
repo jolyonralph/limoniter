@@ -402,7 +402,9 @@ pub fn process(source: &Image, width: usize, height: usize, b: &Backdrop, back: 
             };
         }
     }
-    let radius = (b.blur as f32 / 100.0 * width as f32 / 16.0).round() as usize;
+    // A gradient has nothing to soften, so Blur isn't used for it.
+    let gradient = crate::backdrop_gradient::is_gradient(&b.file);
+    let radius = if gradient { 0 } else { (b.blur as f32 / 100.0 * width as f32 / 16.0).round() as usize };
     if radius > 0 {
         for _ in 0..3 {
             box_blur(&mut canvas, width, height, (radius / 2).max(1));
@@ -418,9 +420,12 @@ pub fn process(source: &Image, width: usize, height: usize, b: &Backdrop, back: 
     let limit = readable_limit(&canvas, back_f, text);
     let used = if b.keep_readable { wanted.min(limit) } else { wanted };
     let mut rgba = Vec::with_capacity(width * height * 4);
-    for p in &canvas {
+    for (i, p) in canvas.iter().enumerate() {
+        // A gradient is finished with a little noise (up to one colour level either way) before the colours are
+        // rounded, so the slow change of colour never shows as bands, whatever the strength has done to it.
+        let noise = if gradient { crate::backdrop_gradient::noise_at(i % width, i / width) } else { 0.0 };
         for c in 0..3 {
-            rgba.push((back_f[c] + (p[c] - back_f[c]) * used).round().clamp(0.0, 255.0) as u8);
+            rgba.push((back_f[c] + (p[c] - back_f[c]) * used + noise).round().clamp(0.0, 255.0) as u8);
         }
         rgba.push(255);
     }
@@ -554,6 +559,9 @@ pub fn set_in_memory(file: &str, image: Option<Arc<Image>>) {
 
 /// Reads a backdrop's picture.
 pub fn load(file: &str, folder: Option<&Path>) -> Result<Image, String> {
+    if crate::backdrop_gradient::is_gradient(file) {
+        return crate::backdrop_gradient::render(file);
+    }
     if let Some(name) = file.strip_prefix(BUILT_IN) {
         let bytes = crate::picture_examples::picture_bytes(name).ok_or_else(|| crate::i18n::tf!("There's no built-in picture called {name}."))?;
         return crate::quantise::read_jpeg(bytes);
@@ -817,6 +825,10 @@ const DRIFT: f32 = 0.3;
 /// Where the picture goes in the editor, in points: the rectangle the whole picture would cover (which may be larger
 /// than the editor, for Fill and zoom, or smaller, for Fit inside), for a picture of `size` pixels.
 pub fn placed(view: Rect, size: [usize; 2], b: &Backdrop, pixels_per_point: f32) -> Rect {
+    // A gradient has no edges to keep: it's stretched over the whole view.
+    if crate::backdrop_gradient::is_gradient(&b.file) {
+        return view;
+    }
     let (pw, ph) = (size[0].max(1) as f32, size[1].max(1) as f32);
     let zoom = b.zoom.clamp(100, 400) as f32 / 100.0;
     let scale = match b.fit {
@@ -836,6 +848,14 @@ pub fn placed(view: Rect, size: [usize; 2], b: &Backdrop, pixels_per_point: f32)
 /// The part of the texture to show over `view` (as texture coordinates, which may run past 0 and 1 where the
 /// picture repeats), and the rectangle of the screen to show it in.
 pub fn mapping(view: Rect, at: Rect, b: &Backdrop, scroll: f32, through: f32) -> (Rect, Rect) {
+    // A gradient always covers its view and stays put.
+    let gradient_cover;
+    let b = if crate::backdrop_gradient::is_gradient(&b.file) {
+        gradient_cover = Backdrop { fit: Fit::Fill, stays_put: true, follows_file: false, ..b.clone() };
+        &gradient_cover
+    } else {
+        b
+    };
     // Following the file: a picture taller than the editor shows its top at the top of the file and its bottom at
     // the bottom, moving evenly between; one that isn't taller stays put.
     let drift = if b.follows_file && matches!(b.fit, Fit::Fill | Fit::Whole) {
@@ -1003,7 +1023,9 @@ pub fn paint_panel(ui: &Ui, view: Rect, backdrop: &Backdrop, back: Color32, text
     if view.width() < 8.0 || view.height() < 8.0 || backdrop.strength <= 0 {
         return;
     }
-    let key = Key { backdrop: backdrop.clone(), back, text };
+    // A gradient is made in the panel's own proportions, so that its angle comes out as set.
+    let shaped = Backdrop { file: crate::backdrop_gradient::shaped(&backdrop.file, view.width(), view.height()), ..backdrop.clone() };
+    let key = Key { backdrop: shaped, back, text };
     let ctx = ui.ctx().clone();
     PANEL_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();

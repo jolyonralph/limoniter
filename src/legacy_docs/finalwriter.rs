@@ -128,7 +128,7 @@ pub fn read(bytes: &[u8]) -> Result<Doc, String> {
     if pictures > 0 {
         notes.push(crate::i18n::tf!("{pictures} picture(s) and drawn object(s) aren't carried over."));
     }
-    Ok(Doc { format: crate::i18n::tr("Final Writer").into(), blocks, notes })
+    Ok(Doc { format: crate::i18n::tr("Final Writer").into(), blocks, notes, ..Doc::default() })
 }
 
 #[cfg(test)]

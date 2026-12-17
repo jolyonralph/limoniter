@@ -179,6 +179,8 @@ pub enum Act {
     /// Flagged for the team, unflagged, or sent to someone in it (see `team_view`).
     Team(crate::team_view::FileAct),
     Terminal(PathBuf),
+    /// An old word processor's file, or the documents in a folder, converted to RTF.
+    ConvertToRtf(PathBuf),
     FindIn(PathBuf),
     /// Look for what uses this file or folder.
     FindUsages(PathBuf),
@@ -1029,6 +1031,7 @@ impl Explorer {
             item(ui, "Open a terminal on the server here", Act::ServerTerminal(folder.clone()));
         }
         item(ui, "Show in the file manager", Act::Reveal(path.clone()));
+        item(ui, if entry.folder { "Convert its old documents to RTF\u{2026}" } else { "Convert to RTF\u{2026}" }, Act::ConvertToRtf(path.clone()));
         ui.separator();
         item(ui, "Copy path", Act::CopyPath(path.clone()));
         item(ui, "Copy relative path", Act::CopyRelativePath(path.clone()));

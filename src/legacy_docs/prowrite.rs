@@ -86,7 +86,7 @@ pub fn read(bytes: &[u8]) -> Result<Doc, String> {
             let style = current.style();
             match runs.last_mut() {
                 Some(run) if run.style == style => run.text.push_str(&piece),
-                _ => runs.push(Run { text: piece, style }),
+                _ => runs.push(Run { text: piece, style, src: None }),
             }
         }
         let size = by_size.iter().max_by_key(|(size, count)| (**count, **size)).map_or_else(|| sizes.get(&look.font).copied().unwrap_or(0), |(size, _)| *size);
@@ -199,7 +199,7 @@ pub fn read(bytes: &[u8]) -> Result<Doc, String> {
         notes.push(crate::i18n::tf!("{pictures} picture(s) aren't carried over."));
     }
     notes.push(crate::i18n::tr("Margins, indents, tab stops, line spacing and colours aren't carried over.").into());
-    Ok(Doc { format: crate::i18n::tr("ProWrite (IFF WORD)").into(), blocks, notes })
+    Ok(Doc { format: crate::i18n::tr("ProWrite (IFF WORD)").into(), blocks, notes, ..Doc::default() })
 }
 
 fn is_heading(p: &Para, body_size: u16) -> bool {

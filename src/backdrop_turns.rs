@@ -187,7 +187,7 @@ pub fn set_front(tab: u64) {
 
 /// Whether a picture can be had: one of the examples, or a file still in the themes folder.
 pub fn there(file: &str) -> bool {
-    file.starts_with(crate::backdrop::BUILT_IN) || crate::backdrop::folder().is_some_and(|f| f.join(file).is_file()) || cfg!(test)
+    file.starts_with(crate::backdrop::BUILT_IN) || crate::backdrop_gradient::is_gradient(file) || crate::backdrop::folder().is_some_and(|f| f.join(file).is_file()) || cfg!(test)
 }
 
 /// Which pictures of a backdrop have gone from the themes folder.

@@ -50,6 +50,8 @@ pub struct PanelPictures {
     /// When the two panels are stacked: one picture over both, in place of the two.
     pub one_over_both: bool,
     pub both: Option<Picture>,
+    /// Behind the AI agents panel. An older Limoniter doesn't know this key and leaves it out of what it saves.
+    pub agents: Option<Picture>,
 }
 
 impl PanelPictures {
@@ -57,14 +59,9 @@ impl PanelPictures {
         *self == PanelPictures::default()
     }
 
-    /// Whether there's any picture to draw for the panels as they're shown now.
-    pub fn any_shown(&self, stacked: bool) -> bool {
-        if stacked && self.one_over_both { self.both.is_some() } else { self.project.is_some() || self.functions.is_some() }
-    }
-
     pub fn to_json(&self) -> Value {
         let mut value = json!({});
-        for (name, picture) in [("project", &self.project), ("functions", &self.functions), ("both", &self.both)] {
+        for (name, picture) in [("project", &self.project), ("functions", &self.functions), ("both", &self.both), ("agents", &self.agents)] {
             if let Some(picture) = picture {
                 value[name] = picture.to_json();
             }
@@ -81,6 +78,7 @@ impl PanelPictures {
             project: Picture::from_json(value.get("project")),
             functions: Picture::from_json(value.get("functions")),
             both: Picture::from_json(value.get("both")),
+            agents: Picture::from_json(value.get("agents")),
             one_over_both: value.get("one_over_both").and_then(Value::as_bool).unwrap_or(false),
         }
     }
@@ -93,11 +91,9 @@ mod tests {
     #[test]
     fn pictures_round_trip_and_empty_is_not_written() {
         assert!(PanelPictures::default().is_empty());
-        let pictures = PanelPictures { project: Some(Picture { file: "a.png".into(), strength: 25 }), functions: None, one_over_both: true, both: Some(Picture::new("b.png")) };
+        let pictures = PanelPictures { project: Some(Picture { file: "a.png".into(), strength: 25 }), functions: None, one_over_both: true, both: Some(Picture::new("b.png")), agents: Some(Picture::new("gradient:linear,90,#000000@0,#ffffff@100")) };
         let back = PanelPictures::from_json(Some(&pictures.to_json()));
         assert_eq!(back, pictures);
-        assert!(back.any_shown(true) && back.any_shown(false));
-        assert!(!PanelPictures { one_over_both: true, both: None, ..pictures.clone() }.any_shown(true));
         assert_eq!(PanelPictures::from_json(Some(&json!({ "project": { "file": "" } }))), PanelPictures::default());
     }
 

@@ -1024,6 +1024,7 @@ fn document_page(ui: &mut Ui, themes: &mut Themes, state: &mut ThemeBox, in_fron
                 let tracks = themes.audioscapes.for_theme(&state.document).map(|(_, m)| m.files.clone()).unwrap_or_default();
                 let theme = Rc::make_mut(&mut themes.documents[index]);
                 changed |= super::picture_theme_host::backdrop_section(ui, theme, &mut state.backdrop, folder.as_deref(), &tracks);
+                changed |= super::panel_backdrop_host::panels_section(ui, theme, &mut state.backdrop, folder.as_deref());
             }
             if !state.backdrop.problem.is_empty() {
                 ui.colored_label(theme::rainbow_mistake(), &state.backdrop.problem);
@@ -1390,6 +1391,13 @@ pub(super) fn backdrops_text<'a>(themes: impl Iterator<Item = &'a DocumentTheme>
         if let Some(backdrop) = &theme.backdrop {
             out += &format!("theme = {}\n{}\n", theme.name.replace('\n', " "), backdrop.to_text());
         }
+        // A theme with backdrops for its panels but none behind the editor still has its own part, after a `theme` line.
+        if theme.backdrop.is_none() && !theme.panels.is_empty() {
+            out += &format!("theme = {}\n", theme.name.replace('\n', " "));
+        }
+        if !theme.panels.is_empty() {
+            out += &format!("{}\n", theme.panels.to_text());
+        }
     }
     out
 }
@@ -1408,6 +1416,10 @@ pub(super) fn restore_backdrops(themes: &mut [Rc<DocumentTheme>], text: &str) {
     }
     for (name, values) in kept {
         let Some(theme) = themes.iter_mut().find(|t| t.name == name) else { continue };
+        let panels = crate::panel_backdrops::PanelBackdrops::from_values(&values);
+        if theme.panels.is_empty() && !panels.is_empty() {
+            Rc::make_mut(theme).panels = panels;
+        }
         let Some(backdrop) = crate::backdrop::Backdrop::from_values(&values) else { continue };
         match &theme.backdrop {
             None => Rc::make_mut(theme).backdrop = Some(backdrop),

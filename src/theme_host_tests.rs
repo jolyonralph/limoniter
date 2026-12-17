@@ -353,3 +353,26 @@ fn the_themes_box_and_the_menus_draw_with_folders() {
     draw(&mut app, &ctx, Vec::new());
     assert_eq!(crate::file_colours::theme_groups().folders[1], ("Work".to_string(), vec!["Mine".to_string()]));
 }
+
+#[test]
+fn the_side_file_for_old_settings_brings_panel_backdrops_and_gradients_back() {
+    let mut theme = crate::theme::document_from("Mine", false, Color32::BLACK, Color32::WHITE, Color32::YELLOW, "Nord");
+    theme.panels.agents = Some(crate::panel_pictures::Picture { file: "gradient:linear,90,#102030@0,#405060@100".into(), strength: 33 });
+    // With a backdrop for the editor too, and with none.
+    let text = backdrops_text(std::iter::once(&theme));
+    assert!(text.contains("theme = Mine") && text.contains("panel_backdrop_agents"));
+    let mut themes = vec![Rc::new(crate::theme::document_from("Mine", false, Color32::BLACK, Color32::WHITE, Color32::YELLOW, "Nord"))];
+    restore_backdrops(&mut themes, &text);
+    assert_eq!(themes[0].panels, theme.panels);
+    assert!(themes[0].backdrop.is_none());
+    theme.backdrop = Some(crate::backdrop::Backdrop::new("gradient:radial,50,50,#000000@0,#ffffff@100"));
+    let text = backdrops_text(std::iter::once(&theme));
+    let mut themes = vec![Rc::new(crate::theme::document_from("Mine", false, Color32::BLACK, Color32::WHITE, Color32::YELLOW, "Nord"))];
+    restore_backdrops(&mut themes, &text);
+    assert_eq!(themes[0].panels, theme.panels);
+    assert_eq!(themes[0].backdrop, theme.backdrop);
+    // One that already has its panels keeps them.
+    let mut kept = vec![Rc::new(theme.clone())];
+    restore_backdrops(&mut kept, &text);
+    assert_eq!(*kept[0], theme);
+}

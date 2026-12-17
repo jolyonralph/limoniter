@@ -598,13 +598,6 @@ impl Panels {
     /// together here instead, in one strip, which is why this takes what the Functions panel needs too.
     pub fn show_project(&mut self, ui: &mut Ui, project: Option<&crate::project::Project>, active: Option<&Path>, doc: &DocView<'_>, functions_actions: &mut Vec<Action>) -> Vec<crate::project::PanelAction> {
         let mut actions = Vec::new();
-        let pictures = project.map(|p| p.panel_pictures.clone()).unwrap_or_default();
-        if pictures.any_shown(self.stacked) {
-            PICTURES.with(|p| *p.borrow_mut() = (pictures, self.stacked));
-        } else {
-            PICTURES.with(|p| *p.borrow_mut() = Default::default());
-            crate::backdrop::release_panels();
-        }
         if self.project && self.functions && self.stacked {
             self.show_stack(ui, project, active, doc, functions_actions, &mut actions);
         } else if self.project {
@@ -648,12 +641,12 @@ impl Panels {
                 let divider = egui::Rect::from_min_size(egui::pos2(whole.min.x, top_rect.max.y), vec2(whole.width(), DIVIDER));
                 let bottom_rect = egui::Rect::from_min_size(egui::pos2(whole.min.x, divider.max.y), vec2(whole.width(), bottom));
                 // One picture over the whole strip, or one behind each panel.
-                let (pictures, _) = PICTURES.with(|p| p.borrow().clone());
-                if pictures.one_over_both {
-                    paint_picture(ui, whole.expand2(FRAME_MARGIN), pictures.both.as_ref());
+                let backdrops = BACKDROPS.with(|p| p.borrow().clone());
+                if backdrops.both.is_some() {
+                    paint_picture(ui, whole.expand2(FRAME_MARGIN), backdrops.both.as_ref());
                 } else {
-                    paint_picture(ui, top_rect.expand2(FRAME_MARGIN), pictures.project.as_ref());
-                    paint_picture(ui, bottom_rect.expand2(FRAME_MARGIN), pictures.functions.as_ref());
+                    paint_picture(ui, top_rect.expand2(FRAME_MARGIN), backdrops.project.as_ref());
+                    paint_picture(ui, bottom_rect.expand2(FRAME_MARGIN), backdrops.functions.as_ref());
                 }
                 ui.scope_builder(egui::UiBuilder::new().max_rect(top_rect), |ui| {
                     ui.set_clip_rect(top_rect.intersect(ui.clip_rect()));
@@ -876,8 +869,8 @@ fn remember_clip(items: &mut Vec<String>, text: String) {
 }
 
 thread_local! {
-    /// The pictures the open project keeps behind its Project and Functions panels, and whether they're stacked.
-    static PICTURES: std::cell::RefCell<(crate::panel_pictures::PanelPictures, bool)> = std::cell::RefCell::new(Default::default());
+    /// The backdrop each side panel is drawn with this frame: the project's own pictures, else the theme's.
+    static BACKDROPS: std::cell::RefCell<crate::panel_backdrops::Resolved> = std::cell::RefCell::new(Default::default());
     /// Panels that hide themselves: whether they do, whether each side's are showing now (left, right), and how far
     /// in each side's panels reached when they were last drawn.
     static HIDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -939,10 +932,19 @@ pub(crate) fn dock(ui: &mut Ui, right: bool, id: &'static str, title: &str, widt
     dock_with_gear(ui, right, id, title, width, open, None, None, content);
 }
 
-/// Paints a picture of the project's behind a panel's contents, over `rect` (the whole panel), if it has one.
-fn paint_picture(ui: &Ui, rect: Rect, picture: Option<&crate::panel_pictures::Picture>) {
-    if let Some(picture) = picture {
-        crate::backdrop::paint_panel(ui, rect, &picture.backdrop(), theme::window(), theme::text());
+/// Says which backdrop each side panel gets in this frame (see `panel_backdrops::resolve`), before the panels are drawn.
+/// The panels' pictures are let go of when none has one.
+pub fn set_backdrops(resolved: crate::panel_backdrops::Resolved) {
+    if resolved.is_empty() {
+        crate::backdrop::release_panels();
+    }
+    BACKDROPS.with(|b| *b.borrow_mut() = resolved);
+}
+
+/// Paints a panel's picture or gradient behind its contents, over `rect` (the whole panel), if it has one.
+fn paint_picture(ui: &Ui, rect: Rect, backdrop: Option<&crate::backdrop::Backdrop>) {
+    if let Some(backdrop) = backdrop {
+        crate::backdrop::paint_panel(ui, rect, backdrop, theme::window(), theme::text());
     }
 }
 
@@ -966,15 +968,8 @@ pub(crate) fn dock_with_gear(ui: &mut Ui, right: bool, id: &'static str, title: 
         .resizable(true)
         .frame(egui::Frame::new().fill(theme::window()).inner_margin(egui::Margin::symmetric(3, 2)))
         .show(ui, |ui| {
-            let (project, functions) = PICTURES.with(|p| {
-                let p = p.borrow();
-                (p.0.project.clone(), p.0.functions.clone())
-            });
-            match id {
-                "project-panel" => paint_picture(ui, ui.max_rect().expand2(FRAME_MARGIN), project.as_ref()),
-                "functions-panel" => paint_picture(ui, ui.max_rect().expand2(FRAME_MARGIN), functions.as_ref()),
-                _ => {}
-            }
+            let backdrop = BACKDROPS.with(|p| p.borrow().for_panel(crate::panel_backdrops::Which::of_dock(id)).cloned());
+            paint_picture(ui, ui.max_rect().expand2(FRAME_MARGIN), backdrop.as_ref());
             title_row(ui, title, open, gear, stack);
             ui.add_space(2.0);
             content(ui);

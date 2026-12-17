@@ -59,6 +59,10 @@ pub fn read(bytes: &[u8]) -> Doc {
     let mut b = Builder::default();
     let mut dots: Vec<&'static str> = Vec::new();
     let mut printer_codes = 0;
+    // Where the printer codes and other control codes WordStar's notes don't explain are, for the notes.
+    let mut code_places: Vec<usize> = Vec::new();
+    let mut first_block = 0;
+    b.width = 1;
     let mut at_line_start = true;
     let mut i = 0;
     while i < body.len() {
@@ -89,6 +93,7 @@ pub fn read(bytes: &[u8]) -> Doc {
         }
         at_line_start = false;
         i += 1;
+        b.at = Some(start + i - 1);
         match byte {
             // A line the writer ended: the end of a paragraph.
             0x0D => {
@@ -146,15 +151,26 @@ pub fn read(bytes: &[u8]) -> Doc {
             0x1D => {
                 let end = body[i..].iter().position(|c| *c == 0x1D).map_or(body.len(), |n| i + n + 1);
                 printer_codes += 1;
+                if code_places.is_empty() { first_block = b.blocks_so_far(); }
+                code_places.push(start + i - 1);
                 i = end;
             }
             // Alternate pitch, user print codes, print pauses and phantom characters: printer matters.
-            0x01 | 0x03 | 0x05 | 0x06 | 0x07 | 0x0E | 0x11 | 0x12 | 0x17 => printer_codes += 1,
-            c if c < 0x20 => printer_codes += 1,
+            0x01 | 0x03 | 0x05 | 0x06 | 0x07 | 0x0E | 0x11 | 0x12 | 0x17 => {
+                printer_codes += 1;
+                if code_places.is_empty() { first_block = b.blocks_so_far(); }
+                code_places.push(start + i - 1);
+            }
+            c if c < 0x20 => {
+                printer_codes += 1;
+                if code_places.is_empty() { first_block = b.blocks_so_far(); }
+                code_places.push(start + i - 1);
+            }
             // Everything else is text, its top bit only WordStar's mark.
             c => b.push(char::from(c & 0x7F)),
         }
     }
+    let mut doc = Doc { format: version.into(), ..Doc::default() };
     let mut blocks = b.finish();
     // A centred line, in WordStar, is one indented by its own spaces; only a whole document of them would say so.
     for block in &mut blocks {
@@ -165,10 +181,14 @@ pub fn read(bytes: &[u8]) -> Doc {
     if !dots.is_empty() {
         notes.push(crate::i18n::tf!("WordStar's dot commands for {} aren't carried over.", dots.join(", ")));
     }
+    doc.blocks = blocks;
+    doc.notes = notes;
     if printer_codes > 0 {
-        notes.push(crate::i18n::tf!("{printer_codes} printer code(s), such as pitch changes and pauses, aren't carried over."));
+        let places: Vec<String> = code_places.iter().take(8).map(|at| format!("0x{at:X}")).collect();
+        let more = if code_places.len() > 8 { ", \u{2026}" } else { "" };
+        doc.problem(code_places[0], first_block, crate::i18n::tf!("{} printer code(s), such as pitch changes and pauses, aren't carried over, at {}{}", printer_codes, places.join(", "), more), false);
     }
-    Doc { format: version.into(), blocks, notes }
+    doc
 }
 
 #[cfg(test)]
@@ -205,7 +225,9 @@ mod tests {
         let converted = read(doc);
         assert_eq!(converted.blocks[0], Block::Header("Letter to Dad".into()));
         assert_eq!(Target::Markdown.write(&converted), "<!-- Header: Letter to Dad -->\n\nThis is **bold** and <u>under</u> and *it*.\\\nA soft hyphen and justified text.\n\n---\n\nPage two wide.\n");
-        assert_eq!(converted.notes, ["WordStar's dot commands for margins and page length aren't carried over.", "2 printer code(s), such as pitch changes and pauses, aren't carried over."]);
+        assert_eq!(converted.notes[0], "WordStar's dot commands for margins and page length aren't carried over.");
+        assert!(converted.notes[1].starts_with("At byte 0x") && converted.notes[1].contains("2 printer code(s)"), "{:?}", converted.notes);
+        assert_eq!(converted.problems.len(), 1);
         assert!(Target::Rtf.write(&converted).contains("{\\b bold}"));
     }
 
