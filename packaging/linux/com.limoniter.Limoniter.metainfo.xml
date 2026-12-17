@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.24.0" date="2026-12-17">
+      <description>
+        <p>Markdown and RTF files edited as the pages they make; the old word processors' files opened as pages and converted to RTF; tabs, terminals and a machine's screen in windows of their own for a second monitor; web pages from F9 in a Chrome or Edge window of Limoniter's own; AI agents approved by rule, within limits, run as another user, and rebuilding a Spectrum program; LimAmp's Auto DJ beatmatching, blending from phrase to phrase, suggesting an order, saving DJ sets and exporting the mix, on a tab of its own.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.24.0</url>
+    </release>
     <release version="0.23.3" date="2026-12-16">
       <description>
         <p>The AI agents panel keeps its text inside the panel: a long command the agent ran no longer makes the transcript and the box you type in wider than the panel, cutting off the end of every line; a long list of subagents scrolls in a strip of its own instead of pushing the box you type in off the panel; Send now beside a message waiting to be sent.</p>
