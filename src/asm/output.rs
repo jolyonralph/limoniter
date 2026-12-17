@@ -123,6 +123,10 @@ impl Micro6502 {
 /// ($D000 to $DFFF). Code that does neither, or both, doesn't say, unless it starts below &1900, which a BBC Micro's
 /// disc can't load: that's a C64's.
 pub fn machine_6502(assembly: &Assembly) -> Option<Micro6502> {
+    // A BeebAsm source's SAVEs and PUTFILEs put files on a BBC Micro's disc.
+    if !assembly.beeb_files.is_empty() {
+        return Some(Micro6502::Bbc);
+    }
     // Each instruction with an absolute address (JSR, JMP and the absolute, indexed and indirect forms), and the
     // address. A line of three bytes of data can look like one.
     let absolute = |op: u8| matches!(op & 0x0F, 0x0C..=0x0F) || matches!(op & 0x1F, 0x19 | 0x1B) || op == 0x20;

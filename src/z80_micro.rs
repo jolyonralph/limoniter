@@ -40,6 +40,18 @@ pub trait Hardware: Z80Bus {
     fn keyboard_listened(&mut self) -> bool {
         true
     }
+    /// T-states in a frame: a fiftieth of a second at 3.25 MHz unless the machine says otherwise.
+    fn frame_t(&self) -> u64 {
+        FRAME_T
+    }
+    /// Frames a second, for running at the machine's own speed.
+    fn frames_per_second(&self) -> f64 {
+        50.0
+    }
+    /// How many keys each row of the matrix has: five on the ZX80, ZX81 and Ace, six on the VZ200 and Aquarius.
+    fn key_bits(&self) -> u8 {
+        5
+    }
 }
 
 /// A key on the matrix: its row and bit.
@@ -127,7 +139,8 @@ impl<H: Hardware> Core<H> {
         self.type_tick();
         // To the next whole frame since it was switched on, so the keys change just as a frame's interrupt comes
         // (the Ace's), and never partway through the ROM reading the keyboard after it.
-        let until = (self.hw.now() / FRAME_T + 1) * FRAME_T;
+        let frame = self.hw.frame_t();
+        let until = (self.hw.now() / frame + 1) * frame;
         self.run_to(until);
     }
 
@@ -139,7 +152,8 @@ impl<H: Hardware> Core<H> {
             self.last = now;
             return;
         }
-        let rate = if self.typing.is_empty() { 50.0 } else { 50.0 * 25.0 };
+        let fps = self.hw.frames_per_second();
+        let rate = if self.typing.is_empty() { fps } else { fps * 25.0 };
         self.owed = (self.owed + now.duration_since(self.last).as_secs_f64() * rate).min(if self.typing.is_empty() { 5.0 } else { 60.0 });
         self.last = now;
         while self.owed >= 1.0 && !self.paused {
@@ -186,7 +200,7 @@ impl<H: Hardware> Core<H> {
         self.paused = false;
         self.stopped = None;
         // A tenth of a second at most, so a routine that never comes back doesn't hold the window up.
-        let until = self.hw.now() + FRAME_T * 5;
+        let until = self.hw.now() + self.hw.frame_t() * 5;
         if self.run_to(until) {
             self.once = None;
             self.paused = true;
@@ -291,12 +305,54 @@ impl<H: Hardware> Core<H> {
 
     /// The matrix as the keys held and the keys being typed make it.
     fn apply_keys(&mut self) {
+        let bits = self.hw.key_bits();
         for row in 0..8 {
-            for bit in 0..5 {
+            for bit in 0..bits {
                 let down = self.held.contains(&(row, bit)) || self.pressing.contains(&(row, bit));
                 self.hw.set_key(row, bit, down);
             }
         }
+    }
+}
+
+/// A one-bit speaker (or a tape's sound) heard as samples: its level, averaged over each sample's time, as the
+/// processor's T-states pass.
+pub struct Beeper {
+    /// T-states a sample.
+    period: f64,
+    /// When the next sample ends, in T-states.
+    next: f64,
+    /// The level, and its sum over the sample so far, and the T-state it was last added to.
+    level: f32,
+    sum: f64,
+    at: u64,
+    pub samples: Vec<f32>,
+}
+
+impl Beeper {
+    pub fn new(clock: u64, rate: u32) -> Beeper {
+        let period = clock as f64 / f64::from(rate.max(1));
+        Beeper { period, next: period, level: 0.0, sum: 0.0, at: 0, samples: Vec::new() }
+    }
+
+    /// The time moved on to `t`: whole samples made of what the level was.
+    pub fn advance(&mut self, t: u64) {
+        while (t as f64) >= self.next {
+            let end = self.next as u64;
+            self.sum += f64::from(self.level) * end.saturating_sub(self.at) as f64;
+            self.samples.push((self.sum / self.period) as f32);
+            self.sum = 0.0;
+            self.at = end;
+            self.next += self.period;
+        }
+        self.sum += f64::from(self.level) * t.saturating_sub(self.at) as f64;
+        self.at = t;
+    }
+
+    /// The level changed at `t`.
+    pub fn set(&mut self, t: u64, level: f32) {
+        self.advance(t);
+        self.level = level;
     }
 }
 
@@ -322,6 +378,14 @@ pub fn paint(pixels: &[u8], paper: [u8; 4], ink: [u8; 4], rgba: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_beeper_averages_its_level_over_each_sample() {
+        let mut beeper = Beeper::new(1000, 10);
+        beeper.set(50, 1.0);
+        beeper.advance(250);
+        assert_eq!(beeper.samples, [0.5, 1.0]);
+    }
 
     #[test]
     fn crc_is_the_usual_one() {

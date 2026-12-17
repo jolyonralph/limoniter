@@ -186,3 +186,229 @@ fn write_the_test_kernel_for_pictures() {
     assert_eq!(crate::acorn_roms::identify(crate::acorn_roms::Part::AtomBasic, &rom), Ok("another edition"));
     std::fs::write(std::path::Path::new(&folder).join("atom-test.rom"), rom).unwrap();
 }
+
+/// A program put in RAM and run in place of the test kernel's loop, until it sets &80 to &FF.
+fn run_program(atom: &mut Atom, source: &str, most_frames: usize) {
+    // The assembler's image runs to the top of memory: only the program's first 1K is put in.
+    let code = crate::bbc_machine::tests::assemble(source, 0x2000);
+    atom.poke(0x2000, &code[..0x400]);
+    atom.cpu.pc = 0x2000;
+    for _ in 0..most_frames {
+        atom.frame().unwrap();
+        if atom.sys.ram[0x80] == 0xFF {
+            return;
+        }
+    }
+    panic!("the program didn't finish");
+}
+
+/// Reads bytes from the tape input (PC5) to &3000 as the Atom's own tones carry them: it times each half wave by
+/// counting rounds of a loop (16 µs a round), a long one (1200 Hz) more than 19; a byte starts with a long half
+/// wave, a zero bit is eight long ones and a one sixteen short ones. The count of bytes is at &86.
+const LOAD_PROGRAM: &str = "
+        org $2000
+start   ldy #0
+byte    jsr half
+        cpx #19
+        bcc byte
+        lda #7
+        jsr skip
+        lda #8
+        sta $83
+bit     jsr half
+        cpx #19
+        bcs zero
+        lda #15
+        jsr skip
+        sec
+        bcs store
+zero    lda #7
+        jsr skip
+        clc
+store   ror $82
+        dec $83
+        bne bit
+        lda $82
+        sta $3000,y
+        iny
+        cpy $86
+        bne byte
+        lda #$FF
+        sta $80
+done    jmp done
+half    lda $B002
+        and #$20
+        sta $84
+        ldx #0
+hloop   lda $B002
+        and #$20
+        cmp $84
+        bne hdone
+        inx
+        bne hloop
+hdone   rts
+skip    sta $85
+sloop   jsr half
+        dec $85
+        bne sloop
+        rts
+";
+
+/// Sends the bytes at &3000 (as many as &86 says) through the tone output, as the Atom saves: half a second of
+/// leader, then each byte a start bit, its bits from the lowest and two stop bits; a one is PC0 and PC1 set,
+/// letting the 2.4 kHz clock through for 3.3 ms, a zero four waves of 1200 Hz made by turning PC0 on and off.
+const SAVE_PROGRAM: &str = "
+        org $2000
+start   lda #150
+        sta $87
+lead    jsr one
+        dec $87
+        bne lead
+        ldx #0
+next    lda $3000,x
+        jsr send
+        inx
+        cpx $86
+        bne next
+        lda #30
+        sta $87
+trail   jsr one
+        dec $87
+        bne trail
+        lda #$00
+        sta $B002
+        lda #$FF
+        sta $80
+done    jmp done
+send    sta $82
+        jsr zero
+        lda #8
+        sta $83
+sbit    lsr $82
+        bcc s0
+        jsr one
+        jmp snext
+s0      jsr zero
+snext   dec $83
+        bne sbit
+        jsr one
+        jsr one
+        rts
+one     lda #$03
+        sta $B002
+        lda #8
+        sta $88
+oloop   jsr wait
+        dec $88
+        bne oloop
+        rts
+zero    lda #4
+        sta $88
+zloop   lda #$01
+        sta $B002
+        jsr wait
+        lda #$00
+        sta $B002
+        jsr wait
+        dec $88
+        bne zloop
+        rts
+wait    ldy #80
+wloop   dey
+        bne wloop
+        rts
+";
+
+/// A short program's blocks, all their bytes one after another.
+fn tape_bytes() -> (Vec<u8>, Vec<u8>) {
+    let atm = atm("T", 0x3400, 0x3400, &[0xA9, 0x2A, 0x60]);
+    let (header, body) = crate::atom_tape::blocks("T", 0x3400, 0x3400, &[0xA9, 0x2A, 0x60]).remove(0);
+    (atm, [header, body].concat())
+}
+
+#[test]
+fn an_atm_played_as_the_atoms_tones_is_read_through_pc5() {
+    let (atm, bytes) = tape_bytes();
+    let mut atom = atom();
+    frames(&mut atom, 3);
+    atom.insert_tape_file("prog.atm", &atm).unwrap();
+    assert_eq!(atom.tape_playing(), Some(false), "it goes in stopped");
+    atom.play_tape(true);
+    atom.sys.ram[0x86] = bytes.len() as u8;
+    run_program(&mut atom, LOAD_PROGRAM, 60 * 20);
+    assert_eq!(&atom.sys.ram[0x3000..0x3000 + bytes.len()], &bytes[..]);
+    assert!(atom.status().is_some_and(|s| s.contains("playing")));
+}
+
+#[test]
+fn a_recording_of_an_atom_tape_is_heard_the_same() {
+    let (atm, bytes) = tape_bytes();
+    let wav = crate::atom_tape::tests::wav(&crate::atom_tape::Signal::from_atm(&atm).unwrap());
+    let mut atom = atom();
+    frames(&mut atom, 3);
+    atom.insert_tape_file("recording.wav", &wav).unwrap();
+    atom.play_tape(true);
+    atom.sys.ram[0x86] = bytes.len() as u8;
+    run_program(&mut atom, LOAD_PROGRAM, 60 * 20);
+    assert_eq!(&atom.sys.ram[0x3000..0x3000 + bytes.len()], &bytes[..]);
+    assert!(atom.insert_tape_file("noise.wav", &wav[..3000]).is_err());
+}
+
+#[test]
+fn what_the_atom_sends_to_its_tone_output_is_saved_as_its_files() {
+    let (atm, bytes) = tape_bytes();
+    let mut atom = atom();
+    frames(&mut atom, 3);
+    assert!(!atom.tape_written());
+    atom.sys.ram[0x3000..0x3000 + bytes.len()].copy_from_slice(&bytes);
+    atom.sys.ram[0x86] = bytes.len() as u8;
+    run_program(&mut atom, SAVE_PROGRAM, 60 * 20);
+    assert!(atom.tape_written());
+    let tape = atom.written_tape().expect("a tape");
+    assert_eq!(tape.files, vec![("T".to_string(), atm.clone())]);
+    // The UEF has the bytes at 300 baud and says it's the Atom's; F9 on it loads it as tones.
+    let run = crate::running::Runnable::from_file("saved.uef", tape.uef.clone()).unwrap();
+    assert_eq!((run.machine, run.format), (crate::running::Machine::Atom, crate::running::Format::Uef));
+    let mut again = self::atom();
+    again.load_run(&run).unwrap();
+    frames(&mut again, 3);
+    assert!(again.typing(), "*RUN\"T\" is typed first");
+    for _ in 0..200 {
+        again.frame().unwrap();
+        if again.tape_playing() == Some(true) {
+            break;
+        }
+    }
+    assert_eq!(again.tape_playing(), Some(true), "then the tape plays");
+}
+
+#[test]
+#[ignore = "needs the real ROMs, in a folder named by LIMONITER_ACORN_ROMS"]
+fn the_real_atom_saves_a_program_that_loads_again() {
+    use crate::acorn_roms::Part;
+    let Some(basic) = crate::bbc_machine::tests::real(Part::AtomBasic) else { return };
+    let real = || Atom::new(basic.clone(), crate::bbc_machine::tests::real(Part::AtomKernel), crate::bbc_machine::tests::real(Part::AtomFloat), None);
+    let mut atom = real();
+    atom.load = Load::Basic(program(&["10 PRINT \"SAVED AND LOADED\"", "20 END"]).unwrap());
+    for _ in 0..300 {
+        atom.frame().unwrap();
+        if atom.at_prompt && !atom.typing() {
+            break;
+        }
+    }
+    frames(&mut atom, 120);
+    atom.type_text("SAVE\"PROG\"\r");
+    frames(&mut atom, 60 * 60);
+    let tape = atom.written_tape().expect("saved");
+    assert_eq!(tape.files.first().map(|f| f.0.as_str()), Some("PROG"));
+    let run = crate::running::Runnable::from_file("prog.uef", tape.uef).unwrap();
+    let mut again = real();
+    again.load_run(&run).unwrap();
+    for _ in 0..60 * 90 {
+        again.frame().unwrap();
+        if again.screen_text().iter().any(|l| l.contains("SAVED AND LOADED")) {
+            break;
+        }
+    }
+    assert!(again.screen_text().iter().any(|l| l.contains("SAVED AND LOADED")), "{:?}", again.screen_text());
+}

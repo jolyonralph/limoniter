@@ -47,6 +47,11 @@ pub struct CodeIntel {
     pub ql: Option<Arc<crate::ql_source::Source>>,
     /// For 6502 source: what it does with the Commodore 64's chips and which KERNAL routines it calls.
     pub c64: Option<Arc<crate::c64_source::Source>>,
+    /// For 6502 source and BBC BASIC's assembler: what it does with the BBC Micro's (or the Electron's) operating
+    /// system and hardware.
+    pub bbc: Option<Arc<crate::bbc_help::Source>>,
+    /// For Z80 source for the Enterprise: which EXOS functions it calls, and Nick's and Dave's ports.
+    pub enterprise: Option<Arc<crate::enterprise::Source>>,
     /// Boriel's ZX Basic: its words are described on hover, and its comments start with ' rather than ;.
     pub boriel: bool,
     /// Turbo Rascal (TRSE): its built-ins are described on hover, and its comments start with //.
@@ -185,6 +190,20 @@ impl CodeIntel {
         if let Some(c64) = self.c64.as_ref().filter(|s| s.c64)
             && !in_comment_or_string(text, col)
             && let Some(words) = c64.describe(line, text, col)
+        {
+            return Some(words);
+        }
+        // The BBC Micro's and the Electron's operating system and hardware, for 6502 source.
+        if let Some(bbc) = self.bbc.as_ref().filter(|s| s.bbc)
+            && !in_comment_or_string(text, col)
+            && let Some(words) = bbc.describe(line, text, col)
+        {
+            return Some(words);
+        }
+        // EXOS's calls and Nick's and Dave's ports, for the Enterprise's Z80 code.
+        if let Some(ep) = self.enterprise.as_ref().filter(|s| s.enterprise)
+            && !in_comment_or_string(text, col)
+            && let Some(words) = ep.describe(line, text, col)
         {
             return Some(words);
         }

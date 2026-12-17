@@ -2,13 +2,14 @@
 //! picture (see `mc6847`), and the 8255 PPI that reads its keyboard, chooses the 6847's mode, clicks its speaker
 //! and reads its tape and the 6847's field sync. Its ROMs (BASIC, its kernel, and floating point) are the
 //! person's own (see `acorn_roms`). Programs are .atm files, put in memory as the kernel's LOAD would leave them,
-//! and Atom BASIC listings.
+//! and Atom BASIC listings; its tapes (a UEF, a recording, an .atm) are played into PC5 as its own tones, and what
+//! it sends through PC0 and PC1 is recorded (see `atom_tape`).
 //!
 //! The memory map, the 8255's wiring and the keyboard's matrix are the Atom's technical manual's and "Atomic
 //! Theory and Practice" (David Johnson-Davies, 1979), checked against MAME's Atom driver (BSD licence); the 8255's
 //! modes are Intel's data sheet's.
 
-use crate::acorn_common::{Acorn, Debugger, Typist};
+use crate::acorn_common::{Acorn, Debugger, Typist, WrittenTape};
 use crate::m6502_cpu::{Bus, Cpu};
 use std::time::Instant;
 
@@ -180,6 +181,10 @@ pub(crate) struct System {
     pub console: crate::debug_console::Console,
     pub blocked: std::collections::BTreeSet<u16>,
     pub touches: crate::watchpoints::Touches,
+    /// The tape in the cassette player and the level it gives PC5 now; what the tone output has sent.
+    pub tape: Option<crate::atom_tape::Player>,
+    tape_level: bool,
+    pub recorder: crate::atom_tape::Recorder,
 }
 
 impl System {
@@ -213,7 +218,7 @@ impl System {
                 let line = (self.clock % FRAME_CYCLES) / LINE_CYCLES;
                 // 2403.85 Hz: a half cycle every 208 µs.
                 let tone = (self.clock / 208) & 1 == 1;
-                (self.port_c & 0x0F) | if tone { 0x10 } else { 0 } | if self.rept { 0 } else { 0x40 } | if SYNC_LINES.contains(&line) { 0 } else { 0x80 }
+                (self.port_c & 0x0F) | if tone { 0x10 } else { 0 } | if self.tape_level { 0x20 } else { 0 } | if self.rept { 0 } else { 0x40 } | if SYNC_LINES.contains(&line) { 0 } else { 0x80 }
             }
             _ => self.control,
         }
@@ -223,7 +228,10 @@ impl System {
         match register {
             0 => self.port_a = value,
             1 => {}
-            2 => self.port_c = (self.port_c & 0xF0) | (value & 0x0F),
+            2 => {
+                self.port_c = (self.port_c & 0xF0) | (value & 0x0F);
+                self.recorder.port_c(self.clock, self.port_c);
+            }
             _ => {
                 if value & 0x80 != 0 {
                     self.control = value;
@@ -235,6 +243,7 @@ impl System {
                     } else {
                         self.port_c &= !(1 << bit);
                     }
+                    self.recorder.port_c(self.clock, self.port_c);
                 }
             }
         }
@@ -243,6 +252,9 @@ impl System {
     /// A cycle of the 1 MHz clock: the frame drawn as it ends, and the speaker's level sampled.
     fn cycle(&mut self) {
         self.clock += 1;
+        if let Some(tape) = &mut self.tape {
+            self.tape_level = tape.tick();
+        }
         if self.clock.is_multiple_of(FRAME_CYCLES) {
             crate::mc6847::draw(self.mode(), &self.video, &mut self.picture);
             self.frames += 1;
@@ -290,6 +302,8 @@ pub enum Load {
     Basic(Vec<u8>),
     /// Machine code put at its address and LINKed.
     Code { bytes: Vec<u8>, load: u16, exec: u16 },
+    /// Something typed at the prompt.
+    Type(String),
 }
 
 pub struct Atom {
@@ -302,6 +316,8 @@ pub struct Atom {
     ctrl: bool,
     pub load: Load,
     pub at_prompt: bool,
+    /// A load from tape typed from F9: the tape starts once it's typed, and this is typed once the tape has played.
+    after_tape: Option<String>,
     last: Instant,
     owed: f64,
     speaker: Option<crate::speaker::Speaker>,
@@ -341,18 +357,47 @@ impl Atom {
             console: Default::default(),
             blocked: Default::default(),
             touches: Default::default(),
+            tape: None,
+            tape_level: false,
+            recorder: Default::default(),
         };
         crate::mc6847::draw(sys.mode(), &sys.video, &mut sys.picture);
         let mut cpu = Cpu { s: 0xFD, ..Cpu::default() };
         cpu.reset(&mut sys);
-        Atom { cpu, sys, debug: Debugger::default(), typist: Typist::new(3, 3), held: Vec::new(), shift: false, ctrl: false, load: Load::Nothing, at_prompt: false, last: Instant::now(), owed: 0.0, speaker, muted: false, dc: (0.0, 0.0), #[cfg(test)] heard: Vec::new() }
+        Atom { cpu, sys, debug: Debugger::default(), typist: Typist::new(3, 3), held: Vec::new(), shift: false, ctrl: false, load: Load::Nothing, at_prompt: false, after_tape: None, last: Instant::now(), owed: 0.0, speaker, muted: false, dc: (0.0, 0.0), #[cfg(test)] heard: Vec::new() }
     }
 
     /// An .atm file: BASIC (loaded at the text space, or started at BASIC's RUN) to be RUN, anything else LINKed.
     pub fn load_run(&mut self, run: &crate::running::Runnable) -> Result<(), String> {
+        if run.format == crate::running::Format::Uef {
+            // A tape: played as the Atom's tones once its first file's load has been typed, then BASIC's RUN.
+            let pieces = crate::bbc_tape::read_uef(&run.bytes)?;
+            let files = crate::atom_tape::read_files(&pieces);
+            let (name, file) = files.first().ok_or_else(|| crate::i18n::tr("No Atom program is on this tape: its blocks start with four asterisks."))?;
+            let (_, load, exec, _) = read_atm(file)?;
+            self.sys.tape = Some(crate::atom_tape::Player::new(crate::atom_tape::Signal::from_pieces(&pieces)));
+            let basic = load == TEXT_START || exec == BASIC_RUN;
+            self.load = Load::Type(if basic { format!("LOAD\"{name}\"\r") } else { format!("*RUN\"{name}\"\r") });
+            self.after_tape = Some(if basic { "RUN\r".into() } else { String::new() });
+            return Ok(());
+        }
         let (_, load, exec, bytes) = read_atm(&run.bytes)?;
         self.load = if load == TEXT_START || exec == BASIC_RUN { Load::Basic(bytes) } else { Load::Code { bytes, load, exec } };
         Ok(())
+    }
+
+    /// The tape played once a load from F9 has been typed, and what follows typed once it has played.
+    fn follow_tape(&mut self) {
+        if self.after_tape.is_none() || self.typing() {
+            return;
+        }
+        let Some(tape) = &mut self.sys.tape else { return };
+        if !tape.playing && !tape.ended() {
+            tape.playing = true;
+        } else if tape.ended() {
+            let then = self.after_tape.take().unwrap_or_default();
+            self.type_text(&then);
+        }
     }
 
     fn instruction(&mut self, breaks: bool) -> Result<(), String> {
@@ -414,6 +459,7 @@ impl Atom {
                 }
                 self.type_text(&format!("LINK #{exec:X}\r"));
             }
+            Load::Type(text) => self.type_text(&text),
         }
     }
 
@@ -491,6 +537,9 @@ impl Acorn for Atom {
 
     fn frame(&mut self) -> Result<(), String> {
         self.press_keys();
+        if self.at_prompt {
+            self.follow_tape();
+        }
         let end = (self.sys.clock / FRAME_CYCLES + 1) * FRAME_CYCLES;
         while self.sys.clock < end && !self.debug.paused {
             self.instruction(true)?;
@@ -653,6 +702,60 @@ impl Acorn for Atom {
 
     fn take_console(&mut self) -> Vec<String> {
         self.sys.console.take()
+    }
+
+    fn status(&self) -> Option<String> {
+        let tape = self.sys.tape.as_ref()?;
+        Some(crate::i18n::tf!("Tape {}% through{}", (tape.progress() * 100.0) as u32, if tape.playing { crate::i18n::tr(", playing") } else { "" }))
+    }
+
+    fn has_tape(&self) -> bool {
+        self.sys.tape.is_some()
+    }
+
+    fn tape_can_be_fast(&self) -> bool {
+        false
+    }
+
+    fn tape_playing(&self) -> Option<bool> {
+        self.sys.tape.as_ref().map(|t| t.playing)
+    }
+
+    fn play_tape(&mut self, on: bool) {
+        if let Some(tape) = &mut self.sys.tape {
+            tape.playing = on && !tape.ended();
+        }
+    }
+
+    /// A tape for the cassette player: a recording (a WAV), a UEF or an .atm, as the Atom's tones; put in stopped,
+    /// to be played once the Atom is told to load.
+    fn insert_tape_file(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        let ending = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        let signal = match ending.as_str() {
+            "uef" => crate::atom_tape::Signal::from_pieces(&crate::bbc_tape::read_uef(bytes)?),
+            "atm" => crate::atom_tape::Signal::from_atm(bytes)?,
+            _ => crate::atom_tape::Signal::from_recording(bytes, name)?,
+        };
+        self.after_tape = None;
+        self.sys.tape = Some(crate::atom_tape::Player::new(signal));
+        Ok(())
+    }
+
+    fn tape_written(&self) -> bool {
+        self.sys.recorder.busy()
+    }
+
+    /// The tones sent read back: the whole tape as a UEF, and each file on it as an .atm.
+    fn written_tape(&self) -> Option<WrittenTape> {
+        if !self.sys.recorder.busy() {
+            return None;
+        }
+        let pieces = self.sys.recorder.signal(self.sys.clock).pieces();
+        if !pieces.iter().any(|p| matches!(p, crate::bbc_tape::Piece::Byte(..))) {
+            return None;
+        }
+        let uef = crate::media::write::uef::write(&pieces, crate::media::write::uef::Target::Atom);
+        Some(WrittenTape { uef, files: crate::atom_tape::read_files(&pieces) })
     }
 }
 

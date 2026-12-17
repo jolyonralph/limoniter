@@ -3,6 +3,8 @@
 //! with the screen (which takes the keyboard when clicked: the PC's keys where the machine's are, F12 its BREAK),
 //! restart, BREAK, pause and switch off, the tape's speed, and the debugger for machine code assembled from the
 //! file. A machine whose ROMs haven't been chosen asks for them there, a file at a time or a folder at once.
+//! Under its title, what programs have saved is saved as files (Save tape, Save disc), the Atom's tape is put in
+//! and played by hand, and the BBC's joysticks are given keys (Controls).
 
 use super::run_host::{Session, SessionKind};
 use super::*;
@@ -76,6 +78,12 @@ impl Model {
         }
     }
 
+    /// The joysticks it has, for the control hints: the Model B's and the Master's analogue port (the Model A came
+    /// without the converter that reads it, the Electron and the Atom without a port at all).
+    pub(super) fn pad(self) -> Option<crate::control_hints::Pad> {
+        matches!(self, Model::BbcB | Model::Master).then_some(crate::control_hints::Pad::Bbc)
+    }
+
     fn bbc_model(self) -> crate::bbc_machine::Model {
         match self {
             Model::BbcA => crate::bbc_machine::Model::A,
@@ -92,7 +100,9 @@ pub(super) fn takes(model: Model, run: &Runnable) -> Result<(), String> {
         return Err(crate::i18n::tf!("The built-in {name} doesn't run {} programs.", run.machine.name()));
     }
     let formats: &[Format] = match model {
-        Model::Atom => &[Format::Atm],
+        Model::Atom => &[Format::Atm, Format::Uef],
+        // ADFS discs need the Master's ADFS and its 1770 in double density.
+        Model::Master => &[Format::Ssd, Format::Dsd, Format::Uef, Format::Adf, Format::Adl],
         _ => &[Format::Ssd, Format::Dsd, Format::Uef],
     };
     if !formats.contains(&run.format) {
@@ -142,6 +152,15 @@ fn load_bbc(bbc: &mut crate::bbc_machine::Bbc, run: &Runnable) -> Result<(), Str
             let tape = if bbc.has_disc_drive() { "*TAPE\r" } else { "" };
             bbc.load = Load::Type(format!("{tape}{}", if basic { "CHAIN \"\"\r" } else { "*RUN\r" }));
         }
+        // An ADFS disc, in the Master's drive: ADFS chosen, then its !BOOT or first program run.
+        Format::Adf | Format::Adl => {
+            if !bbc.bank_title(13).is_some_and(|t| t.contains("ADFS")) {
+                return Err(crate::i18n::tr("The built-in Master needs its ADFS ROM for ADFS discs: MAME's 128K ROM has it, or choose ADFS 1.50 beside the Master's other ROMs.").into());
+            }
+            let command = crate::bbc_disc::adfs_command(&run.bytes)?;
+            bbc.insert_disc(crate::bbc_disc::Image::adfs(run.bytes.to_vec(), run.format == Format::Adl));
+            bbc.load = Load::Type(format!("*ADFS\r{command}\r"));
+        }
         _ => {}
     }
     Ok(())
@@ -157,7 +176,7 @@ impl AcornRun {
         let machine: Box<dyn Acorn> = match model {
             Model::BbcA | Model::BbcB | Model::Master => {
                 let roms = if model == Model::Master {
-                    crate::bbc_machine::Roms::master(rom(Part::MasterMos).unwrap_or_default(), rom(Part::MasterBasic), rom(Part::MasterTerminal), rom(Part::MasterDfs))
+                    crate::bbc_machine::Roms::master(rom(Part::MasterMos).unwrap_or_default(), rom(Part::MasterBasic), rom(Part::MasterTerminal), rom(Part::MasterDfs), rom(Part::MasterAdfs), rom(Part::MasterView))
                 } else {
                     // The Model A came without the disc interface, so its discs are read by Limoniter.
                     let dfs = if model == Model::BbcA { None } else { rom(Part::BbcDfs) };
@@ -268,12 +287,17 @@ impl Limoniter {
         let mut asked: Option<Asked> = None;
         let ctx = ui.ctx().clone();
         let choosing = self.choosing_a_control_key();
+        let control_keys = self.control_keys.clone();
+        let disc_source = self.acorn_disc_source(index);
+        let (mut save_tape, mut save_disc, mut insert_tape, mut open_controls) = (false, None::<bool>, false, false);
         let session = &mut self.running.sessions[index];
         let title = format!("{}: {}", session.target.trim_start_matches("Built-in "), session.file);
         let SessionKind::Acorn { machine: run_state, texture, error, shown, model, run: program, .. } = &mut session.kind else {
             return;
         };
         let mut model = *model;
+        let pad = model.pad();
+        let hint = pad.map(|pad| control_keys.hint(pad));
         // The other machines the program runs on, to switch to from the panel.
         let choices = Model::choices_for(program);
         if let AcornRun::Running(machine) = run_state.as_mut() {
@@ -339,7 +363,7 @@ impl Limoniter {
                                 machine.set_muted(!muted);
                             }
                         }
-                        if machine.has_tape() {
+                        if machine.has_tape() && machine.tape_can_be_fast() {
                             let fast = machine.tape_fast();
                             if ui.small_button(crate::i18n::tr(if fast { "Tape at its speed" } else { "Tape fast" })).on_hover_text(crate::i18n::tr("Plays the tape at its own speed, as a cassette would, or as fast as the machine takes it")).clicked() {
                                 machine.set_tape_fast(!fast);
@@ -397,6 +421,49 @@ impl Limoniter {
                 }
                 return;
             };
+            // The tape and the disc: putting a tape in (the Atom's, by hand), playing it, and saving what programs
+            // have written to them; and the joysticks' keys.
+            let playing = machine.tape_playing();
+            if model == Model::Atom || machine.tape_written() || machine.disc_changed() || pad.is_some() {
+                ui.horizontal_wrapped(|ui| {
+                    if model == Model::Atom {
+                        insert_tape = ui.small_button(crate::i18n::tr("Tape\u{2026}")).on_hover_text(crate::i18n::tr("Puts a tape in its cassette player: a recording of one (a WAV), a UEF or an .atm, played as the Atom's own 300 baud tones")).clicked();
+                    }
+                    if let Some(playing) = playing
+                        && ui.small_button(crate::i18n::tr(if playing { "Stop the tape" } else { "Play the tape" })).on_hover_text(crate::i18n::tr("The Atom has no motor control: play the tape once it's been told to LOAD, as on a real cassette player")).clicked()
+                    {
+                        machine.play_tape(!playing);
+                    }
+                    if machine.tape_written() {
+                        save_tape = ui.small_button(crate::i18n::tr("Save tape\u{2026}")).on_hover_text(crate::i18n::tr("Saves what programs have saved to its tape as a file")).clicked();
+                    }
+                    if machine.disc_changed() {
+                        match &disc_source {
+                            Some(path) => {
+                                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                                crate::fit::menu_button(ui, crate::i18n::tr("Save disc\u{2026}"), |ui| {
+                                    if ui.button(crate::i18n::tf!("Over {name}\u{2026}")).on_hover_text(crate::i18n::tr("Writes the disc as programs have left it over the file it came from, after asking")).clicked() {
+                                        save_disc = Some(true);
+                                        ui.close();
+                                    }
+                                    if ui.button(crate::i18n::tr("As a new file\u{2026}")).clicked() {
+                                        save_disc = Some(false);
+                                        ui.close();
+                                    }
+                                });
+                            }
+                            None => {
+                                if ui.small_button(crate::i18n::tr("Save disc\u{2026}")).on_hover_text(crate::i18n::tr("Saves the disc as programs have left it, as a new file")).clicked() {
+                                    save_disc = Some(false);
+                                }
+                            }
+                        }
+                    }
+                    if pad.is_some() {
+                        open_controls = ui.small_button(crate::i18n::tr("Controls\u{2026}")).on_hover_text(crate::i18n::tr("Which keys are its joysticks, and changing them")).clicked();
+                    }
+                });
+            }
             let room = (ui.available_height() - 60.0).max(120.0);
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 let ratio = 1.0 / machine.aspect();
@@ -416,6 +483,9 @@ impl Limoniter {
                 if response.clicked() {
                     response.request_focus();
                 }
+                if let Some(hint) = &hint {
+                    control_hints_host::screen_hints(ui, &response, focused, hint);
+                }
                 if focused {
                     ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
                     ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
@@ -423,6 +493,7 @@ impl Limoniter {
                 let words = match error.as_ref() {
                     Some(problem) => problem.clone(),
                     None if machine.typing() => crate::i18n::tr("Typing the program in\u{2026}").into(),
+                    None if focused && hint.is_some() => crate::i18n::tf!("{} Click the text to type there again.", hint.as_deref().unwrap_or_default()),
                     None if focused => crate::i18n::tf!("The keys are where they are on its keyboard; F12 is BREAK, End is COPY. Click the text to type there again."),
                     None => crate::i18n::tf!("Click the screen to type on the {name}."),
                 };
@@ -458,7 +529,13 @@ impl Limoniter {
                 let (events, modifiers) = ctx.input(|i| (i.events.clone(), i.modifiers));
                 for event in events {
                     if let egui::Event::Key { key, physical_key, pressed, repeat: false, .. } = event {
-                        machine.pc_key(physical_key.unwrap_or(key), pressed);
+                        // A key given to a joystick (see `control_hints`) moves it rather than typing.
+                        let key = physical_key.unwrap_or(key);
+                        if let Some(control) = pad.and_then(|pad| control_keys.control_for(pad, key)) {
+                            machine.joystick(control, pressed);
+                            continue;
+                        }
+                        machine.pc_key(key, pressed);
                     }
                 }
                 machine.modifiers(modifiers.shift, modifiers.ctrl);
@@ -529,12 +606,111 @@ impl Limoniter {
                 Err(problem) => self.message("Restart", problem),
             }
         }
+        if save_tape {
+            self.acorn_save_tape(index);
+        }
+        if let Some(over) = save_disc {
+            self.acorn_save_disc(index, over);
+        }
+        if insert_tape {
+            self.acorn_insert_tape(index);
+        }
+        if let (true, Some(pad)) = (open_controls, pad) {
+            self.control_editor = Some(crate::control_hints::Editor::new(pad));
+        }
         if stop {
             self.running.sessions.remove(index);
             self.pending_focus = true;
         }
         if get_bios {
             self.open_bios_get(Some(super::bios_get_host::Focus::Acorn));
+        }
+    }
+
+    /// The file a built-in Acorn machine's disc came from whole, if it's the one open beside it: where Save disc
+    /// can write it back.
+    fn acorn_disc_source(&self, index: usize) -> Option<std::path::PathBuf> {
+        let SessionKind::Acorn { doc_id, run, .. } = &self.running.sessions.get(index)?.kind else { return None };
+        if !matches!(run.format, Format::Ssd | Format::Dsd) {
+            return None;
+        }
+        let path = self.docs.iter().find(|d| d.id == *doc_id)?.path.clone()?;
+        (path.file_name()?.to_string_lossy() == run.name).then_some(path)
+    }
+
+    fn acorn_machine(&mut self, index: usize) -> Option<&mut Box<dyn Acorn>> {
+        match &mut self.running.sessions.get_mut(index)?.kind {
+            SessionKind::Acorn { machine, .. } => machine.running(),
+            _ => None,
+        }
+    }
+
+    /// Save tape: what programs saved to the machine's tape, as a UEF (or for the Atom, .atm files too).
+    fn acorn_save_tape(&mut self, index: usize) {
+        let Some(tape) = self.acorn_machine(index).and_then(|m| m.written_tape()) else {
+            self.message("Save tape", crate::i18n::tr("Nothing that reads as a program's file has been saved to the tape yet.").into());
+            return;
+        };
+        let stem = tape_stem(&tape);
+        let mut dialog = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save the tape"));
+        dialog = if tape.files.is_empty() {
+            dialog.set_file_name(format!("{stem}.uef")).add_filter(crate::i18n::tr("UEF tape"), &["uef"])
+        } else {
+            dialog.set_file_name(format!("{stem}.atm")).add_filter(crate::i18n::tr("Atom program"), &["atm"]).add_filter(crate::i18n::tr("UEF tape"), &["uef"])
+        };
+        let Some(path) = dialog.save_file() else { return };
+        match save_tape(&path, &tape) {
+            Ok(saved) => {
+                let names: Vec<String> = saved.iter().map(|p| p.display().to_string()).collect();
+                self.message("Save tape", crate::i18n::tf!("Saved as {}.", names.join(", ")));
+            }
+            Err(problem) => self.message("Save tape", problem),
+        }
+    }
+
+    /// Save disc: the disc as programs have left it, over the file it came from (after asking) or as a new file.
+    fn acorn_save_disc(&mut self, index: usize, over: bool) {
+        let source = self.acorn_disc_source(index);
+        let Some(SessionKind::Acorn { run, .. }) = self.running.sessions.get(index).map(|s| &s.kind) else { return };
+        let (ending, stem) = (run.format.ending(), crate::running::file_stem(&run.name));
+        let Some(bytes) = self.acorn_machine(index).and_then(|m| m.disc_bytes()) else { return };
+        let path = match (over, source) {
+            (true, Some(path)) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if !ask_yes_no("Save disc", &crate::i18n::tf!("Write the disc as programs have left it over {name}?\n\nWhat was in the file is replaced.")) {
+                    return;
+                }
+                path
+            }
+            _ => {
+                let picked = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save the disc")).set_file_name(format!("{stem}-saved.{ending}")).add_filter(crate::i18n::tr("Disc image"), &[ending]).save_file();
+                let Some(path) = picked else { return };
+                path
+            }
+        };
+        if let Err(problem) = crate::codec::write_file(&path, &bytes) {
+            self.message("Save disc", crate::i18n::tf!("The disc couldn't be saved: {problem}"));
+            return;
+        }
+        if let Some(machine) = self.acorn_machine(index) {
+            machine.disc_saved();
+        }
+        // A disc image open in Limoniter's browser is shown again as it is now.
+        for doc in self.docs.iter_mut().filter(|d| d.path.as_deref() == Some(path.as_path())) {
+            if let Some(browser) = doc.browser.as_mut() {
+                let _ = browser.reopen(bytes.clone());
+            }
+        }
+    }
+
+    /// Tape…: a tape put in the Atom's cassette player from a file.
+    fn acorn_insert_tape(&mut self, index: usize) {
+        let picked = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("A tape for the Atom")).add_filter(crate::i18n::tr("Tape or recording"), &["wav", "uef", "atm", "flac", "ogg", "mp3"]).pick_file();
+        let Some(path) = picked else { return };
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let result = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|bytes| self.acorn_machine(index).map_or(Ok(()), |m| m.insert_tape_file(&name, &bytes)));
+        if let Err(problem) = result {
+            self.message("Tape", problem);
         }
     }
 
@@ -586,6 +762,43 @@ impl Limoniter {
             }
         }
     }
+}
+
+/// The name a saved tape is offered under: its first file's (the Atom's, or the BBC's from its first block), else
+/// "tape".
+fn tape_stem(tape: &crate::acorn_common::WrittenTape) -> String {
+    let first = tape.files.first().map(|(name, _)| name.clone()).or_else(|| crate::bbc_tape::read_uef(&tape.uef).ok().and_then(|p| crate::bbc_tape::first_file(&p)).map(|(name, ..)| name));
+    first.map(|n| n.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect::<String>()).filter(|n| !n.is_empty()).unwrap_or_else(|| "tape".into())
+}
+
+/// Saves what a program wrote to tape: a UEF as it is; or, to a name ending .atm, each Atom file on it as an .atm,
+/// the first under the name chosen and any more beside it under their own names (never over a file already
+/// there). Where each went.
+pub(super) fn save_tape(path: &std::path::Path, tape: &crate::acorn_common::WrittenTape) -> Result<Vec<std::path::PathBuf>, String> {
+    let atm = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("atm"));
+    let write = |path: &std::path::Path, bytes: &[u8]| crate::codec::write_file(path, bytes).map_err(|e| crate::i18n::tf!("{} couldn't be saved: {e}", path.display()));
+    if !atm {
+        write(path, &tape.uef)?;
+        return Ok(vec![path.to_path_buf()]);
+    }
+    let Some(((_, first), rest)) = tape.files.split_first() else {
+        return Err(crate::i18n::tr("No whole Atom file could be read from what was saved, so there's no .atm to make: save it as a UEF instead.").into());
+    };
+    write(path, first)?;
+    let mut saved = vec![path.to_path_buf()];
+    let folder = path.parent().unwrap_or(std::path::Path::new("."));
+    for (name, bytes) in rest {
+        let stem = if name.is_empty() { "file".to_string() } else { name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect() };
+        let mut place = folder.join(format!("{stem}.atm"));
+        let mut number = 2;
+        while place.exists() || saved.contains(&place) {
+            place = folder.join(format!("{stem}-{number}.atm"));
+            number += 1;
+        }
+        write(&place, bytes)?;
+        saved.push(place);
+    }
+    Ok(saved)
 }
 
 #[cfg(test)]
@@ -673,6 +886,59 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_tape_is_a_uef_or_the_atoms_files() {
+        let dir = std::env::temp_dir().join(format!("limoniter-test-data-acornkit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = crate::atom_machine::atm("GAME", 0x2900, 0xC2B2, &[1, 2, 3]);
+        let second = crate::atom_machine::atm("HI SCORES", 0x3000, 0x3000, &[4]);
+        let tape = crate::acorn_common::WrittenTape { uef: b"UEF File!\0\x0A\x00".to_vec(), files: vec![("GAME".into(), first.clone()), ("HI SCORES".into(), second.clone())] };
+        assert_eq!(tape_stem(&tape), "GAME", "offered under its first file's name");
+        assert_eq!(save_tape(&dir.join("t.uef"), &tape).unwrap(), vec![dir.join("t.uef")]);
+        assert_eq!(std::fs::read(dir.join("t.uef")).unwrap(), tape.uef);
+        // As .atm: the first under the name chosen, the next beside it under its own, never over another file.
+        std::fs::write(dir.join("HI_SCORES.atm"), b"kept").unwrap();
+        let saved = save_tape(&dir.join("mine.atm"), &tape).unwrap();
+        assert_eq!(saved, vec![dir.join("mine.atm"), dir.join("HI_SCORES-2.atm")]);
+        assert_eq!(std::fs::read(&saved[0]).unwrap(), first);
+        assert_eq!(std::fs::read(&saved[1]).unwrap(), second);
+        assert_eq!(std::fs::read(dir.join("HI_SCORES.atm")).unwrap(), b"kept");
+        let bbc = crate::acorn_common::WrittenTape { uef: tape.uef.clone(), files: Vec::new() };
+        assert_eq!(tape_stem(&bbc), "tape");
+        assert!(save_tape(&dir.join("x.atm"), &bbc).is_err(), "no Atom files to make .atms of");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A disc opened as a file and run: Save disc can write it back there, and an ADFS disc goes only to the Master.
+    #[test]
+    fn a_disc_run_from_its_file_can_be_saved_back_there() {
+        let dir = std::env::temp_dir().join(format!("limoniter-test-data-acornkit-disc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("games.ssd");
+        std::fs::write(&path, crate::running::bbc_disc("hello", &crate::basic_more::tokenise_bbc(&["10 PRINT 1"]).unwrap())).unwrap();
+        let (mut app, _ctx) = app_with("");
+        assert!(app.open_path(&path));
+        // The whole disc, as F9 runs it when no file on it is chosen in the browser.
+        let run = Runnable::from_file("games.ssd", std::fs::read(&path).unwrap()).expect("the disc runs");
+        app.run_acorn(Model::BbcB, run).unwrap();
+        let index = app.running.sessions.iter().position(|s| matches!(s.kind, SessionKind::Acorn { .. })).expect("running");
+        assert_eq!(app.acorn_disc_source(index), Some(path.clone()));
+        app.stop_all_sessions();
+        // A listing's disc is made by F9: there's no file to save back to.
+        app.new_document();
+        app.doc().text.set_content(vec!["10 PRINT \"HELLO\"".into()]);
+        app.doc().listing_of = Some((basic::Machine::Bbc, "hello".into()));
+        app.run_on_target(run_host::Target::Acorn(Model::BbcB));
+        let index = app.running.sessions.iter().position(|s| matches!(s.kind, SessionKind::Acorn { .. })).expect("running");
+        assert_eq!(app.acorn_disc_source(index), None);
+        app.stop_all_sessions();
+        let _ = std::fs::remove_dir_all(&dir);
+        let adfs = Runnable { machine: Machine::Bbc, format: Format::Adl, name: "a.adl".into(), bytes: std::sync::Arc::new(vec![0; 512]) };
+        assert_eq!(Model::choices_for(&adfs), [Model::Master]);
+    }
+
+    #[test]
     fn each_machine_takes_its_own_files() {
         let disc = Runnable { machine: Machine::Bbc, format: Format::Ssd, name: "a.ssd".into(), bytes: std::sync::Arc::new(vec![0; 512]) };
         assert!(takes(Model::Master, &disc).is_ok());
@@ -680,5 +946,9 @@ mod tests {
         let atom = Runnable { machine: Machine::Atom, format: Format::Atm, name: "a.atm".into(), bytes: std::sync::Arc::new(vec![0; 30]) };
         assert!(takes(Model::Atom, &atom).is_ok());
         assert!(takes(Model::BbcB, &atom).unwrap_err().contains("doesn't run"));
+        let atom_tape = Runnable { machine: Machine::Atom, format: Format::Uef, name: "a.uef".into(), bytes: std::sync::Arc::new(vec![0; 30]) };
+        assert!(takes(Model::Atom, &atom_tape).is_ok(), "the Atom plays a tape of its own as its tones");
+        assert_eq!(Model::BbcB.pad(), Some(crate::control_hints::Pad::Bbc));
+        assert_eq!(Model::BbcA.pad(), None, "the Model A has no analogue port");
     }
 }

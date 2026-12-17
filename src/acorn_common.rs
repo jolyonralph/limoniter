@@ -63,6 +63,45 @@ pub trait Acorn: Send {
         true
     }
     fn set_tape_fast(&mut self, _fast: bool) {}
+    /// Whether its tape can go fast at all (the Atom's can't: its loader times the tones as they come).
+    fn tape_can_be_fast(&self) -> bool {
+        true
+    }
+    /// A tape played by hand rather than by the machine's motor (the Atom's): whether it's playing, if there is one.
+    fn tape_playing(&self) -> Option<bool> {
+        None
+    }
+    fn play_tape(&mut self, _on: bool) {}
+    /// Puts in a tape chosen on the panel, from its file's name and bytes, for the machines that take one that way.
+    fn insert_tape_file(&mut self, _name: &str, _bytes: &[u8]) -> Result<(), String> {
+        Err(crate::i18n::tr("This machine doesn't take a tape from the panel.").into())
+    }
+    /// Whether a program has written to tape since the machine started.
+    fn tape_written(&self) -> bool {
+        false
+    }
+    /// What was written to tape, ready to save.
+    fn written_tape(&self) -> Option<WrittenTape> {
+        None
+    }
+    /// The disc in the drive: whether a program has changed it since it went in (or was last saved), its bytes as
+    /// they are now, and noting that they've been saved.
+    fn disc_changed(&self) -> bool {
+        false
+    }
+    fn disc_bytes(&self) -> Option<Vec<u8>> {
+        None
+    }
+    fn disc_saved(&mut self) {}
+    /// One of its joysticks' controls ("left", "fire2" and so on, as `control_hints` names them) held or let go.
+    fn joystick(&mut self, _control: &str, _pressed: bool) {}
+}
+
+/// What a program saved to tape: the whole tape as a UEF, and for the Atom each file on it as an .atm, by its name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WrittenTape {
+    pub uef: Vec<u8>,
+    pub files: Vec<(String, Vec<u8>)>,
 }
 
 /// A 6502 machine's debugger: where it stops, why, and what it was asked.

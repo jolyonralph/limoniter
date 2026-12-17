@@ -1458,6 +1458,16 @@ pub fn list(data: &[u8], extension: &str, set: &Charset) -> Listing {
     if crate::stos::looks_like(data) {
         return crate::stos::list(data);
     }
+    // A VZ file, an Aquarius tape and an Enterprise program each say what they are in their first bytes.
+    if crate::msbasic_z80::is_vz(data) {
+        return crate::msbasic_z80::list_vz(data);
+    }
+    if crate::msbasic_z80::is_caq(data) || extension == "caq" {
+        return crate::msbasic_z80::list_caq(data);
+    }
+    if crate::enterprise::program_kind(data) == Some(crate::enterprise::BASIC) {
+        return crate::enterprise::list_bas(data);
+    }
     if crate::opticbasic::is_program(data) {
         let mut listing = Listing::default();
         optic_lines(data, &mut listing);
@@ -1511,6 +1521,14 @@ pub fn is_program_file(extension: &str, data: Option<&[u8]>) -> bool {
     if crate::basic_extra::is_program_file(extension, data) {
         return true;
     }
+    if let Some(data) = data
+        && (crate::msbasic_z80::is_vz(data) || crate::msbasic_z80::is_caq(data) || crate::enterprise::program_kind(data) == Some(crate::enterprise::BASIC))
+    {
+        return true;
+    }
+    if matches!(extension, "vz" | "caq") && data.is_none() {
+        return true;
+    }
     let tokenised = |data: &[u8]| data.starts_with(b"PLUS3DOS") || crate::opticbasic::is_program(data) || basic_more::looks_like_bbc(data) || basic_more::looks_like_bbc_z80(data) || matches!(data.first(), Some(0xFF | 0xFE)) || basic_more::looks_like_atari(data) || basic_more::looks_like_applesoft(data) || basic_more::looks_like_dragon(data);
     // A .prg is also a Clipper or FoxPro source; a Commodore one starts with a load address, low byte 1.
     let commodore = |data: &[u8]| data.starts_with(b"C64File\0") || (data.len() >= 2 && data[0] == 0x01 && matches!(data[1], 0x04 | 0x08 | 0x10 | 0x12 | 0x1C));
@@ -1552,6 +1570,15 @@ pub fn machine_of(dialect: &str, extension: &str, bytes: &[u8]) -> Option<Machin
     if dialect == "ZX80 BASIC" {
         return Some(Machine::Zx80);
     }
+    if dialect == crate::msbasic_z80::Dialect::Vz.name() {
+        return Some(Machine::Vz);
+    }
+    if dialect == crate::msbasic_z80::Dialect::Aquarius.name() {
+        return Some(Machine::Aquarius);
+    }
+    if dialect == crate::enterprise::DIALECT {
+        return Some(Machine::Enterprise);
+    }
     // A .p00 file has its own header before the load address.
     let load = if extension == "p00" { bytes.get(26..28) } else { bytes.get(0..2) }.map(|b| u16::from_le_bytes([b[0], b[1]]))?;
     CbmMachine::ALL.into_iter().find(|machine| machine.dialect() == dialect && machine.load_address() == load).map(Machine::Commodore)
@@ -1567,6 +1594,8 @@ pub enum Machine {
     Commodore(CbmMachine),
     /// A BBC Micro or Master, saved as SAVE writes a program.
     Bbc,
+    /// An Acorn Electron: the same BBC BASIC, run on the Electron.
+    Electron,
     /// BBC BASIC (Z80), on a Cambridge Z88, an Amstrad NC100, NC150 or NC200, or CP/M.
     BbcZ80,
     /// A Spectrum with the OpticOS ROM: OpticBASIC, saved on a tape.
@@ -1583,6 +1612,12 @@ pub enum Machine {
     JupiterAce,
     /// An Acorn Atom, whose BASIC keeps its lines as text with binary line numbers, saved as an .atm file.
     Atom,
+    /// A VZ200 or VZ300, saved as a `.vz` file.
+    Vz,
+    /// A Mattel Aquarius, saved as a `.caq` tape.
+    Aquarius,
+    /// An Enterprise 64 or 128's IS-BASIC, saved as a `.bas` file with its EXOS header.
+    Enterprise,
 }
 
 impl Machine {
@@ -1592,7 +1627,7 @@ impl Machine {
             Machine::Spectrum => "tap",
             Machine::Next => "bas",
             Machine::Commodore(_) => "prg",
-            Machine::Bbc => "bbc",
+            Machine::Bbc | Machine::Electron => "bbc",
             Machine::BbcZ80 => "bas",
             Machine::OpticOs => "tap",
             Machine::Amos => "AMOS",
@@ -1601,6 +1636,9 @@ impl Machine {
             Machine::Zx81 => "p",
             Machine::JupiterAce => "fth",
             Machine::Atom => "atm",
+            Machine::Vz => "vz",
+            Machine::Aquarius => "caq",
+            Machine::Enterprise => "bas",
         }
     }
 
@@ -1611,6 +1649,7 @@ impl Machine {
             Machine::Next => "Spectrum Next program",
             Machine::Commodore(_) => "Commodore program",
             Machine::Bbc => "BBC BASIC program",
+            Machine::Electron => "Electron BASIC program",
             Machine::BbcZ80 => "BBC BASIC (Z80) program",
             Machine::OpticOs => "OpticOS tape",
             Machine::Amos => "AMOS program",
@@ -1619,6 +1658,9 @@ impl Machine {
             Machine::Zx81 => "ZX81 program",
             Machine::JupiterAce => "Jupiter Ace Forth source",
             Machine::Atom => "Atom BASIC program",
+            Machine::Vz => "VZ200 program",
+            Machine::Aquarius => "Aquarius tape",
+            Machine::Enterprise => "Enterprise BASIC program",
         }
     }
 }

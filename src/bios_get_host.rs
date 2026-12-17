@@ -4,7 +4,7 @@
 //! side (the Amiga's Kickstarts), and a button that downloads the ticked ones. The logic is in `bios_get`.
 
 use super::{Limoniter, theme};
-use crate::bios_get::{self, AcornFile, BiosFile, CoreFiles, DataFolder};
+use crate::bios_get::{self, AcornFile, BiosFile, CoreFiles, DataFolder, MicroFile};
 use crate::retro;
 use eframe::egui::{self, Button, Context, Key, RichText};
 use std::path::{Path, PathBuf};
@@ -26,6 +26,8 @@ enum What {
     File(BiosFile),
     Data(DataFolder),
     Acorn(&'static AcornFile),
+    /// A MAME set for the built-in VZ or Aquarius.
+    Micro(&'static MicroFile),
 }
 
 impl What {
@@ -34,6 +36,7 @@ impl What {
             What::File(f) => Some(f.size),
             What::Data(_) => None,
             What::Acorn(a) => Some(a.size),
+            What::Micro(m) => Some(m.size),
         }
     }
 }
@@ -121,6 +124,7 @@ fn is_here(what: &What, system: Option<&Path>) -> bool {
         What::File(f) => system.is_some_and(|s| bios_get::here(s, &f.dest)),
         What::Data(d) => system.is_some_and(|s| bios_get::data_here(s, d)),
         What::Acorn(a) => a.chosen(),
+        What::Micro(m) => m.chosen(),
     }
 }
 
@@ -130,6 +134,7 @@ fn wanted(core: Option<&str>, focus: Option<Focus>) -> bool {
     match (focus, core) {
         (Some(Focus::Core(c)), Some(core)) => c == core,
         (Some(Focus::Acorn), None) => true,
+        (None, Some(bios_get::MICRO_SECTION)) => true,
         (Some(_), _) => false,
         (None, Some(core)) => retro::installed_core(core).is_some(),
         (None, None) => true,
@@ -168,6 +173,15 @@ fn sections(list: Vec<(String, CoreFiles)>, system: Option<&Path>, focus: Option
         })
         .collect();
     out.push(Section { core: None, title: crate::i18n::tr("The built-in BBC Micro, Master, Electron and Atom").into(), rows: acorn, open: false });
+    let micro = bios_get::MICRO
+        .iter()
+        .map(|file| {
+            let machines: Vec<&str> = file.gives.iter().map(|needs| needs.machine()).collect();
+            let needed = file.gives.iter().any(|needs| !matches!(crate::micro_roms::rom(*needs), Some(Ok(_))));
+            Row { what: What::Micro(file), label: format!("{}: {}", file.file, machines.join(", ")), here: false, needed, ticked: false }
+        })
+        .collect();
+    out.push(Section { core: Some(bios_get::MICRO_SECTION), title: crate::i18n::tr("The built-in VZ200, VZ300 and Aquarius").into(), rows: micro, open: false });
     for section in &mut out {
         let wanted = wanted(section.core, focus);
         for row in &mut section.rows {
@@ -200,6 +214,7 @@ fn run_job(items: Vec<(String, What)>, system: Option<PathBuf>, acorn: Option<Pa
                 What::File(file) => system.as_deref().ok_or_else(no_folder).and_then(|s| bios_get::fetch_file(file, s, get)),
                 What::Data(data) => system.as_deref().ok_or_else(no_folder).and_then(|s| bios_get::fetch_data(data, s, get).map(|_| ())),
                 What::Acorn(file) => acorn.as_deref().ok_or_else(no_folder).and_then(|f| bios_get::fetch_acorn(file, f, get)),
+                What::Micro(file) => bios_get::micro_folder().ok_or_else(no_folder).and_then(|f| bios_get::fetch_micro(file, &f, get)),
             };
             (name, result)
         })
@@ -267,6 +282,7 @@ impl Limoniter {
                 row.here = is_here(&row.what, system.as_deref());
                 row.needed = match &row.what {
                     What::Acorn(file) => file.needed(),
+                    What::Micro(file) => !file.chosen(),
                     _ => row.needed,
                 };
                 row.ticked &= !row.here;
@@ -363,7 +379,7 @@ impl Limoniter {
                                 for row in &mut section.rows {
                                     if row.here {
                                         let words = match row.what {
-                                            What::Acorn(_) => crate::i18n::tr("chosen"),
+                                            What::Acorn(_) | What::Micro(_) => crate::i18n::tr("chosen"),
                                             _ => crate::i18n::tr("here"),
                                         };
                                         ui.label(RichText::new(format!("\u{2714} {}", row.label)).color(theme::text_dim()));
@@ -500,7 +516,7 @@ mod tests {
             ("fuse".to_string(), CoreFiles::default()),
         ];
         let all = sections_for_tests(list, Some(&system), Some(Focus::Core("puae")));
-        assert_eq!(all.iter().map(|s| s.0).collect::<Vec<_>>(), [Some("puae"), Some("hatari"), None], "a core with no files has no section");
+        assert_eq!(all.iter().map(|s| s.0).collect::<Vec<_>>(), [Some("puae"), Some("hatari"), None, Some(bios_get::MICRO_SECTION)], "a core with no files has no section");
         let (_, open, rows) = &all[0];
         assert!(open);
         // Needed first; the Kickstart that's here isn't ticked; the extra isn't either.
@@ -510,6 +526,8 @@ mod tests {
         // The other machines aren't ticked when the box was opened for the Amiga.
         assert!(!all[1].1 && !all[1].2[0].3);
         assert!(all[2].2.iter().all(|r| !r.3));
+        // The built-in VZ's and Aquarius's sets, which aren't either.
+        assert!(all[3].2.iter().all(|r| !r.3) && all[3].2.iter().any(|r| r.0.starts_with("laser310.zip")));
         let _ = std::fs::remove_dir_all(&system);
     }
 

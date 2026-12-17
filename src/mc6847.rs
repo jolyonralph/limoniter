@@ -158,6 +158,51 @@ pub fn draw(mode: Mode, video: &[u8], picture: &mut Vec<u8>) {
     }
 }
 
+/// A frame as the VZ200 and VZ300 wire the 6847 (VTech's VZ300 technical reference manual): its text mode with
+/// each byte's bit 7 choosing four-block graphics (bits 4 to 6 their colour, 0 to 3 the blocks, the top left
+/// first) and bit 6 inverse video, so that BASIC's capitals are dark on green; or, with A/G set, the 128 by 64
+/// four-colour mode its GM lines are wired to. CSS chooses the orange text and the second set of colours.
+pub fn draw_vz(graphics: bool, css: bool, video: &[u8], picture: &mut Vec<u8>) {
+    if graphics {
+        return draw(Mode { graphics: true, gm: 2, css }, video, picture);
+    }
+    picture.resize(WIDTH * HEIGHT * 4, 255);
+    let rgb = |c: usize| [COLOURS[c][0], COLOURS[c][1], COLOURS[c][2], 255];
+    for pixel in picture.chunks_mut(4) {
+        pixel.copy_from_slice(&rgb(BLACK));
+    }
+    let (ink, paper) = if css { (7, DARK_ORANGE) } else { (0, DARK_GREEN) };
+    for row in 0..16 {
+        for column in 0..32 {
+            let code = video.get(row * 32 + column).copied().unwrap_or(0x20);
+            for line in 0..12 {
+                for dot in 0..8 {
+                    let colour = if code & 0x80 != 0 {
+                        let block = 3 - ((line / 6) * 2 + dot / 4);
+                        if code & (1 << block) != 0 { usize::from((code >> 4) & 7) } else { BLACK }
+                    } else {
+                        let rows = character(code);
+                        let lit = (3..10).contains(&line) && (1..6).contains(&dot) && rows[line - 3] & (0x10 >> (dot - 1)) != 0;
+                        if lit != (code & 0x40 != 0) { ink } else { paper }
+                    };
+                    let at = ((TOP + row * 12 + line) * WIDTH + LEFT + column * 8 + dot) * 4;
+                    picture[at..at + 4].copy_from_slice(&rgb(colour));
+                }
+            }
+        }
+    }
+}
+
+/// A character on the VZ's screen as text: its 6847 character, or a space for block graphics.
+#[cfg(test)]
+pub fn vz_char(code: u8) -> char {
+    if code & 0x80 != 0 {
+        return ' ';
+    }
+    let code = code & 0x3F;
+    char::from(if code < 0x20 { code + 0x40 } else { code })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,5 +249,25 @@ mod tests {
         draw(Mode { graphics: true, gm: 0, css: false }, &video, &mut picture);
         let at = |x: usize, y: usize| picture[((TOP + y) * WIDTH + LEFT + x) * 4..][..3].to_vec();
         assert_eq!((at(3, 2), at(4, 0)), (COLOURS[3].to_vec(), COLOURS[0].to_vec()));
+    }
+
+    #[test]
+    fn the_vz_wiring_draws_inverse_from_bit_6_and_four_blocks_from_bit_7() {
+        let mut video = vec![0x60u8; 512];
+        video[0] = 0x41;
+        video[1] = 0x01;
+        video[2] = 0x80 | 0x30 | 0b1000;
+        let mut picture = Vec::new();
+        draw_vz(false, false, &video, &mut picture);
+        let at = |x: usize, y: usize| picture[((TOP + y) * WIDTH + LEFT + x) * 4..][..3].to_vec();
+        assert_eq!(at(0, 0), COLOURS[0].to_vec(), "a space with bit 6 set is green");
+        assert_eq!(at(3, 3), COLOURS[DARK_GREEN].to_vec(), "A's apex dark on it");
+        assert_eq!(at(8, 0), COLOURS[DARK_GREEN].to_vec(), "without bit 6, the other way about");
+        assert_eq!(at(11, 3), COLOURS[0].to_vec());
+        assert_eq!(at(16, 0), COLOURS[3].to_vec(), "the top-left block, red");
+        assert_eq!(at(23, 11), COLOURS[BLACK].to_vec(), "the others off");
+        assert_eq!((vz_char(0x41), vz_char(0x01), vz_char(0x31), vz_char(0x8F)), ('A', 'A', '1', ' '));
+        draw_vz(true, true, &[0b1110_0100; 2048], &mut picture);
+        assert_eq!(picture[((TOP) * WIDTH + LEFT) * 4..][..3].to_vec(), COLOURS[7].to_vec(), "128 by 64 in the second set");
     }
 }

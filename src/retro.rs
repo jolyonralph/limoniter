@@ -71,6 +71,11 @@ pub const CORES: &[Core] = &[
     Core { core: "applewin", name: "AppleWin", machines: &[M::Apple2], formats: &[F::Dsk, F::Po, F::Woz], keyboard: true, mouse: false, needs: None },
     Core { core: "minivmac", name: "Mini vMac", machines: &[M::Mac], formats: &[F::Dsk, F::Img], keyboard: true, mouse: true, needs: Some("a Mac II ROM, named MacII.ROM") },
     Core { core: "tic80", name: "TIC-80", machines: &[M::Tic80], formats: &[F::Tic], keyboard: true, mouse: true, needs: None },
+    // ep128emu (by Istvan Varga, the core by Zoltán Balogh) has the Enterprise's EXOS, IS-BASIC and EXDOS built in
+    // since its version 1.1.0, so it needs nothing in the system folder; ROMs put in ep128emu/roms there (Get BIOS
+    // files fetches them) are used for other set-ups. It starts a program with an EXOS header (a .com or a
+    // .bas) itself, from its START key; a disc it starts with EXDOS, without starting anything on it.
+    Core { core: "ep128emu_core", name: "ep128emu", machines: &[M::Enterprise], formats: &[F::EpCom, F::EpBas, F::EpTap, F::Img, F::Dsk], keyboard: true, mouse: false, needs: None },
 ];
 
 /// The cores for a machine, the first choice first.
@@ -320,8 +325,19 @@ pub fn prepared(run: &Runnable) -> Runnable {
         let tape = crate::basic::spectrum_tape(program, &stem, (start < 0x8000).then_some(start));
         return Runnable { machine: run.machine, format: Format::Tap, name: format!("{stem}.tap"), bytes: std::sync::Arc::new(tape) };
     }
+    // ep128emu reads a fixed stretch of a program file to tell what it is, and stops altogether on one shorter
+    // than that (a small .com crashed it, tried with the core of December 2026): an Enterprise program is given
+    // with zeros after it, which EXOS doesn't read, as its header says how long the program is.
+    if run.machine == Machine::Enterprise && matches!(run.format, Format::EpCom | Format::EpBas) && run.bytes.len() < EP_SHORTEST {
+        let mut bytes = run.bytes.to_vec();
+        bytes.resize(EP_SHORTEST, 0);
+        return Runnable { bytes: std::sync::Arc::new(bytes), ..run.clone() };
+    }
     run.clone()
 }
+
+/// The shortest program file ep128emu is given.
+const EP_SHORTEST: usize = 1024;
 
 /// What stops a machine's programs running in Limoniter's window only because it hasn't been downloaded yet.
 #[derive(Clone, Copy)]
@@ -1022,6 +1038,18 @@ mod tests {
         // Windows, which std::fs::write would do.
         let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(path).unwrap();
         std::io::Write::write_all(&mut file, &bytes).unwrap();
+    }
+
+    #[test]
+    fn a_short_enterprise_program_is_given_to_ep128emu_with_zeros_after_it() {
+        let com = crate::enterprise::com_file(&[0xC9]).unwrap();
+        let run = Runnable { machine: Machine::Enterprise, format: Format::EpCom, name: "a.com".into(), bytes: std::sync::Arc::new(com.clone()) };
+        let given = prepared(&run);
+        assert_eq!(given.bytes.len(), EP_SHORTEST);
+        assert_eq!(&given.bytes[..com.len()], &com[..]);
+        assert_eq!(crate::enterprise::program_kind(&given.bytes), Some(crate::enterprise::PROGRAM));
+        assert_eq!(core_for(Machine::Enterprise).map(|c| c.core), Some("ep128emu_core"));
+        assert!(core_for(Machine::Enterprise).unwrap().needs.is_none(), "its ROMs are built in");
     }
 
     #[test]

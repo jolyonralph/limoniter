@@ -7,7 +7,11 @@
 //! have them. The Spectrum's is a Kempston joystick, and the ZX80's, ZX81's and Jupiter Ace's the keys their
 //! games most often read (5, 6, 7 and 8 for the directions, 0 to fire); those start with no keys, since every key
 //! types on them, and the arrows already type the cursor keys. A key given to a joystick there stops typing.
-//! No gamepads: Limoniter doesn't read them yet.
+//! The BBC Micro's and Master's are their two analogue joysticks (the uPD7002's four channels, which a key moves to
+//! the end and lets spring back) and their fire buttons, and start with no keys for the same reason.
+//! The VZ200's are the keys its games most often read too (its cursor keys), with none to start with; the
+//! Aquarius's are the Mini Expander's left hand controller, on the arrows (the Aquarius has no cursor keys) and Tab.
+//! No gamepads: Limoniter doesn't read them (the crates that do aren't pure Rust), so the keys stand in for them.
 
 use eframe::egui::{self, Key};
 
@@ -20,10 +24,13 @@ pub enum Pad {
     Zx80,
     Zx81,
     JupiterAce,
+    Bbc,
+    Vz200,
+    Aquarius,
 }
 
 impl Pad {
-    pub const ALL: [Pad; 6] = [Pad::Atari2600, Pad::Vectrex, Pad::Spectrum, Pad::Zx80, Pad::Zx81, Pad::JupiterAce];
+    pub const ALL: [Pad; 9] = [Pad::Atari2600, Pad::Vectrex, Pad::Spectrum, Pad::Zx80, Pad::Zx81, Pad::JupiterAce, Pad::Bbc, Pad::Vz200, Pad::Aquarius];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -33,6 +40,9 @@ impl Pad {
             Pad::Zx80 => "zx80",
             Pad::Zx81 => "zx81",
             Pad::JupiterAce => "ace",
+            Pad::Bbc => "bbc",
+            Pad::Vz200 => "vz200",
+            Pad::Aquarius => "aquarius",
         }
     }
 
@@ -44,6 +54,9 @@ impl Pad {
             Pad::Zx80 => "ZX80",
             Pad::Zx81 => "ZX81",
             Pad::JupiterAce => "Jupiter Ace",
+            Pad::Bbc => "BBC Micro",
+            Pad::Vz200 => "VZ200",
+            Pad::Aquarius => "Aquarius",
         }
     }
 
@@ -88,6 +101,33 @@ impl Pad {
                 ("right", "Right (the 8 key)", None),
                 ("fire", "Fire (the 0 key)", None),
             ],
+            Pad::Bbc => &[
+                ("left", "Joystick 1 left", None),
+                ("right", "Joystick 1 right", None),
+                ("up", "Joystick 1 up", None),
+                ("down", "Joystick 1 down", None),
+                ("fire", "Joystick 1 fire button", None),
+                ("left2", "Joystick 2 left", None),
+                ("right2", "Joystick 2 right", None),
+                ("up2", "Joystick 2 up", None),
+                ("down2", "Joystick 2 down", None),
+                ("fire2", "Joystick 2 fire button", None),
+            ],
+            Pad::Vz200 => &[
+                ("up", "Up (CTRL and .)", None),
+                ("down", "Down (CTRL and SPACE)", None),
+                ("left", "Left (CTRL and M)", None),
+                ("right", "Right (CTRL and ,)", None),
+                ("fire", "Fire (SPACE)", None),
+            ],
+            Pad::Aquarius => &[
+                ("up", "Hand controller up", Some(Key::ArrowUp)),
+                ("down", "Hand controller down", Some(Key::ArrowDown)),
+                ("left", "Hand controller left", Some(Key::ArrowLeft)),
+                ("right", "Hand controller right", Some(Key::ArrowRight)),
+                ("fire", "Hand controller's first button", Some(Key::Tab)),
+                ("fire2", "Hand controller's second button", None),
+            ],
         }
     }
 
@@ -99,6 +139,9 @@ impl Pad {
             Pad::Zx80 => "Typing goes to the ZX80: Shift is its SHIFT, Backspace rubs out, the arrows move the cursor, and Esc or Space is BREAK.",
             Pad::Zx81 => "Typing goes to the ZX81: Shift is its SHIFT, Backspace rubs out, the arrows move the cursor, and Esc or Space is BREAK.",
             Pad::JupiterAce => "Typing goes to the Jupiter Ace: Shift is its SHIFT, Ctrl or Alt its SYMBOL SHIFT, Backspace deletes, the arrows move the cursor and Esc is BREAK.",
+            Pad::Bbc => "Typing goes to the BBC Micro: the keys are where they are on its keyboard, F12 is BREAK and End is COPY.",
+            Pad::Vz200 => "Typing goes to the VZ: Shift is its SHIFT, Ctrl its CTRL, Backspace is RUBOUT, the arrows move the cursor and Esc is BREAK.",
+            Pad::Aquarius => "Typing goes to the Aquarius: Shift is its SHIFT, Ctrl its CTL, Backspace rubs out and Esc is CTL and C, which stops a program.",
         }
     }
 }
@@ -320,5 +363,12 @@ mod tests {
         assert!(hint.starts_with("Typing goes to the ZX81") && hint.contains("No keys are its joystick"), "{hint}");
         keys.set(Pad::Zx81, "fire", Some(Key::Space));
         assert!(keys.hint(Pad::Zx81).ends_with("Space Fire (the 0 key)."));
+        // The BBC's two joysticks start with no keys, every key typing on it.
+        assert!(keys.hint(Pad::Bbc).contains("No keys are its joystick"));
+        keys.set(Pad::Bbc, "left", Some(Key::ArrowLeft));
+        keys.set(Pad::Bbc, "fire2", Some(Key::Space));
+        let hint = keys.hint(Pad::Bbc);
+        assert!(hint.starts_with("Typing goes to the BBC Micro") && hint.ends_with("\u{2190} Joystick 1 left, Space Joystick 2 fire button."), "{hint}");
+        assert_eq!(ControlKeys::from_settings(&keys.to_settings()), keys);
     }
 }

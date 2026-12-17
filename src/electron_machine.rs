@@ -7,9 +7,9 @@
 //! Guide's (Bray, Dickens and Holmes, 1984) as MAME's Electron ULA (BSD licence) implements them, read to check
 //! behaviour; the keyboard's matrix is MAME's electron driver's. Nothing was copied.
 
-use crate::acorn_common::{Acorn, Debugger, Typist};
+use crate::acorn_common::{Acorn, Debugger, Typist, WrittenTape};
 use crate::bbc_machine::Load;
-use crate::bbc_tape::{Heard, Tape};
+use crate::bbc_tape::{Heard, Recorder, Tape};
 use crate::m6502_cpu::{Bus, Cpu};
 use std::time::Instant;
 
@@ -156,6 +156,9 @@ pub(crate) struct System {
     pub frames: u64,
     pub keys: [u8; 14],
     pub tape: Option<Tape>,
+    /// What a program saves to tape, and when the byte being sent will have gone.
+    pub recorder: Recorder,
+    sent_at: Option<u64>,
     /// The square wave's phase, in cycles, and its level; the samples made.
     tone_left: u64,
     tone_high: bool,
@@ -168,6 +171,16 @@ pub(crate) struct System {
 }
 
 impl System {
+    /// Whether the ULA's cassette is in output mode (the control register's bits 1 and 2), sending to the tape.
+    fn output(&self) -> bool {
+        (self.control >> 1) & 3 == 2
+    }
+
+    /// The time by its clock, in seconds.
+    fn seconds(&self) -> f64 {
+        self.clock as f64 / 2_000_000.0
+    }
+
     fn mode(&self) -> u8 {
         (self.control >> 3) & 7
     }
@@ -244,6 +257,13 @@ impl System {
             0x4 => {
                 self.cassette = value;
                 self.status &= !TRANSMIT_EMPTY;
+                self.update_status();
+                // In output mode the byte goes to the tape at 1200 baud, and the register is empty again once
+                // it's gone.
+                if self.output() {
+                    let busy = self.recorder.byte(value, 1200.0, self.seconds());
+                    self.sent_at = Some(self.clock + (busy * 2_000_000.0) as u64 + 1);
+                }
             }
             0x5 => {
                 // Pages 8 to 11 (the keyboard and BASIC) can only be left for 12 to 15.
@@ -261,6 +281,9 @@ impl System {
                 if (value >> 1) & 3 == 2 {
                     self.status |= TRANSMIT_EMPTY;
                 }
+                // The tape records while the motor (bit 6) runs in output mode.
+                let (on, now) = (self.output() && value & 0x40 != 0, self.seconds());
+                self.recorder.set_running(on, now);
             }
             r => self.palette[usize::from(r - 8)] = value,
         }
@@ -350,6 +373,10 @@ impl System {
     /// at its end, and the sound's square wave.
     fn cycle(&mut self) {
         self.clock += 1;
+        if self.sent_at.is_some_and(|at| self.clock >= at) {
+            self.sent_at = None;
+            self.flag(TRANSMIT_EMPTY);
+        }
         let in_frame = self.clock % FRAME_CYCLES;
         let (line, at) = (in_frame / LINE_CYCLES, in_frame % LINE_CYCLES);
         if at == DRAWN_CYCLES {
@@ -482,6 +509,8 @@ impl Electron {
             frames: 0,
             keys: [0; 14],
             tape: None,
+            recorder: Recorder::default(),
+            sent_at: None,
             tone_left: 0,
             tone_high: false,
             sound_phase: 0.0,
@@ -837,23 +866,39 @@ impl Acorn for Electron {
     }
 
     fn status(&self) -> Option<String> {
+        if self.sys.recorder.running() {
+            return Some(crate::i18n::tr("The cassette motor is on: anything saved now is recorded").into());
+        }
         let tape = self.sys.tape.as_ref()?;
         let motor = self.sys.control & 0x40 != 0;
         Some(crate::i18n::tf!("Tape {}% through{}", (tape.progress() * 100.0) as u32, if motor { crate::i18n::tr(", playing") } else { "" }))
     }
 
     fn has_tape(&self) -> bool {
-        self.sys.tape.is_some()
+        self.sys.tape.is_some() || self.sys.recorder.written()
     }
 
     fn tape_fast(&self) -> bool {
-        self.sys.tape.as_ref().is_none_or(|t| t.fast)
+        self.sys.tape.as_ref().map_or(self.sys.recorder.fast, |t| t.fast)
     }
 
     fn set_tape_fast(&mut self, fast: bool) {
         if let Some(tape) = &mut self.sys.tape {
             tape.fast = fast;
         }
+        self.sys.recorder.fast = fast;
+    }
+
+    fn tape_written(&self) -> bool {
+        self.sys.recorder.written()
+    }
+
+    fn written_tape(&self) -> Option<WrittenTape> {
+        if !self.sys.recorder.written() {
+            return None;
+        }
+        let pieces = self.sys.recorder.pieces(self.sys.seconds());
+        Some(WrittenTape { uef: crate::media::write::uef::write(&pieces, crate::media::write::uef::Target::Electron), files: Vec::new() })
     }
 }
 

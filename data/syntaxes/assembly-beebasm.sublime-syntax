@@ -1,0 +1,61 @@
+%YAML 1.2
+---
+# Written for Limoniter from BeebAsm's documentation: 6502 source for the BBC Micro and the Electron, with .labels,
+# \ and ; comments, : between statements, { } scopes, its directives and its expressions.
+name: Assembly 6502 (BeebAsm)
+file_extensions: [beebasm, beeb]
+scope: source.assembly.beebasm
+variables:
+  branch: (?:bcc|bcs|beq|bmi|bne|bpl|bra|bvc|bvs|brk|jmp|jsr|rti|rts)
+  instruction: (?:adc|and|asl|bit|clc|cld|cli|clv|cmp|cpx|cpy|dec|dex|dey|eor|inc|inx|iny|lda|ldx|ldy|lsr|nop|ora|pha|php|pla|plp|rol|ror|sbc|sec|sed|sei|sta|stx|sty|tax|tay|tsx|txa|txs|tya|phx|phy|plx|ply|stz|trb|tsb)
+  directive: (?:org|cpu|guard|clear|skip|skipto|align|fill|equb|equw|equd|equs|mapchar|include|incbin|print|error|assert|copyblock|save|putfile|puttext|putbasic|for|next|if|elif|else|endif|macro|endmacro)
+  function: (?:lo|hi|sin|cos|tan|asn|acs|atn|sqr|abs|int|sgn|rad|deg|ln|log|exp|pi|rnd|val|str\$|chr\$|time\$|len|asc|mid\$|left\$|right\$|lower\$|upper\$|not)
+contexts:
+  main:
+    - include: comment
+    - match: '\.[A-Za-z_]\w*'
+      scope: entity.name.label.beebasm
+    - match: '[{}]'
+      scope: punctuation.section.scope.beebasm
+    - match: '(?i)(?<![\w.])(?:{{branch}})(?![\w.])'
+      scope: keyword.control.branch.beebasm
+      push: operands
+    - match: '(?i)(?<![\w.])(?:{{instruction}})(?![\w.])'
+      scope: support.function.instruction.beebasm
+      push: operands
+    - match: '(?i)(?<![\w.])(?:{{directive}})(?![\w.])'
+      scope: keyword.control.directive.beebasm
+      push: operands
+    - match: '[A-Za-z_]\w*(?=\s*=[^=])'
+      scope: entity.name.constant.beebasm
+    - match: '[A-Za-z_]\w*'
+      scope: variable.function.macro.beebasm
+      push: operands
+    - match: ':'
+      scope: punctuation.separator.beebasm
+  operands:
+    - match: '(?=\n)'
+      pop: true
+    - match: ':'
+      scope: punctuation.separator.beebasm
+      pop: true
+    - match: '(?=[{}])'
+      pop: true
+    - include: comment
+    - match: '"[^"\n]*"?'
+      scope: string.quoted.double.beebasm
+    - match: "'[^'\\n]'"
+      scope: string.quoted.single.beebasm
+    - match: '(?<![\w.])(?:&|\$)[0-9a-fA-F]+|(?<![\w.])%[01]+|(?<![\w.])0x[0-9a-fA-F]+|(?<![\w.])\d+(?:\.\d+)?(?![\w.])'
+      scope: constant.numeric.beebasm
+    - match: '(?i)(?<![\w.])(?:{{function}})(?=\s*\()'
+      scope: support.function.builtin.beebasm
+    - match: '(?i)(?<![\w.&$%])(?:and|or|eor|div|mod)(?![\w.])'
+      scope: keyword.operator.word.beebasm
+    - match: '(?i)(?<![\w.&$%])(?:a|x|y)(?![\w$@])'
+      scope: variable.language.register.beebasm
+    - match: '[#+\-*/<>=^~]'
+      scope: keyword.operator.beebasm
+  comment:
+    - match: '(?:\x5C|;).*$'
+      scope: comment.line.beebasm

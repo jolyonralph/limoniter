@@ -29,6 +29,10 @@ pub enum Part {
     MasterBasic,
     MasterDfs,
     MasterTerminal,
+    /// The Master's ADFS and VIEW, for its sideways banks 13 and 14 when its MOS is the 16K one (the 128K ROM has
+    /// them already): optional.
+    MasterAdfs,
+    MasterView,
     /// The Electron's MOS, 16K, or its 32K ROM with BASIC.
     ElectronMos,
     /// The Atom's BASIC (with its operating system, the 8K ROM MAME has; or 4K by itself), its kernel when BASIC
@@ -64,7 +68,8 @@ const fn dfs(crc: u32, name: &'static str, size: usize, controller: Controller) 
     Known { crc, part: Part::BbcDfs, name, size, controller: Some(controller) }
 }
 
-/// The ROMs known, with their CRC-32s as MAME's bbca, bbcb, bbcm, electron and atom sets list them. The Electron's
+/// The ROMs known, with their CRC-32s as MAME's bbca, bbcb, bbcm, electron and atom sets list them (and the
+/// Master's ADFS 1.50 and VIEW B3.0 as MAME's bbc_rom software list does). The Electron's
 /// MOS by itself is the second half of MAME's 32K ROM (the first is BASIC II, as MAME's electron64 set loads them);
 /// its CRC-32 is worked out from the two. The Master's 16K MOS, BASIC 4 and DFS 2.24 are the 128K ROM's parts.
 const KNOWN: &[Known] = &[
@@ -88,6 +93,8 @@ const KNOWN: &[Known] = &[
     known(0x8055_29C7, Part::MasterBasic, "BASIC 4", 16384),
     known(0x5E5D_82CA, Part::MasterDfs, "DFS 2.24", 16384),
     known(0x353B_46B0, Part::MasterTerminal, "TERMINAL 1.20, with the MOS's own code", 16384),
+    known(0x1058_3DFE, Part::MasterAdfs, "ADFS 1.50", 16384),
+    known(0xBDC9_B5DF, Part::MasterView, "VIEW B3.0", 16384),
     known(0xB997_F9CB, Part::ElectronMos, "Electron MOS 1.00 with BASIC II", 32768),
     known(0x406A_42CE, Part::ElectronMos, "Electron MOS 1.00", 16384),
     known(0x289B_7791, Part::AtomBasic, "Atom BASIC and operating system", 8192),
@@ -95,7 +102,7 @@ const KNOWN: &[Known] = &[
 ];
 
 impl Part {
-    pub const ALL: [Part; 11] = [Part::BbcMos, Part::Basic, Part::BbcDfs, Part::MasterMos, Part::MasterBasic, Part::MasterDfs, Part::MasterTerminal, Part::ElectronMos, Part::AtomBasic, Part::AtomKernel, Part::AtomFloat];
+    pub const ALL: [Part; 13] = [Part::BbcMos, Part::Basic, Part::BbcDfs, Part::MasterMos, Part::MasterBasic, Part::MasterDfs, Part::MasterTerminal, Part::MasterAdfs, Part::MasterView, Part::ElectronMos, Part::AtomBasic, Part::AtomKernel, Part::AtomFloat];
 
     fn id(self) -> &'static str {
         match self {
@@ -106,6 +113,8 @@ impl Part {
             Part::MasterBasic => "master_basic",
             Part::MasterDfs => "master_dfs",
             Part::MasterTerminal => "master_terminal",
+            Part::MasterAdfs => "master_adfs",
+            Part::MasterView => "master_view",
             Part::ElectronMos => "electron_mos",
             Part::AtomBasic => "atom_basic",
             Part::AtomKernel => "atom_kernel",
@@ -123,6 +132,8 @@ impl Part {
             Part::MasterBasic => crate::i18n::tr("The Master's BASIC 4 (basic4.rom)"),
             Part::MasterDfs => crate::i18n::tr("The Master's DFS 2.24 (dfs.rom)"),
             Part::MasterTerminal => crate::i18n::tr("The Master's TERMINAL ROM (terminal.rom), which has part of its MOS"),
+            Part::MasterAdfs => crate::i18n::tr("The Master's ADFS 1.50 (adfs.rom), for ADFS discs"),
+            Part::MasterView => crate::i18n::tr("The Master's VIEW B3.0 (view.rom), its word processor"),
             Part::ElectronMos => crate::i18n::tr("The Electron's MOS (os_basic.ic2, or os.rom)"),
             Part::AtomBasic => crate::i18n::tr("The Atom's BASIC (abasic.ic20, or abasic.rom)"),
             Part::AtomKernel => crate::i18n::tr("The Atom's kernel (akernel.rom)"),
@@ -133,7 +144,7 @@ impl Part {
     /// The sizes a file for it can be.
     fn sizes(self) -> &'static [usize] {
         match self {
-            Part::BbcMos | Part::Basic | Part::MasterBasic | Part::MasterDfs | Part::MasterTerminal => &[16384],
+            Part::BbcMos | Part::Basic | Part::MasterBasic | Part::MasterDfs | Part::MasterTerminal | Part::MasterAdfs | Part::MasterView => &[16384],
             Part::BbcDfs => &[8192, 16384],
             Part::MasterMos => &[16384, 131072],
             Part::ElectronMos => &[16384, 32768],
@@ -167,7 +178,7 @@ impl Set {
     pub fn parts(self) -> &'static [Part] {
         match self {
             Set::Bbc => &[Part::BbcMos, Part::Basic, Part::BbcDfs],
-            Set::Master => &[Part::MasterMos, Part::MasterBasic, Part::MasterTerminal, Part::MasterDfs],
+            Set::Master => &[Part::MasterMos, Part::MasterBasic, Part::MasterTerminal, Part::MasterDfs, Part::MasterAdfs, Part::MasterView],
             Set::Electron => &[Part::ElectronMos, Part::Basic],
             Set::Atom => &[Part::AtomBasic, Part::AtomKernel, Part::AtomFloat],
         }
@@ -175,7 +186,8 @@ impl Set {
 
     /// Whether it can't start without this part, given what's been chosen: the Master's BASIC and DFS only when its
     /// MOS is the 16K one, the Electron's BASIC only when its MOS came without, the Atom's kernel only when its
-    /// BASIC came alone. The BBC Micro's DFS and the Atom's floating point are never needed.
+    /// BASIC came alone. The BBC Micro's DFS, the Master's ADFS and VIEW and the Atom's floating point are never
+    /// needed.
     pub fn needs(self, part: Part, chosen: &Chosen) -> bool {
         let size = |p: Part| chosen.paths.get(&p).and_then(|path| read_path(path).ok()).map(|b| b.len());
         match (self, part) {
@@ -194,7 +206,7 @@ impl Set {
     pub fn where_to_get(self) -> String {
         match self {
             Set::Bbc => crate::i18n::tr("The built-in BBC Micro needs Acorn's MOS and BBC BASIC ROMs, which are still Acorn's successors' and haven't been allowed to be given away, so they can't come with Limoniter. BBC Micro emulators come with them (b2 and BeebEm, for two, as os12.rom and basic2.rom), MAME's bbcb set has them, or they can be read from a BBC Micro's chips. A DFS ROM is needed too for discs to work as they did; without one, Limoniter loads a disc's program itself. Choose the files once, or a folder they're in, and they're kept.").into(),
-            Set::Master => crate::i18n::tr("The built-in BBC Master needs the Master's MOS 3.20, which is still Acorn's successors' and hasn't been allowed to be given away, so it can't come with Limoniter. MAME's bbcm set has it as one 128K ROM (mos320.ic24) with BASIC 4 and the DFS in it; b2 has it as separate files (mos.rom, basic4.rom, terminal.rom and dfs.rom). Choose the files once, or a folder they're in, and they're kept.").into(),
+            Set::Master => crate::i18n::tr("The built-in BBC Master needs the Master's MOS 3.20, which is still Acorn's successors' and hasn't been allowed to be given away, so it can't come with Limoniter. MAME's bbcm set has it as one 128K ROM (mos320.ic24) with BASIC 4, the DFS, ADFS and VIEW in it; b2 has it as separate files (mos.rom, basic4.rom, terminal.rom and dfs.rom), and the Master's ADFS 1.50 and VIEW B3.0 can be added beside them for ADFS discs and the word processor. Choose the files once, or a folder they're in, and they're kept.").into(),
             Set::Electron => crate::i18n::tr("The built-in Electron needs the Electron's MOS and BBC BASIC II, which are still Acorn's successors' and haven't been allowed to be given away, so they can't come with Limoniter. MAME's electron set has both in one 32K ROM (os_basic.ic2); Electron emulators have them as os.rom and basic.rom. BBC BASIC II from a BBC Micro is the same ROM. Choose the files once, or a folder they're in, and they're kept.").into(),
             Set::Atom => crate::i18n::tr("The built-in Atom needs the Atom's BASIC and operating system ROMs, which are still Acorn's successors' and haven't been allowed to be given away, so they can't come with Limoniter. MAME's atom set has them (abasic.ic20, with afloat.ic21 for floating point); Atomulator has them as abasic.rom, akernel.rom and afloat.rom. Choose the files once, or a folder they're in, and they're kept.").into(),
         }
@@ -223,6 +235,8 @@ pub fn identify(part: Part, bytes: &[u8]) -> Result<&'static str, String> {
         Part::BbcMos | Part::MasterMos if bytes.len() == 16384 => vector(0x3FFC).is_some_and(|v| v >= 0xC000),
         Part::Basic | Part::MasterBasic => paged(bytes) && bytes.windows(5).take(64).any(|w| w == b"BASIC"),
         Part::BbcDfs | Part::MasterDfs => paged(bytes) && bytes.windows(3).take(64).any(|w| w == b"DFS" || w == b"DDF"),
+        Part::MasterAdfs => paged(bytes) && bytes.windows(4).take(64).any(|w| w == b"ADFS"),
+        Part::MasterView => paged(bytes) && bytes.windows(4).take(64).any(|w| w.eq_ignore_ascii_case(b"VIEW")),
         Part::ElectronMos => vector(bytes.len() - 4).is_some_and(|v| v >= 0xC000) && bytes.windows(8).any(|w| w == b"Electron"),
         Part::AtomKernel => vector(0xFFC).is_some_and(|v| v >= 0xF000),
         Part::AtomBasic if bytes.len() == 8192 => vector(0x1FFC).is_some_and(|v| v >= 0xF000),
@@ -461,6 +475,15 @@ mod tests {
         basic[14..18].copy_from_slice(b"\0(C)");
         assert_eq!(identify(Part::Basic, &basic), Ok("another edition"));
         assert!(identify(Part::BbcDfs, &basic).is_err(), "BASIC isn't a DFS");
+        // ADFS and VIEW by their titles, when they aren't the dumps known.
+        let mut adfs = basic.clone();
+        adfs[9..14].copy_from_slice(b"ADFS ");
+        assert_eq!(identify(Part::MasterAdfs, &adfs), Ok("another edition"));
+        assert!(identify(Part::MasterView, &adfs).is_err());
+        let mut view = basic.clone();
+        view[9..14].copy_from_slice(b"VIEW ");
+        assert_eq!(identify(Part::MasterView, &view), Ok("another edition"));
+        assert!(identify(Part::MasterAdfs, &[0; 8192]).unwrap_err().contains("16384"));
         assert!(identify(Part::MasterMos, &[0; 131072]).is_err());
         assert!(identify(Part::AtomFloat, &[0; 8192]).unwrap_err().contains("4096"));
         assert_eq!(controller(&basic), Controller::I8271);
@@ -496,6 +519,7 @@ mod tests {
         assert!(Set::Bbc.needs(Part::BbcMos, &none) && Set::Bbc.needs(Part::Basic, &none));
         assert!(!Set::Bbc.needs(Part::BbcDfs, &none), "the DFS is optional");
         assert!(!Set::Master.needs(Part::MasterBasic, &none), "BASIC 4 is in the 128K ROM");
+        assert!(Set::Master.parts().contains(&Part::MasterAdfs) && !Set::Master.needs(Part::MasterAdfs, &none) && !Set::Master.needs(Part::MasterView, &none), "ADFS and VIEW are asked for, but optional");
         assert!(Set::Electron.needs(Part::Basic, &none), "until a 32K ROM with BASIC is chosen");
         assert!(!Set::Atom.needs(Part::AtomFloat, &none));
         for set in [Set::Bbc, Set::Master, Set::Electron, Set::Atom] {

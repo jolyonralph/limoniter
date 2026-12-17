@@ -20,6 +20,7 @@ mod ql;
 mod sparta;
 mod tape;
 mod trdos;
+pub(crate) mod uef;
 
 use super::{Entry, Format};
 use std::path::Path;

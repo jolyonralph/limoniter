@@ -312,8 +312,8 @@ pub const KNOWN: &[Emulator] = &[
         programs: &["mame", "mame64"],
         folder_hints: &["mame"],
         mac_apps: &[],
-        machines: &[Atari2600, Vectrex, MegaDrive, MasterSystem, GameGear, Sg1000, ColecoVision, Machine::Nes, GameBoy, Ql, Cpc, Apple2, Atari7800, Snes],
-        formats: &[A26, VecCart, MdRom, SmsRom, GgRom, SgRom, ColRom, Format::Nes, Gb, Gbc, QdosExe, Mdv, Dsk, Sna, Po, Woz, A78, Sfc],
+        machines: &[Atari2600, Vectrex, MegaDrive, MasterSystem, GameGear, Sg1000, ColecoVision, Machine::Nes, GameBoy, Ql, Cpc, Apple2, Atari7800, Snes, Vz200, Aquarius],
+        formats: &[A26, VecCart, MdRom, SmsRom, GgRom, SgRom, ColRom, Format::Nes, Gb, Gbc, QdosExe, Mdv, Dsk, Sna, Po, Woz, A78, Sfc, Vz, Caq, AqCart],
         link: Link::None,
         // mamedev.org doesn't always answer; its releases on GitHub are the same files.
         website: "https://github.com/mamedev/mame/releases/latest",
@@ -706,6 +706,19 @@ impl Emulator {
                 args.extend([system.into(), "-cart".into(), file, "-skip_gameinfo".into()]);
             }
             "mame" if machine == Snes => args.extend(["snes".into(), "-cart".into(), file, "-skip_gameinfo".into()]),
+            // The VZ: its snapshot (MAME's "dump"), with the 16K module; a BASIC program has RUN typed once the
+            // ROM has started. The VZ300's set for a .vz file, which runs on either.
+            "mame" if machine == Vz200 => {
+                let basic = std::fs::read(&file).ok().and_then(|bytes| crate::msbasic_z80::read_vz(&bytes).ok().map(|(_, kind, ..)| kind == crate::msbasic_z80::VZ_BASIC)).unwrap_or(false);
+                args.extend(["vz300".into(), "-mem".into(), "laser310_16k".into(), "-dump".into(), file, "-skip_gameinfo".into()]);
+                if basic {
+                    args.extend(["-autoboot_delay".into(), "3".into(), "-autoboot_command".into(), "RUN\\n".into()]);
+                }
+            }
+            // The Aquarius: a cartridge in its port; or a tape in its cassette player, with RETURN pressed at its
+            // first screen and CLOAD typed (RETURN again when it asks for PLAY), the 16K cartridge in its slot.
+            "mame" if machine == Aquarius && format == AqCart => args.extend(["aquarius".into(), "-cart1".into(), file, "-skip_gameinfo".into()]),
+            "mame" if machine == Aquarius => args.extend(["aquarius".into(), "-exp".into(), "ram16".into(), "-cass".into(), file, "-skip_gameinfo".into(), "-autoboot_delay".into(), "2".into(), "-autoboot_command".into(), "\\nCLOAD\\n\\n".into()]),
             "fab-agon" => args.extend(crate::agon_run::arguments(Path::new(&file))),
             "neo6502" => args.extend(crate::neo_run::arguments(Path::new(&file))),
             "cpcec" => args.push(file),
@@ -1026,6 +1039,11 @@ mod tests {
         assert!(mesen.runs(Snes, Sfc) && mesen.runs(Snes, Smc));
         assert_eq!(mesen.arguments(Snes, Smc, Path::new("/tmp/a.smc"), None, ""), ["/tmp/a.smc"]);
         assert_eq!(mame.arguments(Snes, Sfc, Path::new("/tmp/a.sfc"), None, ""), ["snes", "-cart", "/tmp/a.sfc", "-skip_gameinfo"]);
+        // The VZ's snapshot, and the Aquarius's tape and cartridge.
+        assert!(mame.runs(Vz200, Vz) && mame.runs(Aquarius, Caq) && mame.runs(Aquarius, AqCart));
+        assert_eq!(mame.arguments(Vz200, Vz, Path::new("/tmp/nothing-here.vz"), None, ""), ["vz300", "-mem", "laser310_16k", "-dump", "/tmp/nothing-here.vz", "-skip_gameinfo"]);
+        assert_eq!(mame.arguments(Aquarius, AqCart, Path::new("/tmp/a.rom"), None, "")[..3], ["aquarius", "-cart1", "/tmp/a.rom"]);
+        assert!(mame.arguments(Aquarius, Caq, Path::new("/tmp/a.caq"), None, "").contains(&"\\nCLOAD\\n\\n".to_string()));
         assert!(!mame.runs(Snes, Smc));
         let _ = std::fs::remove_dir_all(&base);
     }

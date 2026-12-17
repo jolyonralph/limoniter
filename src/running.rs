@@ -85,6 +85,12 @@ pub enum Machine {
     /// Acorn's Electron, which runs the BBC Micro's BASIC, and the Atom before them both.
     Electron,
     Atom,
+    /// The VZ200 and VZ300 (VTech's Laser 210 and 310), built into Limoniter (with the person's own ROM).
+    Vz200,
+    /// The Mattel Aquarius, built into Limoniter (with the person's own ROMs).
+    Aquarius,
+    /// The Enterprise 64 and 128, run by the ep128emu core in Limoniter's window.
+    Enterprise,
 }
 
 impl Machine {
@@ -140,6 +146,9 @@ impl Machine {
             Machine::Mac => "Classic Macintosh",
             Machine::Electron => "Acorn Electron",
             Machine::Atom => "Acorn Atom",
+            Machine::Vz200 => "VZ200 and VZ300",
+            Machine::Aquarius => "Mattel Aquarius",
+            Machine::Enterprise => "Enterprise 64 and 128",
         }
     }
 
@@ -196,11 +205,14 @@ impl Machine {
             Machine::Mac => "mac",
             Machine::Electron => "electron",
             Machine::Atom => "atom",
+            Machine::Vz200 => "vz200",
+            Machine::Aquarius => "aquarius",
+            Machine::Enterprise => "enterprise",
         }
     }
 
     /// Every machine, for finding one by the name it's kept under in the settings file.
-    pub const ALL: [Machine; 50] = [Machine::Spectrum48, Machine::Spectrum128, Machine::SpectrumPlus3, Machine::Pentagon, Machine::Next, Machine::C64, Machine::C128, Machine::Vic20, Machine::Plus4, Machine::Pet, Machine::Bbc, Machine::Msx, Machine::Cpc, Machine::AtariSt, Machine::CoCo, Machine::OpticOs, Machine::Amiga, Machine::Atari2600, Machine::Pc, Machine::Dragon32, Machine::Dragon64, Machine::Vectrex, Machine::MegaDrive, Machine::MasterSystem, Machine::GameGear, Machine::Sg1000, Machine::ColecoVision, Machine::Pico8, Machine::Tic80, Machine::RgcBasic, Machine::GameBoy, Machine::Nes, Machine::Zx80, Machine::Zx81, Machine::JupiterAce, Machine::Ssem, Machine::Edsac, Machine::Pdp8, Machine::Ql, Machine::Apple2, Machine::Atari8, Machine::Atari7800, Machine::Snes, Machine::Cpm, Machine::Agon, Machine::Neo6502, Machine::Oric, Machine::Mac, Machine::Electron, Machine::Atom];
+    pub const ALL: [Machine; 53] = [Machine::Spectrum48, Machine::Spectrum128, Machine::SpectrumPlus3, Machine::Pentagon, Machine::Next, Machine::C64, Machine::C128, Machine::Vic20, Machine::Plus4, Machine::Pet, Machine::Bbc, Machine::Msx, Machine::Cpc, Machine::AtariSt, Machine::CoCo, Machine::OpticOs, Machine::Amiga, Machine::Atari2600, Machine::Pc, Machine::Dragon32, Machine::Dragon64, Machine::Vectrex, Machine::MegaDrive, Machine::MasterSystem, Machine::GameGear, Machine::Sg1000, Machine::ColecoVision, Machine::Pico8, Machine::Tic80, Machine::RgcBasic, Machine::GameBoy, Machine::Nes, Machine::Zx80, Machine::Zx81, Machine::JupiterAce, Machine::Ssem, Machine::Edsac, Machine::Pdp8, Machine::Ql, Machine::Apple2, Machine::Atari8, Machine::Atari7800, Machine::Snes, Machine::Cpm, Machine::Agon, Machine::Neo6502, Machine::Oric, Machine::Mac, Machine::Electron, Machine::Atom, Machine::Vz200, Machine::Aquarius, Machine::Enterprise];
 
     /// The machine kept in the settings file under this name, if there still is one.
     pub fn from_id(id: &str) -> Option<Machine> {
@@ -326,6 +338,19 @@ pub enum Format {
     Uef,
     /// An Acorn Atom program: a 22-byte header (its name, where it loads and starts, its length), then its bytes.
     Atm,
+    /// A double-sided ADFS floppy (ADFS L) for the BBC Master, each track's side 0 then its side 1. A single-sided
+    /// one (S or M) is an .adf, which the Amiga's disks share.
+    Adl,
+    /// A VZ200 or VZ300 program: a 24-byte header (VZF0, its name, its kind, where it goes), then its bytes.
+    Vz,
+    /// A Mattel Aquarius tape, as CSAVE writes it; and an Aquarius cartridge.
+    Caq,
+    AqCart,
+    /// An Enterprise program with its EXOS header: machine code (`.com`, a new application program) or IS-BASIC
+    /// (`.bas`); and ep128emu's tape.
+    EpCom,
+    EpBas,
+    EpTap,
 }
 
 impl Format {
@@ -333,17 +358,18 @@ impl Format {
     pub fn medium(self) -> Option<&'static str> {
         match self {
             Format::Tap | Format::Tzx | Format::Cas | Format::T64 | Format::Uef => Some("tape"),
-            Format::Dsk | Format::Trd | Format::Scl | Format::D64 | Format::D71 | Format::D81 | Format::Ssd | Format::Dsd | Format::Adf | Format::St | Format::Msa | Format::Img | Format::Vdk => Some("disk"),
+            Format::Dsk | Format::Trd | Format::Scl | Format::D64 | Format::D71 | Format::D81 | Format::Ssd | Format::Dsd | Format::Adf | Format::Adl | Format::St | Format::Msa | Format::Img | Format::Vdk => Some("disk"),
             Format::Mdv => Some("cartridge"),
             Format::Cdt => Some("tape"),
             Format::Po | Format::Woz | Format::Atr => Some("disk"),
-            Format::Car | Format::A78 | Format::Sfc | Format::Smc => Some("cartridge"),
+            Format::Car | Format::A78 | Format::Sfc | Format::Smc | Format::AqCart => Some("cartridge"),
+            Format::Caq | Format::EpTap => Some("tape"),
             Format::Crt | Format::Rom | Format::A26 | Format::VecCart | Format::MdRom | Format::SmsRom | Format::GgRom | Format::SgRom | Format::ColRom | Format::Gb | Format::Gbc | Format::Nes => Some("cartridge"),
             _ => None,
         }
     }
 
-    pub const ALL: [Format; 66] = [
+    pub const ALL: [Format; 73] = [
         Format::Tap,
         Format::Tzx,
         Format::Z80,
@@ -410,6 +436,13 @@ impl Format {
         Format::NeoBin,
         Format::Uef,
         Format::Atm,
+        Format::Adl,
+        Format::Vz,
+        Format::Caq,
+        Format::AqCart,
+        Format::EpCom,
+        Format::EpBas,
+        Format::EpTap,
     ];
 
     /// The file ending it's written with.
@@ -482,6 +515,13 @@ impl Format {
             Format::NeoBin => "bin",
             Format::Uef => "uef",
             Format::Atm => "atm",
+            Format::Adl => "adl",
+            Format::Vz => "vz",
+            Format::Caq => "caq",
+            Format::AqCart => "rom",
+            Format::EpCom => "com",
+            Format::EpBas => "bas",
+            Format::EpTap => "tap",
         }
     }
 
@@ -493,6 +533,8 @@ impl Format {
             "gen" => return Some(Format::MdRom),
             "sc" => return Some(Format::SgRom),
             "do" => return Some(Format::Dsk),
+            // ADFS S and M floppies are .adf as often as .ads and .adm.
+            "ads" | "adm" => return Some(Format::Adf),
             _ => {}
         }
         Format::ALL.into_iter().find(|format| format.ending() == ending)
@@ -538,6 +580,16 @@ impl Runnable {
         // A .COM that starts with a jump to the code after it, as CP/M programs usually do, is CP/M's: a DOS one
         // that did would start with a short jump (EB), which is not the 8080's C3.
         let format = if format == Format::Com && looks_like_cpm(&bytes) { Format::CpmCom } else { format };
+        // An Enterprise program says so in its EXOS header; an Aquarius cartridge in its own; an ep128emu tape in
+        // its first bytes.
+        let format = match format {
+            Format::Com | Format::CpmCom | Format::Plus3dos | Format::RgcBas if crate::enterprise::program_kind(&bytes).is_some() => {
+                if crate::enterprise::program_kind(&bytes) == Some(crate::enterprise::BASIC) { Format::EpBas } else { Format::EpCom }
+            }
+            Format::Rom | Format::CocoBin if crate::aquarius::cartridge_kind(&bytes).is_some() => Format::AqCart,
+            Format::Tap if crate::enterprise::is_tape(&bytes) => Format::EpTap,
+            other => other,
+        };
         let machine = machine_for(format, &bytes)?;
         Some(Runnable { machine, format, name: name.to_string(), bytes: Arc::new(bytes) })
     }
@@ -549,6 +601,7 @@ impl Runnable {
             basic::Machine::Next => (Machine::Next, Format::Plus3dos, basic::plus3dos_file(&basic::tokenise_spectrum(lines, basic::ZxDialect::Next)?, Some(0))),
             basic::Machine::Commodore(cbm) => (commodore(cbm), Format::Prg, basic::tokenise_commodore(lines, cbm)?),
             basic::Machine::Bbc => (Machine::Bbc, Format::Ssd, bbc_disc(stem, &crate::basic_more::tokenise_bbc(lines)?)),
+            basic::Machine::Electron => (Machine::Electron, Format::Ssd, bbc_disc(stem, &crate::basic_more::tokenise_bbc(lines)?)),
             basic::Machine::OpticOs => (Machine::OpticOs, Format::Tap, crate::opticbasic::tape(&crate::opticbasic::tokenise(lines)?, stem, None)),
             basic::Machine::BbcZ80 => return Err(crate::i18n::tr("BBC BASIC (Z80) programs can be saved, for a Z88 or an NC100, but there's no emulator to run them in yet.").into()),
             basic::Machine::Amos => return Err(crate::i18n::tr("AMOS programs can be saved (File, Export, Tokenised BASIC, Save as an AMOS program) and loaded in AMOS, but Limoniter can't run them in an emulator yet.").into()),
@@ -556,6 +609,9 @@ impl Runnable {
             basic::Machine::Zx80 => (Machine::Zx80, Format::O, crate::zx80_program::program(lines)?),
             basic::Machine::Zx81 => (Machine::Zx81, Format::P, crate::zx81_program::program(lines)?),
             basic::Machine::JupiterAce => (Machine::JupiterAce, Format::Forth, forth_text(lines)),
+            basic::Machine::Vz => (Machine::Vz200, Format::Vz, crate::msbasic_z80::vz_file(&file_stem(stem), crate::msbasic_z80::VZ_BASIC, crate::msbasic_z80::VZ_TEXT, &crate::msbasic_z80::tokenise(lines, crate::msbasic_z80::Dialect::Vz)?)),
+            basic::Machine::Aquarius => (Machine::Aquarius, Format::Caq, crate::msbasic_z80::caq_file(&file_stem(stem), &crate::msbasic_z80::tokenise(lines, crate::msbasic_z80::Dialect::Aquarius)?)),
+            basic::Machine::Enterprise => (Machine::Enterprise, Format::EpBas, crate::enterprise::bas_file(&crate::enterprise::tokenise(lines)?)),
             basic::Machine::Atom => (Machine::Atom, Format::Atm, crate::atom_machine::atm(stem, crate::atom_machine::TEXT_START, crate::atom_machine::BASIC_RUN, &crate::atom_machine::program(lines)?)),
         };
         Ok(Runnable { machine, format, name: format!("{}.{}", file_stem(stem), format.ending()), bytes: Arc::new(bytes) })
@@ -578,7 +634,7 @@ fn commodore(cbm: basic::CbmMachine) -> Machine {
 }
 
 /// A name that's safe as a file name anywhere.
-fn file_stem(stem: &str) -> String {
+pub(crate) fn file_stem(stem: &str) -> String {
     // A name ends at its first dot: notes.bas.txt is notes.
     let stem = stem.split('.').next().unwrap_or(stem);
     let safe: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ' ') { c } else { '_' }).collect();
@@ -674,6 +730,8 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
         Format::Gb | Format::Gbc => return None,
         Format::Nes if crate::nes::Header::read(bytes).is_some() => Machine::Nes,
         Format::Nes => return None,
+        // An EXDOS or IS-DOS disc is a FAT12 floppy, told from a PC's by its boot sector or the programs on it.
+        Format::Img | Format::Dsk if crate::enterprise::is_disk(bytes) => Machine::Enterprise,
         Format::Dsk => dsk_machine(bytes),
         Format::Trd | Format::Scl => Machine::Pentagon,
         Format::Prg => commodore_by_load(bytes.get(0..2)?),
@@ -686,6 +744,16 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
             4 => Machine::Atom,
             _ => Machine::Bbc,
         },
+        Format::Vz if crate::msbasic_z80::is_vz(bytes) => Machine::Vz200,
+        Format::Vz => return None,
+        Format::Caq if crate::msbasic_z80::is_caq(bytes) => Machine::Aquarius,
+        Format::Caq => return None,
+        Format::AqCart if crate::aquarius::cartridge_kind(bytes).is_some() => Machine::Aquarius,
+        Format::AqCart => return None,
+        Format::EpCom | Format::EpBas if crate::enterprise::program_kind(bytes).is_some() => Machine::Enterprise,
+        Format::EpCom | Format::EpBas => return None,
+        Format::EpTap if crate::enterprise::is_tape(bytes) => Machine::Enterprise,
+        Format::EpTap => return None,
         Format::Atm if crate::atom_machine::read_atm(bytes).is_ok() => Machine::Atom,
         Format::Atm => return None,
         Format::Rom => {
@@ -700,7 +768,9 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
         Format::Hunk => return None,
         // A double-density disk, or a high-density one.
         Format::Adf if matches!(bytes.len(), 901_120 | 1_802_240) => Machine::Amiga,
-        Format::Adf => return None,
+        // An 8-bit ADFS floppy (old map: its root directory says Hugo at sector 2) runs on the BBC Master.
+        Format::Adf | Format::Adl if is_old_adfs(bytes) => Machine::Bbc,
+        Format::Adf | Format::Adl => return None,
         Format::Tos => {
             if !bytes.starts_with(&[0x60, 0x1A]) {
                 return None;
@@ -755,22 +825,35 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
     })
 }
 
-/// A UEF's target machine (chunk &0005), or 0xFF for one that doesn't say; None if it isn't a UEF.
+/// Whether a disc is the 8-bit ADFS's (S, M or L): its old-map root directory, at sector 2, starts and ends with
+/// "Hugo", and it's no bigger than an L.
+pub fn is_old_adfs(bytes: &[u8]) -> bool {
+    bytes.len() <= 655_360 && bytes.get(0x201..0x205) == Some(&b"Hugo"[..]) && bytes.get(0x6FB..0x6FF) == Some(&b"Hugo"[..])
+}
+
+/// A UEF's target machine (chunk &0005), or 0xFF for one that doesn't say; None if it isn't a UEF. One that doesn't
+/// say is taken to be the Atom's when its bytes are at 300 baud (chunk &0117) and its blocks start with the Atom's
+/// four asterisks.
 fn uef_machine(bytes: &[u8]) -> Option<u8> {
     let bytes = if bytes.starts_with(&[0x1F, 0x8B]) { crate::media::gunzip_bytes(bytes).ok()? } else { bytes.to_vec() };
     if !bytes.starts_with(b"UEF File!\0") || bytes.len() < 12 {
         return None;
     }
+    let (mut slow, mut stars) = (false, false);
     let mut at = 12;
     while at + 6 <= bytes.len() {
         let id = u16::from_le_bytes([bytes[at], bytes[at + 1]]);
         let length = u32::from_le_bytes([bytes[at + 2], bytes[at + 3], bytes[at + 4], bytes[at + 5]]) as usize;
-        if id == 0x0005 && length >= 1 {
-            return bytes.get(at + 6).map(|m| m & 0x0F);
+        let body = bytes.get(at + 6..(at + 6 + length).min(bytes.len())).unwrap_or_default();
+        match id {
+            0x0005 if length >= 1 => return body.first().map(|m| m & 0x0F),
+            0x0117 => slow |= body.starts_with(&300u16.to_le_bytes()),
+            0x0100 => stars |= body.windows(4).any(|w| w == b"****"),
+            _ => {}
         }
         at += 6 + length;
     }
-    Some(0xFF)
+    Some(if slow && stars { 4 } else { 0xFF })
 }
 
 /// Whether a .COM looks like a CP/M program rather than a DOS one: it starts with JP (C3) to an address inside the
@@ -871,39 +954,84 @@ fn dfs_name(stem: &str) -> String {
 
 /// A disc of one file, with a !BOOT that EXEC runs: `boot` is its one line.
 fn bbc_booting(name: &str, program: &[u8], load: u32, exec: u32, boot: &str) -> Vec<u8> {
+    let files = [DiscFile { name: name.to_string(), bytes: program.to_vec(), load, exec }];
+    bbc_files_disc("LIMONITER", &files, Some(boot)).unwrap_or_default()
+}
+
+/// A file to go on a BBC Micro disc: its name (D.NAME for directory D, or just NAME for $), its bytes, and the
+/// addresses DFS keeps for it.
+pub struct DiscFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+    pub load: u32,
+    pub exec: u32,
+}
+
+/// A BBC Micro disc (an 80-track single-sided DFS image) of files, with a !BOOT of one line that EXEC runs, and boot
+/// option 3 set so that Shift and Break runs it (*OPT 4,3). A file called !BOOT in `files` is the disc's own.
+pub fn bbc_files_disc(title: &str, files: &[DiscFile], boot: Option<&str>) -> Result<Vec<u8>, String> {
     const SECTOR: usize = 256;
     const SECTORS: usize = 800;
-    let boot = format!("{boot}\r").into_bytes();
+    let mut all: Vec<(u8, String, Vec<u8>, u32, u32)> = Vec::new();
+    if let Some(boot) = boot {
+        all.push((b'$', "!BOOT".to_string(), format!("{boot}\r").into_bytes(), 0, 0));
+    }
+    for file in files {
+        let (directory, name) = match file.name.split_once('.') {
+            Some((d, rest)) if d.chars().count() == 1 => (d.as_bytes()[0], rest),
+            _ => (b'$', file.name.as_str()),
+        };
+        let kept: String = name.chars().filter(|c| ('!'..='~').contains(c) && !".:\"#*".contains(*c)).take(7).collect();
+        if kept.is_empty() {
+            return Err(crate::i18n::tf!("\"{}\" has no characters a DFS name can hold.", file.name));
+        }
+        // Saving a name twice replaces the first.
+        if let Some(at) = all.iter().position(|(d, n, ..)| *d == directory && n.eq_ignore_ascii_case(&kept)) {
+            all.remove(at);
+        }
+        all.push((directory, kept, file.bytes.clone(), file.load, file.exec));
+    }
+    if all.len() > 31 {
+        return Err(crate::i18n::tf!("A DFS disc holds 31 files, and this has {}.", all.len()));
+    }
     let mut disc = vec![0u8; SECTORS * SECTOR];
-    // The files after the two catalogue sectors: !BOOT, then the program.
-    let boot_start = 2;
-    let program_start = boot_start + boot.len().div_ceil(SECTOR);
-    disc[boot_start * SECTOR..][..boot.len()].copy_from_slice(&boot);
-    disc[program_start * SECTOR..][..program.len()].copy_from_slice(program);
-    let title = b"LIMONITER   ";
-    disc[..8].copy_from_slice(&title[..8]);
-    disc[SECTOR..SECTOR + 4].copy_from_slice(&title[8..12]);
-    // Listed highest start sector first, as DFS keeps them.
-    let files: [(&str, usize, u32, u32, usize); 2] = [(name, program_start, load, exec, program.len()), ("!BOOT", boot_start, 0, 0, boot.len())];
-    for (i, (file, start, load, exec, length)) in files.iter().enumerate() {
+    let title_bytes: Vec<u8> = title.bytes().filter(|b| (b' '..=b'~').contains(b)).take(12).collect();
+    let mut padded_title = [b' '; 12];
+    padded_title[..title_bytes.len()].copy_from_slice(&title_bytes);
+    disc[..8].copy_from_slice(&padded_title[..8]);
+    disc[SECTOR..SECTOR + 4].copy_from_slice(&padded_title[8..12]);
+    // The files follow the two catalogue sectors, in order; the catalogue lists the one furthest in first.
+    let mut next = 2;
+    let mut starts = Vec::new();
+    for (.., bytes, _, _) in &all {
+        starts.push(next);
+        next += bytes.len().div_ceil(SECTOR).max(1);
+    }
+    if next > SECTORS {
+        return Err(crate::i18n::tf!("The files come to {} sectors, more than a disc's {SECTORS}.", next - 2));
+    }
+    for (i, (directory, name, bytes, load, exec)) in all.iter().enumerate().rev() {
+        let slot = all.len() - 1 - i;
+        let start = starts[i];
+        disc[start * SECTOR..][..bytes.len()].copy_from_slice(bytes);
         let mut padded = [b' '; 7];
-        padded[..file.len()].copy_from_slice(file.as_bytes());
-        disc[8 + i * 8..][..7].copy_from_slice(&padded);
-        disc[8 + i * 8 + 7] = b'$';
-        let entry = &mut disc[SECTOR + 8 + i * 8..][..8];
+        padded[..name.len()].copy_from_slice(name.as_bytes());
+        disc[8 + slot * 8..][..7].copy_from_slice(&padded);
+        disc[8 + slot * 8 + 7] = *directory;
+        let entry = &mut disc[SECTOR + 8 + slot * 8..][..8];
         entry[0..2].copy_from_slice(&(*load as u16).to_le_bytes());
         entry[2..4].copy_from_slice(&(*exec as u16).to_le_bytes());
-        entry[4..6].copy_from_slice(&(*length as u16).to_le_bytes());
+        entry[4..6].copy_from_slice(&(bytes.len() as u16).to_le_bytes());
         // The top bits of each, packed: exec, length, load, start sector.
         let high = |value: u32| ((value >> 16) & 3) as u8;
-        entry[6] = (high(*exec) << 6) | ((((*length >> 16) & 3) as u8) << 4) | (high(*load) << 2) | (((*start >> 8) & 3) as u8);
-        entry[7] = (*start & 0xFF) as u8;
+        entry[6] = (high(*exec) << 6) | ((((bytes.len() >> 16) & 3) as u8) << 4) | (high(*load) << 2) | (((start >> 8) & 3) as u8);
+        entry[7] = (start & 0xFF) as u8;
     }
-    disc[SECTOR + 5] = (files.len() * 8) as u8;
+    disc[SECTOR + 5] = (all.len() * 8) as u8;
     // Boot option 3 (EXEC !BOOT), and the disc's size in sectors.
     disc[SECTOR + 6] = (3 << 4) | ((SECTORS >> 8) as u8 & 3);
     disc[SECTOR + 7] = (SECTORS & 0xFF) as u8;
-    disc
+    Ok(disc)
 }
 
 #[cfg(test)]

@@ -14,34 +14,45 @@
 
 use crate::acorn_roms::Controller;
 
-/// A disc image: DFS's 256-byte sectors, ten a track, single sided (`.ssd`) or double (`.dsd`, the sides' tracks
-/// one after the other).
+/// A disc image: 256-byte sectors, single sided or double (the sides' tracks one after the other). DFS's discs
+/// (`.ssd`, `.dsd`) have ten sectors a track in single density; ADFS's (`.adf` single sided, `.adl` double)
+/// sixteen in double density, which the 1770 reads only when the latch has chosen it.
 #[derive(Clone, Debug)]
 pub struct Image {
     pub bytes: Vec<u8>,
     pub double: bool,
     pub changed: bool,
+    /// Sectors a track, and whether they're in double density (MFM).
+    pub sectors: usize,
+    pub mfm: bool,
 }
 
 pub const SECTOR: usize = 256;
 pub const SECTORS: usize = 10;
+/// ADFS's sectors a track.
+pub const ADFS_SECTORS: usize = 16;
 
 impl Image {
     pub fn new(bytes: Vec<u8>, double: bool) -> Image {
-        Image { bytes, double, changed: false }
+        Image { bytes, double, changed: false, sectors: SECTORS, mfm: false }
+    }
+
+    /// An ADFS disc: an .adf of one side (ADFS S or M), or an .adl of two, each track's side 0 then its side 1.
+    pub fn adfs(bytes: Vec<u8>, double: bool) -> Image {
+        Image { bytes, double, changed: false, sectors: ADFS_SECTORS, mfm: true }
     }
 
     pub fn tracks(&self) -> usize {
         let sides = if self.double { 2 } else { 1 };
-        self.bytes.len().div_ceil(SECTOR * SECTORS * sides).max(1)
+        self.bytes.len().div_ceil(SECTOR * self.sectors * sides).max(1)
     }
 
     fn offset(&self, track: u8, side: u8, sector: u8) -> Option<usize> {
-        if usize::from(sector) >= SECTORS || usize::from(track) >= self.tracks().max(80) || (side > 0 && !self.double) {
+        if usize::from(sector) >= self.sectors || usize::from(track) >= self.tracks().max(80) || (side > 0 && !self.double) {
             return None;
         }
         let sides = if self.double { 2 } else { 1 };
-        Some(((usize::from(track) * sides + usize::from(side)) * SECTORS + usize::from(sector)) * SECTOR)
+        Some(((usize::from(track) * sides + usize::from(side)) * self.sectors + usize::from(sector)) * SECTOR)
     }
 
     /// A sector's bytes (as zeros past the end of a short image), if the disc has it.
@@ -118,16 +129,18 @@ pub struct Wd1770 {
     pub disc: Option<Image>,
     pub side: u8,
     pub drive: u8,
+    /// Double density (MFM) chosen by the latch, as ADFS does; single (FM), as DFS does, when not.
+    pub mfm: bool,
 }
 
-/// A byte every 64 µs (single density, as DFS uses), and a short wait to find a sector.
+/// A byte every 64 µs in single density (32 µs in double), and a short wait to find a sector.
 const BYTE_CYCLES: i64 = 128;
 const FIND_CYCLES: i64 = 2_000;
 const TURN_CYCLES: u64 = 400_000;
 
 impl Default for Wd1770 {
     fn default() -> Wd1770 {
-        Wd1770 { status: 0, track: 0, sector: 0, data: 0, command: 0, head: 0, outward: true, doing: Doing::Nothing, wait: 0, intrq: false, drq: false, idle: 0, turn: 0, disc: None, side: 0, drive: 1 }
+        Wd1770 { status: 0, track: 0, sector: 0, data: 0, command: 0, head: 0, outward: true, doing: Doing::Nothing, wait: 0, intrq: false, drq: false, idle: 0, turn: 0, disc: None, side: 0, drive: 1, mfm: false }
     }
 }
 
@@ -150,7 +163,7 @@ impl Wd1770 {
             if self.head == 0 {
                 status |= TRACK0;
             }
-            if self.motor_on() && self.present().is_some() && self.turn < 8_000 {
+            if self.motor_on() && self.disc.is_some() && self.drive & 1 != 0 && self.turn < 8_000 {
                 status |= INDEX;
             }
         }
@@ -265,7 +278,7 @@ impl Wd1770 {
                     self.drq = true;
                     self.status |= DRQ;
                     self.doing = Doing::Reading { bytes, at: at + 1, multiple };
-                    self.wait += BYTE_CYCLES;
+                    self.wait += self.byte_cycles();
                     return;
                 }
                 if multiple && self.command & 0xF0 != 0xC0 {
@@ -292,7 +305,7 @@ impl Wd1770 {
                         self.status |= DRQ;
                     }
                     self.doing = Doing::Writing { bytes, at: at + 1, multiple };
-                    self.wait += BYTE_CYCLES;
+                    self.wait += self.byte_cycles();
                     return;
                 }
                 let (track, side, sector) = (self.head, self.side, self.sector);
@@ -354,9 +367,14 @@ impl Wd1770 {
         }
     }
 
-    /// The disc in the drive chosen: only drive 0 has one.
+    /// The disc in the drive chosen (only drive 0 has one), if it's in the density chosen: a sector of the other
+    /// isn't found.
     fn present(&self) -> Option<&Image> {
-        self.disc.as_ref().filter(|_| self.drive & 1 != 0)
+        self.disc.as_ref().filter(|d| self.drive & 1 != 0 && d.mfm == self.mfm)
+    }
+
+    fn byte_cycles(&self) -> i64 {
+        if self.mfm { BYTE_CYCLES / 2 } else { BYTE_CYCLES }
     }
 
     /// Reads the sector the registers name; past a multiple read's last sector, it ends "not found", as the chip
@@ -734,6 +752,21 @@ impl Disc {
         }
     }
 
+    /// The disc in the drive, if there is one.
+    pub fn image(&self) -> Option<&Image> {
+        match &self.i8271 {
+            Some(chip) => chip.disc.as_ref(),
+            None => self.fdc.disc.as_ref(),
+        }
+    }
+
+    pub fn image_mut(&mut self) -> Option<&mut Image> {
+        match &mut self.i8271 {
+            Some(chip) => chip.disc.as_mut(),
+            None => self.fdc.disc.as_mut(),
+        }
+    }
+
     /// The registers' place: the latch where the address's bit 2 (the Master's bit 3) is clear, the 1770's where
     /// it's set.
     fn is_latch(&self, register: u8) -> bool {
@@ -762,12 +795,14 @@ impl Disc {
         }
         if self.is_latch(register) {
             self.latch = value;
-            let (reset, side, drive) = if self.master { (value & 0x04 == 0, (value >> 4) & 1, value & 3) } else { (value & 0x20 == 0, (value >> 2) & 1, value & 3) };
+            // The density bit, set for single density: the Master's bit 5, the Acorn interface's bit 3.
+            let (reset, side, drive, mfm) = if self.master { (value & 0x04 == 0, (value >> 4) & 1, value & 3, value & 0x20 == 0) } else { (value & 0x20 == 0, (value >> 2) & 1, value & 3, value & 0x08 == 0) };
             self.fdc.side = side;
             self.fdc.drive = drive;
+            self.fdc.mfm = mfm;
             if reset {
                 let disc = self.fdc.disc.take();
-                self.fdc = Wd1770 { disc, side, drive, ..Wd1770::default() };
+                self.fdc = Wd1770 { disc, side, drive, mfm, ..Wd1770::default() };
             }
             return;
         }
@@ -882,6 +917,38 @@ pub fn what_to_run(image: &Image) -> Result<DiscFile, String> {
         }
     }
     files.iter().find(|f| f.is_basic() && f.name != "$.!BOOT").or_else(|| files.iter().find(|f| f.name != "$.!BOOT")).cloned().ok_or_else(|| crate::i18n::tr("This disc has no program on it.").into())
+}
+
+/// What to type, once ADFS is chosen, to run an 8-bit ADFS disc (S, M or L, in ADFS's own order): its !BOOT as its
+/// boot option says, else the first BASIC program in its root directory CHAINed, else the first file *RUN. The old
+/// map's root directory is at sector 2 ("Hugo", then up to 47 entries of 26 bytes: the name, whose fourth byte's top
+/// bit marks a directory, then the load and execution addresses), and the boot option is the free space map's byte
+/// &1FD, as Acorn's ADFS user guide gives them.
+pub fn adfs_command(bytes: &[u8]) -> Result<String, String> {
+    if bytes.get(0x201..0x205) != Some(&b"Hugo"[..]) {
+        return Err(crate::i18n::tr("This isn't an 8-bit ADFS disc: its root directory isn't where ADFS keeps it.").into());
+    }
+    let option = bytes.get(0x1FD).copied().unwrap_or(0) & 3;
+    let mut files: Vec<(String, bool, u32)> = Vec::new();
+    for entry in bytes[0x205..].chunks(26).take(47) {
+        if entry.len() < 26 || entry[0] == 0 {
+            break;
+        }
+        let name: String = entry[..10].iter().map(|b| b & 0x7F).take_while(|b| *b > 0x20).map(char::from).collect();
+        let exec = u32::from_le_bytes([entry[14], entry[15], entry[16], entry[17]]);
+        files.push((name, entry[3] & 0x80 != 0, exec));
+    }
+    if option != 0 && files.iter().any(|(name, ..)| name.eq_ignore_ascii_case("!BOOT")) {
+        return Ok(["", "*LOAD !BOOT", "*RUN !BOOT", "*EXEC !BOOT"][usize::from(option)].into());
+    }
+    let plain = || files.iter().filter(|(name, dir, _)| !dir && !name.eq_ignore_ascii_case("!BOOT"));
+    if let Some((name, ..)) = plain().find(|(_, _, exec)| matches!(exec & 0xFFFF, 0x8023 | 0x802B)) {
+        return Ok(format!("CHAIN \"{name}\""));
+    }
+    match plain().next() {
+        Some((name, ..)) => Ok(format!("*RUN {name}")),
+        None => Err(crate::i18n::tr("There's nothing on this ADFS disc's root directory to run.").into()),
+    }
 }
 
 #[cfg(test)]
@@ -1036,5 +1103,72 @@ mod tests {
         assert_eq!(master.fdc.side, 1);
         master.write(0x29, 9);
         assert_eq!(master.read(0x29), 9, "the track register at &FE29");
+    }
+
+    /// Reads a sector through the Master's latch and 1770 (the latch's value choosing the drive, side and density):
+    /// its bytes, or None when it isn't found.
+    fn read_through(disc: &mut Disc, latch: u8, track: u8, sector: u8) -> Option<Vec<u8>> {
+        disc.write(0x24, latch);
+        disc.fdc.disc.as_mut()?;
+        disc.fdc.head = track;
+        disc.fdc.track = track;
+        disc.fdc.sector = sector;
+        disc.fdc.command(0x80);
+        let mut got = Vec::new();
+        for _ in 0..1_000_000 {
+            disc.fdc.tick(2);
+            if disc.fdc.drq {
+                got.push(disc.fdc.read_data());
+            }
+            if disc.fdc.status & BUSY == 0 {
+                break;
+            }
+        }
+        (disc.fdc.read_status() & NOT_FOUND == 0).then_some(got)
+    }
+
+    #[test]
+    fn adfs_discs_have_sixteen_sectors_in_double_density() {
+        // An ADFS L: 80 tracks of two sides, each track's side 0 then its side 1, the sector's number in each byte.
+        let mut bytes = vec![0u8; 80 * 2 * ADFS_SECTORS * SECTOR];
+        for (i, b) in bytes.iter_mut().enumerate() {
+            *b = (i / SECTOR) as u8;
+        }
+        let mut master = Disc::new(Controller::Wd1770, true);
+        master.insert(Image::adfs(bytes, true));
+        // Drive 0, running, double density (bit 5 clear): track 1's sector 15 on side 0 is the image's sector 47.
+        let read = read_through(&mut master, 0x05, 1, 15).expect("found in double density");
+        assert_eq!((read.len(), read[0]), (256, 47));
+        let read = read_through(&mut master, 0x15, 1, 0).expect("side 1");
+        assert_eq!(read[0], 48, "track 1's side 1 follows its side 0");
+        assert!(read_through(&mut master, 0x25, 1, 15).is_none(), "not in single density");
+        assert!(read_through(&mut master, 0x05, 1, 16).is_none(), "there's no sector 16");
+        // DFS's discs only in single density.
+        let mut dfs = Disc::new(Controller::Wd1770, true);
+        dfs.insert(disc());
+        assert!(read_through(&mut dfs, 0x05, 2, 3).is_none());
+        assert_eq!(read_through(&mut dfs, 0x25, 2, 3).map(|b| b[0]), Some(23));
+    }
+
+    #[test]
+    fn an_adfs_disc_runs_its_boot_or_its_first_program() {
+        use crate::media::write::{Addition, Blank, writer};
+        let program = crate::basic_more::tokenise_bbc(&["10 PRINT 1"]).unwrap();
+        let mut disc = writer("disc.ads", Blank::AdfsS.make("GAMES")).unwrap();
+        disc.add(None, &Addition { name: "Code".into(), bytes: vec![0x60], kind: "Machine code".into(), address: Some(0x1900), ..Default::default() }).unwrap();
+        disc.add(None, &Addition { name: "Game".into(), bytes: program, kind: "BASIC program".into(), ..Default::default() }).unwrap();
+        let mut bytes = disc.bytes().to_vec();
+        assert!(crate::running::is_old_adfs(&bytes));
+        assert_eq!(adfs_command(&bytes), Ok("CHAIN \"Game\"".into()), "BASIC before code");
+        disc.add(None, &Addition { name: "!BOOT".into(), bytes: b"CHAIN \"Game\"\r".to_vec(), kind: "Text".into(), ..Default::default() }).unwrap();
+        bytes = disc.bytes().to_vec();
+        assert_eq!(adfs_command(&bytes), Ok("CHAIN \"Game\"".into()), "a !BOOT with no boot option set isn't run");
+        bytes[0x1FD] = 3;
+        assert_eq!(adfs_command(&bytes), Ok("*EXEC !BOOT".into()));
+        assert!(adfs_command(&[0; 2048]).is_err());
+        let run = crate::running::Runnable::from_file("games.adf", bytes.clone()).expect("an ADFS disc runs");
+        assert_eq!((run.machine, run.format), (crate::running::Machine::Bbc, crate::running::Format::Adf));
+        let run = crate::running::Runnable::from_file("games.ads", bytes).expect("an .ads too");
+        assert_eq!(run.format, crate::running::Format::Adf);
     }
 }

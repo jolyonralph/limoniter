@@ -71,6 +71,100 @@ pub const BBC: &str = "10 REM A rose of filled triangles, a colour to each petal
 130 COLOUR 7:PRINT TAB(0,0)\"A rose\"
 140 A=GET";
 
+/// The BBC Micro's machine code: seven bars of colour in MODE 2, drawn by sending VDU codes through OSWRCH. F9 puts
+/// it on a disc that runs it as the machine starts.
+pub const BBC_6502: &str = "; machine: bbc
+; Seven bars of colour in MODE 2, drawn with VDU codes through OSWRCH.
+; F9 puts this on a disc that runs it at once, and starts it on the built-in BBC Micro.
+
+oswrch  = $ffee
+osrdch  = $ffe0
+
+        org $2000
+start:  ldx #0
+send:   lda script,x        ; a byte of the script
+        jsr oswrch          ; to the VDU drivers
+        inx
+        cpx #finish-script
+        bne send
+        jsr osrdch          ; wait for a key
+        rts
+
+script: .byte 22,2          ; MODE 2
+        .byte 23,1,0,0,0,0,0,0,0,0 ; no cursor
+        for c,1,7
+        .byte 18,0,c        ; GCOL 0,c
+        .byte 25,4          ; MOVE to the bar's corner
+        .word (c-1)*180+60,150
+        .byte 25,101        ; and fill a rectangle to the other
+        .word (c-1)*180+200,880
+        endr
+finish:";
+
+/// The same in BeebAsm: a source of its own kind, with the file to save named in it. F9 builds the disc it describes.
+pub const BBC_BEEBASM: &str = "\\ Seven bars of colour in MODE 2, in BeebAsm.
+\\ F9 builds the disc that SAVE describes, with a !BOOT that runs it, and starts it on the built-in BBC Micro.
+
+oswrch = &FFEE
+osrdch = &FFE0
+
+ORG &2000
+.start
+  LDX #0
+.send
+  LDA script, X          \\ a byte of the script
+  JSR oswrch             \\ to the VDU drivers
+  INX
+  CPX #script_end - script
+  BNE send
+  JSR osrdch             \\ wait for a key
+  RTS
+
+.script
+  EQUB 22, 2             \\ MODE 2
+  EQUB 23, 1, 0, 0, 0, 0, 0, 0, 0, 0  \\ no cursor
+  FOR c, 1, 7
+    EQUB 18, 0, c        \\ GCOL 0,c
+    EQUB 25, 4           \\ MOVE to the bar's corner
+    EQUW (c - 1) * 180 + 60, 150
+    EQUB 25, 101         \\ and fill a rectangle to the other
+    EQUW (c - 1) * 180 + 200, 880
+  NEXT
+.script_end
+
+SAVE \"Bars\", start, script_end, start
+PRINT \"Bars: \", script_end - start, \"bytes\"";
+
+/// The Electron's BBC BASIC: squares inside squares in MODE 1, which has four colours (the Electron's modes are the
+/// BBC's, less MODE 7).
+pub const ELECTRON: &str = "10 REM Squares inside squares, in the Electron's four colours
+20 MODE 1
+30 VDU 23,1,0;0;0;0;
+40 FOR N=0 TO 14
+50 H=480-32*N
+60 GCOL 0,1+N MOD 3
+70 MOVE 640-H,512-H
+80 DRAW 640+H,512-H
+90 DRAW 640+H,512+H
+100 DRAW 640-H,512+H
+110 DRAW 640-H,512-H
+120 NEXT
+130 PRINT TAB(12,30);\"ELECTRON\";
+140 A=GET";
+
+/// The Acorn Atom's BASIC, which has whole numbers only: a fan of lines in its 256 by 192 graphics.
+pub const ATOM: &str = "10 REM A FAN OF LINES ON THE ATOM
+20 CLEAR 4
+30 FOR X=0 TO 255 STEP 8
+40 MOVE 128,0
+50 DRAW X,191
+60 NEXT X
+70 FOR Y=0 TO 191 STEP 8
+80 MOVE 128,0
+90 DRAW 255,Y
+100 NEXT Y
+110 GOTO 110";
+
 /// The ZX81: a Lissajous figure in its block graphics, inside a frame. One statement a line, as the ZX81 has it.
 pub const ZX81: &str = "10 REM A LISSAJOUS FIGURE
 20 FOR X=0 TO 63
@@ -116,6 +210,50 @@ pub const JUPITER_ACE: &str = ": STARS  0 DO 42 EMIT LOOP ;
 : DIAMOND  CLS 12 1 DO I ROW LOOP 11 1 DO 11 I - ROW LOOP ;
 DIAMOND";
 
+/// The VZ200 and VZ300: a Lissajous figure in the 128 by 64 four-colour mode, a colour to each quarter of its
+/// drawing, with a beep when it's done.
+pub const VZ: &str = "10 REM A LISSAJOUS FIGURE IN FOUR COLOURS
+20 MODE(1)
+30 COLOR 2,0
+40 FOR T=0 TO 628 STEP 2
+50 X=64+60*SIN(T*3/100)
+60 Y=32+28*COS(T*2/100)
+70 COLOR 1+INT(T/158)
+80 SET(X,Y)
+90 NEXT T
+100 SOUND 20,2
+110 A$=INKEY$
+120 IF A$=\"\" THEN 110
+130 MODE(0)";
+
+/// The Mattel Aquarius: diamonds of colour, its 40 by 24 screen's paper colours set straight in the colour
+/// matrix (13312), with a note when it's done.
+pub const AQUARIUS: &str = "10 REM DIAMONDS IN THE COLOUR MATRIX
+20 PRINT CHR$(11)
+30 FOR Y=1 TO 23
+40 FOR X=1 TO 38
+50 D=ABS(X-19)+ABS(Y-12)
+60 C=INT(D/2)-INT(D/14)*7+1
+70 POKE 13312+Y*40+X,C
+80 NEXT X
+90 NEXT Y
+100 SOUND(30,500)
+110 A$=INKEY$
+120 IF A$=\"\" THEN 110";
+
+/// The Enterprise's IS-BASIC: rays from the middle of a four-colour high-resolution page, a colour to each, in
+/// IS-BASIC's own blocks (FOR with NEXT, DO with LOOP UNTIL).
+pub const ENTERPRISE: &str = "100 PROGRAM \"Rays.bas\"
+110 GRAPHICS HIRES 4
+120 SET PALETTE BLACK,RED,YELLOW,CYAN
+130 FOR I=0 TO 1279 STEP 40
+140   SET INK 1+MOD(I/40,3)
+150   PLOT 640,360;I,0
+160   PLOT 640,360;I,719
+170 NEXT
+180 DO
+190 LOOP UNTIL INKEY$<>\"\"";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,15 +265,15 @@ mod tests {
 
     #[test]
     fn each_is_ten_to_fifteen_lines_and_none_just_says_hello() {
-        for (name, text) in [("Spectrum", SPECTRUM), ("Next", NEXT), ("C64", C64), ("BBC", BBC), ("ZX81", ZX81), ("ZX80", ZX80), ("OpticBASIC", OPTICBASIC)] {
+        for (name, text) in [("Spectrum", SPECTRUM), ("Next", NEXT), ("C64", C64), ("BBC", BBC), ("ZX81", ZX81), ("ZX80", ZX80), ("OpticBASIC", OPTICBASIC), ("VZ200", VZ), ("Aquarius", AQUARIUS), ("Enterprise", ENTERPRISE)] {
             let count = text.lines().count();
             assert!((10..=15).contains(&count), "{name} has {count} lines");
             assert!(!text.to_lowercase().contains("hello"), "{name}");
         }
-        let mut all = [SPECTRUM, NEXT, C64, BBC, ZX81, ZX80, OPTICBASIC, JUPITER_ACE].to_vec();
+        let mut all = [SPECTRUM, NEXT, C64, BBC, ELECTRON, ATOM, ZX81, ZX80, OPTICBASIC, JUPITER_ACE, VZ, AQUARIUS, ENTERPRISE].to_vec();
         all.sort_unstable();
         all.dedup();
-        assert_eq!(all.len(), 8, "each machine's is its own");
+        assert_eq!(all.len(), 13, "each machine's is its own");
     }
 
     #[test]
@@ -145,8 +283,15 @@ mod tests {
         assert!(crate::running::Runnable::from_listing(&lines(C64), basic::Machine::Commodore(basic::CbmMachine::C64), "diamonds").is_ok());
         assert!(crate::running::Runnable::from_listing(&lines(BBC), basic::Machine::Bbc, "rose").is_ok());
         assert!(crate::running::Runnable::from_listing(&lines(ZX81), basic::Machine::Zx81, "lissajous").is_ok());
+        let electron = crate::running::Runnable::from_listing(&lines(ELECTRON), basic::Machine::Electron, "squares").unwrap();
+        assert_eq!((electron.machine, electron.format), (crate::running::Machine::Electron, crate::running::Format::Ssd));
+        let atom = crate::running::Runnable::from_listing(&lines(ATOM), basic::Machine::Atom, "fan").unwrap();
+        assert_eq!((atom.machine, atom.format), (crate::running::Machine::Atom, crate::running::Format::Atm));
         assert!(crate::running::Runnable::from_listing(&lines(ZX80), basic::Machine::Zx80, "rings").is_ok());
         assert!(crate::running::Runnable::from_listing(&lines(OPTICBASIC), basic::Machine::OpticOs, "spiral").is_ok());
+        assert!(crate::running::Runnable::from_listing(&lines(VZ), basic::Machine::Vz, "figure").is_ok());
+        assert!(crate::running::Runnable::from_listing(&lines(AQUARIUS), basic::Machine::Aquarius, "diamonds").is_ok());
+        assert!(crate::running::Runnable::from_listing(&lines(ENTERPRISE), basic::Machine::Enterprise, "rays").is_ok());
     }
 
     /// Runs a Spectrum listing on the built-in Spectrum until it waits at PAUSE 0; what the screen shows. It must
@@ -262,5 +407,37 @@ mod tests {
         let display = u16::from_le_bytes([hw.peek(0x400C), hw.peek(0x400D)]);
         let blocks = (1..=33 * 24).filter(|i| hw.peek(display + i) == 0x80).count();
         assert!((250..=400).contains(&blocks), "{blocks} blocks");
+    }
+
+    /// What F9 makes of a BBC Micro source: the disc to run, from the bytes it assembled.
+    fn bbc_disc_of(name: &str, source: &str) -> Vec<u8> {
+        let assembled = crate::assemblers::assemble_own(crate::assemblers::Cpu::M6502, std::path::Path::new(name), source);
+        assert!(assembled.assembly.ok(), "{:?}", assembled.assembly.problems);
+        let run = crate::app::asm_host::runnable_from(crate::assemblers::Cpu::M6502, &assembled, "bars", Default::default()).unwrap();
+        assert_eq!((run.machine, run.format), (crate::running::Machine::Bbc, crate::running::Format::Ssd), "it says it's for the BBC Micro by its calls");
+        run.bytes.to_vec()
+    }
+
+    #[test]
+    fn the_bbc_machine_code_starters_assemble_and_boot_from_a_disc() {
+        let plain = bbc_disc_of("bars.asm", BBC_6502);
+        let beeb = bbc_disc_of("bars.asm", BBC_BEEBASM);
+        for disc in [&plain, &beeb] {
+            assert_eq!(disc[0x105] / 8, 2, "the program and its !BOOT");
+            assert_eq!(disc[0x106] >> 4 & 3, 3, "*OPT 4,3 is in the catalogue");
+        }
+        // The same bytes either way, from where it loads: seven bars of fifteen bytes after the mode and cursor codes.
+        let code = |disc: &[u8]| {
+            let start = usize::from(disc[0x100 + 8 + 7]) | usize::from(disc[0x100 + 8 + 6] & 3) << 8;
+            let length = usize::from(u16::from_le_bytes([disc[0x100 + 8 + 4], disc[0x100 + 8 + 5]]));
+            disc[start * 256..start * 256 + length].to_vec()
+        };
+        assert_eq!(code(&plain), code(&beeb));
+        let bytes = code(&beeb);
+        let script = bytes.iter().position(|b| *b == 22).unwrap();
+        assert_eq!(&bytes[script..script + 2], &[22, 2], "MODE 2");
+        assert_eq!(bytes.len() - script, 2 + 10 + 7 * 15);
+        // The code before it sends exactly the script's length.
+        assert!(bytes[..script].windows(2).any(|w| w == [0xE0, (2 + 10 + 7 * 15) as u8]), "CPX #length");
     }
 }

@@ -407,6 +407,61 @@ pub fn choose_variant(core: &str, variant: &Variant, prefs: &mut crate::retro::P
 }
 
 /// Where the Acorn ROMs downloaded are kept.
+/// One of the MAME sets RetroBIOS keeps that hold the built-in VZ's or Aquarius's ROMs: the zip, its SHA-1 as
+/// RetroBIOS lists it, and the ROMs Limoniter takes from it (see `micro_roms::assemble`).
+pub struct MicroFile {
+    pub file: &'static str,
+    pub repo_path: &'static str,
+    pub size: u64,
+    pub sha1: &'static str,
+    pub gives: &'static [crate::micro_roms::Needs],
+}
+
+/// The section of Get BIOS files for them, in place of a core's name.
+pub const MICRO_SECTION: &str = "built-in-micro";
+
+/// The VZ300's set (laser310.zip, whose 16K ROM is BASIC V2.0, which the VZ200 runs too) and the Aquarius's
+/// (aquarius.zip, the system ROM and the character ROM).
+pub const MICRO: &[MicroFile] = &[
+    MicroFile { file: "laser310.zip", repo_path: "bios/VTech/Laser 310/laser310.zip", size: 26_514, sha1: "e43c9c1ac25aba224fac7cce0d5269346ad02a25", gives: &[crate::micro_roms::Needs::Vz] },
+    MicroFile { file: "aquarius.zip", repo_path: "bios/Mattel/Aquarius/aquarius.zip", size: 15_286, sha1: "e549c95af34bae7652ce270ca065e81cbef1ecc7", gives: &[crate::micro_roms::Needs::Aquarius, crate::micro_roms::Needs::AquariusChars] },
+];
+
+impl MicroFile {
+    pub fn address(&self) -> String {
+        format!("{RAW}{}", encode(self.repo_path))
+    }
+
+    /// Whether every ROM it gives is chosen and right already.
+    pub fn chosen(&self) -> bool {
+        self.gives.iter().all(|needs| matches!(crate::micro_roms::rom(*needs), Some(Ok(_))))
+    }
+}
+
+/// Where the zips for the built-in VZ and Aquarius are kept.
+pub fn micro_folder() -> Option<PathBuf> {
+    crate::emulator_get::folder().map(|f| f.join("micro-roms"))
+}
+
+/// Downloads a set into `folder` (unless it's there), checks it by its SHA-1 and by the ROMs in it, and chooses each
+/// ROM it gives that has none chosen, or one that's gone.
+pub fn fetch_micro(file: &MicroFile, folder: &Path, get: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<(), String> {
+    let path = folder.join(file.file);
+    if !path.is_file() {
+        let bytes = get(&file.address())?;
+        if sha1_hex(&bytes) != file.sha1 {
+            return Err(crate::i18n::tf!("{} from RetroBIOS isn't the file its list says, so it wasn't kept.", file.file));
+        }
+        write_new(&path, &bytes)?;
+    }
+    for needs in file.gives {
+        if !matches!(crate::micro_roms::rom(*needs), Some(Ok(_))) {
+            crate::micro_roms::choose_file(*needs, &path)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn acorn_folder() -> Option<PathBuf> {
     crate::emulator_get::folder().map(|f| f.join("acorn-roms"))
 }
@@ -489,6 +544,18 @@ mod tests {
             ]
         })
         .to_string()
+    }
+
+    #[test]
+    fn a_vz_or_aquarius_set_is_kept_only_if_its_sha1_is_the_lists() {
+        let folder = std::env::temp_dir().join(format!("limoniter-test-data-micro-sets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let wrong = |_: &str| Ok(b"not the zip".to_vec());
+        let problem = fetch_micro(&MICRO[0], &folder, &wrong).unwrap_err();
+        assert!(problem.contains("laser310.zip"), "{problem}");
+        assert!(!folder.join("laser310.zip").exists(), "nothing kept");
+        assert!(MICRO.iter().all(|m| m.sha1.len() == 40 && m.address().starts_with(RAW) && m.address().contains("Laser%20310") == (m.file == "laser310.zip")));
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

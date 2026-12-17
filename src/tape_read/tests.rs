@@ -698,3 +698,28 @@ fn the_users_recordings_of_a_spectrum_tape_read_as_found_when_they_are_there() {
         assert!(master.good() >= before, "{:?}", done.notes);
     }
 }
+
+/// A VZ tape, as the VZ's CSAVE would sound, is read back into the `.vz` file it was made from, and not taken for
+/// another machine's.
+#[test]
+fn a_vz_recording_is_read_into_its_vz_file() {
+    let program = crate::msbasic_z80::tokenise(&["10 PRINT \"TAPE\"", "20 GOTO 10"], crate::msbasic_z80::Dialect::Vz).unwrap();
+    let file = crate::msbasic_z80::vz_file("TAPED", crate::msbasic_z80::VZ_BASIC, crate::msbasic_z80::VZ_TEXT, &program);
+    let clock = 3_579_500.0;
+    let signal = crate::vz200::tape_signal(&file, clock as u64).unwrap();
+    let mut times = Vec::new();
+    let (mut t, mut level) = (0.0, false);
+    for (length, high) in signal {
+        if high != level {
+            times.push(t);
+            level = high;
+        }
+        t += f64::from(length) / clock;
+    }
+    let edges = Edges { times, first_rising: true };
+    let reading = read(&edges, &Options::default());
+    assert_eq!(reading.machine, Machine::Vz);
+    assert_eq!(reading.blocks.len(), 1);
+    let image = image(&reading, &edges).unwrap();
+    assert_eq!((image.ending, image.bytes), ("vz", file));
+}

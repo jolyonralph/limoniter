@@ -9,6 +9,11 @@ pub trait Scope {
     fn here(&self) -> i64;
     /// What a label written in the source is called in full: a local label belongs to the label before it.
     fn full_name(&self, name: &str) -> String;
+    /// Whether expressions with real-number functions in them (SIN, SQR, PI) are worked out in floating point, as
+    /// BeebAsm does.
+    fn floats(&self) -> bool {
+        false
+    }
     /// Whether ^ raises to a power, as in ACME, rather than being exclusive or.
     fn caret_is_power(&self) -> bool {
         false
@@ -56,6 +61,10 @@ impl Value {
 
 /// Works out an expression; an error says what's wrong with it.
 pub fn eval(text: &str, scope: &dyn Scope) -> Result<Value, String> {
+    // BeebAsm's real-number functions (SIN, SQR, PI...) make the whole expression one worked out in floating point.
+    if scope.floats() && super::float::wanted(text) {
+        return Ok(super::float::eval(text, scope)?.map_or(Value::Unknown, Value::Known));
+    }
     let mut parser = Parser { text: text.as_bytes(), at: 0, scope, unknown: None };
     let value = parser.binary(0)?;
     parser.space();

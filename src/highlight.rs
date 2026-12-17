@@ -121,7 +121,9 @@ pub const SCHEMES: [EmbeddedThemeName; 29] = [
 ];
 
 /// Grammars written for Limoniter, added to the ones from two-face.
-const OWN_GRAMMARS: [(&str, &str); 56] = [
+const OWN_GRAMMARS: [(&str, &str); 58] = [
+    (ASM_BEEBASM, include_str!("../data/syntaxes/assembly-beebasm.sublime-syntax")),
+    (BASIC_BBC, include_str!("../data/syntaxes/basic-bbc.sublime-syntax")),
     (HTTP_REQUESTS, include_str!("../data/syntaxes/http-requests.sublime-syntax")),
     (ASM_80X86, include_str!("../data/syntaxes/assembly-80x86.sublime-syntax")),
     (ASM_680X0, include_str!("../data/syntaxes/assembly-680x0.sublime-syntax")),
@@ -198,6 +200,10 @@ const ASM_680X0: &str = "Assembly 680x0";
 /// 68000 source in GNU as's dialect, as m68k-amigaos-as reads it, rather than Motorola's (vasm's and Devpac's).
 pub const ASM_680X0_GNU: &str = "Assembly 680x0 (GNU as)";
 const ASM_6502: &str = "Assembly 6502";
+/// BeebAsm's way of writing 6502 source for the BBC Micro and the Electron (see `asm::beeb`).
+pub const ASM_BEEBASM: &str = "Assembly 6502 (BeebAsm)";
+/// BBC BASIC (the BBC Micro's, the Master's and the Electron's), whose assembler between [ and ] is coloured as 6502.
+pub const BASIC_BBC: &str = "BASIC (BBC BASIC)";
 const ASM_Z80: &str = "Assembly Z80";
 pub const ASM_SM83: &str = "Assembly SM83 (Game Boy)";
 pub const ASM_SPC700: &str = "Assembly SPC700 (SNES sound)";
@@ -411,6 +417,9 @@ pub fn guess_basic(lines: &[std::sync::Arc<str>]) -> &'static str {
     if looks_like_rgc_basic(lines) {
         return BASIC_RGC;
     }
+    if looks_like_bbc_basic(lines) {
+        return BASIC_BBC;
+    }
     const SINCLAIR: [&str; 14] = ["GO TO", "GO SUB", "BORDER ", "PAPER ", "INK ", "BRIGHT ", "RANDOMIZE", "{INK", "{AT ", "{UDG-", "DEFPROC", "LAYER ", "ENDPROC", "DEF FN "];
     const COMMODORE: [&str; 12] = ["{clr}", "{home}", "{rvon}", "{rvof}", "{down}", "{rght}", "{wht}", "{red}", "{blu}", "POKE53280", "POKE 53280", "{cyn}"];
     let (mut sinclair, mut commodore) = (0, 0);
@@ -426,6 +435,29 @@ pub fn guess_basic(lines: &[std::sync::Arc<str>]) -> &'static str {
     } else {
         BASIC_QBASIC
     }
+}
+
+/// Whether lines read as BBC BASIC (the BBC Micro's, the Master's and the Electron's): two or more of the words
+/// it has and the other BASICs don't: its VDU and GCOL, *FX, the assembler's P% and OPT, REPEAT's UNTIL, ENDPROC.
+pub fn looks_like_bbc_basic(lines: &[std::sync::Arc<str>]) -> bool {
+    const OWN: [&str; 17] = ["P%", "VDU", "GCOL", "*FX", "OSWRCH", "OSBYTE", "OSASCI", "OPT ", "UNTIL ", "ENVELOPE", "ADVAL", "OSCLI", "HIMEM", "DEF PROC", "COLOUR ", "ENDPROC", "*KEY"];
+    let mut found = std::collections::HashSet::new();
+    for line in lines.iter().take(400) {
+        let upper = line.to_uppercase();
+        if upper.contains("BBC BASIC") {
+            return true;
+        }
+        for word in OWN {
+            if upper.contains(word) {
+                found.insert(word);
+            }
+        }
+        // ENDPROC and DEFPROC are Next BASIC's too, so they don't count alone with its other words about.
+        if found.len() >= 2 && !(upper.contains("GO TO") || upper.contains("BORDER ")) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether lines read as RGC BASIC: two or more of the words only it has, for its sprites, sound, screen and
@@ -654,6 +686,12 @@ impl Engine {
         // Scripts have no grammar of their own, and read best coloured as Rust, which they look a lot like.
         if extension.as_deref() == Some(crate::scripting::EXTENSION) {
             return self.syntaxes.syntaxes().iter().position(|s| s.name == "Rust");
+        }
+        // BeebAsm's source, whose own words and \ comments make it plain.
+        if extension.as_deref().is_some_and(|e| GENERAL_ASM_EXTENSIONS.contains(&e) || matches!(e, "6502" | "a65" | "s65" | "asm65"))
+            && crate::asm::beeb::looks_like_lines(sample.iter().map(|l| &**l))
+        {
+            return self.syntaxes.syntaxes().iter().position(|s| s.name == ASM_BEEBASM);
         }
         if extension.as_deref().is_some_and(|e| GENERAL_ASM_EXTENSIONS.contains(&e))
             && let Some(name) = guess_assembly(sample)

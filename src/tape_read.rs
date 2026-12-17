@@ -16,6 +16,7 @@ mod msx;
 mod repair;
 mod signal;
 mod spectrum;
+mod vz;
 mod zx81;
 
 #[cfg(test)]
@@ -35,10 +36,11 @@ pub enum Machine {
     Commodore,
     Bbc,
     Msx,
+    Vz,
 }
 
 impl Machine {
-    pub const ALL: [Machine; 7] = [Machine::Spectrum, Machine::Cpc, Machine::Zx81, Machine::Zx80, Machine::Commodore, Machine::Bbc, Machine::Msx];
+    pub const ALL: [Machine; 8] = [Machine::Spectrum, Machine::Cpc, Machine::Zx81, Machine::Zx80, Machine::Commodore, Machine::Bbc, Machine::Msx, Machine::Vz];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -49,6 +51,7 @@ impl Machine {
             Machine::Commodore => crate::i18n::tr("Commodore 64 or VIC-20"),
             Machine::Bbc => crate::i18n::tr("BBC Micro or Electron"),
             Machine::Msx => crate::i18n::tr("MSX"),
+            Machine::Vz => crate::i18n::tr("VZ200 or VZ300"),
         }
     }
 }
@@ -86,6 +89,8 @@ pub enum Meta {
         long_tone: bool,
     },
     Zx81,
+    /// A VZ file, kept as a `.vz` file.
+    Vz,
     /// A stretch of sound that wasn't a block, kept as it sounded.
     Unknown,
 }
@@ -239,6 +244,8 @@ fn attempt(edges: &Edges, family: Machine, invert: Option<bool>) -> Attempt {
                 consider(Machine::Msx, msx::decode(edges, rising), rising, false, &mut best);
             }
         }
+        // The VZ's half-cycles are measured between every change of level, so it's the same either way up.
+        Machine::Vz => consider(Machine::Vz, vz::decode(edges), polarities[0], false, &mut best),
     }
     best
 }
@@ -246,7 +253,7 @@ fn attempt(edges: &Edges, family: Machine, invert: Option<bool>) -> Attempt {
 /// The tape on these edges: for the machine asked for, or whichever machine's decoder finds the most.
 pub fn read(edges: &Edges, options: &Options) -> Reading {
     let seconds = edges.times.last().copied().unwrap_or(0.0);
-    let families = [Machine::Spectrum, Machine::Zx81, Machine::Commodore, Machine::Bbc, Machine::Msx];
+    let families = [Machine::Spectrum, Machine::Zx81, Machine::Commodore, Machine::Bbc, Machine::Msx, Machine::Vz];
     let wanted: Vec<Machine> = match options.machine {
         Some(Machine::Cpc) => vec![Machine::Spectrum],
         Some(Machine::Zx80) => vec![Machine::Zx81],

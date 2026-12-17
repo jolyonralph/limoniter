@@ -1,5 +1,6 @@
 //! Tapes for the built-in BBC Micro and Electron: a UEF file played as the cassette's tones and bytes, at the
-//! tape's own speed or fast, into the BBC's 6850 ACIA (through its serial ULA) or the Electron's ULA.
+//! tape's own speed or fast, into the BBC's 6850 ACIA (through its serial ULA) or the Electron's ULA; and what a
+//! program saves, recorded as the same pieces (`Recorder`) for `media::write::uef` to keep as a UEF.
 //!
 //! A UEF's chunks are Thomas Harte's UEF specification's: &0100 bytes (each a start bit, eight bits and a stop
 //! bit at 1200 baud), &0104 bytes in a stated format, &0110 and &0111 the carrier tone (its length in cycles of
@@ -194,6 +195,89 @@ impl Tape {
 
 }
 
+/// What a program saves to tape on the built-in BBC Micro, Master or Electron: the bytes it sends, and the carrier
+/// tone between them. While the motor runs with the cassette chosen, a line with nothing to send is the 2400 Hz
+/// tone, so the tone is the time between bytes (by the machine's own clock), as BeebEm records it; the bytes
+/// themselves are kept whole. The motor stopping stops the tape, so nothing is recorded while it's off.
+#[derive(Clone, Debug)]
+pub struct Recorder {
+    pieces: Vec<Piece>,
+    /// Whether the tape is moving past the head: the motor on, the cassette chosen.
+    running: bool,
+    /// When the line last fell idle (a byte's end, or the motor starting), in seconds of the machine's clock.
+    idle_from: f64,
+    /// Fast: bytes go as soon as the machine sends them, rather than each taking its time on the tape.
+    pub fast: bool,
+}
+
+/// The shortest idle stretch kept as tone: a little longer than two bytes, so the moments a program spends between
+/// one byte and the next don't split a block (which a machine reading it would take for a new block's start).
+const SHORTEST_TONE: f64 = 0.02;
+
+impl Default for Recorder {
+    fn default() -> Recorder {
+        Recorder { pieces: Vec::new(), running: false, idle_from: 0.0, fast: true }
+    }
+}
+
+impl Recorder {
+    /// The motor started or stopped (or the cassette was chosen or left), at a time on the machine's clock.
+    pub fn set_running(&mut self, on: bool, now: f64) {
+        if on == self.running {
+            return;
+        }
+        if on {
+            self.idle_from = now;
+        } else {
+            self.tone_until(now);
+        }
+        self.running = on;
+    }
+
+    pub fn running(&self) -> bool {
+        self.running
+    }
+
+    fn tone_until(&mut self, now: f64) {
+        let idle = now - self.idle_from;
+        if idle >= SHORTEST_TONE {
+            let cycles = (idle * 2400.0).round() as u32;
+            match self.pieces.last_mut() {
+                Some(Piece::Tone(before)) => *before += cycles,
+                _ => self.pieces.push(Piece::Tone(cycles)),
+            }
+        }
+        self.idle_from = self.idle_from.max(now);
+    }
+
+    /// A byte sent at a baud rate, at a time: recorded if the tape is moving. Gives back how long the line is busy
+    /// with it, in seconds: the time before the next can be sent (none when saving fast).
+    pub fn byte(&mut self, byte: u8, baud: f64, now: f64) -> f64 {
+        let length = 10.0 / baud.max(1.0);
+        let busy = if self.fast { 0.0 } else { length };
+        if self.running {
+            self.tone_until(now);
+            self.pieces.push(Piece::Byte(byte, length));
+            self.idle_from = now + busy;
+        }
+        busy
+    }
+
+    /// Whether anything has been saved.
+    pub fn written(&self) -> bool {
+        self.pieces.iter().any(|p| matches!(p, Piece::Byte(..)))
+    }
+
+    /// What's on the tape up to now, the tone still playing included.
+    pub fn pieces(&self, now: f64) -> Vec<Piece> {
+        let mut copy = self.clone();
+        if copy.running {
+            copy.tone_until(now);
+        }
+        copy.pieces
+    }
+}
+
 /// The 6850 ACIA as the BBC's cassette uses it: what's received, and the carrier's DCD. DCD's bit follows the
 /// carrier (the serial ULA raises it while it hears the tone and drops it as the bytes start, so the MOS takes
 /// the byte after the tone as the block's sync byte); its rising edge interrupts, the interrupt cleared by
@@ -205,8 +289,8 @@ pub struct Acia {
     pub data: u8,
     dcd_interrupt: bool,
     status_read: bool,
-    /// Bytes written to it (a program saving to tape), kept.
-    pub sent: Vec<u8>,
+    /// The byte last written, until the machine has sent it (see `transmitted`).
+    pub sending: Option<u8>,
 }
 
 pub const RDRF: u8 = 0x01;
@@ -217,6 +301,7 @@ pub const IRQ: u8 = 0x80;
 
 impl Acia {
     pub fn reset(&mut self) {
+        self.sending = None;
         self.status = TDRE | (self.status & DCD);
         self.dcd_interrupt = false;
         self.status_read = false;
@@ -258,9 +343,17 @@ impl Acia {
             }
             self.control = value;
         } else {
-            self.sent.push(value);
-            self.status |= TDRE;
+            // The byte waits to be sent; its register is full until the machine says it's gone.
+            self.sending = Some(value);
+            self.status &= !TDRE;
         }
+        self.update_irq();
+    }
+
+    /// The byte being sent has gone: its register is empty again, and interrupts if asked to.
+    pub fn transmitted(&mut self) {
+        self.sending = None;
+        self.status |= TDRE;
         self.update_irq();
     }
 

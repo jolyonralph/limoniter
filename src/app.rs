@@ -10956,6 +10956,8 @@ impl Limoniter {
                         "zx80" => self.doc().listing_of = Some((basic::Machine::Zx80, stem)),
                         "zx81" => self.doc().listing_of = Some((basic::Machine::Zx81, stem)),
                         "ace" => self.doc().listing_of = Some((basic::Machine::JupiterAce, stem)),
+                        "vz" => self.doc().listing_of = Some((basic::Machine::Vz, stem)),
+                        "aquarius" => self.doc().listing_of = Some((basic::Machine::Aquarius, stem)),
                         _ => {}
                     }
                     self.assembly_tick();
@@ -10963,6 +10965,8 @@ impl Limoniter {
                         let target = match run.machine {
                             crate::running::Machine::Zx80 => run_host::Target::Zx80,
                             crate::running::Machine::Zx81 => run_host::Target::Zx81,
+                            crate::running::Machine::Vz200 => run_host::Target::Vz,
+                            crate::running::Machine::Aquarius => run_host::Target::Aquarius,
                             _ => run_host::Target::Ace,
                         };
                         self.run_on(target, run);

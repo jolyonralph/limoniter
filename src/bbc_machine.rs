@@ -11,9 +11,9 @@
 //! memory map, ACCCON and the CMOS RAM). The uPD7002's registers are NEC's data sheet's, the MC146818's
 //! Motorola's. B-em, BeebEm and b2 were read to check behaviour only.
 
-use crate::acorn_common::{Acorn, Debugger, Typist};
+use crate::acorn_common::{Acorn, Debugger, Typist, WrittenTape};
 use crate::bbc_keyboard::{self as keyboard, Key};
-use crate::bbc_tape::{Acia, Tape};
+use crate::bbc_tape::{Acia, Recorder, Tape};
 use crate::bbc_video::Video;
 use crate::chips::SoundChip;
 use crate::chips::sn76489::Sn76489;
@@ -67,15 +67,22 @@ impl Roms {
         Roms { mos, banks, dfs }
     }
 
-    /// The Master's: its 128K ROM (the MOS first, then banks 9 to 15), or its 16K MOS with BASIC 4 in bank 12,
-    /// the TERMINAL ROM (with the rest of the MOS) in bank 15 and the DFS in bank 9.
-    pub fn master(mos: Vec<u8>, basic: Option<Vec<u8>>, terminal: Option<Vec<u8>>, dfs: Option<Vec<u8>>) -> Roms {
+    /// The Master's: its 128K ROM (the MOS first, then banks 9 to 15: the DFS, ViewSheet, Edit, BASIC 4, ADFS,
+    /// VIEW and TERMINAL), or its 16K MOS with BASIC 4 in bank 12, the TERMINAL ROM (with the rest of the MOS) in
+    /// bank 15, the DFS in bank 9, and ADFS and VIEW, if they're to hand, where the 128K ROM has them, 13 and 14.
+    pub fn master(mos: Vec<u8>, basic: Option<Vec<u8>>, terminal: Option<Vec<u8>>, dfs: Option<Vec<u8>>, adfs: Option<Vec<u8>>, view: Option<Vec<u8>>) -> Roms {
         let dfs_bank = Some((9, crate::acorn_roms::Controller::Wd1770));
         if mos.len() == 131072 {
             let banks = (9..16).map(|bank| (bank, mos[(bank - 8) * 16384..][..16384].to_vec())).collect();
             return Roms { mos: mos[..16384].to_vec(), banks, dfs: dfs_bank };
         }
         let mut banks = Vec::new();
+        if let Some(adfs) = adfs {
+            banks.push((13, adfs));
+        }
+        if let Some(view) = view {
+            banks.push((14, view));
+        }
         if let Some(basic) = basic {
             banks.push((12, basic));
         }
@@ -266,7 +273,12 @@ pub(crate) struct System {
     pub acia: Acia,
     serial_ula: u8,
     pub tape: Option<Tape>,
+    /// What a program saves to tape, and when the ACIA's byte being sent will have gone.
+    pub recorder: Recorder,
+    sent_at: Option<u64>,
     adc: Adc,
+    /// The joysticks' fire buttons held, the first's in bit 0 (on the system VIA's PB4 and PB5, low when held).
+    fire: u8,
     rtc: Option<Rtc>,
     /// 2 MHz cycles since it was switched on.
     pub clock: u64,
@@ -317,7 +329,10 @@ impl System {
             acia: Acia::default(),
             serial_ula: 0,
             tape: None,
+            recorder: Recorder::default(),
+            sent_at: None,
             adc: Adc::new(),
+            fire: 0,
             rtc: (model == Model::Master).then(Rtc::new),
             clock: 0,
             disc,
@@ -426,6 +441,30 @@ impl System {
         if self.adc.tick() {
             self.sys_via.set_cb1(false);
         }
+        if self.sent_at.is_some_and(|at| self.clock >= at) {
+            self.sent_at = None;
+            self.acia.transmitted();
+        }
+    }
+
+    /// The time by its clock, in seconds.
+    fn seconds(&self) -> f64 {
+        self.clock as f64 / CLOCK
+    }
+
+    /// Whether the tape is moving: the serial ULA's bit 7 runs the motor, and its bit 6 clear chooses the cassette
+    /// (rather than the RS423 port).
+    fn motor(&self) -> bool {
+        self.serial_ula & 0x80 != 0 && self.serial_ula & 0x40 == 0
+    }
+
+    /// A byte written to the ACIA: recorded if the tape's moving, and sent in the time it takes at the cassette's
+    /// baud rate (300 when the ACIA divides its clock by 64, as *TAPE3 has it; else 1200).
+    fn send(&mut self, value: u8) {
+        let baud = if self.acia.control & 3 == 2 { 300.0 } else { 1200.0 };
+        let now = self.seconds();
+        let busy = self.recorder.byte(value, baud, now);
+        self.sent_at = Some(self.clock + (busy * CLOCK) as u64 + 1);
     }
 
     /// Waits for the 1 MHz clock, as the 1 MHz bus makes the 6502 do: the access lands on its next rising edge.
@@ -555,7 +594,8 @@ impl System {
             0xFE34..=0xFE37 if self.master() => self.acccon,
             0xFE40..=0xFE5F => {
                 self.keyboard();
-                self.sys_via.port_b_in = if self.master() { 0x3F | (self.sys_via.port_b_in & 0xC0) | 0xC0 } else { 0xFF };
+                // PB4 and PB5 are the joysticks' fire buttons, low while held.
+                self.sys_via.port_b_in = !(self.fire << 4);
                 self.sys_via.read(register & 0x0F)
             }
             0xFE60..=0xFE7F if self.model != Model::A => self.user_via.read(register & 0x0F),
@@ -577,8 +617,17 @@ impl System {
                     self.video.crtc.write(value);
                 }
             }
-            0xFE08..=0xFE0F => self.acia.write(register, value),
-            0xFE10..=0xFE17 => self.serial_ula = value,
+            0xFE08..=0xFE0F => {
+                self.acia.write(register, value);
+                if register & 1 == 1 {
+                    self.send(value);
+                }
+            }
+            0xFE10..=0xFE17 => {
+                self.serial_ula = value;
+                let (motor, now) = (self.motor(), self.seconds());
+                self.recorder.set_running(motor, now);
+            }
             0xFE18..=0xFE1F if self.master() => self.start_adc(register, value),
             0xFE20..=0xFE23 if self.master() => self.video.write_ula(register, value),
             0xFE24..=0xFE2F if self.master() => {
@@ -690,6 +739,8 @@ pub struct Bbc {
     boot_shift: bool,
     /// Whether BASIC has asked for a line yet: the prompt.
     pub at_prompt: bool,
+    /// The joysticks' directions held from the computer's keys: for each, left, right, up and down.
+    sticks: [[bool; 4]; 2],
 
     last: Instant,
     owed: f64,
@@ -718,6 +769,7 @@ impl Bbc {
             load: Load::Nothing,
             boot_shift: false,
             at_prompt: false,
+            sticks: [[false; 4]; 2],
             last: Instant::now(),
             owed: 0.0,
             speaker,
@@ -737,6 +789,13 @@ impl Bbc {
         if let Some(disc) = &mut self.sys.disc {
             disc.insert(image);
         }
+    }
+
+    /// The title of the paged ROM in a sideways bank, from its header, if there's one there.
+    pub fn bank_title(&self, bank: usize) -> Option<String> {
+        let rom = self.sys.banks.get(bank)?.as_ref()?;
+        let title = rom.get(9..rom.len().min(64))?;
+        Some(title.iter().take_while(|b| **b != 0).map(|b| char::from(*b)).collect())
     }
 
     pub fn has_disc_drive(&self) -> bool {
@@ -838,6 +897,30 @@ impl Bbc {
         self.sys.keyboard();
     }
 
+    /// The joysticks' potentiometers moved a frame's way towards where the keys held push them, or back to the
+    /// middle when none is: a stick goes from the middle to its end in a tenth of a second. The uPD7002's channel 0
+    /// (ADVAL(1)) is the first stick's left and right, the highest reading at the left; channel 1 its up and down,
+    /// highest at the top; channels 2 and 3 the second stick's.
+    fn move_sticks(&mut self) {
+        const MIDDLE: i32 = 0x7FF0;
+        const STEP: i32 = MIDDLE / 5;
+        for (stick, held) in self.sticks.iter().enumerate() {
+            let [left, right, up, down] = *held;
+            let aims = [(left, right), (up, down)];
+            for (axis, (high, low)) in aims.into_iter().enumerate() {
+                let target = match (high, low) {
+                    (true, false) => 0xFFF0,
+                    (false, true) => 0,
+                    _ => MIDDLE,
+                };
+                let channel = &mut self.sys.adc.channels[stick * 2 + axis];
+                let now = i32::from(*channel);
+                let moved = if now < target { (now + STEP).min(target) } else { (now - STEP).max(target) };
+                *channel = moved as u16;
+            }
+        }
+    }
+
     /// Whether CAPS LOCK's light is on (the latch's bit 6, lit when clear).
     pub fn caps_lock(&self) -> bool {
         self.sys.latch & 0x40 == 0
@@ -919,6 +1002,7 @@ impl Acorn for Bbc {
 
     fn frame(&mut self) -> Result<(), String> {
         self.press_keys();
+        self.move_sticks();
         let end = (self.sys.clock / FRAME_CYCLES + 1) * FRAME_CYCLES;
         let mut tape_at = self.sys.clock;
         while self.sys.clock < end && !self.debug.paused {
@@ -974,6 +1058,9 @@ impl Acorn for Bbc {
     }
 
     fn release_all(&mut self) {
+        // The joysticks are let go too, and spring back.
+        self.sticks = [[false; 4]; 2];
+        self.sys.fire = 0;
         if !self.held.is_empty() || self.shift || self.ctrl {
             self.held.clear();
             self.shift = false;
@@ -1098,23 +1185,78 @@ impl Acorn for Bbc {
     }
 
     fn status(&self) -> Option<String> {
+        if self.sys.tape.is_none() && self.sys.recorder.running() {
+            return Some(crate::i18n::tr("The cassette motor is on: anything saved now is recorded").into());
+        }
         let tape = self.sys.tape.as_ref()?;
         let motor = self.sys.serial_ula & 0x80 != 0;
         Some(crate::i18n::tf!("Tape {}% through{}", (tape.progress() * 100.0) as u32, if motor { crate::i18n::tr(", playing") } else { "" }))
     }
 
     fn has_tape(&self) -> bool {
-        self.sys.tape.is_some()
+        self.sys.tape.is_some() || self.sys.recorder.written()
     }
 
     fn tape_fast(&self) -> bool {
-        self.sys.tape.as_ref().is_none_or(|t| t.fast)
+        self.sys.tape.as_ref().map_or(self.sys.recorder.fast, |t| t.fast)
     }
 
     fn set_tape_fast(&mut self, fast: bool) {
         if let Some(tape) = &mut self.sys.tape {
             tape.fast = fast;
         }
+        self.sys.recorder.fast = fast;
+    }
+
+    fn tape_written(&self) -> bool {
+        self.sys.recorder.written()
+    }
+
+    fn written_tape(&self) -> Option<WrittenTape> {
+        use crate::media::write::uef::Target;
+        if !self.sys.recorder.written() {
+            return None;
+        }
+        let target = match self.sys.model {
+            Model::A => Target::BbcA,
+            Model::B => Target::BbcB,
+            Model::Master => Target::Master,
+        };
+        Some(WrittenTape { uef: crate::media::write::uef::write(&self.sys.recorder.pieces(self.sys.seconds()), target), files: Vec::new() })
+    }
+
+    fn disc_changed(&self) -> bool {
+        self.sys.disc.as_ref().and_then(|d| d.image()).is_some_and(|image| image.changed)
+    }
+
+    fn disc_bytes(&self) -> Option<Vec<u8>> {
+        self.sys.disc.as_ref().and_then(|d| d.image()).map(|image| image.bytes.clone())
+    }
+
+    fn disc_saved(&mut self) {
+        if let Some(image) = self.sys.disc.as_mut().and_then(|d| d.image_mut()) {
+            image.changed = false;
+        }
+    }
+
+    fn joystick(&mut self, control: &str, pressed: bool) {
+        let (stick, what) = match control.strip_suffix('2') {
+            Some(what) => (1, what),
+            None => (0, control),
+        };
+        let direction = match what {
+            "left" => 0,
+            "right" => 1,
+            "up" => 2,
+            "down" => 3,
+            "fire" => {
+                let bit = 1u8 << stick;
+                self.sys.fire = if pressed { self.sys.fire | bit } else { self.sys.fire & !bit };
+                return;
+            }
+            _ => return,
+        };
+        self.sticks[stick][direction] = pressed;
     }
 }
 

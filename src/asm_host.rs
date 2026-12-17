@@ -129,8 +129,13 @@ impl Limoniter {
             // The teaching machines' source too, on their built-in machines.
             super::dap_host::debuggable(&language) || super::teaching_host::machine_for_language(&language).is_some()
         };
+        // BBC BASIC's assembler has its problems marked too.
+        let bbc_basic = cpu.is_none() && !basic && !debugged && {
+            self.docs[self.active].update_syntax();
+            self.docs[self.active].language_name() == highlight::BASIC_BBC
+        };
         let doc = &mut self.docs[self.active];
-        match (cpu.is_some() || basic || debugged, doc.text.code.is_some()) {
+        match (cpu.is_some() || basic || debugged || bbc_basic, doc.text.code.is_some()) {
             (true, false) => doc.text.code = Some(Box::default()),
             (false, true) => doc.text.code = None,
             _ => {}
@@ -167,6 +172,20 @@ impl Limoniter {
             if language == highlight::TURBO_RASCAL {
                 if doc.text.intel.as_ref().is_none_or(|i| !i.trse) {
                     doc.text.intel = Some(Box::new(crate::code_intel::CodeIntel { trse: true, upper: false, ..crate::code_intel::CodeIntel::keywords(crate::trse::keywords()) }));
+                }
+                return;
+            }
+            // BBC BASIC: its assembler's lines are checked, and its MOS calls and hardware explained.
+            if language == highlight::BASIC_BBC {
+                let version = doc.text.version();
+                if doc.text.intel.as_ref().is_none_or(|i| i.bbc.is_none() || i.version != version) {
+                    let lines: Vec<String> = doc.text.all_lines().iter().map(|l| l.to_string()).collect();
+                    let problems = crate::bbc_asm::check(&lines);
+                    let text = lines.join("\n");
+                    doc.text.intel = Some(Box::new(crate::code_intel::CodeIntel { bbc: Some(Arc::new(crate::bbc_help::Source::scan(&text, None))), version, ..Default::default() }));
+                    if let Some(code) = doc.text.code.as_mut() {
+                        code.problems = problems;
+                    }
                 }
                 return;
             }
@@ -253,6 +272,8 @@ impl Limoniter {
             intel.atari = (cpu == Cpu::M68k).then(|| Arc::new(crate::st_source::Source::scan(&text, Some(&assembly))));
             intel.ql = (cpu == Cpu::M68k).then(|| Arc::new(crate::ql_source::Source::scan(&text, Some(&assembly))));
             intel.c64 = (cpu == Cpu::M6502).then(|| Arc::new(crate::c64_source::Source::scan(&text, Some(&assembly))));
+            intel.bbc = (cpu == Cpu::M6502).then(|| Arc::new(crate::bbc_help::Source::scan(&text, Some(&assembly))));
+            intel.enterprise = (cpu == Cpu::Z80).then(|| Arc::new(crate::enterprise::Source::scan(&text, Some(&assembly))));
             intel.assembly = Some(Arc::new(assembly));
             intel.version = version;
             intel.file = 0;
@@ -957,6 +978,9 @@ pub fn machine_z80<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<Machi
         match value.as_str() {
             "zx81" | "ts1000" | "timexsinclair1000" => Some(Machine::Zx81),
             "cpc" | "amstrad" | "amstradcpc" | "cpc464" | "cpc664" | "cpc6128" => Some(Machine::Cpc),
+            "vz" | "vz200" | "vz300" | "laser110" | "laser200" | "laser210" | "laser310" => Some(Machine::Vz200),
+            "aquarius" | "mattelaquarius" => Some(Machine::Aquarius),
+            "enterprise" | "enterprise64" | "enterprise128" | "ep64" | "ep128" => Some(Machine::Enterprise),
             _ => None,
         }
     })
@@ -1027,6 +1051,10 @@ pub fn runnable_from(cpu: Cpu, assembled: &Assembled, stem: &str, micro: Micro) 
     if cpu == Cpu::M6502 {
         return match micro.said.or_else(|| crate::asm::output::machine_6502(assembly)).or(micro.asked) {
             // A BBC Micro's, on a disc that *RUNs it as it boots.
+            Some(Micro6502::Bbc) if !assembly.beeb_files.is_empty() => {
+                let bytes = crate::asm::beeb::disc(&assembly.beeb_files, stem)?;
+                Ok(Runnable { machine: Machine::Bbc, format: Format::Ssd, name: format!("{stem}.ssd"), bytes: Arc::new(bytes) })
+            }
             Some(Micro6502::Bbc) => {
                 let (load, exec, code) = crate::asm::output::bbc_program(assembly)?;
                 let bytes = crate::running::bbc_code_disc(stem, &code, load, exec);
@@ -1101,6 +1129,57 @@ pub fn runnable_from(cpu: Cpu, assembled: &Assembled, stem: &str, micro: Micro) 
         let start = assembly.start().unwrap_or(low);
         let (name, bytes) = crate::cpc_run::disk_holding(stem, low as u16, start as u16, &assembly.image(low, high))?;
         return Ok(Runnable { machine: Machine::Cpc, format: Format::Dsk, name, bytes: Arc::new(bytes) });
+    }
+    // The VZ's: a .vz file of machine code, put where it's assembled and started there with USR.
+    if said == Some(Machine::Vz200) {
+        let (Some(low), Some(high)) = (assembly.lowest(), assembly.highest()) else {
+            return Err(crate::i18n::tr("Nothing was assembled.").into());
+        };
+        if !(0x7800..=0xF7FF).contains(&low) || high > 0xF800 {
+            return Err(crate::i18n::tf!("The code is at &{low:04X}, outside the VZ's RAM: put it from &7AE9 (ORG $7AE9 is usual) up."));
+        }
+        if assembly.start().is_some_and(|start| start != low) {
+            return Err(crate::i18n::tr("The VZ starts machine code at its first byte: put the code to start with first.").into());
+        }
+        let bytes = crate::msbasic_z80::vz_file(stem, crate::msbasic_z80::VZ_CODE, low as u16, &assembly.image(low, high));
+        return Ok(Runnable { machine: Machine::Vz200, format: Format::Vz, name: format!("{stem}.vz"), bytes: Arc::new(bytes) });
+    }
+    // The Aquarius's: an 8K cartridge, its header first (in the source at &E000, or put before code at &E010).
+    if said == Some(Machine::Aquarius) {
+        let (Some(low), Some(high)) = (assembly.lowest(), assembly.highest()) else {
+            return Err(crate::i18n::tr("Nothing was assembled.").into());
+        };
+        let image = assembly.image(low, high);
+        let bytes = match low {
+            0xE000 if crate::aquarius::cartridge_kind(&{
+                let mut whole = image.clone();
+                whole.resize(0x2000, 0xFF);
+                whole
+            })
+            .is_some() =>
+            {
+                if image.len() > 0x2000 {
+                    return Err(crate::i18n::tr("An Aquarius cartridge here is 8K, from &E000 to &FFFF.").into());
+                }
+                let mut whole = image;
+                whole.resize(0x2000, 0xFF);
+                whole
+            }
+            0xE010 => crate::aquarius::cartridge(&image)?,
+            _ => return Err(crate::i18n::tf!("An Aquarius cartridge's code starts at &E010, after its header at &E000, but this starts at &{low:04X}.")),
+        };
+        return Ok(Runnable { machine: Machine::Aquarius, format: Format::AqCart, name: format!("{stem}.rom"), bytes: Arc::new(bytes) });
+    }
+    // The Enterprise's: a .com, a new application program EXOS loads at &0100 and starts there.
+    if said == Some(Machine::Enterprise) {
+        let (Some(low), Some(high)) = (assembly.lowest(), assembly.highest()) else {
+            return Err(crate::i18n::tr("Nothing was assembled.").into());
+        };
+        if low != 0x100 {
+            return Err(crate::i18n::tf!("An Enterprise program (.com) is loaded at &0100 and started there, but this starts at &{low:04X}: put ORG $0100 at its top."));
+        }
+        let bytes = crate::enterprise::com_file(&assembly.image(low, high))?;
+        return Ok(Runnable { machine: Machine::Enterprise, format: Format::EpCom, name: format!("{stem}.com"), bytes: Arc::new(bytes) });
     }
     let device = assembly.device.clone().unwrap_or_default();
     if device.contains("NEXT") {

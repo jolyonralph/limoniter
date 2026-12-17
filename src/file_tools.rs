@@ -335,7 +335,7 @@ pub(super) fn tokenised<S: AsRef<str>>(lines: &[S], machine: basic::Machine, ste
         basic::Machine::Spectrum => basic::tokenise_spectrum(lines, basic::ZxDialect::Spectrum).map(|program| basic::spectrum_tape(&program, stem, run_from)),
         basic::Machine::Next => basic::tokenise_spectrum(lines, basic::ZxDialect::Next).map(|program| basic::plus3dos_file(&program, run_from)),
         basic::Machine::Commodore(cbm) => basic::tokenise_commodore(lines, cbm),
-        basic::Machine::Bbc => crate::basic_more::tokenise_bbc(lines),
+        basic::Machine::Bbc | basic::Machine::Electron => crate::basic_more::tokenise_bbc(lines),
         basic::Machine::BbcZ80 => crate::basic_more::tokenise_bbc_z80(lines),
         basic::Machine::OpticOs => crate::opticbasic::tokenise(lines).map(|program| crate::opticbasic::tape(&program, stem, None)),
         basic::Machine::Amos => crate::amos::tokenise(lines),
@@ -344,6 +344,9 @@ pub(super) fn tokenised<S: AsRef<str>>(lines: &[S], machine: basic::Machine, ste
         basic::Machine::Zx81 => crate::zx81_program::program(lines),
         basic::Machine::JupiterAce => Ok(crate::running::forth_text(lines)),
         basic::Machine::Atom => crate::atom_machine::program(lines).map(|program| crate::atom_machine::atm(stem, crate::atom_machine::TEXT_START, crate::atom_machine::BASIC_RUN, &program)),
+        basic::Machine::Vz => crate::msbasic_z80::tokenise(lines, crate::msbasic_z80::Dialect::Vz).map(|program| crate::msbasic_z80::vz_file(stem, crate::msbasic_z80::VZ_BASIC, crate::msbasic_z80::VZ_TEXT, &program)),
+        basic::Machine::Aquarius => crate::msbasic_z80::tokenise(lines, crate::msbasic_z80::Dialect::Aquarius).map(|program| crate::msbasic_z80::caq_file(stem, &program)),
+        basic::Machine::Enterprise => crate::enterprise::tokenise(lines).map(|program| crate::enterprise::bas_file(&program)),
     }?;
     Ok((bytes, machine.ending(), machine.kind()))
 }

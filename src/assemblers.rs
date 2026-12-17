@@ -56,7 +56,7 @@ impl Cpu {
     pub fn for_language(language: &str) -> Option<Cpu> {
         match language {
             "Assembly Z80" => Some(Cpu::Z80),
-            "Assembly 6502" => Some(Cpu::M6502),
+            "Assembly 6502" | crate::highlight::ASM_BEEBASM => Some(Cpu::M6502),
             "Assembly 6809" => Some(Cpu::M6809),
             "Assembly 680x0" | crate::highlight::ASM_680X0_GNU => Some(Cpu::M68k),
             "Assembly 80x86" => Some(Cpu::X86),
@@ -98,6 +98,8 @@ pub enum Style {
     KickAss,
     /// 64tass: makes a Commodore program, and a listing of each line's address and bytes.
     Tass64,
+    /// BeebAsm: makes the disc image its SAVEs and PUTFILEs describe, for the BBC Micro.
+    Beebasm,
     /// GNU as for the Amiga (m68k-amigaos-as): makes an object file and a listing; its linker beside it makes the
     /// Amiga program. It reads GNU as's own way of writing 68000 source, not Motorola's.
     GnuAs,
@@ -114,7 +116,7 @@ pub struct External {
     pub website: &'static str,
 }
 
-pub const KNOWN: [External; 8] = [
+pub const KNOWN: [External; 9] = [
     External { id: "sjasmplus", name: "sjasmplus", cpu: Cpu::Z80, programs: &["sjasmplus"], folder_hints: &["sjasmplus"], style: Style::Sjasmplus, website: "https://github.com/z00m128/sjasmplus" },
     External { id: "pasmo", name: "Pasmo", cpu: Cpu::Z80, programs: &["pasmo"], folder_hints: &["pasmo"], style: Style::Pasmo, website: "https://pasmo.speccy.org" },
     External { id: "lwasm", name: "lwasm (LWTOOLS)", cpu: Cpu::M6809, programs: &["lwasm"], folder_hints: &["lwtools", "lwasm"], style: Style::Lwasm, website: "http://www.lwtools.ca" },
@@ -122,6 +124,7 @@ pub const KNOWN: [External; 8] = [
     External { id: GNU_AS, name: "GNU as (m68k-amigaos-as)", cpu: Cpu::M68k, programs: &["m68k-amigaos-as"], folder_hints: &["amiga-gcc", "amiga"], style: Style::GnuAs, website: "https://codeberg.org/bebbo/amiga-gcc" },
     External { id: "acme", name: "ACME", cpu: Cpu::M6502, programs: &["acme"], folder_hints: &["acme"], style: Style::Acme, website: "https://sourceforge.net/projects/acme-crossass/" },
     External { id: "kickass", name: "KickAssembler", cpu: Cpu::M6502, programs: &["kickass"], folder_hints: &["kickass"], style: Style::KickAss, website: "http://theweb.dk/KickAssembler/" },
+    External { id: "beebasm", name: "BeebAsm", cpu: Cpu::M6502, programs: &["beebasm"], folder_hints: &["beebasm"], style: Style::Beebasm, website: "https://github.com/stardot/beebasm" },
     External { id: "64tass", name: "64tass", cpu: Cpu::M6502, programs: &["64tass"], folder_hints: &["64tass", "tass64"], style: Style::Tass64, website: "https://sourceforge.net/projects/tass64/" },
 ];
 
@@ -286,6 +289,7 @@ pub fn assemble_external(found: &External, program: &Path, source: &Path) -> Res
         Style::Vasm => vasm(program, source, &work),
         Style::KickAss => crate::c64_assemblers::kickass(program, source, &work),
         Style::Tass64 => crate::c64_assemblers::tass64(program, source, &work),
+        Style::Beebasm => beebasm(program, source, &work),
         Style::GnuAs => crate::gnu_as::assemble(program, source, &work),
     };
     let _ = std::fs::remove_dir_all(&work);
@@ -673,6 +677,43 @@ fn acme(program: &Path, source: &Path, work: &Path) -> Result<Assembled, String>
     let label = assembly.lines.first().map(|p| p.address);
     assembly.entry = label;
     Ok(Assembled { assembly, source: None, tape: program.map(|p| (crate::running::Format::Prg, p)), printed })
+}
+
+/// BeebAsm makes the disc its SAVE and PUTFILE lines describe, with the first SAVE's file booted by *RUN (-boot) and
+/// boot option 3 (-opt 3), so F9 runs the disc as it is.
+fn beebasm(program: &Path, source: &Path, work: &Path) -> Result<Assembled, String> {
+    let disc = work.join("out.ssd");
+    let folder = source.parent().unwrap_or(Path::new("."));
+    let text = std::fs::read_to_string(source).unwrap_or_default();
+    // The first SAVE's name, which the disc's !BOOT runs.
+    let first = text.lines().find_map(|line| {
+        let code = asm::beeb::strip_comment(line).trim();
+        if !code.get(..4).is_some_and(|w| w.eq_ignore_ascii_case("save")) {
+            return None;
+        }
+        let name = code[4..].trim_start().strip_prefix('"')?;
+        name.split('"').next().map(str::to_string)
+    });
+    let mut args = vec!["-i".to_string(), source.display().to_string(), "-do".into(), disc.display().to_string()];
+    if let Some(name) = first {
+        args.extend(["-boot".to_string(), name, "-opt".into(), "3".into()]);
+    }
+    let (ok, printed) = run(program, &args, folder)?;
+    let mut assembly = Assembly { files: vec![source.to_path_buf()], ..Assembly::default() };
+    for line in &printed {
+        if let Some((file, number, message)) = problem_line(line) {
+            let file = file_index(&mut assembly, &file, source);
+            assembly.problems.push(Problem { file, line: number.saturating_sub(1), message });
+        }
+    }
+    if !ok && assembly.problems.is_empty() {
+        assembly.problems.push(Problem { file: 0, line: 0, message: printed.join(" ") });
+    }
+    let image = if ok { std::fs::read(&disc).ok() } else { None };
+    // One file on the disc is named in the report: its catalogue is what the Output panel shows, and the machine
+    // is plainly the BBC Micro's.
+    assembly.device = Some("bbc".to_string());
+    Ok(Assembled { assembly, source: None, tape: image.map(|bytes| (crate::running::Format::Ssd, bytes)), printed })
 }
 
 #[cfg(test)]

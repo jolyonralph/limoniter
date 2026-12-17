@@ -24,6 +24,9 @@ pub(super) enum Target {
     Zx80,
     Zx81,
     Ace,
+    /// The VZ200 and VZ300, and the Mattel Aquarius, built into Limoniter.
+    Vz,
+    Aquarius,
     /// The machines built in for teaching: the Manchester Baby, EDSAC and the PDP-8.
     Teaching(Machine),
     /// A machine run by a libretro core, in a panel in Limoniter's window (see `retro`).
@@ -181,15 +184,19 @@ pub(super) enum RunBox {
 }
 
 /// The machines a plain text can be run as the BASIC of.
-const LISTING_MACHINES: [(basic::Machine, &str); 8] = [
+const LISTING_MACHINES: [(basic::Machine, &str); 12] = [
     (basic::Machine::Spectrum, "ZX Spectrum 48K BASIC"),
     (basic::Machine::Next, "ZX Spectrum Next BASIC (NextBASIC)"),
     (basic::Machine::Commodore(basic::CbmMachine::C64), "Commodore 64 BASIC"),
     (basic::Machine::Bbc, "BBC BASIC"),
+    (basic::Machine::Electron, "Electron BASIC"),
     (basic::Machine::Zx80, "ZX80 BASIC"),
     (basic::Machine::Zx81, "ZX81 BASIC"),
     (basic::Machine::JupiterAce, "Jupiter Ace Forth"),
     (basic::Machine::Atom, "Acorn Atom BASIC"),
+    (basic::Machine::Vz, "VZ200 and VZ300 BASIC"),
+    (basic::Machine::Aquarius, "Mattel Aquarius BASIC"),
+    (basic::Machine::Enterprise, "Enterprise IS-BASIC"),
 ];
 
 impl Limoniter {
@@ -316,6 +323,8 @@ impl Limoniter {
             Target::Zx80 => super::micro_host::ZX80_NAME.to_string(),
             Target::Zx81 => super::micro_host::ZX81_NAME.to_string(),
             Target::Ace => super::micro_host::ACE_NAME.to_string(),
+            Target::Vz => super::micro_host::VZ_NAME.to_string(),
+            Target::Aquarius => super::micro_host::AQUARIUS_NAME.to_string(),
             Target::Teaching(machine) => super::teaching_host::MACHINES.iter().find(|(m, _)| *m == machine).map_or_else(String::new, |(_, name)| name.to_string()),
             Target::Retro(machine) => crate::retro::target_name(machine),
             Target::Acorn(model) => model.target_name().to_string(),
@@ -342,6 +351,12 @@ impl Limoniter {
         if name == super::micro_host::ACE_NAME {
             return Some(Target::Ace);
         }
+        if name == super::micro_host::VZ_NAME {
+            return Some(Target::Vz);
+        }
+        if name == super::micro_host::AQUARIUS_NAME {
+            return Some(Target::Aquarius);
+        }
         if let Some((machine, _)) = super::teaching_host::MACHINES.iter().find(|(_, n)| *n == name) {
             return Some(Target::Teaching(*machine));
         }
@@ -363,6 +378,8 @@ impl Limoniter {
             Target::Zx80 => super::micro_host::takes(crate::micro_roms::Needs::Zx80, run),
             Target::Zx81 => super::micro_host::takes(crate::micro_roms::Needs::Zx81, run),
             Target::Ace => super::micro_host::takes(crate::micro_roms::Needs::Ace, run),
+            Target::Vz => super::micro_host::takes(crate::micro_roms::Needs::Vz, run),
+            Target::Aquarius => super::micro_host::takes(crate::micro_roms::Needs::Aquarius, run),
             Target::Teaching(machine) => super::teaching_host::takes(machine, run),
             Target::Retro(machine) => crate::retro::takes(machine, run).map(|_| ()),
             Target::Acorn(model) => super::acorn_host::takes(model, run),
@@ -393,7 +410,7 @@ impl Limoniter {
     pub(super) fn targets_for(&self, run: &Runnable) -> Vec<(Target, String, Result<(), String>)> {
         let mut all = vec![(Target::BuiltIn, BUILT_IN_NAME.to_string(), self.suits(Target::BuiltIn, run)), (Target::BuiltIn2600, BUILT_IN_2600_NAME.to_string(), self.suits(Target::BuiltIn2600, run))];
         // The built-in ZX80, ZX81, Ace and Vectrex are offered for their own programs only, first.
-        for (target, machine) in [(Target::Zx80, Machine::Zx80), (Target::Zx81, Machine::Zx81), (Target::Ace, Machine::JupiterAce), (Target::BuiltInVectrex, Machine::Vectrex)] {
+        for (target, machine) in [(Target::Zx80, Machine::Zx80), (Target::Zx81, Machine::Zx81), (Target::Ace, Machine::JupiterAce), (Target::BuiltInVectrex, Machine::Vectrex), (Target::Vz, Machine::Vz200), (Target::Aquarius, Machine::Aquarius)] {
             if run.machine == machine {
                 all.insert(0, (target, self.target_name(target), self.suits(target, run)));
             }
@@ -428,6 +445,8 @@ impl Limoniter {
             (Target::Zx80, machine == Machine::Zx80),
             (Target::Zx81, machine == Machine::Zx81),
             (Target::Ace, machine == Machine::JupiterAce),
+            (Target::Vz, machine == Machine::Vz200),
+            (Target::Aquarius, machine == Machine::Aquarius),
         ];
         all.extend(super::teaching_host::MACHINES.iter().map(|(m, _)| (Target::Teaching(*m), *m == machine)));
         all.extend(super::acorn_host::Model::ALL.iter().map(|m| (Target::Acorn(*m), m.runs(machine))));
@@ -589,7 +608,7 @@ impl Limoniter {
             Target::BuiltIn => self.run_built_in(run.clone()),
             Target::BuiltIn2600 => self.run_built_in_2600(run.clone()),
             Target::BuiltInVectrex => self.run_built_in_vectrex(run.clone()),
-            Target::Zx80 | Target::Zx81 | Target::Ace => self.run_micro(run.clone()),
+            Target::Zx80 | Target::Zx81 | Target::Ace | Target::Vz | Target::Aquarius => self.run_micro(run.clone()),
             Target::Teaching(_) => self.run_teaching(run.clone()),
             Target::Retro(machine) => self.run_in_window(machine, run.clone()),
             Target::Acorn(model) => self.run_acorn(model, run.clone()),

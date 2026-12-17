@@ -217,3 +217,114 @@ fn write_the_test_os_for_pictures() {
     assert_eq!(crate::acorn_roms::identify(crate::acorn_roms::Part::ElectronMos, &rom), Ok("another edition"));
     std::fs::write(std::path::Path::new(&folder).join("electron-test.rom"), rom).unwrap();
 }
+
+/// A program put in RAM and run in place of the test OS's loop (its interrupts off), until it sets &90 to &FF (the
+/// test OS keeps a pointer at &80).
+fn run_program(electron: &mut Electron, source: &str) {
+    // The assembler's image runs to the top of memory: only the program's first 1K is put in.
+    let code = crate::bbc_machine::tests::assemble(source, 0x2000);
+    electron.poke(0x2000, &code[..0x400]);
+    electron.cpu.pc = 0x2000;
+    for _ in 0..500 {
+        electron.frame().unwrap();
+        if electron.sys.peek(0x90) == 0xFF {
+            return;
+        }
+    }
+    panic!("the program didn't finish");
+}
+
+/// Saves six bytes through the ULA's cassette output, as the MOS does: the motor on in output mode (mode 4), a
+/// pause of tone, each byte once the transmit register is empty, more tone, and the motor off.
+const SAVE_PROGRAM: &str = "
+        org $2000
+start   sei
+        lda #$64
+        sta $FE07
+        jsr pause
+        ldx #0
+send    lda $FE00
+        and #$20
+        beq send
+        lda data,x
+        sta $FE04
+        inx
+        cpx #6
+        bne send
+last    lda $FE00
+        and #$20
+        beq last
+        jsr pause
+        lda #$20
+        sta $FE07
+        lda #$FF
+        sta $90
+done    jmp done
+pause   ldy #0
+middle  ldx #0
+inner   dex
+        bne inner
+        dey
+        bne middle
+        rts
+data    byte $2A,$45,$4C,$4B,$0D,$80
+";
+
+/// Reads six bytes from the tape with the ULA in input mode, the motor on, to &3000.
+const LOAD_PROGRAM: &str = "
+        org $2000
+start   sei
+        lda #$60
+        sta $FE07
+        ldx #0
+wait    lda $FE00
+        and #$10
+        beq wait
+        lda $FE04
+        sta $3000,x
+        inx
+        cpx #6
+        bne wait
+        lda #$FF
+        sta $90
+done    jmp done
+";
+
+#[test]
+fn what_a_program_saves_through_the_ula_is_recorded_and_loads_again() {
+    let mut electron = electron();
+    frames(&mut electron, 5);
+    assert!(!electron.tape_written());
+    run_program(&mut electron, SAVE_PROGRAM);
+    let uef = electron.written_tape().expect("a tape").uef;
+    let pieces = crate::bbc_tape::read_uef(&uef).unwrap();
+    let bytes: Vec<u8> = pieces.iter().filter_map(|p| if let crate::bbc_tape::Piece::Byte(b, _) = p { Some(*b) } else { None }).collect();
+    assert_eq!(bytes, [0x2A, 0x45, 0x4C, 0x4B, 0x0D, 0x80]);
+    assert!(matches!(pieces[0], crate::bbc_tape::Piece::Tone(cycles) if cycles > 100), "tone before: {pieces:?}");
+    assert_eq!(crate::running::Runnable::from_file("saved.uef", uef.clone()).unwrap().machine, crate::running::Machine::Electron, "the UEF says it's the Electron's");
+
+    let mut again = self::electron();
+    again.sys.tape = Some(Tape::from_uef(&uef).unwrap());
+    frames(&mut again, 5);
+    run_program(&mut again, LOAD_PROGRAM);
+    assert_eq!(&again.memory()[0x3000..0x3006], &[0x2A, 0x45, 0x4C, 0x4B, 0x0D, 0x80]);
+}
+
+#[test]
+fn the_transmit_register_empties_once_the_byte_has_gone() {
+    let mut electron = electron();
+    electron.set_tape_fast(false);
+    electron.sys.write(0xFE07, 0x64);
+    assert_ne!(electron.sys.read(0xFE00) & 0x20, 0, "empty in output mode");
+    electron.sys.write(0xFE04, 0x41);
+    assert_eq!(electron.sys.read(0xFE00) & 0x20, 0, "full while the byte goes");
+    // Ten bits at 1200 baud: 8.3 ms, 16,667 cycles of 2 MHz.
+    for _ in 0..16_000 {
+        electron.sys.cycle();
+    }
+    assert_eq!(electron.sys.read(0xFE00) & 0x20, 0);
+    for _ in 0..1_000 {
+        electron.sys.cycle();
+    }
+    assert_ne!(electron.sys.read(0xFE00) & 0x20, 0, "and empty again");
+}

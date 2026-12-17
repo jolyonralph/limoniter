@@ -41,11 +41,13 @@ pub fn image(reading: &Reading, edges: &Edges) -> Option<Image> {
         }
         Machine::Bbc => ("uef", crate::i18n::tr("BBC Micro and Electron tape (UEF)").to_string(), uef(reading)),
         Machine::Msx => ("cas", crate::i18n::tr("MSX cassette (CAS)").to_string(), cas(reading)),
+        // A VZ tape is kept as its first file; the rest are in the files.
+        Machine::Vz => ("vz", crate::i18n::tr("VZ200 program (VZ)").to_string(), reading.blocks.first()?.bytes.clone()),
     };
     if reading.machine == Machine::Spectrum && reading.blocks.iter().any(|b| b.unchecked && b.meta != Meta::Unknown) {
         notes.push(crate::i18n::tr("Fast blocks are kept with the timings measured on the tape.").to_string());
     }
-    if matches!(reading.machine, Machine::Zx81 | Machine::Zx80) && reading.blocks.len() > 1 {
+    if matches!(reading.machine, Machine::Zx81 | Machine::Zx80 | Machine::Vz) && reading.blocks.len() > 1 {
         notes.push(crate::i18n::tr("Only the first program is in the image; the rest are in the files.").to_string());
     }
     if bytes.is_empty() {
@@ -326,6 +328,13 @@ pub fn files(reading: &Reading) -> Vec<SavedFile> {
                 let file = unique(&files, stem + if good { "" } else { "-bad" }, "cas");
                 files.push(SavedFile { name: file, bytes: cas(&one), good });
                 n += take;
+            }
+        }
+        Machine::Vz => {
+            for b in real(reading) {
+                let name = crate::msbasic_z80::read_vz(&b.bytes).map(|(name, ..)| name).unwrap_or_default();
+                let file = unique(&files, clean(if name.is_empty() { "program" } else { &name }), "vz");
+                files.push(SavedFile { name: file, bytes: b.bytes.clone(), good: b.good });
             }
         }
         Machine::Cpc => {}

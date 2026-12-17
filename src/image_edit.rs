@@ -121,7 +121,7 @@ impl ImageBrowser {
     }
 
     /// Opens the image again from its new bytes, back in the folder it was showing.
-    fn reopen(&mut self, bytes: Vec<u8>) -> Result<(), String> {
+    pub(crate) fn reopen(&mut self, bytes: Vec<u8>) -> Result<(), String> {
         let name = self.levels[0].name.clone();
         let volume = media::open(Arc::new(bytes), &name)?;
         let names: Vec<String> = self.levels[0].folders.iter().map(|f| f.name.clone()).collect();

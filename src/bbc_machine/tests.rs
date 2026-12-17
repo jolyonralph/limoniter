@@ -1,4 +1,5 @@
 use super::*;
+use crate::bbc_tape::Piece;
 
 /// A MOS made for the tests (the real one can't be committed): it sets the system VIA and the latch, puts the
 /// CRTC and ULA in mode 7, writes a title, takes the vertical sync's interrupt (counting at &70), starts a tone,
@@ -341,7 +342,7 @@ fn the_real_dfs_boots_a_disc_made_from_a_listing() {
 fn the_real_master_boots() {
     use crate::acorn_roms::Part;
     let Some(mos) = real(Part::MasterMos) else { return };
-    let roms = Roms::master(mos, real(Part::MasterBasic), real(Part::MasterTerminal), real(Part::MasterDfs));
+    let roms = Roms::master(mos, real(Part::MasterBasic), real(Part::MasterTerminal), real(Part::MasterDfs), real(Part::MasterAdfs), real(Part::MasterView));
     let mut master = Bbc::new(Model::Master, &roms, None);
     to_prompt(&mut master);
     let screen = master.screen_text();
@@ -368,4 +369,336 @@ fn the_real_mos_loads_a_program_from_tape() {
         }
     }
     assert!(bbc.screen_text().iter().any(|l| l == "FROM THE TAPE"), "{:?}", bbc.screen_text());
+}
+
+/// Bytes the tape tests save: a little of everything.
+const SAVED: [u8; 6] = [0x2A, 0x41, 0x00, 0xFF, 0x0D, 0x55];
+
+/// A program put in RAM and run in place of the MOS's loop (its interrupts off): it runs until it sets &80 to &FF.
+fn run_program(bbc: &mut Bbc, source: &str) {
+    // The assembler's image runs to the top of memory: only the program's first 1K is put in.
+    let code = assemble(source, 0x2000);
+    bbc.poke(0x2000, &code[..0x400]);
+    bbc.cpu.pc = 0x2000;
+    for _ in 0..500 {
+        bbc.frame().unwrap();
+        if bbc.sys.peek(0x80) == 0xFF {
+            return;
+        }
+    }
+    panic!("the program didn't finish");
+}
+
+/// Saves `SAVED` as the cassette filing system would, through the ACIA and serial ULA: the motor on, a third of a
+/// second of tone, the bytes (each when the ACIA's register is empty), a little tone after, and the motor off.
+const SAVE_PROGRAM: &str = "
+        org $2000
+start   sei
+        lda #$03
+        sta $FE08
+        lda #$15
+        sta $FE08
+        lda #$85
+        sta $FE10
+        jsr pause
+        ldx #0
+send    lda $FE08
+        and #$02
+        beq send
+        lda data,x
+        sta $FE09
+        inx
+        cpx #6
+        bne send
+last    lda $FE08
+        and #$02
+        beq last
+        jsr pause
+        lda #$05
+        sta $FE10
+        lda #$FF
+        sta $80
+done    jmp done
+pause   lda #3
+        sta $81
+outer   ldy #0
+middle  ldx #0
+inner   dex
+        bne inner
+        dey
+        bne middle
+        dec $81
+        bne outer
+        rts
+data    byte $2A,$41,$00,$FF,$0D,$55
+";
+
+/// Reads six bytes from the tape through the ACIA, as they come, to &3000.
+const LOAD_PROGRAM: &str = "
+        org $2000
+start   sei
+        lda #$03
+        sta $FE08
+        lda #$15
+        sta $FE08
+        lda #$85
+        sta $FE10
+        ldx #0
+wait    lda $FE08
+        and #$01
+        beq wait
+        lda $FE09
+        sta $3000,x
+        inx
+        cpx #6
+        bne wait
+        lda #$FF
+        sta $80
+done    jmp done
+";
+
+#[test]
+fn what_a_program_saves_to_tape_is_recorded_and_loads_again() {
+    let mut bbc = Bbc::new(Model::B, &test_roms(), None);
+    frames(&mut bbc, 5);
+    assert!(!bbc.tape_written() && bbc.written_tape().is_none(), "nothing yet");
+    run_program(&mut bbc, SAVE_PROGRAM);
+    assert!(bbc.tape_written());
+    let uef = bbc.written_tape().expect("a tape").uef;
+    let pieces = crate::bbc_tape::read_uef(&uef).unwrap();
+    let bytes: Vec<u8> = pieces.iter().filter_map(|p| if let Piece::Byte(b, _) = p { Some(*b) } else { None }).collect();
+    assert_eq!(bytes, SAVED);
+    // The tone before the bytes is the time the program waited with the motor on: three pauses of 256 x 256 loops.
+    let Piece::Tone(cycles) = pieces[0] else { panic!("tone first: {pieces:?}") };
+    assert!((900..1300).contains(&cycles), "{cycles} cycles of 2400 Hz");
+    assert!(matches!(pieces.last(), Some(Piece::Tone(_))), "and tone after");
+    assert_eq!(pieces.iter().filter(|p| matches!(p, Piece::Tone(_))).count(), 2, "the bytes together, not split by tone");
+    // The UEF says it's the Model B's.
+    assert_eq!(crate::running::Runnable::from_file("saved.uef", uef.clone()).unwrap().machine, crate::running::Machine::Bbc);
+
+    // Played to another BBC Micro, the bytes are read through the ACIA as they were saved.
+    let mut again = Bbc::new(Model::B, &test_roms(), None);
+    again.insert_tape(Tape::from_uef(&uef).unwrap());
+    frames(&mut again, 5);
+    run_program(&mut again, LOAD_PROGRAM);
+    assert_eq!(&again.memory_vec()[0x3000..0x3006], &SAVED);
+}
+
+#[test]
+fn saving_at_the_tapes_own_speed_takes_a_byte_a_twelve_hundredth_of_ten_bits() {
+    let time_to_save = |fast: bool| {
+        let mut bbc = Bbc::new(Model::B, &test_roms(), None);
+        bbc.set_tape_fast(fast);
+        frames(&mut bbc, 5);
+        let before = bbc.sys.clock;
+        run_program(&mut bbc, SAVE_PROGRAM);
+        (bbc.sys.clock - before) as f64 / CLOCK
+    };
+    let (fast, slow) = (time_to_save(true), time_to_save(false));
+    // Six bytes at 1200 baud take 50 ms; the program's pauses are the same either way.
+    assert!((slow - fast - 0.05).abs() < 0.03, "fast {fast}s, at its own speed {slow}s");
+}
+
+#[test]
+fn the_joysticks_move_the_converters_channels_and_spring_back() {
+    let mut bbc = Bbc::new(Model::B, &test_roms(), None);
+    frames(&mut bbc, 2);
+    assert_eq!(bbc.sys.adc.channels, [0x7FF0; 4], "centred");
+    bbc.joystick("left", true);
+    bbc.joystick("down2", true);
+    frames(&mut bbc, 2);
+    let moving = bbc.sys.adc.channels;
+    assert!(moving[0] > 0x7FF0 && moving[0] < 0xFFF0, "on its way left: {:04X}", moving[0]);
+    assert!(moving[3] < 0x7FF0 && moving[3] > 0, "the second stick on its way down");
+    frames(&mut bbc, 10);
+    assert_eq!(bbc.sys.adc.channels, [0xFFF0, 0x7FF0, 0x7FF0, 0x0000], "at the ends");
+    bbc.joystick("left", false);
+    bbc.joystick("down2", false);
+    frames(&mut bbc, 10);
+    assert_eq!(bbc.sys.adc.channels, [0x7FF0; 4], "and back to the middle");
+    // Converting channel 0 reads it; the fire buttons are PB4 and PB5, low while held.
+    bbc.joystick("right", true);
+    frames(&mut bbc, 10);
+    bbc.sys.write(0xFEC0, 0x08);
+    for _ in 0..30_000 {
+        bbc.sys.cycle();
+    }
+    assert_eq!(bbc.sys.read(0xFEC1), 0x00, "right is the lowest reading");
+    assert_eq!(bbc.sys.read(0xFE40) & 0x30, 0x30, "no fire button held");
+    bbc.joystick("fire2", true);
+    assert_eq!(bbc.sys.read(0xFE40) & 0x30, 0x10, "the second's is PB5");
+    bbc.joystick("fire", true);
+    bbc.joystick("fire2", false);
+    assert_eq!(bbc.sys.read(0xFE40) & 0x30, 0x20, "the first's PB4");
+}
+
+#[test]
+#[ignore = "needs the real ROMs, in a folder named by LIMONITER_ACORN_ROMS"]
+fn the_real_mos_saves_a_program_to_tape_that_loads_again() {
+    let Some(mut bbc) = real_bbc(false) else { return };
+    bbc.load = Load::Basic(crate::basic_more::tokenise_bbc(&["10 PRINT \"SAVED AND LOADED\""]).unwrap());
+    to_prompt(&mut bbc);
+    frames(&mut bbc, 50);
+    // SAVE asks for RECORD then RETURN: the second RETURN answers it.
+    bbc.type_text("SAVE \"PROG\"\r\r");
+    for _ in 0..3000 {
+        bbc.frame().unwrap();
+        if bbc.tape_written() && !bbc.sys.recorder.running() && !bbc.typing() {
+            break;
+        }
+    }
+    let uef = bbc.written_tape().expect("saved").uef;
+    let mut again = real_bbc(false).unwrap();
+    again.insert_tape(Tape::from_uef(&uef).unwrap());
+    again.load = Load::Type("CHAIN \"\"\r".into());
+    for _ in 0..3000 {
+        again.frame().unwrap();
+        if again.screen_text().iter().any(|l| l == "SAVED AND LOADED") {
+            break;
+        }
+    }
+    assert!(again.screen_text().iter().any(|l| l == "SAVED AND LOADED"), "{:?}", again.screen_text());
+}
+
+#[test]
+#[ignore = "needs the real ROMs, in a folder named by LIMONITER_ACORN_ROMS"]
+fn the_real_dfs_saves_to_the_disc_and_the_catalogue_has_it() {
+    let Some(mut bbc) = real_bbc(true) else { return };
+    let disc = crate::running::bbc_disc("hello", &crate::basic_more::tokenise_bbc(&["10 PRINT 1"]).unwrap());
+    bbc.insert_disc(crate::bbc_disc::Image::new(disc, false));
+    bbc.load = Load::Basic(crate::basic_more::tokenise_bbc(&["10 PRINT \"ON THE DISC\""]).unwrap());
+    to_prompt(&mut bbc);
+    frames(&mut bbc, 50);
+    assert!(!bbc.disc_changed());
+    bbc.type_text("SAVE \"NEWPROG\"\r");
+    for _ in 0..1000 {
+        bbc.frame().unwrap();
+        if bbc.disc_changed() && !bbc.typing() {
+            break;
+        }
+    }
+    frames(&mut bbc, 100);
+    assert!(bbc.disc_changed());
+    let image = crate::bbc_disc::Image::new(bbc.disc_bytes().unwrap(), false);
+    let (_, files) = crate::bbc_disc::catalogue(&image).unwrap();
+    assert!(files.iter().any(|f| f.name.ends_with("NEWPROG")), "{:?}", files.iter().map(|f| &f.name).collect::<Vec<_>>());
+    bbc.disc_saved();
+    assert!(!bbc.disc_changed());
+}
+
+#[test]
+fn a_disc_a_program_writes_to_is_changed_and_can_be_saved() {
+    use crate::media::write::{Addition, writer};
+    // A 1770 DFS (by its title), so the disc is in a 1770's drive.
+    let mut dfs = vec![0u8; 16384];
+    dfs[9..13].copy_from_slice(b"1770");
+    let roms = Roms::bbc(test_roms().mos, vec![0xFF; 16384], Some(dfs));
+    let mut bbc = Bbc::new(Model::B, &roms, None);
+    let before = crate::running::bbc_disc("hello", &crate::basic_more::tokenise_bbc(&["10 PRINT 1"]).unwrap());
+    bbc.insert_disc(crate::bbc_disc::Image::new(before.clone(), false));
+    assert!(!bbc.disc_changed(), "a disc put in is as it was");
+    // The disc as DFS's SAVE would leave it, written a sector at a time through the 1770, as DFS writes it.
+    let mut after = writer("disc.ssd", before.clone()).unwrap();
+    after.add(None, &Addition { name: "NEWPROG".into(), bytes: crate::basic_more::tokenise_bbc(&["10 PRINT 2"]).unwrap(), kind: "BASIC program".into(), ..Default::default() }).unwrap();
+    let after = after.bytes().to_vec();
+    // Drive 0, single density, the 1770 running.
+    bbc.sys.write(0xFE80, 0x29);
+    let settle = |bbc: &mut Bbc| {
+        for _ in 0..2_000_000 {
+            bbc.sys.cycle();
+            if bbc.sys.read(0xFE84) & 0x01 == 0 {
+                break;
+            }
+        }
+    };
+    for (index, sector) in after.chunks(256).enumerate() {
+        if before.get(index * 256..index * 256 + 256) == Some(sector) {
+            continue;
+        }
+        bbc.sys.write(0xFE87, (index / 10) as u8);
+        bbc.sys.write(0xFE84, 0x10);
+        settle(&mut bbc);
+        bbc.sys.write(0xFE86, (index % 10) as u8);
+        bbc.sys.write(0xFE84, 0xA0);
+        let mut at = 0;
+        for _ in 0..2_000_000 {
+            bbc.sys.cycle();
+            if bbc.sys.disc.as_ref().unwrap().fdc.drq && at < 256 {
+                bbc.sys.write(0xFE87, sector[at]);
+                at += 1;
+            }
+            if at == 256 && bbc.sys.read(0xFE84) & 0x01 == 0 {
+                break;
+            }
+        }
+    }
+    assert!(bbc.disc_changed());
+    let saved = bbc.disc_bytes().unwrap();
+    assert_eq!(&saved[..after.len()], &after[..]);
+    let (_, files) = crate::bbc_disc::catalogue(&crate::bbc_disc::Image::new(saved, false)).unwrap();
+    assert!(files.iter().any(|f| f.name.ends_with("NEWPROG")), "the catalogue has it");
+    bbc.disc_saved();
+    assert!(!bbc.disc_changed(), "until it changes again");
+}
+
+/// Writes ROMs for pictures of the panel to the folder `LIMONITER_TEST_ROMS_OUT` names: the test MOS with a start
+/// that saves a few bytes to tape and writes a sector of the disc (through the ACIA and the 1770, as a program
+/// would), an empty BASIC and a 1770 DFS that are only their headers. Each passes as "another edition".
+#[test]
+#[ignore = "writes files, for pictures"]
+fn write_the_test_roms_for_pictures() {
+    use crate::acorn_roms::{Part, identify};
+    let Some(folder) = std::env::var_os("LIMONITER_TEST_ROMS_OUT") else { return };
+    let saving = "
+picsave lda #$03
+        sta $FE08
+        lda #$15
+        sta $FE08
+        lda #$85
+        sta $FE10
+        ldx #0
+pictape lda $FE08
+        and #$02
+        beq pictape
+        lda pictext,x
+        sta $FE09
+        inx
+        cpx #6
+        bne pictape
+        lda #$05
+        sta $FE10
+        lda #$29
+        sta $FE80
+        lda #9
+        sta $FE86
+        lda #$A0
+        sta $FE84
+        ldy #0
+picdisc lda $FE84
+        and #$02
+        beq picdisc
+        sty $FE87
+        iny
+        bne picdisc
+        rts
+pictext text \"*SAVED\"
+        org $FFF1";
+    let source = TEST_MOS.replace("main    ldx #$10", "        jsr picsave\nmain    ldx #$10").replacen("        org $FFF1", saving, 1);
+    let mos = assemble(&source, 0xC000);
+    let paged = |title: &str| {
+        let mut rom = vec![0u8; 16384];
+        rom[6] = 0x82;
+        rom[7] = (9 + title.len()) as u8;
+        rom[9..9 + title.len()].copy_from_slice(title.as_bytes());
+        rom[9 + title.len()..9 + title.len() + 4].copy_from_slice(b"\0(C)");
+        rom
+    };
+    let (basic, dfs) = (paged("BASIC"), paged("1770 DFS"));
+    assert_eq!(identify(Part::BbcMos, &mos), Ok("another edition"));
+    assert_eq!(identify(Part::Basic, &basic), Ok("another edition"));
+    assert_eq!(identify(Part::BbcDfs, &dfs), Ok("another edition"));
+    let folder = std::path::Path::new(&folder);
+    std::fs::write(folder.join("bbc-mos-test.rom"), mos).unwrap();
+    std::fs::write(folder.join("bbc-basic-test.rom"), basic).unwrap();
+    std::fs::write(folder.join("bbc-dfs-test.rom"), dfs).unwrap();
 }

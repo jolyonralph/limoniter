@@ -134,6 +134,53 @@ pub fn decode(op: u8) -> Option<(&'static str, Mode)> {
 }
 
 /// Whether the 6502 itself has an instruction (the later chips add their own).
+/// How an operand is written, as the BBC BASIC assembler and the rest read it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// Nothing, or A.
+    Implied,
+    /// #value
+    Immediate,
+    /// value: an address, zero page or not, or a branch's target.
+    Address,
+    /// value,X
+    AddressX,
+    /// value,Y
+    AddressY,
+    /// (value)
+    Indirect,
+    /// (value,X)
+    IndirectX,
+    /// (value),Y
+    IndirectY,
+}
+
+/// Whether an instruction takes an operand written in a form: None if it isn't an instruction of the 6502's at all.
+/// The 65C02's extras take any, as they're not checked here.
+pub fn takes(mnemonic: &str, form: Form) -> Option<bool> {
+    let Some(modes) = opcodes(strip_size(mnemonic).0) else {
+        return super::m65x::is_instruction(mnemonic).then_some(true);
+    };
+    // The 65C02's (the Master 128's) added forms are let through.
+    let c02 = match form {
+        Form::Implied => matches!(mnemonic, "inc" | "dec"),
+        Form::Immediate | Form::AddressX => mnemonic == "bit",
+        Form::IndirectX => mnemonic == "jmp",
+        Form::Indirect => matches!(mnemonic, "adc" | "and" | "cmp" | "eor" | "lda" | "ora" | "sbc" | "sta"),
+        _ => false,
+    };
+    Some(c02 || modes.iter().any(|(mode, _)| match form {
+        Form::Implied => matches!(mode, Implied | Accumulator),
+        Form::Immediate => *mode == Immediate,
+        Form::Address => matches!(mode, ZeroPage | Absolute | Relative),
+        Form::AddressX => matches!(mode, ZeroPageX | AbsoluteX),
+        Form::AddressY => matches!(mode, ZeroPageY | AbsoluteY),
+        Form::Indirect => *mode == Indirect,
+        Form::IndirectX => *mode == IndirectX,
+        Form::IndirectY => *mode == IndirectY,
+    }))
+}
+
 pub fn has(mnemonic: &str) -> bool {
     opcodes(mnemonic).is_some()
 }

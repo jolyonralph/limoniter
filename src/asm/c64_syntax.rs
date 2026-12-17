@@ -133,7 +133,7 @@ pub fn written_name(name: &str) -> &str {
     }
 }
 
-fn is_ident_start(c: char) -> bool {
+pub(super) fn is_ident_start(c: char) -> bool {
     c.is_ascii_alphabetic() || c == '_'
 }
 
@@ -142,7 +142,7 @@ fn is_ident(c: char) -> bool {
 }
 
 /// The identifier a text starts with.
-fn ident(text: &str) -> &str {
+pub(super) fn ident(text: &str) -> &str {
     if !text.starts_with(is_ident_start) {
         return "";
     }
@@ -152,7 +152,7 @@ fn ident(text: &str) -> &str {
 
 /// Each name in an expression (outside quotes, not a $hex or %binary number, not after a dot), passed to `with`,
 /// which can give another text for it.
-fn rewrite_names(text: &str, with: &dyn Fn(&str) -> Option<String>) -> String {
+pub(super) fn rewrite_names(text: &str, with: &dyn Fn(&str) -> Option<String>) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
@@ -202,7 +202,7 @@ fn rewrite_names(text: &str, with: &dyn Fn(&str) -> Option<String>) -> String {
 }
 
 /// A string literal's text, if an item is one.
-fn string_of(item: &str) -> Option<&str> {
+pub(super) fn string_of(item: &str) -> Option<&str> {
     let item = item.trim();
     (item.len() >= 2 && item.starts_with('"') && item.ends_with('"')).then(|| &item[1..item.len() - 1])
 }

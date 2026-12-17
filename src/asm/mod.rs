@@ -3,9 +3,11 @@
 //! data directives, and passes until every label has settled. Each processor (`Isa`) only turns one instruction
 //! into its bytes. The syntax follows what's usual for each machine, sjasmplus's for the Z80 above all.
 
+pub mod beeb;
 pub mod c64_syntax;
 pub mod device;
 pub mod expr;
+mod float;
 pub mod hunk;
 pub mod m6502;
 pub mod m65x;
@@ -154,6 +156,8 @@ pub struct Assembly {
     /// Where a setting the processor keeps changed (the 6809's PRAGMA 6309, NASM's BITS): from which of `lines` on
     /// it holds, its name and its new value. The 6309's cycles are counted by it.
     pub settings: Vec<(usize, &'static str, i64)>,
+    /// The files a BeebAsm source says to put on the disc (SAVE, PUTFILE, PUTTEXT, PUTBASIC), in order.
+    pub beeb_files: Vec<beeb::File>,
 }
 
 impl Assembly {
@@ -357,7 +361,7 @@ struct Collecting {
 enum CollectKind {
     Macro { name: String, params: Vec<String> },
     /// Repeated lines; with a variable, as ACME's !for counts with one.
-    Repeat { times: i64, counter: Option<(String, i64)> },
+    Repeat { times: i64, counter: Option<(String, i64)>, step: i64 },
 }
 
 #[derive(Clone)]
@@ -371,6 +375,9 @@ struct Pass<'a> {
     isa: &'a dyn Isa,
     read: &'a dyn Fn(&Path) -> Result<Vec<u8>, String>,
     last: bool,
+    /// Whether the source is BeebAsm's, which has its scopes and loops keep their labels apart.
+    beeb: bool,
+    beeb_state: beeb::State,
     previous: HashMap<String, i64>,
     symbols: HashMap<String, i64>,
     /// Labels set with DEFL or =, which may change.
@@ -481,6 +488,8 @@ impl<'a> Pass<'a> {
             isa,
             read,
             last,
+            beeb: false,
+            beeb_state: Default::default(),
             previous,
             symbols: HashMap::new(),
             variables: Default::default(),
@@ -608,8 +617,17 @@ impl<'a> Pass<'a> {
         self.depth += 1;
         let text = without_block_comments(text);
         // KickAssembler's and 64tass's ways of writing 6502 source, in the assembler's own.
-        let dialect = if self.isa.name() == "6502" { c64_syntax::dialect(path, &text) } else { None };
-        let translated = dialect.map(|d| c64_syntax::rewrite(d, &text));
+        // BeebAsm's: one statement to a line, with each line's number in the source kept. Its own words settle it
+        // before the Commodores' assemblers' are looked for, as its .labels could be taken for theirs.
+        let beeb_source = self.isa.name() == "6502" && (self.beeb || beeb::looks_like(path, &text));
+        let dialect = if self.isa.name() == "6502" && !beeb_source { c64_syntax::dialect(path, &text) } else { None };
+        let (translated, line_map) = if beeb_source {
+            self.beeb = true;
+            let (rewritten, map) = beeb::rewrite(&text);
+            (Some(rewritten), Some(map))
+        } else {
+            (dialect.map(|d| c64_syntax::rewrite(d, &text)), None)
+        };
         if let Some(d) = dialect
             && self.last
             && self.depth == 1
@@ -622,6 +640,7 @@ impl<'a> Pass<'a> {
             if self.ended {
                 break;
             }
+            let number = line_map.as_ref().and_then(|m| m.get(number).copied()).unwrap_or(number);
             // A line ending with a backslash goes on into the next, as sjasmplus has it.
             let code = line.trim_end();
             if self.isa.colon_separates() && code.ends_with('\\') && !strip_comment(code).trim_end().is_empty() && strip_comment(code).trim_end().ends_with('\\') {
@@ -1268,6 +1287,9 @@ impl<'a> Pass<'a> {
         }
         let address = self.pc;
         self.pc += bytes.len() as i64;
+        if self.beeb && !self.beeb_state.guards.is_empty() {
+            self.beeb_guarded(address, bytes.len());
+        }
         self.record(address, bytes);
     }
 
@@ -1728,7 +1750,7 @@ impl<'a> Pass<'a> {
             }
             "rept" | "dup" | "repeat" => {
                 let times = self.eval(operands).unwrap_or(0);
-                self.collecting = Some(Collecting { kind: CollectKind::Repeat { times, counter: None }, depth: 0, body: Vec::new(), at: self.at });
+                self.collecting = Some(Collecting { kind: CollectKind::Repeat { times, counter: None, step: 1 }, depth: 0, body: Vec::new(), at: self.at });
             }
             "for" => {
                 // !for name, last (from 1) or !for name, first, last.
@@ -1738,8 +1760,14 @@ impl<'a> Pass<'a> {
                     2 => (1, self.eval(&items[1]).unwrap_or(0)),
                     _ => (items.get(1).map(|v| self.eval(v).unwrap_or(0)).unwrap_or(0), items.get(2).map(|v| self.eval(v).unwrap_or(0)).unwrap_or(0)),
                 };
-                let times = (last - first + 1).max(0);
-                self.collecting = Some(Collecting { kind: CollectKind::Repeat { times, counter: Some((name, first)) }, depth: 0, body: Vec::new(), at: self.at });
+                // BeebAsm's FOR has a step, which may be negative.
+                let step = items.get(3).map(|v| self.eval(v).unwrap_or(1)).unwrap_or(1);
+                if step == 0 {
+                    return self.problem(crate::i18n::tr("a FOR's step can't be 0"));
+                }
+                let times = if step > 0 { (last - first) / step + 1 } else { (first - last) / -step + 1 };
+                let times = if (step > 0 && last < first) || (step < 0 && last > first) { 0 } else { times };
+                self.collecting = Some(Collecting { kind: CollectKind::Repeat { times, counter: Some((name, first)), step }, depth: 0, body: Vec::new(), at: self.at });
             }
             "zone" => {
                 self.global = operands.trim().to_string();
@@ -1971,6 +1999,9 @@ impl<'a> Pass<'a> {
                     }
                     self.out.notes.push(words);
                 }
+            }
+            "beeb_guard" | "beeb_clear" | "beeb_skip" | "beeb_skipto" | "beeb_assert" | "beeb_copyblock" | "beeb_save" | "beeb_put" => {
+                self.beeb_directive(directive, operands);
             }
             "assert" => {
                 if self.last && self.eval(operands).is_ok_and(|v| v == 0) {
@@ -2432,17 +2463,26 @@ impl<'a> Pass<'a> {
                 }
                 self.macros.insert(name, Macro { params, body: done.body });
             }
-            CollectKind::Repeat { times, counter } => {
+            CollectKind::Repeat { times, counter, step } => {
                 if times > 65536 {
                     self.problem("a REPT can't repeat so many times");
                     return;
                 }
                 let at = self.at;
+                let outer = self.macro_scope.clone();
+                if self.beeb {
+                    self.expansions += 1;
+                }
+                let id = self.expansions;
                 for round in 0..times.max(0) {
+                    // BeebAsm's loops give each round its own labels, as a macro's expansion has.
+                    if self.beeb {
+                        self.macro_scope = Some(format!("{}for{id}_{round}", outer.as_deref().unwrap_or("")));
+                    }
                     if let Some((name, first)) = &counter {
                         self.variables.insert(self.full_name(name));
                         let full = self.full_name(name);
-                        self.symbols.insert(full, first + round);
+                        self.symbols.insert(full, first + round * step);
                     }
                     for (file, line, text) in &done.body {
                         if self.ended {
@@ -2454,6 +2494,7 @@ impl<'a> Pass<'a> {
                         self.source_line(at.0, at.1, text);
                     }
                 }
+                self.macro_scope = outer;
                 self.at = at;
             }
         }
@@ -2567,7 +2608,11 @@ impl Scope for Pass<'_> {
     }
 
     fn caret_is_power(&self) -> bool {
-        self.acme
+        self.acme || self.beeb
+    }
+
+    fn floats(&self) -> bool {
+        self.beeb
     }
 
     fn used(&self, written: &str, full: &str) {
@@ -2677,7 +2722,7 @@ impl Line<'_, '_> {
 
 /// Words the assembler itself understands.
 pub const DIRECTIVES: &[&str] = &[
-    "org", "equ", "defl", "db", "defb", "byte", "dm", "defm", "fcb", "fcc", "text", "ascii", "asc", "dz", "asciz", "dc", "abyt", "dfb", "dw", "defw", "word", "fdb", "addr", "dd", "dword", "long", "defd", "ds", "defs", "block", "rmb", "dsb", "align", "even", "include", "incsrc", "use", "get", "incbin", "binary", "insert", "end", "ent", "entry", "macro", "rept", "dup", "repeat", "endm", "endr", "edup", "endmacro", "endrepeat", "device", "savesna", "savetap", "savenex", "savebin", "savetrd", "save3dos", "emptytap", "output", "display", "message", "echo", "print", "warning", "assert", "error", "fail", "opt", "list", "nolist", "title", "page", "section", "cpu", "setdp", "module", "endmodule", "slot", "mmu", "labelslist", "nam", "ttl", "spc", "disp", "phase", "dephase", "unphase", "by", "wo", "tx", "raw", "pet", "scr", "fill", "res", "source", "src", "to", "segment", "zeropage", "code", "data", "bss", "rodata", "import", "export", "importzp", "exportzp", "proc", "endproc", "scope", "endscope", "setcpu", "p02", "pc02", "incdir", "fcs", "dc.b", "dc.w", "dc.l", "ds.b", "ds.w", "ds.l", "dcb.b", "dcb.w", "dcb.l", "rs.b", "rs.w", "rs.l", "cnop", "processor", "seg", "seg.u", "rorg", "rend", "xdef", "xref", "set", "zmb", "for", "zone", "endzone", "define", "define+", "undefine", "defarray", "defarray+", "ifused", "ifnused", "struct", "ends", "dg", "dh", "inchob", "sldopt", "cspectmap", "d24", "outend", "savedev", "defg", "defh", "hex", "relocate_start", "relocate_end", "relocate_table", "code_c", "code_f", "data_c", "data_f", "bss_c", "bss_f", "basicupstart", "basicupstart2",
+    "org", "equ", "defl", "db", "defb", "byte", "dm", "defm", "fcb", "fcc", "text", "ascii", "asc", "dz", "asciz", "dc", "abyt", "dfb", "dw", "defw", "word", "fdb", "addr", "dd", "dword", "long", "defd", "ds", "defs", "block", "rmb", "dsb", "align", "even", "include", "incsrc", "use", "get", "incbin", "binary", "insert", "end", "ent", "entry", "macro", "rept", "dup", "repeat", "endm", "endr", "edup", "endmacro", "endrepeat", "device", "savesna", "savetap", "savenex", "savebin", "savetrd", "save3dos", "emptytap", "output", "display", "message", "echo", "print", "warning", "assert", "error", "fail", "opt", "list", "nolist", "title", "page", "section", "cpu", "setdp", "module", "endmodule", "slot", "mmu", "labelslist", "nam", "ttl", "spc", "disp", "phase", "dephase", "unphase", "by", "wo", "tx", "raw", "pet", "scr", "fill", "res", "source", "src", "to", "segment", "zeropage", "code", "data", "bss", "rodata", "import", "export", "importzp", "exportzp", "proc", "endproc", "scope", "endscope", "setcpu", "p02", "pc02", "incdir", "fcs", "dc.b", "dc.w", "dc.l", "ds.b", "ds.w", "ds.l", "dcb.b", "dcb.w", "dcb.l", "rs.b", "rs.w", "rs.l", "cnop", "processor", "seg", "seg.u", "rorg", "rend", "xdef", "xref", "set", "zmb", "for", "zone", "endzone", "define", "define+", "undefine", "defarray", "defarray+", "ifused", "ifnused", "struct", "ends", "dg", "dh", "inchob", "sldopt", "cspectmap", "d24", "outend", "savedev", "defg", "defh", "hex", "relocate_start", "relocate_end", "relocate_table", "code_c", "code_f", "data_c", "data_f", "bss_c", "bss_f", "basicupstart", "basicupstart2", "beeb_guard", "beeb_clear", "beeb_skip", "beeb_skipto", "beeb_assert", "beeb_copyblock", "beeb_save", "beeb_put",
 ];
 
 /// The line without its comment: from a ; or // that isn't in quotes. AF' isn't a quote.

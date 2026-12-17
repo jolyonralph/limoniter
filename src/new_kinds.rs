@@ -14,14 +14,19 @@ pub(super) enum Program {
     Next,
     C64,
     Bbc,
+    Electron,
+    Atom,
     OpticOs,
     Zx80,
     Zx81,
     JupiterAce,
+    Vz,
+    Aquarius,
+    Enterprise,
 }
 
 impl Program {
-    pub const ALL: [Self; 9] = [Self::None, Self::Spectrum, Self::Next, Self::C64, Self::Bbc, Self::OpticOs, Self::Zx80, Self::Zx81, Self::JupiterAce];
+    pub const ALL: [Self; 14] = [Self::None, Self::Spectrum, Self::Next, Self::C64, Self::Bbc, Self::Electron, Self::Atom, Self::OpticOs, Self::Zx80, Self::Zx81, Self::JupiterAce, Self::Vz, Self::Aquarius, Self::Enterprise];
 
     fn id(self) -> &'static str {
         match self {
@@ -30,10 +35,15 @@ impl Program {
             Self::Next => "next",
             Self::C64 => "c64",
             Self::Bbc => "bbc",
+            Self::Electron => "electron",
+            Self::Atom => "atom",
             Self::OpticOs => "opticos",
             Self::Zx80 => "zx80",
             Self::Zx81 => "zx81",
             Self::JupiterAce => "jupiterace",
+            Self::Vz => "vz",
+            Self::Aquarius => "aquarius",
+            Self::Enterprise => "enterprise",
         }
     }
 
@@ -44,10 +54,15 @@ impl Program {
             Self::Next => "A Spectrum Next program (.bas)",
             Self::C64 => "A Commodore 64 program (.prg)",
             Self::Bbc => "A BBC BASIC program",
+            Self::Electron => "An Electron BASIC program",
+            Self::Atom => "An Acorn Atom BASIC program",
             Self::OpticOs => "An OpticOS program (.tap)",
             Self::Zx80 => "A ZX80 program (.o)",
             Self::Zx81 => "A ZX81 program (.p)",
             Self::JupiterAce => "Jupiter Ace Forth, typed in",
+            Self::Vz => "A VZ200 program (.vz)",
+            Self::Aquarius => "An Aquarius tape (.caq)",
+            Self::Enterprise => "An Enterprise BASIC program (.bas)",
         }
     }
 
@@ -58,10 +73,15 @@ impl Program {
             Self::Next => Some(basic::Machine::Next),
             Self::C64 => Some(basic::Machine::Commodore(basic::CbmMachine::C64)),
             Self::Bbc => Some(basic::Machine::Bbc),
+            Self::Electron => Some(basic::Machine::Electron),
+            Self::Atom => Some(basic::Machine::Atom),
             Self::OpticOs => Some(basic::Machine::OpticOs),
             Self::Zx80 => Some(basic::Machine::Zx80),
             Self::Zx81 => Some(basic::Machine::Zx81),
             Self::JupiterAce => Some(basic::Machine::JupiterAce),
+            Self::Vz => Some(basic::Machine::Vz),
+            Self::Aquarius => Some(basic::Machine::Aquarius),
+            Self::Enterprise => Some(basic::Machine::Enterprise),
         }
     }
 }
@@ -97,7 +117,11 @@ impl NewKind {
             Self::new("Spectrum BASIC", "bas", "utf-8", line, highlight::BASIC_SINCLAIR, Program::Spectrum, crate::basic_starters::SPECTRUM),
             Self::new("Spectrum Next BASIC", "bas", "utf-8", line, highlight::BASIC_SINCLAIR, Program::Next, crate::basic_starters::NEXT),
             Self::new("Commodore 64 BASIC", "bas", "utf-8", line, highlight::BASIC_COMMODORE, Program::C64, crate::basic_starters::C64),
-            Self::new("BBC BASIC", "bas", "utf-8", line, "", Program::Bbc, crate::basic_starters::BBC),
+            Self::new("BBC BASIC", "bas", "utf-8", line, highlight::BASIC_BBC, Program::Bbc, crate::basic_starters::BBC),
+            Self::new("BBC Micro machine code (6502, draws in MODE 2)", "asm", "utf-8", line, "Assembly 6502", Program::None, crate::basic_starters::BBC_6502),
+            Self::new("BBC Micro BeebAsm (draws in MODE 2)", "asm", "utf-8", line, highlight::ASM_BEEBASM, Program::None, crate::basic_starters::BBC_BEEBASM),
+            Self::new("Electron BASIC", "bas", "utf-8", line, highlight::BASIC_BBC, Program::Electron, crate::basic_starters::ELECTRON),
+            Self::new("Atom BASIC", "bas", "utf-8", line, "", Program::Atom, crate::basic_starters::ATOM),
             Self::new("Boriel ZX Basic (Spectrum)", "bas", "utf-8", line, highlight::BASIC_BORIEL, Program::None, crate::boriel::STARTER),
             Self::new("RGC BASIC", "bas", "utf-8", line, highlight::BASIC_RGC, Program::None, crate::rgc_basic::STARTER),
             Self::new("Turbo Rascal (TRSE)", "ras", "utf-8", line, highlight::TURBO_RASCAL, Program::None, crate::trse::STARTER),
@@ -106,6 +130,12 @@ impl NewKind {
             Self::new("ZX81 BASIC", "bas", "utf-8", line, "", Program::Zx81, crate::basic_starters::ZX81),
             Self::new("ZX81 machine code (Z80)", "asm", "utf-8", line, "Assembly Z80", Program::None, crate::zx81_program::STARTER),
             Self::new("Jupiter Ace Forth", "fth", "utf-8", line, "Forth", Program::JupiterAce, crate::basic_starters::JUPITER_ACE),
+            Self::new("VZ200 and VZ300 BASIC", "bas", "utf-8", line, highlight::BASIC_QBASIC, Program::Vz, crate::basic_starters::VZ),
+            Self::new("VZ200 and VZ300 machine code (Z80)", "asm", "utf-8", line, "Assembly Z80", Program::None, crate::vz200::STARTER),
+            Self::new("Mattel Aquarius BASIC", "bas", "utf-8", line, highlight::BASIC_QBASIC, Program::Aquarius, crate::basic_starters::AQUARIUS),
+            Self::new("Mattel Aquarius cartridge (Z80)", "asm", "utf-8", line, "Assembly Z80", Program::None, crate::aquarius::STARTER),
+            Self::new("Enterprise IS-BASIC", "bas", "utf-8", line, highlight::BASIC_QBASIC, Program::Enterprise, crate::basic_starters::ENTERPRISE),
+            Self::new("Enterprise program (Z80, .com)", "asm", "utf-8", line, "Assembly Z80", Program::None, crate::enterprise::STARTER),
             Self::new("ZX Spectrum demo (Z80, How To Code)", "asm", "utf-8", line, "Assembly Z80", Program::None, &crate::howtocode_spectrum::single_file_demo()),
             Self::new("ZX Spectrum game kit demo (Z80)", "asm", "utf-8", line, "Assembly Z80", Program::None, &crate::gamekit_zx::demo_source(4)),
             Self::new("Z80 assembler", "asm", "utf-8", line, "Assembly Z80", Program::None, "        org 32768\nstart:  ld a,2\n        out (254),a         ; a red border\n        ret"),
@@ -208,7 +238,7 @@ impl NewKind {
 /// How many of the kinds last chosen New as offers at its top.
 pub(super) const MOST_RECENT_KINDS: usize = 3;
 
-pub(super) const GROUPS: [&str; 23] = [
+pub(super) const GROUPS: [&str; 24] = [
     "Modern languages",
     "Web",
     "Data",
@@ -227,6 +257,7 @@ pub(super) const GROUPS: [&str; 23] = [
     "Nintendo",
     "Sega and ColecoVision",
     "Dragon and Vectrex",
+    "VZ200, Aquarius and Enterprise",
     "PC",
     "Early computing",
     "Any machine",
@@ -260,7 +291,7 @@ impl NewKind {
             "Amiga"
         } else if starts("Atari") {
             "Atari"
-        } else if starts("BBC BASIC") {
+        } else if starts("BBC ") || starts("Electron ") || starts("Atom BASIC") {
             "Acorn"
         } else if starts("Game Boy") || starts("NES ") {
             "Nintendo"
@@ -268,6 +299,8 @@ impl NewKind {
             "Sega and ColecoVision"
         } else if starts("Dragon") || starts("Vectrex") {
             "Dragon and Vectrex"
+        } else if starts("VZ200") || starts("Mattel Aquarius") || starts("Enterprise") {
+            "VZ200, Aquarius and Enterprise"
         } else if starts("DOS program") || starts("PC boot") {
             "PC"
         } else if ["HTML page", "CSS", "JavaScript", "TypeScript"].contains(&name) {

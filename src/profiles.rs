@@ -330,6 +330,7 @@ pub const ITEMS: &[Item] = &[
     item(NewAs, "Nintendo", R),
     item(NewAs, "Sega and ColecoVision", R),
     item(NewAs, "Dragon and Vectrex", R),
+    item(NewAs, "VZ200, Aquarius and Enterprise", R),
     item(NewAs, "PC", R),
     item(NewAs, "Early computing", R),
     item(NewAs, "Any machine", R | M),
