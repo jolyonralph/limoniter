@@ -106,6 +106,76 @@ impl Disk {
     }
 }
 
+/// Marks a directory entry that is a GEOS VLIR file (in `Entry::extra`).
+const GEOS_VLIR: u64 = 0x4745_4F53;
+
+/// Whether a 32-byte directory entry is a GEOS file in the VLIR structure (its structure byte is 1, it has a GEOS
+/// file type and an information sector).
+fn is_geos_vlir(record: &[u8]) -> bool {
+    record.len() >= 32 && record[23] == 1 && record[24] != 0 && record[21] != 0
+}
+
+impl Disk {
+    /// A GEOS VLIR file as a CVT file, the form GEOS files travel in: the 30-byte directory entry and the
+    /// "PRG formatted GEOS file" mark in a block of 254 bytes, the information sector without its link (254), a table with
+    /// each record's block count and the used bytes of its last block (254), then the records, each padded to whole
+    /// blocks. The records are what a document's pages are, so a reader can find them.
+    fn geos_cvt(&self, entry: &Entry) -> Result<Vec<u8>, String> {
+        let (mut t, mut s) = (18u8, 1u8);
+        if self.kind == Kind::D81 {
+            (t, s) = (40, 3);
+        }
+        let mut dirent: Option<[u8; 30]> = None;
+        let mut seen = std::collections::HashSet::new();
+        'dir: while t != 0 && seen.insert((t, s)) {
+            let data = self.sector(t, s)?;
+            for record in data.as_chunks::<32>().0.iter() {
+                if is_geos_vlir(record) && u64::from(record[3]) << 8 | u64::from(record[4]) == entry.location {
+                    let mut d = [0u8; 30];
+                    d.copy_from_slice(&record[2..32]);
+                    dirent = Some(d);
+                    break 'dir;
+                }
+            }
+            (t, s) = (data[0], data[1]);
+        }
+        let dirent = dirent.ok_or_else(|| crate::i18n::tr("The directory entry of this GEOS file can't be found again.").to_string())?;
+        let info = self.sector(dirent[19], dirent[20])?;
+        let index = self.sector((entry.location >> 8) as u8, entry.location as u8)?;
+        let mut head = vec![0u8; 254];
+        head[..30].copy_from_slice(&dirent);
+        let mark = b"PRG formatted GEOS file V1.0";
+        head[30..30 + mark.len()].copy_from_slice(mark);
+        let mut table = vec![0u8; 254];
+        let mut records: Vec<u8> = Vec::new();
+        for i in 0..127 {
+            let (rt, rs) = (index[2 + 2 * i], index[3 + 2 * i]);
+            if rt == 0 {
+                // Track 0 and sector 255 is a record that exists and is empty; both are shown as an empty one here.
+                if rs == 0xFF {
+                    table[2 * i] = 0;
+                    table[2 * i + 1] = 0xFF;
+                }
+                continue;
+            }
+            let data = self.chain(rt, rs, 4 * 1024 * 1024)?;
+            let blocks = data.len().div_ceil(254);
+            table[2 * i] = blocks.min(255) as u8;
+            table[2 * i + 1] = (data.len() - (blocks.max(1) - 1) * 254 + 1).min(255) as u8;
+            records.extend_from_slice(&data);
+            records.resize(records.len().div_ceil(254) * 254, 0);
+            if records.len() > 16 * 1024 * 1024 {
+                return Err(crate::i18n::tr("This GEOS file is too big to read.").into());
+            }
+        }
+        let mut out = head;
+        out.extend_from_slice(&info[2..]);
+        out.extend_from_slice(&table);
+        out.extend_from_slice(&records);
+        Ok(out)
+    }
+}
+
 impl Volume for Disk {
     fn describe(&self) -> String {
         let drive = match self.kind {
@@ -141,6 +211,12 @@ impl Volume for Disk {
                 entry.kind = format!("{type_name}{}{}", if kind & 0x80 == 0 { " (not closed)" } else { "" }, if kind & 0x40 != 0 { " (locked)" } else { "" });
                 entry.detail = format!("{blocks} blocks");
                 entry.open_name = format!("{}.{}", tidy_name(&name), type_name.to_lowercase());
+                // A GEOS VLIR file's first sector is its index of records, not text: it's handed out as a CVT file.
+                if is_geos_vlir(record) {
+                    entry.extra = GEOS_VLIR;
+                    entry.kind = format!("{} (GEOS)", entry.kind);
+                    entry.open_name = format!("{}.cvt", tidy_name(&name));
+                }
                 out.push(entry);
             }
             (t, s) = (data[0], data[1]);
@@ -152,6 +228,9 @@ impl Volume for Disk {
         // A DEL entry is a scratched file or, on many disks, a line of directory art: it has no file to read.
         if entry.kind.starts_with("DEL") {
             return Err(crate::i18n::tr("A DEL entry holds no file: on this disk it's part of the directory's own layout.").into());
+        }
+        if entry.extra == GEOS_VLIR {
+            return self.geos_cvt(entry);
         }
         self.chain((entry.location >> 8) as u8, entry.location as u8, 16 * 1024 * 1024)
     }
@@ -246,6 +325,80 @@ mod tests {
         assert_eq!(names(&top), ["HELLO", "NOTES"]);
         assert_eq!(disk.read(find(&top, "NOTES")).unwrap(), b"SEQUENTIAL DATA\r");
         assert_eq!(find(&top, "NOTES").kind, "SEQ");
+    }
+
+    /// A 1541 disk with one GEOS VLIR file built the way the drive keeps it: a directory entry, an information sector, an
+    /// index of records and a chain of sectors for each record.
+    fn disk_with_vlir(cvt: &[u8]) -> Vec<u8> {
+        let offset = |t: usize, s: usize| (((1..t).map(|x| super::sectors_1541(x as u8) as usize).sum::<usize>()) + s) * 256;
+        let mut d = vec![0u8; 174_848];
+        d[offset(18, 0)] = 18;
+        d[offset(18, 0) + 1] = 1;
+        let mut next = (1usize, 0usize);
+        let mut alloc = || {
+            let here = next;
+            next.1 += 1;
+            if next.1 >= super::sectors_1541(next.0 as u8) as usize {
+                next = (next.0 + 1, 0);
+            }
+            here
+        };
+        let info = alloc();
+        d[offset(info.0, info.1) + 2..offset(info.0, info.1) + 256].copy_from_slice(&cvt[254..508]);
+        let index = alloc();
+        let table = &cvt[508..762];
+        let mut at = 762;
+        for i in 0..127 {
+            let (blocks, last) = (usize::from(table[2 * i]), usize::from(table[2 * i + 1]));
+            if blocks == 0 {
+                continue;
+            }
+            let sectors: Vec<(usize, usize)> = (0..blocks).map(|_| alloc()).collect();
+            let o = offset(index.0, index.1) + 2 + 2 * i;
+            d[o] = sectors[0].0 as u8;
+            d[o + 1] = sectors[0].1 as u8;
+            for (k, (t, s)) in sectors.iter().enumerate() {
+                let base = offset(*t, *s);
+                if k + 1 < blocks {
+                    d[base] = sectors[k + 1].0 as u8;
+                    d[base + 1] = sectors[k + 1].1 as u8;
+                    d[base + 2..base + 256].copy_from_slice(&cvt[at..at + 254]);
+                } else {
+                    d[base] = 0;
+                    d[base + 1] = last as u8;
+                    d[base + 2..base + 256].copy_from_slice(&cvt[at..at + 254]);
+                }
+                at += 254;
+            }
+        }
+        let dir = offset(18, 1);
+        d[dir + 2..dir + 32].copy_from_slice(&cvt[..30]);
+        d[dir + 3] = index.0 as u8;
+        d[dir + 4] = index.1 as u8;
+        d[dir + 21] = info.0 as u8;
+        d[dir + 22] = info.1 as u8;
+        d
+    }
+
+    #[test]
+    fn a_geos_vlir_file_comes_back_as_a_cvt_file_a_reader_can_use() {
+        use super::super::Volume;
+        let cvt = crate::legacy_docs::geowrite_sample();
+        let mut image = disk_with_vlir(&cvt);
+        // The directory entry's own fields, as GEOS writes them: the file's first sector is the index.
+        let dir = (1..18).map(|x| super::sectors_1541(x as u8) as usize).sum::<usize>() * 256 + 256;
+        image[dir + 2] = 0x83;
+        image[dir + 5..dir + 21].copy_from_slice(&cvt[3..19]);
+        let disk = super::Disk::open(std::sync::Arc::new(image), super::Kind::D64).unwrap();
+        let top = disk.list(None).unwrap();
+        assert_eq!(top.len(), 1);
+        assert!(top[0].kind.contains("GEOS"), "{}", top[0].kind);
+        assert!(top[0].open_name.ends_with(".cvt"));
+        let back = disk.read(&top[0]).unwrap();
+        assert_eq!(back.len(), cvt.len());
+        assert_eq!(&back[254..], &cvt[254..], "the information block, the table and every record");
+        assert_eq!(back[21], 1, "the directory entry says VLIR");
+        assert_eq!(crate::legacy_docs::detect(&top[0].open_name, &back), Some(crate::legacy_docs::Kind::GeoWrite));
     }
 
     #[test]

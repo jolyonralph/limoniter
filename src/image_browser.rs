@@ -879,6 +879,69 @@ mod tests {
         }
     }
 
+    /// Gives a file on a ProDOS image the file type and auxiliary type of an AppleWorks document, as the image's
+    /// writer has no kinds for them: the entry is found in the volume directory by its name.
+    fn set_prodos_type(path: &std::path::Path, name: &str, kind: u8, aux: u16) {
+        let mut image = std::fs::read(path).unwrap();
+        let directory = 2 * 512;
+        let mut found = false;
+        for block in 0..4 {
+            let start = directory + block * 512;
+            if image[start + 2] == 0 && block > 0 {
+                break;
+            }
+            for slot in 0..13 {
+                let at = start + 4 + slot * 0x27;
+                let length = usize::from(image[at] & 15);
+                if length > 0 && image[at] >> 4 != 0xF && &image[at + 1..at + 1 + length] == name.as_bytes() {
+                    image[at + 0x10] = kind;
+                    image[at + 0x1F] = aux as u8;
+                    image[at + 0x20] = (aux >> 8) as u8;
+                    found = true;
+                }
+            }
+        }
+        assert!(found, "{name} isn't in the directory");
+        std::fs::write(path, image).unwrap();
+    }
+
+    #[test]
+    fn atariwriter_on_an_atr_and_appleworks_on_prodos_are_found_with_their_types_and_converted() {
+        use crate::media::write::Blank;
+        let (mut app, _ctx) = app_with("");
+        let cases = [
+            ("atari", Blank::Atari90, "docs.atr", "LETTER", legacy_docs::atariwriter_sample(), legacy_docs::Kind::AtariWriter, None),
+            ("awp", Blank::AppleProdos, "docs.po", "LETTER", legacy_docs::appleworks_sample(), legacy_docs::Kind::AppleWorks, Some((0x1A, 0x0000))),
+            ("awgs", Blank::AppleProdos800, "docs.po", "NOTES", legacy_docs::awgs_sample(), legacy_docs::Kind::AppleWorksGs, Some((0x50, 0x8010))),
+        ];
+        for (folder, blank, image, file, bytes, kind, typed) in cases {
+            let path = image_with(folder, blank, image, &[(file, bytes), ("JUNK", b"nothing in particular, just a few words".to_vec())]);
+            if let Some((file_type, aux)) = typed {
+                set_prodos_type(&path, file, file_type, aux);
+            }
+            assert!(app.open_path(&path));
+            let browser = app.docs[app.active].browser.as_mut().unwrap();
+            let names: Vec<String> = browser.level().entries.iter().map(|e| e.name.clone()).collect();
+            let found = names.iter().position(|n| n.contains(file)).unwrap();
+            assert_eq!(browser.document_kind(found).0, Some(kind), "{image} {names:?}");
+            if let Some((file_type, aux)) = typed {
+                let entry = &browser.level().entries[found];
+                assert!(entry.detail.contains(&format!("type ${file_type:02X}, aux ${aux:04X}")), "{}", entry.detail);
+                assert!(entry.open_name.ends_with(if file_type == 0x1A { ".awp" } else { ".gwp" }), "{}", entry.open_name);
+            }
+            let junk = names.iter().position(|n| n.contains("JUNK")).unwrap();
+            assert_eq!(browser.document_kind(junk).0, None);
+            let documents: Vec<(String, Result<Vec<u8>, String>)> = (0..names.len()).filter_map(|i| browser.take(i).ok()).filter(|(n, b)| legacy_docs::detect(n, b).is_some()).map(|(n, b)| (n, Ok(b))).collect();
+            assert_eq!(documents.len(), 1, "{names:?}");
+            let out = path.parent().unwrap().join("out");
+            std::fs::create_dir_all(&out).unwrap();
+            let reports = legacy_docs::batch::convert_all(documents, &out);
+            assert!(reports[0].outcome.is_ok(), "{:?}", reports[0].outcome);
+            assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
+            let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        }
+    }
+
     #[test]
     fn wordstar_5_and_windows_write_files_on_a_dos_disk_are_found_and_converted() {
         use crate::media::write::Blank;

@@ -20,7 +20,16 @@ pub(crate) mod windows_write;
 pub(crate) mod quill;
 pub(crate) mod locoscript;
 pub(crate) mod tasword;
+pub(crate) mod appleworks;
+pub(crate) mod awgs;
+pub(crate) mod atariwriter;
 pub mod batch;
+// The harder old word processors (batch docs24d).
+mod geowrite;
+mod macwrite;
+mod ms_works;
+mod psion_word;
+mod word_dos;
 
 /// How a stretch of text looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -135,6 +144,22 @@ pub enum Kind {
     LocoScript,
     /// Tasword Two (and its text files kept as Tasword Three keeps them, if they are the same), on the ZX Spectrum.
     Tasword,
+    /// geoWrite 2 on GEOS (Commodore 64, 128 and Plus/4), as the CVT form of its VLIR file.
+    GeoWrite,
+    /// Psion Word on the EPOC32 machines (Series 5 and its family).
+    PsionWord,
+    /// Microsoft Works for DOS, word processor files.
+    MsWorks,
+    /// Microsoft Word for DOS 1 to 5.5.
+    WordDos,
+    /// MacWrite 4.5 to 5.01.
+    MacWrite,
+    /// AtariWriter and AtariWriter Plus, on the Atari 8-bit computers.
+    AtariWriter,
+    /// AppleWorks (classic) word processor files, on the Apple II.
+    AppleWorks,
+    /// AppleWorks GS word processor files, on the Apple IIgs.
+    AppleWorksGs,
 }
 
 impl Kind {
@@ -157,6 +182,14 @@ impl Kind {
             Kind::Quill => "Quill",
             Kind::LocoScript => "LocoScript",
             Kind::Tasword => "Tasword",
+            Kind::GeoWrite => "geoWrite",
+            Kind::PsionWord => "Psion Word",
+            Kind::MsWorks => "Microsoft Works (DOS)",
+            Kind::WordDos => "Word for DOS",
+            Kind::MacWrite => "MacWrite",
+            Kind::AtariWriter => "AtariWriter",
+            Kind::AppleWorks => "AppleWorks",
+            Kind::AppleWorksGs => "AppleWorks GS",
         }
     }
 }
@@ -252,6 +285,19 @@ pub fn probe(name: &str, bytes: &[u8]) -> Option<Probe> {
     if let Some((confidence, why)) = speedscript::probe(&lower, bytes) {
         offer(found(Kind::SpeedScript, confidence, why));
     }
+    // Asked before Windows Write: the two share a header, and a tie (offset 96 left 0, which Write always fills)
+    // is Word for DOS's.
+    for (kind, found_by) in [
+        (Kind::GeoWrite, geowrite::probe(bytes)),
+        (Kind::PsionWord, psion_word::probe(bytes)),
+        (Kind::MacWrite, macwrite::probe(bytes)),
+        (Kind::MsWorks, ms_works::probe(bytes)),
+        (Kind::WordDos, word_dos::probe(bytes)),
+    ] {
+        if let Some((confidence, why)) = found_by {
+            offer(found(kind, confidence, why));
+        }
+    }
     if let Some((confidence, why)) = windows_write::probe(bytes) {
         offer(found(Kind::WindowsWrite, confidence, why));
     }
@@ -263,6 +309,15 @@ pub fn probe(name: &str, bytes: &[u8]) -> Option<Probe> {
     }
     if let Some((confidence, why)) = tasword::probe(&lower, bytes) {
         offer(found(Kind::Tasword, confidence, why));
+    }
+    if let Some((confidence, why)) = atariwriter::probe(bytes) {
+        offer(found(Kind::AtariWriter, confidence, why));
+    }
+    if let Some((confidence, why)) = appleworks::probe(&lower, bytes) {
+        offer(found(Kind::AppleWorks, confidence, why));
+    }
+    if let Some((confidence, why)) = awgs::probe(&lower, bytes) {
+        offer(found(Kind::AppleWorksGs, confidence, why));
     }
     best
 }
@@ -309,8 +364,30 @@ pub fn spectrum_pcw_ql_samples() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     (tasword::tests::sample(), locoscript::tests::sample(), quill::tests::sample())
 }
 
+/// A geoWrite file in its CVT form, for the disk readers' tests.
+#[cfg(test)]
+pub fn geowrite_sample() -> Vec<u8> {
+    geowrite::tests::sample()
+}
+
+/// An AtariWriter, an AppleWorks and an AppleWorks GS document, as the tests of other modules use them.
+#[cfg(test)]
+pub fn atariwriter_sample() -> Vec<u8> {
+    atariwriter::tests::sample()
+}
+
+#[cfg(test)]
+pub fn appleworks_sample() -> Vec<u8> {
+    appleworks::tests::sample()
+}
+
+#[cfg(test)]
+pub fn awgs_sample() -> Vec<u8> {
+    awgs::tests::sample()
+}
+
 /// Every reader, for choosing one by hand.
-pub const ALL_KINDS: [Kind; 17] = [Kind::WordStar, Kind::Ftxt, Kind::ProWrite, Kind::AmigaGuide, Kind::Protext, Kind::FirstWord, Kind::WordPerfect, Kind::Signum, Kind::FinalWriter, Kind::Wordworth, Kind::PipeDream, Kind::AcornView, Kind::SpeedScript, Kind::WindowsWrite, Kind::Quill, Kind::LocoScript, Kind::Tasword];
+pub const ALL_KINDS: [Kind; 25] = [Kind::WordStar, Kind::Ftxt, Kind::ProWrite, Kind::AmigaGuide, Kind::Protext, Kind::FirstWord, Kind::WordPerfect, Kind::Signum, Kind::FinalWriter, Kind::Wordworth, Kind::PipeDream, Kind::AcornView, Kind::SpeedScript, Kind::WindowsWrite, Kind::Quill, Kind::LocoScript, Kind::Tasword, Kind::GeoWrite, Kind::PsionWord, Kind::MsWorks, Kind::WordDos, Kind::MacWrite, Kind::AtariWriter, Kind::AppleWorks, Kind::AppleWorksGs];
 
 pub fn convert(kind: Kind, bytes: &[u8]) -> Result<Doc, String> {
     match kind {
@@ -331,6 +408,14 @@ pub fn convert(kind: Kind, bytes: &[u8]) -> Result<Doc, String> {
         Kind::Quill => Ok(quill::read(bytes)),
         Kind::LocoScript => Ok(locoscript::read(bytes)),
         Kind::Tasword => Ok(tasword::read(bytes)),
+        Kind::GeoWrite => geowrite::read(bytes),
+        Kind::PsionWord => psion_word::read(bytes),
+        Kind::MsWorks => ms_works::read(bytes),
+        Kind::WordDos => word_dos::read(bytes),
+        Kind::MacWrite => macwrite::read(bytes),
+        Kind::AtariWriter => atariwriter::read(bytes),
+        Kind::AppleWorks => appleworks::read(bytes),
+        Kind::AppleWorksGs => awgs::read(bytes),
     }
 }
 
@@ -937,6 +1022,16 @@ mod real_documents {
 mod detecting {
     use super::*;
 
+    /// Word for DOS and Windows Write share a header: Write fills the word at 96, Word leaves it 0. A Word file is
+    /// Word's (both readers only suspect it, and Word is asked first); a Write file is Write's, surely.
+    #[test]
+    fn word_for_dos_and_windows_write_are_told_apart() {
+        let word = probe("letter.doc", &word_dos::tests::sample()).expect("a document");
+        assert_eq!((word.kind, word.confidence), (Kind::WordDos, Confidence::Medium));
+        let write = probe("letter.wri", &windows_write::tests::sample()).expect("a document");
+        assert_eq!((write.kind, write.confidence), (Kind::WindowsWrite, Confidence::High));
+    }
+
     /// Each sample word-processor document is taken for its own format, not another's.
     #[test]
     fn each_sample_document_is_detected_as_its_own_format() {
@@ -1009,6 +1104,9 @@ mod detecting {
         high("x", &windows_write::tests::sample(), Kind::WindowsWrite);
         high("x", &quill::tests::sample(), Kind::Quill);
         high("x", &locoscript::tests::sample(), Kind::LocoScript);
+        high("x", &crate::legacy_docs::atariwriter_sample(), Kind::AtariWriter);
+        high("x", &crate::legacy_docs::appleworks_sample(), Kind::AppleWorks);
+        high("x", &crate::legacy_docs::awgs_sample(), Kind::AppleWorksGs);
     }
 
     #[test]

@@ -492,9 +492,25 @@ impl Volume for Apple2 {
                     if file.storage == 5 {
                         entry.kind.push_str(", with a resource fork");
                     }
-                    let address = if matches!(file.kind, 0x06 | 0xFC | 0xFF) { format!("${:04X}, ", file.aux) } else { String::new() };
+                    // A binary's address is its auxiliary type; an AppleWorks file's holds its name's lower case flags.
+                    let address = if matches!(file.kind, 0x06 | 0xFC | 0xFF) {
+                        format!("${:04X}, ", file.aux)
+                    } else if matches!(file.kind, 0x1A | 0x50) {
+                        format!("type ${:02X}, aux ${:04X}, ", file.kind, file.aux)
+                    } else {
+                        String::new()
+                    };
                     entry.detail = format!("{address}{}", file.modified);
                     entry.open_name = open_name(&file.name, Basic::of_prodos(file.kind), (file.kind == 0x06 && hires(file.aux, file.length)) || (file.kind == 0x08 && file.length <= 8192), file.kind == 0x04);
+                    // The type and auxiliary type are outside the file, so they go into its name for the readers
+                    // of old documents: AppleWorks word processor files (type $1A) and AppleWorks GS ones ($50, $8010).
+                    if !entry.open_name.contains('.') {
+                        if file.kind == 0x1A {
+                            entry.open_name.push_str(".awp");
+                        } else if file.kind == 0x50 && file.aux == 0x8010 {
+                            entry.open_name.push_str(".gwp");
+                        }
+                    }
                     out.push(entry);
                 }
                 Ok(out)
