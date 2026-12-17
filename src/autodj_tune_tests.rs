@@ -42,7 +42,8 @@ fn tune_on_a_folder_of_music() {
         if let Some(out) = std::env::var_os("LIMONITER_AUTODJ_DUMP") {
             // For prototyping outside the program: the beats and bars found, written to a folder of the tuner's own.
             let line = |v: &[f64]| v.iter().map(|t| format!("{t:.3}")).collect::<Vec<_>>().join(" ");
-            let text = format!("{}\n{}\n", line(&a.later.beats.at), line(&a.later.bars.at));
+            let marks = |m: &[crate::autodj_store::Mark]| m.iter().map(|m| format!("{:.3}:{}:{}", m.at, m.what.trim(), m.confidence)).collect::<Vec<_>>().join(" ");
+            let text = format!("{}\n{}\n{}\n{}\n", line(&a.later.beats.at), line(&a.later.bars.at), marks(&a.later.phrases.marks), marks(&a.later.sections.marks));
             let _ = std::fs::write(std::path::Path::new(&out).join(format!("beats-{i:02}.txt")), text);
         }
         done.push(a);
