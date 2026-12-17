@@ -29,7 +29,22 @@ fn app_with(modern: bool) -> (Limoniter, Context) {
     for _ in 0..3 {
         frame(&mut app, &ctx, Vec::new());
     }
+    settle(&mut app, &ctx);
     (app, ctx)
+}
+
+/// Frames until the tab takes the mouse: no dialog, nothing pending, the document not busy. Something started as the
+/// app opens can still be finishing after the first frames on a busy machine, and a click then goes nowhere.
+fn settle(app: &mut Limoniter, ctx: &Context) {
+    let open = |app: &Limoniter| (app.script.is_none(), matches!(app.dialog, Dialog::None), app.pending.is_none(), !app.docs[app.active].is_busy(), app.tracker_convert.is_none());
+    for _ in 0..400 {
+        if open(app) == (true, true, true, true, true) {
+            return;
+        }
+        frame(app, ctx, Vec::new());
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    panic!("the tab never took the mouse (no script, no dialog, nothing pending, not busy, no convert box): {:?}", open(app));
 }
 
 fn tab(app: &mut Limoniter) -> &mut TrackerTab {

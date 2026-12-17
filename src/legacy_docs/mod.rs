@@ -13,9 +13,13 @@ mod finalwriter;
 mod signum;
 mod wordperfect;
 mod wordworth;
-mod wordstar;
+pub(crate) mod wordstar;
 pub(crate) mod acorn_view;
 pub(crate) mod speedscript;
+pub(crate) mod windows_write;
+pub(crate) mod quill;
+pub(crate) mod locoscript;
+pub(crate) mod tasword;
 pub mod batch;
 
 /// How a stretch of text looks.
@@ -123,6 +127,14 @@ pub enum Kind {
     AcornView,
     /// SpeedScript, the Commodore 64's type-in word processor.
     SpeedScript,
+    /// Windows Write (.WRI), Windows 1 to 3.11.
+    WindowsWrite,
+    /// Psion's Quill, on the Sinclair QL (and its Thor, OPD and PC versions).
+    Quill,
+    /// LocoScript 1 to 4, on the Amstrad PCW.
+    LocoScript,
+    /// Tasword Two (and its text files kept as Tasword Three keeps them, if they are the same), on the ZX Spectrum.
+    Tasword,
 }
 
 impl Kind {
@@ -141,6 +153,10 @@ impl Kind {
             Kind::PipeDream => "PipeDream",
             Kind::AcornView => "Acorn VIEW",
             Kind::SpeedScript => "SpeedScript",
+            Kind::WindowsWrite => "Windows Write",
+            Kind::Quill => "Quill",
+            Kind::LocoScript => "LocoScript",
+            Kind::Tasword => "Tasword",
         }
     }
 }
@@ -230,18 +246,23 @@ pub fn probe(name: &str, bytes: &[u8]) -> Option<Probe> {
     if let Some((confidence, why)) = acorn_view::probe(bytes) {
         offer(found(Kind::AcornView, confidence, why));
     }
-    if wordstar::looks_like(bytes) {
-        let soft_ends = bytes.windows(2).filter(|w| w == &[0x8D, 0x0A]).count();
-        offer(if bytes.starts_with(&[0x1D, 0x7D]) {
-            found(Kind::WordStar, Confidence::High, tr("WordStar 5's 128-byte header").into())
-        } else if soft_ends >= 2 {
-            found(Kind::WordStar, Confidence::Medium, tr("WordStar's soft line ends (&8D &0A)").into())
-        } else {
-            found(Kind::WordStar, Confidence::Low, tr("word ends marked by a top bit, as WordStar writes them").into())
-        });
+    if let Some((confidence, why)) = wordstar::probe(bytes) {
+        offer(found(Kind::WordStar, confidence, why));
     }
     if let Some((confidence, why)) = speedscript::probe(&lower, bytes) {
         offer(found(Kind::SpeedScript, confidence, why));
+    }
+    if let Some((confidence, why)) = windows_write::probe(bytes) {
+        offer(found(Kind::WindowsWrite, confidence, why));
+    }
+    if let Some((confidence, why)) = quill::probe(bytes) {
+        offer(found(Kind::Quill, confidence, why));
+    }
+    if let Some((confidence, why)) = locoscript::probe(bytes) {
+        offer(found(Kind::LocoScript, confidence, why));
+    }
+    if let Some((confidence, why)) = tasword::probe(&lower, bytes) {
+        offer(found(Kind::Tasword, confidence, why));
     }
     best
 }
@@ -262,7 +283,7 @@ pub fn probe_opened(name: &str, bytes: &[u8]) -> Option<Probe> {
     if bytes.len() > MOST_OPENED_BYTES {
         return None;
     }
-    probe(name, bytes).filter(|p| !matches!(p.kind, Kind::WordStar | Kind::Protext) || std::str::from_utf8(bytes).is_err())
+    probe(name, bytes).filter(|p| p.confidence == Confidence::High || !matches!(p.kind, Kind::WordStar | Kind::Protext) || std::str::from_utf8(bytes).is_err())
 }
 
 /// The format of a file opened by itself when a reader is sure of it.
@@ -282,8 +303,14 @@ pub fn speedscript_sample() -> Vec<u8> {
     speedscript::tests::sample()
 }
 
+/// A Tasword text file, a LocoScript 1 document and a Quill one, as the tests of other modules use them.
+#[cfg(test)]
+pub fn spectrum_pcw_ql_samples() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    (tasword::tests::sample(), locoscript::tests::sample(), quill::tests::sample())
+}
+
 /// Every reader, for choosing one by hand.
-pub const ALL_KINDS: [Kind; 13] = [Kind::WordStar, Kind::Ftxt, Kind::ProWrite, Kind::AmigaGuide, Kind::Protext, Kind::FirstWord, Kind::WordPerfect, Kind::Signum, Kind::FinalWriter, Kind::Wordworth, Kind::PipeDream, Kind::AcornView, Kind::SpeedScript];
+pub const ALL_KINDS: [Kind; 17] = [Kind::WordStar, Kind::Ftxt, Kind::ProWrite, Kind::AmigaGuide, Kind::Protext, Kind::FirstWord, Kind::WordPerfect, Kind::Signum, Kind::FinalWriter, Kind::Wordworth, Kind::PipeDream, Kind::AcornView, Kind::SpeedScript, Kind::WindowsWrite, Kind::Quill, Kind::LocoScript, Kind::Tasword];
 
 pub fn convert(kind: Kind, bytes: &[u8]) -> Result<Doc, String> {
     match kind {
@@ -300,6 +327,10 @@ pub fn convert(kind: Kind, bytes: &[u8]) -> Result<Doc, String> {
         Kind::PipeDream => pipedream::read(bytes),
         Kind::AcornView => Ok(acorn_view::read(bytes)),
         Kind::SpeedScript => Ok(speedscript::read(bytes)),
+        Kind::WindowsWrite => Ok(windows_write::read(bytes)),
+        Kind::Quill => Ok(quill::read(bytes)),
+        Kind::LocoScript => Ok(locoscript::read(bytes)),
+        Kind::Tasword => Ok(tasword::read(bytes)),
     }
 }
 
@@ -959,10 +990,15 @@ mod detecting {
         high("x", b"sdoc0001\0\0\0\0\0\0\0\0", Kind::Signum);
         high("x", b"@database test\n@node main\n", Kind::AmigaGuide);
         high("x", b"%OP%C00\r\n%CO:A,0,10%\r\n", Kind::PipeDream);
-        let mut ws5 = vec![0x1D, 0x7D];
-        ws5.resize(140, b' ');
-        ws5.push(0xE1);
+        let mut ws5 = wordstar::tests::header_for(0x60, "HPLJIII");
+        ws5.extend(b"Some text,\r\n and marked word ends.\r\n");
         high("x", &ws5, Kind::WordStar);
+        high("x", &wordstar::tests::sample5(), Kind::WordStar);
+        // A file that merely starts like the header is not as sure.
+        let mut loose = vec![0x1D, 0x7D];
+        loose.resize(140, b' ');
+        loose.push(0xE1);
+        assert_eq!(probe("x", &loose).unwrap().confidence, Confidence::Medium);
         let mut wp5 = b"\xFFWPC".to_vec();
         wp5.extend(16u32.to_le_bytes());
         wp5.extend([0, 0x0A, 0, 1, 0, 0, 0, 0]);
@@ -970,6 +1006,9 @@ mod detecting {
         high("x", &wp5, Kind::WordPerfect);
         high("x", &crate::legacy_docs::view_sample(), Kind::AcornView);
         high("x", &crate::legacy_docs::speedscript_sample(), Kind::SpeedScript);
+        high("x", &windows_write::tests::sample(), Kind::WindowsWrite);
+        high("x", &quill::tests::sample(), Kind::Quill);
+        high("x", &locoscript::tests::sample(), Kind::LocoScript);
     }
 
     #[test]

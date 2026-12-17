@@ -880,6 +880,26 @@ mod tests {
     }
 
     #[test]
+    fn wordstar_5_and_windows_write_files_on_a_dos_disk_are_found_and_converted() {
+        use crate::media::write::Blank;
+        let (mut app, _ctx) = app_with("");
+        let ws = legacy_docs::wordstar::tests::sample5();
+        let write = legacy_docs::windows_write::tests::sample();
+        let path = image_with("dos", Blank::PcFloppy720, "docs.img", &[("LETTER.WS", ws), ("NOTE.WRI", write), ("JUNK.TXT", b"nothing in particular, just a few words".to_vec())]);
+        assert!(app.open_path(&path));
+        let browser = app.docs[app.active].browser.as_mut().unwrap();
+        let names: Vec<String> = browser.level().entries.iter().map(|e| e.name.clone()).collect();
+        let at = |what: &str| names.iter().position(|n| n.contains(what)).unwrap();
+        assert_eq!(browser.document_kind(at("LETTER")).0, Some(legacy_docs::Kind::WordStar));
+        assert_eq!(browser.document_kind(at("NOTE")).0, Some(legacy_docs::Kind::WindowsWrite));
+        assert_eq!(browser.document_kind(at("JUNK")).0, None);
+        // The bytes come out of the disk whole, so the readers see what they were given.
+        let (_, bytes) = browser.take(at("NOTE")).unwrap();
+        assert_eq!(bytes, legacy_docs::windows_write::tests::sample());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn a_browser_tab_never_saves_over_its_image() {
         let (mut app, ctx) = app_with("");
         let path = fixture_file("test.d64");
@@ -893,6 +913,62 @@ mod tests {
         std::fs::write(&fake, b"not a cd").unwrap();
         assert!(app.open_path(&fake));
         assert!(app.docs[app.active].browser.is_none());
+    }
+
+    #[test]
+    fn locoscript_on_a_pcw_disc_and_quill_on_a_microdrive_are_found_and_converted() {
+        use crate::media::write::Blank;
+        let (_, loco, quill) = legacy_docs::spectrum_pcw_ql_samples();
+        // The PCW's discs are the +3's CP/M format; the QL names its files with an underscore, as letter_doc.
+        for (folder, blank, image, file, bytes, kind) in [("pcw", Blank::Plus3, "docs.dsk", "DOCUMENT.000", loco, legacy_docs::Kind::LocoScript), ("ql", Blank::QlMicrodrive, "docs.mdv", "letter_doc", quill, legacy_docs::Kind::Quill)] {
+            let path = image_with(&format!("b-{folder}"), blank, image, &[(file, bytes.clone()), ("JUNK", b"nothing in particular, just a few words".to_vec())]);
+            let (mut app, _ctx) = app_with("");
+            assert!(app.open_path(&path));
+            let browser = app.docs[app.active].browser.as_mut().unwrap();
+            let names: Vec<String> = browser.level().entries.iter().map(|e| e.name.clone()).collect();
+            let found = names.iter().position(|n| n.to_lowercase().contains(&file.to_lowercase())).unwrap_or_else(|| panic!("{names:?}"));
+            let (name, taken) = browser.take(found).unwrap();
+            assert_eq!(taken, bytes, "{image}: the file comes out byte for byte");
+            assert_eq!(browser.document_kind(found).0, Some(kind), "{image}");
+            let doc = legacy_docs::convert(kind, &taken).unwrap();
+            assert!(!doc.blocks.is_empty(), "{name}");
+            let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        }
+    }
+
+    #[test]
+    fn a_tasword_text_file_on_a_tape_is_a_code_file_found_as_a_suspected_document() {
+        let (tasword, _, _) = legacy_docs::spectrum_pcw_ql_samples();
+        let block = |flag: u8, data: &[u8]| {
+            let mut body = vec![flag];
+            body.extend_from_slice(data);
+            body.push(body.iter().fold(0, |a, b| a ^ b));
+            let mut out = (body.len() as u16).to_le_bytes().to_vec();
+            out.extend(body);
+            out
+        };
+        // The header as Tasword Two writes it: CODE, the name, the length, and 32000 where the text buffer is.
+        let mut header = vec![3u8];
+        header.extend(b"tutor     ");
+        header.extend((tasword.len() as u16).to_le_bytes());
+        header.extend(32000u16.to_le_bytes());
+        header.extend(0u16.to_le_bytes());
+        let tape = [block(0, &header), block(255, &tasword)].concat();
+        let dir = std::env::temp_dir().join(format!("limoniter-test-data-legacy24b-{}-tape", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tasword.tap");
+        std::fs::write(&path, tape).unwrap();
+        let (mut app, _ctx) = app_with("");
+        assert!(app.open_path(&path));
+        let browser = app.docs[app.active].browser.as_mut().unwrap();
+        let names: Vec<String> = browser.level().entries.iter().map(|e| e.name.clone()).collect();
+        let found = names.iter().position(|n| n.contains("tutor")).unwrap();
+        let (name, bytes) = browser.take(found).unwrap();
+        assert_eq!(bytes, tasword, "the CODE block's bytes are handed out as they are");
+        let probe = legacy_docs::probe(&name, &bytes).unwrap();
+        assert_eq!((probe.kind, probe.confidence), (legacy_docs::Kind::Tasword, legacy_docs::Confidence::Medium), "{}", probe.evidence);
+        assert!(legacy_docs::convert(probe.kind, &bytes).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A tape of one CODE file, in its own folder, so two tapes can share a name.
