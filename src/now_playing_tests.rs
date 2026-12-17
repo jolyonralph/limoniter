@@ -155,7 +155,8 @@ fn the_polling_thread_shows_the_fakes_track_takes_commands_and_wakes_the_window(
     *state.lock().unwrap() = Some(track("Hello", true));
     wait_for("the track", || np.current().is_some());
     assert_eq!(np.current().unwrap().title, "Hello");
-    assert!(wakes.try_recv().is_ok(), "the window is woken when the track appears");
+    // The thread shows the track and then wakes the window: wait for the wake rather than catch it between the two.
+    assert!(wakes.recv_timeout(Duration::from_secs(5)).is_ok(), "the window is woken when the track appears");
     np.send(Command::Pause);
     assert_eq!(commands.recv_timeout(Duration::from_secs(5)), Ok(Command::Pause));
     wait_for("the pause to show", || np.current().is_some_and(|t| !t.playing));

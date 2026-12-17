@@ -291,6 +291,9 @@ fn the_variables_set_for_an_account_and_a_project_reach_the_started_program() {
     app.agent_start(&ctx, &dir, &Choice { profile: "Work".into(), ..Choice::default() }, None).unwrap();
     app.agent_start(&ctx, &dir, &Choice::default(), None).unwrap();
     until(&mut app, &ctx, "all up", |app| app.agents.tabs.iter().all(|t| !t.session.models.is_empty()));
+    // Each program writes down how it was started as it starts, which a slow machine can be a moment behind.
+    let logged = |dir: &Path| lines_of(&dir.join("log.txt")).into_iter().filter(|l| l.get("argv").is_some()).count();
+    until(&mut app, &ctx, "every session's start written down", |app| logged(&dir) >= app.agents.tabs.len());
     let started: Vec<Value> = lines_of(&dir.join("log.txt")).into_iter().filter(|l| l.get("argv").is_some()).collect();
     let mine: Vec<Value> = started.iter().map(|l| l["mine"].clone()).collect();
     assert_eq!(mine.iter().filter(|v| **v == Value::Null).count(), 1, "the first session began before any was set: {mine:?}");

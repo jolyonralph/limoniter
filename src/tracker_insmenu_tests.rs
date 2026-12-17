@@ -73,6 +73,10 @@ fn spots(app: &mut Limoniter, n: usize) -> (Pos2, Pos2) {
 }
 
 fn click(app: &mut Limoniter, ctx: &Context, p: Pos2, button: PointerButton) {
+    if std::env::var_os("LIMONITER_TRACE_TRACKER_CLICK").is_some() {
+        let t = tab(app);
+        eprintln!("click {button:?} at {p:?}: shot {:?}, sample {}, menu {:?}, modern {}", t.shot, t.editor.sample, t.ins_menu, t.prefs.modern);
+    }
     frame(app, ctx, vec![Event::PointerMoved(p)]);
     frame(app, ctx, vec![Event::PointerButton { pos: p, button, pressed: true, modifiers: Modifiers::NONE }]);
     frame(app, ctx, vec![Event::PointerButton { pos: p, button, pressed: false, modifiers: Modifiers::NONE }]);
@@ -85,7 +89,7 @@ fn a_right_click_on_a_row_chooses_the_slot_and_opens_the_menu_in_both_looks() {
         let (mut app, ctx) = app_with(modern);
         let (row, _) = spots(&mut app, 2);
         click(&mut app, &ctx, row, PointerButton::Secondary);
-        assert_eq!((tab(&mut app).editor.sample, tab(&mut app).ins_menu), (2, Some(2)), "modern: {modern}");
+        assert_eq!((tab(&mut app).editor.sample, tab(&mut app).ins_menu), (2, Some(2)), "modern: {modern}; under the pointer: {:?}", ctx.layer_id_at(row));
         assert!(egui::Popup::is_any_open(&ctx), "the menu is open (modern: {modern})");
         let items = tab(&mut app).ins_menu_items(2);
         assert_eq!(items.len(), 9);
@@ -109,6 +113,7 @@ fn rename_types_in_place_and_keeps_its_keys_and_escape_puts_the_name_back() {
         let (mut app, ctx) = app_with(modern);
         let (row, _) = spots(&mut app, 2);
         click(&mut app, &ctx, row, PointerButton::Secondary);
+        assert_eq!(tab(&mut app).ins_menu, Some(2), "modern: {modern}; under the pointer: {:?}", ctx.layer_id_at(row));
         tab(&mut app).ins_choose(InsItem::Rename);
         let note_before = tab(&mut app).editor.module.step(0, 0, 0).note;
         frame(&mut app, &ctx, vec![Event::Text("z".into())]);
