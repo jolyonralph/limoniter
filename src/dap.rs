@@ -626,7 +626,7 @@ impl Session {
         let stream = loop {
             match std::net::TcpStream::connect(("127.0.0.1", port)) {
                 Ok(stream) => break stream,
-                Err(_) if began.elapsed() < std::time::Duration::from_secs(10) && child.try_wait().ok().flatten().is_none() => std::thread::sleep(std::time::Duration::from_millis(50)),
+                Err(_) if began.elapsed() < std::time::Duration::from_secs(30) && child.try_wait().ok().flatten().is_none() => std::thread::sleep(std::time::Duration::from_millis(50)),
                 Err(e) => {
                     let _ = child.kill();
                     let _ = child.wait();

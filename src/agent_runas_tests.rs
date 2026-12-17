@@ -195,13 +195,15 @@ pub(crate) mod with_sudo {
         let dir = scratch("rule");
         let Some(o) = fake_options(&dir, &[]) else { return };
         let with_rule = fake_sudo(&dir, &o.program, true);
-        assert!(!needs_password(&with_rule, "agent", "/bin/true"));
-        assert_eq!(check(&with_rule, "agent", "/bin/true", &dir, None), Ok(()));
+        // The program checked is the test's own script: macOS has no /bin/true.
+        let program = with_rule.test.clone();
+        assert!(!needs_password(&with_rule, "agent", &program));
+        assert_eq!(check(&with_rule, "agent", &program, &dir, None), Ok(()));
         let without = fake_sudo(&scratch("norule"), &o.program, false);
-        assert!(needs_password(&without, "agent", "/bin/true"));
-        assert_eq!(check(&without, "agent", "/bin/true", &dir, None), Err(Problem::NeedsPassword));
-        assert_eq!(check(&without, "agent", "/bin/true", &dir, Some(&Secret::new("wrong"))), Err(Problem::WrongPassword));
-        assert_eq!(check(&without, "agent", "/bin/true", &dir, Some(&Secret::new(PASSWORD))), Ok(()));
+        assert!(needs_password(&without, "agent", &program));
+        assert_eq!(check(&without, "agent", &program, &dir, None), Err(Problem::NeedsPassword));
+        assert_eq!(check(&without, "agent", &program, &dir, Some(&Secret::new("wrong"))), Err(Problem::WrongPassword));
+        assert_eq!(check(&without, "agent", &program, &dir, Some(&Secret::new(PASSWORD))), Ok(()));
         // With a rule the password is never read, so what follows is left for the program.
         let asked = std::fs::read_to_string(dir.join("sudo.log")).unwrap();
         assert!(asked.contains("\"-n\"") && !asked.contains(PASSWORD), "{asked}");
@@ -212,10 +214,11 @@ pub(crate) mod with_sudo {
         let dir = scratch("folder");
         let Some(o) = fake_options(&dir, &[]) else { return };
         let mut programs = fake_sudo(&dir, &o.program, true);
+        let program = programs.test.clone();
         let refuses = dir.join("test-refuses");
         script(&refuses, "#!/bin/sh\nexit 1\n");
         programs.test = refuses.display().to_string();
-        let problem = check(&programs, "agent", "/bin/true", &dir, None).unwrap_err();
+        let problem = check(&programs, "agent", &program, &dir, None).unwrap_err();
         assert_eq!(problem, Problem::FolderNotWritable(dir.display().to_string()));
         let said = problem.say("agent");
         assert!(said.contains("agent") && said.contains(&dir.display().to_string()) && said.contains("wsl.conf") && said.contains("group"), "{said}");
@@ -224,7 +227,7 @@ pub(crate) mod with_sudo {
         script(&odd, "#!/bin/sh\nexit 1\n");
         let mut other = fake_sudo(&dir, &o.program, true);
         other.test = "/no/such/test-program".into();
-        assert!(matches!(check(&other, "agent", "/bin/true", &dir, None), Err(Problem::Cannot(_))));
+        assert!(matches!(check(&other, "agent", &program, &dir, None), Err(Problem::Cannot(_))));
     }
 
     #[test]

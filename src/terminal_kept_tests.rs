@@ -539,6 +539,11 @@ fn close_on_a_tab_s_menu_closes_that_terminal_and_asks_first_about_a_kept_one() 
     let api = app.terminal_number;
     app.new_terminal(Some(root.clone()));
     let front = app.terminal_number;
+    let said = match &app.dialog {
+        Dialog::Message { body, .. } => body.clone(),
+        _ => String::new(),
+    };
+    assert!(web != api && api != front, "a terminal didn't start: {said}");
     // A plain one behind closes at once; the one in front stays in front.
     app.terminal_choice(crate::app::terminal_kept_host::Choice::Close(api));
     assert!(app.terminal_numbered(api).is_none() && app.terminal_number == front);

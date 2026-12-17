@@ -1392,11 +1392,16 @@ net.createServer((sock) => {
         let config = Config { kind, adapter: format!("node \"{}\"", fake.display()), program: file.display().to_string(), arguments: String::new(), folder: dir.display().to_string(), emulator: None, env: Vec::new(), stop_on_entry: false };
         app.launch_debugger(config);
         let began = std::time::Instant::now();
-        while began.elapsed() < Duration::from_secs(20) && !app.debugging.as_ref().is_some_and(|d| d.state == State::Paused && !d.frames.is_empty()) {
+        // Node is slow to start on a busy test machine, so the wait is long; it ends as soon as the program stops.
+        while began.elapsed() < Duration::from_secs(60) && !app.debugging.as_ref().is_some_and(|d| d.state == State::Paused && !d.frames.is_empty()) {
             app.debug_tick(&ctx);
             std::thread::sleep(Duration::from_millis(20));
         }
-        let d = app.debugging.as_ref().expect("debugging");
+        let said = match &app.dialog {
+            Dialog::Message { body, .. } => body.clone(),
+            _ => String::new(),
+        };
+        let d = app.debugging.as_ref().unwrap_or_else(|| panic!("no debugging session: {said}"));
         assert_eq!(d.state, State::Paused, "{:?}", d.console);
         assert_eq!(d.parents.len(), 1, "the first session is kept, as it holds the adapter's process");
         assert_eq!((d.frames[0].name.as_str(), d.frames[0].line), ("main", 1));
