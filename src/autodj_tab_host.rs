@@ -12,6 +12,7 @@ use crate::autodj::{Choice, Kind, Mode, Plan};
 use crate::autodj_store::Hand;
 use crate::autodj_tab::{self, Model, Row};
 use crate::decade_display::{Controls, Decade};
+use crate::sound_stretch::Way;
 use crate::theme_audio::lock;
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Sense, TextureHandle, Ui, pos2, vec2};
 use std::collections::HashMap;
@@ -97,6 +98,8 @@ pub(super) enum Ask {
     /// A transition rated (the outgoing track, the incoming one, the transition as it was planned, and its stars; None
     /// takes the rating away).
     Rate(String, String, Plan, Option<u8>),
+    /// How the incoming track's speed is changed in a beatmatched join (the outgoing track, the incoming one, the way).
+    Way(String, String, Way),
 }
 
 /// The skin's colours, and the shades worked out from them.
@@ -333,6 +336,12 @@ impl Limoniter {
                 let shelf = lock(&self.theme_music.engine.mixer).shelf();
                 if !shelf.rate(&from, &to, &plan, stars) {
                     self.limamp.note = crate::i18n::tr("Auto DJ hasn't listened to both of these yet, so the rating couldn't be kept.").to_string();
+                }
+            }
+            Ask::Way(from, to, way) => {
+                let shelf = lock(&self.theme_music.engine.mixer).shelf();
+                if !shelf.set_way(&from, &to, way) {
+                    self.limamp.note = crate::i18n::tr("Auto DJ hasn't listened to both of these yet, so the choice couldn't be kept.").to_string();
                 }
             }
             Ask::Play(file) => self.limamp_play(Some(file)),
@@ -1175,6 +1184,17 @@ fn transition_editor(ui: &mut Ui, model: &Model, i: usize, asks: &mut Vec<Ask>) 
     }
     if let Some(why) = link.plan.as_ref().and_then(autodj_tab::why_text).filter(|_| link.hand.is_none()) {
         ui.label(egui::RichText::new(why).weak());
+        ui.separator();
+    }
+    if link.rateable && link.plan.is_some_and(|p| p.beat.is_some()) {
+        ui.label(crate::i18n::tr("Matching the speed")).on_hover_text(crate::i18n::tr("How the second song is sped up or slowed down to match the first one's beat. Each join has its own, used from the next time it plays"));
+        ui.horizontal(|ui| {
+            for way in Way::ALL {
+                if ui.radio(link.way == way, way.label()).on_hover_text(way.about()).clicked() && link.way != way {
+                    asks.push(Ask::Way(from.file.clone(), to.file.clone(), way));
+                }
+            }
+        });
         ui.separator();
     }
     let hand = autodj_tab::hand_of(link);

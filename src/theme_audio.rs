@@ -1030,7 +1030,8 @@ impl Feeder {
             Some(Lock::new(out_grid, in_grid, plan.mix_at, plan.in_start))
         });
         if let (Some(beat), Some(_)) = (plan.beat, &locked) {
-            incoming = Box::new(Stretched::new(incoming, self.rate, beat.speed));
+            let way = desk.analysis(&self.current).zip(desk.analysis(&file)).map(|(from, to)| from.way_into(&to.hash)).unwrap_or_default();
+            incoming = Box::new(Stretched::new(incoming, self.rate, beat.speed, way));
         }
         // What the decks do in this transition besides the fade (only in the modes that use them).
         let fx = crate::autodj_fx::design(choice, &plan, desk.analysis(&self.current).as_deref(), desk.analysis(&file).as_deref(), out_speed);

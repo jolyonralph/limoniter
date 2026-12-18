@@ -225,6 +225,7 @@ mod raw_sound;
 mod sound_autotune;
 mod sound_autotune_ui;
 mod sound_pitch;
+mod sound_stretch;
 mod instrument_library;
 mod instrument_starters;
 mod instrument_slots;

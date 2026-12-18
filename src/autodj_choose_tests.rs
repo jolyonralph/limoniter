@@ -214,46 +214,67 @@ fn a_club_transition_rendered_starts_on_a_phrase_with_the_beats_lined_up() {
     let s = songs();
     let (fa, fb) = (made::wav_file_on(&s.dir, "left.wav", &song(128.0, 9, true, vec![(16, 0.3), (32, 1.0), (16, 0.25), (16, 1.0), (16, 0.3)]).render(), [1.0, 0.0]), made::wav_file_on(&s.dir, "right.wav", &song(126.0, 4, true, vec![(16, 0.3), (32, 1.0), (16, 0.25), (16, 1.0), (16, 0.3)]).render(), [0.0, 1.0]));
     let (a, b) = (made::analysed_file(&fa), made::analysed_file(&fb));
-    let shelf = crate::autodj_store::Shelf::new(None);
-    shelf.put(&fa, a.clone());
-    shelf.put(&fb, b.clone());
     let choice = Choice { level: false, ..club() };
     let p = make_plan(&choice, &a, &b);
     let why = p.why.expect("chosen");
     assert_eq!(why.pick, Pick::Long, "{why:?}");
-    let mut out: Vec<[f32; 2]> = Vec::new();
-    let mixed = crate::theme_audio::render_mix(&[fa.clone(), fb.clone()], choice, &crate::theme_audio::real_opener(), &shelf, made::RATE, 400.0, &|| false, &mut |_| {}, &mut |piece| out.extend_from_slice(piece)).expect("mixed");
-    if let Some(dir) = std::env::var_os("LIMONITER_TEST_WAV_DIR") {
-        let frames: Vec<f32> = out.iter().flat_map(|f| *f).collect();
-        let _ = std::fs::write(std::path::Path::new(&dir).join("club-blend.wav"), crate::music_export::wav(&frames, made::RATE));
-    }
-    println!("CLUBFIGURES plan {p:?}; mixed {:?}", mixed.starts);
-    // b is first heard where the plan starts it: the first thing on the right is within a bar of the plan's start (it
-    // comes in quietly: its bass is held down until the swap, and its mids open over the first half of the blend).
-    let rate = f64::from(made::RATE);
-    let right_from = out.iter().position(|f| f[1].abs() > 0.01).map(|i| i as f64 / rate).expect("b is heard");
-    let bar = 4.0 * 60.0 / 128.0;
-    assert!(right_from >= p.mix_at - 0.05 && right_from - p.mix_at < bar, "b first heard at {right_from} for a plan from {}", p.mix_at);
-    // The beats of each side during the middle of the blend, found by the beat tracker on each side alone.
-    let (from, to) = (p.mix_at + 0.2 * (p.out_end - p.mix_at), p.mix_at + 0.8 * (p.out_end - p.mix_at));
-    let side = |k: usize| {
-        let mut meter = crate::autodj_beats::BeatMeter::new(made::RATE);
-        let (i, j) = ((from * rate) as usize, (to * rate) as usize);
-        let frames: Vec<f32> = out[i..j].iter().flat_map(|f| [f[k], f[k]]).collect();
-        for block in frames.chunks(4096) {
-            meter.push(block);
+    // However the person has chosen to have the speed changed for this join.
+    for way in crate::sound_stretch::Way::ALL {
+        let mut going = a.clone();
+        going.set_way(&b.hash, way);
+        assert_eq!(going.way_into(&b.hash), way);
+        let shelf = crate::autodj_store::Shelf::new(None);
+        shelf.put(&fa, going);
+        shelf.put(&fb, b.clone());
+        let mut out: Vec<[f32; 2]> = Vec::new();
+        let mixed = crate::theme_audio::render_mix(&[fa.clone(), fb.clone()], choice, &crate::theme_audio::real_opener(), &shelf, made::RATE, 400.0, &|| false, &mut |_| {}, &mut |piece| out.extend_from_slice(piece)).expect("mixed");
+        if let Some(dir) = std::env::var_os("LIMONITER_TEST_WAV_DIR") {
+            let frames: Vec<f32> = out.iter().flat_map(|f| *f).collect();
+            let _ = std::fs::write(std::path::Path::new(&dir).join(format!("club-blend-{}.wav", way.word())), crate::music_export::wav(&frames, made::RATE));
         }
-        meter.finish().beats
-    };
-    let (left, right) = (side(0), side(1));
-    assert!(left.len() > 30 && right.len() > 30, "{} and {} beats", left.len(), right.len());
-    let near = right.iter().filter(|t| left.iter().any(|l| (*l - **t).abs() < 0.03)).count();
-    let offsets: Vec<i32> = right.iter().map(|t| left.iter().map(|l| t - l).min_by(|x, y| x.abs().total_cmp(&y.abs())).unwrap_or(9.0)).map(|d| (d * 1000.0).round() as i32).collect();
-    println!("CLUBFIGURES offsets of b's beats from a's (ms): {offsets:?}");
-    println!("CLUBFIGURES beats of b within 30 ms of a's: {near} of {} over {:.0} s", right.len(), to - from);
-    // (85%, not more: the bass swap takes each side's kick away for half the blend, which the beat tracker on one side
-    // alone finds harder; without the swap it was 37 of 39.)
-    assert!(near * 100 >= right.len() * 85, "{near} of {}", right.len());
+        println!("CLUBFIGURES {way:?} plan {p:?}; mixed {:?}", mixed.starts);
+        // b is first heard where the plan starts it: the first thing on the right is within a bar of the plan's start (it
+        // comes in quietly: its bass is held down until the swap, and its mids open over the first half of the blend).
+        let rate = f64::from(made::RATE);
+        let right_from = out.iter().position(|f| f[1].abs() > 0.01).map(|i| i as f64 / rate).expect("b is heard");
+        let bar = 4.0 * 60.0 / 128.0;
+        assert!(right_from >= p.mix_at - 0.05 && right_from - p.mix_at < bar, "b first heard at {right_from} for a plan from {}", p.mix_at);
+        // The beats of the two sides fall together all through the blend. (Measured on the sound itself: how far one
+        // side's hits have to be moved to fit the other's best, as the beat tracker loses its way on one side alone
+        // while the bass swap holds its kick down.)
+        let fft = crate::sample_restore::Fft::new(256);
+        let hits = |k: usize, from: f64| {
+            let side: Vec<f64> = out[(from * rate) as usize..((from + 3.0) * rate) as usize].iter().map(|f| f64::from(f[k])).collect();
+            let steps: Vec<f64> = side.windows(2).map(|w| w[1] - w[0]).collect();
+            // How much each band of the sound rises from one moment to the next, added up.
+            let levels: Vec<Vec<f64>> = steps
+                .windows(256)
+                .step_by(64)
+                .map(|w| {
+                    let mut re: Vec<f64> = w.iter().enumerate().map(|(i, v)| v * (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / 256.0).cos())).collect();
+                    let mut im = vec![0.0; 256];
+                    fft.run(&mut re, &mut im, false);
+                    (0..=128).map(|b| (re[b].hypot(im[b]) + 1e-3).ln()).collect()
+                })
+                .collect();
+            let rises: Vec<f64> = levels.windows(2).map(|w| w[1].iter().zip(&w[0]).map(|(x, y)| (x - y).max(0.0)).sum()).collect();
+            let mean = rises.iter().sum::<f64>() / rises.len() as f64;
+            rises.iter().map(|r| r - mean).collect::<Vec<f64>>()
+        };
+        let half_beat = (30.0 / 128.0 * rate / 64.0) as usize;
+        let length = p.out_end - p.mix_at;
+        let apart: Vec<f64> = (0..8)
+            .map(|k| {
+                let from = p.mix_at + 2.0 + f64::from(k) * (length - 6.0) / 7.0;
+                let (l, r) = (hits(0, from), hits(1, from));
+                let fit = |lag: usize| l[half_beat..l.len() - half_beat].iter().zip(&r[lag..]).map(|(x, y)| x * y).sum::<f64>() / r[lag..lag + l.len() - 2 * half_beat].iter().map(|y| y * y).sum::<f64>().sqrt();
+                let best = (0..=2 * half_beat).max_by(|x, y| fit(*x).total_cmp(&fit(*y))).unwrap_or(0);
+                (best as f64 - half_beat as f64) * 64.0 / rate * 1000.0
+            })
+            .collect();
+        println!("CLUBFIGURES {way:?}: b's beats after a's through the blend, in ms: {apart:.1?}");
+        assert!(apart.iter().all(|ms| ms.abs() < 12.0), "{way:?}: {apart:?}");
+    }
     // And what it first plays of b is a bar of b's, which began as a phrase of a's did: mix_at is a phrase start of a.
     assert!(phrases_of(&a).iter().any(|ph| (ph.at - p.mix_at).abs() < 0.05));
 }

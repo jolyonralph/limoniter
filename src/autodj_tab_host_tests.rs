@@ -449,3 +449,32 @@ fn the_stars_give_the_rating_clicked_and_the_same_star_again_takes_it_away() {
     assert_eq!(click(0.99, Some(2)), Some(Some(5)), "the last");
     assert_eq!(click(0.7, Some(4)), Some(None), "the same one again takes it away");
 }
+
+#[test]
+fn a_beatmatched_join_offers_the_ways_of_changing_the_speed_and_others_do_not() {
+    use crate::sound_stretch::Way;
+    let ctx = egui::Context::default();
+    let mut model = crate::autodj_tab::demo(Choice { mode: Mode::Dj, ..Choice::default() });
+    let i = model.links.iter().position(|l| l.plan.is_some_and(|p| p.beat.is_some())).expect("DJ beatmatches some of the made-up mix");
+    model.links[i].rateable = true;
+    model.links[i].way = Way::Crisp;
+    let shown = |model: &Model, click: Option<Pos2>| {
+        let mut asks = Vec::new();
+        let events = click.map_or(Vec::new(), |pos| vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }, egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }]);
+        let out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| transition_editor(ui, model, i, &mut asks));
+        let label = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == Way::Turntable.label() => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        });
+        (asks, label)
+    };
+    let (asks, label) = shown(&model, None);
+    assert!(asks.is_empty());
+    let (asks, _) = shown(&model, label);
+    assert_eq!(asks, vec![Ask::Way(model.rows[i].file.clone(), model.rows[i + 1].file.clone(), Way::Turntable)]);
+    // A join that isn't beatmatched has no speed to change.
+    if let Some(p) = model.links[i].plan.as_mut() {
+        p.beat = None;
+    }
+    assert_eq!(shown(&model, None).1, None);
+}

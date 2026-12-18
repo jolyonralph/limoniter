@@ -54,6 +54,8 @@ pub struct Link {
     pub rating: Option<u8>,
     /// Both tracks have been analysed and there's a plan, so it can be rated.
     pub rateable: bool,
+    /// How the incoming track's speed is changed when they're beatmatched.
+    pub way: crate::sound_stretch::Way,
 }
 
 /// One of the two decks.
@@ -168,7 +170,8 @@ pub fn build(input: Inputs) -> Model {
             let into = b.analysis.as_ref().map(|y| y.hash.clone()).filter(|h| !h.is_empty());
             let rating = plan.zip(a.analysis.as_ref()).zip(into.as_ref()).and_then(|((p, x), into)| x.rating_of(into, &p));
             let rateable = plan.is_some() && a.analysis.is_some() && into.is_some();
-            Link { plan, hand, analysed: a.analysis.is_some(), says, rating, rateable }
+            let way = a.analysis.as_ref().zip(into.as_ref()).map(|(x, into)| x.way_into(into)).unwrap_or_default();
+            Link { plan, hand, analysed: a.analysis.is_some(), says, rating, rateable, way }
         })
         .collect();
     let at = |file: &str| rows.iter().position(|r| r.file == file);

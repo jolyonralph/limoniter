@@ -4,13 +4,13 @@
 //! `theme_audio` uses these as it mixes.
 
 use crate::autodj_beats::Grid;
-use crate::sound_pitch::Stretcher;
+use crate::sound_stretch::{Stretcher, Way};
 use crate::theme_audio::{About, Source};
 
 /// How many frames of the track are taken in at a time.
 const FEED: usize = 2048;
 
-/// A track played at a different speed from its own, with its pitch kept. Its speed can be changed as it plays;
+/// A track played at a different speed from its own, in the way chosen for the join. Its speed can be changed as it plays;
 /// `place` says where in the track the sound being given out is from, so the track's beat grid still reads true.
 pub struct Stretched {
     inner: Box<dyn Source>,
@@ -25,10 +25,10 @@ pub struct Stretched {
 }
 
 impl Stretched {
-    /// Plays `inner` from where it is now, at `speed` times its own (1.05 is 5% faster).
-    pub fn new(inner: Box<dyn Source>, rate: u32, speed: f64) -> Stretched {
+    /// Plays `inner` from where it is now, at `speed` times its own (1.05 is 5% faster), changed in the way given.
+    pub fn new(inner: Box<dyn Source>, rate: u32, speed: f64, way: Way) -> Stretched {
         let origin = inner.place().0;
-        let mut stretcher = Stretcher::new(2, f64::from(rate));
+        let mut stretcher = Stretcher::new(way, 2, f64::from(rate));
         stretcher.set_speed(speed);
         Stretched { inner, stretcher, rate: f64::from(rate), origin, speed, drained: false, block: Vec::new() }
     }
@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn a_stretched_track_plays_at_its_speed_with_its_pitch_and_says_where_it_is() {
         let x = sine(330.0, 20.0);
-        let mut s = Stretched::new(Box::new(Played { x, at: 0 }), RATE, 1.05);
+        let mut s = Stretched::new(Box::new(Played { x, at: 0 }), RATE, 1.05, Way::Steady);
         let mut out = vec![0.0f32; 2 * 10 * RATE as usize];
         for block in out.chunks_mut(2048) {
             s.render(block);
@@ -239,7 +239,7 @@ mod tests {
     #[test]
     fn a_track_at_its_own_speed_comes_through_unchanged_and_ends_when_it_does() {
         let x = sine(220.0, 3.0);
-        let mut s = Stretched::new(Box::new(Played { x: x.clone(), at: 0 }), RATE, 1.0);
+        let mut s = Stretched::new(Box::new(Played { x: x.clone(), at: 0 }), RATE, 1.0, Way::Steady);
         let mut got = Vec::new();
         let mut block = vec![0.0f32; 2048];
         while !s.ended() && got.len() < x.len() + 44_100 {
@@ -255,7 +255,7 @@ mod tests {
     #[test]
     fn the_speed_can_change_as_it_plays_with_no_click_and_the_place_follows() {
         let x = sine(180.0, 30.0);
-        let mut s = Stretched::new(Box::new(Played { x, at: 0 }), RATE, 1.04);
+        let mut s = Stretched::new(Box::new(Played { x, at: 0 }), RATE, 1.04, Way::Steady);
         let mut got = Vec::new();
         let mut block = vec![0.0f32; 1024];
         // Eight seconds at 1.04, then eased to 1.0 over ten.
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn a_seek_goes_to_the_new_place_and_starts_afresh() {
         let x = sine(250.0, 20.0);
-        let mut s = Stretched::new(Box::new(Played { x, at: 0 }), RATE, 0.95);
+        let mut s = Stretched::new(Box::new(Played { x, at: 0 }), RATE, 0.95, Way::Steady);
         let mut block = vec![0.0f32; 4096];
         s.render(&mut block);
         s.seek(12.0);

@@ -14,6 +14,7 @@
 
 use crate::autodj_beats::Beats;
 use crate::autodj_measure::{Ending, Measured, Meter};
+use crate::sound_stretch::Way;
 use crate::theme_audio::Opener;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -282,6 +283,14 @@ impl Rating {
     }
 }
 
+/// A by-hand line that says how a join changes the incoming track's speed: that track's hash and the way. None for any
+/// other line, or one that makes no sense.
+fn stretch_line(line: &str) -> Option<(&str, Way)> {
+    let mut words = line.strip_prefix("stretch ")?.split_whitespace();
+    let (into, way) = (words.next()?, Way::from_word(words.next()?)?);
+    words.next().is_none().then_some((into, way))
+}
+
 /// The parts an analyser makes, to say which need doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Parts {
@@ -512,6 +521,20 @@ impl Analysis {
             for &i in ours.iter().take(ours.len().saturating_sub(MOST_RATINGS)).rev() {
                 self.by_hand.remove(i);
             }
+        }
+    }
+
+    /// How the speed of the track whose hash is `into` is changed when it's beatmatched to this one: the person's
+    /// choice for this join, kept in this track's by-hand part as a line like `stretch 3f2a…9c crisp`, or the usual way.
+    pub fn way_into(&self, into: &str) -> Way {
+        self.by_hand.iter().rev().filter_map(|line| stretch_line(line)).find(|(hash, _)| *hash == into).map(|(_, way)| way).unwrap_or_default()
+    }
+
+    /// Sets the way for the join into the track whose hash is `into`; the usual way needs no line.
+    pub fn set_way(&mut self, into: &str, way: Way) {
+        self.by_hand.retain(|line| stretch_line(line).is_none_or(|(hash, _)| hash != into));
+        if way != Way::default() && !into.is_empty() {
+            self.by_hand.push(format!("stretch {into} {}", way.word()));
         }
     }
 
@@ -850,6 +873,13 @@ impl Shelf {
     pub fn rate(&self, from: &str, to: &str, plan: &crate::autodj::Plan, stars: Option<u8>) -> bool {
         let Some(into) = lock(&self.done).get(to).map(|a| a.hash.clone()).filter(|h| !h.is_empty()) else { return false };
         self.edit_by_hand(from, |a| a.set_rating(&into, plan, stars))
+    }
+
+    /// Chooses how the incoming track's speed is changed in the join from one track into another, kept with the two as a
+    /// rating is. False when either hasn't been analysed yet.
+    pub fn set_way(&self, from: &str, to: &str, way: Way) -> bool {
+        let Some(into) = lock(&self.done).get(to).map(|a| a.hash.clone()).filter(|h| !h.is_empty()) else { return false };
+        self.edit_by_hand(from, |a| a.set_way(&into, way))
     }
 
     /// Sets the person's correction of a track's tempo or first downbeat (None for a part leaves it as it is, and
@@ -1694,5 +1724,33 @@ mod tests {
         assert_eq!(shelf.peek("/music/out.mp3").unwrap().rating_of(&"bb".repeat(32), &plan), Some(5));
         assert!(shelf.rate("/music/out.mp3", "/music/in.mp3", &plan, None));
         assert!(shelf.peek("/music/out.mp3").unwrap().by_hand.is_empty());
+    }
+    #[test]
+    fn the_way_a_joins_speed_is_changed_is_kept_for_that_pair_alone() {
+        let (one, two) = ("ab".repeat(32), "cd".repeat(32));
+        let mut a = full();
+        a.by_hand = vec!["gain -2 dB".into()];
+        assert_eq!(a.way_into(&one), Way::Steady);
+        a.set_way(&one, Way::Turntable);
+        a.set_way(&two, Way::Crisp);
+        let back = Analysis::from_text(&a.to_text()).unwrap();
+        assert_eq!((back.way_into(&one), back.way_into(&two), back.way_into("ef")), (Way::Turntable, Way::Crisp, Way::Steady));
+        assert_eq!(back.gain_by_hand(), -2.0);
+        // Changed in place, and back to the usual way leaves no line.
+        a.set_way(&one, Way::Crisp);
+        a.set_way(&one, Way::Steady);
+        assert_eq!(a.by_hand, vec!["gain -2 dB".to_string(), format!("stretch {two} crisp")]);
+        // Lines that make no sense leave the usual way.
+        for bad in ["stretch", "stretch abab", "stretch abab wobbly", "stretch abab crisp 3"] {
+            let a = Analysis { by_hand: vec![bad.to_string()], ..Analysis::default() };
+            assert_eq!(a.way_into("abab"), Way::Steady, "{bad}");
+        }
+        // Through the shelf, only when both tracks are analysed.
+        let shelf = Shelf::new(None);
+        shelf.put("/music/out.mp3", Analysis { hash: one.clone(), ..Analysis::default() });
+        assert!(!shelf.set_way("/music/out.mp3", "/music/in.mp3", Way::Crisp));
+        shelf.put("/music/in.mp3", Analysis { hash: two.clone(), ..Analysis::default() });
+        assert!(shelf.set_way("/music/out.mp3", "/music/in.mp3", Way::Crisp));
+        assert_eq!(shelf.peek("/music/out.mp3").unwrap().way_into(&two), Way::Crisp);
     }
 }

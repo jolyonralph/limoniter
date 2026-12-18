@@ -187,13 +187,6 @@ pub struct Stretcher {
     acc: Vec<Vec<f32>>,
     ready: std::collections::VecDeque<f32>,
     ratio: f64,
-    /// Where in the input the end of what's ready is.
-    end_position: f64,
-    /// Frames brought out so far, and where in the input each hop of output not yet all brought out was taken from
-    /// (from hop number `log_first`), so that `position` can say where the sound being given is from.
-    pulled: usize,
-    log: std::collections::VecDeque<usize>,
-    log_first: usize,
 }
 
 impl Stretcher {
@@ -201,34 +194,13 @@ impl Stretcher {
         let channels = channels.max(1);
         let size = (((rate * 0.04) as usize) & !1).clamp(128, 4096);
         let window = (0..size).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / size as f32).cos()).collect();
-        Stretcher { channels, size, hop: size / 2, tol: size / 4, step: ((rate / 8000.0) as usize).clamp(1, 8), window, input: vec![Vec::new(); channels], base: 0, finished: false, ideal: 0.0, chosen: 0, frames_made: 0, acc: vec![vec![0.0; size]; channels], ready: std::collections::VecDeque::new(), ratio: 1.0, end_position: 0.0, pulled: 0, log: std::collections::VecDeque::new(), log_first: 0 }
+        Stretcher { channels, size, hop: size / 2, tol: size / 4, step: ((rate / 8000.0) as usize).clamp(1, 8), window, input: vec![Vec::new(); channels], base: 0, finished: false, ideal: 0.0, chosen: 0, frames_made: 0, acc: vec![vec![0.0; size]; channels], ready: std::collections::VecDeque::new(), ratio: 1.0 }
     }
 
     /// How long the output is for the input: 2 is twice as long (half as fast), 0.5 half as long. It may be changed
     /// whenever; it takes effect from the next frame.
     pub fn set_ratio(&mut self, ratio: f64) {
         self.ratio = if ratio.is_finite() { ratio.clamp(0.25, 4.0) } else { 1.0 };
-    }
-
-    /// The same, as a speed: 1.05 plays 5% faster.
-    pub fn set_speed(&mut self, speed: f64) {
-        self.set_ratio(1.0 / speed);
-    }
-
-    /// Starts again from nothing, with the input's next frame as its first.
-    pub fn reset(&mut self) {
-        self.input.iter_mut().for_each(Vec::clear);
-        self.base = 0;
-        self.finished = false;
-        self.ideal = 0.0;
-        self.chosen = 0;
-        self.frames_made = 0;
-        self.acc.iter_mut().for_each(|a| a.fill(0.0));
-        self.ready.clear();
-        self.end_position = 0.0;
-        self.pulled = 0;
-        self.log.clear();
-        self.log_first = 0;
     }
 
     /// Takes in frames of the input.
@@ -248,21 +220,6 @@ impl Stretcher {
     /// How many frames of the input have been given, counted from the start (or the last reset).
     pub fn given(&self) -> usize {
         self.base + self.input[0].len()
-    }
-
-    /// Where in the input (in frames, a fraction) the next frame to be pulled is from: each hop of the output is a
-    /// copy of a stretch of the input, so this is as true as the copy is.
-    pub fn position(&self) -> f64 {
-        let hop_number = self.pulled / self.hop;
-        match hop_number.checked_sub(self.log_first).and_then(|i| self.log.get(i)) {
-            Some(&from) => (from + self.pulled - hop_number * self.hop) as f64,
-            None => self.end_position,
-        }
-    }
-
-    /// Whether everything has been brought out: the input is finished and used up.
-    pub fn done(&self) -> bool {
-        self.ready.is_empty() && self.finished && self.ideal >= self.given() as f64
     }
 
     fn at(&self, channel: usize, frame: usize) -> f32 {
@@ -311,10 +268,8 @@ impl Stretcher {
             a[hop..].fill(0.0);
         }
         self.chosen = start;
-        self.log.push_back(start);
         self.frames_made += 1;
         self.ideal += hop as f64 / self.ratio;
-        self.end_position = (start + hop) as f64;
         // What can no longer be wanted is let go: nothing before this frame's continuation, or the earliest the
         // next frame could be taken from.
         let keep = (self.ideal.round() as usize).saturating_sub(tol + 1).min(start + hop);
@@ -378,11 +333,6 @@ impl Stretcher {
         let n = want.min(self.ready.len() / self.channels);
         for (o, v) in out.iter_mut().zip(self.ready.drain(..n * self.channels)) {
             *o = v;
-        }
-        self.pulled += n;
-        while (self.log_first + 1) * self.hop <= self.pulled && !self.log.is_empty() {
-            self.log.pop_front();
-            self.log_first += 1;
         }
         n
     }
@@ -533,7 +483,7 @@ mod tests {
             }
         }
         s.finish_input();
-        while !s.done() {
+        loop {
             let n = s.pull(&mut block);
             out.extend_from_slice(&block[..n]);
             if n == 0 {
@@ -563,7 +513,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ratio_can_change_as_it_goes_with_the_pitch_kept_and_the_place_followed() {
+    fn the_ratio_can_change_as_it_goes_with_the_pitch_kept() {
         let rate = 22_050.0;
         let x = sine(262.0, rate, 12.0);
         let mut s = Stretcher::new(1, rate);
@@ -580,9 +530,6 @@ mod tests {
             out.extend_from_slice(&block);
             heard += 1000.0 / rate;
         }
-        // The input used is 4/1.25 + 4/0.8 = 8.2 seconds.
-        let at = s.position() / rate;
-        assert!((at - 8.2).abs() < 0.05, "{at}");
         for (from, to) in [(1.0, 3.0), (5.0, 7.0)] {
             let part = &out[(from * rate) as usize..(to * rate) as usize];
             let pitch = detect(part, rate).unwrap();

@@ -10,8 +10,8 @@
 //! The rule over everything is Auto DJ's own: a good automatic DJ knows when to leave a song alone. Noise, drums and
 //! other sound with no notes in it give a low confidence, and a key that isn't sure is never used to choose.
 //!
-//! Does tempo change move the key? No. The stretcher (`sound_pitch::Stretcher`) keeps the pitch while it changes the
-//! speed, so a track played 6% faster is in the key it was written in (a test below checks this on a chord).
+//! Does tempo change move the key? No. The stretcher (`sound_stretch::Stretcher`) keeps the pitch while it changes the
+//! speed (unless the person has chosen Turntable for a join), so a track played 6% faster is in the key it was written in (a test below checks this on a chord).
 
 use crate::autodj_order::Camelot;
 use crate::autodj_store::{Analysis, Mark};
