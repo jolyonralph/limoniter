@@ -230,6 +230,58 @@ impl Hand {
     }
 }
 
+/// The person's rating of one transition, from 1 to 5 stars, kept in the outgoing track's by-hand part as a line like
+/// `rated 3f2a…9c 4 crossfade 190.0 12.5 16.0`: the incoming track (by the SHA-256 that names its data file, so the
+/// rating holds whatever the files are called and wherever they are in a list), the stars, and the transition rated
+/// (its kind, where it starts in the outgoing track, where the incoming one comes in, and how long they're heard
+/// together). A pair can have several, one for each way of going from one to the other that was heard and rated.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rating {
+    pub into: String,
+    pub stars: u8,
+    pub kind: crate::autodj::Kind,
+    pub mix_at: f64,
+    pub in_start: f64,
+    pub length: f64,
+}
+
+/// How far apart two transitions' times may be and still be the same transition, in seconds: what's rated is the
+/// same candidate the chooser makes again, which lands on the same bars, so this only has to cover rounding.
+const SAME_WITHIN: f64 = 0.75;
+/// The most ratings kept for one pair (the oldest go first).
+const MOST_RATINGS: usize = 8;
+
+impl Rating {
+    /// The rating of a planned transition into the track whose hash is `into`.
+    pub fn of(plan: &crate::autodj::Plan, into: &str, stars: u8) -> Rating {
+        Rating { into: into.to_string(), stars: stars.clamp(1, 5), kind: plan.kind, mix_at: round(plan.mix_at, 1), in_start: round(plan.in_start, 1), length: round((plan.out_end - plan.mix_at).max(0.0), 1) }
+    }
+
+    pub fn line(&self) -> String {
+        format!("rated {} {} {} {:.1} {:.1} {:.1}", self.into, self.stars, self.kind.word(), self.mix_at, self.in_start, self.length)
+    }
+
+    /// Reads what follows the word `rated`; None if it isn't sensible (it's then ignored).
+    fn parse(rest: &str) -> Option<Rating> {
+        let w: Vec<&str> = rest.split_whitespace().collect();
+        let [into, stars, kind, mix_at, in_start, length] = w.as_slice() else { return None };
+        let number = |s: &str| s.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0);
+        let stars: u8 = stars.parse().ok().filter(|s| (1..=5).contains(s))?;
+        (!into.is_empty() && into.chars().all(|c| c.is_ascii_hexdigit())).then_some(())?;
+        Some(Rating { into: (*into).to_string(), stars, kind: crate::autodj::Kind::from_word(kind)?, mix_at: number(mix_at)?, in_start: number(in_start)?, length: number(length)? })
+    }
+
+    /// Whether this rating is of the transition with these times.
+    pub fn is_of(&self, kind: crate::autodj::Kind, mix_at: f64, in_start: f64, length: f64) -> bool {
+        self.kind == kind && (self.mix_at - mix_at).abs() <= SAME_WITHIN && (self.in_start - in_start).abs() <= SAME_WITHIN && (self.length - length).abs() <= SAME_WITHIN * 2.0
+    }
+
+    /// Whether this rating is of this plan.
+    pub fn is_of_plan(&self, plan: &crate::autodj::Plan) -> bool {
+        self.is_of(plan.kind, plan.mix_at, plan.in_start, (plan.out_end - plan.mix_at).max(0.0))
+    }
+}
+
 /// The parts an analyser makes, to say which need doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Parts {
@@ -427,6 +479,39 @@ impl Analysis {
         self.by_hand.retain(|line| !line.starts_with("transition "));
         if let Some(hand) = hand {
             self.by_hand.push(hand.line());
+        }
+    }
+
+    /// The person's ratings of transitions from this track into the one whose hash is `into`, oldest first.
+    pub fn ratings_into(&self, into: &str) -> Vec<Rating> {
+        if into.is_empty() {
+            return Vec::new();
+        }
+        self.by_hand.iter().filter_map(|line| line.strip_prefix("rated ")).filter_map(Rating::parse).filter(|r| r.into == into).collect()
+    }
+
+    /// The person's rating of this plan into the track whose hash is `into`, if they've rated it.
+    pub fn rating_of(&self, into: &str, plan: &crate::autodj::Plan) -> Option<u8> {
+        self.ratings_into(into).iter().rev().find(|r| r.is_of_plan(plan)).map(|r| r.stars)
+    }
+
+    /// The most stars the person has given any transition from this track into that one: what the chooser can play
+    /// again, so what the pair is worth to an order.
+    pub fn best_stars_into(&self, into: &str) -> Option<u8> {
+        self.ratings_into(into).iter().map(|r| r.stars).max()
+    }
+
+    /// Rates a plan into the track whose hash is `into` (None takes its rating away), in place of any rating of the
+    /// same transition; the other transitions' ratings are kept, up to the most a pair keeps.
+    pub fn set_rating(&mut self, into: &str, plan: &crate::autodj::Plan, stars: Option<u8>) {
+        let same = |line: &String| line.strip_prefix("rated ").and_then(Rating::parse).is_some_and(|r| r.into == into && r.is_of_plan(plan));
+        self.by_hand.retain(|line| !same(line));
+        if let Some(stars) = stars {
+            self.by_hand.push(Rating::of(plan, into, stars).line());
+            let ours: Vec<usize> = self.by_hand.iter().enumerate().filter(|(_, l)| l.strip_prefix("rated ").and_then(Rating::parse).is_some_and(|r| r.into == into)).map(|(i, _)| i).collect();
+            for &i in ours.iter().take(ours.len().saturating_sub(MOST_RATINGS)).rev() {
+                self.by_hand.remove(i);
+            }
         }
     }
 
@@ -757,6 +842,14 @@ impl Shelf {
     /// file to put it in.
     pub fn set_transition(&self, file: &str, hand: Option<Hand>) -> bool {
         self.edit_by_hand(file, |a| a.set_transition_by_hand(hand))
+    }
+
+    /// Rates a transition from one track into the next (None takes the rating away), in the outgoing track's data
+    /// file, where it stays for every later order and plan. False when either track hasn't been analysed yet: the
+    /// incoming one is known by its hash, and the outgoing one needs a data file to keep it in.
+    pub fn rate(&self, from: &str, to: &str, plan: &crate::autodj::Plan, stars: Option<u8>) -> bool {
+        let Some(into) = lock(&self.done).get(to).map(|a| a.hash.clone()).filter(|h| !h.is_empty()) else { return false };
+        self.edit_by_hand(from, |a| a.set_rating(&into, plan, stars))
     }
 
     /// Sets the person's correction of a track's tempo or first downbeat (None for a part leaves it as it is, and
@@ -1542,5 +1635,64 @@ mod tests {
         assert!(shelf.set_rhythm(&file, None, Some(None)));
         assert!(shelf.peek(&file).unwrap().by_hand.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn a_plan(mix_at: f64, in_start: f64, length: f64) -> crate::autodj::Plan {
+        crate::autodj::Plan { kind: crate::autodj::Kind::Crossfade, mix_at, out_end: mix_at + length, fade_out: true, in_start, fade_in: length, confidence: 80, beat: None, why: None }
+    }
+
+    #[test]
+    fn a_rating_is_a_by_hand_line_for_one_transition_into_one_track_and_reads_back() {
+        let into = "ab".repeat(32);
+        let (first, second) = (a_plan(190.04, 12.46, 30.0), a_plan(160.0, 0.5, 15.0));
+        let mut a = full();
+        a.by_hand = vec!["gain -2 dB".into()];
+        a.set_rating(&into, &first, Some(4));
+        a.set_rating(&into, &second, Some(2));
+        assert_eq!(a.by_hand[1], format!("rated {into} 4 crossfade 190.0 12.5 30.0"));
+        assert_eq!((a.rating_of(&into, &first), a.rating_of(&into, &second)), (Some(4), Some(2)));
+        // The same transition made again lands on the same bars, give or take rounding; a different one isn't it.
+        assert_eq!(a.rating_of(&into, &a_plan(190.3, 12.2, 30.4)), Some(4));
+        assert_eq!(a.rating_of(&into, &a_plan(200.0, 12.5, 30.0)), None);
+        assert_eq!(a.rating_of(&into, &crate::autodj::Plan { kind: crate::autodj::Kind::Overlap, ..first }), None);
+        // Only for that incoming track.
+        assert_eq!(a.rating_of(&"cd".repeat(32), &first), None);
+        assert_eq!(a.best_stars_into(&into), Some(4));
+        // Kept in the data file, with the person's other corrections; not a kind a DJ set carries.
+        let back = Analysis::from_text(&a.to_text()).unwrap();
+        assert_eq!(back.ratings_into(&into), a.ratings_into(&into));
+        assert_eq!(back.gain_by_hand(), -2.0);
+        assert_eq!(hand_lines(&back), vec!["gain -2.0 dB".to_string()]);
+        // Rated again: in place of the old rating, not beside it; None takes it away.
+        a.set_rating(&into, &first, Some(5));
+        assert_eq!(a.ratings_into(&into).len(), 2);
+        assert_eq!(a.rating_of(&into, &first), Some(5));
+        a.set_rating(&into, &first, None);
+        assert_eq!((a.rating_of(&into, &first), a.best_stars_into(&into)), (None, Some(2)));
+        // A pair keeps its latest few.
+        for k in 0..12 {
+            a.set_rating(&into, &a_plan(10.0 * f64::from(k), 0.0, 8.0), Some(3));
+        }
+        assert_eq!(a.ratings_into(&into).len(), MOST_RATINGS);
+        assert_eq!(a.rating_of(&into, &a_plan(110.0, 0.0, 8.0)), Some(3), "the newest stay");
+        // Lines that make no sense are ignored.
+        for bad in ["rated", "rated xyz 4 crossfade 1 2 3", &format!("rated {into} 6 crossfade 1 2 3"), &format!("rated {into} 4 wobble 1 2 3"), &format!("rated {into} 4 crossfade 1 2")] {
+            let a = Analysis { by_hand: vec![bad.to_string()], ..Analysis::default() };
+            assert!(a.ratings_into(&into).is_empty(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_shelf_keeps_a_rating_only_when_both_tracks_are_analysed() {
+        let shelf = Shelf::new(None);
+        let plan = a_plan(100.0, 1.0, 16.0);
+        assert!(!shelf.rate("/music/out.mp3", "/music/in.mp3", &plan, Some(5)), "neither is analysed");
+        shelf.put("/music/out.mp3", Analysis { hash: "aa".repeat(32), ..Analysis::default() });
+        assert!(!shelf.rate("/music/out.mp3", "/music/in.mp3", &plan, Some(5)), "the incoming one isn't");
+        shelf.put("/music/in.mp3", Analysis { hash: "bb".repeat(32), ..Analysis::default() });
+        assert!(shelf.rate("/music/out.mp3", "/music/in.mp3", &plan, Some(5)));
+        assert_eq!(shelf.peek("/music/out.mp3").unwrap().rating_of(&"bb".repeat(32), &plan), Some(5));
+        assert!(shelf.rate("/music/out.mp3", "/music/in.mp3", &plan, None));
+        assert!(shelf.peek("/music/out.mp3").unwrap().by_hand.is_empty());
     }
 }

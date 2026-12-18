@@ -204,6 +204,7 @@ M medium, L large. **From** says where the idea came from.
 
 | Idea | Version |
 |---|---|
+| Auto DJ transitions rated 1 to 5 stars, kept with the pair of songs and used by the planner and Suggest an order | 0.25 |
 | The built-in Acorn machines, what 0.23 left: Save tape (BBC and Electron as UEF, the Atom as .atm or UEF, with a UEF writer), Save disc (over its file after asking, or as a new one), the Atom's tapes as its 300 baud tones from a WAV, UEF or .atm, the BBC's joysticks and fire buttons on keys with control hints, the Master's ADFS and VIEW ROMs and ADFS discs (.adf, .adl) from F9; the Tube not started | 0.25 |
 | The VZ200 and VZ300 built in: Z80, the MC6847's text, block graphics and 128×64 four colours, keyboard, speaker, the 16K module, a real cassette (CLOAD and CSAVE); `.vz` read and written; VZ BASIC listed, typed and tokenised; New as BASIC and Z80; F9 here and in MAME; ROMs chosen or from Get BIOS files (laser310.zip) | 0.25 |
 | The Mattel Aquarius built in: its colour screen and character ROM, sound, keyboard, 16K and 32K, cartridges (scrambled ones recognised), the Mini Expander's AY and hand controller, CLOAD and CSAVE; `.caq` read and written; Aquarius BASIC listed, typed and tokenised; New as BASIC and a Z80 cartridge; F9 here and in MAME; ROMs chosen or from Get BIOS files (aquarius.zip) | 0.25 |

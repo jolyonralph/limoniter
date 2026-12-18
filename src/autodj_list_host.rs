@@ -2,7 +2,7 @@
 //! line of its own, saying what it will do in the mode chosen and why it falls back where it does. A song's line is
 //! dragged to put it somewhere else. (A child of `autodj_tab_host`, which holds the tab's other drawing.)
 
-use super::{Ask, AutoDjTab, Look, end_mark, fitted, tinted, track_response, transition_editor};
+use super::{Ask, AutoDjTab, Look, LookStars, STARS_W, end_mark, fitted, star_picker, tinted, track_response, transition_editor};
 use crate::autodj_list;
 use crate::autodj_rules::Rules;
 use crate::autodj_says::Fate;
@@ -130,6 +130,13 @@ pub(super) fn show(ui: &mut Ui, tab: &mut AutoDjTab, model: &Model, look: Look, 
             if let Some(link) = model.links.get(i) {
                 let (rect, response) = ui.allocate_exact_size(vec2(width, LINK_H), Sense::click());
                 link_line(ui.painter_at(rect), rect, model, i, link, &response, look);
+                // The stars, at the right of the line, to rate it as it's heard.
+                if let (Some(plan), true, Some(next)) = (link.plan, link.rateable, model.rows.get(i + 1)) {
+                    let place = Rect::from_center_size(pos2(rect.right() - 8.0 - STARS_W / 2.0, rect.center().y), vec2(STARS_W, LINK_H - 6.0));
+                    if let Some(stars) = star_picker(ui, place, egui::Id::unique(("autodj-rate", i)), link.rating, LookStars::of(look)) {
+                        asks.push(Ask::Rate(row.file.clone(), next.file.clone(), plan, stars));
+                    }
+                }
                 crate::fit::popup_menu_kept_open(&response, |ui| transition_editor(ui, model, i, asks));
             }
         }
@@ -320,8 +327,10 @@ fn link_line(painter: Painter, rect: Rect, model: &Model, i: usize, link: &crate
     }
     // How sure the analysis is, as a few dots at the right (the same sureness the blocks showed as a bar).
     let sure = link.plan.map_or(String::new(), |p| crate::i18n::tf!("{sure}% sure", sure = p.confidence));
-    painter.text(pos2(rect.right() - 8.0, y), egui::Align2::RIGHT_CENTER, &sure, egui::FontId::proportional(10.5), look.faint);
-    let room = rect.width() - 36.0 - 70.0;
+    // (The stars, when it can be rated, are at the right, so the sureness goes before them.)
+    let stars_room = if link.rateable { STARS_W + 10.0 } else { 0.0 };
+    painter.text(pos2(rect.right() - 8.0 - stars_room, y), egui::Align2::RIGHT_CENTER, &sure, egui::FontId::proportional(10.5), look.faint);
+    let room = rect.width() - 36.0 - 70.0 - stars_room;
     fitted(&painter, pos2(rect.left() + 32.0, y), &link.says.words, egui::FontId::proportional(11.5), colour, room);
     let mut hover = link.says.words.clone();
     if link.hand.is_none()

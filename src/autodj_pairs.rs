@@ -76,6 +76,8 @@ pub struct Scores {
     pub analysed: Vec<bool>,
     /// `cost[a * n + b]`: how badly `b` follows `a`.
     cost: Vec<f32>,
+    /// `stars[a * n + b]`: the most stars the person has given a transition from `a` into `b` (0 for none).
+    stars: Vec<u8>,
 }
 
 impl Scores {
@@ -91,7 +93,7 @@ impl Scores {
                 }
             }
         }
-        Scores { index: index_of(files), files: files.to_vec(), analysed: traits.iter().map(|t| *t != Traits::default()).collect(), traits, cost }
+        Scores { index: index_of(files), files: files.to_vec(), analysed: traits.iter().map(|t| *t != Traits::default()).collect(), traits, cost, stars: vec![0; n * n] }
     }
 
     /// Scores from the analyses (None for a track that has none), using the chooser where both tracks' beats are sure.
@@ -102,7 +104,7 @@ impl Scores {
         let traits: Vec<Traits> = (0..n).map(|i| Traits::of(at(i).as_deref())).collect();
         let sure: Vec<bool> = (0..n).map(|i| at(i).is_some_and(|a| crate::autodj_beats::Grid::of(&a).is_some_and(|g| g.confidence >= crate::autodj_beats::SURE))).collect();
         if n == 0 {
-            return Scores { files: Vec::new(), index: HashMap::new(), traits, analysed: Vec::new(), cost: Vec::new() };
+            return Scores { files: Vec::new(), index: HashMap::new(), traits, analysed: Vec::new(), cost: Vec::new(), stars: Vec::new() };
         }
         let mut cost = vec![f32::NAN; n * n];
         let ids: Vec<usize>;
@@ -136,7 +138,8 @@ impl Scores {
                         for (b, slot) in row.iter_mut().enumerate() {
                             if slot.is_nan() {
                                 let (x, y) = (analyses.get(a).and_then(Option::as_deref), analyses.get(b).and_then(Option::as_deref));
-                                *slot = pair_cost(club, &traits_ref[a], &traits_ref[b], x.filter(|_| sure_ref[a]), y.filter(|_| sure_ref[b])) as f32;
+                                let own = pair_cost(club, &traits_ref[a], &traits_ref[b], x.filter(|_| sure_ref[a]), y.filter(|_| sure_ref[b]));
+                                *slot = rated_cost(own, stars_between(x, y)) as f32;
                             }
                         }
                     }
@@ -150,14 +153,23 @@ impl Scores {
                 for b in 0..n {
                     let c = cost[a * n + b];
                     if c.is_nan() {
-                        cost[a * n + b] = traits_cost(&traits[a], &traits[b]) as f32;
+                        let (x, y) = (at(a), at(b));
+                        cost[a * n + b] = rated_cost(traits_cost(&traits[a], &traits[b]), stars_between(x.as_deref(), y.as_deref())) as f32;
                     } else if a != b {
                         cache.pairs.insert((ids[a], ids[b]), c);
                     }
                 }
             }
         }
-        Scores { index: index_of(files), files: files.to_vec(), analysed: (0..n).map(|i| at(i).is_some()).collect(), traits, cost }
+        let mut stars = vec![0u8; n * n];
+        for a in 0..n {
+            for b in 0..n {
+                if a != b {
+                    stars[a * n + b] = stars_between(at(a).as_deref(), at(b).as_deref()).unwrap_or(0);
+                }
+            }
+        }
+        Scores { index: index_of(files), files: files.to_vec(), analysed: (0..n).map(|i| at(i).is_some()).collect(), traits, cost, stars }
     }
 
     pub fn index(&self, file: &str) -> Option<usize> {
@@ -167,6 +179,31 @@ impl Scores {
     /// How badly track `b` follows track `a` (by their places in `files`).
     pub fn cost(&self, a: usize, b: usize) -> f64 {
         f64::from(self.cost[a * self.files.len() + b])
+    }
+
+    /// The most stars the person has given a transition from track `a` into track `b`, if they've rated one.
+    pub fn stars(&self, a: usize, b: usize) -> Option<u8> {
+        self.stars.get(a * self.files.len() + b).copied().filter(|s| *s > 0)
+    }
+}
+
+/// The most stars the person has given a transition from one analysed track into another.
+fn stars_between(x: Option<&Analysis>, y: Option<&Analysis>) -> Option<u8> {
+    x?.best_stars_into(&y?.hash)
+}
+
+/// The cost of a pair with the person's stars laid over it: what they've heard and liked is worth more than any
+/// measurement, so four or five stars bring the cost down to at most what a pair the chooser scores 80% or 95% costs,
+/// and one or two stars (when no way of going between them has been rated better) put it up to at least what 10% or
+/// 35% costs. Three stars leave it as it was.
+pub fn rated_cost(cost: f64, stars: Option<u8>) -> f64 {
+    let as_score = |s: f64| CHOOSER_SCALE * (1.0 - s);
+    match stars {
+        Some(5) => cost.min(as_score(0.95)),
+        Some(4) => cost.min(as_score(0.8)),
+        Some(2) => cost.max(as_score(0.35)),
+        Some(1) => cost.max(as_score(0.1)),
+        _ => cost,
     }
 }
 

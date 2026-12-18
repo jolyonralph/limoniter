@@ -50,6 +50,10 @@ pub struct Link {
     pub analysed: bool,
     /// What it will really do in the mode chosen and, where it falls back to a plain fade, why.
     pub says: Says,
+    /// The person's stars for this very transition (as it's planned now), if they've rated it.
+    pub rating: Option<u8>,
+    /// Both tracks have been analysed and there's a plan, so it can be rated.
+    pub rateable: bool,
 }
 
 /// One of the two decks.
@@ -161,7 +165,10 @@ pub fn build(input: Inputs) -> Model {
             let same_album = album_of(a) == album_of(b);
             let plan = (choice.mode != Mode::Off).then(|| autodj::plan(&choice, out, inc, same_album)).flatten();
             let says = crate::autodj_says::says(&Pair { choice, out, inc, out_title: &a.title, inc_title: &b.title, plan, by_hand: hand.is_some(), same_album });
-            Link { plan, hand, analysed: a.analysis.is_some(), says }
+            let into = b.analysis.as_ref().map(|y| y.hash.clone()).filter(|h| !h.is_empty());
+            let rating = plan.zip(a.analysis.as_ref()).zip(into.as_ref()).and_then(|((p, x), into)| x.rating_of(into, &p));
+            let rateable = plan.is_some() && a.analysis.is_some() && into.is_some();
+            Link { plan, hand, analysed: a.analysis.is_some(), says, rating, rateable }
         })
         .collect();
     let at = |file: &str| rows.iter().position(|r| r.file == file);
@@ -248,6 +255,7 @@ pub fn demo(choice: Choice) -> Model {
                 .filter_map(|(phrase, name)| bars.get(phrase * 16).map(|t| crate::autodj_store::Mark { at: *t, what: (*name).to_string(), confidence: 75 }))
                 .collect();
             let analysis = Analysis {
+                hash: format!("{:064x}", k + 1),
                 file: file.clone(),
                 later: crate::autodj_store::Later {
                     beats: crate::autodj_store::Times { version: 1, at: beats, confidence: 92 },
@@ -290,7 +298,12 @@ pub fn demo(choice: Choice) -> Model {
         out_length: Some(213.0),
         crossfader: progress as f32,
     };
-    build(Inputs { tracks, playing: None, view: Some(view), choice, analysis: &lookup, transport_playing: true, listen: &|_| Listen::Done })
+    let mut model = build(Inputs { tracks, playing: None, view: Some(view), choice, analysis: &lookup, transport_playing: true, listen: &|_| Listen::Done });
+    // One transition the person has rated, to show how a rating looks.
+    if let Some(link) = model.links.get_mut(1) {
+        link.rating = Some(4);
+    }
+    model
 }
 
 /// The mode dial's stops, as they go round: a name, and the mode if it's built yet.

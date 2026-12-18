@@ -214,6 +214,12 @@ pub fn moves_between(old: &[String], new: &[String], scores: &Scores, rules: &Ru
                 let n = g + 1;
                 why.push(crate::i18n::tf!("it is kept together with the others in group {n}"));
             }
+            if let (Some(b), Some(x), Some(y)) = (before, before.and_then(|b| scores.index(b)), scores.index(file))
+                && let Some(stars) = scores.stars(x, y)
+            {
+                let name = std::path::Path::new(b).file_stem().map_or_else(|| b.to_string(), |s| s.to_string_lossy().into_owned());
+                why.push(if stars == 1 { crate::i18n::tf!("you rated going into it from {name} 1 star, but nothing better was left") } else if stars <= 2 { crate::i18n::tf!("you rated going into it from {name} {stars} stars, but nothing better was left") } else { crate::i18n::tf!("you rated going into it from {name} {stars} stars") });
+            }
             if at == 0 && why.is_empty() {
                 why.push(crate::i18n::tr("the first track stays first").to_string());
             }

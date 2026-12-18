@@ -8,7 +8,7 @@
 
 use super::music_display::Display;
 use super::{Document, Limoniter};
-use crate::autodj::{Choice, Kind, Mode};
+use crate::autodj::{Choice, Kind, Mode, Plan};
 use crate::autodj_store::Hand;
 use crate::autodj_tab::{self, Model, Row};
 use crate::decade_display::{Controls, Decade};
@@ -94,6 +94,9 @@ pub(super) enum Ask {
     /// Play a track that has played again, where it fits best in what's still to come; or take that back.
     Replay(String),
     ReplayCancel(String),
+    /// A transition rated (the outgoing track, the incoming one, the transition as it was planned, and its stars; None
+    /// takes the rating away).
+    Rate(String, String, Plan, Option<u8>),
 }
 
 /// The skin's colours, and the shades worked out from them.
@@ -325,6 +328,12 @@ impl Limoniter {
             Ask::Key(file, key) => {
                 let shelf = lock(&self.theme_music.engine.mixer).shelf();
                 shelf.set_key(&file, key);
+            }
+            Ask::Rate(from, to, plan, stars) => {
+                let shelf = lock(&self.theme_music.engine.mixer).shelf();
+                if !shelf.rate(&from, &to, &plan, stars) {
+                    self.limamp.note = crate::i18n::tr("Auto DJ hasn't listened to both of these yet, so the rating couldn't be kept.").to_string();
+                }
             }
             Ask::Play(file) => self.limamp_play(Some(file)),
             Ask::Export => {
@@ -1153,6 +1162,17 @@ fn transition_editor(ui: &mut Ui, model: &Model, i: usize, asks: &mut Vec<Ask>) 
         ui.label(egui::RichText::new(crate::i18n::tr("Auto DJ hasn't listened to the first of these yet, so there's nothing to change. It listens as the list plays.")).weak());
         return;
     }
+    if let Some(plan) = link.plan.filter(|_| link.rateable) {
+        ui.horizontal(|ui| {
+            ui.label(crate::i18n::tr("Your rating"));
+            let (rect, _) = ui.allocate_exact_size(vec2(STARS_W, 18.0), Sense::hover());
+            if let Some(stars) = star_picker(ui, rect, egui::Id::unique(("autodj-rate-menu", i)), link.rating, LookStars::menu(ui)) {
+                asks.push(Ask::Rate(from.file.clone(), to.file.clone(), plan, stars));
+            }
+        });
+        ui.label(egui::RichText::new(crate::i18n::tr("Kept with the two songs, so later orders and transitions remember how this one went.")).weak().small());
+        ui.separator();
+    }
     if let Some(why) = link.plan.as_ref().and_then(autodj_tab::why_text).filter(|_| link.hand.is_none()) {
         ui.label(egui::RichText::new(why).weak());
         ui.separator();
@@ -1220,6 +1240,78 @@ fn transition_editor(ui: &mut Ui, model: &Model, i: usize, asks: &mut Vec<Ask>) 
 
 // ---------------------------------------------------------------------------------------------------------------
 // Small drawing helpers
+
+/// How wide the five stars of a rating are.
+pub(super) const STARS_W: f32 = 84.0;
+
+/// The colours of a row of stars: lit, unlit, and the outline.
+#[derive(Clone, Copy)]
+pub(super) struct LookStars {
+    pub on: Color32,
+    pub off: Color32,
+    pub edge: Color32,
+}
+
+impl LookStars {
+    fn of(look: Look) -> LookStars {
+        LookStars { on: look.lit, off: Color32::TRANSPARENT, edge: look.dim }
+    }
+
+    /// In a menu, in the window theme's own colours.
+    fn menu(ui: &Ui) -> LookStars {
+        let v = ui.visuals();
+        LookStars { on: Color32::from_rgb(0xF2, 0xB7, 0x05), off: Color32::TRANSPARENT, edge: v.weak_text_color() }
+    }
+}
+
+/// A five-pointed star's ten corners, outer and inner in turn, the first pointing up.
+fn star_corners(centre: Pos2, outer: f32) -> [Pos2; 10] {
+    let inner = outer * 0.42;
+    std::array::from_fn(|k| {
+        let r = if k % 2 == 0 { outer } else { inner };
+        let angle = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::PI / 5.0;
+        pos2(centre.x + r * angle.cos(), centre.y + r * angle.sin())
+    })
+}
+
+/// One star, filled with `fill` and outlined. (A star isn't convex, so it's filled as its inner pentagon and five
+/// points.)
+fn star(painter: &Painter, centre: Pos2, outer: f32, fill: Color32, edge: Color32) {
+    let c = star_corners(centre, outer);
+    if fill.a() > 0 {
+        let inner: Vec<Pos2> = (0..5).map(|k| c[2 * k + 1]).collect();
+        painter.add(egui::Shape::convex_polygon(inner, fill, egui::Stroke::NONE));
+        for k in 0..5 {
+            painter.add(egui::Shape::convex_polygon(vec![c[(2 * k + 9) % 10], c[2 * k], c[2 * k + 1]], fill, egui::Stroke::NONE));
+        }
+    }
+    painter.add(egui::Shape::closed_line(c.to_vec(), egui::Stroke::new(1.0, edge)));
+}
+
+/// Five stars across `rect`, the first `lit` filled.
+pub(super) fn stars(painter: &Painter, rect: Rect, lit: u8, colours: LookStars) {
+    let step = rect.width() / 5.0;
+    let outer = (step * 0.45).min(rect.height() * 0.5);
+    for k in 0..5u8 {
+        let centre = pos2(rect.left() + step * (f32::from(k) + 0.5), rect.center().y);
+        star(painter, centre, outer, if k < lit { colours.on } else { colours.off }, if k < lit { colours.on } else { colours.edge });
+    }
+}
+
+/// Five stars the person can click: the pointer lights the stars up to where it is, and a click gives that many
+/// (Some(Some(n))), or takes the rating away when it's the one already given (Some(None)).
+pub(super) fn star_picker(ui: &mut Ui, rect: Rect, id: egui::Id, rating: Option<u8>, colours: LookStars) -> Option<Option<u8>> {
+    let response = ui.interact(rect, id, Sense::click());
+    let over = response.hover_pos().map(|p| (((p.x - rect.left()) / (rect.width() / 5.0)).floor() as i32 + 1).clamp(1, 5) as u8);
+    stars(&ui.painter_at(rect.expand(2.0)), rect, over.or(rating).unwrap_or(0), colours);
+    let about = match rating {
+        Some(n) => crate::i18n::tf!("You rated this transition {n} out of 5. Click a star to change it, or the same one again to take the rating away"),
+        None => crate::i18n::tr("Rate this transition from 1 to 5 stars: Auto DJ remembers it for these two songs, keeps transitions you liked and finds another way for ones you didn't, and Suggest an order puts the pairs you liked together").to_string(),
+    };
+    let response = response.on_hover_text(about);
+    let clicked = over.filter(|_| response.clicked())?;
+    Some(if rating == Some(clicked) { None } else { Some(clicked) })
+}
 
 /// Text in one line from `at` (its left, vertically centred), cut short with an ellipsis if it's wider than `most`.
 fn fitted(painter: &Painter, at: Pos2, text: &str, font: egui::FontId, colour: Color32, most: f32) {

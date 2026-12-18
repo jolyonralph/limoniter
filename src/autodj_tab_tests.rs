@@ -152,7 +152,7 @@ fn changing_a_transition_keeps_what_the_person_did_not_change() {
     assert_eq!(with_start(Hand { at: Some(99.5), ..crossfade }, 88.0, 3, 100.0).at, Some(100.0), "no later than the track ends");
     assert_eq!(with_start(Hand { at: Some(0.5), ..crossfade }, 88.0, -3, 100.0).at, Some(0.0));
     // The start of an editor on Auto DJ's own plan is that plan.
-    let link = Link { plan: Some(autodj::Plan { kind: Kind::Overlap, mix_at: 90.0, out_end: 93.5, fade_out: false, in_start: 0.0, fade_in: 0.0, confidence: 70, beat: None, why: None }), hand: None, analysed: true, says: Default::default() };
+    let link = Link { plan: Some(autodj::Plan { kind: Kind::Overlap, mix_at: 90.0, out_end: 93.5, fade_out: false, in_start: 0.0, fade_in: 0.0, confidence: 70, beat: None, why: None }), hand: None, analysed: true, says: Default::default(), ..Link::default() };
     assert_eq!(hand_of(&link), Hand { kind: Kind::Overlap, length: 3.5, at: None });
     assert_eq!(hand_of(&Link::default()).kind, Kind::Crossfade, "with no plan, a usual crossfade to start from");
 }

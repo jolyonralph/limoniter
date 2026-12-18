@@ -94,6 +94,12 @@ const WEIGHTS: [f64; 5] = [0.30, 0.20, 0.20, 0.15, 0.15];
 const LONG_BONUS: f64 = 0.10;
 const SHORT_BONUS: f64 = 0.04;
 
+/// What the person's stars add to a candidate's total (by stars, 1 to 5): one star puts it out of reach, two make
+/// another way of going more likely, three leave it to the scores, four and five keep it.
+const STAR_SHIFT: [f64; 6] = [0.0, -1.0, -0.25, 0.0, 0.15, 0.3];
+/// A candidate rated this many stars or more is never turned down: the person liked how it sounded.
+const LIKED: u8 = 4;
+
 /// How much singing there is in a track at a time, from 0 to 1, or None when that isn't known: the vocal analysis's
 /// own reader, which leaves out a curve it wasn't sure of.
 pub use crate::autodj_vocal::vocal_at;
@@ -202,6 +208,7 @@ pub fn choose(choice: &Choice, smooth: Plan, out: &Analysis, inc: &Analysis, end
         entering.push((t, None));
     }
     let level = choice.level;
+    let rated = out.ratings_into(&inc.hash);
     let mut best: Option<Candidate> = None;
     let mut turned_down: Option<(f64, Why)> = None;
     let mut tried = 0u16;
@@ -235,8 +242,14 @@ pub fn choose(choice: &Choice, smooth: Plan, out: &Analysis, inc: &Analysis, end
                 let bars = !go.bars.is_empty() && !gi.bars.is_empty();
                 let beat = Beat { speed, factor, bars };
                 let heard = length / out_speed;
-                let candidate = score(choice, out, inc, &go, &gi, sound_start, mix_at, out_end, in_start, length, heard, beat, long, out_phrase, in_phrase, most, sound_end, level);
-                if let Some(held) = refusal(&candidate) {
+                let mut candidate = score(choice, out, inc, &go, &gi, sound_start, mix_at, out_end, in_start, length, heard, beat, long, out_phrase, in_phrase, most, sound_end, level);
+                // What the person thought of this very transition when they heard it counts for more than the scores.
+                let stars = rated.iter().rev().find(|r| r.is_of(Kind::Crossfade, mix_at, in_start, out_end - mix_at)).map(|r| r.stars);
+                if let Some(stars) = stars {
+                    candidate.total += STAR_SHIFT[usize::from(stars.clamp(1, 5))];
+                }
+                let held = if stars.is_some_and(|s| s >= LIKED) { None } else { refusal(&candidate) };
+                if let Some(held) = held {
                     if turned_down.is_none_or(|(t, _)| candidate.total > t) {
                         turned_down = Some((candidate.total, Why { held: Some(held), ..candidate.why }));
                     }

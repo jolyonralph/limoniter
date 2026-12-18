@@ -248,10 +248,39 @@ fn a_club_transition_rendered_starts_on_a_phrase_with_the_beats_lined_up() {
     let (left, right) = (side(0), side(1));
     assert!(left.len() > 30 && right.len() > 30, "{} and {} beats", left.len(), right.len());
     let near = right.iter().filter(|t| left.iter().any(|l| (*l - **t).abs() < 0.03)).count();
+    let offsets: Vec<i32> = right.iter().map(|t| left.iter().map(|l| t - l).min_by(|x, y| x.abs().total_cmp(&y.abs())).unwrap_or(9.0)).map(|d| (d * 1000.0).round() as i32).collect();
+    println!("CLUBFIGURES offsets of b's beats from a's (ms): {offsets:?}");
     println!("CLUBFIGURES beats of b within 30 ms of a's: {near} of {} over {:.0} s", right.len(), to - from);
     // (85%, not more: the bass swap takes each side's kick away for half the blend, which the beat tracker on one side
     // alone finds harder; without the swap it was 37 of 39.)
     assert!(near * 100 >= right.len() * 85, "{near} of {}", right.len());
     // And what it first plays of b is a bar of b's, which began as a phrase of a's did: mix_at is a phrase start of a.
     assert!(phrases_of(&a).iter().any(|ph| (ph.at - p.mix_at).abs() < 0.05));
+}
+
+#[test]
+fn a_rated_transition_is_played_again_or_avoided_as_its_stars_say() {
+    let s = songs();
+    let mut b = s.b.clone();
+    if b.hash.is_empty() {
+        b.hash = "b0".repeat(32);
+    }
+    let same = |x: &Plan, y: &Plan| (x.mix_at - y.mix_at).abs() < 0.05 && (x.in_start - y.in_start).abs() < 0.05 && (x.out_end - y.out_end).abs() < 0.05;
+    let first = make_plan(&club(), &s.a, &b);
+    assert!(first.why.is_some());
+    // One star: that transition isn't played again, and another way of going is found.
+    let mut a = s.a.clone();
+    a.set_rating(&b.hash, &first, Some(1));
+    let other = make_plan(&club(), &a, &b);
+    assert!(!same(&first, &other), "{first:?} came again");
+    // Three stars leave it to the scores, so it is the same as with none.
+    a.set_rating(&b.hash, &first, Some(3));
+    assert!(same(&make_plan(&club(), &a, &b), &first));
+    // The second way rated five stars and the first two: the second is played from now on.
+    a.set_rating(&b.hash, &first, Some(2));
+    a.set_rating(&b.hash, &other, Some(5));
+    let liked = make_plan(&club(), &a, &b);
+    assert!(same(&liked, &other), "{liked:?} against {other:?}");
+    // The ratings are of this pair only: going into another track is as it was.
+    assert!(same(&make_plan(&club(), &a, &s.d), &make_plan(&club(), &s.a, &s.d)));
 }

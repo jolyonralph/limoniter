@@ -178,6 +178,9 @@ fn the_transition_editor_draws_for_automatic_set_by_hand_and_unanalysed_transiti
     model.links[1].hand = Some(Hand { kind: Kind::Overlap, length: 2.0, at: Some(100.0) });
     model.links[2].hand = Some(Hand { kind: Kind::Gapless, length: 0.0, at: None });
     model.links[3].analysed = false;
+    model.links[0].rateable = true;
+    model.links[0].rating = Some(3);
+    model.links[1].rateable = true;
     for i in 0..model.links.len() {
         let mut asks = Vec::new();
         let _ = ctx.run_ui(egui::RawInput::default(), |ui| transition_editor(ui, &model, i, &mut asks));
@@ -420,4 +423,29 @@ fn the_tab_draws_with_the_list_and_the_summary_and_the_transport_in_every_state(
     draw(&mut app, &ctx, Vec::new());
     app.limamp_run(Act::Pause);
     draw(&mut app, &ctx, Vec::new());
+}
+
+#[test]
+fn the_stars_give_the_rating_clicked_and_the_same_star_again_takes_it_away() {
+    let ctx = egui::Context::default();
+    let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(STARS_W, 16.0));
+    let click = |x: f32, rating: Option<u8>| {
+        let at = egui::pos2(rect.left() + STARS_W * x, rect.center().y);
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        let mut got = None;
+        for events in [vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)], vec![]] {
+            let input = egui::RawInput { events, ..Default::default() };
+            let _ = ctx.run_ui(input, |ui| {
+                let colours = LookStars { on: egui::Color32::YELLOW, off: egui::Color32::TRANSPARENT, edge: egui::Color32::GRAY };
+                if let Some(r) = star_picker(ui, rect, egui::Id::unique("stars-test"), rating, colours) {
+                    got = Some(r);
+                }
+            });
+        }
+        got
+    };
+    assert_eq!(click(0.7, None), Some(Some(4)), "the fourth star");
+    assert_eq!(click(0.05, Some(4)), Some(Some(1)), "the first");
+    assert_eq!(click(0.99, Some(2)), Some(Some(5)), "the last");
+    assert_eq!(click(0.7, Some(4)), Some(None), "the same one again takes it away");
 }

@@ -161,3 +161,34 @@ fn two_hundred_tracks_are_ordered_in_a_few_seconds() {
     let plain: Vec<usize> = (0..n).collect();
     assert!(path_cost(&order, &cost) < path_cost(&plain, &cost), "the order is better than the playlist's own");
 }
+
+#[test]
+fn stars_count_for_more_than_the_scores_and_suggest_an_order_says_so() {
+    // The cost moves towards what the stars say, and only that way.
+    for cost in [0.2, 1.3, 2.5] {
+        assert!(rated_cost(cost, Some(5)) <= cost.min(0.2) && rated_cost(cost, Some(4)) <= cost && rated_cost(cost, Some(3)) == cost && rated_cost(cost, None) == cost);
+        assert!(rated_cost(cost, Some(1)) >= cost.max(2.3) && rated_cost(cost, Some(2)) >= cost);
+    }
+    let s = songs();
+    let f = vec!["/music/pairs-ra.wav".to_string(), "/music/pairs-rb.wav".to_string(), "/music/pairs-rc.wav".to_string()];
+    let with_hash = |x: &Arc<Analysis>, h: &str| Arc::new(Analysis { hash: h.repeat(32), ..(**x).clone() });
+    let (a, b, c) = (with_hash(&s.a, "a1"), with_hash(&s.b, "b1"), with_hash(&s.c, "c1"));
+    let plain = Scores::build(&f, &[Some(a.clone()), Some(b.clone()), Some(c.clone())], &|| false);
+    let first = crate::autodj_order::suggest_rules(&f, &plain, &Rules::default(), Duration::from_millis(300));
+    assert_eq!(first.new, f, "a into b, which goes with it, then c");
+    // Going from a into c (whose key clashes) was heard and loved; c into b too.
+    let club = Choice { mode: Mode::Club, ..Choice::default() };
+    let plan = |x: &Analysis, y: &Analysis| crate::autodj::plan(&club, Track { analysis: Some(x), seconds: None }, Track { analysis: Some(y), seconds: None }, false).unwrap();
+    let mut loved_a = (*a).clone();
+    loved_a.set_rating(&c.hash, &plan(&a, &c), Some(5));
+    let mut loved_c = (*c).clone();
+    loved_c.set_rating(&b.hash, &plan(&c, &b), Some(5));
+    let rated = Scores::build(&f, &[Some(Arc::new(loved_a)), Some(b.clone()), Some(Arc::new(loved_c))], &|| false);
+    assert_eq!((rated.stars(0, 2), rated.stars(2, 1), rated.stars(0, 1)), (Some(5), Some(5), None));
+    println!("PAIRSFIGURES rated: a to b {:.3}, a to c {:.3} (was {:.3}), c to b {:.3} (was {:.3})", rated.cost(0, 1), rated.cost(0, 2), plain.cost(0, 2), rated.cost(2, 1), plain.cost(2, 1));
+    assert!(rated.cost(0, 2) < plain.cost(0, 2) && rated.cost(0, 2) <= rated_cost(f64::MAX, Some(5)) + 1e-6);
+    let again = crate::autodj_order::suggest_rules(&f, &rated, &Rules::default(), Duration::from_millis(300));
+    assert_eq!(again.new, vec![f[0].clone(), f[2].clone(), f[1].clone()]);
+    let moved = again.moves.iter().find(|m| m.file == f[2]).expect("c moved");
+    assert!(moved.why.iter().any(|w| w.contains("you rated going into it from pairs-ra 5 stars")), "{:?}", moved.why);
+}
