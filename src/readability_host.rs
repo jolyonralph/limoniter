@@ -6,7 +6,6 @@ use super::*;
 use crate::readability::{self as read, Report, Sentence};
 use crate::words_prose as prose;
 use std::collections::HashMap;
-use std::sync::Mutex;
 
 /// How many sentences each list shows.
 const LIST: usize = 6;
@@ -40,7 +39,7 @@ impl Window {
     }
 }
 
-static WINDOW: Mutex<Window> = Mutex::new(Window::new());
+crate::one_window::one_window!(Window);
 
 /// The marks along the very hard sentences of the lines `first..=last`, by line. Looks at the paragraphs those lines
 /// are in, so that a sentence's marks don't depend on which lines are on screen.
@@ -105,7 +104,7 @@ impl Limoniter {
             return;
         }
         let scope = if doc.text.has_selection() { Scope::Selection } else { Scope::File };
-        let Ok(mut w) = WINDOW.lock() else { return };
+        let Ok(mut w) = window().lock() else { return };
         w.open = true;
         w.scope = scope;
         w.stamp = None;
@@ -132,7 +131,7 @@ impl Limoniter {
 
     /// Draws the Readability window while it's open; a click on a sentence goes to it.
     pub(super) fn readability_window(&mut self, ctx: &egui::Context) {
-        let Ok(mut w) = WINDOW.lock() else { return };
+        let Ok(mut w) = window().lock() else { return };
         if !w.open {
             return;
         }

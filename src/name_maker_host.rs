@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::name_maker::{self as names, Book, Country, Kind, Rng, Sex, Style, Variety, Wanted};
-use std::sync::Mutex;
 
 struct Window {
     open: bool,
@@ -22,14 +21,14 @@ impl Window {
     }
 }
 
-static WINDOW: Mutex<Window> = Mutex::new(Window::new());
+crate::one_window::one_window!(Window);
 
 /// The most names asked for at once.
 const MOST: usize = 50;
 
 impl Limoniter {
     pub(super) fn name_maker_command(&mut self) {
-        let Ok(mut w) = WINDOW.lock() else { return };
+        let Ok(mut w) = window().lock() else { return };
         w.open = true;
         w.again = true;
         w.note.clear();
@@ -42,7 +41,7 @@ impl Limoniter {
 
     /// Draws the name maker while it's open.
     pub(super) fn name_maker_window(&mut self, ctx: &egui::Context) {
-        let Ok(mut w) = WINDOW.lock() else { return };
+        let Ok(mut w) = window().lock() else { return };
         if !w.open {
             return;
         }
@@ -194,7 +193,7 @@ impl Limoniter {
         {
             doc.text.type_text(&text);
             self.pending_focus = true;
-            if let Ok(mut w) = WINDOW.lock() {
+            if let Ok(mut w) = window().lock() {
                 w.note = crate::i18n::tr("Put in the text.").to_string();
             }
         }
@@ -202,7 +201,7 @@ impl Limoniter {
 
     /// For pictures: the window open, with a list made from a fixed seed so that pictures match.
     pub(super) fn name_maker_screenshot_step(&mut self, step: &str) {
-        let Ok(mut w) = WINDOW.lock() else { return };
+        let Ok(mut w) = window().lock() else { return };
         w.open = true;
         w.rng = Some(Rng::new(2026));
         w.wanted = match step {

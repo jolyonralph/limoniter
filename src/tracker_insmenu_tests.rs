@@ -178,3 +178,34 @@ fn the_save_all_button_is_in_the_panel_of_both_looks_and_asks_for_the_library() 
         assert!(tab(&mut app).said.contains("no samples"), "the click ran Save all (modern: {modern}): {}", tab(&mut app).said);
     }
 }
+
+/// Something drawn above the tab for the first time between the button going down and coming up (however small) leaves
+/// the tab the same thing to egui, so the click still counts and its menu stays.
+#[test]
+fn a_right_click_counts_though_something_new_is_drawn_above_the_tab_meanwhile() {
+    for modern in [true, false] {
+        let (mut app, _) = app_with(modern);
+        let ctx = Context::default();
+        let draw = |app: &mut Limoniter, above: usize, events: Vec<Event>| {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(1600.0, 900.0))), events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                for _ in 0..above {
+                    ui.allocate_rect(egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::ZERO), egui::Sense::hover());
+                }
+                tab(app).draw(ui, true);
+            });
+            output.textures_delta.clear();
+        };
+        for _ in 0..3 {
+            draw(&mut app, 0, Vec::new());
+        }
+        let (row, _) = spots(&mut app, 2);
+        let button = |pressed| Event::PointerButton { pos: row, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+        draw(&mut app, 0, vec![Event::PointerMoved(row)]);
+        draw(&mut app, 0, vec![button(true)]);
+        draw(&mut app, 1, vec![button(false)]);
+        draw(&mut app, 2, Vec::new());
+        draw(&mut app, 0, Vec::new());
+        assert_eq!(tab(&mut app).ins_menu, Some(2), "modern: {modern}");
+    }
+}

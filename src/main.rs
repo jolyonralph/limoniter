@@ -303,6 +303,7 @@ mod catalogue_hooks;
 mod catalogue_panel;
 mod catalogue_tools;
 mod one_sound;
+mod one_window;
 mod now_playing;
 #[cfg(target_os = "linux")]
 mod now_playing_mpris;

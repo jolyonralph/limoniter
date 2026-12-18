@@ -7,7 +7,7 @@ use crate::words::{self, RhymeKind};
 use crate::words_prose as prose;
 use crate::words_verse as verse;
 use std::collections::HashMap;
-use std::sync::{Mutex, RwLock};
+use std::sync::RwLock;
 
 /// Something the Words menu does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -302,7 +302,7 @@ impl Window {
     }
 }
 
-static WINDOW: Mutex<Window> = Mutex::new(Window::new());
+crate::one_window::one_window!(Window);
 
 /// The word at (or touching) the cursor, or the selected one, and where it is.
 fn word_at_cursor(text: &TextBuffer) -> Option<(usize, usize, usize, String)> {
@@ -373,7 +373,7 @@ impl Limoniter {
         let found = word_at_cursor(&doc.text);
         let passage = passage_at_cursor(&doc.text);
         let id = doc.id;
-        let Ok(mut w) = WINDOW.lock() else { return };
+        let Ok(mut w) = window().lock() else { return };
         w.open = true;
         w.tab = match action {
             Action::Rhymes => Tab::Rhymes,
@@ -425,7 +425,7 @@ impl Limoniter {
 
     /// Draws the Words window while it's open, and makes the change if a word in it is clicked.
     pub(super) fn words_window(&mut self, ctx: &egui::Context) {
-        let Ok(mut w) = WINDOW.lock() else { return };
+        let Ok(mut w) = window().lock() else { return };
         if !w.open {
             return;
         }
@@ -522,7 +522,7 @@ impl Limoniter {
         }
         let line = text.format.readable_text(&text.line(anchor.line));
         let there: String = line.chars().skip(anchor.start).take(anchor.end - anchor.start).collect();
-        let Ok(mut w) = WINDOW.lock() else { return };
+        let Ok(mut w) = window().lock() else { return };
         if there != anchor.word {
             w.note = crate::i18n::tr("The word has moved or changed since it was looked up. Choose it again in the text.").to_string();
             w.anchor = None;
@@ -761,8 +761,8 @@ mod tests {
         assert!(!Options::default().any_marks());
     }
 
-    /// The options and the window are shared by every test, so those that change them take turns.
-    static TURNS: Mutex<()> = Mutex::new(());
+    /// The options are shared by every test, so those that change them take turns.
+    static TURNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn app_with_text(lines: &[&str]) -> (Limoniter, egui::Context) {
         let mut app = Limoniter::build(String::new(), None, Some(PathBuf::from("never-written.png")));
@@ -786,7 +786,7 @@ mod tests {
 
     fn reset() {
         remember(Options::default());
-        if let Ok(mut w) = WINDOW.lock() {
+        if let Ok(mut w) = window().lock() {
             *w = Window::new();
         }
     }
@@ -841,7 +841,7 @@ mod tests {
         run(&mut app, vec![egui::Event::PointerMoved(on), press(egui::PointerButton::Primary, true, on)]);
         run(&mut app, vec![press(egui::PointerButton::Primary, false, on)]);
         {
-            let w = WINDOW.lock().unwrap();
+            let w = window().lock().unwrap();
             assert!(w.open && w.tab == Tab::Rhymes, "the rhymes are open");
             assert_eq!(w.query, "moon");
         }
@@ -859,7 +859,7 @@ mod tests {
         run(&mut app, vec![egui::Event::PointerMoved(on), press(egui::PointerButton::Primary, true, on)]);
         run(&mut app, vec![press(egui::PointerButton::Primary, false, on)]);
         {
-            let w = WINDOW.lock().unwrap();
+            let w = window().lock().unwrap();
             assert!(w.open && w.tab == Tab::Thesaurus, "the thesaurus is open");
         }
         // A plain text file's menu has no rhymes.
@@ -886,7 +886,7 @@ mod tests {
         app.doc().text.select_chars((0, 8), (0, 8));
         give(&mut app, &ctx, Command::Words(Action::Thesaurus));
         let (anchor, senses) = {
-            let w = WINDOW.lock().unwrap();
+            let w = window().lock().unwrap();
             assert!(w.open && w.tab == Tab::Thesaurus);
             (w.anchor.clone().expect("a word at the cursor"), w.senses.clone().expect("looked up"))
         };
@@ -896,16 +896,16 @@ mod tests {
         app.replace_anchored(&anchor, "glad", Tab::Thesaurus);
         assert_eq!(&*app.doc().text.line(0), "She was Glad today.");
         // The window follows the new word, so another can be tried straight away.
-        let next = WINDOW.lock().unwrap().anchor.clone().unwrap();
+        let next = window().lock().unwrap().anchor.clone().unwrap();
         assert_eq!((next.start, next.end, next.word.as_str()), (8, 12, "Glad"));
         app.replace_anchored(&next, "content", Tab::Thesaurus);
         assert_eq!(&*app.doc().text.line(0), "She was Content today.");
         // If the text has changed under it, nothing is replaced, and it says so.
         app.doc().text.set_content(vec!["Something else entirely".into()]);
-        let stale = WINDOW.lock().unwrap().anchor.clone().unwrap();
+        let stale = window().lock().unwrap().anchor.clone().unwrap();
         app.replace_anchored(&stale, "glad", Tab::Thesaurus);
         assert_eq!(&*app.doc().text.line(0), "Something else entirely");
-        assert!(!WINDOW.lock().unwrap().note.is_empty());
+        assert!(!window().lock().unwrap().note.is_empty());
         reset();
     }
 
@@ -917,7 +917,7 @@ mod tests {
         app.doc().text.select_chars((0, 15), (0, 15));
         give(&mut app, &ctx, Command::Words(Action::Rhymes));
         {
-            let w = WINDOW.lock().unwrap();
+            let w = window().lock().unwrap();
             let (word, kind, found) = w.rhymes.as_ref().expect("looked up");
             assert_eq!((word.as_str(), *kind), ("bright", RhymeKind::Perfect));
             assert!(found.list.iter().any(|r| r.word == "night"));
@@ -925,7 +925,7 @@ mod tests {
         frame(&mut app, &ctx);
         frame(&mut app, &ctx);
         // Replacing with a rhyme.
-        let anchor = WINDOW.lock().unwrap().anchor.clone().unwrap();
+        let anchor = window().lock().unwrap().anchor.clone().unwrap();
         app.replace_anchored(&anchor, "light", Tab::Rhymes);
         assert_eq!(&*app.doc().text.line(0), "The moon is light tonight");
         reset();
@@ -939,14 +939,14 @@ mod tests {
         app.doc().text.select_chars((3, 2), (3, 2));
         give(&mut app, &ctx, Command::Words(Action::Haiku));
         {
-            let w = WINDOW.lock().unwrap();
+            let w = window().lock().unwrap();
             assert_eq!((w.tab, w.form), (Tab::Forms, Form::Haiku));
             assert_eq!(w.passage_lines, ["An old silent pond", "A frog jumps into the pond", "Splash! Silence again"]);
         }
         frame(&mut app, &ctx);
         app.doc().text.select_chars((2, 0), (3, 4));
         give(&mut app, &ctx, Command::Words(Action::Metre));
-        let w = WINDOW.lock().unwrap();
+        let w = window().lock().unwrap();
         assert_eq!(w.tab, Tab::Metre);
         assert_eq!(w.passage_lines.len(), 2, "the lines the selection touches");
         assert_eq!(w.passage.as_ref().unwrap().lines.len(), 2);

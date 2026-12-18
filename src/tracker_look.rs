@@ -354,7 +354,10 @@ impl TrackerTab {
     pub(super) fn draw_modern(&mut self, ui: &mut Ui, input_on: bool) {
         let rect = ui.available_rect_before_wrap();
         // Not focusable: a Tab must reach the tracker's own keys, and a focused widget would take them all.
-        let response = ui.allocate_rect(rect, Sense::CLICK | Sense::DRAG);
+        // An id of its own: one counted from what's drawn before it changes when a bar comes or goes above, and a click
+        // begun before that (or a menu open) is lost.
+        ui.allocate_rect(rect, Sense::hover());
+        let response = ui.interact(rect, ui.scope_id().with("tracker"), Sense::CLICK | Sense::DRAG);
         let ppp = ui.ctx().pixels_per_point();
         let caps = self.editor.caps();
         let scale = match self.scale {

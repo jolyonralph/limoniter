@@ -189,7 +189,8 @@ fn envelopes_travel_through_git_and_bad_ones_are_dropped_and_counted() {
     assert_eq!(ea.shared().roster().len(), 2);
     eb.poll();
     assert_eq!(eb.shared().roster().len(), 2);
-    assert!(ec.poll().iter().any(|e| matches!(e, Event::Problem(p) if p.contains("invite"))));
+    let events = ec.poll();
+    assert!(events.iter().any(|e| matches!(e, Event::Problem(p) if p.contains("invite"))), "the latecomer heard: {events:?}; it refused {:?}; the clock says {}", ec.refusals(), now_ms());
 
     // Someone Pavel invites is taken by Jolyon's copy too: the roster grows on every copy.
     let from_pavel = eb.shared().invite("Dana").unwrap();

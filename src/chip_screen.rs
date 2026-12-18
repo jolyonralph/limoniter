@@ -246,7 +246,10 @@ impl ChipTab {
     /// Draws the tab in the space the window gives it.
     pub fn draw(&mut self, ui: &mut Ui, input_on: bool) {
         let rect = ui.available_rect_before_wrap();
-        let response = ui.allocate_rect(rect, Sense::click_and_drag());
+        // An id of its own: one counted from what's drawn before it changes when a bar comes or goes above, and a click
+        // begun before that (or a menu open) is lost.
+        ui.allocate_rect(rect, Sense::hover());
+        let response = ui.interact(rect, ui.scope_id().with("chip-tracker"), Sense::click_and_drag());
         let ppp = ui.ctx().pixels_per_point();
         let scale = match self.scale {
             ScaleMode::Fill => crate::tracker::view::fill_scale(rect.width() * ppp, rect.height() * ppp, self.editor.song.tracks(), TRACK_W),
