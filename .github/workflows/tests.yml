@@ -7,7 +7,10 @@ name: Tests
 on:
   push:
     branches: [main]
+    # The languages aren't in the program: the website's workflow checks and publishes them.
+    paths-ignore: ['lang/**']
   pull_request:
+    paths-ignore: ['lang/**']
   workflow_dispatch:
 
 permissions:

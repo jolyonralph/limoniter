@@ -54,39 +54,16 @@ fn generated_source_has_its_comments_translated_and_its_code_kept() {
 }
 
 #[test]
-fn every_language_is_listed_by_its_own_name_and_its_table_reads() {
-    let names: Vec<&str> = LANGUAGES.iter().map(|l| l.name).collect();
+fn every_language_is_listed_by_its_own_name() {
+    let names: Vec<&str> = languages().iter().map(|l| l.name).collect();
     assert_eq!(names, ["English", "Deutsch", "Espa\u{F1}ol", "Fran\u{E7}ais", "Italiano"]);
-    for language in &LANGUAGES[1..] {
-        for (english, translated) in read_table(language.table) {
-            // A translation keeps the English's placeholders, so the values all go in.
-            let mut wanted = placeholders(&english);
-            let mut got = placeholders(&translated);
-            wanted.sort();
-            got.sort();
-            assert_eq!(wanted, got, "{}: {english:?} \u{2192} {translated:?}", language.code);
-        }
-    }
+    assert_eq!((code("fr"), code("../fr"), code("")), (Some("fr"), None, None));
 }
 
-/// The placeholders of a format string, as written.
-fn placeholders(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = text;
-    while let Some(i) = rest.find(['{', '}']) {
-        let tail = &rest[i..];
-        if tail.starts_with("{{") || tail.starts_with("}}") {
-            rest = &tail[2..];
-        } else if tail.starts_with('{')
-            && let Some(end) = tail.find('}')
-        {
-            out.push(tail[..=end].to_string());
-            rest = &tail[end + 1..];
-        } else {
-            rest = &tail[1..];
-        }
-    }
-    out
+#[test]
+fn a_table_is_read_with_its_escapes_undone() {
+    let table = read_table("# A note.\nOpen\tOuvrir\nTwo\\nlines\tDeux\\nlignes\nNot yet\t\n");
+    assert_eq!(table, [("Open".to_string(), "Ouvrir".to_string()), ("Two\nlines".to_string(), "Deux\nlignes".to_string())]);
 }
 
 mod catalogue;

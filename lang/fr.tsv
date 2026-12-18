@@ -25,7 +25,6 @@
 "{}" isn't a file type. Use something like log or .log.	"{}" n'est pas un type de fichier. Utilisez par exemple log ou .log.
 "{}" isn't an address in hex, such as $0810.	"{}" n'est pas une adresse en hexadécimal, comme $0810.
 "{}" wasn't understood	"{}" n'a pas été compris
-#{} is {v}, which doesn't fit in a byte	#{} vaut {v}, ce qui ne tient pas dans un octet
 $1000: start song A	$1000 : lancer le morceau A
 $1003: once a frame	$1003 : une fois par image
 $CURSOR is where the cursor goes. $SELECTION is what was selected. $DATE, $TIME and $FILE are filled in.	$CURSOR est l'endroit où va le curseur. $SELECTION est ce qui était sélectionné. $DATE, $TIME et $FILE sont remplis.
@@ -4099,7 +4098,6 @@ zx_notation	zx_notation
  labelled pf0, pf1 and pf2	 étiquetées pf0, pf1 et pf2
  or less	 ou moins
  — working…	 — en cours…
-#{} is {v}, which doesn't fit in a byte	#{} vaut {v}, ce qui ne tient pas dans un octet
 , and a bad line	, et c'est une bad line
 , running	, en cours
 , the program's	, celle du programme
@@ -4596,7 +4594,6 @@ zx0 (ZX0)	zx0 (ZX0)
 {} files will be left as {} are, because not every change in {} can be found.	{} fichiers resteront tels que {} sont, car les modifications de {} ne peuvent pas toutes être retrouvées.
 ▛ and {UDG-A} (Limoniter)	▛ et {UDG-A} (Limoniter)
 "{value}" isn't a valid position.	"{value}" n'est pas une position valide.
-#{} is {v}, which doesn't fit in a byte	#{} vaut {v}, ce qui ne tient pas dans un octet
 *.exe; *.dll; *.so; *.dylib; *.bin; *.rom; *.zip; *.7z; *.gz; *.tap; *.tzx; *.d64; *.adf; *.prg	*.exe; *.dll; *.so; *.dylib; *.bin; *.rom; *.zip; *.7z; *.gz; *.tap; *.tzx; *.d64; *.adf; *.prg
 *.o; *.obj; *.pyc; target/; .git/; .svn/; .hg/; node_modules/; __pycache__/	*.o; *.obj; *.pyc; target/; .git/; .svn/; .hg/; node_modules/; __pycache__/
 *.png; *.gif; *.bmp; *.jpg; *.jpeg; *.iff; *.ilbm; *.lbm; *.pcx; *.tga; *.scr; *.koa; *.neo; *.pi1; *.pc1	*.png; *.gif; *.bmp; *.jpg; *.jpeg; *.iff; *.ilbm; *.lbm; *.pcx; *.tga; *.scr; *.koa; *.neo; *.pi1; *.pc1
@@ -4723,7 +4720,6 @@ zx	zx
    Selected {chars} chars	   {chars} caractères sélectionnés
    Selected {} lines	   {} lignes sélectionnées
    {} selections	   {} sélections
-#{} is {v}, which doesn't fit in a byte	#{} vaut {v}, ce qui ne tient pas dans un octet
 $ea	$ea
 , a word a pixel	, un mot par pixel
 , its planes interleaved a word at a time	, ses plans entrelacés un mot à la fois
@@ -6911,7 +6907,6 @@ Windows wouldn't let this set a value (error {code}).	Windows n'a pas permis de 
 {named}{described}\nThe high byte of the address.{mirror}	{named}{described}\nL'octet haut de l'adresse.{mirror}
 {named}{described}\nThe low byte of the address.{mirror}	{named}{described}\nL'octet bas de l'adresse.{mirror}
 {}: empty	{} : vide
-# Files Git leaves out. Lines can be added here at any time.	# Fichiers que Git laisse de côté. Des lignes peuvent être ajoutées ici à tout moment.
 Changed on the left and deleted from the left since the last sync	Modifié à gauche et supprimé à gauche depuis la dernière synchronisation
 Changed on the left and deleted from the right since the last sync	Modifié à gauche et supprimé à droite depuis la dernière synchronisation
 Changed on the left since the last sync, and deleted from the right	Modifié à gauche depuis la dernière synchronisation, et supprimé à droite
@@ -7222,7 +7217,6 @@ an address needs a base register	une adresse demande un registre de base
 {t}: a shift is by 0 to 31 (or 32 for LSR and ASR)	{t} : un décalage va de 0 à 31 (ou 32 pour LSR et ASR)
 {} isn't a register (R0 to R15)	{} n'est pas un registre (R0 à R15)
 {} isn't an ARM instruction	{} n'est pas une instruction ARM
-#value,rotation is an 8-bit value and an even rotation up to 30	#valeur,rotation est une valeur de 8 bits et une rotation paire jusqu'à 30
 // It starts at {entry:08x}.\n	// Il commence à {entry:08x}.\n
 // {}, disassembled by Limoniter as {}, for reading.\n	// {}, désassemblé par Limoniter en {}, pour la lecture.\n
 32-bit ARM	ARM 32 bits
@@ -7301,7 +7295,6 @@ Dragon 32	Dragon 32
 Dragon 64	Dragon 64
 Dragon DOS disk	Disquette Dragon DOS
 Dragon DOS disk…	Disquette Dragon DOS…
-Dragon and Vectrex	Dragon et Vectrex
 Dragon disk	Disquette Dragon
 Ended	Terminé
 Files to leave out, such as *.min.js	Fichiers à exclure, comme *.min.js
@@ -8856,8 +8849,6 @@ wait for the end of line 255: the next WAIT's line counts from 256	attendre la f
 “{id}” isn't an extension's id, which is written publisher.name.	« {id} » n'est pas un identifiant d'extension, qui s'écrit publisher.name.
 ↑ To the server	↑ Vers le serveur
 ↓ From the server	↓ Depuis le serveur
-#pragma {what} is SAS/C's own, and is left out here.	#pragma {what} est propre à SAS/C, et il est omis ici.
-#pragma {what} is SAS/C's way of calling a library: include the library's <proto/...> header instead, which {} understands.	#pragma {what} est la façon dont SAS/C appelle une bibliothèque : incluez plutôt l'en-tête <proto/...> de la bibliothèque, que {} comprend.
 $D020 border	$D020 bordure
 $D021 background	$D021 fond
 $D022 background 1	$D022 fond 1
@@ -9400,7 +9391,6 @@ vbcc: clean	vbcc : nettoyer
 “{name}” isn't a string's name: a name is letters, digits and underscores, starting with a letter.	“{name}” n'est pas le nom d'une chaîne : un nom est fait de lettres, de chiffres et de soulignés, et commence par une lettre.
 … and more: type more of the name to see them.	… et plus : saisissez plus du nom pour les voir.
 ← Back	← Retour
-# limoniter-end	# limoniter-end
 about-demo-logo	about-demo-logo
 68000 source is for	Le source 68000 est pour
 BKPT takes 0 to 7, and {n} isn't	BKPT prend de 0 à 7, et {n} n'en fait pas partie
@@ -9721,9 +9711,6 @@ to do by hand	à faire à la main
 {} bytes after the program's end aren't part of it.	{} octets après la fin du programme n'en font pas partie.
 {} file(s) to make UTF-8.	{} fichier(s) à convertir en UTF-8.
 {}: {}, gone in PHP {}. Instead: {}. ({fixed})	{} : {}, supprimé dans PHP {}. À la place : {}. ({fixed})
-#{v} doesn't fit in 32 bits; its low 32 bits are used	#{v} ne tient pas sur 32 bits ; ses 32 bits de poids faible sont utilisés
-#{v} doesn't fit in a byte (-128 to 255); its low byte, ${:02X}, is used	#{v} ne tient pas dans un octet (-128 à 255) ; son octet de poids faible, ${:02X}, est utilisé
-#{v} doesn't fit in a word (-32768 to 65535); its low 16 bits, ${:04X}, are used	#{v} ne tient pas dans un mot (-32768 à 65535) ; ses 16 bits de poids faible, ${:04X}, sont utilisés
 ${v:X}.W is sign-extended, so it's the address ${:X}; leave off the .W for ${v:X}	${v:X}.W est étendu avec son signe, c'est donc l'adresse ${:X} ; retirez le .W pour ${v:X}
 -23 to C      A = a	-23 to C      A = a
 -24 to C      A = -b1 (the first b to try)	-24 to C      A = -b1 (le premier b à essayer)
@@ -11488,9 +11475,6 @@ ZX Spectrum Next (9-bit)	ZX Spectrum Next (9 bits)
 Amstrad CPC (27 colours)	Amstrad CPC (27 couleurs)
 Atari ST (512 colours)	Atari ST (512 couleurs)
 Atari STE (4096 colours)	Atari STE (4096 couleurs)
-#rgb	#rgb
-#rrggbb	#rrggbb
-#rrggbbaa	#rrggbbaa
 rgb()	rgb()
 rgba()	rgba()
 hsl()	hsl()
@@ -12761,10 +12745,6 @@ to column	à la colonne
 {n} of these files are in the folder already and will be replaced.	{n} de ces fichiers sont déjà dans le dossier et seront remplacés.
 {} (at character {})	{} (au caractère {})
 {} is encrypted. Type its password:	{} est chiffré. Tape son mot de passe :
-# Lines that start with # are notes, and are not shown.	# Les lignes qui commencent par # sont des notes et ne sont pas affichées.
-# One item to a line: what to put in, or a label, a tab and then what to put in.	# Un élément par ligne : ce qu'il faut insérer, ou une étiquette, une tabulation puis ce qu'il faut insérer.
-# Put a | where the selected text (or the cursor) should go, as in <b>|</b>.	# Mets un | là où doit aller le texte sélectionné (ou le curseur), comme dans <b>|</b>.
-# Write \\n for a new line, \\t for a tab, \\| for a real bar and \\\\ for a backslash.	# Écris \\n pour un saut de ligne, \\t pour une tabulation, \\| pour une vraie barre et \\\\ pour une barre oblique inverse.
 0-{most}: the machine keeps {bits} bits a channel	0-{most} : la machine garde {bits} bits par canal
 It isn't a picture Limoniter knows: PNG, JPEG, WebP, IFF and older machines' pictures can be brought in.	Ce n'est pas une image que Limoniter connaît : on peut importer des images PNG, JPEG, WebP, IFF et celles des machines anciennes.
 One of the colours this screen mode can show	Une des couleurs que ce mode d'écran peut afficher

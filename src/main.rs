@@ -145,6 +145,7 @@ mod howtocode_spectrum;
 mod howtocode_2600;
 mod highlight;
 mod i18n;
+mod lang_files;
 mod history_file;
 mod file_password;
 mod regex_syntax;

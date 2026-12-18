@@ -40,4 +40,5 @@ open-source projects: free code signing provided by [SignPath.io](https://about.
   approves each signing request. There are no other committers.
 - **Privacy:** Limoniter sends nothing anywhere unless you ask it to: it connects only to servers and devices you
   choose (SFTP, FTP, Send to device), and the coding assistant hands your code to Claude Code or Codex only when you
-  use it. It collects no usage data.
+  use it. Choosing a language other than English fetches that language's file from limoniter.com. It collects no usage
+  data.

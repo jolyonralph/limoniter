@@ -20,3 +20,6 @@ src/kernel_code/** -text
 
 # Shell scripts put into WSL by Limoniter: sh refuses CR LF, so they keep plain line ends on Windows too.
 data/*.sh text eol=lf
+
+# The languages' files are published with the SHA-256 of their bytes, so they are the same on every system.
+lang/** text eol=lf

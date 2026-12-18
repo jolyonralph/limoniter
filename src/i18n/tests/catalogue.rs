@@ -1,7 +1,7 @@
 //! The catalogue: every piece of English Limoniter translates, found in its own source. The words given to `tr`
 //! and `tf!`; the menus' and settings' labels; window titles kept in constants; and the comments in the source it
-//! writes (the starters, players and programs), which `comments` translates line by line. Each language's table
-//! must have them all.
+//! writes (the starters, players and programs), which `comments` translates line by line. The tables are
+//! checked against it by web/tools/make-lang.py, not here: they aren't part of the program.
 
 use super::super::*;
 
@@ -395,39 +395,15 @@ pub fn catalogue() -> BTreeSet<String> {
     out
 }
 
-/// Writes the catalogue to `data/lang/catalogue.txt`, one piece a line (escaped as the tables are), for
-/// translating: `cargo test -- --ignored write_the_catalogue`.
+/// Writes the catalogue to `lang/catalogue.txt`, one piece a line (escaped as the tables are), for translating (what
+/// each language hasn't got, web/tools/make-lang.py finds): `cargo test -- --ignored write_the_catalogue`.
 #[test]
 #[ignore]
 fn write_the_catalogue() {
     let escape = |s: &str| s.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t");
     let lines: Vec<String> = catalogue().iter().map(|s| escape(s)).collect();
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/lang/catalogue.txt");
+    assert!(lines.len() > 2000 && lines.iter().any(|l| l == "Settings"), "the catalogue found {}", lines.len());
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("lang/catalogue.txt");
     std::fs::write(&path, lines.join("\n") + "\n").unwrap();
     eprintln!("{} pieces in {}", lines.len(), path.display());
-}
-
-/// Translations are caught up only at each odd minor version's first release (0.21.0, 0.23.0…); new strings stay
-/// English in between. Run it then: `cargo test -- --ignored every_piece_of_english_is_in_every_language`.
-#[test]
-#[ignore = "translations are caught up at odd .0 releases (0.21.0, 0.23.0…)"]
-fn every_piece_of_english_is_in_every_language() {
-    let wanted = catalogue();
-    assert!(wanted.len() > 2000, "the catalogue found {}", wanted.len());
-    assert!(wanted.contains("Open\u{2026}") || wanted.contains("Settings"), "it finds the menus' words");
-    let mut short = Vec::new();
-    for language in &LANGUAGES[1..] {
-        let have: std::collections::HashSet<String> = read_table(language.table).into_iter().map(|(e, _)| e).collect();
-        let missing: Vec<&String> = wanted.iter().filter(|w| !have.contains(*w)).collect();
-        // For a release's catch-up: LIMONITER_MISSING_TO names a folder, and each language's missing English is
-        // written there (LANG.txt, one a line, escaped as the tables are) for the translators.
-        if let Ok(folder) = std::env::var("LIMONITER_MISSING_TO") {
-            let escaped: Vec<String> = missing.iter().map(|m| m.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t")).collect();
-            std::fs::write(std::path::Path::new(&folder).join(format!("{}.txt", language.code)), escaped.join("\n") + "\n").unwrap();
-        }
-        if !missing.is_empty() {
-            short.push(format!("{} is missing {} of {}, such as {:?}", language.name, missing.len(), wanted.len(), missing.iter().take(8).collect::<Vec<_>>()));
-        }
-    }
-    assert!(short.is_empty(), "{}", short.join("\n"));
 }

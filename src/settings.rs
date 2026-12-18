@@ -191,7 +191,7 @@ pub struct Prefs {
     pub git: crate::git_schedule::GitPrefs,
     /// When the project bar shows above the tabs (projectbar22).
     pub bar: crate::project_bar::BarPrefs,
-    /// The language the words are in, by its code (en, de, es, fr, it).
+    /// The language the words are in, by its code (en, de, pt-br).
     pub language: &'static str,
 }
 
@@ -407,8 +407,8 @@ impl Prefs {
                     continue;
                 }
                 "language" => {
-                    if let Some(language) = crate::i18n::LANGUAGES.iter().find(|l| l.code == value) {
-                        prefs.language = language.code;
+                    if let Some(language) = crate::i18n::code(value) {
+                        prefs.language = language;
                     }
                     continue;
                 }
@@ -936,15 +936,31 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
             Special::Language => {
                 // Each language by its own name, so the way back can always be read.
                 let mut chosen = target.prefs.language;
-                let shown = crate::i18n::LANGUAGES.iter().find(|l| l.code == chosen).map_or("English", |l| l.name);
+                let languages = crate::i18n::languages();
+                let shown = languages.iter().find(|l| l.code == chosen).map_or("English", |l| l.name);
                 egui::ComboBox::from_id_salt("settings-language").selected_text(shown).show_ui(ui, |ui| {
-                    for language in &crate::i18n::LANGUAGES {
+                    crate::lang_files::look_at_list();
+                    for language in &languages {
                         ui.selectable_value(&mut chosen, language.code, language.name);
                     }
                 });
                 if chosen != target.prefs.language {
                     target.prefs.language = chosen;
                     crate::i18n::set(chosen);
+                    crate::lang_files::look_again();
+                }
+                match crate::lang_files::status() {
+                    crate::lang_files::Status::Fetching if chosen != "en" => {
+                        ui.spinner();
+                        ui.label(RichText::new(crate::i18n::tr("Fetching it from limoniter.com\u{2026}")).color(theme::text_dim()));
+                    }
+                    crate::lang_files::Status::Failed(problem) if chosen != "en" => {
+                        ui.label(RichText::new(problem).color(theme::text_dim()));
+                        if ui.button(crate::i18n::tr("Try again")).clicked() {
+                            crate::lang_files::look_again();
+                        }
+                    }
+                    _ => {}
                 }
             }
             Special::Theme => {

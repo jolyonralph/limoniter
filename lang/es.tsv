@@ -25,7 +25,6 @@
 "{}" isn't a file type. Use something like log or .log.	"{}" no es un tipo de archivo. Use algo como log o .log.
 "{}" isn't an address in hex, such as $0810.	"{}" no es una dirección en hexadecimal, como $0810.
 "{}" wasn't understood	No se ha entendido "{}"
-#{} is {v}, which doesn't fit in a byte	#{} es {v}, que no cabe en un byte
 $1000: start song A	$1000: iniciar la canción A
 $1003: once a frame	$1003: una vez por fotograma
 $CURSOR is where the cursor goes. $SELECTION is what was selected. $DATE, $TIME and $FILE are filled in.	$CURSOR es donde va el cursor. $SELECTION es lo que estaba seleccionado. $DATE, $TIME y $FILE se rellenan.
@@ -4099,7 +4098,6 @@ zx_notation	zx_notation
  labelled pf0, pf1 and pf2	 etiquetadas pf0, pf1 y pf2
  or less	 o menos
  — working…	 — en curso…
-#{} is {v}, which doesn't fit in a byte	#{} es {v}, que no cabe en un byte
 , and a bad line	, y es una bad line
 , running	, en ejecución
 , the program's	, del programa
@@ -4596,7 +4594,6 @@ zx0 (ZX0)	zx0 (ZX0)
 {} files will be left as {} are, because not every change in {} can be found.	{} archivos se quedarán como {} están, porque no todos los cambios en {} se pueden encontrar.
 ▛ and {UDG-A} (Limoniter)	▛ y {UDG-A} (Limoniter)
 "{value}" isn't a valid position.	"{value}" no es una posición válida.
-#{} is {v}, which doesn't fit in a byte	#{} es {v}, que no cabe en un byte
 *.exe; *.dll; *.so; *.dylib; *.bin; *.rom; *.zip; *.7z; *.gz; *.tap; *.tzx; *.d64; *.adf; *.prg	*.exe; *.dll; *.so; *.dylib; *.bin; *.rom; *.zip; *.7z; *.gz; *.tap; *.tzx; *.d64; *.adf; *.prg
 *.o; *.obj; *.pyc; target/; .git/; .svn/; .hg/; node_modules/; __pycache__/	*.o; *.obj; *.pyc; target/; .git/; .svn/; .hg/; node_modules/; __pycache__/
 *.png; *.gif; *.bmp; *.jpg; *.jpeg; *.iff; *.ilbm; *.lbm; *.pcx; *.tga; *.scr; *.koa; *.neo; *.pi1; *.pc1	*.png; *.gif; *.bmp; *.jpg; *.jpeg; *.iff; *.ilbm; *.lbm; *.pcx; *.tga; *.scr; *.koa; *.neo; *.pi1; *.pc1
@@ -4723,7 +4720,6 @@ zx	zx
    Selected {chars} chars	   {chars} caracteres seleccionados
    Selected {} lines	   {} líneas seleccionadas
    {} selections	   {} selecciones
-#{} is {v}, which doesn't fit in a byte	#{} es {v}, que no cabe en un byte
 $ea	$ea
 , a word a pixel	, una palabra por píxel
 , its planes interleaved a word at a time	, con sus planos intercalados palabra a palabra
@@ -6911,7 +6907,6 @@ Windows wouldn't let this set a value (error {code}).	Windows no permitió estab
 {named}{described}\nThe high byte of the address.{mirror}	{named}{described}\nEl byte alto de la dirección.{mirror}
 {named}{described}\nThe low byte of the address.{mirror}	{named}{described}\nEl byte bajo de la dirección.{mirror}
 {}: empty	{}: vacío
-# Files Git leaves out. Lines can be added here at any time.	# Archivos que Git deja fuera. Se pueden añadir líneas aquí en cualquier momento.
 Changed on the left and deleted from the left since the last sync	Cambiado a la izquierda y eliminado de la izquierda desde la última sincronización
 Changed on the left and deleted from the right since the last sync	Cambiado a la izquierda y eliminado de la derecha desde la última sincronización
 Changed on the left since the last sync, and deleted from the right	Cambiado a la izquierda desde la última sincronización, y eliminado de la derecha
@@ -7222,7 +7217,6 @@ an address needs a base register	una dirección necesita un registro base
 {t}: a shift is by 0 to 31 (or 32 for LSR and ASR)	{t}: un desplazamiento es de 0 a 31 (o 32 en LSR y ASR)
 {} isn't a register (R0 to R15)	{} no es un registro (R0 a R15)
 {} isn't an ARM instruction	{} no es una instrucción ARM
-#value,rotation is an 8-bit value and an even rotation up to 30	#valor,rotación es un valor de 8 bits y una rotación par de hasta 30
 // It starts at {entry:08x}.\n	// Empieza en {entry:08x}.\n
 // {}, disassembled by Limoniter as {}, for reading.\n	// {}, desensamblado por Limoniter como {}, para leer.\n
 32-bit ARM	ARM de 32 bits
@@ -7301,7 +7295,6 @@ Dragon 32	Dragon 32
 Dragon 64	Dragon 64
 Dragon DOS disk	Disco Dragon DOS
 Dragon DOS disk…	Disco Dragon DOS…
-Dragon and Vectrex	Dragon y Vectrex
 Dragon disk	Disco Dragon
 Ended	Terminado
 Files to leave out, such as *.min.js	Archivos que dejar fuera, como *.min.js
@@ -8856,8 +8849,6 @@ wait for the end of line 255: the next WAIT's line counts from 256	esperar al fi
 “{id}” isn't an extension's id, which is written publisher.name.	«{id}» no es un id de extensión, que se escribe publisher.name.
 ↑ To the server	↑ Al servidor
 ↓ From the server	↓ Del servidor
-#pragma {what} is SAS/C's own, and is left out here.	#pragma {what} es propio de SAS/C, y aquí se omite.
-#pragma {what} is SAS/C's way of calling a library: include the library's <proto/...> header instead, which {} understands.	#pragma {what} es la manera de SAS/C de llamar a una biblioteca: incluye en su lugar la cabecera <proto/...> de la biblioteca, que {} entiende.
 $D020 border	$D020 borde
 $D021 background	$D021 fondo
 $D022 background 1	$D022 fondo 1
@@ -9400,7 +9391,6 @@ vbcc: clean	vbcc: limpiar
 “{name}” isn't a string's name: a name is letters, digits and underscores, starting with a letter.	“{name}” no es el nombre de una cadena: un nombre son letras, dígitos y guiones bajos, y empieza por una letra.
 … and more: type more of the name to see them.	… y más: escriba más del nombre para verlos.
 ← Back	← Atrás
-# limoniter-end	# limoniter-end
 about-demo-logo	about-demo-logo
 68000 source is for	El código 68000 es para
 BKPT takes 0 to 7, and {n} isn't	BKPT admite de 0 a 7, y {n} no lo es
@@ -9721,9 +9711,6 @@ to do by hand	para hacer a mano
 {} bytes after the program's end aren't part of it.	{} bytes después del final del programa no forman parte de él.
 {} file(s) to make UTF-8.	{} archivo(s) para convertir a UTF-8.
 {}: {}, gone in PHP {}. Instead: {}. ({fixed})	{}: {}, eliminado en PHP {}. En su lugar: {}. ({fixed})
-#{v} doesn't fit in 32 bits; its low 32 bits are used	#{v} no cabe en 32 bits; se usan sus 32 bits bajos
-#{v} doesn't fit in a byte (-128 to 255); its low byte, ${:02X}, is used	#{v} no cabe en un byte (-128 a 255); se usa su byte bajo, ${:02X}
-#{v} doesn't fit in a word (-32768 to 65535); its low 16 bits, ${:04X}, are used	#{v} no cabe en una palabra (-32768 a 65535); se usan sus 16 bits bajos, ${:04X}
 ${v:X}.W is sign-extended, so it's the address ${:X}; leave off the .W for ${v:X}	${v:X}.W se extiende con signo, así que es la dirección ${:X}; quite el .W para ${v:X}
 -23 to C      A = a	-23 to C      A = a
 -24 to C      A = -b1 (the first b to try)	-24 to C      A = -b1 (el primer b que se prueba)
@@ -11488,9 +11475,6 @@ ZX Spectrum Next (9-bit)	ZX Spectrum Next (9 bits)
 Amstrad CPC (27 colours)	Amstrad CPC (27 colores)
 Atari ST (512 colours)	Atari ST (512 colores)
 Atari STE (4096 colours)	Atari STE (4096 colores)
-#rgb	#rgb
-#rrggbb	#rrggbb
-#rrggbbaa	#rrggbbaa
 rgb()	rgb()
 rgba()	rgba()
 hsl()	hsl()
@@ -12761,10 +12745,6 @@ to column	hasta la columna
 {n} of these files are in the folder already and will be replaced.	{n} de estos archivos ya están en la carpeta y se reemplazarán.
 {} (at character {})	{} (en el carácter {})
 {} is encrypted. Type its password:	{} está cifrado. Escribe su contraseña:
-# Lines that start with # are notes, and are not shown.	# Las líneas que empiezan por # son notas y no se muestran.
-# One item to a line: what to put in, or a label, a tab and then what to put in.	# Un elemento por línea: lo que se inserta, o una etiqueta, un tabulador y luego lo que se inserta.
-# Put a | where the selected text (or the cursor) should go, as in <b>|</b>.	# Pon un | donde debe ir el texto seleccionado (o el cursor), como en <b>|</b>.
-# Write \\n for a new line, \\t for a tab, \\| for a real bar and \\\\ for a backslash.	# Escribe \\n para una línea nueva, \\t para un tabulador, \\| para una barra de verdad y \\\\ para una barra invertida.
 0-{most}: the machine keeps {bits} bits a channel	0-{most}: la máquina guarda {bits} bits por canal
 It isn't a picture Limoniter knows: PNG, JPEG, WebP, IFF and older machines' pictures can be brought in.	No es una imagen que Limoniter conozca: se pueden traer imágenes PNG, JPEG, WebP, IFF y las de máquinas antiguas.
 One of the colours this screen mode can show	Uno de los colores que este modo de pantalla puede mostrar

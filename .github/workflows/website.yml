@@ -7,7 +7,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'COMPARISON.md', 'FEATURES.md', 'FORMATS.md', 'WHATS-NEW.md', 'Cargo.toml', 'data/howtocode*/**', '.github/workflows/website.yml']
+    paths: ['web/**', 'COMPARISON.md', 'FEATURES.md', 'FORMATS.md', 'WHATS-NEW.md', 'Cargo.toml', 'data/howtocode*/**', 'lang/**', '.github/workflows/website.yml']
   workflow_dispatch:
 
 permissions:
@@ -43,6 +43,7 @@ jobs:
         run: |
           mkdir _site
           cp -r web/. _site/
+          python3 web/tools/make-lang.py make _site/lang
           rm -rf _site/tools _site/README.md _site/guide/src
 
       - name: Note which pages changed, to tell search engines once they're up

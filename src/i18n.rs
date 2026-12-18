@@ -1,6 +1,6 @@
-//! The words Limoniter shows, in the language chosen: English as it's written in the code, or French, German,
-//! Italian or Spanish from the tables in `data/lang`, each line of which is the English, a tab, and the
-//! translation. Fixed words go through `tr`, words with values in them through `tf!` (`format!` translated), and
+//! The words Limoniter shows, in the language chosen: English as it's written in the code, or another from its table,
+//! each line of which is the English, a tab, and the translation. The tables aren't in the program: `lang_files` keeps
+//! and fetches them. Fixed words go through `tr`, words with values in them through `tf!` (`format!` translated), and
 //! the comments in the source Limoniter writes (starters, players, programs to run) through `comments`. Anything
 //! a table doesn't have stays in English.
 //!
@@ -8,25 +8,25 @@
 //! always be read.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use limoniter_macros::tf;
 
-/// A language: its code (as the settings keep it), its own name for itself, and its table.
+/// A language: its code (as the settings keep it) and its own name for itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Language {
     pub code: &'static str,
     pub name: &'static str,
-    table: &'static str,
 }
 
-/// English first; then the others by their own names.
-pub const LANGUAGES: [Language; 5] = [
-    Language { code: "en", name: "English", table: "" },
-    Language { code: "de", name: "Deutsch", table: include_str!("../data/lang/de.tsv") },
-    Language { code: "es", name: "Espa\u{F1}ol", table: include_str!("../data/lang/es.tsv") },
-    Language { code: "fr", name: "Fran\u{E7}ais", table: include_str!("../data/lang/fr.tsv") },
-    Language { code: "it", name: "Italiano", table: include_str!("../data/lang/it.tsv") },
+/// The ones there were when this Limoniter was made; the site's list may have more.
+const FIRST: [Language; 5] = [
+    Language { code: "en", name: "English" },
+    Language { code: "de", name: "Deutsch" },
+    Language { code: "es", name: "Espa\u{F1}ol" },
+    Language { code: "fr", name: "Fran\u{E7}ais" },
+    Language { code: "it", name: "Italiano" },
 ];
 
 #[cfg(test)]
@@ -35,12 +35,59 @@ thread_local! {
     pub static OVERRIDE: std::cell::RefCell<Option<HashMap<String, String>>> = const { std::cell::RefCell::new(None) };
 }
 
-static CURRENT: AtomicUsize = AtomicUsize::new(0);
-static TABLES: [OnceLock<HashMap<&'static str, &'static str>>; 5] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
+type Table = HashMap<&'static str, &'static str>;
 
-/// Chooses a language by its code; one not known is English.
+/// Whether there's a table: in English, which most are in, the lock isn't looked at.
+static TRANSLATING: AtomicBool = AtomicBool::new(false);
+static TABLE: RwLock<Option<&'static Table>> = RwLock::new(None);
+/// English first; then the others by their own names. Empty until it's first asked for.
+static KNOWN: RwLock<Vec<Language>> = RwLock::new(Vec::new());
+
+/// The languages there are: those this Limoniter was made with, and those on the site's list when it was last fetched.
+pub fn languages() -> Vec<Language> {
+    let known = KNOWN.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    if known.is_empty() { list_again() } else { known }
+}
+
+/// The list made afresh, as when one has come from the site.
+pub fn list_again() -> Vec<Language> {
+    let mut known = KNOWN.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if known.is_empty() {
+        known.extend(FIRST);
+    }
+    for language in crate::lang_files::listed() {
+        match known.iter_mut().find(|l| l.code == language.code) {
+            Some(had) if had.name == language.name => {}
+            Some(had) => had.name = Box::leak(language.name.into_boxed_str()),
+            None => known.push(Language { code: Box::leak(language.code.into_boxed_str()), name: Box::leak(language.name.into_boxed_str()) }),
+        }
+    }
+    known[1..].sort_by_key(|l| l.name.to_lowercase());
+    known.clone()
+}
+
+/// A code from the settings: a language that's known, or one that looks like a language's, whose list hasn't come yet.
+pub fn code(wanted: &str) -> Option<&'static str> {
+    if let Some(language) = languages().iter().find(|l| l.code == wanted) {
+        return Some(language.code);
+    }
+    if !crate::lang_files::is_code(wanted) {
+        return None;
+    }
+    let code: &'static str = Box::leak(wanted.to_string().into_boxed_str());
+    KNOWN.write().unwrap_or_else(std::sync::PoisonError::into_inner).push(Language { code, name: code });
+    Some(code)
+}
+
+/// Chooses a language by its code; one whose file isn't here is in English until it comes.
 pub fn set(code: &str) {
-    CURRENT.store(LANGUAGES.iter().position(|l| l.code == code).unwrap_or(0), Ordering::Relaxed);
+    // Read once and kept for good: words already handed out are still in use.
+    let table = crate::lang_files::table(code).map(|text| {
+        let words: Table = read_table(&text).into_iter().map(|(e, t)| (&*Box::leak(e.into_boxed_str()), &*Box::leak(t.into_boxed_str()))).collect();
+        &*Box::leak(Box::new(words))
+    });
+    TRANSLATING.store(table.is_some(), Ordering::Relaxed);
+    *TABLE.write().unwrap_or_else(std::sync::PoisonError::into_inner) = table;
 }
 
 /// A table's escapes undone: `\n` a new line, `\t` a tab, `\\` a backslash.
@@ -73,24 +120,16 @@ pub fn read_table(table: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-fn table(index: usize) -> &'static HashMap<&'static str, &'static str> {
-    TABLES[index].get_or_init(|| {
-        // Read once and kept for good: the words are needed for as long as the window is open.
-        read_table(LANGUAGES[index].table).into_iter().map(|(e, t)| (&*Box::leak(e.into_boxed_str()), &*Box::leak(t.into_boxed_str()))).collect()
-    })
-}
-
 /// The translation of some English, in the language chosen, if there is one.
 pub fn translation(english: &str) -> Option<&'static str> {
     #[cfg(test)]
     if let Some(t) = OVERRIDE.with(|o| o.borrow().as_ref().map(|table| table.get(english).map(|t| &*Box::leak(t.clone().into_boxed_str())))) {
         return t;
     }
-    let index = CURRENT.load(Ordering::Relaxed);
-    if index == 0 {
+    if !TRANSLATING.load(Ordering::Relaxed) {
         return None;
     }
-    table(index).get(english).copied()
+    TABLE.read().unwrap_or_else(std::sync::PoisonError::into_inner).and_then(|table| table.get(english).copied())
 }
 
 /// Some English in the language chosen, or as it is.
@@ -175,9 +214,9 @@ pub fn comment_start(line: &str) -> Option<usize> {
 /// line. The code is never touched.
 pub fn comments(source: &str) -> String {
     #[cfg(test)]
-    let english = CURRENT.load(Ordering::Relaxed) == 0 && OVERRIDE.with(|o| o.borrow().is_none());
+    let english = !TRANSLATING.load(Ordering::Relaxed) && OVERRIDE.with(|o| o.borrow().is_none());
     #[cfg(not(test))]
-    let english = CURRENT.load(Ordering::Relaxed) == 0;
+    let english = !TRANSLATING.load(Ordering::Relaxed);
     if english {
         return source.to_string();
     }

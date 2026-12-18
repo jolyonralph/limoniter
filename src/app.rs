@@ -11793,6 +11793,12 @@ impl Limoniter {
         self.limamp_museum_box(&ctx);
         self.poll_opticos_check();
         self.poll_update_check(&ctx);
+        // The language's file, fetched when it's chosen and kept up to date; its words are shown as soon as it comes.
+        if self.screenshot.is_none() && !cfg!(test) && crate::lang_files::poll(self.prefs.language, self.prefs.update_checks, &ctx) {
+            crate::i18n::list_again();
+            crate::i18n::set(self.prefs.language);
+            ctx.request_repaint();
+        }
         self.music_housekeeping();
         self.control_keys_window(&ctx);
         self.words_window(&ctx);
