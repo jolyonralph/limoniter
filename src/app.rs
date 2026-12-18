@@ -468,6 +468,8 @@ enum Command {
     PixelEditor,
     /// The tile map and level editor's window.
     TileMapEditor,
+    /// The Mode 7 teletext editor's window.
+    Mode7Editor,
     ScreenDesigner,
     AmigaHardware,
     AmigaBitplanes,
@@ -784,6 +786,7 @@ impl Command {
                 | Command::NewUsual(_)
                 | Command::PixelEditor
                 | Command::TileMapEditor
+                | Command::Mode7Editor
                 | Command::ScreenDesigner
                 | Command::AmigaBitplanes
                 | Command::StPictures
@@ -2162,6 +2165,7 @@ pub struct Limoniter {
     /// Whether the character editor was the last thing clicked in, for Ctrl+S.
     pixel_hot: bool,
     tile_map: Option<Box<crate::tile_map_editor::Editor>>,
+    mode7: Option<Box<crate::mode7_editor::Editor>>,
     /// Merges: the one a run from the command line is waiting on, and the offer for files with conflict markers.
     merges: merge_host::MergeState,
     amiga_hw: Option<Box<amiga_hw_host::HwWindow>>,
@@ -2938,6 +2942,7 @@ impl Limoniter {
             pixel_editor: None,
             pixel_hot: false,
             tile_map: None,
+            mode7: None,
             merges: merge_host::MergeState::default(),
             amiga_hw: None,
             colour_picker: None,
@@ -6039,6 +6044,7 @@ impl Limoniter {
                 self.formatters_open = true;
             }
             Command::TileMapEditor => self.open_tile_map(),
+            Command::Mode7Editor => self.open_mode7(),
             Command::PixelEditor => {
                 if self.pixel_editor.is_none() {
                     let mut editor = crate::pixel_editor::Editor::new(crate::pixel_editor::Kind::Characters);
@@ -10781,6 +10787,21 @@ impl Limoniter {
                         self.open_scr_in_paint(&crate::zx_screen::Screen::from_image(&image).to_scr(), "screen.scr");
                     }
                 }
+                "mode7" => {
+                    // The Mode 7 editor on a page file, or "starter" for the new-page starter; ";select" shows a block
+                    // selected.
+                    let (file, how) = value.split_once(';').unwrap_or((value, ""));
+                    let mut editor = crate::mode7_editor::Editor::default();
+                    let bytes = if file == "starter" { crate::mode7_page::starter().into_bytes() } else { std::fs::read(file).unwrap_or_default() };
+                    if let Err(problem) = editor.load(&bytes) {
+                        eprintln!("{problem}");
+                    }
+                    if how == "select" {
+                        editor.tool = crate::mode7_editor::Tool::Select;
+                        editor.selection = Some(crate::mode7_editor::Area { row0: 4, col0: 0, row1: 6, col1: 20 });
+                    }
+                    self.mode7 = Some(Box::new(editor));
+                }
                 "tile-map" => {
                     // A tile map or CharPad file, or "example" for a small C64 level; ";select" or ";place" after it
                     // shows a block selected, or the tile being made of characters.
@@ -12038,6 +12059,7 @@ impl Limoniter {
         self.draw_assistant_note(&ctx);
         self.pixel_editor_window(&ctx);
         self.tile_map_window(&ctx);
+        self.mode7_window(&ctx);
         self.amiga_hw_window(&ctx);
         self.colour_picker_window(&ctx);
         self.paint_new_box(&ctx);
@@ -13103,6 +13125,8 @@ mod pixel_host;
 mod wsl_command_host;
 #[path = "tile_map_host.rs"]
 mod tile_map_host;
+#[path = "mode7_host.rs"]
+mod mode7_host;
 
 #[path = "amiga_hw_host.rs"]
 mod amiga_hw_host;

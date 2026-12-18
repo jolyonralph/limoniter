@@ -137,6 +137,8 @@ pub(crate) struct System {
     pub ram: Vec<u8>,
     os: Vec<u8>,
     basic: Vec<u8>,
+    /// Sideways ROMs plugged in besides BASIC, each in the page it answers to.
+    extra: Vec<(u8, Vec<u8>)>,
     page: u8,
     /// The ULA's registers: the interrupts' status and enables, the screen's start, the counter, the control
     /// register, and the eight palette registers (as written).
@@ -195,13 +197,21 @@ impl System {
         }
     }
 
+    /// Plugs a sideways ROM into a free page (the highest first, as the MOS looks from 15 down), which the MOS finds
+    /// when it starts; the page it went in is returned.
+    pub fn add_sideways_rom(&mut self, rom: Vec<u8>) -> Result<u8, String> {
+        let page = [15u8, 14, 13, 12, 7, 6, 5, 4, 3, 2, 1, 0].into_iter().find(|p| !self.extra.iter().any(|(used, _)| used == p)).ok_or_else(|| crate::i18n::tr("Every sideways ROM page is taken.").to_string())?;
+        self.extra.push((page, rom));
+        Ok(page)
+    }
+
     pub fn peek(&self, address: u16) -> u8 {
         match address {
             0x0000..=0x7FFF => self.ram[usize::from(address)],
             0x8000..=0xBFFF => match self.page {
                 8 | 9 => self.keyboard(address),
                 10 | 11 => self.basic.get(usize::from(address & 0x3FFF)).copied().unwrap_or(0xFF),
-                _ => 0xFF,
+                page => self.extra.iter().find(|(p, _)| *p == page).and_then(|(_, rom)| rom.get(usize::from(address & 0x3FFF) % rom.len().max(1)).copied()).unwrap_or(0xFF),
             },
             0xFC00..=0xFEFF => 0xFF,
             _ => self.os.get(usize::from(address & 0x3FFF)).copied().unwrap_or(0xFF),
@@ -494,6 +504,7 @@ impl Electron {
             ram: vec![0; 0x8000],
             os,
             basic,
+            extra: Vec::new(),
             page: 0,
             status: POWER_ON | TRANSMIT_EMPTY,
             enables: 0,
@@ -539,6 +550,10 @@ impl Electron {
                 let basic = crate::bbc_tape::first_file(&pieces).is_none_or(|(_, _, exec)| matches!(exec & 0xFFFF, 0x8023 | 0x802B));
                 self.sys.tape = Some(Tape::new(pieces));
                 self.load = Load::Type(if basic { "CHAIN \"\"\r".into() } else { "*RUN\r".into() });
+            }
+            Format::Rom => {
+                self.sys.add_sideways_rom(crate::sideways_rom::image(&run.bytes)?)?;
+                self.load = Load::Type("*HELP\r".into());
             }
             _ => {}
         }

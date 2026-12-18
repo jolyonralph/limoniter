@@ -702,3 +702,66 @@ pictext text \"*SAVED\"
     std::fs::write(folder.join("bbc-basic-test.rom"), basic).unwrap();
     std::fs::write(folder.join("bbc-dfs-test.rom"), dfs).unwrap();
 }
+
+/// Calls a sideways ROM's service entry as the MOS does (its bank paged in, A the service number, X its bank, Y the
+/// command's offset, &F2 pointing at the command line), and gives what it printed through OSASCI and the A it ends
+/// with. OSASCI itself isn't in the test MOS, so the call is caught at &FFE3 and returned from here.
+fn service_call(bbc: &mut Bbc, bank: usize, call: u8, command: &[u8]) -> (String, u8) {
+    for (i, byte) in command.iter().enumerate() {
+        bbc.sys.ram[0x0700 + i] = *byte;
+    }
+    bbc.sys.ram[0xF2] = 0x00;
+    bbc.sys.ram[0xF3] = 0x07;
+    bbc.sys.romsel = bank as u8;
+    // Return to &3000, in RAM, by pushing &2FFF as JSR does.
+    bbc.sys.ram[0x01FF] = 0x2F;
+    bbc.sys.ram[0x01FE] = 0xFF;
+    bbc.cpu.s = 0xFD;
+    bbc.cpu.pc = 0x8003;
+    (bbc.cpu.a, bbc.cpu.x, bbc.cpu.y) = (call, bank as u8, 0);
+    let mut printed = String::new();
+    for _ in 0..100_000 {
+        if bbc.cpu.pc == 0x3000 {
+            return (printed, bbc.cpu.a);
+        }
+        if bbc.cpu.pc == 0xFFE3 {
+            printed.push(if bbc.cpu.a == 13 { '\n' } else { char::from(bbc.cpu.a) });
+            bbc.cpu.s = bbc.cpu.s.wrapping_add(2);
+            let at = 0x100 + usize::from(bbc.cpu.s);
+            bbc.cpu.pc = u16::from_le_bytes([bbc.sys.ram[at - 1], bbc.sys.ram[at]]).wrapping_add(1);
+            continue;
+        }
+        bbc.cpu.step(&mut bbc.sys);
+    }
+    panic!("the ROM didn't return");
+}
+
+#[test]
+fn a_sideways_rom_from_the_starter_answers_help_and_its_own_command() {
+    let assembled = crate::assemblers::assemble_own(crate::assemblers::Cpu::M6502, std::path::Path::new("hello.asm"), crate::sideways_rom::STARTER);
+    let image = crate::sideways_rom::image(&assembled.assembly.image(0x8000, assembled.assembly.highest().unwrap())).unwrap();
+    let mut bbc = Bbc::new(Model::B, &test_roms(), None);
+    let bank = bbc.add_sideways_rom(image).unwrap();
+    assert_eq!(bank, 13, "the highest free socket, below the DFS's and BASIC's");
+    assert_eq!(bbc.bank_title(13).as_deref(), Some("Hello ROM"));
+    // Another goes in the next one down.
+    assert_eq!(bbc.add_sideways_rom(vec![0xFF; 8192]).unwrap(), 12);
+    // *HELP lists the ROM, and passes the call on (A is kept as 9).
+    let (printed, a) = service_call(&mut bbc, bank, 9, b"");
+    assert!(printed.contains("Hello ROM 1.00") && printed.contains("HELLO"), "{printed:?}");
+    assert_eq!(a, 9);
+    // *HELLO (in any case, and followed by a space or RETURN) is taken: A comes back 0.
+    for line in [&b"HELLO\r"[..], b"hello \r", b"Hello 12\r"] {
+        let (printed, a) = service_call(&mut bbc, bank, 4, line);
+        assert_eq!((printed.as_str(), a), ("Hello from a sideways ROM!\n", 0), "{:?}", String::from_utf8_lossy(line));
+    }
+    // Another command, or one that only starts with HELLO, is passed on untouched.
+    for line in [&b"HELP\r"[..], b"HELLOS\r", b"HE\r"] {
+        let (printed, a) = service_call(&mut bbc, bank, 4, line);
+        assert_eq!((printed.as_str(), a), ("", 4), "{:?}", String::from_utf8_lossy(line));
+    }
+    // The Master's sideways RAM banks and its own ROMs are left alone.
+    let mut master = Bbc::new(Model::Master, &Roms::master(vec![0xFF; 16384], None, None, None, None, None), None);
+    assert_eq!(master.add_sideways_rom(vec![0xFF; 16384]).unwrap(), 8);
+    assert_eq!(master.add_sideways_rom(vec![0xFF; 16384]).unwrap(), 3);
+}

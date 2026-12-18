@@ -626,6 +626,7 @@ pub(super) const GENERAL: &[Entry] = &[
             Item("Save the decrunched program\u{2026}", Command::SaveDecrunched),
             Item("Character and sprite editor", Command::PixelEditor),
             Item("Tile map and level editor", Command::TileMapEditor),
+            Item("Mode 7 teletext editor", Command::Mode7Editor),
             Item("Picture converter: Spectrum, Next, CPC, MSX, BBC", Command::RetroPictures),
             Item("Read a tape recording\u{2026}", Command::ReadTape),
             Item("Sound effects: AY, SID, 2600, beeper", Command::SoundEffects),
@@ -2625,6 +2626,7 @@ impl Limoniter {
             // The Retro menu's tools and converters: each opens its own box, taking the file in front if it suits.
             | Command::PixelEditor
             | Command::TileMapEditor
+            | Command::Mode7Editor
             | Command::RetroPictures
             | Command::OpenFromAudio
             | Command::ReadTape

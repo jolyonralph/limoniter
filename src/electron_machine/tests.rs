@@ -328,3 +328,22 @@ fn the_transmit_register_empties_once_the_byte_has_gone() {
     }
     assert_ne!(electron.sys.read(0xFE00) & 0x20, 0, "and empty again");
 }
+
+#[test]
+fn a_sideways_rom_is_paged_in_where_it_was_put() {
+    let mut electron = Electron::new(vec![0xFF; 16384], Some(vec![0xAA; 16384]), None);
+    let mut rom = vec![0x11; 16384];
+    rom[9..14].copy_from_slice(b"Hello");
+    assert_eq!(electron.sys.add_sideways_rom(rom.clone()), Ok(15));
+    assert_eq!(electron.sys.add_sideways_rom(vec![0x22; 8192]), Ok(14));
+    electron.sys.page = 15;
+    assert_eq!(electron.sys.peek(0x8009), b'H');
+    // An 8K ROM is read twice over, as the chip's address lines make it.
+    electron.sys.page = 14;
+    assert_eq!((electron.sys.peek(0x8000), electron.sys.peek(0xA000)), (0x22, 0x22));
+    electron.sys.page = 10;
+    assert_eq!(electron.sys.peek(0x8000), 0xAA, "BASIC is where it was");
+    electron.sys.page = 13;
+    assert_eq!(electron.sys.peek(0x8000), 0xFF, "an empty page");
+}
+

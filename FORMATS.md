@@ -180,7 +180,7 @@ Pictures are shown at the machine's own pixel shape beside their bytes, and any 
 | Amiga console text | — | ✓ | ✓ | text + image | Amiga ANSI colour codes drawn as the Amiga draws them, with pens you can set. |
 | Commodore PETSCII stream | `.seq` | ✓ | ✓ | text + image | Drawn with colour codes, reverse and cursor movement. |
 | Commodore screen memory | — | ✓ | ✓ | text + image | Screen codes drawn as the screen. |
-| Teletext and BBC Mode 7 page | `.ep1`, `.tti`, `.ttix` | ✓ | ✓ | text + image | Mosaics, double height, concealing and all national sets. |
+| Teletext and BBC Mode 7 page | `.ep1`, `.tti`, `.ttix` | ✓ | ✓ | text + image | Mosaics, double height, concealing and all national sets. The Mode 7 editor opens and saves `.tti` (every subpage kept), the 1,000 and 1,024-byte screens, and a BBC BASIC program that shows the page. |
 | ZX Spectrum text with controls | — | ✓ | ✓ | text + image | Drawn with the Spectrum's colour and position controls. |
 
 ## Sound and music

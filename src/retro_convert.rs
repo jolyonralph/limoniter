@@ -25,10 +25,11 @@ pub enum Machine {
     Cpc,
     Msx,
     Bbc,
+    Electron,
 }
 
 impl Machine {
-    pub const ALL: [Machine; 5] = [Machine::Spectrum, Machine::Next, Machine::Cpc, Machine::Msx, Machine::Bbc];
+    pub const ALL: [Machine; 6] = [Machine::Spectrum, Machine::Next, Machine::Cpc, Machine::Msx, Machine::Bbc, Machine::Electron];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -37,6 +38,7 @@ impl Machine {
             Machine::Cpc => "Amstrad CPC",
             Machine::Msx => "MSX",
             Machine::Bbc => "BBC Micro",
+            Machine::Electron => "Acorn Electron",
         }
     }
 
@@ -46,7 +48,8 @@ impl Machine {
             Machine::Next => &[Mode::Layer2, Mode::Layer2Wide, Mode::Layer2Hi, Mode::LoRes, Mode::Tiles, Mode::TilesWide, Mode::Sprites],
             Machine::Cpc => &[Mode::Cpc0, Mode::Cpc1, Mode::Cpc2],
             Machine::Msx => &[Mode::Msx2],
-            Machine::Bbc => &[Mode::Bbc0, Mode::Bbc1, Mode::Bbc2, Mode::Bbc4, Mode::Bbc5],
+            Machine::Bbc => &[Mode::Bbc0, Mode::Bbc1, Mode::Bbc2, Mode::Bbc3, Mode::Bbc4, Mode::Bbc5, Mode::Bbc6],
+            Machine::Electron => &[Mode::Elk0, Mode::Elk1, Mode::Elk2, Mode::Elk3, Mode::Elk4, Mode::Elk5, Mode::Elk6],
         }
     }
 }
@@ -81,8 +84,21 @@ pub enum Mode {
     Bbc0,
     Bbc1,
     Bbc2,
+    /// MODE 3: the text mode of MODE 0's 640 pixels, 200 lines in 25 rows with a gap of two lines between them.
+    Bbc3,
     Bbc4,
     Bbc5,
+    /// MODE 6: MODE 4's text mode, 320 by 200.
+    Bbc6,
+    /// The Electron's modes 0 to 6, laid out in memory and drawn as the BBC's are, with the same eight colours (it
+    /// has no MODE 7).
+    Elk0,
+    Elk1,
+    Elk2,
+    Elk3,
+    Elk4,
+    Elk5,
+    Elk6,
 }
 
 /// How a mode keeps its colours.
@@ -107,7 +123,23 @@ impl Mode {
             Mode::Layer2 | Mode::Layer2Wide | Mode::Layer2Hi | Mode::LoRes | Mode::Tiles | Mode::TilesWide | Mode::Sprites => Machine::Next,
             Mode::Cpc0 | Mode::Cpc1 | Mode::Cpc2 => Machine::Cpc,
             Mode::Msx2 => Machine::Msx,
+            Mode::Elk0 | Mode::Elk1 | Mode::Elk2 | Mode::Elk3 | Mode::Elk4 | Mode::Elk5 | Mode::Elk6 => Machine::Electron,
             _ => Machine::Bbc,
+        }
+    }
+
+    /// The BBC's mode that an Electron's is the same as, or the mode itself: the two machines lay modes 0 to 6 out
+    /// alike, and the Electron's ULA has the BBC's eight colours.
+    pub fn bbc(self) -> Mode {
+        match self {
+            Mode::Elk0 => Mode::Bbc0,
+            Mode::Elk1 => Mode::Bbc1,
+            Mode::Elk2 => Mode::Bbc2,
+            Mode::Elk3 => Mode::Bbc3,
+            Mode::Elk4 => Mode::Bbc4,
+            Mode::Elk5 => Mode::Bbc5,
+            Mode::Elk6 => Mode::Bbc6,
+            other => other,
         }
     }
 
@@ -124,11 +156,13 @@ impl Mode {
             Mode::Cpc1 => "Mode 1: 320\u{D7}200, 4 colours",
             Mode::Cpc2 => "Mode 2: 640\u{D7}200, 2 colours",
             Mode::Msx2 => "Screen 2: 256\u{D7}192, two colours each 8\u{D7}1",
-            Mode::Bbc0 => "MODE 0: 640\u{D7}256, 2 colours",
-            Mode::Bbc1 => "MODE 1: 320\u{D7}256, 4 colours",
-            Mode::Bbc2 => "MODE 2: 160\u{D7}256, 8 colours",
-            Mode::Bbc4 => "MODE 4: 320\u{D7}256, 2 colours",
-            Mode::Bbc5 => "MODE 5: 160\u{D7}256, 4 colours",
+            Mode::Bbc0 | Mode::Elk0 => "MODE 0: 640\u{D7}256, 2 colours",
+            Mode::Bbc1 | Mode::Elk1 => "MODE 1: 320\u{D7}256, 4 colours",
+            Mode::Bbc2 | Mode::Elk2 => "MODE 2: 160\u{D7}256, 8 colours",
+            Mode::Bbc3 | Mode::Elk3 => "MODE 3: 640\u{D7}200, 2 colours, text rows 10 lines apart",
+            Mode::Bbc4 | Mode::Elk4 => "MODE 4: 320\u{D7}256, 2 colours",
+            Mode::Bbc5 | Mode::Elk5 => "MODE 5: 160\u{D7}256, 4 colours",
+            Mode::Bbc6 | Mode::Elk6 => "MODE 6: 320\u{D7}200, 2 colours, text rows 10 lines apart",
         }
     }
 
@@ -144,9 +178,11 @@ impl Mode {
             Mode::Cpc0 => (160, 200),
             Mode::Cpc1 => (320, 200),
             Mode::Cpc2 => (640, 200),
-            Mode::Bbc0 => (640, 256),
-            Mode::Bbc1 | Mode::Bbc4 => (320, 256),
-            Mode::Bbc2 | Mode::Bbc5 => (160, 256),
+            Mode::Bbc0 | Mode::Elk0 => (640, 256),
+            Mode::Bbc1 | Mode::Bbc4 | Mode::Elk1 | Mode::Elk4 => (320, 256),
+            Mode::Bbc2 | Mode::Bbc5 | Mode::Elk2 | Mode::Elk5 => (160, 256),
+            Mode::Bbc3 | Mode::Elk3 => (640, 200),
+            Mode::Bbc6 | Mode::Elk6 => (320, 200),
         }
     }
 
@@ -160,9 +196,12 @@ impl Mode {
             Mode::TilesWide => 0.5,
             Mode::Cpc0 => 2.0,
             Mode::Cpc2 => 0.5,
-            Mode::Bbc1 | Mode::Bbc4 => 1.0667,
-            Mode::Bbc0 => 0.5333,
-            Mode::Bbc2 | Mode::Bbc5 => 2.1333,
+            Mode::Bbc1 | Mode::Bbc4 | Mode::Elk1 | Mode::Elk4 => 1.0667,
+            Mode::Bbc0 | Mode::Elk0 => 0.5333,
+            Mode::Bbc2 | Mode::Bbc5 | Mode::Elk2 | Mode::Elk5 => 2.1333,
+            // The 200 lines of a text mode fill the screen as the 256 of the others do.
+            Mode::Bbc3 | Mode::Elk3 => 0.4167,
+            Mode::Bbc6 | Mode::Elk6 => 0.8333,
         }
     }
 
@@ -176,9 +215,9 @@ impl Mode {
             Mode::Tiles | Mode::TilesWide => Kind::Tiles,
             Mode::Sprites => Kind::Sprites,
             Mode::Cpc0 => Kind::Palette(16),
-            Mode::Cpc1 | Mode::Bbc1 | Mode::Bbc5 => Kind::Palette(4),
-            Mode::Cpc2 | Mode::Bbc0 | Mode::Bbc4 => Kind::Palette(2),
-            Mode::Bbc2 => Kind::Palette(8),
+            Mode::Cpc1 | Mode::Bbc1 | Mode::Bbc5 | Mode::Elk1 | Mode::Elk5 => Kind::Palette(4),
+            Mode::Cpc2 | Mode::Bbc0 | Mode::Bbc3 | Mode::Bbc4 | Mode::Bbc6 | Mode::Elk0 | Mode::Elk3 | Mode::Elk4 | Mode::Elk6 => Kind::Palette(2),
+            Mode::Bbc2 | Mode::Elk2 => Kind::Palette(8),
         }
     }
 
@@ -200,7 +239,7 @@ impl Mode {
             Machine::Spectrum => SPECTRUM.to_vec(),
             Machine::Cpc => CPC.to_vec(),
             Machine::Msx => TMS9918.to_vec(),
-            Machine::Bbc => BBC.to_vec(),
+            Machine::Bbc | Machine::Electron => BBC.to_vec(),
         }
     }
 }
@@ -766,16 +805,17 @@ impl Screen {
 
     /// The BBC's screen memory: character cells of 8 bytes, a byte a line, left to right, then the next row.
     pub fn bbc_memory(&self) -> Vec<u8> {
-        let (per_byte, row_bytes) = match self.mode {
-            Mode::Bbc0 => (8, 640),
+        let (per_byte, row_bytes) = match self.mode.bbc() {
+            Mode::Bbc0 | Mode::Bbc3 => (8, 640),
             Mode::Bbc1 => (4, 640),
             Mode::Bbc2 => (2, 640),
-            Mode::Bbc4 => (8, 320),
+            Mode::Bbc4 | Mode::Bbc6 => (8, 320),
             _ => (4, 320),
         };
-        let mut out = vec![0u8; row_bytes * 32];
+        // 32 rows of cells for the 256-line modes, 25 for the text modes' 200 lines.
+        let mut out = vec![0u8; row_bytes * self.height.div_ceil(8)];
         let bytes_across = self.width / per_byte;
-        for y in 0..256 {
+        for y in 0..self.height {
             for b in 0..bytes_across {
                 let mut byte = 0u8;
                 for p in 0..per_byte {
@@ -798,11 +838,13 @@ impl Screen {
     }
 
     fn bbc_loader(&self, name: &str) -> String {
-        let (mode, address) = match self.mode {
+        let (mode, address) = match self.mode.bbc() {
             Mode::Bbc0 => (0, "3000"),
             Mode::Bbc1 => (1, "3000"),
             Mode::Bbc2 => (2, "3000"),
+            Mode::Bbc3 => (3, "4000"),
             Mode::Bbc4 => (4, "5800"),
+            Mode::Bbc6 => (6, "6000"),
             _ => (5, "5800"),
         };
         let colours: Vec<String> = self.palette.iter().enumerate().map(|(i, c)| format!("VDU 19,{i},{c};0;")).collect();

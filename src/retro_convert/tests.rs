@@ -173,18 +173,21 @@ fn msx_screen_2_is_a_bsaved_vram_image() {
 
 #[test]
 fn bbc_screens_are_character_cells_of_eight_bytes() {
-    for mode in [Mode::Bbc0, Mode::Bbc1, Mode::Bbc2, Mode::Bbc4, Mode::Bbc5] {
+    // The text modes (3 and 6) have 25 rows of cells; the Electron lays its modes out as the BBC does.
+    for mode in [Mode::Bbc0, Mode::Bbc1, Mode::Bbc2, Mode::Bbc3, Mode::Bbc4, Mode::Bbc5, Mode::Bbc6, Mode::Elk0, Mode::Elk1, Mode::Elk2, Mode::Elk3, Mode::Elk4, Mode::Elk5, Mode::Elk6] {
         let screen = convert(&sample(320, 256), &settings(mode, Dither::Ordered));
         let memory = screen.bbc_memory();
-        let (per_byte, row) = match mode {
-            Mode::Bbc0 => (8, 640),
+        let (per_byte, row) = match mode.bbc() {
+            Mode::Bbc0 | Mode::Bbc3 => (8, 640),
             Mode::Bbc1 => (4, 640),
             Mode::Bbc2 => (2, 640),
-            Mode::Bbc4 => (8, 320),
+            Mode::Bbc4 | Mode::Bbc6 => (8, 320),
             _ => (4, 320),
         };
-        assert_eq!(memory.len(), row * 32);
-        for y in [0, 7, 8, 100, 255] {
+        let rows = if matches!(mode.bbc(), Mode::Bbc3 | Mode::Bbc6) { 25 } else { 32 };
+        assert_eq!((screen.width, screen.height), mode.size(), "{mode:?}");
+        assert_eq!(memory.len(), row * rows, "{mode:?}");
+        for y in [0, 7, 8, 100, 199].into_iter().chain((rows == 32).then_some(255)) {
             for x in (0..screen.width).step_by(3) {
                 let byte = memory[(y / 8) * row + (x / per_byte) * 8 + y % 8];
                 let p = x % per_byte;
@@ -313,4 +316,22 @@ fn timex_hi_res_is_one_pair_its_bytes_alternating_between_two_screens() {
             assert_eq!(byte >> (7 - x % 8) & 1, screen.values[y * 512 + x], "{x},{y}");
         }
     }
+}
+
+#[test]
+fn the_electron_and_bbc_each_list_modes_0_to_6_with_the_same_eight_colours() {
+    assert_eq!(Machine::Bbc.modes().len(), 7);
+    assert_eq!(Machine::Electron.modes().len(), 7);
+    for (i, mode) in Machine::Electron.modes().iter().enumerate() {
+        assert_eq!(mode.machine(), Machine::Electron);
+        assert_eq!(mode.bbc(), Machine::Bbc.modes()[i]);
+        assert_eq!(mode.size(), Machine::Bbc.modes()[i].size());
+        assert_eq!(mode.gamut(), BBC.to_vec());
+        assert!(mode.name().starts_with(&format!("MODE {i}:")), "{}", mode.name());
+    }
+    // The text modes' loaders put the screen where its mode keeps it.
+    let screen = convert(&sample(320, 256), &settings(Mode::Elk3, Dither::Ordered));
+    assert!(screen.bbc_loader("pic").contains("MODE 3") && screen.bbc_loader("pic").contains("*LOAD PIC 4000"));
+    let screen = convert(&sample(320, 256), &settings(Mode::Bbc6, Dither::Ordered));
+    assert!(screen.bbc_loader("pic").contains("*LOAD PIC 6000"));
 }

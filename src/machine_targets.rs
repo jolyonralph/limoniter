@@ -7,7 +7,8 @@ use crate::running::{Format, Machine};
 /// Commodore PET, VIC-20, C64, C128 and Plus/4, the Apple II, the classic Mac, the Amstrad CPC and MSX. For the 16-
 /// and 32-bit ones, "in the window is fine for now": a libretro core in Limoniter's panel.
 ///
-/// The Acorn Archimedes joined them on 18 December 2026.
+/// The Acorn Archimedes joined them on 18 December 2026, and the SAM Coupé, suggested with them on
+/// 13 December, was added for 0.25.
 ///
 /// Each machine comes with the kinds of file it is usually given.
 #[allow(dead_code)]
@@ -17,6 +18,7 @@ pub const TARGETS: &[(Machine, &[Format])] = &[
     (Machine::Electron, &[Format::Uef, Format::Ssd]),
     (Machine::Atom, &[Format::Atm]),
     (Machine::Archimedes, &[Format::Adf, Format::Absolute, Format::RiscBasic]),
+    (Machine::SamCoupe, &[Format::Mgt, Format::Sad]),
     (Machine::Spectrum48, &[Format::Tap, Format::Tzx, Format::Z80, Format::Sna]),
     (Machine::Spectrum128, &[Format::Tap, Format::Tzx, Format::Z80, Format::Sna]),
     (Machine::SpectrumPlus3, &[Format::Dsk, Format::Tap]),

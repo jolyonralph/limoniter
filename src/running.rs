@@ -93,6 +93,8 @@ pub enum Machine {
     Enterprise,
     /// Acorn's Archimedes (the A310, A3000 and their family) and RISC OS.
     Archimedes,
+    /// MGT's SAM Coupé: a Z80 at 6 MHz with SAM BASIC, whose programs come on its 800K discs.
+    SamCoupe,
 }
 
 impl Machine {
@@ -152,6 +154,7 @@ impl Machine {
             Machine::Aquarius => "Mattel Aquarius",
             Machine::Enterprise => "Enterprise 64 and 128",
             Machine::Archimedes => "Acorn Archimedes",
+            Machine::SamCoupe => "SAM Coup\u{E9}",
         }
     }
 
@@ -212,11 +215,12 @@ impl Machine {
             Machine::Aquarius => "aquarius",
             Machine::Enterprise => "enterprise",
             Machine::Archimedes => "archimedes",
+            Machine::SamCoupe => "samcoupe",
         }
     }
 
     /// Every machine, for finding one by the name it's kept under in the settings file.
-    pub const ALL: [Machine; 54] = [Machine::Spectrum48, Machine::Spectrum128, Machine::SpectrumPlus3, Machine::Pentagon, Machine::Next, Machine::C64, Machine::C128, Machine::Vic20, Machine::Plus4, Machine::Pet, Machine::Bbc, Machine::Msx, Machine::Cpc, Machine::AtariSt, Machine::CoCo, Machine::OpticOs, Machine::Amiga, Machine::Atari2600, Machine::Pc, Machine::Dragon32, Machine::Dragon64, Machine::Vectrex, Machine::MegaDrive, Machine::MasterSystem, Machine::GameGear, Machine::Sg1000, Machine::ColecoVision, Machine::Pico8, Machine::Tic80, Machine::RgcBasic, Machine::GameBoy, Machine::Nes, Machine::Zx80, Machine::Zx81, Machine::JupiterAce, Machine::Ssem, Machine::Edsac, Machine::Pdp8, Machine::Ql, Machine::Apple2, Machine::Atari8, Machine::Atari7800, Machine::Snes, Machine::Cpm, Machine::Agon, Machine::Neo6502, Machine::Oric, Machine::Mac, Machine::Electron, Machine::Atom, Machine::Vz200, Machine::Aquarius, Machine::Enterprise, Machine::Archimedes];
+    pub const ALL: [Machine; 55] = [Machine::Spectrum48, Machine::Spectrum128, Machine::SpectrumPlus3, Machine::Pentagon, Machine::Next, Machine::C64, Machine::C128, Machine::Vic20, Machine::Plus4, Machine::Pet, Machine::Bbc, Machine::Msx, Machine::Cpc, Machine::AtariSt, Machine::CoCo, Machine::OpticOs, Machine::Amiga, Machine::Atari2600, Machine::Pc, Machine::Dragon32, Machine::Dragon64, Machine::Vectrex, Machine::MegaDrive, Machine::MasterSystem, Machine::GameGear, Machine::Sg1000, Machine::ColecoVision, Machine::Pico8, Machine::Tic80, Machine::RgcBasic, Machine::GameBoy, Machine::Nes, Machine::Zx80, Machine::Zx81, Machine::JupiterAce, Machine::Ssem, Machine::Edsac, Machine::Pdp8, Machine::Ql, Machine::Apple2, Machine::Atari8, Machine::Atari7800, Machine::Snes, Machine::Cpm, Machine::Agon, Machine::Neo6502, Machine::Oric, Machine::Mac, Machine::Electron, Machine::Atom, Machine::Vz200, Machine::Aquarius, Machine::Enterprise, Machine::Archimedes, Machine::SamCoupe];
 
     /// The machine kept in the settings file under this name, if there still is one.
     pub fn from_id(id: &str) -> Option<Machine> {
@@ -359,6 +363,10 @@ pub enum Format {
     /// BBC BASIC V (`,ffb`).
     Absolute,
     RiscBasic,
+    /// A SAM Coupé disc, as MGT's DOS writes it: 80 tracks of 10 sectors on each side, each track's two sides together.
+    Mgt,
+    /// A SAM Coupé disc as Aley Keprt's SAD saves it: a short header, then side 0's tracks and side 1's.
+    Sad,
 }
 
 impl Format {
@@ -366,7 +374,7 @@ impl Format {
     pub fn medium(self) -> Option<&'static str> {
         match self {
             Format::Tap | Format::Tzx | Format::Cas | Format::T64 | Format::Uef => Some("tape"),
-            Format::Dsk | Format::Trd | Format::Scl | Format::D64 | Format::D71 | Format::D81 | Format::Ssd | Format::Dsd | Format::Adf | Format::Adl | Format::St | Format::Msa | Format::Img | Format::Vdk => Some("disk"),
+            Format::Dsk | Format::Trd | Format::Scl | Format::D64 | Format::D71 | Format::D81 | Format::Ssd | Format::Dsd | Format::Adf | Format::Adl | Format::St | Format::Msa | Format::Img | Format::Vdk | Format::Mgt | Format::Sad => Some("disk"),
             Format::Mdv => Some("cartridge"),
             Format::Cdt => Some("tape"),
             Format::Po | Format::Woz | Format::Atr => Some("disk"),
@@ -377,7 +385,7 @@ impl Format {
         }
     }
 
-    pub const ALL: [Format; 75] = [
+    pub const ALL: [Format; 77] = [
         Format::Tap,
         Format::Tzx,
         Format::Z80,
@@ -453,6 +461,8 @@ impl Format {
         Format::EpTap,
         Format::Absolute,
         Format::RiscBasic,
+        Format::Mgt,
+        Format::Sad,
     ];
 
     /// The file ending it's written with.
@@ -534,6 +544,8 @@ impl Format {
             Format::EpTap => "tap",
             Format::Absolute => "ff8",
             Format::RiscBasic => "ffb",
+            Format::Mgt => "mgt",
+            Format::Sad => "sad",
         }
     }
 
@@ -781,6 +793,9 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
         Format::Rom => {
             if bytes.starts_with(b"AB") {
                 Machine::Msx
+            } else if crate::sideways_rom::is_rom(bytes) {
+                // A BBC Micro, Master or Electron sideways ROM, known by its header.
+                Machine::Bbc
             } else {
                 return None;
             }
@@ -795,6 +810,8 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
         // RISC OS's D, E and F floppies.
         Format::Adf if crate::arc_machine::is_disc(bytes) || crate::archimedes_run::is_disc(bytes) => Machine::Archimedes,
         Format::Adf | Format::Adl => return None,
+        Format::Mgt | Format::Sad if crate::media::is_sam_disk(bytes) => Machine::SamCoupe,
+        Format::Mgt | Format::Sad => return None,
         Format::Absolute if !bytes.is_empty() => Machine::Archimedes,
         Format::RiscBasic if crate::basic_more::looks_like_bbc(bytes) => Machine::Archimedes,
         Format::Absolute | Format::RiscBasic => return None,
@@ -954,6 +971,10 @@ fn dsk_machine(bytes: &[u8]) -> Machine {
         return Machine::Apple2;
     }
     // The first track's header follows the disk's own, and lists its sectors from byte 0x18, the number third.
+    // A SAM Coupé's disc is the same size as a +3's, told by SAM files in its directory.
+    if crate::media::is_sam_disk(bytes) {
+        return Machine::SamCoupe;
+    }
     match bytes.get(0x100 + 0x18 + 2) {
         Some(0x41..=0x49 | 0xC1..=0xC9) => Machine::Cpc,
         _ => Machine::SpectrumPlus3,
@@ -1217,5 +1238,49 @@ mod tests {
         assert_eq!(dsk_machine(&disk), Machine::Cpc);
         disk[0x11A] = 1;
         assert_eq!(dsk_machine(&disk), Machine::SpectrumPlus3);
+    }
+
+    /// A SAM Coupé disc: 80 tracks of 10 sectors on each side, the directory in the first four, with one file of
+    /// the given type (16 is SAM BASIC, 1 a Spectrum BASIC program on a +D disc).
+    fn sam_disc(kind: u8) -> Vec<u8> {
+        let mut disc = vec![0u8; 819_200];
+        // The first entry, in track 0 sector 1: type, name, sectors (high byte first), then where the file starts.
+        disc[0] = kind;
+        disc[1..11].copy_from_slice(b"hello     ");
+        disc[11..13].copy_from_slice(&[0, 1]);
+        disc[13..15].copy_from_slice(&[4, 1]);
+        disc
+    }
+
+    #[test]
+    fn a_sam_coupe_disc_is_told_from_a_plus_d_disc_and_from_other_800k_files() {
+        let sam = sam_disc(16);
+        for name in ["games.mgt", "games.dsk"] {
+            assert_eq!(Runnable::from_file(name, sam.clone()).map(|r| (r.machine, r.format)), Some((Machine::SamCoupe, if name.ends_with("mgt") { Format::Mgt } else { Format::Dsk })), "{name}");
+        }
+        // A +D disc has the same shape, but its files are the Spectrum's.
+        assert!(Runnable::from_file("games.mgt", sam_disc(1)).is_none());
+        assert_eq!(Runnable::from_file("blank.mgt", vec![0; 819_200]).map(|r| r.machine), None);
+        // A SAD image has a short header first.
+        let mut sad = b"Aley's disk backup".to_vec();
+        sad.extend([2, 80, 10, 8]);
+        let mut sides = vec![0u8; 819_200];
+        sides[..512].copy_from_slice(&sam[..512]);
+        sad.extend(sides);
+        assert_eq!(Runnable::from_file("games.sad", sad).map(|r| (r.machine, r.format)), Some((Machine::SamCoupe, Format::Sad)));
+    }
+
+    #[test]
+    fn a_sideways_rom_is_known_by_its_header_not_its_ending() {
+        let rom = crate::sideways_rom::image(&{
+            let assembled = crate::assemblers::assemble_own(crate::assemblers::Cpu::M6502, std::path::Path::new("a.asm"), crate::sideways_rom::STARTER);
+            assembled.assembly.image(0x8000, assembled.assembly.highest().unwrap())
+        })
+        .unwrap();
+        assert_eq!(Runnable::from_file("hello.rom", rom.clone()).map(|r| (r.machine, r.format)), Some((Machine::Bbc, Format::Rom)));
+        let mut msx = vec![0xFF; 16384];
+        msx[..2].copy_from_slice(b"AB");
+        assert_eq!(Runnable::from_file("game.rom", msx).map(|r| r.machine), Some(Machine::Msx));
+        assert!(Runnable::from_file("noise.rom", vec![0x55; 16384]).is_none());
     }
 }

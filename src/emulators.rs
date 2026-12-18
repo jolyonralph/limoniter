@@ -105,6 +105,31 @@ pub const KNOWN: &[Emulator] = &[
         link: Link::None,
         website: "https://github.com/tom-seddon/b2",
     },
+    // BeebEm (Windows): a disc or tape on its command line is put in and a disc booted (see `acorn_run`); a sideways
+    // ROM can only be added in its own ROM configuration.
+    Emulator {
+        id: "beebem",
+        name: "BeebEm",
+        programs: &["BeebEm"],
+        folder_hints: &["beebem"],
+        mac_apps: &[],
+        machines: &[Bbc],
+        formats: &[Ssd, Dsd, Uef, Adf, Adl, Rom],
+        link: Link::None,
+        website: "https://www.mkw.me.uk/beebem/",
+    },
+    // Elkulator, the Electron emulator: given a disc, tape or ROM, and starting none of them (see `acorn_run`).
+    Emulator {
+        id: "elkulator",
+        name: "Elkulator",
+        programs: &["elkulator", "Elkulator"],
+        folder_hints: &["elkulator"],
+        mac_apps: &[("Elkulator.app", "elkulator")],
+        machines: &[Electron],
+        formats: &[Ssd, Uef, Rom],
+        link: Link::None,
+        website: "https://github.com/stardot/elkulator",
+    },
     Emulator {
         id: "openmsx",
         name: "openMSX",
@@ -312,8 +337,8 @@ pub const KNOWN: &[Emulator] = &[
         programs: &["mame", "mame64"],
         folder_hints: &["mame"],
         mac_apps: &[],
-        machines: &[Atari2600, Vectrex, MegaDrive, MasterSystem, GameGear, Sg1000, ColecoVision, Machine::Nes, GameBoy, Ql, Cpc, Apple2, Atari7800, Snes, Vz200, Aquarius, Archimedes],
-        formats: &[Adf, Absolute, RiscBasic, A26, VecCart, MdRom, SmsRom, GgRom, SgRom, ColRom, Format::Nes, Gb, Gbc, QdosExe, Mdv, Dsk, Sna, Po, Woz, A78, Sfc, Vz, Caq, AqCart],
+        machines: &[Atari2600, Vectrex, MegaDrive, MasterSystem, GameGear, Sg1000, ColecoVision, Machine::Nes, GameBoy, Ql, Cpc, Apple2, Atari7800, Snes, Vz200, Aquarius, Archimedes, Bbc, Electron, Atom, SamCoupe],
+        formats: &[Adf, Absolute, RiscBasic, Ssd, Dsd, Uef, Adl, Rom, Atm, Mgt, A26, VecCart, MdRom, SmsRom, GgRom, SgRom, ColRom, Format::Nes, Gb, Gbc, QdosExe, Mdv, Dsk, Sna, Po, Woz, A78, Sfc, Vz, Caq, AqCart],
         link: Link::None,
         // mamedev.org doesn't always answer; its releases on GitHub are the same files.
         website: "https://github.com/mamedev/mame/releases/latest",
@@ -344,6 +369,19 @@ pub const KNOWN: &[Emulator] = &[
         formats: &[Adf, Absolute, RiscBasic],
         link: Link::None,
         website: "https://www.marutan.net/rpcemu/",
+    },
+    // SimCoupé, the SAM Coupé emulator: a bare file name is a disc image in the first drive, which boots (its
+    // Options::Load in Base/Options.cpp; autoboot is on unless -autoboot 0 is given). It takes .mgt, .sad and .dsk.
+    Emulator {
+        id: "simcoupe",
+        name: "SimCoup\u{E9}",
+        programs: &["SimCoupe", "simcoupe"],
+        folder_hints: &["simcoupe"],
+        mac_apps: &[("SimCoupe.app", "SimCoupe")],
+        machines: &[SamCoupe],
+        formats: &[Mgt, Sad, Dsk],
+        link: Link::None,
+        website: "https://simonowen.com/simcoupe/",
     },
     // BlastEm, the most exact Mega Drive emulator, given the cartridge.
     Emulator {
@@ -616,6 +654,10 @@ pub fn by_id(id: &str) -> Option<&'static Emulator> {
 impl Emulator {
     /// Whether it can run this, as it is.
     pub fn runs(&self, machine: Machine, format: Format) -> bool {
+        // A sideways ROM made on a BBC runs on an Electron too, which has the same header and service calls.
+        if self.id == "elkulator" && machine == Bbc {
+            return format == Rom;
+        }
         self.machines.contains(&machine) && self.formats.contains(&format)
     }
 
@@ -689,6 +731,11 @@ impl Emulator {
                 args.extend(["-autostart".into(), file]);
             }
             "b2" => args.extend(["-0".into(), file, "-b".into()]),
+            // BeebEm takes its file as a bare name; a ROM is added in its own configuration, so none is given.
+            "beebem" if format != Rom => args.push(file),
+            "beebem" => {}
+            "elkulator" => args.extend(crate::acorn_run::elkulator_arguments(format, Path::new(&file))),
+            "mame" if matches!(machine, Bbc | Electron | Atom) => args.extend(crate::acorn_run::mame_arguments(machine, format, Path::new(&file))),
             // XRoar needs the machine's BASIC ROMs, found in its ROM folder or named in the options. A Dragon DOS
             // disk needs the DragonDOS cartridge's ROM too, and has the command to run its program typed (see
             // `dragon_run`).
@@ -727,6 +774,10 @@ impl Emulator {
             "mame" if machine == Cpc => args.extend(crate::cpc_run::mame_arguments(Path::new(&file), format)),
             // The Apple IIe boots the floppy in its first drive, from the Disk II card in slot 6.
             // The Archimedes needs its RISC OS ROMs (aa310.zip). The disc goes in drive 0.
+            // The SAM Coupé: the disc in its first drive, and BOOT typed once its ROM has started, as F9 on the keyboard
+            // would boot it.
+            "mame" if machine == SamCoupe => args.extend(["samcoupe".into(), "-flop1".into(), file, "-skip_gameinfo".into(), "-autoboot_delay".into(), "4".into(), "-autoboot_command".into(), "BOOT\\n".into()]),
+            "simcoupe" => args.push(file),
             "mame" if machine == Archimedes => args.extend(["aa310".into(), "-flop".into(), file, "-skip_gameinfo".into()]),
             "arculator" | "rpcemu" => {}
             "mame" if machine == Apple2 => args.extend(["apple2e".into(), "-flop1".into(), file, "-skip_gameinfo".into()]),
@@ -1146,5 +1197,25 @@ mod tests {
         assert_eq!(vice.program_for(&x64sc, Vic20), dir.join(format!("xvic{ending}")));
         assert_eq!(vice.program_for(&x64sc, C128), x64sc, "with no x128 beside it, the one found is used");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_acorn_and_sam_emulators_are_started_as_their_sources_say() {
+        let file = Path::new("/tmp/a.x");
+        assert_eq!(by_id("beebem").unwrap().arguments(Bbc, Ssd, file, None, ""), ["/tmp/a.x"]);
+        assert!(by_id("beebem").unwrap().arguments(Bbc, Rom, file, None, "").is_empty(), "BeebEm's ROMs are in its configuration");
+        let elk = by_id("elkulator").unwrap();
+        assert_eq!(elk.arguments(Electron, Ssd, file, None, ""), ["-disc", "/tmp/a.x"]);
+        assert_eq!(elk.arguments(Electron, Uef, file, None, ""), ["-tape", "/tmp/a.x"]);
+        assert_eq!(elk.arguments(Bbc, Rom, file, None, ""), ["-rom", crate::acorn_run::ELKULATOR_SOCKET, "/tmp/a.x"]);
+        // A BBC ROM runs on the Electron's emulator; a BBC disc doesn't.
+        assert!(elk.runs(Bbc, Rom) && !elk.runs(Bbc, Ssd) && elk.runs(Electron, Ssd));
+        let mame = by_id("mame").unwrap();
+        assert!(mame.runs(Bbc, Ssd) && mame.runs(Bbc, Rom) && mame.runs(Electron, Uef) && mame.runs(Atom, Atm) && mame.runs(SamCoupe, Mgt));
+        assert_eq!(mame.arguments(Bbc, Rom, file, None, ""), ["bbcb", "-rom1", "/tmp/a.x", "-skip_gameinfo"]);
+        assert_eq!(mame.arguments(SamCoupe, Mgt, file, None, "")[..3], ["samcoupe", "-flop1", "/tmp/a.x"]);
+        let sim = by_id("simcoupe").unwrap();
+        assert_eq!(sim.arguments(SamCoupe, Sad, file, None, ""), ["/tmp/a.x"]);
+        assert!(sim.runs(SamCoupe, Mgt) && sim.runs(SamCoupe, Sad) && sim.runs(SamCoupe, Dsk) && !sim.runs(Bbc, Ssd));
     }
 }

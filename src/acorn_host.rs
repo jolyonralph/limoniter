@@ -102,8 +102,8 @@ pub(super) fn takes(model: Model, run: &Runnable) -> Result<(), String> {
     let formats: &[Format] = match model {
         Model::Atom => &[Format::Atm, Format::Uef],
         // ADFS discs need the Master's ADFS and its 1770 in double density.
-        Model::Master => &[Format::Ssd, Format::Dsd, Format::Uef, Format::Adf, Format::Adl],
-        _ => &[Format::Ssd, Format::Dsd, Format::Uef],
+        Model::Master => &[Format::Ssd, Format::Dsd, Format::Uef, Format::Adf, Format::Adl, Format::Rom],
+        _ => &[Format::Ssd, Format::Dsd, Format::Uef, Format::Rom],
     };
     if !formats.contains(&run.format) {
         return Err(crate::i18n::tf!("The built-in {name} doesn't take .{} files.", run.format.ending()));
@@ -160,6 +160,11 @@ fn load_bbc(bbc: &mut crate::bbc_machine::Bbc, run: &Runnable) -> Result<(), Str
             let command = crate::bbc_disc::adfs_command(&run.bytes)?;
             bbc.insert_disc(crate::bbc_disc::Image::adfs(run.bytes.to_vec(), run.format == Format::Adl));
             bbc.load = Load::Type(format!("*ADFS\r{command}\r"));
+        }
+        // A sideways ROM goes in a free slot before the MOS looks for them; *HELP then lists it.
+        Format::Rom => {
+            bbc.add_sideways_rom(crate::sideways_rom::image(&run.bytes)?)?;
+            bbc.load = Load::Type("*HELP\r".into());
         }
         _ => {}
     }
@@ -950,5 +955,15 @@ mod tests {
         assert!(takes(Model::Atom, &atom_tape).is_ok(), "the Atom plays a tape of its own as its tones");
         assert_eq!(Model::BbcB.pad(), Some(crate::control_hints::Pad::Bbc));
         assert_eq!(Model::BbcA.pad(), None, "the Model A has no analogue port");
+    }
+
+    #[test]
+    fn sideways_roms_run_on_the_bbcs_and_the_electron_but_not_the_atom() {
+        let rom = Runnable { machine: Machine::Bbc, format: Format::Rom, name: "a.rom".into(), bytes: std::sync::Arc::new(vec![0; 64]) };
+        for model in [Model::BbcA, Model::BbcB, Model::Master, Model::Electron] {
+            assert!(takes(model, &rom).is_ok(), "{model:?}");
+        }
+        assert!(takes(Model::Atom, &rom).is_err());
+        assert_eq!(Model::choices_for(&rom), [Model::BbcB, Model::BbcA, Model::Master, Model::Electron]);
     }
 }

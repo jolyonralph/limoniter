@@ -791,6 +791,17 @@ impl Bbc {
         }
     }
 
+    /// Plugs a sideways ROM into a free socket, which the MOS finds when it starts; the bank it went in is returned.
+    pub fn add_sideways_rom(&mut self, rom: Vec<u8>) -> Result<usize, String> {
+        let master = self.sys.model == Model::Master;
+        // The Master's banks 4 to 7 are sideways RAM, and 9 to 15 its own ROMs; the Model B has sockets for 0 to 13
+        // beside the DFS and BASIC. Higher banks are asked first, so a ROM added here is looked at before the others.
+        let sockets: &[usize] = if master { &[8, 3, 2, 1, 0] } else { &[13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0] };
+        let bank = sockets.iter().copied().find(|b| self.sys.banks[*b].is_none()).ok_or_else(|| crate::i18n::tr("Every sideways ROM socket is taken.").to_string())?;
+        self.sys.banks[bank] = Some(rom);
+        Ok(bank)
+    }
+
     /// The title of the paged ROM in a sideways bank, from its header, if there's one there.
     pub fn bank_title(&self, bank: usize) -> Option<String> {
         let rom = self.sys.banks.get(bank)?.as_ref()?;

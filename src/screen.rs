@@ -187,7 +187,7 @@ fn stretched_glyph(painter: &egui::Painter, ch: char, target: Rect, font: &FontI
     }
 }
 
-fn paint_cell(painter: &egui::Painter, cell: &Cell, rect: Rect, font: &FontId) {
+pub(crate) fn paint_cell(painter: &egui::Painter, cell: &Cell, rect: Rect, font: &FontId) {
     painter.rect_filled(rect, 0.0, cell.bg);
     if let Some(mosaic) = cell.mosaic {
         let gap_x = if mosaic.separated { (rect.width() / 6.0).max(1.0) } else { 0.0 };

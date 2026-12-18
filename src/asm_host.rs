@@ -1055,6 +1055,16 @@ pub fn runnable_from(cpu: Cpu, assembled: &Assembled, stem: &str, micro: Micro) 
         let name = Path::new(&dot.name).file_name().map_or_else(|| dot.name.clone(), |n| n.to_string_lossy().into_owned());
         return Err(crate::i18n::tf!("This is a dot command, run by typing .{} on a Next: put {name} in the dot folder of the Next's SD card (open the card's image in Limoniter and add it, or copy it to the card).", name.trim_end_matches('.')));
     }
+    // A BBC Micro, Master or Electron sideways ROM: code at &8000 with a ROM header, made the image a slot holds.
+    if cpu == Cpu::M6502 && matches!(micro.said, None | Some(Micro6502::Bbc)) && assembly.lowest() == Some(crate::sideways_rom::ADDRESS) {
+        let image = assembly.image(crate::sideways_rom::ADDRESS, assembly.highest().unwrap_or(crate::sideways_rom::ADDRESS));
+        // Code that says it's for the BBC is held to the header's rules; code that doesn't is taken for a ROM only if
+        // it has a right one.
+        if micro.said.is_some() || crate::sideways_rom::is_rom(&image) {
+            let bytes = crate::sideways_rom::image(&image)?;
+            return Ok(Runnable { machine: Machine::Bbc, format: Format::Rom, name: format!("{stem}.rom"), bytes: Arc::new(bytes) });
+        }
+    }
     if cpu == Cpu::M6502 {
         return match micro.said.or_else(|| crate::asm::output::machine_6502(assembly)).or(micro.asked) {
             // A BBC Micro's, on a disc that *RUNs it as it boots.
@@ -1272,5 +1282,24 @@ mod tests {
         // A CPC program put in the firmware's memory is refused.
         assert!(made(Cpu::Z80, "; machine: cpc\n org 0\n ret\n").is_err());
     }
-}
 
+    /// F9 on the sideways ROM starter makes the ROM image, which reads back as a ROM; a header with a fault is refused
+    /// with what's wrong, and an ordinary BBC program is still a disc.
+    #[test]
+    fn f9_makes_a_sideways_rom_from_the_starter() {
+        let made = |text: &str| made_from(Cpu::M6502, &assemble_own(Cpu::M6502, Path::new("p.asm"), text), "hello", Micro { said: Micro6502::said_in(text.lines()), asked: None });
+        let Ok(Made::Run(rom)) = made(crate::sideways_rom::STARTER) else { panic!("a sideways ROM") };
+        assert_eq!((rom.machine, rom.format, rom.name.as_str(), rom.bytes.len()), (Machine::Bbc, Format::Rom, "hello.rom", 8192));
+        assert!(crate::sideways_rom::is_rom(&rom.bytes));
+        let again = Runnable::from_file(&rom.name, rom.bytes.to_vec()).unwrap();
+        assert_eq!((again.machine, again.format), (Machine::Bbc, Format::Rom));
+        let Err(problem) = made(&crate::sideways_rom::STARTER.replace("EQUB &82", "EQUB &02")) else { panic!("a refused ROM") };
+        assert!(problem.contains("neither bit 7"), "{problem}");
+        // Without the machine said, a header that's right is enough.
+        let unsaid = crate::sideways_rom::STARTER.replace("; machine: bbc", "");
+        let Ok(Made::Run(rom)) = made(&unsaid) else { panic!("a sideways ROM, unsaid") };
+        assert_eq!(rom.format, Format::Rom);
+        let Ok(Made::Run(program)) = made(crate::basic_starters::BBC_BEEBASM) else { panic!("a BBC program") };
+        assert_eq!(program.format, Format::Ssd);
+    }
+}

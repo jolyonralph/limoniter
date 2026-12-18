@@ -506,6 +506,10 @@ impl Limoniter {
         if self.run_cargo_project() {
             return;
         }
+        // The Mode 7 editor, when it has the keyboard, shows its page on the BBC.
+        if self.mode7_run_on_f9() {
+            return;
+        }
         // A game of the game kit runs as one of its releases: which one may be asked.
         if self.gamekit_before_run() {
             return;
@@ -722,6 +726,12 @@ impl Limoniter {
             }
             _ => file,
         };
+        // What an Acorn emulator's command line can't do is left to the person, and said in the Output panel.
+        if matches!(run.machine, Machine::Bbc | Machine::Electron | Machine::Atom)
+            && let Some(words) = crate::acorn_run::note(emulator.id, run.machine, run.format, &run.bytes, &file)
+        {
+            self.script_print(words, false);
+        }
         // An emulator already running, that can be reached, loads it where it is.
         if let Some(index) = self.running.sessions.iter().position(|s| s.target == device.name)
             && !debugging

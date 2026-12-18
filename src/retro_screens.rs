@@ -336,6 +336,11 @@ fn teletext_body(data: &[u8]) -> (&[u8], bool) {
 /// Draws teletext rows of 40 cells. With `parity`, bit 7 of each byte is a parity bit and not part of the code.
 /// Mode 7 always ignores bit 7, as the SAA5050 does.
 pub fn teletext(data: &[u8], set: &Charset, parity: bool, mode7: bool) -> Screen {
+    teletext_shown(data, set, parity, mode7, false)
+}
+
+/// The same, with concealed text shown (as a set's Reveal key does) when `reveal` is set: the Mode 7 editor's.
+pub fn teletext_shown(data: &[u8], set: &Charset, parity: bool, mode7: bool, reveal: bool) -> Screen {
     let (body, ep1) = teletext_body(data);
     let mut screen = Screen::new(40, if mode7 { 0.8 } else { 0.6 }, Cell::blank(TELETEXT[7], TELETEXT[0]));
     let rows: Vec<&[u8]> = body.chunks(40).collect();
@@ -344,7 +349,7 @@ pub fn teletext(data: &[u8], set: &Charset, parity: bool, mode7: bool) -> Screen
     let mut concealed = false;
     let mut flashing = false;
     while index < rows.len() && out_row < crate::screen::MOST_ROWS {
-        let (cells, hides) = teletext_row(rows[index], set, parity || mode7);
+        let (cells, hides) = teletext_row(rows[index], set, parity || mode7, reveal);
         let doubled = cells.iter().any(|cell| cell.height == Height::Top);
         concealed |= hides;
         flashing |= cells.iter().any(|cell| cell.flash);
@@ -438,7 +443,7 @@ pub fn tti(data: &[u8], set: &Charset) -> Screen {
 }
 
 /// One row of teletext, following its spacing attributes from the left, and whether any of it is concealed.
-fn teletext_row(bytes: &[u8], set: &Charset, strip: bool) -> (Vec<Cell>, bool) {
+fn teletext_row(bytes: &[u8], set: &Charset, strip: bool, reveal: bool) -> (Vec<Cell>, bool) {
     let mut hides = false;
     let mut out = Vec::with_capacity(40);
     let (mut fg, mut bg) = (TELETEXT[7], TELETEXT[0]);
@@ -481,7 +486,7 @@ fn teletext_row(bytes: &[u8], set: &Charset, strip: bool) -> (Vec<Cell>, bool) {
         } else {
             cell.ch = set.entry(0, code).and_then(|e| e.unicode).unwrap_or(' ');
         }
-        if conceal && (cell.ch != ' ' || cell.mosaic.is_some()) {
+        if conceal && !reveal && (cell.ch != ' ' || cell.mosaic.is_some()) {
             cell.fg = cell.bg;
             hides = true;
         }

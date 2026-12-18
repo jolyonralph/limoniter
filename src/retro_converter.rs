@@ -173,7 +173,7 @@ impl Converter {
                 ui.add(egui::Slider::new(&mut s.palette_size, 2..=256)).on_hover_text(crate::i18n::tr("How many of the palette's 256 places the picture takes; the rest are left as the Next has them at reset, for sprites and the other layers"));
                 ui.end_row();
             }
-            if !matches!(s.mode, Mode::Spectrum | Mode::Timex | Mode::TimexHires | Mode::Msx2 | Mode::Bbc2 | Mode::Sprites) {
+            if !matches!(s.mode, Mode::Spectrum | Mode::Timex | Mode::TimexHires | Mode::Msx2 | Mode::Bbc2 | Mode::Elk2 | Mode::Sprites) {
                 ui.label(crate::i18n::tr(""));
                 ui.checkbox(&mut s.black_first, crate::i18n::tr("Colour 0 black")).on_hover_text(crate::i18n::tr("The first colour kept black, for the border and what's cleared"));
                 ui.end_row();

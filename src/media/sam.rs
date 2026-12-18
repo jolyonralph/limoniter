@@ -115,6 +115,21 @@ pub fn looks_like(head: &[u8], len: u64) -> bool {
     entries.iter().all(Option::is_some) && entries.contains(&Some(true))
 }
 
+/// Whether a whole image is a SAM Coupé disc rather than a +D's or DISCiPLE's: its directory has a file of a SAM type
+/// (SAM BASIC, CODE, SCREEN$ and the rest, 16 and up).
+pub fn is_sam_disk(bytes: &[u8]) -> bool {
+    let Some(shape) = shape_of(bytes, bytes.len() as u64) else {
+        return false;
+    };
+    if !looks_like(bytes, bytes.len() as u64) {
+        return false;
+    }
+    // The first four tracks of side 0 are the directory.
+    (0..4u8).flat_map(|track| (1..=10u8).map(move |sector| (track, sector))).filter_map(|(track, sector)| shape.offset(track, sector)).filter_map(|at| bytes.get(at as usize..at as usize + SECTOR)).any(|sector| {
+        sector.chunks(256).any(|entry| matches!(entry[0] & 0x1F, 16..=22) && sensible(entry, shape) == Some(true))
+    })
+}
+
 struct File {
     entry: Vec<u8>,
     name: String,

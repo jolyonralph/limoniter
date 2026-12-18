@@ -603,6 +603,11 @@ pub fn is_riscos_disc(bytes: &[u8]) -> bool {
     bytes.len() >= 0x1000 && !bytes.starts_with(b"DOS") && bytes.get(0x201..0x205) != Some(b"Hugo".as_slice()) && acorn::looks_like_adfs(&bytes[..0x1000])
 }
 
+/// Whether an image's bytes are a SAM Coupé disc (an MGT or SAD image with SAM files in its directory).
+pub fn is_sam_disk(bytes: &[u8]) -> bool {
+    sam::is_sam_disk(bytes)
+}
+
 /// A name made safe to show and to open under, from one an image gives.
 pub fn tidy_name(name: &str) -> String {
     let tidy: String = name.chars().map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c }).collect();
