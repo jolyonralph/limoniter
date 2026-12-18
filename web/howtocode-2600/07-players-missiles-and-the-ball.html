@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>7. Players, missiles and the ball · How To Code: the Atari 2600</title>
+  <meta name="description" content="Five things move:
+two players, 8 pixels wide, each with its own shape (GRP0, GRP1) and colour;two missiles, each a block 1, 2, 4 or 8 pixels wide, in its player&#x27;s colour, on or off (ENAM0, ENAM1, bit 1);the ball, the same, in the playfield&#x27;s colour (ENABL).
+None of them has a height, or a Y.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/07-players-missiles-and-the-ball.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/07-players-missiles-and-the-ball.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="7. Players, missiles and the ball · How To Code: the Atari 2600">
+  <meta property="og:description" content="Five things move:
+two players, 8 pixels wide, each with its own shape (GRP0, GRP1) and colour;two missiles, each a block 1, 2, 4 or 8 pixels wide, in its player&#x27;s colour, on or off (ENAM0, ENAM1, bit 1);the ball, the same, in the playfield&#x27;s colour (ENABL).
+None of them has a height, or a Y.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/07-players-missiles-and-the-ball.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html" aria-current="page">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>7. Players, missiles and the ball</h1>
+        <div class="article-lead">
+<p>Five things move:</p>
+<ul><li><strong>two players</strong>, 8 pixels wide, each with its own shape (<code>GRP0</code>, <code>GRP1</code>) and colour;</li><li><strong>two missiles</strong>, each a block 1, 2, 4 or 8 pixels wide, in its player's colour, on or off (<code>ENAM0</code>, <code>ENAM1</code>, bit 1);</li><li><strong>the ball</strong>, the same, in the playfield's colour (<code>ENABL</code>).</li></ul>
+<p>None of them has a height, or a Y. Each register holds one line's worth, and is drawn on every line until it's changed. How tall and how far down are the kernel's business (<a href="05-the-kernel.html">chapter 5</a>).</p>
+<p>None of them has an X either, and that's what this chapter is mostly about.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#where-the-beam-is">Where the beam is</a></li>
+<li><a href="#hmove">HMOVE</a></li>
+<li><a href="#setx">SetX</a></li>
+<li><a href="#copies-and-widths">Copies and widths</a></li>
+<li><a href="#who-s-in-front">Who's in front</a></li>
+<li><a href="#collisions">Collisions</a></li>
+</ul>
+</nav>
+<h2 id="where-the-beam-is">Where the beam is</h2>
+<p>To place a player, write anything to <code>RESP0</code> <strong>at the moment the beam is where you want it</strong>. The player starts there, and stays there on every line after, until it's moved. There's a register for each: <code>RESP0</code>, <code>RESP1</code>, <code>RESM0</code>, <code>RESM1</code>, <code>RESBL</code>.</p>
+<p>An <code>STA RESP0</code> that ends on cycle c puts the player at pixel <strong>3c − 63</strong> (a missile or the ball, 3c − 64). Up to cycle 21, in the blank, it's pixel 3 (or 2) whenever you do it.</p>
+<p>A cycle is 3 pixels, so that only reaches every third pixel, and code that waits for any particular cycle is worse: a loop is 5 cycles, 15 pixels. So it's done in two steps. A loop gets the object to within 15 pixels. Then <code>HMOVE</code> does the rest.</p>
+<h2 id="hmove">HMOVE</h2>
+<p>Each object has a register for how far it's to move, in its top four bits: <code>HMP0</code>, <code>HMP1</code>, <code>HMM0</code>, <code>HMM1</code>, <code>HMBL</code>.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"><code>HMxx</code></th>
+<th scope="col"><code>$70</code></th>
+<th scope="col"><code>$60</code></th>
+<th scope="col">…</th>
+<th scope="col"><code>$10</code></th>
+<th scope="col"><code>$00</code></th>
+<th scope="col"><code>$F0</code></th>
+<th scope="col"><code>$E0</code></th>
+<th scope="col">…</th>
+<th scope="col"><code>$80</code></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">moves</th>
+<td>7 left</td>
+<td>6 left</td>
+<td></td>
+<td>1 left</td>
+<td>0</td>
+<td>1 right</td>
+<td>2 right</td>
+<td></td>
+<td>8 right</td>
+</tr>
+</tbody></table></div>
+<p>Plus is left. A write to <code>HMOVE</code> moves all five at once. Three rules:</p>
+<ul><li><strong>Write it straight after a <code>WSYNC</code>.</strong> The chip does the moving in the blank. Anywhere else the distances come out wrong. (Programmers have made use of that since: the cycle-74 <code>HMOVE</code>, for one. See Towers's notes.)</li><li><strong>Leave the <code>HM</code> registers alone for 24 cycles after.</strong> It's still reading them.</li><li><strong>It moves things every time.</strong> <code>HMCLR</code> sets all five to 0, or write the ones you need.</li></ul>
+<p>It also makes the blank 8 pixels longer on that line, so the left edge shows a short black line. Do it on many lines and there's a black <strong>comb</strong> down the side; do it on every line, as some games do, and it's a tidy black border. The examples do it in the vertical blank, where nobody sees.</p>
+<h2 id="setx">SetX</h2>
+<p>The startup has the two steps as a routine. A is the pixel, and X which object, 0 to 4:</p>
+<div class="code-block"><pre><code>SetX:
+        cpx     #2                      ; a missile or the ball starts a pixel further left than a player does,
+        adc     #0                      ; so it's given one more: CPX sets the carry if X is 2 or more
+        sec
+        sta     WSYNC
+Divide:
+        sbc     #15                     ; 5 cycles a time round: 15 pixels
+        bcs     Divide
+        eor     #7                      ; what's left over, -15 to -1, as HMxx wants it: 6 left to 8 right
+        asl
+        asl
+        asl
+        asl
+        sta     HMP0+$100,x             ; HMP0 again, at an address that takes 5 cycles, not 4
+        sta     RESP0,x                 ; the beam is here: so is the object
+        sta     WSYNC
+        rts</code></pre></div>
+<p>It's a beautiful trick, and 2600 programmers have passed it round for years. The loop divides by 15, and each time round takes exactly as long as the beam takes to go 15 pixels. So when the division is done, the beam has arrived. What's left over is what <code>HMOVE</code> must do, and one <code>EOR</code> turns it into the number <code>HMxx</code> wants. <code>HMP0,X</code> and <code>RESP0,X</code> reach all five objects, because Atari put the registers in the same order.</p>
+<p><code>HMP0+$100</code> is <code>$0120</code>, and the TIA answers there as well as at <code>$20</code> (<a href="03-the-machine.html">chapter 3</a>: few of the address lines are looked at). It isn't in page zero, so the <code>STA</code> is 5 cycles instead of 4, and that cycle is what it's for. Without it, an object near the left edge has its <code>RESP0</code> written on cycle 22, just as the blank ends, where the chip puts it a pixel away from where the sum says. Cycle 23 is safe. (The first version of this routine didn't have it, and every object in the left 12 pixels was one pixel out. A test found it. The eye hadn't.)</p>
+<p>The loop must not cross a page, or it's 6 cycles a time round and everything goes wrong at once. That's why it's in the startup, near the start of the cartridge, where it can't move.</p>
+<p>It takes two lines. Place everything, then move everything:</p>
+<div class="code-block"><pre><code>        lda     Across
+        ldx     #0
+        jsr     SetX
+        lda     BallX
+        ldx     #4
+        jsr     SetX
+        sta     WSYNC
+        sta     HMOVE</code></pre></div>
+<p><a href="examples/ch07_position.asm"><code>examples/ch07_position.asm</code></a> moves all five across the screen under a ruler. The tests put every object at every one of the 160 pixels, and find it there, on the built-in 2600.</p>
+<figure class="guide-shot"><img src="images/ch07_position.png" alt="Five bands, each with one object under a ruler" loading="lazy"></figure>
+<h2 id="copies-and-widths">Copies and widths</h2>
+<p><code>NUSIZ0</code>'s low three bits draw player 0 more than once, or wider:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bits 0–2</th>
+<th scope="col">Copies</th>
+<th scope="col">Pixels from the first</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>one</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>two, close</td>
+<td>16</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>two, medium</td>
+<td>32</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>three, close</td>
+<td>16, 32</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td>two, wide</td>
+<td>64</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td>one, twice as wide</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>three, medium</td>
+<td>32, 64</td>
+</tr>
+<tr>
+<th scope="row">7</th>
+<td>one, four times as wide</td>
+<td></td>
+</tr>
+</tbody></table></div>
+<p>Bits 4 and 5 are the missile's width: 1, 2, 4 or 8. The missile is copied with its player. <code>NUSIZ1</code> does the same for player 1.</p>
+<p><a href="examples/ch07_sizes.asm"><code>examples/ch07_sizes.asm</code></a> shows them all, each drawn as it is and then reflected:</p>
+<figure class="guide-shot"><img src="images/ch07_sizes.png" alt="The letter F for each value of NUSIZ0" loading="lazy"></figure>
+<p>Three copies of one player are three invaders for the price of one. Change <code>GRP0</code> between them, and they're three <em>different</em> ones: that's <a href="08-the-six-digit-score.html">chapter 8</a>. A player twice or four times as wide starts a pixel later than an ordinary one.</p>
+<p>Bit 3 of <code>REFP0</code> reflects the player, so a runner's shape does for both directions.</p>
+<h2 id="who-s-in-front">Who's in front</h2>
+<p>Player 0 and missile 0, then player 1 and missile 1, then the playfield and ball, then the background. With bit 2 of <code>CTRLPF</code> set, the playfield and ball come first.</p>
+<h2 id="collisions">Collisions</h2>
+<p>While it draws, the TIA notes every two things that cover the same pixel. There's a latch for each of the 15 pairs, two to a register, in bits 7 and 6:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Register</th>
+<th scope="col">Bit 7</th>
+<th scope="col">Bit 6</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>CXM0P</code></th>
+<td>missile 0 and player 1</td>
+<td>missile 0 and player 0</td>
+</tr>
+<tr>
+<th scope="row"><code>CXM1P</code></th>
+<td>missile 1 and player 0</td>
+<td>missile 1 and player 1</td>
+</tr>
+<tr>
+<th scope="row"><code>CXP0FB</code></th>
+<td>player 0 and the playfield</td>
+<td>player 0 and the ball</td>
+</tr>
+<tr>
+<th scope="row"><code>CXP1FB</code></th>
+<td>player 1 and the playfield</td>
+<td>player 1 and the ball</td>
+</tr>
+<tr>
+<th scope="row"><code>CXM0FB</code></th>
+<td>missile 0 and the playfield</td>
+<td>missile 0 and the ball</td>
+</tr>
+<tr>
+<th scope="row"><code>CXM1FB</code></th>
+<td>missile 1 and the playfield</td>
+<td>missile 1 and the ball</td>
+</tr>
+<tr>
+<th scope="row"><code>CXBLPF</code></th>
+<td>the ball and the playfield</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>CXPPMM</code></th>
+<td>the two players</td>
+<td>the two missiles</td>
+</tr>
+</tbody></table></div>
+<p>It's exact, to the pixel, and it costs nothing. <code>BIT</code> reads both: bit 7 to N, bit 6 to V. They stay set until a write to <code>CXCLR</code>, so clear them once a frame, or once a row, if you need to know which row it was, as the game in <a href="15-a-small-whole-game.html">chapter 15</a> does.</p>
+<p><a href="examples/ch07_bounce.asm"><code>examples/ch07_bounce.asm</code></a> bounces a ball off walls and a box with nothing else. A latch says that two things touched, not on which side. So the ball moves across on one frame and down on the next, and whichever it did last is what to turn round:</p>
+<div class="code-block"><pre><code>Overscan:
+        ldx     Axis                    ; which way it last moved: 0 across, 1 down
+        bit     CXBLPF
+        bmi     Hit                     ; the ball and the playfield
+        bit     CXP0FB
+        bvc     Missed                  ; player 0 and the ball
+Hit:
+        lda     Place,x                 ; back to where it was before it moved, which touched nothing,
+        sec
+        sbc     Step,x
+        sta     Place,x
+        lda     #0                      ; and the other way from now on
+        sec
+        sbc     Step,x
+        sta     Step,x</code></pre></div>
+<p>Putting it back first matters. A ball that only turns round may still be in the wall next frame, turn round again, and stay there buzzing. Everyone writes that bug once.</p>
+<figure class="guide-shot"><img src="images/ch07_bounce.png" alt="A ball, a box and four walls" loading="lazy"></figure>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="06-the-playfield.html"><span>Back</span>6. The playfield</a>
+<a class="pager-next" href="08-the-six-digit-score.html"><span>Next</span>8. The six-digit score</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

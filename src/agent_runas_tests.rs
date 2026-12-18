@@ -158,7 +158,12 @@ pub(crate) mod with_sudo {
     }
 
     fn script(path: &Path, body: &str) {
-        std::fs::write(path, body).unwrap();
+        // Written by another program: a file this one had open for writing could still be held by another test's
+        // fork, and running it would fail as "text file busy".
+        use std::io::Write;
+        let mut writer = crate::platform::command("sh").args(["-c", "cat > \"$0\""]).arg(path).stdin(std::process::Stdio::piped()).spawn().unwrap();
+        writer.stdin.take().unwrap().write_all(body.as_bytes()).unwrap();
+        assert!(writer.wait().unwrap().success());
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 

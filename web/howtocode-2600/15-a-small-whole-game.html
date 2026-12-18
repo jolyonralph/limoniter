@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>15. A small whole game · How To Code: the Atari 2600</title>
+  <meta name="description" content="Duck Row is a fairground shooting gallery: three rows of ducks, a gun, and half a minute.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/15-a-small-whole-game.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/15-a-small-whole-game.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="15. A small whole game · How To Code: the Atari 2600">
+  <meta property="og:description" content="Duck Row is a fairground shooting gallery: three rows of ducks, a gun, and half a minute.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/15-a-small-whole-game.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html" aria-current="page">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>15. A small whole game</h1>
+        <div class="article-lead">
+<p><strong>Duck Row</strong> is a fairground shooting gallery: three rows of ducks, a gun, and half a minute. It's all in <a href="examples/ch15_game.asm"><code>examples/ch15_game.asm</code></a>, and <strong>File › New as › Atari 2600 game (6502, How To Code)</strong> gives you it in one file, to make something else of.</p>
+<figure class="guide-shot"><img src="images/ch15_game.png" alt="Duck Row: a score, three rows of ducks, the gun, and the time" loading="lazy"></figure>
+<p>Press F9. RESET (Enter) starts it; left and right move the gun, and the button (Space) shoots. The far row is worth 30 a duck, the middle 20, the near one 10. Clear a row and it comes back, with a bonus. Left difficulty at A makes every row fast.</p>
+<p>There's nothing in it that isn't in the chapters before. This one is about how they go together.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#what-draws-what">What draws what</a></li>
+<li><a href="#three-ducks-or-two-or-one">Three ducks, or two, or one</a></li>
+<li><a href="#the-ducks-kernel">The ducks' kernel</a></li>
+<li><a href="#who-was-hit">Who was hit?</a></li>
+<li><a href="#the-game-s-two-states">The game's two states</a></li>
+<li><a href="#time">Time</a></li>
+<li><a href="#how-it-s-tested">How it's tested</a></li>
+<li><a href="#what-to-do-with-it">What to do with it</a></li>
+</ul>
+</nav>
+<h2 id="what-draws-what">What draws what</h2>
+<p>The first thing to decide, always. There are 192 lines, and each part of them can use the five objects as it likes:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Lines</th>
+<th scope="col"></th>
+<th scope="col">Made of</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">12</th>
+<td>the score</td>
+<td>both players, three copies each (<a href="08-the-six-digit-score.html">chapter 8</a>)</td>
+</tr>
+<tr>
+<th scope="row">3 × 40</th>
+<td>the ducks, with the shot among them</td>
+<td>player 1, up to three copies (<a href="07-players-missiles-and-the-ball.html">chapter 7</a>); missile 0</td>
+</tr>
+<tr>
+<th scope="row">60</th>
+<td>the gun, the ground, the time left</td>
+<td>player 0; the background; the playfield, mirrored</td>
+</tr>
+</tbody></table></div>
+<p>So player 1 is half the score and then nine ducks, and player 0 is the other half and then the gun. The shot is missile 0, which is player 0's, so it doesn't change <code>NUSIZ1</code> or the ducks' colour.</p>
+<h2 id="three-ducks-or-two-or-one">Three ducks, or two, or one</h2>
+<p>A row is one byte, a bit for each duck. Each is 32 pixels from the next, which is <code>NUSIZ</code>'s "medium". And every set of them is something <code>NUSIZ</code> can draw, if the first copy is moved along when the left-hand duck has gone:</p>
+<div class="code-block"><pre><code>Sizes:                                  ; NUSIZ1 for each set of ducks
+        .byte   0,0,0,2,0,4,2,6         ; 2 is two copies 32 apart, 4 two copies 64 apart, 6 three 32 apart
+Alongs:                                 ; and how far along its first duck is
+        .byte   0,64,32,32,0,0,0,0</code></pre></div>
+<p>Eight values, two tables, and no code for any special case. (Set 0 never happens: an empty row is filled at once.)</p>
+<h2 id="the-ducks-kernel">The ducks' kernel</h2>
+<p>Two-line, as <a href="05-the-kernel.html">chapter 5</a>'s, and it only just needs to be: in each pair, the shot's on the first line, and the ducks' shape on the second.</p>
+<p>Each row begins with four lines that put the ducks in their place, as the zones did in <a href="14-speed.html">chapter 14</a>. The shot can be among those lines too, so the count of pairs goes on by two for them. And there's a trap: <code>HMOVE</code> moves <em>everything</em>, every time. The shot was placed in the blank, and its <code>HMM0</code> still holds how far it moved. So the blank ends with an <code>HMCLR</code>, and each row does the same, 24 cycles and more after its <code>HMOVE</code>.</p>
+<h2 id="who-was-hit">Who was hit?</h2>
+<p>The TIA knows that missile 0 touched player 1, but not which copy, nor which row. The row is easy: the kernel saves <code>CXM0P</code> after each one, and clears the latches.</p>
+<div class="code-block"><pre><code>        lda     CXM0P                   ; what the shot touched in this row alone
+        sta     Hit,y
+        sta     CXCLR</code></pre></div>
+<p>Which duck is a division: how far the shot is along the row, over 32, in five <code>LSR</code>s.</p>
+<h2 id="the-game-s-two-states">The game's two states</h2>
+<p><code>Playing</code> is 1 or 0. When it's 0 the ducks still go by, the score stays, and the gun isn't drawn. That's the title screen and the "game over" in one, as it was in most arcades. RESET starts a game from either, and so does the button when it's over.</p>
+<p>A new game puts back everything a game changes. It's easy to miss one, and the bug only shows in the second game. Play two.</p>
+<h2 id="time">Time</h2>
+<p>The bar is 16 blocks of mirrored playfield, and loses one every two seconds: 120 frames on NTSC, and 100 on PAL, so the game's the same length on both. Nothing else is different, so the ducks are a little slower on PAL. A bigger game would give its speeds fractions.</p>
+<h2 id="how-it-s-tested">How it's tested</h2>
+<p>The tests play it. The gun goes from side to side with the button held down, and on every frame of a whole game the test reads the score's digits off the picture and counts the ducks in each row. It checks that the duck that went was where the shot was, that the score is what the ducks were worth, that the game ends when its 32 seconds are up, and that the button starts another. Every frame is 262 lines throughout.</p>
+<h2 id="what-to-do-with-it">What to do with it</h2>
+<ul><li>A title: <a href="08-the-six-digit-score.html">chapter 8</a>'s loop draws any 48-pixel picture.</li><li>Ducks that duck: a second shape, on the frames when the shot is near.</li><li>Two players, taking turns: the right difficulty switch is free.</li><li>A tune at the start (<a href="10-sound.html">chapter 10</a>). Effects need both channels only during the game.</li><li>A bonus duck, crossing faster, worth more.</li></ul>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="14-speed.html"><span>Back</span>14. Speed</a>
+<a class="pager-next" href="16-releasing.html"><span>Next</span>16. Releasing</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

@@ -590,7 +590,8 @@ impl Tia {
                 self.vsync = on;
             }
             0x01 => self.push(register, value, 1),
-            0x02 => self.wsync = true,
+            // Written on a line's last cycle, the line it would wait for has just ended: no wait, as in Stella and MAME.
+            0x02 => self.wsync = self.hctr != 0,
             0x03 => {
                 // RSYNC: the line ends three clocks from now.
                 for x in self.hctr.max(HBLANK)..LINE {

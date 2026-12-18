@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>5. The kernel · How To Code: the Atari 2600</title>
+  <meta name="description" content="The kernel is the code that runs while the picture is drawn.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/05-the-kernel.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/05-the-kernel.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="5. The kernel · How To Code: the Atari 2600">
+  <meta property="og:description" content="The kernel is the code that runs while the picture is drawn.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/05-the-kernel.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html" aria-current="page">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>5. The kernel</h1>
+        <div class="article-lead">
+<p>The kernel is the code that runs while the picture is drawn. It has one job: to have the right values in the TIA's registers when the beam gets to them. This chapter is about when that is.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#a-line">A line</a></li>
+<li><a href="#wsync">WSYNC</a></li>
+<li><a href="#counting">Counting</a></li>
+<li><a href="#where-a-write-shows">Where a write shows</a></li>
+<li><a href="#which-line-is-it">Which line is it?</a></li>
+<li><a href="#two-line-kernels">Two-line kernels</a></li>
+<li><a href="#vertical-delay">Vertical delay</a></li>
+<li><a href="#ending-it">Ending it</a></li>
+</ul>
+</nav>
+<h2 id="a-line">A line</h2>
+<p>A line is <strong>228 colour clocks</strong>, which is <strong>76 cycles</strong>. The first 68 clocks are the <strong>horizontal blank</strong>, while the beam flies back to the left. Then come the 160 pixels.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Cycles</th>
+<th scope="col">Beam</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0 to 22⅔</th>
+<td>the blank: nothing is seen</td>
+</tr>
+<tr>
+<th scope="row">22⅔ to 76</th>
+<td>the 160 pixels, 3 a cycle</td>
+</tr>
+</tbody></table></div>
+<p>So there are 22 cycles to get a line ready before its first pixel, and 53 more while it's drawn.</p>
+<h2 id="wsync">WSYNC</h2>
+<p>A write to <code>WSYNC</code> stops the processor dead. It carries on at cycle 0 of the next line. It's how a kernel keeps in step: do something, then wait for the line to end.</p>
+<div class="code-block"><pre><code>Line:
+        sta     WSYNC
+        ; here the cycle is 0</code></pre></div>
+<p>Two things about it. First, <strong>don't let the <code>STA WSYNC</code> end after cycle 76</strong>, or it waits for the end of the line after, and every line of the picture becomes two. With an ordinary loop:</p>
+<div class="code-block"><pre><code>Line:
+        sta     WSYNC                   ; 0
+        ...                             ; the work, n cycles
+        dex                             ; n + 2
+        bne     Line                    ; n + 5 when it's taken
+                                        ; and the STA WSYNC takes 3: n + 8</code></pre></div>
+<p>The work can be 68 cycles at most. Second, the time it wastes is time you could use. The tightest kernels have no <code>WSYNC</code> at all: their loops take exactly 76 cycles.</p>
+<h2 id="counting">Counting</h2>
+<p>Every instruction's time is in the 6502's tables. These are most of what a kernel is made of:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Cycles</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>LDA #n</code>, and <code>INX</code>, <code>DEY</code>, <code>TAX</code>, <code>CLC</code>, <code>NOP</code>, <code>LSR</code></th>
+<td>2</td>
+</tr>
+<tr>
+<th scope="row"><code>LDA zp</code>, <code>STA zp</code> (so every write to the TIA)</th>
+<td>3</td>
+</tr>
+<tr>
+<th scope="row"><code>LDA table,X</code>, <code>LDA table,Y</code></th>
+<td>4, or 5 if it crosses a page</td>
+</tr>
+<tr>
+<th scope="row"><code>LDA (zp),Y</code></th>
+<td>5, or 6 if it crosses a page</td>
+</tr>
+<tr>
+<th scope="row"><code>STA table,X</code></th>
+<td>5</td>
+</tr>
+<tr>
+<th scope="row"><code>INC zp</code>, <code>DEC zp</code></th>
+<td>5</td>
+</tr>
+<tr>
+<th scope="row">a branch</th>
+<td>2 not taken, 3 taken, 4 taken into another page</td>
+</tr>
+<tr>
+<th scope="row"><code>JSR</code>, <code>RTS</code></th>
+<td>6 each</td>
+</tr>
+</tbody></table></div>
+<p>Write the running total beside each line, as the examples do: the number is the cycle the instruction <em>ends</em> on. Limoniter can show each instruction's cycles beside it (<a href="02-working-with-limoniter.html">chapter 2</a>), and the built-in 2600 shows the beam's when it's stopped.</p>
+<h2 id="where-a-write-shows">Where a write shows</h2>
+<p>A colour written by an <code>STA</code> that ends on <strong>cycle c shows from pixel 3c − 68</strong>. Anything up to cycle 22 is before the first pixel. That one formula places everything, and <a href="examples/ch05_cycles.asm"><code>examples/ch05_cycles.asm</code></a> is a picture of it. The only thing it ever writes is the background's colour:</p>
+<div class="code-block"><pre><code>        lda     #RED                    ; 25
+        sta     COLUBK                  ; 28: pixel 16
+        lda     #ORANGE
+        sta     COLUBK                  ; 33: pixel 31
+        lda     #YELLOW
+        sta     COLUBK                  ; 38: pixel 46</code></pre></div>
+<p><code>LDA #</code> and <code>STA</code> are 5 cycles, so each stripe is 15 pixels wide.</p>
+<figure class="guide-shot"><img src="images/ch05_cycles.png" alt="Seven stripes 15 pixels wide, and a staircase" loading="lazy"></figure>
+<p>The staircase below is a loop that takes 5 cycles a time round, run 2 to 7 times before the colour changes. It's a delay, and each time round is worth 15 pixels. Remember it: it's how sprites are put in place (<a href="07-players-missiles-and-the-ball.html">chapter 7</a>).</p>
+<p>The TIA's other registers are a pixel or two sooner or later than this, and the playfield's are read 4 pixels at a time (<a href="06-the-playfield.html">chapter 6</a>). The answer is nearly always to write well before, in the blank.</p>
+<h2 id="which-line-is-it">Which line is it?</h2>
+<p>Most kernels keep the line's number in X or Y. A sprite at line <code>Top</code>, <code>HEIGHT</code> lines tall, is drawn like this:</p>
+<div class="code-block"><pre><code>        tya                             ; Y is the line
+        sec
+        sbc     Top                     ; how far down the sprite it is
+        cmp     #HEIGHT                 ; off the top is a big number, so one test does for both ends
+        bcs     Nothing
+        tax
+        lda     Shape,x
+        bcc     Draw                    ; always: the carry's still clear
+Nothing:
+        lda     #0
+Draw:
+        sta     WSYNC
+        sta     GRP0</code></pre></div>
+<p>Subtracting makes a line above the sprite 200-odd, not -5, so a single unsigned <code>CMP</code> covers above and below. The sum is done on the line before, and <code>GRP0</code> is written at cycle 3, long before the beam could meet it.</p>
+<p>That's 23 cycles for a sprite, more or less. Two fit on a line, with a playfield's colours. Two sprites, two missiles, a ball and a playfield that changes do not.</p>
+<h2 id="two-line-kernels">Two-line kernels</h2>
+<p>So most games do the work over two lines: <strong>152 cycles</strong> for a pair, some registers written on the first and some on the second. It costs detail (every row of a sprite is two lines tall), which is why so many 2600 games look as they do. Nobody minds.</p>
+<p><a href="examples/ch05_two_line.asm"><code>examples/ch05_two_line.asm</code></a> moves two players up and down. <code>GRP0</code> is written on the first line of each pair and <code>GRP1</code> on the second:</p>
+<div class="code-block"><pre><code>Pairs:
+        sta     WSYNC                   ; the first line of the pair
+        sta     GRP0                    ; 3: before the line is seen
+        ...                             ; work out player 1
+        sta     WSYNC                   ; the second line
+        sta     GRP1                    ; 3
+        ...                             ; work out player 0, for the next pair</code></pre></div>
+<p>At most 33 of each line's 76 cycles are used, so there's room for a playfield and a missile.</p>
+<figure class="guide-shot"><img src="images/ch05_two_line.png" alt="Two players between two walls" loading="lazy"></figure>
+<h2 id="vertical-delay">Vertical delay</h2>
+<p>There's a catch: a sprite drawn in pairs can only start on every other line, so it moves in jerks of 2. The TIA has an answer. Each player has <strong>two</strong> shape registers: a new one, which <code>GRP0</code> writes, and an old one. <strong>Writing <code>GRP1</code> copies player 0's new shape to its old one</strong>, and writing <code>GRP0</code> copies player 1's. <code>VDELP0</code> says which is shown: 0 the new, 1 the old.</p>
+<p>In a two-line kernel, that's a delay of exactly a line. Player 0's shape, written on the first line of the pair, is shown from the second, when <code>GRP1</code> is written. So:</p>
+<div class="code-block"><pre><code>        lda     Y0
+        lsr                             ; which pair: Y / 2
+        sta     Pair0
+        lda     #0
+        rol                             ; and the bit left over
+        sta     VDELP0</code></pre></div>
+<p>and the sprite is on any line you like. The ball has the same (<code>VDELBL</code>, its old one copied when <code>GRP1</code> is written). Missiles don't.</p>
+<p>Player 1 is written on the second line already, so the example takes 1 from its place first.</p>
+<p>When you clear the players at the bottom of the picture, write <code>GRP0</code>, <code>GRP1</code>, then <code>GRP0</code> again. With vertical delay on, each has an old shape waiting.</p>
+<h2 id="ending-it">Ending it</h2>
+<p>The kernel must stop at exactly its last line. The examples' rule is that a kernel does 192 <code>STA WSYNC</code>s and returns straight after the last one. And it leaves everything off: a playfield or sprite left on is drawn down the overscan, where most TVs don't show it, and some do.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="04-the-frame-and-the-startup.html"><span>Back</span>4. The frame and the startup</a>
+<a class="pager-next" href="06-the-playfield.html"><span>Next</span>6. The playfield</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

@@ -8,6 +8,8 @@
 //! the tape (or .nex) the source saves itself, if it does, or else a tape with a BASIC loader for a 48K or 128K
 //! (or a .nex for a Next), by the DEVICE it chooses. A .sna is that tape loaded and stopped where its code starts.
 //! How To Code for the ZX Spectrum builds and tests its examples this way.
+//!
+//! An OUTPUT ending .a26 makes 6502 source into an Atari 2600 cartridge, as F9 makes it.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -47,7 +49,7 @@ pub fn run(args: &[OsString]) -> i32 {
             let _ = windows::Win32::System::Console::AttachConsole(windows::Win32::System::Console::ATTACH_PARENT_PROCESS);
         }
     }
-    let usage = crate::i18n::tr("Usage: limoniter --assemble SOURCE OUTPUT [NAME=VALUE...] (OUTPUT ending .tap, .sna or .nex for Z80 source)");
+    let usage = crate::i18n::tr("Usage: limoniter --assemble SOURCE OUTPUT [NAME=VALUE...] (OUTPUT ending .tap, .sna or .nex for Z80 source, .a26 for Atari 2600 source)");
     let (Some(source), Some(output)) = (args.get(1).map(PathBuf::from), args.get(2).map(PathBuf::from)) else {
         eprintln!("{usage}");
         return 2;
@@ -91,12 +93,13 @@ pub fn run(args: &[OsString]) -> i32 {
     }
 }
 
-/// The program the output's ending asks for: a Spectrum's or Next's from Z80 source (.tap, .sna, .nex), else an
-/// Amiga's from 68000 source.
+/// The program the output's ending asks for: a Spectrum's or Next's from Z80 source (.tap, .sna, .nex), an Atari
+/// 2600's from 6502 source (.a26), else an Amiga's from 68000 source.
 pub fn assemble_for(source: &Path, text: &str, output: &Path) -> Result<Vec<u8>, Vec<String>> {
     let ending = output.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     match ending.as_str() {
         "tap" | "sna" | "nex" => assemble_z80(source, text, &ending),
+        "a26" => assemble_2600(source, text),
         _ => assemble(source, text),
     }
 }
@@ -120,6 +123,21 @@ pub fn assemble_z80(source: &Path, text: &str, ending: &str) -> Result<Vec<u8>, 
         }
         _ => Err(vec![crate::i18n::tf!("{}: this makes {}, not .{ending}.", source.display(), run.name)]),
     }
+}
+
+/// 6502 source made into the Atari 2600 cartridge F9 runs.
+pub fn assemble_2600(source: &Path, text: &str) -> Result<Vec<u8>, Vec<String>> {
+    use crate::running::Format;
+    let assembled = crate::assemblers::assemble_own(crate::assemblers::Cpu::M6502, source, text);
+    let assembly = &assembled.assembly;
+    if !assembly.ok() {
+        return Err(problems(source, assembly));
+    }
+    let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    // The output's ending has said which machine it's for, so the source needn't.
+    let micro = crate::app::asm_host::Micro { said: Some(crate::asm::output::Micro6502::Atari2600), asked: None };
+    let run = crate::app::asm_host::runnable_from(crate::assemblers::Cpu::M6502, &assembled, &stem, micro).map_err(|problem| vec![problem])?;
+    if run.format == Format::A26 { Ok(run.bytes.to_vec()) } else { Err(vec![crate::i18n::tf!("{}: this makes {}, not .a26.", source.display(), run.name)]) }
 }
 
 /// Each problem as file:line: message.
@@ -159,6 +177,16 @@ mod tests {
         assert!(program.starts_with(&[0, 0, 3, 0xF3]), "a hunk executable");
         let problems = assemble(Path::new("t.s"), "        section code,code\n        nonsense d0\n").unwrap_err();
         assert!(problems[0].starts_with("t.s:2: "), "{problems:?}");
+    }
+
+    #[test]
+    fn source_for_the_2600_becomes_a_cartridge() {
+        // The ending says what it's for: nothing in the source does.
+        let source = "        org $F000\nStart:  jmp Start\n        org $FFFC\n        .word Start\n        .word Start\n";
+        let cart = assemble_for(Path::new("t.asm"), source, Path::new("t.a26")).unwrap();
+        assert_eq!((cart.len(), &cart[..3]), (4096, &[0x4C, 0, 0xF0][..]));
+        let problems = assemble_for(Path::new("t.asm"), "        org $F000\n        nonsense\n", Path::new("t.a26")).unwrap_err();
+        assert!(problems[0].starts_with("t.asm:2: "), "{problems:?}");
     }
 
     #[test]

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>14. Speed · How To Code: the Atari 2600</title>
+  <meta name="description" content="There are two kinds of fast on the 2600.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/14-speed.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/14-speed.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="14. Speed · How To Code: the Atari 2600">
+  <meta property="og:description" content="There are two kinds of fast on the 2600.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/14-speed.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html" aria-current="page">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>14. Speed</h1>
+        <div class="article-lead">
+<p>There are two kinds of fast on the 2600. The game's thinking wants to be short. The kernel wants to be <strong>exact</strong>: a cycle early can be as wrong as a cycle late. This chapter is mostly about the kernel.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#move-the-work">Move the work</a></li>
+<li><a href="#pages">Pages</a></li>
+<li><a href="#wasting-exactly-the-right-time">Wasting exactly the right time</a></li>
+<li><a href="#upside-down">Upside down</a></li>
+<li><a href="#the-cheapest-sprite">The cheapest sprite</a></li>
+<li><a href="#sprites-used-again">Sprites, used again</a></li>
+<li><a href="#the-order-to-write-it-in">The order to write it in</a></li>
+</ul>
+</nav>
+<h2 id="move-the-work">Move the work</h2>
+<p>The fastest instruction in a kernel is the one that was done before it. In order:</p>
+<ol class="steps"><li><strong>Do it in the blank.</strong> Pointers, positions, colours: anything that's the same all the way down the picture.</li><li><strong>Do it on the line before.</strong> Have the values in A, X and Y when the line starts, and store them in 9 cycles.</li><li><strong>Do it in the cartridge.</strong> There's 4K of room and 128 bytes of RAM, so spend one to save the other.</li></ol>
+<h2 id="pages">Pages</h2>
+<p><code>LDA table,X</code> takes 4 cycles, or 5 when table + X is in the next page. <code>LDA (zp),Y</code> the same, 5 or 6. A taken branch takes 3, or 4 when it goes to another page. So a kernel that worked yesterday can be a cycle out today because you added a line somewhere above it.</p>
+<p>Put timed tables behind an <code>align 256</code>, or check that they fit:</p>
+<div class="code-block"><pre><code>        align   256
+Font:</code></pre></div>
+<p>Short loops that must be exact, as <code>SetX</code>'s is, go near the start of the cartridge, where nothing moves them. The guide's tests check that each example's timed tables and loops are inside a page.</p>
+<p><code>STA table,X</code> is always 5. Sometimes that's useful.</p>
+<h2 id="wasting-exactly-the-right-time">Wasting exactly the right time</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Cycles</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">2</th>
+<td><code>NOP</code></td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td><code>BIT $80</code>, or any zero page read that does no harm</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td><code>NOP</code>, <code>NOP</code></td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td><code>NOP</code> and <code>BIT $80</code></td>
+</tr>
+<tr>
+<th scope="row">12</th>
+<td><code>JSR</code> to an <code>RTS</code></td>
+</tr>
+<tr>
+<th scope="row">5n − 1</th>
+<td><code>LDY #n</code> (2 more), then <code>DEY</code>, <code>BNE</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="upside-down">Upside down</h2>
+<p>Count down, not up. <code>DEY</code> sets the flags, so <code>BPL</code> can follow it at once; counting up needs a <code>CPY</code>, 2 cycles on every line. So sprites are stored <strong>upside down</strong>, the last line first. Nearly all 2600 graphics are, and Limoniter's painter writes them so.</p>
+<h2 id="the-cheapest-sprite">The cheapest sprite</h2>
+<p>The one in <a href="05-the-kernel.html">chapter 5</a> is about 23 cycles: subtract, compare, load, store. Two ways to do better:</p>
+<p><strong>A pointer, and blank lines in the table.</strong> Make the pointer (shape − top), so that <code>(Pointer),Y</code> with Y the line reads the right byte at once, and have enough zeros above and below the shape. 8 cycles a sprite with the store; but the zeros take up the cartridge.</p>
+<p><strong><code>DCP</code>.</strong> An undocumented opcode of the 6502, that every 2600's processor has: it decrements a byte and compares A with it, 5 cycles. <code>LDA #HEIGHT-1</code>, <code>DCP Counter</code>, <code>BCS</code> draw. 10 cycles to know whether the sprite is on this line, with Y left free to count the shape. Limoniter's assembler and the built-in 2600 know the undocumented opcodes, as DASM does.</p>
+<h2 id="sprites-used-again">Sprites, used again</h2>
+<p>Two players a <em>line</em> isn't two a <em>picture</em>. Once one has been drawn, it can be moved and drawn again lower down, as something else. <a href="examples/ch14_zones.asm"><code>examples/ch14_zones.asm</code></a> has <strong>twelve sprites</strong>, two in each of six zones:</p>
+<figure class="guide-shot"><img src="images/ch14_zones.png" alt="Twelve sprites in six rows" loading="lazy"></figure>
+<p>Each zone starts with the same routine:</p>
+<div class="code-block"><pre><code>        lda     Left,y
+        ldx     #0
+        jsr     SetX                    ; two lines
+        ...
+        lda     Right,y
+        inx
+        jsr     SetX                    ; two more
+        ...                             ; the colours, and the low bytes of two pointers
+        sta     WSYNC
+        sta     HMOVE</code></pre></div>
+<p>Six lines between one zone and the next, for anything in any place. That's how invaders, lanes of traffic and shelves of monsters are done. The price is that nothing may cross from one zone to another while those lines go by, unless it's done with an object the zones leave alone.</p>
+<p><strong>Flicker</strong> is the other way. If three things want two players on the same lines, draw a different two each frame. At 30 times a second on an old TV's glow it was bearable; on a flat screen it's less so. Use it for the moments when things cross, not as a plan.</p>
+<h2 id="the-order-to-write-it-in">The order to write it in</h2>
+<p>Get the kernel right first, with everything in fixed places. It's the part that may turn out to be impossible, and the game has to be what the kernel can draw. Then make it move. Then make it a game.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="13-bank-switching.html"><span>Back</span>13. Bank switching</a>
+<a class="pager-next" href="15-a-small-whole-game.html"><span>Next</span>15. A small whole game</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

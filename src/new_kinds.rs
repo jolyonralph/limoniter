@@ -148,6 +148,7 @@ impl NewKind {
             Self::new("Atari STE demo (68000)", "s", "utf-8", line, "Assembly 680x0", Program::None, crate::st_starters::STE_DEMO),
             Self::new("C64 demo (6502)", "a65", "utf-8", line, "Assembly 6502", Program::None, crate::c64_starters::DEMO),
             Self::new("C64 intro with music (6502)", "a65", "utf-8", line, "Assembly 6502", Program::None, crate::c64_starters::INTRO),
+            Self::new("Atari 2600 game (6502, How To Code)", "asm", "utf-8", line, "Assembly 6502", Program::None, &crate::howtocode_2600::single_file_game()),
             Self::new("Atari 2600 (6502)", "asm", "utf-8", line, "Assembly 6502", Program::None, crate::atari2600::STARTER),
             Self::new("DOS program (x86, .COM)", "asm", "utf-8", line, "Assembly 80x86", Program::None, crate::pc_starters::COM),
             Self::new("PC boot sector (x86)", "asm", "utf-8", line, "Assembly 80x86", Program::None, crate::pc_starters::BOOT),

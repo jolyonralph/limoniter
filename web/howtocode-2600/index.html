@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How To Code: the Atari 2600</title>
+  <meta name="description" content="How to write games and demos for the Atari 2600 (the VCS): racing the beam, a line at a time.
+By Comrade J and Mnemonic of Share and Enjoy, made as How To Code v8 was for the Amiga and How To Code: the ZX Spectrum after it, and released under CC0: use any of it, for anything.
+Seventeen chapters, and nineteen example programs.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/index.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/index.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="How To Code: the Atari 2600">
+  <meta property="og:description" content="How to write games and demos for the Atari 2600 (the VCS): racing the beam, a line at a time.
+By Comrade J and Mnemonic of Share and Enjoy, made as How To Code v8 was for the Amiga and How To Code: the ZX Spectrum after it, and released under CC0: use any of it, for anything.
+Seventeen chapters, and nineteen example programs.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/README.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html" aria-current="page">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>How To Code: the Atari 2600</h1>
+        <div class="article-lead">
+<p><em>How to write games and demos for the Atari 2600 (the VCS): racing the beam, a line at a time.</em></p>
+<p>By Comrade J and Mnemonic of Share and Enjoy, made as How To Code v8 was for the Amiga and How To Code: the ZX Spectrum after it, and released under <strong>CC0</strong>: use any of it, for anything.</p>
+<div class="note"><p>Seventeen chapters, and nineteen example programs. Every example assembles with Limoniter's own assembler, for NTSC, PAL and SECAM, and runs on Limoniter's built-in 2600, where the test suite checks what it draws; all but one of the NTSC ones have been compared with MAME's 2600 too, pixel for pixel. Chapter 1 says what's been tested where, and what hasn't. Click a chapter to read it.</p></div>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#targets">Targets</a></li>
+<li><a href="#chapters">Chapters</a></li>
+<li><a href="#examples">Examples</a></li>
+</ul>
+</nav>
+<h2 id="targets">Targets</h2>
+<p>The examples are cartridges for any <strong>Atari 2600</strong>: a 6507 at 1.19 MHz, 128 bytes of RAM, the TIA for the picture and the sound, and the RIOT for the timer and the joysticks. Each builds for <strong>NTSC</strong> (262 lines, 60 pictures a second), <strong>PAL</strong> or <strong>SECAM</strong> (312 lines, 50 a second) by changing one line at its top. All are 4K cartridges but chapter 13's, which are 8K and 16K.</p>
+<h2 id="chapters">Chapters</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Chapter</th>
+<th scope="col">Examples</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">1</th>
+<td><a href="01-introduction.html"><strong>Introduction</strong></a>: what this guide is, who it's for, how it was checked, CC0</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td><a href="02-working-with-limoniter.html"><strong>Working with Limoniter</strong></a>: F9 to the built-in 2600, Stella or MAME, the debugger and the beam, the sprite and playfield painter</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td><a href="03-the-machine.html"><strong>The machine</strong></a>: the 6507, the TIA, the RIOT, and no screen memory; the memory map and every register</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td><a href="04-the-frame-and-the-startup.html"><strong>The frame and the startup</strong></a>: VSYNC, VBLANK, the picture and the overscan, on NTSC, PAL and SECAM; the startup the examples use</td>
+<td>startup, 1 example</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td><a href="05-the-kernel.html"><strong>The kernel</strong></a>: WSYNC, counting cycles, where a write shows, two-line kernels and vertical delay</td>
+<td>2 examples</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td><a href="06-the-playfield.html"><strong>The playfield</strong></a>: 40 blocks from 20 bits, mirrored, repeated, or two different halves</td>
+<td>2 examples</td>
+</tr>
+<tr>
+<th scope="row">7</th>
+<td><a href="07-players-missiles-and-the-ball.html"><strong>Players, missiles and the ball</strong></a>: RESP0 and HMOVE, SetX, copies and widths, collisions</td>
+<td>3 examples</td>
+</tr>
+<tr>
+<th scope="row">8</th>
+<td><a href="08-the-six-digit-score.html"><strong>The six-digit score</strong></a>: 48 pixels from two 8-pixel players</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">9</th>
+<td><a href="09-colours-and-tv-systems.html"><strong>Colours and TV systems</strong></a>: 128 colours, PAL's 104, SECAM's 8, and black and white</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">10</th>
+<td><a href="10-sound.html"><strong>Sound</strong></a>: AUDC, AUDF and AUDV, which notes are in tune, a tune driver</td>
+<td>2 examples</td>
+</tr>
+<tr>
+<th scope="row">11</th>
+<td><a href="11-input.html"><strong>Input</strong></a>: joysticks, the console's switches, paddles</td>
+<td>2 examples</td>
+</tr>
+<tr>
+<th scope="row">12</th>
+<td><a href="12-the-timer.html"><strong>The timer and the game's thinking</strong></a>: where a game's logic goes, and how to know it fits</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">13</th>
+<td><a href="13-bank-switching.html"><strong>Bank switching</strong></a>: 8K and more (F8, F6, F4), and the Superchip's RAM</td>
+<td>2 examples</td>
+</tr>
+<tr>
+<th scope="row">14</th>
+<td><a href="14-speed.html"><strong>Speed</strong></a>: cycles, pages, tables, and twelve sprites from two</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">15</th>
+<td><a href="15-a-small-whole-game.html"><strong>A small whole game</strong></a>: Duck Row, from title to time up</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">16</th>
+<td><a href="16-releasing.html"><strong>Releasing</strong></a>: cartridge sizes and schemes, what to test, flash carts</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">17</th>
+<td><a href="17-further-reading.html"><strong>Further reading</strong></a></td>
+<td></td>
+</tr>
+</tbody></table></div>
+<h2 id="examples">Examples</h2>
+<p>In <code>examples/</code>. Each is a whole program, in the 6502 syntax that DASM and most 2600 programmers use, that assembles with Limoniter's own assembler and runs with F9. Most are built on one small startup, <a href="examples/startup.asm"><code>startup.asm</code></a>, which makes the TV's frame, and <a href="examples/vcs.asm"><code>vcs.asm</code></a>, which has the registers' names; <a href="examples/startup_demo.asm"><code>startup_demo.asm</code></a> is the smallest program on them. <strong>Retro › Atari 2600 › Copy How To Code's 2600 examples to a folder…</strong> copies them all to a folder of your own, and <strong>File › New as › Atari 2600 game (6502, How To Code)</strong> starts a new file with chapter 15's game, startup and all.</p>
+<p><a href="WRITING.md">WRITING.md</a> says how the guide is written and its examples tested.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-next" href="01-introduction.html"><span>Next</span>1. Introduction</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

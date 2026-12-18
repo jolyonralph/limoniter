@@ -677,7 +677,12 @@ pub(super) const AMIGA: &[Entry] = &[
             Item("Copy How To Code's examples to a folder\u{2026}", Command::HowToCodeExamples),
         ];
 
-pub(super) const ATARI_2600: &[Entry] = &[Item("Sprites and playfield", Command::Atari2600Graphics)];
+pub(super) const ATARI_2600: &[Entry] = &[
+            Item("Sprites and playfield", Command::Atari2600Graphics),
+            Line,
+            Item("How To Code: the Atari 2600", Command::HowToCode2600),
+            Item("Copy How To Code's 2600 examples to a folder\u{2026}", Command::HowToCode2600Examples),
+        ];
 
 pub(super) const FANTASY: &[Entry] = &[Item("Cart's sprites, map and sounds", Command::CartView)];
 
@@ -941,8 +946,8 @@ pub(super) const SET_UP: &[Entry] = &[
 
 pub(super) const SEND_TO: &[Entry] = &[Entry::Live("Devices", Live::Devices), Line, Keyed("Send again", Command::SendAgain, "Ctrl+Alt+S"), Keyed("Send and run on the Next", Command::SendAndRun, "Ctrl+Shift+Alt+S"), Item("Manage devices\u{2026}", Command::ManageDevices)];
 
-/// The two How To Code guides, in Retro and in Help.
-pub(super) const HOW_TO_CODE: &[Entry] = &[Item("Writing Amiga demos", Command::HowToCode), Item("The ZX Spectrum", Command::HowToCodeSpectrum)];
+/// The three How To Code guides, in Retro and in Help.
+pub(super) const HOW_TO_CODE: &[Entry] = &[Item("Writing Amiga demos", Command::HowToCode), Item("The ZX Spectrum", Command::HowToCodeSpectrum), Item("The Atari 2600", Command::HowToCode2600)];
 
 /// File, This file: the file in front itself, rather than its text.
 pub(super) const THIS_FILE: &[Entry] = &[
@@ -2579,6 +2584,8 @@ impl Limoniter {
             | Command::HowToCodeExamples
             | Command::HowToCodeSpectrum
             | Command::HowToCodeSpectrumExamples
+            | Command::HowToCode2600
+            | Command::HowToCode2600Examples
             | Command::AutoDocs
             | Command::AmigaBootDisk
             | Command::AmigaNewProject

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>2. Working with Limoniter · How To Code: the Atari 2600</title>
+  <meta name="description" content="This chapter is about going from source to a running game with one key.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/02-working-with-limoniter.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/02-working-with-limoniter.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="2. Working with Limoniter · How To Code: the Atari 2600">
+  <meta property="og:description" content="This chapter is about going from source to a running game with one key.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/02-working-with-limoniter.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html" aria-current="page">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>2. Working with Limoniter</h1>
+        <div class="article-lead">
+<p>This chapter is about going from source to a running game with one key. Limoniter has a 6502 assembler and a 2600 of its own, so there's nothing else to install.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#starting">Starting</a></li>
+<li><a href="#build-and-run-f9">Build and run: F9</a></li>
+<li><a href="#the-assembler">The assembler</a></li>
+<li><a href="#debugging">Debugging</a></li>
+<li><a href="#drawing">Drawing</a></li>
+<li><a href="#reading-other-people-s-cartridges">Reading other people's cartridges</a></li>
+</ul>
+</nav>
+<h2 id="starting">Starting</h2>
+<p>Copy the examples into a folder of your own with <strong>Retro › Atari 2600 › Copy How To Code's 2600 examples to a folder…</strong>. The folder opens as a project, with <code>startup_demo.asm</code> open: the smallest whole program on the guide's startup (<a href="04-the-frame-and-the-startup.html">chapter 4</a>). Or choose <strong>File › New as › Atari 2600 game (6502, How To Code)</strong>, which starts a new file with <a href="15-a-small-whole-game.html">chapter 15</a>'s game and everything it includes, so it needs nothing beside it. <strong>File › New as › Atari 2600 (6502)</strong> is smaller still: one frame of rolling colours.</p>
+<p><strong>Help › How To Code › The Atari 2600</strong> opens this guide.</p>
+<h2 id="build-and-run-f9">Build and run: F9</h2>
+<p>Press <strong>F9</strong>. Limoniter assembles the source, and if there's a problem, marks the line and stops there. Otherwise it makes a cartridge, and runs it. The first time, it asks where: the <strong>built-in Atari 2600</strong>, <strong>Stella</strong> or <strong>MAME</strong>, if they're installed. <strong>Retro › Run on</strong> changes it later.</p>
+<p>Limoniter knows 2600 source by this line, near the top:</p>
+<div class="code-block"><pre><code>; machine: atari 2600</code></pre></div>
+<p>or, without it, by code that waits for <code>WSYNC</code> and fills a cartridge to its last byte. The cartridge must come out at exactly 2K, 4K, 8K, 12K, 16K or 32K, which the vectors at <code>$FFFC</code> see to: they're the last four bytes.</p>
+<h3 id="the-built-in-2600">The built-in 2600</h3>
+<p>It runs in a panel beside the source, with sound. Click its picture to play with the keyboard:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Left joystick</th>
+<th scope="col">Right joystick</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Up, down, left, right</th>
+<td>the arrow keys</td>
+<td>Y, H, G, J</td>
+</tr>
+<tr>
+<th scope="row">Button</th>
+<td>Space</td>
+<td>F</td>
+</tr>
+</tbody></table></div>
+<p>Enter is RESET and Backspace is SELECT, and the difficulty and TV switches are buttons under the picture. <strong>Controls…</strong> changes the keys. It takes 2K, 4K, F8, F6, F4 (with or without the Superchip), FA, E0, E7 and 3F cartridges (<a href="13-bank-switching.html">chapter 13</a>). It has no paddles.</p>
+<h3 id="stella-and-mame">Stella and MAME</h3>
+<p><strong>Stella</strong> (&lt;https://stella-emu.github.io/&gt;) is the 2600's own emulator, and has been worked on since the 1990s. Its debugger shows the TIA's every register, and it knows every kind of cartridge and controller. Test in it before you release anything. Press backquote in it for the debugger.</p>
+<p><strong>MAME</strong> (&lt;https://www.mamedev.org/&gt;) has the 2600 as <code>a2600</code> (NTSC) and <code>a2600p</code> (PAL), and needs no ROM files for it. It was written separately from Stella, so it's a useful second opinion.</p>
+<h2 id="the-assembler">The assembler</h2>
+<p>Limoniter's 6502 assembler takes the syntax of <strong>DASM</strong>, which most 2600 source is written for: <code>processor 6502</code>, <code>seg</code> and <code>seg.u</code>, <code>org</code> and <code>rorg</code>, <code>.byte</code> and <code>.word</code>, <code>ds</code>, <code>align</code>, <code>include</code>, <code>if</code> and <code>endif</code>. Three of those matter more here than on other machines:</p>
+<ul><li><strong><code>seg.u</code></strong> is room for variables: labels, and no bytes. It's how the 2600's RAM is given names.</li><li><strong><code>org</code> and <code>rorg</code></strong> put a bank at one place in the file and give it another address to run at (<a href="13-bank-switching.html">chapter 13</a>).</li><li><strong><code>align 256</code></strong> moves on to the start of a page, for tables that timed code reads (<a href="14-speed.html">chapter 14</a>).</li></ul>
+<p><strong>How many cycles</strong> each instruction takes can be shown at the right of its line: turn on <strong>Cycle counts beside 6502, Z80, 6809 and 68000 code</strong> in Retro › Commodore 64 (it does for every machine). "4/5" is 4, or 5 if it crosses a page. Select some lines and the status bar adds them up. You'll look at that more than at anything else.</p>
+<p>After a build, <strong>the memory map</strong> over the Output panel shows how much of the cartridge is used.</p>
+<h3 id="from-the-command-line">From the command line</h3>
+<p><code>limoniter --assemble SOURCE OUTPUT.a26</code> assembles as F9 does, without opening a window. <code>NAME=VALUE</code> after it sets a value the source gives with <code>NAME equ</code>, so one source makes a cartridge for each TV:</p>
+<p>limoniter --assemble ch15_game.asm duckrow-ntsc.a26 TV=0 limoniter --assemble ch15_game.asm duckrow-pal.a26 TV=1</p>
+<h2 id="debugging">Debugging</h2>
+<p>Click beside a line's number to put a <strong>breakpoint</strong> there, and press F9. When the program reaches it, it stops, the line is marked, and the registers are shown with <strong>where the beam is</strong>: its line, and the cycle in the line. The picture shows what's been drawn of this frame, as far as the beam has got.</p>
+<p>That makes counting cycles easy to check. Put a breakpoint on the <code>STA</code> you think ends on cycle 28, and <strong>Step</strong>: the cycle is in front of you.</p>
+<p>A <strong>watchpoint</strong> stops when a variable is written, and a breakpoint can have a condition. They work as on the built-in Spectrum.</p>
+<p>A write to <code>$2D</code>, an address the TIA doesn't use, goes to the Output panel as text, a line at a time: <code>STA $2D</code> is the 2600's <code>print</code>. A real machine ignores it.</p>
+<h2 id="drawing">Drawing</h2>
+<p><strong>Retro › Atari 2600 › Sprites and playfield</strong> draws both, in the TV's colours and the shape the TV shows them (a pixel is about 1.7 times as wide as a line is tall). What it makes goes into your source as <code>.byte</code> lines, right way up or upside down, or out as a whole program that shows it. A playfield can be made from a picture.</p>
+<p><strong>Retro › General › Sound effects</strong> does the same for the TIA's sound, with a player to call once a frame.</p>
+<h2 id="reading-other-people-s-cartridges">Reading other people's cartridges</h2>
+<p><strong>Retro › General › Disassemble…</strong> takes a cartridge, works out how it switches its banks, and writes source that assembles back to the same bytes, with the registers named, the cycles counted, and any line that takes more than 76 cycles pointed out. There's no better way to see how a game you remember was done.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="01-introduction.html"><span>Back</span>1. Introduction</a>
+<a class="pager-next" href="03-the-machine.html"><span>Next</span>3. The machine</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

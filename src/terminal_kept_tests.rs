@@ -531,7 +531,7 @@ fn terminals_left_open_in_a_project_come_back_with_it_without_running_anything()
 #[test]
 fn close_on_a_tab_s_menu_closes_that_terminal_and_asks_first_about_a_kept_one() {
     let (mut app, _ctx) = app_with("");
-    let root = folder_project(&mut app, "close");
+    let root = folder_project(&mut app, "closemenu");
     app.new_terminal(Some(root.join("web")));
     let web = app.terminal_number;
     app.keep_terminal(web);

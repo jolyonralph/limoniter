@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>12. The timer and the game&#x27;s thinking · How To Code: the Atari 2600</title>
+  <meta name="description" content="All of a game that isn&#x27;t drawing has to happen in the 70 lines that aren&#x27;t seen: moving things, the joysticks, collisions, the score, sound, and working out what the next picture needs.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/12-the-timer.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/12-the-timer.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="12. The timer and the game&#x27;s thinking · How To Code: the Atari 2600">
+  <meta property="og:description" content="All of a game that isn&#x27;t drawing has to happen in the 70 lines that aren&#x27;t seen: moving things, the joysticks, collisions, the score, sound, and working out what the next picture needs.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/12-the-timer.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html" aria-current="page">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>12. The timer and the game&#x27;s thinking</h1>
+        <div class="article-lead">
+<p>All of a game that isn't drawing has to happen in the 70 lines that aren't seen: moving things, the joysticks, collisions, the score, sound, and working out what the next picture needs. 5,320 cycles on NTSC. It's about 1,500 instructions, and it's enough, if it's the same enough every frame.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-timer">The timer</a></li>
+<li><a href="#choosing-the-number">Choosing the number</a></li>
+<li><a href="#two-places-to-think">Two places to think</a></li>
+<li><a href="#how-much-is-left">How much is left</a></li>
+<li><a href="#when-it-doesn-t-fit">When it doesn't fit</a></li>
+</ul>
+</nav>
+<h2 id="the-timer">The timer</h2>
+<p>The RIOT has one, and it's the whole answer. Write a number to one of four addresses, and it counts down:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Steps of</th>
+<th scope="col">The longest</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>TIM1T</code></th>
+<td>1 cycle</td>
+<td>255 cycles</td>
+</tr>
+<tr>
+<th scope="row"><code>TIM8T</code></th>
+<td>8</td>
+<td>2,040: 26 lines</td>
+</tr>
+<tr>
+<th scope="row"><code>TIM64T</code></th>
+<td>64</td>
+<td>16,320: 214 lines</td>
+</tr>
+<tr>
+<th scope="row"><code>T1024T</code></th>
+<td>1,024</td>
+<td>261,120: 13 frames</td>
+</tr>
+</tbody></table></div>
+<p><code>INTIM</code> reads what's left. For the blank and the overscan, <code>TIM64T</code> is the one.</p>
+<p>When it reaches 0 it stays there for one more step, then goes to 255 and <strong>counts down every cycle</strong>, whatever it was set to. So waiting for it to be 0 works, provided you look often enough:</p>
+<div class="code-block"><pre><code>Wait:
+        lda     INTIM
+        bne     Wait</code></pre></div>
+<p>The loop is 7 cycles and the 0 lasts 64, so it can't be missed. But if the work took so long that the 0 has been and gone, <code>INTIM</code> is racing round from 255, and the loop waits for a 0 that comes by chance. The frame is too long, by an amount that's different every time.</p>
+<h2 id="choosing-the-number">Choosing the number</h2>
+<p>The blank is 37 lines: 2,812 cycles. 2,812 / 64 is 43.9. The wait ends soon after the timer gets to 0, and then a <code>STA WSYNC</code> finishes the line. So the number has to make 0 arrive <strong>in the line before the one you want, and not near either end of it</strong>, or a few cycles' difference in how the kernel ended will change the count of lines.</p>
+<p>The first version of this guide's startup had an overscan whose time ran out too near the edge of a line. Some of the examples were steady at 262, and some were 263, depending on how long their kernels' last instructions took. Now it runs out well inside the 29th line, with a <code>WSYNC</code> to finish the thirtieth. <strong>Work it out, then count the lines.</strong></p>
+<h2 id="two-places-to-think">Two places to think</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Good for</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><strong>Overscan</strong>, after the picture</th>
+<td>collisions (they've just been drawn), joysticks, moving, sound</td>
+</tr>
+<tr>
+<th scope="row"><strong>Vertical blank</strong>, before it</th>
+<td>what the kernel needs: pointers, <code>SetX</code> for every object, <code>HMOVE</code></td>
+</tr>
+</tbody></table></div>
+<p>That order also means a push on the joystick shows on the very next picture.</p>
+<h2 id="how-much-is-left">How much is left</h2>
+<p>Read <code>INTIM</code> when the work is done. <a href="examples/ch12_timer.asm"><code>examples/ch12_timer.asm</code></a> draws it, 4 lines for each 64 cycles:</p>
+<div class="code-block"><pre><code>        lda     TIMINT                  ; has it run out already? Bit 7 says so
+        bmi     Late
+        lda     INTIM
+        sta     Spare</code></pre></div>
+<figure class="guide-shot"><img src="images/ch12_timer.png" alt="A green bar, the time left, over red" loading="lazy"></figure>
+<p>Hold the button, and it does more work than fits. The frame comes out longer than 262 lines, and a TV would roll.</p>
+<p>Put those lines in a game while you write it, and keep the lowest value ever seen. It's the <strong>worst</strong> frame that counts: the one where three things explode, the score carries through all six digits, and a new life begins.</p>
+<h2 id="when-it-doesn-t-fit">When it doesn't fit</h2>
+<ul><li><strong>Share it out.</strong> Half the enemies think on even frames, half on odd. At 60 frames a second nobody sees it. <code>LDA Frames</code>, <code>LSR</code>, <code>BCS</code>.</li><li><strong>Put it in tables</strong> (<a href="14-speed.html">chapter 14</a>).</li><li><strong>Use the spare lines.</strong> A gap between two parts of the picture is 76 cycles a line.</li><li><strong>Blank a whole picture</strong>, between levels, for the big jobs. Keep the syncs coming: run the frame as ever with nothing in it.</li></ul>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="11-input.html"><span>Back</span>11. Input</a>
+<a class="pager-next" href="13-bank-switching.html"><span>Next</span>13. Bank switching</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

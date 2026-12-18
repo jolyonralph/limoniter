@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>10. Sound · How To Code: the Atari 2600</title>
+  <meta name="description" content="The TIA has two sound channels, each with three registers, and each keeps making its sound until it&#x27;s told to stop.
+
+
+
+
+
+
+
+AUDC0, AUDC1
+0 to 15
+the kind of sound
+
+
+AUDF0, AUDF1
+0 to 31
+the pitch: the sound&#x27;s clock is divided by one more than this
+
+
+AUDV0, AUDV1
+0 to 15
+the volume
+
+
+The clock ticks twice a line: about 31,400 times a second on NTSC, and 31,100 on PAL.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/10-sound.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/10-sound.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="10. Sound · How To Code: the Atari 2600">
+  <meta property="og:description" content="The TIA has two sound channels, each with three registers, and each keeps making its sound until it&#x27;s told to stop.
+
+
+
+
+
+
+
+AUDC0, AUDC1
+0 to 15
+the kind of sound
+
+
+AUDF0, AUDF1
+0 to 31
+the pitch: the sound&#x27;s clock is divided by one more than this
+
+
+AUDV0, AUDV1
+0 to 15
+the volume
+
+
+The clock ticks twice a line: about 31,400 times a second on NTSC, and 31,100 on PAL.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/10-sound.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html" aria-current="page">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>10. Sound</h1>
+        <div class="article-lead">
+<p>The TIA has two sound channels, each with three registers, and each keeps making its sound until it's told to stop.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>AUDC0</code>, <code>AUDC1</code></th>
+<td>0 to 15</td>
+<td>the kind of sound</td>
+</tr>
+<tr>
+<th scope="row"><code>AUDF0</code>, <code>AUDF1</code></th>
+<td>0 to 31</td>
+<td>the pitch: the sound's clock is divided by one more than this</td>
+</tr>
+<tr>
+<th scope="row"><code>AUDV0</code>, <code>AUDV1</code></th>
+<td>0 to 15</td>
+<td>the volume</td>
+</tr>
+</tbody></table></div>
+<p>The clock ticks twice a line: about 31,400 times a second on NTSC, and 31,100 on PAL. It's a machine for engines, guns and explosions, and it does those splendidly.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-sixteen-kinds">The sixteen kinds</a></li>
+<li><a href="#which-notes-are-in-tune">Which notes are in tune</a></li>
+<li><a href="#a-tune-driver">A tune driver</a></li>
+<li><a href="#sound-effects">Sound effects</a></li>
+</ul>
+</nav>
+<h2 id="the-sixteen-kinds">The sixteen kinds</h2>
+<p>From the <em>Stella Programmer's Guide</em>. "Poly" is a counter that makes a fixed, jumbled pattern: short ones buzz, long ones hiss.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"><code>AUDC</code></th>
+<th scope="col"></th>
+<th scope="col">Sounds like</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0, 11</th>
+<td>always on</td>
+<td>nothing</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>4-bit poly</td>
+<td>a buzzy saw</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>4-bit poly, divided by 15</td>
+<td>a low rumble</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>5-bit poly into 4-bit poly</td>
+<td>an engine</td>
+</tr>
+<tr>
+<th scope="row">4, 5</th>
+<td>divided by 2</td>
+<td>a pure tone, high</td>
+</tr>
+<tr>
+<th scope="row">6, 10</th>
+<td>divided by 31</td>
+<td>a low tone</td>
+</tr>
+<tr>
+<th scope="row">7</th>
+<td>5-bit poly, divided by 2</td>
+<td>a reedy buzz</td>
+</tr>
+<tr>
+<th scope="row">8</th>
+<td>9-bit poly</td>
+<td>white noise: explosions, shots</td>
+</tr>
+<tr>
+<th scope="row">9</th>
+<td>5-bit poly</td>
+<td>buzzy, as 7</td>
+</tr>
+<tr>
+<th scope="row">12, 13</th>
+<td>divided by 6</td>
+<td>a pure tone, lower</td>
+</tr>
+<tr>
+<th scope="row">14</th>
+<td>divided by 93</td>
+<td>a very low tone</td>
+</tr>
+<tr>
+<th scope="row">15</th>
+<td>5-bit poly, divided by 6</td>
+<td>a low buzz</td>
+</tr>
+</tbody></table></div>
+<p>The best way to learn them is to hear them. <a href="examples/ch10_tones.asm"><code>examples/ch10_tones.asm</code></a> plays any: up and down choose the kind, left and right the pitch.</p>
+<p>To stop a channel, <strong>set its volume to 0</strong>. <code>AUDC</code> 0 is silent on NTSC and PAL, but Wright warns that on a SECAM machine it leaves "an obnoxious background sound".</p>
+<h2 id="which-notes-are-in-tune">Which notes are in tune</h2>
+<p>Few. A pure tone (<code>AUDC</code> 4) is 15,700 divided by <code>AUDF</code> + 1, so there are 32 notes, far apart at the top and not where a piano has them. These are the near ones, on NTSC (a hundred cents is a semitone):</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"><code>AUDF</code></th>
+<th scope="col"><code>AUDC</code> 4</th>
+<th scope="col"></th>
+<th scope="col"><code>AUDC</code> 12</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">31</th>
+<td>B4</td>
+<td>11 cents flat</td>
+<td>E3</td>
+<td>13 flat</td>
+</tr>
+<tr>
+<th scope="row">29</th>
+<td>C5</td>
+<td>right</td>
+<td>F3</td>
+<td>2 flat</td>
+</tr>
+<tr>
+<th scope="row">27</th>
+<td>C♯5</td>
+<td>20 sharp</td>
+<td>F♯3</td>
+<td>18 sharp</td>
+</tr>
+<tr>
+<th scope="row">26</th>
+<td>D5</td>
+<td>17 flat</td>
+<td>G3</td>
+<td>19 flat</td>
+</tr>
+<tr>
+<th scope="row">24</th>
+<td>D♯5</td>
+<td>16 sharp</td>
+<td>G♯3</td>
+<td>14 sharp</td>
+</tr>
+<tr>
+<th scope="row">23</th>
+<td>E5</td>
+<td>13 flat</td>
+<td>A3</td>
+<td>15 flat</td>
+</tr>
+<tr>
+<th scope="row">20</th>
+<td>F♯5</td>
+<td>18 sharp</td>
+<td>B3</td>
+<td>16 sharp</td>
+</tr>
+<tr>
+<th scope="row">19</th>
+<td>G5</td>
+<td>2 sharp</td>
+<td>C4</td>
+<td>right</td>
+</tr>
+<tr>
+<th scope="row">18</th>
+<td>G♯5</td>
+<td>9 flat</td>
+<td>C♯4</td>
+<td>11 flat</td>
+</tr>
+<tr>
+<th scope="row">17</th>
+<td>A5</td>
+<td>15 flat</td>
+<td>D4</td>
+<td>17 flat</td>
+</tr>
+<tr>
+<th scope="row">15</th>
+<td>B5</td>
+<td>11 flat</td>
+<td>E4</td>
+<td>13 flat</td>
+</tr>
+<tr>
+<th scope="row">14</th>
+<td>C6</td>
+<td>right</td>
+<td>F4</td>
+<td>2 flat</td>
+</tr>
+<tr>
+<th scope="row">13</th>
+<td>C♯6</td>
+<td>20 sharp</td>
+<td>F♯4</td>
+<td>18 sharp</td>
+</tr>
+<tr>
+<th scope="row">11</th>
+<td>E6</td>
+<td>13 flat</td>
+<td>A4</td>
+<td>15 flat</td>
+</tr>
+</tbody></table></div>
+<p>There's no F (21 and 22 are 37 sharp and 40 flat) and no A♯ worth the name. Twenty cents out is noticeable, and bearable; the trick is to choose a key and a tune that stay off the worst ones. E major's five-note scale (E, F♯, G♯, B, C♯) is all there, which is lucky, because a great many folk tunes use only five notes. PAL's are all about 16 cents lower, so they're in the same tune with each other.</p>
+<h2 id="a-tune-driver">A tune driver</h2>
+<p><a href="examples/ch10_tune.asm"><code>examples/ch10_tune.asm</code></a> plays <em>Auld Lang Syne</em> in two voices. The driver is called once a frame, and is the same for both, with X the channel.</p>
+<p>A note is <strong>one byte</strong>: its length in the top three bits and its pitch in the other five. A 0 ends the tune. So the tune is easy to read and write:</p>
+<div class="code-block"><pre><code>Tunes:
+        .byte   2*32+31
+        .byte   3*32+23,1*32+23,2*32+23,2*32+18
+        .byte   3*32+20,1*32+23,2*32+20,2*32+18</code></pre></div>
+<p>Each frame, each voice has one fewer frame left of its note, and if there are none left it fetches the next:</p>
+<div class="code-block"><pre><code>Voice:
+        dec     Left,x
+        bne     Playing
+Fetch:
+        ldy     Next,x                  ; the next note
+        lda     Tunes,y
+        bne     Note
+        lda     Starts,x                ; a 0 ends the tune: round again
+        sta     Next,x
+        jmp     Fetch</code></pre></div>
+<p>Two touches make it music and not a doorbell. Each note gets <strong>quieter</strong> as it goes, a step every four frames. And it's <strong>silent for its last two frames</strong>, or two notes the same would run together into one.</p>
+<p>Each voice has <code>Next</code>, <code>Left</code>, <code>Pitch</code> and <code>Loud</code>: 8 bytes for two. Both voices must have the same length in all, or they drift apart the second time round. (The tests add them up: 64 quavers each.)</p>
+<p>On PAL there are fewer frames a second, so the tune is slower. Make <code>BEAT</code> 12 and not 14 there if it matters.</p>
+<h2 id="sound-effects">Sound effects</h2>
+<p>The same idea with less of it: a counter that goes down each frame, with the volume or pitch made from it. The game's shot (<a href="15-a-small-whole-game.html">chapter 15</a>) is noise that fades and falls, from one byte:</p>
+<div class="code-block"><pre><code>        lda     NoiseLeft,x
+        sta     AUDV0,x                 ; as loud as there are frames left
+        beq     Silent
+        dec     NoiseLeft,x
+Silent:</code></pre></div>
+<p><strong>Retro › General › Sound effects</strong> makes them by ear, and writes out a player.</p>
+<p>With two channels, music and effects must share. The usual answer is to let an effect take the bass's channel while it lasts: skip the two or three writes to the TIA, but keep counting the tune, so it comes back in step.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="09-colours-and-tv-systems.html"><span>Back</span>9. Colours and TV systems</a>
+<a class="pager-next" href="11-input.html"><span>Next</span>11. Input</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

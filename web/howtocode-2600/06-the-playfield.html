@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>6. The playfield · How To Code: the Atari 2600</title>
+  <meta name="description" content="The playfield is for walls, floors, castles and big letters.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/06-the-playfield.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/06-the-playfield.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="6. The playfield · How To Code: the Atari 2600">
+  <meta property="og:description" content="The playfield is for walls, floors, castles and big letters.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/06-the-playfield.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html" aria-current="page">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>6. The playfield</h1>
+        <div class="article-lead">
+<p>The playfield is for walls, floors, castles and big letters. It's <strong>40 blocks</strong> across, each 4 pixels wide, in one colour (<code>COLUPF</code>) over the background (<code>COLUBK</code>).</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#twenty-bits-in-a-strange-order">Twenty bits, in a strange order</a></li>
+<li><a href="#a-picture">A picture</a></li>
+<li><a href="#two-different-halves">Two different halves</a></li>
+<li><a href="#the-other-bits-of-ctrlpf">The other bits of CTRLPF</a></li>
+</ul>
+</nav>
+<h2 id="twenty-bits-in-a-strange-order">Twenty bits, in a strange order</h2>
+<p>Three registers hold <strong>half a line</strong>, 20 bits:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Register</th>
+<th scope="col">Blocks</th>
+<th scope="col">Its bits, left to right</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>PF0</code></th>
+<td>0 to 3</td>
+<td>4, 5, 6, 7 (bits 0 to 3 aren't used)</td>
+</tr>
+<tr>
+<th scope="row"><code>PF1</code></th>
+<td>4 to 11</td>
+<td>7, 6, 5, 4, 3, 2, 1, 0</td>
+</tr>
+<tr>
+<th scope="row"><code>PF2</code></th>
+<td>12 to 19</td>
+<td>0, 1, 2, 3, 4, 5, 6, 7</td>
+</tr>
+</tbody></table></div>
+<p><code>PF0</code> and <code>PF2</code> are backwards and <code>PF1</code> isn't. It made the chip smaller. You'll get it wrong now and then for ever, so let a tool do it (<strong>Retro › Atari 2600 › Sprites and playfield</strong>), or draw the picture beside the bytes, as the examples do.</p>
+<p>The right half is the same 20 bits again. Bit 0 of <code>CTRLPF</code> says how: <strong>0 repeats</strong> them in the same order, and <strong>1 mirrors</strong> them. Repeated or mirrored, half a screen is all the TIA can hold.</p>
+<p>The TIA keeps its registers until they're written, so a playfield that doesn't change costs nothing. One that changes every 8 lines costs something on one line in 8.</p>
+<h2 id="a-picture">A picture</h2>
+<p><a href="examples/ch06_playfield.asm"><code>examples/ch06_playfield.asm</code></a> is 24 rows of 8 lines, mirrored, with the sky's colour changing on each row.</p>
+<figure class="guide-shot"><img src="images/ch06_playfield.png" alt="A castle against a sunset" loading="lazy"></figure>
+<p>The timing that matters is the start of a row. The new colour and <code>PF0</code> must be in before pixel 0, which is cycle 22; <code>PF1</code> is drawn from cycle 28 and <code>PF2</code> from 38. The kernel loads the first two on the line before, and stores them at once:</p>
+<div class="code-block"><pre><code>Row:
+        lda     Sky,x
+        ldy     Left0,x
+        sta     WSYNC                   ; the first line of the row
+        sta     COLUBK                  ; 3
+        sty     PF0                     ; 6
+        lda     Left1,x
+        sta     PF1                     ; 13
+        lda     Left2,x
+        sta     PF2                     ; 20</code></pre></div>
+<p>Here they'd all have made it without the trick. With a sprite or two to look after they wouldn't.</p>
+<h2 id="two-different-halves">Two different halves</h2>
+<p>To have a right half of its own, a line must be written twice: the left half's bytes before they're drawn, then the right half's, <strong>after the left copy of that register has been drawn and before the right one starts</strong>. These are the cycles, from Andrew Towers's notes on the TIA:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Left copy drawn</th>
+<th scope="col">Right copy drawn (repeated)</th>
+<th scope="col">So write the right half's between</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>PF0</code></th>
+<td>22⅔ to 28</td>
+<td>49⅓ to 54⅔</td>
+<td>28 and 49</td>
+</tr>
+<tr>
+<th scope="row"><code>PF1</code></th>
+<td>28 to 38⅔</td>
+<td>54⅔ to 65⅓</td>
+<td>39 and 54</td>
+</tr>
+<tr>
+<th scope="row"><code>PF2</code></th>
+<td>38⅔ to 49⅓</td>
+<td>65⅓ to 76</td>
+<td>50 and 65</td>
+</tr>
+</tbody></table></div>
+<p><a href="examples/ch06_asymmetric.asm"><code>examples/ch06_asymmetric.asm</code></a> does it with a table for each of the six:</p>
+<div class="code-block"><pre><code>        lda     Right0,y
+        sta     PF0                     ; 34: after 28, before 49
+        nop                             ; 36
+        lda     Right1,y
+        sta     PF1                     ; 43: after 39, before 55
+        nop                             ; 45
+        lda     Right2,y
+        sta     PF2                     ; 52: after 49, before 65</code></pre></div>
+<figure class="guide-shot"><img src="images/ch06_asymmetric.png" alt="HOW TO CODE, ATARI 2600, in playfield blocks" loading="lazy"></figure>
+<p>(Mirrored, the right half runs <code>PF2</code>, <code>PF1</code>, <code>PF0</code>, and <code>PF2</code>'s two copies are side by side from 38⅔ to 60. The second has to be written at cycle 49 almost exactly. Use repeat if you can.)</p>
+<p>The whole line takes 57 cycles, and it has to be done on <em>every</em> line, even when nothing changes. That's the price: there's little left for sprites. Games with scrolling landscapes and big maps pay it; most stay symmetrical, and put the sprites where nobody notices.</p>
+<p>The six tables must each be inside a page. <code>LDA table,Y</code> takes an extra cycle when it crosses one, and then the writes move (<a href="14-speed.html">chapter 14</a>).</p>
+<h2 id="the-other-bits-of-ctrlpf">The other bits of CTRLPF</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bit</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>1: the right half mirrors the left</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>1: <strong>score</strong> mode: the left half is player 0's colour, the right half player 1's</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>1: the playfield and ball are in front of the players and missiles</td>
+</tr>
+<tr>
+<th scope="row">4, 5</th>
+<td>the ball's width: 1, 2, 4 or 8 pixels</td>
+</tr>
+</tbody></table></div>
+<p>Score mode was for exactly that: two scores in big playfield digits, one in each player's colour. Bit 2 is for sprites that go behind things. It can be changed part of the way down the picture, as everything can.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="05-the-kernel.html"><span>Back</span>5. The kernel</a>
+<a class="pager-next" href="07-players-missiles-and-the-ball.html"><span>Next</span>7. Players, missiles and the ball</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

@@ -138,6 +138,7 @@ mod howtocode;
 mod gamekit_next;
 mod gamekit_zx;
 mod howtocode_spectrum;
+mod howtocode_2600;
 mod highlight;
 mod i18n;
 mod history_file;

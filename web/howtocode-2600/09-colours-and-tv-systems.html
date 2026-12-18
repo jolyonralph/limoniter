@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>9. Colours and TV systems · How To Code: the Atari 2600</title>
+  <meta name="description" content="There are four colour registers: COLUP0, COLUP1, COLUPF, COLUBK.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/09-colours-and-tv-systems.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/09-colours-and-tv-systems.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="9. Colours and TV systems · How To Code: the Atari 2600">
+  <meta property="og:description" content="There are four colour registers: COLUP0, COLUP1, COLUPF, COLUBK.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/09-colours-and-tv-systems.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html" aria-current="page">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>9. Colours and TV systems</h1>
+        <div class="article-lead">
+<p>There are four colour registers: <code>COLUP0</code>, <code>COLUP1</code>, <code>COLUPF</code>, <code>COLUBK</code>. A colour is a byte. The top four bits are the <strong>hue</strong>, and bits 1 to 3 the <strong>brightness</strong>; bit 0 isn't used. So there are 16 hues of 8 brightnesses, and <code>$4A</code> is hue 4, brightness 5 of 0 to 7.</p>
+<p>Four colours a line, but any four, and different ones on the next line.</p>
+<p><a href="examples/ch09_colours.asm"><code>examples/ch09_colours.asm</code></a> shows them all at once, with nothing but <code>COLUBK</code> and counted cycles:</p>
+<figure class="guide-shot"><img src="images/ch09_colours.png" alt="All 128 NTSC colours, a hue in each row" loading="lazy"></figure>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#ntsc">NTSC</a></li>
+<li><a href="#pal">PAL</a></li>
+<li><a href="#secam">SECAM</a></li>
+<li><a href="#black-and-white">Black and white</a></li>
+<li><a href="#colour-for-nothing">Colour for nothing</a></li>
+</ul>
+</nav>
+<h2 id="ntsc">NTSC</h2>
+<p>128 colours. The <em>Stella Programmer's Guide</em> names the hues:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$0x</code> grey</th>
+<td><code>$4x</code> pink</td>
+<td><code>$8x</code> blue</td>
+<td><code>$Cx</code> green</td>
+</tr>
+<tr>
+<th scope="row"><code>$1x</code> gold</th>
+<td><code>$5x</code> purple</td>
+<td><code>$9x</code> light blue</td>
+<td><code>$Dx</code> yellow-green</td>
+</tr>
+<tr>
+<th scope="row"><code>$2x</code> orange</th>
+<td><code>$6x</code> purple-blue</td>
+<td><code>$Ax</code> turquoise</td>
+<td><code>$Ex</code> orange-green</td>
+</tr>
+<tr>
+<th scope="row"><code>$3x</code> bright orange</th>
+<td><code>$7x</code> blue</td>
+<td><code>$Bx</code> green-blue</td>
+<td><code>$Fx</code> light orange</td>
+</tr>
+</tbody></table></div>
+<p>Don't trust a name, or a palette in an emulator, too far. NTSC colour depends on the TV's tint, and each emulator has its own idea of it. Pick colours that still work when they're a little off, and never tell two things apart by neighbouring hues alone.</p>
+<h2 id="pal">PAL</h2>
+<p>The same 4 bits and 3, with the hues in a different order, and hues 0, 1, 14 and 15 all grey. That leaves <strong>104</strong> different colours: 12 hues of 8, and 8 greys. An NTSC game run on PAL unchanged has purple grass.</p>
+<p>So keep the colours in one place. <a href="examples/vcs.asm"><code>examples/vcs.asm</code></a> has eleven names, each with its value on each system:</p>
+<div class="code-block"><pre><code>        if TV == 0
+RED             equ     $44
+GREEN           equ     $C6
+        endif
+        if TV == 1
+RED             equ     $64
+GREEN           equ     $56
+        endif</code></pre></div>
+<h2 id="secam">SECAM</h2>
+<p>The SECAM machine is a PAL one with a different way of making colour. It has <strong>eight</strong>, and takes them from the brightness bits alone. The hue is ignored:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"><code>$x0</code></th>
+<th scope="col"><code>$x2</code></th>
+<th scope="col"><code>$x4</code></th>
+<th scope="col"><code>$x6</code></th>
+<th scope="col"><code>$x8</code></th>
+<th scope="col"><code>$xA</code></th>
+<th scope="col"><code>$xC</code></th>
+<th scope="col"><code>$xE</code></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">black</th>
+<td>blue</td>
+<td>red</td>
+<td>magenta</td>
+<td>green</td>
+<td>cyan</td>
+<td>yellow</td>
+<td>white</td>
+</tr>
+</tbody></table></div>
+<p>A PAL game's dark blue (<code>$B0</code>) is black on it, and its light red is white. Its TV switch is wired to black and white for good, so a game that looks at the switch shows its black-and-white colours there: choose those with this table in mind, and one PAL cartridge does for both.</p>
+<h2 id="black-and-white">Black and white</h2>
+<p>There's a switch on the front marked COLOR and B·W, and all it does is set a bit for the program to read (<a href="11-input.html">chapter 11</a>). Games were meant to have a second set of colours, all greys, with enough between them in brightness to play on a black-and-white TV. Few people will mind today if you use it for pausing. But the test itself is a good one: <strong>turn the colour down, and see whether you can still play it</strong>. Some of your players can't tell red from green, either.</p>
+<h2 id="colour-for-nothing">Colour for nothing</h2>
+<p>Changing a colour costs 5 cycles, or 7 from a table, and looks like more than it is. A sprite with a colour for each row looks hand-painted. A background that gets lighter down the screen has depth. If a kernel has a few cycles left, spend them here.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="08-the-six-digit-score.html"><span>Back</span>8. The six-digit score</a>
+<a class="pager-next" href="10-sound.html"><span>Next</span>10. Sound</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

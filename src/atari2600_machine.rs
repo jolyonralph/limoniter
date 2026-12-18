@@ -914,4 +914,4 @@ impl Atari2600 {
 
 #[cfg(test)]
 #[path = "atari2600_machine/tests.rs"]
-mod tests;
+pub(crate) mod tests;

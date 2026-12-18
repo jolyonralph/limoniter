@@ -7,7 +7,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'COMPARISON.md', 'FEATURES.md', 'FORMATS.md', 'WHATS-NEW.md', 'Cargo.toml', 'data/howtocode/**', '.github/workflows/website.yml']
+    paths: ['web/**', 'COMPARISON.md', 'FEATURES.md', 'FORMATS.md', 'WHATS-NEW.md', 'Cargo.toml', 'data/howtocode*/**', '.github/workflows/website.yml']
   workflow_dispatch:
 
 permissions:

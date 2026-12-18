@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>11. Input · How To Code: the Atari 2600</title>
+  <meta name="description" content="Nothing tells a program that a joystick has moved.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/11-input.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/11-input.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="11. Input · How To Code: the Atari 2600">
+  <meta property="og:description" content="Nothing tells a program that a joystick has moved.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/11-input.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html" aria-current="page">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>11. Input</h1>
+        <div class="article-lead">
+<p>Nothing tells a program that a joystick has moved. It looks, once a frame.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#joysticks">Joysticks</a></li>
+<li><a href="#the-buttons">The buttons</a></li>
+<li><a href="#the-console-s-switches">The console's switches</a></li>
+<li><a href="#paddles">Paddles</a></li>
+<li><a href="#others">Others</a></li>
+</ul>
+</nav>
+<h2 id="joysticks">Joysticks</h2>
+<p><code>SWCHA</code> has both, a bit for each direction, and <strong>0 is pushed</strong>:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bit</th>
+<th scope="col">7</th>
+<th scope="col">6</th>
+<th scope="col">5</th>
+<th scope="col">4</th>
+<th scope="col">3</th>
+<th scope="col">2</th>
+<th scope="col">1</th>
+<th scope="col">0</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"></th>
+<td>left stick: right</td>
+<td>left</td>
+<td>down</td>
+<td>up</td>
+<td>right stick: right</td>
+<td>left</td>
+<td>down</td>
+<td>up</td>
+</tr>
+</tbody></table></div>
+<p>Shifting left brings them into the carry one at a time, the left player's first, so one loop does both:</p>
+<div class="code-block"><pre><code>        lda     SWCHA                   ; read once: it could change between two reads
+        sta     Stick
+        ldx     #0
+Player:
+        asl     Stick                   ; right
+        bcs     NotRight
+        inc     Across,x
+NotRight:
+        asl     Stick                   ; left
+        bcs     NotLeft
+        dec     Across,x
+NotLeft:</code></pre></div>
+<p>A real joystick can't push left and right together. A worn one, or a keyboard, can.</p>
+<h2 id="the-buttons">The buttons</h2>
+<p>They aren't on the RIOT but on the TIA: bit 7 of <code>INPT4</code> is the left player's, and of <code>INPT5</code> the right's. 0 is pressed.</p>
+<div class="code-block"><pre><code>        bit     INPT4
+        bmi     NotPressed</code></pre></div>
+<p>Games that shoot once a press remember last frame's bit and act when it changes. The TIA can also <strong>latch</strong> them: with bit 6 of <code>VBLANK</code> set, a press stays there until the bit is cleared, so even a tap between two looks is caught. Don't forget then that your <code>LDA #2</code>, <code>STA VBLANK</code> clears bit 6.</p>
+<h2 id="the-console-s-switches">The console's switches</h2>
+<p><code>SWCHB</code>:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bit</th>
+<th scope="col">Switch</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>RESET</td>
+<td>0 while it's pressed</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>SELECT</td>
+<td>0 while it's pressed</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>TV type</td>
+<td>1 colour, 0 black and white</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>left difficulty</td>
+<td>1 is A, 0 is B</td>
+</tr>
+<tr>
+<th scope="row">7</th>
+<td>right difficulty</td>
+<td>1 is A, 0 is B</td>
+</tr>
+</tbody></table></div>
+<p>RESET isn't wired to the processor. It starts a game because the program looks at it, and games should: people press it.</p>
+<p>SELECT is held for several frames by even the quickest finger, so act only as it goes down:</p>
+<div class="code-block"><pre><code>        lda     Switches
+        and     #2
+        cmp     Before                  ; as it was last frame
+        sta     Before                  ; STA leaves the flags alone
+        beq     NotSelect               ; the same as before
+        cmp     #0
+        bne     NotSelect               ; just let go</code></pre></div>
+<p><a href="examples/ch11_input.asm"><code>examples/ch11_input.asm</code></a> uses every one of these: two players to move, with the difficulty switches making them wide, the TV switch taking the colour away, and SELECT changing their shapes.</p>
+<h2 id="paddles">Paddles</h2>
+<p>A paddle is a knob: a variable resistor that charges a capacitor. Two share a socket, so four can play. There's no number to read. You measure <strong>how long the capacitor takes to charge</strong>:</p>
+<ol class="steps"><li>Set bit 7 of <code>VBLANK</code>. All four capacitors are emptied, and held so.</li><li>Clear it, as the picture starts. They begin to charge.</li><li>On every line, look at bit 7 of <code>INPT0</code> (to <code>INPT3</code>). It turns from 0 to 1 when that one is full. The line it happens on is the reading.</li></ol>
+<p>So the kernel reads the paddles, as if it hadn't enough to do:</p>
+<div class="code-block"><pre><code>        lda     INPT0                   ; 3
+        bmi     Charged                 ; 2 or 3
+        sty     Reading                 ; 3: Y is the line
+Charged:</code></pre></div>
+<p><a href="examples/ch11_paddles.asm"><code>examples/ch11_paddles.asm</code></a> is the whole of it. It writes <code>$82</code> to <code>VBLANK</code> in the overscan, not 2, and the startup's 0 as the picture starts does the rest.</p>
+<p>The paddles' buttons are where the joysticks' left and right are, in <code>SWCHA</code>: bit 7 the first paddle, 6 the second, 3 and 2 the third and fourth.</p>
+<p>The reading shakes by a line or so, on real paddles more than in emulators. Average the last two, or don't move the bat for a change of 1.</p>
+<p><strong>The built-in 2600 has no paddles</strong>: the example runs there, with the bat at the far right. Stella plays them with the mouse. MAME wants to be told there's a pair in the socket: <code>mame a2600 -joyport1 pad -cart ch11_paddles.a26</code>.</p>
+<h2 id="others">Others</h2>
+<p>The keyboard controller is 12 buttons read by rows: <code>SWCHA</code>'s bits are made outputs, by <code>SWACNT</code>, to choose the row, and the columns are read from the <code>INPT</code>s. The <em>Stella Programmer's Guide</em> has it, and the driving controller.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="10-sound.html"><span>Back</span>10. Sound</a>
+<a class="pager-next" href="12-the-timer.html"><span>Next</span>12. The timer and the game&#x27;s thinking</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

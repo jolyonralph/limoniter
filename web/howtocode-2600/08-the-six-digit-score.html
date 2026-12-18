@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>8. The six-digit score · How To Code: the Atari 2600</title>
+  <meta name="description" content="Two players of 8 pixels, and nearly every 2600 game has six different digits across the top, 48 pixels wide.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/08-the-six-digit-score.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/08-the-six-digit-score.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="8. The six-digit score · How To Code: the Atari 2600">
+  <meta property="og:description" content="Two players of 8 pixels, and nearly every 2600 game has six different digits across the top, 48 pixels wide.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/08-the-six-digit-score.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html" aria-current="page">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>8. The six-digit score</h1>
+        <div class="article-lead">
+<p>Two players of 8 pixels, and nearly every 2600 game has six different digits across the top, 48 pixels wide. It's the machine's most famous trick, and it's all in how the chip copies shapes about.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-idea">The idea</a></li>
+<li><a href="#vertical-delay-to-the-rescue">Vertical delay to the rescue</a></li>
+<li><a href="#the-loop">The loop</a></li>
+<li><a href="#the-digits-addresses">The digits' addresses</a></li>
+<li><a href="#not-only-scores">Not only scores</a></li>
+</ul>
+</nav>
+<h2 id="the-idea">The idea</h2>
+<p>Give each player three close copies (<code>NUSIZ0</code> and <code>NUSIZ1</code> both 3). They're 16 pixels apart. Put player 1 8 pixels after player 0, and its copies fill the gaps:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Pixels</th>
+<th scope="col">0–7</th>
+<th scope="col">8–15</th>
+<th scope="col">16–23</th>
+<th scope="col">24–31</th>
+<th scope="col">32–39</th>
+<th scope="col">40–47</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">drawn by</th>
+<td><code>GRP0</code></td>
+<td><code>GRP1</code></td>
+<td><code>GRP0</code></td>
+<td><code>GRP1</code></td>
+<td><code>GRP0</code></td>
+<td><code>GRP1</code></td>
+</tr>
+</tbody></table></div>
+<p>Six shapes side by side, but only two different ones. To make them all different, each register has to be changed while the other player is being drawn: 8 pixels, <strong>2⅔ cycles</strong>. An <code>STA</code> is 3. And there are four digits to change after the first two, with three registers to hold them in.</p>
+<h2 id="vertical-delay-to-the-rescue">Vertical delay to the rescue</h2>
+<p><a href="05-the-kernel.html">Chapter 5</a> had the rule: with <code>VDELP0</code> and <code>VDELP1</code> on, each player shows its <strong>old</strong> shape, and a write to <strong>one</strong> player's register copies the <strong>other's</strong> new shape to its old one. So the shapes queue up:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Write</th>
+<th scope="col">Waiting in <code>GRP0</code></th>
+<th scope="col">Waiting in <code>GRP1</code></th>
+<th scope="col">What now shows</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">digit 1 to <code>GRP0</code></th>
+<td>1</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">digit 2 to <code>GRP1</code></th>
+<td>1</td>
+<td>2</td>
+<td>player 0: 1</td>
+</tr>
+<tr>
+<th scope="row">digit 3 to <code>GRP0</code></th>
+<td>3</td>
+<td>2</td>
+<td>player 1: 2</td>
+</tr>
+<tr>
+<th scope="row">digit 4 to <code>GRP1</code></th>
+<td>3</td>
+<td>4</td>
+<td>player 0: 3</td>
+</tr>
+<tr>
+<th scope="row">digit 5 to <code>GRP0</code></th>
+<td>5</td>
+<td>4</td>
+<td>player 1: 4</td>
+</tr>
+<tr>
+<th scope="row">digit 6 to <code>GRP1</code></th>
+<td>5</td>
+<td>6</td>
+<td>player 0: 5</td>
+</tr>
+<tr>
+<th scope="row">anything to <code>GRP0</code></th>
+<td></td>
+<td>6</td>
+<td>player 1: 6</td>
+</tr>
+</tbody></table></div>
+<p>Three digits are in the chip before the first is drawn. The other three are in A, X and Y, ready to go. The last four writes are then 3 cycles apart, which is 9 pixels against the digits' 8, and with a pixel or two of slack at each end they fit.</p>
+<h2 id="the-loop">The loop</h2>
+<p>From <a href="examples/ch08_score.asm"><code>examples/ch08_score.asm</code></a>:</p>
+<div class="code-block"><pre><code>Line:
+        ldy     Row                     ; on the line before: 64
+        lda     (Digits),y              ; 69
+        sta     GRP0                    ; 72: digit 1 waits in player 0
+        sta     WSYNC                   ; 75
+        lda     (Digits+2),y            ; 5
+        sta     GRP1                    ; 8: digit 2 waits in player 1, and digit 1 shows
+        lda     (Digits+4),y            ; 13
+        sta     GRP0                    ; 16: digit 3 waits, and digit 2 shows
+        lda     (Digits+6),y            ; 21
+        sta     Keep                    ; 24
+        lda     (Digits+8),y            ; 29
+        tax                             ; 31
+        lda     (Digits+10),y           ; 36
+        tay                             ; 38
+        lda     Keep                    ; 41: digits 4, 5 and 6 in A, X and Y
+        sta     GRP1                    ; 44: digit 3 shows
+        stx     GRP0                    ; 47: digit 4 shows
+        sty     GRP1                    ; 50: digit 5 shows
+        sta     GRP0                    ; 53: digit 6 shows
+        dec     Row                     ; 58
+        bpl     Line                    ; 61</code></pre></div>
+<p>It uses 75 cycles of 76. There's no room for anything else, and none for a font that crosses a page.</p>
+<figure class="guide-shot"><img src="images/ch08_score.png" alt="A score of six digits" loading="lazy"></figure>
+<p>The four writes happen when they happen, so the digits must be where the writes expect them. Here the first digit can be at <strong>pixel 52, 53, 54 or 55</strong>, and nowhere else. (The tests read all six digits back from the picture at each of the four.) To have the score somewhere else, put delays in front of the four writes.</p>
+<h2 id="the-digits-addresses">The digits' addresses</h2>
+<p><code>(Digits),Y</code> wants a pointer for each digit. The font starts on a page and has 8 bytes a digit, so the low byte is the digit times 8 and the high byte never changes.</p>
+<p>Keep the score in <strong>decimal</strong>, two digits to a byte. Then the top digit times 8 is the byte with its low half cleared, shifted right once, and the bottom one is its low half shifted left three times. <code>SED</code> makes <code>ADC</code> add in decimal, and the 6507 does that as well as any 6502:</p>
+<div class="code-block"><pre><code>        sed
+        clc
+        lda     Score+2
+        adc     #1
+        sta     Score+2
+        lda     Score+1
+        adc     #0
+        sta     Score+1
+        lda     Score
+        adc     #0
+        sta     Score
+        cld</code></pre></div>
+<p>Don't forget the <code>CLD</code>. Everything else you add will come out very oddly.</p>
+<h2 id="not-only-scores">Not only scores</h2>
+<p>The same loop draws any 48 × N picture: give it six pointers into a bitmap. Title screens are made of it.</p>
+<p>Mind the end of it. After the last line the players must be cleared, and doing it at once (an <code>LDA</code> and three stores after cycle 60, then a loop to set up) puts the next <code>STA WSYNC</code> right at the end of the line. A cycle or two more and it would wait for the line after, and the whole frame would be 263 lines. Wait for the line to end <em>first</em>, and then tidy up.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="07-players-missiles-and-the-ball.html"><span>Back</span>7. Players, missiles and the ball</a>
+<a class="pager-next" href="09-colours-and-tv-systems.html"><span>Next</span>9. Colours and TV systems</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

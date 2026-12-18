@@ -1,6 +1,7 @@
 """Makes the How To Code guides for the website, inside the user guide's template (tools/guide-template.html), with
 their pictures and examples copied beside the pages: How To Code v8 (the Amiga), web/howtocode/*.html from
-data/howtocode/, and How To Code: the ZX Spectrum, web/howtocode-spectrum/*.html from data/howtocode-spectrum/.
+data/howtocode/, How To Code: the ZX Spectrum, web/howtocode-spectrum/*.html from data/howtocode-spectrum/, and How To
+Code: the Atari 2600, web/howtocode-2600/*.html from data/howtocode-2600/.
 
     python web/tools/make-howtocode.py
 
@@ -18,7 +19,8 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[2]
 WEB = APP / "web"
 # Each guide: its folder in data/ and on the site, and its name.
-GUIDES = [("howtocode", "How To Code v8"), ("howtocode-spectrum", "How To Code: the ZX Spectrum")]
+GUIDES = [("howtocode", "How To Code v8"), ("howtocode-spectrum", "How To Code: the ZX Spectrum"),
+          ("howtocode-2600", "How To Code: the Atari 2600")]
 
 
 def borrow_from_make_guide():

@@ -53,4 +53,22 @@
   <url><loc>https://limoniter.com/howtocode-spectrum/12-games-and-demos.html</loc></url>
   <url><loc>https://limoniter.com/howtocode-spectrum/13-releasing.html</loc></url>
   <url><loc>https://limoniter.com/howtocode-spectrum/14-further-reading.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/index.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/01-introduction.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/02-working-with-limoniter.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/03-the-machine.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/04-the-frame-and-the-startup.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/05-the-kernel.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/06-the-playfield.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/07-players-missiles-and-the-ball.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/08-the-six-digit-score.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/09-colours-and-tv-systems.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/10-sound.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/11-input.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/12-the-timer.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/13-bank-switching.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/14-speed.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/15-a-small-whole-game.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/16-releasing.html</loc></url>
+  <url><loc>https://limoniter.com/howtocode-2600/17-further-reading.html</loc></url>
 </urlset>

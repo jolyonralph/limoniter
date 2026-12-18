@@ -634,6 +634,22 @@ fn the_2600_counts_instructions_since_the_last_stop() {
     assert_eq!(atari.instructions, 1, "one for the last step: the count starts again at each");
 }
 
+/// A loop of exactly 76 cycles, its STA WSYNC ending on the line's last, goes round once a line and not once every two
+/// (MAME 0.242 draws it so, and Stella's source says the same). A cycle more, and it's every two.
+#[test]
+fn a_wsync_on_the_lines_last_cycle_does_not_wait_for_another() {
+    for (spare, lines) in [("lda $80", 1), ("lda $1080", 2)] {
+        let nops = "        nop\n".repeat(30);
+        let source = format!("        processor 6502\n{EQUATES}\n        org $F000\nReset:  ldx #100\nLine:   sta WSYNC\n        {spare}\n{nops}        inc $81\n        dex\n        jmp Line\n        org $FFFC\n        .word Reset\n        .word Reset\n");
+        let mut atari = Atari2600::from_rom(&assemble(&source));
+        // Address 0 is never run, so this is only the cycles.
+        atari.run_to(0, 76 * 20 + 40);
+        let before = atari.peek(0x81);
+        atari.run_to(0, 76 * 40);
+        assert_eq!(u32::from(atari.peek(0x81).wrapping_sub(before)) * lines, 40, "{spare}");
+    }
+}
+
 #[test]
 fn wsync_holds_the_processor_to_the_end_of_the_line() {
     let source = format!("        processor 6502\n{EQUATES}\n        org $F000\nReset:  sta WSYNC\n        nop\nHere:   jmp Here\n        org $FFFC\n        .word Reset\n        .word Reset\n");
@@ -684,7 +700,7 @@ fn the_sound_is_what_the_sound_effects_designer_s_model_makes() {
 // ---------- MAME as the reference ----------
 
 /// The cartridge run in MAME (when it's installed) for some seconds, and the last frame it showed.
-fn mame_shows(name: &str, rom: &[u8]) -> Option<crate::quantise::Image> {
+pub(crate) fn mame_shows(name: &str, rom: &[u8]) -> Option<crate::quantise::Image> {
     let program = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join("mame")).find(|p| p.is_file()))?;
     let folder = std::env::temp_dir().join(format!("limoniter-2600run-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
@@ -708,7 +724,7 @@ fn mame_shows(name: &str, rom: &[u8]) -> Option<crate::quantise::Image> {
 /// never the same colour). MAME shows each frame mixed half and half with the one before (against flicker), so
 /// it's the pair of values, this frame's and the last's, that must agree. With the number of pixels that
 /// disagree at the best place, if none agrees.
-fn agrees_with_mame(shot: &crate::quantise::Image, before: &Frame, frame: &Frame) -> Result<(usize, usize), usize> {
+pub(crate) fn agrees_with_mame(shot: &crate::quantise::Image, before: &Frame, frame: &Frame) -> Result<(usize, usize), usize> {
     let at = |x: usize, y: usize| -> [u8; 3] {
         let i = (y * shot.width + x) * 4;
         [shot.rgba[i], shot.rgba[i + 1], shot.rgba[i + 2]]

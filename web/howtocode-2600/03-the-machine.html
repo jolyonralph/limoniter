@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3. The machine · How To Code: the Atari 2600</title>
+  <meta name="description" content="There are three chips in a 2600, and a slot.
+The 6507, the processor: a 6502 in a smaller case.The TIA, the Television Interface Adaptor: Atari&#x27;s own chip, which makes the picture and the sound.The RIOT, a 6532 (RAM, Input/Output, Timer): 128 bytes of RAM, a timer, and the ports the joysticks and switches are on.
+What&#x27;s not there matters more.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/03-the-machine.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/03-the-machine.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="3. The machine · How To Code: the Atari 2600">
+  <meta property="og:description" content="There are three chips in a 2600, and a slot.
+The 6507, the processor: a 6502 in a smaller case.The TIA, the Television Interface Adaptor: Atari&#x27;s own chip, which makes the picture and the sound.The RIOT, a 6532 (RAM, Input/Output, Timer): 128 bytes of RAM, a timer, and the ports the joysticks and switches are on.
+What&#x27;s not there matters more.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/03-the-machine.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html" aria-current="page">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>3. The machine</h1>
+        <div class="article-lead">
+<p>There are three chips in a 2600, and a slot.</p>
+<ul><li><strong>The 6507</strong>, the processor: a 6502 in a smaller case.</li><li><strong>The TIA</strong>, the Television Interface Adaptor: Atari's own chip, which makes the picture and the sound.</li><li><strong>The RIOT</strong>, a 6532 (RAM, Input/Output, Timer): 128 bytes of RAM, a timer, and the ports the joysticks and switches are on.</li></ul>
+<p>What's not there matters more. There's <strong>no screen memory</strong>. The TIA has registers for <strong>one line</strong> of the picture: 20 bits of playfield, two 8-pixel players, two missiles and a ball, and four colours. It draws that line over and over, until the program changes it. To make a picture, the program changes the registers between one line and the next, and often in the middle of one, 192 lines running, 60 times a second.</p>
+<p>There's no ROM either: no BASIC, no operating system, no font. The cartridge is all the code there is.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-processor">The processor</a></li>
+<li><a href="#the-memory-map">The memory map</a></li>
+<li><a href="#the-tia-s-registers">The TIA's registers</a></li>
+<li><a href="#the-riot-s">The RIOT's</a></li>
+<li><a href="#128-bytes">128 bytes</a></li>
+<li><a href="#power-on">Power on</a></li>
+</ul>
+</nav>
+<h2 id="the-processor">The processor</h2>
+<p>The 6507 runs every instruction a 6502 does. It differs in what its case has no pins for:</p>
+<ul><li><strong>13 address lines, not 16</strong>, so it sees 8K. The top three bits of an address go nowhere: <code>$1000</code>, <code>$3000</code> and <code>$F000</code> are the same byte. Most programmers write <code>$F000</code> for the cartridge, as this guide does.</li><li><strong>No interrupt pins.</strong> <code>SEI</code> and <code>CLI</code> do nothing useful, and nothing ever interrupts you. Everything is timed by the program.</li></ul>
+<p>On NTSC its clock is the TIA's 3.58 MHz divided by 3: <strong>1.19 MHz</strong>. So the processor and the beam keep perfect step: <strong>3 pixels to a cycle, 76 cycles to a line</strong>. That's the number to remember.</p>
+<h2 id="the-memory-map">The memory map</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Address</th>
+<th scope="col">What's there</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$0000</code>–<code>$002C</code></th>
+<td>the TIA's registers, for writing</td>
+</tr>
+<tr>
+<th scope="row"><code>$0000</code>–<code>$000D</code></th>
+<td>the TIA's other registers, for reading: different ones, at the same addresses</td>
+</tr>
+<tr>
+<th scope="row"><code>$0080</code>–<code>$00FF</code></th>
+<td>the RAM: all of it</td>
+</tr>
+<tr>
+<th scope="row"><code>$0280</code>–<code>$0297</code></th>
+<td>the RIOT's ports and timer</td>
+</tr>
+<tr>
+<th scope="row"><code>$F000</code>–<code>$FFFF</code></th>
+<td>the cartridge, 4K</td>
+</tr>
+</tbody></table></div>
+<p>The TIA and the RAM are both in <strong>page zero</strong>, so <code>STA COLUBK</code> is two bytes and 3 cycles, not 4. The whole machine depends on it.</p>
+<p>The <strong>stack</strong> is the same 128 bytes again. Only a few address lines say which chip is wanted, so <code>$0180</code>–<code>$01FF</code>, where a 6502 keeps its stack, is the RAM at <code>$80</code>–<code>$FF</code>. The stack comes down from <code>$FF</code>, your variables go up from <code>$80</code>, and nothing tells you when they meet. A <code>JSR</code> takes 2 bytes. Keep 8 or so clear.</p>
+<p>Registers are write-only or read-only, never both. <code>INC COLUBK</code> can't work: it would read a collision register, add 1 and write that. Keep a copy in RAM of anything you need to know again.</p>
+<h2 id="the-tia-s-registers">The TIA's registers</h2>
+<p>The names are Atari's, from the <em>Stella Programmer's Guide</em> (Stella was the machine's name inside Atari). <a href="examples/vcs.asm"><code>examples/vcs.asm</code></a> has them all to include. Bits that aren't listed do nothing.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Register</th>
+<th scope="col"></th>
+<th scope="col">What it does</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>VSYNC</code></th>
+<td><code>$00</code></td>
+<td>bit 1: vertical sync (<a href="04-the-frame-and-the-startup.html">chapter 4</a>)</td>
+</tr>
+<tr>
+<th scope="row"><code>VBLANK</code></th>
+<td><code>$01</code></td>
+<td>bit 1: the picture off; bit 6: latch the buttons; bit 7: ground the paddles (<a href="11-input.html">chapter 11</a>)</td>
+</tr>
+<tr>
+<th scope="row"><code>WSYNC</code></th>
+<td><code>$02</code></td>
+<td>wait for the line to end (<a href="05-the-kernel.html">chapter 5</a>)</td>
+</tr>
+<tr>
+<th scope="row"><code>RSYNC</code></th>
+<td><code>$03</code></td>
+<td>restart the line: for testing the chip</td>
+</tr>
+<tr>
+<th scope="row"><code>NUSIZ0</code>, <code>NUSIZ1</code></th>
+<td><code>$04</code>, <code>$05</code></td>
+<td>each player's copies and width, and its missile's width (<a href="07-players-missiles-and-the-ball.html">chapter 7</a>)</td>
+</tr>
+<tr>
+<th scope="row"><code>COLUP0</code>, <code>COLUP1</code></th>
+<td><code>$06</code>, <code>$07</code></td>
+<td>the colour of each player and its missile (<a href="09-colours-and-tv-systems.html">chapter 9</a>)</td>
+</tr>
+<tr>
+<th scope="row"><code>COLUPF</code>, <code>COLUBK</code></th>
+<td><code>$08</code>, <code>$09</code></td>
+<td>the colour of the playfield and ball, and of the background</td>
+</tr>
+<tr>
+<th scope="row"><code>CTRLPF</code></th>
+<td><code>$0A</code></td>
+<td>the playfield mirrored, in two colours, or in front; the ball's width (<a href="06-the-playfield.html">chapter 6</a>)</td>
+</tr>
+<tr>
+<th scope="row"><code>REFP0</code>, <code>REFP1</code></th>
+<td><code>$0B</code>, <code>$0C</code></td>
+<td>bit 3: the player reflected</td>
+</tr>
+<tr>
+<th scope="row"><code>PF0</code>, <code>PF1</code>, <code>PF2</code></th>
+<td><code>$0D</code>–<code>$0F</code></td>
+<td>the playfield</td>
+</tr>
+<tr>
+<th scope="row"><code>RESP0</code> … <code>RESBL</code></th>
+<td><code>$10</code>–<code>$14</code></td>
+<td>put player 0, player 1, missile 0, missile 1 or the ball where the beam is</td>
+</tr>
+<tr>
+<th scope="row"><code>AUDC0</code>, <code>AUDC1</code></th>
+<td><code>$15</code>, <code>$16</code></td>
+<td>each sound channel's kind of sound (<a href="10-sound.html">chapter 10</a>)</td>
+</tr>
+<tr>
+<th scope="row"><code>AUDF0</code>, <code>AUDF1</code></th>
+<td><code>$17</code>, <code>$18</code></td>
+<td>its pitch</td>
+</tr>
+<tr>
+<th scope="row"><code>AUDV0</code>, <code>AUDV1</code></th>
+<td><code>$19</code>, <code>$1A</code></td>
+<td>its volume</td>
+</tr>
+<tr>
+<th scope="row"><code>GRP0</code>, <code>GRP1</code></th>
+<td><code>$1B</code>, <code>$1C</code></td>
+<td>each player's 8 pixels</td>
+</tr>
+<tr>
+<th scope="row"><code>ENAM0</code>, <code>ENAM1</code>, <code>ENABL</code></th>
+<td><code>$1D</code>–<code>$1F</code></td>
+<td>bit 1: the missile, or the ball, on</td>
+</tr>
+<tr>
+<th scope="row"><code>HMP0</code> … <code>HMBL</code></th>
+<td><code>$20</code>–<code>$24</code></td>
+<td>how far <code>HMOVE</code> moves each</td>
+</tr>
+<tr>
+<th scope="row"><code>VDELP0</code>, <code>VDELP1</code>, <code>VDELBL</code></th>
+<td><code>$25</code>–<code>$27</code></td>
+<td>bit 0: vertical delay (<a href="05-the-kernel.html">chapter 5</a>)</td>
+</tr>
+<tr>
+<th scope="row"><code>RESMP0</code>, <code>RESMP1</code></th>
+<td><code>$28</code>, <code>$29</code></td>
+<td>bit 1: the missile kept inside its player</td>
+</tr>
+<tr>
+<th scope="row"><code>HMOVE</code>, <code>HMCLR</code></th>
+<td><code>$2A</code>, <code>$2B</code></td>
+<td>move everything by its <code>HM</code> register; clear those</td>
+</tr>
+<tr>
+<th scope="row"><code>CXCLR</code></th>
+<td><code>$2C</code></td>
+<td>forget the collisions</td>
+</tr>
+</tbody></table></div>
+<p><code>WSYNC</code>, <code>RSYNC</code>, <code>RESP0</code> to <code>RESBL</code>, <code>HMOVE</code>, <code>HMCLR</code> and <code>CXCLR</code> are <strong>strobes</strong>: it's the writing that does it, and the value doesn't matter. <code>STA</code>, <code>STX</code> and <code>STY</code> are all as good.</p>
+<p>Read, the first 14 addresses are the eight collision registers and six inputs. Only bits 7 and 6 mean anything (the others are whatever was last on the bus), which suits <code>BIT</code>: it puts bit 7 in the N flag and bit 6 in V.</p>
+<h2 id="the-riot-s">The RIOT's</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Register</th>
+<th scope="col"></th>
+<th scope="col">What it does</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>SWCHA</code></th>
+<td><code>$0280</code></td>
+<td>the joysticks</td>
+</tr>
+<tr>
+<th scope="row"><code>SWACNT</code></th>
+<td><code>$0281</code></td>
+<td>which of those are outputs: leave it 0</td>
+</tr>
+<tr>
+<th scope="row"><code>SWCHB</code></th>
+<td><code>$0282</code></td>
+<td>the console's switches</td>
+</tr>
+<tr>
+<th scope="row"><code>INTIM</code></th>
+<td><code>$0284</code></td>
+<td>the timer, read</td>
+</tr>
+<tr>
+<th scope="row"><code>TIMINT</code></th>
+<td><code>$0285</code></td>
+<td>bit 7: the timer has run out</td>
+</tr>
+<tr>
+<th scope="row"><code>TIM1T</code>, <code>TIM8T</code>, <code>TIM64T</code>, <code>T1024T</code></th>
+<td><code>$0294</code>–<code>$0297</code></td>
+<td>start the timer, counting 1, 8, 64 or 1,024 cycles a step</td>
+</tr>
+</tbody></table></div>
+<p>These aren't in page zero, so reading one is 4 cycles.</p>
+<h2 id="128-bytes">128 bytes</h2>
+<p>It's less than it sounds, and then it's enough. A coordinate is a byte, a score is three, and the kernel wants a handful for itself. Habits that help:</p>
+<ul><li><strong>Nothing that can be worked out is kept.</strong> A sprite's shape pointer comes from its state.</li><li><strong>Flags share a byte</strong>, with <code>BIT</code> for bits 7 and 6.</li><li><strong>What's only needed in one part of the frame</strong> shares its bytes with what's only needed in another: the kernel's scratch is the overscan's scratch.</li><li><strong>Tables are in the cartridge</strong>, where there's 4,096 bytes of room.</li></ul>
+<p>When 128 really isn't enough, the cartridge can bring more: <a href="13-bank-switching.html">chapter 13</a>.</p>
+<h2 id="power-on">Power on</h2>
+<p>Nothing is set up. The RAM and the TIA's registers hold anything at all, and so do the stack pointer and the decimal flag. Emulators that start with everything 0 hide the bugs this causes. (Stella can fill the RAM with random values: turn that on.) The startup in <a href="04-the-frame-and-the-startup.html">chapter 4</a> clears the lot first.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="02-working-with-limoniter.html"><span>Back</span>2. Working with Limoniter</a>
+<a class="pager-next" href="04-the-frame-and-the-startup.html"><span>Next</span>4. The frame and the startup</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

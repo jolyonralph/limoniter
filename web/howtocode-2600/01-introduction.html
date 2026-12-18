@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1. Introduction · How To Code: the Atari 2600</title>
+  <meta name="description" content="How To Code: the Atari 2600 is a guide to writing programs for Atari&#x27;s Video Computer System, the VCS, sold from 1977 and called the 2600 later.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-2600/01-introduction.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-2600/01-introduction.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="1. Introduction · How To Code: the Atari 2600">
+  <meta property="og:description" content="How To Code: the Atari 2600 is a guide to writing programs for Atari&#x27;s Video Computer System, the VCS, sold from 1977 and called the 2600 later.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-2600/01-introduction.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the Atari 2600</p>
+        <ol>
+<li><a href="index.html">How To Code: the Atari 2600</a></li>
+<li><a href="01-introduction.html" aria-current="page">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine</a></li>
+<li><a href="04-the-frame-and-the-startup.html">4. The frame and the startup</a></li>
+<li><a href="05-the-kernel.html">5. The kernel</a></li>
+<li><a href="06-the-playfield.html">6. The playfield</a></li>
+<li><a href="07-players-missiles-and-the-ball.html">7. Players, missiles and the ball</a></li>
+<li><a href="08-the-six-digit-score.html">8. The six-digit score</a></li>
+<li><a href="09-colours-and-tv-systems.html">9. Colours and TV systems</a></li>
+<li><a href="10-sound.html">10. Sound</a></li>
+<li><a href="11-input.html">11. Input</a></li>
+<li><a href="12-the-timer.html">12. The timer and the game&#x27;s thinking</a></li>
+<li><a href="13-bank-switching.html">13. Bank switching</a></li>
+<li><a href="14-speed.html">14. Speed</a></li>
+<li><a href="15-a-small-whole-game.html">15. A small whole game</a></li>
+<li><a href="16-releasing.html">16. Releasing</a></li>
+<li><a href="17-further-reading.html">17. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>1. Introduction</h1>
+        <div class="article-lead">
+<p>How To Code: the Atari 2600 is a guide to writing programs for Atari's Video Computer System, the VCS, sold from 1977 and called the 2600 later. It's the strangest machine most programmers will ever write for, and one of the most enjoyable: it has 128 bytes of RAM and no screen memory at all. The processor makes the picture, line by line, as the TV's beam draws it. Every game on it is a race with the beam, won sixty times a second.</p>
+<p>It's by <strong>Comrade J and Mnemonic of Share and Enjoy</strong>, and it's made as How To Code v8 was for the Amiga: a practical reference, every fact checked against the machine's own documentation, and every example a whole program that's been run. It ships inside <strong>Limoniter</strong>, a text and hex editor with its own 6502 assembler and an Atari 2600 built in, so F9 runs any example at once. You don't need Limoniter to use it, though: the examples are plain 6502 source.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#who-it-s-for">Who it's for</a></li>
+<li><a href="#what-it-covers">What it covers</a></li>
+<li><a href="#how-it-was-checked">How it was checked</a></li>
+<li><a href="#free-to-use-cc0">Free to use: CC0</a></li>
+<li><a href="#how-to-read-it">How to read it</a></li>
+</ul>
+</nav>
+<h2 id="who-it-s-for">Who it's for</h2>
+<p>Someone who can already program, and knows a little 6502: what <code>LDA</code>, <code>STA</code>, a branch and an index register are. If you've written for a Commodore 64, a BBC Micro or an Apple II, you know enough. It isn't a 6502 tutorial; <a href="17-further-reading.html">further reading</a> has where to find the instructions and their timing.</p>
+<h2 id="what-it-covers">What it covers</h2>
+<p>The machine first, then the frame every program must make, then the <strong>kernel</strong>, the code that draws. Then what there is to draw with: the playfield, the two players, two missiles and the ball, and the trick that makes a six-digit score of them. Then colour on each TV system, sound, input, and the timer that keeps a game's thinking out of the picture's way. Then cartridges bigger than 4K, speed, a small whole game, and releasing it.</p>
+<h2 id="how-it-was-checked">How it was checked</h2>
+<p>Every hardware fact is checked against a published source, and the source is named where it matters: Steve Wright's <em>Stella Programmer's Guide</em> of 1979, which Atari's own programmers worked from; Andrew Towers's notes on the TIA, read from its schematics; Kevin Horton's document on bank switching; and the published 6502 timings. Where sources disagree, both are given.</p>
+<p>Every example was assembled by Limoniter, for each TV system, and run:</p>
+<ul><li>on Limoniter's <strong>built-in 2600</strong>, by the test suite, which checks that every frame has 262 lines (or 312), whatever the joysticks do, and then checks the picture itself: that a sprite is at the pixel it was put at, that the score's digits are the score, that a tune's first note is the right pitch;</li><li>in <strong>MAME</strong> (0.242), each NTSC picture compared pixel for pixel with the built-in 2600's, two seconds after it started, except for the paddles' example, which was run with MAME's paddles and looked at.</li></ul>
+<p>What hasn't been checked, said plainly:</p>
+<ul><li><strong>Nothing here has been run on a real 2600.</strong> The two emulators were written separately and agree, but both could share a mistake.</li><li><strong>Not in Stella</strong>, the best of the 2600's emulators, which wasn't to hand when the guide was written.</li><li><strong>The PAL and SECAM versions have only been run on the built-in 2600</strong>, and not on a PAL or SECAM TV, so their colours are the published tables' and not our eyes'.</li><li><strong>Not with DASM.</strong> The source keeps to the syntax DASM takes as far as we know it (<code>processor</code>, <code>seg</code>, <code>org</code>, <code>rorg</code>, no local labels, no macros), but only Limoniter's assembler has built it.</li></ul>
+<p>If you find something wrong, please report it. As How To Code v7 promised in 1993: "I won't be angry if 100 people point out the same mistake. If no one does and everyone tells me later that they knew - then I will!"</p>
+<h2 id="free-to-use-cc0">Free to use: CC0</h2>
+<p>This guide and its examples are released under <strong>CC0 1.0</strong> (&lt;https://creativecommons.org/publicdomain/zero/1.0/&gt;): given to the public domain, as far as the law allows. Copy it, change it, use the startup and the examples in your own programs, with or without a credit.</p>
+<h2 id="how-to-read-it">How to read it</h2>
+<p>Read chapters <a href="03-the-machine.html">3</a>, <a href="04-the-frame-and-the-startup.html">4</a> and <a href="05-the-kernel.html">5</a> in order: everything after depends on them. After that, read in any order, though the score (<a href="08-the-six-digit-score.html">chapter 8</a>) needs the players (<a href="07-players-missiles-and-the-ball.html">chapter 7</a>), and the game (<a href="15-a-small-whole-game.html">chapter 15</a>) needs them all.</p>
+<p>A few words used throughout:</p>
+<ul><li><strong>Cycle</strong>: one tick of the processor's clock. Every instruction takes a known number (<code>NOP</code> 2, <code>STA</code> to the TIA 3, <code>LDA</code> from a table 4). There are <strong>76 in a line</strong>.</li><li><strong>Colour clock</strong>: one tick of the TIA's clock, and one pixel. There are 3 in a cycle, 228 in a line, and 160 of those are seen.</li><li><strong>The beam</strong>: the TV draws the picture with a moving spot, left to right along each line, and the lines top to bottom. A flat screen doesn't, but the signal it's given still does.</li><li><strong>The kernel</strong>: the part of a program that runs while the picture is being drawn, and makes it.</li><li>Hexadecimal is written <code>$F000</code>, and binary <code>%10000001</code>.</li></ul>
+<p>Most examples start with a line you can change:</p>
+<div class="code-block"><pre><code>TV              equ     0               ; 0 NTSC, 1 PAL, 2 SECAM</code></pre></div>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="index.html"><span>Back</span>How To Code: the Atari 2600</a>
+<a class="pager-next" href="02-working-with-limoniter.html"><span>Next</span>2. Working with Limoniter</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the Atari 2600 is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>
