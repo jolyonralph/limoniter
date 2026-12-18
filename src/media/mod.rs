@@ -29,6 +29,7 @@ mod macarc;
 mod nex;
 pub(crate) mod oric;
 pub(crate) mod ql;
+pub(crate) mod riscos;
 mod rp9;
 mod sam;
 mod sectors;
@@ -141,15 +142,17 @@ pub struct Entry {
     pub location: u64,
     /// A second number a format may need, such as a directory's length.
     pub extra: u64,
+    /// A RISC OS file's load and execution addresses, which hold its type and date, where the image keeps them.
+    pub acorn: Option<riscos::Filed>,
 }
 
 impl Entry {
     pub fn file(name: String, size: u64, location: u64) -> Self {
-        Self { open_name: name.clone(), name, size, is_dir: false, kind: String::new(), detail: String::new(), location, extra: 0 }
+        Self { open_name: name.clone(), name, size, is_dir: false, kind: String::new(), detail: String::new(), location, extra: 0, acorn: None }
     }
 
     pub fn dir(name: String, location: u64, extra: u64) -> Self {
-        Self { open_name: name.clone(), name, size: 0, is_dir: true, kind: "Folder".into(), detail: String::new(), location, extra }
+        Self { open_name: name.clone(), name, size: 0, is_dir: true, kind: "Folder".into(), detail: String::new(), location, extra, acorn: None }
     }
 }
 
@@ -593,6 +596,11 @@ pub fn gunzip_bytes(bytes: &[u8]) -> Result<Vec<u8>, String> {
 
 pub fn is_nested_image(name: &str, bytes: &[u8]) -> bool {
     is_image(name, &bytes[..bytes.len().min(0x8800)], bytes.len() as u64)
+}
+
+/// Whether an image's bytes are a RISC OS floppy's (ADFS D, E or F), not an 8-bit ADFS disc's or an Amiga's.
+pub fn is_riscos_disc(bytes: &[u8]) -> bool {
+    bytes.len() >= 0x1000 && !bytes.starts_with(b"DOS") && bytes.get(0x201..0x205) != Some(b"Hugo".as_slice()) && acorn::looks_like_adfs(&bytes[..0x1000])
 }
 
 /// A name made safe to show and to open under, from one an image gives.

@@ -1,0 +1,37 @@
+%YAML 1.2
+---
+# Written for Limoniter from the RISC OS User Guide and Programmer's Reference Manual: Obey files (type &FEB), such as
+# an application's !Run and !Boot. Their | comments, the system's star commands and those of its usual modules,
+# <variables>, %0 to %9 and %*0 parameters, filing systems (ADFS::), -switches and numbers.
+name: RISC OS Obey file
+file_extensions: [obey, "!Run", "!Boot"]
+scope: source.obey.riscos
+contexts:
+  main:
+    - match: '^\s*\*?\s*\|.*$'
+      scope: comment.line.obey
+    - match: '(?i)^(\s*\*?\s*)(if|then|else|error|obey|run|chain)\b'
+      captures:
+        2: keyword.control.obey
+    - match: '(?i)^(\s*\*?\s*)(set|setmacro|seteval|unset|wimpslot|wimptask|wimpmode|wimppalette|iconsprites|rmensure|rmload|rmrun|rmkill|rmreinit|rmfaster|rmclear|filer_opendir|filer_closedir|filer_boot|filer_run|filer_action|desktop|echo|do|dir|lib|load|save|copy|delete|rename|wipe|create|cdir|access|settype|stamp|type|print|spool|spoolon|exec|key|fx|opt|configure|status|show|basic|fontcat|fontinstall|fontremove|loadfontcache|screensave|screenload|sload|ssave|schoose|tv|shadow|ignore|time|mount|dismount|bye|adfs|ramfs|net|resources|changedynamicarea|pointer|cache|sound|audio|volume|voices|channelvoice|tempo|speaker|stereo|keyboard|country|alphabet|uppercase|x|ifthere|addtorma|appsize)(?=\s|$)'
+      captures:
+        2: support.function.command.obey
+    - match: '"'
+      push:
+        - meta_scope: string.quoted.double.obey
+        - match: '<[A-Za-z_][\w$.!]*>'
+          scope: variable.other.obey
+        - match: '"|$'
+          pop: true
+    - match: '(?i)(?<=\s)(?:then|else)(?=\s)'
+      scope: keyword.control.obey
+    - match: '<[^<>\s]+>'
+      scope: variable.other.obey
+    - match: '%\*?\d'
+      scope: variable.parameter.obey
+    - match: '[A-Za-z][A-Za-z0-9]*(?:#[\w.]+)?::?(?=[\w$&@.])'
+      scope: constant.other.volume.obey
+    - match: '(?<=\s)-[A-Za-z]+'
+      scope: keyword.operator.switch.obey
+    - match: '(?<![\w.$!])(?:&[0-9A-Fa-f]+|\d+[KkMm]?)(?![\w.$])'
+      scope: constant.numeric.obey

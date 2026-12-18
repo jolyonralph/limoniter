@@ -1555,6 +1555,9 @@ pub fn machine_of(dialect: &str, extension: &str, bytes: &[u8]) -> Option<Machin
     if dialect == "BBC BASIC" {
         return Some(Machine::Bbc);
     }
+    if dialect == "BBC BASIC V" {
+        return Some(Machine::Archimedes);
+    }
     if dialect == OPTICBASIC {
         return Some(Machine::OpticOs);
     }
@@ -1618,6 +1621,8 @@ pub enum Machine {
     Aquarius,
     /// An Enterprise 64 or 128's IS-BASIC, saved as a `.bas` file with its EXOS header.
     Enterprise,
+    /// An Acorn Archimedes or another RISC OS machine, whose BBC BASIC V has tokens of its own.
+    Archimedes,
 }
 
 impl Machine {
@@ -1639,6 +1644,7 @@ impl Machine {
             Machine::Vz => "vz",
             Machine::Aquarius => "caq",
             Machine::Enterprise => "bas",
+            Machine::Archimedes => "ffb",
         }
     }
 
@@ -1661,6 +1667,7 @@ impl Machine {
             Machine::Vz => "VZ200 program",
             Machine::Aquarius => "Aquarius tape",
             Machine::Enterprise => "Enterprise BASIC program",
+            Machine::Archimedes => "BBC BASIC V program",
         }
     }
 }

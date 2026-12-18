@@ -91,6 +91,8 @@ pub enum Machine {
     Aquarius,
     /// The Enterprise 64 and 128, run by the ep128emu core in Limoniter's window.
     Enterprise,
+    /// Acorn's Archimedes (the A310, A3000 and their family) and RISC OS.
+    Archimedes,
 }
 
 impl Machine {
@@ -149,6 +151,7 @@ impl Machine {
             Machine::Vz200 => "VZ200 and VZ300",
             Machine::Aquarius => "Mattel Aquarius",
             Machine::Enterprise => "Enterprise 64 and 128",
+            Machine::Archimedes => "Acorn Archimedes",
         }
     }
 
@@ -208,11 +211,12 @@ impl Machine {
             Machine::Vz200 => "vz200",
             Machine::Aquarius => "aquarius",
             Machine::Enterprise => "enterprise",
+            Machine::Archimedes => "archimedes",
         }
     }
 
     /// Every machine, for finding one by the name it's kept under in the settings file.
-    pub const ALL: [Machine; 53] = [Machine::Spectrum48, Machine::Spectrum128, Machine::SpectrumPlus3, Machine::Pentagon, Machine::Next, Machine::C64, Machine::C128, Machine::Vic20, Machine::Plus4, Machine::Pet, Machine::Bbc, Machine::Msx, Machine::Cpc, Machine::AtariSt, Machine::CoCo, Machine::OpticOs, Machine::Amiga, Machine::Atari2600, Machine::Pc, Machine::Dragon32, Machine::Dragon64, Machine::Vectrex, Machine::MegaDrive, Machine::MasterSystem, Machine::GameGear, Machine::Sg1000, Machine::ColecoVision, Machine::Pico8, Machine::Tic80, Machine::RgcBasic, Machine::GameBoy, Machine::Nes, Machine::Zx80, Machine::Zx81, Machine::JupiterAce, Machine::Ssem, Machine::Edsac, Machine::Pdp8, Machine::Ql, Machine::Apple2, Machine::Atari8, Machine::Atari7800, Machine::Snes, Machine::Cpm, Machine::Agon, Machine::Neo6502, Machine::Oric, Machine::Mac, Machine::Electron, Machine::Atom, Machine::Vz200, Machine::Aquarius, Machine::Enterprise];
+    pub const ALL: [Machine; 54] = [Machine::Spectrum48, Machine::Spectrum128, Machine::SpectrumPlus3, Machine::Pentagon, Machine::Next, Machine::C64, Machine::C128, Machine::Vic20, Machine::Plus4, Machine::Pet, Machine::Bbc, Machine::Msx, Machine::Cpc, Machine::AtariSt, Machine::CoCo, Machine::OpticOs, Machine::Amiga, Machine::Atari2600, Machine::Pc, Machine::Dragon32, Machine::Dragon64, Machine::Vectrex, Machine::MegaDrive, Machine::MasterSystem, Machine::GameGear, Machine::Sg1000, Machine::ColecoVision, Machine::Pico8, Machine::Tic80, Machine::RgcBasic, Machine::GameBoy, Machine::Nes, Machine::Zx80, Machine::Zx81, Machine::JupiterAce, Machine::Ssem, Machine::Edsac, Machine::Pdp8, Machine::Ql, Machine::Apple2, Machine::Atari8, Machine::Atari7800, Machine::Snes, Machine::Cpm, Machine::Agon, Machine::Neo6502, Machine::Oric, Machine::Mac, Machine::Electron, Machine::Atom, Machine::Vz200, Machine::Aquarius, Machine::Enterprise, Machine::Archimedes];
 
     /// The machine kept in the settings file under this name, if there still is one.
     pub fn from_id(id: &str) -> Option<Machine> {
@@ -351,6 +355,10 @@ pub enum Format {
     EpCom,
     EpBas,
     EpTap,
+    /// RISC OS files, kept on a PC with their type after a comma: machine code that runs at &8000 (`,ff8`), and
+    /// BBC BASIC V (`,ffb`).
+    Absolute,
+    RiscBasic,
 }
 
 impl Format {
@@ -369,7 +377,7 @@ impl Format {
         }
     }
 
-    pub const ALL: [Format; 73] = [
+    pub const ALL: [Format; 75] = [
         Format::Tap,
         Format::Tzx,
         Format::Z80,
@@ -443,6 +451,8 @@ impl Format {
         Format::EpCom,
         Format::EpBas,
         Format::EpTap,
+        Format::Absolute,
+        Format::RiscBasic,
     ];
 
     /// The file ending it's written with.
@@ -522,6 +532,8 @@ impl Format {
             Format::EpCom => "com",
             Format::EpBas => "bas",
             Format::EpTap => "tap",
+            Format::Absolute => "ff8",
+            Format::RiscBasic => "ffb",
         }
     }
 
@@ -567,6 +579,15 @@ impl Runnable {
         if !name.contains('.') && machine_for(Format::Hunk, &bytes).is_some() {
             return Some(Runnable { machine: Machine::Amiga, format: Format::Hunk, name: format!("{name}.exe"), bytes: Arc::new(bytes) });
         }
+        // A RISC OS program kept with its type on its name: Hello,ff8 or Hello,ffb.
+        if let Some((_, crate::media::riscos::Suffix::Type(kind))) = crate::media::riscos::split_name(name) {
+            let format = match kind {
+                crate::archimedes_run::ABSOLUTE => Format::Absolute,
+                crate::archimedes_run::BASIC => Format::RiscBasic,
+                _ => return None,
+            };
+            return machine_for(format, &bytes).map(|machine| Runnable { machine, format, name: name.to_string(), bytes: Arc::new(bytes) });
+        }
         let ending = name.rsplit_once('.').map(|(_, ending)| ending)?;
         if matches!(ending.to_ascii_lowercase().as_str(), "prg" | "ttp" | "app" | "gtp") && is_atari_program(&bytes) {
             return Some(Runnable { machine: Machine::AtariSt, format: Format::Tos, name: name.to_string(), bytes: Arc::new(bytes) });
@@ -603,6 +624,7 @@ impl Runnable {
             basic::Machine::Bbc => (Machine::Bbc, Format::Ssd, bbc_disc(stem, &crate::basic_more::tokenise_bbc(lines)?)),
             basic::Machine::Electron => (Machine::Electron, Format::Ssd, bbc_disc(stem, &crate::basic_more::tokenise_bbc(lines)?)),
             basic::Machine::OpticOs => (Machine::OpticOs, Format::Tap, crate::opticbasic::tape(&crate::opticbasic::tokenise(lines)?, stem, None)),
+            basic::Machine::Archimedes => return crate::archimedes_run::runnable(stem, crate::archimedes_run::BASIC, &crate::basic_more::tokenise_basic_v(lines)?),
             basic::Machine::BbcZ80 => return Err(crate::i18n::tr("BBC BASIC (Z80) programs can be saved, for a Z88 or an NC100, but there's no emulator to run them in yet.").into()),
             basic::Machine::Amos => return Err(crate::i18n::tr("AMOS programs can be saved (File, Export, Tokenised BASIC, Save as an AMOS program) and loaded in AMOS, but Limoniter can't run them in an emulator yet.").into()),
             basic::Machine::Stos => return Err(crate::i18n::tr("STOS programs can be saved (File, Export, Tokenised BASIC, Save as a STOS program) and loaded in STOS, but Limoniter can't run them in an emulator yet.").into()),
@@ -770,7 +792,12 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
         Format::Adf if matches!(bytes.len(), 901_120 | 1_802_240) => Machine::Amiga,
         // An 8-bit ADFS floppy (old map: its root directory says Hugo at sector 2) runs on the BBC Master.
         Format::Adf | Format::Adl if is_old_adfs(bytes) => Machine::Bbc,
+        // RISC OS's D, E and F floppies.
+        Format::Adf if crate::arc_machine::is_disc(bytes) || crate::archimedes_run::is_disc(bytes) => Machine::Archimedes,
         Format::Adf | Format::Adl => return None,
+        Format::Absolute if !bytes.is_empty() => Machine::Archimedes,
+        Format::RiscBasic if crate::basic_more::looks_like_bbc(bytes) => Machine::Archimedes,
+        Format::Absolute | Format::RiscBasic => return None,
         Format::Tos => {
             if !bytes.starts_with(&[0x60, 0x1A]) {
                 return None;

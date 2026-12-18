@@ -196,6 +196,9 @@ enum Command {
     Convert(conversions::Conversion),
     SaveSettingsFile,
     SaveBbcZ80Program,
+    /// A BBC BASIC V program (type &FFB), and a disc with an application that runs it, for the Archimedes.
+    SaveBasicVProgram,
+    SaveArchimedesDisc,
     SaveAmosProgram,
     SaveStosProgram,
     SaveLayout,
@@ -5775,6 +5778,8 @@ impl Limoniter {
                 | Command::SaveNextProgram
                 | Command::SaveCommodoreProgram
                 | Command::SaveBbcProgram
+                | Command::SaveBasicVProgram
+                | Command::SaveArchimedesDisc
                 | Command::Snippets
                 | Command::RunTool
                 | Command::StopTool
@@ -6352,6 +6357,8 @@ impl Limoniter {
                 self.dialog = Dialog::SaveBasic { machine: basic::Machine::Commodore(cbm), run_from: String::new(), error: String::new() };
             }
             Command::SaveBbcProgram => self.save_tokenised(basic::Machine::Bbc, None),
+            Command::SaveBasicVProgram => self.save_tokenised(basic::Machine::Archimedes, None),
+            Command::SaveArchimedesDisc => self.save_archimedes_disc(),
             Command::SaveBbcZ80Program => self.save_tokenised(basic::Machine::BbcZ80, None),
             Command::SaveAmosProgram => self.save_tokenised(basic::Machine::Amos, None),
             Command::SaveStosProgram => self.save_tokenised(basic::Machine::Stos, None),
@@ -11000,6 +11007,15 @@ impl Limoniter {
                     }
                     self.run_frames_for_screenshot(frames.parse().unwrap_or(100));
                 }
+                // The disc in front run on the built-in Archimedes for a number of frames, and its mouse clicked at a
+                // place on its screen (x/y, twice for x/y/2), or "stop" for the debugger.
+                "run-archimedes" => {
+                    if let Ok(Some(run)) = self.runnable() {
+                        self.run_on(run_host::Target::Archimedes, run);
+                    }
+                    self.run_frames_for_screenshot(value.parse().unwrap_or(1000));
+                }
+                "archimedes-click" => self.click_on_archimedes_for_screenshot(value),
                 // Text typed on the built-in Acorn machine running (\n for RETURN), and time for it to be typed.
                 "acorn-type" => self.type_on_acorn_for_screenshot(&value.replace("\\n", "\r")),
                 "terminal" => {
@@ -11919,6 +11935,7 @@ impl Limoniter {
                 self.vectrex_panel(ui);
                 self.micro_panel(ui);
                 self.acorn_panel(ui);
+                self.archimedes_panel(ui);
                 self.teaching_panel(ui);
             }
             self.remote_debug_panel(ui);
@@ -12972,6 +12989,8 @@ mod run_host;
 mod micro_host;
 #[path = "acorn_host.rs"]
 mod acorn_host;
+#[path = "arc_host.rs"]
+mod arc_host;
 
 /// Whether a built-in Acorn machine takes this kind of file for this machine (for the test that keeps every target
 /// machine runnable).

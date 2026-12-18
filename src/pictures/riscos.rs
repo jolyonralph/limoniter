@@ -164,6 +164,23 @@ fn sprite(data: &[u8], at: usize) -> Result<Sprite, String> {
     Ok(Sprite { name, width: out_w, height: out_h, rgba, detail })
 }
 
+/// One sprite of a file, by its name, whatever its capitals: an application's icon from its !Sprites.
+pub fn named(bytes: &[u8], name: &str) -> Option<Picture> {
+    let (count, first, _) = header(bytes)?;
+    let mut at = first - 4;
+    for _ in 0..count {
+        let own: String = bytes.get(at + 4..at + 16)?.iter().take_while(|b| **b != 0).map(|b| char::from(*b)).collect();
+        if own.eq_ignore_ascii_case(name) {
+            let found = sprite(bytes, at).ok().filter(|s| s.width > 0 && s.height > 0)?;
+            let mut picture = Picture::new(found.width, found.height);
+            picture.rgba.copy_from_slice(&found.rgba);
+            return Some(picture);
+        }
+        at += le32(bytes, at).filter(|next| *next >= 44)?;
+    }
+    None
+}
+
 fn header(bytes: &[u8]) -> Option<(usize, usize, usize)> {
     let (count, first, free) = (le32(bytes, 0)?, le32(bytes, 4)?, le32(bytes, 8)?);
     (count > 0 && count <= 10_000 && first == 16 && free >= first && free <= bytes.len() + 4 && bytes.len() >= 12 + 44).then_some((count, first, free))

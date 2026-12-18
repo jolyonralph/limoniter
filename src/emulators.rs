@@ -312,11 +312,38 @@ pub const KNOWN: &[Emulator] = &[
         programs: &["mame", "mame64"],
         folder_hints: &["mame"],
         mac_apps: &[],
-        machines: &[Atari2600, Vectrex, MegaDrive, MasterSystem, GameGear, Sg1000, ColecoVision, Machine::Nes, GameBoy, Ql, Cpc, Apple2, Atari7800, Snes, Vz200, Aquarius],
-        formats: &[A26, VecCart, MdRom, SmsRom, GgRom, SgRom, ColRom, Format::Nes, Gb, Gbc, QdosExe, Mdv, Dsk, Sna, Po, Woz, A78, Sfc, Vz, Caq, AqCart],
+        machines: &[Atari2600, Vectrex, MegaDrive, MasterSystem, GameGear, Sg1000, ColecoVision, Machine::Nes, GameBoy, Ql, Cpc, Apple2, Atari7800, Snes, Vz200, Aquarius, Archimedes],
+        formats: &[Adf, Absolute, RiscBasic, A26, VecCart, MdRom, SmsRom, GgRom, SgRom, ColRom, Format::Nes, Gb, Gbc, QdosExe, Mdv, Dsk, Sna, Po, Woz, A78, Sfc, Vz, Caq, AqCart],
         link: Link::None,
         // mamedev.org doesn't always answer; its releases on GitHub are the same files.
         website: "https://github.com/mamedev/mame/releases/latest",
+    },
+    // Arculator, the Archimedes emulator. Its one argument is the name of a configuration made in it, which can be
+    // given as an extra option (wx-main.cc, version 2.2); a disc can't be. What's in the hostfs folder beside it
+    // shows on RISC OS's desktop as HostFS (hostfs.c), so that's where a program goes (see `archimedes_run`).
+    Emulator {
+        id: "arculator",
+        name: "Arculator",
+        programs: &["arculator", "Arculator"],
+        folder_hints: &["arculator"],
+        mac_apps: &[("Arculator.app", "arculator")],
+        machines: &[Archimedes],
+        formats: &[Adf, Absolute, RiscBasic],
+        link: Link::None,
+        website: "https://b-em.bbcmicro.com/arculator/",
+    },
+    // RPCEmu, the Risc PC and A7000 emulator, which runs RISC OS 3.5 and later. It takes no arguments
+    // (rpc-qt5.cpp), and shares the hostfs folder in its data folder, as Arculator does.
+    Emulator {
+        id: "rpcemu",
+        name: "RPCEmu",
+        programs: &["rpcemu-recompiler", "rpcemu-interpreter", "RPCEmu-Recompiler", "RPCEmu-Interpreter", "rpcemu"],
+        folder_hints: &["rpcemu"],
+        mac_apps: &[],
+        machines: &[Archimedes],
+        formats: &[Adf, Absolute, RiscBasic],
+        link: Link::None,
+        website: "https://www.marutan.net/rpcemu/",
     },
     // BlastEm, the most exact Mega Drive emulator, given the cartridge.
     Emulator {
@@ -699,6 +726,9 @@ impl Emulator {
             // The CPC: a disk in its first drive, with RUN" and its program typed once it's started, or a snapshot.
             "mame" if machine == Cpc => args.extend(crate::cpc_run::mame_arguments(Path::new(&file), format)),
             // The Apple IIe boots the floppy in its first drive, from the Disk II card in slot 6.
+            // The Archimedes needs its RISC OS ROMs (aa310.zip). The disc goes in drive 0.
+            "mame" if machine == Archimedes => args.extend(["aa310".into(), "-flop".into(), file, "-skip_gameinfo".into()]),
+            "arculator" | "rpcemu" => {}
             "mame" if machine == Apple2 => args.extend(["apple2e".into(), "-flop1".into(), file, "-skip_gameinfo".into()]),
             // The American 7800, or the European one for a cartridge whose header says PAL.
             "mame" | "a7800" if machine == Atari7800 => {

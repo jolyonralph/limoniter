@@ -239,7 +239,7 @@ Disk images open as a browser of their files. Those marked writable can have fil
 | DMK, JV3 and JV1 sector images | `.dmk`, `.jv3`, `.jv1`, `.dsk`, `.dis` | ✓ | ✗ | directory | TRS-80 (TRSDOS, LDOS, NEWDOS) and other disks; copy-protected disks open as sectors. |
 | BBC Micro DFS disk | `.ssd`, `.dsd`, `.img` | ✓ | ✓ | directory | Acorn DFS written; Watford 62-file catalogues only read. |
 | Acorn ADFS disk (old map) | `.ads`, `.adm`, `.adl`, `.adf` | ✓ | ✓ | directory | ADFS S, M and L, with free space map and checksums. |
-| RISC OS ADFS disc (D, E and F) | `.adf` | ✓ | ✗ | directory | New-map RISC OS discs. |
+| RISC OS ADFS disc (D, E and F) | `.adf` | ✓ | ✓ | directory | Files keep their types and dates; 800K discs run on the built-in Archimedes. Not RISC OS 4's E+ and F+. |
 | Macintosh HFS disk image | `.dsk`, `.img`, `.hfs`, `.toast`, `.cdr` | ✓ | ✓ | directory | Floppies, hard disks and CDs; a disk with one HFS partition can be written. |
 | Macintosh MFS disk image | `.dsk`, `.img` | ✓ | ✗ | directory | The first Mac floppies. |
 | Macintosh HFS+ disk image | `.dsk`, `.img` | ✓ | ✗ | directory | HFSX, HFS-wrapped and compressed files; Apple partition maps and GUID partition tables. |

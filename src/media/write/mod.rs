@@ -17,6 +17,7 @@ mod fat;
 mod hfs;
 mod plus3;
 mod ql;
+pub(crate) mod riscos;
 mod sparta;
 mod tape;
 mod trdos;
@@ -42,6 +43,10 @@ pub struct Addition {
     pub autostart: Option<u16>,
     /// Whether a file already there by the same name is to be replaced; if not, adding it is refused.
     pub replace: bool,
+    /// The load and execution addresses a file from RISC OS came with, which hold its type and date.
+    pub acorn: Option<crate::media::riscos::Filed>,
+    /// When the file was last changed, for an image that keeps dates and a file that brings no other.
+    pub modified: Option<std::time::SystemTime>,
 }
 
 /// How a writer's refusal to add a file whose name is taken begins, so the browser can offer to replace it.
@@ -126,6 +131,11 @@ pub fn writer(name: &str, bytes: Vec<u8>) -> Result<Box<dyn ImageWriter>, String
         Some(Format::Apple2) => apple2::open(bytes, &ending),
         Some(Format::Dfs | Format::DoubleDfs) => Ok(Box::new(acorn::Dfs::open(bytes, ending == "dsd")?)),
         // An Amiga disk that only looked like ADFS is still changed as the Amiga disk it is.
+        Some(Format::Adfs) if riscos::looks_like(&bytes) => match riscos::Disc::open(bytes.clone()) {
+            Ok(disc) => Ok(Box::new(disc)),
+            // An Amiga disk that only looked like ADFS is still changed as the Amiga disk it is.
+            Err(problem) => amiga::Adf::open(bytes).map(|adf| Box::new(adf) as Box<dyn ImageWriter>).map_err(|_| problem),
+        },
         Some(Format::Adfs) => match adfs::Adfs::open(bytes.clone(), &ending) {
             Ok(adfs) => Ok(Box::new(adfs)),
             Err(problem) => amiga::Adf::open(bytes).map(|adf| Box::new(adf) as Box<dyn ImageWriter>).map_err(|_| problem),
@@ -177,6 +187,8 @@ pub enum Blank {
     AdfsS,
     AdfsM,
     AdfsL,
+    AdfsE,
+    AdfsF,
     TrDos,
     Scl,
     AtariMyDos360,
@@ -188,7 +200,7 @@ pub enum Blank {
 }
 
 impl Blank {
-    pub const ALL: [Blank; 33] = [
+    pub const ALL: [Blank; 35] = [
         Blank::SpectrumTap,
         Blank::SpectrumTzx,
         Blank::Plus3,
@@ -214,6 +226,8 @@ impl Blank {
         Blank::AdfsS,
         Blank::AdfsM,
         Blank::AdfsL,
+        Blank::AdfsE,
+        Blank::AdfsF,
         Blank::TrDos,
         Blank::Scl,
         Blank::AtariMyDos360,
@@ -252,6 +266,8 @@ impl Blank {
             Blank::AdfsS => "BBC Micro / Master disc, 160K, ADFS S (.ads)",
             Blank::AdfsM => "BBC Micro / Master disc, 320K, ADFS M (.adm)",
             Blank::AdfsL => "BBC Micro / Master disc, 640K, ADFS L (.adl)",
+            Blank::AdfsE => "Acorn Archimedes disc, 800K, ADFS E (.adf)",
+            Blank::AdfsF => "Acorn Archimedes / Risc PC disc, 1.6MB, ADFS F (.adf)",
             Blank::TrDos => "ZX Spectrum TR-DOS disk, 640K (.trd)",
             Blank::Scl => "ZX Spectrum TR-DOS archive (.scl)",
             Blank::AtariMyDos360 => "Atari 8-bit disk, 360K, MyDOS (.atr)",
@@ -272,7 +288,7 @@ impl Blank {
             Blank::D64 => "d64",
             Blank::D71 => "d71",
             Blank::D81 => "d81",
-            Blank::AmigaDd | Blank::AmigaDdFfs | Blank::AmigaHd => "adf",
+            Blank::AmigaDd | Blank::AmigaDdFfs | Blank::AmigaHd | Blank::AdfsE | Blank::AdfsF => "adf",
             Blank::Atari90 | Blank::Atari130 | Blank::AtariMyDos360 | Blank::AtariSparta180 => "atr",
             Blank::PcFloppy360 | Blank::PcFloppy720 | Blank::PcFloppy1440 => "img",
             Blank::AtariSt720 => "st",
@@ -315,6 +331,8 @@ impl Blank {
             Blank::AdfsS => adfs::blank(640, label),
             Blank::AdfsM => adfs::blank(1280, label),
             Blank::AdfsL => adfs::blank(2560, label),
+            Blank::AdfsE => riscos::blank(riscos::Shape::E, label),
+            Blank::AdfsF => riscos::blank(riscos::Shape::F, label),
             Blank::TrDos => trdos::blank(label),
             Blank::Scl => trdos::blank_scl(),
             Blank::AtariMyDos360 => atari::blank_mydos(),

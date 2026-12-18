@@ -2,6 +2,7 @@
 //! its local header is. Stored and deflated files can be read; others are listed and say why they can't be.
 //! Folders are worked out from the names, as many archives don't list them.
 
+use super::riscos::{self, Filed};
 use super::{Entry, Source, Volume, tidy_name};
 use crate::charset;
 use std::sync::Arc;
@@ -15,12 +16,97 @@ struct Member {
     encrypted: bool,
     detail: String,
     crc: u32,
+    acorn: Option<Filed>,
 }
 
 pub struct Zip {
     source: Arc<dyn Source>,
     members: Vec<Member>,
     zip64: bool,
+}
+
+/// Unpacks an imploded file (method 6), the usual one until Deflate came in 1993, from PKWARE's APPNOTE. The flags say
+/// how far back copies reach and whether letters have a code of their own. None if it isn't right.
+fn explode(data: &[u8], flags: u16, size: usize) -> Option<Vec<u8>> {
+    let (far, letters_coded) = (if flags & 2 != 0 { 7 } else { 6 }, flags & 4 != 0);
+    let mut bits = Bits { data, at: 0 };
+    let letters = if letters_coded { Some(shannon_fano(&mut bits, 256)?) } else { None };
+    let lengths = shannon_fano(&mut bits, 64)?;
+    let distances = shannon_fano(&mut bits, 64)?;
+    let shortest = if letters_coded { 3 } else { 2 };
+    let mut out = Vec::with_capacity(size.min(1 << 24));
+    while out.len() < size {
+        if bits.take(1)? == 1 {
+            out.push(match &letters {
+                Some(codes) => bits.coded(codes)?,
+                None => bits.take(8)? as u8,
+            });
+            continue;
+        }
+        let near = bits.take(far)?;
+        let back = (usize::from(bits.coded(&distances)?) << far | near) + 1;
+        let mut length = usize::from(bits.coded(&lengths)?);
+        if length == 63 {
+            length += bits.take(8)?;
+        }
+        for _ in 0..(length + shortest).min(size - out.len()) {
+            // Before the file's start there are zeros.
+            out.push(out.len().checked_sub(back).map_or(0, |from| out[from]));
+        }
+    }
+    Some(out)
+}
+
+/// Bits from the bottom of each byte up.
+struct Bits<'a> {
+    data: &'a [u8],
+    at: usize,
+}
+
+impl Bits<'_> {
+    fn take(&mut self, count: usize) -> Option<usize> {
+        let mut value = 0;
+        for i in 0..count {
+            value |= usize::from(self.data.get(self.at / 8)? >> (self.at % 8) & 1) << i;
+            self.at += 1;
+        }
+        Some(value)
+    }
+
+    /// The value whose code comes next. The codes are (length, code, value), a code's first bit its highest.
+    fn coded(&mut self, codes: &std::collections::HashMap<(u8, u16), u8>) -> Option<u8> {
+        let mut code = 0;
+        for length in 1..=16 {
+            code = code << 1 | self.take(1)? as u16;
+            if let Some(value) = codes.get(&(length, code)) {
+                return Some(*value);
+            }
+        }
+        None
+    }
+}
+
+/// The Shannon-Fano codes of an imploded file, kept as runs of lengths: each value by its code's length and bits.
+fn shannon_fano(bits: &mut Bits, count: usize) -> Option<std::collections::HashMap<(u8, u16), u8>> {
+    let mut lengths = Vec::with_capacity(count);
+    for _ in 0..=bits.take(8)? {
+        let length = bits.take(4)? as u8 + 1;
+        lengths.extend(std::iter::repeat_n(length, bits.take(4)? + 1));
+    }
+    if lengths.len() != count {
+        return None;
+    }
+    let mut order: Vec<usize> = (0..count).collect();
+    order.sort_by_key(|value| lengths[*value]);
+    // Codes are given out from the longest, each starting on from the last in the top of 16 bits.
+    let (mut code, mut step) = (0u16, 0u16);
+    let mut codes = std::collections::HashMap::new();
+    for value in order.into_iter().rev() {
+        code = code.wrapping_add(step);
+        step = 1 << (16 - lengths[value]);
+        codes.insert((lengths[value], code >> (16 - lengths[value])), value as u8);
+    }
+    Some(codes)
 }
 
 impl Zip {
@@ -63,6 +149,7 @@ impl Zip {
             // Names are UTF-8 when the archive says so, and otherwise the DOS set.
             let path = if flags & 0x800 != 0 { String::from_utf8_lossy(raw_name).into_owned() } else { raw_name.iter().map(|b| crate::ansi_art::glyph(dos, *b)).collect() };
             let (mut compressed, mut size, mut header) = (long(d, 20), long(d, 24), long(d, 42));
+            let mut acorn = None;
             if let Some(extra) = d.get(46 + name_len..46 + name_len + extra_len) {
                 let mut e = 0;
                 while e + 4 <= extra.len() {
@@ -79,12 +166,21 @@ impl Zip {
                             header = field.next().unwrap_or(header);
                         }
                     }
+                    // An archive made on RISC OS keeps each file's load and execution addresses: field "AC", which
+                    // starts ARC0 (the Acorn extra field in Info-ZIP's list).
+                    if id == 0x4341
+                        && let Some(field) = extra.get(e + 4..e + 4 + n)
+                        && field.starts_with(b"ARC0")
+                        && n >= 12
+                    {
+                        acorn = Some(Filed { load: long(field, 4) as u32, exec: long(field, 8) as u32 });
+                    }
                     e += 4 + n;
                 }
             }
             let (time, date) = (word(d, 12), word(d, 14));
             let detail = format!("{}-{:02}-{:02} {:02}:{:02}", 1980 + (date >> 9), (date >> 5) & 0xF, date & 0x1F, time >> 11, (time >> 5) & 0x3F);
-            members.push(Member { path: path.replace('\\', "/"), method, compressed, size, header, encrypted: flags & 1 != 0, detail, crc: long(d, 16) as u32 });
+            members.push(Member { path: path.replace('\\', "/"), method, compressed, size, header, encrypted: flags & 1 != 0, detail, crc: long(d, 16) as u32, acorn });
             at += 46 + name_len + extra_len + comment_len;
         }
         Ok(Self { source, members, zip64 })
@@ -144,6 +240,17 @@ impl Volume for Zip {
                         (_, other) => format!("Method {other}"),
                     };
                     entry.detail = member.detail.clone();
+                    entry.acorn = member.acorn;
+                    // A RISC OS file's type says what it is, as its name has no ending.
+                    if let Some(kind) = member.acorn.and_then(Filed::kind) {
+                        let (named, ending) = riscos::file_type(kind);
+                        entry.kind = named;
+                        if let Some(ending) = ending {
+                            entry.open_name = format!("{}.{ending}", entry.name);
+                        }
+                    } else if let Some(name) = riscos::open_name(&entry.name) {
+                        entry.open_name = name;
+                    }
                     files.push(entry);
                 }
                 _ => {}
@@ -184,7 +291,8 @@ impl Volume for Zip {
                 }
                 Ok(out)
             }
-            other => Err(crate::i18n::tf!("This file is packed with method {other}; Limoniter reads stored and deflated files.")),
+            6 => explode(&data, u16::from_le_bytes([local[6], local[7]]), member.size as usize).ok_or_else(|| crate::i18n::tr("The file couldn't be unpacked: what's in the archive is damaged.").to_string()),
+            other => Err(crate::i18n::tf!("This file is packed with method {other}; Limoniter reads stored, deflated and imploded files.")),
         }
     }
 }
@@ -224,5 +332,59 @@ mod tests {
         // And what's in it opens in turn.
         let d64: Box<dyn Volume> = open(Arc::new(disk), "test.d64").unwrap();
         assert_eq!(names(&d64.list(None).unwrap()), ["HELLO", "NOTES"]);
+    }
+
+    #[test]
+    fn imploded_files_unpack() {
+        // Codes all of one length, so each is its value upside down: 8 bits for letters, 6 for lengths and distances.
+        let mut bits: Vec<bool> = Vec::new();
+        let low = |bits: &mut Vec<bool>, value: usize, n: usize| bits.extend((0..n).map(|i| value >> i & 1 != 0));
+        let high = |bits: &mut Vec<bool>, value: usize, n: usize| bits.extend((0..n).rev().map(|i| value >> i & 1 != 0));
+        low(&mut bits, 15, 8);
+        (0..16).for_each(|_| low(&mut bits, 0xF7, 8));
+        for _ in 0..2 {
+            low(&mut bits, 3, 8);
+            (0..4).for_each(|_| low(&mut bits, 0xF5, 8));
+        }
+        for letter in b"ab" {
+            low(&mut bits, 1, 1);
+            high(&mut bits, 255 - usize::from(*letter), 8);
+        }
+        // Two back, 3 + 63 + 10 long; then from before the start, 3 long.
+        for (back, length, more) in [(1, 63, Some(10)), (200, 0, None)] {
+            low(&mut bits, 0, 1);
+            low(&mut bits, back & 127, 7);
+            high(&mut bits, 63 - (back >> 7), 6);
+            high(&mut bits, 63 - length, 6);
+            if let Some(more) = more {
+                low(&mut bits, more, 8);
+            }
+        }
+        let data: Vec<u8> = bits.chunks(8).map(|byte| byte.iter().enumerate().map(|(i, on)| u8::from(*on) << i).sum()).collect();
+        let wanted = ["ab".repeat(39).as_bytes(), &[0, 0, 0]].concat();
+        assert_eq!(super::explode(&data, 6, 81), Some(wanted));
+        assert_eq!(super::explode(&data[..20], 6, 81), None);
+    }
+
+    /// A zip made on RISC OS keeps a file's type in the Acorn field, and one made elsewhere may have it on the name.
+    #[test]
+    fn a_risc_os_zips_files_keep_their_types() {
+        // Two stored files, no check sums: what `list` reads is in the central directory.
+        let mut zip = Vec::new();
+        let mut central = Vec::new();
+        for (name, extra) in [("Prog", Some([0xFFFF_FB3Au32, 0x1234_5678])), ("Obey,feb", None)] {
+            let field: Vec<u8> = extra.map(|[load, exec]| [b"AC\x14\0ARC0".as_slice(), &load.to_le_bytes(), &exec.to_le_bytes(), &[3, 0, 0, 0, 0, 0, 0, 0]].concat()).unwrap_or_default();
+            let at = zip.len() as u32;
+            let sizes = [0u8; 12];
+            zip.extend([b"PK\x03\x04\x0a\0\0\0\0\0\0\0\0\0".as_slice(), &sizes, &(name.len() as u16).to_le_bytes(), &[0, 0], name.as_bytes()].concat());
+            central.extend([b"PK\x01\x02\x0a\x0d\x0a\0\0\0\0\0\0\0\0\0".as_slice(), &sizes, &(name.len() as u16).to_le_bytes(), &(field.len() as u16).to_le_bytes(), &[0; 10], &at.to_le_bytes(), name.as_bytes(), &field].concat());
+        }
+        let start = zip.len() as u32;
+        zip.extend(&central);
+        zip.extend([b"PK\x05\x06\0\0\0\0\x02\0\x02\0".as_slice(), &(central.len() as u32).to_le_bytes(), &start.to_le_bytes(), &[0, 0]].concat());
+        let files = open(Arc::new(zip), "t.zip").unwrap().list(None).unwrap();
+        let prog = find(&files, "Prog");
+        assert_eq!((prog.open_name.as_str(), prog.acorn.map(|a| (a.load, a.exec))), ("Prog.bbc", Some((0xFFFF_FB3A, 0x1234_5678))));
+        assert_eq!(find(&files, "Obey,feb").open_name, "Obey.obey");
     }
 }

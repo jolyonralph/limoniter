@@ -16,7 +16,7 @@ mod macpaint;
 pub mod next;
 mod pcx;
 pub mod photo_cd;
-mod riscos;
+pub(crate) mod riscos;
 mod spectrum;
 
 /// The most bytes a picture file may have to be looked at: more than any of these formats would need.

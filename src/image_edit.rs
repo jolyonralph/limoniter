@@ -166,7 +166,8 @@ impl ImageBrowser {
             match std::fs::read(&file) {
                 Ok(bytes) if bytes.len() as u64 > write::MOST_WRITABLE_BYTES => self.problem = Some(crate::i18n::tf!("{name} is too large to add.")),
                 Ok(bytes) => {
-                    let addition = writer.guess(&name, &bytes);
+                    let mut addition = writer.guess(&name, &bytes);
+                    addition.modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
                     let address = addition.address.map(|a| a.to_string()).unwrap_or_default();
                     let autostart = addition.autostart.map(|a| a.to_string()).unwrap_or_default();
                     self.pending.push(Pending { addition, from: name, address, autostart, problem: None, clash: false });
@@ -379,6 +380,11 @@ impl ImageBrowser {
                     } else {
                         let about = kinds.iter().find(|k| k.name == item.addition.kind).map_or("", |k| k.about);
                         egui::ComboBox::from_id_salt(("image-add-kind", item.from.as_str())).selected_text(item.addition.kind.as_str()).show_ui(ui, |ui| {
+                            // A RISC OS file that brought a type not in the list keeps it unless another is chosen.
+                            if kinds.iter().all(|k| k.name != item.addition.kind) {
+                                let own = item.addition.kind.clone();
+                                let _ = ui.selectable_label(true, own);
+                            }
                             for kind in &kinds {
                                 ui.selectable_value(&mut item.addition.kind, kind.name.to_string(), kind.name).on_hover_text(kind.about);
                             }

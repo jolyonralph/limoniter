@@ -71,6 +71,66 @@ pub const BBC: &str = "10 REM A rose of filled triangles, a colour to each petal
 130 COLOUR 7:PRINT TAB(0,0)\"A rose\"
 140 A=GET";
 
+/// BBC BASIC V on the Archimedes: a pattern of 256 colours in MODE 13, a band at a time, each row drawn by a routine in
+/// the inline ARM assembler that BASIC calls with its integer variables in the registers. (A colon ends a comment there.)
+pub const ARCHIMEDES: &str = "10 REM BBC BASIC V on the Archimedes: a pattern drawn by an ARM routine
+20 MODE 13: OFF
+30 DIM code% 256, block% 16
+40 FOR pass%=0 TO 2 STEP 2
+50 P%=code%
+60 [OPT pass%
+70 ; CALL puts A% (the screen), B% (the row) and C% (its length) in R0, R1 and R2
+80 .row ADD R3,R0,R2          ; where the row ends
+90 .dot EOR R4,R0,R1          ; a colour from the place and the row
+100 STRB R4,[R0],#1
+110 CMP R0,R3
+120 BNE dot
+130 MOV PC,R14                ; back to BASIC
+140 ]
+150 NEXT
+160 !block%=148: block%!4=-1
+170 SYS \"OS_ReadVduVariables\",block%,block%+8
+180 A%=block%!8: C%=320
+190 FOR B%=0 TO 255
+200 CALL row
+210 A%+=C%
+220 NEXT
+230 REPEAT UNTIL GET";
+
+/// An Archimedes program in ARM: the same kind of pattern, written straight to the screen's memory.
+pub const ARCHIMEDES_ARM: &str = "; A pattern of 256 colours in MODE 13, written straight to the screen's memory.
+; F9 makes it an application on an Archimedes disc, and runs it in the emulator you choose.
+
+        org &8000               ; where RISC OS runs a program
+
+start   swi \"OS_WriteI+22\"      ; MODE
+        swi \"OS_WriteI+13\"      ; 13: 320 by 256, a byte for each dot
+        swi \"OS_RemoveCursors\"
+        adr r0,wanted           ; ask where the screen's memory is
+        adr r1,screen
+        swi \"OS_ReadVduVariables\"
+        ldr r1,screen
+        mov r3,#0               ; the row
+row     mov r2,#0               ; the dot along it
+dot     sub r4,r2,#160          ; how far it is from the middle
+        sub r5,r3,#128
+        mul r6,r4,r4            ; squared, and added, for rings
+        mla r7,r5,r5,r6
+        mov r7,r7,lsr #6
+        strb r7,[r1],#1
+        add r2,r2,#1
+        cmp r2,#320
+        bne dot
+        add r3,r3,#1
+        cmp r3,#256
+        bne row
+        swi \"OS_ReadC\"          ; wait for a key
+        swi \"OS_RestoreCursors\"
+        swi \"OS_Exit\"
+
+wanted  dcd 148,-1              ; the VDU variable wanted, and the end of the list
+screen  dcd 0";
+
 /// The BBC Micro's machine code: seven bars of colour in MODE 2, drawn by sending VDU codes through OSWRCH. F9 puts
 /// it on a disc that runs it as the machine starts.
 pub const BBC_6502: &str = "; machine: bbc
@@ -439,5 +499,27 @@ mod tests {
         assert_eq!(bytes.len() - script, 2 + 10 + 7 * 15);
         // The code before it sends exactly the script's length.
         assert!(bytes[..script].windows(2).any(|w| w == [0xE0, (2 + 10 + 7 * 15) as u8]), "CPX #length");
+    }
+
+    /// The Archimedes' two starters are made into discs that hold what they say; nothing here runs an ARM.
+    #[test]
+    fn the_archimedes_starters_become_applications() {
+        let basic = crate::running::Runnable::from_listing(&lines(ARCHIMEDES), basic::Machine::Archimedes, "pattern").unwrap();
+        let (name, program) = crate::archimedes_run::program_of(&basic).unwrap();
+        assert_eq!(name, "pattern,ffb");
+        let listed = crate::basic_more::list_bbc(&program);
+        assert_eq!(listed.dialect, "BBC BASIC V");
+        assert_eq!(listed.lines.iter().map(|l| l.trim_start()).collect::<Vec<_>>(), lines(ARCHIMEDES));
+        assert!(crate::bbc_asm::check(&lines(ARCHIMEDES)).is_empty(), "ARM isn't marked as bad 6502");
+        let assembled = crate::assemblers::assemble_own(crate::assemblers::Cpu::Arm, std::path::Path::new("rings.s"), ARCHIMEDES_ARM);
+        assert!(assembled.assembly.ok(), "{:?}", assembled.assembly.problems);
+        let Ok(crate::app::asm_host::Made::Run(run)) = crate::app::asm_host::made_from(crate::assemblers::Cpu::Arm, &assembled, "rings", Default::default()) else {
+            panic!("it runs");
+        };
+        let (name, code) = crate::archimedes_run::program_of(&run).unwrap();
+        assert_eq!(name, "rings,ff8");
+        let words: Vec<u32> = code.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)).collect();
+        assert_eq!(words[..3], [0xEF00_0116, 0xEF00_010D, 0xEF00_0036], "MODE 13 and no cursor");
+        assert_eq!(words[words.len() - 3..], [148, u32::MAX, 0]);
     }
 }

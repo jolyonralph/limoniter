@@ -241,6 +241,11 @@ fn is_basic_v(data: &[u8]) -> bool {
         if end <= at + 3 {
             return false;
         }
+        // ENDIF is BASIC II's SAVE, which is never without a name to save under.
+        let body = data[at + 4..end].trim_ascii();
+        if body.first() == Some(&0xCD) && body.get(1).is_none_or(|b| matches!(b, b':' | b' ')) {
+            return true;
+        }
         let mut quoted = false;
         for pair in data[at + 4..end].windows(2) {
             match pair[0] {
@@ -482,6 +487,237 @@ pub fn tokenise_bbc<S: AsRef<str>>(lines: &[S]) -> Result<Vec<u8>, String> {
         previous = Some(number);
         let body = bbc_crunch(&trimmed[digits..], false).map_err(|problem| crate::i18n::tf!("Line {} (BASIC line {number}): {problem}", index + 1))?;
         let length = u8::try_from(body.len() + 4).map_err(|_| crate::i18n::tf!("Line {} is longer than the 251 bytes a line can hold.", index + 1))?;
+        out.push(0x0D);
+        out.extend(number.to_be_bytes());
+        out.push(length);
+        out.extend(body);
+    }
+    out.extend([0x0D, 0xFF]);
+    Ok(out)
+}
+
+/// The keywords BASIC V has that BASIC IV hasn't, or gives another token: each with its prefix (0 for none), its
+/// token and its flags, those of `BBC_KEYWORDS`. A longer word comes before a shorter one that starts it.
+const BASIC_V_KEYWORDS: [(&str, u8, u8, u8); 49] = [
+    ("APPEND", 0xC7, 0x8E, 0x02),
+    ("AUTO", 0xC7, 0x8F, 0x10),
+    ("BEATS", 0xC8, 0x9E, 0x02),
+    ("BEAT", 0xC6, 0x8F, 0x01),
+    ("CASE", 0xC8, 0x8E, 0x02),
+    ("CIRCLE", 0xC8, 0x8F, 0x02),
+    ("CRUNCH", 0xC7, 0x90, 0x02),
+    ("DELETE", 0xC7, 0x91, 0x10),
+    ("EDIT", 0xC7, 0x92, 0x10),
+    ("ELLIPSE", 0xC8, 0x9D, 0x02),
+    ("ENDCASE", 0, 0xCB, 0x01),
+    ("ENDIF", 0, 0xCD, 0x01),
+    ("ENDWHILE", 0, 0xCE, 0x01),
+    ("FILL", 0xC8, 0x90, 0x02),
+    ("HELP", 0xC7, 0x93, 0x02),
+    ("INSTALL", 0xC8, 0x9A, 0x02),
+    ("LIBRARY", 0xC8, 0x9B, 0x02),
+    ("LIST", 0xC7, 0x94, 0x10),
+    ("LOAD", 0xC7, 0x95, 0x02),
+    ("LVAR", 0xC7, 0x96, 0x01),
+    ("MOUSE", 0xC8, 0x97, 0x02),
+    ("NEW", 0xC7, 0x97, 0x01),
+    ("OLD", 0xC7, 0x98, 0x01),
+    ("ORIGIN", 0xC8, 0x91, 0x02),
+    ("OTHERWISE", 0, 0x7F, 0x14),
+    ("OVERLAY", 0xC8, 0xA3, 0x02),
+    // OFF is tried here so that OF doesn't take its start.
+    ("OFF", 0, 0x87, 0x00),
+    ("OF", 0, 0xCA, 0x02),
+    ("POINT(", 0, 0xB0, 0x00),
+    ("POINT", 0xC8, 0x92, 0x02),
+    ("QUIT", 0xC8, 0x98, 0x01),
+    ("RECTANGLE", 0xC8, 0x93, 0x02),
+    ("RENUMBER", 0xC7, 0x99, 0x10),
+    ("SAVE", 0xC7, 0x9A, 0x02),
+    ("STEREO", 0xC8, 0xA2, 0x02),
+    ("SUM", 0xC6, 0x8E, 0x00),
+    ("SWAP", 0xC8, 0x94, 0x02),
+    ("SYS", 0xC8, 0x99, 0x02),
+    ("TEMPO", 0xC8, 0x9F, 0x02),
+    ("TEXTLOAD", 0xC7, 0x9B, 0x02),
+    ("TEXTSAVE", 0xC7, 0x9C, 0x02),
+    ("TINT", 0xC8, 0x9C, 0x02),
+    ("TWINO", 0xC7, 0x9E, 0x10),
+    ("TWIN", 0xC7, 0x9D, 0x10),
+    ("VOICES", 0xC8, 0xA0, 0x02),
+    ("VOICE", 0xC8, 0xA1, 0x02),
+    ("WAIT", 0xC8, 0x96, 0x01),
+    ("WHEN", 0, 0xC9, 0x02),
+    ("WHILE", 0xC8, 0x95, 0x02),
+];
+
+/// The keyword at the start of these characters as BASIC V reads it: its prefix, token, flags, the characters it
+/// takes, and whether it was abbreviated with a full stop.
+fn basic_v_match(chars: &[char]) -> Option<(u8, u8, u8, usize)> {
+    // BASIC IV's own words are the same in V, but for its commands, which V gives two bytes.
+    let old = BBC_KEYWORDS.iter().filter(|(_, token, _)| !(0xC6..=0xCE).contains(token)).map(|(word, token, flags)| (*word, 0, *token, *flags));
+    let words = || BASIC_V_KEYWORDS.iter().copied().chain(old.clone());
+    let whole = |word: &str| word.chars().eq(chars.iter().copied().take(word.len()));
+    let follows = |at: usize| chars.get(at).is_some_and(|c| bbc_name_char(*c));
+    let found = words().find(|(word, _, _, flags)| whole(word) && (flags & 0x01 == 0 || !follows(word.len())));
+    if let Some((word, prefix, token, flags)) = found {
+        return Some((prefix, token, flags, word.len()));
+    }
+    // An abbreviation, as P. for PRINT: BASIC IV's words come first, as they're the ones people type.
+    let stem = chars.iter().take_while(|c| c.is_ascii_uppercase()).count();
+    if stem == 0 || chars.get(stem) != Some(&'.') {
+        return None;
+    }
+    let short: String = chars[..stem].iter().collect();
+    old.clone().chain(BASIC_V_KEYWORDS).find(|(word, ..)| word.len() > stem && word.starts_with(&short)).map(|(_, prefix, token, flags)| (prefix, token, flags, stem + 1))
+}
+
+/// The character at the start of these and how many it takes: one, or a byte written `{$a9}` as a listing has it.
+fn acorn_byte(chars: &[char]) -> Result<(u8, usize), String> {
+    if let ['{', '$', high, low, '}', ..] = chars
+        && let Ok(byte) = u8::from_str_radix(&format!("{high}{low}"), 16)
+    {
+        return Ok((byte, 5));
+    }
+    // RISC OS's letters are Latin-1's.
+    u8::try_from(chars[0] as u32).map(|b| (b, 1)).map_err(|_| crate::i18n::tf!("'{}' isn't in RISC OS's character set", chars[0]))
+}
+
+/// Tokenises one line's text after its number as BASIC V does.
+fn basic_v_crunch(text: &str) -> Result<Vec<u8>, String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    // At the start of a statement, and of the line.
+    let (mut start, mut line_start) = (true, true);
+    let mut line_numbers = false;
+    let plain = |out: &mut Vec<u8>, from: usize, to: usize| -> Result<(), String> {
+        let mut at = from;
+        while at < to {
+            let (byte, used) = acorn_byte(&chars[at..])?;
+            out.push(byte);
+            at += used;
+        }
+        Ok(())
+    };
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' {
+            let close = chars[i + 1..].iter().position(|ch| *ch == '"').map_or(chars.len(), |n| i + n + 2);
+            plain(&mut out, i, close)?;
+            i = close;
+            (start, line_start, line_numbers) = (false, false, false);
+            continue;
+        }
+        if line_numbers && c.is_ascii_digit() {
+            let digits = chars[i..].iter().take_while(|ch| ch.is_ascii_digit()).count();
+            let number: String = chars[i..i + digits].iter().collect();
+            let number: u16 = number.parse().ok().filter(|n| *n <= MOST_BASIC_V_LINE).ok_or_else(|| crate::i18n::tf!("{number} is past the last line number there can be, {MOST_BASIC_V_LINE}"))?;
+            out.push(BBC_LINE_NUMBER);
+            out.extend(bbc_line_bytes(number));
+            i += digits;
+            continue;
+        }
+        if c == ' ' || c == ',' {
+            out.push(c as u8);
+            i += 1;
+            continue;
+        }
+        line_numbers = false;
+        if c == ':' {
+            out.push(b':');
+            i += 1;
+            (start, line_start) = (true, false);
+            continue;
+        }
+        if c == '*' && start {
+            plain(&mut out, i, chars.len())?;
+            break;
+        }
+        if c == '&' || c == '%' {
+            // A hexadecimal or binary number, whose letters aren't words.
+            let digits = chars[i + 1..].iter().take_while(|ch| matches!((c, ch), ('&', '0'..='9' | 'A'..='F') | ('%', '0' | '1'))).count();
+            plain(&mut out, i, i + 1 + digits)?;
+            i += 1 + digits;
+            (start, line_start) = (false, false);
+            continue;
+        }
+        if c.is_ascii_uppercase()
+            && let Some((prefix, token, flags, used)) = basic_v_match(&chars[i..])
+        {
+            i += used;
+            if prefix != 0 {
+                out.extend([prefix, token]);
+            } else if token == 0x8B && line_start {
+                // The ELSE of an IF over several lines has a token of its own.
+                out.push(0xCC);
+            } else {
+                out.push(if flags & 0x40 != 0 && start { token + 0x40 } else { token });
+            }
+            line_start = false;
+            if flags & 0x08 != 0 {
+                let name = chars[i..].iter().take_while(|ch| bbc_name_char(**ch)).count();
+                plain(&mut out, i, i + name)?;
+                i += name;
+            }
+            line_numbers = flags & 0x10 != 0;
+            if flags & 0x20 != 0 {
+                plain(&mut out, i, chars.len())?;
+                break;
+            }
+            if flags & 0x02 != 0 {
+                start = false;
+            }
+            if flags & 0x04 != 0 {
+                start = true;
+            }
+            continue;
+        }
+        (start, line_start) = (false, false);
+        if bbc_name_char(c) {
+            let name = chars[i..].iter().take_while(|ch| bbc_name_char(**ch)).count();
+            plain(&mut out, i, i + name)?;
+            i += name;
+            continue;
+        }
+        let (byte, used) = acorn_byte(&chars[i..])?;
+        out.push(byte);
+        i += used;
+    }
+    Ok(out)
+}
+
+/// The last line number BASIC V takes.
+const MOST_BASIC_V_LINE: u16 = 65279;
+
+/// Tokenises a listing into a program for RISC OS's BBC BASIC V, as its SAVE writes one (type &FFB). Lines with no
+/// numbers are given them, in tens, as BASIC V's own editor and TEXTLOAD do.
+pub fn tokenise_basic_v<S: AsRef<str>>(lines: &[S]) -> Result<Vec<u8>, String> {
+    let digits = |line: &str| line.chars().take_while(char::is_ascii_digit).count();
+    let numbered = lines.iter().map(|l| l.as_ref().trim_start()).find(|l| !l.is_empty()).is_some_and(|l| digits(l) > 0);
+    let step = if lines.len() > 6000 { 1 } else { 10 };
+    let mut out = Vec::new();
+    let mut last: Option<u16> = None;
+    for (index, line) in lines.iter().enumerate() {
+        let line = line.as_ref();
+        let place = index + 1;
+        let (number, text) = if numbered {
+            let line = line.trim_start();
+            if line.is_empty() {
+                continue;
+            }
+            let count = digits(line);
+            (line[..count].parse::<u32>().map_err(|_| crate::i18n::tf!("Line {place} doesn't start with a line number."))?, &line[count..])
+        } else {
+            (place as u32 * step, line.trim_end())
+        };
+        let number = u16::try_from(number).ok().filter(|n| *n <= MOST_BASIC_V_LINE).ok_or_else(|| crate::i18n::tf!("Line {place}: {number} is past the last line number there can be, {MOST_BASIC_V_LINE}."))?;
+        if let Some(last) = last.filter(|l| number <= *l) {
+            return Err(crate::i18n::tf!("Line {place}: line numbers have to go up, and {number} comes after {last}."));
+        }
+        last = Some(number);
+        let body = basic_v_crunch(text).map_err(|problem| crate::i18n::tf!("Line {place} (BASIC line {number}): {problem}"))?;
+        let length = u8::try_from(body.len() + 4).map_err(|_| crate::i18n::tf!("Line {place} is longer than the 251 bytes a line can hold."))?;
         out.push(0x0D);
         out.extend(number.to_be_bytes());
         out.push(length);

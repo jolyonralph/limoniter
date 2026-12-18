@@ -43,6 +43,9 @@ pub(super) struct ImageBrowser {
     free: Option<u64>,
     /// Set when the image's file has been changed, for the tab to note its new time and size.
     changed: bool,
+    /// The icons of the RISC OS applications in the folder showing, from each one's !Sprites, kept for the place
+    /// they were read for.
+    icons: Option<(String, Vec<Option<egui::TextureHandle>>)>,
     /// For a tape being loaded by a machine running beside it: where the tape has got to, set each frame.
     pub(super) tape_spot: Option<crate::zx_machine::TapeSpot>,
 }
@@ -79,7 +82,7 @@ enum BrowserAction {
 
 impl ImageBrowser {
     pub(super) fn new(name: String, volume: Box<dyn Volume>) -> Self {
-        let mut browser = Self { levels: Vec::new(), selected: None, problem: None, document: None, crunched: None, path: None, abilities: None, pending: Vec::new(), editing: None, undo: Vec::new(), free: None, changed: false, tape_spot: None };
+        let mut browser = Self { levels: Vec::new(), selected: None, problem: None, document: None, crunched: None, path: None, abilities: None, pending: Vec::new(), editing: None, undo: Vec::new(), free: None, changed: false, icons: None, tape_spot: None };
         browser.push(name, volume);
         browser
     }
@@ -127,6 +130,18 @@ impl ImageBrowser {
             parts.extend(level.folders.iter().map(|f| f.name.clone()));
         }
         parts.join(" \u{203A} ")
+    }
+
+    /// Reads the icons of the applications in the folder showing, once for each place.
+    fn load_icons(&mut self, ctx: &Context) {
+        let key = self.place();
+        if self.icons.as_ref().is_some_and(|(known, icons)| *known == key && icons.len() == self.level().entries.len()) {
+            return;
+        }
+        let level = self.level();
+        let icons = level.entries.iter().map(|entry| application_icon(&*level.volume, entry)).enumerate();
+        let icons = icons.map(|(i, icon)| icon.map(|p| ctx.load_texture(format!("riscos-icon-{i}"), egui::ColorImage::from_rgba_unmultiplied([p.width, p.height], &p.rgba), egui::TextureOptions::LINEAR))).collect();
+        self.icons = Some((key, icons));
     }
 
     /// Goes up a folder, or out of an image opened inside another. False at the top.
@@ -194,6 +209,16 @@ impl ImageBrowser {
         let entry = level.entries.get(index).ok_or(crate::i18n::tr("Nothing is selected."))?;
         let bytes = level.volume.read(entry)?;
         Ok((entry.open_name.clone(), bytes))
+    }
+
+    /// A file's bytes, the name to save it under and its date. A RISC OS file's type goes on the end of its name, as
+    /// its emulators and Limoniter itself read it back (`Prog,ffb`).
+    fn take_to_save(&self, index: usize) -> Result<(String, Vec<u8>, Option<std::time::SystemTime>), String> {
+        let (name, bytes) = self.take(index)?;
+        Ok(match self.level().entries.get(index).and_then(|entry| entry.acorn.map(|acorn| (&entry.name, acorn))) {
+            Some((own, acorn)) => (format!("{own}{}", acorn.suffix()), bytes, acorn.when()),
+            None => (name, bytes, None),
+        })
     }
 
     /// The file selected, taken out, if a file (not a folder) is selected.
@@ -334,6 +359,8 @@ impl ImageBrowser {
             action = Some(BrowserAction::Edit(edit));
         }
         ui.separator();
+        self.load_icons(ui.ctx());
+        let icons = self.icons.as_ref().map(|(_, icons)| icons.as_slice()).unwrap_or_default();
         let entries = &self.levels.last().expect("a browser always has its image").entries;
         let (volume, spot) = (&self.levels.last().expect("a browser always has its image").volume, self.tape_spot.as_ref());
         if entries.is_empty() && self.problem.is_none() {
@@ -350,14 +377,21 @@ impl ImageBrowser {
                 }
                 ui.end_row();
                 for (index, entry) in entries.iter().enumerate() {
-                    let icon = if entry.is_dir { "\u{1F4C1} " } else { "" };
+                    let own_icon = icons.get(index).and_then(Option::as_ref);
+                    let icon = if own_icon.is_some() { "" } else if entry.is_dir { "\u{1F4C1} " } else { "" };
                     // Where a machine loading this tape has got to: the file being loaded, and the ones before it.
                     let progress = spot.and_then(|spot| volume.tape_blocks(entry).map(|blocks| (spot, blocks)));
                     let (loading_now, loaded) = progress.map_or((false, false), |(spot, (first, last))| (spot.block >= first && spot.block <= last, spot.block > last));
                     let backdrop = ui.painter().add(egui::Shape::Noop);
                     let name = format!("{icon}{}", entry.name);
                     let name = if loading_now { RichText::new(format!("\u{25B6} {name}")).strong() } else if loaded { RichText::new(name).color(theme::text_faint()) } else { RichText::new(name) };
-                    let row = ui.add(egui::Button::selectable(self.selected == Some(index), name));
+                    let row = match own_icon {
+                        Some(texture) => {
+                            let picture = egui::Image::from_texture(texture).fit_to_exact_size(texture.size_vec2() * (18.0 / texture.size_vec2().y).min(36.0 / texture.size_vec2().x));
+                            ui.add(egui::Button::selectable(self.selected == Some(index), (picture, name)))
+                        }
+                        None => ui.add(egui::Button::selectable(self.selected == Some(index), name)),
+                    };
                     // Read out as an option in the list, with its type, size and details; reached with Tab, it's
                     // chosen, and Enter opens it.
                     let size = if entry.is_dir { String::new() } else { short_size(entry.size) };
@@ -423,6 +457,17 @@ impl ImageBrowser {
     }
 }
 
+/// A RISC OS application's icon, as the desktop shows it: the sprite in its !Sprites with the application's own name.
+/// The small one is `sm!name`.
+fn application_icon(volume: &dyn Volume, entry: &Entry) -> Option<crate::pictures::Picture> {
+    if !entry.is_dir || entry.kind != media::riscos::APPLICATION {
+        return None;
+    }
+    let sprites = volume.list(Some(entry)).ok()?.into_iter().find(|e| !e.is_dir && e.name.eq_ignore_ascii_case("!Sprites") && e.size <= 256 * 1024)?;
+    let bytes = volume.read(&sprites).ok()?;
+    crate::pictures::riscos::named(&bytes, &entry.name).or_else(|| crate::pictures::riscos::named(&bytes, &format!("sm{}", entry.name)))
+}
+
 /// A file's loading progress, from 0 to 1, as a small bar in its row of a tape's list.
 fn tape_bar(ui: &mut Ui, progress: f32) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(64.0, 7.0), egui::Sense::hover());
@@ -436,6 +481,15 @@ fn tape_bar(ui: &mut Ui, progress: f32) -> egui::Response {
     let words = crate::i18n::tf!("{percent}% loaded");
     crate::access::named(&response, egui::Role::ProgressIndicator, &words);
     response.on_hover_text(words)
+}
+
+/// Gives a file saved out of an image the date it had there, where the disk takes it.
+fn keep_date(path: &Path, when: Option<std::time::SystemTime>) {
+    if let Some(when) = when
+        && let Ok(file) = std::fs::File::options().write(true).open(path)
+    {
+        file.set_modified(when).ok();
+    }
 }
 
 /// A read-only tab browsing the image at this path. Its size and time are noted, so it isn't taken for changed
@@ -571,16 +625,17 @@ impl Limoniter {
                 browser.up();
             }
             Some(BrowserAction::Open(i)) => self.open_from_browser(index, i),
-            Some(BrowserAction::SaveCopy(i)) => match browser.take(i) {
-                Ok((name, bytes)) => {
+            Some(BrowserAction::SaveCopy(i)) => match browser.take_to_save(i) {
+                Ok((name, bytes, when)) => {
                     let mut picker = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save a copy of the file")).set_file_name(&name);
                     if let Some(folder) = self.docs[index].path.as_deref().and_then(Path::parent) {
                         picker = picker.set_directory(folder);
                     }
-                    if let Some(target) = picker.save_file()
-                        && let Err(e) = codec::write_file(&target, &bytes)
-                    {
-                        self.message("Save a copy", crate::i18n::tf!("Couldn't save {}.\n\n{e}", target.display()));
+                    if let Some(target) = picker.save_file() {
+                        match codec::write_file(&target, &bytes) {
+                            Ok(()) => keep_date(&target, when),
+                            Err(e) => self.message("Save a copy", crate::i18n::tf!("Couldn't save {}.\n\n{e}", target.display())),
+                        }
                     }
                 }
                 Err(problem) => self.message("Save a copy", problem),
@@ -773,6 +828,33 @@ mod tests {
         assert!(browser.up());
         assert_eq!(browser.place(), "nested.zip \u{203A} disks");
         assert!(browser.up() && !browser.up());
+    }
+
+    #[test]
+    fn risc_os_applications_have_their_icons_and_files_go_out_with_their_types() {
+        for (path, bytes) in crate::media::write::riscos::tests::real_discs() {
+            let volume = media::open(std::sync::Arc::new(bytes), "t.adf").unwrap();
+            let top = volume.list(None).unwrap();
+            for entry in top.iter().filter(|e| e.is_dir) {
+                assert_eq!(entry.kind == media::riscos::APPLICATION, entry.name.starts_with('!'), "{} {}", path.display(), entry.name);
+                if entry.kind == media::riscos::APPLICATION {
+                    println!("{}: {} {:?}", path.display(), entry.name, application_icon(&*volume, entry).map(|p| (p.width, p.height)));
+                }
+            }
+        }
+        let (mut app, ctx) = app_with("");
+        let dir = std::env::temp_dir().join(format!("limoniter-riscos-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("app.adf");
+        std::fs::write(&path, crate::archimedes_run::disc("Demo", 0xFFB, &crate::basic_more::tokenise_basic_v(&["PRINT 1"]).unwrap()).unwrap()).unwrap();
+        assert!(app.open_path(&path));
+        let browser = app.docs[app.active].browser.as_mut().unwrap();
+        browser.load_icons(&ctx);
+        assert!(browser.icons.as_ref().unwrap().1[0].is_none(), "it has no !Sprites");
+        assert!(browser.open(0).is_none(), "the application opens as a folder");
+        let names: Vec<_> = (0..2).map(|i| browser.take_to_save(i).unwrap()).map(|(name, _, when)| (name, when.is_some())).collect();
+        assert_eq!(names, [("!Run,feb".to_string(), true), ("!RunImage,ffb".to_string(), true)]);
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

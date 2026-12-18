@@ -6,8 +6,8 @@
 //! its load and execution addresses, its length and where it starts; a file is one run of sectors.
 //!
 //! An .adl image keeps each track's side 0 sectors, then side 1's; ADFS numbers all of side 0 first, so the disc is
-//! worked on in ADFS's order and put back in the image's. RISC OS's D format (old map, new directories) and its new
-//! map (E and F) are only read.
+//! worked on in ADFS's order and put back in the image's. RISC OS's D, E and F formats are written by
+//! `riscos`.
 
 use super::acorn::{bcd_next, guess, kinds, prepared};
 use super::{Addition, Entry, ImageWriter, Kind, already};
@@ -16,7 +16,7 @@ use crate::media::tidy_name;
 const DIRECTORY: usize = 0x500;
 const ROOT: u32 = 2;
 const MOST_ENTRIES: usize = 47;
-const MOST_FREE_RUNS: usize = 82;
+pub(super) const MOST_FREE_RUNS: usize = 82;
 
 /// Access bits, as the names' top bits hold them.
 const READ: u16 = 1;
@@ -25,7 +25,7 @@ const LOCKED: u16 = 4;
 const FOLDER: u16 = 8;
 
 /// The free space map's checksum: the bytes from 254 down to 0 added, the carry of each addition put back in.
-fn checksum(sector: &[u8]) -> u8 {
+pub(super) fn checksum(sector: &[u8]) -> u8 {
     let mut total: u32 = 255;
     for &b in sector[..255].iter().rev() {
         if total > 255 {
@@ -182,11 +182,7 @@ impl Adfs {
         }
         let disc = if adl { reorder(&bytes, false) } else { bytes.clone() };
         if &disc[0x201..0x205] != b"Hugo" {
-            return Err(if disc.get(0x401..0x405) == Some(b"Nick") {
-                crate::i18n::tr("This is a RISC OS ADFS D disc, whose directories are only read here.").into()
-            } else {
-                crate::i18n::tr("This is a RISC OS ADFS disc with the new map (E or F format), which is only read here.").into()
-            });
+            return Err(crate::i18n::tr("This isn't an ADFS disc: there's no root directory where ADFS keeps it.").into());
         }
         if checksum(&disc[..256]) != disc[255] || checksum(&disc[256..512]) != disc[511] {
             return Err(crate::i18n::tr("The free space map's checksums are wrong, so the disc is damaged.").into());
@@ -516,9 +512,6 @@ mod tests {
         broken[0x6FA] = 9;
         assert!(Adfs::open(broken, "ads").err().unwrap().contains("broken"));
         assert!(Adfs::open(vec![0; 256], "adf").is_err());
-        let mut d = vec![0u8; 819_200];
-        d[0x401..0x405].copy_from_slice(b"Nick");
-        assert!(Adfs::open(d, "adf").err().unwrap().contains("D disc"));
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {

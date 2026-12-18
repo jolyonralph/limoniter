@@ -5,7 +5,8 @@
 //!
 //! What the assembler takes, as BBC BASIC II and IV have it: `.label` (a BASIC variable's name, so it may end in %),
 //! `\` and `;` comments, `:` between statements, `OPT` and its flags, EQUB, EQUW, EQUD and EQUS, and the
-//! instructions. A line in an assembler part that starts with anything else is a mistake.
+//! instructions. BBC BASIC V's assembler, on the Archimedes, is the ARM's: a program with any instruction only the ARM
+//! has is left unchecked. A line in an assembler part that starts with anything else is a mistake.
 
 use crate::asm::m6502::{self, Form};
 
@@ -13,6 +14,7 @@ use crate::asm::m6502::{self, Form};
 /// assembler.
 pub fn check<S: AsRef<str>>(lines: &[S]) -> Vec<(usize, String)> {
     let mut problems = Vec::new();
+    let mut arm = false;
     let mut assembling = false;
     for (n, line) in lines.iter().enumerate() {
         let mut text = line.as_ref();
@@ -25,6 +27,7 @@ pub fn check<S: AsRef<str>>(lines: &[S]) -> Vec<(usize, String)> {
             if assembling {
                 let (part, after) = split_at_bracket(rest, ']');
                 for statement in statements(part) {
+                    arm |= is_arm(&statement);
                     if let Some(problem) = statement_problem(&statement) {
                         problems.push((n, problem));
                     }
@@ -48,13 +51,22 @@ pub fn check<S: AsRef<str>>(lines: &[S]) -> Vec<(usize, String)> {
             }
         }
     }
-    problems
+    if arm { Vec::new() } else { problems }
+}
+
+/// Whether an assembler statement is an instruction the ARM has and the 6502 doesn't: MOV, LDR, SWI...
+fn is_arm(statement: &str) -> bool {
+    use crate::asm::Isa;
+    let mut words = statement.split_whitespace().skip_while(|word| word.starts_with('.'));
+    words.next().is_some_and(|word| crate::asm::arm::Arm.is_instruction(word) && m6502::takes(&word.to_ascii_lowercase(), Form::Implied).is_none())
 }
 
 /// A line split at the first of a bracket outside a string (and, in BASIC, a REM or a comment): what's before it,
 /// and what's after it if it was found.
 fn split_at_bracket(text: &str, bracket: char) -> (&str, Option<&str>) {
     let mut quote = false;
+    // The ARM's addresses have brackets of their own: LDR R0,[R1],#4.
+    let mut inside = 0;
     let upper = text.to_ascii_uppercase();
     for (i, c) in text.char_indices() {
         match c {
@@ -62,6 +74,8 @@ fn split_at_bracket(text: &str, bracket: char) -> (&str, Option<&str>) {
             _ if quote => {}
             // A comment in the assembler, or BASIC's REM, runs to the end of the line.
             '\\' | ';' if bracket == ']' => return (text, None),
+            '[' if bracket == ']' => inside += 1,
+            ']' if inside > 0 => inside -= 1,
             c if c == bracket => return (&text[..i], Some(&text[i + c.len_utf8()..])),
             'R' | 'r' if bracket == '[' && upper[i..].starts_with("REM") && !text[..i].ends_with(|p: char| p.is_ascii_alphanumeric() || p == '_') => return (text, None),
             _ => {}

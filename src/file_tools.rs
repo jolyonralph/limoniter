@@ -336,6 +336,7 @@ pub(super) fn tokenised<S: AsRef<str>>(lines: &[S], machine: basic::Machine, ste
         basic::Machine::Next => basic::tokenise_spectrum(lines, basic::ZxDialect::Next).map(|program| basic::plus3dos_file(&program, run_from)),
         basic::Machine::Commodore(cbm) => basic::tokenise_commodore(lines, cbm),
         basic::Machine::Bbc | basic::Machine::Electron => crate::basic_more::tokenise_bbc(lines),
+        basic::Machine::Archimedes => crate::basic_more::tokenise_basic_v(lines),
         basic::Machine::BbcZ80 => crate::basic_more::tokenise_bbc_z80(lines),
         basic::Machine::OpticOs => crate::opticbasic::tokenise(lines).map(|program| crate::opticbasic::tape(&program, stem, None)),
         basic::Machine::Amos => crate::amos::tokenise(lines),
@@ -697,6 +698,8 @@ impl Limoniter {
         let doc = &self.docs[self.active];
         let extension = doc.path_or_name().extension().and_then(|e| e.to_str()).map(str::to_lowercase).unwrap_or_default();
         let bytes = self.document_bytes();
+        // A program kept as Prog,ffb has no ending, but a type that says the same.
+        let extension = if extension.is_empty() { crate::media::riscos::open_name(&doc.name()).and_then(|name| name.rsplit_once('.').map(|(_, ending)| ending.to_string())).unwrap_or_default() } else { extension };
         if !basic::is_program_file(&extension, Some(&bytes)) {
             return self.message("BASIC listing", crate::i18n::tr("This isn't a tokenised BASIC program. Commodore .prg and .p00 files, Spectrum .tap and .tzx tapes, +3DOS and Spectrum Next .bas files, ZX80 .o and ZX81 .p files, Oric .tap tapes, AMOS .AMOS files, and BBC, MSX, Atari, TRS-80, SAM and STOS BASIC programs can be listed.").into());
         }
@@ -714,6 +717,7 @@ impl Limoniter {
             d if d.contains("Spectrum") => Some(highlight::BASIC_SINCLAIR),
             d if d.starts_with("AMOS") => Some(highlight::BASIC_AMOS),
             d if d.starts_with("STOS") => Some(highlight::BASIC_STOS),
+            "BBC BASIC V" => Some(highlight::BASIC_BBC),
             _ => None,
         };
         let mut lines = listing.lines.clone();
@@ -753,7 +757,11 @@ impl Limoniter {
             Ok(made) => made,
             Err(problem) => return self.message("Tokenise BASIC", crate::i18n::tf!("The program couldn't be tokenised, so nothing was saved.\n\n{problem}")),
         };
-        let mut picker = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tf!("Save as a {kind}")).set_file_name(format!("{stem}.{extension}")).add_filter(kind, &[extension]);
+        let mut picker = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tf!("Save as a {kind}")).set_file_name(if machine == basic::Machine::Archimedes { format!("{stem},{extension}") } else { format!("{stem}.{extension}") });
+        // A RISC OS file's type goes after a comma, which a filter by ending would only add to.
+        if machine != basic::Machine::Archimedes {
+            picker = picker.add_filter(kind, &[extension]);
+        }
         if let Some(folder) = doc.path.as_deref().and_then(Path::parent) {
             picker = picker.set_directory(folder);
         }
@@ -761,6 +769,33 @@ impl Limoniter {
             match codec::write_file(&path, &bytes) {
                 Ok(()) => self.note_recent_file(&path),
                 Err(e) => self.message("Tokenise BASIC", crate::i18n::tf!("Couldn't save {}.\n\n{e}", path.display())),
+            }
+        }
+    }
+
+    /// Saves the BASIC V listing or ARM source in front as an Archimedes disc (ADFS E) holding an application that
+    /// runs it.
+    pub(super) fn save_archimedes_disc(&mut self) {
+        let doc = &self.docs[self.active];
+        let stem = doc.path.as_deref().and_then(Path::file_stem).map_or_else(|| doc.name().replace(" listing", ""), |s| s.to_string_lossy().replace(" listing", ""));
+        let made = match self.doc_cpu(self.active) {
+            Some(crate::assemblers::Cpu::Arm) => self.assemble_to_run(crate::assemblers::Cpu::Arm, true),
+            _ => crate::running::Runnable::from_listing(&doc.text.all_lines(), basic::Machine::Archimedes, &stem),
+        };
+        let run = match made {
+            Ok(run) => run,
+            // An assembler's problems are in the Output panel already.
+            Err(problem) if problem.is_empty() => return,
+            Err(problem) => return self.message("Save as an Archimedes disc", crate::i18n::tf!("The disc couldn't be made, so nothing was saved.\n\n{problem}")),
+        };
+        let mut picker = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save as an Archimedes disc")).set_file_name(&run.name).add_filter(crate::i18n::tr("Archimedes disc"), &["adf"]);
+        if let Some(folder) = self.docs[self.active].path.as_deref().and_then(Path::parent) {
+            picker = picker.set_directory(folder);
+        }
+        if let Some(path) = picker.save_file() {
+            match codec::write_file(&path, &run.bytes) {
+                Ok(()) => self.note_recent_file(&path),
+                Err(e) => self.message("Save as an Archimedes disc", crate::i18n::tf!("Couldn't save {}.\n\n{e}", path.display())),
             }
         }
     }

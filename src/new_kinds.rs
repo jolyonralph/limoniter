@@ -23,10 +23,11 @@ pub(super) enum Program {
     Vz,
     Aquarius,
     Enterprise,
+    Archimedes,
 }
 
 impl Program {
-    pub const ALL: [Self; 14] = [Self::None, Self::Spectrum, Self::Next, Self::C64, Self::Bbc, Self::Electron, Self::Atom, Self::OpticOs, Self::Zx80, Self::Zx81, Self::JupiterAce, Self::Vz, Self::Aquarius, Self::Enterprise];
+    pub const ALL: [Self; 15] = [Self::None, Self::Spectrum, Self::Next, Self::C64, Self::Bbc, Self::Electron, Self::Atom, Self::OpticOs, Self::Zx80, Self::Zx81, Self::JupiterAce, Self::Vz, Self::Aquarius, Self::Enterprise, Self::Archimedes];
 
     fn id(self) -> &'static str {
         match self {
@@ -44,6 +45,7 @@ impl Program {
             Self::Vz => "vz",
             Self::Aquarius => "aquarius",
             Self::Enterprise => "enterprise",
+            Self::Archimedes => "archimedes",
         }
     }
 
@@ -63,6 +65,7 @@ impl Program {
             Self::Vz => "A VZ200 program (.vz)",
             Self::Aquarius => "An Aquarius tape (.caq)",
             Self::Enterprise => "An Enterprise BASIC program (.bas)",
+            Self::Archimedes => "A BBC BASIC V program (,ffb)",
         }
     }
 
@@ -82,6 +85,7 @@ impl Program {
             Self::Vz => Some(basic::Machine::Vz),
             Self::Aquarius => Some(basic::Machine::Aquarius),
             Self::Enterprise => Some(basic::Machine::Enterprise),
+            Self::Archimedes => Some(basic::Machine::Archimedes),
         }
     }
 }
@@ -121,6 +125,8 @@ impl NewKind {
             Self::new("BBC Micro machine code (6502, draws in MODE 2)", "asm", "utf-8", line, "Assembly 6502", Program::None, crate::basic_starters::BBC_6502),
             Self::new("BBC Micro BeebAsm (draws in MODE 2)", "asm", "utf-8", line, highlight::ASM_BEEBASM, Program::None, crate::basic_starters::BBC_BEEBASM),
             Self::new("Electron BASIC", "bas", "utf-8", line, highlight::BASIC_BBC, Program::Electron, crate::basic_starters::ELECTRON),
+            Self::new("Archimedes BASIC V, with an ARM routine", "bas", "utf-8", line, highlight::BASIC_BBC, Program::Archimedes, crate::basic_starters::ARCHIMEDES),
+            Self::new("Archimedes program (ARM, draws in MODE 13)", "s", "utf-8", line, highlight::ASM_ARM, Program::None, crate::basic_starters::ARCHIMEDES_ARM),
             Self::new("Atom BASIC", "bas", "utf-8", line, "", Program::Atom, crate::basic_starters::ATOM),
             Self::new("Boriel ZX Basic (Spectrum)", "bas", "utf-8", line, highlight::BASIC_BORIEL, Program::None, crate::boriel::STARTER),
             Self::new("RGC BASIC", "bas", "utf-8", line, highlight::BASIC_RGC, Program::None, crate::rgc_basic::STARTER),

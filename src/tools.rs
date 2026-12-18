@@ -27,6 +27,7 @@ pub fn comment_marks(language: &str) -> Option<CommentMarks> {
         "VimL" => line("\""),
         "Visual Basic" | "VBScript" | "ASP" => line("'"),
         "Lisp" | "Clojure" | "Scheme" | "Assembly x86_64" | "Assembly 80x86" | "Assembly 680x0" | "Assembly 6502" | "Assembly Z80" | "Assembly SM83 (Game Boy)" | "Assembly SPC700 (SNES sound)" | "INI" | "Racket" | crate::highlight::AMIGA_SHELL => line(";"),
+        crate::highlight::OBEY => line("|"),
         // GNU as's 68000 source: ; is between statements there, and | starts a comment anywhere.
         crate::highlight::ASM_680X0_GNU => Some(CommentMarks { line: Some("|"), block: C_BLOCK }),
         "LaTeX" | "TeX" | "MATLAB" | "Erlang" | "BibTeX" => line("%"),

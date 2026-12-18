@@ -514,9 +514,14 @@ impl Limoniter {
         if let Ok(run) = self.assemble_to_run(cpu, true)
             && run.machine != Machine::Ql
         {
-            let path = folder.join(&run.name);
-            let words = match crate::codec::write_file(&path, &run.bytes) {
-                Ok(()) => crate::i18n::tf!("Saved {} ({} bytes).", path.display(), run.bytes.len()),
+            // An Archimedes program is saved as the file itself; its disc is a Save as of its own.
+            let (name, bytes) = match crate::archimedes_run::program_of(&run) {
+                Some((name, bytes)) => (name, Arc::new(bytes)),
+                None => (run.name.clone(), run.bytes.clone()),
+            };
+            let path = folder.join(name);
+            let words = match crate::codec::write_file(&path, &bytes) {
+                Ok(()) => crate::i18n::tf!("Saved {} ({} bytes).", path.display(), bytes.len()),
                 Err(e) => crate::i18n::tf!("{} couldn't be saved: {e}", path.display()),
             };
             self.script_print(words, false);
@@ -891,15 +896,17 @@ pub fn made_from(cpu: Cpu, assembled: &Assembled, stem: &str, micro: Micro) -> R
             let format = if crate::gameboy::ending(&bytes) == "gbc" { Format::Gbc } else { Format::Gb };
             Ok(Made::Run(Runnable { machine: Machine::GameBoy, format, name: format!("{stem}.{}", format.ending()), bytes: Arc::new(bytes) }))
         }
-        // A RISC OS application's code, run where RISC OS puts it, at &8000: an Absolute file (type FF8), named
-        // as RISC OS's files are kept on other computers, with ,ff8 after the name.
+        // A RISC OS application's code, run where RISC OS puts it, at &8000: an Absolute file (type &FF8).
         Cpu::Arm => {
             let assembly = &assembled.assembly;
             let (Some(low), Some(high)) = (assembly.lowest(), assembly.highest()) else {
                 return Err(crate::i18n::tr("Nothing was assembled.").into());
             };
-            let name = if low == 0x8000 { format!("{stem},ff8") } else { format!("{stem}.bin") };
-            Ok(Made::Saved { name, bytes: assembly.image(low, high) })
+            // At &8000 it's made an application on a disc, which an Archimedes emulator runs.
+            if low == 0x8000 {
+                return crate::archimedes_run::runnable(stem, crate::archimedes_run::ABSOLUTE, &assembly.image(low, high)).map(Made::Run);
+            }
+            Ok(Made::Saved { name: format!("{stem}.bin"), bytes: assembly.image(low, high) })
         }
         _ => runnable_from(cpu, assembled, stem, micro).map(Made::Run),
     }

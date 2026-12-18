@@ -27,8 +27,8 @@ fn places_now() -> Vec<String> {
     every_command_in_english().into_iter().map(|found| found.path).collect()
 }
 
-/// Commands added since 0.21, so not in its menus. 0.23: Retro, Load from paper. 0.24: Visual editing, the Auto DJ tab, Open as a document, Investigation notes, Rebuild a program and its rounds. 0.25: How To Code for the Atari 2600.
-const NEWER_THAN_0_21: &[Command] = &[Command::HowToCode2600, Command::HowToCode2600Examples, Command::LoadFromPaper, Command::GetBios, Command::ProjectNone, Command::SetPreview(crate::settings::PreviewView::Visual), Command::OpenAsDocument, Command::ReadAsDocument, Command::LimAmp(LimAmpAct::AutoDjTab), Command::InvestigationNotes, Command::RebuildNewProject, Command::RebuildWindow];
+/// Commands added since 0.21, so not in its menus. 0.23: Retro, Load from paper. 0.24: Visual editing, the Auto DJ tab, Open as a document, Investigation notes, Rebuild a program and its rounds. 0.25: How To Code for the Atari 2600, BBC BASIC V programs and Archimedes discs.
+const NEWER_THAN_0_21: &[Command] = &[Command::SaveBasicVProgram, Command::SaveArchimedesDisc, Command::HowToCode2600, Command::HowToCode2600Examples, Command::LoadFromPaper, Command::GetBios, Command::ProjectNone, Command::SetPreview(crate::settings::PreviewView::Visual), Command::OpenAsDocument, Command::ReadAsDocument, Command::LimAmp(LimAmpAct::AutoDjTab), Command::InvestigationNotes, Command::RebuildNewProject, Command::RebuildWindow];
 
 #[test]
 fn every_command_of_0_21_is_still_in_the_menus() {

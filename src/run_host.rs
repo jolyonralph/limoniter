@@ -33,6 +33,8 @@ pub(super) enum Target {
     Retro(Machine),
     /// The BBC Micro, the BBC Master, the Electron and the Atom built into Limoniter (see `acorn_host`).
     Acorn(super::acorn_host::Model),
+    /// The Archimedes built into Limoniter (see `arc_host`).
+    Archimedes,
 }
 
 pub(super) const BUILT_IN_NAME: &str = "Built-in Spectrum";
@@ -68,6 +70,8 @@ pub(super) enum SessionKind {
     /// A built-in Acorn machine, in a panel beside the document it was run from, or asking for its ROMs; `shown`
     /// is the frame its texture was last made from.
     Acorn { machine: Box<super::acorn_host::AcornRun>, model: super::acorn_host::Model, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
+    /// The built-in Archimedes, in the same way.
+    Archimedes { machine: Box<super::arc_host::ArcRun>, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
 }
 
 /// Watchpoints in an emulator that reports only where it stopped: what was last sent, the watchpoints it was made
@@ -184,12 +188,13 @@ pub(super) enum RunBox {
 }
 
 /// The machines a plain text can be run as the BASIC of.
-const LISTING_MACHINES: [(basic::Machine, &str); 12] = [
+const LISTING_MACHINES: [(basic::Machine, &str); 13] = [
     (basic::Machine::Spectrum, "ZX Spectrum 48K BASIC"),
     (basic::Machine::Next, "ZX Spectrum Next BASIC (NextBASIC)"),
     (basic::Machine::Commodore(basic::CbmMachine::C64), "Commodore 64 BASIC"),
     (basic::Machine::Bbc, "BBC BASIC"),
     (basic::Machine::Electron, "Electron BASIC"),
+    (basic::Machine::Archimedes, "BBC BASIC V (Archimedes)"),
     (basic::Machine::Zx80, "ZX80 BASIC"),
     (basic::Machine::Zx81, "ZX81 BASIC"),
     (basic::Machine::JupiterAce, "Jupiter Ace Forth"),
@@ -328,6 +333,7 @@ impl Limoniter {
             Target::Teaching(machine) => super::teaching_host::MACHINES.iter().find(|(m, _)| *m == machine).map_or_else(String::new, |(_, name)| name.to_string()),
             Target::Retro(machine) => crate::retro::target_name(machine),
             Target::Acorn(model) => model.target_name().to_string(),
+            Target::Archimedes => super::arc_host::TARGET_NAME.to_string(),
             Target::Device(n) => self.sends.devices.get(n).map_or_else(String::new, |device| device.name.clone()),
         }
     }
@@ -366,6 +372,9 @@ impl Limoniter {
         if let Some(model) = super::acorn_host::Model::named(name) {
             return Some(Target::Acorn(model));
         }
+        if name == super::arc_host::TARGET_NAME {
+            return Some(Target::Archimedes);
+        }
         self.sends.devices.iter().position(|device| device.name == name).map(Target::Device)
     }
 
@@ -383,6 +392,7 @@ impl Limoniter {
             Target::Teaching(machine) => super::teaching_host::takes(machine, run),
             Target::Retro(machine) => crate::retro::takes(machine, run).map(|_| ()),
             Target::Acorn(model) => super::acorn_host::takes(model, run),
+            Target::Archimedes => super::arc_host::takes(run),
             Target::Device(n) => {
                 let Some(device) = self.sends.devices.get(n) else {
                     return Err(crate::i18n::tr("It's no longer set up.").into());
@@ -410,7 +420,7 @@ impl Limoniter {
     pub(super) fn targets_for(&self, run: &Runnable) -> Vec<(Target, String, Result<(), String>)> {
         let mut all = vec![(Target::BuiltIn, BUILT_IN_NAME.to_string(), self.suits(Target::BuiltIn, run)), (Target::BuiltIn2600, BUILT_IN_2600_NAME.to_string(), self.suits(Target::BuiltIn2600, run))];
         // The built-in ZX80, ZX81, Ace and Vectrex are offered for their own programs only, first.
-        for (target, machine) in [(Target::Zx80, Machine::Zx80), (Target::Zx81, Machine::Zx81), (Target::Ace, Machine::JupiterAce), (Target::BuiltInVectrex, Machine::Vectrex), (Target::Vz, Machine::Vz200), (Target::Aquarius, Machine::Aquarius)] {
+        for (target, machine) in [(Target::Zx80, Machine::Zx80), (Target::Zx81, Machine::Zx81), (Target::Ace, Machine::JupiterAce), (Target::BuiltInVectrex, Machine::Vectrex), (Target::Vz, Machine::Vz200), (Target::Aquarius, Machine::Aquarius), (Target::Archimedes, Machine::Archimedes)] {
             if run.machine == machine {
                 all.insert(0, (target, self.target_name(target), self.suits(target, run)));
             }
@@ -447,6 +457,7 @@ impl Limoniter {
             (Target::Ace, machine == Machine::JupiterAce),
             (Target::Vz, machine == Machine::Vz200),
             (Target::Aquarius, machine == Machine::Aquarius),
+            (Target::Archimedes, machine == Machine::Archimedes),
         ];
         all.extend(super::teaching_host::MACHINES.iter().map(|(m, _)| (Target::Teaching(*m), *m == machine)));
         all.extend(super::acorn_host::Model::ALL.iter().map(|m| (Target::Acorn(*m), m.runs(machine))));
@@ -612,6 +623,7 @@ impl Limoniter {
             Target::Teaching(_) => self.run_teaching(run.clone()),
             Target::Retro(machine) => self.run_in_window(machine, run.clone()),
             Target::Acorn(model) => self.run_acorn(model, run.clone()),
+            Target::Archimedes => self.run_archimedes(run.clone()),
             Target::Device(n) => {
                 let device = self.sends.devices[n].clone();
                 match &device.place {
@@ -694,6 +706,14 @@ impl Limoniter {
         let (file, format) = if run.machine == Machine::Ql { crate::ql_run::prepare(emulator.id, &folder, &file, run)? } else { (file, run.format) };
         // An Agon runs from an SD card folder made for the run, and a Neo6502 is told where its program goes.
         let file = match run.machine {
+            // An Archimedes program goes on a disc, and where the emulator shares a folder with RISC OS, there too.
+            Machine::Archimedes => {
+                let (file, words) = crate::archimedes_run::prepare(emulator.id, &folder, program.parent(), run)?;
+                if let Some(words) = words {
+                    self.script_print(words, false);
+                }
+                file
+            }
             Machine::Agon => crate::agon_run::prepare(&folder, program.parent(), run)?,
             Machine::Neo6502 => {
                 let place = self.running.assembled.as_ref().filter(|c| c.doc_id == doc_id).and_then(|c| crate::neo_run::program(&c.assembly, "p").ok()).map(|(_, place)| place).unwrap_or(crate::neo_run::Place { load: crate::neo_run::USUAL, start: crate::neo_run::USUAL });
@@ -1314,6 +1334,7 @@ impl Limoniter {
     pub(super) fn run_frames_for_screenshot(&mut self, frames: usize) {
         self.run_micro_frames_for_screenshot(frames);
         self.run_acorn_frames_for_screenshot(frames);
+        self.run_archimedes_frames_for_screenshot(frames);
         for session in &mut self.running.sessions {
             if let SessionKind::BuiltIn { machine, .. } = &mut session.kind {
                 for _ in 0..frames {

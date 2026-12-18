@@ -121,7 +121,8 @@ pub const SCHEMES: [EmbeddedThemeName; 29] = [
 ];
 
 /// Grammars written for Limoniter, added to the ones from two-face.
-const OWN_GRAMMARS: [(&str, &str); 58] = [
+const OWN_GRAMMARS: [(&str, &str); 59] = [
+    (OBEY, include_str!("../data/syntaxes/obey.sublime-syntax")),
     (ASM_BEEBASM, include_str!("../data/syntaxes/assembly-beebasm.sublime-syntax")),
     (BASIC_BBC, include_str!("../data/syntaxes/basic-bbc.sublime-syntax")),
     (HTTP_REQUESTS, include_str!("../data/syntaxes/http-requests.sublime-syntax")),
@@ -203,6 +204,8 @@ const ASM_6502: &str = "Assembly 6502";
 /// BeebAsm's way of writing 6502 source for the BBC Micro and the Electron (see `asm::beeb`).
 pub const ASM_BEEBASM: &str = "Assembly 6502 (BeebAsm)";
 /// BBC BASIC (the BBC Micro's, the Master's and the Electron's), whose assembler between [ and ] is coloured as 6502.
+/// RISC OS's files of commands, such as an application's !Run.
+pub const OBEY: &str = "RISC OS Obey file";
 pub const BASIC_BBC: &str = "BASIC (BBC BASIC)";
 const ASM_Z80: &str = "Assembly Z80";
 pub const ASM_SM83: &str = "Assembly SM83 (Game Boy)";
@@ -212,7 +215,7 @@ const ASM_HLASM: &str = "Assembly HLASM";
 const ASM_6809: &str = "Assembly 6809";
 const ASM_8080: &str = "Assembly 8080";
 const ASM_65816: &str = "Assembly 65816";
-const ASM_ARM: &str = "Assembly ARM (ARM2 and ARM3)";
+pub const ASM_ARM: &str = "Assembly ARM (ARM2 and ARM3)";
 const ASM_PDP11: &str = "Assembly PDP-11 (MACRO-11)";
 const ASM_VAX: &str = "Assembly VAX MACRO";
 const ASM_AVR: &str = "Assembly AVR";
@@ -747,6 +750,9 @@ impl Engine {
 
     /// Picks a language from the file's name, or else its first line. Plain text is no language.
     pub fn detect(&self, path: Option<&Path>, first_line: &str) -> Option<usize> {
+        // A RISC OS file kept with its type on its name: !Run,feb.
+        let typed = path.and_then(|p| crate::media::riscos::open_name(p.file_name()?.to_str()?)).map(std::path::PathBuf::from);
+        let path = typed.as_deref().or(path);
         let by_name = path.and_then(|p| {
             let file_name = p.file_name()?.to_str()?;
             let extension = p.extension().and_then(|e| e.to_str());
@@ -1551,6 +1557,29 @@ mod tests {
         colours.set_syntax(test_engine().names().iter().find(|(name, _)| name == language).map(|(_, s)| *s));
         colour_all(&mut colours, &mut buffer);
         (colours, buffer)
+    }
+
+    #[test]
+    fn obey_files_and_bbc_basic_vs_arm_are_coloured() {
+        let engine = test_engine();
+        for file in ["!Run", "!Boot", "Start.obey", "Go,feb"] {
+            assert_eq!(syntax_for(file).map(|s| engine.name_of(s)), Some(OBEY), "{file}");
+        }
+        let lines = ["| Starts it", "Set Demo$Dir <Obey$Dir>", "If \"<Demo$Dir>\" = \"\" Then Error Where?", "WimpSlot -min 64K", "Run <Demo$Dir>.!RunImage %*0"];
+        let (colours, buffer) = colours_in(OBEY, &lines);
+        let of = |line, word| colour_of_word(&colours, &buffer, line, word);
+        assert_eq!(of(0, "| Starts"), of(0, "it"));
+        assert_ne!(of(1, "Set"), of(1, "Demo"));
+        assert_ne!(of(1, "<Obey"), of(1, "Demo"), "a variable read");
+        assert_eq!(of(2, "If"), of(2, "Then"));
+        assert_ne!(of(3, "64K"), of(3, "WimpSlot"));
+        assert_ne!(of(4, "%*0"), of(4, "!RunImage"));
+        let lines = ["10 DIM code% 64", "20 [OPT 3", "30 .loop LDR R0,[R1],#4", "40 LDA #65", "50 BNE loop", "60 ]"];
+        let (colours, buffer) = colours_in(BASIC_BBC, &lines);
+        let of = |line, word| colour_of_word(&colours, &buffer, line, word);
+        assert_eq!(of(2, "LDR"), of(3, "LDA"), "an ARM instruction as a 6502 one");
+        assert_eq!(of(2, "LDR"), of(4, "BNE"));
+        assert_ne!(of(2, "R0"), of(2, "LDR"));
     }
 
     #[test]

@@ -8,6 +8,7 @@
 //! cassette filing system wrote, block by block, each with its header and CRCs, as Thomas Harte's UEF
 //! specification lays them out.
 
+use super::riscos::{self, Filed, file_type};
 use super::{Entry, MOST_FILE_BYTES, Source, Volume, tidy_name};
 use crate::basic_more;
 use std::sync::Arc;
@@ -23,7 +24,7 @@ fn le(bytes: &[u8]) -> u64 {
 }
 
 /// Seven-bit text as an 8-bit Acorn names things, ending at a control character, its padding taken off.
-fn acorn_text(bytes: &[u8], mask: bool) -> String {
+pub(super) fn acorn_text(bytes: &[u8], mask: bool) -> String {
     let mut out = String::new();
     for &b in bytes {
         let b = if mask { b & 0x7F } else { b };
@@ -46,69 +47,11 @@ fn hex32(address: u32) -> String {
     format!("{address:08X}")
 }
 
-/// The civil date of a RISC OS time stamp: centiseconds since the start of 1900.
-fn riscos_date(centiseconds: u64) -> String {
-    let seconds = centiseconds / 100;
-    let days = (seconds / 86_400) as i64 - 25_567;
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    let time = seconds % 86_400;
-    format!("{year}-{month:02}-{day:02} {:02}:{:02}:{:02}", time / 3600, time / 60 % 60, time % 60)
-}
-
-/// RISC OS file types: their names, as the Filer shows them, and an ending where Limoniter has a use for one.
-fn file_type(kind: u32) -> (String, Option<&'static str>) {
-    let (name, ending) = match kind {
-        0xFFF => ("Text", Some("txt")),
-        0xFFE => ("Command", None),
-        0xFFD => ("Data", None),
-        0xFFC => ("Utility", None),
-        0xFFB => ("BASIC", Some("bbc")),
-        0xFFA => ("Module", None),
-        0xFF9 => ("Sprite", Some("ff9")),
-        0xFF8 => ("Absolute", None),
-        0xFF7 => ("BBC font", None),
-        0xFF6 => ("Font", None),
-        0xFF5 => ("PostScript", Some("ps")),
-        0xFF4 => ("Printout", None),
-        0xFF2 => ("Config", None),
-        0xFF0 => ("TIFF", Some("tif")),
-        0xFED => ("Palette", None),
-        0xFEC => ("Template", None),
-        0xFEB => ("Obey", Some("txt")),
-        0xFE6 => ("UNIX executable", None),
-        0xFE4 => ("DOS", None),
-        0xFDC => ("Soft link", None),
-        0xFD7 => ("TaskObey", Some("txt")),
-        0xFCA => ("Squash", None),
-        0xFAF => ("HTML", Some("html")),
-        0xF89 => ("GZip", None),
-        0xDFE => ("CSV", Some("csv")),
-        0xDDC => ("Archive (Spark)", None),
-        0xC85 => ("JPEG", Some("jpg")),
-        0xB60 => ("PNG", Some("png")),
-        0xAFF => ("DrawFile", None),
-        0xA91 => ("Zip", Some("zip")),
-        0x69C => ("BMP", Some("bmp")),
-        0x695 => ("GIF", Some("gif")),
-        0x3FB => ("ArcFS", None),
-        _ => return (format!("Type &{kind:03X}"), None),
-    };
-    (name.to_string(), ending)
-}
-
 /// What an Acorn file's load and execution addresses say: a RISC OS file type and date, or the two addresses.
 fn addresses(load: u32, exec: u32, typed: bool) -> (Option<u32>, String) {
     if typed && load >> 20 == 0xFFF {
         let stamp = (u64::from(load & 0xFF) << 32) | u64::from(exec);
-        return (Some((load >> 8) & 0xFFF), riscos_date(stamp));
+        return (Some((load >> 8) & 0xFFF), riscos::date(stamp));
     }
     (None, crate::i18n::tf!("Load {} \u{B7} Exec {}", hex32(load), hex32(exec)))
 }
@@ -480,7 +423,7 @@ pub struct Adfs {
 /// map's disc record where E and F keep it.
 pub fn looks_like_adfs(head: &[u8]) -> bool {
     let at = |offset: usize, bytes: &[u8]| head.get(offset..offset + bytes.len()) == Some(bytes);
-    (at(0x201, b"Hugo") && at(0x6FB, b"Hugo")) || (at(0x401, b"Nick") && at(0xBFB, b"Nick")) || head.get(4..64).and_then(DiscRecord::read).is_some() || head.get(0xDC0..0xDC0 + 60).and_then(DiscRecord::read).is_some()
+    (at(0x201, b"Hugo") && at(0x6FB, b"Hugo")) || [b"Nick", b"Hugo"].into_iter().any(|mark| at(0x401, mark) && at(0xBFB, mark)) || head.get(4..64).and_then(DiscRecord::read).is_some() || head.get(0xDC0..0xDC0 + 60).and_then(DiscRecord::read).is_some()
 }
 
 impl Adfs {
@@ -498,7 +441,8 @@ impl Adfs {
             };
             return Self::finish(source, Space::Old, DirKind::Old, 2, what.into());
         }
-        if at(0x401, b"Nick") {
+        // RISC OS takes either mark in a new directory, and 2.00 writes "Hugo" in a D disc's.
+        if [b"Nick", b"Hugo"].into_iter().any(|mark| at(0x401, mark) && at(0xBFB, mark)) {
             return Self::finish(source, Space::Old, DirKind::New, 4, "ADFS D (800K)".into());
         }
         // F format and hard discs keep the record in the boot block; E format only in the map's first zone.
@@ -540,6 +484,10 @@ impl Adfs {
     fn object(&self, address: u32, length: u64) -> Result<Vec<u8>, String> {
         if length > MOST_FILE_BYTES {
             return Err(crate::i18n::tr("This file is larger than the 1 GB that can be opened.").into());
+        }
+        // RISC OS gives an empty file the address 1, which is nowhere on the disc.
+        if length == 0 {
+            return Ok(Vec::new());
         }
         match &self.space {
             Space::Old => {
@@ -589,9 +537,9 @@ impl Adfs {
     fn parse_dir(&self, bytes: &[u8]) -> Result<(Vec<Entry>, String), String> {
         let kind = self.dirs;
         let size = kind.size();
-        let mark: &[u8] = if kind == DirKind::Old { b"Hugo" } else { b"Nick" };
+        let mark = &bytes[1..5];
         let (tail_mark, tail_sequence) = (&bytes[size - 5..size - 1], bytes[size - 6]);
-        if &bytes[1..5] != mark || tail_mark != mark || bytes[0] != tail_sequence {
+        if !(mark == b"Hugo" || kind == DirKind::New && mark == b"Nick") || tail_mark != mark || bytes[0] != tail_sequence {
             return Err(crate::i18n::tr("This directory is broken: its start and end don't match, as ADFS would say.").into());
         }
         let title = match kind {
@@ -616,8 +564,13 @@ impl Adfs {
             let mut entry = if is_dir { Entry::dir(shown, u64::from(address), 0) } else { Entry::file(shown, length, u64::from(address)) };
             let access: String = [(0, 'R'), (1, 'W'), (2, 'L'), (4, 'E'), (5, 'r'), (6, 'w')].iter().filter(|(bit, _)| attributes >> bit & 1 != 0).map(|(_, c)| *c).collect();
             let (riscos_type, about) = addresses(load, exec, typed);
+            entry.acorn = typed.then_some(Filed { load, exec });
             if is_dir {
                 entry.detail = access;
+                // RISC OS shows a directory whose name starts with ! as an application, and runs the !Run in it.
+                if typed && entry.name.starts_with('!') {
+                    entry.kind = crate::media::riscos::APPLICATION.into();
+                }
             } else {
                 entry.kind = "File".into();
                 entry.detail = if access.is_empty() { about } else { format!("{about} \u{B7} {access}") };
