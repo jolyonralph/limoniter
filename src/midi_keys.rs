@@ -61,6 +61,8 @@ pub struct Panel {
     learner: Learner,
     hold: Option<Hold>,
     sound: Option<Sound>,
+    /// A key or pad has been pressed while *Try it* was off, so nothing was heard.
+    unheard: bool,
     /// What the keys play.
     keys: Choice,
     trouble: Option<String>,
@@ -78,7 +80,7 @@ pub struct Panel {
 impl Default for Panel {
     fn default() -> Panel {
         let values = [1.0, 0.0, 0.005, 0.06, 0.0, 1.0, 0.0];
-        Panel { inputs: None, learner: Learner::new(Book::default(), &[SET]), hold: None, sound: None, keys: Choice::default(), trouble: None, values, lines: VecDeque::new(), lit: BTreeMap::new(), drawn: false, look_at_pad: false, pretend: None }
+        Panel { inputs: None, learner: Learner::new(Book::default(), &[SET]), hold: None, sound: None, unheard: false, keys: Choice::default(), trouble: None, values, lines: VecDeque::new(), lit: BTreeMap::new(), drawn: false, look_at_pad: false, pretend: None }
     }
 }
 
@@ -97,7 +99,7 @@ impl Panel {
     /// learning before it closes Settings.
     pub fn before_frame(&mut self, ctx: &Context) {
         if !std::mem::take(&mut self.drawn) {
-            self.sound = None;
+            (self.sound, self.unheard) = (None, false);
             self.hold = None;
             if self.learner.busy() {
                 self.learner.stop();
@@ -121,6 +123,7 @@ impl Panel {
         self.sound = None;
         let inputs = self.inputs();
         self.trouble = None;
+        self.unheard = false;
         match Speakers::open(self.parts(), None) {
             Ok(speakers) => {
                 let playing = inputs.play(speakers.remote.lines(), None, Plan::Play { keys: KEYS, drums: DRUMS });
@@ -165,6 +168,7 @@ impl Panel {
 
     fn take(&mut self, keyboard: &str, message: Message) {
         self.lit.insert(keyboard.to_string(), Instant::now());
+        self.unheard |= self.sound.is_none() && matches!(message, Message::NoteOn { .. });
         // A key coming up again says nothing new, and would push what does off the list.
         if !matches!(message, Message::NoteOff { .. }) {
             if self.lines.len() == LINES {
@@ -234,17 +238,18 @@ impl Panel {
             let on = self.sound.is_some();
             if ui.add(Button::selectable(on, tr("Try it")).frame_when_inactive(true)).on_hover_text(tr("Plays what you press on the keys and the pads")).clicked() {
                 if on {
-                    self.sound = None;
+                    (self.sound, self.unheard) = (None, false);
                 } else {
                     self.try_it();
                 }
             }
             let words = match (on, self.keys.now()) {
+                (false, _) if self.unheard => tr("This is off, so the keys and pads make no sound. Click it to hear them.").to_string(),
                 (false, _) => tr("Then play, to hear the keys and pads.").to_string(),
                 (true, Keys::Plain) => tr("Play: the keys are a plain tone, and the pads are drums.").to_string(),
                 (true, Keys::Font(..)) => tf!("Play: the keys are {}, and the pads are drums.", self.keys.name()),
             };
-            ui.label(RichText::new(words).color(if on { theme::accent() } else { theme::text_dim() }));
+            ui.label(RichText::new(words).color(if on || self.unheard { theme::accent() } else { theme::text_dim() }));
         });
         self.draw_sound(ui);
         if let Some(trouble) = &self.trouble {

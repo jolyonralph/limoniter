@@ -56,6 +56,8 @@ fn the_page_says_what_arrives_and_lets_go_when_its_left() {
         assert!(shown.contains(part), "{part} in {shown}");
     }
     assert!(!shown.contains("Let go") && !shown.contains("Clock"));
+    // Nothing was heard, and it says why, until the page is left.
+    assert!(shown.contains("so the keys and pads make no sound"), "{shown}");
     // No test has speakers, so it says so.
     panel.try_it();
     assert!(!panel.sounding() && words(&mut panel, &ctx, Vec::new()).contains("There's no sound device"));
@@ -63,6 +65,7 @@ fn the_page_says_what_arrives_and_lets_go_when_its_left() {
     panel.before_frame(&ctx);
     panel.before_frame(&ctx);
     wait(|| !driver.is_open("1"));
+    assert!(!words(&mut panel, &ctx, Vec::new()).contains("make no sound"));
 }
 
 #[test]

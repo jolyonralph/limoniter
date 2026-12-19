@@ -127,12 +127,20 @@ impl Panel {
         }
     }
 
+    /// Whoever has just chosen a sound wants to hear it.
+    fn hear_it(&mut self) {
+        if self.sound.is_none() {
+            self.try_it();
+        }
+    }
+
     /// Uses a SoundFont from now on, if it can be read.
     fn take_font(&mut self, path: PathBuf) {
         match crate::midi_song::load_font(&path) {
             Ok(_) => {
                 self.trouble = None;
                 crate::midi_song::choose(crate::midi_song::Choices { soundfont: Some(path), ..crate::midi_song::chosen() });
+                self.hear_it();
             }
             Err(e) => self.trouble = Some(e),
         }
@@ -185,6 +193,7 @@ impl Panel {
         });
         if keys != self.keys.now() {
             self.choose(Some(keys));
+            self.hear_it();
         }
     }
 }
