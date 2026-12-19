@@ -67,6 +67,28 @@ fn tab_music(app: &mut Limoniter) {
 }
 
 #[test]
+fn the_synthesizer_is_played_along_with_limamp() {
+    let (mut app, ctx) = limamp_playing();
+    app.show_synth();
+    frames(&mut app, &ctx);
+    let inputs = crate::midi_in::Inputs::made_up(&crate::midi_in::MadeUp::default());
+    let mut engine = app.synth_tab().unwrap().playing.test(&inputs);
+    app.synth_tab().unwrap().press(crate::synth::Held::Midi, 60, 100);
+    let (mut left, mut right) = (vec![0.0; 4800], vec![0.0; 4800]);
+    engine.render(&mut left, &mut right);
+    assert!(app.synth_tab().unwrap().is_sounding());
+    frames(&mut app, &ctx);
+    assert_eq!(app.limamp.state, Transport::Playing, "the music goes on under the notes");
+    // And beginning the music again doesn't end them.
+    app.limamp_run(Act::Pause);
+    frames(&mut app, &ctx);
+    app.limamp_run(Act::Play);
+    frames(&mut app, &ctx);
+    assert_eq!(app.limamp.state, Transport::Playing);
+    assert!(app.synth_tab().unwrap().is_held(60));
+}
+
+#[test]
 fn the_side_preview_pauses_limamp_which_plays_on_when_asked() {
     let (mut app, ctx) = limamp_playing();
     tab_music(&mut app);

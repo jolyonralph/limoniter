@@ -1,6 +1,9 @@
 //! One sound at once: the newest sound wins. The arbiter is told, each frame, which kinds of sound are being heard;
 //! one that wasn't heard the frame before is new, and every other kind is to be silenced. It knows nothing of the
 //! players (see `app::one_sound_host`, which asks them and does the silencing), so the rule is in one place.
+//!
+//! An instrument is no part of it: the synthesizer, and the MIDI keyboards in Settings, are played along with
+//! whatever else is heard.
 
 use std::time::{Duration, Instant};
 
@@ -25,9 +28,7 @@ pub enum Kind {
     Machine,
     /// A short preview in the sample library.
     Library,
-    /// The synthesizer's tab, while a note of it sounds.
-    Synth,
-    /// The sound engine: the delay measurement and the MIDI keyboards in Settings.
+    /// The delay measurement in Settings.
     Engine,
     /// The About box's other intro (see `about_sae`).
     AboutDemo,

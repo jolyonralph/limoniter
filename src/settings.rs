@@ -622,16 +622,6 @@ impl WindowState {
         self.midi.before_frame(ctx);
     }
 
-    /// Whether either of them has the speakers.
-    pub fn sounding(&self) -> bool {
-        self.delay.sounding() || self.midi.sounding()
-    }
-
-    pub fn stop_sound(&mut self) {
-        self.delay.stop();
-        self.midi.stop();
-    }
-
     /// The speakers and the MIDI keyboards are for one of the two at a time: the one just begun.
     fn one_at_a_time(&mut self, before: (bool, bool)) {
         if self.delay.sounding() && self.midi.sounding() {

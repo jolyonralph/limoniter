@@ -340,15 +340,6 @@ impl SynthTab {
         self.playing.voices() > 0
     }
 
-    /// Ends every note at once, as another sound of Limoniter's has the speakers.
-    pub fn quiet(&mut self) {
-        if let Some(sound) = &mut self.playing.sound {
-            sound.remote().panic();
-        }
-        self.held.clear();
-        self.playing.trial = None;
-    }
-
     /// Something from a keyboard. Its notes have gone to the engine already: here they're shown, and its knobs move
     /// what they've been given.
     pub fn hear(&mut self, keyboard: &str, message: Message) {
