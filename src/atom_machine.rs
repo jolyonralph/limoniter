@@ -33,6 +33,13 @@ pub fn read_atm(bytes: &[u8]) -> Result<(String, u16, u16, Vec<u8>), String> {
 pub const TEXT_START: u16 = 0x2900;
 pub const BASIC_RUN: u16 = 0xC2B2;
 
+/// Whether a file is a BASIC program: started at BASIC's RUN, or loaded at the text space. Machine code often loads
+/// there too; it starts somewhere inside itself, and not with the return that begins BASIC's text.
+pub fn is_basic_file(load: u16, exec: u16, bytes: &[u8]) -> bool {
+    let inside = (usize::from(load)..usize::from(load) + bytes.len()).contains(&usize::from(exec));
+    exec == BASIC_RUN || (load == TEXT_START && (!inside || bytes.first() == Some(&0x0D)))
+}
+
 /// A listing as Atom BASIC keeps it: each line a carriage return, its number (high byte first) and its text as
 /// typed after the number; the program ends with a carriage return and &FF. Lines without a number are an error.
 pub fn program<S: AsRef<str>>(lines: &[S]) -> Result<Vec<u8>, String> {
@@ -374,15 +381,15 @@ impl Atom {
             let pieces = crate::bbc_tape::read_uef(&run.bytes)?;
             let files = crate::atom_tape::read_files(&pieces);
             let (name, file) = files.first().ok_or_else(|| crate::i18n::tr("No Atom program is on this tape: its blocks start with four asterisks."))?;
-            let (_, load, exec, _) = read_atm(file)?;
+            let (_, load, exec, bytes) = read_atm(file)?;
             self.sys.tape = Some(crate::atom_tape::Player::new(crate::atom_tape::Signal::from_pieces(&pieces)));
-            let basic = load == TEXT_START || exec == BASIC_RUN;
+            let basic = is_basic_file(load, exec, &bytes);
             self.load = Load::Type(if basic { format!("LOAD\"{name}\"\r") } else { format!("*RUN\"{name}\"\r") });
             self.after_tape = Some(if basic { "RUN\r".into() } else { String::new() });
             return Ok(());
         }
         let (_, load, exec, bytes) = read_atm(&run.bytes)?;
-        self.load = if load == TEXT_START || exec == BASIC_RUN { Load::Basic(bytes) } else { Load::Code { bytes, load, exec } };
+        self.load = if is_basic_file(load, exec, &bytes) { Load::Basic(bytes) } else { Load::Code { bytes, load, exec } };
         Ok(())
     }
 
@@ -761,4 +768,4 @@ impl Acorn for Atom {
 
 #[cfg(test)]
 #[path = "atom_machine/tests.rs"]
-mod tests;
+pub(crate) mod tests;

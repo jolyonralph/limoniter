@@ -229,8 +229,29 @@ pub fn blocks(name: &str, load: u16, exec: u16, data: &[u8]) -> Vec<(Vec<u8>, Ve
 /// The files on a tape, from its bytes: each as an .atm (its name, then the file), the blocks put together in
 /// order. A block whose checksum is wrong is left out.
 pub fn read_files(pieces: &[Piece]) -> Vec<(String, Vec<u8>)> {
+    scan_files(pieces).0.into_iter().map(|(file, _)| file).collect()
+}
+
+/// The files on a tape that are whole, and the names of those that aren't (a block missing, or its checksum wrong).
+pub fn read_whole_files(pieces: &[Piece]) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
+    let (files, bad) = scan_files(pieces);
+    let (whole, damaged): (Vec<_>, Vec<_>) = files.into_iter().partition(|(_, whole)| *whole);
+    let mut names: Vec<String> = damaged.into_iter().map(|((name, _), _)| name).chain(bad).collect();
+    names.sort();
+    names.dedup();
+    (whole.into_iter().map(|(file, _)| file).collect(), names)
+}
+
+/// A file's name and its .atm, and whether all its blocks were there and good.
+type Scanned = ((String, Vec<u8>), bool);
+
+/// Each file, and the names on the blocks whose checksum was wrong.
+fn scan_files(pieces: &[Piece]) -> (Vec<Scanned>, Vec<String>) {
+    let mut bad: Vec<String> = Vec::new();
     let bytes: Vec<u8> = pieces.iter().filter_map(|p| if let Piece::Byte(b, _) = p { Some(*b) } else { None }).collect();
     let mut files: Vec<(String, u16, u16, Vec<u8>)> = Vec::new();
+    // For each file: whether it's whole so far, and the number its next block should have.
+    let mut state: Vec<(bool, u16)> = Vec::new();
     let mut open = false;
     let mut at = 0;
     while at + 4 <= bytes.len() {
@@ -254,17 +275,36 @@ pub fn read_files(pieces: &[Piece]) -> Vec<(String, Vec<u8>)> {
         let worked = bytes[start..data_at + length].iter().fold(0u8, |s, b| s.wrapping_add(*b));
         at = data_at + length + 1;
         if worked != *sum {
+            bad.push(String::from_utf8_lossy(&bytes[start..name_end]).into_owned());
             continue;
         }
         let name = String::from_utf8_lossy(&bytes[start..name_end]).into_owned();
         let first = flag & 0x20 == 0;
+        let number = u16::from_be_bytes([fields[1], fields[2]]);
         match files.last_mut() {
-            Some((last_name, _, _, kept)) if open && !first && *last_name == name => kept.extend_from_slice(data),
-            _ => files.push((name, load, exec, data.to_vec())),
+            Some((last_name, _, _, kept)) if open && !first && *last_name == name => {
+                kept.extend_from_slice(data);
+                if let Some((whole, next)) = state.last_mut() {
+                    *whole &= number == *next;
+                    *next = number.wrapping_add(1);
+                }
+            }
+            _ => {
+                // The file before this one never had its last block.
+                if open && let Some((whole, _)) = state.last_mut() {
+                    *whole = false;
+                }
+                files.push((name, load, exec, data.to_vec()));
+                state.push((first && number == 0, number.wrapping_add(1)));
+            }
         }
         open = flag & 0x80 != 0;
     }
-    files.into_iter().map(|(name, load, exec, data)| (name.clone(), crate::atom_machine::atm(&name, load, exec, &data))).collect()
+    if open && let Some((whole, _)) = state.last_mut() {
+        *whole = false;
+    }
+    let files = files.into_iter().zip(state).map(|((name, load, exec, data), (whole, _))| ((name.clone(), crate::atom_machine::atm(&name, load, exec, &data)), whole)).collect();
+    (files, bad)
 }
 
 /// The tape in the Atom's cassette player, played a microsecond at a time while it's playing. The Atom has no

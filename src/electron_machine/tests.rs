@@ -75,7 +75,7 @@ highs   byte $BF,$BF,$BF,$BF,$BF,$BF,$BF,$BF,$BE,$BD,$BB,$B7,$AF,$9F
         word irq, reset, irq
 ";
 
-fn electron() -> Electron {
+pub(crate) fn electron() -> Electron {
     let os = crate::bbc_machine::tests::assemble(TEST_OS, 0xC000);
     Electron::new(os, Some(vec![0xFF; 16384]), None)
 }

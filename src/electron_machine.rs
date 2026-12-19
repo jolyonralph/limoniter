@@ -919,4 +919,4 @@ impl Acorn for Electron {
 
 #[cfg(test)]
 #[path = "electron_machine/tests.rs"]
-mod tests;
+pub(crate) mod tests;

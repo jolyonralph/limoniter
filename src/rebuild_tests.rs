@@ -207,7 +207,7 @@ fn a_snapshot_is_taken_apart_and_put_back() {
     assert!(Original::read("x.sna", &sna[..100]).is_err());
     assert!(Original::read("x.z80", &sna).unwrap_err().contains("neither"));
     let text = original.source("x").unwrap();
-    assert!(gives_back(&original, &text).is_ok());
+    assert!(gives_back(Machine::Spectrum, &original, &text).is_ok());
     let mut memory = vec![None; 0x10000];
     for (i, b) in ram.iter().enumerate() {
         memory[0x4000 + i] = Some(*b);

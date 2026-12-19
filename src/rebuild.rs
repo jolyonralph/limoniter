@@ -10,8 +10,10 @@
 //! The original is never trusted to stay as it was. Its SHA-1 is kept in `.limoniter/rebuild.json` in the
 //! project itself (not in the agent's own copy), and the checks refuse to run if the file there has changed.
 //!
-//! Only the Spectrum is done: a tape (`.tap`) with machine code blocks, or a 48K snapshot (`.sna`). They are the
-//! programs Limoniter's own Spectrum runs with no ROM or other file to find.
+//! The Spectrum: a tape (`.tap`) with machine code blocks, or a 48K snapshot (`.sna`). They are the programs
+//! Limoniter's own Spectrum runs with no ROM or other file to find. The BBC Micro, the Electron and the Atom:
+//! a file chosen from a disc, a tape or an .atm (see `rebuild_acorn`), run on the built-in machine with the
+//! person's own ROMs.
 
 use crate::asm::Assembly;
 use crate::assemblers::Cpu;
@@ -40,22 +42,58 @@ const MOST_LISTED: usize = 8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Machine {
     Spectrum,
+    Bbc,
+    Electron,
+    Atom,
 }
 
 impl Machine {
-    pub const ALL: [Machine; 1] = [Machine::Spectrum];
+    pub const ALL: [Machine; 4] = [Machine::Spectrum, Machine::Bbc, Machine::Electron, Machine::Atom];
 
     pub fn id(self) -> &'static str {
-        "spectrum"
+        match self {
+            Machine::Spectrum => "spectrum",
+            Machine::Bbc => "bbc",
+            Machine::Electron => "electron",
+            Machine::Atom => "atom",
+        }
     }
 
     pub fn name(self) -> &'static str {
-        "ZX Spectrum 48K"
+        match self {
+            Machine::Spectrum => "ZX Spectrum 48K",
+            Machine::Bbc => "BBC Micro",
+            Machine::Electron => "Acorn Electron",
+            Machine::Atom => "Acorn Atom",
+        }
     }
 
     /// The endings of the files its programs can be taken from.
     pub fn endings(self) -> &'static [&'static str] {
-        &["tap", "sna"]
+        match self {
+            Machine::Spectrum => &["tap", "sna"],
+            Machine::Bbc | Machine::Electron => &["ssd", "dsd", "adf", "adl", "uef"],
+            Machine::Atom => &["atm", "uef"],
+        }
+    }
+
+    /// The machine a file's ending suggests, if it's only one machine's.
+    pub fn for_ending(ending: &str) -> Option<Machine> {
+        match ending.to_ascii_lowercase().as_str() {
+            "tap" | "sna" => Some(Machine::Spectrum),
+            "ssd" | "dsd" | "adf" | "adl" => Some(Machine::Bbc),
+            "atm" => Some(Machine::Atom),
+            _ => None,
+        }
+    }
+
+    pub fn is_acorn(self) -> bool {
+        self != Machine::Spectrum
+    }
+
+    /// The processor's assembler.
+    pub fn cpu(self) -> Cpu {
+        if self.is_acorn() { Cpu::M6502 } else { Cpu::Z80 }
     }
 
     pub fn from_id(id: &str) -> Option<Machine> {
@@ -71,19 +109,21 @@ pub struct Settings {
     /// Its SHA-1, as it was when the project was made.
     pub sha1: String,
     pub machine: Machine,
+    /// The file chosen from a disc or a tape (empty when the machine's file is the program itself).
+    pub file: String,
     /// The agent's tool, as chosen when the project was made ("Claude Code" or "Codex").
     pub agent: String,
 }
 
 impl Settings {
     pub fn to_text(&self) -> String {
-        serde_json::to_string_pretty(&json!({ "program": self.program, "sha1": self.sha1, "machine": self.machine.id(), "agent": self.agent })).unwrap_or_default() + "\n"
+        serde_json::to_string_pretty(&json!({ "program": self.program, "sha1": self.sha1, "machine": self.machine.id(), "file": self.file, "agent": self.agent })).unwrap_or_default() + "\n"
     }
 
     pub fn from_text(text: &str) -> Option<Settings> {
         let value: Value = serde_json::from_str(text).ok()?;
         let get = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
-        Some(Settings { program: get("program")?, sha1: get("sha1")?, machine: Machine::from_id(&get("machine")?)?, agent: get("agent").unwrap_or_default() })
+        Some(Settings { program: get("program")?, sha1: get("sha1")?, machine: Machine::from_id(&get("machine")?)?, file: get("file").unwrap_or_default(), agent: get("agent").unwrap_or_default() })
     }
 
     /// The settings of the project in `root`, if it is a rebuild project.
@@ -108,6 +148,8 @@ pub fn is_project(root: &Path) -> bool {
 pub enum Kind {
     Tap,
     Sna,
+    /// A file from a BBC, Electron or Atom disc, tape or .atm.
+    Acorn,
 }
 
 /// A run of the original's bytes at an address.
@@ -130,6 +172,8 @@ pub struct Original {
     pub kind: Kind,
     pub segments: Vec<Segment>,
     pub starts: Vec<u16>,
+    /// For a BBC, Electron or Atom program: which file, where it starts, and what was said on the way to it.
+    pub acorn: Option<crate::rebuild_acorn::Program>,
 }
 
 /// A tape's blocks: the flag byte and the bytes after it, without the checksum.
@@ -191,6 +235,20 @@ impl Original {
         }
     }
 
+    /// Reads the program of a machine from its file; for the BBC, the Electron and the Atom, `choice` names the file on
+    /// the disc or tape (the one the disc starts, if it's empty).
+    pub fn read_for(machine: Machine, file_name: &str, bytes: &[u8], choice: &str) -> Result<Original, String> {
+        if !machine.is_acorn() {
+            return Original::read(file_name, bytes);
+        }
+        let picked = crate::rebuild_acorn::pick(machine, file_name, bytes, choice)?;
+        let address = (picked.file.load & 0xFFFF) as usize;
+        let exec = (picked.file.exec & 0xFFFF) as u16;
+        let start = if (address..address + picked.file.bytes.len()).contains(&usize::from(exec)) { exec } else { address as u16 };
+        let name = picked.file.name.clone();
+        Ok(Original { kind: Kind::Acorn, segments: vec![Segment { address, bytes: picked.file.bytes, name: name.clone() }], starts: vec![start], acorn: Some(crate::rebuild_acorn::Program { machine, name, exec, says: picked.says }) })
+    }
+
     fn from_tap(tap: &[u8]) -> Result<Original, String> {
         let blocks = tape_blocks(tap)?;
         let mut segments: Vec<Segment> = Vec::new();
@@ -226,7 +284,7 @@ impl Original {
         if segments.is_empty() {
             return Err(crate::i18n::tr("There's no block of machine code on this tape (a CODE block with a header). Programs that load themselves with a loader of their own aren't taken apart yet.").into());
         }
-        Ok(Original { kind: Kind::Tap, segments, starts })
+        Ok(Original { kind: Kind::Tap, segments, starts, acorn: None })
     }
 
     fn from_sna(sna: &[u8]) -> Result<Original, String> {
@@ -237,7 +295,7 @@ impl Original {
         let sp = usize::from(u16::from_le_bytes([sna[23], sna[24]]));
         // The snapshot starts by returning, so the address it carries on from is on the stack.
         let start = sp.checked_sub(0x4000).and_then(|at| ram.get(at..at + 2)).map(|b| u16::from_le_bytes([b[0], b[1]]));
-        Ok(Original { kind: Kind::Sna, segments: vec![Segment { address: 0x4000, bytes: ram, name: "RAM".into() }], starts: start.into_iter().collect() })
+        Ok(Original { kind: Kind::Sna, segments: vec![Segment { address: 0x4000, bytes: ram, name: "RAM".into() }], starts: start.into_iter().collect(), acorn: None })
     }
 
     /// The program as the machine runs it with `assembled` in place of the original's code: a tape with each block
@@ -245,6 +303,8 @@ impl Original {
     pub fn with_code_of(&self, original: &[u8], assembled: &[Option<u8>]) -> Result<Vec<u8>, String> {
         let part = |segment: &Segment| -> Vec<u8> { (segment.address..segment.end()).map(|a| assembled.get(a).copied().flatten().unwrap_or(0)).collect() };
         match self.kind {
+            // The program's own file, made again: the file is what is run.
+            Kind::Acorn => Ok(part(&self.segments[0])),
             Kind::Sna => {
                 let mut sna = original.to_vec();
                 let segment = &self.segments[0];
@@ -275,6 +335,9 @@ impl Original {
 
     /// Limoniter's disassembly of it, as source that assembles to the same bytes.
     pub fn source(&self, name: &str) -> Result<String, String> {
+        if let (Some(program), Some(segment)) = (&self.acorn, self.segments.first()) {
+            return Ok(crate::rebuild_acorn::source(program.machine, name, segment, program, &self.starts));
+        }
         let mut text = format!("; {name}, taken apart by Limoniter. It assembles to exactly the bytes of the original; the work now is to make\n; it readable (names, comments, tables) while it still does. REBUILD.md says how.\n");
         for segment in &self.segments {
             let inside: Vec<u16> = self.starts.iter().copied().filter(|s| (segment.address..segment.end()).contains(&usize::from(*s))).collect();
@@ -315,7 +378,12 @@ fn label_at(line: &str, address: u16) -> Option<String> {
 
 /// The source assembled with Limoniter's own assembler, as the editor does for F9.
 pub fn assemble(path: &Path, text: &str) -> Assembly {
-    crate::assemblers::assemble_own(Cpu::Z80, path, text).assembly
+    assemble_for(Machine::Spectrum, path, text)
+}
+
+/// The same for a machine's own processor.
+pub fn assemble_for(machine: Machine, path: &Path, text: &str) -> Assembly {
+    crate::assemblers::assemble_own(machine.cpu(), path, text).assembly
 }
 
 /// Each address's byte as assembled, or nothing where the source puts none.
@@ -347,8 +415,8 @@ fn problem_lines(assembly: &Assembly, source: &str) -> Vec<String> {
 }
 
 /// Whether the source gives back every byte of the original: what making the project checks of the disassembly.
-fn gives_back(original: &Original, source: &str) -> Result<(), String> {
-    let assembly = assemble(Path::new(SOURCE), source);
+fn gives_back(machine: Machine, original: &Original, source: &str) -> Result<(), String> {
+    let assembly = assemble_for(machine, Path::new(SOURCE), source);
     if !assembly.ok() {
         return Err(problem_lines(&assembly, source).join("\n"));
     }
@@ -366,10 +434,18 @@ fn gives_back(original: &Original, source: &str) -> Result<(), String> {
 /// The log's heading and the explanation of the rounds, which the checks add to.
 fn rebuild_md(name: &str, settings: &Settings, original: &Original) -> String {
     let parts = original.segments.iter().map(|s| format!("{} at ${:04X}, {} bytes", s.name, s.address, s.bytes.len())).collect::<Vec<_>>().join("; ");
+    let extra = match &original.acorn {
+        Some(program) => {
+            let says = program.says.iter().map(|l| format!("- {}", l.replace('\n', " "))).collect::<Vec<_>>().join("\n");
+            format!("The program is the file {} (started at ${:04X}) taken from `original/{}`. The source is 6502 in Limoniter's assembler's dialect, with the MOS's calls and the hardware named. The screen comparison needs the person's own ROMs; it puts the file in RAM at its load address and jumps to its start once the machine is at BASIC's prompt, the same for both versions. The disc or tape isn't in the machine, so a program that loads more files can't find them, and the screens then only say how it is up to there. What was found on the way:\n\n{says}\n\n", program.name, program.exec, settings.program)
+        }
+        None => String::new(),
+    };
     format!(
         "# Rebuilding {name}\n\n\
          The aim: source in `{SOURCE}` that a person can read, with names and comments, and that builds exactly the same program as the one in `original/{program}` ({machine}; {parts}).\n\n\
          The source starts as Limoniter's disassembly, which already assembles to the same bytes. Keep it that way while you improve it.\n\n\
+         {extra}\
          ## How the rounds go\n\n\
          1. **Study.** Read the disassembly. Record what you find out, what you guess and what you can't tell with `record_note` (findings, guesses and unknowns, at addresses).\n\
          2. **Build.** Name labels, split routines, write comments, turn data into tables (DB, DW, DS, EQU). Edit only `src/`.\n\
@@ -385,16 +461,23 @@ fn rebuild_md(name: &str, settings: &Settings, original: &Original) -> String {
 
 /// Makes the rebuild project in `root` (a new or empty folder) from the program at `program`.
 pub fn make(root: &Path, program: &Path, machine: Machine, agent: &str) -> Result<Settings, String> {
+    make_choosing(root, program, machine, agent, "")
+}
+
+/// The same, for a program that is one file among those on a disc or tape: `choice` names it (the one the disc starts,
+/// if it's empty).
+pub fn make_choosing(root: &Path, program: &Path, machine: Machine, agent: &str, choice: &str) -> Result<Settings, String> {
     let file_name = program.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or_else(|| crate::i18n::tr("Choose the program to rebuild.").to_string())?;
     let bytes = std::fs::read(program).map_err(|e| crate::i18n::tf!("{} couldn't be read: {e}", program.display()))?;
-    let original = Original::read(&file_name, &bytes)?;
+    let original = Original::read_for(machine, &file_name, &bytes, choice)?;
     if root.exists() && std::fs::read_dir(root).map_err(|e| e.to_string())?.next().is_some() {
         return Err(crate::i18n::tf!("{} already has files in it. Choose a folder that's new or empty.", root.display()));
     }
     let name = Path::new(&file_name).file_stem().map_or_else(|| file_name.clone(), |s| s.to_string_lossy().into_owned());
     let source = original.source(&name)?;
-    gives_back(&original, &source)?;
-    let settings = Settings { program: file_name.clone(), sha1: sha1_hex(&bytes), machine, agent: agent.to_string() };
+    gives_back(machine, &original, &source)?;
+    let file = original.acorn.as_ref().map(|a| a.name.clone()).unwrap_or_default();
+    let settings = Settings { program: file_name.clone(), sha1: sha1_hex(&bytes), machine, file, agent: agent.to_string() };
     let write = |relative: &str, bytes: &[u8]| -> Result<(), String> {
         let path = root.join(relative);
         std::fs::create_dir_all(path.parent().unwrap_or(root)).map_err(|e| crate::i18n::tf!("{} couldn't be made: {e}", root.display()))?;
@@ -489,16 +572,16 @@ fn trusted_original(project: &Path) -> Result<(Settings, Vec<u8>, Original), Str
     if now != settings.sha1 {
         return Err(format!("The original has been changed: {} is {now}, and the project was made from {}. Nothing was checked. Restore original/{} (git checkout, or the person's own copy) and ask again.", settings.program, settings.sha1, settings.program));
     }
-    let original = Original::read(&settings.program, &bytes)?;
+    let original = Original::read_for(settings.machine, &settings.program, &bytes, &settings.file)?;
     Ok((settings, bytes, original))
 }
 
 /// The source in the folder the agent works in, assembled as F9 does.
-fn assembled_source(work: &Path) -> Result<(Assembly, String), String> {
+fn assembled_source(work: &Path, machine: Machine) -> Result<(Assembly, String), String> {
     let path = work.join(SOURCE);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{} couldn't be read: {e}", path.display()))?;
     let path = std::path::absolute(&path).unwrap_or(path);
-    Ok((assemble(&path, &text), text))
+    Ok((assemble_for(machine, &path, &text), text))
 }
 
 // ---------- check_rebuild ----------
@@ -577,8 +660,8 @@ fn line_for(assembly: &Assembly, source: &str, address: usize) -> String {
 /// Compares the source with the original. `project` holds `original/` and the settings; `work` is the folder the
 /// agent works in (the same folder when it doesn't have a copy of its own).
 pub fn check_bytes(project: &Path, work: &Path) -> Result<ByteReport, String> {
-    let (_, _, original) = trusted_original(project)?;
-    let (assembly, source) = assembled_source(work)?;
+    let (settings, _, original) = trusted_original(project)?;
+    let (assembly, source) = assembled_source(work, settings.machine)?;
     if !assembly.ok() {
         return Ok(ByteReport { problems: problem_lines(&assembly, &source), total: original.segments.iter().map(|s| s.bytes.len()).sum(), matching: 0, first: Vec::new(), extra: 0 });
     }
@@ -616,7 +699,13 @@ pub struct KeyPress {
 
 /// The keys named in a tool's arguments: `[{"frame": 100, "key": "Enter", "frames": 5}]`; "key" is a character, or
 /// Enter or Space.
+#[cfg(test)]
 pub fn keys_from(args: &Value) -> Result<Vec<KeyPress>, String> {
+    keys_from_for(Machine::Spectrum, args)
+}
+
+/// The same, for a machine's own keys.
+pub fn keys_from_for(machine: Machine, args: &Value) -> Result<Vec<KeyPress>, String> {
     let Some(list) = args.get("keys").filter(|k| !k.is_null()) else { return Ok(Vec::new()) };
     let list = list.as_array().ok_or("keys is a list of {frame, key, frames}.")?;
     list.iter()
@@ -629,8 +718,9 @@ pub fn keys_from(args: &Value) -> Result<Vec<KeyPress>, String> {
                 other if other.chars().count() == 1 => other.chars().next().unwrap_or(' '),
                 _ => return Err(format!("The key {name:?} isn't one: give a single character, Enter or Space.")),
             };
-            if crate::zx_machine::keys_for(key).is_none() {
-                return Err(format!("The Spectrum has no key for {name:?}."));
+            let known = if machine.is_acorn() { crate::rebuild_acorn::egui_key(key).is_some() } else { crate::zx_machine::keys_for(key).is_some() };
+            if !known {
+                return Err(format!("The {} has no key for {name:?}.", machine.name()));
             }
             Ok(KeyPress { frame, key, hold: k.get("frames").and_then(Value::as_u64).map_or(4, |f| f.clamp(1, 600) as usize) })
         })
@@ -644,6 +734,8 @@ pub struct ScreenReport {
     pub matching: usize,
     /// The pictures made, relative to the folder the agent works in: the original's, the rebuild's, the differences.
     pub pictures: Vec<String>,
+    /// Why the machine couldn't be run (its ROMs aren't chosen), with what was compared instead, and its summary.
+    pub cannot_run: Option<(String, String)>,
 }
 
 impl ScreenReport {
@@ -652,11 +744,17 @@ impl ScreenReport {
     }
 
     pub fn text(&self) -> String {
+        if let Some((text, _)) = &self.cannot_run {
+            return text.clone();
+        }
         let how = if self.matching == self.total { "The same picture".to_string() } else { format!("{:.2}% of the picture matches ({} of {} pixels)", self.percent(), self.matching, self.total) };
         format!("{how} after {} frames. Pictures, in the project folder: {}.", self.frames, self.pictures.join(", "))
     }
 
     pub fn summary(&self) -> String {
+        if let Some((_, summary)) = &self.cannot_run {
+            return summary.clone();
+        }
         if self.matching == self.total { format!("the same picture after {} frames", self.frames) } else { format!("{:.2}% of the picture matches after {} frames", self.percent(), self.frames) }
     }
 }
@@ -682,9 +780,9 @@ fn run_picture(run: &crate::running::Runnable, frames: usize, keys: &[KeyPress])
     Ok(machine.picture().to_vec())
 }
 
-fn save_picture(work: &Path, name: &str, rgba: &[u8]) -> Result<String, String> {
+fn save_picture(work: &Path, name: &str, size: (usize, usize), rgba: &[u8]) -> Result<String, String> {
     let relative = format!("{PICTURES}/{name}");
-    let png = crate::agent_prompt::encode_png(crate::zx_machine::WIDTH, crate::zx_machine::HEIGHT, rgba)?;
+    let png = crate::agent_prompt::encode_png(size.0, size.1, rgba)?;
     let path = work.join(&relative);
     std::fs::create_dir_all(path.parent().unwrap_or(work)).map_err(|e| e.to_string())?;
     crate::codec::write_file(&path, &png).map_err(|e| e.to_string())?;
@@ -714,17 +812,32 @@ pub fn difference_picture(a: &[u8], b: &[u8]) -> (Vec<u8>, usize, usize) {
 pub fn compare_screens(project: &Path, work: &Path, frames: usize, keys: &[KeyPress], round: usize) -> Result<ScreenReport, String> {
     let (settings, bytes, original) = trusted_original(project)?;
     let frames = frames.clamp(1, MOST_FRAMES);
-    let (assembly, source) = assembled_source(work)?;
+    let (assembly, source) = assembled_source(work, settings.machine)?;
     if !assembly.ok() {
         return Err(format!("The source doesn't assemble, so there's no rebuild to run:\n{}", problem_lines(&assembly, &source).join("\n")));
     }
     let rebuilt = original.with_code_of(&bytes, &assembled_memory(&assembly))?;
+    if let (Some(program), Some(segment)) = (&original.acorn, original.segments.first()) {
+        let outside = (!(segment.address..segment.end()).contains(&usize::from(program.exec))).then(|| crate::i18n::tr("This file's start address isn't inside it, so it can't be run by itself, and no screens were compared. Its bytes were compared instead.").to_string());
+        let reason = if outside.is_some() { "it starts outside itself" } else { "no ROMs" };
+        if let Some(why) = outside.or_else(|| crate::rebuild_acorn::cannot_run(settings.machine)) {
+            let report = check_bytes(project, work)?;
+            return Ok(ScreenReport { frames, total: 0, matching: 0, pictures: Vec::new(), cannot_run: Some((format!("{why}\n{}", report.text()), format!("couldn't run ({reason}); bytes: {}", report.summary()))) });
+        }
+        let run = |code: &[u8]| crate::rebuild_acorn::picture(settings.machine, segment.address as u16, program.exec, code, frames, keys);
+        let ((width, height, picture_a), (_, _, picture_b)) = (run(&segment.bytes)?, run(&rebuilt)?);
+        let (different, matching, total) = difference_picture(&picture_a, &picture_b);
+        let size = (width, height);
+        let pictures = vec![save_picture(work, &format!("round-{round}-original.png"), size, &picture_a)?, save_picture(work, &format!("round-{round}-rebuild.png"), size, &picture_b)?, save_picture(work, &format!("round-{round}-different.png"), size, &different)?];
+        return Ok(ScreenReport { frames, total, matching, pictures, cannot_run: None });
+    }
     let run_of = |name: &str, bytes: Vec<u8>| crate::running::Runnable::from_file(name, bytes).ok_or_else(|| format!("{name} isn't a program the built-in Spectrum knows how to run."));
     let (a, b) = (run_of(&settings.program, bytes)?, run_of(&settings.program, rebuilt)?);
     let (picture_a, picture_b) = (run_picture(&a, frames, keys)?, run_picture(&b, frames, keys)?);
     let (different, matching, total) = difference_picture(&picture_a, &picture_b);
-    let pictures = vec![save_picture(work, &format!("round-{round}-original.png"), &picture_a)?, save_picture(work, &format!("round-{round}-rebuild.png"), &picture_b)?, save_picture(work, &format!("round-{round}-different.png"), &different)?];
-    Ok(ScreenReport { frames, total, matching, pictures })
+    let size = (crate::zx_machine::WIDTH, crate::zx_machine::HEIGHT);
+    let pictures = vec![save_picture(work, &format!("round-{round}-original.png"), size, &picture_a)?, save_picture(work, &format!("round-{round}-rebuild.png"), size, &picture_b)?, save_picture(work, &format!("round-{round}-different.png"), size, &different)?];
+    Ok(ScreenReport { frames, total, matching, pictures, cannot_run: None })
 }
 
 // ---------- The tools ----------
@@ -790,10 +903,11 @@ pub fn call_in(project: &Path, work: &Path, tool: &str, args: &Value) -> Result<
         }
         "compare_screens" => {
             let frames = args.get("frames").and_then(Value::as_u64).map_or(DEFAULT_FRAMES, |f| f as usize);
-            let keys = keys_from(args)?;
+            let machine = Settings::read(project).map_or(Machine::Spectrum, |s| s.machine);
+            let keys = keys_from_for(machine, args)?;
             let number = rounds(work).last().map_or(1, |r| r.number + 1);
             let report = compare_screens(project, work, frames, &keys, number)?;
-            let round = log_round(work, Round { number: 0, when: String::new(), check: tool.to_string(), bytes: None, screens: Some((report.matching, report.total)), summary: report.summary(), pictures: report.pictures.clone() })?;
+            let round = log_round(work, Round { number: 0, when: String::new(), check: tool.to_string(), bytes: None, screens: report.cannot_run.is_none().then_some((report.matching, report.total)), summary: report.summary(), pictures: report.pictures.clone() })?;
             Ok(format!("Round {}. {}", round.number, report.text()))
         }
         _ => Err(format!("{tool} isn't a rebuild tool.")),

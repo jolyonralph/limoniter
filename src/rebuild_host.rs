@@ -15,10 +15,19 @@ const DEFAULT_ROUNDS: u32 = 150;
 const DEFAULT_MINUTES: u32 = 90;
 const DEFAULT_SPEND: f64 = 10.0;
 
+/// The names of a program's files, for the box.
+fn rebuild_acorn_names(machine: Machine, program: &Path, bytes: &[u8]) -> Result<(Vec<String>, Vec<String>), String> {
+    crate::rebuild_acorn::names_in(machine, &program.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), bytes)
+}
+
 /// The box that makes a rebuild project.
 pub(super) struct NewBox {
     program: Option<PathBuf>,
     machine: Machine,
+    /// For a disc or tape: the file on it to rebuild (empty for the one a disc starts).
+    file: String,
+    /// The files in the program chosen, for the machine chosen: what was asked, and what it said.
+    listed: Option<(PathBuf, Machine, String)>,
     name: String,
     folder: Option<PathBuf>,
     tool: Tool,
@@ -42,7 +51,28 @@ impl NewBox {
     fn choose(&mut self, program: PathBuf) {
         let stem = program.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         self.name = format!("{}-rebuild", stem.to_lowercase().replace(' ', "-"));
+        let ending = program.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        // The machine chosen stays if it takes such a file (a disc is the Electron's as much as the BBC Micro's).
+        if !self.machine.endings().contains(&ending.as_str())
+            && let Some(machine) = Machine::for_ending(&ending)
+        {
+            self.machine = machine;
+        }
+        self.file.clear();
         self.program = Some(program);
+    }
+
+    /// What the program chosen holds, for the machine chosen, read once for each choice.
+    fn files_said(&mut self) -> Option<String> {
+        let program = self.program.clone().filter(|_| self.machine.is_acorn())?;
+        if self.listed.as_ref().is_none_or(|(p, m, _)| *p != program || *m != self.machine) {
+            let said = match std::fs::read(&program).map_err(|e| e.to_string()).and_then(|bytes| rebuild_acorn_names(self.machine, &program, &bytes)) {
+                Ok((names, notes)) => std::iter::once(crate::i18n::tf!("Files: {}.", names.join(", "))).chain(notes).collect::<Vec<_>>().join("\n"),
+                Err(why) => why,
+            };
+            self.listed = Some((program, self.machine, said));
+        }
+        self.listed.as_ref().map(|(_, _, said)| said.clone())
     }
 
     fn name_problem(&self) -> Option<String> {
@@ -101,7 +131,7 @@ impl Limoniter {
         let tool = if self.agent_installed(Tool::Claude) || !self.agent_installed(Tool::Codex) { Tool::Claude } else { Tool::Codex };
         let rules = Rules { on: true, text: String::new() };
         let budget = Budget { rounds: Some(DEFAULT_ROUNDS), minutes: Some(DEFAULT_MINUTES), spend: Some(DEFAULT_SPEND) };
-        self.dialog = Dialog::Rebuild(Box::new(NewBox { program: None, machine: Machine::Spectrum, name: String::new(), folder, tool, rules, budget, problem: String::new() }));
+        self.dialog = Dialog::Rebuild(Box::new(NewBox { program: None, machine: Machine::Spectrum, file: String::new(), listed: None, name: String::new(), folder, tool, rules, budget, problem: String::new() }));
     }
 
     pub(super) fn rebuild_dialog(&mut self, ctx: &Context) -> bool {
@@ -121,7 +151,7 @@ impl Limoniter {
                     ui.horizontal(|ui| {
                         ui.label(state.program.as_ref().map_or_else(|| crate::i18n::tr("(choose a file)").to_string(), |p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
                         if ui.button(crate::i18n::tr("Choose\u{2026}")).clicked()
-                            && let Some(file) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("The program to rebuild")).add_filter(crate::i18n::tr("Spectrum tape or snapshot"), state.machine.endings()).pick_file()
+                            && let Some(file) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("The program to rebuild")).add_filter(if state.machine.is_acorn() { crate::i18n::tr("Disc, tape or Atom program") } else { crate::i18n::tr("Spectrum tape or snapshot") }, state.machine.endings()).pick_file()
                         {
                             state.choose(file);
                         }
@@ -132,9 +162,24 @@ impl Limoniter {
                         for machine in Machine::ALL {
                             ui.radio_value(&mut state.machine, machine, machine.name());
                         }
-                        ui.label(RichText::new(crate::i18n::tr("A tape (.tap) with machine code on it, or a 48K snapshot (.sna).")).color(theme::text_dim()).size(11.5));
+                        let hint = match state.machine {
+                            Machine::Spectrum => crate::i18n::tr("A tape (.tap) with machine code on it, or a 48K snapshot (.sna)."),
+                            Machine::Bbc | Machine::Electron => crate::i18n::tr("A file on a disc (.ssd, .dsd, .adf, .adl) or a UEF tape. Running both versions on the screen needs your own ROMs."),
+                            Machine::Atom => crate::i18n::tr("An Atom program (.atm) or a UEF tape. Running both versions on the screen needs your own ROMs."),
+                        };
+                        ui.label(RichText::new(hint).color(theme::text_dim()).size(11.5));
                     });
                     ui.end_row();
+                    if state.machine.is_acorn() {
+                        ui.label(crate::i18n::tr("File on it"));
+                        ui.vertical(|ui| {
+                            ui.text_edit_singleline(&mut state.file).on_hover_text(crate::i18n::tr("Leave it empty for the file the disc starts (its !BOOT is followed), or a tape's first."));
+                            if let Some(said) = state.files_said() {
+                                ui.label(RichText::new(said).color(theme::text_dim()).size(11.5));
+                            }
+                        });
+                        ui.end_row();
+                    }
                     ui.label(crate::i18n::tr("Agent"));
                     ui.horizontal(|ui| {
                         for (n, tool) in [Tool::Claude, Tool::Codex].into_iter().enumerate() {
@@ -189,8 +234,8 @@ impl Limoniter {
         let Dialog::Rebuild(state) = &mut self.dialog else { return };
         let (Some(program), Some(folder)) = (state.program.clone(), state.folder.clone()) else { return };
         let root = folder.join(state.name.trim());
-        let (machine, tool, rules, budget) = (state.machine, state.tool, state.rules.clone(), state.budget);
-        let settings = match rebuild::make(&root, &program, machine, tool.name()) {
+        let (machine, tool, rules, budget, file) = (state.machine, state.tool, state.rules.clone(), state.budget, state.file.clone());
+        let settings = match rebuild::make_choosing(&root, &program, machine, tool.name(), &file) {
             Ok(settings) => settings,
             Err(problem) => {
                 state.problem = problem;

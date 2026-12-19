@@ -72,7 +72,7 @@ text    text \"ATOM TEST>\"
         word reset, reset, reset
 ";
 
-fn atom() -> Atom {
+pub(crate) fn atom() -> Atom {
     let kernel = crate::bbc_machine::tests::assemble(TEST_KERNEL, 0xF000);
     assert_eq!(kernel.len(), 4096);
     Atom::new(vec![0xFF; 4096], Some(kernel), None, None)
@@ -163,6 +163,11 @@ fn a_basic_program_is_put_in_the_text_space_and_run() {
     atom.load_run(&crate::running::Runnable::from_file("code.atm", atm("code", 0x3000, 0x3000, &[0x60])).unwrap()).unwrap();
     frames(&mut atom, 2);
     assert_eq!(atom.sys.ram[0x3000], 0x60);
+    // And so is machine code that loads where BASIC's text goes: it starts inside itself.
+    let mut atom = self::atom();
+    atom.load_run(&crate::running::Runnable::from_file("code.atm", atm("code", 0x2900, 0x2901, &[0xEA, 0x60])).unwrap()).unwrap();
+    assert!(matches!(&atom.load, Load::Code { load: 0x2900, exec: 0x2901, .. }));
+    assert!(is_basic_file(0x2900, 0x2900, &program) && is_basic_file(0x2900, 0, &[1]) && !is_basic_file(0x3000, 0x3000, &[0x0D]));
 }
 
 #[test]
