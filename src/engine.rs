@@ -15,14 +15,14 @@ pub mod delay;
 mod handover;
 pub mod instrument;
 mod mixer;
-mod player;
+pub mod player;
 pub mod remote;
 mod ring;
 pub mod song;
 pub mod speakers;
 
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 /// The most notes sounding at once. One more and the least missed of them is faded out.
 pub const VOICES: usize = 128;

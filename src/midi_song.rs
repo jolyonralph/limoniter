@@ -16,6 +16,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 pub struct Choices {
     pub options: Options,
     pub soundfont: Option<PathBuf>,
+    /// Play plays the module made, and not the song as it's written.
+    pub as_module: bool,
 }
 
 /// A song made, whose message says what was done and left out.
@@ -611,11 +613,12 @@ fn side_file() -> Option<PathBuf> {
 
 fn to_text(c: &Choices) -> String {
     format!(
-        "target={}\nrows={}\nquantise={}\nchannels={}\nsoundfont={}\n",
+        "target={}\nrows={}\nquantise={}\nchannels={}\nplay={}\nsoundfont={}\n",
         c.options.target.key(),
         c.options.rows_per_beat,
         c.options.quantise,
         c.options.channels,
+        if c.as_module { "module" } else { "written" },
         c.soundfont.as_ref().map_or(String::new(), |p| p.to_string_lossy().into_owned())
     )
 }
@@ -629,6 +632,7 @@ pub fn from_text(text: &str) -> Choices {
             "rows" => c.options.rows_per_beat = v.parse().unwrap_or(0),
             "quantise" => c.options.quantise = v.parse().map_or(1.0, |q: f32| q.clamp(0.0, 1.0)),
             "channels" => c.options.channels = v.parse().unwrap_or(0xFFFF),
+            "play" => c.as_module = v == "module",
             "soundfont" if !v.is_empty() => c.soundfont = Some(PathBuf::from(v)),
             _ => {}
         }

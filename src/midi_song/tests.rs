@@ -7,7 +7,7 @@ fn bytes(events: &[(u32, Vec<u8>)]) -> Vec<u8> {
 }
 
 fn choices(target: Target) -> Choices {
-    Choices { options: Options { target, rows_per_beat: 4, ..Options::default() }, soundfont: None }
+    Choices { options: Options { target, rows_per_beat: 4, ..Options::default() }, ..Choices::default() }
 }
 
 fn render(song: Song, seconds: f64) -> Vec<f32> {
@@ -165,7 +165,7 @@ fn a_damaged_file_still_makes_what_was_read_and_nothing_panics() {
 
 #[test]
 fn the_choices_are_kept_as_text() {
-    let c = Choices { options: Options { target: Target::Amiga8, rows_per_beat: 8, quantise: 0.5, channels: 0b101 }, soundfont: Some(PathBuf::from("/x/y.sf2")) };
+    let c = Choices { options: Options { target: Target::Amiga8, rows_per_beat: 8, quantise: 0.5, channels: 0b101 }, soundfont: Some(PathBuf::from("/x/y.sf2")), as_module: true };
     assert_eq!(from_text(&to_text(&c)), c);
     assert_eq!(from_text("nonsense"), Choices::default());
 }

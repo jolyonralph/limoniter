@@ -415,3 +415,46 @@ fn the_1990s_limamp_buttons_work_the_preview_and_the_time_swaps() {
     click(&mut app, &ctx, time.center());
     assert!(!app.prefs.theme_music.decade_remaining);
 }
+
+/// Where a piece of text was last drawn in the window.
+fn text_at(app: &mut Limoniter, ctx: &Context, wanted: &str) -> Option<egui::Pos2> {
+    fn look(shape: &egui::Shape, wanted: &str) -> Option<egui::Pos2> {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == wanted => Some(t.visual_bounding_rect().center()),
+            egui::Shape::Vec(all) => all.iter().rev().find_map(|s| look(s, wanted)),
+            _ => None,
+        }
+    }
+    let out = draw(app, ctx, Vec::new());
+    out.shapes.iter().rev().find_map(|s| look(&s.shape, wanted))
+}
+
+#[test]
+fn a_midi_file_plays_as_its_written_with_its_tracks_to_switch_off() {
+    use crate::midi_file::tests::{file, track};
+    let a = track(&[(0, vec![0xFF, 3, 4, b'L', b'e', b'a', b'd']), (0, vec![0xC0, 16]), (1, vec![0x90, 60, 100]), (960, vec![0x80, 60, 0])]);
+    let b = track(&[(0, vec![0xFF, 3, 4, b'B', b'a', b's', b's']), (0, vec![0xC1, 16]), (0, vec![0x91, 40, 100]), (960, vec![0x81, 40, 0])]);
+    let (mut app, ctx) = app_with("");
+    app.open_bytes_as_new("song.mid", file(1, 96, &[a, b]));
+    app.play_silent_at(0.0);
+    let music = app.music.as_ref().expect("it plays");
+    assert!(music.song.is_none(), "not as a module");
+    assert_eq!(music.length().map(|l| (l * 1000.0).round()), Some(5005.0));
+    assert_eq!(music.midi_rows().unwrap().iter().map(|r| r.name.clone()).collect::<Vec<_>>(), ["Lead", "Bass"]);
+    for _ in 0..3 {
+        draw(&mut app, &ctx, Vec::new());
+    }
+    let menu = text_at(&mut app, &ctx, "Tracks").expect("the Tracks button is drawn");
+    click(&mut app, &ctx, menu);
+    let mute = text_at(&mut app, &ctx, "Mute").expect("the menu is open");
+    click(&mut app, &ctx, mute);
+    let music = app.music.as_mut().unwrap();
+    // The last drawn is the Bass's. What's saved as audio leaves the same one out.
+    assert_eq!(music.midi_rows().unwrap().iter().map(|r| r.mute).collect::<Vec<_>>(), [false, true]);
+    assert_eq!(music.silenced, [false, true]);
+    // It still seeks, pauses and ends like any other music.
+    music.seek(4.0);
+    assert_eq!(music.state().0, 4.0);
+    music.advance(2.0);
+    assert!(!music.is_sounding());
+}

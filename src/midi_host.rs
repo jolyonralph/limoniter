@@ -1,6 +1,7 @@
 //! The Import options of a MIDI file's preview: the target (which sets the tracks), rows to a beat, how strongly notes
 //! are moved to the rows, which MIDI channels are taken, and the SoundFont instruments come from. The choices are
-//! remembered (`midi_song`), and the song is made again as they change.
+//! remembered (`midi_song`), and the song is made again as they change. And beside it, while a song plays as it's
+//! written, its tracks, to switch off or hear alone.
 
 use super::{Limoniter, theme};
 use crate::i18n::tr;
@@ -28,6 +29,28 @@ impl Limoniter {
         crate::midi_file::named_as_midi(&doc.name()) || (doc.hex_mode && crate::midi_file::looks_like(&doc.hex.read(0, 16)))
     }
 
+    /// The tracks of the MIDI song that's playing: each can be switched off, or heard alone.
+    pub(super) fn midi_tracks_button(&mut self, ui: &mut Ui) {
+        let Some(music) = &mut self.music else { return };
+        let Some(mut rows) = music.midi_rows() else { return };
+        let before = rows.clone();
+        crate::fit::menu_button_kept_open(ui, tr("Tracks"), |ui| {
+            egui::Grid::new("midi-tracks").num_columns(3).show(ui, |ui| {
+                for row in &mut rows {
+                    ui.label(&row.name);
+                    ui.checkbox(&mut row.mute, tr("Mute"));
+                    ui.checkbox(&mut row.solo, tr("Solo"));
+                    ui.end_row();
+                }
+            });
+        })
+        .response
+        .on_hover_text(tr("Switch tracks off, or hear some alone"));
+        if rows != before {
+            music.set_midi_rows(rows);
+        }
+    }
+
     /// The Import options menu, beside Play, for a MIDI file.
     pub(super) fn midi_options_button(&mut self, ui: &mut Ui) {
         if !self.front_is_midi() {
@@ -45,7 +68,11 @@ impl Limoniter {
         let mut c = before.clone();
         let seen = self.midi_seen.channels.clone();
         crate::fit::menu_button_kept_open(ui, tr("Import options\u{2026}"), |ui| {
-            ui.label(RichText::new(tr("A MIDI file is made into a tracker module to play and edit.")).color(theme::text_faint()));
+            ui.label(RichText::new(tr("The tracker opens a MIDI file as a module, made with these choices. The channels and instruments are for Play too.")).color(theme::text_faint()));
+            ui.separator();
+            ui.label(tr("Play"));
+            ui.radio_value(&mut c.as_module, false, tr("The MIDI file as it's written")).on_hover_text(tr("Every note at its exact time and for its exact length, with nothing left out"));
+            ui.radio_value(&mut c.as_module, true, tr("The module it's made into")).on_hover_text(tr("What the tracker would open, with its patterns shown as they play"));
             ui.separator();
             ui.label(tr("Made for"));
             for t in Target::ALL {

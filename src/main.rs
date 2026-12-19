@@ -399,8 +399,11 @@ mod st_source;
 mod st_blitter;
 mod mfp_timer;
 mod midi_arrange;
+#[allow(dead_code)] // The MIDI editor will use the rest.
+mod midi_doc;
 mod midi_file;
 mod midi_made;
+mod midi_play;
 mod midi_song;
 mod soundfont;
 mod st_starters;

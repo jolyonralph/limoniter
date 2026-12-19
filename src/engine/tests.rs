@@ -52,7 +52,7 @@ unsafe impl GlobalAlloc for Counting {
 static COUNTING: Counting = Counting;
 
 /// How many times `what` allocates or frees.
-fn memory_asked(what: impl FnOnce()) -> u64 {
+pub fn memory_asked(what: impl FnOnce()) -> u64 {
     ASKED.set(0);
     WATCHED.set(true);
     what();

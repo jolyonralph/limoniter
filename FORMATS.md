@@ -190,6 +190,7 @@ Music and sound files open with everything the file says about itself beside the
 | Format | Endings | Plays | Opens as | Notes |
 |---|---|---|---|---|
 | ProTracker module | `.mod`, `mod.*` | ✓ | hex | ProTracker, NoiseTracker, StarTrekker, multichannel and 15-sample Soundtracker modules, with ProTracker's effects and its period limits. |
+| Standard MIDI File | `.mid`, `.midi`, `.kar`, `.rmi` | ✓ | hex | Types 0, 1 and 2, in beats or film time; played as written, or made into a module to edit. |
 | Scream Tracker 3 module | `.s3m` | ✓ | hex | 8- and 16-bit samples, ST3's shared effect memory and fast volume slides; AdLib channels aren't played. |
 | FastTracker 2 module | `.xm` | ✓ | hex | Instruments with volume and panning envelopes, fadeout, linear or Amiga pitch, and the volume column's effects; instruments' automatic vibrato isn't played. |
 | Impulse Tracker module | `.it` | ◐ | hex | Instruments, envelopes, new note actions, surround and IT 2.14 and 2.15 compressed samples; the overall level can differ from Impulse Tracker's, and filters, pitch envelopes and sample vibrato aren't played. |

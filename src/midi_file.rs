@@ -63,7 +63,7 @@ pub fn named_as_midi(name: &str) -> bool {
     [".mid", ".midi", ".kar", ".rmi"].iter().any(|e| lower.ends_with(e))
 }
 
-fn text_of(bytes: &[u8]) -> String {
+pub fn text_of(bytes: &[u8]) -> String {
     let s = match std::str::from_utf8(bytes) {
         Ok(s) => s.to_string(),
         Err(_) => bytes.iter().map(|&b| b as char).collect(),
@@ -71,16 +71,16 @@ fn text_of(bytes: &[u8]) -> String {
     s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string()
 }
 
-fn be16(b: &[u8], at: usize) -> Option<u16> {
+pub fn be16(b: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes([*b.get(at)?, *b.get(at + 1)?]))
 }
 
-fn be32(b: &[u8], at: usize) -> Option<u32> {
+pub fn be32(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes([*b.get(at)?, *b.get(at + 1)?, *b.get(at + 2)?, *b.get(at + 3)?]))
 }
 
 /// A variable-length number: seven bits at a time, the top bit saying there's more (at most four bytes).
-fn vlq(b: &[u8], at: &mut usize) -> Option<u32> {
+pub fn vlq(b: &[u8], at: &mut usize) -> Option<u32> {
     let mut v = 0u32;
     for _ in 0..4 {
         let byte = *b.get(*at)?;
@@ -250,7 +250,7 @@ pub fn read(bytes: &[u8]) -> Result<MidiFile, String> {
     Ok(file)
 }
 
-fn be32_le(b: &[u8], at: usize) -> Option<u32> {
+pub fn be32_le(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes([*b.get(at)?, *b.get(at + 1)?, *b.get(at + 2)?, *b.get(at + 3)?]))
 }
 

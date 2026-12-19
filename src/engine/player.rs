@@ -161,6 +161,11 @@ impl Engine {
         self.playing
     }
 
+    /// The next sample of the song to be made.
+    pub fn at(&self) -> u64 {
+        self.at
+    }
+
     /// Whether no note is left, not even one dying away.
     pub fn silent(&self) -> bool {
         self.voices.iter().all(|v| !v.on)

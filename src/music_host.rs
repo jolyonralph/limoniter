@@ -23,6 +23,8 @@ enum Source {
     /// A chip song from the tracker, streamed through its chip.
     ChipSong(Box<crate::chiptrack::export::ChipPlayer>),
     Chip(Box<chiptune::Player>),
+    /// A MIDI song as it's written, through the sound engine.
+    Midi(Box<crate::midi_play::Player>),
 }
 
 impl Source {
@@ -37,6 +39,7 @@ impl Source {
             Source::Queue(queue) => queue.render(out),
             Source::ChipSong(player) => player.render(out),
             Source::Chip(player) => player.render(out),
+            Source::Midi(player) => player.render(out),
         }
     }
 
@@ -47,6 +50,7 @@ impl Source {
             Source::Queue(queue) => queue.time(),
             Source::ChipSong(player) => player.time,
             Source::Chip(player) => player.time(),
+            Source::Midi(player) => player.time(),
         }
     }
 
@@ -57,6 +61,7 @@ impl Source {
             Source::Queue(_) => false,
             Source::ChipSong(player) => player.ended,
             Source::Chip(player) => player.ended(),
+            Source::Midi(player) => player.ended(),
         }
     }
 }
@@ -309,6 +314,7 @@ impl Music {
         let mut cover = None;
         let mut track = crate::decade_display::Track::default();
         let mut overview = None;
+        let mut silenced = Vec::new();
         let (source, length, song) = if let Some(file) = chip_file {
             track = chip_track(&file.info);
             let (song, options) = (file.info.start, chiptune::Options::default());
@@ -316,6 +322,12 @@ impl Music {
             let length = player.length();
             chip = Some(ChipUi { file, song, options });
             (Source::Chip(Box::new(player)), length, None)
+        } else if crate::midi_play::plays(&bytes) {
+            let player = crate::midi_play::open(&bytes, rate)?;
+            track.title = std::path::Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            silenced = vec![false; player.rows().len()];
+            let length = Some(player.seconds());
+            (Source::Midi(Box::new(player)), length, None)
         } else if tracker {
             let song = Arc::new(crate::tracker::load(&bytes, name)?);
             let length = Player::duration(&song);
@@ -331,7 +343,9 @@ impl Music {
             overview = length.map(|seconds| (kept, seconds));
             (Source::Sound(Box::new(player)), length, None)
         };
-        let channels = song.as_ref().map_or(0, |s| s.channels);
+        if let Some(song) = &song {
+            silenced = vec![false; song.channels];
+        }
         let shared = Arc::new(Mutex::new(Shared { source, paused: false, looping: false, tap: Default::default(), level: Default::default(), tape: Default::default() }));
         let stream = match speakers {
             Some((device, config)) => {
@@ -349,7 +363,7 @@ impl Music {
             }
             None => None,
         };
-        let mut music = Music { doc, shared, _stream: stream, rate, length, song, silenced: vec![false; channels], dragging: None, chip, channel_levels: Vec::new(), display: Default::default(), who: crate::play_link::Who::Preview, whole: true, file: None };
+        let mut music = Music { doc, shared, _stream: stream, rate, length, song, silenced, dragging: None, chip, channel_levels: Vec::new(), display: Default::default(), who: crate::play_link::Who::Preview, whole: true, file: None };
         music.display.looks.set_cover(cover);
         music.display.looks.set_track(track);
         if let Some((bytes, seconds)) = overview {
@@ -464,7 +478,7 @@ impl Music {
     pub(super) fn place(&self) -> Option<crate::tracker::play::Place> {
         match &lock(&self.shared).source {
             Source::Tracker(player) => Some(player.place()),
-            Source::Sound(_) | Source::Queue(_) | Source::ChipSong(_) | Source::Chip(_) => None,
+            Source::Sound(_) | Source::Queue(_) | Source::ChipSong(_) | Source::Chip(_) | Source::Midi(_) => None,
         }
     }
 
@@ -564,6 +578,23 @@ impl Music {
             Source::Sound(player) => player.seek(seconds),
             Source::Queue(_) | Source::ChipSong(_) => {}
             Source::Chip(player) => player.seek(seconds),
+            Source::Midi(player) => player.seek(seconds),
+        }
+    }
+
+    /// The tracks of a MIDI song played as it's written, or its channels.
+    pub(super) fn midi_rows(&self) -> Option<Vec<crate::midi_play::Row>> {
+        match &lock(&self.shared).source {
+            Source::Midi(player) => Some(player.rows().to_vec()),
+            _ => None,
+        }
+    }
+
+    /// Switches them on and off as it plays.
+    pub(super) fn set_midi_rows(&mut self, rows: Vec<crate::midi_play::Row>) {
+        self.silenced = crate::midi_play::silent(&rows);
+        if let Source::Midi(player) = &mut lock(&self.shared).source {
+            player.set_rows(rows);
         }
     }
 
@@ -931,6 +962,7 @@ impl Limoniter {
         let silenced = music.silenced.clone();
         ui.horizontal(|ui| {
             self.midi_options_button(ui);
+            self.midi_tracks_button(ui);
             self.tape_read_button(ui);
             self.music_save_buttons(ui, silenced);
             if let Some(note) = &self.music_note {
@@ -1051,7 +1083,7 @@ impl Limoniter {
         if let Some(song) = music.song.clone() {
             let place = match &lock(&music.shared).source {
                 Source::Tracker(player) => player.place(),
-                Source::Sound(_) | Source::Queue(_) | Source::ChipSong(_) | Source::Chip(_) => Default::default(),
+                Source::Sound(_) | Source::Queue(_) | Source::ChipSong(_) | Source::Chip(_) | Source::Midi(_) => Default::default(),
             };
             let lines: Vec<([String; crate::text_spectrum::ROWS], bool)> = music.channel_levels.iter().map(|l| (crate::text_spectrum::rows(&l.levels, &l.peaks), l.is_still())).collect();
             pattern_view(ui, &song, place, &mut music.silenced, &music.shared, &lines);
@@ -1295,6 +1327,7 @@ impl Music {
             Source::Tracker(player) => player.looping = on,
             Source::ChipSong(player) => player.looping = on,
             Source::Chip(player) => player.set_looping(on),
+            Source::Midi(player) => player.set_looping(on),
             Source::Sound(_) | Source::Queue(_) => {}
         }
     }

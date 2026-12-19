@@ -26,6 +26,9 @@ pub fn render(bytes: &[u8], name: &str, silenced: &[bool]) -> Result<Vec<f32>, S
         crate::chiptune::use_kept_songlengths();
         return crate::chiptune::render_whole(bytes, name, None, Default::default(), RATE);
     }
+    if crate::midi_play::plays(bytes) {
+        return Ok(crate::midi_play::render(crate::midi_play::open(bytes, RATE)?, silenced, crate::audio_out::Length::Once, LONGEST));
+    }
     let mut out = Vec::new();
     let mut block = vec![0f32; 2 * 4096];
     // How long it played, to cut the last block's silence after its end.
@@ -58,6 +61,9 @@ pub fn render(bytes: &[u8], name: &str, silenced: &[bool]) -> Result<Vec<f32>, S
 /// chip song or sound file is cut at the time if it's longer. `chip` is the song and options chosen in the player.
 pub fn render_for(bytes: &[u8], name: &str, silenced: &[bool], chip: Option<(usize, crate::chiptune::Options)>, length: crate::audio_out::Length) -> Result<Vec<f32>, String> {
     use crate::audio_out::Length;
+    if crate::midi_play::plays(bytes) {
+        return Ok(crate::midi_play::render(crate::midi_play::open(bytes, RATE)?, silenced, length, LONGEST));
+    }
     let head = &bytes[..bytes.len().min(0x80)];
     let chip_music = chip.is_some() || crate::chiptune::recognised(head, name) || crate::chiptune::is_vgm_or_ay(head, name);
     let mut out = if let Some((song, options)) = chip {
