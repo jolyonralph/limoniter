@@ -967,7 +967,7 @@ pub fn identifier(name: &str) -> String {
 
 // Bringing pictures in.
 
-/// A picture from a PNG, a JPEG, or any of the older machines' formats Limoniter reads.
+/// A picture from a PNG, a JPEG, a GIF (its first frame), or any of the older machines' formats Limoniter reads.
 pub fn read_picture(name: &str, bytes: &[u8]) -> Result<Image, String> {
     if bytes.starts_with(b"\x89PNG") {
         let (width, height, rgba) = crate::zx_screen::read_png(bytes)?;
@@ -979,7 +979,7 @@ pub fn read_picture(name: &str, bytes: &[u8]) -> Result<Image, String> {
     if is_webp(bytes) {
         return read_webp(bytes);
     }
-    let format = crate::pictures::detect(name, bytes).ok_or(crate::i18n::tr("It isn't a picture Limoniter knows: PNG, JPEG, WebP, IFF and older machines' pictures can be brought in."))?;
+    let format = crate::pictures::detect(name, bytes).ok_or(crate::i18n::tr("It isn't a picture Limoniter knows: PNG, JPEG, WebP, GIF, IFF and older machines' pictures can be brought in."))?;
     let picture = crate::pictures::decode_named(format, name, bytes)?;
     Ok(Image { width: picture.width, height: picture.height, rgba: picture.rgba })
 }

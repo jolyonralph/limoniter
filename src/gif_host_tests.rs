@@ -1,0 +1,98 @@
+use super::super::tests::app_with;
+use super::*;
+use crate::gif::Disposal;
+use crate::gif_write::{Frame, Writer};
+
+/// 20 by 40: three frames, the top half of each one colour and the bottom another.
+fn moving() -> Vec<u8> {
+    let mut w = Writer::new(20, 40, Some(&[[250, 0, 0], [0, 250, 0], [0, 0, 250], [0; 3]]), 0, 0, Some(0));
+    for n in 0..3u8 {
+        let indexes: Vec<u8> = (0..800).map(|i| if i < 400 { n } else { 3 }).collect();
+        w.frame(&Frame { x: 0, y: 0, width: 20, height: 40, delay: 10, disposal: Disposal::Keep, waits: false, transparent: None, table: None, indexes: indexes.into() });
+    }
+    w.finish()
+}
+
+fn draw(app: &mut Limoniter, ctx: &Context) {
+    ctx.run_ui(Default::default(), |ui| app.gif_window(ui.ctx())).textures_delta.clear();
+}
+
+/// Draws until the new GIF is ready.
+fn finish(app: &mut Limoniter, ctx: &Context) -> Vec<u8> {
+    for _ in 0..2000 {
+        draw(app, ctx);
+        if let Some(Ok(made)) = app.gif_box.as_ref().unwrap().result() {
+            return made.clone();
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    panic!("the GIF was never made");
+}
+
+#[test]
+fn the_gif_in_front_is_cropped_to_80_by_80_from_the_top_and_opened() {
+    let (mut app, ctx) = app_with("");
+    app.open_bytes_as_new("cat.gif", moving());
+    assert_eq!(app.docs[app.active].picture, Some(crate::pictures::Format::Gif));
+    assert_eq!(app.docs[app.active].preview_view, settings::PreviewView::Split, "it opens as a picture");
+    app.assets_command(assets_host::Action::CropGif);
+    draw(&mut app, &ctx);
+    let b = app.gif_box.as_mut().unwrap();
+    assert!(b.wanted.sharp && (b.wanted.width, b.wanted.height) == (20, 40), "small pixel art, at its own size");
+    b.choose("80x80/top");
+    assert_eq!(b.wanted.at, [0.5, 0.0]);
+    assert_eq!(b.new_name(), "cat-80x80.gif");
+    let made = crate::gif::read(finish(&mut app, &ctx)).unwrap();
+    assert_eq!((made.width, made.height, made.frames.len(), made.loops), (80, 80, 3, Some(0)));
+    let (_, first) = crate::gif::first_frame(&made.bytes).unwrap();
+    assert!(first.as_chunks::<4>().0.iter().all(|p| *p == [250, 0, 0, 255]), "only the top half");
+}
+
+#[test]
+fn a_shape_gives_the_size_and_the_original_is_never_written_over_unasked() {
+    let dir = std::env::temp_dir().join(format!("limoniter-gif-box-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cat.gif");
+    std::fs::write(&path, moving()).unwrap();
+    let (mut app, ctx) = app_with("");
+    let mut b = GifBox::new();
+    b.open(&ctx, "cat.gif".into(), Some(path.clone()), moving());
+    b.choose("16:9");
+    assert_eq!((b.wanted.width, b.wanted.height), (20, 11));
+    b.choose("1:1/bottom right");
+    assert_eq!((b.wanted.width, b.wanted.height, b.wanted.at), (20, 20, [1.0, 1.0]));
+    app.gif_box = Some(Box::new(b));
+    let made = finish(&mut app, &ctx);
+    let b = app.gif_box.as_mut().unwrap();
+    save_gif(b, path.clone(), false);
+    assert_eq!(b.over.as_ref(), Some(&path));
+    assert_eq!(std::fs::read(&path).unwrap(), moving(), "still the original");
+    save_gif(b, path.clone(), true);
+    assert_eq!(std::fs::read(&path).unwrap(), made);
+    save_gif(b, dir.join("new.gif"), false);
+    assert_eq!(std::fs::read(dir.join("new.gif")).unwrap(), made);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn the_box_opens_with_nothing_and_says_whats_wrong_with_a_broken_file() {
+    let (mut app, ctx) = app_with("");
+    app.assets_command(assets_host::Action::CropGif);
+    draw(&mut app, &ctx);
+    assert!(app.gif_box.as_ref().unwrap().source.is_none() && !app.gif_box_busy());
+    app.gif_box.as_mut().unwrap().open(&ctx, "bad.gif".into(), None, b"GIF89a".to_vec());
+    draw(&mut app, &ctx);
+    assert!(app.gif_box.as_ref().unwrap().problem.contains("bad.gif"));
+}
+
+#[test]
+fn resize_and_convert_leaves_one_that_moves_alone() {
+    let dir = std::env::temp_dir().join(format!("limoniter-gif-batch-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cat.gif");
+    std::fs::write(&path, moving()).unwrap();
+    let said = crate::picture_resize::batch(std::slice::from_ref(&path), None, &Default::default());
+    assert!(said[0].contains("Crop and resize a GIF"), "{said:?}");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    std::fs::remove_dir_all(&dir).ok();
+}

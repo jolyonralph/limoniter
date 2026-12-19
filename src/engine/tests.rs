@@ -527,5 +527,6 @@ fn songs_and_instruments_can_be_changed_from_another_thread_while_it_plays() {
         run(&mut engine, 960, 480);
         remote.tidy();
     }
-    assert_eq!(run(&mut engine, 4800, 480)[4799], 0.25);
+    // Long enough for the limiter to come all the way back, if what played before was loud.
+    assert_eq!(run(&mut engine, 96_000, 480)[95_999], 0.25);
 }

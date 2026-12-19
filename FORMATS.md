@@ -138,6 +138,7 @@ Pictures are shown at the machine's own pixel shape beside their bytes, and any 
 |---|---|---|---|---|---|
 | PNG | `.png` | ✓ | ✓ | image + hex | Shown as a picture; every picture saves as PNG; PNGs are taken into the converters and Limonite Paint. |
 | JPEG | `.jpg`, `.jpeg` | ✓ | ✗ | image + hex | Shown as a picture, and taken into the Amiga, Atari ST and C64 picture converters. |
+| GIF | `.gif` | ✓ | ✓ | image + hex | Plays, with every disposal, interlacing and tables of their own; cropped and resized with the animation intact; its first frame is taken into the converters. |
 | Amiga IFF ILBM picture | `.iff`, `.ilbm`, `.lbm`, `.bbm`, `.brush` | ✓ | ✓ | image + hex | HAM, HAM8, Extra Half-Brite and deep pictures; colour cycling plays; made by the converters. |
 | Amiga IFF PBM picture | `.iff`, `.lbm` | ✓ | ✗ | image + hex | Chunky Deluxe Paint pictures. |
 | Degas and Degas Elite picture | `.pi1`, `.pi2`, `.pi3`, `.pc1`, `.pc2`, `.pc3` | ✓ | ✓ | image + hex | Atari ST, packed or not, with colour cycling; made by the ST converter. |

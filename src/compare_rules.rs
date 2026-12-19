@@ -226,8 +226,11 @@ pub fn same_text(a: &[u8], b: &[u8], rule: &Rule, ignore: Option<&regex::Regex>)
     Some(text_keys(&a, &options, ignore) == text_keys(&b, &options, ignore))
 }
 
-/// Whether two files show the same picture.
+/// Whether two files show the same picture; for two GIFs that move, all the way through.
 pub fn same_picture(name: &str, a: &[u8], b: &[u8]) -> Option<bool> {
+    if crate::gif::is_moving(a) || crate::gif::is_moving(b) {
+        return if crate::gif::looks_like(a) && crate::gif::looks_like(b) { crate::gif::same(a, b) } else { Some(false) };
+    }
     let decode = |bytes: &[u8]| crate::pictures::detect(name, bytes).and_then(|format| crate::pictures::decode_named(format, name, bytes).ok());
     let (pa, pb) = (decode(a)?, decode(b)?);
     Some(pa.width == pb.width && pa.height == pb.height && pa.rgba == pb.rgba)

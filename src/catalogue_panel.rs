@@ -117,10 +117,6 @@ pub fn size_words(bytes: u64) -> String {
 pub fn load_image(path: &Path, border: Option<u8>) -> Result<ColorImage, String> {
     match crate::zxdb::picture(path, border)? {
         catalogue::Picture::Drawn(image) => Ok(image),
-        catalogue::Picture::Encoded { bytes, .. } if bytes.starts_with(b"GIF8") => {
-            let picture = crate::catalogue_gif::decode(&bytes)?;
-            Ok(ColorImage::from_rgba_unmultiplied([picture.width, picture.height], &picture.pixels))
-        }
         catalogue::Picture::Encoded { bytes, ending } => {
             let name = format!("picture.{ending}");
             let format = crate::pictures::detect(&name, &bytes).ok_or_else(|| tr("Limoniter can't show this kind of picture.").to_string())?;

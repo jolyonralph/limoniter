@@ -175,12 +175,9 @@ pub fn prepare(name: &str, bytes: &[u8]) -> Result<Image, String> {
         if small && bytes.len() <= MOST_BYTES {
             return Ok(Image { mime, data: bytes.to_vec(), name: short });
         }
-        // A GIF can't be read here, so one that's too big can't be made smaller.
-        if mime == "image/gif" {
-            return Err(crate::i18n::tf!("{name} is too big for a GIF to be sent.", name = short));
-        }
     }
-    let picture = crate::quantise::read_picture(name, bytes)?;
+    // A GIF that's too big goes as its first frame.
+    let picture = crate::quantise::read_picture(name, bytes).map_err(|e| format!("{short}: {e}"))?;
     fit(&short, picture.width, picture.height, &picture.rgba)
 }
 

@@ -638,7 +638,15 @@ impl Limoniter {
         let png = crate::pictures::detect(&name, &bytes)
             .ok_or_else(|| crate::i18n::tr("This isn't a picture Limoniter can read. Amiga IFF, Atari ST (Degas, NEOchrome), Commodore 64 (Koala, Art Studio, Doodle!), MacPaint, RISC OS sprite, PCX, GEM IMG, Kodak Photo CD and ZX Spectrum screen pictures can be saved as PNG.").to_string())
             .and_then(|format| crate::pictures::decode_named(format, &name, &bytes))
-            .and_then(|picture| crate::pictures::to_png(&picture));
+            .and_then(|mut picture| {
+                // Of a GIF that moves, the frame that's shown.
+                if let Some((_, rgba)) = self.preview_player.as_ref().filter(|_| self.preview_of.is_some_and(|(id, ..)| id == doc.id)).and_then(|p| p.pixels())
+                    && rgba.len() == picture.rgba.len()
+                {
+                    picture.rgba = rgba.to_vec();
+                }
+                crate::pictures::to_png(&picture)
+            });
         let png = match png {
             Ok(png) => png,
             Err(problem) => return self.message("Save as PNG", problem),

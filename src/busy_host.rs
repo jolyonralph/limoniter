@@ -15,11 +15,15 @@ fn busy_of(app: &mut Limoniter) -> &mut Busy<Limoniter> {
     &mut app.busy
 }
 
-/// The width and height a PNG's or JPEG's header gives, from its first bytes.
+/// The width and height a PNG's, GIF's or JPEG's header gives, from its first bytes.
 fn picture_size(head: &[u8]) -> Option<(u64, u64)> {
     if head.starts_with(b"\x89PNG\r\n\x1A\n") && head.len() >= 24 && &head[12..16] == b"IHDR" {
         let number = |at: usize| u64::from(u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]));
         return Some((number(16), number(20)));
+    }
+    if crate::gif::looks_like(head) && head.len() >= 10 {
+        let number = |at: usize| u64::from(u16::from_le_bytes([head[at], head[at + 1]]));
+        return Some((number(6), number(8)));
     }
     if head.starts_with(&[0xFF, 0xD8]) {
         // A JPEG's frame header, past whatever comes before it.

@@ -33,6 +33,8 @@ pub enum Format {
     /// A PNG, as today's programs save pictures.
     Png,
     Webp,
+    /// A GIF, still or moving (its first frame here; `moving::Player` plays it).
+    Gif,
     /// A JPEG photograph.
     Jpeg,
     /// A Commodore 64 bitmap: Koala Painter, Art Studio, Advanced Art Studio or Doodle!.
@@ -59,13 +61,14 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Self; 17] = [Self::AmigaIcon, Self::Png, Self::Jpeg, Self::Webp, Self::Bmp, Self::Ilbm, Self::SpectrumScreen, Self::PhotoCd, Self::C64, Self::AtariSt, Self::MacPaint, Self::Sprite, Self::Pcx, Self::GemImg, Self::AppleHires, Self::NextScreen, Self::Atari8];
+    pub const ALL: [Self; 18] = [Self::AmigaIcon, Self::Png, Self::Jpeg, Self::Webp, Self::Gif, Self::Bmp, Self::Ilbm, Self::SpectrumScreen, Self::PhotoCd, Self::C64, Self::AtariSt, Self::MacPaint, Self::Sprite, Self::Pcx, Self::GemImg, Self::AppleHires, Self::NextScreen, Self::Atari8];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Png => "PNG picture",
             Self::Jpeg => "JPEG picture",
             Self::Webp => "WebP picture",
+            Self::Gif => "GIF picture",
             Self::Ilbm => "IFF ILBM picture",
             Self::SpectrumScreen => "ZX Spectrum screen",
             Self::PhotoCd => "Kodak Photo CD image",
@@ -125,6 +128,9 @@ pub fn detect(name: &str, bytes: &[u8]) -> Option<Format> {
     }
     if crate::quantise::is_webp(bytes) {
         return Some(Format::Webp);
+    }
+    if crate::gif::looks_like(bytes) {
+        return Some(Format::Gif);
     }
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         return Some(Format::Jpeg);
@@ -217,6 +223,23 @@ pub fn decode(format: Format, bytes: &[u8]) -> Result<Picture, String> {
             let image = crate::quantise::read_webp(bytes)?;
             today(image.width, image.height, image.rgba)
         }
+        Format::Gif => {
+            let (gif, rgba) = crate::gif::first_frame(bytes)?;
+            let mut picture = today(gif.width, gif.height, rgba)?;
+            if gif.moves() {
+                picture.note("Frames", gif.frames.len().to_string());
+                picture.note("Length", crate::i18n::tf!("{:.2} seconds", f64::from(gif.length()) / 100.0));
+                picture.note("Plays", match gif.loops {
+                    None => crate::i18n::tr("Once").to_string(),
+                    Some(0) => crate::i18n::tr("Over and over").to_string(),
+                    Some(more) => crate::i18n::tf!("{} times", u32::from(more) + 1),
+                });
+            }
+            if let Some(trouble) = gif.trouble {
+                picture.note("Damaged", trouble);
+            }
+            Ok(picture)
+        }
         Format::Ilbm => ilbm::decode(bytes),
         Format::Bmp => bmp::decode(bytes),
         Format::AmigaIcon => crate::amiga_icon::to_picture(bytes),
@@ -272,7 +295,7 @@ pub fn to_png(picture: &Picture) -> Result<Vec<u8>, String> {
 /// A name to save a picture as PNG under: the file's own, with ".png" in place of its ending.
 pub fn png_name(name: &str) -> String {
     let path = std::path::Path::new(name);
-    let known = path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_lowercase().as_str(), "iff" | "ilbm" | "lbm" | "bbm" | "pic" | "scr" | "brush" | "pcd" | "koa" | "kla" | "art" | "ocp" | "dd" | "pi1" | "pi2" | "pi3" | "pc1" | "pc2" | "pc3" | "neo" | "spu" | "spc" | "sps" | "pntg" | "pnt" | "mac" | "ff9" | "spr" | "pcx" | "pcc" | "img" | "ximg" | "hgr" | "gr8" | "gr9" | "gr7" | "mic" | "hip" | "bmp" | "info"));
+    let known = path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_lowercase().as_str(), "iff" | "ilbm" | "lbm" | "bbm" | "pic" | "scr" | "brush" | "pcd" | "koa" | "kla" | "art" | "ocp" | "dd" | "pi1" | "pi2" | "pi3" | "pc1" | "pc2" | "pc3" | "neo" | "spu" | "spc" | "sps" | "pntg" | "pnt" | "mac" | "ff9" | "spr" | "pcx" | "pcc" | "img" | "ximg" | "hgr" | "gr8" | "gr9" | "gr7" | "mic" | "hip" | "bmp" | "gif" | "info"));
     let stem = if known { path.file_stem() } else { path.file_name() };
     format!("{}.png", stem.map_or_else(|| "picture".into(), |s| s.to_string_lossy()))
 }
@@ -397,6 +420,7 @@ mod tests {
                             Format::Png => "png",
                             Format::Jpeg => "jpg",
                             Format::Webp => "webp",
+                            Format::Gif => "gif",
                             Format::Ilbm => "iff",
                             Format::SpectrumScreen => "scr",
                             Format::PhotoCd => "pcd",

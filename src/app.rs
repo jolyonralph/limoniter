@@ -1931,7 +1931,7 @@ fn about_page(ui: &mut Ui, notices: Option<&Path>, sae: Option<(f64, crate::abou
         (crate::charset::all().len().to_string(), "character sets"),
         (if languages > 0 { languages.to_string() } else { "\u{2026}".into() }, "languages coloured"),
         (crate::media::IMAGE_ENDINGS.len().to_string(), "disk & archive formats"),
-        (crate::pictures::Format::ALL.iter().filter(|f| !matches!(f, crate::pictures::Format::Png | crate::pictures::Format::Jpeg | crate::pictures::Format::Webp)).count().to_string(), "legacy picture formats"),
+        (crate::pictures::Format::ALL.iter().filter(|f| !matches!(f, crate::pictures::Format::Png | crate::pictures::Format::Jpeg | crate::pictures::Format::Webp | crate::pictures::Format::Gif)).count().to_string(), "legacy picture formats"),
     ];
     ui.columns(tiles.len(), |columns| {
         for (column, (number, what)) in columns.iter_mut().zip(&tiles) {
@@ -2281,6 +2281,8 @@ pub struct Limoniter {
     /// The blitter minterm calculator and the table generator, while they're open.
     demo_tools: demo_tools_host::DemoTools,
     assets: assets_host::AssetTools,
+    /// Crop and resize a GIF, while it's open.
+    gif_box: Option<Box<gif_host::GifBox>>,
     /// The Atari ST hardware guide and the blitter and timer calculators, while they're open.
     st_tools: st_hw_host::StTools,
     c64_tools: c64_tools_host::C64Tools,
@@ -2408,6 +2410,8 @@ pub struct Limoniter {
     preview_picture: Option<(crate::pictures::Picture, egui::TextureHandle)>,
     /// What the picture in the preview says about itself, shown under it.
     preview_details: Option<crate::image_view::ImageDetails>,
+    /// What plays the picture, when it's a GIF (one that stands still too, for its chequers and zoom).
+    preview_player: Option<crate::moving::Player>,
     /// When the picture's colours started cycling, while they are.
     preview_cycling: Option<f64>,
     /// Why a preview made from bytes has nothing to show, kept until the file changes.
@@ -3017,6 +3021,7 @@ impl Limoniter {
             vim_doc: 0,
             demo_tools: Default::default(),
             assets: Default::default(),
+            gif_box: None,
             st_tools: Default::default(),
             c64_tools: Default::default(),
             c64_hw: Default::default(),
@@ -3097,6 +3102,7 @@ impl Limoniter {
             preview_picture: None,
             preview_details: None,
             preview_cycling: None,
+            preview_player: None,
             preview_note: None,
             script_cache: std::sync::Mutex::new(None),
             geo: geo_host::GeoHost::default(),
@@ -7449,6 +7455,7 @@ impl Limoniter {
                     self.preview_picture = None;
                     self.preview_details = None;
                     self.preview_cycling = None;
+                    self.preview_player = None;
                     self.preview_blocks.clear();
                     self.preview_note = None;
                     // Pictures are decoded rather than laid out, so they can be larger: a Photo CD image is 4 to 6 MB.
@@ -7472,6 +7479,11 @@ impl Limoniter {
                                         picture = crate::image_strip::orient(&picture, o);
                                     }
                                     self.preview_details = Some(details);
+                                }
+                                if doc.picture == Some(crate::pictures::Format::Gif)
+                                    && let Ok(gif) = crate::gif::read(bytes.clone())
+                                {
+                                    self.preview_player = Some(crate::moving::Player::new(ui.ctx(), Box::new(crate::gif::Composer::new(gif))));
                                 }
                                 let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..egui::TextureOptions::default() };
                                 let texture = ui.ctx().load_texture("preview-picture", egui::ColorImage::from_rgba_unmultiplied([picture.width, picture.height], &picture.rgba), options);
@@ -7568,8 +7580,9 @@ impl Limoniter {
                 let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..egui::TextureOptions::default() };
                 texture.set(egui::ColorImage::from_rgba_unmultiplied([picture.width, picture.height], &picture.rgba), options);
             }
+            let gif = self.preview_player.is_some();
             let has_ai = self.preview_details.as_ref().is_some_and(|d| d.report.ai.is_some());
-            if icon || paintable || has_ai {
+            if icon || paintable || has_ai || gif {
                 ui.horizontal(|ui| {
                     // A Workbench icon's details can be changed, in a window of their own.
                     if icon && ui.button(crate::i18n::tr("Change the icon's tool types\u{2026}")).on_hover_text(crate::i18n::tr("Its kind, default tool, stack and tool types (Amiga, Workbench icon)")).clicked() {
@@ -7577,6 +7590,9 @@ impl Limoniter {
                     }
                     if paintable && ui.button(crate::i18n::tr("Edit in Limonite Paint")).on_hover_text(crate::i18n::tr("Open this picture in Limonite Paint, to paint on it")).clicked() {
                         self.pending_command = Some(Command::Paint(paint_host::PaintAct::OpenThis));
+                    }
+                    if gif && ui.button(crate::i18n::tr("Crop and resize\u{2026}")).on_hover_text(crate::i18n::tr("Make this GIF another size or shape, still moving")).clicked() {
+                        self.pending_command = Some(Command::Assets(assets_host::Action::CropGif));
                     }
                     // The metadata says AI made it or changed it: a badge at the right of the same line.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -7588,7 +7604,7 @@ impl Limoniter {
             }
             let mut acts = Vec::new();
             if let Some((picture, texture)) = &mut self.preview_picture
-                && draw_picture(ui, picture, texture, &mut self.preview_cycling, self.preview_details.as_mut(), &mut acts)
+                && draw_picture(ui, picture, texture, &mut self.preview_cycling, self.preview_player.as_mut(), self.preview_details.as_mut(), &mut acts)
             {
                 self.pending_command = Some(Command::SavePictureAsPng);
             }
@@ -10039,6 +10055,7 @@ impl Limoniter {
         // A picture shows text in its colours, so it waits for the grammars too.
         highlight::engine().is_none()
             || self.busy.waiting()
+            || self.gif_box_busy()
             || self.limamp.museum.working()
             || crate::backdrop::busy()
             || crate::backdrop::panels_busy()
@@ -12150,6 +12167,7 @@ impl Limoniter {
         self.language_picker_window(&ctx);
         self.demo_tools_windows(&ctx);
         self.assets_windows(&ctx);
+        self.gif_window(&ctx);
         self.st_tools_windows(&ctx);
         self.c64_tools_windows(&ctx);
         self.c64_hw_windows(&ctx);
@@ -12704,7 +12722,7 @@ fn replace_summary(report: &ReplaceReport) -> String {
 /// A picture in the preview: as large as fits, in whole pixels where it can be, its pixels the shape they were on
 /// the machine's screen, with what the file says about it below. True when Save as PNG is clicked.
 /// A picture whose palette cycles can be played: `cycling` is when it started, while it plays.
-fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut egui::TextureHandle, cycling: &mut Option<f64>, details: Option<&mut crate::image_view::ImageDetails>, acts: &mut Vec<crate::image_view::Act>) -> bool {
+fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut egui::TextureHandle, cycling: &mut Option<f64>, mut player: Option<&mut crate::moving::Player>, details: Option<&mut crate::image_view::ImageDetails>, acts: &mut Vec<crate::image_view::Act>) -> bool {
     let mut save = false;
     let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..egui::TextureOptions::default() };
     let now = ui.input(|i| i.time);
@@ -12738,9 +12756,21 @@ fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut e
         let room = egui::vec2(ui.available_width(), ((ui.available_height() - 20.0) * share).max(120.0));
         let fit = (room.x / shown.x).min(room.y / shown.y);
         let scale = if fit >= 1.0 { fit.floor() } else { fit };
-        ui.vertical_centered(|ui| {
-            ui.add(egui::Image::new(&*texture).fit_to_exact_size(shown * scale));
-        });
+        match &mut player {
+            Some(player) => {
+                player.view(ui, room);
+                ui.add_space(4.0);
+                player.controls(ui, true);
+                if let Some(trouble) = &player.trouble {
+                    ui.colored_label(ui.visuals().warn_fg_color, trouble);
+                }
+            }
+            None => {
+                ui.vertical_centered(|ui| {
+                    ui.add(egui::Image::new(&*texture).fit_to_exact_size(shown * scale));
+                });
+            }
+        }
         ui.add_space(6.0);
         egui::Grid::new("picture-info").num_columns(2).spacing([12.0, 3.0]).show(ui, |ui| {
             for (label, value) in &picture.info {
@@ -13469,6 +13499,8 @@ mod data_table_host;
 mod csv_query_host;
 #[path = "data_view_host.rs"]
 mod data_view_host;
+#[path = "gif_host.rs"]
+mod gif_host;
 #[path = "image_view_host.rs"]
 mod image_view_host;
 #[cfg(test)]

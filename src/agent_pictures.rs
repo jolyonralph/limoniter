@@ -61,8 +61,8 @@ pub fn unopened(texts: &[String], folder: &Path, seen: &mut HashSet<PathBuf>) ->
     fresh
 }
 
-/// A small copy of the picture to show under a message, if it can be read (not an SVG here, nor a GIF: those show
-/// the link alone).
+/// A small copy of the picture to show under a message, if it can be read (not an SVG here, which shows the
+/// link alone).
 pub fn thumbnail(ctx: &eframe::egui::Context, path: &Path) -> Option<eframe::egui::TextureHandle> {
     // Pictures the agent makes are small; a huge file isn't read just to be drawn small.
     if std::fs::metadata(path).ok()?.len() > 30_000_000 {

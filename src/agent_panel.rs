@@ -40,7 +40,7 @@ pub struct Tab {
     /// Forms and plans being filled in or edited.
     pub flow: crate::agent_flow::Drafts,
     /// The thumbnails of the pictures waiting to be sent, one for each of the session's `pictures` (None for one that
-    /// can't be drawn, such as a GIF).
+    /// can't be drawn, such as a damaged one).
     pub(crate) thumbs: Vec<Option<egui::TextureHandle>>,
     /// The list of commands was closed with Esc, until what's typed changes.
     pub(crate) slash_closed: Option<String>,

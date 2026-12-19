@@ -105,7 +105,7 @@ pub fn pictures_row(ui: &mut Ui, tab: &mut Tab) {
     }
 }
 
-/// A small copy of a picture to show, if it can be read (a GIF can't be here, and shows its name instead).
+/// A small copy of a picture to show, if it can be read (one that can't shows its name instead).
 fn thumbnail(ctx: &egui::Context, image: &Image) -> Option<egui::TextureHandle> {
     let picture = crate::quantise::read_picture(&image.name, &image.data).ok()?;
     let (width, height, rgba) = agent_prompt::shrink(picture.width, picture.height, &picture.rgba, 96);

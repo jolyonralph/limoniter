@@ -1,0 +1,583 @@
+//! Crop and resize a GIF (Tools, Pictures and colour, and the button on a GIF's preview): the size or shape wanted,
+//! how the picture is made to fit it, and which part is kept, shown moving with what's cut off dimmed. The work is
+//! `gif_fit`'s, done on a thread of its own as the choices change, so the size in bytes is there to see before saving.
+
+use super::*;
+use crate::gif::Gif;
+use crate::gif_fit::{self as gf, How, Progress, Wanted};
+use crate::i18n::{tf, tr};
+use crate::moving::{Player, chequers};
+use crate::picture_resize::size_text;
+use egui::{Color32, Rect, pos2, vec2};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::Receiver;
+
+/// The shape the size keeps to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Shape {
+    /// Any width and height.
+    Free,
+    /// The picture's own.
+    Own,
+    Ratio(f64, f64),
+    /// What's typed beside it.
+    Typed,
+}
+
+const RATIOS: [(f64, f64); 5] = [(1.0, 1.0), (4.0, 3.0), (3.0, 2.0), (16.0, 9.0), (9.0, 16.0)];
+
+impl Shape {
+    fn label(self) -> String {
+        match self {
+            Shape::Free => tr("Any").to_string(),
+            Shape::Own => tr("The picture's own").to_string(),
+            Shape::Ratio(a, b) => format!("{a}:{b}"),
+            Shape::Typed => tr("Typed").to_string(),
+        }
+    }
+}
+
+/// The nine places, by row, with their names.
+const PLACES: [[&str; 3]; 3] = [["Top left", "Top", "Top right"], ["Left", "Middle", "Right"], ["Bottom left", "Bottom", "Bottom right"]];
+
+/// The thread at work on one set of choices.
+struct Job {
+    wanted: Wanted,
+    progress: Arc<Progress>,
+    result: Receiver<Result<Vec<u8>, String>>,
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        self.progress.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The GIF being cropped.
+struct Source {
+    name: String,
+    path: Option<PathBuf>,
+    gif: Gif,
+    player: Player,
+}
+
+pub(super) struct GifBox {
+    source: Option<Source>,
+    /// Why there's nothing to crop, if a file was tried.
+    problem: String,
+    pub(super) wanted: Wanted,
+    pub(super) shape: Shape,
+    typed: String,
+    colour: [u8; 3],
+    job: Option<Job>,
+    made: Option<(Wanted, Result<Vec<u8>, String>)>,
+    /// Choices whose work was cancelled, so it isn't started again by itself.
+    cancelled: Option<Wanted>,
+    /// The choices as last seen, and when they changed: the work waits for a pause in the changes.
+    seen: (Wanted, f64),
+    /// Saving over the original waits for an answer.
+    over: Option<PathBuf>,
+    said: String,
+    /// The GIF in front is to be taken in when the box is next drawn, and then these choices made for a picture of it.
+    take_front: bool,
+    step: Option<String>,
+}
+
+/// How long the choices have to stay the same before the work starts, in seconds.
+const PAUSE: f64 = 0.3;
+
+impl GifBox {
+    fn new() -> GifBox {
+        let wanted = Wanted { width: 80, height: 80, how: How::Fill, at: [0.5, 0.5], sharp: false, spare: None, join: false };
+        GifBox { source: None, problem: String::new(), seen: (wanted.clone(), 0.0), wanted, shape: Shape::Free, typed: "21:9".into(), colour: [255; 3], job: None, made: None, cancelled: None, over: None, said: String::new(), take_front: false, step: None }
+    }
+
+    fn open(&mut self, ctx: &Context, name: String, path: Option<PathBuf>, bytes: Vec<u8>) {
+        self.job = None;
+        self.made = None;
+        self.cancelled = None;
+        self.over = None;
+        self.said.clear();
+        self.problem.clear();
+        match crate::gif::read(bytes) {
+            Ok(gif) => {
+                let small = gif.width <= 320 && gif.height <= 320;
+                self.wanted.sharp = small && crate::gif::first_frame(&gif.bytes).is_ok_and(|(_, rgba)| gf::is_pixel_art(gif.width, gif.height, &rgba));
+                (self.wanted.width, self.wanted.height) = (gif.width, gif.height);
+                self.shape = Shape::Free;
+                let player = Player::new(ctx, Box::new(crate::gif::Composer::new(gif.clone())));
+                self.source = Some(Source { name, path, gif, player });
+            }
+            Err(why) => {
+                self.source = None;
+                self.problem = format!("{name}: {why}");
+            }
+        }
+    }
+
+    /// The shape as a ratio, if the size keeps to one.
+    fn ratio(&self) -> Option<(f64, f64)> {
+        match self.shape {
+            Shape::Free => None,
+            Shape::Own => self.source.as_ref().map(|s| (s.gif.width as f64, s.gif.height as f64)),
+            Shape::Ratio(a, b) => Some((a, b)),
+            Shape::Typed => gf::ratio(&self.typed),
+        }
+    }
+
+    /// The largest size of the shape chosen that the picture holds.
+    pub(super) fn size_from_shape(&mut self) {
+        if let (Some(ratio), Some(s)) = (self.ratio(), &self.source) {
+            (self.wanted.width, self.wanted.height) = gf::largest((s.gif.width, s.gif.height), ratio);
+        }
+    }
+
+    /// The result, if it's for the choices as they are.
+    fn result(&self) -> Option<&Result<Vec<u8>, String>> {
+        self.made.as_ref().filter(|(wanted, _)| *wanted == self.wanted).map(|(_, made)| made)
+    }
+
+    fn start(&mut self, ctx: &Context) {
+        let Some(source) = &self.source else { return };
+        let (gif, wanted, progress) = (source.gif.clone(), self.wanted.clone(), Arc::new(Progress::default()));
+        let (send, result) = std::sync::mpsc::channel();
+        self.job = Some(Job { wanted: wanted.clone(), progress: progress.clone(), result });
+        self.cancelled = None;
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(gf::make(&gif, &wanted, &progress));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Takes in finished work, and starts it when the choices have settled.
+    fn work(&mut self, ctx: &Context) {
+        if let Some(job) = &self.job {
+            match job.result.try_recv() {
+                Ok(made) => {
+                    self.made = Some((job.wanted.clone(), made));
+                    self.job = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.made = Some((job.wanted.clone(), Err(tr("It couldn't be made.").to_string())));
+                    self.job = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if self.job.as_ref().is_some_and(|job| job.wanted != self.wanted) {
+            self.job = None;
+        }
+        let now = ctx.input(|i| i.time);
+        if self.seen.0 != self.wanted {
+            self.seen = (self.wanted.clone(), now);
+            self.over = None;
+        }
+        if self.source.is_some() && self.job.is_none() && self.result().is_none() && self.cancelled.as_ref() != Some(&self.wanted) {
+            let left = self.seen.1 + PAUSE - now;
+            if left <= 0.0 { self.start(ctx) } else { ctx.request_repaint_after(Duration::from_secs_f64(left)) }
+        }
+        if self.job.is_some() {
+            // The bar moves ten times a second.
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
+    /// Choices written down, for a picture of the box: "80x80", "top", "fit", "crop", "stretch", "white" or a shape
+    /// such as "16:9", with "/" between them.
+    pub(super) fn choose(&mut self, choices: &str) {
+        for part in choices.split('/') {
+            let place = (0..9).map(|n| (n / 3, n % 3)).find(|&(row, col)| PLACES[row][col].eq_ignore_ascii_case(part));
+            match part {
+                "fit" => self.wanted.how = How::Fit,
+                "crop" => self.wanted.how = How::Crop,
+                "stretch" => self.wanted.how = How::Stretch,
+                "white" => (self.wanted.spare, self.colour) = (Some([255; 3]), [255; 3]),
+                _ if place.is_some() => {
+                    let (row, col) = place.unwrap_or_default();
+                    self.wanted.at = [col as f64 / 2.0, row as f64 / 2.0];
+                }
+                _ => {
+                    if let Some((w, h)) = part.split_once('x') {
+                        (self.wanted.width, self.wanted.height) = (w.parse().unwrap_or(80), h.parse().unwrap_or(80));
+                    } else if let Some((w, h)) = gf::ratio(part) {
+                        self.shape = Shape::Ratio(w, h);
+                        self.size_from_shape();
+                    }
+                }
+            }
+        }
+    }
+
+    /// The name the new GIF is given: the old one's, with the new size.
+    fn new_name(&self) -> String {
+        let stem = self.source.as_ref().and_then(|s| Path::new(&s.name).file_stem()).map_or_else(|| "picture".into(), |s| s.to_string_lossy().into_owned());
+        format!("{stem}-{}x{}.gif", self.wanted.width, self.wanted.height)
+    }
+}
+
+/// What was clicked.
+#[derive(Default)]
+struct Asked {
+    choose: bool,
+    front: bool,
+    save: bool,
+    open: bool,
+    over: Option<bool>,
+    close: bool,
+}
+
+impl Limoniter {
+    /// Opens the box on the GIF in front, if there is one.
+    pub(super) fn open_gif_box(&mut self) {
+        self.gif_box.get_or_insert_with(|| Box::new(GifBox::new())).take_front = true;
+    }
+
+    /// Whether the box is still working on what it shows, for a picture of it to wait for.
+    pub(super) fn gif_box_busy(&self) -> bool {
+        self.gif_box.as_ref().is_some_and(|b| b.take_front || (b.source.is_some() && b.result().is_none() && b.cancelled.is_none()))
+    }
+
+    fn gif_in_front(&self) -> Option<(String, Option<PathBuf>, Vec<u8>)> {
+        if self.no_file() || self.docs[self.active].picture != Some(crate::pictures::Format::Gif) {
+            return None;
+        }
+        let doc = &self.docs[self.active];
+        // A file opened out of an image is named for where it came from; its own name is the last part.
+        let whole = doc.path_or_name().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = whole.rsplit('\u{203A}').next().unwrap_or(&whole).trim().to_string();
+        Some((name, doc.path.clone(), self.document_bytes()))
+    }
+
+    pub(super) fn gif_window(&mut self, ctx: &Context) {
+        let Some(mut b) = self.gif_box.take() else { return };
+        if std::mem::take(&mut b.take_front)
+            && let Some((name, path, bytes)) = self.gif_in_front()
+        {
+            b.open(ctx, name, path, bytes);
+        }
+        if let Some(step) = b.step.take() {
+            b.choose(&step);
+        }
+        b.work(ctx);
+        let in_front = !self.no_file() && self.docs[self.active].picture == Some(crate::pictures::Format::Gif);
+        let mut open = true;
+        let mut asked = Asked::default();
+        crate::fit::Dialog::new(tr("Crop and resize a GIF")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show_with_buttons(ctx, |ui, part| match part {
+            crate::fit::Part::Body => box_ui(ui, &mut b, in_front, &mut asked),
+            crate::fit::Part::Buttons => buttons_ui(ui, &b, &mut asked),
+        });
+        if asked.front
+            && let Some((name, path, bytes)) = self.gif_in_front()
+        {
+            b.open(ctx, name, path, bytes);
+        }
+        if asked.choose
+            && let Some(path) = crate::sys_dialogs::file_dialog().set_title(tr("Choose a GIF")).add_filter(tr("GIF picture"), &["gif"]).add_filter(tr("All files"), &["*"]).pick_file()
+        {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            match std::fs::read(&path) {
+                Ok(bytes) => b.open(ctx, name, Some(path), bytes),
+                Err(e) => b.said = tf!("Couldn't open {}.\n\n{e}", path.display()),
+            }
+        }
+        if asked.save {
+            let mut picker = crate::sys_dialogs::file_dialog().set_title(tr("Save the new GIF")).set_file_name(b.new_name()).add_filter(tr("GIF picture"), &["gif"]);
+            if let Some(folder) = b.source.as_ref().and_then(|s| s.path.as_deref()).and_then(Path::parent) {
+                picker = picker.set_directory(folder);
+            }
+            if let Some(path) = picker.save_file() {
+                save_gif(&mut b, path, false);
+            }
+        }
+        match asked.over {
+            Some(true) => {
+                if let Some(path) = b.over.take() {
+                    save_gif(&mut b, path, true);
+                }
+            }
+            Some(false) => b.over = None,
+            None => {}
+        }
+        if asked.open
+            && let Some(Ok(bytes)) = b.result()
+        {
+            self.open_bytes_as_new(&b.new_name(), bytes.clone());
+        }
+        if open && !asked.close && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.gif_box = Some(b);
+        }
+    }
+
+    /// The box at a setting, for a picture of it, as [`GifBox::choose`] takes it.
+    pub(super) fn gif_screenshot_step(&mut self, value: &str) {
+        self.open_gif_box();
+        if let Some(b) = &mut self.gif_box {
+            b.step = Some(value.to_string());
+        }
+    }
+}
+
+/// Writes the new GIF; over the original only when that has been agreed to.
+fn save_gif(b: &mut GifBox, path: PathBuf, agreed: bool) {
+    let original = b.source.as_ref().and_then(|s| s.path.as_deref()).is_some_and(|p| same_path(p, &path));
+    if original && !agreed {
+        b.over = Some(path);
+        return;
+    }
+    let Some(Ok(bytes)) = b.result() else { return };
+    b.said = match codec::write_file(&path, bytes) {
+        Ok(()) => tf!("Saved {}", path.display()),
+        Err(e) => tf!("Couldn't save {}.\n\n{e}", path.display()),
+    };
+}
+
+fn box_ui(ui: &mut Ui, b: &mut GifBox, in_front: bool, asked: &mut Asked) {
+    ui.horizontal(|ui| {
+        match &b.source {
+            Some(s) => {
+                let g = &s.gif;
+                ui.label(if g.moves() {
+                    tf!("{}: {} \u{D7} {}, {} frames, {:.2} seconds", s.name, g.width, g.height, g.frames.len(), f64::from(g.length()) / 100.0)
+                } else {
+                    tf!("{}: {} \u{D7} {}, one frame", s.name, g.width, g.height)
+                });
+            }
+            None if b.problem.is_empty() => {
+                ui.label(tr("Choose the GIF to crop or resize."));
+            }
+            None => {
+                ui.colored_label(ui.visuals().warn_fg_color, &b.problem);
+            }
+        }
+        asked.choose = ui.button(tr("Choose a GIF\u{2026}")).clicked();
+        asked.front = in_front && ui.button(tr("Use the one in front")).clicked();
+    });
+    let Some(trouble) = b.source.as_ref().map(|s| s.player.trouble.clone()) else {
+        return result_ui(ui, b, asked);
+    };
+    if let Some(trouble) = trouble {
+        ui.colored_label(ui.visuals().warn_fg_color, trouble);
+    }
+    ui.add_space(4.0);
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(VIEW.x);
+            view_ui(ui, b);
+            if let Some(s) = &mut b.source {
+                s.player.controls(ui, false);
+            }
+        });
+        ui.add_space(14.0);
+        ui.vertical(|ui| {
+            ui.set_width(300.0);
+            choices_ui(ui, b);
+        });
+    });
+    ui.add_space(4.0);
+    result_ui(ui, b, asked);
+}
+
+/// The room the moving picture has in the box.
+const VIEW: egui::Vec2 = vec2(380.0, 300.0);
+
+/// The picture as it moves, with the box that's kept drawn on it and the rest dimmed. Dragging moves the box.
+fn view_ui(ui: &mut Ui, b: &mut GifBox) {
+    let (room, response) = ui.allocate_exact_size(VIEW, egui::Sense::drag());
+    let Some(source) = &mut b.source else { return };
+    let size = (source.gif.width, source.gif.height);
+    let (tw, th) = (b.wanted.width as f64, b.wanted.height as f64);
+    let place = gf::place(size, &b.wanted);
+    // Everything there is to show, in the new picture's pixels: the box, and the picture where it goes on it.
+    let (left, top) = (place.left.min(0.0), place.top.min(0.0));
+    let (right, bottom) = ((place.left + place.width).max(tw), (place.top + place.height).max(th));
+    let scale = (f64::from(room.width() - 4.0) / (right - left)).min(f64::from(room.height() - 4.0) / (bottom - top));
+    let corner = room.center() - vec2(((right - left) * scale) as f32, ((bottom - top) * scale) as f32) / 2.0;
+    let at = |x: f64, y: f64| pos2(corner.x + ((x - left) * scale) as f32, corner.y + ((y - top) * scale) as f32);
+    let kept = Rect::from_min_max(at(0.0, 0.0), at(tw, th));
+    let picture = Rect::from_min_max(at(place.left, place.top), at(place.left + place.width, place.top + place.height));
+    if response.dragged() {
+        let by = response.drag_delta();
+        for (n, (by, spare)) in [(by.x, place.width - tw), (by.y, place.height - th)].into_iter().enumerate() {
+            if spare.abs() > 1e-6 {
+                b.wanted.at[n] = (b.wanted.at[n] + f64::from(by) / scale / spare.abs()).clamp(0.0, 1.0);
+            }
+        }
+    }
+    let response = if (place.width, place.height) == (tw, th) { response } else { response.on_hover_cursor(egui::CursorIcon::Move).on_hover_text(tr("Drag to choose the part that's kept")) };
+    crate::access::called(response, "The part that's kept");
+    let painter = ui.painter().with_clip_rect(room.intersect(ui.clip_rect()));
+    chequers(&painter, kept);
+    if let Some([r, g, b]) = b.wanted.spare {
+        painter.rect_filled(kept, 0.0, Color32::from_rgb(r, g, b));
+    }
+    chequers(&painter, picture);
+    source.player.set_smooth(!b.wanted.sharp && (place.width, place.height) != (size.0 as f64, size.1 as f64));
+    source.player.paint(ui, picture);
+    let dim = Color32::from_black_alpha(165);
+    let outside = [
+        Rect::from_min_max(picture.min, pos2(picture.max.x, kept.min.y)),
+        Rect::from_min_max(pos2(picture.min.x, kept.max.y), picture.max),
+        Rect::from_min_max(pos2(picture.min.x, picture.min.y.max(kept.min.y)), pos2(kept.min.x, picture.max.y.min(kept.max.y))),
+        Rect::from_min_max(pos2(kept.max.x, picture.min.y.max(kept.min.y)), pos2(picture.max.x, picture.max.y.min(kept.max.y))),
+    ];
+    for rect in outside {
+        if rect.is_positive() {
+            painter.rect_filled(rect, 0.0, dim);
+        }
+    }
+    // Black round white, to be seen on any picture.
+    painter.rect_stroke(kept, 0.0, egui::Stroke::new(2.0, Color32::BLACK), egui::StrokeKind::Outside);
+    painter.rect_stroke(kept, 0.0, egui::Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
+}
+
+fn choices_ui(ui: &mut Ui, b: &mut GifBox) {
+    egui::Grid::new("gif-size").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+        ui.label(tr("Shape"));
+        ui.horizontal(|ui| {
+            let was = b.shape;
+            egui::ComboBox::from_id_salt("gif-shape").selected_text(b.shape.label()).show_ui(ui, |ui| {
+                let shapes = [Shape::Free, Shape::Own].into_iter().chain(RATIOS.map(|(a, b)| Shape::Ratio(a, b))).chain([Shape::Typed]);
+                for shape in shapes {
+                    ui.selectable_value(&mut b.shape, shape, shape.label());
+                }
+            });
+            let mut changed = b.shape != was;
+            if b.shape == Shape::Typed {
+                let field = ui.add(egui::TextEdit::singleline(&mut b.typed).desired_width(60.0)).on_hover_text(tr("Across and down, such as 21:9, or a number such as 1.85"));
+                changed |= crate::access::called(field, "Shape").changed();
+                if gf::ratio(&b.typed).is_none() {
+                    ui.colored_label(ui.visuals().warn_fg_color, tr("Such as 21:9"));
+                }
+            }
+            if changed {
+                b.size_from_shape();
+            }
+        });
+        ui.end_row();
+        ui.label(tr("Size"));
+        ui.horizontal(|ui| {
+            let ratio = b.ratio();
+            let w = ui.add(egui::DragValue::new(&mut b.wanted.width).range(1..=gf::MOST_SIDE));
+            let wide = crate::access::called(w, "Width").changed();
+            ui.label("\u{D7}");
+            let h = ui.add(egui::DragValue::new(&mut b.wanted.height).range(1..=gf::MOST_SIDE).suffix(" px"));
+            let high = crate::access::called(h, "Height").changed();
+            if let Some((across, down)) = ratio {
+                let other = |v: usize, by: f64| ((v as f64 * by).round() as usize).clamp(1, gf::MOST_SIDE);
+                if wide {
+                    b.wanted.height = other(b.wanted.width, down / across);
+                } else if high {
+                    b.wanted.width = other(b.wanted.height, across / down);
+                }
+            }
+        });
+        ui.end_row();
+    });
+    ui.add_space(6.0);
+    ui.strong(tr("How"));
+    for how in How::ALL {
+        ui.radio_value(&mut b.wanted.how, how, tr(how.label())).on_hover_text(tr(how.note()));
+    }
+    ui.add_space(6.0);
+    let Some(size) = b.source.as_ref().map(|s| (s.gif.width, s.gif.height)) else { return };
+    let place = gf::place(size, &b.wanted);
+    let (tw, th) = (b.wanted.width as f64, b.wanted.height as f64);
+    let spare = place.width < tw || place.height < th;
+    ui.add_enabled_ui((place.width, place.height) != (tw, th), |ui| {
+        ui.strong(if spare { tr("Where it goes") } else { tr("Which part is kept") });
+        egui::Grid::new("gif-places").min_col_width(26.0).spacing([2.0, 2.0]).show(ui, |ui| {
+            for (row, names) in PLACES.iter().enumerate() {
+                for (col, name) in names.iter().enumerate() {
+                    let at = [col as f64 / 2.0, row as f64 / 2.0];
+                    let on = b.wanted.at == at;
+                    let button = ui.add_sized([26.0, 22.0], egui::Button::selectable(on, if on { "\u{25A0}" } else { "\u{25A1}" }));
+                    if crate::access::called(button, name).on_hover_text(tr(name)).clicked() {
+                        b.wanted.at = at;
+                    }
+                }
+                ui.end_row();
+            }
+        });
+    });
+    ui.add_space(6.0);
+    if (place.width, place.height) != (size.0 as f64, size.1 as f64) {
+        ui.horizontal(|ui| {
+            ui.label(tr("Scaling"));
+            ui.radio_value(&mut b.wanted.sharp, false, tr("Smooth"));
+            ui.radio_value(&mut b.wanted.sharp, true, tr("Sharp pixels")).on_hover_text(tr("Best for pixel art: no colours are mixed"));
+        });
+    }
+    if spare {
+        ui.horizontal(|ui| {
+            ui.label(tr("Space round it"));
+            let mut coloured = b.wanted.spare.is_some();
+            ui.radio_value(&mut coloured, false, tr("See-through"));
+            ui.radio_value(&mut coloured, true, tr("Colour"));
+            if coloured {
+                crate::colour_edit::colour_button_rgb(ui, &mut b.colour);
+            }
+            b.wanted.spare = coloured.then_some(b.colour);
+        });
+    }
+    ui.checkbox(&mut b.wanted.join, tr("Join frames that come out the same")).on_hover_text(tr("Fewer frames, with the same times in all"));
+}
+
+/// The sizes in bytes, how far the work has got, and what came of saving.
+fn result_ui(ui: &mut Ui, b: &mut GifBox, asked: &mut Asked) {
+    if let Some(path) = &b.over {
+        ui.horizontal(|ui| {
+            ui.label(tf!("{} is the GIF this was made from. Save over it?", path.file_name().unwrap_or_default().to_string_lossy()));
+            if ui.button(tr("Save over it")).clicked() {
+                asked.over = Some(true);
+            }
+            if ui.button(tr("Keep it")).clicked() {
+                asked.over = Some(false);
+            }
+        });
+    }
+    if !b.said.is_empty() {
+        ui.label(&b.said);
+    }
+    if let Some(before) = b.source.as_ref().map(|s| size_text(s.gif.bytes.len())) {
+        ui.horizontal(|ui| {
+            match b.result() {
+                Some(Ok(bytes)) => {
+                    ui.label(tf!("{before} before, {} after", size_text(bytes.len())));
+                }
+                Some(Err(why)) => {
+                    ui.colored_label(ui.visuals().warn_fg_color, why);
+                }
+                None => {
+                    ui.label(tf!("{before} before", before = before));
+                }
+            }
+            let mut cancel = false;
+            if let Some(job) = &b.job {
+                let done = job.progress.done.load(Ordering::Relaxed) as f32 / 1000.0;
+                ui.add(egui::ProgressBar::new(done).desired_width(160.0).show_percentage());
+                cancel = ui.button(tr("Cancel")).on_hover_text(tr("Stop working out the new GIF")).clicked();
+            }
+            if cancel {
+                b.cancelled = Some(b.wanted.clone());
+                b.job = None;
+            }
+            if b.cancelled.as_ref() == Some(&b.wanted) && ui.button(tr("Make it")).clicked() {
+                b.cancelled = None;
+            }
+        });
+    }
+}
+
+fn buttons_ui(ui: &mut Ui, b: &GifBox, asked: &mut Asked) {
+    ui.horizontal(|ui| {
+        let ready = matches!(b.result(), Some(Ok(_)));
+        asked.save = ui.add_enabled(ready, egui::Button::new(tr("Save the new GIF\u{2026}"))).clicked();
+        asked.open = ui.add_enabled(ready, egui::Button::new(tr("Open in a new tab"))).clicked();
+        asked.close = ui.button(tr("Close")).clicked();
+    });
+}
+
+#[cfg(test)]
+#[path = "gif_host_tests.rs"]
+mod tests;

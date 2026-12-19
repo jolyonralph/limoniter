@@ -103,9 +103,9 @@ pub(super) fn lay_out(reply: &Reply) -> (BodyKind, Vec<(String, Tone)>, bool, Op
         picture = if svg {
             crate::preview::svg_picture(&reply.body, None).ok()
         } else {
-            crate::pictures::detect("", &reply.body).filter(|f| matches!(f, crate::pictures::Format::Png | crate::pictures::Format::Jpeg | crate::pictures::Format::Webp | crate::pictures::Format::Bmp)).and_then(|f| crate::pictures::decode(f, &reply.body).ok())
+            crate::pictures::detect("", &reply.body).filter(|f| matches!(f, crate::pictures::Format::Png | crate::pictures::Format::Jpeg | crate::pictures::Format::Webp | crate::pictures::Format::Gif | crate::pictures::Format::Bmp)).and_then(|f| crate::pictures::decode(f, &reply.body).ok())
         };
-        // A picture that can't be drawn here (a GIF, a WebP) is shown as the bytes it is.
+        // A picture that can't be drawn here (a TIFF, an AVIF) is shown as the bytes it is.
         if picture.is_none() {
             kind = BodyKind::Binary;
         }
@@ -458,6 +458,7 @@ fn body_extension(reply: &Reply) -> &'static str {
         BodyKind::Xml => "xml",
         BodyKind::Html => "html",
         BodyKind::Image if reply.body.starts_with(b"\x89PNG") => "png",
+        BodyKind::Image if crate::gif::looks_like(&reply.body) => "gif",
         BodyKind::Image => "jpg",
         BodyKind::Text => "txt",
         BodyKind::Binary => "bin",

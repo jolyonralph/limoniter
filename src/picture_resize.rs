@@ -1,5 +1,5 @@
 //! Resizing pictures and writing them again as PNG, JPEG, WebP (lossless, or lossy through `webp_lossy`) or AVIF.
-//! Reading is what Limoniter already does (`quantise::read_picture`: PNG, JPEG, WebP and the older machines'
+//! Reading is what Limoniter already does (`quantise::read_picture`: PNG, JPEG, WebP, still GIFs and the older machines'
 //! pictures); resizing is Lanczos (three lobes) on alpha-weighted colour, so edges stay clean. AVIF is written by
 //! `ravif` (rav1e, without its assembly, so no NASM is needed to build). The window is `assets_host`.
 
@@ -334,7 +334,7 @@ pub fn output_name(name: &str, size: (usize, usize), format: Format) -> String {
 /// Whether a file's name says a picture this can read.
 pub fn is_picture_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    [".png", ".jpg", ".jpeg", ".webp"].iter().any(|e| lower.ends_with(e))
+    [".png", ".jpg", ".jpeg", ".webp", ".gif"].iter().any(|e| lower.ends_with(e))
 }
 
 /// The line of what a batch did with one file.
@@ -348,6 +348,9 @@ pub fn batch(files: &[std::path::PathBuf], folder: Option<&std::path::Path>, o: 
     for path in files {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let result = std::fs::read(path).map_err(|e| e.to_string()).and_then(|bytes| {
+            if crate::gif::is_moving(&bytes) {
+                return Err(crate::i18n::tr("it moves, so it was left alone. Tools, Pictures and colour, Crop and resize a GIF keeps it moving.").to_string());
+            }
             let made = convert(&name, &bytes, o)?;
             let mut target = folder.map(std::path::Path::to_path_buf).or_else(|| path.parent().map(std::path::Path::to_path_buf)).unwrap_or_default();
             target.push(output_name(&name, made.to, o.format));

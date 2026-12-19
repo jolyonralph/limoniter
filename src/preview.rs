@@ -1236,14 +1236,17 @@ fn draw_diagram(ui: &mut Ui, source: &str) {
 /// Whether a path names a picture that can be shown beside a guide's text.
 pub fn is_picture_file(path: &str) -> bool {
     let lower = path.to_lowercase();
-    lower.ends_with(".png") || lower.ends_with(".svg")
+    lower.ends_with(".png") || lower.ends_with(".gif") || lower.ends_with(".svg")
 }
 
-/// A picture beside the file, read from its PNG or SVG.
+/// A picture beside the file, read from its PNG, GIF (the first frame) or SVG.
 pub fn read_local_picture(path: &Path) -> Option<crate::pictures::Picture> {
     let bytes = std::fs::read(path).ok()?;
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) {
         return svg_picture(&bytes, path.parent()).ok();
+    }
+    if crate::gif::looks_like(&bytes) {
+        return crate::pictures::decode(crate::pictures::Format::Gif, &bytes).ok();
     }
     png_picture(&bytes)
 }
@@ -1272,12 +1275,14 @@ fn jpeg_picture(bytes: &[u8]) -> Option<crate::pictures::Picture> {
     (width > 0 && height > 0 && width <= 8000 && height <= 8000 && rgba.len() >= width * height * 4).then(|| crate::pictures::Picture { width, height, rgba: rgba[..width * height * 4].to_vec(), aspect: 1.0, info: Vec::new(), cycling: None })
 }
 
-/// A picture from bytes that came from somewhere else (the internet): a PNG, a JPEG or an SVG, told by what they begin with.
+/// A picture from bytes that came from somewhere else (the internet): a PNG, a JPEG, a GIF or an SVG, told by what they begin with.
 pub(crate) fn picture_from_bytes(bytes: &[u8]) -> Option<crate::pictures::Picture> {
     if bytes.starts_with(&[0xFF, 0xD8]) {
         jpeg_picture(bytes)
     } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
         png_picture(bytes)
+    } else if crate::gif::looks_like(bytes) {
+        crate::pictures::decode(crate::pictures::Format::Gif, bytes).ok()
     } else if String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]).contains("<svg") {
         svg_picture(bytes, None).ok()
     } else {

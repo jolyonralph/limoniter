@@ -12,6 +12,7 @@ use crate::qr_code as qr;
 pub enum Action {
     TidySvg,
     ResizePictures,
+    CropGif,
     QrCode,
     AddGitignore,
     AddLicence,
@@ -132,6 +133,7 @@ impl Limoniter {
                     self.assets.pictures = Some(p);
                 }
             }
+            Action::CropGif => self.open_gif_box(),
             Action::QrCode => {
                 let selected = {
                     let doc = &self.docs[self.active];
@@ -267,6 +269,7 @@ impl Limoniter {
     fn assets_pictures_window(&mut self, ctx: &Context) {
         let Some(mut p) = self.assets.pictures.take() else { return };
         let mut open = true;
+        let mut crop_gif = false;
         let (mut refresh, mut save_front, mut choose, mut run_batch, mut folder_pick) = (false, false, false, false, false);
         crate::fit::Dialog::new(crate::i18n::tr("Resize and convert pictures")).open(&mut open).resizable(false).default_pos([140.0, 70.0]).show(ctx, |ui| {
             let o = &mut p.options;
@@ -320,6 +323,11 @@ impl Limoniter {
             ui.separator();
             ui.strong(crate::i18n::tr("The picture in front"));
             match &p.front {
+                // Any of these kinds would keep only its first frame, so it has a box of its own.
+                Some((name, bytes)) if crate::gif::is_moving(bytes) => {
+                    ui.label(crate::i18n::tf!("{name} moves, and these kinds of picture don't. To keep it moving, crop or resize it as a GIF."));
+                    crop_gif = ui.button(crate::i18n::tr("Crop and resize a GIF\u{2026}")).clicked();
+                }
                 Some((name, bytes)) => {
                     match crate::quantise::read_picture(name, bytes) {
                         Ok(img) => {
@@ -333,7 +341,7 @@ impl Limoniter {
                     save_front = ui.button(crate::i18n::tr("Save the new picture\u{2026}")).clicked();
                 }
                 None => {
-                    ui.label(crate::i18n::tr("No PNG, JPEG or WebP picture is in front."));
+                    ui.label(crate::i18n::tr("No PNG, JPEG, WebP or GIF picture is in front."));
                 }
             }
             refresh = ui.button(crate::i18n::tr("Use the picture in front")).clicked();
@@ -362,10 +370,13 @@ impl Limoniter {
             }
         });
         self.assets.webp = p.options.webp;
+        if crop_gif {
+            self.open_gif_box();
+        }
         if refresh {
             self.assets_front_picture(&mut p);
         }
-        if choose && let Some(files) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Choose pictures")).add_filter(crate::i18n::tr("Pictures"), &["png", "jpg", "jpeg", "webp"]).pick_files() {
+        if choose && let Some(files) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Choose pictures")).add_filter(crate::i18n::tr("Pictures"), &["png", "jpg", "jpeg", "webp", "gif"]).pick_files() {
             p.files = files;
             p.said.clear();
         }
@@ -699,7 +710,7 @@ impl Limoniter {
         }
     }
 
-    /// Each window at a setting, for a picture of it ("tidy", "pictures", "pictures/webp", "qr/H", "ignore", "licence",
+    /// Each window at a setting, for a picture of it ("tidy", "pictures", "pictures/webp", "gif/80x80/top", "qr/H", "ignore", "licence",
     /// "status/404", "mime/png").
     pub(super) fn assets_screenshot_step(&mut self, value: &str) {
         let (which, arg) = value.split_once('/').unwrap_or((value, ""));
@@ -715,6 +726,7 @@ impl Limoniter {
                     p.options.webp.lossy = true;
                 }
             }
+            "gif" => self.gif_screenshot_step(arg),
             "qr" => {
                 self.assets_command(Action::QrCode);
                 if let Some(q) = self.assets.qr.as_mut() {

@@ -17,7 +17,7 @@ pub fn small(picture: &Picture, most: usize) -> Option<Small> {
     Some(shrink(width, height, &rgba, most.max(1)))
 }
 
-/// The picture as red, green, blue and alpha bytes, with its width and height; None when it isn't a PNG or a JPEG, or
+/// The picture as red, green, blue and alpha bytes, with its width and height; None when it isn't a PNG, a JPEG or a GIF, or
 /// can't be read.
 fn read(picture: &Picture) -> Option<(usize, usize, Vec<u8>)> {
     let bytes = &picture.bytes[..];
@@ -26,6 +26,9 @@ fn read(picture: &Picture) -> Option<(usize, usize, Vec<u8>)> {
     let png = bytes.starts_with(b"\x89PNG") || (!jpeg && picture.media_type.to_ascii_lowercase().contains("png"));
     let (width, height, rgba) = if png {
         crate::zx_screen::read_png(bytes).ok()?
+    } else if crate::gif::looks_like(bytes) {
+        let (gif, rgba) = crate::gif::first_frame(bytes).ok()?;
+        (gif.width, gif.height, rgba)
     } else if jpeg || picture.media_type.to_ascii_lowercase().contains("jp") {
         let image = crate::quantise::read_jpeg(bytes).ok()?;
         (image.width, image.height, image.rgba)
