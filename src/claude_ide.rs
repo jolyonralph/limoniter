@@ -1535,11 +1535,11 @@ mod tests {
     #[test]
     fn a_lock_file_left_by_a_crash_is_replaced_and_anothers_is_not() {
         let dir = folder("stale");
-        let dead_port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+        // One that was free a moment ago may be given to another test at once. These two are never given out.
+        let (dead_port, other_port) = (1, 2);
         let mine = |token: &str, name: &str| LockContents { pid: 1, workspace_folders: vec![], ide_name: name.into(), running_in_windows: false, auth_token: token.into() };
         std::fs::write(dir.join(format!("{dead_port}.lock")), serde_json::to_string(&mine("old", IDE_NAME).to_json()).unwrap()).unwrap();
         // VS Code's, on a port nobody answers on, is VS Code's business.
-        let other_port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
         std::fs::write(dir.join(format!("{other_port}.lock")), serde_json::to_string(&mine("vs", "Visual Studio Code").to_json()).unwrap()).unwrap();
         // A running Limoniter's.
         let alive = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
