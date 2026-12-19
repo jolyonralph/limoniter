@@ -81,6 +81,8 @@ const BBC_MOS_CALLS: [i64; 13] = [0xFFCE, 0xFFD1, 0xFFD4, 0xFFD7, 0xFFDA, 0xFFDD
 pub enum Micro6502 {
     C64,
     Bbc,
+    /// A BBC Micro with the 6502 second processor: the program runs on the second processor, in its own 64K.
+    BbcTube,
     Atari2600,
     /// The NES: its cartridge, an .nes file.
     Nes,
@@ -106,6 +108,7 @@ impl Micro6502 {
             match value {
                 "c64" | "commodore 64" | "commodore64" => Some(Micro6502::C64),
                 "bbc" | "bbc micro" | "bbcmicro" => Some(Micro6502::Bbc),
+                "bbc tube" | "bbc micro tube" | "bbc with tube" | "bbc second processor" | "bbc 6502 second processor" => Some(Micro6502::BbcTube),
                 "atari 2600" | "atari2600" | "2600" | "vcs" | "atari vcs" => Some(Micro6502::Atari2600),
                 "nes" | "famicom" | "nintendo" => Some(Micro6502::Nes),
                 "atari8" | "atari 8-bit" | "atari 800" | "atari800" | "atari xl" | "atari xe" | "atari 800xl" | "atari 400" => Some(Micro6502::Atari8),
@@ -173,6 +176,26 @@ pub fn bbc_program(assembly: &Assembly) -> Result<(u16, u16, Vec<u8>), String> {
     }
     if high > 0x8000 {
         return Err(crate::i18n::tf!("The code goes up to &{:04X}, past &7FFF, the top of the BBC Micro's memory.", high - 1));
+    }
+    let start = assembly.start().unwrap_or(low);
+    Ok((low as u16, start as u16, assembly.image(low, high)))
+}
+
+/// Where a program for the 6502 second processor may go: the Tube client keeps the first 2K for itself and its ROM
+/// and vectors the last (&F800 up), so a program runs from &0800 to &F7FF.
+pub const TUBE_LOWEST: i64 = 0x0800;
+pub const TUBE_HIGHEST: i64 = 0xF800;
+
+/// A program for the BBC Micro's 6502 second processor: its load address, where it starts, and its bytes.
+pub fn bbc_tube_program(assembly: &Assembly) -> Result<(u16, u16, Vec<u8>), String> {
+    let (Some(low), Some(high)) = (assembly.lowest(), assembly.highest()) else {
+        return Err(crate::i18n::tr("Nothing was assembled.").into());
+    };
+    if low < TUBE_LOWEST {
+        return Err(crate::i18n::tf!("The code starts at &{low:04X}, below &0800, where the second processor keeps its own workspace. Put it at &0800 or above (such as *=$0800 or ORG &2000)."));
+    }
+    if high > TUBE_HIGHEST {
+        return Err(crate::i18n::tf!("The code goes up to &{:04X}, past &F7FF: the second processor's ROM and vectors are above.", high - 1));
     }
     let start = assembly.start().unwrap_or(low);
     Ok((low as u16, start as u16, assembly.image(low, high)))

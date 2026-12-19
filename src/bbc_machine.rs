@@ -18,6 +18,7 @@ use crate::bbc_video::Video;
 use crate::chips::SoundChip;
 use crate::chips::sn76489::Sn76489;
 use crate::m6502_cpu::{Bus, Cpu};
+use crate::tube_second::SecondProcessor;
 use crate::via6522::Via;
 use std::time::Instant;
 
@@ -287,6 +288,8 @@ pub(crate) struct System {
     pub console: crate::debug_console::Console,
     pub blocked: std::collections::BTreeSet<u16>,
     pub touches: crate::watchpoints::Touches,
+    /// The 6502 second processor on the Tube, if one is plugged in (the Model B and the Master).
+    pub tube: Option<Box<SecondProcessor>>,
 }
 
 /// The screen's size, by the addressable latch's bits 4 and 5, for its hardware scrolling: 16K, 20K, 8K or 10K.
@@ -340,6 +343,7 @@ impl System {
             console: Default::default(),
             blocked: Default::default(),
             touches: Default::default(),
+            tube: None,
         }
     }
 
@@ -476,7 +480,7 @@ impl System {
     }
 
     pub fn irq(&self) -> bool {
-        self.sys_via.irq() || (self.model != Model::A && self.user_via.irq()) || self.acia.irq() || self.disc.as_ref().is_some_and(|d| d.irq())
+        self.sys_via.irq() || (self.model != Model::A && self.user_via.irq()) || self.acia.irq() || self.disc.as_ref().is_some_and(|d| d.irq()) || self.tube.as_ref().is_some_and(|t| t.ula.hirq())
     }
 
     /// The NMI line (the disc controller's), noting its edge.
@@ -601,6 +605,10 @@ impl System {
             0xFE60..=0xFE7F if self.model != Model::A => self.user_via.read(register & 0x0F),
             0xFE80..=0xFE9F if !self.master() => self.disc.as_mut().map_or(0xFE, |d| d.read(register)),
             0xFEC0..=0xFEDF if !self.master() => self.adc.read(register),
+            0xFEE0..=0xFEFF if self.tube.is_some() => {
+                self.tube_catch_up();
+                self.tube.as_mut().map_or(0xFE, |t| t.ula.host_read(address & 7))
+            }
             0xFC00..=0xFDFF => 0xFF,
             // Nothing there: what's left on the bus, the address's high byte.
             _ => 0xFE,
@@ -658,7 +666,24 @@ impl System {
                 }
             }
             0xFEC0..=0xFEDF if !self.master() => self.start_adc(register, value),
+            0xFEE0..=0xFEFF if self.tube.is_some() => {
+                self.tube_catch_up();
+                if let Some(tube) = &mut self.tube {
+                    tube.ula.host_write(address & 7, value);
+                }
+                // A flag may have let the parasite go, or an interrupt through.
+                self.tube_catch_up();
+            }
             _ => {}
+        }
+    }
+
+    /// Runs the second processor up to the host's time, so that what's on the Tube is as the parasite has left it
+    /// when the host looks, and what the host leaves is seen by the parasite from now.
+    fn tube_catch_up(&mut self) {
+        let now = SecondProcessor::parasite_time(self.clock);
+        if let Some(tube) = &mut self.tube {
+            tube.run_to(now);
         }
     }
 
@@ -809,6 +834,33 @@ impl Bbc {
         Some(title.iter().take_while(|b| **b != 0).map(|b| char::from(*b)).collect())
     }
 
+    /// Plugs in a 6502 second processor with its Tube ROM (2K, or a 4K file's last 2K). The Model A has no Tube.
+    pub fn add_tube(&mut self, rom: &[u8]) -> Result<(), String> {
+        if self.sys.model == Model::A {
+            return Err(crate::i18n::tr("The Model A has no Tube for a second processor.").into());
+        }
+        if rom.len() < 0x800 {
+            return Err(crate::i18n::tr("The Tube ROM is 2K.").into());
+        }
+        let mut second = SecondProcessor::new(rom);
+        second.run_to(SecondProcessor::parasite_time(self.sys.clock));
+        self.sys.tube = Some(Box::new(second));
+        Ok(())
+    }
+
+    fn tape_status(&self) -> Option<String> {
+        if self.sys.tape.is_none() && self.sys.recorder.running() {
+            return Some(crate::i18n::tr("The cassette motor is on: anything saved now is recorded").into());
+        }
+        let tape = self.sys.tape.as_ref()?;
+        let motor = self.sys.serial_ula & 0x80 != 0;
+        Some(crate::i18n::tf!("Tape {}% through{}", (tape.progress() * 100.0) as u32, if motor { crate::i18n::tr(", playing") } else { "" }))
+    }
+
+    pub fn has_tube(&self) -> bool {
+        self.sys.tube.is_some()
+    }
+
     pub fn has_disc_drive(&self) -> bool {
         self.sys.disc.is_some()
     }
@@ -841,6 +893,13 @@ impl Bbc {
         } else {
             self.sys.vdu_code = (0xC000..0xE000).contains(&pc);
             self.cpu.step(&mut self.sys);
+        }
+        self.sys.tube_catch_up();
+        // BASIC on the second processor asks for a line there, which is its prompt.
+        if !self.at_prompt && self.sys.tube.as_ref().is_some_and(|t| t.at_prompt) {
+            self.at_prompt = true;
+            self.boot_shift = false;
+            self.at_the_prompt();
         }
         if self.cpu.jammed {
             self.debug.stop(self.cpu.pc, None);
@@ -1099,6 +1158,13 @@ impl Acorn for Bbc {
         self.typist.clear();
         self.sys.user_via = Via::default();
         self.cpu.reset(&mut self.sys);
+        // The same line resets the second processor and the Tube; its RAM is kept as the host's is.
+        let now = SecondProcessor::parasite_time(self.sys.clock);
+        if let Some(tube) = &mut self.sys.tube {
+            tube.reset();
+            tube.at_prompt = false;
+            tube.run_to(now);
+        }
     }
 
     fn debug(&mut self) -> &mut Debugger {
@@ -1196,12 +1262,20 @@ impl Acorn for Bbc {
     }
 
     fn status(&self) -> Option<String> {
-        if self.sys.tape.is_none() && self.sys.recorder.running() {
-            return Some(crate::i18n::tr("The cassette motor is on: anything saved now is recorded").into());
+        let tape = self.tape_status();
+        match (self.sys.tube.as_ref(), tape) {
+            (Some(_), Some(tape)) => Some(format!("{} {tape}", crate::i18n::tr("6502 second processor on."))),
+            (Some(_), None) => Some(crate::i18n::tr("6502 second processor on.").into()),
+            (None, tape) => tape,
         }
-        let tape = self.sys.tape.as_ref()?;
-        let motor = self.sys.serial_ula & 0x80 != 0;
-        Some(crate::i18n::tf!("Tape {}% through{}", (tape.progress() * 100.0) as u32, if motor { crate::i18n::tr(", playing") } else { "" }))
+    }
+
+    fn second_cpu(&self) -> Option<&Cpu> {
+        self.sys.tube.as_ref().map(|t| &t.cpu)
+    }
+
+    fn second_memory(&self) -> Option<Vec<u8>> {
+        self.sys.tube.as_ref().map(|t| t.memory())
     }
 
     fn has_tape(&self) -> bool {
@@ -1274,3 +1348,6 @@ impl Acorn for Bbc {
 #[cfg(test)]
 #[path = "bbc_machine/tests.rs"]
 pub mod tests;
+#[cfg(test)]
+#[path = "bbc_machine/tube_tests.rs"]
+mod tube_tests;

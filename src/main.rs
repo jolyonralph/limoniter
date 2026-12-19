@@ -12,6 +12,8 @@ mod bbc_keyboard;
 mod bbc_asm;
 mod bbc_help;
 mod bbc_machine;
+mod tube_second;
+mod tube_ula;
 mod bbc_tape;
 mod bbc_teletext;
 mod mode7_editor;

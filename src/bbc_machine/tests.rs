@@ -765,3 +765,43 @@ fn a_sideways_rom_from_the_starter_answers_help_and_its_own_command() {
     assert_eq!(master.add_sideways_rom(vec![0xFF; 16384]).unwrap(), 8);
     assert_eq!(master.add_sideways_rom(vec![0xFF; 16384]).unwrap(), 3);
 }
+
+/// A hash of what the machine shows and where its 6502 is, frame by frame, with no second processor plugged in.
+/// The number was made by the program as it was before the Tube was added, so that this proves the Tube's code
+/// leaves a machine without one exactly as it was.
+fn frame_by_frame_hash(roms: &Roms, master: bool) -> u64 {
+    let mut bbc = Bbc::new(if master { Model::Master } else { Model::B }, roms, None);
+    let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
+    let mut mix = |value: u64| {
+        hash ^= value;
+        hash = hash.wrapping_mul(0x0100_0000_01B3);
+    };
+    for frame in 0..40 {
+        if frame == 8 {
+            bbc.pc_key(eframe::egui::Key::A, true);
+        }
+        if frame == 20 {
+            bbc.pc_key(eframe::egui::Key::A, false);
+        }
+        bbc.frame().unwrap();
+        let (width, height, pixels) = bbc.picture();
+        mix((width * 65536 + height) as u64);
+        for chunk in pixels.chunks(8) {
+            mix(chunk.iter().fold(0u64, |a, b| a.wrapping_mul(257).wrapping_add(u64::from(*b))));
+        }
+        mix(bbc.sys.clock);
+        mix(u64::from(bbc.cpu.pc) | u64::from(bbc.cpu.a) << 16 | u64::from(bbc.cpu.x) << 24 | u64::from(bbc.cpu.y) << 32 | u64::from(bbc.cpu.s) << 40);
+        mix(bbc.sys.samples.len() as u64);
+        bbc.sys.samples.clear();
+    }
+    hash
+}
+
+#[test]
+fn without_a_second_processor_the_machine_runs_exactly_as_before_the_tube() {
+    let roms = test_roms();
+    assert!(!Bbc::new(Model::B, &roms, None).has_tube());
+    assert_eq!(frame_by_frame_hash(&roms, false), GOLDEN_MODEL_B);
+}
+
+const GOLDEN_MODEL_B: u64 = 0x210a_3f3d_4202_8a33;

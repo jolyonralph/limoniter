@@ -51,6 +51,13 @@ pub trait Acorn: Send {
     fn heard(&self) -> bool;
     /// The lines the program wrote to the debug console address since last asked.
     fn take_console(&mut self) -> Vec<String>;
+    /// A second processor's registers and its 64K as it sees them, for the debugger (the BBC's Tube).
+    fn second_cpu(&self) -> Option<&Cpu> {
+        None
+    }
+    fn second_memory(&self) -> Option<Vec<u8>> {
+        None
+    }
     /// Something about the machine to show under its screen (the tape's place, say), if there is.
     fn status(&self) -> Option<String> {
         None

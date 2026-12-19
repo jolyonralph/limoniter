@@ -994,6 +994,25 @@ pub fn bbc_code_disc(stem: &str, code: &[u8], load: u16, exec: u16) -> Vec<u8> {
     bbc_booting(&name, code, 0xFF0000 | u32::from(load), 0xFF0000 | u32::from(exec), &format!("*RUN {name}"))
 }
 
+/// The same for the 6502 second processor: the load and execution addresses have nothing in their top two bytes, which
+/// is how a disc says a file is for the second processor (with the Tube on, the MOS sends it there).
+pub fn bbc_tube_disc(stem: &str, code: &[u8], load: u16, exec: u16) -> Vec<u8> {
+    let name = dfs_name(stem);
+    let files = [DiscFile { name: name.clone(), bytes: code.to_vec(), load: u32::from(load), exec: u32::from(exec) }];
+    bbc_files_disc(TUBE_TITLE, &files, Some(&format!("*RUN {name}"))).unwrap_or_default()
+}
+
+/// The title of the discs made for the second processor, which is how Limoniter knows one again. The addresses alone
+/// don't say: a BBC Micro with no Tube saves ordinary programs with nothing in their top bytes too.
+const TUBE_TITLE: &str = "LIMO TUBE";
+
+/// Whether a disc is one [`bbc_tube_disc`] made.
+pub fn is_bbc_tube_disc(image: &[u8]) -> bool {
+    let (Some(first), Some(rest)) = (image.get(..8), image.get(0x100..0x104)) else { return false };
+    let title: Vec<u8> = first.iter().chain(rest).copied().take_while(|b| *b != 0).collect();
+    title.trim_ascii_end() == TUBE_TITLE.as_bytes()
+}
+
 /// A DFS file name for a file: up to seven letters and digits, in capitals.
 fn dfs_name(stem: &str) -> String {
     let name: String = stem.chars().filter(|c| c.is_ascii_alphanumeric()).take(7).collect::<String>().to_ascii_uppercase();

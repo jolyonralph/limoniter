@@ -1077,6 +1077,12 @@ pub fn runnable_from(cpu: Cpu, assembled: &Assembled, stem: &str, micro: Micro) 
                 let bytes = crate::running::bbc_code_disc(stem, &code, load, exec);
                 Ok(Runnable { machine: Machine::Bbc, format: Format::Ssd, name: format!("{stem}.ssd"), bytes: Arc::new(bytes) })
             }
+            // A BBC Micro's, for its 6502 second processor: a disc whose file's addresses say so.
+            Some(Micro6502::BbcTube) => {
+                let (load, exec, code) = crate::asm::output::bbc_tube_program(assembly)?;
+                let bytes = crate::running::bbc_tube_disc(stem, &code, load, exec);
+                Ok(Runnable { machine: Machine::Bbc, format: Format::Ssd, name: format!("{stem}.ssd"), bytes: Arc::new(bytes) })
+            }
             // A Commodore 64's, unless it loads where another Commodore's BASIC starts.
             Some(Micro6502::C64) => {
                 let bytes = crate::asm::output::commodore_program(assembly)?;
@@ -1301,5 +1307,27 @@ mod tests {
         assert_eq!(rom.format, Format::Rom);
         let Ok(Made::Run(program)) = made(crate::basic_starters::BBC_BEEBASM) else { panic!("a BBC program") };
         assert_eq!(program.format, Format::Ssd);
+    }
+
+    #[test]
+    fn code_for_the_second_processor_makes_a_disc_whose_addresses_say_so() {
+        let made = |text: &str| made_from(Cpu::M6502, &assemble_own(Cpu::M6502, Path::new("p.asm"), text), "hello", Micro { said: Micro6502::said_in(text.lines()), asked: None });
+        let program = "; machine: bbc tube\n        org $2000\nstart   lda #65\n        jsr $FFEE\n        rts\n";
+        assert_eq!(Micro6502::said_in(program.lines()), Some(Micro6502::BbcTube));
+        assert_eq!(Micro6502::said_in(["; machine: bbc"]), Some(Micro6502::Bbc));
+        let Ok(Made::Run(run)) = made(program) else { panic!("a second processor program") };
+        assert_eq!((run.machine, run.format), (Machine::Bbc, Format::Ssd));
+        let file = crate::bbc_disc::what_to_run(&crate::bbc_disc::Image::new(run.bytes.to_vec(), false)).unwrap();
+        // The addresses have no top bytes, so the Tube's MOS sends it to the second processor.
+        assert_eq!((file.load, file.exec), (0x2000, 0x2000));
+        // A plain BBC program's have them, and stay on the host.
+        let Ok(Made::Run(plain)) = made(&program.replace("bbc tube", "bbc")) else { panic!("a BBC program") };
+        let file = crate::bbc_disc::what_to_run(&crate::bbc_disc::Image::new(plain.bytes.to_vec(), false)).unwrap();
+        assert_eq!(file.load & 0xFFFF_0000, 0xFFFF_0000);
+        // The second processor's own memory: nothing below &0800 or from &F800.
+        let Err(low) = made(&program.replace("$2000", "$0400")) else { panic!("refused") };
+        assert!(low.contains("below &0800"), "{low}");
+        let Err(high) = made(&program.replace("$2000", "$F7FE")) else { panic!("refused") };
+        assert!(high.contains("past &F7FF"), "{high}");
     }
 }

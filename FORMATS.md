@@ -238,6 +238,7 @@ Disk images open as a browser of their files. Those marked writable can have fil
 | OS-9 disk image | `.os9` | ✓ | ✗ | directory | With folders, dates and permissions. |
 | DMK, JV3 and JV1 sector images | `.dmk`, `.jv3`, `.jv1`, `.dsk`, `.dis` | ✓ | ✗ | directory | TRS-80 (TRSDOS, LDOS, NEWDOS) and other disks; copy-protected disks open as sectors. |
 | BBC Micro DFS disk | `.ssd`, `.dsd`, `.img` | ✓ | ✓ | directory | Acorn DFS written; Watford 62-file catalogues only read. |
+| BBC Micro Tube ROM (second processor) | `.rom` | ✓ | ✗ | chosen file | 2K, or a 4K file with it in the top half; checked by size and a reset vector at &F800 or above, kept in `acorn-roms.txt` as `tube_client`. Whether the second processor is on is kept in `acorn-options.txt` as `tube=on`. |
 | Acorn ADFS disk (old map) | `.ads`, `.adm`, `.adl`, `.adf` | ✓ | ✓ | directory | ADFS S, M and L, with free space map and checksums. |
 | RISC OS ADFS disc (D, E and F) | `.adf` | ✓ | ✓ | directory | Files keep their types and dates; 800K discs run on the built-in Archimedes. Not RISC OS 4's E+ and F+. |
 | Macintosh HFS disk image | `.dsk`, `.img`, `.hfs`, `.toast`, `.cdr` | ✓ | ✓ | directory | Floppies, hard disks and CDs; a disk with one HFS partition can be written. |

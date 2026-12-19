@@ -40,6 +40,9 @@ pub enum Part {
     AtomBasic,
     AtomKernel,
     AtomFloat,
+    /// The 6502 second processor's Tube ROM, 2K (or a 4K file with it in the upper half): optional, and only for
+    /// the BBC Micro and Master, when the second processor is switched on.
+    TubeClient,
 }
 
 /// What a disc filing system ROM drives.
@@ -102,7 +105,7 @@ const KNOWN: &[Known] = &[
 ];
 
 impl Part {
-    pub const ALL: [Part; 13] = [Part::BbcMos, Part::Basic, Part::BbcDfs, Part::MasterMos, Part::MasterBasic, Part::MasterDfs, Part::MasterTerminal, Part::MasterAdfs, Part::MasterView, Part::ElectronMos, Part::AtomBasic, Part::AtomKernel, Part::AtomFloat];
+    pub const ALL: [Part; 14] = [Part::BbcMos, Part::Basic, Part::BbcDfs, Part::MasterMos, Part::MasterBasic, Part::MasterDfs, Part::MasterTerminal, Part::MasterAdfs, Part::MasterView, Part::ElectronMos, Part::AtomBasic, Part::AtomKernel, Part::AtomFloat, Part::TubeClient];
 
     fn id(self) -> &'static str {
         match self {
@@ -119,6 +122,7 @@ impl Part {
             Part::AtomBasic => "atom_basic",
             Part::AtomKernel => "atom_kernel",
             Part::AtomFloat => "atom_float",
+            Part::TubeClient => "tube_client",
         }
     }
 
@@ -138,6 +142,7 @@ impl Part {
             Part::AtomBasic => crate::i18n::tr("The Atom's BASIC (abasic.ic20, or abasic.rom)"),
             Part::AtomKernel => crate::i18n::tr("The Atom's kernel (akernel.rom)"),
             Part::AtomFloat => crate::i18n::tr("The Atom's floating-point ROM (afloat.ic21)"),
+            Part::TubeClient => crate::i18n::tr("The 6502 second processor's Tube ROM (6502Tube.rom)"),
         }
     }
 
@@ -150,6 +155,7 @@ impl Part {
             Part::ElectronMos => &[16384, 32768],
             Part::AtomBasic => &[4096, 8192],
             Part::AtomKernel | Part::AtomFloat => &[4096],
+            Part::TubeClient => &[2048, 4096],
         }
     }
 }
@@ -177,8 +183,8 @@ impl Set {
     /// The parts it can use, in the order they're asked for.
     pub fn parts(self) -> &'static [Part] {
         match self {
-            Set::Bbc => &[Part::BbcMos, Part::Basic, Part::BbcDfs],
-            Set::Master => &[Part::MasterMos, Part::MasterBasic, Part::MasterTerminal, Part::MasterDfs, Part::MasterAdfs, Part::MasterView],
+            Set::Bbc => &[Part::BbcMos, Part::Basic, Part::BbcDfs, Part::TubeClient],
+            Set::Master => &[Part::MasterMos, Part::MasterBasic, Part::MasterTerminal, Part::MasterDfs, Part::MasterAdfs, Part::MasterView, Part::TubeClient],
             Set::Electron => &[Part::ElectronMos, Part::Basic],
             Set::Atom => &[Part::AtomBasic, Part::AtomKernel, Part::AtomFloat],
         }
@@ -239,6 +245,8 @@ pub fn identify(part: Part, bytes: &[u8]) -> Result<&'static str, String> {
         Part::MasterView => paged(bytes) && bytes.windows(4).take(64).any(|w| w.eq_ignore_ascii_case(b"VIEW")),
         Part::ElectronMos => vector(bytes.len() - 4).is_some_and(|v| v >= 0xC000) && bytes.windows(8).any(|w| w == b"Electron"),
         Part::AtomKernel => vector(0xFFC).is_some_and(|v| v >= 0xF000),
+        // The Tube ROM's reset vector is in the 2K that sits at &F800.
+        Part::TubeClient => vector(bytes.len() - 4).is_some_and(|v| v >= 0xF800),
         Part::AtomBasic if bytes.len() == 8192 => vector(0x1FFC).is_some_and(|v| v >= 0xF000),
         _ => false,
     };
@@ -246,6 +254,35 @@ pub fn identify(part: Part, bytes: &[u8]) -> Result<&'static str, String> {
         return Ok("another edition");
     }
     Err(crate::i18n::tf!("That isn't a ROM Limoniter knows for this (its CRC-32 is {crc:08X})."))
+}
+
+static TUBE_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TUBE_READ: std::sync::Once = std::sync::Once::new();
+
+fn options_file() -> Option<PathBuf> {
+    crate::settings::data_folder().map(|dir| dir.join("acorn-options.txt"))
+}
+
+/// Whether the 6502 second processor is switched on for the BBC Micro Model B and the Master, as it was left
+/// (kept in `acorn-options.txt` beside the ROMs' file, never read in tests).
+pub fn tube_wanted() -> bool {
+    TUBE_READ.call_once(|| {
+        let text = if cfg!(test) { None } else { options_file().and_then(|f| std::fs::read_to_string(f).ok()) };
+        let on = text.is_some_and(|t| t.lines().any(|l| l.trim() == "tube=on"));
+        TUBE_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+    });
+    TUBE_ON.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Switches the second processor on or off, and remembers it (not in tests).
+pub fn set_tube_wanted(on: bool) {
+    tube_wanted();
+    TUBE_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+    if !cfg!(test)
+        && let Some(file) = options_file()
+    {
+        let _ = std::fs::write(file, if on { "tube=on\n" } else { "tube=off\n" });
+    }
 }
 
 /// The controller a DFS ROM drives: known ones by their CRC-32; others are taken to drive the 8271 unless they
@@ -525,5 +562,25 @@ mod tests {
         for set in [Set::Bbc, Set::Master, Set::Electron, Set::Atom] {
             assert!(set.where_to_get().contains(set.machine().split(' ').next_back().unwrap()), "{set:?}");
         }
+    }
+
+    #[test]
+    fn a_tube_rom_is_two_or_four_kilobytes_with_its_reset_vector_in_the_top_two() {
+        let mut rom = vec![0xEA; 2048];
+        rom[2044] = 0x00;
+        rom[2045] = 0xF8;
+        assert_eq!(identify(Part::TubeClient, &rom), Ok("another edition"));
+        let mut four = vec![0xEA; 4096];
+        four[4092] = 0x00;
+        four[4093] = 0xF8;
+        assert!(identify(Part::TubeClient, &four).is_ok());
+        assert!(identify(Part::TubeClient, &[0; 2048]).is_err(), "a vector into zero page isn't a Tube ROM");
+        assert!(identify(Part::TubeClient, &[0; 3000]).unwrap_err().contains("2048 or 4096"));
+        // It's asked for beside the BBC Micro's and the Master's ROMs, and is never needed to start them.
+        assert!(Set::Bbc.parts().contains(&Part::TubeClient) && Set::Master.parts().contains(&Part::TubeClient));
+        assert!(!Set::Electron.parts().contains(&Part::TubeClient));
+        assert!(!Set::Bbc.needs(Part::TubeClient, &Chosen::default()));
+        let text = Chosen { paths: [(Part::TubeClient, PathBuf::from("/x/6502Tube.rom"))].into() }.to_text();
+        assert_eq!(Chosen::from_text(&text).paths.get(&Part::TubeClient), Some(&PathBuf::from("/x/6502Tube.rom")));
     }
 }

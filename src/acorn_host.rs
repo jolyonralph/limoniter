@@ -84,6 +84,11 @@ impl Model {
         matches!(self, Model::BbcB | Model::Master).then_some(crate::control_hints::Pad::Bbc)
     }
 
+    /// Whether it has the Tube connector a second processor plugs in to.
+    pub(super) fn has_tube_socket(self) -> bool {
+        matches!(self, Model::BbcB | Model::Master)
+    }
+
     fn bbc_model(self) -> crate::bbc_machine::Model {
         match self {
             Model::BbcA => crate::bbc_machine::Model::A,
@@ -122,11 +127,51 @@ fn rom(part: Part) -> Option<Vec<u8>> {
     crate::acorn_roms::rom(part).and_then(Result::ok)
 }
 
+/// Whether a disc is one F9 made for the 6502 second processor, from source marked `; machine: bbc tube`.
+fn is_tube_program(run: &Runnable) -> bool {
+    run.machine == Machine::Bbc && run.format == Format::Ssd && crate::running::is_bbc_tube_disc(&run.bytes)
+}
+
+/// Whether the 6502 second processor is to be plugged in for this: the machine takes one (the Model B and the
+/// Master), and it's switched on in the panel or the program is made for it.
+fn wants_tube(model: Model, run: &Runnable) -> bool {
+    model.has_tube_socket() && (crate::acorn_roms::tube_wanted() || is_tube_program(run))
+}
+
+/// The second processor's registers and memory, in a section of the debugger's stopped panel: the page of memory shown
+/// is chosen by number, kept while the panel is open.
+fn second_processor_view(ui: &mut Ui, cpu: &crate::m6502_cpu::Cpu, memory: &[u8]) {
+    egui::CollapsingHeader::new(crate::i18n::tr("6502 second processor")).id_salt("acorn-second-processor").default_open(true).show(ui, |ui| {
+        let flags: String = [(cpu.n, 'N'), (cpu.v, 'V'), (cpu.d, 'D'), (cpu.i, 'I'), (cpu.z, 'Z'), (cpu.c, 'C')].iter().map(|(on, name)| if *on { *name } else { '-' }).collect();
+        ui.label(RichText::new(format!("PC {:04X}  A {:02X}  X {:02X}  Y {:02X}  S {:02X}  {flags}", cpu.pc, cpu.a, cpu.x, cpu.y, cpu.s)).monospace());
+        let id = ui.scope_id().with("second-page");
+        let mut page: u8 = ui.data_mut(|d| d.get_temp(id)).unwrap_or((cpu.pc >> 8) as u8);
+        ui.horizontal(|ui| {
+            ui.label(crate::i18n::tr("Page"));
+            ui.add(egui::DragValue::new(&mut page).hexadecimal(2, false, true).range(0..=255));
+        });
+        ui.data_mut(|d| d.insert_temp(id, page));
+        ui.label(RichText::new(second_memory_text(memory, page)).monospace().size(11.5));
+    });
+}
+
+/// A page of the second processor's memory, sixteen bytes to a line, with their addresses.
+fn second_memory_text(memory: &[u8], page: u8) -> String {
+    let base = usize::from(page) << 8;
+    (0..16).map(|row| {
+        let at = base + row * 16;
+        let bytes: Vec<String> = memory[at..at + 16].iter().map(|b| format!("{b:02X}")).collect();
+        format!("{at:04X}  {}", bytes.join(" "))
+    }).collect::<Vec<_>>().join("\n")
+}
+
 /// What a disc or tape runs on a BBC Micro or Master: with a 1770 DFS, the disc is in the drive and booted (or
 /// its program CHAINed or *RUN); without one, Limoniter reads the disc's catalogue and puts the program in
 /// memory itself. A tape's first program is CHAINed or *RUN from the tape.
 fn load_bbc(bbc: &mut crate::bbc_machine::Bbc, run: &Runnable) -> Result<(), String> {
     use crate::bbc_machine::Load;
+    // With a second processor, the program and BASIC run there: only the MOS's own loading puts them in its memory.
+    let tube = bbc.has_tube();
     match run.format {
         Format::Ssd | Format::Dsd => {
             let image = crate::bbc_disc::Image::new(run.bytes.to_vec(), run.format == Format::Dsd);
@@ -139,6 +184,8 @@ fn load_bbc(bbc: &mut crate::bbc_machine::Bbc, run: &Runnable) -> Result<(), Str
                 } else {
                     bbc.load = Load::Type(if file.is_basic() { format!("CHAIN \"{}\"\r", file.name) } else { format!("*RUN {}\r", file.name) });
                 }
+            } else if tube {
+                return Err(crate::i18n::tr("With the 6502 second processor on, a disc is loaded by the DFS, which isn't chosen: choose a DFS ROM, or switch the second processor off.").into());
             } else if file.is_basic() {
                 bbc.load = Load::Basic(file.bytes);
             } else {
@@ -175,7 +222,7 @@ impl AcornRun {
     /// Starts the machine with the program, if its ROMs have been chosen; else it waits for them.
     fn start(model: Model, run: &Runnable, speaker: Option<crate::speaker::Speaker>) -> Result<AcornRun, String> {
         takes(model, run)?;
-        if !crate::acorn_roms::missing(model.set()).is_empty() {
+        if !crate::acorn_roms::missing(model.set()).is_empty() || (wants_tube(model, run) && rom(Part::TubeClient).is_none()) {
             return Ok(AcornRun::NeedsRoms);
         }
         let machine: Box<dyn Acorn> = match model {
@@ -188,6 +235,11 @@ impl AcornRun {
                     crate::bbc_machine::Roms::bbc(rom(Part::BbcMos).unwrap_or_default(), rom(Part::Basic).unwrap_or_default(), dfs)
                 };
                 let mut bbc = crate::bbc_machine::Bbc::new(model.bbc_model(), &roms, speaker);
+                if wants_tube(model, run)
+                    && let Some(tube_rom) = rom(Part::TubeClient)
+                {
+                    bbc.add_tube(&tube_rom)?;
+                }
                 load_bbc(&mut bbc, run)?;
                 Box::new(bbc)
             }
@@ -277,6 +329,7 @@ impl Limoniter {
         };
         let focus_id = egui::Id::unique("built-in-acorn-screen");
         let (mut stop, mut restart, mut chose_roms, mut break_key, mut get_bios) = (false, false, false, false, false);
+        let mut tube_switch: Option<bool> = None;
         let mut switch_to: Option<Model> = None;
         let assembly = self.running.assembled.as_ref().filter(|c| c.doc_id == doc_id).map(|c| c.assembly.clone());
         let doc_index = self.docs.iter().position(|d| d.id == doc_id);
@@ -302,6 +355,7 @@ impl Limoniter {
         };
         let mut model = *model;
         let pad = model.pad();
+        let tube_asked = wants_tube(model, program);
         let hint = pad.map(|pad| control_keys.hint(pad));
         // The other machines the program runs on, to switch to from the panel.
         let choices = Model::choices_for(program);
@@ -398,9 +452,16 @@ impl Limoniter {
                 if ui.button(crate::i18n::tr("Download them from RetroBIOS\u{2026}")).on_hover_text(crate::i18n::tr("Get BIOS files: downloads the ROMs from RetroBIOS, a collection other people keep, and chooses them")).clicked() {
                     get_bios = true;
                 }
+                if tube_asked && rom(Part::TubeClient).is_none() {
+                    ui.add_space(6.0);
+                    ui.add(egui::Label::new(RichText::new(crate::i18n::tr("The 6502 second processor is on, but its Tube ROM hasn't been chosen, so the machine can't start with it. Choose the Tube ROM below (the 2K ROM a second processor's reset starts from), or switch the second processor off.")).color(theme::rainbow_mistake())).wrap());
+                    if crate::acorn_roms::tube_wanted() && ui.button(crate::i18n::tr("Switch the second processor off")).clicked() {
+                        tube_switch = Some(false);
+                    }
+                }
                 let chosen = crate::acorn_roms::chosen();
                 for part in set.parts() {
-                    let needed = set.needs(*part, &chosen);
+                    let needed = set.needs(*part, &chosen) || (*part == Part::TubeClient && tube_asked);
                     let state = crate::acorn_roms::rom(*part);
                     ui.horizontal_wrapped(|ui| {
                         let (mark, colour) = match (&state, needed) {
@@ -426,6 +487,14 @@ impl Limoniter {
                 }
                 return;
             };
+            // The 6502 second processor, on the Model B and the Master: switched on or off by starting the machine over.
+            if model.has_tube_socket() {
+                let mut on = machine.second_cpu().is_some();
+                let shown = ui.checkbox(&mut on, crate::i18n::tr("6502 second processor")).on_hover_text(crate::i18n::tr("Plugs a 3 MHz 6502 with 64K into the Tube, as a BBC Micro's second processor: BBC BASIC and programs made for it run there, and the machine starts over. It needs its Tube ROM, which is yours to choose."));
+                if shown.changed() {
+                    tube_switch = Some(on);
+                }
+            }
             // The tape and the disc: putting a tape in (the Atom's, by hand), playing it, and saving what programs
             // have written to them; and the joysticks' keys.
             let playing = machine.tape_playing();
@@ -516,6 +585,9 @@ impl Limoniter {
                         Some(code) => crate::debug_panel::stopped(ui, &stop, Some(&memory), before.as_deref().map(|m| m.as_slice()), assembly.as_deref(), code),
                         None => crate::debug_panel::stopped(ui, &stop, Some(&memory), None, None, &mut crate::text_buffer::CodeMarks::default()),
                     };
+                    if let (Some(second), Some(memory)) = (machine.second_cpu(), machine.second_memory()) {
+                        second_processor_view(ui, second, &memory);
+                    }
                     match action {
                         Some(crate::debug_panel::Action::CarryOn) => asked = Some(Asked::CarryOn),
                         Some(crate::debug_panel::Action::Step) => asked = Some(Asked::Step),
@@ -585,6 +657,10 @@ impl Limoniter {
             if let Some(line) = stopped_line {
                 doc.text.move_caret(line, 0, false);
             }
+        }
+        if let Some(on) = tube_switch {
+            crate::acorn_roms::set_tube_wanted(on);
+            restart = true;
         }
         if let Some(new) = switch_to {
             let session = &mut self.running.sessions[index];
@@ -965,5 +1041,42 @@ mod tests {
         }
         assert!(takes(Model::Atom, &rom).is_err());
         assert_eq!(Model::choices_for(&rom), [Model::BbcB, Model::BbcA, Model::Master, Model::Electron]);
+    }
+
+    #[test]
+    fn only_a_disc_made_for_the_second_processor_asks_for_it() {
+        let code = [0xEA, 0x60];
+        let disc = |bytes: Vec<u8>| Runnable { machine: Machine::Bbc, format: Format::Ssd, name: "a.ssd".into(), bytes: std::sync::Arc::new(bytes) };
+        assert!(is_tube_program(&disc(crate::running::bbc_tube_disc("demo", &code, 0x2000, 0x2000))));
+        assert!(!is_tube_program(&disc(crate::running::bbc_code_disc("demo", &code, 0x2000, 0x2000))));
+        assert!(!is_tube_program(&disc(vec![0; 512])));
+        // A game saved on a BBC Micro with no Tube has nothing in its addresses' top bytes either, and is for the host.
+        let game = crate::running::DiscFile { name: "GAME".into(), bytes: code.to_vec(), load: 0x1900, exec: 0x1900 };
+        assert!(!is_tube_program(&disc(crate::running::bbc_files_disc("GAMES", &[game], Some("*RUN GAME")).unwrap())));
+        // Only the Model B and the Master have the Tube's connector.
+        assert!(Model::BbcB.has_tube_socket() && Model::Master.has_tube_socket());
+        assert!(!Model::BbcA.has_tube_socket() && !Model::Electron.has_tube_socket() && !Model::Atom.has_tube_socket());
+        assert!(wants_tube(Model::BbcB, &disc(crate::running::bbc_tube_disc("demo", &code, 0x2000, 0x2000))));
+        assert!(!wants_tube(Model::BbcA, &disc(crate::running::bbc_tube_disc("demo", &code, 0x2000, 0x2000))));
+        assert!(!wants_tube(Model::BbcB, &disc(crate::running::bbc_code_disc("demo", &code, 0x2000, 0x2000))));
+    }
+
+    #[test]
+    fn a_page_of_the_second_processors_memory_is_shown_sixteen_bytes_a_line() {
+        let mut memory = vec![0u8; 65536];
+        memory[0x0812] = 0xAB;
+        let text = second_memory_text(&memory, 8);
+        assert_eq!(text.lines().count(), 16);
+        assert_eq!(text.lines().next(), Some("0800  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"));
+        assert_eq!(text.lines().nth(1), Some("0810  00 00 AB 00 00 00 00 00 00 00 00 00 00 00 00 00"));
+    }
+
+    #[test]
+    fn the_second_processor_is_off_to_begin_with_and_a_tube_program_without_its_rom_waits_for_it() {
+        assert!(!crate::acorn_roms::tube_wanted());
+        let code = [0xEA, 0x60];
+        let run = Runnable { machine: Machine::Bbc, format: Format::Ssd, name: "a.ssd".into(), bytes: std::sync::Arc::new(crate::running::bbc_tube_disc("demo", &code, 0x2000, 0x2000)) };
+        // No ROMs are chosen in tests, so the machine waits for them; a program for the Tube names the Tube's too.
+        assert!(matches!(AcornRun::start(Model::BbcB, &run, None), Ok(AcornRun::NeedsRoms)));
     }
 }
