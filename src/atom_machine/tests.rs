@@ -109,8 +109,9 @@ fn the_keyboard_is_read_through_the_8255() {
     frames(&mut atom, 2);
     assert_eq!((atom.sys.ram[0x71], atom.sys.ram[0x73]), (0xFF, 0), "SHIFT has its own line, low when down");
     atom.release_all();
+    // (Typing starts with a moment of nothing down.)
     atom.type_text("*");
-    frames(&mut atom, 1);
+    frames(&mut atom, 7);
     assert_eq!((atom.sys.ram[0x71], atom.sys.ram[0x72], atom.sys.ram[0x73]), (3, 0x04, 0), ": with SHIFT");
 }
 
@@ -402,18 +403,45 @@ fn the_real_atom_saves_a_program_that_loads_again() {
         }
     }
     frames(&mut atom, 120);
+    // SAVE says RECORD TAPE and waits for a key.
     atom.type_text("SAVE\"PROG\"\r");
+    frames(&mut atom, 180);
+    atom.type_text("\r");
     frames(&mut atom, 60 * 60);
-    let tape = atom.written_tape().expect("saved");
+    let tape = atom.written_tape().unwrap_or_else(|| panic!("nothing saved: {:?}", atom.screen_text()));
     assert_eq!(tape.files.first().map(|f| f.0.as_str()), Some("PROG"));
-    let run = crate::running::Runnable::from_file("prog.uef", tape.uef).unwrap();
-    let mut again = real();
-    again.load_run(&run).unwrap();
-    for _ in 0..60 * 90 {
-        again.frame().unwrap();
-        if again.screen_text().iter().any(|l| l.contains("SAVED AND LOADED")) {
-            break;
+    // The tape as the Atom made it, then one Limoniter makes of the same file.
+    let ours = crate::atom_tape::Signal::from_atm(&tape.files[0].1).unwrap().pieces();
+    let ours = crate::media::write::uef::write(&ours, crate::media::write::uef::Target::Atom);
+    for (whose, uef) in [("the Atom's", tape.uef), ("ours", ours)] {
+        let run = crate::running::Runnable::from_file("prog.uef", uef).unwrap();
+        let mut again = real();
+        again.load_run(&run).unwrap();
+        for _ in 0..60 * 90 {
+            again.frame().unwrap();
+            if again.screen_text().iter().any(|l| l.contains("SAVED AND LOADED")) {
+                break;
+            }
         }
+        assert!(again.screen_text().iter().any(|l| l.contains("SAVED AND LOADED")), "{whose}, at #{:04X}, {} s, tape {:?}: {:?}", again.cpu.pc, again.sys.clock / 1_000_000, again.sys.tape.as_ref().map(|t| (t.playing, t.ended())), again.screen_text());
     }
-    assert!(again.screen_text().iter().any(|l| l.contains("SAVED AND LOADED")), "{:?}", again.screen_text());
+}
+
+/// The kernel's OSWRCH looks at the printer's 6522 before it shows a letter: anything but 0 in the bottom of its PCR
+/// and it waits for a printer that isn't there, with nothing on the screen.
+#[test]
+fn the_printers_6522_says_no_printer() {
+    assert_eq!(atom().sys.peek(0xB80C) & 0x0E, 0);
+}
+
+#[test]
+#[ignore = "needs the real ROMs, in a folder named by LIMONITER_ACORN_ROMS"]
+fn the_real_atom_starts_and_runs_a_program() {
+    use crate::acorn_roms::Part;
+    let Some(basic) = crate::bbc_machine::tests::real(Part::AtomBasic) else { return };
+    let mut atom = Atom::new(basic, crate::bbc_machine::tests::real(Part::AtomKernel), crate::bbc_machine::tests::real(Part::AtomFloat), None);
+    atom.load = Load::Basic(program(&["10 PRINT \"HELLO FROM BASIC\"'", "20 END"]).unwrap());
+    frames(&mut atom, 400);
+    let screen: String = atom.sys.video[..512].iter().map(|b| b & 0x3F).map(|b| char::from(if b < 32 { b + 64 } else { b })).collect();
+    assert!(screen.contains("ACORN ATOM") && screen.contains("HELLO FROM BASIC"), "{screen}");
 }

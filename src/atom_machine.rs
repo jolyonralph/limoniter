@@ -200,6 +200,9 @@ impl System {
             0x0000..=0x7FFF => self.ram[usize::from(address)],
             0x8000..=0x97FF => self.video[usize::from(address - 0x8000)],
             0xB000..=0xB3FF => self.ppi_peek((address & 3) as u8),
+            // The printer's 6522, as it is with no printer used: the kernel looks at &B80C before each letter it shows,
+            // and if that isn't 0 it waits for the printer to be ready.
+            0xB800..=0xBBFF => 0,
             0xC000..=0xCFFF => self.basic.get(usize::from(address & 0x0FFF)).copied().unwrap_or(0xFF),
             0xD000..=0xDFFF => self.float.get(usize::from(address & 0x0FFF)).copied().unwrap_or(0xFF),
             0xF000..=0xFFFF => self.kernel.get(usize::from(address & 0x0FFF)).copied().unwrap_or(0xFF),
@@ -325,6 +328,8 @@ pub struct Atom {
     pub at_prompt: bool,
     /// A load from tape typed from F9: the tape starts once it's typed, and this is typed once the tape has played.
     after_tape: Option<String>,
+    /// The frames since that load was typed, before the tape is played.
+    tape_wait: u32,
     last: Instant,
     owed: f64,
     speaker: Option<crate::speaker::Speaker>,
@@ -371,7 +376,7 @@ impl Atom {
         crate::mc6847::draw(sys.mode(), &sys.video, &mut sys.picture);
         let mut cpu = Cpu { s: 0xFD, ..Cpu::default() };
         cpu.reset(&mut sys);
-        Atom { cpu, sys, debug: Debugger::default(), typist: Typist::new(3, 3), held: Vec::new(), shift: false, ctrl: false, load: Load::Nothing, at_prompt: false, after_tape: None, last: Instant::now(), owed: 0.0, speaker, muted: false, dc: (0.0, 0.0), #[cfg(test)] heard: Vec::new() }
+        Atom { cpu, sys, debug: Debugger::default(), typist: Typist::new(3, 3), held: Vec::new(), shift: false, ctrl: false, load: Load::Nothing, at_prompt: false, after_tape: None, tape_wait: 0, last: Instant::now(), owed: 0.0, speaker, muted: false, dc: (0.0, 0.0), #[cfg(test)] heard: Vec::new() }
     }
 
     /// An .atm file: BASIC (loaded at the text space, or started at BASIC's RUN) to be RUN, anything else LINKed.
@@ -384,6 +389,7 @@ impl Atom {
             let (_, load, exec, bytes) = read_atm(file)?;
             self.sys.tape = Some(crate::atom_tape::Player::new(crate::atom_tape::Signal::from_pieces(&pieces)));
             let basic = is_basic_file(load, exec, &bytes);
+            self.tape_wait = 0;
             self.load = Load::Type(if basic { format!("LOAD\"{name}\"\r") } else { format!("*RUN\"{name}\"\r") });
             self.after_tape = Some(if basic { "RUN\r".into() } else { String::new() });
             return Ok(());
@@ -400,7 +406,12 @@ impl Atom {
         }
         let Some(tape) = &mut self.sys.tape else { return };
         if !tape.playing && !tape.ended() {
-            tape.playing = true;
+            // The kernel says PLAY TAPE and waits for a key: it's given time to say it, then the key, then the tape.
+            self.tape_wait += 1;
+            tape.playing = self.tape_wait > 40;
+            if self.tape_wait == 20 {
+                self.type_text("\r");
+            }
         } else if tape.ended() {
             let then = self.after_tape.take().unwrap_or_default();
             self.type_text(&then);
@@ -601,6 +612,11 @@ impl Acorn for Atom {
     }
 
     fn type_text(&mut self, text: &str) {
+        // The kernel waits for every key to be up before it listens for one, so a letter already down as it starts to is
+        // lost: nothing is pressed for a moment first.
+        if !self.typist.busy() {
+            self.typist.push(Vec::new());
+        }
         for c in text.chars() {
             if let Some(keys) = keys_for(c) {
                 self.typist.push(keys);

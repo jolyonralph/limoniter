@@ -230,10 +230,10 @@ fn a_tape_file_with_a_block_missing_or_damaged_is_left_out_and_said() {
 #[test]
 fn an_atom_tape_file_with_a_block_missing_or_damaged_is_left_out_and_said() {
     let block = |number: u8, flag: u8| {
-        let mut b = b"GAME\x0D".to_vec();
+        let mut b = b"****GAME\x0D".to_vec();
         b.extend([flag | 0x40, 0, number, 3, 0x29, 0, 0x29, 0, 1, 2, 3, 4]);
         b.push(b.iter().fold(0u8, |s, x| s.wrapping_add(*x)));
-        [b"****".to_vec(), b].concat()
+        b
     };
     let tape = |blocks: &[Vec<u8>]| crate::bbc_tape::tests::uef(&[(0x0100, blocks.concat())]);
     let whole = tape(&[block(0, 0x80), block(1, 0xA0), block(2, 0x20)]);

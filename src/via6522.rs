@@ -32,6 +32,8 @@ pub struct Via {
     t1_latch: u16,
     /// Whether timer 1 will still flag reaching 0 (in one-shot mode it does so once for each start).
     t1_armed: bool,
+    /// Whether timer 1, free running, has just run out and takes its latch on the next cycle.
+    t1_reload: bool,
     /// PB7 as timer 1 drives it when ACR bit 7 says so: low from the timer's start until it runs out.
     pub t1_pb7: bool,
     t2_counter: u16,
@@ -69,6 +71,7 @@ impl Default for Via {
             t1_counter: 0,
             t1_latch: 0,
             t1_armed: false,
+            t1_reload: false,
             t1_pb7: true,
             t2_counter: 0,
             t2_latch_low: 0,
@@ -227,6 +230,7 @@ impl Via {
                 self.t1_counter = self.t1_latch;
                 self.clear(IFR_T1);
                 self.t1_armed = true;
+                self.t1_reload = false;
                 self.t1_pb7 = false;
             }
             0x7 => {
@@ -268,14 +272,15 @@ impl Via {
     /// One cycle of φ2: the timers count down, and the shift register shifts if its clock says so.
     pub fn tick(&mut self) {
         // Timer 1: on reaching 0 it flags, once in one-shot mode (PB7 going high again), or each time in
-        // free-running mode, reloading from the latch and turning PB7 over.
-        let (t1, rolled) = self.t1_counter.overflowing_sub(1);
+        // free-running mode, turning PB7 over and reloading from the latch. The reload takes a cycle of its own, so it
+        // repeats every N + 2 cycles: the BBC Micro's MOS sets 9,998 for its 10,000 microseconds.
+        let (t1, rolled) = if std::mem::take(&mut self.t1_reload) { (self.t1_latch, false) } else { self.t1_counter.overflowing_sub(1) };
         self.t1_counter = t1;
         if rolled {
             if self.acr & 0x40 != 0 {
                 self.flag(IFR_T1);
                 self.t1_pb7 = !self.t1_pb7;
-                self.t1_counter = self.t1_latch;
+                self.t1_reload = true;
             } else if self.t1_armed {
                 self.flag(IFR_T1);
                 self.t1_pb7 = true;
@@ -386,8 +391,8 @@ mod tests {
                 was = via.t1_pb7;
             }
         }
-        // N + 1 cycles for the first, then N + 1 again each reload (4, 3, 2, 1, 0 and on through $FFFF to the latch).
-        assert_eq!(edges, vec![5, 10, 15, 20, 25, 30]);
+        // N + 1 cycles for the first, then N + 2 for each after it (4, 3, 2, 1, 0, $FFFF, and the latch again).
+        assert_eq!(edges, vec![5, 11, 17, 23, 29]);
     }
 
     #[test]

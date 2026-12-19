@@ -276,6 +276,34 @@ fn the_master_has_shadow_and_sideways_ram_and_its_clock() {
     assert_eq!(master.sys.read(0xFE4F), 0xC9, "BASIC in bank 12, the DFS in bank 9");
 }
 
+/// A held key interrupts again each time the keyboard's scan comes round to it, until it's let go (the Advanced User
+/// Guide, pages 306 and 307).
+#[test]
+fn a_held_key_goes_on_interrupting() {
+    let mut bbc = Bbc::new(Model::B, &test_roms(), None);
+    let sys = &mut bbc.sys;
+    sys.write(0xFE42, 0x0F);
+    sys.write(0xFE40, 0x0B); // the latch's bit 3: the keyboard scans itself
+    sys.write(0xFE4C, 0x04); // CA2 on its rising edge
+    let round = |sys: &mut System| {
+        sys.write(0xFE4D, 0x01);
+        for _ in 0..64 {
+            sys.cycle();
+        }
+        sys.sys_via.ifr & 1
+    };
+    assert_eq!(round(sys), 0, "nothing's down");
+    sys.keys[1] = 0x02;
+    sys.keyboard();
+    for _ in 0..3 {
+        assert_eq!(round(sys), 1, "down");
+    }
+    sys.keys[1] = 0;
+    sys.keyboard();
+    round(sys);
+    assert_eq!(round(sys), 0, "let go");
+}
+
 /// The real ROMs, from the folder `LIMONITER_ACORN_ROMS` names (b2's or MAME's), if they're there.
 pub fn real(part: crate::acorn_roms::Part) -> Option<Vec<u8>> {
     std::env::var_os("LIMONITER_ACORN_ROMS")?;

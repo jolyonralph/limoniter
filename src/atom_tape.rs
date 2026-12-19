@@ -7,7 +7,7 @@
 //! bytes, each after a leader of tone: four `*`s, the name and a carriage return, a flag (bit 7 set when more
 //! blocks follow, bit 6 when the block has data, bit 5 when it isn't the first), the block's number, its length
 //! less one, where the file runs and where the block loads (each high byte first), then, after a short tone, the
-//! data and a checksum: the bytes from the name to the end of the data added up. That's the Atom's cassette format
+//! data and a checksum: every byte from the first asterisk to the end of the data added up. That's the Atom's cassette format
 //! as BeebWiki's "Acorn cassette format" and MAME's Atom tape code (BSD licence, read to check, nothing copied)
 //! give it. The tone output is port C of the 8255: PC1 lets the 2.4 kHz clock through and PC0 is the level, as
 //! the Atom's technical manual and MAME's driver wire them.
@@ -219,7 +219,7 @@ pub fn blocks(name: &str, load: u16, exec: u16, data: &[u8]) -> Vec<(Vec<u8>, Ve
         header.extend(exec.to_be_bytes());
         header.extend(at.to_be_bytes());
         let mut body = chunk.to_vec();
-        let sum = header[4..].iter().chain(chunk.iter()).fold(0u8, |sum, b| sum.wrapping_add(*b));
+        let sum = header.iter().chain(chunk.iter()).fold(0u8, |sum, b| sum.wrapping_add(*b));
         body.push(sum);
         out.push((header, body));
     }
@@ -272,7 +272,7 @@ fn scan_files(pieces: &[Piece]) -> (Vec<Scanned>, Vec<String>) {
         let data_at = name_end + 9;
         let Some(data) = bytes.get(data_at..data_at + length) else { break };
         let Some(sum) = bytes.get(data_at + length) else { break };
-        let worked = bytes[start..data_at + length].iter().fold(0u8, |s, b| s.wrapping_add(*b));
+        let worked = bytes[at..data_at + length].iter().fold(0u8, |s, b| s.wrapping_add(*b));
         at = data_at + length + 1;
         if worked != *sum {
             bad.push(String::from_utf8_lossy(&bytes[start..name_end]).into_owned());
@@ -450,7 +450,8 @@ pub mod tests {
         let (header, body) = &blocks[1];
         assert_eq!(header[9] & 0xE0, 0x40 | 0x20, "the last, with data, not the first");
         assert_eq!(&header[10..], &[0, 1, 43, 0xC2, 0xB2, 0x2A, 0x00], "block 1 loads 256 on");
-        let sum = header[4..].iter().chain(&body[..44]).fold(0u8, |s, b| s.wrapping_add(*b));
+        // The kernel sets its sum to 0 before it looks for the asterisks, so they're in it.
+        let sum = header.iter().chain(&body[..44]).fold(0u8, |s, b| s.wrapping_add(*b));
         assert_eq!(body[44], sum);
     }
 

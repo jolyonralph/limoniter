@@ -434,6 +434,12 @@ impl System {
             self.sys_via.set_ca1(vsync);
         }
         if !odd {
+            // The keyboard scanning itself goes round its sixteen columns at 1 MHz, so a key held down pulses CA2 each
+            // time round, for as long as it's down.
+            if self.clock & 31 == 0 && self.latch & 0x08 != 0 && self.keys.iter().any(|rows| rows & 0xFE != 0) {
+                self.sys_via.set_ca2(false);
+                self.keyboard();
+            }
             self.sys_via.tick();
             if self.model != Model::A {
                 self.user_via.tick();
@@ -870,7 +876,7 @@ impl Bbc {
     }
 
     /// Runs one instruction (or takes an interrupt), stopping first at a breakpoint if `breaks`.
-    fn instruction(&mut self, breaks: bool) -> Result<(), String> {
+    pub(crate) fn instruction(&mut self, breaks: bool) -> Result<(), String> {
         if breaks {
             let sys = &self.sys;
             if let Some(reason) = self.debug.should_stop(&self.cpu, &|a| sys.peek(a as u16)) {

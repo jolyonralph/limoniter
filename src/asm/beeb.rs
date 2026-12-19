@@ -137,7 +137,8 @@ enum Block {
     Scope(usize),
     /// A macro's body, which is a scope too, by number.
     Macro(usize),
-    For(String),
+    /// A FOR's body, with what it counts in: a scope as well, by number, so each round has names of its own.
+    For(String, usize),
 }
 
 /// What the first pass over the source finds, for the second to use: each scope's labels (with whether they're
@@ -201,16 +202,15 @@ impl Writer {
     }
 
     fn in_loop(&self) -> bool {
-        self.stack.iter().any(|b| matches!(b, Block::For(_) | Block::Macro(_)))
+        self.stack.iter().any(|b| matches!(b, Block::For(..) | Block::Macro(_)))
     }
 
     /// The scopes open, outermost first.
     fn chain(&self) -> Vec<usize> {
         self.stack
             .iter()
-            .filter_map(|b| match b {
-                Block::Scope(n) | Block::Macro(n) => Some(*n),
-                Block::For(_) => None,
+            .map(|b| match b {
+                Block::Scope(n) | Block::Macro(n) | Block::For(_, n) => *n,
             })
             .collect()
     }
@@ -237,7 +237,7 @@ impl Writer {
 
     /// A name used here: the label of the innermost scope that has one, or else as it is.
     fn resolve(&self, name: &str) -> Option<String> {
-        if self.stack.iter().any(|b| matches!(b, Block::For(v) if v == name)) {
+        if self.stack.iter().any(|b| matches!(b, Block::For(v, _) if v == name)) {
             return None;
         }
         self.chain().iter().rev().find_map(|scope| self.known.labels.get(*scope)?.get(name).map(|local| Self::mangled(name, *scope, *local)))
@@ -369,11 +369,14 @@ impl Writer {
                 let items = split_operands(operands);
                 let variable = items.first().cloned().unwrap_or_default();
                 let rest: Vec<String> = items.iter().skip(1).map(|i| self.expr(i)).collect();
-                self.stack.push(Block::For(variable.clone()));
+                self.stack.push(Block::For(variable.clone(), self.scopes));
+                self.found.labels.push(HashMap::new());
+                self.found.looped.push(true);
+                self.scopes += 1;
                 format!(" for {variable}, {}", rest.join(", "))
             }
             "NEXT" => {
-                if matches!(self.stack.last(), Some(Block::For(_))) {
+                if matches!(self.stack.last(), Some(Block::For(..))) {
                     self.stack.pop();
                     " endr".to_string()
                 } else {
@@ -686,6 +689,17 @@ mod tests {
         assert_eq!(&bytes[7..14], &[0xA2, 1, 0xCA, 0xD0, 0xFD, 0xA2, 2]);
         assert_eq!(&bytes[14..19], &[0xCA, 0xD0, 0xFD, 0xA0, 2]);
         assert_eq!(&bytes[19..23], &[0x88, 0xD0, 0xFD, 0xEA]);
+    }
+
+    /// Names given a value in a loop belong to its round, as BeebAsm's manual has it: no "defined twice", an inner loop
+    /// sees the outer's, and one of the same name outside is left alone.
+    #[test]
+    fn names_set_in_a_loop_are_the_rounds_own() {
+        let source = "ORG &2000\nd = 99\nFOR i, 1, 3\nd = i * 10\nFOR j, 0, 1\ne = d + j\nEQUB e\nNEXT\n.here EQUB LO(here), d\nNEXT\nEQUB d\nFOR k, 1, 2 : LDA #k : BNE on : NOP : .on : NEXT\n";
+        let assembly = assemble_beeb("t.asm", source);
+        assert!(assembly.problems.is_empty(), "{:?}", assembly.problems);
+        let expected = [10, 11, 0x02, 10, 20, 21, 0x06, 20, 30, 31, 0x0A, 30, 99, 0xA9, 1, 0xD0, 1, 0xEA, 0xA9, 2, 0xD0, 1, 0xEA];
+        assert_eq!(assembly.image(0x2000, 0x2000 + expected.len() as i64), expected);
     }
 
     #[test]

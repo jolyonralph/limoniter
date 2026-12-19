@@ -206,9 +206,14 @@ pub struct Recorder {
     running: bool,
     /// When the line last fell idle (a byte's end, or the motor starting), in seconds of the machine's clock.
     idle_from: f64,
-    /// Fast: bytes go as soon as the machine sends them, rather than each taking its time on the tape.
+    /// Fast: each byte takes a little of its time on the tape (see `FAST_BYTE`).
     pub fast: bool,
 }
+
+/// How long a byte takes when saving fast, in seconds: a quarter of its real time. It can't be nothing. The MOS sends
+/// whatever byte is waiting each time the ACIA is ready for one, trusting the last to have kept it busy long enough for
+/// the next to have been worked out, so a line that's free at once is sent the same byte over and over.
+const FAST_BYTE: f64 = 0.002;
 
 /// The shortest idle stretch kept as tone: a little longer than two bytes, so the moments a program spends between
 /// one byte and the next don't split a block (which a machine reading it would take for a new block's start).
@@ -251,10 +256,10 @@ impl Recorder {
     }
 
     /// A byte sent at a baud rate, at a time: recorded if the tape is moving. Gives back how long the line is busy
-    /// with it, in seconds: the time before the next can be sent (none when saving fast).
+    /// with it, in seconds: the time before the next can be sent (a little when saving fast).
     pub fn byte(&mut self, byte: u8, baud: f64, now: f64) -> f64 {
         let length = 10.0 / baud.max(1.0);
-        let busy = if self.fast { 0.0 } else { length };
+        let busy = if self.fast { length.min(FAST_BYTE) } else { length };
         if self.running {
             self.tone_until(now);
             self.pieces.push(Piece::Byte(byte, length));

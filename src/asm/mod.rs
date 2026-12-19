@@ -406,6 +406,8 @@ struct Pass<'a> {
     global: String,
     /// Inside a macro: what its local labels are known by.
     macro_scope: Option<String>,
+    /// The scopes round the one open now, outermost first, for BeebAsm's loops inside loops.
+    outer_scopes: Vec<String>,
     macros: HashMap<String, Macro>,
     expansions: usize,
     /// For each IF: whether its lines are assembled, and whether a part of it has been.
@@ -507,6 +509,7 @@ impl<'a> Pass<'a> {
             absolute: false,
             global: String::new(),
             macro_scope: None,
+            outer_scopes: Vec::new(),
             macros: HashMap::new(),
             expansions: 0,
             conditions: Vec::new(),
@@ -2470,6 +2473,7 @@ impl<'a> Pass<'a> {
                 }
                 let at = self.at;
                 let outer = self.macro_scope.clone();
+                self.outer_scopes.extend(outer.clone());
                 if self.beeb {
                     self.expansions += 1;
                 }
@@ -2494,6 +2498,9 @@ impl<'a> Pass<'a> {
                         self.source_line(at.0, at.1, text);
                     }
                 }
+                if outer.is_some() {
+                    self.outer_scopes.pop();
+                }
                 self.macro_scope = outer;
                 self.at = at;
             }
@@ -2510,6 +2517,7 @@ impl<'a> Pass<'a> {
         let values: Vec<String> = split_operands(operands).into_iter().map(|v| if v.len() >= 2 && v.starts_with('<') && v.ends_with('>') && !self.isa.colon_separates() { v[1..v.len() - 1].to_string() } else { v }).collect();
         let at = self.at;
         let scope = self.macro_scope.replace(format!("{name}_{}", self.expansions));
+        self.outer_scopes.extend(scope.clone());
         let unique = format!("_{:06}", self.expansions);
         self.depth += 1;
         let conditions = self.conditions.len();
@@ -2546,6 +2554,9 @@ impl<'a> Pass<'a> {
             self.conditions.truncate(conditions);
         }
         self.depth -= 1;
+        if scope.is_some() {
+            self.outer_scopes.pop();
+        }
         self.macro_scope = scope;
         self.at = at;
     }
@@ -2570,6 +2581,12 @@ impl Scope for Pass<'_> {
                 // A local label used in a macro (passed in, say) that the macro doesn't define is the one outside it.
                 let scope = self.macro_scope.as_deref()?;
                 let local = name.strip_prefix(scope)?;
+                // BeebAsm's scopes see what's in the ones round them.
+                if self.beeb
+                    && let Some(value) = self.outer_scopes.iter().rev().find_map(|outer| found(&format!("{outer}{local}")))
+                {
+                    return Some(value);
+                }
                 found(&format!("{}{local}", self.global))
             })
             // sjasmplus keeps labels from pass to pass: one defined on an earlier pass is still known.
