@@ -113,6 +113,8 @@ enum Command {
     HowToCodeSpectrumExamples,
     HowToCode2600,
     HowToCode2600Examples,
+    HowToCodeBbc,
+    HowToCodeBbcExamples,
     New,
     Open,
     Save,
@@ -742,6 +744,8 @@ impl Command {
                 | Command::HowToCodeSpectrumExamples
                 | Command::HowToCode2600
                 | Command::HowToCode2600Examples
+                | Command::HowToCodeBbc
+                | Command::HowToCodeBbcExamples
                 | Command::AmigaBootDisk
                 | Command::NewImage
                 | Command::OpenUrl
@@ -1865,7 +1869,7 @@ struct FindState {
 /// Whether a file is a page of one of the How To Code guides Limoniter unpacks into its data folder.
 fn is_guide_page(path: &Path) -> bool {
     let Some(data) = crate::settings::data_folder() else { return false };
-    path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("md")) && ["howtocode", "howtocode-spectrum", "howtocode-2600"].iter().any(|guide| path.starts_with(data.join(guide)))
+    path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("md")) && ["howtocode", "howtocode-spectrum", "howtocode-2600", "howtocode-bbc"].iter().any(|guide| path.starts_with(data.join(guide)))
 }
 
 /// The About box. Returns whether OK was clicked, and whether the list of what Limoniter can do was asked for.
@@ -6039,6 +6043,8 @@ impl Limoniter {
             Command::HowToCodeSpectrumExamples => self.copy_how_to_code_spectrum_examples(),
             Command::HowToCode2600 => self.open_how_to_code_2600(),
             Command::HowToCode2600Examples => self.copy_how_to_code_2600_examples(),
+            Command::HowToCodeBbc => self.open_how_to_code_bbc(),
+            Command::HowToCodeBbcExamples => self.copy_how_to_code_bbc_examples(),
             Command::Formatters => {
                 crate::ext_formatters::look_again();
                 self.formatters_open = true;

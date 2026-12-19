@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3. The machine and its memory · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="3. The machine and its memory">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/03-the-machine.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/03-the-machine.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="3. The machine and its memory · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="3. The machine and its memory">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/03-the-machine.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html" aria-current="page">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>3. The machine and its memory</h1>
+        <div class="article-lead">
+
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#three-machines">Three machines</a></li>
+<li><a href="#where-everything-is">Where everything is</a></li>
+<li><a href="#page-where-programs-start">PAGE: where programs start</a></li>
+<li><a href="#himem-where-the-screen-starts">HIMEM: where the screen starts</a></li>
+<li><a href="#asking-the-machine">Asking the machine</a></li>
+<li><a href="#slow-and-fast-memory">Slow and fast memory</a></li>
+</ul>
+</nav>
+<h2 id="three-machines">Three machines</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">BBC Micro Model B</th>
+<th scope="col">Electron</th>
+<th scope="col">Master 128</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Year</th>
+<td>1981</td>
+<td>1983</td>
+<td>1986</td>
+</tr>
+<tr>
+<th scope="row">Processor</th>
+<td>6502, 2 MHz</td>
+<td>6502, 2 MHz in ROM, 1 MHz or less in RAM</td>
+<td>65C12, 2 MHz</td>
+</tr>
+<tr>
+<th scope="row">RAM</th>
+<td>32K</td>
+<td>32K</td>
+<td>128K</td>
+</tr>
+<tr>
+<th scope="row">Screen</th>
+<td>6845 and a video ULA, modes 0 to 7</td>
+<td>one ULA, modes 0 to 6</td>
+<td>as the Model B, with a second screen</td>
+</tr>
+<tr>
+<th scope="row">Sound</th>
+<td>SN76489: three tones and noise</td>
+<td>one tone</td>
+<td>as the Model B</td>
+</tr>
+<tr>
+<th scope="row">Timers, ports</th>
+<td>two 6522 VIAs</td>
+<td>none</td>
+<td>two 6522 VIAs</td>
+</tr>
+<tr>
+<th scope="row">Joysticks</th>
+<td>two, analogue</td>
+<td>with a Plus 1</td>
+<td>two, analogue</td>
+</tr>
+</tbody></table></div>
+<p>The <strong>Model A</strong> is a Model B with 16K of RAM and some chips missing. This guide leaves it out from here on.</p>
+<p>The Electron is the BBC Micro's little brother: the same BASIC and nearly the same MOS, with almost everything else pressed into a single chip. A program that keeps to the MOS runs on it as it is, but slower. One that touches the hardware needs another version of that part (<a href="17-the-electron.html">chapter 17</a>).</p>
+<h2 id="where-everything-is">Where everything is</h2>
+<p>The 6502 sees 64K, and every Acorn 8-bit divides it the same way:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>&amp;0000</code>–<code>&amp;00FF</code></th>
+<td>zero page: the quickest memory there is</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0100</code>–<code>&amp;01FF</code></th>
+<td>the 6502's stack</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0200</code>–<code>&amp;0DFF</code></th>
+<td>the MOS's and the language's</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0E00</code>–<code>&amp;7FFF</code></th>
+<td>yours, up to the screen, which is at the top</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;8000</code>–<code>&amp;BFFF</code></th>
+<td>a sideways ROM: one of up to sixteen, switched in as they're needed</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;C000</code>–<code>&amp;FFFF</code></th>
+<td>the MOS</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;FC00</code>–<code>&amp;FEFF</code></th>
+<td>the hardware, in a hole in the MOS</td>
+</tr>
+</tbody></table></div>
+<h3 id="zero-page">Zero page</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>&amp;00</code>–<code>&amp;6F</code></th>
+<td>the language's: BASIC's, usually</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;70</code>–<code>&amp;8F</code></th>
+<td>yours, even while BASIC is running</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;90</code>–<code>&amp;9F</code></th>
+<td>Econet</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;A0</code>–<code>&amp;A7</code></th>
+<td>whoever has the non-maskable interrupt</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;A8</code>–<code>&amp;AF</code></th>
+<td><code>*</code> commands, while they run</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;B0</code>–<code>&amp;CF</code></th>
+<td>the filing system</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;D0</code>–<code>&amp;FF</code></th>
+<td>the MOS</td>
+</tr>
+</tbody></table></div>
+<p>So there are 32 bytes that nobody else will touch, at <code>&amp;70</code>. That's enough for a small game, and all the examples keep to it.</p>
+<p>If you need more, take the language's. Your program won't be going back to BASIC in the middle of a game. When it ends it can restart BASIC instead of returning to it. Don't take anything from <code>&amp;90</code> up unless you've turned off whatever owns it.</p>
+<h3 id="pages-1-to-0d">Pages 1 to &amp;0D</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>&amp;0100</code></th>
+<td>the stack</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0200</code></th>
+<td>vectors (<a href="04-the-mos.html">chapter 4</a>) and the MOS's variables</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0300</code></th>
+<td>the screen driver's variables</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0400</code>–<code>&amp;07FF</code></th>
+<td>the language's: 1K more, if you don't need BASIC</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0800</code></th>
+<td>sound queues, and envelopes 1 to 4</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0900</code></th>
+<td>envelopes 5 to 16, or the serial port's or a tape's buffer</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0A00</code></th>
+<td>the buffer for reading tape or the serial port</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0B00</code></th>
+<td>what the function keys type</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0C00</code></th>
+<td>the shapes of characters 224 to 255</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0D00</code></th>
+<td>the non-maskable interrupt's routine, then more of the MOS's</td>
+</tr>
+</tbody></table></div>
+<p>A game can have pages 4 to 7 for nothing. Page <code>&amp;0B</code> is safe too if nobody presses a red key, and <code>&amp;0C</code> if you don't define characters. Page <code>&amp;0D</code> isn't, on a machine with a disc or a network: the disc's interrupt routine goes there.</p>
+<h2 id="page-where-programs-start">PAGE: where programs start</h2>
+<p>The MOS's own memory ends at <code>&amp;0E00</code>, and on a cassette machine that's where programs begin. Sideways ROMs can ask for workspace above it as the machine starts. Acorn's DFS takes enough to move the start to <code>&amp;1900</code>, so <strong><code>&amp;1900</code> is where nearly all BBC Micro programs begin</strong>, and where F9 expects yours.</p>
+<p>BASIC calls this address PAGE. A machine with more ROMs can have a higher one. Ask, with <code>OSBYTE &amp;83</code>, instead of assuming, if your program has to live with other people's ROMs.</p>
+<p>The wrong answer to a high PAGE is to load at <code>&amp;0E00</code> anyway. That's the disc system's workspace, and you'd be loading over the code that's loading you. Games that need that memory load at <code>&amp;1900</code>, and then, when they've finished with the disc for good, copy themselves down.</p>
+<h2 id="himem-where-the-screen-starts">HIMEM: where the screen starts</h2>
+<p>The screen is ordinary RAM, at the top, and how much it takes depends on the mode:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Mode</th>
+<th scope="col">Size</th>
+<th scope="col">Starts at</th>
+<th scope="col">Left from &amp;1900</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0, 1, 2</th>
+<td>20K</td>
+<td><code>&amp;3000</code></td>
+<td>5.75K</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>16K</td>
+<td><code>&amp;4000</code></td>
+<td>9.75K</td>
+</tr>
+<tr>
+<th scope="row">4, 5</th>
+<td>10K</td>
+<td><code>&amp;5800</code></td>
+<td>15.75K</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>8K</td>
+<td><code>&amp;6000</code></td>
+<td>17.75K</td>
+</tr>
+<tr>
+<th scope="row">7</th>
+<td>1K</td>
+<td><code>&amp;7C00</code></td>
+<td>24.75K</td>
+</tr>
+</tbody></table></div>
+<p>Look at the last column before you choose a mode. Mode 2 has sixteen colours, and leaves less than 6K for the whole game. That's why so many BBC Micro games are in mode 5, or change the screen's shape to save some (<a href="06-the-6845-and-the-video-ula.html">chapter 6</a>).</p>
+<h2 id="asking-the-machine">Asking the machine</h2>
+<p><code>ch03_machine.asm</code> says which machine it's on, where its memory starts and ends, and whether there's a second processor:</p>
+<div class="code-block"><pre><code>  LDA #129 : LDX #0 : LDY #&amp;FF
+  JSR osbyte                    \ the answer's in X</code></pre></div>
+<p>That's BASIC's <code>INKEY(-256)</code>. X comes back as 1 for an Electron, <code>&amp;FF</code> for a BBC Micro, <code>&amp;FE</code> for the American one and <code>&amp;FD</code> for a Master. Test for the one you want to treat differently, and treat everything else as a BBC Micro, so that a machine you've never heard of still has a chance.</p>
+<p>There's also <code>OSBYTE 0</code>, with X not zero, which gives a version number. It can't tell an Electron from an early BBC Micro: both say 0.</p>
+<h2 id="slow-and-fast-memory">Slow and fast memory</h2>
+<p>On the BBC Micro, RAM and ROM run at the full 2 MHz, and drawing the picture costs nothing: the video hardware reads memory in the half of each cycle when the 6502 isn't looking. Some of the hardware can only keep up with 1 MHz, and the 6502 is held back each time it talks to it. Reading or writing a VIA takes one or two more cycles than the book says.</p>
+<p>The Electron is another matter, and has <a href="17-the-electron.html">a chapter of its own</a>.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="02-working-with-limoniter.html"><span>Back</span>2. Working with Limoniter</a>
+<a class="pager-next" href="04-the-mos.html"><span>Next</span>4. The MOS</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

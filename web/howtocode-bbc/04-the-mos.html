@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4. The MOS · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="The Machine Operating System is the 16K ROM at the top of memory.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/04-the-mos.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/04-the-mos.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="4. The MOS · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="The Machine Operating System is the 16K ROM at the top of memory.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/04-the-mos.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html" aria-current="page">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>4. The MOS</h1>
+        <div class="article-lead">
+<p>The <strong>Machine Operating System</strong> is the 16K ROM at the top of memory. It runs the screen, the keyboard, the sound, the clock and the files, and it does so through a handful of calls whose addresses are the same on every Acorn 8-bit.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-calls">The calls</a></li>
+<li><a href="#escape">ESCAPE</a></li>
+<li><a href="#vectors">Vectors</a></li>
+<li><a href="#events">Events</a></li>
+<li><a href="#errors">Errors</a></li>
+</ul>
+</nav>
+<h2 id="the-calls">The calls</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Address</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>OSWRCH</code></th>
+<td><code>&amp;FFEE</code></td>
+<td>writes the character in A</td>
+</tr>
+<tr>
+<th scope="row"><code>OSASCI</code></th>
+<td><code>&amp;FFE3</code></td>
+<td>the same, but 13 starts a new line</td>
+</tr>
+<tr>
+<th scope="row"><code>OSNEWL</code></th>
+<td><code>&amp;FFE7</code></td>
+<td>starts a new line</td>
+</tr>
+<tr>
+<th scope="row"><code>OSRDCH</code></th>
+<td><code>&amp;FFE0</code></td>
+<td>waits for a key, and gives it in A</td>
+</tr>
+<tr>
+<th scope="row"><code>OSBYTE</code></th>
+<td><code>&amp;FFF4</code></td>
+<td>does one of a hundred or more small jobs: which is in A</td>
+</tr>
+<tr>
+<th scope="row"><code>OSWORD</code></th>
+<td><code>&amp;FFF1</code></td>
+<td>the same for jobs that need more than two bytes</td>
+</tr>
+<tr>
+<th scope="row"><code>OSCLI</code></th>
+<td><code>&amp;FFF7</code></td>
+<td>does a <code>*</code> command</td>
+</tr>
+<tr>
+<th scope="row"><code>OSFILE</code></th>
+<td><code>&amp;FFDD</code></td>
+<td>loads or saves a whole file (<a href="13-discs-and-tapes.html">chapter 13</a>)</td>
+</tr>
+</tbody></table></div>
+<p>There are five more for files, in chapter 13.</p>
+<p><code>OSWRCH</code> keeps A, X and Y, so you can use it in a loop without saving anything. The others don't all. If you're not sure, hover over the call.</p>
+<h3 id="oswrch-is-the-screen">OSWRCH is the screen</h3>
+<p>Everything that happens on the screen can be done by sending bytes to <code>OSWRCH</code>. From 32 up they're letters. Below 32 they're commands, which BASIC calls <strong>VDU codes</strong>, and some are followed by more bytes:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">12</th>
+<td>clear the screen</td>
+</tr>
+<tr>
+<th scope="row">17, c</th>
+<td>text colour c; 128 + c for the background</td>
+</tr>
+<tr>
+<th scope="row">19, l, a, 0, 0, 0</th>
+<td>show logical colour l as actual colour a</td>
+</tr>
+<tr>
+<th scope="row">22, m</th>
+<td>change to mode m</td>
+</tr>
+<tr>
+<th scope="row">23, c, eight bytes</th>
+<td>make character c's shape</td>
+</tr>
+<tr>
+<th scope="row">23, 1, 0, 0, 0, 0, 0, 0, 0, 0</th>
+<td>hide the cursor; 1 in place of the first 0 shows it</td>
+</tr>
+<tr>
+<th scope="row">31, x, y</th>
+<td>move to column x, row y</td>
+</tr>
+</tbody></table></div>
+<p>So setting up a screen needs no code, only a table, and a loop to send it. <code>startup_demo.asm</code> is nothing else:</p>
+<div class="code-block"><pre><code>.next
+  LDA picture,X
+  JSR oswrch
+  INX
+  CPX #picture_end - picture
+  BNE next</code></pre></div>
+<figure class="guide-shot"><img src="images/startup.png" alt="Three bands of colour and a message" loading="lazy"></figure>
+<p>Compare the index with the length, as here. Don't end the table with a 0: VDU codes are full of them, and the first one would stop it. Everybody does that once.</p>
+<h3 id="osbyte-and-osword">OSBYTE and OSWORD</h3>
+<p>A says what to do. For <code>OSBYTE</code>, X and Y are the numbers it needs, and where the answer comes back. Every <code>*FX</code> command is an <code>OSBYTE</code>: <code>*FX 21,0</code> is A = 21, X = 0. These are the ones you'll use most:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">A</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">19</th>
+<td>wait for the vertical sync (<a href="08-moving-things.html">chapter 8</a>)</td>
+</tr>
+<tr>
+<th scope="row">21</th>
+<td>empty a buffer: X = 0 is the keyboard's</td>
+</tr>
+<tr>
+<th scope="row">126</th>
+<td>acknowledge ESCAPE</td>
+</tr>
+<tr>
+<th scope="row">128</th>
+<td>read the joysticks</td>
+</tr>
+<tr>
+<th scope="row">129</th>
+<td>read a key, or see if one is down (<a href="10-the-keyboard-and-joysticks.html">chapter 10</a>)</td>
+</tr>
+<tr>
+<th scope="row">131, 132</th>
+<td>where memory starts and ends</td>
+</tr>
+</tbody></table></div>
+<p><code>OSWORD</code> is given the address of a block of bytes in X and Y, low half in X. 7 is <code>SOUND</code> and 8 is <code>ENVELOPE</code>.</p>
+<h2 id="escape">ESCAPE</h2>
+<p>When ESCAPE is pressed the MOS sets bit 7 of <code>&amp;FF</code>, and leaves the rest to you. That makes it easy to look for:</p>
+<div class="code-block"><pre><code>  BIT &amp;FF : BMI stop</code></pre></div>
+<p>You must also <strong>acknowledge</strong> it, with <code>OSBYTE 126</code>. If you don't, the flag stays up, and the next thing to look at it, which may be BASIC after your program has gone, thinks ESCAPE has just been pressed. <code>OSRDCH</code> tells you about it by setting the carry flag.</p>
+<h2 id="vectors">Vectors</h2>
+<p>When you call <code>OSWRCH</code> at <code>&amp;FFEE</code>, what's there is a <code>JMP</code> through an address in RAM, at <code>&amp;20E</code>. Change the address and every character goes to your routine first. All the calls work that way, and these addresses are the <strong>vectors</strong>:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>&amp;202</code></th>
+<td>BRKV</td>
+<td>errors</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;204</code></th>
+<td>IRQ1V</td>
+<td>every interrupt (<a href="12-interrupts-and-timers.html">chapter 12</a>)</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;206</code></th>
+<td>IRQ2V</td>
+<td>interrupts the MOS didn't know</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;208</code></th>
+<td>CLIV</td>
+<td><code>OSCLI</code></td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;20A</code></th>
+<td>BYTEV</td>
+<td><code>OSBYTE</code></td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;20C</code></th>
+<td>WORDV</td>
+<td><code>OSWORD</code></td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;20E</code></th>
+<td>WRCHV</td>
+<td><code>OSWRCH</code></td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;210</code></th>
+<td>RDCHV</td>
+<td><code>OSRDCH</code></td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;220</code></th>
+<td>EVNTV</td>
+<td>events</td>
+</tr>
+</tbody></table></div>
+<p>The rule for all of them is the same. Keep the old address. Put in your own, <strong>with interrupts off</strong> if an interrupt might use the vector while only half of it has changed. Do your work, then jump to the old address. Put it back before you go.</p>
+<p>Always call the MOS at its <code>&amp;FFxx</code> address, never at the address you found in a vector or in somebody's disassembly. The first is a promise, and the second is an accident that's different on the next machine.</p>
+<h2 id="events">Events</h2>
+<p>Interrupts are the hardware's way of getting attention, and chapter 12 is about them. The MOS has a gentler way, called <strong>events</strong>. It deals with the interrupt itself, and then, if you've asked it to, calls your routine.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>an output buffer is empty</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>an input buffer is full</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>a key has been pressed</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>the joystick has been read</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td><strong>the vertical sync: the picture has ended</strong></td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td>the interval timer has reached zero</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>ESCAPE</td>
+</tr>
+</tbody></table></div>
+<p>(7, 8 and 9 are the serial port's, the network's and your own.)</p>
+<p><code>OSBYTE 14</code> with the number in X turns one on, and <code>OSBYTE 13</code> turns it off. Your routine goes in <code>EVNTV</code>:</p>
+<div class="code-block"><pre><code>.handler
+  CMP #4 : BNE not_ours         \ which event it is, in A
+  INC frames
+.not_ours
+  JMP (old)</code></pre></div>
+<p>That's the heart of <code>ch04_event.asm</code>, which counts seconds while the main program does something else entirely.</p>
+<p>The rules are strict, because you're inside an interrupt:</p>
+<ul><li>Keep A, X and Y as they were.</li><li>Be quick: no more than about 2 milliseconds.</li><li>Don't turn interrupts on.</li><li>End with <code>RTS</code>, or a jump to the old address. Not <code>RTI</code>: it's the MOS that was interrupted, and it has to finish.</li><li>Don't call <code>OSWRCH</code> or most other calls. The main program might be half way through the same one.</li></ul>
+<p>Event 4 is the one that games are built on. Music, timers and colour changes can all live there, and they'll keep going whatever the main program is doing.</p>
+<h2 id="errors">Errors</h2>
+<p>A <code>BRK</code> instruction is an error on an Acorn. It's followed by a number, a message and a zero, and the MOS jumps through BRKV with the address of the number in <code>&amp;FD</code> and <code>&amp;FE</code>. BASIC's handler prints the message. If your program can cause an error, and anything that touches a disc can, it needs a handler of its own. <a href="13-discs-and-tapes.html">Chapter 13</a> has one.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="03-the-machine.html"><span>Back</span>3. The machine and its memory</a>
+<a class="pager-next" href="05-the-screens-memory.html"><span>Next</span>5. The screen&#x27;s memory</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

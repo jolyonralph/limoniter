@@ -560,7 +560,7 @@ impl Electron {
         Ok(())
     }
 
-    fn instruction(&mut self, breaks: bool) -> Result<(), String> {
+    pub(crate) fn instruction(&mut self, breaks: bool) -> Result<(), String> {
         if breaks {
             let sys = &self.sys;
             if let Some(reason) = self.debug.should_stop(&self.cpu, &|a| sys.peek(a as u16)) {

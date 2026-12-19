@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>14. Sideways ROMs · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="The 16K at &amp;8000 isn&#x27;t one ROM but up to sixteen, one at a time.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/14-sideways-roms.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/14-sideways-roms.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="14. Sideways ROMs · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="The 16K at &amp;8000 isn&#x27;t one ROM but up to sixteen, one at a time.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/14-sideways-roms.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html" aria-current="page">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>14. Sideways ROMs</h1>
+        <div class="article-lead">
+<p>The 16K at <code>&amp;8000</code> isn't one ROM but up to sixteen, one at a time. They're called <strong>sideways</strong> or <strong>paged</strong> ROMs. BASIC is one, and so is the DFS. Yours can be another, with its own <code>*</code> commands, there as soon as the machine is switched on, and taking up no RAM.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-header">The header</a></li>
+<li><a href="#service-calls">Service calls</a></li>
+<li><a href="#a-command">A command</a></li>
+<li><a href="#where-can-it-keep-things">Where can it keep things?</a></li>
+<li><a href="#a-game-in-a-rom">A game in a ROM</a></li>
+</ul>
+</nav>
+<h2 id="the-header">The header</h2>
+<p>The MOS looks at the first few bytes of each socket to see if there's a ROM in it:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>&amp;8000</code></th>
+<td><code>JMP</code> to the language, or three zeros</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;8003</code></th>
+<td><code>JMP</code> to the <strong>service</strong> routine</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;8006</code></th>
+<td>its type: <code>&amp;82</code> for a service ROM in 6502 code; <code>&amp;C2</code> if it's a language too</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;8007</code></th>
+<td>how far it is from <code>&amp;8000</code> to the zero before the copyright</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;8008</code></th>
+<td>a version number</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;8009</code></th>
+<td>its title, then a zero</td>
+</tr>
+<tr>
+<th scope="row"></th>
+<td>its version in words (if you like)</td>
+</tr>
+<tr>
+<th scope="row"></th>
+<td>a zero, then <strong><code>(C)</code></strong> and whose it is, then a zero</td>
+</tr>
+</tbody></table></div>
+<p>If there isn't a zero and <code>(C)</code> where the byte at <code>&amp;8007</code> says, there's no ROM, as far as the MOS is concerned. It won't say anything. It just won't be there. So let the assembler do the sum:</p>
+<div class="code-block"><pre><code>  EQUB copyright - &amp;8000
+  ...
+.copyright
+  EQUB 0 : EQUS "(C)2026 How To Code" : EQUB 0</code></pre></div>
+<h2 id="service-calls">Service calls</h2>
+<p>When something happens that a ROM might care about, the MOS asks each in turn, from socket 15 down to 0. It calls the service routine with the question in A, the ROM's own socket in X, and something about the question in Y.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">A</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">1, 2</th>
+<td>does anybody want memory?</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>does anybody want to start up?</td>
+</tr>
+<tr>
+<th scope="row"><strong>4</strong></th>
+<td>does anybody know this <code>*</code> command?</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td>or this interrupt?</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>there's been an error</td>
+</tr>
+<tr>
+<th scope="row">7, 8</th>
+<td>does anybody know this <code>OSBYTE</code>, or <code>OSWORD</code>?</td>
+</tr>
+<tr>
+<th scope="row"><strong>9</strong></th>
+<td><code>*HELP</code></td>
+</tr>
+</tbody></table></div>
+<p>There are more, for discs, networks and other machines.</p>
+<p>Two rules, and breaking either upsets every other ROM in the machine:</p>
+<ul><li><strong>If it isn't yours, return with A, X and Y as they were.</strong></li><li><strong>If it is, and nobody else should have it, return with A = 0.</strong></li></ul>
+<p>For <code>*HELP</code>, print your line and then leave A alone. The other ROMs have something to say too.</p>
+<p>Most of the calls you get aren't for you, so find out fast and get out:</p>
+<div class="code-block"><pre><code>.service
+  CMP #4 : BEQ command
+  CMP #9 : BEQ help
+  RTS</code></pre></div>
+<h2 id="a-command">A command</h2>
+<p>For service 4, the command is at the address in <code>&amp;F2</code>, from the byte Y points at, ending in 13. Compare it with yours, in either case. And look at what comes after it, or <code>*MACHINERY</code> will run <code>*MACHINE</code>.</p>
+<p><code>ch14_rom.asm</code> has one command, which says what kind of machine it's on, and a line for <code>*HELP</code>. Press F9, and Limoniter makes the ROM, checks its header and tells you what's wrong with it if anything is, plugs it into a free socket, and types <code>*HELP</code>. Then type <code>*MACHINE</code>.</p>
+<h2 id="where-can-it-keep-things">Where can it keep things?</h2>
+<p>It's a ROM, so it can't have variables inside it. (It will seem to in an emulator with sideways RAM. Then somebody puts it in an EPROM.)</p>
+<ul><li><strong><code>&amp;A8</code> to <code>&amp;AF</code></strong> are for <code>*</code> commands while they run. Anybody's command can use them, so they don't keep.</li><li>The stack.</li><li>For more, ask for memory with service calls 1 and 2 as the machine starts. Every page you take pushes PAGE up for everybody, so take it only if you must.</li></ul>
+<p>And if your ROM causes an error, remember that a <code>BRK</code> in a ROM has its message in the ROM, and BASIC's handler runs with BASIC paged in. The usual way is to copy the <code>BRK</code>, its number and its message to the bottom of the stack at <code>&amp;100</code>, and jump there.</p>
+<h2 id="a-game-in-a-rom">A game in a ROM</h2>
+<p>Sideways RAM is the more common way to use all this today. Many machines have some: the Master has 64K of it. It's 16K that isn't in the way of the screen, and a game can put code and data there with no header at all, if it does its own paging. Which is two stores:</p>
+<div class="code-block"><pre><code>  LDA #4 : STA &amp;F4 : STA &amp;FE30</code></pre></div>
+<p><code>&amp;FE30</code> chooses the ROM, and <code>&amp;F4</code> is where the MOS looks to find out which one it was. <strong>Always write <code>&amp;F4</code> first.</strong> If an interrupt comes between the two, the MOS puts back the ROM that <code>&amp;F4</code> says when it's finished. The wrong way round, it puts back the old one, and your program carries on in somebody else's ROM.</p>
+<p>On the Electron the register is <code>&amp;FE05</code> and has a rule of its own: <a href="17-the-electron.html">chapter 17</a>.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="13-discs-and-tapes.html"><span>Back</span>13. Discs and tapes</a>
+<a class="pager-next" href="15-the-tube.html"><span>Next</span>15. The Tube</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

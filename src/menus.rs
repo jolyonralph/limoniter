@@ -687,6 +687,13 @@ pub(super) const ATARI_2600: &[Entry] = &[
             Item("Copy How To Code's 2600 examples to a folder\u{2026}", Command::HowToCode2600Examples),
         ];
 
+pub(super) const ACORN: &[Entry] = &[
+            Item("Mode 7 teletext editor", Command::Mode7Editor),
+            Line,
+            Item("How To Code: the BBC Micro and the Electron", Command::HowToCodeBbc),
+            Item("Copy How To Code's BBC Micro examples to a folder\u{2026}", Command::HowToCodeBbcExamples),
+        ];
+
 pub(super) const FANTASY: &[Entry] = &[Item("Cart's sprites, map and sounds", Command::CartView)];
 
 pub(super) const ATARI_ST: &[Entry] = &[
@@ -950,7 +957,7 @@ pub(super) const SET_UP: &[Entry] = &[
 pub(super) const SEND_TO: &[Entry] = &[Entry::Live("Devices", Live::Devices), Line, Keyed("Send again", Command::SendAgain, "Ctrl+Alt+S"), Keyed("Send and run on the Next", Command::SendAndRun, "Ctrl+Shift+Alt+S"), Item("Manage devices\u{2026}", Command::ManageDevices)];
 
 /// The three How To Code guides, in Retro and in Help.
-pub(super) const HOW_TO_CODE: &[Entry] = &[Item("Writing Amiga demos", Command::HowToCode), Item("The ZX Spectrum", Command::HowToCodeSpectrum), Item("The Atari 2600", Command::HowToCode2600)];
+pub(super) const HOW_TO_CODE: &[Entry] = &[Item("Writing Amiga demos", Command::HowToCode), Item("The ZX Spectrum", Command::HowToCodeSpectrum), Item("The Atari 2600", Command::HowToCode2600), Item("The BBC Micro and the Electron", Command::HowToCodeBbc)];
 
 /// File, This file: the file in front itself, rather than its text.
 pub(super) const THIS_FILE: &[Entry] = &[
@@ -1536,6 +1543,7 @@ pub(super) const RETRO: &[Entry] = &[
     Line,
     Sub("Amiga", AMIGA),
     Sub("Atari 2600", ATARI_2600),
+    Sub("BBC Micro and Electron", ACORN),
     Sub("PICO-8 and TIC-80", FANTASY),
     Sub("Atari ST", ATARI_ST),
     Sub("Commodore 64", C64),
@@ -2589,6 +2597,8 @@ impl Limoniter {
             | Command::HowToCodeSpectrumExamples
             | Command::HowToCode2600
             | Command::HowToCode2600Examples
+            | Command::HowToCodeBbc
+            | Command::HowToCodeBbcExamples
             | Command::AutoDocs
             | Command::AmigaBootDisk
             | Command::AmigaNewProject

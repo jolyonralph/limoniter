@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>13. Discs and tapes · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="A BBC Micro doesn&#x27;t care much what its files are on.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/13-discs-and-tapes.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/13-discs-and-tapes.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="13. Discs and tapes · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="A BBC Micro doesn&#x27;t care much what its files are on.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/13-discs-and-tapes.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html" aria-current="page">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>13. Discs and tapes</h1>
+        <div class="article-lead">
+<p>A BBC Micro doesn't care much what its files are on. Tape, disc, a network, a ROM: each is a <strong>filing system</strong>, and each answers the same seven calls. Write for the calls, and your program works on all of them.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#a-whole-file-at-once">A whole file at once</a></li>
+<li><a href="#byte-by-byte">Byte by byte</a></li>
+<li><a href="#when-it-goes-wrong">When it goes wrong</a></li>
+<li><a href="#discs">Discs</a></li>
+<li><a href="#tapes">Tapes</a></li>
+<li><a href="#keep-it-small">Keep it small</a></li>
+</ul>
+</nav>
+<h2 id="a-whole-file-at-once">A whole file at once</h2>
+<p><code>OSFILE</code>, at <code>&amp;FFDD</code>, does nearly everything a game needs. A says what to do, and X and Y point at a block of 18 bytes:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bytes</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0–1</th>
+<td>address of the name, which ends in 13</td>
+</tr>
+<tr>
+<th scope="row">2–5</th>
+<td>the load address</td>
+</tr>
+<tr>
+<th scope="row">6–9</th>
+<td>the execution address</td>
+</tr>
+<tr>
+<th scope="row">10–13</th>
+<td>the first byte to save; afterwards, the length</td>
+</tr>
+<tr>
+<th scope="row">14–17</th>
+<td>the byte after the last one to save</td>
+</tr>
+</tbody></table></div>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">A</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>save</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;FF</code></th>
+<td>load</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td>look at the catalogue: A comes back 1 for a file, 0 for nothing there</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>delete</td>
+</tr>
+</tbody></table></div>
+<p>When it loads, the lowest byte of the execution address is a switch. If it's <strong>0</strong>, the file goes to the load address in the block. If it isn't, it goes where the file itself says. Put a 0 there, always, unless you have a reason.</p>
+<div class="code-block"><pre><code>.block
+  EQUW name
+  EQUD &amp;FFFF0000 + count        \ where to
+  EQUD 0                        \ and I mean it
+  EQUD &amp;FFFF0000 + count        \ for saving: from here
+  EQUD &amp;FFFF0000 + count + 1    \ up to, but not including, here</code></pre></div>
+<p>Addresses are four bytes long, though the machine has two bytes' worth of memory. The <code>&amp;FFFF</code> at the top means <em>this machine's own memory</em>, and not a second processor's (<a href="15-the-tube.html">chapter 15</a>). Without a second processor it makes no difference, so get it right now. You won't notice until somebody who has one tries your game.</p>
+<p><strong>The MOS writes its answers into the block.</strong> Use the same block twice, and the second time it has the file's length where your start address was. Copy it somewhere each time, and let the copy be spoiled.</p>
+<h2 id="byte-by-byte">Byte by byte</h2>
+<p>For anything longer than memory, or that you want piece by piece, open the file. <code>OSFIND</code> (<code>&amp;FFCE</code>) with A = <code>&amp;40</code> opens it to read, <code>&amp;80</code> to write and <code>&amp;C0</code> for both, and gives you a <strong>handle</strong> in A. Then, with the handle in Y:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>OSBGET</code></th>
+<td><code>&amp;FFD7</code></td>
+<td>the next byte, in A; carry is set at the end of the file</td>
+</tr>
+<tr>
+<th scope="row"><code>OSBPUT</code></th>
+<td><code>&amp;FFD4</code></td>
+<td>writes A</td>
+</tr>
+<tr>
+<th scope="row"><code>OSGBPB</code></th>
+<td><code>&amp;FFD1</code></td>
+<td>many bytes at once</td>
+</tr>
+<tr>
+<th scope="row"><code>OSARGS</code></th>
+<td><code>&amp;FFDA</code></td>
+<td>where you are in it, and how long it is</td>
+</tr>
+</tbody></table></div>
+<p>And <code>OSFIND</code> with A = 0 closes it. Always close it. The last piece of what you wrote is still in memory until you do.</p>
+<h2 id="when-it-goes-wrong">When it goes wrong</h2>
+<p>The disc isn't in. The file isn't there. The disc's full, or it can't be written to. The MOS tells you about each of these with a <code>BRK</code>, which goes through <strong>BRKV</strong> to whoever is looking after errors. That's BASIC. The message appears in the middle of your game, and the game is over.</p>
+<p>A program that reads files needs a handler:</p>
+<div class="code-block"><pre><code>.start
+  TSX : STX stack               \ remember where the stack was
+  ...                           \ and point BRKV at failed
+  LDA #&amp;FF : JSR file
+  JMP loaded
+.failed
+  LDX stack : TXS               \ forget everything the MOS was in the middle of
+  LDY #0 : LDA (error),Y        \ the error's number</code></pre></div>
+<p>You can't return from an error, only go somewhere. The stack still has all the MOS's return addresses on it, from however deep it was. Put the stack pointer back and they're gone. Forget to, and you lose a few bytes of stack at each error, and all is well until the tenth.</p>
+<p><code>ch13_save.asm</code> does all this. It loads a count from a file, adds one, prints it and saves it. The first time, there's no file, and it copes. Change <code>count</code> to a table of high scores, and you have what most games need.</p>
+<p>If you only want to know whether a file's there, <code>OSFILE</code> with A = 5 is easier than an error. Not on tape, though. A tape has no catalogue to look in, so the tape system does nothing and comes back with A still 5.</p>
+<h2 id="discs">Discs</h2>
+<p>Acorn's <strong>DFS</strong> keeps up to 31 files on each side of a disc. A name is one letter for a directory, a full stop, and up to seven more characters. <code>$</code> is the directory when you don't give one. A side is 40 or 80 tracks of ten sectors, 256 bytes each: 100K or 200K.</p>
+<p>The file called <strong><code>!BOOT</code></strong> is what happens when somebody holds SHIFT and presses BREAK. What happens to it depends on the disc's option, set with <code>*OPT 4</code>: 1 loads it, 2 runs it, and 3 takes it as though it had been typed. F9's disc is the third sort, with <code>*RUN</code> and your program in it.</p>
+<p>While the disc is turning, its interrupts are the non-maskable kind, with their routine at <code>&amp;D00</code>. Your own interrupts will be late. Don't load in the middle of a raster effect.</p>
+<h2 id="tapes">Tapes</h2>
+<p>On tape, everything in this chapter still works, slowly: 1200 bits a second is about 100 bytes a second of program, once the gaps are counted. 10K of picture is a minute and a half.</p>
+<p>Electrons mostly had tapes. If your game is for the Electron, try it from one. Tape loading uses the memory under <code>&amp;0E00</code> that looked free in <a href="03-the-machine.html">chapter 3</a>, and a program can start lower, so things are in different places.</p>
+<p>While an Electron is loading from tape, stay out of modes 0 to 3. The ULA keeps the 6502 waiting so long in those that bits can be lost.</p>
+<h2 id="keep-it-small">Keep it small</h2>
+<p>A picture of 20K takes a few seconds from a disc, and more than three minutes from a tape. Packing it costs you an evening, and saves everybody else that time, every time.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="12-interrupts-and-timers.html"><span>Back</span>12. Interrupts and timers</a>
+<a class="pager-next" href="14-sideways-roms.html"><span>Next</span>14. Sideways ROMs</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

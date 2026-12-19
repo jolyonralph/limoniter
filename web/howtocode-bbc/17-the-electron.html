@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>17. The Electron · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="The Electron costs less than a BBC Micro because one chip, its ULA, does the work of a board full of them.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/17-the-electron.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/17-the-electron.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="17. The Electron · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="The Electron costs less than a BBC Micro because one chip, its ULA, does the work of a board full of them.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/17-the-electron.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html" aria-current="page">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>17. The Electron</h1>
+        <div class="article-lead">
+<p>The Electron costs less than a BBC Micro because one chip, its <strong>ULA</strong>, does the work of a board full of them. It's the picture, the sound, the tape, the keyboard, the interrupts and the ROM switching. This chapter is what that changes.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#what-it-hasn-t-got">What it hasn't got</a></li>
+<li><a href="#slow-memory">Slow memory</a></li>
+<li><a href="#the-ula-s-registers">The ULA's registers</a></li>
+<li><a href="#roms">ROMs</a></li>
+<li><a href="#one-program-for-both">One program for both</a></li>
+</ul>
+</nav>
+<h2 id="what-it-hasn-t-got">What it hasn't got</h2>
+<ul><li><strong>Mode 7.</strong> It gives you mode 6.</li><li><strong>A 6845</strong>, so no registers to change, no narrower screens, and no scrolling sideways by a cell.</li><li><strong>VIAs</strong>, so no timers.</li><li><strong>A sound chip.</strong> It has one channel, on or off.</li><li><strong>Joysticks</strong>, a printer port or a disc drive, without something plugged into the back.</li></ul>
+<p>And what it has: the same BASIC, the same calls with the same numbers, the same screen modes from 0 to 6 laid out in the same way, and the same 32K. If you've kept to the MOS, your program runs already.</p>
+<h2 id="slow-memory">Slow memory</h2>
+<p>This is the one that hurts. The Electron's ROM runs at 2 MHz. Its <strong>RAM runs at 1 MHz</strong>. Your program is in RAM.</p>
+<p>Then there's the picture. In modes 0 to 3, the ULA needs the RAM all the time that it's drawing: 40 microseconds of each 64, on 256 lines of the 312. If the 6502 wants a byte from RAM then, <strong>it stops, until the end of the line</strong>.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Your program gets</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">BBC Micro, any mode</th>
+<td>2 million cycles a second</td>
+</tr>
+<tr>
+<th scope="row">Electron, modes 4 to 6</th>
+<td>about half of that</td>
+</tr>
+<tr>
+<th scope="row">Electron, modes 0 to 3</th>
+<td>about a quarter</td>
+</tr>
+</tbody></table></div>
+<p>Hence the rule for Electron games: <strong>mode 4 or mode 5</strong>. Change a game from mode 1 to mode 5, and it gets twice as fast, and has 10K more.</p>
+<p>And if you must have mode 1 or 2, do your work while the picture isn't there: in the 56 lines after <code>OSBYTE 19</code>.</p>
+<p>MOS calls aren't slowed as much, since the MOS is in ROM. Nor is BASIC, which is why BASIC on an Electron isn't as slow as its games suggest.</p>
+<h2 id="the-ula-s-registers">The ULA's registers</h2>
+<p>They're at <code>&amp;FE00</code>:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>&amp;FE00</code></th>
+<td>interrupts: which have happened (reading), which are allowed (writing)</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;FE02</code>, <code>&amp;FE03</code></th>
+<td>where the screen starts, divided by 2</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;FE04</code></th>
+<td>tape data</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;FE05</code></th>
+<td>clearing interrupts, and choosing a ROM</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;FE06</code></th>
+<td>the counter: the sound's pitch</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;FE07</code></th>
+<td>the mode, what the counter's for, the tape motor and the CAPS LOCK light</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;FE08</code>–<code>&amp;FE0F</code></th>
+<td>the palette</td>
+</tr>
+</tbody></table></div>
+<p>Nearly all of them can only be written, so you can't read what's there and change a bit of it. Know what belongs in the rest of the byte.</p>
+<h3 id="scrolling">Scrolling</h3>
+<p><a href="07-hardware-scrolling.html">Chapter 7</a> has it, with code. Up and down by a row is good. Sideways isn't.</p>
+<h3 id="the-palette">The palette</h3>
+<p>It's upside down and shuffled. A <strong>0</strong> turns a colour on. In a four-colour mode only two registers matter:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Bit 7</th>
+<th scope="col">6</th>
+<th scope="col">5</th>
+<th scope="col">4</th>
+<th scope="col">3</th>
+<th scope="col">2</th>
+<th scope="col">1</th>
+<th scope="col">0</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>&amp;FE08</code></th>
+<td>blue 3</td>
+<td>blue 2</td>
+<td>blue 1</td>
+<td>blue 0</td>
+<td>green 3</td>
+<td>green 2</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;FE09</code></th>
+<td></td>
+<td></td>
+<td>green 1</td>
+<td>green 0</td>
+<td>red 3</td>
+<td>red 2</td>
+<td>red 1</td>
+<td>red 0</td>
+</tr>
+</tbody></table></div>
+<p>"Blue 3" is the blue part of logical colour 3. Work out the byte with ones for what you want, and <code>EOR #&amp;FF</code> at the end. Better still, let <code>VDU 19</code> do it, and come here only for changes in the middle of the picture.</p>
+<p>Flashing colours are done by the MOS, which changes the palette to and fro. If you set the palette yourself, it may change it back.</p>
+<h3 id="two-interrupts">Two interrupts</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bit of <code>&amp;FE00</code></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">2</th>
+<td>the end of the picture, after line 256</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td><strong>line 100</strong>, or just before it</td>
+</tr>
+</tbody></table></div>
+<p>They're there to give the MOS its hundred ticks a second, two a frame. But the second is in the middle of the picture, at a place that never changes, and needs no timer. So you get one change of colour down the screen for nothing. Put yours in <code>IRQ1V</code> (<a href="12-interrupts-and-timers.html">chapter 12</a>), look at <code>&amp;FE00</code>, write the palette, and jump on. The MOS clears the interrupt.</p>
+<p><code>ch17_ula.asm</code> does it: a cyan sky as far as line 100, and then the sea.</p>
+<figure class="guide-shot"><img src="images/ula.png" alt="Cyan above and blue below, on an Electron" loading="lazy"></figure>
+<p>For a split anywhere else, you start from one of the two and count cycles, which is hard when nobody can say how long an instruction takes.</p>
+<h3 id="sound">Sound</h3>
+<p>Put the mode times 8, plus 2, in <code>&amp;FE07</code>, and the counter makes a note of 1,000,000 ÷ (32 × (n + 1)) Hz, where n is in <code>&amp;FE06</code>. Middle C is 118. The lowest is 122 Hz, so there isn't much of a bass.</p>
+<p>To stop it, put the mode times 8 in <code>&amp;FE07</code>.</p>
+<h2 id="roms">ROMs</h2>
+<p>The register for choosing a ROM is at <code>&amp;FE05</code>, and it has a trick to it. BASIC is in sockets 10 and 11, and the keyboard is where 8 and 9 would be. While one of those four is chosen, the ULA <strong>ignores a request for sockets 0 to 7</strong>. Ask for one of 12 to 15 first:</p>
+<div class="code-block"><pre><code>\ chooses ROM X
+  LDA #12 : STA &amp;F4 : STA &amp;FE05
+  STX &amp;F4 : STX &amp;FE05</code></pre></div>
+<p>The top half of the same register clears interrupts, so keep it at 0.</p>
+<h2 id="one-program-for-both">One program for both</h2>
+<p>Find out which machine it is, as you start:</p>
+<div class="code-block"><pre><code>  LDA #129 : LDX #0 : LDY #&amp;FF : JSR osbyte
+  CPX #1 : BEQ is_electron</code></pre></div>
+<p>Then keep the answer, and use it only where it matters: usually one routine for scrolling, and one for colours in the middle of the screen. <code>ch07_updown.asm</code> is made like that, and the game in <a href="19-a-small-whole-game.html">chapter 19</a> doesn't need even that much.</p>
+<p>The other way is to assemble two programs from one source, with <code>IF</code>:</p>
+<div class="code-block"><pre><code>ELECTRON = 1
+...
+IF ELECTRON
+  LSR A : STA &amp;FE03
+ELSE
+  ...
+ENDIF</code></pre></div>
+<p>It gives you smaller programs, two things to test, and two things to put on the disc.</p>
+<p>Whichever you choose, <strong>try it on the Electron from the first day</strong>. A game that's made to fit a BBC Micro's frame won't fit an Electron's, and it's much easier to find out with one monster than with twelve.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="16-the-master.html"><span>Back</span>16. The Master</a>
+<a class="pager-next" href="18-speed.html"><span>Next</span>18. Speed</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

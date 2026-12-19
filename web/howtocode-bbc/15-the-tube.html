@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>15. The Tube · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="On the underside of a BBC Micro there&#x27;s a socket called the Tube.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/15-the-tube.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/15-the-tube.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="15. The Tube · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="On the underside of a BBC Micro there&#x27;s a socket called the Tube.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/15-the-tube.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html" aria-current="page">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>15. The Tube</h1>
+        <div class="article-lead">
+<p>On the underside of a BBC Micro there's a socket called the <strong>Tube</strong>. Plug in a second processor, and programs run over there. The BBC Micro is left to look after the keyboard, the screen and the discs. Acorn's first was another 6502, at 3 MHz, with 64K of its own.</p>
+<p>To most programs it looks like the same machine, only faster and with more room. A program that keeps to the MOS's calls runs on it unchanged. One that writes to the screen's memory writes to memory that isn't the screen's, and nothing appears.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#what-s-over-there">What's over there</a></li>
+<li><a href="#what-works">What works</a></li>
+<li><a href="#which-memory">Which memory?</a></li>
+<li><a href="#an-example">An example</a></li>
+<li><a href="#underneath">Underneath</a></li>
+</ul>
+</nav>
+<h2 id="what-s-over-there">What's over there</h2>
+<p>A 65C02, 64K of RAM, and a small ROM that copies itself into the top of it and gets out of the way. There's no screen, no VIAs, no 6845, and no interrupts but the Tube's own.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>&amp;0000</code>–<code>&amp;07FF</code></th>
+<td>zero page, the stack, the vectors and BASIC's, as on the BBC Micro</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;0800</code>–<code>&amp;F7FF</code></th>
+<td>yours, or BASIC's if it's running</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;F800</code>–<code>&amp;FFFF</code></th>
+<td>the Tube's own MOS</td>
+</tr>
+</tbody></table></div>
+<p>All the usual addresses are there, <code>&amp;FFEE</code> and <code>&amp;FFF4</code> and the rest. Each sends its question across and waits for the answer.</p>
+<h2 id="what-works">What works</h2>
+<p><code>OSWRCH</code>, <code>OSRDCH</code>, <code>OSBYTE</code>, <code>OSWORD</code>, <code>OSCLI</code> and the calls for files. They're slower than usual, since each byte makes a journey, but printing can overlap: the second processor drops a letter in the Tube and gets on with its work while the BBC Micro draws it.</p>
+<p>What doesn't:</p>
+<ul><li><strong>Looking at the MOS's memory</strong>, or the screen's. <code>OSWORD 5</code> reads a byte of the BBC Micro's memory and <code>OSWORD 6</code> writes one, with a four-byte address and then the byte. It's slow. It's for the odd byte.</li><li><strong>Hardware at <code>&amp;FE00</code>.</strong> <code>OSBYTE &amp;96</code> reads and <code>&amp;97</code> writes it, with the last byte of the address in X and the value in Y.</li><li><strong>Interrupts from the BBC Micro's hardware.</strong> They happen over there. The MOS's events do come across, to <code>EVNTV</code> in the second processor.</li><li><strong>Y, for an <code>OSBYTE</code> under <code>&amp;80</code>.</strong> It isn't sent.</li></ul>
+<p>So a game with fast graphics has two parts: the thinking in the second processor, and a small piece in the BBC Micro that draws. <em>Elite</em> was sold in a version like that.</p>
+<h2 id="which-memory">Which memory?</h2>
+<p>This is what the four-byte addresses in <a href="13-discs-and-tapes.html">chapter 13</a> are for:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Address</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>&amp;FFFF3000</code></th>
+<td><code>&amp;3000</code> in the BBC Micro</td>
+</tr>
+<tr>
+<th scope="row"><code>&amp;00003000</code></th>
+<td><code>&amp;3000</code> in the second processor, if there is one</td>
+</tr>
+</tbody></table></div>
+<p>A disc file has its load address, and those top bytes are part of it. A game that writes to the screen must have <code>&amp;FFFF</code> there. Without it, a machine with a second processor loads it into the second processor, and your game draws a beautiful picture that nobody can see. It's the commonest fault in old BBC Micro games: they work until somebody switches the Tube on. F9 sets them right for you.</p>
+<p>To find out whether there's a second processor, use <code>OSBYTE &amp;EA</code> with X = 0 and Y = <code>&amp;FF</code>. X comes back <code>&amp;FF</code> if there is, and 0 if not.</p>
+<p><code>OSBYTE &amp;83</code> and <code>&amp;84</code> still say where your memory starts and ends, and over there it's <code>&amp;0800</code> and <code>&amp;8000</code>, or more.</p>
+<h2 id="an-example">An example</h2>
+<p><code>ch15_tube.asm</code> counts the prime numbers below 49,152 by crossing out multiples, with a byte for every number. The table alone is 48K. No BBC Micro could hold it.</p>
+<div class="code-block"><pre><code>; machine: bbc tube
+
+CPU 1                           \ the 65C02's instructions
+
+ORG &amp;0800</code></pre></div>
+<p>The first line tells F9 which side to load it on. Switch on <strong>6502 second processor</strong> in the machine's panel, and it prints 5051.</p>
+<p><code>CPU 1</code> lets the assembler use what the 65C02 has and the 6502 hasn't. <code>BRA</code>, which always branches. <code>STZ</code>, which stores a zero. <code>PHX</code> and <code>PLX</code>, and the same for Y. <code>INC A</code>. And <code>LDA (zp)</code>, without needing a Y of 0. They save a few bytes everywhere. Don't use them in code for a Model B: it has the older chip, which does something else entirely when it meets them.</p>
+<h2 id="underneath">Underneath</h2>
+<p>Between the two machines there's one chip with four <strong>registers</strong>, at <code>&amp;FEE0</code> to <code>&amp;FEE7</code> in the BBC Micro and <code>&amp;FEF8</code> to <code>&amp;FEFF</code> in the second processor. Each has a status byte and a data byte, and each has a job:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">1</th>
+<td>characters for the screen, and events</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>the calls</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>blocks of data, quickly</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td>interrupts, errors and the start of a block</td>
+</tr>
+</tbody></table></div>
+<p>You don't need to touch them, and shouldn't while the MOS's Tube code is in charge. Acorn's Application Note 004 describes the whole conversation, byte by byte, if you want to write a second processor's ROM of your own.</p>
+<p>The example has been run against a miniature of that conversation written for the tests, which carries characters and nothing more.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="14-sideways-roms.html"><span>Back</span>14. Sideways ROMs</a>
+<a class="pager-next" href="16-the-master.html"><span>Next</span>16. The Master</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

@@ -148,6 +148,7 @@ mod gamekit_next;
 mod gamekit_zx;
 mod howtocode_spectrum;
 mod howtocode_2600;
+mod howtocode_bbc;
 mod highlight;
 mod i18n;
 mod lang_files;

@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>10. The keyboard and the joysticks · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="10. The keyboard and the joysticks">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/10-the-keyboard-and-joysticks.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/10-the-keyboard-and-joysticks.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="10. The keyboard and the joysticks · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="10. The keyboard and the joysticks">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/10-the-keyboard-and-joysticks.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html" aria-current="page">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>10. The keyboard and the joysticks</h1>
+        <div class="article-lead">
+
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#two-ways-to-read-a-key">Two ways to read a key</a></li>
+<li><a href="#the-numbers">The numbers</a></li>
+<li><a href="#which-keys">Which keys?</a></li>
+<li><a href="#what-s-left-behind">What's left behind</a></li>
+<li><a href="#escape-and-break">ESCAPE and BREAK</a></li>
+<li><a href="#joysticks">Joysticks</a></li>
+</ul>
+</nav>
+<h2 id="two-ways-to-read-a-key">Two ways to read a key</h2>
+<p>There are two questions you can ask, and games need a different one from word processors.</p>
+<p><strong>What has been typed?</strong> <code>OSRDCH</code> waits for a key and returns its character. <code>OSBYTE 129</code>, which is BASIC's <code>INKEY</code>, waits for as long as you say, in hundredths of a second, with the low half in X and the high half in Y. Carry comes back clear with the character in X, or set if nothing came. With X and Y both 0, it doesn't wait at all.</p>
+<p>Both take characters from a buffer, and the MOS fills it as keys are pressed, with a delay and then a repeat when one's held down. For a game that's all wrong. Hold a key, and the player moves a step, waits a third of a second, and then starts walking.</p>
+<p><strong>Is this key down now?</strong> That's the question for a game. It's the same call, <code>OSBYTE 129</code>, with Y = <code>&amp;FF</code> and a negative number in X:</p>
+<div class="code-block"><pre><code>\ C set if the key with negative INKEY number X is down
+.pressed
+  LDA #129 : LDY #&amp;FF : JSR osbyte
+  CPX #&amp;FF
+  RTS</code></pre></div>
+<p>It answers at once, about any key, and about as many at the same time as you like to ask. So the player can run and jump.</p>
+<h2 id="the-numbers">The numbers</h2>
+<p>Each key has an <strong>internal key number</strong>. Turn all its bits over (<code>EOR &amp;FF</code>), and you have what to put in X.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Number</th>
+<th scope="col">X</th>
+<th scope="col"></th>
+<th scope="col">Number</th>
+<th scope="col">X</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Z</th>
+<td><code>&amp;61</code></td>
+<td><code>&amp;9E</code></td>
+<td>SPACE</td>
+<td><code>&amp;62</code></td>
+<td><code>&amp;9D</code></td>
+</tr>
+<tr>
+<th scope="row">X</th>
+<td><code>&amp;42</code></td>
+<td><code>&amp;BD</code></td>
+<td>RETURN</td>
+<td><code>&amp;49</code></td>
+<td><code>&amp;B6</code></td>
+</tr>
+<tr>
+<th scope="row">:</th>
+<td><code>&amp;48</code></td>
+<td><code>&amp;B7</code></td>
+<td>SHIFT</td>
+<td><code>&amp;00</code></td>
+<td><code>&amp;FF</code></td>
+</tr>
+<tr>
+<th scope="row">/</th>
+<td><code>&amp;68</code></td>
+<td><code>&amp;97</code></td>
+<td>CTRL</td>
+<td><code>&amp;01</code></td>
+<td><code>&amp;FE</code></td>
+</tr>
+<tr>
+<th scope="row">A</th>
+<td><code>&amp;41</code></td>
+<td><code>&amp;BE</code></td>
+<td>←</td>
+<td><code>&amp;19</code></td>
+<td><code>&amp;E6</code></td>
+</tr>
+<tr>
+<th scope="row">S</th>
+<td><code>&amp;51</code></td>
+<td><code>&amp;AE</code></td>
+<td>→</td>
+<td><code>&amp;79</code></td>
+<td><code>&amp;86</code></td>
+</tr>
+<tr>
+<th scope="row">P</th>
+<td><code>&amp;37</code></td>
+<td><code>&amp;C8</code></td>
+<td>↑</td>
+<td><code>&amp;39</code></td>
+<td><code>&amp;C6</code></td>
+</tr>
+<tr>
+<th scope="row">Q</th>
+<td><code>&amp;10</code></td>
+<td><code>&amp;EF</code></td>
+<td>↓</td>
+<td><code>&amp;29</code></td>
+<td><code>&amp;D6</code></td>
+</tr>
+</tbody></table></div>
+<p>They're the same on the Electron. Its keyboard is wired in another way entirely, but its MOS gives the same answers to the same numbers.</p>
+<p><code>ch10_keys.asm</code> moves a block with eight keys. They're in a table, with how far each one moves it, so adding a key is one more number and no more code.</p>
+<h2 id="which-keys">Which keys?</h2>
+<p><strong>Z, X, : and /</strong> are left, right, up and down in nearly every BBC Micro game, with RETURN or SPACE to fire. Use them. People's fingers know them.</p>
+<p>The cursor keys are in two pairs on the BBC Micro, ← and → above ↑ and ↓, and are hard to play with. Offer them, but not as the only choice. A menu that lets people choose their own keys is better than both: <code>OSBYTE &amp;79</code> with X = 0 looks for any key that's down, and gives its internal number.</p>
+<p>Remember the PC too. Most people will play your game in an emulator, where <code>:</code> is wherever the emulator has put it.</p>
+<h2 id="what-s-left-behind">What's left behind</h2>
+<p>While your game was asking about keys, the MOS was still typing them into its buffer. When the game ends, all those Zs and Xs appear at BASIC's prompt. Empty it as you leave:</p>
+<div class="code-block"><pre><code>  LDA #21 : LDX #0 : JSR osbyte         \ *FX 21,0</code></pre></div>
+<p>And before you wait for "press a key", for the same reason. Otherwise the last key of the game is the one that starts the next.</p>
+<h2 id="escape-and-break">ESCAPE and BREAK</h2>
+<p>ESCAPE sets a flag, as <a href="04-the-mos.html">chapter 4</a> describes. <code>OSBYTE 200</code> with X = 1 and Y = 0 stops it, so that you can use it as a key like any other. With X = 3, memory is cleared as well when somebody presses BREAK.</p>
+<p>BREAK itself can't be stopped. It's wired to the 6502's reset.</p>
+<h2 id="joysticks">Joysticks</h2>
+<p>The BBC Micro's joysticks are <strong>analogue</strong>. They don't say "left". They say how far left. <code>OSBYTE 128</code>, BASIC's <code>ADVAL</code>, reads them:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">X</th>
+<th scope="col">Comes back</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>bit 0 of X: the first stick's button; bit 1: the second's</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>the first stick, left and right</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>the first stick, up and down</td>
+</tr>
+<tr>
+<th scope="row">3, 4</th>
+<td>the second stick, the same</td>
+</tr>
+</tbody></table></div>
+<p>For 1 to 4 the answer is 16 bits, with the high half in Y, and that's all you need. The way round surprises people: <strong>255 is left, and 255 is up</strong>. In the middle it's about 128.</p>
+<p>About. No two sticks rest in quite the same place, or reach quite as far. So never test for 128:</p>
+<div class="code-block"><pre><code>  LDA #128 : LDX #1 : JSR osbyte
+  CPY #&amp;C0 : BCS left           \ a quarter of the way from one end
+  CPY #&amp;40 : BCC right          \ or from the other</code></pre></div>
+<p><code>ch10_joystick.asm</code> puts a pointer where the stick is, and changes it while the button is held.</p>
+<p>The MOS reads the four channels in turn, all the time, and each takes 10 milliseconds. So with all four on, an answer can be two frames old. <code>OSBYTE 16</code> with X = 2 reads the first stick only, and it's twice as fresh.</p>
+<p>The <strong>Electron</strong> has no joysticks of its own. A Plus 1 adds them, and the same calls read them.</p>
+<p>Without a joystick plugged in, the answers mean nothing, and they can look like somebody leaning on a stick. Don't read it all the time in case there's one there. Ask, or do as the game in <a href="19-a-small-whole-game.html">chapter 19</a> does: if the fire button starts the game, play it with the joystick.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="09-mode-7.html"><span>Back</span>9. Mode 7</a>
+<a class="pager-next" href="11-sound.html"><span>Next</span>11. Sound</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

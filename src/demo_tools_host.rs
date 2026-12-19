@@ -176,6 +176,16 @@ mod tests {
     }
 
     #[test]
+    fn the_bbc_how_to_code_starter_is_on_new_as() {
+        let (mut app, _ctx) = app_with("");
+        let game = crate::howtocode_bbc::single_file_game();
+        let index = app.new_kinds.iter().position(|k| k.name == "BBC Micro game (6502, How To Code)").unwrap();
+        app.new_of_kind(index);
+        assert_eq!(app.docs[app.active].text.all_lines().len(), game.lines().count());
+        assert_eq!(app.doc_cpu(app.active), Some(crate::assemblers::Cpu::M6502));
+    }
+
+    #[test]
     fn the_spectrum_how_to_code_starter_is_on_new_as() {
         let (mut app, _ctx) = app_with("");
         let demo = crate::howtocode_spectrum::single_file_demo();

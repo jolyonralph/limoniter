@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>6. The 6845 and the video ULA · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="Two chips make the BBC Micro&#x27;s picture.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/06-the-6845-and-the-video-ula.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/06-the-6845-and-the-video-ula.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="6. The 6845 and the video ULA · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="Two chips make the BBC Micro&#x27;s picture.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/06-the-6845-and-the-video-ula.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html" aria-current="page">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>6. The 6845 and the video ULA</h1>
+        <div class="article-lead">
+<p>Two chips make the BBC Micro's picture. The <strong>6845</strong> counts: it decides when each line starts, when the picture ends, and which address is shown next. The <strong>video ULA</strong> takes the bytes and turns them into colours. This chapter is for the BBC Micro and the Master. The Electron has neither.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-6845">The 6845</a></li>
+<li><a href="#a-screen-of-another-shape">A screen of another shape</a></li>
+<li><a href="#where-the-screen-starts">Where the screen starts</a></li>
+<li><a href="#the-video-ula">The video ULA</a></li>
+</ul>
+</nav>
+<h2 id="the-6845">The 6845</h2>
+<p>It has eighteen registers behind two addresses. Write the register's number to <code>&amp;FE00</code>, then its value to <code>&amp;FE01</code>:</p>
+<div class="code-block"><pre><code>  LDA #1  : STA &amp;FE00
+  LDA #64 : STA &amp;FE01           \ register 1 = 64</code></pre></div>
+<p>An interrupt that uses the 6845 between those two stores will leave your value in the wrong register. If you have such an interrupt, put <code>SEI</code> and <code>CLI</code> round them.</p>
+<p>The MOS can do it for you, and across the Tube too: <code>VDU 23,0,register,value,0,0,0,0,0,0</code>.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Register</th>
+<th scope="col">Modes 0–2</th>
+<th scope="col">4, 5</th>
+<th scope="col">7</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>127</td>
+<td>63</td>
+<td>63</td>
+<td>length of a line, less 1</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>80</td>
+<td>40</td>
+<td>40</td>
+<td>how much of it is shown</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>98</td>
+<td>49</td>
+<td>51</td>
+<td>where the horizontal sync comes</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>&amp;28</td>
+<td>&amp;24</td>
+<td>&amp;24</td>
+<td>the syncs' lengths</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td>38</td>
+<td>38</td>
+<td>30</td>
+<td>rows in a whole frame, less 1</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td>0</td>
+<td>0</td>
+<td>2</td>
+<td>and lines to add to them</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>32</td>
+<td>32</td>
+<td>25</td>
+<td>rows shown</td>
+</tr>
+<tr>
+<th scope="row">7</th>
+<td>35</td>
+<td>35</td>
+<td>28</td>
+<td>the row the vertical sync comes at</td>
+</tr>
+<tr>
+<th scope="row">8</th>
+<td>&amp;01</td>
+<td>&amp;01</td>
+<td>&amp;93</td>
+<td>interlace, and delays</td>
+</tr>
+<tr>
+<th scope="row">9</th>
+<td>7</td>
+<td>7</td>
+<td>18</td>
+<td>lines in a row, less 1</td>
+</tr>
+<tr>
+<th scope="row">10, 11</th>
+<td>&amp;67, 8</td>
+<td>&amp;67, 8</td>
+<td>&amp;72, 19</td>
+<td>the cursor's first and last lines</td>
+</tr>
+<tr>
+<th scope="row">12, 13</th>
+<td></td>
+<td></td>
+<td></td>
+<td><strong>where the screen starts</strong></td>
+</tr>
+<tr>
+<th scope="row">14, 15</th>
+<td></td>
+<td></td>
+<td></td>
+<td>where the cursor is</td>
+</tr>
+<tr>
+<th scope="row">16, 17</th>
+<td></td>
+<td></td>
+<td></td>
+<td>the light pen, which can only be read</td>
+</tr>
+</tbody></table></div>
+<p>(Modes 3 and 6 are like 0 and 4, with 25 rows of ten lines.)</p>
+<p>Widths are in the 6845's own characters, each of which is one byte across. In modes 0 to 3 it counts two of them a microsecond, and a line is 128; in modes 4 to 7, one a microsecond, and a line is 64. Either way <strong>a line is 64 microseconds</strong>. The frame is 39 rows of 8, which is 312 lines, and a fiftieth of a second.</p>
+<p>Work the vertical sync out from that, because you'll need it in <a href="12-interrupts-and-timers.html">chapter 12</a>. It comes at row 35, and there are 39, so it's 4 rows, or 32 lines, before the top of the next picture. It lasts for 2 lines (the top half of register 3), and the MOS has the VIA interrupt as it ends. So what your program hears as the vertical sync is <strong>30 lines before the top of the next picture</strong>, or 1.9 milliseconds.</p>
+<p>(The books say row 34, and so does the MOS's own table. But the MOS adds <code>*TV</code>'s setting to it, and one more, so 35 is what the 6845 gets. <code>*TV 1</code> makes the sync a row later, and a program that counts lines from it should remember that somebody may have used it.)</p>
+<h3 id="safe-and-unsafe">Safe and unsafe</h3>
+<p>Registers 0, 3, 4, 5, 7 and 9 make the signal a TV locks on to. Change them carelessly and the picture rolls or tears. Nothing is harmed, and a BREAK puts it right. Registers 1, 2, 6, 10 to 15 can be played with freely.</p>
+<p>Change them during the vertical sync, or you'll see one torn frame.</p>
+<h2 id="a-screen-of-another-shape">A screen of another shape</h2>
+<p>This is what registers 1 and 6 are good for. A row of mode 1 is 640 bytes, which is awkward. Show 64 characters instead of 80 and it's 512: exactly two pages, so a row's address is a shift, and a pointer never has to be carried in the middle of a row. And the screen is now 16K, so it can start at <code>&amp;4000</code>, and you've gained 4K for your game.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Mode 1</th>
+<th scope="col"><code>ch06_screen.asm</code></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Register 1</th>
+<td>80</td>
+<td>64</td>
+</tr>
+<tr>
+<th scope="row">Register 2</th>
+<td>98</td>
+<td>90: half of what went, to keep it in the middle</td>
+</tr>
+<tr>
+<th scope="row">Registers 12, 13</th>
+<td><code>&amp;3000</code> DIV 8</td>
+<td><code>&amp;4000</code> DIV 8</td>
+</tr>
+<tr>
+<th scope="row">A row</th>
+<td>640 bytes</td>
+<td>512</td>
+</tr>
+<tr>
+<th scope="row">In all</th>
+<td>20K</td>
+<td>16K</td>
+</tr>
+<tr>
+<th scope="row">Points</th>
+<td>320 × 256</td>
+<td>256 × 256</td>
+</tr>
+</tbody></table></div>
+<figure class="guide-shot"><img src="images/screen.png" alt="Four coloured stripes, on a narrower screen than usual" loading="lazy"></figure>
+<p>Many BBC Micro games did this. Once you know, you can see it: they have wide black borders.</p>
+<p>The MOS doesn't know you've done it. Its text will come out in the wrong places, so print with your own routine. If you want to scroll such a screen, read about the wrap in <a href="07-hardware-scrolling.html">chapter 7</a> first.</p>
+<h2 id="where-the-screen-starts">Where the screen starts</h2>
+<p>Registers 12 and 13 have the start of the screen <strong>divided by 8</strong>, high half in 12. For <code>&amp;5800</code> that's <code>&amp;0B00</code>. Moving it is how the BBC Micro scrolls, and the next chapter is about nothing else.</p>
+<p>Mode 7 has a sum of its own: the low half goes in as it is, and the high half is the address's high byte, less <code>&amp;74</code>, <code>EOR &amp;20</code>. For <code>&amp;7C00</code> that's <code>&amp;28</code>.</p>
+<h2 id="the-video-ula">The video ULA</h2>
+<p>It has two registers, and both can only be written.</p>
+<h3 id="fe20-how-to-read-the-bytes">&amp;FE20: how to read the bytes</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Mode</th>
+<th scope="col">0, 3</th>
+<th scope="col">1</th>
+<th scope="col">2</th>
+<th scope="col">4, 6</th>
+<th scope="col">5</th>
+<th scope="col">7</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Value</th>
+<td><code>&amp;9C</code></td>
+<td><code>&amp;D8</code></td>
+<td><code>&amp;F4</code></td>
+<td><code>&amp;88</code></td>
+<td><code>&amp;C4</code></td>
+<td><code>&amp;4B</code></td>
+</tr>
+</tbody></table></div>
+<p>Bit 0 chooses which of the two each flashing colour is showing, and the MOS turns it over as it flashes. So if you write here, the MOS will write over it within a second, from its own copy. Use <code>OSBYTE &amp;9A</code>, with the value in X, which changes both.</p>
+<h3 id="fe21-the-palette">&amp;FE21: the palette</h3>
+<p>The palette has sixteen entries. Write the entry's number in the top half of the byte, and the colour, <code>EOR 7</code>, in the bottom half.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Colour</th>
+<th scope="col">0</th>
+<th scope="col">1</th>
+<th scope="col">2</th>
+<th scope="col">3</th>
+<th scope="col">4</th>
+<th scope="col">5</th>
+<th scope="col">6</th>
+<th scope="col">7</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"></th>
+<td>black</td>
+<td>red</td>
+<td>green</td>
+<td>yellow</td>
+<td>blue</td>
+<td>magenta</td>
+<td>cyan</td>
+<td>white</td>
+</tr>
+</tbody></table></div>
+<p>8 to 15 flash between one of those and its opposite.</p>
+<p>In mode 2, an entry is a logical colour, and that's that. In the other modes there are fewer colours than entries, <strong>and all sixteen must still be right</strong>. The ULA looks colours up with bits 7, 5, 3 and 1 of the byte whatever the mode, so in a four-colour mode only two of the four bits mean anything, and each colour has four entries:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Logical colour</th>
+<th scope="col">Its entries</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>0, 1, 4, 5</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>2, 3, 6, 7</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>8, 9, 12, 13</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>10, 11, 14, 15</td>
+</tr>
+</tbody></table></div>
+<p>In a two-colour mode, colour 0 has entries 0 to 7, and colour 1 has 8 to 15.</p>
+<p>Set only one of the four and you get something like a tartan: the right colour on some points, and the old one on others.</p>
+<p>For most purposes let the MOS do it, with <code>VDU 19,l,a,0,0,0</code>. That can't be used inside an interrupt, but <code>OSWORD 12</code> can, with a block of the same five bytes. Write to the hardware when you need it done <em>now</em>, which is what <a href="12-interrupts-and-timers.html">chapter 12</a> does, in the middle of the picture.</p>
+<p>Changing the palette is the cheapest effect there is. Sixteen stores can fade a screen, flash it, or make water run, without touching a byte of it.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="05-the-screens-memory.html"><span>Back</span>5. The screen&#x27;s memory</a>
+<a class="pager-next" href="07-hardware-scrolling.html"><span>Next</span>7. Hardware scrolling</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

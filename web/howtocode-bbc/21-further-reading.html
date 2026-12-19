@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>21. Further reading · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="Everything this guide says rests on the documents below, and they say much more.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/21-further-reading.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/21-further-reading.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="21. Further reading · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="Everything this guide says rests on the documents below, and they say much more.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/21-further-reading.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html" aria-current="page">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>21. Further reading</h1>
+        <div class="article-lead">
+<p>Everything this guide says rests on the documents below, and they say much more. Every link was fetched when the guide was written.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-books">The books</a></li>
+<li><a href="#the-chips">The chips</a></li>
+<li><a href="#the-mos-from-the-inside">The MOS from the inside</a></li>
+<li><a href="#the-6502">The 6502</a></li>
+<li><a href="#other-people-s-programs">Other people's programs</a></li>
+<li><a href="#tools">Tools</a></li>
+<li><a href="#people">People</a></li>
+</ul>
+</nav>
+<h2 id="the-books">The books</h2>
+<ul><li>*<strong>The Advanced User Guide for the BBC Microcomputer</strong>*, by Andrew Bray, Adrian Dickens and Mark Holmes (1983). The one to have. Every call, vector, event and service call, and the hardware chip by chip: &lt;https://stardot.org.uk/mirrors/www.bbcdocs.com/filebase/essentials/BBC%20Microcomputer%20Advanced%20User%20Guide.pdf&gt;.</li><li>*<strong>The BBC Microcomputer User Guide</strong>*, by John Coll: BASIC, the VDU codes, <code>SOUND</code> and <code>ENVELOPE</code>: &lt;https://stardot.org.uk/mirrors/www.bbcdocs.com/filebase/essentials/BBC%20Microcomputer%20User%20Guide.pdf&gt;.</li><li>*<strong>The Advanced User Guide for the Acorn Electron</strong>*, by Adrian Dickens and Mark Holmes (1984), with the ULA's registers and what slows the 6502 down: &lt;https://archive.org/details/acorn-electron-advanced-user-guide&gt;.</li><li>*<strong>The Acorn Electron User Guide</strong>*: &lt;https://archive.org/details/acorn-electron-user-guide&gt;.</li><li>*<strong>The BBC Microcomputer Master Series Reference Manual</strong>*, parts 1 (&lt;https://archive.org/details/bbc-master-reference-manual-part-1&gt;) and 2 (&lt;https://archive.org/details/bbc-master-reference-manual-part-2&gt;).</li></ul>
+<p>Two mistakes in the first of them caught us. Its table of the latch's bits for scrolling has modes 0 to 2 and modes 4 and 5 the wrong way round (<a href="07-hardware-scrolling.html">chapter 7</a>), and one page gives <code>OSFILE</code>'s address as <code>&amp;FFCE</code>, which is <code>OSFIND</code>'s.</p>
+<h2 id="the-chips">The chips</h2>
+<ul><li><strong>The 6845</strong>: Motorola's data sheet, and Hitachi's for the HD6845S: &lt;https://cdn.hackaday.io/files/1670897148735776/6845.pdf&gt;.</li><li><strong>The SN76489</strong>, with what's been found out since: &lt;https://www.smspower.org/Development/SN76489&gt;.</li><li><strong>The SAA5050</strong>, in outline: &lt;https://en.wikipedia.org/wiki/Mullard_SAA5050&gt;.</li><li><strong>The 6522</strong> has a chapter in the <em>Advanced User Guide</em>, and that's what this guide uses.</li></ul>
+<h2 id="the-mos-from-the-inside">The MOS from the inside</h2>
+<ul><li><strong>Toby Lobster's disassembly of MOS 1.20</strong>, with every line explained: &lt;https://tobylobster.github.io/mos/index.html&gt;. When a book and the machine disagree, this settles it.</li><li><strong>Acorn's Application Note 004</strong>, <em>Tube Application Note</em> (12 October 1992), for the Tube's whole conversation.</li><li><strong>J. G. Harston's documents</strong>: &lt;https://mdfs.net/Docs/Comp/BBC/&gt;.</li></ul>
+<h2 id="the-6502">The 6502</h2>
+<ul><li><strong>Easy 6502</strong>, by Nick Morgan, to learn it in a web browser: &lt;https://skilldrick.github.io/easy6502/&gt;.</li><li><strong>Every instruction, with its cycles</strong>: &lt;https://www.masswerk.at/6502/6502_instruction_set.html&gt;.</li></ul>
+<h2 id="other-people-s-programs">Other people's programs</h2>
+<ul><li>*<strong>Elite</strong>*, taken apart and explained line by line by Mark Moxon, on the BBC Micro, the Electron and the Master: &lt;https://elite.bbcelite.com/&gt;. There's nothing better to read once you've finished here.</li><li><strong>The Complete BBC Micro Games Archive</strong>: &lt;https://www.bbcmicro.co.uk/&gt;. Play some, and work out how.</li></ul>
+<h2 id="tools">Tools</h2>
+<ul><li><strong>BeebAsm</strong>: &lt;https://github.com/stardot/beebasm&gt;.</li><li><strong>b2</strong> (&lt;https://github.com/tom-seddon/b2&gt;), <strong>BeebEm</strong> (&lt;https://github.com/stardot/beebem-windows&gt;) and <strong>jsbeeb</strong> (&lt;https://bbc.godbolt.org/&gt;), which runs in a web browser, for the BBC Micro.</li><li><strong>Elkulator</strong>: &lt;http://elkulator.acornelectron.co.uk/&gt;, for the Electron.</li></ul>
+<h2 id="people">People</h2>
+<ul><li><strong>Stardot</strong> (&lt;https://stardot.org.uk/forums/&gt;), where everyone who still writes for these machines is.</li></ul>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="20-releasing.html"><span>Back</span>20. Releasing</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

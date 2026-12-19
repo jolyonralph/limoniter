@@ -25,6 +25,8 @@ The promotional site for https://limoniter.com, in plain HTML, CSS and JavaScrip
   made from `../data/howtocode-spectrum/` by the same script in the same way.
 - `howtocode-2600/`: How To Code: the Atari 2600, the guide to the VCS built into Limoniter, made from
   `../data/howtocode-2600/` by the same script in the same way.
+- `howtocode-bbc/`: How To Code: the BBC Micro and the Electron, built into Limoniter, made from
+  `../data/howtocode-bbc/` by the same script in the same way.
 - `images/`: made by `tools/make-images.py SCREENSHOTS_FOLDER` from full-size screenshots: each as a whole window
   (`NAME.webp`) and a readable part of it (`NAME-close.webp`), the themes collage, and `social.png` for shared links.
 - `images/`: the icon and screenshots.

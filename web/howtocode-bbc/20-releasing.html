@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>20. Releasing · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="It works on your machine.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/20-releasing.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/20-releasing.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="20. Releasing · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="It works on your machine.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/20-releasing.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html" aria-current="page">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>20. Releasing</h1>
+        <div class="article-lead">
+<p>It works on your machine. This chapter is about everybody else's.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-disc">The disc</a></li>
+<li><a href="#try-it-on">Try it on</a></li>
+<li><a href="#before-you-let-it-go">Before you let it go</a></li>
+<li><a href="#flashing">Flashing</a></li>
+<li><a href="#give-away-the-source">Give away the source</a></li>
+</ul>
+</nav>
+<h2 id="the-disc">The disc</h2>
+<p>Give people a disc image: an <strong><code>.ssd</code></strong> file, which every emulator takes, and every gadget that plays a disc image on a real machine. F9 makes one. <strong>It must start with SHIFT and BREAK</strong>, so it needs a <code>!BOOT</code>, which F9's has. Don't make anybody type.</p>
+<p>Name the files as DFS likes: seven characters, capitals. If there's a loading picture, let it be quick.</p>
+<p>For the Electron, make a <strong>tape</strong> too, a <code>.uef</code> file. Most Electrons had nothing else.</p>
+<p>Put a text file beside them with the keys, the machines it runs on, and how to reach you.</p>
+<h2 id="try-it-on">Try it on</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Why</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">a Model B with a DFS</th>
+<td>the usual one</td>
+</tr>
+<tr>
+<th scope="row">a Model B with a second processor switched on</th>
+<td>is your load address right? (<a href="15-the-tube.html">chapter 15</a>)</td>
+</tr>
+<tr>
+<th scope="row">a Master</th>
+<td>new MOS, new processor, and PAGE is lower</td>
+</tr>
+<tr>
+<th scope="row">an Electron, if you say it runs there</th>
+<td>speed</td>
+</tr>
+<tr>
+<th scope="row">a machine with a high PAGE</th>
+<td>some have more ROMs than you</td>
+</tr>
+<tr>
+<th scope="row">with no joystick</th>
+<td>does it drift?</td>
+</tr>
+<tr>
+<th scope="row">with one</th>
+<td>does it work?</td>
+</tr>
+</tbody></table></div>
+<p>The machine list on the built-in machine's panel does most of those with a click. Then use somebody else's emulator, written by other people from other evidence: <strong>b2</strong>, <strong>BeebEm</strong> or <strong>jsbeeb</strong> for the BBC Micro, and <strong>Elkulator</strong> for the Electron. Where two disagree about your program, you've found something that depends on a detail, and a real machine has the last word.</p>
+<p>Best of all, ask somebody who has a real machine. The people at <a href="https://stardot.org.uk/">stardot.org.uk</a> have all of them, and are kind about it.</p>
+<h2 id="before-you-let-it-go">Before you let it go</h2>
+<ul><li><strong>Leave everything as you found it.</strong> Vectors, events, the palette, the joystick channels, the keyboard's buffer. Then ESCAPE, and see that BASIC still works. Run it twice in a row.</li><li><strong>Turn off what you don't deal with.</strong> If ESCAPE does nothing sensible, stop it with <code>OSBYTE 200</code>.</li><li><strong>Take out the red bands</strong>, the cheat and the <code>PRINT</code>s.</li><li><strong>Play it for an hour.</strong> Then leave the title running all night.</li><li><strong>Let somebody else play it</strong>, and say nothing. Watch what they press. Whatever they get wrong is in your game and not in them.</li></ul>
+<h2 id="flashing">Flashing</h2>
+<p>Screens that flash quickly, especially red ones and especially whole ones, can give some people a seizure. No more than three flashes a second is the usual advice. If yours does more, change it, or say so at the start, in words, on a screen that stays still.</p>
+<h2 id="give-away-the-source">Give away the source</h2>
+<p>You learnt from other people's. Say what licence it has, or nobody can use it: this guide's is CC0, which is the simplest there is. And write down how to build it. In ten years that'll be you, wondering.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="19-a-small-whole-game.html"><span>Back</span>19. A small whole game</a>
+<a class="pager-next" href="21-further-reading.html"><span>Next</span>21. Further reading</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

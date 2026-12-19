@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>5. The screen&#x27;s memory · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="OSWRCH is fine for a score.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/05-the-screens-memory.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/05-the-screens-memory.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="5. The screen&#x27;s memory · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="OSWRCH is fine for a score.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/05-the-screens-memory.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html" aria-current="page">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>5. The screen&#x27;s memory</h1>
+        <div class="article-lead">
+<p><code>OSWRCH</code> is fine for a score. For anything that moves, you'll write to the screen's memory yourself. This chapter is where each point is.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-modes">The modes</a></li>
+<li><a href="#not-in-lines-but-in-characters">Not in lines, but in characters</a></li>
+<li><a href="#points-in-a-byte">Points in a byte</a></li>
+<li><a href="#where-s-the-point-at-x-y">Where's the point at X, Y?</a></li>
+<li><a href="#don-t-plot-points">Don't plot points</a></li>
+<li><a href="#when-the-screen-has-moved">When the screen has moved</a></li>
+</ul>
+</nav>
+<h2 id="the-modes">The modes</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Mode</th>
+<th scope="col">Points</th>
+<th scope="col">Colours</th>
+<th scope="col">Text</th>
+<th scope="col">Size</th>
+<th scope="col">A row of characters</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>640 × 256</td>
+<td>2</td>
+<td>80 × 32</td>
+<td>20K</td>
+<td>640 bytes</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>320 × 256</td>
+<td>4</td>
+<td>40 × 32</td>
+<td>20K</td>
+<td>640</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>160 × 256</td>
+<td>16</td>
+<td>20 × 32</td>
+<td>20K</td>
+<td>640</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>text only</td>
+<td>2</td>
+<td>80 × 25</td>
+<td>16K</td>
+<td>640</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td>320 × 256</td>
+<td>2</td>
+<td>40 × 32</td>
+<td>10K</td>
+<td>320</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td>160 × 256</td>
+<td>4</td>
+<td>20 × 32</td>
+<td>10K</td>
+<td>320</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>text only</td>
+<td>2</td>
+<td>40 × 25</td>
+<td>8K</td>
+<td>320</td>
+</tr>
+<tr>
+<th scope="row">7</th>
+<td>teletext</td>
+<td>8</td>
+<td>40 × 25</td>
+<td>1K</td>
+<td>40</td>
+</tr>
+</tbody></table></div>
+<p>Mode 2's sixteen are the eight colours and eight that flash. Mode 7 is different in every way, and has <a href="09-mode-7.html">its own chapter</a>.</p>
+<p><strong>Mode 5</strong> is what most of the examples use: four colours, 10K, and fast enough on both machines. It's a good first choice for a game.</p>
+<h2 id="not-in-lines-but-in-characters">Not in lines, but in characters</h2>
+<p>You'd expect the second byte of the screen to be just to the right of the first. It isn't. It's <strong>underneath</strong>.</p>
+<p>The screen is made of character cells, eight lines high. The first eight bytes are the cell in the top left corner, from its top line to its bottom one. The next eight are the cell to its right. When the row is finished, the next row of cells starts.</p>
+<p>&amp;5800 &amp;5808 &amp;5810 ...        the top line of the screen &amp;5801 &amp;5809 &amp;5811 ... .     .     . &amp;5807 &amp;580F &amp;5817 ...        its eighth line &amp;5940 &amp;5948 &amp;5950 ...        its ninth: the next row of cells</p>
+<p>This comes from the 6845, a chip made for text screens, and it's the first thing everyone finds strange. It has a good side. Printing a character is eight bytes one after another, and moving along by a whole byte's width is adding 8.</p>
+<p>Its bad side is going down. Seven times out of eight, the next line is the next byte. The eighth time, it's 313 bytes further on in modes 4 and 5, or 633 in modes 0 to 2:</p>
+<div class="code-block"><pre><code>  LDA addr : AND #7
+  CMP #7 : BEQ next_row             \ the last line of a cell
+  INC addr                          \ or just the next byte</code></pre></div>
+<p>A sprite routine that forgets this looks perfect until the sprite moves down a line.</p>
+<h2 id="points-in-a-byte">Points in a byte</h2>
+<h3 id="two-colours-modes-0-3-4-and-6">Two colours: modes 0, 3, 4 and 6</h3>
+<p>A bit is a point, and bit 7 is the one on the left. A letter's shape can be copied straight in.</p>
+<h3 id="four-colours-modes-1-and-5">Four colours: modes 1 and 5</h3>
+<p>Four points a byte, two bits each, and the two bits aren't together. The top half of the byte has every point's high bit, and the bottom half has every point's low bit:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Point</th>
+<th scope="col">0 (left)</th>
+<th scope="col">1</th>
+<th scope="col">2</th>
+<th scope="col">3</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">High bit</th>
+<td>7</td>
+<td>6</td>
+<td>5</td>
+<td>4</td>
+</tr>
+<tr>
+<th scope="row">Low bit</th>
+<td>3</td>
+<td>2</td>
+<td>1</td>
+<td>0</td>
+</tr>
+</tbody></table></div>
+<p>So a byte that's all colour 1 is <code>&amp;0F</code>, all colour 2 is <code>&amp;F0</code>, and all colour 3 is <code>&amp;FF</code>. A point is moved one place to the right by shifting the byte right once.</p>
+<p>That gives you a trick for shapes of one colour. Draw the shape with a bit a point, as in mode 4. Then take it four points at a time: in the top half of a byte it's colour 2, in the bottom half it's colour 1, and in both it's colour 3. The game in <a href="19-a-small-whole-game.html">chapter 19</a> makes its shapes that way, with three macros.</p>
+<h3 id="sixteen-colours-mode-2">Sixteen colours: mode 2</h3>
+<p>Two points a byte, four bits each, taken alternately:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Point</th>
+<th scope="col">Bits, highest first</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">left</th>
+<td>7, 5, 3, 1</td>
+</tr>
+<tr>
+<th scope="row">right</th>
+<td>6, 4, 2, 0</td>
+</tr>
+</tbody></table></div>
+<p>So a left-hand point in colour 1 is <code>&amp;02</code>, and in colour 7 is <code>&amp;2A</code>; on the right they're <code>&amp;01</code> and <code>&amp;15</code>. White on both is <code>&amp;3F</code>. Keep a table of them. Nobody works them out twice.</p>
+<h2 id="where-s-the-point-at-x-y">Where's the point at X, Y?</h2>
+<p>For mode 5, with the screen at <code>&amp;5800</code>:</p>
+<ul><li>the row of cells is Y DIV 8, and each is 320 bytes</li><li>the byte across is X DIV 4, and each is 8 bytes on</li><li>the line in the cell is Y MOD 8</li><li>and the point in the byte is X MOD 4.</li></ul>
+<p>The 6502 can't multiply, so the 320s go in a table, made as the program's assembled:</p>
+<div class="code-block"><pre><code>.row_lo
+FOR n, 0, 31
+  EQUB LO(screen + n * 320)
+NEXT
+.row_hi
+FOR n, 0, 31
+  EQUB HI(screen + n * 320)
+NEXT</code></pre></div>
+<p>The 8 is easier than it looks. X DIV 4 times 8 is X with its bottom two bits cleared, times 2: one <code>AND</code> and one <code>ASL</code>. The <code>ASL</code> can overflow, as X goes up to 159, and the carry has to go into the high byte. Forget it, and everything past the 128th point lands on the left-hand side, a line or so out.</p>
+<p><code>ch05_plot.asm</code> has the whole routine, and draws a sine wave with it.</p>
+<figure class="guide-shot"><img src="images/plot.png" alt="A yellow sine wave" loading="lazy"></figure>
+<p>It puts a point in with three steps that you'll see everywhere:</p>
+<div class="code-block"><pre><code>  LDA (addr),Y
+  AND clear,X                   \ make a hole
+  ...
+  ORA (addr),Y                  \ and fill it
+  STA (addr),Y</code></pre></div>
+<h2 id="don-t-plot-points">Don't plot points</h2>
+<p>Having learnt to plot a point, try not to. It takes around 100 cycles. A 16 by 16 sprite, a point at a time, would be 25,000, and a whole frame is 40,000. Draw whole bytes. A byte of mode 5 is four points for the price of one, and <a href="08-moving-things.html">chapter 8</a> shows how to have that and still move smoothly.</p>
+<h2 id="when-the-screen-has-moved">When the screen has moved</h2>
+<p>All of this is for a screen that starts where it did when the mode was chosen. If anything has scrolled, the top left corner is somewhere else (<a href="07-hardware-scrolling.html">chapter 7</a>). Printing in the bottom right corner is enough to do it: the cursor moves on to the next line, and there isn't one. Keep text out of that corner, or every address you work out afterwards will be wrong by a row.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="04-the-mos.html"><span>Back</span>4. The MOS</a>
+<a class="pager-next" href="06-the-6845-and-the-video-ula.html"><span>Next</span>6. The 6845 and the video ULA</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

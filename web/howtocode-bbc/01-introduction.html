@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1. Introduction · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="This is a guide to writing games and demos in 6502 assembly language for Acorn&#x27;s 8-bit computers: the BBC Micro, the Electron and the BBC Master.
+They&#x27;re good machines to learn on.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/01-introduction.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/01-introduction.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="1. Introduction · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="This is a guide to writing games and demos in 6502 assembly language for Acorn&#x27;s 8-bit computers: the BBC Micro, the Electron and the BBC Master.
+They&#x27;re good machines to learn on.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/01-introduction.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html" aria-current="page">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>1. Introduction</h1>
+        <div class="article-lead">
+<p>This is a guide to writing games and demos in 6502 assembly language for Acorn's 8-bit computers: the <strong>BBC Micro</strong>, the <strong>Electron</strong> and the <strong>BBC Master</strong>.</p>
+<p>They're good machines to learn on. The 6502 is small enough to keep in your head, and the BBC Micro runs it at 2 MHz, twice the speed of most other 6502 computers of its day. Its operating system, the MOS, is one of the best any 8-bit computer had: every call is documented, every one can be replaced, and a program that keeps to them runs on every Acorn. Underneath it, the hardware is simple, and there for you to use when the MOS is too slow.</p>
+<p>That's also the shape of most of what follows. First the MOS's way, which works everywhere, and then the hardware's, which is faster and works on one machine. Good programs use both, and the skill is in knowing which to use where.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#who-it-s-for">Who it's for</a></li>
+<li><a href="#what-it-covers">What it covers</a></li>
+<li><a href="#how-it-was-checked">How it was checked</a></li>
+<li><a href="#free-to-use">Free to use</a></li>
+<li><a href="#how-to-read-it">How to read it</a></li>
+</ul>
+</nav>
+<h2 id="who-it-s-for">Who it's for</h2>
+<p>You can program already, in something. You've seen assembly language, perhaps 6502 on another machine, and know what a register, a flag and a hexadecimal number are. You needn't know anything about Acorn's computers. If you had a BBC Micro at school and typed <code>*FX</code> commands without knowing why, you'll find out why.</p>
+<p>If you've never written any 6502, read <a href="https://skilldrick.github.io/easy6502/">Easy 6502</a> first, or the 6502 chapters of Acorn's own <em>Advanced User Guide</em> (<a href="21-further-reading.html">chapter 21</a>).</p>
+<h2 id="what-it-covers">What it covers</h2>
+<ul><li><a href="02-working-with-limoniter.html">Chapter 2</a>: from source to a running program with one key.</li><li>Chapters <a href="03-the-machine.html">3</a> and <a href="04-the-mos.html">4</a>: the machine, its memory, and the MOS.</li><li>Chapters <a href="05-the-screens-memory.html">5</a> to <a href="09-mode-7.html">9</a>: the picture.</li><li>Chapters <a href="10-the-keyboard-and-joysticks.html">10</a> to <a href="13-discs-and-tapes.html">13</a>: keys, sound, interrupts, and files.</li><li>Chapters <a href="14-sideways-roms.html">14</a> to <a href="17-the-electron.html">17</a>: ROMs, the second processor, the Master, and the Electron.</li><li>Chapters <a href="18-speed.html">18</a> to <a href="20-releasing.html">20</a>: making it fast, making it a game, and letting it go.</li></ul>
+<p>The chapters are for the BBC Micro Model B unless they say otherwise, and each says what's different on the Electron where it's different.</p>
+<h2 id="how-it-was-checked">How it was checked</h2>
+<p>Every fact here comes from a published source: Acorn's User Guides, the <em>Advanced User Guide</em> for each machine, the <em>Master Reference Manual</em>, Acorn's application notes, and the data sheets for the chips. <a href="21-further-reading.html">Chapter 21</a> lists them. Where two of them disagree, the chapter says so.</p>
+<p>Every example assembles with Limoniter's own assembler, and runs on Limoniter's built-in machines in its test suite, which checks what it draws, plays or saves.</p>
+<p>There's something you should know about that. Acorn's ROMs are copyright, so they can't go into a test suite, and the tests run the examples on a small operating system written for the purpose. It does what the guides say each MOS call does. We've also run the examples in the same built-in machines with Acorn's own ROMs: MOS 1.20, the Electron's, and the Master's MOS 3.20. That found a mistake in our timing that the books have too (<a href="06-the-6845-and-the-video-ula.html">chapter 6</a>). Two haven't met the whole of Acorn's software: saving a file has been tried on the Master's disc system and not on a Model B's or a tape, and the second processor's example not with Acorn's Tube ROM. <strong>None of them has been run on a real machine.</strong> You have better equipment than we had: Limoniter takes your own ROMs, and then F9 runs the examples on the real MOS.</p>
+<p>Sound envelopes are the thinnest part. The test system plays every note at a steady level, so <a href="11-sound.html">chapter 11</a>'s envelope is right by the book and unheard.</p>
+<p>If you find something wrong, please say so. How To Code 7, for the Amiga, put it best:</p>
+<div class="note"><p>I won't be angry if 100 people point out the same mistake. If no one does and everyone tells me later that they knew - then I will!</p></div>
+<h2 id="free-to-use">Free to use</h2>
+<p>The whole guide, text, pictures and code, is <strong>CC0</strong>: in the public domain, as far as the law allows. Copy the code into your game, sell the game, translate the guide. You don't have to ask, or say where it came from.</p>
+<h2 id="how-to-read-it">How to read it</h2>
+<p>In order, if you're new to these machines, as far as chapter 8. After that, take what you need. Keep the examples open beside you: change a number, press F9, and see what happens. That's how everyone learnt this the first time.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="index.html"><span>Back</span>How To Code: the BBC Micro and the Electron</a>
+<a class="pager-next" href="02-working-with-limoniter.html"><span>Next</span>2. Working with Limoniter</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

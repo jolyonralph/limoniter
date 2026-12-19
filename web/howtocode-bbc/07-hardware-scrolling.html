@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>7. Hardware scrolling · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="Moving a mode 5 screen along by copying it is 10,240 loads and 10,240 stores, and takes more than two whole frames.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/07-hardware-scrolling.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/07-hardware-scrolling.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="7. Hardware scrolling · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="Moving a mode 5 screen along by copying it is 10,240 loads and 10,240 stores, and takes more than two whole frames.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/07-hardware-scrolling.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html" aria-current="page">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>7. Hardware scrolling</h1>
+        <div class="article-lead">
+<p>Moving a mode 5 screen along by copying it is 10,240 loads and 10,240 stores, and takes more than two whole frames. The BBC Micro can do it with four stores. You don't move the picture. You move where it starts.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-idea">The idea</a></li>
+<li><a href="#the-wrap">The wrap</a></li>
+<li><a href="#sideways">Sideways</a></li>
+<li><a href="#up-and-down">Up and down</a></li>
+<li><a href="#a-score-that-stays-still">A score that stays still</a></li>
+<li><a href="#after-scrolling">After scrolling</a></li>
+</ul>
+</nav>
+<h2 id="the-idea">The idea</h2>
+<p>Registers 12 and 13 of the 6845 hold the address of the top left corner, divided by 8 (<a href="06-the-6845-and-the-video-ula.html">chapter 6</a>). Add one, and the screen starts one cell further on. Every cell moves left by one. The first cell of each row moves up to the end of the row above.</p>
+<p>So three things need doing, each frame:</p>
+<ol class="steps"><li>Add 8 to the start address.</li><li>Give it to the 6845 during the vertical sync.</li><li>Draw the column that has just appeared on the right, over the cells that left on the other side.</li></ol>
+<p>The third is the only real work, and it's 256 bytes and not 10,240. That's what makes a scrolling game possible on a 2 MHz 6502.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">To move the picture</th>
+<th scope="col">Change the start by</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">left one cell</th>
+<td>+8</td>
+</tr>
+<tr>
+<th scope="row">right one cell</th>
+<td>−8</td>
+</tr>
+<tr>
+<th scope="row">up a row</th>
+<td>+640 in modes 0 to 3, +320 in modes 4 to 6</td>
+</tr>
+<tr>
+<th scope="row">down a row</th>
+<td>−640, −320</td>
+</tr>
+</tbody></table></div>
+<h2 id="the-wrap">The wrap</h2>
+<p>Add 8 often enough and the screen runs off the end of memory, at <code>&amp;8000</code>, into a ROM. The hardware takes care of that: when the address goes past <code>&amp;7FFF</code>, a circuit takes the size of the screen off it, and the picture carries on from the bottom of the screen's memory.</p>
+<p>It has to know how big the screen is. Two bits of the <strong>addressable latch</strong> say so. You write to the latch through <code>&amp;FE40</code>, a bit at a time: the bit's number, plus 8 to set it.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Screen</th>
+<th scope="col">Modes</th>
+<th scope="col">Bit 4</th>
+<th scope="col">Bit 5</th>
+<th scope="col">Write</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">20K</th>
+<td>0, 1, 2</td>
+<td>0</td>
+<td>1</td>
+<td>4, 13</td>
+</tr>
+<tr>
+<th scope="row">16K</th>
+<td>3</td>
+<td>0</td>
+<td>0</td>
+<td>4, 5</td>
+</tr>
+<tr>
+<th scope="row">10K</th>
+<td>4, 5</td>
+<td>1</td>
+<td>1</td>
+<td>12, 13</td>
+</tr>
+<tr>
+<th scope="row">8K</th>
+<td>6</td>
+<td>1</td>
+<td>0</td>
+<td>12, 5</td>
+</tr>
+</tbody></table></div>
+<p>The MOS sets these with the mode, so you only need them if you've made a screen of another shape. The 16K screen of the last chapter wants the 16K setting before it's scrolled.</p>
+<p>(If you look this up in the <em>Advanced User Guide</em>, you'll find the rows for 20K and 10K the other way round. The table here is what the MOS itself writes.)</p>
+<p>Your own code has to do the same wrap. Whenever you work out an address, it can be past the end:</p>
+<div class="code-block"><pre><code>.wrap
+  BPL in_screen                 \ &amp;7F or less at the top: it's still the screen
+  SEC : SBC #&amp;28                \ less 10K
+.in_screen
+  RTS</code></pre></div>
+<p>Forget it once, and the game writes into the ROM, which does nothing. A piece of the scenery is missing every few seconds, at a place that moves. If you see that, look for an address that isn't wrapped.</p>
+<h2 id="sideways">Sideways</h2>
+<p><code>ch07_sideways.asm</code> scrolls hills past for ever, at a cell (four points) a frame. Here's all the hardware part:</p>
+<div class="code-block"><pre><code>  LDA #19 : JSR osbyte                  \ wait for the picture to end
+  LDA origin : STA addr
+  LDA origin + 1
+  LSR A : ROR addr : LSR A : ROR addr : LSR A : ROR addr
+  LDX #12 : STX crtc_reg : STA crtc_data
+  LDX #13 : STX crtc_reg
+  LDA addr : STA crtc_data</code></pre></div>
+<figure class="guide-shot"><img src="images/hills.png" alt="Green hills against a blue sky" loading="lazy"></figure>
+<p>The new column is at the start, plus 312, in each row: 39 cells along. The example draws it straight after moving the screen. There's time: the top of the next picture is 30 lines away, and the column goes down the screen faster than the picture does.</p>
+<p>Each step is a whole cell, because that's all that registers 12 and 13 can say. In mode 5 that's 4 points, or 200 points a second, which is fast for scenery. Waiting for two frames between steps halves it, and looks less smooth.</p>
+<h2 id="up-and-down">Up and down</h2>
+<p><code>ch07_updown.asm</code> goes up a row at a time, which is +320 in mode 4. The row that leaves the top is, in memory, the same 320 bytes as the one that comes in at the bottom. So draw the new row first, over the old one, and then move the start.</p>
+<p>It's what the MOS does when text runs off the bottom of the screen, and why that's so quick.</p>
+<p>This one runs on the Electron too. Its ULA has a start address in the same spirit, at <code>&amp;FE02</code> and <code>&amp;FE03</code>, with two differences:</p>
+<ul><li>it wants the address divided by 2, not 8</li><li>it has no bits for the smallest part of the address, so the start can only be a multiple of 64 bytes.</li></ul>
+<p>A row of mode 4 is 320 bytes, which is five 64s, so going up and down is as good as on the BBC Micro. Sideways, 64 bytes is eight cells, or 64 points in mode 4. That's no use for a smooth scroll, and it's why Electron games that go sideways either move the picture the hard way, in a small window, or flip from one screen to the next.</p>
+<h2 id="a-score-that-stays-still">A score that stays still</h2>
+<p>The whole screen moves, the score with it. There are three ways out:</p>
+<ul><li><strong>Draw it again</strong> each frame, in its new place. For a short score that's the simplest.</li><li><strong>Split the screen</strong>, so that the score is a separate frame as far as the 6845 is concerned, with its own start address. It's called <em>vertical rupture</em>, and it means changing registers 4, 6, 7, 12 and 13 twice a frame, at exactly the right lines. It's beyond this guide, and not for a first game.</li><li><strong>Scroll nothing</strong>, and flip from screen to screen. Plenty of good games did.</li></ul>
+<h2 id="after-scrolling">After scrolling</h2>
+<p>The MOS has its own idea of where the screen starts, and it doesn't know you've moved it. Change mode before you print again.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="06-the-6845-and-the-video-ula.html"><span>Back</span>6. The 6845 and the video ULA</a>
+<a class="pager-next" href="08-moving-things.html"><span>Next</span>8. Moving things</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

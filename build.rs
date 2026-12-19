@@ -1,5 +1,5 @@
 //! Puts the icon and the name people see in Windows into the program file, and the How To Code guides (v8 for the
-//! Amiga, the ZX Spectrum's and the Atari 2600's, each with its examples) into the program, as lists of their files.
+//! Amiga, the ZX Spectrum's, the Atari 2600's and the BBC Micro's, each with its examples) into the program, as lists of their files.
 
 fn main() {
     println!("cargo:rerun-if-changed=data/limoniter.ico");
@@ -7,9 +7,11 @@ fn main() {
     println!("cargo:rerun-if-changed=data/howtocode");
     println!("cargo:rerun-if-changed=data/howtocode-spectrum");
     println!("cargo:rerun-if-changed=data/howtocode-2600");
+    println!("cargo:rerun-if-changed=data/howtocode-bbc");
     guide("howtocode", "howtocode_files.rs");
     guide("howtocode-spectrum", "howtocode_spectrum_files.rs");
     guide("howtocode-2600", "howtocode_2600_files.rs");
+    guide("howtocode-bbc", "howtocode_bbc_files.rs");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut resource = winresource::WindowsResource::new();
         resource.set_icon("data/limoniter.ico");

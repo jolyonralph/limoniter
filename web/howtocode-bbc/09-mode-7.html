@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>9. Mode 7 · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="Mode 7 is teletext: the pages of news and weather that used to come with the television signal.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/09-mode-7.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/09-mode-7.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="9. Mode 7 · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="Mode 7 is teletext: the pages of news and weather that used to come with the television signal.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/09-mode-7.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html" aria-current="page">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>9. Mode 7</h1>
+        <div class="article-lead">
+<p>Mode 7 is teletext: the pages of news and weather that used to come with the television signal. The BBC Micro has the same chip for showing them, the <strong>SAA5050</strong>, and so a full screen of text in eight colours takes 1K. The BBC Micro starts in it.</p>
+<p>It's the mode for menus, instructions, adventures and loading screens, and for any program whose memory has run out. The Electron hasn't got it: ask an Electron for mode 7, and you get mode 6.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#a-byte-is-a-character">A byte is a character</a></li>
+<li><a href="#colour-takes-up-room">Colour takes up room</a></li>
+<li><a href="#graphics">Graphics</a></li>
+<li><a href="#an-example">An example</a></li>
+<li><a href="#games-in-mode-7">Games in Mode 7</a></li>
+</ul>
+</nav>
+<h2 id="a-byte-is-a-character">A byte is a character</h2>
+<p>The screen is at <code>&amp;7C00</code>: 25 rows of 40, one byte for each character, in the order you read them. After the cells of <a href="05-the-screens-memory.html">chapter 5</a> it's a relief:</p>
+<p>address = &amp;7C00 + row * 40 + column</p>
+<p>You can store straight into it. Three characters have different codes there than they have in ASCII, because teletext put other things in their places. <code>OSWRCH</code> changes them for you, and <code>STA</code> doesn't:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">To show</th>
+<th scope="col">Send to <code>OSWRCH</code></th>
+<th scope="col">Store in memory</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">#</th>
+<td><code>&amp;23</code></td>
+<td><code>&amp;5F</code></td>
+</tr>
+<tr>
+<th scope="row">_</th>
+<td><code>&amp;5F</code></td>
+<td><code>&amp;60</code></td>
+</tr>
+<tr>
+<th scope="row">£</th>
+<td><code>&amp;60</code></td>
+<td><code>&amp;23</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="colour-takes-up-room">Colour takes up room</h2>
+<p>There are only 40 bytes a row, and none to spare for colours. So a colour is a <strong>control code</strong>, which sits on the screen like a letter, shows as a space, and changes everything after it on its row.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">129–135</th>
+<td>letters in red, green, yellow, blue, magenta, cyan, white</td>
+</tr>
+<tr>
+<th scope="row">136, 137</th>
+<td>flashing, steady</td>
+</tr>
+<tr>
+<th scope="row">140, 141</th>
+<td>normal height, double height</td>
+</tr>
+<tr>
+<th scope="row">145–151</th>
+<td><strong>graphics</strong> in the same seven colours</td>
+</tr>
+<tr>
+<th scope="row">156, 157</th>
+<td>black background, new background</td>
+</tr>
+</tbody></table></div>
+<p>Every row starts again as white letters on black. That's the thing to remember: a colour lasts to the end of its row and no further. If you want a green page, every one of the 25 rows starts with 130.</p>
+<p>A coloured background needs three codes. It's made from the colour the letters have at the time, so choose that, then 157, then choose a colour for the letters that you can read:</p>
+<div class="code-block"><pre><code>  EQUB 132, 157, 135            \ blue... as the background... and white letters
+  EQUS "White on a blue background"</code></pre></div>
+<p>That's three columns gone before the first letter. Laying out a Mode 7 page is mostly finding places for the codes to hide. A space between two words is the best one.</p>
+<h3 id="double-height">Double height</h3>
+<p>Code 141 makes letters twice as tall, and they need two rows. Put the <strong>same text on both</strong>, each with its 141. The top row shows the top halves, and the bottom row shows the bottom halves. If only the top halves appear, you've forgotten the second row. If the two rows have different text, you get an impressive mess.</p>
+<h2 id="graphics">Graphics</h2>
+<p>After one of the graphics codes, most characters turn into <strong>blocks</strong>: patterns of six, two across and three down.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">1</th>
+<td>2</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td>8</td>
+</tr>
+<tr>
+<th scope="row">16</th>
+<td>64</td>
+</tr>
+</tbody></table></div>
+<p>Add up the ones you want, and add 32. Adding another 128 does no harm, and makes the numbers look less like letters: 255 is all six. (There's no 32 in the table, because the codes in the middle, 64 to 95, are still capital letters. That's useful: you can label a picture without leaving graphics.)</p>
+<p>The whole screen is then 80 by 75 blocks, or 78 across, since each row needs a code at its start.</p>
+<p>Nobody does this sum by hand for long. Limoniter's <strong>Mode 7 teletext editor</strong> (<a href="02-working-with-limoniter.html">chapter 2</a>) draws with the mouse, and gives you the 1,000 bytes to <code>INCBIN</code>.</p>
+<p>There are also codes for separated blocks, for hiding text, and for holding a block on the screen where a control code would leave a gap. The editor has them all, and shows what each does.</p>
+<h2 id="an-example">An example</h2>
+<p><code>ch09_mode7.asm</code> has a double-height heading, a coloured background, a picture in blocks, and a bar that grows. It sets the page up with one table sent to <code>OSWRCH</code>, with a macro to keep the table readable:</p>
+<div class="code-block"><pre><code>MACRO AT column, row
+  EQUB 31, column, row
+ENDMACRO
+
+  AT 10, 1 : EQUB 141, 131 : EQUS "HOW TO CODE"
+  AT 10, 2 : EQUB 141, 131 : EQUS "HOW TO CODE"</code></pre></div>
+<figure class="guide-shot"><img src="images/mode7.png" alt="A teletext page with a yellow heading, a blue band, a cyan shape and a red bar" loading="lazy"></figure>
+<p>The picture and the bar go straight into memory. There's no <code>AND</code>, no <code>OR</code> and no masks. In Mode 7 a store is a thing on the screen.</p>
+<h2 id="games-in-mode-7">Games in Mode 7</h2>
+<p>They're rarer than they should be. Moving a 1K screen about costs nothing, so whole screens can be redrawn every frame: 1,000 bytes at 11 cycles each is a quarter of it. Anything that fits a grid works well.</p>
+<p>The price is that a thing moves by a character or a block at a time, and that two colours on a row need a column between them.</p>
+<p>Scrolling works as in <a href="07-hardware-scrolling.html">chapter 7</a>, except that the 6845 gets the address in its own way for this mode, and the memory goes round at 1K. A row is 40 bytes and the screen is 1,000, so 24 bytes are over, and they come into view as the screen goes round.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="08-moving-things.html"><span>Back</span>8. Moving things</a>
+<a class="pager-next" href="10-the-keyboard-and-joysticks.html"><span>Next</span>10. The keyboard and the joysticks</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

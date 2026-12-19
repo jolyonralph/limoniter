@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>19. A small whole game · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="Stardrop is a whole game: a title, a score, a best score, three lives, sounds, and a speed that creeps up.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/19-a-small-whole-game.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/19-a-small-whole-game.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="19. A small whole game · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="Stardrop is a whole game: a title, a score, a best score, three lives, sounds, and a speed that creeps up.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/19-a-small-whole-game.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html" aria-current="page">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>19. A small whole game</h1>
+        <div class="article-lead">
+<p><strong>Stardrop</strong> is a whole game: a title, a score, a best score, three lives, sounds, and a speed that creeps up. Stars and rocks fall. Catch the stars in your basket, and keep out of the way of the rocks. It's about 400 lines, <code>ch19_game.asm</code>, and the same program runs on the BBC Micro, the Electron and the Master.</p>
+<p>Press F9 on it before you read on.</p>
+<figure class="guide-shot"><img src="images/game.png" alt="Stardrop on the BBC Micro: yellow stars and a red rock falling towards a basket" loading="lazy"></figure>
+<p><strong>Z</strong> and <strong>X</strong> move the basket and <strong>SPACE</strong> starts. Start with a joystick's button, and it's played with the joystick.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#how-it-s-made">How it's made</a></li>
+<li><a href="#the-frame">The frame</a></li>
+<li><a href="#the-objects">The objects</a></li>
+<li><a href="#the-collision">The collision</a></li>
+<li><a href="#the-score">The score</a></li>
+<li><a href="#the-sounds">The sounds</a></li>
+<li><a href="#how-it-s-been-tested">How it's been tested</a></li>
+<li><a href="#what-you-could-add">What you could add</a></li>
+</ul>
+</nav>
+<h2 id="how-it-s-made">How it's made</h2>
+<ul><li><strong>Mode 5</strong>, for its 10K and four colours, and because the Electron can keep up in it.</li><li>Everything goes by <code>OSBYTE 19</code>, so it's the same speed on every machine.</li><li>Keys, sound and text are the MOS's. Only the shapes are drawn by hand. So there isn't a line in it that asks which machine it's on.</li></ul>
+<p>That last is the lesson of the whole guide, really. Use the MOS for everything but the part that has to be fast, and find out which part that is.</p>
+<h2 id="the-frame">The frame</h2>
+<div class="code-block"><pre><code>.frame
+  wait for the vertical sync
+  for each of the four objects:
+    draw it                     \ EOR: that takes it away
+    move it
+    if it's low enough, is it in the basket?
+    draw it
+  draw the basket, move it, draw it
+  if there are lives left, go back to .frame</code></pre></div>
+<p>There's nothing else. The draw, move, draw of <a href="08-moving-things.html">chapter 8</a>, five times over.</p>
+<h2 id="the-objects">The objects</h2>
+<p>Each has a column, a line, a fraction of a line, and a kind. They're in four tables of four bytes, in zero page, and X is the number of the object. Compare that with giving each object its own four variables: you'd need four copies of every routine. <strong>Tables, with the object's number in X, are how nearly every 6502 game is written.</strong></p>
+<p>The columns are whole bytes, so shapes need no shifting. Falling is up and down only, and that's smooth by itself.</p>
+<h3 id="falling-by-fractions">Falling by fractions</h3>
+<p>One line a frame is slow, and two is too fast. So the speed is two bytes, lines and 256ths of a line, and so is each object's place:</p>
+<div class="code-block"><pre><code>  LDA part,X : CLC : ADC speed : STA part,X
+  LDA line,X : ADC speed + 1 : STA line,X</code></pre></div>
+<p>The carry from the fractions moves it one more line now and then. Each star you catch adds 16 to the fraction, a sixteenth of a line a frame, so the game gets faster too gradually for you to say when.</p>
+<h3 id="chance">Chance</h3>
+<div class="code-block"><pre><code>.chance_bit
+  ASL random : ROL random + 1
+  BCC no_tap
+  LDA random : EOR #&amp;2D : STA random
+.no_tap</code></pre></div>
+<p>Sixteen bits go round and round. When a 1 falls off the end, some others are turned over. It goes through all 65,535 numbers before it repeats. The only one it can't do is 0, since 0 would stay 0 for ever, so the start has a bit forced on. It starts from the clock, and it's turned over every frame of the title too. How long you take to press SPACE decides the whole game.</p>
+<h2 id="the-collision">The collision</h2>
+<p>An object is two bytes wide and the basket is four. The question is whether they overlap, and it's easiest asked the other way: they <em>don't</em> if the object ends before the basket starts, or starts after it ends.</p>
+<div class="code-block"><pre><code>.near_basket
+  LDA column,X : CLC : ADC #1
+  CMP basket : BCC not_near
+  LDA basket : CLC : ADC #3
+  CMP column,X
+.not_near
+  RTS</code></pre></div>
+<p>The answer's in the carry flag. <code>CMP</code> leaves it set when the first is as large as the second, so a routine can end with the comparison itself, and the caller follows with <code>BCS</code>. All the yes and no routines here do that.</p>
+<h2 id="the-score">The score</h2>
+<p>It's kept in <strong>decimal</strong>: <code>SED</code>, add, <code>CLD</code>. Each half of a byte is then a digit, and printing is a shift and an <code>AND</code>. No dividing by ten. And it's kept in tens, with a 0 printed after it. Nobody minds, and the numbers look bigger.</p>
+<p>Never leave decimal mode on while you call the MOS.</p>
+<h2 id="the-sounds">The sounds</h2>
+<p>A star is a short note, higher as you catch more, and it starts over after sixteen. A rock is a noise. Both have <code>&amp;10</code> added to the channel, so they happen at once. On the Electron they come out of its one channel, and since only one thing happens at a time, you'd hardly know.</p>
+<h2 id="how-it-s-been-tested">How it's been tested</h2>
+<p>The tests play it. They put a star over the basket and see the score go up by ten. They put a rock there three times and see the game end. They hold Z down and see that the basket stops at the edge. They check that after hundreds of frames the screen still has only what should be there, because a game that draws with <code>EOR</code> is always one mistake from a ghost. And it does it on the three machines.</p>
+<h2 id="what-you-could-add">What you could add</h2>
+<p>In order of difficulty:</p>
+<ol class="steps"><li>A different colour for the background when the score passes 500.</li><li>A star that's worth fifty, and falls twice as fast. The speed is shared now, so you'll want another table.</li><li>High scores on the disc, with <a href="13-discs-and-tapes.html">chapter 13</a>'s code.</li><li>A joystick that moves faster the further it's pushed.</li><li>Objects that drift sideways, a point at a time. Now you need shifted shapes.</li><li>A tune on the title, in the vertical sync event.</li></ol>
+<p>By the time you've done the fifth, it's your game and not ours. That's the idea. It's CC0.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="18-speed.html"><span>Back</span>18. Speed</a>
+<a class="pager-next" href="20-releasing.html"><span>Next</span>20. Releasing</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

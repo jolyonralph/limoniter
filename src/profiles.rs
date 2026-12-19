@@ -195,6 +195,7 @@ pub const ITEMS: &[Item] = &[
     item(Sub, "Retro/Greaseweazle", R),
     item(Sub, "Retro/Amiga", R),
     item(Sub, "Retro/Atari 2600", R),
+    item(Sub, "Retro/BBC Micro and Electron", R),
     item(Sub, "Retro/PICO-8 and TIC-80", R),
     item(Sub, "Retro/Atari ST", R),
     item(Sub, "Retro/Commodore 64", R),

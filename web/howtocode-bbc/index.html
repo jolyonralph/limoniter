@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="How to write games and demos for Acorn&#x27;s 8-bit computers: the MOS&#x27;s way first, and then the hardware&#x27;s.
+By Comrade J and Mnemonic of Share and Enjoy, made as How To Code v8 was for the Amiga, with the guides for the ZX Spectrum and the Atari 2600 after it, and released under CC0: use any of it, for anything.
+Twenty-one chapters, and twenty-one example programs.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/index.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/index.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="How to write games and demos for Acorn&#x27;s 8-bit computers: the MOS&#x27;s way first, and then the hardware&#x27;s.
+By Comrade J and Mnemonic of Share and Enjoy, made as How To Code v8 was for the Amiga, with the guides for the ZX Spectrum and the Atari 2600 after it, and released under CC0: use any of it, for anything.
+Twenty-one chapters, and twenty-one example programs.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/README.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html" aria-current="page">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>How To Code: the BBC Micro and the Electron</h1>
+        <div class="article-lead">
+<p><em>How to write games and demos for Acorn's 8-bit computers: the MOS's way first, and then the hardware's.</em></p>
+<p>By Comrade J and Mnemonic of Share and Enjoy, made as How To Code v8 was for the Amiga, with the guides for the ZX Spectrum and the Atari 2600 after it, and released under <strong>CC0</strong>: use any of it, for anything.</p>
+<div class="note"><p>Twenty-one chapters, and twenty-one example programs. Every example assembles with Limoniter's own assembler, and runs on Limoniter's built-in machines, where the test suite checks what it draws, plays or saves. Acorn's ROMs can't be in a test suite, so it runs them on a small operating system written from the published guides. They've been run with Acorn's own ROMs as well. Chapter 1 says what hasn't been tested. Click a chapter to read it.</p></div>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#targets">Targets</a></li>
+<li><a href="#chapters">Chapters</a></li>
+<li><a href="#examples">Examples</a></li>
+</ul>
+</nav>
+<h2 id="targets">Targets</h2>
+<p>The <strong>BBC Micro Model B</strong> (a 6502 at 2 MHz, 32K, the 6845 and the video ULA, the SN76489), the <strong>Electron</strong> (a 6502, 32K, and one ULA for everything else) and the <strong>BBC Master 128</strong>. Twelve of the examples run on all three as they are. The others use hardware that one or two of them have, and say so in their first lines.</p>
+<h2 id="chapters">Chapters</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Chapter</th>
+<th scope="col">Examples</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">1</th>
+<td><a href="01-introduction.html"><strong>Introduction</strong></a>: what this guide is, who it's for, how it was checked, CC0</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td><a href="02-working-with-limoniter.html"><strong>Working with Limoniter</strong></a>: F9 to the built-in machines, the BeebAsm dialect, hover help, the debugger, the Mode 7 editor, Rebuild a program</td>
+<td>startup_demo</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td><a href="03-the-machine.html"><strong>The machine and its memory</strong></a>: the three machines, the memory map, PAGE and HIMEM</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td><a href="04-the-mos.html"><strong>The MOS</strong></a>: its calls, VDU codes, ESCAPE, vectors, events, errors</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td><a href="05-the-screens-memory.html"><strong>The screen's memory</strong></a>: the modes, and where every point is</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td><a href="06-the-6845-and-the-video-ula.html"><strong>The 6845 and the video ULA</strong></a>: the frame, screens of other shapes, the palette</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">7</th>
+<td><a href="07-hardware-scrolling.html"><strong>Hardware scrolling</strong></a>: sideways, up and down, and the wrap</td>
+<td>2 examples</td>
+</tr>
+<tr>
+<th scope="row">8</th>
+<td><a href="08-moving-things.html"><strong>Moving things</strong></a>: in step with the picture, EOR, masks, shifted copies</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">9</th>
+<td><a href="09-mode-7.html"><strong>Mode 7</strong></a>: teletext colours, double height, block graphics</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">10</th>
+<td><a href="10-the-keyboard-and-joysticks.html"><strong>The keyboard and the joysticks</strong></a>: what's typed, what's down, ADVAL</td>
+<td>2 examples</td>
+</tr>
+<tr>
+<th scope="row">11</th>
+<td><a href="11-sound.html"><strong>Sound</strong></a>: SOUND, envelopes, the Electron's one channel, the chip by hand</td>
+<td>2 examples</td>
+</tr>
+<tr>
+<th scope="row">12</th>
+<td><a href="12-interrupts-and-timers.html"><strong>Interrupts and timers</strong></a>: IRQ1V, the VIAs, a colour split</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">13</th>
+<td><a href="13-discs-and-tapes.html"><strong>Discs and tapes</strong></a>: whole files, errors, DFS, loading</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">14</th>
+<td><a href="14-sideways-roms.html"><strong>Sideways ROMs</strong></a>: the header, service calls, a <code>*</code> command</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">15</th>
+<td><a href="15-the-tube.html"><strong>The Tube</strong></a>: the 6502 second processor, and how not to break on one</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">16</th>
+<td><a href="16-the-master.html"><strong>The Master</strong></a>: shadow memory, two screens, sideways RAM, the 65C12</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">17</th>
+<td><a href="17-the-electron.html"><strong>The Electron</strong></a>: its ULA, its slow memory, its two interrupts, one program for both</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">18</th>
+<td><a href="18-speed.html"><strong>Speed</strong></a>: cycles, unrolling, tables, code that changes itself</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">19</th>
+<td><a href="19-a-small-whole-game.html"><strong>A small whole game</strong></a>: Stardrop, from title to game over, on all three machines</td>
+<td>1 example</td>
+</tr>
+<tr>
+<th scope="row">20</th>
+<td><a href="20-releasing.html"><strong>Releasing</strong></a>: the disc, what to try it on, flashing</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">21</th>
+<td><a href="21-further-reading.html"><strong>Further reading</strong></a></td>
+<td></td>
+</tr>
+</tbody></table></div>
+<h2 id="examples">Examples</h2>
+<p>In <code>examples/</code>. Each is a whole program in BeebAsm's dialect that assembles with Limoniter's own assembler and runs with F9. They share <a href="examples/acorn.asm"><code>acorn.asm</code></a>, which has the names of the MOS's calls and the hardware; <a href="examples/startup_demo.asm"><code>startup_demo.asm</code></a> is the smallest. <strong>Retro › BBC Micro and Electron › Copy How To Code's BBC Micro examples to a folder…</strong> copies them all to a folder of your own, and <strong>File › New as › BBC Micro game (6502, How To Code)</strong> starts a new file with chapter 19's game.</p>
+<p><a href="WRITING.md">WRITING.md</a> says how the guide is written and its examples tested.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-next" href="01-introduction.html"><span>Next</span>1. Introduction</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

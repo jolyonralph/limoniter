@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>12. Interrupts and timers · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="An interrupt stops the 6502 between two instructions, sends it to a routine, and then lets it go on as if nothing had happened.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/12-interrupts-and-timers.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/12-interrupts-and-timers.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="12. Interrupts and timers · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="An interrupt stops the 6502 between two instructions, sends it to a routine, and then lets it go on as if nothing had happened.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/12-interrupts-and-timers.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html" aria-current="page">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>12. Interrupts and timers</h1>
+        <div class="article-lead">
+<p>An interrupt stops the 6502 between two instructions, sends it to a routine, and then lets it go on as if nothing had happened. The MOS lives by them. This chapter puts one of yours in front, to change a colour half way down the picture.</p>
+<p>Before you do: if all you want is to be called once a frame, use <strong>event 4</strong> (<a href="04-the-mos.html">chapter 4</a>). It's less work, and works on everything.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#where-they-come-from">Where they come from</a></li>
+<li><a href="#going-first">Going first</a></li>
+<li><a href="#timer-1">Timer 1</a></li>
+<li><a href="#two-colours-of-sky">Two colours of sky</a></li>
+<li><a href="#the-other-timer">The other timer</a></li>
+<li><a href="#the-electron">The Electron</a></li>
+<li><a href="#putting-it-back">Putting it back</a></li>
+</ul>
+</nav>
+<h2 id="where-they-come-from">Where they come from</h2>
+<p>On the BBC Micro, two chips make most of them, both <strong>6522 VIAs</strong>. Each has two ports, two timers and some other things, and sixteen registers.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Address</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">System VIA</th>
+<td><code>&amp;FE40</code></td>
+<td>the MOS's. Vertical sync, the keyboard, the joysticks' end of conversion, and a timer that goes off a hundred times a second</td>
+</tr>
+<tr>
+<th scope="row">User VIA</th>
+<td><code>&amp;FE60</code></td>
+<td><strong>yours</strong>, apart from the printer's port</td>
+</tr>
+</tbody></table></div>
+<p>The MOS's hundredth of a second runs the clock, the sound and the keyboard's repeat. That's why you shouldn't leave interrupts off for long: much over 2 milliseconds, and something will be missed.</p>
+<p>In each VIA, register 13 says which of its interrupts have happened, and register 14 which are allowed:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bit</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">7</th>
+<td>any of them (in 13); 1 to allow and 0 to stop (writing 14)</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>timer 1</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td>timer 2</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>CA1: on the system VIA, <strong>the vertical sync</strong></td>
+</tr>
+<tr>
+<th scope="row">0</th>
+<td>CA2: on the system VIA, the keyboard</td>
+</tr>
+</tbody></table></div>
+<h2 id="going-first">Going first</h2>
+<p>Every interrupt goes through <strong>IRQ1V</strong>, at <code>&amp;204</code>, before the MOS has looked to see what it is. When you get there:</p>
+<ul><li>the MOS has put <strong>A in <code>&amp;FC</code></strong>, so A is free</li><li>X and Y haven't been saved. Keep them if you use them.</li></ul>
+<p>Then either it's yours, and you deal with it, load A from <code>&amp;FC</code> and <code>RTI</code>; or it isn't, and you jump to the address that was in the vector before. There's nothing between.</p>
+<p>You mustn't call the MOS from here. If you want to take as little of its time as possible, use <strong>IRQ2V</strong> at <code>&amp;206</code>, where the interrupts go that the MOS didn't recognise. It's later by as long as the MOS takes to look at all its own.</p>
+<h2 id="timer-1">Timer 1</h2>
+<p>The user VIA's timer 1 counts down, 1 a microsecond, and interrupts as it gets past zero. Write the low half of the count to <code>&amp;FE64</code>, then the high half to <code>&amp;FE65</code>, and it's away. Read <code>&amp;FE64</code>, and the interrupt is cleared. Bit 6 of <code>&amp;FE6B</code> makes it start again by itself; with 0 there it goes once.</p>
+<p>Once is what we want, because we're going to start it again at each vertical sync.</p>
+<h2 id="two-colours-of-sky">Two colours of sky</h2>
+<p><code>ch12_split.asm</code> changes the background from red to blue half way down. The sum is the whole trick:</p>
+<ul><li>The vertical sync's interrupt comes 30 lines before the top of the picture (<a href="06-the-6845-and-the-video-ula.html">chapter 6</a>).</li><li>We want line 128.</li><li>So that's 158 lines, at 64 microseconds each: 10,112.</li><li>Less 12 lines, because we come early. More about that below.</li><li>Less what it takes to start the timer and to get to the palette, so that the change happens off the edge of the picture. 44 was found by trying it.</li></ul>
+<div class="code-block"><pre><code>.interrupt
+  LDA sys_ifr : AND #2 : BNE vertical_sync
+  BIT user_ifr : BVS timer      \ BIT puts bit 6 in V
+  JMP (old)
+.timer
+  LDA user_t1l                  \ clears the interrupt
+.not_yet
+  LDA user_t1h : CMP #&amp;FD : BCS not_yet
+  BACKGROUND 4
+  LDA #&amp;40 : STA sys_ier        \ the MOS's timer waits
+  LDA irq_a
+  RTI
+.vertical_sync
+  LDA #LO(delay) : STA user_t1l
+  LDA #HI(delay) : STA user_t1h
+  BACKGROUND 1
+  LDA #&amp;C0 : STA sys_ier        \ and goes on
+  JMP (old)                     \ the MOS wants it too</code></pre></div>
+<figure class="guide-shot"><img src="images/split.png" alt="Red at the top and blue at the bottom, with a line of text in each" loading="lazy"></figure>
+<p>Four things in it are worth a closer look.</p>
+<p><strong>The vertical sync is shared.</strong> We notice it, use it, and pass it on without clearing it. If we cleared it, <code>OSBYTE 19</code> would never come back, and nor would event 4.</p>
+<p><strong>The interlace is off.</strong> Normally the BBC Micro shifts every other picture down by half a line, and that moves the vertical sync by half a line against the picture. The split would tremble. Register 8 of the 6845 set to 0 stops it, and you'll want that for anything timed this way.</p>
+<p><strong>It comes early, and waits.</strong> The MOS has a timer of its own, 100 times a second, and while it's being dealt with, our interrupt has to wait. That can be several lines, and the split jumps down the screen for a frame or two, every few seconds. It's easy to miss when you test it, and everybody else will see it. So ours is set 12 lines early, and then watches the timer, which carries on past 0 to <code>&amp;FFFF</code> and down. When its top half gets to <code>&amp;FC</code>, 12 lines have gone, however late we started.</p>
+<p><strong>The MOS's timer is held</strong> from the split to the vertical sync, or the same thing would happen to the vertical sync's interrupt, and we'd start counting late. Writing <code>&amp;40</code> to <code>&amp;FE4E</code> stops timer 1's interrupts, and <code>&amp;C0</code> starts them again. It's less than a hundredth of a second, so the MOS misses nothing: its interrupt is only late.</p>
+<p>What's left is a few microseconds, since an interrupt waits for the instruction it's in to finish. So the changeover is aimed at the edge of the picture, where there are 24 microseconds in every 64 in which nobody can see it.</p>
+<p>For more than one split, start the timer again in the timer's own part, and count which one you're at.</p>
+<h2 id="the-other-timer">The other timer</h2>
+<p>Timer 2 of the user VIA is yours as well, and it's good for <strong>timing code</strong>. Set it to <code>&amp;FFFF</code>, run the routine, and read it: what's gone is how many microseconds it took, or half the cycles. Interrupts land in the middle of it, so do it between an <code>SEI</code> and a <code>CLI</code>.</p>
+<h2 id="the-electron">The Electron</h2>
+<p>It has no VIAs, and no timers to set. Its ULA gives two interrupts a frame at fixed places, and one of them is in the middle of the picture. <a href="17-the-electron.html">Chapter 17</a> uses it.</p>
+<h2 id="putting-it-back">Putting it back</h2>
+<p>Whatever you change, put back before you leave: the vector, with interrupts off; and your timer's permission to interrupt, by writing <code>&amp;40</code> to <code>&amp;FE6E</code>. A timer that goes off after your program has gone will jump into whatever has been loaded over it. It doesn't happen straight away, which makes it hard to find.</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="11-sound.html"><span>Back</span>11. Sound</a>
+<a class="pager-next" href="13-discs-and-tapes.html"><span>Next</span>13. Discs and tapes</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

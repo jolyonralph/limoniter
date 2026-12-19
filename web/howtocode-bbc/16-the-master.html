@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>16. The Master · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="The BBC Master 128 of 1986 is a Model B with the things people had been adding to it built in, and 128K of RAM.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/16-the-master.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/16-the-master.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="16. The Master · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="The BBC Master 128 of 1986 is a Model B with the things people had been adding to it built in, and 128K of RAM.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/16-the-master.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html" aria-current="page">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>16. The Master</h1>
+        <div class="article-lead">
+<p>The BBC Master 128 of 1986 is a Model B with the things people had been adding to it built in, and 128K of RAM. Nearly every program written for the Model B runs on it. This chapter is what you can use if you know it's there.</p>
+<p><code>INKEY(-256)</code>, from <a href="03-the-machine.html">chapter 3</a>, gives <code>&amp;FD</code>.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#what-s-new">What's new</a></li>
+<li><a href="#modes-128-to-135">Modes 128 to 135</a></li>
+<li><a href="#acccon">ACCCON</a></li>
+<li><a href="#two-screens">Two screens</a></li>
+<li><a href="#sideways-ram">Sideways RAM</a></li>
+<li><a href="#differences-to-watch-for">Differences to watch for</a></li>
+</ul>
+</nav>
+<h2 id="what-s-new">What's new</h2>
+<ul><li>A <strong>65C12</strong>, which has the extra instructions of the last chapter.</li><li><strong>Shadow memory</strong>: a second 20K at the same addresses as the screen.</li><li><strong>Sideways RAM</strong>: 64K, as four ROM sockets, 4 to 7.</li><li><strong>12K for the MOS's own use</strong>, at <code>&amp;8000</code> and <code>&amp;C000</code>, so that the filing system doesn't take any of yours. PAGE is <code>&amp;0E00</code>, even with a disc.</li><li>A clock with a battery, which also remembers settings.</li></ul>
+<h2 id="modes-128-to-135">Modes 128 to 135</h2>
+<p>Add 128 to a mode's number, and its screen is in shadow memory. The program sees ordinary RAM all the way to <code>&amp;7FFF</code>, and 20K modes cost nothing. For a program that draws with the MOS, that's all there is to know: it needs no other change.</p>
+<h2 id="acccon">ACCCON</h2>
+<p>One register, at <code>&amp;FE34</code>, says who sees which memory:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bit</th>
+<th scope="col"></th>
+<th scope="col">When it's 1</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>D</td>
+<td>the <strong>picture</strong> comes from shadow memory</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>E</td>
+<td>the MOS's drawing code uses shadow memory</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>X</td>
+<td><strong>your program</strong> sees shadow memory at <code>&amp;3000</code> to <code>&amp;7FFF</code></td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>Y</td>
+<td>8K of the MOS's own RAM is at <code>&amp;C000</code></td>
+</tr>
+</tbody></table></div>
+<p>(Bits 4 to 7 are for the co-processor, the cartridges and interrupts. Change only the bits you mean to.)</p>
+<p>D and X are separate, and that's the gift. You can show one screen while you draw on the other.</p>
+<p>The MOS has calls for them too, and they keep its records straight:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"><code>OSBYTE</code></th>
+<th scope="col">X</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">108</th>
+<td>0, 1</td>
+<td>your program sees main memory, shadow memory</td>
+</tr>
+<tr>
+<th scope="row">112</th>
+<td>1, 2</td>
+<td>the MOS draws in main memory, shadow memory</td>
+</tr>
+<tr>
+<th scope="row">113</th>
+<td>1, 2</td>
+<td>the picture comes from main memory, shadow memory</td>
+</tr>
+</tbody></table></div>
+<p>Notice that they don't count alike. With 112 and 113, 0 means "whatever the mode says".</p>
+<h2 id="two-screens">Two screens</h2>
+<p>Here's how to have no flicker at all, however long the drawing takes:</p>
+<ol class="steps"><li>Draw on the screen that's hidden.</li><li>Wait for the vertical sync.</li><li>Show it. The other one is hidden now.</li><li>Go back to 1.</li></ol>
+<p><code>ch16_shadow.asm</code> does it with a band seven rows deep, which takes far too long to draw on a screen in sight.</p>
+<div class="code-block"><pre><code>.frame
+  LDX hidden : JSR select               \ OSBYTE 108
+  ...                                   \ draw
+  LDA #19 : JSR osbyte
+  LDX hidden : INX
+  LDA #113 : LDY #0 : JSR osbyte        \ show it
+  LDA hidden : EOR #1 : STA hidden</code></pre></div>
+<figure class="guide-shot"><img src="images/shadow.png" alt="A white band on a black screen" loading="lazy"></figure>
+<p>Everybody makes the same mistake with it the first time. To move something, you take it away from where it was. But on <em>this</em> screen, it's where it was <strong>two</strong> pictures ago. So keep the old place of everything twice, once for each screen. That's <code>was</code> in the example, with two bytes.</p>
+<p>Your program must be below <code>&amp;3000</code>, or it will vanish from under itself when X changes. The same goes for anything it reads.</p>
+<p>Put main memory back before you leave.</p>
+<h2 id="sideways-ram">Sideways RAM</h2>
+<p>Sockets 4 to 7 are 16K each, and are written to as easily as read. Choose one, with <code>&amp;F4</code> first (<a href="14-sideways-roms.html">chapter 14</a>):</p>
+<div class="code-block"><pre><code>  LDA #4 : STA &amp;F4 : STA &amp;FE30</code></pre></div>
+<p>Now <code>&amp;8000</code> to <code>&amp;BFFF</code> is yours. Somebody may be using one already, though, for a ROM they've loaded. Say in your instructions which you use. Putting things back isn't possible if you've written over them.</p>
+<p>A game could have its maps in one, its sprites in another, and its music in a third. A Model B with sideways RAM may have it in other sockets, so let the number be a variable.</p>
+<h2 id="differences-to-watch-for">Differences to watch for</h2>
+<ul><li><strong>The instructions the 6502 was never meant to have</strong> do nothing on the 65C12. Some old tricks used them.</li><li><strong>Timing.</strong> A few instructions take a different number of cycles, so code that counts them needs trying here.</li><li><strong>The ADC</strong> is at <code>&amp;FE18</code>, not <code>&amp;FEC0</code>. Use <code>OSBYTE 128</code>, and you'll never know.</li><li><strong>Decimal mode</strong> sets the flags properly here. It doesn't on a 6502, so don't rely on them: test the result with a <code>CMP</code>.</li><li><strong>The MOS's insides have all moved.</strong> A program that jumped into the middle of the Model B's ROM crashes, and deserves to.</li></ul>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="15-the-tube.html"><span>Back</span>15. The Tube</a>
+<a class="pager-next" href="17-the-electron.html"><span>Next</span>17. The Electron</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

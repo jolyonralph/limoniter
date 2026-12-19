@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>8. Moving things · How To Code: the BBC Micro and the Electron</title>
+  <meta name="description" content="Neither machine has sprites.">
+  <link rel="canonical" href="https://limoniter.com/howtocode-bbc/08-moving-things.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/howtocode-bbc/08-moving-things.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="8. Moving things · How To Code: the BBC Micro and the Electron">
+  <meta property="og:description" content="Neither machine has sprites.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/howtocode-bbc/08-moving-things.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">How To Code: the BBC Micro and the Electron</p>
+        <ol>
+<li><a href="index.html">How To Code: the BBC Micro and the Electron</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-working-with-limoniter.html">2. Working with Limoniter</a></li>
+<li><a href="03-the-machine.html">3. The machine and its memory</a></li>
+<li><a href="04-the-mos.html">4. The MOS</a></li>
+<li><a href="05-the-screens-memory.html">5. The screen&#x27;s memory</a></li>
+<li><a href="06-the-6845-and-the-video-ula.html">6. The 6845 and the video ULA</a></li>
+<li><a href="07-hardware-scrolling.html">7. Hardware scrolling</a></li>
+<li><a href="08-moving-things.html" aria-current="page">8. Moving things</a></li>
+<li><a href="09-mode-7.html">9. Mode 7</a></li>
+<li><a href="10-the-keyboard-and-joysticks.html">10. The keyboard and the joysticks</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-interrupts-and-timers.html">12. Interrupts and timers</a></li>
+<li><a href="13-discs-and-tapes.html">13. Discs and tapes</a></li>
+<li><a href="14-sideways-roms.html">14. Sideways ROMs</a></li>
+<li><a href="15-the-tube.html">15. The Tube</a></li>
+<li><a href="16-the-master.html">16. The Master</a></li>
+<li><a href="17-the-electron.html">17. The Electron</a></li>
+<li><a href="18-speed.html">18. Speed</a></li>
+<li><a href="19-a-small-whole-game.html">19. A small whole game</a></li>
+<li><a href="20-releasing.html">20. Releasing</a></li>
+<li><a href="21-further-reading.html">21. Further reading</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>8. Moving things</h1>
+        <div class="article-lead">
+<p>Neither machine has sprites. If something moves, it's because your program took it off the screen and put it back somewhere else. This chapter is how to do that so that nobody sees it being done.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#in-step-with-the-picture">In step with the picture</a></li>
+<li><a href="#eor-draw-it-twice-and-it-s-gone">EOR: draw it twice and it's gone</a></li>
+<li><a href="#masks">Masks</a></li>
+<li><a href="#a-point-at-a-time">A point at a time</a></li>
+<li><a href="#going-faster">Going faster</a></li>
+</ul>
+</nav>
+<h2 id="in-step-with-the-picture">In step with the picture</h2>
+<p>The picture is drawn fifty times a second, from the top down, whether your program is ready or not. If you take a ball away and the beam goes past before you've put it back, that picture has no ball in it. Do that now and then, and it flickers.</p>
+<p>So wait for the picture to finish, then do your drawing while the beam is on its way back to the top:</p>
+<div class="code-block"><pre><code>  LDA #19 : JSR osbyte</code></pre></div>
+<p><code>OSBYTE 19</code> comes back at the vertical sync. On a BBC Micro you then have 30 lines, or 1.9 milliseconds, until the top of the picture: about 3,800 cycles. On the Electron it's the 56 lines under the picture, or about 3.6 milliseconds, at a slower speed.</p>
+<p>That's not all the time you have, though. The beam takes another 16 milliseconds to reach the bottom of the screen. Something two thirds of the way down has nearly 11 milliseconds of it. So <strong>draw things in order, from the top of the screen to the bottom</strong>, and you'll stay ahead of the beam for far longer than those 30 lines.</p>
+<p>Waiting each frame also sets the speed. A game with <code>OSBYTE 19</code> in its loop runs at the same pace on every machine, as long as it never takes more than a frame. When it does, it misses a vertical sync, and drops straight to half speed.</p>
+<h3 id="how-long-does-it-take">How long does it take?</h3>
+<p>Change the background colour before you start, and change it back when you've finished:</p>
+<div class="code-block"><pre><code>  LDA #&amp;00 + (1 EOR 7) : STA &amp;FE21      \ red, on a BBC Micro in mode 5
+  JSR draw_everything
+  LDA #&amp;00 + (0 EOR 7) : STA &amp;FE21      \ black</code></pre></div>
+<p>The red band is how long it took. It's only one entry of the palette's four for that colour, so the band is striped, but you can measure it all the same: 8 lines is 1,024 cycles. Leave this in until the game's nearly done. Take it out before you release it.</p>
+<h2 id="eor-draw-it-twice-and-it-s-gone">EOR: draw it twice and it's gone</h2>
+<p>Put a shape on the screen with <code>EOR</code> instead of <code>STA</code>, and the background shows through. Do the same again and the background is back, exactly as it was. The same routine draws and erases, and you don't have to remember what was there.</p>
+<div class="code-block"><pre><code>  LDA (from),Y
+  EOR (addr),Y
+  STA (addr),Y</code></pre></div>
+<p>Its price is colour. Over an empty background a shape is right. Over something else, the two colours are mixed: yellow (2) over red (1) comes out as 3. For a game on a plain background you'll hardly see it.</p>
+<p>It has one firm rule: <strong>each shape must be drawn an even number of times in each place</strong>. Draw one that isn't there, or change where it is between drawing it and erasing it, and you've left a ghost that stays for ever. So erase, <em>then</em> move, then draw:</p>
+<div class="code-block"><pre><code>.frame
+  JSR wait_for_sync
+  JSR ball                      \ away
+  JSR move
+  JSR ball                      \ and back
+  JMP frame</code></pre></div>
+<p>Draw it once before the loop starts, so there's one for the first pass to take away.</p>
+<h2 id="masks">Masks</h2>
+<p>For a shape with a proper outline over a busy background, use two tables: the shape, and a <strong>mask</strong> with ones where the background should show.</p>
+<div class="code-block"><pre><code>  LDA (addr),Y
+  AND (mask),Y
+  ORA (shape),Y
+  STA (addr),Y</code></pre></div>
+<p>It looks better and costs more. You also have to keep what was underneath and put it back. If several things overlap, take them off in the opposite order to the one you put them on in.</p>
+<h2 id="a-point-at-a-time">A point at a time</h2>
+<p>Bytes are four points wide in mode 5. If you only ever draw at whole bytes, things move in steps of four points, which is fine for something fast and horrible for something slow.</p>
+<p>To move by one point, the shape has to be shifted inside its bytes. Doing that as you draw is far too slow. Do it beforehand: keep four copies of each shape, each one point further right, and pick one by X MOD 4.</p>
+<p>The copies are a byte wider than the original, because a shape that starts in the middle of a byte ends in the middle of another. An 8-point ball is two bytes, and its shifted copies are three. Four copies of 3 bytes by 8 lines are 96 bytes.</p>
+<p><code>ch08_ball.asm</code> makes its copies as it starts, with a few shifts and <code>AND</code>s. In a mode 5 byte the two halves shift separately, and the point that falls off the right of each is carried into the next byte:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">High bits</th>
+<th scope="col">Low bits</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">A byte</th>
+<td>7 6 5 4</td>
+<td>3 2 1 0</td>
+</tr>
+<tr>
+<th scope="row">Moved right by one</th>
+<td>– 7 6 5</td>
+<td>– 3 2 1</td>
+</tr>
+<tr>
+<th scope="row">Left over, for the next byte</th>
+<td>4 goes in at 7</td>
+<td>0 goes in at 3</td>
+</tr>
+</tbody></table></div>
+<figure class="guide-shot"><img src="images/ball.png" alt="A white ball" loading="lazy"></figure>
+<p>Memory is the limit. In mode 5 everything takes four times its size and a bit. A game with a lot of shapes keeps shifted copies of the ones that move smoothly, and lets the others jump.</p>
+<h2 id="going-faster">Going faster</h2>
+<p>In the order in which they're worth trying:</p>
+<ol class="steps"><li><strong>Move less.</strong> Things at 25 steps a second, on alternate frames, halve the work. Move the player every frame and the monsters every other.</li><li><strong>Draw only what changed.</strong> A thing that's standing still needn't be erased and drawn.</li><li><strong>Erase by drawing.</strong> If a shape moves two lines down, leave two empty lines along its top. Drawn with <code>STA</code>, it covers its own tail.</li><li><strong>Unroll the loop.</strong> <a href="18-speed.html">Chapter 18</a>.</li><li><strong>Use two screens</strong>, and draw on the one that isn't showing. On a Master that's <a href="16-the-master.html">easy</a>. On a Model B, two mode 5 screens are 20K, and there isn't much left.</li></ol>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="07-hardware-scrolling.html"><span>Back</span>7. Hardware scrolling</a>
+<a class="pager-next" href="09-mode-7.html"><span>Next</span>9. Mode 7</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> How To Code: the BBC Micro and the Electron is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>
