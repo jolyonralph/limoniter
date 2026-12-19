@@ -4,6 +4,7 @@
 use super::command::Command;
 use super::handover::{Giver, handover};
 use super::instrument::{Control, Part};
+use super::lately::Lately;
 use super::live::{Lines, lines};
 use super::player::{Ends, Engine, Rack};
 use super::ring::{Receiver, Sender, ring};
@@ -20,9 +21,15 @@ pub struct Status {
     playing: AtomicBool,
     voices: AtomicUsize,
     peak: AtomicU32,
+    lately: Lately,
 }
 
 impl Status {
+    /// What's just been made, for a window to draw.
+    pub(super) fn made(&self, left: &[f32], right: &[f32]) {
+        self.lately.add(left, right);
+    }
+
     pub(super) fn tell(&self, tick: f64, playing: bool, voices: usize, peak: f32) {
         self.tick.store(tick.to_bits(), Ordering::Relaxed);
         self.playing.store(playing, Ordering::Relaxed);
@@ -182,6 +189,11 @@ impl Remote {
     /// The loudest sample of the last block, 0 to 1.
     pub fn peak(&self) -> f32 {
         f32::from_bits(self.status.peak.load(Ordering::Relaxed))
+    }
+
+    /// The newest samples made, both sides together, to draw: up to `lately::KEPT`, with silence before them.
+    pub fn lately(&self, out: &mut [f32]) {
+        self.status.lately.read(out);
     }
 }
 

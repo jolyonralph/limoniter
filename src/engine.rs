@@ -17,6 +17,7 @@ pub mod drums;
 pub mod effects;
 mod handover;
 pub mod instrument;
+pub mod lately;
 pub mod live;
 mod mixer;
 pub mod player;

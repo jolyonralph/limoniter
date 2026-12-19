@@ -192,6 +192,8 @@ Music and sound files open with everything the file says about itself beside the
 |---|---|---|---|---|
 | ProTracker module | `.mod`, `mod.*` | ✓ | hex | ProTracker, NoiseTracker, StarTrekker, multichannel and 15-sample Soundtracker modules, with ProTracker's effects and its period limits. |
 | Standard MIDI File | `.mid`, `.midi`, `.kar`, `.rmi` | ✓ | hex | Types 0, 1 and 2, in beats or film time; played as written, or made into a module to edit. |
+| Limoniter synthesizer sound | `.limfm` | ✓ | ✓ | Text with a name and a value on each line; lines from a newer Limoniter are kept. |
+| DX7 sounds | `.syx` | ✓ | hex | Single voices and banks of 32, checksums checked; opens in the Synthesizer, saved from there as `.limfm`. Other makers' `.syx` files open as bytes. |
 | SoundFont 2 | `.sf2` | ✓ | hex | Chosen in Settings, Sound, MIDI keyboards or a MIDI file's Import options; played with all its zones, envelopes, filters and modulators (2.04). Not SoundFont 3. |
 | Scream Tracker 3 module | `.s3m` | ✓ | hex | 8- and 16-bit samples, ST3's shared effect memory and fast volume slides; AdLib channels aren't played. |
 | FastTracker 2 module | `.xm` | ✓ | hex | Instruments with volume and panning envelopes, fadeout, linear or Amiga pitch, and the volume column's effects; instruments' automatic vibrato isn't played. |

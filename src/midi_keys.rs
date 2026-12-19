@@ -277,16 +277,7 @@ impl Panel {
 
     /// Tells the keyboards' own threads what's been learned, and saves it: a level being dragged, once it's let go.
     fn settle(&mut self, inputs: &Inputs, dragging: bool) {
-        if self.learner.take_changed() {
-            let shown = inputs.shown();
-            for name in self.learner.book.keyboards.keys().chain(shown.iter().map(|s| &s.name)) {
-                self.learner.set_routes(name, &inputs.routes(name));
-            }
-            for (name, keyboard) in &self.learner.book.keyboards {
-                inputs.set_on(name, !keyboard.off);
-            }
-        }
-        if !dragging && let Err(e) = self.learner.book.save() {
+        if let Err(e) = self.learner.settle(inputs, dragging) {
             self.trouble = Some(e);
         }
     }
@@ -618,34 +609,37 @@ impl Learner {
 
     /// How the knob a control has is understood.
     fn menu(&mut self, response: &Response, control: &Control) {
-        crate::fit::context_menu(response, |ui| {
-            let fader = control.kind == Kind::Fader;
-            for (keyboard, entry) in self.learned(control.id) {
-                ui.label(RichText::new(format!("{keyboard}: {}", entry.source.words())).color(theme::text_dim()));
-                let (mut how, mut backwards) = (entry.how, entry.backwards);
-                let note = matches!(entry.source, crate::midi_learn::Source::Note { .. });
-                for one in if fader { How::KNOB.as_slice() } else { &How::BUTTON } {
-                    ui.radio_value(&mut how, *one, how_name(*one));
-                }
-                if fader && !note {
-                    ui.checkbox(&mut backwards, tr("The other way round"));
-                }
-                if (how, backwards) != (entry.how, entry.backwards) {
-                    self.set_how(&keyboard, control.id, how, backwards);
-                }
-                if fader {
-                    ui.separator();
-                    ui.label(RichText::new(tf!("When a knob on {} isn't where its control is:", keyboard)).color(theme::text_dim()));
-                    let mut jump = self.book.keyboard(&keyboard).jump;
-                    ui.radio_value(&mut jump, false, tr("Wait until the knob passes it"));
-                    ui.radio_value(&mut jump, true, tr("Jump to the knob"));
-                    if jump != self.book.keyboard(&keyboard).jump {
-                        self.book.keyboard(&keyboard).jump = jump;
-                        self.touch();
-                    }
+        crate::fit::context_menu(response, |ui| self.how_it_works(ui, control));
+    }
+
+    /// The same, in a menu that has more in it.
+    pub fn how_it_works(&mut self, ui: &mut Ui, control: &Control) {
+        let fader = control.kind == Kind::Fader;
+        for (keyboard, entry) in self.learned(control.id) {
+            ui.label(RichText::new(format!("{keyboard}: {}", entry.source.words())).color(theme::text_dim()));
+            let (mut how, mut backwards) = (entry.how, entry.backwards);
+            let note = matches!(entry.source, crate::midi_learn::Source::Note { .. });
+            for one in if fader { How::KNOB.as_slice() } else { &How::BUTTON } {
+                ui.radio_value(&mut how, *one, how_name(*one));
+            }
+            if fader && !note {
+                ui.checkbox(&mut backwards, tr("The other way round"));
+            }
+            if (how, backwards) != (entry.how, entry.backwards) {
+                self.set_how(&keyboard, control.id, how, backwards);
+            }
+            if fader {
+                ui.separator();
+                ui.label(RichText::new(tf!("When a knob on {} isn't where its control is:", keyboard)).color(theme::text_dim()));
+                let mut jump = self.book.keyboard(&keyboard).jump;
+                ui.radio_value(&mut jump, false, tr("Wait until the knob passes it"));
+                ui.radio_value(&mut jump, true, tr("Jump to the knob"));
+                if jump != self.book.keyboard(&keyboard).jump {
+                    self.book.keyboard(&keyboard).jump = jump;
+                    self.touch();
                 }
             }
-        });
+        }
     }
 }
 

@@ -51,7 +51,8 @@ settings! { OPERATOR OperatorPlaces OPERATOR_SIZE;
     WAVE "wave" 0.0 11.0 0.0 Step;
     /// Its pitch is `HERTZ` whatever the key.
     FIXED "fixed" 0.0 1.0 0.0 Step;
-    RATIO "ratio" 0.125 32.0 1.0 Ratio;
+    /// As high as a DX7 goes: its 31 times, with its fine setting doubling that.
+    RATIO "ratio" 0.125 64.0 1.0 Ratio;
     HERTZ "hertz" 0.05 20000.0 440.0 Ratio;
     /// In cents.
     FINE "fine" -100.0 100.0 0.0 Even;
@@ -263,7 +264,6 @@ const fn table() -> [Setting; COUNT] {
 pub static SETTINGS: [Setting; COUNT] = table();
 
 /// A setting's whole name, for a file or a list: "operator 2 ratio".
-#[allow(dead_code)] // The sounds' own files (the next step) are written with these.
 pub fn name(place: usize) -> String {
     let Some(setting) = SETTINGS.get(place) else { return String::new() };
     let own = setting.name;
@@ -282,6 +282,40 @@ pub fn name(place: usize) -> String {
         format!("lfo {} {own}", (place - LFO_FROM) / LFO_SIZE + 1)
     } else {
         format!("route {} {own}", (place - ROUTE_FROM) / ROUTE_SIZE + 1)
+    }
+}
+
+/// What a place in the row is a setting of, and which of its settings (`RATIO`, `ATTACK`, `LFO_RATE` and so on).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Belongs {
+    Operator(usize, usize),
+    Envelope(usize, usize),
+    /// How far the first operator pushes the second.
+    Join(usize, usize),
+    Whole(usize),
+    FilterEnvelope(usize),
+    PitchEnvelope(usize),
+    Lfo(usize, usize),
+    Route(usize, usize),
+}
+
+pub fn belongs(place: usize) -> Belongs {
+    if place < OPS * OPERATOR_WHOLE {
+        let (which, within) = (place / OPERATOR_WHOLE, place % OPERATOR_WHOLE);
+        if within < OPERATOR_SIZE { Belongs::Operator(which, within) } else { Belongs::Envelope(which, within - OPERATOR_SIZE) }
+    } else if place < WHOLE_FROM {
+        let join = place - OPS * OPERATOR_WHOLE;
+        Belongs::Join(join / OPS, join % OPS)
+    } else if place < FILTER_ENVELOPE_FROM {
+        Belongs::Whole(place)
+    } else if place < PITCH_ENVELOPE_FROM {
+        Belongs::FilterEnvelope(place - FILTER_ENVELOPE_FROM)
+    } else if place < LFO_FROM {
+        Belongs::PitchEnvelope(place - PITCH_ENVELOPE_FROM)
+    } else if place < ROUTE_FROM {
+        Belongs::Lfo((place - LFO_FROM) / LFO_SIZE, (place - LFO_FROM) % LFO_SIZE)
+    } else {
+        Belongs::Route((place - ROUTE_FROM) / ROUTE_SIZE, (place - ROUTE_FROM) % ROUTE_SIZE)
     }
 }
 
@@ -382,6 +416,14 @@ impl Default for Patch {
 }
 
 impl Patch {
+    /// Every setting at its usual value, which is silence: no operator is heard. A sound's file leaves out what's
+    /// as it is here, so the usual values must never change.
+    pub fn usual() -> Patch {
+        let mut patch = Patch::default();
+        patch.values[op(0, HEARD)] = 0.0;
+        patch
+    }
+
     /// Puts a setting as near to a value as it goes. A place there isn't is left out.
     pub fn set(&mut self, place: usize, value: f32) {
         if place < COUNT {
@@ -389,7 +431,6 @@ impl Patch {
         }
     }
 
-    #[allow(dead_code)] // For the sound's window, the next step.
     pub fn get(&self, place: usize) -> f32 {
         self.values.get(place).copied().unwrap_or(0.0)
     }
@@ -402,6 +443,7 @@ impl Patch {
 /// The engine's numbers for this instrument's settings start here, so that one sent to another kind is lost on it.
 const FIRST: u16 = 0x4600;
 const CHOOSE: u16 = FIRST - 1;
+const AFRESH: u16 = FIRST - 2;
 const _: () = assert!(COUNT < 4096);
 
 /// The order to change a setting, heard in the notes that are sounding too.
@@ -414,8 +456,15 @@ pub fn choose(sound: usize) -> Control {
     Control::Setting(CHOOSE, sound as f32)
 }
 
+/// The order to leave the notes already sounding as they are, whatever's changed after it: for a whole sound to be
+/// sent a setting at a time.
+pub fn afresh() -> Control {
+    Control::Setting(AFRESH, 0.0)
+}
+
 /// What an engine's setting means here.
 pub enum Order {
+    Afresh,
     Change(usize, f32),
     Choose(usize),
 }
@@ -423,6 +472,9 @@ pub enum Order {
 pub fn order(number: u16, value: f32) -> Option<Order> {
     if number == CHOOSE {
         return Some(Order::Choose(value.max(0.0) as usize));
+    }
+    if number == AFRESH {
+        return Some(Order::Afresh);
     }
     let place = usize::from(number.checked_sub(FIRST)?);
     (place < COUNT).then_some(Order::Change(place, value))

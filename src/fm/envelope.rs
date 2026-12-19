@@ -35,13 +35,13 @@ pub struct Envelope {
 }
 
 /// From 0 to 1 in a curve: at `bend` over 0 most of the way is gone at once.
-fn curve(through: f32, bend: f32) -> f32 {
+pub fn curve(through: f32, bend: f32) -> f32 {
     let k = bend * 8.0;
     if k.abs() < 0.01 { through } else { (-k * through).exp_m1() / (-k).exp_m1() }
 }
 
 /// A DX7's level, 0 to 99, as octaves below the top. Its first twenty steps are bigger than the rest.
-fn octaves(level: f32) -> f32 {
+pub fn octaves(level: f32) -> f32 {
     const LOW: [f32; 20] = [0.0, 5.0, 9.0, 13.0, 17.0, 20.0, 23.0, 25.0, 27.0, 29.0, 31.0, 33.0, 35.0, 37.0, 39.0, 41.0, 42.0, 43.0, 45.0, 46.0];
     let whole = level as usize;
     let of = |n: usize| LOW.get(n).copied().unwrap_or(28.0 + n as f32);

@@ -353,7 +353,7 @@ const RETRO: &[Group] = &[
             small("Screen designer", Icon::Picture, Command::ScreenDesigner),
         ],
     },
-    Group { name: "Sound", controls: &[small("Sound effects", Icon::Sound, Command::SoundEffects), small("Ripper", Icon::Find, Command::Ripper)] },
+    Group { name: "Sound", controls: &[small("Sound effects", Icon::Sound, Command::SoundEffects), small("Synthesizer", Icon::Sound, Command::Synthesizer), small("Ripper", Icon::Find, Command::Ripper)] },
     Group {
         name: "Machines",
         controls: &[

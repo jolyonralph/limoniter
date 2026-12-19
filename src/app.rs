@@ -464,6 +464,8 @@ enum Command {
     Sound(sound_edit_host::SoundCmd),
     /// The game kit: a new platform game.
     Gamekit(gamekit_host::GamekitCmd),
+    /// The synthesizer's tab.
+    Synthesizer,
     CheckOpticos,
     CleanRecent,
     ClearRecent,
@@ -802,6 +804,7 @@ impl Command {
                 | Command::Atari2600Graphics
                 | Command::CartView
                 | Command::SoundEffects
+                | Command::Synthesizer
                 | Command::Ripper
                 | Command::BlitterMinterms
                 | Command::TableGenerator
@@ -1242,6 +1245,8 @@ struct Document {
     chip: Option<Box<chip_screen::ChipTab>>,
     /// A game in the game kit's designer, being edited or played in the text's place.
     gamekit: Option<Box<crate::gamekit::tab::GameTab>>,
+    /// A sound open in the synthesizer.
+    synth: Option<Box<crate::synth::SynthTab>>,
     /// An entry of the software catalogue, its page shown in the text's place.
     catalogue: Option<Box<catalogue_host::EntryTab>>,
     /// The Auto DJ tab: LimAmp's playlist as a mix, shown in the text's place.
@@ -1370,6 +1375,7 @@ impl Document {
             chip: None,
             paper: None,
             gamekit: None,
+            synth: None,
             catalogue: None,
             autodj: None,
             tab_cover: crate::tab_cover::TabCover::default(),
@@ -1706,6 +1712,9 @@ impl Document {
         if self.gamekit.is_some() {
             return "game.lgame".to_string();
         }
+        if self.synth.is_some() {
+            return crate::file_icons::SOUND_EDIT.to_string();
+        }
         self.name()
     }
 
@@ -1734,6 +1743,9 @@ impl Document {
         }
         if let Some(game) = &self.gamekit {
             return game.is_modified();
+        }
+        if let Some(synth) = &self.synth {
+            return synth.is_modified();
         }
         if let Some(compare) = &self.compare {
             return compare.unsaved();
@@ -1809,7 +1821,7 @@ impl Document {
     }
 
     fn is_blank(&self) -> bool {
-        self.placeholder || self.path.is_none() && self.compare.is_none() && self.paint.is_none() && self.tracker.is_none() && self.sound.is_none() && self.chip.is_none() && self.gamekit.is_none() && self.catalogue.is_none() && self.autodj.is_none() && self.paper.is_none() && self.data.is_none() && !self.is_modified() && !self.hex_mode && self.text.line_count() == 1 && self.text.line(0).is_empty()
+        self.placeholder || self.path.is_none() && self.compare.is_none() && self.paint.is_none() && self.tracker.is_none() && self.sound.is_none() && self.chip.is_none() && self.gamekit.is_none() && self.synth.is_none() && self.catalogue.is_none() && self.autodj.is_none() && self.paper.is_none() && self.data.is_none() && !self.is_modified() && !self.hex_mode && self.text.line_count() == 1 && self.text.line(0).is_empty()
     }
 }
 
@@ -3173,7 +3185,7 @@ impl Limoniter {
     fn keep_for_next_start(&mut self, index: usize) -> bool {
         let doc = &self.docs[index];
         // An encrypted file's plain text is never kept in a recovery copy, so it's asked about instead.
-        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.paper.is_some() || doc.saving.is_some() || doc.password.is_some() {
+        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.paper.is_some() || doc.saving.is_some() || doc.password.is_some() {
             return false;
         }
         let kept = self.recovery.as_mut().is_some_and(|session| session.write_now(&doc.snapshot()).is_ok());
@@ -3535,6 +3547,13 @@ impl Limoniter {
                 }
             };
         }
+        // The synthesizer's sounds, and a DX7's, open in it.
+        if full.extension().is_some_and(|e| e.eq_ignore_ascii_case("limfm")) && full.is_file() {
+            return self.open_synth_file(&full);
+        }
+        if full.extension().is_some_and(|e| e.eq_ignore_ascii_case("syx")) && full.is_file() && self.open_syx_file(&full) {
+            return true;
+        }
         // LimAmp skins open in Limonite Paint as skins, to paint.
         if paint_skin_host::is_wsz(&full) && full.is_file() {
             return self.open_skin_file(&full);
@@ -3797,6 +3816,9 @@ impl Limoniter {
         if self.docs[index].gamekit.is_some() {
             return self.gamekit_save(index);
         }
+        if self.docs[index].synth.is_some() {
+            return self.synth_save(index);
+        }
         // A catalogue entry's page is read, never saved; nor is the Auto DJ tab.
         if self.docs[index].catalogue.is_some() || self.docs[index].autodj.is_some() {
             return false;
@@ -3851,6 +3873,9 @@ impl Limoniter {
         }
         if self.docs[index].gamekit.is_some() {
             return self.gamekit_save_as(index);
+        }
+        if self.docs[index].synth.is_some() {
+            return self.synth_save_as(index);
         }
         // A catalogue entry's page is read, never saved; nor is the Auto DJ tab.
         if self.docs[index].catalogue.is_some() || self.docs[index].autodj.is_some() {
@@ -5812,7 +5837,7 @@ impl Limoniter {
             self.message("Please wait", crate::i18n::tr("The file is still loading or saving. This will be available when it finishes.").into());
             return;
         }
-        if command.edits() && self.docs[self.active].text.read_only {
+        if command.edits() && self.docs[self.active].text.read_only && !(self.synth_front() && matches!(command, Command::Undo | Command::Redo)) {
             self.tell_read_only();
             return;
         }
@@ -5845,6 +5870,11 @@ impl Limoniter {
             Command::CloseTab => self.close_tab(self.active),
             Command::CloseAll => self.close_all(None),
             Command::CloseOthers => self.close_all(Some(self.active)),
+            Command::Undo | Command::Redo if self.synth_front() => {
+                if let Some(tab) = self.synth_tab() {
+                    if command == Command::Undo { tab.undo() } else { tab.redo() }
+                }
+            }
             Command::Undo if self.paint_front() => self.paint_undo(false),
             Command::Redo if self.paint_front() => self.paint_undo(true),
             Command::Undo => {
@@ -5939,6 +5969,7 @@ impl Limoniter {
             Command::Tracker(cmd) => self.tracker_command(cmd),
             Command::Sound(cmd) => self.sound_command(cmd),
             Command::Gamekit(cmd) => self.gamekit_command(cmd),
+            Command::Synthesizer => self.show_synth(),
             Command::AmigaNdk => self.open_ndk_box(),
             Command::AmigaNewProject => self.open_amiga_project_box(),
             Command::RebuildNewProject => self.open_rebuild_box(),
@@ -6789,7 +6820,7 @@ impl Limoniter {
         let ctx = ui.ctx().clone();
 
         // While a box is open the document behind it takes no commands from the keyboard.
-        let in_editor = !self.full_preview_shown && self.script.is_none() && matches!(self.dialog, Dialog::None) && self.pending.is_none() && !self.docs[self.active].is_busy() && ctx.memory(|m| m.focused().is_none_or(views::is_editor_id));
+        let in_editor = !self.full_preview_shown && self.script.is_none() && matches!(self.dialog, Dialog::None) && self.pending.is_none() && !self.docs[self.active].is_busy() && (ctx.memory(|m| m.focused().is_none_or(views::is_editor_id)) || self.synth_front() && !ctx.text_edit_focused());
         // Chords of your own, and the built-in ones you moved away, take their second key before the built-in chords.
         self.user_keys_pass(ui, &ctx, in_editor, true);
         // Ctrl+K Z (distraction-free writing) and Esc out of it, in `zen_host`. Looked at here, before the Ctrl+K Ctrl+D
@@ -7783,7 +7814,7 @@ impl Limoniter {
             crate::paper_screen::beside(ui, tab);
             return;
         }
-        let plain =!doc.hex_mode && !doc.placeholder && doc.browser.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.catalogue.is_none() && doc.autodj.is_none() && doc.paper.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && doc.table.is_none() && doc.data.is_none() && !shown_as_notebook;
+        let plain =!doc.hex_mode && !doc.placeholder && doc.browser.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.synth.is_none() && doc.catalogue.is_none() && doc.autodj.is_none() && doc.paper.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && doc.table.is_none() && doc.data.is_none() && !shown_as_notebook;
         if plain {
             doc.update_syntax();
             views::text_pane(ui, &mut doc.text, &mut doc.text_state, &mut self.clip, view, false, Pane { number: 2, active: false, ..Pane::default() });
@@ -7840,6 +7871,10 @@ impl Limoniter {
         }
         if self.docs[index].gamekit.is_some() {
             self.gamekit_view(ui, input_on);
+            return None;
+        }
+        if self.docs[index].synth.is_some() {
+            self.synth_view(ui);
             return None;
         }
         if self.docs[index].catalogue.is_some() {
@@ -9159,7 +9194,7 @@ impl Limoniter {
             return (None, false);
         }
         // A comparison's or a picture's own words, with the Audioscape's note, which plays whatever the tab.
-        let own = self.docs[self.active].compare.as_ref().map(|tab| tab.status_words()).or_else(|| self.docs[self.active].paint.as_ref().map(|tab| tab.status_words())).or_else(|| self.docs[self.active].tracker.as_ref().map(|tab| tab.status_words())).or_else(|| self.docs[self.active].sound.as_ref().map(|tab| tab.status_words())).or_else(|| self.docs[self.active].chip.as_ref().map(|tab| tab.status_words())).or_else(|| self.docs[self.active].gamekit.as_ref().map(|tab| crate::gamekit::ui::status_words(tab)));
+        let own = self.docs[self.active].compare.as_ref().map(|tab| tab.status_words()).or_else(|| self.docs[self.active].paint.as_ref().map(|tab| tab.status_words())).or_else(|| self.docs[self.active].tracker.as_ref().map(|tab| tab.status_words())).or_else(|| self.docs[self.active].sound.as_ref().map(|tab| tab.status_words())).or_else(|| self.docs[self.active].chip.as_ref().map(|tab| tab.status_words())).or_else(|| self.docs[self.active].gamekit.as_ref().map(|tab| crate::gamekit::ui::status_words(tab))).or_else(|| self.docs[self.active].synth.as_ref().map(|tab| tab.status_words()));
         if let Some(words) = own {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 18.0;
@@ -10160,6 +10195,7 @@ impl Limoniter {
                 "paper-open" | "paper-view" | "paper-page" | "paper-box" | "paper-read" | "paper-accept" => self.paper_screenshot_step(name, value),
                 // The game kit: "sample", then ";play", ";kinds", ";rules" and the like.
                 "gamekit" => self.gamekit_screenshot_step(value),
+                "synth" => self.synth_screenshot_step(value),
                 // The software catalogue: its panel searching for some words (`words;machine=zx81;entry=3012`).
                 "catalogue" => self.catalogue_screenshot_step(value),
                 // The sound editor: a sound file opened in it; then a selection (seconds, as "a-b"), a zoom, a box or a song's sample.
@@ -11564,6 +11600,10 @@ impl Limoniter {
     /// A document read again from its file: an image being browsed opens in the browser again, back at its top,
     /// and anything else as a file.
     fn reopened(&self, index: usize, path: &Path) -> Result<Document, String> {
+        // A sound is read into the synthesizer again, not shown as the text its file is.
+        if self.docs[index].synth.is_some() {
+            return self.reopened_synth(path);
+        }
         if self.docs[index].browser.is_some() {
             return image_browser::image_document(path);
         }
@@ -11848,6 +11888,7 @@ impl Limoniter {
         self.follow_extensions(&ctx);
         self.apply_themes(&ctx);
         self.about_sae_tick();
+        self.synths_before_frame();
         self.one_sound_tick(&ctx);
         self.limamp_tick(&ctx);
         self.play_link_tick();
@@ -11929,6 +11970,7 @@ impl Limoniter {
         // Alt's letters for the ribbon take their keys before anything else.
         self.ribbon_keys(&ctx);
         self.keyboard_routes(&ctx);
+        self.synth_keys(&ctx);
         self.shortcuts(ui);
 
         let mut chosen = None;
@@ -12301,7 +12343,7 @@ fn offer_changes<'a>(session: &mut recovery::Session, docs: impl IntoIterator<It
             continue;
         }
         // A comparison's own text is nothing; its sides are its own files.
-        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.paper.is_some() || doc.password.is_some() {
+        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.paper.is_some() || doc.password.is_some() {
             doc.recovery_key = None;
             session.remove(doc.id);
             continue;
@@ -12331,7 +12373,7 @@ fn offer_changes<'a>(session: &mut recovery::Session, docs: impl IntoIterator<It
 fn save_everything_now<'a>(session: &mut recovery::Session, docs: impl IntoIterator<Item = &'a Document>) {
     for doc in docs {
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if doc.scanning.is_none() && doc.compare.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.catalogue.is_none() && doc.autodj.is_none() && doc.paper.is_none() && doc.password.is_none() && doc.is_modified() {
+            if doc.scanning.is_none() && doc.compare.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.synth.is_none() && doc.catalogue.is_none() && doc.autodj.is_none() && doc.paper.is_none() && doc.password.is_none() && doc.is_modified() {
                 let _ = session.write_now(&doc.snapshot());
             }
         }));
@@ -13258,6 +13300,8 @@ mod chip_screen;
 mod chip_host;
 #[path = "gamekit_host.rs"]
 mod gamekit_host;
+#[path = "synth_host.rs"]
+mod synth_host;
 #[path = "catalogue_host.rs"]
 mod catalogue_host;
 #[cfg(test)]

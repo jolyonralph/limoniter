@@ -25,6 +25,8 @@ pub enum Kind {
     Machine,
     /// A short preview in the sample library.
     Library,
+    /// The synthesizer's tab, while a note of it sounds.
+    Synth,
     /// The sound engine: the delay measurement and the MIDI keyboards in Settings.
     Engine,
     /// The About box's other intro (see `about_sae`).

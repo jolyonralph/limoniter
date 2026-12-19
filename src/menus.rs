@@ -1673,6 +1673,7 @@ pub(super) const PICTURES_AND_COLOUR: &[Entry] = &[
 
 /// Tools, Music and sound: for the sound of a module or an 8-bit sample, and the players.
 pub(super) const MUSIC_AND_SOUND: &[Entry] = &[
+    Item("Synthesizer", Command::Synthesizer),
     Item("Restore 8-bit samples\u{2026}", Command::RestoreSamples),
     sound(SoundCmd::Library),
     Sub("Sound editor", SOUND_TOOLS),
@@ -2383,13 +2384,15 @@ impl Limoniter {
         let has_project = self.project.is_some();
         // A file shown as something other than its text (a notebook, a table, the data viewer, a picture or a disk)
         // isn't offered what works on the text underneath: tokenising it as BASIC, or reformatting it.
-        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.catalogue.is_some() || doc.autodj.is_some();
+        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.catalogue.is_some() || doc.autodj.is_some();
         if shown_otherwise && works_on_text(command) {
             return false;
         }
         match command {
             Command::Undo if doc.paint.is_some() => doc.paint.as_ref().is_some_and(|p| p.editor.page.can_undo()),
             Command::Redo if doc.paint.is_some() => doc.paint.as_ref().is_some_and(|p| p.editor.page.can_redo()),
+            Command::Undo if doc.synth.is_some() => doc.synth.as_ref().is_some_and(|s| s.can_undo()),
+            Command::Redo if doc.synth.is_some() => doc.synth.as_ref().is_some_and(|s| s.can_redo()),
             Command::Paint(act) => self.paint_can(act),
             Command::Sound(cmd) => self.sound_can(cmd),
             Command::Undo => if hex { doc.hex.can_undo() } else { t.can_undo() },
@@ -2642,6 +2645,7 @@ impl Limoniter {
             | Command::OpenFromAudio
             | Command::ReadTape
             | Command::SoundEffects
+            | Command::Synthesizer
             | Command::Ripper
             | Command::TableGenerator
             | Command::GradientMaker
@@ -2961,6 +2965,10 @@ impl Limoniter {
                             ui.separator();
                             if ui.button(crate::i18n::tr("Sound")).on_hover_text(crate::i18n::tr("A sound to record, draw or edit in Limoniter's sound editor, saved as WAV, FLAC, MP3 and more")).clicked() {
                                 picks.push(Pick::Command(Command::Sound(SoundCmd::New)));
+                                ui.close();
+                            }
+                            if ui.button(crate::i18n::tr("Synthesizer sound")).on_hover_text(crate::i18n::tr("A sound to make and play in Limoniter's FM synthesizer, saved as a .limfm")).clicked() {
+                                picks.push(Pick::Command(Command::Synthesizer));
                                 ui.close();
                             }
                             for machine in crate::chiptrack::Machine::ALL {

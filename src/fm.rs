@@ -9,13 +9,13 @@
 
 mod down;
 mod echo;
-mod envelope;
-mod order;
+pub mod envelope;
+pub mod order;
 pub mod patch;
 mod simple;
 pub mod sounds;
 mod voice;
-mod waves;
+pub mod waves;
 
 #[cfg(test)]
 mod tests;
@@ -284,6 +284,7 @@ impl Instrument for Fm {
             Control::Program(_) => {}
             Control::Setting(number, value) => match patch::order(number, value) {
                 Some(Order::Change(place, value)) => self.want(place, patch::clean(place, value)),
+                Some(Order::Afresh) => self.voices.iter_mut().for_each(|v| v.left_behind = true),
                 Some(Order::Choose(sound)) => {
                     if let Some(patch) = self.sounds.get(sound) {
                         self.shared.wanted[..COUNT].copy_from_slice(patch.values());

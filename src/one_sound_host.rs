@@ -68,6 +68,9 @@ impl Limoniter {
         if matches!(&self.dialog, super::Dialog::Settings(state) if state.sounding()) {
             heard.push(Kind::Engine);
         }
+        if self.docs.iter().any(|d| d.synth.as_ref().is_some_and(|s| s.is_sounding())) {
+            heard.push(Kind::Synth);
+        }
         if self.machines_heard() {
             heard.push(Kind::Machine);
         }
@@ -157,6 +160,7 @@ impl Limoniter {
                     b.stop_preview();
                 }
             }
+            Kind::Synth => self.docs.iter_mut().filter_map(|d| d.synth.as_deref_mut()).for_each(crate::synth::SynthTab::quiet),
             Kind::Engine => {
                 if let super::Dialog::Settings(state) = &mut self.dialog {
                     state.stop_sound();

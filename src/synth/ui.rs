@@ -1,0 +1,365 @@
+//! What the Synthesizer tab looks like: what's the same on both pages here, and the rest in the files beside it.
+
+mod envelope;
+mod field;
+mod full;
+mod operators;
+mod piano;
+mod picture;
+mod simple;
+
+use super::{Act, From, Page, SynthTab};
+use crate::i18n::{tf, tr};
+use crate::midi_in::Status;
+use crate::midi_learn::Kind;
+use crate::theme;
+use eframe::egui::{self, Align, Button, Id, Key, Layout, RichText, ScrollArea, TextEdit, Ui, Vec2, vec2};
+use std::collections::BTreeMap;
+use std::time::{Duration, SystemTime};
+
+const LIST: f32 = 186.0;
+const PIANO: f32 = 78.0;
+/// Narrower than this, and the list makes room for the sound.
+const NARROW: f32 = 920.0;
+
+/// A value being typed.
+struct Typing {
+    id: Id,
+    place: usize,
+    text: String,
+    fresh: bool,
+}
+
+/// What the screen needs to remember from one frame to the next.
+#[derive(Default)]
+pub struct State {
+    typing: Option<Typing>,
+    /// The setting being dragged and where its control has got to, from 0 to 1.
+    dragging: Option<(usize, f64)>,
+    /// The operator a new join is being dragged from.
+    joining: Option<usize>,
+    /// Where an envelope's point was taken hold of.
+    grip: Vec2,
+    places: Option<operators::Places>,
+    /// There's no room for the list of sounds beside the sound.
+    narrow: bool,
+    /// How much wider each envelope shown is drawn, by its first setting.
+    zoom: BTreeMap<usize, f32>,
+    /// For a picture, the menu of arrangements opened.
+    pub(super) show_arrangements: bool,
+    pictures: picture::Pictures,
+    /// The computer's keys that are down, and what each plays.
+    computer: BTreeMap<Key, u8>,
+}
+
+impl SynthTab {
+    /// `away` is for when something over the tab wants the speakers and the keyboards.
+    pub fn draw(&mut self, ui: &mut Ui, away: bool) {
+        let down = ui.input(|i| i.pointer.any_down());
+        if !away {
+            self.in_front(down);
+        }
+        self.look_at_sound();
+        // Knobs and keys are looked at as often as the screen's drawn, and nothing else wakes it for them.
+        let lively = self.is_sounding() || self.still_falling() || self.learner.busy();
+        ui.ctx().request_repaint_after(Duration::from_millis(if lively { 16 } else { 30 }));
+        self.library.look();
+
+        egui::Frame::new().fill(theme::window()).inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 8 }).show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            self.ui.narrow = ui.available_width() < NARROW;
+            self.header(ui);
+            self.question(ui);
+            let room = ui.available_size();
+            let body = (room.y - PIANO - 18.0 - 18.0).max(120.0);
+            let list = self.show_list && !self.ui.narrow;
+            ui.allocate_ui_with_layout(vec2(room.x, body), Layout::left_to_right(Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                if list {
+                    ui.allocate_ui_with_layout(vec2(LIST, body), Layout::top_down(Align::Min), |ui| self.list(ui, body));
+                }
+                let size = vec2(ui.available_width(), body);
+                ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                    ui.set_min_size(size);
+                    match self.page {
+                        Page::Simple => self.simple(ui),
+                        Page::Full => self.full(ui),
+                    }
+                });
+            });
+            self.hint(ui);
+            self.piano(ui, PIANO);
+        });
+
+        self.send();
+        let busy = down || self.ui.typing.is_some() || self.ui.dragging.is_some();
+        self.settle_when_still(busy);
+    }
+
+    fn header(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            for (page, words, tip) in [(Page::Simple, tr("Simple"), tr("Six controls over any sound")), (Page::Full, tr("Full"), tr("Every part of the sound"))] {
+                let on = self.page == page;
+                if ui.add(Button::selectable(on, RichText::new(words).size(14.0)).frame_when_inactive(true)).on_hover_text(tip).clicked() {
+                    self.page = page;
+                }
+            }
+            ui.add_space(6.0);
+            let mut name = self.now.name.clone();
+            let edit = TextEdit::singleline(&mut name).id_salt("synth-name").desired_width(170.0).hint_text(tr("The sound's name"));
+            if ui.add(edit).on_hover_text(tr("The sound's name")).changed() {
+                self.rename_as_typed(&name);
+            }
+            if ui.add_enabled(self.can_undo(), Button::new(tr("Undo"))).clicked() {
+                self.undo();
+            }
+            if ui.add_enabled(self.can_redo(), Button::new(tr("Redo"))).clicked() {
+                self.redo();
+            }
+            if self.page == Page::Full {
+                self.surprise_buttons(ui, false);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.available_width() > 60.0 {
+                    self.sounds_button(ui);
+                    self.mix_button(ui);
+                    if ui.button(tr("Save")).on_hover_text(tr("Keeps the sound in a file of its own, in a folder of yours")).clicked() {
+                        self.acts.push(Act::Save);
+                    }
+                }
+            });
+        });
+    }
+
+    /// The name as it's being typed, with a space at its end left alone until something follows it.
+    fn rename_as_typed(&mut self, name: &str) {
+        self.now.name = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    }
+
+    pub(super) fn surprise_buttons(&mut self, ui: &mut Ui, big: bool) {
+        let words = RichText::new(tr("Surprise me"));
+        let button = if big { Button::new(words.size(16.0).color(theme::strong_text())).min_size(vec2(150.0, 34.0)).fill(theme::selected()) } else { Button::new(words) };
+        if ui.add(button).on_hover_text(tr("Makes a sound by chance, and listens to it first, so that it's always one that can be played")).clicked() {
+            let seed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(1, |t| t.as_nanos() as u64);
+            self.surprise(seed);
+        }
+        let back = Button::new(tr("The one before")).min_size(if big { vec2(0.0, 34.0) } else { Vec2::ZERO });
+        if ui.add_enabled(self.can_go_back(), back).on_hover_text(tr("Back to the sound that was here before this one. Redo returns")).clicked() {
+            self.go_back();
+        }
+    }
+
+    /// The list of sounds: shown or not, or where there's no room for it, a menu.
+    fn sounds_button(&mut self, ui: &mut Ui) {
+        if self.ui.narrow {
+            crate::fit::menu_button_kept_open(ui, tr("Sounds"), |ui| {
+                ui.set_width(LIST + 14.0);
+                self.list(ui, 420.0);
+            });
+        } else {
+            ui.toggle_value(&mut self.show_list, tr("Sounds")).on_hover_text(tr("Shows the list of sounds, or makes room"));
+        }
+    }
+
+    /// How loud the keys and the drums are here.
+    fn mix_button(&mut self, ui: &mut Ui) {
+        let shown = tf!("Level {}%", (self.mix.level * 100.0).round());
+        crate::fit::menu_button_kept_open(ui, shown, |ui| {
+            ui.label(RichText::new(tr("How loud it is here. It isn't kept with the sound.")).color(theme::text_dim()));
+            egui::Grid::new("synth-mix").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+                for control in &super::settings::MIX {
+                    ui.label(tr(control.name));
+                    let mut at = self.place(control);
+                    let was = at;
+                    if control.kind == Kind::Switch {
+                        let mut on = at >= 0.5;
+                        ui.checkbox(&mut on, "");
+                        at = f64::from(u8::from(on));
+                    } else {
+                        let mut value = control.value(at);
+                        let slider = egui::Slider::new(&mut value, control.low..=control.high).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).custom_parser(|t| Some(t.trim().trim_end_matches('%').parse::<f64>().ok()? / 100.0));
+                        if ui.add(slider).changed() {
+                            at = control.place(value);
+                        }
+                    }
+                    if at != was {
+                        self.move_to(control, at);
+                    }
+                    self.learner.assign_button(ui, control, at);
+                    ui.end_row();
+                }
+            });
+            ui.separator();
+            if ui.button(tr("Keyboards and pads, in Settings\u{2026}")).clicked() {
+                self.acts.push(Act::Settings);
+                ui.close();
+            }
+        });
+    }
+
+    /// What's to become of changes that would be lost.
+    fn question(&mut self, ui: &mut Ui) {
+        let Some(waiting) = &self.waiting else { return };
+        let words = tf!("{} has changes that aren't saved. Save them before {} takes its place?", self.title(), waiting.sheet.name);
+        egui::Frame::new().fill(theme::selected()).corner_radius(5.0).inner_margin(egui::Margin::symmetric(10, 5)).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(words).color(theme::strong_text()));
+                if ui.button(tr("Save")).clicked() {
+                    // It goes on once it's saved.
+                    self.acts.push(Act::Save);
+                }
+                if ui.button(tr("Don't save")).clicked() {
+                    self.go_on();
+                }
+                if ui.button(tr("Cancel")).clicked() {
+                    self.waiting = None;
+                }
+            });
+        });
+    }
+
+    fn list(&mut self, ui: &mut Ui, height: f32) {
+        let buttons = 30.0;
+        ScrollArea::vertical().id_salt("synth-sounds").max_height(height - buttons).auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            let from = self.origin().from;
+            let heading = |ui: &mut Ui, words: &str| {
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(RichText::new(words).size(11.5).color(theme::text_dim())).truncate());
+            };
+            let row = |ui: &mut Ui, on: bool, words: &str| ui.add(Button::selectable(on, words).truncate().min_size(vec2(ui.available_width(), 20.0)));
+            let mut voice = None;
+            if let Some(bank) = &self.bank {
+                heading(ui, &bank.name);
+                for (i, v) in bank.voices.iter().enumerate() {
+                    if row(ui, from == From::Voice(self.banks, i), &format!("{}  {}", i + 1, v.name())).clicked() {
+                        voice = Some(i);
+                    }
+                }
+                ui.add_space(2.0);
+                if ui.small_button(tr("Keep all of these")).on_hover_text(tr("Writes each as a sound of your own, in a folder with the file's name")).clicked() {
+                    self.acts.push(Act::KeepBank);
+                }
+            }
+            if let Some(i) = voice {
+                self.choose_voice(i);
+            }
+            heading(ui, tr("Limoniter's"));
+            let mut ours = None;
+            for (i, sound) in crate::fm::sounds::ALL.iter().enumerate() {
+                if row(ui, from == From::Ours(i), sound.name()).clicked() {
+                    ours = Some(i);
+                }
+            }
+            if let Some(i) = ours {
+                self.choose_ours(i);
+            }
+            heading(ui, tr("Yours"));
+            if self.library.groups.is_empty() {
+                ui.add(egui::Label::new(RichText::new(tr("None yet. Save puts them here.")).color(theme::text_faint())).wrap());
+            }
+            let mut file = None;
+            for group in &self.library.groups {
+                if !group.name.is_empty() {
+                    heading(ui, &group.name);
+                }
+                for (name, path) in &group.sounds {
+                    if row(ui, self.path() == Some(path), name).clicked() {
+                        file = Some(path.clone());
+                    }
+                }
+            }
+            if let Some(path) = file {
+                self.choose_file(&path);
+            }
+        });
+        ui.horizontal(|ui| {
+            if ui.button(tr("DX7 file\u{2026}")).on_hover_text(tr("Opens a .syx file of sounds for Yamaha's DX7, to hear and pick from")).clicked() {
+                self.acts.push(Act::OpenSyx);
+            }
+            crate::fit::menu_button(ui, tr("Folder"), |ui| {
+                ui.label(RichText::new(super::library::folder().display().to_string()).color(theme::text_dim()));
+                if ui.button(tr("Show your sounds' folder")).clicked() {
+                    self.acts.push(Act::ShowFolder);
+                    ui.close();
+                }
+                if ui.button(tr("Keep them somewhere else\u{2026}")).clicked() {
+                    self.acts.push(Act::ChooseFolder);
+                    ui.close();
+                }
+                if ui.button(tr("Look again")).clicked() {
+                    self.library.look_again();
+                    ui.close();
+                }
+            });
+        });
+    }
+
+    /// One line on how things are: why there's no sound if there's none, what a knob's being learned for, what's just
+    /// happened, and the keyboards.
+    fn hint(&mut self, ui: &mut Ui) {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 18.0), Layout::right_to_left(Align::Center), |ui| {
+            ui.set_min_height(18.0);
+            let (words, trouble) = self.keyboards();
+            ui.label(RichText::new(words).size(12.0).color(if trouble { theme::problem_mark() } else { theme::text_dim() }));
+            if let Some(drum) = self.drum_shown() {
+                ui.label(RichText::new(drum).size(12.0).color(theme::accent()));
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                if let Some(trouble) = self.playing.trouble.clone() {
+                    if ui.small_button(tr("Try again")).clicked() {
+                        self.try_again();
+                    }
+                    let words = tf!("No sound: {}", trouble);
+                    ui.add(egui::Label::new(RichText::new(&words).size(12.0).color(theme::problem_mark())).truncate()).on_hover_text(&words);
+                    return;
+                }
+                let (words, colour) = self.what_to_say();
+                ui.add(egui::Label::new(RichText::new(&words).size(12.0).color(colour)).truncate()).on_hover_text(&words);
+            });
+        });
+    }
+
+    fn what_to_say(&self) -> (String, egui::Color32) {
+        if let Some(asks) = self.learner.asks() {
+            let said = if self.learner.said.is_empty() { asks } else { self.learner.said.clone() };
+            return (said, theme::accent());
+        }
+        // Why nothing happens as a knob's turned: it isn't where its control is. Said while it is being turned.
+        if self.playing.turned.is_some_and(|at| at.elapsed() < Duration::from_secs(3))
+            && let Some((name, up)) = super::settings::controls().iter().find_map(|c| self.learner.waiting(c).map(|at| (c.name, at < self.place(c)))) {
+            let words = if up { tf!("{}: turn the knob up until it passes where the control is.", tr(name)) } else { tf!("{}: turn the knob down until it passes where the control is.", tr(name)) };
+            return (words, theme::accent());
+        }
+        if let Some((said, bad)) = &self.said {
+            return (said.clone(), if *bad { theme::problem_mark() } else { theme::text() });
+        }
+        if !self.unmatched.is_empty() {
+            return (tf!("Close to the DX7's, but not the same. {}", self.unmatched.join(" ")), theme::text_dim());
+        }
+        if !self.learner.said.is_empty() {
+            return (self.learner.said.clone(), theme::text_dim());
+        }
+        (tr("Play it on a MIDI keyboard, on the computer's letters, or with the mouse.").to_string(), theme::text_faint())
+    }
+
+    /// The MIDI keyboards, in a few words, and whether something's wrong with one.
+    fn keyboards(&self) -> (String, bool) {
+        let Some(inputs) = self.playing.inputs() else { return (String::new(), false) };
+        if let Some(trouble) = inputs.trouble() {
+            return (tf!("No MIDI keyboards: {}", trouble), true);
+        }
+        let shown: Vec<_> = inputs.shown().into_iter().filter(|s| s.on).collect();
+        if shown.is_empty() {
+            return (tr("No MIDI keyboard is plugged in.").to_string(), false);
+        }
+        let trouble = shown.iter().any(|s| matches!(s.status, Status::Trouble(_)));
+        (shown.iter().map(|s| format!("{}: {}", s.name, s.status.words())).collect::<Vec<_>>().join("   "), trouble)
+    }
+
+    #[cfg(test)]
+    pub fn ui_is_idle(&self) -> bool {
+        self.ui.typing.is_none() && self.ui.dragging.is_none() && self.ui.joining.is_none()
+    }
+}

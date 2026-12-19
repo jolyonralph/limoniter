@@ -191,6 +191,7 @@ impl Engine {
             }
             self.since += left.len() as u64;
         }
+        self.status.made(left, right);
         self.status.tell(self.song.tempo.tick(self.at), self.playing, self.sounding(), loudest);
     }
 

@@ -710,6 +710,7 @@ mod picture_theme;
 mod picture_skin;
 mod picture_examples;
 mod tools;
+mod synth;
 mod tracker;
 mod trse;
 mod rgc_basic;

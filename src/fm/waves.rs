@@ -43,7 +43,7 @@ pub struct Waves {
 }
 
 /// A wave as it's drawn, at a place from 0 to 1.
-fn drawn(wave: Wave, x: f64) -> f64 {
+pub fn drawn(wave: Wave, x: f64) -> f64 {
     let sine = (x * std::f64::consts::TAU).sin();
     match wave {
         Wave::Sine | Wave::Noise => sine,

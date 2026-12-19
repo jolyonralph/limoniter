@@ -268,6 +268,25 @@ impl Learner {
         std::mem::take(&mut self.changed)
     }
 
+    /// Has the keyboards' routes done again, as something else may have set them since.
+    pub fn touch_routes(&mut self) {
+        self.changed = true;
+    }
+
+    /// Tells the keyboards' own threads what's been learned, and saves it: while something's being dragged, not yet.
+    pub fn settle(&mut self, inputs: &crate::midi_in::Inputs, dragging: bool) -> Result<(), String> {
+        if self.take_changed() {
+            let shown = inputs.shown();
+            for name in self.book.keyboards.keys().chain(shown.iter().map(|s| &s.name)) {
+                self.set_routes(name, &inputs.routes(name));
+            }
+            for (name, keyboard) in &self.book.keyboards {
+                inputs.set_on(name, !keyboard.off);
+            }
+        }
+        if dragging { Ok(()) } else { self.book.save() }
+    }
+
     /// The book's been written in, by the window or here.
     pub fn touch(&mut self) {
         self.book.changed = true;
