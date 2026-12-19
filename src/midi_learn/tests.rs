@@ -346,3 +346,16 @@ fn the_book_comes_back_as_it_was_and_keeps_what_it_doesnt_know() {
     assert!(Book::at(&path).keyboards["K"].off);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn the_smk_25s_knobs_are_plain_ones() {
+    // They send controllers 30 to 37, and 32 to 63 can also be the finer halves of 0 to 31.
+    for number in 30..=37 {
+        let mut w = Window::new();
+        w.learner.learn(LEVEL);
+        w.turn(number, &[70, 69, 68, 64, 60]);
+        assert_eq!(w.entry(LEVEL).source, Source::Knob { channel: 0, number });
+        assert_eq!(w.entry(LEVEL).how, How::Place);
+        assert!((w.at(LEVEL) - 60.0 / 127.0).abs() < 1e-9);
+    }
+}

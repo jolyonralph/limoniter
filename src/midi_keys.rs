@@ -283,24 +283,11 @@ impl Panel {
     }
 
     fn draw_controls(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(tr("Knobs"));
-            if self.learner.learning().is_none() {
-                if ui.button(tr("Set up the knobs")).on_hover_text(tr("Asks for a knob for each control below, one after another")).clicked() {
-                    self.learner.learn_each(&CONTROLS);
-                }
-                ui.label(RichText::new(tr("Or right-click one control.")).color(theme::text_dim()));
-            }
-        });
-        if self.learner.learning().is_some() {
-            self.draw_asking(ui);
-        } else if !self.learner.said.is_empty() {
-            ui.add(dim(&self.learner.said));
-        }
+        ui.label(tr("Controls"));
         let mut changed = None;
         egui::Grid::new("midi-controls").num_columns(3).spacing([10.0, 4.0]).show(ui, |ui| {
             for (which, control) in CONTROLS.iter().enumerate() {
-                let name = ui.add(Label::new(control_names()[which]).sense(Sense::click()));
+                ui.label(control_names()[which]);
                 let value = &mut self.values[which];
                 let response = if control.kind == Kind::Switch {
                     let mut on = *value >= 0.5;
@@ -318,29 +305,20 @@ impl Panel {
                 if response.changed() {
                     changed = Some(which);
                 }
-                self.learner.menu(&name.union(response), control);
-                self.learner.knob_words(ui, control, control.place(self.values[which]));
+                self.learner.assign_button(ui, control, control.place(self.values[which]));
                 ui.end_row();
             }
         });
         if let Some(which) = changed {
             self.send(which);
         }
-    }
-
-    fn draw_asking(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(self.learner.asks().unwrap_or_default()).color(theme::accent()));
-            if self.learner.still_to_learn() > 0 && ui.button(tr("Skip")).on_hover_text(tr("On to the next control, leaving this one as it is")).clicked() {
-                self.learner.skip();
-            }
-            if ui.button(tr("Stop")).clicked() {
-                self.learner.stop();
-            }
-        });
-        if !self.learner.said.is_empty() {
-            ui.add(dim(&self.learner.said));
-        }
+        // Its room is always there, so that what's below doesn't move as it comes and goes.
+        let pads = self.learner.busy() && self.learner.learning().is_none();
+        let words = match self.learner.asks().filter(|_| !pads) {
+            Some(asks) if self.learner.said.is_empty() => asks,
+            _ => self.learner.said.clone(),
+        };
+        ui.add(dim(if words.is_empty() { " " } else { &words }));
     }
 
     fn draw_pads(&mut self, ui: &mut Ui) {
@@ -458,7 +436,7 @@ impl Panel {
             self.learner.stop();
         }
         if what == "learning" {
-            self.learner.learn_each(&CONTROLS[PAN..]);
+            self.learner.learn(CONTROLS[PAN]);
         }
         self.drawn = true;
         (self.hold, self.pretend) = (Some(hold), Some(driver));
@@ -491,16 +469,51 @@ fn light(ui: &mut Ui, lit: bool) -> Response {
 }
 
 impl Learner {
-    /// The menu on a control: a knob for it, and how the knob it has is understood.
-    pub fn menu(&mut self, response: &Response, control: &Control) {
+    /// The button beside a control that gives it a knob, slider, pad or button of a keyboard, and then says which it
+    /// has. `place` is where the control is now, from 0 to 1.
+    pub fn assign_button(&mut self, ui: &mut Ui, control: &Control, place: f64) {
+        let fader = control.kind == Kind::Fader;
+        ui.horizontal(|ui| {
+            if self.learning().is_some_and(|c| c.id == control.id) {
+                let words = if fader { tr("Turn a knob now\u{2026}") } else { tr("Press a pad or button now\u{2026}") };
+                if ui.add(Button::selectable(true, words)).on_hover_text(tr("Click to cancel")).clicked() {
+                    self.stop();
+                }
+                return;
+            }
+            let learned = self.learned(control.id);
+            let Some((_, entry)) = learned.first() else {
+                let tip = if fader { tr("Click, then turn the knob or move the slider that's to work this") } else { tr("Click, then press the pad or button that's to work this") };
+                if ui.button(tr("Assign controller")).on_hover_text(tip).clicked() {
+                    self.learn(*control);
+                }
+                return;
+            };
+            let button = ui.button(entry.source.short()).on_hover_ui(|ui| {
+                for (keyboard, entry) in &learned {
+                    ui.label(format!("{keyboard}: {}", entry.source.words()));
+                }
+                ui.label(tr("Click to assign another. Right-click for how it works."));
+            });
+            if button.clicked() {
+                self.learn(*control);
+            }
+            self.menu(&button, control);
+            if ui.small_button("\u{2715}").on_hover_text(tr("Take the controller off this")).clicked() {
+                self.forget(control.id);
+            }
+            if let Some(at) = self.waiting(control) {
+                let words = if (at < place) != entry.backwards { tr("turn it up") } else { tr("turn it down") };
+                ui.label(RichText::new(words).color(theme::accent())).on_hover_text(tr("The knob isn't where the control is. Turn it until it passes that, and it takes hold."));
+            }
+        });
+    }
+
+    /// How the knob a control has is understood.
+    fn menu(&mut self, response: &Response, control: &Control) {
         crate::fit::context_menu(response, |ui| {
             let fader = control.kind == Kind::Fader;
-            if ui.button(if fader { tr("Use a knob\u{2026}") } else { tr("Use a pad or button\u{2026}") }).clicked() {
-                self.learn(*control);
-                ui.close();
-            }
             for (keyboard, entry) in self.learned(control.id) {
-                ui.separator();
                 ui.label(RichText::new(format!("{keyboard}: {}", entry.source.words())).color(theme::text_dim()));
                 let (mut how, mut backwards) = (entry.how, entry.backwards);
                 let note = matches!(entry.source, crate::midi_learn::Source::Note { .. });
@@ -525,32 +538,7 @@ impl Learner {
                     }
                 }
             }
-            if !self.learned(control.id).is_empty() {
-                ui.separator();
-                if ui.button(if fader { tr("Take the knob off it") } else { tr("Take the pad or button off it") }).clicked() {
-                    self.forget(control.id);
-                    ui.close();
-                }
-            }
         });
-    }
-
-    /// What moves a control, beside it, and which way to turn a knob that's waiting.
-    pub fn knob_words(&self, ui: &mut Ui, control: &Control, place: f64) {
-        let waiting = self.waiting(control);
-        let learned = self.learned(control.id);
-        let words = learned.first().map_or(String::new(), |(_, entry)| entry.source.words());
-        let backwards = learned.first().is_some_and(|(_, entry)| entry.backwards);
-        let shown = match waiting {
-            Some(at) if (at < place) != backwards => tr("waiting: turn the knob up").to_string(),
-            Some(_) => tr("waiting: turn the knob down").to_string(),
-            None => words.clone(),
-        };
-        let colour = if waiting.is_some() { theme::accent() } else { theme::text_faint() };
-        let label = ui.add(Label::new(RichText::new(shown).color(colour)).truncate());
-        if waiting.is_some() {
-            label.on_hover_text(tf!("Moved by {}. Turn it until it passes where the control is now, and it takes hold.", words));
-        }
     }
 }
 

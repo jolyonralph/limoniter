@@ -384,11 +384,6 @@ impl Learner {
         self.learning.as_ref().map(|l| &l.control)
     }
 
-    /// How many more there are after it.
-    pub fn still_to_learn(&self) -> usize {
-        self.learning.as_ref().map_or(0, |l| l.rest.len())
-    }
-
     /// On to the next control, leaving this one as it is.
     pub fn skip(&mut self) {
         if let Some(mut learning) = self.learning.take()

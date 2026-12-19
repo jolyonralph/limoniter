@@ -50,6 +50,15 @@ impl Source {
         }
     }
 
+    /// The same, for a button.
+    pub fn short(&self) -> String {
+        match self {
+            Source::Knob { number, .. } | Source::Fine { number, .. } => tf!("Controller {}", number),
+            Source::Parameter { number, .. } => tf!("Parameter {}", number),
+            Source::Note { key, .. } => tf!("Pad or key {}", crate::sound_pitch::midi_name((*key).into())),
+        }
+    }
+
     fn write(&self, to: &mut Map<String, Value>) {
         to.insert("channel".into(), json!(self.channel() + 1));
         match self {
