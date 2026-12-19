@@ -1,0 +1,190 @@
+//! What the keys play in *Try it*: one of the sounds of the SoundFont chosen for MIDI files, or the plain tone.
+
+use super::{CONTROLS, KEYS, Panel};
+use crate::engine::drums::Drums;
+use crate::engine::instrument::{Part, Sine};
+use crate::i18n::{tf, tr};
+use crate::soundfont::player::{self, Bank, Player};
+use crate::theme;
+use eframe::egui::{self, RichText, Ui};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The SoundFont, once it's been wanted here.
+pub(super) struct Font {
+    path: PathBuf,
+    /// Nothing if it couldn't be read.
+    bank: Option<Arc<Bank>>,
+    sounds: Vec<player::Sound>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Keys {
+    Plain,
+    /// A bank and program of the SoundFont.
+    Font(u16, u8),
+}
+
+pub(super) struct Choice {
+    /// Where the SoundFont chosen is.
+    pub font_at: fn() -> Option<PathBuf>,
+    pub font: Option<Font>,
+    /// Until one is chosen, it's the SoundFont's first if there is one.
+    chosen: Option<Keys>,
+}
+
+impl Default for Choice {
+    fn default() -> Choice {
+        Choice { font_at: || crate::midi_song::chosen().soundfont, font: None, chosen: None }
+    }
+}
+
+impl Choice {
+    /// Reads the SoundFont if it hasn't been, or another has been chosen since. What's wrong with it, if it can't be.
+    fn look(&mut self) -> Result<(), String> {
+        let path = (self.font_at)();
+        if self.font.as_ref().map(|f| &f.path) == path.as_ref() {
+            return Ok(());
+        }
+        // Another's sounds aren't these.
+        if self.font.take().is_some() {
+            self.chosen = None;
+        }
+        let Some(path) = path else { return Ok(()) };
+        let (bank, wrong) = match crate::midi_song::load_font(&path) {
+            Ok(font) => (Some(player::ready(font)), Ok(())),
+            Err(e) => (None, Err(e)),
+        };
+        let sounds = bank.as_ref().map_or(Vec::new(), |b| b.sounds());
+        self.font = Some(Font { path, bank, sounds });
+        wrong
+    }
+
+    /// What the keys play, with the SoundFont as it was last read.
+    pub fn now(&self) -> Keys {
+        let sounds = self.font.as_ref().map_or(&[][..], |f| &f.sounds);
+        match self.chosen {
+            Some(Keys::Plain) => Keys::Plain,
+            Some(Keys::Font(bank, program)) if sounds.iter().any(|s| (s.bank, s.program) == (bank, program)) => Keys::Font(bank, program),
+            _ => sounds.first().map_or(Keys::Plain, |s| Keys::Font(s.bank, s.program)),
+        }
+    }
+
+    pub fn name(&self) -> String {
+        match (self.now(), &self.font) {
+            (Keys::Font(bank, program), Some(font)) => font.sounds.iter().find(|s| (s.bank, s.program) == (bank, program)).map_or(String::new(), |s| s.name.clone()),
+            _ => tr("A plain tone").to_string(),
+        }
+    }
+}
+
+impl Panel {
+    fn look_at_font(&mut self) {
+        if let Err(e) = self.keys.look() {
+            self.trouble = Some(e);
+        }
+    }
+
+    /// The engine's parts for what's chosen.
+    pub(super) fn parts(&mut self) -> Vec<Part> {
+        self.look_at_font();
+        let bank = self.keys.font.as_ref().and_then(|f| f.bank.clone());
+        let keys = match (self.keys.now(), bank) {
+            (Keys::Font(..), Some(bank)) => Part::new(Player::new(bank, false)),
+            _ => Part::new(Sine::held()),
+        };
+        vec![keys, Part::new(Drums::new())]
+    }
+
+    /// Gives the engine every control's value, and the sound.
+    pub(super) fn send_all(&mut self) {
+        for which in 0..CONTROLS.len() {
+            self.send(which);
+        }
+        if let (Keys::Font(bank, program), Some(sound)) = (self.keys.now(), &mut self.sound) {
+            sound.speakers.remote.control(KEYS, player::choose(bank, program));
+        }
+    }
+
+    /// Changes the sound, as it plays if it is.
+    pub(super) fn choose(&mut self, keys: Option<Keys>) {
+        self.keys.chosen = keys;
+        if self.sound.is_some() {
+            let parts = self.parts();
+            if let Some(sound) = &self.sound {
+                sound.speakers.remote.set_parts(parts);
+            }
+            self.send_all();
+        }
+    }
+
+    /// Asks for a SoundFont, for the keys and for MIDI files.
+    fn choose_font_button(&mut self, ui: &mut Ui) {
+        if ui.button(tr("Choose a SoundFont\u{2026}")).clicked()
+            && let Some(path) = crate::sys_dialogs::file_dialog().set_title(tr("Choose a SoundFont")).add_filter("SoundFont", &["sf2"]).pick_file()
+        {
+            self.take_font(path);
+        }
+    }
+
+    /// Uses a SoundFont from now on, if it can be read.
+    fn take_font(&mut self, path: PathBuf) {
+        match crate::midi_song::load_font(&path) {
+            Ok(_) => {
+                self.trouble = None;
+                crate::midi_song::choose(crate::midi_song::Choices { soundfont: Some(path), ..crate::midi_song::chosen() });
+            }
+            Err(e) => self.trouble = Some(e),
+        }
+    }
+
+    /// What the keys play, and the SoundFont it's from.
+    pub(super) fn draw_sound(&mut self, ui: &mut Ui) {
+        let path = (self.keys.font_at)();
+        let read = self.keys.font.as_ref().map(|f| &f.path) == path.as_ref();
+        if !read && self.sound.is_some() {
+            // Another has been chosen, or none, while this one's played.
+            self.choose(self.keys.chosen);
+        } else if !read && self.keys.font.is_some() {
+            self.look_at_font();
+        }
+        let Some(path) = path else {
+            ui.horizontal_wrapped(|ui| {
+                self.choose_font_button(ui);
+                ui.label(RichText::new(tr("Gives the keys real instruments. MIDI files play with them too.")).color(theme::text_dim()));
+            });
+            return;
+        };
+        let mut keys = self.keys.now();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr("The keys play"));
+            // It may be big, so it's read only when it's wanted.
+            let shown = if self.keys.font.is_some() || self.keys.chosen.is_some() { self.keys.name() } else { tr("The SoundFont's first sound").to_string() };
+            egui::ComboBox::from_id_salt("midi-keys-sound").width(220.0).height(360.0).selected_text(shown).show_ui(ui, |ui| {
+                self.look_at_font();
+                keys = self.keys.now();
+                ui.selectable_value(&mut keys, Keys::Plain, tr("A plain tone"));
+                for s in self.keys.font.iter().flat_map(|f| &f.sounds) {
+                    let number = s.program + 1;
+                    let place = match s.bank {
+                        0 => number.to_string(),
+                        128 => tf!("drum kit {}", number),
+                        bank => tf!("{}, bank {}", number, bank),
+                    };
+                    ui.selectable_value(&mut keys, Keys::Font(s.bank, s.program), format!("{} ({place})", s.name));
+                }
+            });
+        });
+        ui.horizontal_wrapped(|ui| {
+            self.choose_font_button(ui);
+            if ui.button(tr("No SoundFont")).on_hover_text(tr("The keys are a plain tone, and Limoniter makes the instruments for MIDI files")).clicked() {
+                crate::midi_song::choose(crate::midi_song::Choices { soundfont: None, ..crate::midi_song::chosen() });
+            }
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            ui.label(RichText::new(tf!("SoundFont: {}", name)).color(theme::text_dim()));
+        });
+        if keys != self.keys.now() {
+            self.choose(Some(keys));
+        }
+    }
+}

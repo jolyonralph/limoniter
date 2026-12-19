@@ -1,6 +1,15 @@
 //! SoundFont 2 files (.sf2), read to take instruments from: the RIFF chunks, the presets, their instruments and
 //! zones (key and velocity ranges, root key, tuning, loop points and the volume envelope), and the 16-bit sample a
 //! note of a program plays. SoundFont 3 (compressed) files and the 24-bit extension are not read.
+//!
+//! `pick` cuts out one sample for a note, which is what a module can hold. `player` plays SoundFonts as they're meant
+//! to be, every zone, envelope, filter and modulator, straight from the samples here.
+
+mod bank;
+mod modulators;
+pub mod player;
+
+use modulators::RawModulator;
 
 /// Generator numbers, as the SoundFont 2 specification lists them.
 mod gen_id {
@@ -35,11 +44,12 @@ use gen_id::*;
 #[derive(Clone, Debug)]
 struct Zone {
     gens: [Option<i32>; COUNT],
+    mods: Vec<RawModulator>,
 }
 
 impl Zone {
     fn new() -> Zone {
-        Zone { gens: [None; COUNT] }
+        Zone { gens: [None; COUNT], mods: Vec::new() }
     }
     fn range(&self, id: usize) -> (u8, u8) {
         match self.gens[id] {
@@ -59,6 +69,7 @@ struct Header {
     rate: u32,
     pitch: u8,
     correction: i8,
+    kind: u16,
 }
 
 #[derive(Clone, Debug)]
@@ -141,7 +152,7 @@ fn chunks(b: &[u8]) -> Vec<(&[u8], &[u8])> {
 }
 
 /// A list of bags and generators turned into zones: the first zone with no instrument or sample is the global one.
-fn zones(bags: &[u8], gens: &[u8], from: usize, to: usize, last_gen: usize, terminal: usize) -> (Zone, Vec<Zone>) {
+fn zones(bags: &[u8], gens: &[u8], mods: &[u8], from: usize, to: usize, last_gen: usize, terminal: usize) -> (Zone, Vec<Zone>) {
     let mut global = Zone::new();
     let mut out = Vec::new();
     for b in from..to {
@@ -154,6 +165,9 @@ fn zones(bags: &[u8], gens: &[u8], from: usize, to: usize, last_gen: usize, term
                 z.gens[oper] = Some(if matches!(oper, KEY_RANGE | VEL_RANGE) { i32::from(amount) } else { i32::from(amount as i16) });
             }
         }
+        let mod_from = usize::from(le16(bags, b * 4 + 2));
+        let mod_to = if b + 1 < bags.len() / 4 { usize::from(le16(bags, (b + 1) * 4 + 2)) } else { mods.len() / 10 };
+        z.mods.extend((mod_from..mod_to.min(mods.len() / 10)).map(|m| RawModulator::read(&mods[m * 10..])));
         if z.gens[last_gen].is_some() {
             out.push(z);
         } else if b == from {
@@ -199,6 +213,7 @@ impl SoundFont {
         }
         let get = |id: &[u8]| pdta.iter().find(|(i, _)| *i == id).map_or(&[][..], |(_, d)| d);
         let (phdr, pbag, pgen, inst, ibag, igen, shdr) = (get(b"phdr"), get(b"pbag"), get(b"pgen"), get(b"inst"), get(b"ibag"), get(b"igen"), get(b"shdr"));
+        let (pmod, imod) = (get(b"pmod"), get(b"imod"));
         if phdr.len() < 38 * 2 || inst.len() < 22 * 2 || shdr.len() < 46 * 2 || smpl.is_empty() {
             return Err(crate::i18n::tr("The SoundFont is missing its presets, instruments or samples.").into());
         }
@@ -206,14 +221,14 @@ impl SoundFont {
         let headers: Vec<Header> = (0..shdr.len() / 46 - 1)
             .map(|i| {
                 let h = &shdr[i * 46..];
-                Header { name: name_of(&h[..20]), start: le32(h, 20), end: le32(h, 24), loop_start: le32(h, 28), loop_end: le32(h, 32), rate: le32(h, 36), pitch: h[40], correction: h[41] as i8 }
+                Header { name: name_of(&h[..20]), start: le32(h, 20), end: le32(h, 24), loop_start: le32(h, 28), loop_end: le32(h, 32), rate: le32(h, 36), pitch: h[40], correction: h[41] as i8, kind: le16(h, 44) }
             })
             .collect();
         let count = inst.len() / 22 - 1;
         let instruments: Vec<Instrument> = (0..count)
             .map(|i| {
                 let (from, to) = (usize::from(le16(inst, i * 22 + 20)), usize::from(le16(inst, (i + 1) * 22 + 20)));
-                let (global, zs) = zones(ibag, igen, from, to.min(ibag.len() / 4), SAMPLE_ID, igen.len() / 4);
+                let (global, zs) = zones(ibag, igen, imod, from, to.min(ibag.len() / 4), SAMPLE_ID, igen.len() / 4);
                 Instrument { global, zones: zs }
             })
             .collect();
@@ -222,7 +237,7 @@ impl SoundFont {
             .map(|i| {
                 let h = &phdr[i * 38..];
                 let (from, to) = (usize::from(le16(h, 24)), usize::from(le16(phdr, (i + 1) * 38 + 24)));
-                let (global, zs) = zones(pbag, pgen, from, to.min(pbag.len() / 4), INSTRUMENT, pgen.len() / 4);
+                let (global, zs) = zones(pbag, pgen, pmod, from, to.min(pbag.len() / 4), INSTRUMENT, pgen.len() / 4);
                 Preset { name: name_of(&h[..20]), number: le16(h, 20), bank: le16(h, 22), global, zones: zs }
             })
             .collect();
@@ -334,7 +349,7 @@ impl SoundFont {
 pub mod tests {
     use super::*;
 
-    fn chunk(id: &[u8], body: &[u8]) -> Vec<u8> {
+    pub(super) fn chunk(id: &[u8], body: &[u8]) -> Vec<u8> {
         let mut out = id.to_vec();
         out.extend((body.len() as u32).to_le_bytes());
         out.extend(body);
@@ -344,7 +359,7 @@ pub mod tests {
         out
     }
 
-    fn list(kind: &[u8], parts: &[Vec<u8>]) -> Vec<u8> {
+    pub(super) fn list(kind: &[u8], parts: &[Vec<u8>]) -> Vec<u8> {
         let mut body = kind.to_vec();
         for p in parts {
             body.extend(p);
@@ -352,13 +367,13 @@ pub mod tests {
         chunk(b"LIST", &body)
     }
 
-    fn padded(name: &str) -> Vec<u8> {
+    pub(super) fn padded(name: &str) -> Vec<u8> {
         let mut v = name.as_bytes().to_vec();
         v.resize(20, 0);
         v
     }
 
-    fn gen_(oper: u16, amount: u16) -> Vec<u8> {
+    pub(super) fn gen_(oper: u16, amount: u16) -> Vec<u8> {
         let mut v = oper.to_le_bytes().to_vec();
         v.extend(amount.to_le_bytes());
         v

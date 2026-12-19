@@ -1,9 +1,9 @@
 //! Settings, Sound, MIDI keyboards: which inputs are used, what arrives from them, and *Try it*, which plays them
-//! with a plain sound on the keys and drums on the pads. It has a few controls for knobs to be learned on. The inputs
-//! and the speakers are let go when its page is left.
+//! with a SoundFont's sounds or a plain tone on the keys and drums on the pads. It has a few controls for knobs to be
+//! learned on. The inputs and the speakers are let go when its page is left.
 
-use crate::engine::drums::{self, Drums};
-use crate::engine::instrument::{Control as Say, Part, SINE_ATTACK, SINE_RELEASE, Sine};
+use crate::engine::drums;
+use crate::engine::instrument::{Control as Say, SINE_ATTACK, SINE_RELEASE};
 use crate::engine::speakers::Speakers;
 use crate::i18n::{tf, tr};
 use crate::midi_in::{Hold, Inputs, MadeUp, Message, Plan, Playing, Status};
@@ -12,6 +12,10 @@ use crate::theme;
 use eframe::egui::{self, Button, Context, Key, Label, Response, RichText, Sense, Ui, vec2};
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
+
+mod sound;
+
+use sound::{Choice, Keys};
 
 /// The engine's parts.
 const KEYS: u8 = 0;
@@ -57,6 +61,8 @@ pub struct Panel {
     learner: Learner,
     hold: Option<Hold>,
     sound: Option<Sound>,
+    /// What the keys play.
+    keys: Choice,
     trouble: Option<String>,
     values: [f64; 7],
     /// What has arrived, the newest last, and when each keyboard last sent something.
@@ -72,7 +78,7 @@ pub struct Panel {
 impl Default for Panel {
     fn default() -> Panel {
         let values = [1.0, 0.0, 0.005, 0.06, 0.0, 1.0, 0.0];
-        Panel { inputs: None, learner: Learner::new(Book::default(), &[SET]), hold: None, sound: None, trouble: None, values, lines: VecDeque::new(), lit: BTreeMap::new(), drawn: false, look_at_pad: false, pretend: None }
+        Panel { inputs: None, learner: Learner::new(Book::default(), &[SET]), hold: None, sound: None, keys: Choice::default(), trouble: None, values, lines: VecDeque::new(), lit: BTreeMap::new(), drawn: false, look_at_pad: false, pretend: None }
     }
 }
 
@@ -114,14 +120,12 @@ impl Panel {
     fn try_it(&mut self) {
         self.sound = None;
         let inputs = self.inputs();
-        match Speakers::open(vec![Part::new(Sine::held()), Part::new(Drums::new())], None) {
+        self.trouble = None;
+        match Speakers::open(self.parts(), None) {
             Ok(speakers) => {
-                self.trouble = None;
                 let playing = inputs.play(speakers.remote.lines(), None, Plan::Play { keys: KEYS, drums: DRUMS });
                 self.sound = Some(Sound { _playing: playing, speakers });
-                for which in 0..CONTROLS.len() {
-                    self.send(which);
-                }
+                self.send_all();
             }
             Err(e) => self.trouble = Some(e),
         }
@@ -129,14 +133,15 @@ impl Panel {
 
     /// Gives the engine a control's value.
     fn send(&mut self, which: usize) {
+        let plain = self.keys.now() == Keys::Plain;
         let Some(sound) = &mut self.sound else { return };
         let remote = &mut sound.speakers.remote;
         let value = self.values[which] as f32;
         match which {
             LEVEL => remote.level(KEYS, value),
             PAN => remote.pan(KEYS, value),
-            ATTACK => remote.control(KEYS, Say::Setting(SINE_ATTACK, value)),
-            RELEASE => remote.control(KEYS, Say::Setting(SINE_RELEASE, value)),
+            ATTACK if plain => remote.control(KEYS, Say::Setting(SINE_ATTACK, value)),
+            RELEASE if plain => remote.control(KEYS, Say::Setting(SINE_RELEASE, value)),
             MUTE => remote.mute(KEYS, value >= 0.5),
             DRUM_LEVEL => remote.level(DRUMS, value),
             DRUM_PAN => remote.pan(DRUMS, value),
@@ -227,16 +232,21 @@ impl Panel {
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             let on = self.sound.is_some();
-            if ui.add(Button::selectable(on, tr("Try it")).frame_when_inactive(true)).on_hover_text(tr("Plays what you press: the keys as a plain tone, and the pads as drums")).clicked() {
+            if ui.add(Button::selectable(on, tr("Try it")).frame_when_inactive(true)).on_hover_text(tr("Plays what you press on the keys and the pads")).clicked() {
                 if on {
                     self.sound = None;
                 } else {
                     self.try_it();
                 }
             }
-            let words = if on { tr("Play: the keys are a plain tone, and the pads are drums.") } else { tr("Then play, to hear the keys and pads.") };
+            let words = match (on, self.keys.now()) {
+                (false, _) => tr("Then play, to hear the keys and pads.").to_string(),
+                (true, Keys::Plain) => tr("Play: the keys are a plain tone, and the pads are drums.").to_string(),
+                (true, Keys::Font(..)) => tf!("Play: the keys are {}, and the pads are drums.", self.keys.name()),
+            };
             ui.label(RichText::new(words).color(if on { theme::accent() } else { theme::text_dim() }));
         });
+        self.draw_sound(ui);
         if let Some(trouble) = &self.trouble {
             ui.add(Label::new(RichText::new(trouble).color(theme::problem_mark())).wrap());
         }
@@ -284,10 +294,13 @@ impl Panel {
 
     fn draw_controls(&mut self, ui: &mut Ui) {
         ui.label(tr("Controls"));
+        let plain = self.keys.now() == Keys::Plain;
         let mut changed = None;
         egui::Grid::new("midi-controls").num_columns(3).spacing([10.0, 4.0]).show(ui, |ui| {
             for (which, control) in CONTROLS.iter().enumerate() {
                 ui.label(control_names()[which]);
+                // The plain tone's own: a SoundFont's sounds come with theirs.
+                let works = plain || !matches!(which, ATTACK | RELEASE);
                 let value = &mut self.values[which];
                 let response = if control.kind == Kind::Switch {
                     let mut on = *value >= 0.5;
@@ -296,11 +309,12 @@ impl Panel {
                     response
                 } else {
                     let slider = egui::Slider::new(value, control.low..=control.high).logarithmic(control.by_ratio);
-                    ui.add(match which {
+                    ui.add_enabled(works, match which {
                         ATTACK | RELEASE => slider.suffix(" s").fixed_decimals(3),
                         LEVEL | DRUM_LEVEL => slider.custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).custom_parser(|t| Some(t.trim().trim_end_matches('%').parse::<f64>().ok()? / 100.0)),
                         _ => slider.fixed_decimals(2),
                     })
+                    .on_disabled_hover_text(tr("Only for the plain tone: a SoundFont's sounds have their own"))
                 };
                 if response.changed() {
                     changed = Some(which);

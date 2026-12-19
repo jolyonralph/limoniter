@@ -1,7 +1,10 @@
 use super::*;
+use crate::engine::drums::Drums;
+use crate::engine::instrument::{Part, Sine};
 use crate::engine::remote::engine;
 use crate::engine::speakers::{Blocks, Feed};
 use eframe::egui::{Event, Rect};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 fn words(panel: &mut Panel, ctx: &Context, events: Vec<Event>) -> String {
@@ -128,6 +131,53 @@ fn unticking_is_kept() {
     words(&mut panel, &ctx, Vec::new());
     wait(|| !driver.is_open("1") && inputs.shown()[0].status == Status::Off);
     assert!(words(&mut panel, &ctx, Vec::new()).contains("Not used"));
+}
+
+/// A SoundFont of two sounds, written where only this test looks.
+fn font_at() -> Option<PathBuf> {
+    Some(std::env::temp_dir().join(format!("limoniter-keys-{}.sf2", std::process::id())))
+}
+
+#[test]
+fn the_keys_play_the_soundfont_chosen_or_the_plain_tone() {
+    let ctx = Context::default();
+    let (mut panel, ..) = plugged();
+    panel.keys.font_at = || None;
+    assert!(words(&mut panel, &ctx, Vec::new()).contains("Choose a SoundFont"));
+    assert!(panel.keys.now() == Keys::Plain && panel.parts().len() == 2);
+
+    let path = font_at().unwrap();
+    std::fs::write(&path, crate::soundfont::tests::tiny()).unwrap();
+    panel.keys.font_at = font_at;
+    let shown = words(&mut panel, &ctx, Vec::new());
+    assert!(shown.contains("The SoundFont's first sound") && panel.keys.font.is_none(), "not read until it's wanted");
+    // How loud a note is half a second on, when only a looped sound would still be there.
+    let mut heard = |choice: Option<Keys>| {
+        if choice.is_some() {
+            panel.choose(choice);
+        }
+        let (mut made, mut remote) = engine(panel.parts(), 48_000);
+        if let Keys::Font(bank, program) = panel.keys.now() {
+            remote.control(KEYS, crate::soundfont::player::choose(bank, program));
+        }
+        remote.note_on(KEYS, 60, 100);
+        let (mut left, mut right) = (vec![0f32; 24_000], vec![0f32; 24_000]);
+        made.render(&mut left, &mut right);
+        (panel.keys.now(), left[23_000..].iter().fold(0f32, |most, s| most.max(s.abs())))
+    };
+    let (first, loud) = heard(None);
+    assert!(first == Keys::Font(0, 5) && loud > 0.01);
+    assert_eq!(heard(Some(Keys::Font(128, 0))), (Keys::Font(128, 0), 0.0));
+    assert!(heard(Some(Keys::Plain)).1 > 0.01);
+    panel.choose(Some(Keys::Font(0, 5)));
+    assert!(words(&mut panel, &ctx, Vec::new()).contains("Test Sine"));
+    // One that can't be read: the plain tone, and why.
+    std::fs::write(&path, b"not one").unwrap();
+    panel.keys.font = None;
+    panel.parts();
+    let shown = words(&mut panel, &ctx, Vec::new());
+    std::fs::remove_file(path).unwrap();
+    assert!(panel.keys.now() == Keys::Plain && shown.contains("This isn't a SoundFont 2 file"), "{shown}");
 }
 
 /// Where a piece of text is drawn, counting from the top.

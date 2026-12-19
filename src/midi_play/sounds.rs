@@ -1,15 +1,15 @@
-//! The instruments a MIDI song is played with, for the engine: sounds from the SoundFont that's been chosen, or made
-//! by Limoniter in code (`midi_made`), as a module made from the song would have. There's one for each channel, with
-//! every sound the song uses on it, so a program change only says which.
-//!
-//! It's a plain player: one sample to a note, its volume shape, and the channel's volume, expression, pan, bend and
-//! pedal. A SoundFont's layers, filters and slow movements need the proper player that's to come.
+//! The instruments a MIDI song is played with, for the engine. With a SoundFont chosen, its own player has every sound
+//! it has (`soundfont::player`). What it lacks, and everything when none is chosen, is made by Limoniter in code
+//! (`midi_made`) and played by the plain player here: one sample to a note, its volume shape, and the channel's
+//! volume, expression, pan, bend and pedal. There's an instrument for each channel, with every sound the song uses on
+//! it, so a program change only says which.
 
 use crate::engine::SLOTS;
+use crate::engine::effects::Sends;
 use crate::engine::instrument::{Control, Instrument, Part};
 use crate::engine::song::{Song, What};
 use crate::midi_made;
-use crate::soundfont::{Picked, SoundFont};
+use crate::soundfont::player::{Bank, Player};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -20,16 +20,9 @@ struct Sound {
     rate: f64,
     /// The key it sounds as, read at that rate. A drum has none: it's the same whichever key it's on.
     root: Option<u8>,
-    /// Semitones it's tuned up by.
-    tune: f64,
     /// Rings for as long as it does, whenever its key's let go.
     rings: bool,
-    volume: f32,
-    pan: f32,
     attack: f64,
-    hold: f64,
-    decay: f64,
-    sustain: f64,
     release: f64,
     /// How loud each stretch of the sample is, to tell which note would be least missed.
     peaks: Vec<f32>,
@@ -40,7 +33,7 @@ const STRETCH: usize = 512;
 /// No sound is this one.
 const NONE: u16 = u16::MAX;
 /// What every note is turned down by, to leave room for many at once: about as loud as the module player.
-const ROOM: f32 = 0.3;
+const ROOM: f32 = 0.27;
 
 /// A bank and program (bank 128 is drums), and which sound each key plays.
 type Patch = ((u16, u8), Box<[u16; 128]>);
@@ -53,31 +46,23 @@ struct Sounds {
 }
 
 impl Sound {
-    fn new(data: Vec<i16>, rate: f64, root: Option<u8>) -> Sound {
-        let peaks = data.chunks(STRETCH).map(|s| f32::from(s.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0).min(32_767) as i16) / 32_768.0).collect();
-        Sound { data: data.into(), looped: None, rate, root, tune: 0.0, rings: false, volume: 0.9, pan: 0.0, attack: 0.0, hold: 0.0, decay: 0.0, sustain: 1.0, release: 0.5, peaks }
-    }
-
     fn made(made: midi_made::Made, drum: bool) -> Sound {
-        let release = if made.sustained { 0.15 } else { 0.5 };
-        Sound { looped: made.looped, rings: drum && made.looped.is_none(), attack: made.attack.into(), release, ..Sound::new(made.data, made.rate.into(), (!drum).then_some(60)) }
-    }
-
-    fn picked(p: Picked, drum: bool) -> Sound {
-        let e = p.envelope;
-        let shape = if drum { (0.0, 0.0, 0.0, 1.0) } else { (e.attack.into(), e.hold.into(), e.decay.min(8.0).into(), e.sustain.into()) };
-        let (attack, hold, decay, sustain) = shape;
-        Sound { looped: p.looped, rings: drum && p.looped.is_none(), tune: f64::from(p.tune_cents) / 100.0, volume: p.volume, pan: p.pan, attack, hold, decay, sustain, release: e.release.max(0.02).into(), ..Sound::new(p.data, p.rate.into(), (!drum).then_some(p.root_key)) }
-    }
-
-    fn alike(&self, other: &Sound) -> bool {
-        let of = |s: &Sound| ((s.looped, s.rate, s.root, s.tune, s.volume, s.pan), (s.attack, s.hold, s.decay, s.sustain, s.release));
-        of(self) == of(other) && self.data == other.data
+        let peaks = made.data.chunks(STRETCH).map(|s| f32::from(s.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0).min(32_767) as i16) / 32_768.0).collect();
+        Sound {
+            data: made.data.into(),
+            looped: made.looped,
+            rate: made.rate.into(),
+            root: (!drum).then_some(60),
+            rings: drum && made.looped.is_none(),
+            attack: made.attack.into(),
+            release: if made.sustained { 0.15 } else { 0.5 },
+            peaks,
+        }
     }
 }
 
 /// The instruments for each channel of a song, with `drums` of every sixteen the drums.
-pub fn parts(song: &Song, font: Option<&SoundFont>, drums: u8) -> Vec<Part> {
+pub fn parts(song: &Song, font: Option<&Arc<Bank>>, drums: u8) -> Vec<Part> {
     // What each program is asked for, found by going through the song as it'll be played.
     let mut asked: BTreeMap<(u16, u8), BTreeSet<u8>> = BTreeMap::new();
     let mut channels = [Chosen::default(); crate::engine::MAX_PARTS];
@@ -100,17 +85,14 @@ pub fn parts(song: &Song, font: Option<&SoundFont>, drums: u8) -> Vec<Part> {
     let mut made_drums: BTreeMap<u8, u16> = BTreeMap::new();
     for (patch, keys) in asked {
         let (bank, program) = patch;
+        let has = font.and_then(|f| f.find(bank, program).map(|sound| (f, sound)));
         let mut known: Vec<(u8, u16)> = Vec::new();
-        let from = sounds.all.len();
-        for key in keys {
-            let found = font.filter(|f| f.has(bank, program)).and_then(|f| f.pick(bank, program, key, 100));
-            let n = match found {
-                Some(p) => sounds.keep(Sound::picked(p, bank == 128), from),
-                None if bank == 128 => *made_drums.entry(key).or_insert_with(|| sounds.add(Sound::made(midi_made::drum(key), true))),
-                None => {
-                    let family = midi_made::family_of(program);
-                    *families.entry(family).or_insert_with(|| sounds.add(Sound::made(midi_made::melodic(family), false)))
-                }
+        for key in keys.into_iter().filter(|key| !has.is_some_and(|(f, sound)| f.has_key(sound, *key))) {
+            let n = if bank == 128 {
+                *made_drums.entry(key).or_insert_with(|| sounds.add(Sound::made(midi_made::drum(key), true)))
+            } else {
+                let family = midi_made::family_of(program);
+                *families.entry(family).or_insert_with(|| sounds.add(Sound::made(midi_made::melodic(family), false)))
             };
             known.push((key, n));
         }
@@ -122,7 +104,14 @@ pub fn parts(song: &Song, font: Option<&SoundFont>, drums: u8) -> Vec<Part> {
         sounds.patches.push((patch, keys));
     }
     let sounds = Arc::new(sounds);
-    (0..count).map(|part| Part::new(Channel::new(sounds.clone(), part % 16 == usize::from(drums)))).collect()
+    let part = |part: usize| {
+        let drums = part % 16 == usize::from(drums);
+        match font {
+            None => Part::new(Channel::new(sounds.clone(), drums)),
+            Some(font) => Part::new(Both { font: Player::new(font.clone(), drums), made: Channel::new(sounds.clone(), drums), by_font: vec![true; SLOTS] }),
+        }
+    };
+    (0..count).map(part).collect()
 }
 
 impl Sounds {
@@ -130,13 +119,62 @@ impl Sounds {
         self.all.push(sound);
         (self.all.len() - 1).min(usize::from(NONE)) as u16
     }
+}
 
-    /// Adds one, or finds the same among those from a place on: many keys share a sample.
-    fn keep(&mut self, sound: Sound, from: usize) -> u16 {
-        match self.all[from..].iter().position(|s| s.alike(&sound)) {
-            Some(i) => (from + i).min(usize::from(NONE)) as u16,
-            None => self.add(sound),
-        }
+/// A channel played by the SoundFont, but for the sounds and keys it has nothing for.
+struct Both {
+    font: Player,
+    made: Channel,
+    /// Which of them plays each note.
+    by_font: Vec<bool>,
+}
+
+impl Both {
+    fn of(&mut self, place: usize) -> &mut dyn Instrument {
+        if self.by_font[place] { &mut self.font } else { &mut self.made }
+    }
+}
+
+impl Instrument for Both {
+    fn set_rate(&mut self, rate: f64) {
+        self.font.set_rate(rate);
+        self.made.set_rate(rate);
+    }
+
+    fn start(&mut self, place: usize, key: u8, velocity: u8) {
+        self.of(place).stop(place);
+        self.by_font[place] = self.font.has_key(key);
+        self.of(place).start(place, key, velocity);
+    }
+
+    fn release(&mut self, place: usize) {
+        self.of(place).release(place);
+    }
+
+    fn render(&mut self, place: usize, left: &mut [f32], right: &mut [f32]) -> bool {
+        self.of(place).render(place, left, right)
+    }
+
+    fn render_with_sends(&mut self, place: usize, left: &mut [f32], right: &mut [f32], sends: &mut Sends) -> bool {
+        self.of(place).render_with_sends(place, left, right, sends)
+    }
+
+    fn stop(&mut self, place: usize) {
+        self.of(place).stop(place);
+    }
+
+    fn level(&self, place: usize) -> f32 {
+        if self.by_font[place] { self.font.level(place) } else { self.made.level(place) }
+    }
+
+    fn control(&mut self, control: Control) {
+        self.font.control(control);
+        self.made.control(control);
+    }
+
+    fn reset_controls(&mut self) {
+        self.font.reset_controls();
+        self.made.reset_controls();
     }
 }
 
@@ -296,11 +334,9 @@ impl Channel {
 
     /// How loud a note is to be on each side.
     fn sides(&self, voice: &Voice) -> (f32, f32) {
-        let sound = &self.sounds.all[usize::from(voice.sound)];
-        let level = voice.velocity * self.volume * self.expression * sound.volume * ROOM;
-        let pan = (self.pan + sound.pan).clamp(-1.0, 1.0);
+        let level = voice.velocity * self.volume * self.expression * ROOM;
         // As much power wherever it's put, and as it is in the middle.
-        let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
+        let angle = (self.pan + 1.0) * std::f32::consts::FRAC_PI_4;
         (level * angle.cos() * std::f32::consts::SQRT_2, level * angle.sin() * std::f32::consts::SQRT_2)
     }
 
@@ -323,18 +359,8 @@ fn height(sound: &Sound, voice: &Voice, rate: f64) -> f64 {
     if voice.stage == Stage::LetGo {
         return voice.from * (1.0 - voice.going as f64 / voice.release).max(0.0);
     }
-    let mut t = voice.age as f64 / rate;
-    if t < sound.attack {
-        return t / sound.attack;
-    }
-    t -= sound.attack + sound.hold;
-    if t < 0.0 {
-        1.0
-    } else if t < sound.decay {
-        1.0 - (1.0 - sound.sustain) * t / sound.decay
-    } else {
-        sound.sustain
-    }
+    let t = voice.age as f64 / rate;
+    if t < sound.attack { t / sound.attack } else { 1.0 }
 }
 
 /// The sample at a place between two, by the smooth curve through the four around it.
@@ -369,7 +395,7 @@ impl Instrument for Channel {
             self.voices[place] = Voice::default();
             return;
         };
-        let semitones = sound.tune + sound.root.map_or(0.0, |root| f64::from(key) - f64::from(root));
+        let semitones = sound.root.map_or(0.0, |root| f64::from(key) - f64::from(root));
         let step = sound.rate / self.rate * (semitones / 12.0).exp2();
         let mut voice = Voice { stage: Stage::Held, sound: n, key, step, velocity: f32::from(velocity) / 127.0, ..Voice::default() };
         (voice.left, voice.right) = self.sides(&voice);
@@ -397,11 +423,7 @@ impl Instrument for Channel {
         let end = sound.looped.map_or(sound.data.len(), |(_, to)| to) as f64;
         for (l, r) in left.iter_mut().zip(right) {
             let high = height(sound, &voice, self.rate);
-            let over = match voice.stage {
-                Stage::LetGo => high <= 0.0,
-                _ => high <= 0.0 && voice.age as f64 / self.rate > sound.attack + sound.hold + sound.decay,
-            };
-            if over || voice.at >= end {
+            if (voice.stage == Stage::LetGo && high <= 0.0) || voice.at >= end {
                 voice.stage = Stage::Done;
                 break;
             }

@@ -193,10 +193,10 @@ fn it_seeks_loops_and_ends() {
 
 #[test]
 fn a_soundfont_is_used_where_it_has_the_program() {
-    let font = crate::soundfont::SoundFont::read(&crate::soundfont::tests::tiny()).unwrap();
+    let font = crate::soundfont::player::ready(Arc::new(crate::soundfont::SoundFont::read(&crate::soundfont::tests::tiny()).unwrap()));
     let t = track(&[(0, vec![0xC0, 5]), (0, vec![0x90, 60, 100]), (0, vec![0x90, 76, 100]), (0, vec![0xC1, 80]), (0, vec![0x91, 62, 100]), (96, vec![0x80, 60, 0]), (0, vec![0x80, 76, 0]), (0, vec![0x81, 62, 0])]);
     let d = data(&song(0, 96, &[t]));
-    let heard = |font: Option<&crate::soundfont::SoundFont>| crate::engine::remote::render(&d, sounds::parts(&Song::new(&d, 48_000), font, DRUMS), 48_000).0;
+    let heard = |font: Option<&Arc<crate::soundfont::player::Bank>>| crate::engine::remote::render(&d, sounds::parts(&Song::new(&d, 48_000), font, DRUMS), 48_000).0;
     let (with, without) = (heard(Some(&font)), heard(None));
     assert!(loudness(&with) > 0.001 && loudness(&without) > 0.001);
     assert_ne!(with, without);
@@ -225,4 +225,29 @@ fn write_a_file_as_sound() {
     let out = render(Player::new(song, &Choices::default(), 44_100).unwrap(), &[], Length::Once, 600.0);
     println!("{} s of sound in {:?}, loudness {}", out.len() / 88_200, began.elapsed(), loudness(&out));
     std::fs::write(format!("{path}.wav"), crate::music_export::wav(&out, 44_100)).unwrap();
+}
+
+#[test]
+fn a_song_that_leaves_the_pedal_down_still_ends() {
+    let t = track(&[(0, vec![0xC0, 16]), (0, vec![0xB0, 64, 127]), (0, vec![0x90, 60, 100]), (96, vec![0x80, 60, 0])]);
+    let out = render(player(song(0, 96, &[t])), &[], Length::Once, 20.0);
+    assert!((24_000..40_000).contains(&(out.len() / 2)), "{}", out.len() / 2);
+}
+
+/// From the file chosen to the sound saved: its own sounds, the made ones for what it hasn't, and its reverb's end.
+#[test]
+fn the_soundfont_chosen_plays_the_whole_file() {
+    let path = std::env::temp_dir().join(format!("limoniter-midi-play-{}.sf2", std::process::id()));
+    std::fs::write(&path, crate::soundfont::tests::tiny()).unwrap();
+    let choices = Choices { soundfont: Some(path.clone()), ..Choices::default() };
+    let sound = |program: u8, reverb: u8, choices: &Choices| {
+        let t = track(&[(0, vec![0xC0, program]), (0, vec![0xB0, 91, reverb]), (0, vec![0x90, 60, 100]), (96, vec![0x80, 60, 0])]);
+        render(Player::new(song(0, 96, &[t]), choices, 48_000).unwrap(), &[], Length::Once, 20.0)
+    };
+    let (own, made) = (sound(5, 0, &choices), sound(40, 0, &choices));
+    let wet = sound(5, 127, &choices);
+    std::fs::remove_file(path).unwrap();
+    assert!(loudness(&own) > 0.01 && own != sound(5, 0, &Choices::default()));
+    assert!(made == sound(40, 0, &Choices::default()), "it has no program 41");
+    assert!(wet.len() > own.len() + 48_000 && wet.len() < own.len() + 48_000 * 6);
 }

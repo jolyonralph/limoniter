@@ -95,6 +95,14 @@ impl Strip {
             *out_r += r * self.right.next(speed);
         }
     }
+
+    /// Adds what a part sends to the effects, at its level. To be done before `mix`, which moves the level on.
+    pub fn send(&self, from: &[f32], into: &mut [f32], speed: f32) {
+        let (mut left, mut right) = (self.left, self.right);
+        for (s, out) in from.iter().zip(into) {
+            *out += s * (left.next(speed) + right.next(speed)) * 0.5;
+        }
+    }
 }
 
 /// The whole mix's level, then a limiter: sound under the ceiling goes through untouched, and louder is turned down at

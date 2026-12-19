@@ -1,6 +1,6 @@
 //! A MIDI song played by the sound engine just as it's written: each note at its exact time and for its exact length,
-//! not moved to a module's rows or left out for want of tracks. The instruments are the ones a module would be made
-//! with (`midi_play::sounds`).
+//! not moved to a module's rows or left out for want of tracks. The instruments are the chosen SoundFont's, played
+//! whole, or the ones Limoniter makes (`midi_play::sounds`).
 //!
 //! The engine has a part for each MIDI channel, since controllers belong to channels. Tracks are switched off by
 //! leaving their notes out, so a channel two tracks share keeps the volume and the sound either of them set.
@@ -203,9 +203,9 @@ impl Player {
         if data.notes.is_empty() {
             return Err(crate::i18n::tr("There are no notes to play in this MIDI file with these choices.").into());
         }
-        let font = choices.soundfont.as_ref().and_then(|p| crate::midi_song::load_font(p).ok());
+        let font = choices.soundfont.as_ref().and_then(|p| crate::midi_song::load_font(p).ok()).map(crate::soundfont::player::ready);
         let made = Song::new(&data, rate);
-        let parts: Vec<Part> = sounds::parts(&made, font.as_deref(), DRUMS);
+        let parts: Vec<Part> = sounds::parts(&made, font.as_ref(), DRUMS);
         let (engine, mut remote) = remote::engine(parts, rate);
         remote.set_song(&data);
         remote.play();

@@ -2,6 +2,7 @@
 //! playing starts; the engine says which place to start, let go and make sound from.
 
 use super::SLOTS;
+use super::effects::Sends;
 
 /// A change that isn't a note, as MIDI has them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,6 +33,12 @@ pub trait Instrument: Send {
     /// Adds a note's next stretch of sound to two silent buffers of one length; false once it has died away. The
     /// sound mustn't depend on how long the stretches are.
     fn render(&mut self, place: usize, left: &mut [f32], right: &mut [f32]) -> bool;
+    /// The same, with what the note sends to the reverb and the chorus added to two more silent buffers.
+    fn render_with_sends(&mut self, place: usize, left: &mut [f32], right: &mut [f32], _sends: &mut Sends) -> bool {
+        self.render(place, left, right)
+    }
+    /// The note has been faded out by the engine, and its place may be forgotten.
+    fn stop(&mut self, _place: usize) {}
     /// How loud a note is at this moment, to choose the one least missed.
     fn level(&self, place: usize) -> f32;
     fn control(&mut self, _control: Control) {}

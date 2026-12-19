@@ -212,6 +212,7 @@ M medium, L large. **From** says where the idea came from.
 | The sound engine for the MIDI editor, and Measure the delay in Settings, Sound | 0.25 |
 | MIDI files read and written with nothing lost, and played as written by the sound engine | 0.25 |
 | MIDI keyboards in: played live, knobs learned, pads for drums (Settings, Sound) | 0.25 |
+| SoundFonts played properly: stereo and layers, envelopes, filters, modulators, reverb and chorus, for MIDI files and MIDI keyboards | 0.25 |
 | GIFs shown moving (play, step, slider, speed, zoom), and cropped or resized with the animation intact: a size or a ratio, fill, crop, fit or stretch, from nine places or dragged | 0.25 |
 | Auto DJ's beatmatched blends sound clean: three ways of changing the speed (Steady, Crisp, Turntable), chosen for each join and kept with the pair of songs | 0.25 |
 | Auto DJ transitions rated 1 to 5 stars, kept with the pair of songs and used by the planner and Suggest an order | 0.25 |
@@ -343,7 +344,7 @@ M medium, L large. **From** says where the idea came from.
 | The Spectrum Next as a live remote drive over ZX-Next-Unite's `.sync5` (browse, edit and save back with a CRC-32 check, Send to device straight onto the card, files sent from the Next received); the protocol from Unite's and NextSync's own code, credited (asked 5 Dec 2026) | 0.20.1 |
 | Save all (Ctrl+K S) and Reopen closed tab (Ctrl+Shift+T, with File, Recently closed); Test moved to Ctrl+; A, VS Code's keys (asked 5 Dec 2026) | 0.20.1 |
 | Restore 8-bit samples to 16-bit (Tools, Music): dequantised within each 8-bit step by the sample's own spectrum, denoised, upsampled, loops seamless; about 7–8 dB better than plain scaling on tonal sounds, little on noise-like drums (asked 5 Dec 2026) | 0.21.0 |
-| MIDI files imported as modules (MOD or XM, rows and tracks arranged, SoundFont or made instruments); left: SF3, SoundFont modulators and filters, velocity layers (asked 5 Dec 2026) | 0.21.0 |
+| MIDI files imported as modules (MOD or XM, rows and tracks arranged, SoundFont or made instruments); left: SF3 (asked 5 Dec 2026) | 0.21.0 |
 | Tracker: Limoniter's own module editor in the later ProTrackers' look (Amiga 4 and 8 tracks as .mod, PC 8 or 16 tracks as .xm; edit, play, samples, Convert between targets with 8-bit samples restored to 16); File, New as, Music; left: chip targets, mouse block-drag (asked 5 Dec 2026) | 0.21.0 |
 | File, Open a module from Modland…: the module archive's search opening a module in a tab, not only adding it to an Audioscape (asked 5 Dec 2026) | 0.21.0 |
 | Chip music played: SID (PSID/RSID, 6581/8580, 2SID/3SID on our own 6502 in a small C64), YM2–YM6 with digidrums, VGM/VGZ (AY, SN76489, POKEY, HuC6280) and Spectrum/CPC `.ay`; in the preview, LimAmp, Audioscapes and Save as WAV; HVSC song lengths (asked 18 November 2026) | 0.21.0 |

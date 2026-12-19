@@ -2,6 +2,7 @@
 //! speakers' thread runs, and what an export runs, so nothing here may wait, allocate or free (see `engine`).
 
 use super::command::Command;
+use super::effects::{Effects, Sends};
 use super::handover::{Taken, Taker};
 use super::instrument::{Control, Part};
 use super::live::{Keyboards, LINES};
@@ -88,6 +89,11 @@ pub struct Engine {
     /// One note's sound, and one part's.
     note: (Vec<f32>, Vec<f32>),
     bus: (Vec<f32>, Vec<f32>),
+    /// The same for what goes to the reverb and the chorus: one note's, one part's, and all of it.
+    note_sends: Sends,
+    bus_sends: Sends,
+    sends: Sends,
+    effects: Effects,
 
     moment: Moment,
     /// Samples made since the moment was told.
@@ -136,6 +142,10 @@ impl Engine {
             speed: smoothing(hertz),
             note: buffer(),
             bus: buffer(),
+            note_sends: Sends::new(),
+            bus_sends: Sends::new(),
+            sends: Sends::new(),
+            effects: Effects::new(hertz),
             moment: Moment::default(),
             since: 0,
         };
@@ -183,9 +193,9 @@ impl Engine {
         self.at
     }
 
-    /// Whether no note is left, not even one dying away.
+    /// Whether no note is left, not even one dying away, nor its echo in the reverb.
     pub fn silent(&self) -> bool {
-        self.voices.iter().all(|v| !v.on)
+        self.voices.iter().all(|v| !v.on) && !self.effects.sounding()
     }
 
     /// The notes sounding, leaving out those being faded out to make room.
@@ -523,6 +533,12 @@ impl Engine {
         if self.at >= self.song.end && self.next >= self.song.events.len() && !going_round {
             self.let_go_of_song();
             self.playing = false;
+            // A song that leaves a pedal down would have its last notes sound for ever.
+            if self.song.has_controls {
+                for part in &mut self.rack.0 {
+                    [64, 66].into_iter().for_each(|pedal| part.instrument.control(Control::Controller(pedal, 0)));
+                }
+            }
         }
     }
 
@@ -606,6 +622,7 @@ impl Engine {
         let n = left.len();
         left.fill(0.0);
         right.fill(0.0);
+        self.sends.clear(n);
         let mut used = [false; MAX_PARTS];
         for voice in self.voices.iter().filter(|v| v.on) {
             used[usize::from(voice.part)] = true;
@@ -613,13 +630,20 @@ impl Engine {
         for (p, _) in used.iter().enumerate().filter(|(_, used)| **used) {
             self.bus.0[..n].fill(0.0);
             self.bus.1[..n].fill(0.0);
+            self.bus_sends.clear(n);
             for i in 0..self.voices.len() {
                 if self.voices[i].on && usize::from(self.voices[i].part) == p {
                     self.add_voice(i, n);
                 }
             }
+            if self.bus_sends.used {
+                self.strips[p].send(&self.bus_sends.reverb[..n], &mut self.sends.reverb, self.speed);
+                self.strips[p].send(&self.bus_sends.chorus[..n], &mut self.sends.chorus, self.speed);
+                self.sends.used = true;
+            }
             self.strips[p].mix((&self.bus.0[..n], &self.bus.1[..n]), (&mut *left, &mut *right), self.speed);
         }
+        self.effects.run(&self.sends, left, right);
         self.master.finish(left, right, self.speed)
     }
 
@@ -628,10 +652,21 @@ impl Engine {
         let voice = self.voices[i];
         let n = voice.fading.map_or(n, |left| n.min(left as usize));
         let (mut left, mut right) = (std::mem::take(&mut self.note.0), std::mem::take(&mut self.note.1));
+        let mut sends = std::mem::take(&mut self.note_sends);
         left[..n].fill(0.0);
         right[..n].fill(0.0);
-        let mut on = self.instrument_of(voice).is_some_and(|part| part.instrument.render(i, &mut left[..n], &mut right[..n]));
+        sends.clear(n);
+        let mut on = self.instrument_of(voice).is_some_and(|part| part.instrument.render_with_sends(i, &mut left[..n], &mut right[..n], &mut sends));
         let whole = self.fade as f32;
+        if sends.used {
+            let gain = |i: usize| voice.fading.map_or(1.0, |left| (left as usize - 1 - i) as f32 / whole);
+            for (from, to) in [(&sends.reverb, &mut self.bus_sends.reverb), (&sends.chorus, &mut self.bus_sends.chorus)] {
+                for (i, (s, to)) in from[..n].iter().zip(to).enumerate() {
+                    *to += usable(*s) * gain(i);
+                }
+            }
+            self.bus_sends.used = true;
+        }
         let mut fading = voice.fading;
         for ((l, r), (out_l, out_r)) in left[..n].iter().zip(&right[..n]).zip(self.bus.0.iter_mut().zip(self.bus.1.iter_mut())) {
             let gain = match &mut fading {
@@ -644,8 +679,13 @@ impl Engine {
             *out_l += usable(*l) * gain;
             *out_r += usable(*r) * gain;
         }
-        (self.note.0, self.note.1) = (left, right);
-        on &= fading != Some(0);
+        (self.note.0, self.note.1, self.note_sends) = (left, right, sends);
+        if on && fading == Some(0) {
+            on = false;
+            if let Some(part) = self.instrument_of(voice) {
+                part.instrument.stop(i);
+            }
+        }
         self.voices[i].fading = fading;
         self.voices[i].fresh = false;
         self.voices[i].on = on;
