@@ -311,6 +311,7 @@ mod catalogue_tools;
 // The sound engine: the delay measurement uses it now, and the MIDI editor will use the rest.
 #[allow(dead_code)]
 mod engine;
+mod fm;
 mod one_sound;
 mod one_window;
 mod now_playing;

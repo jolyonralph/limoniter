@@ -1,10 +1,11 @@
 //! Settings, Sound, MIDI keyboards: which inputs are used, what arrives from them, and *Try it*, which plays them
-//! with a SoundFont's sounds or a plain tone on the keys and drums on the pads. It has a few controls for knobs to be
-//! learned on. The inputs and the speakers are let go when its page is left.
+//! with the FM synthesizer's sounds, a SoundFont's or a plain tone on the keys and drums on the pads. It has a few
+//! controls for knobs to be learned on. The inputs and the speakers are let go when its page is left.
 
 use crate::engine::drums;
 use crate::engine::instrument::{Control as Say, SINE_ATTACK, SINE_RELEASE};
 use crate::engine::speakers::Speakers;
+use crate::fm::patch;
 use crate::i18n::{tf, tr};
 use crate::midi_in::{Hold, Inputs, MadeUp, Message, Plan, Playing, Status};
 use crate::midi_learn::{Book, Change, Control, How, Kind, Learner};
@@ -24,8 +25,9 @@ const DRUMS: u8 = 1;
 const LINES: usize = 5;
 /// How long a light stays on.
 const LIT: Duration = Duration::from_millis(150);
-/// What the learned knobs are kept under.
+/// What the learned knobs are kept under: these, and the FM synthesizer's own.
 const SET: &str = "try-it";
+const SYNTH_SET: &str = "synth";
 
 const LEVEL: usize = 0;
 const PAN: usize = 1;
@@ -34,8 +36,21 @@ const RELEASE: usize = 3;
 const MUTE: usize = 4;
 const DRUM_LEVEL: usize = 5;
 const DRUM_PAN: usize = 6;
+// The FM synthesizer's simple controls, which take the place of the attack and the release. Those are kept by the same
+// names, so a knob given to one works the other until it's given its own.
+const BRIGHTNESS: usize = 7;
+const BITE: usize = 8;
+const FM_ATTACK: usize = 9;
+const FM_RELEASE: usize = 10;
+const WIDTH: usize = 11;
+const SPACE: usize = 12;
 
-const CONTROLS: [Control; 7] = [
+/// The controls shown, as the keys play the FM synthesizer or anything else, and the ones that are always there.
+const USUAL: &[usize] = &[LEVEL, PAN, ATTACK, RELEASE, MUTE, DRUM_LEVEL, DRUM_PAN];
+const SYNTH: &[usize] = &[LEVEL, PAN, BRIGHTNESS, BITE, FM_ATTACK, FM_RELEASE, WIDTH, SPACE, MUTE, DRUM_LEVEL, DRUM_PAN];
+const SHARED: &[&str] = &["level", "pan", "mute", "drum-level", "drum-pan"];
+
+const CONTROLS: [Control; 13] = [
     Control::fader("level", "Level", 0.0, 1.5),
     Control::fader("pan", "Pan", -1.0, 1.0),
     Control::ratio("attack", "Attack", 0.001, 2.0),
@@ -43,10 +58,43 @@ const CONTROLS: [Control; 7] = [
     Control::switch("mute", "Mute the keys"),
     Control::fader("drum-level", "Drums' level", 0.0, 1.5),
     Control::fader("drum-pan", "Drums' pan", -1.0, 1.0),
+    Control::fader("brightness", "Brightness", 0.0, 1.0),
+    Control::fader("bite", "Bite", 0.0, 1.0),
+    Control::fader("attack", "Attack", 0.0, 1.0),
+    Control::fader("release", "Release", 0.0, 1.0),
+    Control::fader("width", "Width", 0.0, 1.0),
+    Control::fader("space", "Space", 0.0, 1.0),
 ];
 
-fn control_names() -> [&'static str; 7] {
-    [tr("Level"), tr("Pan"), tr("Attack"), tr("Release"), tr("Mute the keys"), tr("Drums' level"), tr("Drums' pan")]
+fn control_names() -> [&'static str; 13] {
+    [
+        tr("Level"),
+        tr("Pan"),
+        tr("Attack"),
+        tr("Release"),
+        tr("Mute the keys"),
+        tr("Drums' level"),
+        tr("Drums' pan"),
+        tr("Brightness"),
+        tr("Bite"),
+        tr("Attack"),
+        tr("Release"),
+        tr("Width"),
+        tr("Space"),
+    ]
+}
+
+/// The FM synthesizer's setting that one of its controls moves, and what it does.
+fn synth_setting(which: usize) -> Option<(usize, &'static str)> {
+    Some(match which {
+        BRIGHTNESS => (patch::BRIGHTNESS, tr("From dull to bright")),
+        BITE => (patch::BITE, tr("How much brighter a note is as it's struck")),
+        FM_ATTACK => (patch::SIMPLE_ATTACK, tr("How slowly a note comes in")),
+        FM_RELEASE => (patch::SIMPLE_RELEASE, tr("How long a note goes on after the key is let go")),
+        WIDTH => (patch::WIDTH, tr("From all in the middle to spread from side to side")),
+        SPACE => (patch::SPACE, tr("From close by to a big hall")),
+        _ => return None,
+    })
 }
 
 struct Sound {
@@ -66,21 +114,23 @@ pub struct Panel {
     /// What the keys play.
     keys: Choice,
     trouble: Option<String>,
-    values: [f64; 7],
+    values: [f64; 13],
     /// What has arrived, the newest last, and when each keyboard last sent something.
     lines: VecDeque<String>,
     lit: BTreeMap<String, Instant>,
     drawn: bool,
     /// The row of the pad just hit is to be brought into sight.
     look_at_pad: bool,
+    /// For a picture, the controls are.
+    look_at_controls: bool,
     /// For a picture, the keyboards that aren't there.
     pretend: Option<MadeUp>,
 }
 
 impl Default for Panel {
     fn default() -> Panel {
-        let values = [1.0, 0.0, 0.005, 0.06, 0.0, 1.0, 0.0];
-        Panel { inputs: None, learner: Learner::new(Book::default(), &[SET]), hold: None, sound: None, unheard: false, keys: Choice::default(), trouble: None, values, lines: VecDeque::new(), lit: BTreeMap::new(), drawn: false, look_at_pad: false, pretend: None }
+        let values = [1.0, 0.0, 0.005, 0.06, 0.0, 1.0, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
+        Panel { inputs: None, learner: Learner::new(Book::default(), &[SET]), hold: None, sound: None, unheard: false, keys: Choice::default(), trouble: None, values, lines: VecDeque::new(), lit: BTreeMap::new(), drawn: false, look_at_pad: false, look_at_controls: false, pretend: None }
     }
 }
 
@@ -115,8 +165,23 @@ impl Panel {
         }
         let (inputs, book) = own_inputs();
         self.learner = Learner::new(book, &[SET]);
+        self.use_sets();
         self.inputs = Some(inputs.clone());
         inputs
+    }
+
+    /// The controls shown.
+    fn shown(&self) -> &'static [usize] {
+        if matches!(self.keys.now(), Keys::Fm(_)) { SYNTH } else { USUAL }
+    }
+
+    /// Has the knobs learned for what the keys play now.
+    fn use_sets(&mut self) {
+        if matches!(self.keys.now(), Keys::Fm(_)) {
+            self.learner.use_sets(&[SYNTH_SET, SET], SHARED);
+        } else {
+            self.learner.use_sets(&[SET], &[]);
+        }
     }
 
     fn try_it(&mut self) {
@@ -136,7 +201,8 @@ impl Panel {
 
     /// Gives the engine a control's value.
     fn send(&mut self, which: usize) {
-        let plain = self.keys.now() == Keys::Plain;
+        let now = self.keys.now();
+        let plain = now == Keys::Plain;
         let Some(sound) = &mut self.sound else { return };
         let remote = &mut sound.speakers.remote;
         let value = self.values[which] as f32;
@@ -148,6 +214,7 @@ impl Panel {
             MUTE => remote.mute(KEYS, value >= 0.5),
             DRUM_LEVEL => remote.level(DRUMS, value),
             DRUM_PAN => remote.pan(DRUMS, value),
+            _ if matches!(now, Keys::Fm(_)) => synth_setting(which).is_none_or(|(setting, _)| remote.control(KEYS, patch::change(setting, value))),
             _ => true,
         };
     }
@@ -178,9 +245,12 @@ impl Panel {
         }
         let pads = self.learner.book.keyboards.get(keyboard).map(|k| k.pads.len());
         let values = self.values;
-        let place = |c: &Control| CONTROLS.iter().position(|o| o.id == c.id).map_or(0.0, |i| c.place(values[i]));
-        for (control, change) in self.learner.hear(keyboard, message, &CONTROLS, place) {
-            let Some(which) = CONTROLS.iter().position(|c| c.id == control.id) else { continue };
+        let shown = self.shown();
+        let controls: Vec<Control> = shown.iter().map(|which| CONTROLS[*which]).collect();
+        let which = |c: &Control| shown.iter().copied().find(|which| CONTROLS[*which].id == c.id);
+        let place = |c: &Control| which(c).map_or(0.0, |i| c.place(values[i]));
+        for (control, change) in self.learner.hear(keyboard, message, &controls, place) {
+            let Some(which) = which(&control) else { continue };
             self.values[which] = match change {
                 Change::To(place) => control.value(place),
                 Change::Set(on) => f64::from(u8::from(on)),
@@ -247,7 +317,7 @@ impl Panel {
                 (false, _) if self.unheard => tr("This is off, so the keys and pads make no sound. Click it to hear them.").to_string(),
                 (false, _) => tr("Then play, to hear the keys and pads.").to_string(),
                 (true, Keys::Plain) => tr("Play: the keys are a plain tone, and the pads are drums.").to_string(),
-                (true, Keys::Font(..)) => tf!("Play: the keys are {}, and the pads are drums.", self.keys.name()),
+                (true, Keys::Font(..) | Keys::Fm(_)) => tf!("Play: the keys are {}, and the pads are drums.", self.keys.name()),
             };
             ui.label(RichText::new(words).color(if on || self.unheard { theme::accent() } else { theme::text_dim() }));
         });
@@ -301,8 +371,8 @@ impl Panel {
         ui.label(tr("Controls"));
         let plain = self.keys.now() == Keys::Plain;
         let mut changed = None;
-        egui::Grid::new("midi-controls").num_columns(3).spacing([10.0, 4.0]).show(ui, |ui| {
-            for (which, control) in CONTROLS.iter().enumerate() {
+        let grid = egui::Grid::new("midi-controls").num_columns(3).spacing([10.0, 4.0]).show(ui, |ui| {
+            for (which, control) in self.shown().iter().map(|which| (*which, &CONTROLS[*which])) {
                 ui.label(control_names()[which]);
                 // The plain tone's own: a SoundFont's sounds come with theirs.
                 let works = plain || !matches!(which, ATTACK | RELEASE);
@@ -317,17 +387,24 @@ impl Panel {
                     ui.add_enabled(works, match which {
                         ATTACK | RELEASE => slider.suffix(" s").fixed_decimals(3),
                         LEVEL | DRUM_LEVEL => slider.custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).custom_parser(|t| Some(t.trim().trim_end_matches('%').parse::<f64>().ok()? / 100.0)),
-                        _ => slider.fixed_decimals(2),
+                        PAN | DRUM_PAN => slider.fixed_decimals(2),
+                        _ => slider.custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).custom_parser(|t| Some(t.trim().trim_end_matches('%').parse::<f64>().ok()? / 100.0)),
                     })
                     .on_disabled_hover_text(tr("Only for the plain tone: a SoundFont's sounds have their own"))
                 };
                 if response.changed() {
                     changed = Some(which);
                 }
+                if let Some((_, about)) = synth_setting(which) {
+                    response.on_hover_text(format!("{about}. {}", tr("50% is the sound as it was made.")));
+                }
                 self.learner.assign_button(ui, control, control.place(self.values[which]));
                 ui.end_row();
             }
         });
+        if self.look_at_controls {
+            grid.response.scroll_to_me(Some(egui::Align::Center));
+        }
         if let Some(which) = changed {
             self.send(which);
         }
@@ -440,6 +517,17 @@ impl Panel {
             driver.send("1", bytes);
             panel.listen(&inputs);
         };
+        if what == "fm" {
+            self.choose(Some(Keys::Fm(0)));
+            for (knob, which) in (30..).zip([BRIGHTNESS, BITE, FM_ATTACK, FM_RELEASE]) {
+                self.learner.learn(CONTROLS[which]);
+                (62..66).for_each(|v| say(self, &[0xB0, knob, v]));
+            }
+            (66..94).for_each(|v| say(self, &[0xB0, 30, v]));
+            self.look_at_controls = true;
+            (self.drawn, self.hold, self.pretend) = (true, Some(hold), Some(driver));
+            return;
+        }
         self.learner.learn(CONTROLS[LEVEL]);
         (60..64).for_each(|v| say(self, &[0xB0, 74, v]));
         self.learner.learn(CONTROLS[RELEASE]);

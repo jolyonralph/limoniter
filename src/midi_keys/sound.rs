@@ -1,8 +1,10 @@
-//! What the keys play in *Try it*: one of the sounds of the SoundFont chosen for MIDI files, or the plain tone.
+//! What the keys play in *Try it*: one of the FM synthesizer's sounds, one of the SoundFont's chosen for MIDI files, or
+//! the plain tone.
 
-use super::{CONTROLS, KEYS, Panel};
+use super::{BRIGHTNESS, CONTROLS, KEYS, Panel, SPACE};
 use crate::engine::drums::Drums;
 use crate::engine::instrument::{Part, Sine};
+use crate::fm::{self, Fm, Quality};
 use crate::i18n::{tf, tr};
 use crate::soundfont::player::{self, Bank, Player};
 use crate::theme;
@@ -21,6 +23,8 @@ pub(super) struct Font {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Keys {
     Plain,
+    /// A sound of the FM synthesizer's, by its place among them.
+    Fm(usize),
     /// A bank and program of the SoundFont.
     Font(u16, u8),
 }
@@ -47,7 +51,7 @@ impl Choice {
             return Ok(());
         }
         // Another's sounds aren't these.
-        if self.font.take().is_some() {
+        if self.font.take().is_some() && matches!(self.chosen, Some(Keys::Font(..))) {
             self.chosen = None;
         }
         let Some(path) = path else { return Ok(()) };
@@ -65,6 +69,7 @@ impl Choice {
         let sounds = self.font.as_ref().map_or(&[][..], |f| &f.sounds);
         match self.chosen {
             Some(Keys::Plain) => Keys::Plain,
+            Some(Keys::Fm(sound)) if sound < fm::sounds::ALL.len() => Keys::Fm(sound),
             Some(Keys::Font(bank, program)) if sounds.iter().any(|s| (s.bank, s.program) == (bank, program)) => Keys::Font(bank, program),
             _ => sounds.first().map_or(Keys::Plain, |s| Keys::Font(s.bank, s.program)),
         }
@@ -73,6 +78,7 @@ impl Choice {
     pub fn name(&self) -> String {
         match (self.now(), &self.font) {
             (Keys::Font(bank, program), Some(font)) => font.sounds.iter().find(|s| (s.bank, s.program) == (bank, program)).map_or(String::new(), |s| s.name.clone()),
+            (Keys::Fm(sound), _) => fm::sounds::ALL[sound].name().to_string(),
             _ => tr("A plain tone").to_string(),
         }
     }
@@ -87,28 +93,47 @@ impl Panel {
 
     /// The engine's parts for what's chosen.
     pub(super) fn parts(&mut self) -> Vec<Part> {
-        self.look_at_font();
+        // A SoundFont may be big, so it's left alone while nothing of it is wanted.
+        if !matches!(self.keys.now(), Keys::Fm(_)) {
+            self.look_at_font();
+        }
         let bank = self.keys.font.as_ref().and_then(|f| f.bank.clone());
         let keys = match (self.keys.now(), bank) {
             (Keys::Font(..), Some(bank)) => Part::new(Player::new(bank, false)),
+            (Keys::Fm(_), _) => Part::new(Fm::new(fm::sounds::patches(), Quality::Live)),
             _ => Part::new(Sine::held()),
         };
         vec![keys, Part::new(Drums::new())]
     }
 
-    /// Gives the engine every control's value, and the sound.
+    /// Gives the engine the sound, and every control's value, which is then that sound's.
     pub(super) fn send_all(&mut self) {
+        if let Some(sound) = &mut self.sound {
+            match self.keys.now() {
+                Keys::Font(bank, program) => sound.speakers.remote.control(KEYS, player::choose(bank, program)),
+                Keys::Fm(one) => sound.speakers.remote.control(KEYS, fm::patch::choose(one)),
+                Keys::Plain => true,
+            };
+        }
         for which in 0..CONTROLS.len() {
             self.send(which);
-        }
-        if let (Keys::Font(bank, program), Some(sound)) = (self.keys.now(), &mut self.sound) {
-            sound.speakers.remote.control(KEYS, player::choose(bank, program));
         }
     }
 
     /// Changes the sound, as it plays if it is.
     pub(super) fn choose(&mut self, keys: Option<Keys>) {
+        let before = self.keys.now();
         self.keys.chosen = keys;
+        self.use_sets();
+        if let Keys::Fm(_) = self.keys.now() {
+            // Each is heard first as it was made.
+            self.values[BRIGHTNESS..=SPACE].fill(0.5);
+            if let Keys::Fm(_) = before {
+                // The same instrument: the notes sounding go on as they are.
+                self.send_all();
+                return;
+            }
+        }
         if self.sound.is_some() {
             let parts = self.parts();
             if let Some(sound) = &self.sound {
@@ -150,28 +175,34 @@ impl Panel {
     pub(super) fn draw_sound(&mut self, ui: &mut Ui) {
         let path = (self.keys.font_at)();
         let read = self.keys.font.as_ref().map(|f| &f.path) == path.as_ref();
-        if !read && self.sound.is_some() {
+        let wanted = !matches!(self.keys.now(), Keys::Fm(_));
+        if !read && wanted && self.sound.is_some() {
             // Another has been chosen, or none, while this one's played.
             self.choose(self.keys.chosen);
         } else if !read && self.keys.font.is_some() {
             self.look_at_font();
+            self.use_sets();
         }
-        let Some(path) = path else {
-            ui.horizontal_wrapped(|ui| {
-                self.choose_font_button(ui);
-                ui.label(RichText::new(tr("Gives the keys real instruments. MIDI files play with them too.")).color(theme::text_dim()));
-            });
-            return;
-        };
         let mut keys = self.keys.now();
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("The keys play"));
             // It may be big, so it's read only when it's wanted.
-            let shown = if self.keys.font.is_some() || self.keys.chosen.is_some() { self.keys.name() } else { tr("The SoundFont's first sound").to_string() };
+            let shown = if path.is_none() || self.keys.font.is_some() || self.keys.chosen.is_some() { self.keys.name() } else { tr("The SoundFont's first sound").to_string() };
             egui::ComboBox::from_id_salt("midi-keys-sound").width(220.0).height(360.0).selected_text(shown).show_ui(ui, |ui| {
                 self.look_at_font();
                 keys = self.keys.now();
                 ui.selectable_value(&mut keys, Keys::Plain, tr("A plain tone"));
+                let heading = |ui: &mut Ui, words: &str| {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(words).color(theme::text_dim()));
+                };
+                heading(ui, tr("FM synthesizer"));
+                for (i, sound) in fm::sounds::ALL.iter().enumerate() {
+                    ui.selectable_value(&mut keys, Keys::Fm(i), sound.name());
+                }
+                if self.keys.font.as_ref().is_some_and(|f| !f.sounds.is_empty()) {
+                    heading(ui, tr("SoundFont"));
+                }
                 for s in self.keys.font.iter().flat_map(|f| &f.sounds) {
                     let number = s.program + 1;
                     let place = match s.bank {
@@ -185,7 +216,11 @@ impl Panel {
         });
         ui.horizontal_wrapped(|ui| {
             self.choose_font_button(ui);
-            if ui.button(tr("No SoundFont")).on_hover_text(tr("The keys are a plain tone, and Limoniter makes the instruments for MIDI files")).clicked() {
+            let Some(path) = &path else {
+                ui.label(RichText::new(tr("Gives the keys real instruments. MIDI files play with them too.")).color(theme::text_dim()));
+                return;
+            };
+            if ui.button(tr("No SoundFont")).on_hover_text(tr("The keys have the plain tone and the FM synthesizer, and Limoniter makes the instruments for MIDI files")).clicked() {
                 crate::midi_song::choose(crate::midi_song::Choices { soundfont: None, ..crate::midi_song::chosen() });
             }
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

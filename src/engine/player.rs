@@ -89,11 +89,17 @@ pub struct Engine {
     /// One note's sound, and one part's.
     note: (Vec<f32>, Vec<f32>),
     bus: (Vec<f32>, Vec<f32>),
+    silence: Vec<f32>,
     /// The same for what goes to the reverb and the chorus: one note's, one part's, and all of it.
     note_sends: Sends,
     bus_sends: Sends,
     sends: Sends,
     effects: Effects,
+    /// The parts whose echoes (`Instrument::echo`) haven't died away, those of the instruments being replaced, and the
+    /// samples left of those being faded out.
+    echoing: [bool; MAX_PARTS],
+    old_echoing: [bool; MAX_PARTS],
+    old_fade: u32,
 
     moment: Moment,
     /// Samples made since the moment was told.
@@ -142,10 +148,14 @@ impl Engine {
             speed: smoothing(hertz),
             note: buffer(),
             bus: buffer(),
+            silence: vec![0.0; MAX_BLOCK],
             note_sends: Sends::new(),
             bus_sends: Sends::new(),
             sends: Sends::new(),
             effects: Effects::new(hertz),
+            echoing: [false; MAX_PARTS],
+            old_echoing: [false; MAX_PARTS],
+            old_fade: 0,
             moment: Moment::default(),
             since: 0,
         };
@@ -195,7 +205,7 @@ impl Engine {
 
     /// Whether no note is left, not even one dying away, nor its echo in the reverb.
     pub fn silent(&self) -> bool {
-        self.voices.iter().all(|v| !v.on) && !self.effects.sounding()
+        self.voices.iter().all(|v| !v.on) && !self.effects.sounding() && !self.echoing.contains(&true) && self.old_fade == 0
     }
 
     /// The notes sounding, leaving out those being faded out to make room.
@@ -321,7 +331,7 @@ impl Engine {
     /// Takes new instruments if there are some; false if there are but they can't be had at this moment.
     fn take_rack(&mut self) -> bool {
         if let Some(old) = self.old_rack.take() {
-            self.old_rack = if self.voices.iter().any(|v| v.on && v.old_rack) { Some(old) } else { self.racks.try_give_back(old) };
+            self.old_rack = if self.old_fade > 0 || self.voices.iter().any(|v| v.on && v.old_rack) { Some(old) } else { self.racks.try_give_back(old) };
         }
         if self.old_rack.is_some() {
             // Only held back if there's another waiting behind it.
@@ -336,6 +346,8 @@ impl Engine {
                     voice.old_rack = true;
                     voice.fading = voice.fading.or(Some(self.fade));
                 }
+                self.old_echoing = std::mem::replace(&mut self.echoing, [false; MAX_PARTS]);
+                self.old_fade = if self.old_echoing.contains(&true) { self.fade } else { 0 };
                 self.set_strips();
                 self.catch_up_controls();
                 true
@@ -458,6 +470,7 @@ impl Engine {
                 for voice in self.voices.iter_mut().filter(|v| v.on) {
                     voice.fading = voice.fading.or(Some(self.fade));
                 }
+                self.rack.0.iter_mut().for_each(|part| part.instrument.hush());
             }
         }
     }
@@ -466,7 +479,7 @@ impl Engine {
         if let Some(strip) = self.strips.get_mut(usize::from(part)) {
             change(strip);
             // With nothing of the part sounding there's nothing to smooth, and the next note starts as it should.
-            if !self.voices.iter().any(|v| v.on && v.part == part) {
+            if !self.voices.iter().any(|v| v.on && v.part == part) && !self.echoing[usize::from(part)] {
                 strip.arrive();
             }
         }
@@ -627,6 +640,9 @@ impl Engine {
         for voice in self.voices.iter().filter(|v| v.on) {
             used[usize::from(voice.part)] = true;
         }
+        for (p, used) in used.iter_mut().enumerate() {
+            *used |= self.echoing[p] || self.old_fade > 0 && self.old_echoing[p];
+        }
         for (p, _) in used.iter().enumerate().filter(|(_, used)| **used) {
             self.bus.0[..n].fill(0.0);
             self.bus.1[..n].fill(0.0);
@@ -636,6 +652,7 @@ impl Engine {
                     self.add_voice(i, n);
                 }
             }
+            self.add_echo(p, n);
             if self.bus_sends.used {
                 self.strips[p].send(&self.bus_sends.reverb[..n], &mut self.sends.reverb, self.speed);
                 self.strips[p].send(&self.bus_sends.chorus[..n], &mut self.sends.chorus, self.speed);
@@ -643,8 +660,35 @@ impl Engine {
             }
             self.strips[p].mix((&self.bus.0[..n], &self.bus.1[..n]), (&mut *left, &mut *right), self.speed);
         }
+        self.old_fade = self.old_fade.saturating_sub(n as u32);
         self.effects.run(&self.sends, left, right);
         self.master.finish(left, right, self.speed)
+    }
+
+    /// Adds a part's echoes to its buffer, and fades out those of the instrument it had before.
+    fn add_echo(&mut self, p: usize, n: usize) {
+        let (left, right) = (&mut self.note.0[..n], &mut self.note.1[..n]);
+        if self.old_fade > 0
+            && self.old_echoing[p]
+            && let Some(part) = self.old_rack.as_mut().and_then(|rack| rack.0.get_mut(p))
+        {
+            left.fill(0.0);
+            right.fill(0.0);
+            part.instrument.echo((&self.silence[..n], &self.silence[..n]), left, right);
+            for (from, to) in [(&*left, &mut self.bus.0), (&*right, &mut self.bus.1)] {
+                for (i, (s, to)) in from.iter().zip(to).enumerate().take(self.old_fade as usize) {
+                    *to += usable(*s) * (self.old_fade as usize - 1 - i) as f32 / self.fade as f32;
+                }
+            }
+        }
+        let Some(part) = self.rack.0.get_mut(p) else { return };
+        left.fill(0.0);
+        right.fill(0.0);
+        self.echoing[p] = part.instrument.echo((&self.bus.0[..n], &self.bus.1[..n]), left, right);
+        if self.echoing[p] {
+            self.bus.0.iter_mut().zip(left).for_each(|(to, s)| *to += usable(*s));
+            self.bus.1.iter_mut().zip(right).for_each(|(to, s)| *to += usable(*s));
+        }
     }
 
     /// Adds one note's next `n` samples to the part's buffer.

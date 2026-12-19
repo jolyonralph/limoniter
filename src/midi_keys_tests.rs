@@ -207,13 +207,13 @@ fn each_control_has_a_button_that_gives_it_a_knob() {
     words(&mut panel, &ctx, Vec::new());
     wait(|| driver.is_open("1"));
     let buttons = places(&mut panel, &ctx, "Assign controller", Vec::new());
-    assert_eq!(buttons.len(), CONTROLS.len());
+    assert_eq!(buttons.len(), USUAL.len());
     click(&mut panel, &ctx, buttons[PAN]);
     assert_eq!(panel.learner.learning().map(|c| c.id), Some("pan"));
     driver.send("1", &[0xB0, 74, 10, 74, 11, 74, 12]);
     let shown = words(&mut panel, &ctx, Vec::new());
     assert!(shown.contains("Controller 74") && !shown.contains("Turn a knob now"), "{shown}");
-    assert_eq!(places(&mut panel, &ctx, "Assign controller", Vec::new()).len(), CONTROLS.len() - 1);
+    assert_eq!(places(&mut panel, &ctx, "Assign controller", Vec::new()).len(), USUAL.len() - 1);
     // Clicked again and once more: asked for another, and then left as it was.
     for learning in [true, false] {
         let at = places(&mut panel, &ctx, if learning { "Controller 74" } else { "Turn a knob now\u{2026}" }, Vec::new())[0];
@@ -223,4 +223,81 @@ fn each_control_has_a_button_that_gives_it_a_knob() {
     let cross = places(&mut panel, &ctx, "\u{2715}", Vec::new())[0];
     click(&mut panel, &ctx, cross);
     assert!(panel.learner.learned("pan").is_empty());
+}
+
+#[test]
+fn the_keys_play_the_fm_synthesizer_with_no_soundfont() {
+    let ctx = Context::default();
+    let (mut panel, driver, _) = plugged();
+    panel.keys.font_at = || None;
+    let shown = words(&mut panel, &ctx, Vec::new());
+    assert!(shown.contains("The keys play") && shown.contains("A plain tone") && !shown.contains("Brightness"));
+    wait(|| driver.is_open("1"));
+    // The list has them, under their own heading.
+    let list = places(&mut panel, &ctx, "A plain tone", Vec::new())[0];
+    click(&mut panel, &ctx, list);
+    let open = words(&mut panel, &ctx, Vec::new());
+    assert!(open.contains("FM synthesizer") && open.contains("Electric piano"), "{open}");
+    let bell = places(&mut panel, &ctx, "Bell", Vec::new())[0];
+    click(&mut panel, &ctx, bell);
+    assert!(panel.keys.now() == Keys::Fm(2) && panel.keys.name() == "Bell");
+    let shown = words(&mut panel, &ctx, Vec::new());
+    for part in ["Brightness", "Bite", "Attack", "Release", "Width", "Space", "50%"] {
+        assert!(shown.contains(part), "{part} in {shown}");
+    }
+    assert_eq!(places(&mut panel, &ctx, "Assign controller", Vec::new()).len(), SYNTH.len());
+
+    // They sound, and the simple controls reach them.
+    let heard = |panel: &mut Panel, change: Option<f32>| {
+        let (mut made, mut remote) = engine(panel.parts(), 48_000);
+        remote.control(KEYS, crate::fm::patch::choose(2));
+        if let Some(value) = change {
+            remote.control(KEYS, patch::change(synth_setting(BRIGHTNESS).unwrap().0, value));
+        }
+        remote.note_on(KEYS, 60, 100);
+        let (mut left, mut right) = (vec![0f32; 24_000], vec![0f32; 24_000]);
+        made.render(&mut left, &mut right);
+        left
+    };
+    let bell = heard(&mut panel, None);
+    assert!(bell.iter().any(|s| s.abs() > 0.1) && heard(&mut panel, Some(0.5)) == bell && heard(&mut panel, Some(0.9)) != bell);
+}
+
+#[test]
+fn the_synthesizers_knobs_are_kept_apart() {
+    let ctx = Context::default();
+    let (mut panel, driver, _) = plugged();
+    panel.keys.font_at = || None;
+    words(&mut panel, &ctx, Vec::new());
+    wait(|| driver.is_open("1"));
+    let turn = |panel: &mut Panel, knob: u8, values: std::ops::Range<u8>| {
+        values.for_each(|v| driver.send("1", &[0xB0, knob, v]));
+        words(panel, &ctx, Vec::new())
+    };
+    // Two knobs for the plain tone.
+    for (which, knob) in [(LEVEL, 30), (ATTACK, 31)] {
+        panel.learner.learn(CONTROLS[which]);
+        turn(&mut panel, knob, 60..64);
+    }
+    panel.choose(Some(Keys::Fm(0)));
+    let has = |panel: &Panel, set: &str, id: &str| panel.learner.book.keyboards["SMK-25 II"].sets.get(set).is_some_and(|entries| entries.iter().any(|e| e.control == id));
+    // The level's knob goes on working, and the attack's works the synthesizer's attack.
+    assert!(turn(&mut panel, 31, 50..80).contains("Controller 31"));
+    assert!((panel.values[FM_ATTACK] - 79.0 / 127.0).abs() < 1e-6 && panel.values[ATTACK] == 0.005, "{}", panel.values[FM_ATTACK]);
+    // That knob is given to the brightness: here it's only that, and the plain tone still has it.
+    panel.learner.learn(CONTROLS[BRIGHTNESS]);
+    turn(&mut panel, 31, 60..64);
+    turn(&mut panel, 31, 60..100);
+    assert!((panel.values[BRIGHTNESS] - 99.0 / 127.0).abs() < 1e-6 && (panel.values[FM_ATTACK] - 79.0 / 127.0).abs() < 1e-6);
+    assert!(has(&panel, "synth", "brightness") && has(&panel, "try-it", "attack") && panel.learner.learned("attack").is_empty());
+    // One of the shared ones is learned for both, and takes the knob off the synthesizer's.
+    panel.learner.learn(CONTROLS[PAN]);
+    turn(&mut panel, 31, 60..64);
+    assert!(has(&panel, "try-it", "pan") && !has(&panel, "synth", "pan") && !has(&panel, "synth", "brightness"));
+    // Another sound is heard as it was made, and the plain tone has its controls back.
+    panel.choose(Some(Keys::Fm(1)));
+    assert_eq!(panel.values[BRIGHTNESS..=SPACE], [0.5; 6]);
+    panel.choose(Some(Keys::Plain));
+    assert!(!words(&mut panel, &ctx, Vec::new()).contains("Brightness"));
+    assert!(!panel.learner.learned("pan").is_empty() && !panel.learner.learned("level").is_empty());
 }

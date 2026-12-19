@@ -10330,7 +10330,7 @@ impl Limoniter {
                     }
                     self.dialog = Dialog::Settings(state);
                 }
-                // Settings on MIDI keyboards, with a made-up one ("learning", "pads" or "keys"), or as it opens.
+                // Settings on MIDI keyboards, with a made-up one ("learning", "pads", "fm" or "keys"), or as it opens.
                 "midi-keyboards" => {
                     let mut state = settings::WindowState { find: "midi keyboards".into(), ..settings::WindowState::default() };
                     if value != "opens" {

@@ -37,6 +37,13 @@ pub trait Instrument: Send {
     fn render_with_sends(&mut self, place: usize, left: &mut [f32], right: &mut [f32], _sends: &mut Sends) -> bool {
         self.render(place, left, right)
     }
+    /// What it makes of all its notes together, such as echoes: given their sum, it adds to two silent buffers. Once
+    /// it has said true it's asked again, notes or no notes, until it says false.
+    fn echo(&mut self, _from: (&[f32], &[f32]), _left: &mut [f32], _right: &mut [f32]) -> bool {
+        false
+    }
+    /// Everything is to be quiet: the engine fades the notes, and this ends what `echo` still has.
+    fn hush(&mut self) {}
     /// The note has been faded out by the engine, and its place may be forgotten.
     fn stop(&mut self, _place: usize) {}
     /// How loud a note is at this moment, to choose the one least missed.

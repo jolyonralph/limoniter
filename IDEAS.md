@@ -213,6 +213,7 @@ M medium, L large. **From** says where the idea came from.
 | MIDI files read and written with nothing lost, and played as written by the sound engine | 0.25 |
 | MIDI keyboards in: played live, knobs learned, pads for drums (Settings, Sound) | 0.25 |
 | SoundFonts played properly: stereo and layers, envelopes, filters, modulators, reverb and chorus, for MIDI files and MIDI keyboards | 0.25 |
+| The FM synthesizer's sound: six operators, 14 sounds and six simple controls, played from a MIDI keyboard (Settings, Sound) | 0.25 |
 | GIFs shown moving (play, step, slider, speed, zoom), and cropped or resized with the animation intact: a size or a ratio, fill, crop, fit or stretch, from nine places or dragged | 0.25 |
 | Auto DJ's beatmatched blends sound clean: three ways of changing the speed (Steady, Crisp, Turntable), chosen for each join and kept with the pair of songs | 0.25 |
 | Auto DJ transitions rated 1 to 5 stars, kept with the pair of songs and used by the planner and Suggest an order | 0.25 |

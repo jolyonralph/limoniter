@@ -213,8 +213,10 @@ enum PadSetup {
 
 pub struct Learner {
     pub book: Book,
-    /// The sets in use, the one looked in first at the front. Learning puts things in the first.
+    /// The sets in use, the one looked in first at the front. Learning puts things in the first, but for the controls
+    /// in `shared`, which go in the last.
     sets: Vec<String>,
+    shared: &'static [&'static str],
     channels: BTreeMap<(String, u8), Channel>,
     hands: BTreeMap<(String, &'static str), Hand>,
     learning: Option<Learning>,
@@ -235,6 +237,7 @@ impl Learner {
         Learner {
             book,
             sets: sets.iter().map(|s| s.to_string()).collect(),
+            shared: &[],
             channels: BTreeMap::new(),
             hands: BTreeMap::new(),
             learning: None,
@@ -244,6 +247,19 @@ impl Learner {
             pad_shown: None,
             said: String::new(),
             changed: true,
+        }
+    }
+
+    /// Looks in other sets from now on, as what's being worked has changed. The `shared` controls are ones that are
+    /// there whichever it is, and their knobs are kept in the last set.
+    pub fn use_sets(&mut self, sets: &[&str], shared: &'static [&'static str]) {
+        self.shared = shared;
+        if self.sets != sets {
+            self.stop();
+            self.said.clear();
+            self.hands.clear();
+            self.guessing = None;
+            self.sets = sets.iter().map(|s| s.to_string()).collect();
         }
     }
 
@@ -436,13 +452,21 @@ impl Learner {
             Kind::Fader => How::Place,
             _ => How::Press,
         };
-        let set = self.sets.first().cloned().unwrap_or_default();
-        let entries = self.book.keyboard(keyboard).sets.entry(set).or_default();
-        let before = entries.iter().find(|e| e.source.same(&source) && e.control != control.id).map(|e| e.control.clone());
-        // One knob to a control, and one control to a knob.
+        let shared = self.shared.contains(&control.id);
+        let set = if shared { self.sets.last() } else { self.sets.first() }.cloned().unwrap_or_default();
+        let sets = &mut self.book.keyboard(keyboard).sets;
+        let before = self.sets.iter().filter_map(|set| sets.get(set)).flatten().any(|e| e.source.same(&source) && e.control != control.id);
+        // One knob to a control, and one control to a knob. In a set that's looked in before this one, the knob would
+        // still do what it did there.
+        for one in self.sets.iter().take_while(|s| **s != set) {
+            if let Some(entries) = sets.get_mut(one) {
+                entries.retain(|e| e.control != control.id && !e.source.same(&source));
+            }
+        }
+        let entries = sets.entry(set).or_default();
         entries.retain(|e| e.control != control.id && !e.source.same(&source));
         self.said = tf!("{} is moved by {}.", tr(control.name), source.words());
-        if before.is_some() {
+        if before {
             self.said += " ";
             self.said += tr("It doesn't move what it did before.");
         }
@@ -484,14 +508,14 @@ impl Learner {
 
     /// What a control has been given, on every keyboard that has something for it in the first set.
     pub fn learned(&self, control: &str) -> Vec<(String, Entry)> {
-        let Some(set) = self.sets.first() else { return Vec::new() };
-        self.book.keyboards.iter().filter_map(|(name, k)| Some((name.clone(), k.sets.get(set)?.iter().find(|e| e.control == control)?.clone()))).collect()
+        self.book.keyboards.keys().filter_map(|name| Some((name.clone(), self.entry_in_use(name, control)?.clone()))).collect()
     }
 
     /// Changes how a knob is understood. The person's word is the last.
     pub fn set_how(&mut self, keyboard: &str, control: &str, how: How, backwards: bool) {
-        let Some(set) = self.sets.first().cloned() else { return };
-        if let Some(entry) = self.book.keyboard(keyboard).sets.entry(set).or_default().iter_mut().find(|e| e.control == control) {
+        let sets = &mut self.book.keyboard(keyboard).sets;
+        let Some(set) = self.sets.iter().find(|set| sets.get(*set).is_some_and(|entries| entries.iter().any(|e| e.control == control))) else { return };
+        if let Some(entry) = sets.get_mut(set).and_then(|entries| entries.iter_mut().find(|e| e.control == control)) {
             (entry.how, entry.backwards) = (how, backwards);
             self.guessing = None;
             self.hands.retain(|(_, id), _| *id != control);
@@ -501,10 +525,11 @@ impl Learner {
 
     /// Takes the knobs off a control.
     pub fn forget(&mut self, control: &str) {
-        let Some(set) = self.sets.first() else { return };
         for keyboard in self.book.keyboards.values_mut() {
-            if let Some(entries) = keyboard.sets.get_mut(set) {
-                entries.retain(|e| e.control != control);
+            for set in &self.sets {
+                if let Some(entries) = keyboard.sets.get_mut(set) {
+                    entries.retain(|e| e.control != control);
+                }
             }
         }
         self.hands.retain(|(_, id), _| *id != control);
