@@ -241,6 +241,7 @@ mod sound_stretch;
 mod instrument_library;
 mod instrument_starters;
 mod instrument_slots;
+mod sound_delay;
 mod sound_device;
 mod sound_play;
 mod sound_record;
@@ -305,6 +306,9 @@ mod catalogue_gif;
 mod catalogue_hooks;
 mod catalogue_panel;
 mod catalogue_tools;
+// The sound engine: the delay measurement uses it now, and the MIDI editor will use the rest.
+#[allow(dead_code)]
+mod engine;
 mod one_sound;
 mod one_window;
 mod now_playing;

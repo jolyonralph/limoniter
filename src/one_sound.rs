@@ -25,6 +25,8 @@ pub enum Kind {
     Machine,
     /// A short preview in the sample library.
     Library,
+    /// The sound engine: the delay measurement in Settings.
+    Engine,
     /// The About box's other intro (see `about_sae`).
     AboutDemo,
 }

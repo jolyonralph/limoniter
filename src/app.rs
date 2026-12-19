@@ -10305,6 +10305,14 @@ impl Limoniter {
                     self.sound_effects = Some(Box::new(editor));
                 }
                 // Any section of Settings, by its number from 0, for the picture.
+                // Settings on Measure the delay, with made-up figures ("figures") or as it opens (anything else).
+                "sound-delay" => {
+                    let mut state = settings::WindowState { find: "measure the delay".into(), ..settings::WindowState::default() };
+                    if value == "figures" {
+                        state.delay.made_up();
+                    }
+                    self.dialog = Dialog::Settings(state);
+                }
                 "settings-section" => self.dialog = Dialog::Settings(settings::WindowState { section: value.parse().unwrap_or(0), ..settings::WindowState::default() }),
                 "project-settings" => {
                     // The project's settings box on a tab (its number, 0 to 6), for the picture.
@@ -11791,6 +11799,10 @@ impl Limoniter {
     }
 
     fn draw_frame(&mut self, ui: &mut Ui) {
+        // Keys pressed to hear their delay: timed before anything else is done, and kept from everything else.
+        if let Dialog::Settings(state) = &mut self.dialog {
+            state.delay.take_keys(ui.ctx());
+        }
         self.inslib_frame = ui.ctx().cumulative_frame_nr();
         let ctx = ui.ctx().clone();
         self.popout_settle(&ctx);

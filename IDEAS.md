@@ -209,6 +209,7 @@ M medium, L large. **From** says where the idea came from.
 | The Acorn Archimedes: built in (ARM2, MEMC, VIDC, IOC, discs, keyboard, mouse, sound and a debugger, with the person's own RISC OS), F9 from ARM source and BBC BASIC V, its discs written with files' types kept, applications shown with their icons, and starters | 0.25 |
 | How To Code for the Atari 2600: 17 chapters and 19 examples, in Help and Retro, File › New as, and on the website | 0.25 |
 | How To Code for the BBC Micro and the Electron: 21 chapters and 21 examples, in Help and Retro, File › New as, and on the website | 0.25 |
+| The sound engine for the MIDI editor, and Measure the delay in Settings, Sound | 0.25 |
 | Auto DJ's beatmatched blends sound clean: three ways of changing the speed (Steady, Crisp, Turntable), chosen for each join and kept with the pair of songs | 0.25 |
 | Auto DJ transitions rated 1 to 5 stars, kept with the pair of songs and used by the planner and Suggest an order | 0.25 |
 | The built-in Acorn machines, what 0.23 left: Save tape (BBC and Electron as UEF, the Atom as .atm or UEF, with a UEF writer), Save disc (over its file after asking, or as a new one), the Atom's tapes as its 300 baud tones from a WAV, UEF or .atm, the BBC's joysticks and fire buttons on keys with control hints, the Master's ADFS and VIEW ROMs and ADFS discs (.adf, .adl) from F9 | 0.25 |

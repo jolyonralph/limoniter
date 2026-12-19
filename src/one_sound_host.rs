@@ -65,6 +65,9 @@ impl Limoniter {
         if self.about_sae.music.as_ref().is_some_and(super::music_host::Music::is_sounding) {
             heard.push(Kind::AboutDemo);
         }
+        if matches!(&self.dialog, super::Dialog::Settings(state) if state.delay.sounding()) {
+            heard.push(Kind::Engine);
+        }
         if self.machines_heard() {
             heard.push(Kind::Machine);
         }
@@ -152,6 +155,11 @@ impl Limoniter {
             Kind::Library => {
                 if let Some(b) = self.inslib.as_mut() {
                     b.stop_preview();
+                }
+            }
+            Kind::Engine => {
+                if let super::Dialog::Settings(state) = &mut self.dialog {
+                    state.delay.stop();
                 }
             }
             // Another sound has the speakers: the intro goes back to the usual one.

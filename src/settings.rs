@@ -609,6 +609,8 @@ pub struct WindowState {
     pub find: String,
     pub focus: bool,
     pub file_types: FileTypesState,
+    /// Sound, Measure the delay: closed with the window.
+    pub delay: Box<crate::sound_delay::Tester>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -646,6 +648,7 @@ enum Special {
     CompareRules,
     ToolbarButtons,
     InstrumentFolder,
+    SoundDelay,
     KeyboardShortcuts,
     Profile,
     ThemeMusicVolume,
@@ -849,6 +852,8 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Flag("A small room", "A quiet reverb around the sound, so dry samples don't sit in a vacuum", |t| &mut t.prefs.theme_music.modules.room),
             Row::Heading("Sample library"),
             Row::Special("Sample library folder", Special::InstrumentFolder),
+            Row::Heading("Sound delay"),
+            Row::Special("Measure the delay", Special::SoundDelay),
         ],
     ),
 ];
@@ -1048,7 +1053,7 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                 }
             }
             // Drawn as a block of its own (see `draw_row`).
-            Special::Spotify => {}
+            Special::Spotify | Special::SoundDelay => {}
             Special::ThemeMusicFade => {
                 let mut seconds = f32::from(target.prefs.theme_music.fade_tenths) / 10.0;
                 if ui.add(egui::Slider::new(&mut seconds, 0.1..=10.0).suffix(" s")).changed() {
@@ -1252,10 +1257,11 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
     });
 }
 
-fn draw_row(ui: &mut Ui, row: Row, target: &mut Target<'_>, types: &mut FileTypesState, outcome: &mut Option<Outcome>) {
+fn draw_row(ui: &mut Ui, row: Row, target: &mut Target<'_>, types: &mut FileTypesState, delay: &mut crate::sound_delay::Tester, outcome: &mut Option<Outcome>) {
     match row {
         Row::Special(label, Special::FileTypes) => draw_file_types(ui, label, types, outcome),
         Row::Special(_, Special::Spotify) => crate::spotify_settings::draw(ui, &mut target.spotify, outcome),
+        Row::Special(_, Special::SoundDelay) => delay.draw(ui),
         Row::Heading(text) => {
             ui.add_space(8.0);
             ui.label(RichText::new(crate::i18n::tr(text)).color(theme::text_dim()));
@@ -1299,7 +1305,7 @@ pub fn window(ctx: &Context, state: &mut WindowState, target: &mut Target<'_>) -
                         let find = state.find.trim().to_lowercase();
                         if find.is_empty() {
                             for row in SECTIONS[state.section].1 {
-                                draw_row(ui, *row, target, &mut state.file_types, &mut outcome);
+                                draw_row(ui, *row, target, &mut state.file_types, &mut state.delay, &mut outcome);
                             }
                             return;
                         }
@@ -1311,7 +1317,7 @@ pub fn window(ctx: &Context, state: &mut WindowState, target: &mut Target<'_>) -
                                 ui.add_space(4.0);
                                 ui.label(RichText::new(crate::i18n::tr(name)).color(theme::text_dim()));
                                 for row in found {
-                                    draw_row(ui, row, target, &mut state.file_types, &mut outcome);
+                                    draw_row(ui, row, target, &mut state.file_types, &mut state.delay, &mut outcome);
                                 }
                             }
                         }

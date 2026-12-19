@@ -237,3 +237,25 @@ fn a_recording_monitor_gives_way_and_is_turned_off() {
     frames(&mut app, &ctx);
     assert!(matches!(&app.docs[at].sound.as_ref().unwrap().dialog, Some(super::super::sound_edit_screen::Dlg::Record(rb)) if !rb.monitoring()));
 }
+
+#[test]
+fn keys_pressed_to_hear_their_delay_go_nowhere_else() {
+    use super::super::Dialog;
+    use eframe::egui::{Event, Key, Modifiers};
+    let key = |key| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+    let (mut app, ctx) = quiet_app();
+    let state = super::super::settings::WindowState { find: "measure the delay".into(), delay: Box::new(crate::sound_delay::Tester::listening_for_test()), ..Default::default() };
+    app.dialog = Dialog::Settings(state);
+    let listens = |app: &Limoniter| match &app.dialog {
+        Dialog::Settings(state) => Some((state.delay.listens(), state.find.clone())),
+        _ => None,
+    };
+    let find = "measure the delay".to_string();
+    draw(&mut app, &ctx, vec![key(Key::A), Event::Text("a".into())]);
+    assert_eq!(listens(&app), Some((true, find.clone())));
+    // Escape ends the listening; the next one closes Settings, as ever.
+    draw(&mut app, &ctx, vec![key(Key::Escape)]);
+    assert_eq!(listens(&app), Some((false, find)));
+    draw(&mut app, &ctx, vec![key(Key::Escape)]);
+    assert_eq!(listens(&app), None);
+}
