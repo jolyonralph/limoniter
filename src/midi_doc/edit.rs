@@ -85,6 +85,8 @@ fn fits(what: What) -> bool {
                     Control::Controller(a, b) | Control::KeyPressure(a, b) => a < 128 && b < 128,
                     Control::Pressure(a) | Control::Program(a) => a < 128,
                     Control::Bend(by) => (-8192..=8191).contains(&by),
+                    // An instrument's own, which a MIDI file has no way to say.
+                    Control::Setting(..) => false,
                 }
         }
     }

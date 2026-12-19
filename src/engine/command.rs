@@ -49,6 +49,10 @@ impl Command {
                     Control::Pressure(value) => (2, value, 0),
                     Control::KeyPressure(key, value) => (3, key, value),
                     Control::Program(number) => (4, number, 0),
+                    Control::Setting(which, value) => {
+                        let [low, high] = which.to_le_bytes();
+                        return [head(8, part, low, high), 5, value.to_bits().into()];
+                    }
                 };
                 [head(8, part, a, b), kind, 0]
             }
@@ -78,6 +82,7 @@ impl Command {
                     2 => Control::Pressure(b),
                     3 => Control::KeyPressure(b, c),
                     4 => Control::Program(b),
+                    5 => Control::Setting(u16::from_le_bytes([b, c]), f32::from_bits(third as u32)),
                     _ => return None,
                 };
                 Command::Control { part: a, control }

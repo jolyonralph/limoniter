@@ -26,6 +26,11 @@ pub fn ring(room: usize) -> (Sender, Receiver) {
 }
 
 impl Sender {
+    /// The same end again, for `live`, which sees to it that only one is used at a time.
+    pub(super) fn again(&self) -> Sender {
+        Sender(self.0.clone())
+    }
+
     /// Adds to the queue, or says it's full.
     pub fn push(&mut self, words: Words) -> bool {
         let ring = &*self.0;

@@ -3,9 +3,10 @@
 
 use super::command::Command;
 use super::handover::{Taken, Taker};
-use super::instrument::Part;
+use super::instrument::{Control, Part};
+use super::live::{Keyboards, LINES};
 use super::mixer::{Master, Strip, smoothing};
-use super::remote::Status;
+use super::remote::{MOST_DELAY, Status};
 use super::ring::{Receiver, Sender};
 use super::song::{Song, Tick, What};
 use super::{FADE_SECONDS, MAX_BLOCK, MAX_PARTS, SLOTS, VOICES};
@@ -23,7 +24,8 @@ pub struct Moment {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum From {
-    Live,
+    /// Played now, by the window (0) or a MIDI keyboard (its line's place and one more).
+    Live(u8),
     /// The tick it began at, and the sample it's to be let go at.
     Song { tick: Tick, end: u64 },
 }
@@ -37,17 +39,26 @@ struct Voice {
     /// Counts up with each note started, so the smallest is the oldest.
     order: u64,
     let_go: bool,
+    /// The key's up, and only the pedal holds it.
+    by_pedal: bool,
+    /// None of it has been made yet; and it's to be let go once some has, for a key tapped within one block.
+    fresh: bool,
+    tapped: bool,
     /// Samples left of being faded out, if it is.
     fading: Option<u32>,
     /// Plays through the instruments being replaced.
     old_rack: bool,
 }
 
-const NO_VOICE: Voice = Voice { on: false, part: 0, key: 0, from: From::Live, order: 0, let_go: false, fading: None, old_rack: false };
+const NO_VOICE: Voice = Voice { on: false, part: 0, key: 0, from: From::Live(0), order: 0, let_go: false, by_pedal: false, fresh: false, tapped: false, fading: None, old_rack: false };
 
 pub struct Engine {
     rate: u32,
     commands: Receiver,
+    keyboards: Keyboards,
+    /// The parts each player has the pedal down on, and has bent, a bit for each.
+    pedals: [u64; LINES + 1],
+    bent: [u64; LINES + 1],
     answers: Sender,
     songs: Taker<Song>,
     racks: Taker<Rack>,
@@ -86,6 +97,7 @@ pub struct Engine {
 /// What an engine is joined to: the other ends are in `remote::Remote`.
 pub struct Ends {
     pub commands: Receiver,
+    pub keyboards: Keyboards,
     pub answers: Sender,
     pub songs: Taker<Song>,
     pub racks: Taker<Rack>,
@@ -94,12 +106,15 @@ pub struct Ends {
 
 impl Engine {
     pub fn new(song: Song, rack: Rack, rate: u32, ends: Ends) -> Engine {
-        let Ends { commands, answers, songs, racks, status } = ends;
+        let Ends { commands, keyboards, answers, songs, racks, status } = ends;
         let hertz = f64::from(rate);
         let buffer = || (vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]);
         let mut engine = Engine {
             rate,
             commands,
+            keyboards,
+            pedals: [0; LINES + 1],
+            bent: [0; LINES + 1],
             answers,
             songs,
             racks,
@@ -138,7 +153,9 @@ impl Engine {
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let mut loudest = 0.0f32;
         for (left, right) in left.chunks_mut(MAX_BLOCK).zip(right.chunks_mut(MAX_BLOCK)) {
+            self.end_taps();
             self.hear_the_window();
+            self.hear_the_keyboards();
             let mut done = 0;
             while done < left.len() {
                 if self.playing {
@@ -194,8 +211,100 @@ impl Engine {
         }
         for _ in 0..orders {
             if let Some(command) = self.commands.pop().and_then(Command::unpack) {
-                self.obey(command);
+                self.obey(command, 0);
             }
+        }
+    }
+
+    /// The MIDI keyboards' notes, which don't wait for songs or instruments on their way from the window.
+    fn hear_the_keyboards(&mut self) {
+        for line in 0..LINES {
+            let (orders, given_up) = self.keyboards.waiting(line);
+            let player = line as u8 + 1;
+            for _ in 0..orders {
+                if let Some(command) = self.keyboards.pop(line).and_then(Command::unpack) {
+                    self.obey(command, player);
+                }
+            }
+            if given_up {
+                self.forget_player(player);
+                self.keyboards.free(line);
+            }
+        }
+    }
+
+    /// A keyboard has gone: nothing it was holding goes on sounding, and what it bent goes straight.
+    fn forget_player(&mut self, player: u8) {
+        for i in 0..self.voices.len() {
+            if self.voices[i].from == From::Live(player) {
+                self.let_go(i);
+            }
+        }
+        let bent = std::mem::take(&mut self.bent[usize::from(player)]);
+        self.pedals[usize::from(player)] = 0;
+        for (p, part) in self.rack.0.iter_mut().enumerate().take(MAX_PARTS) {
+            if bent & (1 << p) != 0 {
+                part.instrument.control(Control::Bend(0));
+            }
+        }
+    }
+
+    /// What a controller means to the notes being played live, besides what the instrument makes of it.
+    fn live_control(&mut self, part: u8, control: Control, player: u8) {
+        if usize::from(part) >= MAX_PARTS {
+            return;
+        }
+        let bit = 1u64 << part;
+        let pedals = self.pedals[usize::from(player)];
+        match control {
+            Control::Controller(64, value) if value >= 64 => self.pedals[usize::from(player)] = pedals | bit,
+            // The pedal up, or every controller put back.
+            Control::Controller(64 | 121, _) => {
+                self.pedals[usize::from(player)] = pedals & !bit;
+                for i in 0..self.voices.len() {
+                    if (self.voices[i].part, self.voices[i].from, self.voices[i].by_pedal) == (part, From::Live(player), true) {
+                        self.key_up(i, false);
+                    }
+                }
+            }
+            // All sound off.
+            Control::Controller(120, _) => {
+                for voice in self.voices.iter_mut().filter(|v| v.on && (v.part, v.from) == (part, From::Live(player))) {
+                    voice.fading = voice.fading.or(Some(self.fade));
+                }
+            }
+            // All notes off, which the modes after it mean too. The pedal still holds what it holds.
+            Control::Controller(123..=127, _) => {
+                for i in 0..self.voices.len() {
+                    if (self.voices[i].part, self.voices[i].from) == (part, From::Live(player)) {
+                        self.key_up(i, pedals & bit != 0);
+                    }
+                }
+            }
+            Control::Bend(by) if by != 0 => self.bent[usize::from(player)] |= bit,
+            Control::Bend(_) => self.bent[usize::from(player)] &= !bit,
+            _ => {}
+        }
+    }
+
+    /// Lets go of the keys that were up again before the last block was made.
+    fn end_taps(&mut self) {
+        for i in 0..self.voices.len() {
+            if self.voices[i].tapped {
+                self.voices[i].tapped = false;
+                self.let_go(i);
+            }
+        }
+    }
+
+    fn key_up(&mut self, i: usize, pedal: bool) {
+        if pedal {
+            self.voices[i].by_pedal = true;
+        } else if self.voices[i].fresh {
+            // Let go before any of it was made, it would never be heard.
+            self.voices[i].tapped = true;
+        } else {
+            self.let_go(i);
         }
     }
 
@@ -274,7 +383,7 @@ impl Engine {
         true
     }
 
-    fn obey(&mut self, command: Command) {
+    fn obey(&mut self, command: Command, player: u8) {
         match command {
             Command::Play => {
                 self.go_to(self.at);
@@ -297,21 +406,30 @@ impl Engine {
                 self.place_loop();
             }
             Command::NoteOn { part, key, velocity, stamp } => {
-                self.start(part, key, velocity, From::Live);
+                // A key struck again takes over from the note its pedal was holding, as a string does.
+                for i in 0..self.voices.len() {
+                    let v = self.voices[i];
+                    if v.by_pedal && (v.part, v.key, v.from) == (part, key, From::Live(player)) {
+                        self.let_go(i);
+                    }
+                }
+                self.start(part, key, velocity, From::Live(player));
                 if stamp != 0 {
                     let into = self.since * 1_000_000_000 / u64::from(self.rate.max(1));
-                    self.answers.push([stamp, self.moment.asked.saturating_sub(stamp), self.moment.delay + into]);
+                    self.answers.push([stamp, self.moment.asked.saturating_sub(stamp), (self.moment.delay + into).min(MOST_DELAY) | u64::from(player) << 56]);
                 }
             }
             Command::NoteOff { part, key } => {
+                let pedal = usize::from(part) < MAX_PARTS && self.pedals[usize::from(player)] & (1 << part) != 0;
                 for i in 0..self.voices.len() {
                     let v = self.voices[i];
-                    if (v.part, v.key, v.from) == (part, key, From::Live) {
-                        self.let_go(i);
+                    if (v.part, v.key, v.from) == (part, key, From::Live(player)) {
+                        self.key_up(i, pedal);
                     }
                 }
             }
             Command::Control { part, control } => {
+                self.live_control(part, control, player);
                 if let Some(part) = self.rack.0.get_mut(usize::from(part)) {
                     part.instrument.control(control);
                 }
@@ -450,7 +568,7 @@ impl Engine {
 
     fn let_go_of_song(&mut self) {
         for i in 0..self.voices.len() {
-            if self.voices[i].from != From::Live {
+            if !matches!(self.voices[i].from, From::Live(_)) {
                 self.let_go(i);
             }
         }
@@ -469,7 +587,7 @@ impl Engine {
             self.voices[taken].fading = Some(self.fade);
         }
         self.started += 1;
-        self.voices[i] = Voice { on: true, part, key, from, order: self.started, let_go: false, fading: None, old_rack: false };
+        self.voices[i] = Voice { on: true, part, key, from, order: self.started, let_go: false, by_pedal: false, fresh: true, tapped: false, fading: None, old_rack: false };
         self.rack.0[usize::from(part)].instrument.start(i, key, velocity);
     }
 
@@ -529,6 +647,7 @@ impl Engine {
         (self.note.0, self.note.1) = (left, right);
         on &= fading != Some(0);
         self.voices[i].fading = fading;
+        self.voices[i].fresh = false;
         self.voices[i].on = on;
     }
 }

@@ -402,6 +402,9 @@ mod midi_arrange;
 #[allow(dead_code)] // The MIDI editor will use the rest.
 mod midi_doc;
 mod midi_file;
+mod midi_in;
+mod midi_keys;
+mod midi_learn;
 mod midi_made;
 mod midi_play;
 mod midi_song;

@@ -62,6 +62,9 @@ keyring = { version = "3", features = ["windows-native", "apple-native", "async-
 similar = { version = "2", default-features = false }
 syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-fancy", "yaml-load"] }
 cpal = "0.18"
+# MIDI keyboards and controllers (src/midi_in.rs): each system's own MIDI service (WinMM, CoreMIDI, ALSA), as cpal
+# wraps its sound. MIT. The one exception to "pure Rust, no unsafe" of cpal's kind.
+midir = "0.11.2"
 # The frames limoniter-retro (the helper that runs libretro cores) shares with Limoniter, read where it writes them.
 memmap2 = "0.9"
 # Sound files to play: MP3, WAV, FLAC, Ogg Vorbis and AIFF, decoded in Rust with no C library.

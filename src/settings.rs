@@ -611,6 +611,33 @@ pub struct WindowState {
     pub file_types: FileTypesState,
     /// Sound, Measure the delay: closed with the window.
     pub delay: Box<crate::sound_delay::Tester>,
+    /// Sound, MIDI keyboards: the same.
+    pub midi: Box<crate::midi_keys::Panel>,
+}
+
+impl WindowState {
+    /// At the start of each frame, before anything else looks at the keys.
+    pub fn before_frame(&mut self, ctx: &Context) {
+        self.delay.take_keys(ctx);
+        self.midi.before_frame(ctx);
+    }
+
+    /// Whether either of them has the speakers.
+    pub fn sounding(&self) -> bool {
+        self.delay.sounding() || self.midi.sounding()
+    }
+
+    pub fn stop_sound(&mut self) {
+        self.delay.stop();
+        self.midi.stop();
+    }
+
+    /// The speakers and the MIDI keyboards are for one of the two at a time: the one just begun.
+    fn one_at_a_time(&mut self, before: (bool, bool)) {
+        if self.delay.sounding() && self.midi.sounding() {
+            if before.0 { self.delay.stop() } else { self.midi.stop() }
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -649,6 +676,7 @@ enum Special {
     ToolbarButtons,
     InstrumentFolder,
     SoundDelay,
+    MidiKeyboards,
     KeyboardShortcuts,
     Profile,
     ThemeMusicVolume,
@@ -854,6 +882,8 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Special("Sample library folder", Special::InstrumentFolder),
             Row::Heading("Sound delay"),
             Row::Special("Measure the delay", Special::SoundDelay),
+            Row::Heading("MIDI keyboards"),
+            Row::Special("MIDI keyboards", Special::MidiKeyboards),
         ],
     ),
 ];
@@ -1053,7 +1083,7 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                 }
             }
             // Drawn as a block of its own (see `draw_row`).
-            Special::Spotify | Special::SoundDelay => {}
+            Special::Spotify | Special::SoundDelay | Special::MidiKeyboards => {}
             Special::ThemeMusicFade => {
                 let mut seconds = f32::from(target.prefs.theme_music.fade_tenths) / 10.0;
                 if ui.add(egui::Slider::new(&mut seconds, 0.1..=10.0).suffix(" s")).changed() {
@@ -1257,11 +1287,12 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
     });
 }
 
-fn draw_row(ui: &mut Ui, row: Row, target: &mut Target<'_>, types: &mut FileTypesState, delay: &mut crate::sound_delay::Tester, outcome: &mut Option<Outcome>) {
+fn draw_row(ui: &mut Ui, row: Row, target: &mut Target<'_>, types: &mut FileTypesState, (delay, midi): (&mut crate::sound_delay::Tester, &mut crate::midi_keys::Panel), outcome: &mut Option<Outcome>) {
     match row {
         Row::Special(label, Special::FileTypes) => draw_file_types(ui, label, types, outcome),
         Row::Special(_, Special::Spotify) => crate::spotify_settings::draw(ui, &mut target.spotify, outcome),
         Row::Special(_, Special::SoundDelay) => delay.draw(ui),
+        Row::Special(_, Special::MidiKeyboards) => midi.draw(ui),
         Row::Heading(text) => {
             ui.add_space(8.0);
             ui.label(RichText::new(crate::i18n::tr(text)).color(theme::text_dim()));
@@ -1276,6 +1307,7 @@ fn draw_row(ui: &mut Ui, row: Row, target: &mut Target<'_>, types: &mut FileType
 /// Draws the window. Changes apply straight away, so there's only Close.
 pub fn window(ctx: &Context, state: &mut WindowState, target: &mut Target<'_>) -> Option<Outcome> {
     let mut outcome = ctx.input(|i| i.key_pressed(egui::Key::Escape)).then_some(Outcome::Close);
+    let before = (state.delay.sounding(), state.midi.sounding());
     crate::fit::Dialog::new(crate::i18n::tr("Settings")).collapsible(false).resizable(false).fixed_size(vec2(680.0, 470.0)).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show_with_buttons(ctx, |ui, part| match part {
         crate::fit::Part::Body => {
             ui.horizontal_top(|ui| {
@@ -1305,7 +1337,7 @@ pub fn window(ctx: &Context, state: &mut WindowState, target: &mut Target<'_>) -
                         let find = state.find.trim().to_lowercase();
                         if find.is_empty() {
                             for row in SECTIONS[state.section].1 {
-                                draw_row(ui, *row, target, &mut state.file_types, &mut state.delay, &mut outcome);
+                                draw_row(ui, *row, target, &mut state.file_types, (&mut state.delay, &mut state.midi), &mut outcome);
                             }
                             return;
                         }
@@ -1317,7 +1349,7 @@ pub fn window(ctx: &Context, state: &mut WindowState, target: &mut Target<'_>) -
                                 ui.add_space(4.0);
                                 ui.label(RichText::new(crate::i18n::tr(name)).color(theme::text_dim()));
                                 for row in found {
-                                    draw_row(ui, row, target, &mut state.file_types, &mut state.delay, &mut outcome);
+                                    draw_row(ui, row, target, &mut state.file_types, (&mut state.delay, &mut state.midi), &mut outcome);
                                 }
                             }
                         }
@@ -1340,6 +1372,7 @@ pub fn window(ctx: &Context, state: &mut WindowState, target: &mut Target<'_>) -
             });
         }
     });
+    state.one_at_a_time(before);
     outcome
 }
 

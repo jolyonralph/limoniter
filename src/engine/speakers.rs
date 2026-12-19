@@ -2,6 +2,7 @@
 //! opens the device and gives it to the feed, which no test does.
 
 use super::instrument::Part;
+use super::live::Clock;
 use super::player::{Engine, Moment};
 use super::remote::{self, Remote};
 use super::MAX_BLOCK;
@@ -9,6 +10,7 @@ use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::time::Instant;
 
 /// The blocks the system has really asked for, and what went wrong.
 #[derive(Default)]
@@ -151,6 +153,17 @@ impl Speakers {
         .map_err(|e| crate::i18n::tf!("The sound device wouldn't play ({e})."))?;
         stream.play().map_err(|e| crate::i18n::tf!("The sound device wouldn't start ({e})."))?;
         Ok(Speakers { remote, blocks, device: device.to_string(), rate: config.sample_rate, channels: config.channels, choice, stream })
+    }
+
+    /// The same clock, for a thread that can't ask the speakers: a MIDI keyboard's.
+    pub fn clock(&self) -> Clock {
+        // Asked a few times, and the quickest answer kept: it's the one with least doubt about when it was true.
+        let ask = |_| {
+            let before = Instant::now();
+            let said = self.now();
+            (before.elapsed(), Clock { then: before, said })
+        };
+        (0..5).map(ask).min_by_key(|(took, _)| *took).map_or_else(|| Clock { then: Instant::now(), said: self.now() }, |(_, clock)| clock)
     }
 
     /// Now, on the clock the speakers' blocks are timed by.

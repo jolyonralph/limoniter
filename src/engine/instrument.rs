@@ -16,6 +16,9 @@ pub enum Control {
     KeyPressure(u8, u8),
     /// Another sound.
     Program(u8),
+    /// One of the instrument's own settings, by its number there, in its own units: not a thing MIDI has, but what a
+    /// control on the screen, or the knob that's joined to it, moves.
+    Setting(u16, f32),
 }
 
 /// Everything but `set_rate` runs in the sound thread: it mustn't allocate, free, wait or touch a file.
@@ -93,6 +96,10 @@ pub struct Sine {
     tones: Vec<Tone>,
 }
 
+/// The sine's settings: the time it takes to grow, and to die away once let go, in seconds.
+pub const SINE_ATTACK: u16 = 0;
+pub const SINE_RELEASE: u16 = 1;
+
 /// Quieter than this (80 dB down) and a note's over.
 const SILENT: f64 = 1e-4;
 
@@ -167,9 +174,18 @@ impl Instrument for Sine {
     }
 
     fn control(&mut self, control: Control) {
-        if let Control::Bend(by) = control {
+        match control {
             // Two semitones either way, MIDI's usual range.
-            self.bend = (f64::from(by) / 8192.0 * 2.0 / 12.0).exp2();
+            Control::Bend(by) => self.bend = (f64::from(by) / 8192.0 * 2.0 / 12.0).exp2(),
+            Control::Setting(which, seconds) if seconds.is_finite() => {
+                match which {
+                    SINE_ATTACK => self.shape.attack = f64::from(seconds),
+                    SINE_RELEASE => self.shape.release = f64::from(seconds),
+                    _ => return,
+                }
+                self.set_rate(self.rate);
+            }
+            _ => {}
         }
     }
 

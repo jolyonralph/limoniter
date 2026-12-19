@@ -2,7 +2,7 @@ use super::*;
 use crate::engine::remote::Answer;
 
 fn answer(wait_ms: u64, delay_ms: u64) -> Answer {
-    Answer { stamp: 1, wait: wait_ms * 1_000_000, delay: delay_ms * 1_000_000 }
+    Answer { from: 0, stamp: 1, wait: wait_ms * 1_000_000, delay: delay_ms * 1_000_000 }
 }
 
 fn key(key: Key, repeat: bool) -> Event {

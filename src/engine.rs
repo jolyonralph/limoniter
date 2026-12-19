@@ -4,6 +4,7 @@
 //! The speakers' thread must never be kept waiting, or the sound breaks up. So nothing it runs waits for a lock, asks
 //! for memory, gives memory back or touches a file:
 //! - The window sends it small orders (`command`) through a ring of atomics (`ring`).
+//! - A MIDI keyboard's thread sends its notes by a ring of its own (`live`), past the window.
 //! - A song or a set of instruments is made by the window and handed over whole (`handover`); the old one comes back
 //!   the same way, for the window to free.
 //! - Everything it needs while playing (voices, buffers) is made before it starts.
@@ -12,12 +13,14 @@
 
 mod command;
 pub mod delay;
+pub mod drums;
 mod handover;
 pub mod instrument;
+pub mod live;
 mod mixer;
 pub mod player;
 pub mod remote;
-mod ring;
+pub mod ring;
 pub mod song;
 pub mod speakers;
 

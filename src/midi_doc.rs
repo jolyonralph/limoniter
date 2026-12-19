@@ -190,6 +190,8 @@ impl What {
                     let value = (i32::from(by) + 8192).clamp(0, 16_383);
                     Event::three(0xE0 | channel, (value & 127) as u8, (value >> 7) as u8)
                 }
+                // Never in a song (`edit::fits`), as no file can hold one: an empty text stands for it.
+                Control::Setting(..) => Event::three(0xFF, 1, 0),
             },
             What::Tempo(beat) => {
                 let [_, a, b, c] = beat.to_be_bytes();

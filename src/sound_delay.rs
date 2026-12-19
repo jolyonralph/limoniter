@@ -6,6 +6,7 @@ use crate::engine::delay::{self, AIM_MS, Report, Row, figures};
 use crate::engine::instrument::{Part, Sine};
 use crate::engine::speakers::Speakers;
 use crate::i18n::{tf, tr};
+use crate::midi_in::{Hold, Plan, Playing};
 use crate::theme;
 use eframe::egui::{self, Button, Context, Event, Key, RichText, Ui};
 use std::time::{Duration, Instant};
@@ -38,6 +39,8 @@ enum Doing {
 #[derive(Default)]
 pub struct Tester {
     doing: Doing,
+    /// While keys are listened for, the MIDI keyboards' notes too. Before the speakers, so they leave first.
+    midi: Option<(Playing, Hold)>,
     speakers: Option<Speakers>,
     report: Option<Report>,
     trouble: Option<String>,
@@ -55,11 +58,13 @@ impl Tester {
 
     pub fn stop(&mut self) {
         self.doing = Doing::Nothing;
+        self.midi = None;
         self.speakers = None;
     }
 
     fn open(&mut self, size: Option<u32>) -> Result<(), String> {
         // The last ones close first: two streams at once would be another thing than is being measured.
+        self.midi = None;
         self.speakers = None;
         self.speakers = Some(Speakers::open(vec![Part::new(Sine::click())], size)?);
         Ok(())
@@ -117,7 +122,12 @@ impl Tester {
                 self.report_on_device();
                 if let Some(report) = &mut self.report {
                     report.keys.clear();
+                    report.midi_keys.clear();
                     report.keys_at = self.size;
+                }
+                if let Some(s) = &self.speakers {
+                    let (inputs, _) = crate::midi_keys::own_inputs();
+                    self.midi = Some((inputs.play(s.remote.lines(), Some(s.clock()), Plan::Click), inputs.hold()));
                 }
                 self.doing = Doing::Listening;
             }
@@ -165,10 +175,11 @@ impl Tester {
             Doing::Listening => {
                 if let Some(report) = &mut self.report {
                     while let Some(answer) = s.remote.answer() {
-                        if report.keys.len() == KEYS {
-                            report.keys.remove(0);
+                        let keys = if answer.from == 0 { &mut report.keys } else { &mut report.midi_keys };
+                        if keys.len() == KEYS {
+                            keys.remove(0);
                         }
-                        report.keys.push(answer);
+                        keys.push(answer);
                     }
                 }
                 ctx.request_repaint_after(Duration::from_millis(15));
@@ -216,18 +227,18 @@ impl Tester {
                     if ui.add(Button::selectable(true, tr("Press a key"))).clicked() {
                         self.stop();
                     }
-                    ui.label(RichText::new(tr("Each key you press now makes a click. Escape stops it.")).color(theme::accent()));
+                    ui.label(RichText::new(tr("Each key you press now makes a click, on a MIDI keyboard too. Escape stops it.")).color(theme::accent()));
                 }
                 Doing::Nothing => {
                     if ui.button(tr("Measure the delay")).clicked() {
                         self.measure(None, Vec::new(), true);
                     }
-                    if ui.button(tr("Press a key")).on_hover_text(tr("Then press any keys: each plays a short click, so you can feel the delay as well as read it")).clicked() {
+                    if ui.button(tr("Press a key")).on_hover_text(tr("Then press any keys, here or on a MIDI keyboard: each plays a short click, so you can feel the delay as well as read it")).clicked() {
                         self.listen();
                     }
                 }
             }
-            if let Some(report) = self.report.as_ref().filter(|r| !r.rows.is_empty() || !r.keys.is_empty())
+            if let Some(report) = self.report.as_ref().filter(|r| r.any())
                 && ui.button(tr("Copy")).on_hover_text(tr("Copies the figures as text")).clicked()
             {
                 ui.ctx().copy_text(report.text());
@@ -252,14 +263,17 @@ impl Tester {
             });
             draw_row(ui, row, report.rate);
         }
-        if let Some(words) = report.key_words() {
+        for words in report.key_words().into_iter().chain(report.midi_words()) {
             ui.add_space(6.0);
             ui.add(egui::Label::new(words).wrap());
         }
-        if !report.rows.is_empty() || !report.keys.is_empty() {
+        if report.any() {
             ui.add_space(6.0);
             ui.add(dim(&tf!("For playing live, Limoniter aims for under {:.0} ms.", AIM_MS)));
             ui.add(dim(delay::not_counted()));
+            if !report.midi_keys.is_empty() {
+                ui.add(dim(delay::midi_not_counted()));
+            }
         }
         if let Some(size) = chosen {
             self.size = size;
@@ -281,12 +295,13 @@ impl Tester {
     pub fn made_up(&mut self) {
         let row = |asked: Option<u32>, block: u32, dry| {
             let ms = u64::from(block) * 1_000_000 / 48;
-            let answers = (0..NOTES as u64).map(|i| crate::engine::remote::Answer { stamp: i + 1, wait: ms * (i % 10) / 10 + 300_000, delay: ms * 2 }).collect();
+            let answers = (0..NOTES as u64).map(|i| crate::engine::remote::Answer { from: 0, stamp: i + 1, wait: ms * (i % 10) / 10 + 300_000, delay: ms * 2 }).collect();
             Row { asked, block: Some((block, block)), answers, ran_dry: dry, trouble: None }
         };
         let rows = vec![row(None, 480, 0), row(Some(128), 128, 3), row(Some(256), 256, 0)];
         let keys = rows[0].answers[..7].to_vec();
-        self.report = Some(Report { device: "Made-up speakers".into(), rate: 48_000, channels: 2, choice: Some((128, 480)), rows, keys, keys_at: None });
+        let midi_keys = rows[0].answers[2..6].to_vec();
+        self.report = Some(Report { device: "Made-up speakers".into(), rate: 48_000, channels: 2, choice: Some((128, 480)), rows, keys, keys_at: None, midi_keys });
     }
 }
 

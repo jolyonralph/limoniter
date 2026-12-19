@@ -75,9 +75,16 @@ pub struct Report {
     /// From the keys the person pressed, the last one last, and the block size they were pressed at.
     pub keys: Vec<Answer>,
     pub keys_at: Option<u32>,
+    /// The same from MIDI keyboards.
+    pub midi_keys: Vec<Answer>,
 }
 
 impl Report {
+    /// Whether there's anything in it yet.
+    pub fn any(&self) -> bool {
+        !self.rows.is_empty() || !self.keys.is_empty() || !self.midi_keys.is_empty()
+    }
+
     pub fn device_words(&self) -> String {
         tf!("{}, {} Hz, {} channels", self.device, self.rate, self.channels)
     }
@@ -93,6 +100,11 @@ impl Report {
     pub fn key_words(&self) -> Option<String> {
         let (last, all) = (figures(&self.keys[self.keys.len().saturating_sub(1)..])?, figures(&self.keys)?);
         Some(tf!("Last key: {:.1} ms. Keys pressed: {}, {:.1} ms on average, {:.1} ms at the longest.", last.total, self.keys.len(), all.total, all.longest_total))
+    }
+
+    pub fn midi_words(&self) -> Option<String> {
+        let (last, all) = (figures(&self.midi_keys[self.midi_keys.len().saturating_sub(1)..])?, figures(&self.midi_keys)?);
+        Some(tf!("Last MIDI key: {:.1} ms. MIDI keys pressed: {}, {:.1} ms on average, {:.1} ms at the longest.", last.total, self.midi_keys.len(), all.total, all.longest_total))
     }
 
     /// The figures as text, to copy.
@@ -115,14 +127,18 @@ impl Report {
             }
             lines.push(format!("  {}", tf!("Times the system says the sound ran out: {}", row.ran_dry)));
         }
-        if let Some(words) = self.key_words() {
+        let by_hand: Vec<String> = self.key_words().into_iter().chain(self.midi_words()).collect();
+        if !by_hand.is_empty() {
             let at = Row { asked: self.keys_at, ..Row::default() };
             lines.push(String::new());
             lines.push(tf!("Keys pressed by hand, at block size: {}", at.name()));
-            lines.push(format!("  {words}"));
+            lines.extend(by_hand.iter().map(|words| format!("  {words}")));
         }
         lines.push(String::new());
         lines.push(not_counted().to_string());
+        if !self.midi_keys.is_empty() {
+            lines.push(midi_not_counted().to_string());
+        }
         lines.join("\n") + "\n"
     }
 }
@@ -130,4 +146,9 @@ impl Report {
 /// What none of the figures can say.
 pub fn not_counted() -> &'static str {
     tr("Not counted: the keyboard itself, the time the system takes to pass the key on, and the wait until Limoniter's window next looks for keys (up to 17 ms on a 60 Hz screen).")
+}
+
+/// The same for a MIDI keyboard's keys.
+pub fn midi_not_counted() -> &'static str {
+    tr("For a MIDI keyboard, not counted: the keyboard itself, and the time the system takes to pass a note on. Its notes go straight to the sound, so they don't wait for Limoniter's window.")
 }

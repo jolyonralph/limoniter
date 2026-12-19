@@ -10313,6 +10313,14 @@ impl Limoniter {
                     }
                     self.dialog = Dialog::Settings(state);
                 }
+                // Settings on MIDI keyboards, with a made-up one ("learning", "pads" or "keys"), or as it opens.
+                "midi-keyboards" => {
+                    let mut state = settings::WindowState { find: "midi keyboards".into(), ..settings::WindowState::default() };
+                    if value != "opens" {
+                        state.midi.made_up(value);
+                    }
+                    self.dialog = Dialog::Settings(state);
+                }
                 "settings-section" => self.dialog = Dialog::Settings(settings::WindowState { section: value.parse().unwrap_or(0), ..settings::WindowState::default() }),
                 "project-settings" => {
                     // The project's settings box on a tab (its number, 0 to 6), for the picture.
@@ -11801,7 +11809,7 @@ impl Limoniter {
     fn draw_frame(&mut self, ui: &mut Ui) {
         // Keys pressed to hear their delay: timed before anything else is done, and kept from everything else.
         if let Dialog::Settings(state) = &mut self.dialog {
-            state.delay.take_keys(ui.ctx());
+            state.before_frame(ui.ctx());
         }
         self.inslib_frame = ui.ctx().cumulative_frame_nr();
         let ctx = ui.ctx().clone();

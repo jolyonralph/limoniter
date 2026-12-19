@@ -4,6 +4,7 @@
 use super::command::Command;
 use super::handover::{Giver, handover};
 use super::instrument::{Control, Part};
+use super::live::{Lines, lines};
 use super::player::{Ends, Engine, Rack};
 use super::ring::{Receiver, Sender, ring};
 use super::song::{Song, SongData, Tick};
@@ -33,6 +34,8 @@ impl Status {
 /// How long one measured key took, in billionths of a second.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Answer {
+    /// Who played it: 0 is the window, and a MIDI keyboard has its `Live::number`.
+    pub from: u8,
     /// The stamp it was sent with.
     pub stamp: u64,
     /// From the key to the system asking for the block that holds its note.
@@ -41,7 +44,11 @@ pub struct Answer {
     pub delay: u64,
 }
 
+/// An answer's delay shares its place in the ring with who played the note, in the top byte.
+pub(super) const MOST_DELAY: u64 = (1 << 56) - 1;
+
 pub struct Remote {
+    lines: Lines,
     commands: Sender,
     answers: Receiver,
     songs: Giver<Song>,
@@ -66,9 +73,10 @@ pub fn engine(parts: Vec<Part>, rate: u32) -> (Engine, Remote) {
     let (songs, songs_in) = handover();
     let (racks, racks_in) = handover();
     let status = Arc::new(Status::default());
-    let ends = Ends { commands: to_obey, answers: to_answer, songs: songs_in, racks: racks_in, status: status.clone() };
+    let (lines, keyboards) = lines();
+    let ends = Ends { commands: to_obey, keyboards, answers: to_answer, songs: songs_in, racks: racks_in, status: status.clone() };
     let engine = Engine::new(Song::new(&SongData::default(), rate), rack(parts, rate), rate, ends);
-    (engine, Remote { commands, answers, songs, racks, status, rate })
+    (engine, Remote { lines, commands, answers, songs, racks, status, rate })
 }
 
 /// The orders say whether there was room to send them: there always is while the speakers are running.
@@ -88,6 +96,11 @@ impl Remote {
     pub fn tidy(&self) {
         self.songs.tidy();
         self.racks.tidy();
+    }
+
+    /// Where a MIDI keyboard gets its own road to the engine.
+    pub fn lines(&self) -> Lines {
+        self.lines.clone()
     }
 
     fn send(&mut self, command: Command) -> bool {
@@ -150,7 +163,7 @@ impl Remote {
 
     /// The next measured key's answer, if there is one.
     pub fn answer(&mut self) -> Option<Answer> {
-        self.answers.pop().map(|[stamp, wait, delay]| Answer { stamp, wait, delay })
+        self.answers.pop().map(|[stamp, wait, delay]| Answer { from: (delay >> 56) as u8, stamp, wait, delay: delay & MOST_DELAY })
     }
 
     /// Where the song has got to, in ticks.
