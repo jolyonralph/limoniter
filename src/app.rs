@@ -15285,6 +15285,13 @@ mod tests {
         assert_eq!(c.first(), Some(&"C"), "plain C comes first in its sub-menu");
         assert!(c.iter().skip(1).all(|name| name.starts_with("C for ")));
         assert_eq!(group("C++"), "Modern languages");
+        assert_eq!((group("Archimedes BASIC V"), group("Archimedes program")), ("Acorn", "Acorn"));
+        // Every kind the machines' tables make is in a machine's sub-menu: a new one that isn't named there would be
+        // taken for a modern language.
+        for kind in kinds.iter().filter(|k| k.group() == "Modern languages") {
+            let retro = ["BASIC", "6502", "Z80", "6809", "68000", "ARM", "cartridge", "Forth", "demo"].iter().any(|word| kind.name.contains(word));
+            assert!(!retro, "{} is among the modern languages", kind.name);
+        }
     }
 
     #[test]

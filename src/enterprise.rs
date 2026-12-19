@@ -25,6 +25,8 @@ pub const DIALECT: &str = "IS-BASIC (Enterprise)";
 
 /// EXOS module types Limoniter knows a file by.
 pub const BASIC: u8 = 4;
+/// The header that ends a file.
+const END: u8 = 10;
 pub const PROGRAM: u8 = 5;
 pub const EXTENSION: u8 = 6;
 
@@ -297,12 +299,16 @@ pub fn list_bas(bytes: &[u8]) -> Listing {
     list_program(bytes.get(start..).unwrap_or_default())
 }
 
-/// A program's lines as a saved IS-BASIC file: a type 4 header with the program's length, then the program.
+/// A program's lines as a saved IS-BASIC file, laid out as IS-BASIC 2.1 saves one: a type 4 header with the program's
+/// length, the program (its lines and the zero that ends them, as `tokenise` gives it), then an empty header of type
+/// 10, which ends the file. Without that last header IS-BASIC loads nothing, and doesn't say so.
 pub fn bas_file(program: &[u8]) -> Vec<u8> {
     let mut out = vec![0, BASIC];
     out.extend((program.len() as u16).to_le_bytes());
     out.resize(16, 0);
     out.extend(program);
+    out.extend([0, END]);
+    out.resize(out.len() + 14, 0);
     out
 }
 
@@ -814,6 +820,12 @@ mod tests {
         let file = bas_file(&program);
         assert_eq!(program_kind(&file), Some(BASIC));
         assert_eq!(list_bas(&file).lines, listing.lines);
+        // Byte for byte as IS-BASIC 2.1 saved this line to a disc, run in ep128emu on 19 December 2026.
+        let mut saved = vec![0, 4, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 30, 0, 0, 0x60, 0x38, 0x21, 0x49, 0, 7, 40, 0, 0, 0x60, 0x2F, 0, 0, 0, 10];
+        saved.resize(49, 0);
+        assert_eq!(bas_file(&tokenise(&["30 PRINT I", "40 NEXT"]).unwrap()), saved);
+        assert_eq!(list_bas(&saved).lines, ["30 PRINT I", "40 NEXT"]);
+        assert!(list_bas(&saved).notes.is_empty());
         assert!(tokenise(&["10 PRINT 1", "5 PRINT 2"]).unwrap_err().contains("go up"));
         assert!(tokenise(&["10 PRINT \"open"]).unwrap_err().contains("closed"));
     }

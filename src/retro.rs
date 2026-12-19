@@ -530,6 +530,8 @@ impl FrameReader {
 pub struct Ready {
     pub core: String,
     pub version: String,
+    /// The helper's own version, which it has said since 0.1.2; empty from an older one.
+    pub helper: String,
     pub loaded: bool,
     pub width: u32,
     pub height: u32,
@@ -549,6 +551,12 @@ pub struct CoreOption {
     pub description: String,
     pub values: Vec<String>,
     pub value: String,
+}
+
+/// What to say when the helper is too old for a core: ep128emu's machine stands still, with a black picture, unless
+/// it's told how long each frame is, which the helper does since 0.1.2 (the first to say its own version).
+pub fn too_old(core: &Core, ready: &Ready) -> Option<&'static str> {
+    (core.core == "ep128emu_core" && ready.helper.is_empty()).then(|| crate::i18n::tr("The helper, limoniter-retro, is too old for the Enterprise, and shows only a black screen. Download the newest in Get an emulator, under Devices and emulators, and start this again."))
 }
 
 /// The core options that say which machine a core is, by the cores' own keys: Fuse's Spectrum, PUAE's Amiga, VICE's
@@ -576,7 +584,7 @@ pub fn model_option(options: &[CoreOption]) -> Option<&CoreOption> {
 impl Ready {
     pub fn from_json(value: &Value) -> Ready {
         let regions = value["regions"].as_array().map(|all| all.iter().filter_map(|r| Some((r["name"].as_str()?.to_string(), r["size"].as_u64()? as usize))).collect()).unwrap_or_default();
-        let mut ready = Ready { core: value["core"].as_str().unwrap_or("").into(), version: value["version"].as_str().unwrap_or("").into(), regions, error: value["error"].as_str().map(str::to_string), ..Ready::default() };
+        let mut ready = Ready { core: value["core"].as_str().unwrap_or("").into(), version: value["version"].as_str().unwrap_or("").into(), helper: value["helper"].as_str().unwrap_or("").into(), regions, error: value["error"].as_str().map(str::to_string), ..Ready::default() };
         ready.loaded = value["loaded"].as_bool().unwrap_or(false);
         ready.update(value);
         ready
@@ -1101,6 +1109,10 @@ mod tests {
         assert_eq!(mapped.memory(), Some(("memory_map", 65536)));
         assert_eq!(ready.options[0].values.len(), 2);
         assert_eq!(ready.error, None);
+        // Only the Enterprise needs the newer helper, which says its version.
+        let enterprise = core_for(Machine::Enterprise).unwrap();
+        assert!(too_old(enterprise, &ready).is_some() && too_old(core_for(Machine::C64).unwrap(), &ready).is_none());
+        assert_eq!(too_old(enterprise, &Ready::from_json(&json!({"helper": "0.1.2"}))), None);
     }
 
     /// The option that says which machine a core is: found by its key among the rest (VICE's SID model isn't the

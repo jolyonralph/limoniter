@@ -300,7 +300,7 @@ impl NewKind {
             "Amiga"
         } else if starts("Atari") {
             "Atari"
-        } else if starts("BBC ") || starts("Electron ") || starts("Atom BASIC") {
+        } else if starts("BBC ") || starts("Electron ") || starts("Archimedes") || starts("Atom BASIC") {
             "Acorn"
         } else if starts("Game Boy") || starts("NES ") {
             "Nintendo"

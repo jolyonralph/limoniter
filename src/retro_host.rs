@@ -380,6 +380,9 @@ impl Limoniter {
                     }
                 });
             });
+            if let Some(words) = ready.as_ref().and_then(|ready| retro::too_old(run.core, ready)) {
+                ui.label(RichText::new(words).color(theme::text()).size(12.5));
+            }
             ui.horizontal_wrapped(|ui| {
                 let usable = ready.is_some() && gone.is_none();
                 ui.add_enabled_ui(usable, |ui| {
