@@ -1,8 +1,10 @@
-//! Crop and resize a GIF (Tools, Pictures and colour, and the button on a GIF's preview): the size or shape wanted,
-//! how the picture is made to fit it, and which part is kept, shown moving with what's cut off dimmed. The work is
+//! Crop, resize and trim a GIF (Tools, Pictures and colour, and the button on a GIF's preview): the size or shape
+//! wanted, how the picture is made to fit it, and which part is kept, shown moving with what's cut off dimmed; and the
+//! clip of it that's kept, from one frame to another. The work is
 //! `gif_fit`'s, done on a thread of its own as the choices change, so the size in bytes is there to see before saving.
 
 use super::*;
+use crate::clip_bar;
 use crate::gif::Gif;
 use crate::gif_fit::{self as gf, How, Progress, Wanted};
 use crate::i18n::{tf, tr};
@@ -71,6 +73,8 @@ pub(super) struct GifBox {
     colour: [u8; 3],
     job: Option<Job>,
     made: Option<(Wanted, Result<Vec<u8>, String>)>,
+    /// Some of the frames made had more colours than fit, so the nearest were used.
+    fewer: bool,
     /// Choices whose work was cancelled, so it isn't started again by itself.
     cancelled: Option<Wanted>,
     /// The choices as last seen, and when they changed: the work waits for a pause in the changes.
@@ -88,8 +92,8 @@ const PAUSE: f64 = 0.3;
 
 impl GifBox {
     fn new() -> GifBox {
-        let wanted = Wanted { width: 80, height: 80, how: How::Fill, at: [0.5, 0.5], sharp: false, spare: None, join: false };
-        GifBox { source: None, problem: String::new(), seen: (wanted.clone(), 0.0), wanted, shape: Shape::Free, typed: "21:9".into(), colour: [255; 3], job: None, made: None, cancelled: None, over: None, said: String::new(), take_front: false, step: None }
+        let wanted = Wanted { width: 80, height: 80, how: How::Fill, at: [0.5, 0.5], sharp: false, spare: None, join: false, clip: None, one_palette: false };
+        GifBox { source: None, problem: String::new(), seen: (wanted.clone(), 0.0), wanted, shape: Shape::Free, typed: "21:9".into(), colour: [255; 3], job: None, made: None, fewer: false, cancelled: None, over: None, said: String::new(), take_front: false, step: None }
     }
 
     fn open(&mut self, ctx: &Context, name: String, path: Option<PathBuf>, bytes: Vec<u8>) {
@@ -99,13 +103,15 @@ impl GifBox {
         self.over = None;
         self.said.clear();
         self.problem.clear();
+        self.wanted.clip = None;
         match crate::gif::read(bytes) {
             Ok(gif) => {
                 let small = gif.width <= 320 && gif.height <= 320;
                 self.wanted.sharp = small && crate::gif::first_frame(&gif.bytes).is_ok_and(|(_, rgba)| gf::is_pixel_art(gif.width, gif.height, &rgba));
                 (self.wanted.width, self.wanted.height) = (gif.width, gif.height);
                 self.shape = Shape::Free;
-                let player = Player::new(ctx, Box::new(crate::gif::Composer::new(gif.clone())));
+                let mut player = Player::new(ctx, Box::new(crate::gif::Composer::new(gif.clone())));
+                player.own_line = true;
                 self.source = Some(Source { name, path, gif, player });
             }
             Err(why) => {
@@ -155,6 +161,7 @@ impl GifBox {
         if let Some(job) = &self.job {
             match job.result.try_recv() {
                 Ok(made) => {
+                    self.fewer = job.progress.fewer.load(Ordering::Relaxed);
                     self.made = Some((job.wanted.clone(), made));
                     self.job = None;
                 }
@@ -183,8 +190,8 @@ impl GifBox {
         }
     }
 
-    /// Choices written down, for a picture of the box: "80x80", "top", "fit", "crop", "stretch", "white" or a shape
-    /// such as "16:9", with "/" between them.
+    /// Choices written down, for a picture of the box: "80x80", "top", "fit", "crop", "stretch", "white", "one" (palette), a shape such
+    /// as "16:9", or the frames kept, "3-9", with "/" between them.
     pub(super) fn choose(&mut self, choices: &str) {
         for part in choices.split('/') {
             let place = (0..9).map(|n| (n / 3, n % 3)).find(|&(row, col)| PLACES[row][col].eq_ignore_ascii_case(part));
@@ -192,13 +199,16 @@ impl GifBox {
                 "fit" => self.wanted.how = How::Fit,
                 "crop" => self.wanted.how = How::Crop,
                 "stretch" => self.wanted.how = How::Stretch,
+                "one" => self.wanted.one_palette = true,
                 "white" => (self.wanted.spare, self.colour) = (Some([255; 3]), [255; 3]),
                 _ if place.is_some() => {
                     let (row, col) = place.unwrap_or_default();
                     self.wanted.at = [col as f64 / 2.0, row as f64 / 2.0];
                 }
                 _ => {
-                    if let Some((w, h)) = part.split_once('x') {
+                    if let Some((first, last)) = part.split_once('-').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?))) {
+                        self.set_clip((first.saturating_sub(1), last.saturating_sub(1)));
+                    } else if let Some((w, h)) = part.split_once('x') {
                         (self.wanted.width, self.wanted.height) = (w.parse().unwrap_or(80), h.parse().unwrap_or(80));
                     } else if let Some((w, h)) = gf::ratio(part) {
                         self.shape = Shape::Ratio(w, h);
@@ -209,10 +219,25 @@ impl GifBox {
         }
     }
 
-    /// The name the new GIF is given: the old one's, with the new size.
+    /// Keeps the frames from one to another, both included.
+    pub(super) fn set_clip(&mut self, clip: (usize, usize)) {
+        let Some(s) = &mut self.source else { return };
+        let end = s.gif.frames.len() - 1;
+        self.wanted.clip = Some((clip.0.min(end), clip.1.min(end))).filter(|c| *c != (0, end) && c.0 <= c.1);
+        s.player.clip = self.wanted.clip;
+    }
+
+    /// The name the new GIF is given: the old one's, with the new size and the frames kept.
     fn new_name(&self) -> String {
         let stem = self.source.as_ref().and_then(|s| Path::new(&s.name).file_stem()).map_or_else(|| "picture".into(), |s| s.to_string_lossy().into_owned());
-        format!("{stem}-{}x{}.gif", self.wanted.width, self.wanted.height)
+        let mut name = stem;
+        if self.source.as_ref().is_none_or(|s| self.wanted.clip.is_none() || (s.gif.width, s.gif.height) != (self.wanted.width, self.wanted.height)) {
+            name += &format!("-{}x{}", self.wanted.width, self.wanted.height);
+        }
+        if let Some((first, last)) = self.wanted.clip {
+            name += &format!("-frames-{}-{}", first + 1, last + 1);
+        }
+        name + ".gif"
     }
 }
 
@@ -263,7 +288,7 @@ impl Limoniter {
         let in_front = !self.no_file() && self.docs[self.active].picture == Some(crate::pictures::Format::Gif);
         let mut open = true;
         let mut asked = Asked::default();
-        crate::fit::Dialog::new(tr("Crop and resize a GIF")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show_with_buttons(ctx, |ui, part| match part {
+        crate::fit::Dialog::new(tr("Crop, resize and trim a GIF")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show_with_buttons(ctx, |ui, part| match part {
             crate::fit::Part::Body => box_ui(ui, &mut b, in_front, &mut asked),
             crate::fit::Part::Buttons => buttons_ui(ui, &b, &mut asked),
         });
@@ -344,7 +369,7 @@ fn box_ui(ui: &mut Ui, b: &mut GifBox, in_front: bool, asked: &mut Asked) {
                 });
             }
             None if b.problem.is_empty() => {
-                ui.label(tr("Choose the GIF to crop or resize."));
+                ui.label(tr("Choose the GIF to crop, resize or trim."));
             }
             None => {
                 ui.colored_label(ui.visuals().warn_fg_color, &b.problem);
@@ -367,6 +392,7 @@ fn box_ui(ui: &mut Ui, b: &mut GifBox, in_front: bool, asked: &mut Asked) {
             if let Some(s) = &mut b.source {
                 s.player.controls(ui, false);
             }
+            clip_ui(ui, b);
         });
         ui.add_space(14.0);
         ui.vertical(|ui| {
@@ -429,6 +455,42 @@ fn view_ui(ui: &mut Ui, b: &mut GifBox) {
     // Black round white, to be seen on any picture.
     painter.rect_stroke(kept, 0.0, egui::Stroke::new(2.0, Color32::BLACK), egui::StrokeKind::Outside);
     painter.rect_stroke(kept, 0.0, egui::Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
+}
+
+/// When a frame is first shown, in hundredths of a second from the start.
+fn begins_at(gif: &Gif, frame: usize) -> u32 {
+    gif.frames[..frame].iter().map(|f| crate::gif::played(f.delay)).sum()
+}
+
+/// A frame as it's typed: its number, or a time ("1.5 s" or "0:01.5") for the one shown then.
+fn read_frame(gif: &Gif, text: &str) -> Option<usize> {
+    let text = text.split('(').next()?.trim().replace(',', ".");
+    let end = gif.frames.len() - 1;
+    if text.contains(':') || text.ends_with('s') {
+        let seconds = text.trim_end_matches('s').trim().split(':').try_fold(0.0, |sum, part| Some(sum * 60.0 + part.trim().parse::<f64>().ok()?))?;
+        return Some((0..=end).rfind(|&n| f64::from(begins_at(gif, n)) <= seconds * 100.0 + 1e-6).unwrap_or(0));
+    }
+    Some((text.parse::<f64>().ok()? as usize).saturating_sub(1).min(end))
+}
+
+/// The clip that's kept: its ends on the line and as numbers, and how long it is.
+fn clip_ui(ui: &mut Ui, b: &mut GifBox) {
+    let Some(s) = b.source.as_mut().filter(|s| s.gif.moves()) else { return };
+    let (gif, end) = (s.gif.clone(), s.gif.frames.len() - 1);
+    let words = |n: f64| format!("{} ({:.2} s)", n as usize + 1, f64::from(begins_at(&gif, (n as usize).min(end))) / 100.0);
+    let read = |text: &str| read_frame(&gif, text).map(|n| n as f64);
+    let scale = clip_bar::Scale { end: end as f64, step: 1.0, words: &words, read: &read, all: "All frames" };
+    let (first, last) = b.wanted.clip.unwrap_or((0, end));
+    let (mut clip, at) = ((first as f64, last as f64), s.player.frame as f64);
+    let go = clip_bar::line(ui, &scale, &mut clip, at);
+    let go = clip_bar::choices(ui, &scale, &mut clip, at).or(go);
+    if let Some(to) = go {
+        s.player.go_to(to as usize);
+    }
+    let (first, last) = (clip.0 as usize, clip.1 as usize);
+    let seconds = f64::from(begins_at(&gif, last) + crate::gif::played(gif.frames[last].delay) - begins_at(&gif, first)) / 100.0;
+    ui.label(RichText::new(tf!("The clip: {} of {} frames, {seconds:.2} seconds", last + 1 - first, end + 1)).color(crate::theme::text_dim()).size(12.5));
+    b.set_clip((first, last));
 }
 
 fn choices_ui(ui: &mut Ui, b: &mut GifBox) {
@@ -521,6 +583,7 @@ fn choices_ui(ui: &mut Ui, b: &mut GifBox) {
         });
     }
     ui.checkbox(&mut b.wanted.join, tr("Join frames that come out the same")).on_hover_text(tr("Fewer frames, with the same times in all"));
+    ui.checkbox(&mut b.wanted.one_palette, tr("One palette for every frame (for simple devices)")).on_hover_text(tr("Some small screens and players show a frame's own colours wrongly. With this no frame has any, so colours may be less exact"));
 }
 
 /// The sizes in bytes, how far the work has got, and what came of saving.
@@ -551,6 +614,9 @@ fn result_ui(ui: &mut Ui, b: &mut GifBox, asked: &mut Asked) {
                 None => {
                     ui.label(tf!("{before} before", before = before));
                 }
+            }
+            if b.fewer && matches!(b.result(), Some(Ok(_))) {
+                ui.label(RichText::new(tr("Nearest colours used")).color(crate::theme::text_dim())).on_hover_text(tr("A frame of it has more colours than the 256 a GIF's frame can hold, so the nearest to them are used there"));
             }
             let mut cancel = false;
             if let Some(job) = &b.job {

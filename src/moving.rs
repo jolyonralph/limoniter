@@ -61,6 +61,10 @@ pub struct Player {
     texture: egui::TextureHandle,
     texture_options: egui::TextureOptions,
     pub trouble: Option<String>,
+    /// The first and last frames played, both included; None plays them all. Any frame can still be gone to.
+    pub clip: Option<(usize, usize)>,
+    /// Whoever shows it draws a line of its own in place of the slider.
+    pub own_line: bool,
 }
 
 pub fn options(smooth: bool) -> egui::TextureOptions {
@@ -89,7 +93,7 @@ impl Player {
         });
         let texture = ctx.load_texture("moving-picture", egui::ColorImage::new([1, 1], vec![Color32::TRANSPARENT]), options(false));
         let playing = times.len() > 1;
-        let mut player = Player { size, times, rounds, frame: 0, round: 0, playing, speed: 1.0, zoom: 0.0, due: None, ask, made, asked: Vec::new(), ahead: None, shown: None, texture, texture_options: options(false), trouble: None };
+        let mut player = Player { size, times, rounds, frame: 0, round: 0, playing, speed: 1.0, zoom: 0.0, due: None, ask, made, asked: Vec::new(), ahead: None, shown: None, texture, texture_options: options(false), trouble: None, clip: None, own_line: false };
         player.want(0);
         player
     }
@@ -126,6 +130,11 @@ impl Player {
         self.ahead = Some(made);
     }
 
+    /// The first and last frames played.
+    fn ends(&self) -> (usize, usize) {
+        self.clip.unwrap_or((0, self.count() - 1))
+    }
+
     /// Shows another frame, and stands still there.
     pub fn go_to(&mut self, frame: usize) {
         self.playing = false;
@@ -135,20 +144,22 @@ impl Player {
 
     /// Whether it has played as many times as the file says, and stopped at the end.
     pub fn finished(&self) -> bool {
-        !self.playing && self.rounds.is_some_and(|rounds| self.round >= rounds) && self.frame + 1 == self.count()
+        !self.playing && self.rounds.is_some_and(|rounds| self.round >= rounds) && self.frame == self.ends().1
     }
 
     /// Plays on from here; or, if it has come to the end, round again from the start.
     pub fn play(&mut self) {
-        if self.finished() || (self.frame + 1 == self.count() && self.rounds.is_some_and(|rounds| self.round + 1 >= rounds)) {
-            (self.frame, self.round) = (0, 0);
+        let (first, last) = self.ends();
+        if self.finished() || !(first..=last).contains(&self.frame) || (self.frame == last && self.rounds.is_some_and(|rounds| self.round + 1 >= rounds)) {
+            (self.frame, self.round) = (first, 0);
         }
         self.playing = self.moves();
         self.due = None;
     }
 
     fn next(&self) -> usize {
-        (self.frame + 1) % self.count()
+        let (first, last) = self.ends();
+        if (first..last).contains(&self.frame) { self.frame + 1 } else { first }
     }
 
     /// Moves the clock on to `now`. Returns how long until the window needs drawing again, if it does.
@@ -160,7 +171,7 @@ impl Player {
             && let Some(due) = self.due
             && now >= due
         {
-            let last = self.frame + 1 == self.count();
+            let last = self.frame == self.ends().1;
             if last && self.rounds.is_some_and(|rounds| self.round + 1 >= rounds) {
                 // Played as often as it says: it stays on its last frame.
                 self.round += 1;
@@ -254,7 +265,10 @@ impl Player {
                     self.go_to(if self.frame == 0 { self.count() - 1 } else { self.frame - 1 });
                 }
                 if crate::access::called(ui.button("\u{23F5}"), "The next frame").on_hover_text(tr("The next frame")).clicked() {
-                    self.go_to(self.next());
+                    self.go_to((self.frame + 1) % self.count());
+                }
+                if self.own_line {
+                    return;
                 }
                 let mut at = self.frame + 1;
                 ui.spacing_mut().slider_width = (ui.available_width() - 12.0).clamp(60.0, 360.0);

@@ -2307,7 +2307,7 @@ pub struct Limoniter {
     /// The blitter minterm calculator and the table generator, while they're open.
     demo_tools: demo_tools_host::DemoTools,
     assets: assets_host::AssetTools,
-    /// Crop and resize a GIF, while it's open.
+    /// Crop, resize and trim a GIF, while it's open.
     gif_box: Option<Box<gif_host::GifBox>>,
     /// The Atari ST hardware guide and the blitter and timer calculators, while they're open.
     st_tools: st_hw_host::StTools,
@@ -7651,7 +7651,7 @@ impl Limoniter {
                     if paintable && ui.button(crate::i18n::tr("Edit in Limonite Paint")).on_hover_text(crate::i18n::tr("Open this picture in Limonite Paint, to paint on it")).clicked() {
                         self.pending_command = Some(Command::Paint(paint_host::PaintAct::OpenThis));
                     }
-                    if gif && ui.button(crate::i18n::tr("Crop and resize\u{2026}")).on_hover_text(crate::i18n::tr("Make this GIF another size or shape, still moving")).clicked() {
+                    if gif && ui.button(crate::i18n::tr("Crop, resize and trim\u{2026}")).on_hover_text(crate::i18n::tr("Make this GIF another size or shape, still moving, or keep only a clip of it")).clicked() {
                         self.pending_command = Some(Command::Assets(assets_host::Action::CropGif));
                     }
                     // The metadata says AI made it or changed it: a badge at the right of the same line.

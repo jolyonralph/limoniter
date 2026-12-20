@@ -73,3 +73,22 @@ fn the_speed_changes_how_long_frames_last() {
     p.speed = 0.5;
     assert_eq!(at(&mut p, &[0.0, 0.15, 0.21]), [0, 0, 1]);
 }
+
+#[test]
+fn a_clip_plays_only_its_own_frames_its_rounds_and_no_more() {
+    let mut p = player(&[100, 100, 100, 100], Some(2));
+    p.clip = Some((1, 2));
+    p.play();
+    assert_eq!(at(&mut p, &[0.0, 0.11, 0.21, 0.31, 0.45, 9.0]), [1, 2, 1, 2, 2, 2]);
+    assert!(p.finished());
+    p.play();
+    assert_eq!(at(&mut p, &[10.0, 10.11]), [1, 2]);
+    // Any frame can be looked at, and playing goes back into the clip.
+    p.go_to(3);
+    assert_eq!(at(&mut p, &[11.0]), [3]);
+    p.play();
+    assert_eq!(at(&mut p, &[12.0]), [1]);
+    // Made shorter as it plays, it goes on inside what's left.
+    p.clip = Some((2, 2));
+    assert_eq!(at(&mut p, &[12.11, 12.15]), [2, 2]);
+}

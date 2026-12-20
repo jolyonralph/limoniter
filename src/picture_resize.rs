@@ -349,7 +349,7 @@ pub fn batch(files: &[std::path::PathBuf], folder: Option<&std::path::Path>, o: 
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let result = std::fs::read(path).map_err(|e| e.to_string()).and_then(|bytes| {
             if crate::gif::is_moving(&bytes) {
-                return Err(crate::i18n::tr("it moves, so it was left alone. Tools, Pictures and colour, Crop and resize a GIF keeps it moving.").to_string());
+                return Err(crate::i18n::tr("it moves, so it was left alone. Tools, Pictures and colour, Crop, resize and trim a GIF keeps it moving.").to_string());
             }
             let made = convert(&name, &bytes, o)?;
             let mut target = folder.map(std::path::Path::to_path_buf).or_else(|| path.parent().map(std::path::Path::to_path_buf)).unwrap_or_default();

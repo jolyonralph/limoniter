@@ -42,7 +42,7 @@ fn random(dice: &mut Dice, width: usize, height: usize, most: usize, solid: bool
 }
 
 fn wanted(width: usize, height: usize, how: How, at: [f64; 2]) -> Wanted {
-    Wanted { width, height, how, at, sharp: true, spare: None, join: false }
+    Wanted { width, height, how, at, sharp: true, spare: None, join: false, clip: None, one_palette: false }
 }
 
 fn made(gif: &Gif, wanted: &Wanted) -> Gif {
@@ -313,5 +313,142 @@ fn files_for_other_programs_to_read() {
         }
         let flat: Vec<u8> = shown(&gif).into_iter().flatten().flatten().collect();
         std::fs::write(out.join(format!("{name}.rgba")), flat).unwrap();
+        // Clips of it, at its own size: from part of the way in, one frame alone, and to the last frame.
+        let count = gif.frames.len();
+        for (first, last) in [(count / 3, count * 2 / 3), (count / 2, count / 2), (count / 2, count - 1), (0, count / 2)] {
+            let want = Wanted { clip: Some((first, last)), ..wanted(gif.width, gif.height, How::Crop, [0.5; 2]) };
+            let progress = Progress::default();
+            let made = make(&gif, &want, &progress).unwrap();
+            let fewer = if progress.fewer.load(std::sync::atomic::Ordering::Relaxed) { "-fewer" } else { "" };
+            println!("{name} clip {first} to {last}: {} to {} bytes{fewer}", bytes.len(), made.len());
+            std::fs::write(out.join(format!("{name}-clip-{first}-{last}{fewer}.gif")), &made).unwrap();
+        }
+    }
+}
+
+/// Every frame as it's shown, put together without `Composer`: each from a clean screen, following the rules plainly.
+fn by_hand(gif: &Gif) -> Vec<Vec<[u8; 4]>> {
+    let mut screen = vec![[0u8; 4]; gif.width * gif.height];
+    let mut all = Vec::new();
+    for frame in &gif.frames {
+        let before = screen.clone();
+        let inside = |n: usize| {
+            let (x, y) = (frame.x + n % frame.width, frame.y + n / frame.width);
+            (x < gif.width && y < gif.height).then(|| y * gif.width + x)
+        };
+        for (n, index) in gif.indexes(frame).0.into_iter().enumerate() {
+            if let (Some(at), Some(i)) = (inside(n), index.filter(|i| Some(*i) != frame.transparent)) {
+                let [r, g, b] = gif.colours(frame).get(usize::from(i)).copied().unwrap_or_default();
+                screen[at] = [r, g, b, 255];
+            }
+        }
+        all.push(screen.clone());
+        match frame.disposal {
+            Disposal::Background => (0..frame.width * frame.height).filter_map(inside).for_each(|at| screen[at] = [0; 4]),
+            Disposal::Previous => screen = before,
+            _ => {}
+        }
+    }
+    all
+}
+
+#[test]
+fn clips_of_random_animations_are_the_frames_they_were_with_every_disposal() {
+    let mut dice = Dice(77);
+    let (mut begun, mut redrawn) = (std::collections::HashSet::new(), 0);
+    for round in 0..1500 {
+        let (w, h) = (1 + dice.roll(14), 1 + dice.roll(14));
+        let gif = read(random(&mut dice, w, h, 12, round % 3 == 0)).unwrap();
+        // A first frame larger than the screen makes the screen larger.
+        let (w, h) = (gif.width, gif.height);
+        let count = gif.frames.len();
+        let first = dice.roll(count);
+        // Often to the last frame, and often one frame alone.
+        let last = [count - 1, first, first + dice.roll(count - first)][dice.roll(3)];
+        let clip = Some((first, last));
+        let whole = by_hand(&gif);
+        let new = made(&gif, &Wanted { clip, ..wanted(w, h, How::Fill, [0.5; 2]) });
+        assert_eq!(by_hand(&new), whole[first..=last], "round {round}, frames {first} to {last} of {count}");
+        assert_eq!(by_hand(&new), shown(&new));
+        assert!(new.frames.iter().all(|f| f.table.is_none()), "so few colours need no tables but the one");
+        assert_eq!((new.loops, new.comments()), (gif.loops, gif.comments()));
+        assert!(new.frames.iter().map(|f| f.delay).eq(gif.frames[first..=last].iter().map(|f| f.delay)), "each frame's own time");
+        if first > 0 && last > first {
+            begun.insert(format!("{:?}", gif.frames[first].disposal));
+            let keep = [0, 0, w, h];
+            redrawn += usize::from(matches!(begins(&gif, (first, last), keep), Begins::Cannot));
+        }
+        // Cropped and scaled at once, it's the same clip of the whole thing cropped and scaled.
+        let want = Wanted { clip, ..wanted(1 + dice.roll(20), 1 + dice.roll(20), How::ALL[dice.roll(4)], [0.0, 1.0]) };
+        assert_eq!(by_hand(&made(&gif, &want)), plain(&gif, &want)[first..=last], "round {round}: {want:?}");
+        // Joining the same frames keeps the pictures and the time they take.
+        let joined = made(&gif, &Wanted { join: true, ..want.clone() });
+        assert_eq!(joined.length(), gif.frames[first..=last].iter().map(|f| crate::gif::played(f.delay)).sum::<u32>());
+    }
+    assert!(begun.len() == 4 && redrawn > 20, "every disposal began a clip ({begun:?}), and {redrawn} had to be redrawn");
+}
+
+#[test]
+fn a_clip_from_the_first_frame_keeps_the_file_as_it_was_and_all_of_them_is_no_clip() {
+    // One table for all, as a frame's own can make the one for all another.
+    let mut dice = Dice(5);
+    let mut w = Writer::new(12, 9, Some(&[[200, 0, 0], [0, 200, 0], [0, 0, 200], [9, 9, 9]]), 0, 0, Some(0));
+    for n in 0..7 {
+        let (width, height) = if n == 0 { (12, 9) } else { (1 + dice.roll(12), 1 + dice.roll(9)) };
+        w.frame(&Frame { x: 0, y: 0, width, height, delay: 5, disposal: Disposal::Keep, waits: false, transparent: (n > 0).then_some(3), table: None, indexes: (0..width * height).map(|_| dice.roll(if n == 0 { 3 } else { 4 }) as u8).collect::<Vec<u8>>().into() });
+    }
+    let gif = read(w.finish()).unwrap();
+    let count = gif.frames.len();
+    assert!(count > 3);
+    let all = wanted(12, 9, How::Crop, [0.5; 2]);
+    let plain = make(&gif, &all, &Progress::default()).unwrap();
+    assert_eq!(make(&gif, &Wanted { clip: Some((0, count - 1)), ..all.clone() }, &Progress::default()).unwrap(), plain);
+    let short = make(&gif, &Wanted { clip: Some((0, count - 2)), ..all.clone() }, &Progress::default()).unwrap();
+    assert_eq!(short[..short.len() - 1], plain[..short.len() - 1], "byte for byte, without the last frame");
+    // Numbers past the end are brought back to it.
+    assert_eq!(made(&gif, &Wanted { clip: Some((count + 5, 2)), ..all }).frames.len(), 1);
+}
+
+#[test]
+fn a_clip_that_begins_with_more_colours_than_a_frame_holds_says_so() {
+    // Two frames side by side, each with 256 colours of its own, kept on the screen together.
+    let mut w = Writer::new(32, 16, None, 0, 0, Some(0));
+    for half in 0..3usize {
+        let table: Vec<[u8; 3]> = (0..256).map(|n| [n as u8, (half * 90) as u8, 255 - n as u8]).collect();
+        let x = half % 2 * 16;
+        w.frame(&Frame { x, y: 0, width: 16, height: 16, delay: 5, disposal: Disposal::Keep, waits: false, transparent: None, table: Some(table.into()), indexes: (0..=255).collect::<Vec<u8>>().into() });
+    }
+    let gif = read(w.finish()).unwrap();
+    let progress = Progress::default();
+    let want = Wanted { clip: Some((1, 2)), ..wanted(32, 16, How::Crop, [0.5; 2]) };
+    let new = read(make(&gif, &want, &progress).unwrap()).unwrap();
+    assert!(progress.fewer.load(Ordering::Relaxed));
+    let (was, now) = (by_hand(&gif), by_hand(&new));
+    let off = was[1].iter().zip(&now[0]).flat_map(|(a, b)| (0..3).map(|c| a[c].abs_diff(b[c]))).max().unwrap();
+    assert!(off <= 24, "the nearest colours: {off} off at most");
+    assert!((0..16).all(|y| now[1][y * 32..][..16] == was[2][y * 32..][..16]), "what's drawn after is exact");
+}
+
+#[test]
+fn a_redrawn_clips_colours_are_chosen_from_its_own_frames() {
+    // 400 frames of one colour each: far too many for one table, while any 60 of them fit.
+    let colour = |n: usize| [(n % 20 * 13) as u8, (n / 20 * 12) as u8, (n * 7 % 256) as u8];
+    let mut w = Writer::new(12, 12, None, 0, 0, Some(0));
+    for n in 0..400 {
+        w.frame(&Frame { x: 0, y: 0, width: 12, height: 12, delay: 4, disposal: Disposal::Keep, waits: false, transparent: None, table: Some(vec![colour(n), [0; 3]].into()), indexes: vec![0; 144].into() });
+    }
+    let gif = read(w.finish()).unwrap();
+    // Scaled smoothly, so it's redrawn with one palette for all.
+    let want = Wanted { sharp: false, ..wanted(7, 7, How::Fill, [0.5; 2]) };
+    let all = shown(&made(&gif, &want));
+    assert!((0..400).any(|n| all[n][0][..3] != colour(n)), "the whole doesn't fit one table");
+    for first in [0, 170, 340] {
+        let clip = made(&gif, &Wanted { clip: Some((first, first + 59)), ..want.clone() });
+        for (n, frame) in by_hand(&clip).iter().enumerate() {
+            let [r, g, b] = colour(first + n);
+            assert!(frame.iter().all(|p| *p == [r, g, b, 255]), "frame {n} from {first}");
+        }
+        assert!(clip.frames.iter().all(|f| f.table.is_none()), "one table does for all of them");
+        assert!((60..=64).contains(&clip.table.as_ref().unwrap().len()), "and holds only the clip's colours");
     }
 }

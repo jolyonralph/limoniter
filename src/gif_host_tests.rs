@@ -92,7 +92,40 @@ fn resize_and_convert_leaves_one_that_moves_alone() {
     let path = dir.join("cat.gif");
     std::fs::write(&path, moving()).unwrap();
     let said = crate::picture_resize::batch(std::slice::from_ref(&path), None, &Default::default());
-    assert!(said[0].contains("Crop and resize a GIF"), "{said:?}");
+    assert!(said[0].contains("Crop, resize and trim a GIF"), "{said:?}");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_clip_alone_is_kept_and_told_and_all_frames_brings_it_back() {
+    let (mut app, ctx) = app_with("");
+    app.open_bytes_as_new("cat.gif", moving());
+    app.assets_command(assets_host::Action::CropGif);
+    draw(&mut app, &ctx);
+    let b = app.gif_box.as_mut().unwrap();
+    b.choose("2-3");
+    assert_eq!((b.wanted.clip, b.source.as_ref().unwrap().player.clip), (Some((1, 2)), Some((1, 2))));
+    assert_eq!(b.new_name(), "cat-frames-2-3.gif", "the size is as it was");
+    let made = crate::gif::read(finish(&mut app, &ctx)).unwrap();
+    assert_eq!((made.width, made.height, made.frames.len(), made.loops), (20, 40, 2, Some(0)));
+    assert_eq!(crate::gif::first_frame(&made.bytes).unwrap().1[..4], [0, 250, 0, 255], "it starts with the second frame");
+    let b = app.gif_box.as_mut().unwrap();
+    b.choose("40x40/1-1");
+    assert_eq!((b.wanted.clip, b.new_name()), (Some((0, 0)), "cat-40x40-frames-1-1.gif".into()));
+    b.set_clip((0, 2));
+    assert_eq!(b.wanted.clip, None, "all of them is no clip");
+    // Another GIF starts with all its frames.
+    b.set_clip((1, 1));
+    b.open(&ctx, "dog.gif".into(), None, moving());
+    assert_eq!(b.wanted.clip, None);
+}
+
+#[test]
+fn a_frame_is_typed_by_number_or_by_time() {
+    let gif = crate::gif::read(moving()).unwrap();
+    // Three frames of a tenth of a second.
+    for (text, frame) in [("2", Some(1)), ("3 (0.20 s)", Some(2)), ("0", Some(0)), ("99", Some(2)), ("0.1 s", Some(1)), ("0.19s", Some(1)), ("0:00.2", Some(2)), ("1:00", Some(2)), ("two", None)] {
+        assert_eq!(read_frame(&gif, text), frame, "{text}");
+    }
 }

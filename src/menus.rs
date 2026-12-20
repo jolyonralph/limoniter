@@ -1667,7 +1667,7 @@ pub(super) const PICTURES_AND_COLOUR: &[Entry] = &[
     Item("Shared palette\u{2026}", Command::Paint(PaintAct::SharedPalette)),
     Line,
     Item("Resize and convert pictures\u{2026}", Command::Assets(crate::app::assets_host::Action::ResizePictures)),
-    Item("Crop and resize a GIF\u{2026}", Command::Assets(crate::app::assets_host::Action::CropGif)),
+    Item("Crop, resize and trim a GIF\u{2026}", Command::Assets(crate::app::assets_host::Action::CropGif)),
     Item("QR code maker\u{2026}", Command::Assets(crate::app::assets_host::Action::QrCode)),
 ];
 

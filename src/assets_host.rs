@@ -326,7 +326,7 @@ impl Limoniter {
                 // Any of these kinds would keep only its first frame, so it has a box of its own.
                 Some((name, bytes)) if crate::gif::is_moving(bytes) => {
                     ui.label(crate::i18n::tf!("{name} moves, and these kinds of picture don't. To keep it moving, crop or resize it as a GIF."));
-                    crop_gif = ui.button(crate::i18n::tr("Crop and resize a GIF\u{2026}")).clicked();
+                    crop_gif = ui.button(crate::i18n::tr("Crop, resize and trim a GIF\u{2026}")).clicked();
                 }
                 Some((name, bytes)) => {
                     match crate::quantise::read_picture(name, bytes) {

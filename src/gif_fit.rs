@@ -8,6 +8,7 @@
 //! same for the same colour, and never dithered (the dots of a dither crawl from frame to frame).
 
 use crate::gif::{Area, Composer, Disposal, Gif, MOST_PIXELS, join, played};
+use crate::gif_tables::{Rule, settle};
 use crate::gif_write::{Frame, Writer};
 use crate::i18n::tr;
 use crate::moving::Moving;
@@ -65,6 +66,10 @@ pub struct Wanted {
     pub spare: Option<[u8; 3]>,
     /// Frames that come out the same as the one before are joined to it.
     pub join: bool,
+    /// The first and last of the frames kept, both included, counted from 0; None keeps them all.
+    pub clip: Option<(usize, usize)>,
+    /// One palette for every frame, even where a frame would be nearer with its own: some small devices show no other.
+    pub one_palette: bool,
 }
 
 /// The longest side made.
@@ -75,11 +80,13 @@ pub const MOST_SIDE: usize = 16_384;
 pub struct Progress {
     pub done: AtomicU32,
     pub stop: AtomicBool,
+    /// A frame had more colours than a GIF's frame can hold, so the nearest were used.
+    pub fewer: AtomicBool,
 }
 
 impl Progress {
     /// Notes how far it is; an error when it's been told to stop.
-    fn at(&self, done: usize, of: usize) -> Result<(), String> {
+    pub fn at(&self, done: usize, of: usize) -> Result<(), String> {
         self.done.store((done * 1000 / of.max(1)) as u32, Ordering::Relaxed);
         if self.stop.load(Ordering::Relaxed) { Err(tr("Cancelled.").to_string()) } else { Ok(()) }
     }
@@ -146,6 +153,18 @@ pub fn is_pixel_art(width: usize, height: usize, rgba: &[u8]) -> bool {
     })
 }
 
+/// The frames kept, first and last, whatever was asked for.
+fn kept(gif: &Gif, wanted: &Wanted) -> (usize, usize) {
+    let end = gif.frames.len() - 1;
+    wanted.clip.map_or((0, end), |(first, last)| (first.min(end), last.clamp(first.min(end), end)))
+}
+
+/// The comments and the like that go with the frames kept: those within the clip, and those about the whole file.
+fn kept_extras<'a>(gif: &'a Gif, (first, last): (usize, usize)) -> impl Iterator<Item = &'a crate::gif::Extra> + use<'a> {
+    let count = gif.frames.len();
+    gif.extras.iter().filter(move |e| e.before == 0 || e.before >= count || (first + 1..=last).contains(&e.before))
+}
+
 /// The GIF made as asked.
 pub fn make(gif: &Gif, wanted: &Wanted, progress: &Progress) -> Result<Vec<u8>, String> {
     let (tw, th) = (wanted.width, wanted.height);
@@ -159,7 +178,18 @@ pub fn make(gif: &Gif, wanted: &Wanted, progress: &Progress) -> Result<Vec<u8>, 
         if (covered || wanted.spare.is_none())
             && let Some(bytes) = cut(gif, (left, top), wanted, progress)?
         {
-            return Ok(bytes);
+            let (first, last) = kept(gif, wanted);
+            let rule = if wanted.one_palette {
+                Rule::One
+            } else if gif.table.is_some() && gif.frames[first..=last].iter().all(|f| f.table.is_none()) {
+                Rule::Nearest
+            } else {
+                Rule::AsNeeded
+            };
+            if let Some(bytes) = settle(bytes, rule) {
+                return Ok(bytes);
+            }
+            progress.fewer.store(true, Ordering::Relaxed);
         }
         // The pixels are the same size, so nothing is mixed.
         return redraw(gif, place, &Wanted { sharp: true, ..wanted.clone() }, progress);
@@ -177,37 +207,96 @@ fn longer(a: u16, b: u16) -> Option<u16> {
     u16::try_from(played(a) + played(b)).ok()
 }
 
+/// A whole picture as a frame, with the colours it has: the nearest, if there are more than a frame can hold.
+fn whole(pixels: &[[u8; 4]], (width, height): (usize, usize), progress: &Progress) -> Frame<'static> {
+    let colours: std::collections::HashSet<[u8; 3]> = pixels.iter().filter(|p| p[3] != 0).map(|p| [p[0], p[1], p[2]]).collect();
+    let see_through = pixels.iter().any(|p| p[3] == 0);
+    let mut palette = if colours.len() + usize::from(see_through) <= 256 {
+        Palette::new(colours.into_iter().collect())
+    } else {
+        progress.fewer.store(true, Ordering::Relaxed);
+        let every = pixels.len().div_ceil(MOST_LOOKED_AT).max(1);
+        Palette::find(&pixels.iter().step_by(every).filter(|p| p[3] != 0).map(|p| as_f32([p[0], p[1], p[2]])).collect::<Vec<_>>())
+    };
+    let clear = palette.clear();
+    let indexes: Vec<u8> = pixels.iter().map(|p| if p[3] == 0 { clear.unwrap_or(0) } else { palette.place([p[0], p[1], p[2]]) }).collect();
+    Frame { x: 0, y: 0, width, height, delay: 0, disposal: Disposal::Keep, waits: false, transparent: clear, table: Some(Cow::Owned(palette.table())), indexes: indexes.into() }
+}
+
+/// How a clip that starts part of the way through begins.
+enum Begins {
+    /// With the frame as the file has it: it's the whole picture by itself.
+    AsItIs,
+    /// With the picture as it stands at that point, and this done with it before the next frame.
+    Whole(Vec<[u8; 4]>, Disposal),
+    /// The next frames are drawn on something no one frame can leave behind.
+    Cannot,
+}
+
+/// How the clip from `first` to `last` can begin, for the part of the screen kept.
+fn begins(gif: &Gif, (first, last): (usize, usize), keep: [usize; 4]) -> Begins {
+    let [left, top, right, bottom] = [keep[0], keep[1], keep[2].max(keep[0]), keep[3].max(keep[1])];
+    let part = |canvas: &[u8]| -> Vec<[u8; 4]> { (top..bottom).flat_map(|y| canvas[(y * gif.width + left) * 4..(y * gif.width + right) * 4].as_chunks::<4>().0.iter().copied()).collect() };
+    let blank = |pixels: &[[u8; 4]]| pixels.iter().all(|p| p[3] == 0);
+    let frame = &gif.frames[first];
+    if first == 0 {
+        return Begins::AsItIs;
+    }
+    let mut composer = Composer::new(gif.clone());
+    composer.draw(first - 1);
+    let bare = blank(&part(&composer.after()));
+    let covers = frame.x <= left && frame.y <= top && frame.x + frame.width >= right && frame.y + frame.height >= bottom;
+    let solid = || gif.indexes(frame).0.iter().all(|i| i.is_some() && *i != frame.transparent);
+    if bare || (frame.disposal != Disposal::Previous && covers && solid()) {
+        return Begins::AsItIs;
+    }
+    let shown = part(composer.draw(first));
+    let after = part(&composer.after());
+    if first == last || after == shown {
+        Begins::Whole(shown, Disposal::Keep)
+    } else if blank(&after) {
+        Begins::Whole(shown, Disposal::Background)
+    } else {
+        Begins::Cannot
+    }
+}
+
 /// Each frame cut out of the old one, its colour numbers and tables as they were. None if a frame can't be: one with
-/// pixels missing and no colour number spare to mark them with.
+/// pixels missing and no colour number spare to mark them with, or a clip that can't begin so.
 fn cut(gif: &Gif, (left, top): (i64, i64), wanted: &Wanted, progress: &Progress) -> Result<Option<Vec<u8>>, String> {
     let (tw, th) = (wanted.width as i64, wanted.height as i64);
     // What's kept of the old screen.
     let keep = [(-left).max(0), (-top).max(0), (tw - left).min(gif.width as i64), (th - top).min(gif.height as i64)].map(|v| v.max(0) as usize);
-    let count = gif.frames.len();
+    let (first, last) = kept(gif, wanted);
+    let count = last + 1 - first;
+    let begins = begins(gif, (first, last), keep);
+    if matches!(begins, Begins::Cannot) {
+        return Ok(None);
+    }
     // Which frames come out just as the one before, and leave the screen just as it does.
     let mut same = vec![false; count];
     if wanted.join {
         let part = |canvas: &[u8]| -> Vec<u8> { (keep[1]..keep[3]).flat_map(|y| canvas[(y * gif.width + keep[0]) * 4..(y * gif.width + keep[2].max(keep[0])) * 4].iter().copied()).collect() };
         let mut composer = Composer::new(gif.clone());
-        let mut last = None;
+        let mut before = None;
         for (n, same) in same.iter_mut().enumerate() {
             progress.at(n, count * 2)?;
-            let shown = part(composer.draw(n));
+            let shown = part(composer.draw(first + n));
             let now = (shown, part(&composer.after()));
-            if last.as_ref() == Some(&now) {
+            if before.as_ref() == Some(&now) {
                 *same = true;
             } else {
-                last = Some(now);
+                before = Some(now);
             }
         }
     }
-    let table = gif.table.as_deref().filter(|_| gif.frames.iter().any(|f| f.table.is_none()));
+    let table = gif.table.as_deref().filter(|_| gif.frames[first..=last].iter().any(|f| f.table.is_none()));
     let mut out = Writer::new(wanted.width, wanted.height, table, gif.background, gif.aspect, gif.loops);
-    let mut extras = gif.extras.iter().peekable();
+    let mut extras = kept_extras(gif, (first, last)).peekable();
     let mut waiting: Option<Frame<'_>> = None;
-    for (n, frame) in gif.frames.iter().enumerate() {
-        progress.at(count + n, count * 2)?;
-        if same[n]
+    for (n, frame) in gif.frames.iter().enumerate().take(last + 1).skip(first) {
+        progress.at(count + n - first, count * 2)?;
+        if same[n - first]
             && let Some(w) = &mut waiting
             && let Some(delay) = longer(w.delay, frame.delay)
         {
@@ -220,6 +309,16 @@ fn cut(gif: &Gif, (left, top): (i64, i64), wanted: &Wanted, progress: &Progress)
         while let Some(extra) = extras.next_if(|e| e.before <= n) {
             out.block(&gif.bytes[extra.at.clone()]);
         }
+        if n == first
+            && let Begins::Whole(pixels, disposal) = &begins
+        {
+            let size = (keep[2].saturating_sub(keep[0]), keep[3].saturating_sub(keep[1]));
+            if size.0 > 0 && size.1 > 0 {
+                let place = ((keep[0] as i64 + left) as usize, (keep[1] as i64 + top) as usize);
+                waiting = Some(Frame { x: place.0, y: place.1, delay: frame.delay, waits: frame.waits, disposal: *disposal, ..whole(pixels, size, progress) });
+                continue;
+            }
+        }
         let area = [frame.x.max(keep[0]), frame.y.max(keep[1]), (frame.x + frame.width).min(keep[2]), (frame.y + frame.height).min(keep[3])];
         if area[0] >= area[2] || area[1] >= area[3] {
             waiting = Some(empty(frame.delay, frame.waits));
@@ -229,7 +328,7 @@ fn cut(gif: &Gif, (left, top): (i64, i64), wanted: &Wanted, progress: &Progress)
         let rows = (area[1]..area[3]).flat_map(|y| &all[(y - frame.y) * frame.width + area[0] - frame.x..][..area[2] - area[0]]);
         let mut transparent = frame.transparent;
         let missing = rows.clone().any(Option::is_none);
-        if transparent.is_none() && (missing || n == 0 || frame.disposal == Disposal::Background) {
+        if transparent.is_none() && (missing || n == first || frame.disposal == Disposal::Background) {
             // Pixels the file hasn't got are left see-through, with a colour number nothing uses. It's given for a
             // first frame and one that's cleared away too, as some programs show the background colour round and
             // behind a frame with none, where browsers show nothing.
@@ -506,7 +605,8 @@ const MOST_LOOKED_AT: usize = 400_000;
 
 /// Every frame put together, scaled, and written as what changed.
 fn redraw(gif: &Gif, place: Place, wanted: &Wanted, progress: &Progress) -> Result<Vec<u8>, String> {
-    let count = gif.frames.len();
+    let (first, last) = kept(gif, wanted);
+    let count = last + 1 - first;
     let width = wanted.width;
     let size = width * wanted.height;
     let whole = [0, 0, width, wanted.height];
@@ -519,8 +619,9 @@ fn redraw(gif: &Gif, place: Place, wanted: &Wanted, progress: &Progress) -> Resu
     let mut see_through = false;
     for n in 0..count {
         progress.at(n, count * 2)?;
-        composer.draw(n);
-        let changed = scaler.update(composer.canvas(), gif.width, composer.changed);
+        composer.draw(first + n);
+        // A clip begins with all of the picture as it stands there.
+        let changed = scaler.update(composer.canvas(), gif.width, if n == 0 { [0, 0, gif.width, gif.height] } else { composer.changed });
         let look = if n == 0 { whole } else { changed };
         for p in (look[1]..look[3]).flat_map(|y| &scaler.out[y * width + look[0]..y * width + look[2]]) {
             if p[3] == 0 {
@@ -534,7 +635,7 @@ fn redraw(gif: &Gif, place: Place, wanted: &Wanted, progress: &Progress) -> Resu
     let all_fit = colours.len() <= 255 || (colours.len() == 256 && !see_through);
     let mut shared = if all_fit {
         Some(Palette::new(colours.into_iter().collect()))
-    } else if wanted.sharp {
+    } else if wanted.sharp && !wanted.one_palette {
         // Nothing is mixed, so each frame's own colours are kept exactly.
         None
     } else {
@@ -544,17 +645,17 @@ fn redraw(gif: &Gif, place: Place, wanted: &Wanted, progress: &Progress) -> Resu
 
     let table = shared.as_ref().map(Palette::table);
     let mut out = Writer::new(width, wanted.height, table.as_deref(), 0, 0, gif.loops);
-    let mut extras = gif.extras.iter().peekable();
+    let mut extras = kept_extras(gif, (first, last)).peekable();
     let mut composer = Composer::new(gif.clone());
     let mut scaler = Scaler::new((gif.width, gif.height), place, wanted);
     // The picture wanted when each pixel was last drawn, to tell what has changed.
     let mut truth = vec![[0u8; 4]; size];
     let mut pending: Option<Pending> = None;
-    for (n, frame) in gif.frames.iter().enumerate() {
-        progress.at(count + n, count * 2)?;
+    for (n, frame) in gif.frames.iter().enumerate().take(last + 1).skip(first) {
+        progress.at(count + n - first, count * 2)?;
         composer.draw(n);
-        let changed = scaler.update(composer.canvas(), gif.width, composer.changed);
-        let changed = if n == 0 { whole } else { changed };
+        let changed = scaler.update(composer.canvas(), gif.width, if n == first { [0, 0, gif.width, gif.height] } else { composer.changed });
+        let changed = if n == first { whole } else { changed };
         let within = |area: Area| (area[1]..area[3]).flat_map(move |y| y * width + area[0]..y * width + area[2]);
         let mut base = pending.as_ref().map_or_else(|| vec![[0; 4]; size], |p| p.now.clone());
         // Where something solid has to become see-through, the frame before has to clear it away as it goes.
@@ -579,7 +680,7 @@ fn redraw(gif: &Gif, place: Place, wanted: &Wanted, progress: &Progress) -> Resu
         }
         // What has to be drawn, and the colours for it.
         let drawn: Vec<usize> = within(look).filter(|&at| scaler.out[at][3] != 0 && truth[at] != scaler.out[at]).collect();
-        let mut own = if all_fit { None } else { own_colours(&drawn, &scaler.out, width, shared.as_mut(), wanted.sharp, see_through) };
+        let mut own = if all_fit || wanted.one_palette { None } else { own_colours(&drawn, &scaler.out, width, shared.as_mut(), wanted.sharp, see_through) };
         let mut now = base.clone();
         let mut area = [0; 4];
         if let Some(palette) = own.as_mut().or(shared.as_mut()) {
@@ -587,7 +688,11 @@ fn redraw(gif: &Gif, place: Place, wanted: &Wanted, progress: &Progress) -> Resu
                 let [r, g, b, _] = scaler.out[at];
                 truth[at] = scaler.out[at];
                 let place = palette.place([r, g, b]);
-                let [r, g, b] = palette.colours[usize::from(place)];
+                let nearest = palette.colours[usize::from(place)];
+                if wanted.sharp && nearest != [r, g, b] {
+                    progress.fewer.store(true, Ordering::Relaxed);
+                }
+                let [r, g, b] = nearest;
                 now[at] = [r, g, b, 255];
                 if now[at] != base[at] {
                     let (x, y) = (at % width, at / width);
@@ -595,7 +700,7 @@ fn redraw(gif: &Gif, place: Place, wanted: &Wanted, progress: &Progress) -> Resu
                 }
             }
         }
-        if n == 0 {
+        if n == first {
             // Some programs expect the first frame to be the whole picture.
             area = whole;
         }
@@ -625,7 +730,10 @@ fn redraw(gif: &Gif, place: Place, wanted: &Wanted, progress: &Progress) -> Resu
     for extra in extras {
         out.block(&gif.bytes[extra.at.clone()]);
     }
-    Ok(out.finish())
+    let made = out.finish();
+    // With one palette drawn from, they always fit it.
+    let rule = if wanted.one_palette { Rule::One } else { Rule::AsNeeded };
+    Ok(settle(made, rule).unwrap_or_default())
 }
 
 /// Colours of a frame's own, when the ones for all are too far off for what it draws.
