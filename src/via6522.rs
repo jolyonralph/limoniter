@@ -147,6 +147,45 @@ impl Via {
         self.cb1_in = level;
     }
 
+    /// A change of the clock that something outside gives on CB1 to the shift register, with what it has on CB2: shifting in
+    /// (mode 3), a bit is taken as the clock rises; shifting out (mode 7), one's put on CB2 as it falls. The flag is set at the
+    /// eighth rise. The Mac's keyboard works it so.
+    pub fn external_clock(&mut self, level: bool, data: bool) {
+        let changed = level != self.cb1_in;
+        self.set_cb1(level);
+        let mode = (self.acr >> 2) & 7;
+        if !changed || !matches!(mode, 3 | 7) {
+            return;
+        }
+        if !level {
+            if mode == 7 {
+                self.cb2_shifted = self.sr & 0x80 != 0;
+                self.sr = self.sr.rotate_left(1);
+            }
+            return;
+        }
+        if mode == 3 {
+            self.sr = self.sr << 1 | u8::from(data);
+        }
+        self.sr_bits += 1;
+        if self.sr_bits >= 8 {
+            self.sr_bits = 0;
+            self.flag(IFR_SR);
+        }
+    }
+
+    /// Pulses on PB6, which timer 2 counts when ACR bit 5 says so (a Mac's are its screen's lines).
+    pub fn pulse_pb6(&mut self) {
+        if self.acr & 0x20 != 0 {
+            let (t2, rolled) = self.t2_counter.overflowing_sub(1);
+            self.t2_counter = t2;
+            if rolled && self.t2_armed {
+                self.flag(IFR_T2);
+                self.t2_armed = false;
+            }
+        }
+    }
+
     /// The flags a port's read or write clears: its control lines', but not CA2's or CB2's in their independent
     /// input modes (PCR 001 or 011).
     fn port_flags(&self, b: bool) -> u8 {
@@ -319,7 +358,7 @@ impl Via {
                     false
                 }
             }
-            // Disabled, or clocked from CB1, which isn't connected on a Vectrex.
+            // Disabled, or clocked from CB1 (see `external_clock`).
             _ => false,
         };
         if !edge || (self.sr_bits >= 8 && mode != 4) {
@@ -465,6 +504,41 @@ mod tests {
         assert!(!via.cb2_shifted);
         ticks(&mut via, 6 * 8);
         assert_eq!(via.ifr & IFR_SR, IFR_SR);
+    }
+
+    #[test]
+    fn the_shift_register_goes_by_a_clock_from_outside() {
+        let mut via = Via { acr: 0x1C, ..Via::default() };
+        via.external_clock(true, true);
+        via.write(0xA, 0x96);
+        let mut heard = 0;
+        for _ in 0..8 {
+            assert_eq!(via.ifr & IFR_SR, 0);
+            via.external_clock(false, true);
+            via.external_clock(true, true);
+            heard = heard << 1 | u8::from(via.cb2());
+        }
+        assert_eq!((heard, via.ifr & IFR_SR), (0x96, IFR_SR));
+        via.acr = 0x0C;
+        via.read(0xA);
+        for n in (0..8).rev() {
+            assert_eq!(via.ifr & IFR_SR, 0);
+            via.external_clock(false, 0x7Bu8 >> n & 1 != 0);
+            via.external_clock(true, 0x7Bu8 >> n & 1 != 0);
+        }
+        assert_eq!((via.ifr & IFR_SR, via.sr), (IFR_SR, 0x7B));
+    }
+
+    #[test]
+    fn timer_2_counts_pulses() {
+        let mut via = Via { acr: 0x20, ..Via::default() };
+        via.write(0x8, 3);
+        via.write(0x9, 0);
+        ticks(&mut via, 100);
+        (0..3).for_each(|_| via.pulse_pb6());
+        assert_eq!(via.ifr & IFR_T2, 0);
+        via.pulse_pb6();
+        assert_eq!(via.ifr & IFR_T2, IFR_T2);
     }
 
     #[test]

@@ -6,8 +6,8 @@
 //! section 8): each instruction's clock cycles with the bus cycles it makes, read and written, every bus cycle a
 //! word (or a byte) taking four clocks. The 68008 is a 68000 with an 8-bit data bus, so each byte takes a bus cycle
 //! of its own: a word takes it eight clocks, not four, and a byte four, as on the 68000. Its figures here are
-//! worked out from the 68000's that way (four clocks more for each word read or written), not copied from
-//! Motorola's 68008 tables, which weren't to hand.
+//! worked out from the 68000's that way (four clocks more for each word read or written), but for MOVE to CCR and to
+//! SR, which are from Motorola's own 68008 tables (section 7).
 //!
 //! None are shown for the 68010, whose instructions take different times again (and loop in a mode of their own),
 //! nor for the 68020 and later: with their caches and pipelines Motorola gives only a best, a cached and a worst
@@ -165,7 +165,7 @@ fn memory(op: &Op) -> bool {
 
 /// An instruction's time on the 68000: the quickest case and the slowest (a branch taken or not), and whether the
 /// slowest is only a bound.
-fn cost(insn: &Insn) -> Option<(Cost, Cost, bool)> {
+fn cost(insn: &Insn, cpu: Processor) -> Option<(Cost, Cost, bool)> {
     let name = insn.mnemonic.split('.').next().unwrap_or("");
     let size = size_of(&insn.mnemonic);
     let long = size == Size::L;
@@ -191,7 +191,9 @@ fn cost(insn: &Insn) -> Option<(Cost, Cost, bool)> {
         ("move", [Op::Usp, _] | [_, Op::Usp]) => one(Cost::new(4, 1, 0)),
         ("move", [Op::Sr, dst]) if is_d(dst) => one(Cost::new(6, 1, 0)),
         ("move", [Op::Sr, dst]) => one(Cost::new(8, 1, 1).add(ea(dst, Size::W))),
-        ("move", [src, Op::Sr | Op::Ccr]) => one(Cost::new(12, 1, 0).add(ea(src, Size::W))),
+        // These fetch twice. The 68008's are two clocks fewer than its rule would make them: Motorola's table for it has 18(4/0).
+        ("move", [src, Op::Sr | Op::Ccr]) if cpu == Processor::M68008 => one(Cost::new(10, 2, 0).add(ea(src, Size::W))),
+        ("move", [src, Op::Sr | Op::Ccr]) => one(Cost::new(12, 2, 0).add(ea(src, Size::W))),
         ("move" | "movea", [src, dst]) => {
             let c = Cost::new(4, 1, 0).add(ea(src, size)).add(write(dst, size));
             one(c)
@@ -265,6 +267,8 @@ fn cost(insn: &Insn) -> Option<(Cost, Cost, bool)> {
             let fixed = matches!(number, Op::Quick(_));
             let c = match (name, is_d(dst)) {
                 ("btst", true) => Cost::new(6, 1, 0),
+                // In a number, it takes as long as in a register, and the number's word to fetch.
+                ("btst", false) if matches!(dst, Op::Imm(..)) => Cost::new(6, 1, 0).add(ea(dst, Size::B)),
                 ("btst", false) => Cost::new(4, 1, 0).add(ea(dst, Size::B)),
                 ("bclr", true) => Cost::new(10, 1, 0),
                 (_, true) => Cost::new(8, 1, 0),
@@ -323,7 +327,7 @@ pub fn cycles(bytes: &[u8], cpu: Processor) -> Option<Timing> {
     if insn.length as usize != bytes.len() {
         return None;
     }
-    let (least, most, up_to) = cost(&insn)?;
+    let (least, most, up_to) = cost(&insn, cpu)?;
     Some(Timing { least: least.on(cpu), most: most.on(cpu), up_to })
 }
 

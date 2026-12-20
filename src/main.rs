@@ -715,8 +715,13 @@ mod roll;
 mod tracker;
 mod trse;
 mod rgc_basic;
+// The 68000 for any machine: the Mac uses most of it, and those to come the rest.
+#[allow(dead_code)]
+mod m68000_cpu;
 mod m68k_disasm;
 mod m68k_timing;
+mod mac_machine;
+mod mac_roms;
 mod atari2600;
 mod atari2600_gfx;
 mod atari2600_painter;

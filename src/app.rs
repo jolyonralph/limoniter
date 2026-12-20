@@ -4921,7 +4921,7 @@ impl Limoniter {
             self.pending_focus = true;
             return;
         }
-        if !self.confirm_close(index) {
+        if !self.mac_tab_can_close(index) || !self.confirm_close(index) {
             return;
         }
         self.remember_closed(index);
@@ -11146,6 +11146,14 @@ impl Limoniter {
                     self.run_frames_for_screenshot(value.parse().unwrap_or(1000));
                 }
                 "archimedes-click" => self.click_on_archimedes_for_screenshot(value),
+                // The same for a disk and the built-in Macintosh.
+                "run-mac" => {
+                    if let Ok(Some(run)) = self.runnable() {
+                        self.run_on(run_host::Target::Mac, run);
+                    }
+                    self.run_frames_for_screenshot(value.parse().unwrap_or(2500));
+                }
+                "mac-click" => self.click_on_mac_for_screenshot(value),
                 // Text typed on the built-in Acorn machine running (\n for RETURN), and time for it to be typed.
                 "acorn-type" => self.type_on_acorn_for_screenshot(&value.replace("\\n", "\r")),
                 "terminal" => {
@@ -11741,7 +11749,7 @@ impl Limoniter {
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             self.stop_script();
-            if self.settle_unsaved_for_quit() {
+            if self.macs_can_go(|_| true) && self.settle_unsaved_for_quit() {
                 self.allow_close = true;
             } else {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -12087,6 +12095,7 @@ impl Limoniter {
                 self.micro_panel(ui);
                 self.acorn_panel(ui);
                 self.archimedes_panel(ui);
+                self.mac_panel(ui);
                 self.teaching_panel(ui);
             }
             self.remote_debug_panel(ui);
@@ -13156,6 +13165,8 @@ mod micro_host;
 mod acorn_host;
 #[path = "arc_host.rs"]
 mod arc_host;
+#[path = "mac_host.rs"]
+mod mac_host;
 
 /// Whether a built-in Acorn machine takes this kind of file for this machine (for the test that keeps every target
 /// machine runnable).

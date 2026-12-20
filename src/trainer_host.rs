@@ -57,7 +57,7 @@ fn ram_of(kind: &mut SessionKind) -> Option<Ram> {
         }
         SessionKind::Retro { machine, .. } => machine.trainer_ram().map(|bytes| Ram { base: 0, bytes: bytes.to_vec(), big_endian: false, can_block: false, name: "" }),
         SessionKind::Acorn { machine, .. } => machine.trainer_ram().map(|bytes| Ram { base: 0, bytes, big_endian: false, can_block: true, name: "Acorn" }),
-        SessionKind::App { .. } | SessionKind::Archimedes { .. } | SessionKind::Teaching { .. } => None,
+        SessionKind::App { .. } | SessionKind::Archimedes { .. } | SessionKind::Mac { .. } | SessionKind::Teaching { .. } => None,
     }
 }
 
@@ -67,7 +67,7 @@ fn reachable(kind: &SessionKind) -> bool {
         SessionKind::Vectrex { machine, .. } => matches!(machine.as_ref(), super::vectrex_run_host::VectrexRun::Running(_)),
         SessionKind::Acorn { machine, .. } => matches!(machine.as_ref(), super::acorn_host::AcornRun::Running(_)),
         SessionKind::BuiltIn { .. } | SessionKind::Atari2600 { .. } | SessionKind::Micro { .. } | SessionKind::Retro { .. } => true,
-        SessionKind::App { .. } | SessionKind::Archimedes { .. } | SessionKind::Teaching { .. } => false,
+        SessionKind::App { .. } | SessionKind::Archimedes { .. } | SessionKind::Mac { .. } | SessionKind::Teaching { .. } => false,
     }
 }
 
@@ -85,7 +85,7 @@ fn poke(kind: &mut SessionKind, address: u32, bytes: &[u8]) {
         SessionKind::Micro { machine, .. } => machine.trainer_poke(at, bytes),
         SessionKind::Acorn { machine, .. } => machine.trainer_poke(at, bytes),
         SessionKind::Retro { machine, .. } => machine.trainer_poke(address, bytes),
-        SessionKind::App { .. } | SessionKind::Archimedes { .. } | SessionKind::Teaching { .. } => {}
+        SessionKind::App { .. } | SessionKind::Archimedes { .. } | SessionKind::Mac { .. } | SessionKind::Teaching { .. } => {}
     }
 }
 
@@ -101,7 +101,7 @@ fn block(kind: &mut SessionKind, addresses: Vec<u16>) {
         }
         SessionKind::Micro { machine, .. } => machine.trainer_block(addresses),
         SessionKind::Acorn { machine, .. } => machine.trainer_block(addresses),
-        SessionKind::Retro { .. } | SessionKind::App { .. } | SessionKind::Archimedes { .. } | SessionKind::Teaching { .. } => {}
+        SessionKind::Retro { .. } | SessionKind::App { .. } | SessionKind::Archimedes { .. } | SessionKind::Mac { .. } | SessionKind::Teaching { .. } => {}
     }
 }
 
@@ -141,7 +141,7 @@ fn console_of(kind: &mut SessionKind) -> Option<(&'static str, Vec<String>)> {
         SessionKind::Micro { machine, .. } => Some((machine.console_name(), machine.take_console())),
         SessionKind::Acorn { machine, .. } => machine.console(),
         // A core has no port of ours; Teaching machines have no such ports at all.
-        SessionKind::Retro { .. } | SessionKind::App { .. } | SessionKind::Archimedes { .. } | SessionKind::Teaching { .. } => None,
+        SessionKind::Retro { .. } | SessionKind::App { .. } | SessionKind::Archimedes { .. } | SessionKind::Mac { .. } | SessionKind::Teaching { .. } => None,
     }
 }
 

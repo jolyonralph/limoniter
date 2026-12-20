@@ -559,6 +559,8 @@ impl Format {
             "do" => return Some(Format::Dsk),
             // ADFS S and M floppies are .adf as often as .ads and .adm.
             "ads" | "adm" => return Some(Format::Adf),
+            // Disk Copy's, and a Mac hard disk's as the SCSI2SD and its like have it.
+            "image" | "dc42" | "hda" => return Some(Format::Img),
             _ => {}
         }
         Format::ALL.into_iter().find(|format| format.ending() == ending)
@@ -834,7 +836,7 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
         Format::Com => return None,
         // A PC floppy that boots: 55 AA at the end of its first sector.
         Format::Img if PC_FLOPPIES.contains(&bytes.len()) && bytes.get(510..512) == Some(&[0x55, 0xAA][..]) => Machine::Pc,
-        Format::Img if crate::classic_mac::is_floppy(bytes) => Machine::Mac,
+        Format::Img if crate::classic_mac::is_floppy(bytes) || crate::classic_mac::is_hard_disk(bytes) => Machine::Mac,
         Format::Img => return None,
         Format::QdosExe if crate::ql::is_program(bytes) => Machine::Ql,
         Format::QdosExe => return None,
@@ -964,7 +966,7 @@ fn dsk_machine(bytes: &[u8]) -> Machine {
     if crate::oric::is_disk(bytes) {
         return Machine::Oric;
     }
-    if crate::classic_mac::is_floppy(bytes) {
+    if crate::classic_mac::is_floppy(bytes) || crate::classic_mac::is_hard_disk(bytes) {
         return Machine::Mac;
     }
     if bytes.len() == APPLE_FLOPPY && !bytes.starts_with(b"MV - CPC") && !bytes.starts_with(b"EXTENDED CPC DSK") {

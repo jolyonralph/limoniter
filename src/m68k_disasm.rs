@@ -601,6 +601,23 @@ pub fn decode(word: &dyn Fn(u32) -> Option<u16>, pc: u32) -> Option<Insn> {
     decode_for(word, pc, Processor::M68000)
 }
 
+/// One 68000 instruction at `pc` as a debugger shows it, its addresses as numbers, and how long it is.
+pub fn line(word: &dyn Fn(u32) -> Option<u16>, pc: u32) -> Option<(String, u32)> {
+    struct Plain;
+    impl Names for Plain {
+        fn long(&self, value: u32, _: u32) -> String {
+            format!("${value:X}")
+        }
+        fn place(&self, address: u32) -> String {
+            format!("${address:X}")
+        }
+        fn short(&self, address: u32) -> String {
+            format!("${address:X}.w")
+        }
+    }
+    decode(word, pc).map(|insn| (text(&insn, &Plain), insn.length))
+}
+
 /// One instruction at `pc` for a processor of the family; None if they aren't one of its instructions, or are one
 /// that can't be written so that it assembles back to the same words.
 pub fn decode_for(word: &dyn Fn(u32) -> Option<u16>, pc: u32, cpu: Processor) -> Option<Insn> {

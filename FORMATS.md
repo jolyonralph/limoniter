@@ -250,7 +250,7 @@ Disk images open as a browser of their files. Those marked writable can have fil
 | Macintosh HFS disk image | `.dsk`, `.img`, `.hfs`, `.toast`, `.cdr` | ✓ | ✓ | directory | Floppies, hard disks and CDs; a disk with one HFS partition can be written. |
 | Macintosh MFS disk image | `.dsk`, `.img` | ✓ | ✗ | directory | The first Mac floppies. |
 | Macintosh HFS+ disk image | `.dsk`, `.img` | ✓ | ✗ | directory | HFSX, HFS-wrapped and compressed files; Apple partition maps and GUID partition tables. |
-| Disk Copy 4.2 image | `.image`, `.dc42` | ✓ | ✓ | directory | HFS disks written with Disk Copy's checksum; Apple II ones only read. |
+| Disk Copy 4.2 image | `.image`, `.dc42` | ✓ | ✓ | directory | HFS disks written with Disk Copy's checksum; Apple II ones only read. A Mac's 400K and 800K ones run in the built-in Macintosh by F9, as bare images and whole hard disks (`.hda`, `.img`) do. |
 | Disk Copy 6 NDIF image | `.img`, `.smi` | ✓ | ✗ | directory | In MacBinary, stored or ADC-compressed. |
 | Mac disk image (DMG) | `.dmg` | ✓ | ✗ | directory | UDIF with zlib, bzip2, ADC or LZFSE, MacBinary-wrapped too. |
 | CP/M disk image | `.img`, `.dsk`, `.cpm`, `.ima` | ✓ | ✗ | directory | 82 machine formats, worked out from the directory. |

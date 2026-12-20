@@ -175,7 +175,7 @@ fn on_screen(machine: &Archimedes, rect: egui::Rect, at: egui::Pos2) -> (i32, i3
     ((part.x * picture.width as f32) as i32 - left, (part.y * picture.height as f32) as i32 - top)
 }
 
-fn hold_mouse(ctx: &Context, on: bool) {
+pub(super) fn hold_mouse(ctx: &Context, on: bool) {
     // Windows and the Mac keep a locked pointer where it is; Linux's windows can always keep it inside, and its
     // moves are still told past the edge.
     let grab = match (on, cfg!(any(windows, target_os = "macos"))) {

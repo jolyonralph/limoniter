@@ -66,6 +66,9 @@ fn the_68000_takes_what_motorola_gives() {
         ("ror.w (a0)", "12"),
         ("btst #3,d0", "10"),
         ("btst d1,(a0)", "8"),
+        ("btst d1,#4", "10"),
+        ("move.w d0,ccr", "12"),
+        ("move.w (a0),sr", "16"),
         ("bset d1,(a0)", "12"),
         ("bclr #1,d0", "14"),
         ("mulu.w #0,d0", "42"),
@@ -114,6 +117,12 @@ fn the_68008_takes_four_cycles_more_for_each_word() {
         ("movem.l (sp)+,d0-d7/a0-a6", "264"),
         ("addq.b #1,(a0)", "16"),
         ("movep.w 0(a0),d0", "24"),
+        ("btst d1,d0", "10"),
+        ("btst d1,#4", "18"),
+        // Motorola's own table for it: 18(4/0), and the address's time.
+        ("move.w d0,ccr", "18"),
+        ("move.w d0,sr", "18"),
+        ("move.w (a0),sr", "26"),
     ] {
         assert_eq!(on(Processor::M68008, source), want, "{source}");
     }

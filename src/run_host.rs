@@ -35,6 +35,8 @@ pub(super) enum Target {
     Acorn(super::acorn_host::Model),
     /// The Archimedes built into Limoniter (see `arc_host`).
     Archimedes,
+    /// The Macintosh built into Limoniter (see `mac_host`).
+    Mac,
 }
 
 pub(super) const BUILT_IN_NAME: &str = "Built-in Spectrum";
@@ -72,6 +74,8 @@ pub(super) enum SessionKind {
     Acorn { machine: Box<super::acorn_host::AcornRun>, model: super::acorn_host::Model, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
     /// The built-in Archimedes, in the same way.
     Archimedes { machine: Box<super::arc_host::ArcRun>, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
+    /// The built-in Macintosh, in the same way.
+    Mac { machine: Box<super::mac_host::MacRun>, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
 }
 
 /// Watchpoints in an emulator that reports only where it stopped: what was last sent, the watchpoints it was made
@@ -248,7 +252,14 @@ impl Limoniter {
                 return Ok(Some(runnable));
             }
             return match browser.selected_file() {
-                Some(Ok((name, bytes))) => Runnable::from_file(&name, bytes).map(Some).ok_or_else(|| crate::i18n::tf!("{name} isn't a program or disk Limoniter knows how to run.")),
+                // A file on a Mac's disk only runs on the Mac, which is started from the disk whatever's chosen on it.
+                Some(Ok((name, bytes))) => Runnable::from_file(&name, bytes)
+                    .or_else(|| {
+                        let path = doc.path.as_deref()?;
+                        Runnable::from_file(&doc.name(), std::fs::read(path).ok()?).filter(|whole| whole.machine == Machine::Mac)
+                    })
+                    .map(Some)
+                    .ok_or_else(|| crate::i18n::tf!("{name} isn't a program or disk Limoniter knows how to run.")),
                 Some(Err(problem)) => Err(problem),
                 None => {
                     // The whole image, if it's one a machine mounts.
@@ -334,6 +345,7 @@ impl Limoniter {
             Target::Retro(machine) => crate::retro::target_name(machine),
             Target::Acorn(model) => model.target_name().to_string(),
             Target::Archimedes => super::arc_host::TARGET_NAME.to_string(),
+            Target::Mac => super::mac_host::TARGET_NAME.to_string(),
             Target::Device(n) => self.sends.devices.get(n).map_or_else(String::new, |device| device.name.clone()),
         }
     }
@@ -375,6 +387,9 @@ impl Limoniter {
         if name == super::arc_host::TARGET_NAME {
             return Some(Target::Archimedes);
         }
+        if name == super::mac_host::TARGET_NAME {
+            return Some(Target::Mac);
+        }
         self.sends.devices.iter().position(|device| device.name == name).map(Target::Device)
     }
 
@@ -393,6 +408,7 @@ impl Limoniter {
             Target::Retro(machine) => crate::retro::takes(machine, run).map(|_| ()),
             Target::Acorn(model) => super::acorn_host::takes(model, run),
             Target::Archimedes => super::arc_host::takes(run),
+            Target::Mac => super::mac_host::takes(run),
             Target::Device(n) => {
                 let Some(device) = self.sends.devices.get(n) else {
                     return Err(crate::i18n::tr("It's no longer set up.").into());
@@ -420,7 +436,7 @@ impl Limoniter {
     pub(super) fn targets_for(&self, run: &Runnable) -> Vec<(Target, String, Result<(), String>)> {
         let mut all = vec![(Target::BuiltIn, BUILT_IN_NAME.to_string(), self.suits(Target::BuiltIn, run)), (Target::BuiltIn2600, BUILT_IN_2600_NAME.to_string(), self.suits(Target::BuiltIn2600, run))];
         // The built-in ZX80, ZX81, Ace and Vectrex are offered for their own programs only, first.
-        for (target, machine) in [(Target::Zx80, Machine::Zx80), (Target::Zx81, Machine::Zx81), (Target::Ace, Machine::JupiterAce), (Target::BuiltInVectrex, Machine::Vectrex), (Target::Vz, Machine::Vz200), (Target::Aquarius, Machine::Aquarius), (Target::Archimedes, Machine::Archimedes)] {
+        for (target, machine) in [(Target::Zx80, Machine::Zx80), (Target::Zx81, Machine::Zx81), (Target::Ace, Machine::JupiterAce), (Target::BuiltInVectrex, Machine::Vectrex), (Target::Vz, Machine::Vz200), (Target::Aquarius, Machine::Aquarius), (Target::Archimedes, Machine::Archimedes), (Target::Mac, Machine::Mac)] {
             if run.machine == machine {
                 all.insert(0, (target, self.target_name(target), self.suits(target, run)));
             }
@@ -458,6 +474,7 @@ impl Limoniter {
             (Target::Vz, machine == Machine::Vz200),
             (Target::Aquarius, machine == Machine::Aquarius),
             (Target::Archimedes, machine == Machine::Archimedes),
+            (Target::Mac, machine == Machine::Mac),
         ];
         all.extend(super::teaching_host::MACHINES.iter().map(|(m, _)| (Target::Teaching(*m), *m == machine)));
         all.extend(super::acorn_host::Model::ALL.iter().map(|m| (Target::Acorn(*m), m.runs(machine))));
@@ -628,6 +645,7 @@ impl Limoniter {
             Target::Retro(machine) => self.run_in_window(machine, run.clone()),
             Target::Acorn(model) => self.run_acorn(model, run.clone()),
             Target::Archimedes => self.run_archimedes(run.clone()),
+            Target::Mac => self.run_mac(run.clone()),
             Target::Device(n) => {
                 let device = self.sends.devices[n].clone();
                 match &device.place {
@@ -886,6 +904,9 @@ impl Limoniter {
 
     /// Stops what's running on a target, if anything is.
     pub(super) fn stop_session(&mut self, target: &str) {
+        if !self.macs_can_go(|session| session.target == target) {
+            return;
+        }
         self.running.sessions.retain_mut(|session| {
             if session.target != target {
                 return true;
@@ -1345,6 +1366,7 @@ impl Limoniter {
         self.run_micro_frames_for_screenshot(frames);
         self.run_acorn_frames_for_screenshot(frames);
         self.run_archimedes_frames_for_screenshot(frames);
+        self.run_mac_frames_for_screenshot(frames);
         for session in &mut self.running.sessions {
             if let SessionKind::BuiltIn { machine, .. } = &mut session.kind {
                 for _ in 0..frames {

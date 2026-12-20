@@ -18,6 +18,12 @@ pub fn is_floppy(bytes: &[u8]) -> bool {
     bytes.len() > DC42_HEADER && bytes.get(82..84) == Some(&[0x01, 0x00][..]) && volume_marked(&bytes[DC42_HEADER..])
 }
 
+/// Whether it's the start of a whole hard disk's image, as a SCSI Mac has it: the block that says which drivers it has ("ER"), and after it
+/// the partition map, of the newer sort ("PM") or the older ("TS").
+pub fn is_hard_disk(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"ER") && matches!(bytes.get(512..514), Some(b"PM" | b"TS"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
