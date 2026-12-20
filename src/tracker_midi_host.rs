@@ -11,6 +11,7 @@ use crate::i18n::tr;
 use crate::midi_learn::Control;
 use crate::tracker::doc::{KEY_OFF, Target};
 use crate::tracker::ops::Editor;
+use crate::tracker::play::Heard;
 use crate::tracker::sounder::{Plan, Sounder, touch};
 use std::sync::Arc;
 
@@ -118,26 +119,25 @@ impl Limoniter {
     }
 
     /// The row that was being heard at a moment, while the tab plays.
-    fn row_heard(&self, playing: bool, at: std::time::Instant) -> Option<(usize, usize)> {
+    fn row_heard(&self, playing: bool, at: std::time::Instant) -> Option<Heard> {
         let music = self.music.as_ref().filter(|_| playing)?;
-        music.place_at(at).or_else(|| music.place().map(|p| (p.position, p.row))).or_else(|| music.chip_state().map(|(place, _, _)| place))
+        let only = |(position, row)| Heard { position, row, since: 0.0, length: 0.0 };
+        music.place_at(at).or_else(|| music.place().map(|p| only((p.position, p.row)))).or_else(|| music.chip_state().map(|(place, _, _)| only(place)))
     }
 
     fn tracker_heard(&mut self, tab: &mut TrackerTab, did: Did, write: bool) {
         match did {
             Did::Struck(struck) => {
-                let heard = self.row_heard(tab.playing.is_some(), struck.at);
+                let heard = self.row_heard(tab.playing.is_some(), struck.at).map(|h| tab.midi.row_for(&h, tab.row_after()));
                 tab.said.clear();
                 let track = if write && tab.editor.edit_mode { tab.write_struck(&struck, heard) } else { None };
                 tab.heard(track.unwrap_or(tab.editor.channel), struck.instrument.into());
             }
             Did::LetGo { by, at } => {
                 let heard = self.row_heard(tab.playing.is_some(), at);
-                let round = tab.playing == Some(tracker_screen::PlayKind::Pattern);
+                let after = tab.row_after();
                 let e = &mut tab.editor;
-                let rows = |position: usize| e.module.patterns.get(e.module.pattern_at(position)).map_or(1, |p| p.rows);
-                let after = |position, row| if row + 1 < rows(position) { (position, row + 1) } else if round { (position, 0) } else { ((position + 1) % e.module.length.max(1), 0) };
-                if let Some(place) = tab.midi.off_place(&by, heard, (e.position, e.row), after)
+                if let Some(place) = tab.midi.off_place(&by, at, heard, (e.position, e.row), after)
                     && write
                     && e.edit_mode
                     && !e.module.target.is_amiga()
@@ -197,18 +197,16 @@ impl Limoniter {
     fn chip_heard(&mut self, tab: &mut ChipTab, did: Did, write: bool) {
         match did {
             Did::Struck(struck) => {
-                let heard = self.row_heard(tab.playing.is_some(), struck.at);
+                let heard = self.row_heard(tab.playing.is_some(), struck.at).map(|h| tab.midi.row_for(&h, tab.row_after()));
                 tab.said.clear();
                 let track = if write && tab.editor.edit_mode { tab.write_struck(&struck, heard) } else { None };
                 tab.heard(track.unwrap_or(tab.editor.track));
             }
             Did::LetGo { by, at } => {
                 let heard = self.row_heard(tab.playing.is_some(), at);
-                let round = tab.playing == Some(tracker_screen::PlayKind::Pattern);
+                let after = tab.row_after();
                 let e = &mut tab.editor;
-                let rows = |position: usize| e.song.patterns.get(e.song.pattern_at(position)).map_or(1, |p| p.rows);
-                let after = |position, row| if row + 1 < rows(position) { (position, row + 1) } else if round { (position, 0) } else { ((position + 1) % e.song.order.len().max(1), 0) };
-                if let Some(place) = tab.midi.off_place(&by, heard, (e.position, e.row), after)
+                if let Some(place) = tab.midi.off_place(&by, at, heard, (e.position, e.row), after)
                     && write
                     && e.edit_mode
                 {
@@ -257,7 +255,27 @@ fn keep_looking(ctx: &egui::Context, ready: bool) {
     ctx.request_repaint_after(std::time::Duration::from_millis(if ready { 30 } else { 1000 }));
 }
 
+/// The row that's played after one, with so many rows at each position of the order: in the next pattern if it was the
+/// last, or for a pattern that goes `round`, at its beginning.
+fn next_row(rows: Vec<usize>, round: bool) -> impl Fn(usize, usize) -> (usize, usize) {
+    move |position, row| {
+        if row + 1 < rows.get(position).copied().unwrap_or(1) {
+            (position, row + 1)
+        } else if round {
+            (position, 0)
+        } else {
+            ((position + 1) % rows.len().max(1), 0)
+        }
+    }
+}
+
 impl TrackerTab {
+    fn row_after(&self) -> impl Fn(usize, usize) -> (usize, usize) + use<> {
+        let m = &self.editor.module;
+        let rows = (0..m.length.max(1)).map(|position| m.patterns.get(m.pattern_at(position)).map_or(1, |p| p.rows)).collect();
+        next_row(rows, self.playing == Some(tracker_screen::PlayKind::Pattern))
+    }
+
     /// Writes a note that's been struck, and says in which track.
     fn write_struck(&mut self, struck: &Struck, heard: Option<(usize, usize)>) -> Option<usize> {
         let e = &mut self.editor;
@@ -297,6 +315,12 @@ fn volume_of(module: &crate::tracker::doc::Module, instrument: u8, note: u8) -> 
 }
 
 impl ChipTab {
+    fn row_after(&self) -> impl Fn(usize, usize) -> (usize, usize) + use<> {
+        let song = &self.editor.song;
+        let rows = (0..song.order.len().max(1)).map(|position| song.patterns.get(song.pattern_at(position)).map_or(1, |p| p.rows)).collect();
+        next_row(rows, self.playing == Some(tracker_screen::PlayKind::Pattern))
+    }
+
     /// Sees whether the instruments sound otherwise than they did.
     fn count_sounds(&mut self) {
         if self.sounds.1 != Some(self.editor.revision) {

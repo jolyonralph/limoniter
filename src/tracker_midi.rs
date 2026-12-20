@@ -5,6 +5,7 @@
 //! The keyboards and the speakers are had and let go as the synthesizer's tab does (`synth::playing`): only one
 //! program can have a keyboard on many systems, and Settings' own page wants them too.
 
+use crate::tracker::play::Heard;
 use crate::chiptrack::ChipSong;
 use crate::engine::instrument::Part;
 use crate::engine::remote::Remote;
@@ -80,19 +81,21 @@ pub struct Choices {
     pub volume: bool,
     pub chords: bool,
     pub offs: bool,
+    /// Over a playing song, a note goes in the row nearest to when it's struck, and not the one that was being heard.
+    pub nearest: bool,
     /// The pads given an instrument (from 1; 0 for none) and a note of the song's, by the pad's number.
     pub pads: BTreeMap<(Kind, u8), (u8, u8)>,
 }
 
 impl Default for Choices {
     fn default() -> Choices {
-        Choices { volume: true, chords: true, offs: false, pads: BTreeMap::new() }
+        Choices { volume: true, chords: true, offs: false, nearest: true, pads: BTreeMap::new() }
     }
 }
 
 impl Choices {
     pub fn to_text(&self) -> String {
-        let mut text = format!("volume={}\nchords={}\noffs={}\n", u8::from(self.volume), u8::from(self.chords), u8::from(self.offs));
+        let mut text = format!("volume={}\nchords={}\noffs={}\nnearest={}\n", u8::from(self.volume), u8::from(self.chords), u8::from(self.offs), u8::from(self.nearest));
         for ((kind, pad), (instrument, note)) in &self.pads {
             text += &format!("pad={},{pad},{instrument},{note}\n", kind.word());
         }
@@ -106,6 +109,7 @@ impl Choices {
                 "volume" => choices.volume = value.trim() != "0",
                 "chords" => choices.chords = value.trim() != "0",
                 "offs" => choices.offs = value.trim() == "1",
+                "nearest" => choices.nearest = value.trim() != "0",
                 "pad" => {
                     let mut parts = value.trim().split(',');
                     let kind = parts.next().and_then(|word| [Kind::Amiga, Kind::Pc, Kind::Chip].into_iter().find(|k| k.word() == word));
@@ -220,6 +224,7 @@ pub struct Place {
 
 struct Written {
     by: (String, u8, u8),
+    at: Instant,
     place: Place,
 }
 
@@ -569,18 +574,30 @@ impl Midi {
             place
         };
         self.held.retain(|w| w.place.track != place.track && w.by != struck.by);
-        self.held.push(Written { by: struck.by.clone(), place });
+        self.held.push(Written { by: struck.by.clone(), at: struck.at, place });
         Some(place)
     }
 
-    /// Where the note off for a key that's been let go belongs, if its note was written: on the row it's heard in, and
-    /// not over its own note. `after` gives the row after one.
-    pub fn off_place(&mut self, by: &(String, u8, u8), heard: Option<(usize, usize)>, cursor: (usize, usize), after: impl Fn(usize, usize) -> (usize, usize)) -> Option<Place> {
+    /// The row something done while `heard` was heard goes in: that one, or if it's past the middle of it, the next.
+    pub fn row_for(&self, heard: &Heard, after: impl Fn(usize, usize) -> (usize, usize)) -> (usize, usize) {
+        let on = if self.choices.nearest && heard.length > 0.0 { (heard.since / heard.length).round().clamp(0.0, 4.0) as usize } else { 0 };
+        (0..on).fold((heard.position, heard.row), |(position, row), _| after(position, row))
+    }
+
+    /// Where the note off for a key that's been let go belongs, if its note was written: in the row it's let go in, or
+    /// the nearest, but always after its own note. `after` gives the row after one.
+    pub fn off_place(&mut self, by: &(String, u8, u8), let_go: Instant, heard: Option<Heard>, cursor: (usize, usize), after: impl Fn(usize, usize) -> (usize, usize)) -> Option<Place> {
         let at = self.held.iter().position(|w| w.by == *by)?;
-        let note = self.held.remove(at).place;
-        let (mut position, mut row) = heard.unwrap_or(cursor);
-        if heard.is_some() && (position, row) == (note.position, note.row) {
-            (position, row) = after(position, row);
+        let Written { place: note, at: struck, .. } = self.held.remove(at);
+        let own = (note.position, note.row);
+        let (mut position, mut row) = heard.as_ref().map_or(cursor, |h| self.row_for(h, &after));
+        if let Some(heard) = &heard {
+            // A note struck late in a row may have gone in the one after, which this mustn't come before. A note held
+            // for most of a pattern that goes round may end just there.
+            let short = let_go.saturating_duration_since(struck).as_secs_f64() < heard.length * 1.5;
+            if (position, row) == own || short && after(position, row) == own {
+                (position, row) = after(own.0, own.1);
+            }
         }
         (self.choices.offs && (position, row) != (note.position, note.row)).then_some(Place { position, row, ..note })
     }
@@ -604,7 +621,9 @@ impl Midi {
             ui.add_enabled_ui(song.kind.has_note_off(), |ui| {
                 ui.checkbox(&mut self.choices.offs, tr("A note off when you let a key go")).on_disabled_hover_text(tr("An Amiga song has no note off. A sound without a loop ends by itself, and one with a loop goes on to the track's next note."));
             });
-            ui.label(RichText::new(tr("With the song playing, notes go in the row you hear. Otherwise they go in at the cursor.")).color(super::theme::text_dim()));
+            ui.checkbox(&mut self.choices.nearest, tr("Notes go to the nearest row")).on_hover_text(tr("One struck just before a row goes in that row. Without this, notes go in the row that's being heard, however late in it they're struck"));
+            let words = if self.choices.nearest { tr("With the song playing, notes go in the row nearest to when you play them. Otherwise they go in at the cursor.") } else { tr("With the song playing, notes go in the row you hear. Otherwise they go in at the cursor.") };
+            ui.label(RichText::new(words).color(super::theme::text_dim()));
             ui.separator();
             ui.strong(tr("Pads"));
             self.pads_shown(ui, song, name_of);

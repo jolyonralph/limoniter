@@ -25,6 +25,8 @@ pub enum Then {
     Command(SoundCmd, u64),
     /// Save the selection of the sound in the tab with this number.
     SaveSelection(u64),
+    /// Save what was recorded from the synthesizer.
+    SaveTake,
 }
 
 /// The Set up the sample library box, asked the first time the library is used.
@@ -445,6 +447,8 @@ fn draw_library(ctx: &egui::Context, b: &mut LibraryBox, acts: &mut Vec<Act>) ->
 pub enum Origin {
     Sound(u64),
     Song(u64),
+    /// Recorded in the synthesizer's tab with this number.
+    Take(u64),
 }
 
 /// The Save to the sample library box.
@@ -929,7 +933,7 @@ impl Limoniter {
             Ok(added) => {
                 let id = match b.then {
                     Then::Command(_, id) | Then::SaveSelection(id) => id,
-                    Then::Nothing => 0,
+                    Then::Nothing | Then::SaveTake => 0,
                 };
                 let index = self.docs.iter().position(|d| d.id == id).unwrap_or(self.active);
                 match b.then {
@@ -939,6 +943,7 @@ impl Limoniter {
                     }
                     Then::Command(cmd, _) => self.library_command_at(cmd, index),
                     Then::SaveSelection(_) => self.library_save_selection(index),
+                    Then::SaveTake => self.take_to_library(),
                 }
             }
             Err(why) => {
@@ -1191,10 +1196,14 @@ impl Limoniter {
             }
             match b.lib.save(&b.folder, &b.ins) {
                 Ok(rel) => {
-                    let id = match b.origin {
-                        Origin::Sound(d) | Origin::Song(d) => d,
-                    };
-                    self.library_say(id, tf!("Saved to the sample library as {}.", rel.display()));
+                    let said = tf!("Saved to the sample library as {}.", rel.display());
+                    match b.origin {
+                        Origin::Sound(d) | Origin::Song(d) => self.library_say(d, said),
+                        Origin::Take(d) => {
+                            self.take_box = None;
+                            self.take_told(d, said);
+                        }
+                    }
                     if let Some(lb) = self.inslib.as_mut() {
                         lb.refresh();
                     }

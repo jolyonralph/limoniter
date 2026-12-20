@@ -496,14 +496,13 @@ impl Music {
         true
     }
 
-    /// The position and row of a tracker's song that was being heard at a moment, if it's known: what's been mixed is a
-    /// little ahead.
-    pub(super) fn place_at(&self, at: Instant) -> Option<(usize, usize)> {
+    /// The row of a tracker's song that was being heard at a moment, if it's known: what's been mixed is a little ahead.
+    pub(super) fn place_at(&self, at: Instant) -> Option<crate::tracker::play::Heard> {
         let shared = lock(&self.shared);
         let (heard, seconds) = shared.heard?;
         let seconds = if at >= heard { seconds + (at - heard).as_secs_f64() } else { seconds - (heard - at).as_secs_f64() };
         match &shared.source {
-            Source::Tracker(player) => player.place_at(seconds).map(|p| (p.position, p.row)),
+            Source::Tracker(player) => player.place_at(seconds),
             Source::ChipSong(player) => player.place_at(seconds),
             _ => None,
         }

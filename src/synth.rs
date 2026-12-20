@@ -9,6 +9,7 @@ pub mod file;
 pub mod library;
 pub mod looper;
 pub mod playing;
+pub mod recorder;
 pub mod sampler;
 pub mod settings;
 pub mod surprise;
@@ -89,6 +90,8 @@ pub enum Act {
     OpenSyx,
     /// The box that makes samples of the sound.
     MakeSamples,
+    /// What's been recorded is to be looked at, and kept.
+    Recorded,
     /// Settings, at MIDI keyboards.
     Settings,
     ShowFolder,
@@ -147,6 +150,8 @@ pub struct SynthTab {
     pub learner: Learner,
     pub playing: Playing,
     pub mix: Mix,
+    /// How many recordings there have been, to name the next.
+    pub takes: usize,
     /// Where knobs last put settings that go in steps, which can't say so themselves.
     steps_at: BTreeMap<usize, f64>,
     /// The C that the computer's Z key plays, as octaves of MIDI's.
@@ -195,6 +200,7 @@ impl SynthTab {
             learner: playing::no_learner(),
             playing: Playing::default(),
             mix: Mix::default(),
+            takes: 0,
             steps_at: BTreeMap::new(),
             octave: 4,
             held: BTreeSet::new(),

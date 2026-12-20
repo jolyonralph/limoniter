@@ -221,6 +221,7 @@ M medium, L large. **From** says where the idea came from.
 | Our own 68000, checked against the SingleStepTests vectors, and the compact Macintosh built in: the 128K, 512K, Plus, SE and Classic from the person's own ROMs, 400K and 800K drives, SCSI hard disks, sound, the Desktop Bus and a debugger; disks saved as the Mac leaves them | 0.25 |
 | A GIF trimmed to a clip of it, alone or while it's cropped and resized, and no colour tables that a simple device gets wrong | 0.25 |
 | The tracker and the chip tracker played and written from a MIDI keyboard; synthesizer sounds made into tracker instruments, library samples and WAV files | 0.25 |
+| What's played on the synthesizer recorded as a sample, and the last 30 seconds kept; notes played over a tracker song go in the nearest row | 0.25 |
 | Synthesizer tab: simple and full pages for the FM synthesizer, its own files, and DX7 sounds read | 0.25 |
 | GIFs shown moving (play, step, slider, speed, zoom), and cropped or resized with the animation intact: a size or a ratio, fill, crop, fit or stretch, from nine places or dragged | 0.25 |
 | Auto DJ's beatmatched blends sound clean: three ways of changing the speed (Steady, Crisp, Turntable), chosen for each join and kept with the pair of songs | 0.25 |

@@ -79,6 +79,7 @@ pub struct Playing {
     pub pretend: Option<Vec<f32>>,
     /// The keyboard that isn't there, for a picture.
     pub made_up: Option<crate::midi_in::MadeUp>,
+    pub recorder: super::recorder::Recorder,
 }
 
 impl Playing {
@@ -120,7 +121,8 @@ impl Playing {
 
     #[cfg(test)]
     pub fn test(&mut self, inputs: &Inputs) -> crate::engine::player::Engine {
-        let (engine, remote) = crate::engine::remote::engine(parts(&Patch::default()), 48_000);
+        let (mut engine, remote) = crate::engine::remote::engine(parts(&Patch::default()), 48_000);
+        engine.keep(self.recorder.tape(48_000));
         let joined = inputs.play(remote.lines(), None, Plan::Play { keys: KEYS, drums: DRUMS });
         self.inputs = Some(inputs.clone());
         self.sound = Some(Sound { _joined: Some(joined), way: Way::Test(remote), sent: Patch::default(), mix: None });
@@ -149,6 +151,7 @@ impl SynthTab {
     /// Gives up the speakers and the keyboards.
     pub fn let_go(&mut self) {
         let playing = &mut self.playing;
+        playing.recorder.interrupted();
         if playing.hold.is_some() {
             self.library.look_again();
         }
@@ -188,7 +191,8 @@ impl SynthTab {
         let Some(inputs) = self.playing.inputs.clone() else { return };
         if !std::mem::replace(&mut self.playing.asked, true) && self.playing.pretend.is_none() {
             self.playing.trouble = None;
-            match Speakers::open(parts(&self.now.patch), None) {
+            let recorder = &mut self.playing.recorder;
+            match Speakers::open_with(parts(&self.now.patch), None, |engine, rate| engine.keep(recorder.tape(rate))) {
                 Ok(speakers) => {
                     let joined = inputs.play(speakers.remote.lines(), None, Plan::Play { keys: KEYS, drums: DRUMS });
                     self.playing.sound = Some(Sound { _joined: Some(joined), way: Way::Speakers(speakers), sent: self.now.patch.clone(), mix: None });
@@ -206,6 +210,7 @@ impl SynthTab {
         if let Some(Sound { way: Way::Speakers(speakers), .. }) = &self.playing.sound {
             speakers.remote.tidy();
             if speakers.blocks.lost() {
+                self.playing.recorder.interrupted();
                 self.playing.sound = None;
                 self.held.clear();
                 self.playing.trouble = Some(tr("The sound device stopped.").to_string());
@@ -216,7 +221,9 @@ impl SynthTab {
     /// Sends the engine whatever has changed, and looks after the note that's played as a sound is chosen.
     pub fn send(&mut self) {
         self.send_changes();
-        if std::mem::take(&mut self.playing.wants_trial) && self.held.is_empty() && self.playing.voices() == 0 {
+        self.look_after_recording();
+        // While it's being recorded, nothing's played but what the person plays.
+        if std::mem::take(&mut self.playing.wants_trial) && !self.playing.recorder.is_on() && self.held.is_empty() && self.playing.voices() == 0 {
             self.press(Held::Trial, TRIAL.0, TRIAL.1);
             self.playing.trial = Some(Instant::now());
         }
@@ -258,6 +265,19 @@ impl SynthTab {
         }
     }
 
+    /// Takes what's been recorded since the last frame, and has it looked at once it's done.
+    fn look_after_recording(&mut self) {
+        if self.playing.recorder.look_after() {
+            self.acts.push(super::Act::Recorded);
+        }
+    }
+
+    /// The keys' level against the drums', to mix the two as they were heard.
+    pub fn drums_to_keys(&self) -> f32 {
+        let Mix { level, mute, drum_level, .. } = self.mix;
+        if mute || level < 0.01 { drum_level } else { (drum_level / level).min(8.0) }
+    }
+
     /// For a picture or a test: no speakers are asked for, and no real keyboards.
     pub fn silent_for_picture(&mut self) {
         let keyboard = crate::midi_in::MadeUp::default();
@@ -287,6 +307,39 @@ impl SynthTab {
         self.playing.pretend = Some(super::surprise::play(&self.now.patch, 60).0.split_off(16_000));
         if learning && let Some(control) = controls.iter().find(|c| super::settings::place_of(c.id) == Some(patch::SPACE)) {
             self.learner.learn(*control);
+        }
+    }
+
+    /// A riff or a held note played through an engine with no speakers, and recorded: while it's still going on if it's
+    /// "waiting", "recording" or "ending" that's to be seen, and to its end if not.
+    pub fn record_for_picture(&mut self, what: &str) {
+        let (mut engine, mut remote) = crate::engine::remote::engine(parts(&self.now.patch), 48_000);
+        engine.keep(self.playing.recorder.tape(48_000));
+        let recorder = &mut self.playing.recorder;
+        recorder.press();
+        if what.contains("waiting") {
+            return;
+        }
+        let going_on = ["recording", "ending"].iter().any(|w| what.contains(w));
+        let keys: &[u8] = if what.contains("note") { &[57] } else { &[60, 64, 67, 72, 67, 64, 60] };
+        let mut run = |seconds: f64, recorder: &mut super::recorder::Recorder| {
+            for _ in 0..(seconds * 100.0) as usize {
+                engine.render(&mut [0.0; 480], &mut [0.0; 480]);
+            }
+            recorder.look_after();
+        };
+        for key in keys {
+            remote.note_on(KEYS, *key, 100);
+            run(if keys.len() == 1 { 3.0 } else { 0.3 }, recorder);
+            if !going_on {
+                remote.note_off(KEYS, *key);
+            }
+        }
+        if !what.contains("recording") {
+            recorder.press();
+        }
+        for _ in 0..if going_on { 0 } else { 20 } {
+            run(1.0, recorder);
         }
     }
 

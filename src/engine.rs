@@ -25,6 +25,7 @@ pub mod remote;
 pub mod ring;
 pub mod song;
 pub mod speakers;
+pub mod tape;
 
 #[cfg(test)]
 pub mod tests;

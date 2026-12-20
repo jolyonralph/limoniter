@@ -130,6 +130,11 @@ fn stream<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: cpal:
 impl Speakers {
     /// Opens the speakers with these instruments. `block` asks for a size in samples; without it, the system's own.
     pub fn open(parts: Vec<Part>, block: Option<u32>) -> Result<Speakers, String> {
+        Speakers::open_with(parts, block, |_, _| ())
+    }
+
+    /// The same, with something done to the engine, told its rate, before it's given to the sound thread.
+    pub fn open_with(parts: Vec<Part>, block: Option<u32>, prepare: impl FnOnce(&mut Engine, u32)) -> Result<Speakers, String> {
         let (device, setup) = crate::sound_device::speakers(crate::i18n::tr("There's no sound device to play through."))?;
         let choice = match setup.buffer_size() {
             cpal::SupportedBufferSize::Range { min, max } if min < max => Some((*min, *max)),
@@ -140,7 +145,8 @@ impl Speakers {
         if let Some(block) = block {
             config.buffer_size = cpal::BufferSize::Fixed(block);
         }
-        let (engine, remote) = remote::engine(parts, config.sample_rate);
+        let (mut engine, remote) = remote::engine(parts, config.sample_rate);
+        prepare(&mut engine, config.sample_rate);
         let blocks = Arc::new(Blocks::default());
         let feed = Feed::new(engine, blocks.clone());
         let stream = match format {

@@ -175,6 +175,11 @@ impl Replayer {
         self.chans.iter().map(|c| f32::from(c.last_amp) / 15.0).collect()
     }
 
+    /// Frames a row.
+    pub fn speed(&self) -> u8 {
+        self.speed.max(1)
+    }
+
     /// Frames a second.
     pub fn hz(&self) -> u32 {
         u32::from(self.song.hz.max(1))

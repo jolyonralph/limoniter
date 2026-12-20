@@ -9,6 +9,7 @@
 
 use super::replay::Replayer;
 use super::{ChipSong, Family, Machine};
+use crate::tracker::play::Heard;
 use crate::chips::SoundChip;
 use crate::i18n::tr;
 use std::collections::VecDeque;
@@ -33,8 +34,8 @@ pub struct ChipPlayer {
     pub time: f64,
     /// The last stretch of sound as one wave (mono), for the screen's scope.
     pub scope: Vec<f32>,
-    /// When each of the last rows began, in seconds played, and which it was.
-    begun: VecDeque<(f64, (usize, usize))>,
+    /// When each of the last rows began, in seconds played, which it was, and how long it lasts.
+    begun: VecDeque<(f64, (usize, usize), f64)>,
 }
 
 /// How many rows back it can be told when they began.
@@ -50,8 +51,8 @@ impl ChipPlayer {
     }
 
     /// The row that was playing at a time, if that isn't too long ago.
-    pub fn place_at(&self, seconds: f64) -> Option<(usize, usize)> {
-        self.begun.iter().rev().find(|(at, _)| *at <= seconds + 1e-9).map(|(_, place)| *place)
+    pub fn place_at(&self, seconds: f64) -> Option<Heard> {
+        self.begun.iter().rev().find(|b| b.0 <= seconds + 1e-9).map(|&(at, (position, row), length)| Heard { position, row, since: seconds - at, length })
     }
 
     /// Plays another version of the song from where this one is.
@@ -69,14 +70,19 @@ impl ChipPlayer {
                 break;
             }
             if self.left == 0 {
-                if self.replayer.at_row_start() {
+                let row_starts = self.replayer.at_row_start();
+                if row_starts {
                     if self.begun.len() == ROWS_KEPT {
                         self.begun.pop_front();
                     }
-                    self.begun.push_back((self.time + at as f64 / f64::from(self.rate), self.replayer.place()));
+                    self.begun.push_back((self.time + at as f64 / f64::from(self.rate), self.replayer.place(), 0.0));
                 }
                 for (reg, val) in self.replayer.frame() {
                     self.chip.write(reg, val);
+                }
+                // The row itself may have changed the speed.
+                if row_starts && let Some(row) = self.begun.back_mut() {
+                    row.2 = f64::from(self.replayer.speed()) / f64::from(self.replayer.hz());
                 }
                 if self.replayer.looped && !self.looping {
                     self.ended = true;

@@ -9,6 +9,7 @@ mod picture;
 mod simple;
 
 use super::{Act, From, Page, SynthTab};
+use super::recorder::{Recorder, State as Recording};
 use crate::i18n::{tf, tr};
 use crate::midi_learn::Kind;
 use crate::theme;
@@ -129,6 +130,7 @@ impl SynthTab {
                     if ui.button(tr("Make samples\u{2026}")).on_hover_text(tr("Makes the sound into samples: for a song in the tracker, for the sample library, or as WAV files")).clicked() {
                         self.acts.push(Act::MakeSamples);
                     }
+                    self.record_button(ui);
                 }
             });
         });
@@ -161,6 +163,51 @@ impl SynthTab {
             });
         } else {
             ui.toggle_value(&mut self.show_list, tr("Sounds")).on_hover_text(tr("Shows the list of sounds, or makes room"));
+        }
+    }
+
+    /// Records what's played: waiting for the first note, then how long it's been and how loud it is.
+    fn record_button(&mut self, ui: &mut Ui) {
+        let recorder = &self.playing.recorder;
+        let (words, tip) = match recorder.state() {
+            Recording::Off => (tr("Record").to_string(), tr("Records what you play, to keep as a sample. It begins at your first note")),
+            Recording::Waiting => (tr("Waiting for a note").to_string(), tr("Press it again to give up")),
+            Recording::Running => (tf!("Stop  {}", Recorder::time(recorder.seconds())), tr("Ends once the last note has died away")),
+            Recording::Ending => (tf!("Ending  {}", Recorder::time(recorder.seconds())), tr("It's waiting for the last note to die away. Press it again to end now")),
+        };
+        // With no room for the words, the dot and the time do, and the rest's said as the pointer rests there.
+        let short = ui.available_width() < 190.0;
+        let time = Recorder::time(recorder.seconds());
+        let words = match recorder.state() {
+            _ if !short => words,
+            Recording::Off => String::new(),
+            Recording::Waiting => "\u{2026}".to_string(),
+            Recording::Running | Recording::Ending => time,
+        };
+        let on = recorder.state() != Recording::Off;
+        let level = recorder.level();
+        let ready = on || self.playing.recorder.can_record();
+        ui.horizontal(|ui| {
+            let button = Button::selectable(on, RichText::new(format!("\u{25CF} {words}").trim_end()).color(if on { theme::problem_mark() } else { theme::text() })).frame_when_inactive(true);
+            if ui.add_enabled(ready, button).on_hover_text(tip).clicked() {
+                self.playing.recorder.press();
+            }
+            if !short && matches!(self.playing.recorder.state(), Recording::Running | Recording::Ending) {
+                let (rect, _) = ui.allocate_exact_size(vec2(44.0, 8.0), egui::Sense::hover());
+                ui.painter().rect_filled(rect, 2.0, theme::selected());
+                // 48 decibels of it.
+                let full = (1.0 + 20.0 * level.max(1e-6).log10() / 48.0).clamp(0.0, 1.0);
+                ui.painter().rect_filled(rect.with_max_x(rect.left() + rect.width() * full), 2.0, if level > 1.0 { theme::problem_mark() } else { theme::accent() });
+            }
+        });
+    }
+
+    /// The last half minute, to be looked at as a recording is.
+    pub fn keep_last(&mut self) {
+        if self.playing.recorder.keep_last() {
+            self.acts.push(Act::Recorded);
+        } else {
+            self.said = Some((tr("Nothing's been played yet.").to_string(), true));
         }
     }
 
@@ -305,6 +352,9 @@ impl SynthTab {
             ui.set_min_height(18.0);
             let (words, trouble) = self.keyboards();
             ui.label(RichText::new(words).size(12.0).color(if trouble { theme::problem_mark() } else { theme::text_dim() }));
+            if self.playing.recorder.state() == Recording::Off && self.playing.recorder.has_some() && ui.small_button(tr("Keep what I just played")).on_hover_text(tr("The last 30 seconds of it, to make a sample of, though it wasn't being recorded")).clicked() {
+                self.keep_last();
+            }
             if let Some(drum) = self.drum_shown() {
                 ui.label(RichText::new(drum).size(12.0).color(theme::accent()));
             }

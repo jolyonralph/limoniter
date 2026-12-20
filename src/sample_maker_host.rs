@@ -517,7 +517,7 @@ fn shape_for(tab: &tracker_screen::TrackerTab) -> Shape {
 }
 
 /// The song's first instrument with nothing in it, or the one that's chosen.
-fn first_empty(tab: &tracker_screen::TrackerTab) -> usize {
+pub(super) fn first_empty(tab: &tracker_screen::TrackerTab) -> usize {
     (1..=tab.editor.module.slot_count()).find(|n| !tab.slot_has_sample(*n)).unwrap_or(tab.editor.sample.max(1))
 }
 

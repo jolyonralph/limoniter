@@ -2,6 +2,7 @@
 
 use super::super::tracker_host::TrackerCmd;
 use super::super::*;
+use crate::tracker::play::Heard;
 use crate::chiptrack::Machine;
 use crate::midi_in::{Inputs, MadeUp};
 use crate::tracker::doc::{Instr, KEY_OFF, Slot, Step, Target};
@@ -232,14 +233,50 @@ fn start(d: &mut Desk) {
     (tab.played_revision, tab.played_settings) = (tab.editor.revision, tab.editor.settings);
 }
 
+/// The row a note's in, in the first pattern.
+fn row_of(d: &mut Desk, note: u8) -> Option<usize> {
+    d.tracker().editor.module.patterns[0].steps.iter().position(|s| s.note == note).map(|at| at / 8)
+}
+
 #[test]
-fn notes_played_over_the_song_go_in_the_row_being_heard() {
+fn notes_played_over_the_song_go_in_the_nearest_row() {
+    // 120 ms a row: 20 ms into the sixth, and 20 before the seventh, which hasn't been mixed yet.
+    for (into, row) in [(0.005, 5), (0.095, 6)] {
+        let mut d = Desk::new(PC);
+        d.midi().choices.offs = true;
+        start(&mut d);
+        d.app.music.as_mut().unwrap().advance_heard(0.12 * 5.0);
+        d.app.music.as_mut().unwrap().advance_heard(into);
+        d.app.music.as_mut().unwrap().advance_heard(0.001);
+        d.send(&[[0x90, 60, 100], [0x90, 64, 100], [0x80, 60, 0]]);
+        assert_eq!((row_of(&mut d, 49), row_of(&mut d, 53)), (Some(row), Some(row)), "{into}");
+        // Let go at once, it ends in the row after its own, whichever was heard then.
+        assert_eq!(row_of(&mut d, KEY_OFF), Some(row + 1), "{into}");
+    }
+}
+
+#[test]
+fn the_row_after_the_last_is_the_next_patterns_or_the_first_again() {
+    let heard = Heard { position: 0, row: 63, since: 0.1, length: 0.12 };
     let mut d = Desk::new(PC);
-    d.midi().choices.offs = true;
+    let tab = d.tracker();
+    tab.editor.module.length = 2;
+    for (kind, place) in [(tracker_screen::PlayKind::Song, (1, 0)), (tracker_screen::PlayKind::Pattern, (0, 0))] {
+        tab.playing = Some(kind);
+        assert_eq!(tab.midi.row_for(&heard, tab.row_after()), place);
+    }
+    // Before the middle it's the row itself.
+    assert_eq!(tab.midi.row_for(&Heard { since: 0.05, ..heard }, tab.row_after()), (0, 63));
+}
+
+#[test]
+fn without_the_choice_notes_go_in_the_row_being_heard() {
+    let mut d = Desk::new(PC);
+    (d.midi().choices.offs, d.midi().choices.nearest) = (true, false);
     start(&mut d);
     // Six ticks of a fiftieth of a second to a row.
     let ahead = |d: &mut Desk, seconds: f64| d.app.music.as_mut().unwrap().advance_heard(seconds);
-    ahead(&mut d, 0.12 * 5.0 + 0.06);
+    ahead(&mut d, 0.12 * 5.0 + 0.07);
     // Half a row has been mixed that isn't heard yet when the key goes down: it's the row heard that's written.
     ahead(&mut d, 0.12);
     d.send(&[[0x90, 60, 100], [0x90, 64, 100]]);

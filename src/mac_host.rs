@@ -93,6 +93,8 @@ pub(super) struct Running {
     /// The mouse is the Mac's alone, until Esc lets it go.
     held: bool,
     had_keys: bool,
+    /// Its screen is to have the keyboard once it's been drawn: a click in a menu would take it away again before that.
+    wants_keys: bool,
     /// What its battery keeps, as last written down, and when that was looked at.
     kept_changes: u64,
     kept: Instant,
@@ -109,7 +111,7 @@ pub(super) struct Running {
 
 impl Running {
     fn new(machine: Box<Mac>) -> Running {
-        Running { machine, labels: [None, None], held: false, had_keys: false, kept_changes: 0, kept: Instant::now(), note: None, hard_disk_run: false, break_at: String::new(), screen: egui::Rect::NOTHING, own_tab: false }
+        Running { machine, labels: [None, None], held: false, had_keys: false, wants_keys: false, kept_changes: 0, kept: Instant::now(), note: None, hard_disk_run: false, break_at: String::new(), screen: egui::Rect::NOTHING, own_tab: false }
     }
 
     /// What its control panel has set is written down, every so often while it runs and as it goes.
@@ -153,7 +155,7 @@ impl Drop for Running {
 
 /// The machine in the panel: switched on, or waiting for a ROM to be chosen.
 pub(super) enum MacRun {
-    Running(Running),
+    Running(Box<Running>),
     NeedsRom,
 }
 
@@ -208,7 +210,7 @@ impl MacRun {
             }.into());
         }
         on.note = (!notes.is_empty()).then(|| notes.join("\n"));
-        Ok(MacRun::Running(on))
+        Ok(MacRun::Running(Box::new(on)))
     }
 
     fn start_with(run: &Runnable, path: Option<PathBuf>, speaker: Option<crate::speaker::Speaker>) -> Result<MacRun, String> {
@@ -245,7 +247,7 @@ impl MacRun {
             on = Running::new(machine);
             on.hard_disk_run = true;
         }
-        Ok(MacRun::Running(on))
+        Ok(MacRun::Running(Box::new(on)))
     }
 
     pub(super) fn heard(&self) -> bool {
@@ -641,6 +643,9 @@ impl Limoniter {
                         asked = Some(Asked::Stop);
                     }
                     let MacRun::Running(on) = state.as_mut() else { return };
+                    if on.held {
+                        ui.disable();
+                    }
                     if ui.small_button(tr("Restart")).on_hover_text(tr("Switches it off and on with the disk as it was when it was run")).clicked() {
                         asked = Some(Asked::Restart);
                     }
@@ -665,7 +670,7 @@ impl Limoniter {
                 ask_for_roms(ui, error.as_deref(), &mut asked);
                 return;
             };
-            ui.horizontal_wrapped(|ui| controls(ui, on, &ctx, focus_id, &mut asked));
+            ui.horizontal_wrapped(|ui| controls(ui, on, &mut asked));
             if let Some(problem) = error.as_ref() {
                 ui.add(egui::Label::new(RichText::new(problem.as_str()).color(theme::rainbow_mistake())).wrap());
             }
@@ -720,7 +725,15 @@ impl Limoniter {
         if let MacRun::Running(on) = state.as_mut() {
             if let Some((rect, over)) = screen {
                 on.screen = rect;
-                // Asked again, as Hold the mouse has just given it the keyboard.
+                // The mouse is held where the screen is, so that no click of its is another thing's.
+                if on.held && on.wants_keys {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(rect.center()));
+                    super::arc_host::hold_mouse(&ctx, true);
+                }
+                // Held, the pointer can be anywhere as it clicks, and a click elsewhere takes the keyboard away.
+                if std::mem::take(&mut on.wants_keys) || on.held {
+                    ctx.memory_mut(|m| m.request_focus(focus_id));
+                }
                 let focused = ctx.memory(|m| m.has_focus(focus_id));
                 on.input(&ctx, rect, over, focused);
             }
@@ -1035,7 +1048,10 @@ fn ask_for_roms(ui: &mut Ui, problem: Option<&str>, asked: &mut Option<Asked>) {
 }
 
 /// The row of what it's made of and what's in it.
-fn controls(ui: &mut Ui, on: &mut Running, ctx: &Context, focus_id: egui::Id, asked: &mut Option<Asked>) {
+fn controls(ui: &mut Ui, on: &mut Running, asked: &mut Option<Asked>) {
+    if on.held {
+        ui.disable();
+    }
     let chosen = crate::mac_roms::chosen();
     let model = on.machine.board.model;
     let list = egui::ComboBox::from_id_salt("mac-model").selected_text(model.name()).show_ui(ui, |ui| {
@@ -1083,7 +1099,7 @@ fn controls(ui: &mut Ui, on: &mut Running, ctx: &Context, focus_id: egui::Id, as
             ui.close();
         }
         if ui.button(tr("Type what's on the clipboard")).clicked() {
-            ctx.memory_mut(|m| m.request_focus(focus_id));
+            on.wants_keys = true;
             if let Some(text) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
                 on.machine.type_text(&text.replace("\r\n", "\n"));
             }
@@ -1091,8 +1107,7 @@ fn controls(ui: &mut Ui, on: &mut Running, ctx: &Context, focus_id: egui::Id, as
         }
         if ui.button(tr("Hold the mouse")).on_hover_text(tr("Gives it the mouse until Esc is pressed, for a game that moves by it")).clicked() {
             on.held = true;
-            super::arc_host::hold_mouse(ctx, true);
-            ctx.memory_mut(|m| m.request_focus(focus_id));
+            on.wants_keys = true;
             ui.close();
         }
         ui.separator();

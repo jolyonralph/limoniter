@@ -277,6 +277,15 @@ pub struct Place {
     pub row: usize,
 }
 
+/// A row that was playing at some moment, how long it had been, and how long it lasts, in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Heard {
+    pub position: usize,
+    pub row: usize,
+    pub since: f64,
+    pub length: f64,
+}
+
 pub struct Player {
     pub song: Arc<Song>,
     rate: f64,
@@ -312,8 +321,9 @@ pub struct Player {
     taps: Vec<ChannelTap>,
     /// Whether the channels' taps are kept. Off until asked for, so playing for a file or the theme costs nothing.
     pub tapping: bool,
-    /// When each of the last rows began, in seconds played, to tell which was heard at some moment.
-    begun: std::collections::VecDeque<(f64, Place)>,
+    /// When each of the last rows began, in seconds played, and how long it lasts, to tell which was heard at some
+    /// moment.
+    begun: std::collections::VecDeque<(f64, Place, f64)>,
 }
 
 /// How many rows back it can be told when they began: far more than there are between two looks by the window.
@@ -668,15 +678,15 @@ impl Player {
     }
 
     /// The row that was playing at a time, if that isn't too long ago.
-    pub fn place_at(&self, seconds: f64) -> Option<Place> {
-        self.begun.iter().rev().find(|(at, _)| *at <= seconds + 1e-9).map(|(_, place)| *place)
+    pub fn place_at(&self, seconds: f64) -> Option<Heard> {
+        self.begun.iter().rev().find(|b| b.0 <= seconds + 1e-9).map(|(at, place, length)| Heard { position: place.position, row: place.row, since: seconds - at, length: *length })
     }
 
     fn start_row(&mut self) {
         if self.begun.len() == ROWS_KEPT {
             self.begun.pop_front();
         }
-        self.begun.push_back((self.time, self.place()));
+        self.begun.push_back((self.time, self.place(), self.row_seconds()));
         let song = self.song.clone();
         let Some(pattern) = song.orders.get(self.position).and_then(|&p| song.pattern(p)) else {
             return;
@@ -697,6 +707,16 @@ impl Player {
             }
             self.start_cell(c);
         }
+        // The row itself may have changed the speed.
+        let length = self.row_seconds();
+        if let Some(row) = self.begun.back_mut() {
+            row.2 = length;
+        }
+    }
+
+    /// How long this row lasts, as things stand.
+    fn row_seconds(&self) -> f64 {
+        f64::from(self.speed * (1 + self.pattern_delay) + self.fine_delay) * 2.5 / f64::from(self.tempo)
     }
 
     /// The memory an effect uses: its own, or Scream Tracker's shared one.

@@ -10,6 +10,7 @@ use super::mixer::{Master, Strip, smoothing};
 use super::remote::{MOST_DELAY, Status};
 use super::ring::{Receiver, Sender};
 use super::song::{Song, Tick, What};
+use super::tape::{Tape, Taper};
 use super::{FADE_SECONDS, MAX_BLOCK, MAX_PARTS, SLOTS, VOICES};
 use std::sync::Arc;
 
@@ -101,6 +102,9 @@ pub struct Engine {
     old_echoing: [bool; MAX_PARTS],
     old_fade: u32,
 
+    /// What keeps the last of the sound, if it's wanted.
+    taper: Option<Taper>,
+
     moment: Moment,
     /// Samples made since the moment was told.
     since: u64,
@@ -156,11 +160,17 @@ impl Engine {
             echoing: [false; MAX_PARTS],
             old_echoing: [false; MAX_PARTS],
             old_fade: 0,
+            taper: None,
             moment: Moment::default(),
             since: 0,
         };
         engine.set_strips();
         engine
+    }
+
+    /// Keeps what's made from now on here too.
+    pub fn keep(&mut self, tape: Arc<Tape>) {
+        self.taper = Some(Taper::new(tape));
     }
 
     /// Told before each block from the speakers, so a key's delay can be worked out.
@@ -590,6 +600,9 @@ impl Engine {
         let voice = self.voices[i];
         if voice.on && !voice.let_go && voice.fading.is_none() {
             self.voices[i].let_go = true;
+            if let Some(taper) = &self.taper {
+                taper.note(voice.part, voice.key, false);
+            }
             if let Some(part) = self.instrument_of(voice) {
                 part.instrument.release(i);
             }
@@ -619,6 +632,9 @@ impl Engine {
         self.started += 1;
         self.voices[i] = Voice { on: true, part, key, from, order: self.started, let_go: false, by_pedal: false, fresh: true, tapped: false, fading: None, old_rack: false };
         self.rack.0[usize::from(part)].instrument.start(i, key, velocity);
+        if let Some(taper) = &self.taper {
+            taper.note(part, key, true);
+        }
     }
 
     /// The quietest note that's been let go, or else the oldest.
@@ -637,6 +653,9 @@ impl Engine {
         left.fill(0.0);
         right.fill(0.0);
         self.sends.clear(n);
+        if let Some(taper) = &mut self.taper {
+            taper.begin(n);
+        }
         let mut used = [false; MAX_PARTS];
         for voice in self.voices.iter().filter(|v| v.on) {
             used[usize::from(voice.part)] = true;
@@ -654,6 +673,9 @@ impl Engine {
                 }
             }
             self.add_echo(p, n);
+            if let Some(taper) = &mut self.taper {
+                taper.add(p, (&self.bus.0[..n], &self.bus.1[..n]), &self.bus_sends);
+            }
             if self.bus_sends.used {
                 self.strips[p].send(&self.bus_sends.reverb[..n], &mut self.sends.reverb, self.speed);
                 self.strips[p].send(&self.bus_sends.chorus[..n], &mut self.sends.chorus, self.speed);
@@ -662,6 +684,12 @@ impl Engine {
             self.strips[p].mix((&self.bus.0[..n], &self.bus.1[..n]), (&mut *left, &mut *right), self.speed);
         }
         self.old_fade = self.old_fade.saturating_sub(n as u32);
+        if self.taper.is_some() {
+            let sounding = self.voices.iter().any(|v| v.on) || self.echoing.contains(&true) || self.old_fade > 0;
+            if let Some(taper) = &mut self.taper {
+                taper.end(n, sounding);
+            }
+        }
         self.effects.run(&self.sends, left, right);
         self.master.finish(left, right, self.speed)
     }

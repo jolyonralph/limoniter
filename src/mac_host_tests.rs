@@ -175,7 +175,7 @@ fn with_a_mac() -> (Limoniter, Context) {
     app.new_document();
     app.run_mac(Runnable::from_file("a.dsk", disk(819_200, true)).unwrap()).unwrap();
     let SessionKind::Mac { machine, .. } = &mut app.running.sessions.last_mut().unwrap().kind else { panic!() };
-    **machine = MacRun::Running(Running::new(Box::new(Mac::new(Model::Plus, &rom(), 1024, None, 0, None))));
+    **machine = MacRun::Running(Box::new(Running::new(Box::new(Mac::new(Model::Plus, &rom(), 1024, None, 0, None)))));
     (app, ctx)
 }
 
@@ -374,8 +374,11 @@ fn the_mouse_can_be_held_and_let_go() {
     tab_frame(&mut app, &ctx, vec![button(away, true), egui::Event::MouseMoved(egui::vec2(9.0, 4.0))]);
     on(&mut app).machine.frame();
     assert!(on(&mut app).machine.board.mouse_down, "pressed away from its screen");
+    tab_frame(&mut app, &ctx, vec![button(away, false)]);
+    tab_frame(&mut app, &ctx, Vec::new());
+    assert!(on(&mut app).held && has_keys(&ctx), "a click there doesn't let go of it");
     let escape = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
-    tab_frame(&mut app, &ctx, vec![button(away, false), escape]);
+    tab_frame(&mut app, &ctx, vec![escape]);
     assert!(!on(&mut app).held);
 }
 
