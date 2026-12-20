@@ -866,6 +866,9 @@ impl Limoniter {
         if module && ui.button(crate::i18n::tr("Edit in the tracker")).on_hover_text(crate::i18n::tr("Open it in Limoniter's tracker to change it and save it")).clicked() {
             self.pending_command = Some(super::Command::Tracker(super::tracker_host::TrackerCmd::EditThis));
         }
+        if module && !self.front_is_midi() && ui.button(crate::i18n::tr("Open in the piano roll")).on_hover_text(crate::i18n::tr("Its notes, with a track for each instrument, as a song of their own")).clicked() {
+            self.pending_command = Some(super::Command::EditInRoll);
+        }
         let sound_file = !module && chip_choice.is_none() && std::path::Path::new(&name).extension().is_some_and(|e| crate::sound::ENDINGS.contains(&e.to_string_lossy().to_ascii_lowercase().as_str()));
         if sound_file && ui.button(crate::i18n::tr("Edit in the sound editor")).on_hover_text(crate::i18n::tr("Open it in Limoniter's sound editor to cut, change, convert and save it")).clicked() {
             self.pending_command = Some(super::Command::Sound(super::sound_edit_host::SoundCmd::OpenThis));

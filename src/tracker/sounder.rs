@@ -104,8 +104,12 @@ struct Note {
     velocity: u8,
     /// Its speed before the bend wheel.
     rate: f64,
+    /// Where its own sample has it, 0 to 1.
+    pan: f32,
     /// Samples left of this tick of the song's.
     left_in_tick: usize,
+    /// The changes to the controllers it has heard of.
+    changes: u32,
 }
 
 /// How long a sound with no end of its own takes to go when its key's let go, in seconds.
@@ -113,18 +117,82 @@ const STOP: f64 = 0.005;
 /// How much of a note is left after each tick, when its envelope has run out and it would otherwise sound for ever.
 const RUN_OUT: f32 = 0.8;
 
+/// What MIDI's controllers have been set to, as a track's are.
+#[derive(Clone, Copy, PartialEq)]
+struct Heard {
+    /// The volume and the expression, as amplitudes.
+    volume: f32,
+    expression: f32,
+    /// -1 (left) to 1 (right).
+    pan: f32,
+    wheel: f64,
+    /// How far the wheel goes, in semitones.
+    range: f64,
+    /// Which of the registered settings is being set: 0 is the wheel's range.
+    setting: (u8, u8),
+}
+
+const NO_SETTING: (u8, u8) = (127, 127);
+
+impl Heard {
+    const USUAL: Heard = Heard { volume: 1.0, expression: 1.0, pan: 0.0, wheel: 0.0, range: 2.0, setting: NO_SETTING };
+
+    /// As the synthesizer takes them (`fm`): 100 is the volume that leaves a sound as it is.
+    fn controller(&mut self, number: u8, value: u8) {
+        let part = f32::from(value) / 127.0;
+        match number {
+            6 if self.setting == (0, 0) => self.range = f64::from(value.min(96)) + self.range.fract(),
+            38 if self.setting == (0, 0) => self.range = self.range.trunc() + f64::from(value.min(99)) / 100.0,
+            7 => self.volume = (f32::from(value) / 100.0).powi(2),
+            10 => self.pan = ((f32::from(value) - 64.0) / 63.0).max(-1.0),
+            11 => self.expression = part * part,
+            98 | 99 => self.setting = NO_SETTING,
+            100 => self.setting.1 = value,
+            101 => self.setting.0 = value,
+            121 => (self.expression, self.wheel, self.setting) = (1.0, 0.0, NO_SETTING),
+            _ => {}
+        }
+    }
+
+    /// Where something is that's at `own` (0 to 1) when it's let be.
+    fn pan_of(&self, own: f32) -> f32 {
+        (own + self.pan * 0.5).clamp(0.0, 1.0)
+    }
+
+    fn bend(&self) -> f64 {
+        (self.wheel * self.range / 12.0).exp2()
+    }
+}
+
 pub struct Sounder {
     song: Arc<Song>,
     plan: Plan,
     rate: f64,
-    bend: f64,
+    heard: Heard,
+    /// Counts the times the controllers have changed, so that a note sounding hears of it at once.
+    changes: u32,
+    /// It plays a track of a song and not a keyboard, so it does as all MIDI's controllers say.
+    track: bool,
     notes: Vec<Note>,
 }
 
 impl Sounder {
     pub fn new(song: Arc<Song>, mut plan: Plan) -> Sounder {
         plan.volumes.resize(song.samples.len(), 0);
-        Sounder { song, plan, rate: 48_000.0, bend: 1.0, notes: vec![Note::default(); SLOTS] }
+        Sounder { song, plan, rate: 48_000.0, heard: Heard::USUAL, changes: 0, track: false, notes: vec![Note::default(); SLOTS] }
+    }
+
+    /// For a track of a song in the piano roll: it has MIDI's controllers, and a plan with `cuts` ends an Amiga's
+    /// notes too, whose ends are in the song.
+    pub fn for_a_track(song: Arc<Song>, plan: Plan) -> Sounder {
+        Sounder { track: true, ..Sounder::new(song, plan) }
+    }
+
+    /// Stops a note in a moment, too short to be heard as more than its end and too long to click.
+    fn vanish(voice: &mut Voice, rate: f64) {
+        voice.vanishing = true;
+        (voice.target_left, voice.target_right) = (0.0, 0.0);
+        voice.ramp = ((rate * STOP) as usize).max(RAMP);
     }
 }
 
@@ -151,8 +219,8 @@ impl Instrument for Sounder {
         // A module's own tracks are to the left and the right; a key belongs to none of them, so it's in the middle.
         let pan = data.pan.or(made_with.and_then(|i| song.instruments.get(i)).and_then(|i| i.pan)).unwrap_or(128);
         let rate = song.period_rate(song.note_period(played, sample, None), sample);
-        let voice = Voice { sample, instrument: made_with, on: true, fade: 1.0, pan: f32::from(pan) / 255.0, ..Voice::default() };
-        self.notes[place] = Note { voice, velocity, rate, left_in_tick: 0 };
+        let voice = Voice { sample, instrument: made_with, on: true, fade: 1.0, ..Voice::default() };
+        self.notes[place] = Note { voice, velocity, rate, pan: f32::from(pan) / 255.0, left_in_tick: 0, changes: self.changes };
     }
 
     fn release(&mut self, place: usize) {
@@ -166,25 +234,31 @@ impl Instrument for Sounder {
         // With no envelope, a note off silences it. A drum or a plucked string that ends by itself is left to, unless
         // the note off is to be written too: an Amiga song has none.
         let goes_on = song.samples.get(voice.sample).is_some_and(|s| s.loop_kind != Loop::None || s.sustain.is_some());
-        if goes_on || self.plan.cuts && song.format != Format::Mod {
-            voice.vanishing = true;
-            (voice.target_left, voice.target_right) = (0.0, 0.0);
-            voice.ramp = ((self.rate * STOP) as usize).max(RAMP);
+        if goes_on || self.plan.cuts && (self.track || song.format != Format::Mod) {
+            Self::vanish(voice, self.rate);
         }
     }
 
     fn render(&mut self, place: usize, left: &mut [f32], right: &mut [f32]) -> bool {
         let song = &*self.song;
         let gain = song.gain();
-        let Note { voice, velocity, rate, left_in_tick } = &mut self.notes[place];
+        let heard = self.heard;
+        let Note { voice, velocity, rate, pan, left_in_tick, changes } = &mut self.notes[place];
         let Some(sample) = song.samples.get(voice.sample) else { return false };
+        let volume = self.plan.volumes.get(voice.sample).copied().unwrap_or(0);
+        let own = f32::from(touch(volume, *velocity)) / 64.0 * f32::from(sample.global_volume) / 64.0;
         let mut done = 0;
+        if self.track && std::mem::replace(changes, self.changes) != self.changes && *left_in_tick > 0 && !voice.vanishing {
+            // The controllers are heard where the song has them, and not at the note's next tick.
+            voice.rate = *rate * heard.bend();
+            (voice.volume, voice.pan) = (own * heard.volume * heard.expression, heard.pan_of(*pan));
+            voice.aim();
+        }
         while voice.on && done < left.len() {
             if *left_in_tick == 0 {
-                voice.rate = *rate * self.bend;
+                voice.rate = *rate * heard.bend();
                 if !voice.vanishing {
-                    let volume = self.plan.volumes.get(voice.sample).copied().unwrap_or(0);
-                    voice.volume = f32::from(touch(volume, *velocity)) / 64.0 * f32::from(sample.global_volume) / 64.0;
+                    (voice.volume, voice.pan) = (own * heard.volume * heard.expression, heard.pan_of(*pan));
                     if voice.released && let Some(instrument) = voice.instrument.and_then(|i| song.instruments.get(i)) {
                         // FastTracker 2 would let a note with nothing to end it go on for ever.
                         let over = instrument.volume.ended(voice.volume_tick, true);
@@ -219,14 +293,21 @@ impl Instrument for Sounder {
     fn control(&mut self, control: Control) {
         match control {
             Control::Setting(..) => self.plan.obey(control),
-            // Two semitones either way, MIDI's usual range.
-            Control::Bend(by) => self.bend = (f64::from(by) / 8192.0 * 2.0 / 12.0).exp2(),
-            _ => {}
+            // Two semitones either way, until the song says another.
+            Control::Bend(by) => self.heard.wheel = f64::from(by) / 8192.0,
+            Control::Controller(120, _) if self.track => {
+                let rate = self.rate;
+                self.notes.iter_mut().filter(|n| n.voice.on && !n.voice.vanishing).for_each(|n| Self::vanish(&mut n.voice, rate));
+            }
+            Control::Controller(number, value) if self.track => self.heard.controller(number, value),
+            _ => return,
         }
+        self.changes = self.changes.wrapping_add(1);
     }
 
     fn reset_controls(&mut self) {
-        self.bend = 1.0;
+        self.heard = Heard::USUAL;
+        self.changes = self.changes.wrapping_add(1);
     }
 }
 

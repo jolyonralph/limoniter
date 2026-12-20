@@ -198,6 +198,19 @@ impl Instr {
         Instr { header, samples: vec![slot] }
     }
 
+    /// Gives it a volume envelope: points of ticks and 0 to 64, held at one of them until the key's let go, and what's
+    /// taken off in each tick from then on, of 32768.
+    pub fn set_volume_envelope(&mut self, points: &[(u16, u8)], hold: u8, fade: u16) {
+        for (i, (tick, value)) in points.iter().take(12).enumerate() {
+            self.header[129 + i * 4..131 + i * 4].copy_from_slice(&tick.to_le_bytes());
+            self.header[131 + i * 4..133 + i * 4].copy_from_slice(&u16::from(*value).to_le_bytes());
+        }
+        self.header[225] = points.len().min(12) as u8;
+        // On, and held.
+        (self.header[227], self.header[233]) = (hold, 3);
+        self.header[239..241].copy_from_slice(&fade.to_le_bytes());
+    }
+
     /// Which of its samples a note plays, by its keymap: FastTracker's, with a byte for each of 96 notes.
     pub fn sample_for(&self, note: u8) -> usize {
         self.header.get(33 + usize::from(note.clamp(1, 96)) - 1).copied().unwrap_or(0).into()

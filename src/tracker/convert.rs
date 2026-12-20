@@ -381,7 +381,7 @@ pub fn from_song(song: &Song) -> Module {
 }
 
 /// A PC effect from a played one (Scream Tracker's, Impulse Tracker's and FastTracker's share the Fx).
-fn fx_to_xm(fx: Fx) -> (u8, u8) {
+pub(crate) fn fx_to_xm(fx: Fx) -> (u8, u8) {
     let bcd = |n: u8| ((n / 10) << 4) | (n % 10);
     match fx {
         Fx::None => (0, 0),

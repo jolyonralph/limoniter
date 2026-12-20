@@ -295,6 +295,7 @@ impl Limoniter {
                 self.tracker_save_as(index);
             }
             Act::Convert => self.open_convert_box(index),
+            Act::PianoRoll => self.pending_command = Some(super::Command::EditInRoll),
             Act::LoadSample => self.tracker_load_sample(index),
             Act::FromSynth => self.sample_from_synth(index),
             Act::RestoreSample => {

@@ -268,17 +268,32 @@ fn now() -> u32 {
 
 fn open_hard_disk(path: &Path) -> Result<HardDisk, String> {
     let name = path.display();
-    let file = std::fs::OpenOptions::new().read(true).write(true).open(path).map_err(|e| tf!("The hard disk {name} can't be opened: {e}"))?;
-    if in_use(&file) {
-        return Err(tf!("The hard disk {name} is in another Mac that's on, and two can't write to one disk."));
-    }
+    let file = open_alone(path, false).map_err(|e| tf!("The hard disk {name} can't be opened: {e}"))?;
+    let file = file.ok_or_else(|| tf!("The hard disk {name} is in another Mac that's on, and two can't write to one disk."))?;
     HardDisk::open(file).map_err(|e| tf!("The hard disk {name} can't be opened: {e}"))
 }
 
-/// Whether another Mac that's on has this hard disk, in this window or another Limoniter's. If not, this one has it until the file is
-/// closed.
-fn in_use(file: &std::fs::File) -> bool {
-    matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+/// Opens a hard disk's file, which no other Mac can then have until it's closed, in this window or another Limoniter's. None if
+/// another has it already. Anything may still read it, such as a backup.
+fn open_alone(path: &Path, make: bool) -> std::io::Result<Option<std::fs::File>> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(make).truncate(false);
+    // A lock on Windows would keep everyone from reading it too, so it's only said there that nobody else may write.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        const ERROR_SHARING_VIOLATION: i32 = 32;
+        match options.share_mode(FILE_SHARE_READ).open(path) {
+            Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => Ok(None),
+            opened => opened.map(Some),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let file = options.open(path)?;
+        Ok((!matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock))).then_some(file))
+    }
 }
 
 /// A floppy's name, and the floppy, or why this model can't have it.
@@ -948,10 +963,8 @@ impl Limoniter {
         if let Some(on) = self.mac_on(index) {
             on.machine.board.scsi.drives[0] = None;
         }
-        let made = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(&path)).and_then(|file| {
-            if in_use(&file) {
-                return Err(std::io::Error::other(tr("it's in another Mac that's on")));
-            }
+        let made = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| open_alone(&path, true)).and_then(|file| {
+            let file = file.ok_or_else(|| std::io::Error::other(tr("it's in another Mac that's on")))?;
             file.set_len(0)?;
             file.set_len(u64::from(blocks) * hard_disk::BLOCK as u64)
         });

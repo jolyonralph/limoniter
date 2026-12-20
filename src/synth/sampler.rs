@@ -327,14 +327,7 @@ impl Made {
             instr.header[33 + note] = nearest as u8;
         }
         let (points, fade) = envelope(&self.release, tempo);
-        for (i, (tick, value)) in points.iter().enumerate() {
-            instr.header[129 + i * 4..131 + i * 4].copy_from_slice(&tick.to_le_bytes());
-            instr.header[131 + i * 4..133 + i * 4].copy_from_slice(&u16::from(*value).to_le_bytes());
-        }
-        instr.header[225] = points.len() as u8;
-        // It holds at its first point, and is on.
-        (instr.header[227], instr.header[233]) = (0, 3);
-        instr.header[239..241].copy_from_slice(&fade.to_le_bytes());
+        instr.set_volume_envelope(&points, 0, fade);
         instr.samples = slots;
         Some(instr)
     }

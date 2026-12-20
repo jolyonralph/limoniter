@@ -84,6 +84,7 @@ pub enum Act {
     Save,
     SaveAs,
     Convert,
+    PianoRoll,
     LoadSample,
     RestoreSample,
     ClearSample,
@@ -114,6 +115,7 @@ pub enum MenuAct {
     Save,
     SaveAs,
     Convert,
+    PianoRoll,
     LoadSample,
     RestoreSample,
     ClearSample,
@@ -146,6 +148,7 @@ impl MenuAct {
             MenuAct::Save => tr("Save"),
             MenuAct::SaveAs => tr("Save as"),
             MenuAct::Convert => tr("Convert to another machine"),
+            MenuAct::PianoRoll => tr("Open in the piano roll"),
             MenuAct::LoadSample => tr("Load a sample"),
             MenuAct::RestoreSample => tr("Restore to 16-bit"),
             MenuAct::ClearSample => tr("Clear the sample"),
@@ -159,7 +162,7 @@ impl MenuAct {
 }
 
 const EDIT_MENU: [MenuAct; 18] = [MenuAct::Copy, MenuAct::Cut, MenuAct::Paste, MenuAct::Mark, MenuAct::ClearBlock, MenuAct::Up(1), MenuAct::Down(1), MenuAct::Up(12), MenuAct::Down(12), MenuAct::ClonePattern, MenuAct::NewPattern, MenuAct::InsertPosition, MenuAct::DeletePosition, MenuAct::Longer, MenuAct::Shorter, MenuAct::Undo, MenuAct::Redo, MenuAct::MidiKeyboard];
-const DISK_MENU: [MenuAct; 16] = [MenuAct::Save, MenuAct::SaveAs, MenuAct::Convert, MenuAct::LoadSample, MenuAct::FromSynth, MenuAct::RestoreSample, MenuAct::ClearSample, MenuAct::SaveSampleWav, MenuAct::Sound(SoundCmd::TrackerEdit), MenuAct::Sound(SoundCmd::TrackerNewEmpty), MenuAct::Sound(SoundCmd::TrackerNewFile), MenuAct::Sound(SoundCmd::TrackerNewRecord), MenuAct::Sound(SoundCmd::TrackerFromLibrary), MenuAct::Sound(SoundCmd::TrackerToLibrary), MenuAct::Sound(SoundCmd::TrackerAllToLibrary), MenuAct::Sound(SoundCmd::Library)];
+const DISK_MENU: [MenuAct; 17] = [MenuAct::Save, MenuAct::SaveAs, MenuAct::Convert, MenuAct::PianoRoll, MenuAct::LoadSample, MenuAct::FromSynth, MenuAct::RestoreSample, MenuAct::ClearSample, MenuAct::SaveSampleWav, MenuAct::Sound(SoundCmd::TrackerEdit), MenuAct::Sound(SoundCmd::TrackerNewEmpty), MenuAct::Sound(SoundCmd::TrackerNewFile), MenuAct::Sound(SoundCmd::TrackerNewRecord), MenuAct::Sound(SoundCmd::TrackerFromLibrary), MenuAct::Sound(SoundCmd::TrackerToLibrary), MenuAct::Sound(SoundCmd::TrackerAllToLibrary), MenuAct::Sound(SoundCmd::Library)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Naming {
@@ -537,6 +540,7 @@ impl TrackerTab {
             MenuAct::Save => self.acts.push(Act::Save),
             MenuAct::SaveAs => self.acts.push(Act::SaveAs),
             MenuAct::Convert => self.acts.push(Act::Convert),
+            MenuAct::PianoRoll => self.acts.push(Act::PianoRoll),
             MenuAct::LoadSample => self.acts.push(Act::LoadSample),
             MenuAct::RestoreSample => self.acts.push(Act::RestoreSample),
             MenuAct::ClearSample => self.acts.push(Act::ClearSample),

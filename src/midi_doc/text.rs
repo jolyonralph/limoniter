@@ -4,6 +4,7 @@
 //! has a line of its own, with the mark that the note's line has in place of a length.
 
 use super::edit::{NewNote, fits};
+use super::sampled::Sampled;
 use super::setup::{FmSound, FontSound, Instrument, Keep, LOUDEST};
 use super::{ENDS, End, GAP, Id, MidiSong, Note, Place, Point, Raw, Track, What, next_event, put_vlq, tracks};
 use crate::engine::instrument::Control;
@@ -204,7 +205,8 @@ fn marked(all: &[((Place, Id, bool), Event)]) -> HashSet<Id> {
     marked
 }
 
-fn write_track(out: &mut String, track: &Track) {
+/// `earlier` are the tracks before it: samples that one of those has already aren't written twice.
+fn write_track(out: &mut String, track: &Track, earlier: &[Track]) {
     out.push_str("\n[track]\n");
     let setup = &track.setup;
     match &setup.instrument {
@@ -220,6 +222,14 @@ fn write_track(out: &mut String, track: &Track) {
             // Its own file's lines, but for the two that say what it is and its name.
             for line in crate::synth::file::write(&sound.patch, &sound.name, &sound.rest).lines().skip(2).filter(|l| !l.is_empty()) {
                 _ = writeln!(out, "fm: {line}");
+            }
+        }
+        Instrument::Sampled(sound) => {
+            let kind = if sound.cuts { "cut-samples" } else { "samples" };
+            _ = writeln!(out, "instrument = {kind} {}", crate::synth::file::one_line(&sound.name));
+            match earlier.iter().position(|t| t.setup.instrument == setup.instrument) {
+                Some(same) => _ = writeln!(out, "sample: track {}", same + 1),
+                None => sound.lines().lines().for_each(|line| _ = writeln!(out, "sample: {line}")),
             }
         }
     }
@@ -281,6 +291,9 @@ struct Reader<'a> {
     /// How many lines of this track have been events.
     events: i64,
     fm: Vec<&'a str>,
+    /// The lines of a track's samples, and what they're called and whether they're cut.
+    sample: Vec<&'a str>,
+    sampled: Option<(&'a str, bool)>,
 }
 
 impl<'a> Reader<'a> {
@@ -293,12 +306,28 @@ impl<'a> Reader<'a> {
         self.open.clear();
         self.events = 0;
         let lines = std::mem::take(&mut self.fm);
+        self.finish_samples()?;
         let track = self.song.tracks.last_mut()?;
         if let Instrument::Fm(sound) = &mut track.setup.instrument {
             let read = crate::synth::file::read(&format!("Limoniter FM sound 1\n{}", lines.join("\n"))).ok()?;
             *sound = Arc::new(FmSound { name: sound.name.clone(), patch: read.patch, rest: read.rest });
         }
         track.sort();
+        Some(())
+    }
+
+    /// Says what its samples are, which are written there or are an earlier track's.
+    fn finish_samples(&mut self) -> Option<()> {
+        let lines = std::mem::take(&mut self.sample);
+        let Some((name, cuts)) = self.sampled.take() else { return Some(()) };
+        let sound = match lines.first().and_then(|l| l.strip_prefix("track ")) {
+            Some(same) => {
+                let same = same.parse::<usize>().ok()?.checked_sub(1).filter(|s| s + 1 < self.song.tracks.len())?;
+                self.song.tracks[same].setup.instrument.clone()
+            }
+            None => Instrument::Sampled(Arc::new(Sampled::of_lines(name, &lines, cuts)?)),
+        };
+        self.track()?.setup.instrument = sound;
         Some(())
     }
 
@@ -339,6 +368,10 @@ impl<'a> Reader<'a> {
                         Instrument::Font(Arc::new(FontSound { path: PathBuf::new(), bank, program, name: words.next().unwrap_or("").to_string() }))
                     }
                     ("fm", name) => Instrument::Fm(Arc::new(FmSound { name: name.to_string(), patch: crate::fm::patch::Patch::usual(), rest: Vec::new() })),
+                    ("samples" | "cut-samples", name) => {
+                        self.sampled = Some((name, kind == "cut-samples"));
+                        Instrument::Song
+                    }
                     _ => return None,
                 };
             }
@@ -428,6 +461,10 @@ impl<'a> Reader<'a> {
             self.fm.push(fm.trim());
             return true;
         }
+        if let Some(sample) = line.strip_prefix("sample:") {
+            self.sample.push(sample.trim());
+            return true;
+        }
         let known = line.split_once('=').and_then(|(name, said)| self.setting(name.trim(), said.trim()));
         if known.is_none() {
             // A newer Limoniter's, or a mistake: it's kept as it is.
@@ -479,7 +516,7 @@ impl MidiSong {
         }
         self.strange.iter().for_each(|(before, bytes)| _ = writeln!(out, "strange = {before} {}", hex(bytes)));
         self.rest.iter().for_each(|line| _ = writeln!(out, "{line}"));
-        self.tracks.iter().for_each(|track| write_track(&mut out, track));
+        self.tracks.iter().enumerate().for_each(|(t, track)| write_track(&mut out, track, &self.tracks[..t]));
         out
     }
 
@@ -490,17 +527,20 @@ impl MidiSong {
             return Err(tr("This isn't one of Limoniter's songs: its first line doesn't say so.").to_string());
         }
         let song = MidiSong { tracks: Vec::new(), next_id: 0, ..MidiSong::new() };
-        let mut reader = Reader { song, open: HashMap::new(), events: 0, fm: Vec::new() };
+        let mut reader = Reader { song, open: HashMap::new(), events: 0, fm: Vec::new(), sample: Vec::new(), sampled: None };
         let mut wrong = Vec::new();
         for (i, line) in lines.enumerate() {
             if !reader.line(line) {
                 wrong.push(i + 2);
             }
         }
-        reader.finish_track();
+        let last = reader.finish_track().is_some();
         let mut song = reader.song;
         if song.tracks.is_empty() {
             return Err(tr("This song has no tracks.").to_string());
+        }
+        if !last && wrong.is_empty() {
+            song.damage.push(tr("The last track's instrument can't be understood.").to_string());
         }
         if let Some(first) = wrong.first() {
             song.damage.push(if wrong.len() == 1 { tf!("Line {} can't be understood.", first) } else { tf!("{} lines can't be understood, the first of them line {}.", wrong.len(), first) });

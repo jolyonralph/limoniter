@@ -48,6 +48,8 @@ pub enum Instrument {
     MadeDrums,
     Font(Arc<FontSound>),
     Fm(Arc<FmSound>),
+    /// Samples, from a module or the sample library, kept whole too.
+    Sampled(Arc<super::sampled::Sampled>),
 }
 
 /// A sound of a SoundFont.

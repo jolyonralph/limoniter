@@ -174,13 +174,16 @@ impl RollTab {
                         self.undo();
                     }
                 }
+                if room > 400.0 && ui.button(tr("Make a module\u{2026}")).on_hover_text(tr("A song for the tracker, with these notes and instruments")).clicked() {
+                    self.acts.push(Act::MakeModule);
+                }
                 if room > 290.0 {
                     let words = if self.ui.hide_tracks { tr("Show tracks") } else { tr("Hide tracks") };
                     if ui.button(words).clicked() {
                         self.ui.hide_tracks = !self.ui.hide_tracks;
                     }
                 }
-                if room > 430.0 {
+                if room > 540.0 {
                     let mut level = self.playing.level * 100.0;
                     ui.spacing_mut().slider_width = 70.0;
                     let slider = egui::Slider::new(&mut level, 0.0..=150.0).show_value(false);

@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 pub mod edit;
 pub mod inside;
+pub mod sampled;
 pub mod setup;
 pub mod text;
 pub mod tracks;

@@ -73,6 +73,29 @@ impl Default for Options {
     }
 }
 
+/// What plays each of a song's parts, which has the number that's given as its channel. A MIDI file's are its sixteen
+/// channels. The piano roll's song has one for each of its tracks, and there may be more of those.
+pub struct Parts {
+    /// Which have a drum to each key.
+    pub drums: Vec<bool>,
+    /// How loud each is, and where: -1 (left) to 1 (right).
+    pub mix: Vec<(f32, f32)>,
+    /// Loudness goes by the square of how hard a note's struck and of the controllers, as Limoniter's own instruments
+    /// have it.
+    pub squared: bool,
+}
+
+impl Parts {
+    pub fn channels() -> Parts {
+        Parts { drums: (0..16).map(|c| c == 9).collect(), mix: vec![(1.0, 0.0); 16], squared: false }
+    }
+
+    /// How loud something is with a level, or struck so hard.
+    fn loud(&self, level: f32) -> f32 {
+        if self.squared { level * level } else { level }
+    }
+}
+
 /// What a note plays as the file asked for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sound {
@@ -98,12 +121,17 @@ pub struct Placed {
     pub pan: u8,
     /// How far into the row the note starts, 0 to under 1 (with a quantising strength under 1).
     pub delay: f32,
+    /// The part it's of, and how loud it is, 1 being 64.
+    pub part: u8,
+    pub loud: f32,
 }
 
 /// The pitch of a playing note changed by the pitch bend wheel.
 #[derive(Clone, Copy, Debug)]
 pub struct Glide {
     pub track: usize,
+    /// Which of the notes it is, by its place in the list.
+    pub of: usize,
     /// The note it moves from.
     pub from: u8,
     pub row: usize,
@@ -115,8 +143,10 @@ pub struct Glide {
 #[derive(Clone, Copy, Debug)]
 pub struct VolumeChange {
     pub track: usize,
+    pub of: usize,
     pub row: usize,
     pub volume: u8,
+    pub loud: f32,
 }
 
 /// What the arrangement left out or changed, to be told.
@@ -192,8 +222,14 @@ impl ChannelState {
     fn new() -> ChannelState {
         ChannelState { program: 0, bank: 0, volume: 100.0 / 127.0, expression: 1.0, pan: 128, bend: 0.0, range: 2.0, pedal: false, rpn: (127, 127) }
     }
-    fn level(&self) -> f32 {
-        self.volume * self.expression
+    /// 100 is the volume that leaves one of Limoniter's own instruments as it is.
+    fn level(&self, parts: &Parts, ch: u8) -> f32 {
+        let whole = if parts.squared { 127.0 / 100.0 } else { 1.0 };
+        parts.loud(self.volume * whole * self.expression) * parts.mix[usize::from(ch)].0
+    }
+
+    fn place(&self, parts: &Parts, ch: u8) -> u8 {
+        (f32::from(self.pan) + parts.mix[usize::from(ch)].1 * 127.0).round().clamp(0.0, 255.0) as u8
     }
 }
 
@@ -212,13 +248,14 @@ struct Found {
     key_signature: Option<(i8, bool)>,
 }
 
-fn find(file: &MidiFile, include: u16) -> Found {
+fn find(file: &MidiFile, include: u16, parts: &Parts) -> Found {
     let smpte = matches!(file.division, Division::Smpte { .. });
-    let mut states = [ChannelState::new(); 16];
+    let count = parts.drums.len();
+    let mut states = vec![ChannelState::new(); count];
     let mut notes: Vec<Raw> = Vec::new();
     // For each channel and key, the notes begun and not yet let go of, and those held on by the pedal.
-    let mut sounding: Vec<Vec<usize>> = vec![Vec::new(); 16 * 128];
-    let mut pedal_held: Vec<Vec<usize>> = vec![Vec::new(); 16];
+    let mut sounding: Vec<Vec<usize>> = vec![Vec::new(); count * 128];
+    let mut pedal_held: Vec<Vec<usize>> = vec![Vec::new(); count];
     let mut found = Found { notes: Vec::new(), levels: Vec::new(), bends: Vec::new(), tempos: Vec::new(), last_tick: 0, title: String::new(), message: String::new(), time_signature: None, key_signature: None };
     let mut texts: Vec<String> = Vec::new();
     for (tick, track, kind) in merged(file) {
@@ -239,7 +276,7 @@ fn find(file: &MidiFile, include: u16) -> Found {
                         true
                     }
                 });
-                let drum = *ch == 9;
+                let drum = parts.drums[usize::from(*ch)];
                 sounding[slot].push(notes.len());
                 notes.push(Raw {
                     ch: *ch,
@@ -248,8 +285,8 @@ fn find(file: &MidiFile, include: u16) -> Found {
                     start: tick,
                     end: u64::MAX,
                     sound: if drum { Sound::Drum { key: *key } } else { Sound::Melodic { bank: s.bank, program: s.program } },
-                    volume: s.level(),
-                    pan: s.pan,
+                    volume: s.level(parts, *ch),
+                    pan: s.place(parts, *ch),
                     bend: s.bend * s.range,
                 });
             }
@@ -257,7 +294,7 @@ fn find(file: &MidiFile, include: u16) -> Found {
                 let slot = usize::from(*ch) * 128 + usize::from(*key);
                 if !sounding[slot].is_empty() {
                     let n = sounding[slot].remove(0);
-                    if states[usize::from(*ch)].pedal && *ch != 9 {
+                    if states[usize::from(*ch)].pedal && !parts.drums[usize::from(*ch)] {
                         pedal_held[usize::from(*ch)].push(n);
                     } else {
                         notes[n].end = tick;
@@ -278,11 +315,11 @@ fn find(file: &MidiFile, include: u16) -> Found {
                     0 => s.bank = u16::from(v),
                     7 => {
                         s.volume = f32::from(v) / 127.0;
-                        found.levels.push((tick, *ch, s.level()));
+                        found.levels.push((tick, *ch, s.level(parts, *ch)));
                     }
                     11 => {
                         s.expression = f32::from(v) / 127.0;
-                        found.levels.push((tick, *ch, s.level()));
+                        found.levels.push((tick, *ch, s.level(parts, *ch)));
                     }
                     10 => s.pan = (u16::from(v) * 255 / 127) as u8,
                     64 => {
@@ -296,7 +333,7 @@ fn find(file: &MidiFile, include: u16) -> Found {
                     }
                     101 => s.rpn.0 = v,
                     100 => s.rpn.1 = v,
-                    6 if s.rpn == (0, 0) => s.range = f32::from(v).clamp(1.0, 24.0),
+                    6 if s.rpn == (0, 0) => s.range = f32::from(v).clamp(0.0, 96.0),
                     38 if s.rpn == (0, 0) => s.range = s.range.trunc() + f32::from(v) / 100.0,
                     120 | 123 => {
                         for key in 0..128 {
@@ -311,7 +348,7 @@ fn find(file: &MidiFile, include: u16) -> Found {
                     121 => {
                         s.expression = 1.0;
                         s.bend = 0.0;
-                        found.levels.push((tick, *ch, s.level()));
+                        found.levels.push((tick, *ch, s.level(parts, *ch)));
                         found.bends.push((tick, *ch, 0.0));
                         s.pedal = false;
                         for n in pedal_held[c].drain(..) {
@@ -347,7 +384,7 @@ fn find(file: &MidiFile, include: u16) -> Found {
             n.end = found.last_tick.max(n.start + 1);
         }
     }
-    found.notes = notes.into_iter().filter(|n| include & (1 << n.ch) != 0).collect();
+    found.notes = notes.into_iter().filter(|n| n.ch > 15 || include & (1 << n.ch) != 0).collect();
     found.message = texts.join("\n");
     found
 }
@@ -379,7 +416,12 @@ fn choose_rows_per_beat(starts: &[u64], ppq: f64, last: u64) -> u8 {
 }
 
 pub fn arrange(file: &MidiFile, options: &Options) -> Arrangement {
-    let found = find(file, options.channels);
+    arrange_parts(file, options, &Parts::channels())
+}
+
+pub fn arrange_parts(file: &MidiFile, options: &Options, parts: &Parts) -> Arrangement {
+    let is_drums = |ch: u8| parts.drums[usize::from(ch)];
+    let found = find(file, options.channels, parts);
     let ppq = ticks_per_beat(file).max(1.0);
     let mut report = Report { notes: found.notes.len(), time_signature: found.time_signature, key_signature: found.key_signature, ..Report::default() };
     report.left_out = (0..16u8).filter(|c| options.channels & (1 << c) == 0).map(|c| c + 1).collect();
@@ -458,7 +500,7 @@ pub fn arrange(file: &MidiFile, options: &Options) -> Arrangement {
                 // Who's worth least: inner voices, then drums, then melody and bass; the oldest of the least.
                 let tier = |ci: usize, extra: Option<usize>| -> u8 {
                     let r = &found.notes[candidates[ci].raw];
-                    if r.ch == 9 {
+                    if is_drums(r.ch) {
                         return 2;
                     }
                     let mut keys: Vec<u8> = slots.iter().filter_map(|s| s.cand).map(|x| &found.notes[candidates[x].raw]).filter(|o| o.ch == r.ch).map(|o| o.key).collect();
@@ -514,8 +556,8 @@ pub fn arrange(file: &MidiFile, options: &Options) -> Arrangement {
     // The notes placed.
     let mut notes = Vec::new();
     let mut tracks_used = 0;
-    let mut kept_per_channel = [0usize; 16];
-    let mut seen_per_channel = [0usize; 16];
+    let mut kept_per_channel = vec![0usize; parts.drums.len()];
+    let mut seen_per_channel = vec![0usize; parts.drums.len()];
     let mut by_track: Vec<Vec<usize>> = vec![Vec::new(); track_count];
     for (i, c) in candidates.iter().enumerate() {
         let raw = &found.notes[c.raw];
@@ -530,13 +572,14 @@ pub fn arrange(file: &MidiFile, options: &Options) -> Arrangement {
         while note > 120 {
             note -= 12;
         }
-        let volume = ((f32::from(raw.vel) / 127.0) * raw.volume * 64.0).round().clamp(1.0, 64.0) as u8;
+        let loud = parts.loud(f32::from(raw.vel) / 127.0) * raw.volume;
+        let volume = (loud * 64.0).round().clamp(1.0, 64.0) as u8;
         tracks_used = tracks_used.max(track + 1);
         by_track[track].push(notes.len());
-        notes.push(Placed { track, row: c.row, end_row: placed_end[i].max(c.row + 1), key: raw.key, note: note as u8, sound: c.sound, volume, pan: raw.pan, delay: c.delay });
+        notes.push(Placed { track, row: c.row, end_row: placed_end[i].max(c.row + 1), key: raw.key, note: note as u8, sound: c.sound, volume, pan: raw.pan, delay: c.delay, part: raw.ch, loud });
     }
     report.placed = notes.len();
-    report.lost = (0..16u8).filter(|&c| seen_per_channel[usize::from(c)] > 0 && kept_per_channel[usize::from(c)] == 0).map(|c| c + 1).collect();
+    report.lost = (0..parts.drums.len() as u8).filter(|&c| seen_per_channel[usize::from(c)] > 0 && kept_per_channel[usize::from(c)] == 0).map(|c| c + 1).collect();
     // A note on a track ends where the next begins there.
     for list in &by_track {
         for w in list.windows(2) {
@@ -559,17 +602,17 @@ pub fn arrange(file: &MidiFile, options: &Options) -> Arrangement {
             raw_of.push(c.raw);
         }
     }
-    let mut bends_by_channel: Vec<Vec<(u64, f32)>> = vec![Vec::new(); 16];
+    let mut bends_by_channel: Vec<Vec<(u64, f32)>> = vec![Vec::new(); parts.drums.len()];
     for &(t, ch, s) in &found.bends {
         bends_by_channel[usize::from(ch)].push((t, s));
     }
-    let mut levels_by_channel: Vec<Vec<(u64, f32)>> = vec![Vec::new(); 16];
+    let mut levels_by_channel: Vec<Vec<(u64, f32)>> = vec![Vec::new(); parts.drums.len()];
     for &(t, ch, s) in &found.levels {
         levels_by_channel[usize::from(ch)].push((t, s));
     }
-    for (placed, &ri) in notes.iter().zip(&raw_of) {
+    for (of, (placed, &ri)) in notes.iter().zip(&raw_of).enumerate() {
         let raw = &found.notes[ri];
-        if raw.ch == 9 {
+        if is_drums(raw.ch) {
             continue;
         }
         let end_row = placed.end_row;
@@ -605,13 +648,13 @@ pub fn arrange(file: &MidiFile, options: &Options) -> Arrangement {
                 continue;
             }
             let rows = events.get(k + 1).map_or(end_row.saturating_sub(r), |e| e.0 - r).max(1);
-            glides.push(Glide { track: placed.track, from: current, row: r, note: target as u8, rows });
+            glides.push(Glide { track: placed.track, of, from: current, row: r, note: target as u8, rows });
             current = target as u8;
             last_row = r;
         }
         let _ = last_row;
         // Volume: controller 7 and 11 moves while the note sounds.
-        let base = (f32::from(raw.vel) / 127.0) * 64.0;
+        let base = parts.loud(f32::from(raw.vel) / 127.0) * 64.0;
         let mut shown = placed.volume;
         let mut last = placed.row;
         for &(t, level) in levels_by_channel[usize::from(raw.ch)].iter().filter(|&&(t, _)| t > raw.start) {
@@ -627,7 +670,7 @@ pub fn arrange(file: &MidiFile, options: &Options) -> Arrangement {
                 if r == last {
                     volumes.pop();
                 }
-                volumes.push(VolumeChange { track: placed.track, row: r, volume: v });
+                volumes.push(VolumeChange { track: placed.track, of, row: r, volume: v, loud: base * level / 64.0 });
                 shown = v;
                 last = r;
             }

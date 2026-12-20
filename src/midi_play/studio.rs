@@ -117,7 +117,7 @@ pub fn is_drums(seat: &Seat) -> bool {
         Instrument::Song => seat.drums,
         Instrument::MadeDrums => true,
         Instrument::Font(font) => font.bank == 128,
-        Instrument::Made(_) | Instrument::Fm(_) => false,
+        Instrument::Made(_) | Instrument::Fm(_) | Instrument::Sampled(_) => false,
     }
 }
 
@@ -184,6 +184,21 @@ impl Fonts {
         let now = read.get().cloned();
         self.read.push(Slot { path: path.to_path_buf(), from, read, seen: now.is_some() });
         now
+    }
+
+    /// The same, waiting for it: for work that has a thread of its own.
+    pub fn wait(&mut self, path: &Path, beside: Option<&Path>) -> Result<Arc<Bank>, String> {
+        loop {
+            if let Some(read) = self.get(path, beside) {
+                return read;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// For other work on the same song: where these are to be had, with none read yet.
+    pub fn afresh(&self) -> Fonts {
+        Fonts { inside: self.inside.clone(), midi_font: self.midi_font.clone(), chosen: self.chosen, ..Fonts::default() }
     }
 
     /// Sees whether any has become ready.
@@ -267,6 +282,7 @@ pub fn parts(seats: &[Seat], fonts: &mut Fonts, beside: Option<&Path>) -> (Vec<P
             Instrument::MadeDrums => sounds::one(None, 128, 0),
             Instrument::Font(font) => sounds::one(get(&font.path).as_ref(), font.bank, font.program),
             Instrument::Fm(sound) => Part::new(Fm::new([sound.patch.clone()].into(), Quality::Live)),
+            Instrument::Sampled(sound) => sound.part(),
         })
         .collect();
     all.push(Part::new(Drums::new()));

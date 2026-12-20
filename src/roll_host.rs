@@ -30,14 +30,24 @@ impl Limoniter {
             // Nothing's to be heard from a picture, or from a test.
             tab.silent_for_picture();
         }
+        tab.samples.root = self.sample_folder();
         self.docs.push(Document::of_roll(tab));
         self.active = self.docs.len() - 1;
         self.pending_focus = true;
     }
 
+    /// Where the sample library is, once it has a place.
+    fn sample_folder(&self) -> Option<PathBuf> {
+        self.library_ready().then(|| self.library().root)
+    }
+
     /// The MIDI file in front, shown by its preview, opened to be worked on. As it's shown if it's been changed, and
-    /// otherwise as its file.
+    /// otherwise as its file. A module's notes are made into a song (`module_in_roll`).
     pub(super) fn edit_in_roll(&mut self) {
+        if !self.front_is_midi() {
+            self.module_in_roll();
+            return;
+        }
         let doc = &self.docs[self.active];
         let path = doc.path.clone().filter(|p| !doc.is_modified() && p.is_file());
         if let Some(at) = path.as_ref().and_then(|p| self.docs.iter().position(|d| d.roll.is_some() && d.path.as_ref() == Some(p))) {
@@ -79,13 +89,14 @@ impl Limoniter {
         if self.screenshot.is_some() {
             tab.silent_for_picture();
         }
+        tab.samples.root = self.sample_folder();
         Ok(Document::of_roll(tab))
     }
 
     pub(super) fn roll_view(&mut self, ui: &mut Ui) {
         let index = self.active;
         // Settings has a page that wants the speakers and the keyboards too, and may teach them something.
-        let away = matches!(self.dialog, Dialog::Settings(_));
+        let away = matches!(self.dialog, Dialog::Settings(_)) || self.module_maker.is_some();
         let Some(tab) = self.docs[index].roll.as_deref_mut() else { return };
         tab.draw(ui, away);
         for act in std::mem::take(&mut tab.acts) {
@@ -128,7 +139,7 @@ impl Limoniter {
 
     /// Its own keys, after the menus have had theirs and before the shortcuts that mean something in a text.
     pub(super) fn roll_keys(&mut self, ctx: &egui::Context) {
-        let free = matches!(self.dialog, Dialog::None) && self.pending.is_none() && !ctx.text_edit_focused() && !egui::Popup::is_any_open(ctx);
+        let free = matches!(self.dialog, Dialog::None) && self.module_maker.is_none() && self.pending.is_none() && !ctx.text_edit_focused() && !egui::Popup::is_any_open(ctx);
         let Some(tab) = self.roll_tab() else { return };
         tab.keys(ctx, free);
     }
@@ -181,6 +192,13 @@ impl Limoniter {
                 let picked = crate::sys_dialogs::file_dialog().set_title(tr("Save this SoundFont")).add_filter(tr("SoundFonts"), &["sf2"]).set_file_name(kept.name()).save_file();
                 if let (Some(path), Some(tab)) = (picked, self.docs[index].roll.as_deref_mut()) {
                     tab.save_font(kept, &path);
+                }
+            }
+            Act::MakeModule => self.make_module(index),
+            Act::OpenSamples => {
+                let picked = crate::sys_dialogs::file_dialog().set_title(tr("Choose a module or a sound")).add_filter(tr("Modules and sounds"), &["mod", "xm", "s3m", "it", "wav", "aiff", "aif", "flac", "ogg", "mp3", "iff", "8svx"]).pick_file();
+                if let (Some(path), Some(tab)) = (picked, self.docs[index].roll.as_deref_mut()) {
+                    tab.open_samples(&path);
                 }
             }
             Act::OpenSound => {

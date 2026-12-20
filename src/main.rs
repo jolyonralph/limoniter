@@ -412,6 +412,7 @@ mod midi_in;
 mod midi_keys;
 mod midi_learn;
 mod midi_made;
+mod midi_module;
 mod midi_play;
 mod midi_song;
 mod soundfont;

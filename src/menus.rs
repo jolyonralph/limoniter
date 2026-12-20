@@ -2394,7 +2394,7 @@ impl Limoniter {
             }
         }
         if command == Command::EditInRoll {
-            return !no_file && doc.roll.is_none() && self.front_is_midi();
+            return !no_file && doc.roll.is_none() && (self.front_is_midi() || doc.tracker.is_some() || doc.is_module_file());
         }
         let hex = doc.hex_mode;
         let text = !hex && !no_file;

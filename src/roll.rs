@@ -9,6 +9,7 @@ mod keeping;
 mod keys;
 pub mod playing;
 mod record;
+pub mod samples;
 pub mod time;
 mod ui;
 
@@ -49,6 +50,10 @@ pub enum Act {
     SaveFont(usize),
     /// Saves the song where it was going, with the SoundFonts that are nowhere else kept in it.
     KeepFonts,
+    /// A module, or a sound file, for the sounds in it.
+    OpenSamples,
+    /// The box that makes a module of it.
+    MakeModule,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -105,6 +110,8 @@ pub struct RollTab {
     library: crate::synth::library::Library,
     /// The SoundFont last picked here, whose sounds are listed.
     pub font_chosen: Option<PathBuf>,
+    /// The sounds of the sample library, and the module last opened here, whose instruments are listed.
+    pub samples: samples::Samples,
     pub acts: Vec<Act>,
     /// The last thing to tell the person, and whether it's bad news.
     pub said: Option<(String, bool)>,
@@ -154,6 +161,7 @@ impl RollTab {
             held: BTreeSet::new(),
             library: crate::synth::library::Library::default(),
             font_chosen: None,
+            samples: samples::Samples::default(),
             acts: Vec::new(),
             said,
             asks: None,
@@ -179,6 +187,10 @@ impl RollTab {
         (tab.playing.fonts.inside, tab.playing.fonts.midi_font) = (opened.inside, midi_font);
         tab.keeping.filed = opened.filed;
         Ok(tab)
+    }
+
+    pub fn song(&self) -> &MidiSong {
+        &self.song
     }
 
     pub fn path(&self) -> Option<&Path> {

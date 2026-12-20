@@ -4,6 +4,9 @@
 //! samples sounding. A channel has one voice in front, and Impulse Tracker's instruments can leave notes playing
 //! behind it, which is why the two are kept apart.
 
+#[path = "notes.rs"]
+pub mod notes;
+
 use super::{Cell, Format, Fx, Loop, NOTE_CUT, NOTE_FADE, NOTE_OFF, NewNote, Sample, Song, Vol};
 use std::sync::Arc;
 
@@ -82,6 +85,9 @@ pub(super) struct Voice {
     pub(super) target_left: f32,
     pub(super) target_right: f32,
     pub(super) ramp: usize,
+    /// What the envelopes made of its volume and its pan at the last tick.
+    pub(super) share: f32,
+    pub(super) aside: f32,
 }
 
 impl Voice {
@@ -163,7 +169,7 @@ impl Voice {
     pub(super) fn tick(&mut self, song: &Song, global: f32) {
         let instrument = self.instrument.and_then(|i| song.instruments.get(i));
         let mut envelope = 1.0;
-        let mut pan = self.pan;
+        let mut aside = 0.0;
         if let Some(instrument) = instrument {
             if instrument.volume.on {
                 envelope = instrument.volume.value(self.volume_tick) / 64.0;
@@ -176,8 +182,7 @@ impl Voice {
                 self.volume_tick = instrument.volume.next(self.volume_tick, self.released);
             }
             if instrument.panning.on {
-                let offset = (instrument.panning.value(self.pan_tick) - 32.0) / 32.0;
-                pan = (pan + offset * (0.5 - (pan - 0.5).abs())).clamp(0.0, 1.0);
+                aside = (instrument.panning.value(self.pan_tick) - 32.0) / 32.0;
                 self.pan_tick = instrument.panning.next(self.pan_tick, self.released);
             }
             envelope *= f32::from(instrument.global_volume) / 128.0;
@@ -188,7 +193,14 @@ impl Voice {
                 }
             }
         }
-        let level = self.volume * envelope * self.fade * global;
+        (self.share, self.aside) = (envelope * self.fade * global, aside);
+        self.aim();
+    }
+
+    /// Sets the level its sound goes to from its volume and pan, with the envelopes where they are.
+    pub(super) fn aim(&mut self) {
+        let level = self.volume * self.share;
+        let pan = (self.pan + self.aside * (0.5 - (self.pan - 0.5).abs())).clamp(0.0, 1.0);
         let (left, right) = if self.surround { (1.0, -1.0) } else { ((1.0 - pan).min(0.5) * 2.0, pan.min(0.5) * 2.0) };
         if self.vanishing {
             self.target_left = 0.0;
@@ -324,6 +336,8 @@ pub struct Player {
     /// When each of the last rows began, in seconds played, and how long it lasts, to tell which was heard at some
     /// moment.
     begun: std::collections::VecDeque<(f64, Place, f64)>,
+    /// The notes struck in a tick, for what writes them down (`notes`).
+    struck: Option<Vec<notes::Struck>>,
 }
 
 /// How many rows back it can be told when they began: far more than there are between two looks by the window.
@@ -407,9 +421,12 @@ impl Song {
     }
 }
 
+/// One of a song's ticks lasts so many seconds, over its tempo.
+const TICK_SECONDS: f64 = 2.5;
+
 /// How many samples one of a song's ticks lasts.
 pub(super) fn tick_samples(rate: f64, tempo: u32) -> usize {
-    (rate * 2.5 / f64::from(tempo)).round().max(1.0) as usize
+    (rate * TICK_SECONDS / f64::from(tempo)).round().max(1.0) as usize
 }
 
 impl Player {
@@ -443,6 +460,7 @@ impl Player {
             taps: vec![ChannelTap { ring: vec![0.0; TAP_LEN], head: 0 }; song.channels],
             tapping: false,
             begun: std::collections::VecDeque::with_capacity(ROWS_KEPT),
+            struck: None,
             song,
         };
         player.skip_markers();
@@ -479,7 +497,7 @@ impl Player {
     pub fn seek(&mut self, seconds: f64) -> bool {
         while self.time < seconds && !self.ended {
             self.process_tick();
-            self.time += 2.5 / f64::from(self.tempo);
+            self.time += TICK_SECONDS / f64::from(self.tempo);
         }
         for voice in &mut self.voices {
             voice.ramp = 0;
@@ -499,7 +517,7 @@ impl Player {
             }
             ticks += 1;
             self.process_tick();
-            self.time += 2.5 / f64::from(self.tempo);
+            self.time += TICK_SECONDS / f64::from(self.tempo);
         }
         for voice in &mut self.voices {
             voice.ramp = 0;
@@ -515,7 +533,7 @@ impl Player {
         let mut player = Player::new(song.clone(), 8000);
         while !player.ended && player.time < LONGEST_SONG {
             player.process_tick();
-            player.time += 2.5 / f64::from(player.tempo);
+            player.time += TICK_SECONDS / f64::from(player.tempo);
         }
         player.ended.then_some(player.time)
     }
@@ -716,7 +734,7 @@ impl Player {
 
     /// How long this row lasts, as things stand.
     fn row_seconds(&self) -> f64 {
-        f64::from(self.speed * (1 + self.pattern_delay) + self.fine_delay) * 2.5 / f64::from(self.tempo)
+        f64::from(self.speed * (1 + self.pattern_delay) + self.fine_delay) * TICK_SECONDS / f64::from(self.tempo)
     }
 
     /// The memory an effect uses: its own, or Scream Tracker's shared one.
@@ -860,6 +878,9 @@ impl Player {
                 NewNote::Off => voice.released = true,
                 NewNote::Fade => voice.fading = true,
             }
+        }
+        if let Some(struck) = &mut self.struck {
+            struck.push(notes::Struck { channel: c, part_way: offset > 0, again: false });
         }
         let length = song.samples[sample].data.len();
         let voice = Voice {
@@ -1064,6 +1085,9 @@ impl Player {
         let sample = self.channels[c].sample;
         if self.song.samples.get(sample).is_some_and(|s| !s.data.is_empty()) {
             self.trigger(c, sample, 0);
+            if let Some(struck) = self.struck.as_mut().and_then(|s| s.last_mut()) {
+                struck.again = true;
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 //! The list of tracks: each one's name, what it plays, whether it's heard, and for the chosen one how loud and where.
 
 use super::super::instruments::{family_name, program_name, words};
+use super::super::samples::Pick;
 use super::super::{Act, RollTab};
 use super::colour;
 use crate::fm;
@@ -22,6 +23,7 @@ enum Ask {
     Instrument(usize, Instrument),
     Program(usize, u8),
     OwnSound(usize, PathBuf),
+    Sampled(usize, Pick),
     Act(Act),
     Rename(usize),
     Move(usize, usize),
@@ -29,6 +31,17 @@ enum Ask {
     Remove(usize),
     Add(bool),
     Keeping,
+}
+
+/// Several to a menu, so that none is longer than the screen.
+fn list<T>(ui: &mut Ui, all: &[(T, String)], mut each: impl FnMut(&mut Ui, &(T, String))) {
+    if all.len() <= 24 {
+        all.iter().for_each(|one| each(ui, one));
+        return;
+    }
+    for some in all.chunks(20) {
+        fit::menu_button(ui, tf!("{} to {}", some[0].1, some[some.len() - 1].1), |ui| some.iter().for_each(|one| each(ui, one)));
+    }
 }
 
 impl RollTab {
@@ -92,6 +105,10 @@ impl RollTab {
             Ask::OwnSound(t, path) => {
                 self.choose_track(t);
                 self.use_sound_file(&path);
+            }
+            Ask::Sampled(t, pick) => {
+                self.choose_track(t);
+                self.use_samples(&pick);
             }
             Ask::Act(act) => self.acts.push(act),
             Ask::Rename(t) => self.ui.naming = Some((t, self.song.tracks[t].name(), false)),
@@ -373,6 +390,7 @@ impl RollTab {
             choose(ui, false, tr("From a file\u{2026}"), Ask::Act(Act::OpenSound));
         });
         fit::menu_button(ui, tr("SoundFont"), |ui| self.font_menu(ui, t, drums, &now, &mut choose));
+        fit::menu_button(ui, tr("Samples"), |ui| self.samples_menu(ui, t, &now, &mut choose));
         fit::menu_button(ui, tr("Made by Limoniter"), |ui| {
             for family in 0..16u8 {
                 let on = matches!(now, Instrument::Made(p) if p >> 3 == family);
@@ -381,6 +399,28 @@ impl RollTab {
             ui.separator();
             choose(ui, now == Instrument::MadeDrums, tr("Drum kit"), Ask::Instrument(t, Instrument::MadeDrums));
         });
+    }
+
+    /// The sounds of the sample library by folder, and the instruments of the module last opened for them.
+    fn samples_menu(&mut self, ui: &mut Ui, t: usize, now: &Instrument, choose: &mut impl FnMut(&mut Ui, bool, &str, Ask)) {
+        let named = |name: &str| matches!(now, Instrument::Sampled(sound) if sound.name == name);
+        self.samples.look();
+        let heading = |ui: &mut Ui, words: &str| ui.label(RichText::new(words).size(11.0).color(theme::text_dim()));
+        if let Some((name, _, instruments)) = &self.samples.module {
+            heading(ui, name);
+            list(ui, instruments, |ui, (n, name)| choose(ui, named(name), &format!("{n}  {name}"), Ask::Sampled(t, Pick::Module(*n))));
+            ui.separator();
+        }
+        heading(ui, tr("Your sample library"));
+        for (folder, sounds) in &self.samples.library {
+            let mut all = |ui: &mut Ui| list(ui, sounds, |ui, (file, name)| choose(ui, named(name), name, Ask::Sampled(t, Pick::Library(file.clone()))));
+            if folder.is_empty() { all(ui) } else { _ = fit::menu_button(ui, folder, all) }
+        }
+        if self.samples.library.is_empty() {
+            ui.label(RichText::new(tr("Nothing yet")).color(theme::text_dim()));
+        }
+        ui.separator();
+        choose(ui, false, tr("From a module or a sound file\u{2026}"), Ask::Act(Act::OpenSamples));
     }
 
     /// The sounds of the SoundFont this track has, or else of the one for MIDI files.

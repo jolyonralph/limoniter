@@ -187,5 +187,6 @@ pub fn words(instrument: &Instrument, drums: bool, program: u8) -> String {
         Instrument::MadeDrums => tf!("Limoniter: {}", tr("Drum kit")),
         Instrument::Font(sound) => tf!("SoundFont: {}", sound.name),
         Instrument::Fm(sound) => tf!("FM: {}", sound.name),
+        Instrument::Sampled(sound) => tf!("Samples: {}", sound.name),
     }
 }

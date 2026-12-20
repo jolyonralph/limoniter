@@ -321,6 +321,177 @@ fn picked_raw(p: &Picked) -> Raw<'_> {
     Raw { name: p.name.clone(), data: &p.data, rate: p.rate as f32, root: p.root_key, cents: p.tune_cents, looped: p.looped, volume: p.volume, pan: Some(p.pan) }
 }
 
+/// What a note of an arrangement is in a song's patterns.
+pub(crate) struct Played {
+    pub instrument: u8,
+    pub note: u8,
+    /// How far from its own notes a bend's notes are, where the sample isn't tuned as the rest are.
+    pub bends: i8,
+    /// It's left to end by itself.
+    pub rings: bool,
+    /// Where its sample is, if its notes are to be moved from there.
+    pub pan: Option<u8>,
+}
+
+/// An arrangement put in patterns of 64 rows: the notes and their ends, volumes, bends and tempos. The song begins at
+/// the speed and tempo of its first (`speed_and_tempo`).
+pub(crate) fn lay_out(a: &Arrangement, channels: usize, amiga: bool, played: &dyn Fn(&Placed) -> Played) -> Vec<Pattern> {
+    let total = a.total_rows;
+    let speed0 = speed_and_tempo(a.tempos.first().map_or(120.0, |t| t.1), a.rows_per_beat).0;
+    let patterns = total.div_ceil(64).max(1);
+    let mut cells = vec![Cell::default(); patterns * 64 * channels];
+    let xm = !amiga;
+    let at = |row: usize, track: usize| row * channels + track;
+    // Speed at each row, for note delays.
+    let mut speeds: Vec<u8> = vec![speed0; total + 1];
+    let mut tempo_cells: Vec<(usize, u8, u8, bool)> = Vec::new();
+    {
+        let mut now = speed0;
+        let mut from = 0;
+        for &(row, bpm) in a.tempos.iter().skip(1) {
+            let (s, t) = speed_and_tempo(bpm, a.rows_per_beat);
+            for sp in speeds.iter_mut().take(row.min(total) + 1).skip(from) {
+                *sp = now;
+            }
+            from = row.min(total);
+            tempo_cells.push((row, s, t, s != now));
+            now = s;
+        }
+        for sp in speeds.iter_mut().skip(from) {
+            *sp = now;
+        }
+    }
+    let set_fx = |cells: &mut Vec<Cell>, row: usize, track: usize, number: u8, param: u8| -> bool {
+        let c = &mut cells[at(row, track)];
+        if c.fx != Fx::None {
+            return false;
+        }
+        (c.fx, c.shown) = effect(number, param, xm);
+        c.fx != Fx::None
+    };
+    let mut last_pan = vec![128u8; channels];
+    let mut order_notes: Vec<&Placed> = a.notes.iter().collect();
+    order_notes.sort_by_key(|n| (n.row, n.track));
+    for n in &order_notes {
+        if n.row >= total || n.track >= channels {
+            continue;
+        }
+        let by = played(n);
+        let c = &mut cells[at(n.row, n.track)];
+        (c.note, c.instrument) = (by.note, by.instrument);
+        if xm {
+            c.vol = Vol::Set(n.volume);
+        } else if n.volume < 64 {
+            (c.fx, c.shown) = effect(0xC, n.volume, false);
+        }
+        if let Some(own) = by.pan {
+            // An instrument's number puts the track where its sample is.
+            if xm && n.pan.abs_diff(own) > 8 {
+                set_fx(&mut cells, n.row, n.track, 8, n.pan);
+            }
+        } else if xm && n.pan.abs_diff(last_pan[n.track]) > 12 && set_fx(&mut cells, n.row, n.track, 8, n.pan) {
+            last_pan[n.track] = n.pan;
+        }
+        let ticks = (n.delay * f32::from(speeds[n.row])).round() as u8;
+        if ticks >= 1 && ticks < speeds[n.row] {
+            set_fx(&mut cells, n.row, n.track, 0xE, 0xD0 | ticks.min(15));
+        }
+    }
+    // Where a note ends: let go of (so the instrument's envelope releases) or cut.
+    for n in &a.notes {
+        if played(n).rings || n.end_row >= total || n.track >= channels {
+            continue;
+        }
+        let c = &mut cells[at(n.end_row, n.track)];
+        if c.note == 0 {
+            c.note = if xm { NOTE_OFF } else { NOTE_CUT };
+        }
+    }
+    // Volume moves.
+    for v in &a.volumes {
+        if v.row >= total || v.track >= channels {
+            continue;
+        }
+        let c = &mut cells[at(v.row, v.track)];
+        if c.note != 0 {
+            continue;
+        }
+        if xm {
+            if c.vol == Vol::None {
+                c.vol = Vol::Set(v.volume);
+            }
+        } else {
+            set_fx(&mut cells, v.row, v.track, 0xC, v.volume);
+        }
+    }
+    // Pitch bends as portamento to the note the wheel makes.
+    for g in &a.glides {
+        if g.row >= total || g.track >= channels {
+            continue;
+        }
+        let up = played(&a.notes[g.of]).bends;
+        let c = &cells[at(g.row, g.track)];
+        if c.note != 0 || c.fx != Fx::None {
+            continue;
+        }
+        let ticks = (g.rows.min(2) as f64 * (f64::from(speeds[g.row]) - 1.0)).max(1.0);
+        let steps = f64::from((i32::from(g.note) - i32::from(g.from)).abs());
+        let param = if xm {
+            (steps * 16.0 / ticks).ceil()
+        } else {
+            let period = 428.0 * 2f64.powf(-(f64::from(g.from) + f64::from(up) - 49.0) / 12.0);
+            (steps * period * 0.06 / ticks).ceil()
+        };
+        let param = param.clamp(1.0, 255.0) as u8;
+        if set_fx(&mut cells, g.row, g.track, 3, param) {
+            cells[at(g.row, g.track)].note = (i16::from(g.note) + i16::from(up)).clamp(1, 120) as u8;
+        }
+    }
+    // The tempo changes, each on a track whose effect is free.
+    for &(row, s, t, speed_changes) in &tempo_cells {
+        if row >= total {
+            continue;
+        }
+        let place = |cells: &mut Vec<Cell>, number: u8, param: u8| {
+            let track = (0..channels).find(|&c| cells[at(row, c)].fx == Fx::None).unwrap_or(0);
+            let cell = &mut cells[at(row, track)];
+            (cell.fx, cell.shown) = effect(number, param, xm);
+        };
+        if speed_changes {
+            place(&mut cells, 0xF, s);
+        }
+        place(&mut cells, 0xF, t);
+    }
+    let pattern = |p: usize| {
+        let rows = if amiga { 64 } else { (total - p * 64).min(64) };
+        Pattern { rows, cells: cells[p * 64 * channels..(p * 64 + rows) * channels].to_vec() }
+    };
+    (0..patterns).map(pattern).collect()
+}
+
+/// A volume envelope in a song's ticks, for a SoundFont's or for a plain sound: its points, the one it holds at, and
+/// the seconds it takes to go when it's let go.
+pub(crate) fn envelope_of(font: Option<crate::soundfont::Envelope>, attack: f32, sustained: bool, ticks_per_second: f64) -> (Vec<(u16, u8)>, usize, f32) {
+    let t = |s: f32| ((f64::from(s) * ticks_per_second).round() as u16).max(1);
+    let Some(e) = font else {
+        return if sustained { (vec![(0, 0), (t(attack), 64)], 1, 0.15) } else { (vec![(0, 64), (1, 64)], 1, 0.5) };
+    };
+    let a1 = t(e.attack);
+    let mut pts = vec![(0u16, 0u8), (a1, 64)];
+    let mut at = a1;
+    if e.hold > 0.01 {
+        at += t(e.hold);
+        pts.push((at, 64));
+    }
+    let mut sus = pts.len() - 1;
+    if e.sustain < 0.97 {
+        at += t(e.decay.min(8.0));
+        pts.push((at, (64.0 * e.sustain).round().max(1.0) as u8));
+        sus = pts.len() - 1;
+    }
+    (pts, sus, e.release)
+}
+
 /// Makes a song from a MIDI file read.
 pub fn make(file: &MidiFile, name: &str, choices: &Choices, font: Option<&SoundFont>) -> Result<Imported, String> {
     let amiga = choices.options.target.amiga();
@@ -404,29 +575,7 @@ fn song_of(file: &MidiFile, name: &str, choices: &Choices, font: Option<&SoundFo
             let drum = b.fixed_note.is_some();
             let mut inst = Instrument { name: b.name.chars().take(22).collect(), keymap: (0..120).map(|n| (n as u8 + 1, b.keymap[n])).collect(), global_volume: 128, ..Instrument::default() };
             if !drum {
-                let (points, sustain, release) = match b.envelope {
-                    Some(e) => {
-                        let t = |s: f32| ((f64::from(s) * ticks_per_second).round() as u16).max(1);
-                        let a1 = t(e.attack);
-                        let mut pts = vec![(0u16, 0u8), (a1, 64)];
-                        let mut at = a1;
-                        if e.hold > 0.01 {
-                            at += t(e.hold);
-                            pts.push((at, 64));
-                        }
-                        let mut sus = pts.len() - 1;
-                        if e.sustain < 0.97 {
-                            at += t(e.decay.min(8.0));
-                            pts.push((at, (64.0 * e.sustain).round().max(1.0) as u8));
-                            sus = pts.len() - 1;
-                        }
-                        (pts, sus, e.release)
-                    }
-                    None => {
-                        let a1 = ((f64::from(b.attack) * ticks_per_second).round() as u16).max(1);
-                        if b.sustained { (vec![(0, 0), (a1, 64)], 1, 0.15) } else { (vec![(0, 64), (1, 64)], 1, 0.5) }
-                    }
-                };
+                let (points, sustain, release) = envelope_of(b.envelope, b.attack, b.sustained, ticks_per_second);
                 inst.volume = Envelope { points, on: true, sustain: Some((sustain, sustain)), looped: None };
                 inst.fadeout = (1.0 / (f64::from(release.max(0.02)) * ticks_per_second)).min(1.0) as f32;
             }
@@ -434,139 +583,12 @@ fn song_of(file: &MidiFile, name: &str, choices: &Choices, font: Option<&SoundFo
         }
     }
 
-    // The patterns.
-    let total = a.total_rows;
-    let patterns = total.div_ceil(64).max(1);
-    let mut cells = vec![Cell::default(); patterns * 64 * channels];
-    let mut used_rows = vec![0usize; 0];
-    let _ = &mut used_rows;
-    let xm = !amiga;
-    let at = |row: usize, track: usize| row * channels + track;
-    // Speed at each row, for note delays.
-    let mut speeds: Vec<u8> = vec![speed0; total + 1];
-    let mut tempo_cells: Vec<(usize, u8, u8, bool)> = Vec::new();
-    {
-        let mut now = speed0;
-        let mut from = 0;
-        for &(row, bpm) in a.tempos.iter().skip(1) {
-            let (s, t) = speed_and_tempo(bpm, a.rows_per_beat);
-            for sp in speeds.iter_mut().take(row.min(total) + 1).skip(from) {
-                *sp = now;
-            }
-            from = row.min(total);
-            tempo_cells.push((row, s, t, s != now));
-            now = s;
-        }
-        for sp in speeds.iter_mut().skip(from) {
-            *sp = now;
-        }
-    }
-    let set_fx = |cells: &mut Vec<Cell>, row: usize, track: usize, number: u8, param: u8| -> bool {
-        let c = &mut cells[at(row, track)];
-        if c.fx != Fx::None {
-            return false;
-        }
-        (c.fx, c.shown) = effect(number, param, xm);
-        c.fx != Fx::None
-    };
-    let mut last_pan = vec![128u8; channels];
-    let mut order_notes: Vec<&Placed> = a.notes.iter().collect();
-    order_notes.sort_by_key(|n| (n.row, n.track));
-    let mut count_delays = 0usize;
-    for n in &order_notes {
-        if n.row >= total || n.track >= channels {
-            continue;
-        }
+    song.patterns = lay_out(a, channels, amiga, &|n| {
         let inst = instrument_of[source_of_sound[n.sound]];
         let b = &builts[inst];
-        let note = b.fixed_note.unwrap_or(n.note);
-        let c = &mut cells[at(n.row, n.track)];
-        c.note = note;
-        c.instrument = if xm { inst as u8 + 1 } else { b.keymap[0] as u8 };
-        if xm {
-            c.vol = Vol::Set(n.volume);
-        } else if n.volume < 64 {
-            (c.fx, c.shown) = effect(0xC, n.volume, false);
-        }
-        if xm && n.pan.abs_diff(last_pan[n.track]) > 12 && set_fx(&mut cells, n.row, n.track, 8, n.pan) {
-            last_pan[n.track] = n.pan;
-        }
-        let ticks = (n.delay * f32::from(speeds[n.row])).round() as u8;
-        if ticks >= 1 && ticks < speeds[n.row] && set_fx(&mut cells, n.row, n.track, 0xE, 0xD0 | ticks.min(15)) {
-            count_delays += 1;
-        }
-    }
-    let _ = count_delays;
-    // Where a note ends: let go of (so the instrument's envelope releases) or cut.
-    for n in &a.notes {
-        let drum = builts[instrument_of[source_of_sound[n.sound]]].fixed_note.is_some();
-        if drum || n.end_row >= total || n.track >= channels {
-            continue;
-        }
-        let c = &mut cells[at(n.end_row, n.track)];
-        if c.note == 0 {
-            c.note = if xm { NOTE_OFF } else { NOTE_CUT };
-        }
-    }
-    // Volume moves.
-    for v in &a.volumes {
-        if v.row >= total || v.track >= channels {
-            continue;
-        }
-        let c = &mut cells[at(v.row, v.track)];
-        if c.note != 0 {
-            continue;
-        }
-        if xm {
-            if c.vol == Vol::None {
-                c.vol = Vol::Set(v.volume);
-            }
-        } else {
-            set_fx(&mut cells, v.row, v.track, 0xC, v.volume);
-        }
-    }
-    // Pitch bends as portamento to the note the wheel makes.
-    for g in &a.glides {
-        if g.row >= total || g.track >= channels {
-            continue;
-        }
-        let c = &cells[at(g.row, g.track)];
-        if c.note != 0 || c.fx != Fx::None {
-            continue;
-        }
-        let ticks = (g.rows.min(2) as f64 * (f64::from(speeds[g.row]) - 1.0)).max(1.0);
-        let steps = f64::from((i32::from(g.note) - i32::from(g.from)).abs());
-        let param = if xm {
-            (steps * 16.0 / ticks).ceil()
-        } else {
-            let period = 428.0 * 2f64.powf(-(f64::from(g.from) - 49.0) / 12.0);
-            (steps * period * 0.06 / ticks).ceil()
-        };
-        let param = param.clamp(1.0, 255.0) as u8;
-        if set_fx(&mut cells, g.row, g.track, 3, param) {
-            cells[at(g.row, g.track)].note = g.note;
-        }
-    }
-    // The tempo changes, each on a track whose effect is free.
-    for &(row, s, t, speed_changes) in &tempo_cells {
-        if row >= total {
-            continue;
-        }
-        let place = |cells: &mut Vec<Cell>, number: u8, param: u8| {
-            let track = (0..channels).find(|&c| cells[at(row, c)].fx == Fx::None).unwrap_or(0);
-            let cell = &mut cells[at(row, track)];
-            (cell.fx, cell.shown) = effect(number, param, xm);
-        };
-        if speed_changes {
-            place(&mut cells, 0xF, s);
-        }
-        place(&mut cells, 0xF, t);
-    }
-    for p in 0..patterns {
-        let rows = if amiga { 64 } else { (total - p * 64).min(64) };
-        song.patterns.push(Pattern { rows, cells: cells[p * 64 * channels..(p * 64 + rows) * channels].to_vec() });
-    }
-    song.orders = (0..patterns).map(|p| p as u8).collect();
+        Played { instrument: if amiga { b.keymap[0] as u8 } else { inst as u8 + 1 }, note: b.fixed_note.unwrap_or(n.note), bends: 0, rings: b.fixed_note.is_some(), pan: None }
+    });
+    song.orders = (0..song.patterns.len()).map(|p| p as u8).collect();
 
     // The report.
     let r = &a.report;

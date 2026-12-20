@@ -140,8 +140,14 @@ fn the_mailbox_works_end_to_end() {
         assert_eq!(call(&running, &fp, "GET", "/limoniter/v1/hello", p, None).await.unwrap().0, 401);
     });
     // Its status is written for the status command.
-    std::thread::sleep(Duration::from_millis(2500));
-    let status = server.status();
+    let mut status = server.status();
+    for _ in 0..200 {
+        if status.passes == 1 && status.mailbox.teams == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        status = server.status();
+    }
     assert!(status.running && status.passes == 1 && status.mailbox.teams == 2, "{status:?}");
     assert!(status.online.iter().any(|e| e.name == "Jolyon"));
     drop(server);
