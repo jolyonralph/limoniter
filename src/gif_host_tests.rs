@@ -105,7 +105,8 @@ fn a_clip_alone_is_kept_and_told_and_all_frames_brings_it_back() {
     draw(&mut app, &ctx);
     let b = app.gif_box.as_mut().unwrap();
     b.choose("2-3");
-    assert_eq!((b.wanted.clip, b.source.as_ref().unwrap().player.clip), (Some((1, 2)), Some((1, 2))));
+    let Some(Source { of: Of::Gif { player: playing, .. }, .. }) = &b.source else { panic!() };
+    assert_eq!((b.wanted.clip, playing.clip), (Some((1, 2)), Some((1, 2))));
     assert_eq!(b.new_name(), "cat-frames-2-3.gif", "the size is as it was");
     let made = crate::gif::read(finish(&mut app, &ctx)).unwrap();
     assert_eq!((made.width, made.height, made.frames.len(), made.loops), (20, 40, 2, Some(0)));
@@ -128,4 +129,56 @@ fn a_frame_is_typed_by_number_or_by_time() {
     for (text, frame) in [("2", Some(1)), ("3 (0.20 s)", Some(2)), ("0", Some(0)), ("99", Some(2)), ("0.1 s", Some(1)), ("0.19s", Some(1)), ("0:00.2", Some(2)), ("1:00", Some(2)), ("two", None)] {
         assert_eq!(read_frame(&gif, text), frame, "{text}");
     }
+}
+
+#[test]
+fn a_video_becomes_a_gif_in_the_same_box() {
+    use crate::ffmpeg::tests::{Folder, counting, here, make, numbered};
+    let Some(tools) = here() else { return };
+    let folder = Folder::new("gif-box");
+    let path = make(&tools, &folder, "count.mp4", &format!("{} -c:v mpeg4 -qscale:v 1", counting("640x360", 10, 4.0)));
+    let (mut app, ctx) = app_with("");
+    app.open_path(&path);
+    app.assets_command(assets_host::Action::GifFromVideo);
+    let made = {
+        for _ in 0..1000 {
+            draw(&mut app, &ctx);
+            if app.gif_box.as_ref().unwrap().source.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        let b = app.gif_box.as_mut().unwrap();
+        assert_eq!((b.wanted.width, b.wanted.height, b.shape), (480, 270, Shape::Own), "{}", b.problem);
+        b.choose("64x36");
+        let Some(Source { of: Of::Video { choices, .. }, .. }) = &mut b.source else { panic!() };
+        assert_eq!((choices.start, choices.end, choices.rate), (0.0, 4.0, 10.0));
+        (choices.start, choices.end) = (1.0, 2.0);
+        crate::gif::read(finish(&mut app, &ctx)).unwrap()
+    };
+    assert_eq!((made.width, made.height, made.frames.len(), made.loops), (64, 36, 10, Some(0)));
+    let (_, first) = crate::gif::first_frame(&made.bytes).unwrap();
+    assert_eq!(numbered(first[2000]), 10);
+    let b = app.gif_box.as_mut().unwrap();
+    assert_eq!(b.new_name(), "count.gif");
+    // The largest square, no larger than it was, and a huge one waits to be asked for.
+    b.choose("1:1");
+    assert_eq!((b.wanted.width, b.wanted.height), (64, 64));
+    b.choose("3000x3000");
+    for _ in 0..3 {
+        draw(&mut app, &ctx);
+    }
+    let b = app.gif_box.as_ref().unwrap();
+    assert!(b.job.is_none() && b.cancelled == Some(b.order()) && !app.gif_box_busy());
+    // The GIF tool asked for again doesn't keep the video.
+    app.open_gif_box();
+    draw(&mut app, &ctx);
+    assert!(app.gif_box.as_ref().unwrap().source.is_none());
+}
+
+#[test]
+fn a_gif_from_a_video_starts_no_larger_than_is_sensible() {
+    assert_eq!(no_larger((1920, 1080), 480), (480, 270));
+    assert_eq!(no_larger((1080, 1920), 480), (270, 480));
+    assert_eq!(no_larger((200, 100), 480), (200, 100));
 }

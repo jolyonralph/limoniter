@@ -76,10 +76,15 @@ impl ImageDetails {
 
     /// Starts making the details on another thread.
     pub fn start(name: String, bytes: Vec<u8>, rgba: Option<Vec<u8>>) -> Self {
+        Self::start_with(move || make_report(&name, &bytes, rgba.as_deref()))
+    }
+
+    /// Starts making a report on another thread, whatever it's of.
+    pub fn start_with(make: impl FnOnce() -> Report + Send + 'static) -> Self {
         let slot: Arc<Mutex<Option<Report>>> = Arc::new(Mutex::new(None));
         let handed = slot.clone();
         std::thread::spawn(move || {
-            let report = std::panic::catch_unwind(|| make_report(&name, &bytes, rgba.as_deref())).unwrap_or_else(|_| Report {
+            let report = std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)).unwrap_or_else(|_| Report {
                 summary: vec![(tr("Problem").to_string(), tr("Something went wrong reading this picture's details").to_string())],
                 ..Report::default()
             });

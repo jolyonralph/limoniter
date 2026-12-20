@@ -11,7 +11,7 @@ fn run(app: &mut Limoniter, ctx: &Context) {
 fn every_window_draws() {
     let (mut app, ctx) = app_with("");
     app.doc().text.set_content(vec!["<svg xmlns=\"http://www.w3.org/2000/svg\"><g/></svg>".into()]);
-    for action in [Action::TidySvg, Action::ResizePictures, Action::CropGif, Action::QrCode, Action::AddGitignore, Action::AddLicence, Action::HttpStatus, Action::MimeTypes] {
+    for action in [Action::TidySvg, Action::ResizePictures, Action::CropGif, Action::ConvertVideos, Action::GifFromVideo, Action::QrCode, Action::AddGitignore, Action::AddLicence, Action::HttpStatus, Action::MimeTypes] {
         app.assets_command(action);
     }
     run(&mut app, &ctx);

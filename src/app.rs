@@ -2447,6 +2447,10 @@ pub struct Limoniter {
     preview_details: Option<crate::image_view::ImageDetails>,
     /// What plays the picture, when it's a GIF (one that stands still too, for its chequers and zoom).
     preview_player: Option<crate::moving::Player>,
+    /// The videos being shown (see `video_host`).
+    videos: video_host::Videos,
+    /// Videos being converted between MP4 and WebM (see `video_convert_host`).
+    converting: video_convert_host::Converting,
     /// When the picture's colours started cycling, while they are.
     preview_cycling: Option<f64>,
     /// Why a preview made from bytes has nothing to show, kept until the file changes.
@@ -3140,6 +3144,8 @@ impl Limoniter {
             preview_details: None,
             preview_cycling: None,
             preview_player: None,
+            videos: Default::default(),
+            converting: Default::default(),
             preview_note: None,
             script_cache: std::sync::Mutex::new(None),
             geo: geo_host::GeoHost::default(),
@@ -3658,7 +3664,7 @@ impl Limoniter {
             doc.set_read_only(true);
             doc.fragile = Some(kind);
         }
-        doc.preview_view = self.opening_view(Some(full), doc.picture.is_some() || matches!(Self::preview_kind(&doc), Some(preview::Kind::Module | preview::Kind::Sound | preview::Kind::Document)) || Self::amos_or_stos(&doc));
+        doc.preview_view = self.opening_view(Some(full), doc.picture.is_some() || matches!(Self::preview_kind(&doc), Some(preview::Kind::Module | preview::Kind::Sound | preview::Kind::Video | preview::Kind::Document)) || Self::amos_or_stos(&doc));
         // An encrypted file keeps nothing about its text on the disk, so there is nothing to bring back.
         if doc.password.is_none() {
             self.recall_history(&mut doc, full);
@@ -7521,6 +7527,8 @@ impl Limoniter {
             Some(preview::Kind::Script | preview::Kind::Json) if !doc.hex_mode && !doc.text.is_disk_backed() => {}
             // A map is drawn by the window itself, from the text.
             Some(preview::Kind::GeoJson) if !doc.hex_mode && !doc.text.is_disk_backed() => {}
+            // A video is read by FFmpeg from its file, a little at a time.
+            Some(preview::Kind::Video) => {}
             Some(kind) if kind.reads_bytes() && !doc.text.is_disk_backed() => {
                 // These are made from the exact bytes, so they work from hex mode as well as text.
                 let version = if doc.hex_mode { doc.hex.version() | 1 << 63 } else { doc.text.version() };
@@ -7637,6 +7645,9 @@ impl Limoniter {
         }
         if kind == Some(preview::Kind::Json) {
             return self.draw_json_preview(ui);
+        }
+        if kind == Some(preview::Kind::Video) {
+            return self.draw_video_preview(ui);
         }
         if matches!(kind, Some(preview::Kind::Picture | preview::Kind::Svg)) {
             // A Workbench icon's details can be changed, in a window of their own.
@@ -10149,6 +10160,8 @@ impl Limoniter {
         highlight::engine().is_none()
             || self.busy.waiting()
             || self.gif_box_busy()
+            || self.videos.busy()
+            || self.converting.busy()
             || self.limamp.museum.working()
             || crate::backdrop::busy()
             || crate::backdrop::panels_busy()
@@ -10400,6 +10413,10 @@ impl Limoniter {
                 "web-tool" => self.web_tool_screenshot_step(value),
                 // The file and picture tools: "tidy", "pictures", "qr/H", "ignore", "licence", "status/404", "mime/png".
                 "assets" => self.assets_screenshot_step(value),
+                // A video in front at a time, or playing: "at/2.5" or "play".
+                "video" => self.videos.step = Some(value.to_string()),
+                // The box that converts videos, with its choices: "mp4/720/clip".
+                "convert-videos" => self.convert_screenshot_step(value, &self.window_ctx()),
                 "raster-designer" => {
                     // The raster and copper designer for a machine (by its name, as "C64"), its start design.
                     let machine = crate::raster_designer::Machine::ALL.into_iter().find(|m| format!("{m:?}") == value).unwrap_or(crate::raster_designer::Machine::Amiga);
@@ -11846,6 +11863,9 @@ impl eframe::App for Limoniter {
             listening.stop();
         }
         self.stop_tool();
+        // Conversions are stopped, and what they'd written taken away.
+        self.converting.queue.close();
+        self.videos.close();
         self.php_stop_serving();
         self.stop_split();
         self.stop_assistant();
@@ -11969,6 +11989,7 @@ impl Limoniter {
         self.apply_themes(&ctx);
         self.about_sae_tick();
         self.synths_before_frame();
+        self.videos_tick(&ctx);
         self.rolls_before_frame(&ctx);
         self.trackers_before_frame();
         self.one_sound_tick(&ctx);
@@ -12294,6 +12315,7 @@ impl Limoniter {
         self.demo_tools_windows(&ctx);
         self.assets_windows(&ctx);
         self.gif_window(&ctx);
+        self.convert_window(&ctx);
         self.st_tools_windows(&ctx);
         self.c64_tools_windows(&ctx);
         self.c64_hw_windows(&ctx);
@@ -13641,6 +13663,10 @@ mod csv_query_host;
 mod data_view_host;
 #[path = "gif_host.rs"]
 mod gif_host;
+#[path = "video_convert_host.rs"]
+mod video_convert_host;
+#[path = "video_host.rs"]
+pub(crate) mod video_host;
 #[path = "image_view_host.rs"]
 mod image_view_host;
 #[cfg(test)]

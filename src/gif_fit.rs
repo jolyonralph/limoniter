@@ -15,7 +15,7 @@ use crate::moving::Moving;
 use crate::quantise::{as_f32, distance, find_palette, nearest, oklab};
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// What happens when the picture isn't the shape wanted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -82,6 +82,8 @@ pub struct Progress {
     pub stop: AtomicBool,
     /// A frame had more colours than a GIF's frame can hold, so the nearest were used.
     pub fewer: AtomicBool,
+    /// How many bytes there are so far, for a GIF that grows as it's made.
+    pub bytes: AtomicU64,
 }
 
 impl Progress {

@@ -129,6 +129,7 @@ mod encoding_ui;
 mod fold_multi_tests;
 mod find_files;
 mod usages;
+mod ffmpeg;
 mod fit;
 mod function_classes;
 mod ext_formatters;
@@ -735,6 +736,9 @@ mod amos;
 mod stos;
 mod undo_tree;
 mod views;
+mod video_convert;
+mod video_gif;
+mod video_play;
 mod wrap;
 
 use eframe::egui;

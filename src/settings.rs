@@ -665,6 +665,7 @@ enum Special {
     CompareRules,
     ToolbarButtons,
     InstrumentFolder,
+    Ffmpeg,
     SoundDelay,
     MidiKeyboards,
     KeyboardShortcuts,
@@ -870,6 +871,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Flag("A small room", "A quiet reverb around the sound, so dry samples don't sit in a vacuum", |t| &mut t.prefs.theme_music.modules.room),
             Row::Heading("Sample library"),
             Row::Special("Sample library folder", Special::InstrumentFolder),
+            Row::Special("FFmpeg, for videos", Special::Ffmpeg),
             Row::Heading("Sound delay"),
             Row::Special("Measure the delay", Special::SoundDelay),
             Row::Heading("MIDI keyboards"),
@@ -1192,6 +1194,23 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                 if ui.button(crate::i18n::tr("Use the usual folder")).clicked() {
                     crate::instrument_library::set_root(Some(&crate::instrument_library::default_root(crate::app::settings_folder())));
                 }
+                }
+            }
+            Special::Ffmpeg => {
+                match crate::ffmpeg::find() {
+                    Some(tools) => ui.label(RichText::new(tools.ffmpeg.display().to_string()).color(theme::text_dim())).on_hover_ui(|ui| {
+                        ui.label(crate::i18n::tf!("Version {}", crate::ffmpeg::abilities(&tools).version));
+                    }),
+                    None => ui.label(RichText::new(crate::i18n::tr("Not found. Opening a video offers to install it")).color(theme::text_dim())),
+                };
+                if ui.button(crate::i18n::tr("Choose\u{2026}")).on_hover_text(crate::i18n::tr("The ffmpeg program Limoniter shows and converts videos with, with ffprobe beside it. Without one chosen, it's looked for on the PATH and where it's usually installed")).clicked() {
+                    let wrong = crate::app::video_host::choose_ffmpeg();
+                    if !wrong.is_empty() {
+                        crate::sys_dialogs::message_dialog().set_title("FFmpeg").set_description(wrong).show();
+                    }
+                }
+                if crate::ffmpeg::own().is_some() && ui.button(crate::i18n::tr("Look for it")).on_hover_text(crate::i18n::tr("Forget the one chosen, and look in the usual places")).clicked() {
+                    let _ = crate::ffmpeg::set_own(None);
                 }
             }
             Special::RetroHelper => {

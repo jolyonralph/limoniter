@@ -95,6 +95,11 @@ impl Writer {
         out.push(0);
     }
 
+    /// How many bytes there are so far.
+    pub fn len(&self) -> usize {
+        self.out.len()
+    }
+
     pub fn finish(mut self) -> Vec<u8> {
         self.out.push(0x3B);
         self.out

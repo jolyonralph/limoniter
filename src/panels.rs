@@ -1113,7 +1113,13 @@ fn fill_kind_details(p: &mut Properties, path: &Path, name: &str) {
     let meta = std::fs::metadata(path).ok();
     let stamp = (meta.as_ref().map_or(0, std::fs::Metadata::len), meta.as_ref().and_then(|m| m.modified().ok()));
     if p.details.as_ref().is_none_or(|d| d.path != path || d.stamp != stamp) {
-        let details = crate::file_kinds::report(path, name).map(crate::image_view::ImageDetails::from_report);
+        let details = if crate::ffmpeg::is_video_name(name) {
+            // FFmpeg is asked, which takes a moment.
+            let path = path.to_path_buf();
+            Some(crate::image_view::ImageDetails::start_with(move || crate::ffmpeg::report(&path)))
+        } else {
+            crate::file_kinds::report(path, name).map(crate::image_view::ImageDetails::from_report)
+        };
         p.details = Some(PictureDetails { path: path.to_path_buf(), stamp, details, thumb: None, unturned: None });
     }
 }

@@ -15,6 +15,8 @@ pub(super) enum TabPick {
     Theme(Option<String>),
     /// Look for what uses the file.
     Usages,
+    /// A video converted, with the usual choices.
+    ConvertVideo(crate::video_convert::To),
     /// Flagged for the team, unflagged, or sent to someone in it.
     Team(crate::team_view::FileAct),
     /// Moved into a window of its own, which can go to another monitor.
@@ -166,6 +168,14 @@ impl Limoniter {
             pick = Some(TabPick::Usages);
             ui.close();
         }
+        if let Some(path) = self.docs.get(index).and_then(|doc| doc.path.as_deref()).filter(|p| crate::ffmpeg::is_video_name(&p.to_string_lossy())) {
+            for &to in crate::video_convert::To::others(path) {
+                if ui.button(crate::i18n::tr(if to == crate::video_convert::To::WebM { "Convert to WebM" } else { "Convert to MP4" })).on_hover_text(crate::i18n::tr("Made beside this one under a name of its own, in good quality")).clicked() {
+                    pick = Some(TabPick::ConvertVideo(to));
+                    ui.close();
+                }
+            }
+        }
         // Flagging the file for the team, or sending it, when its repository is in one.
         if let Some(path) = self.docs.get(index).and_then(|doc| doc.path.clone())
             && let Some(act) = crate::team_view::file_menu(ui, &path)
@@ -215,6 +225,11 @@ impl Limoniter {
             TabPick::Usages => {
                 if let Some(path) = self.docs.get(index).and_then(|doc| doc.path.clone()) {
                     self.find_usages(&path);
+                }
+            }
+            TabPick::ConvertVideo(to) => {
+                if let Some(path) = self.docs.get(index).and_then(|doc| doc.path.clone()) {
+                    self.convert_video_now(&path, to, true, &self.window_ctx());
                 }
             }
             TabPick::Team(act) => self.team_file_act(act),

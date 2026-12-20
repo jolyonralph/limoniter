@@ -456,6 +456,14 @@ impl Limoniter {
                 self.convert_paths_to_rtf(&path);
                 false
             }
+            Act::ConvertVideo(path, to) => {
+                self.convert_video_now(&path, to, true, ui.ctx());
+                false
+            }
+            Act::ConvertVideos(folder) => {
+                self.convert_videos_in(&folder, ui.ctx());
+                false
+            }
             Act::ServerTerminal(folder) => {
                 self.open_server_terminal_here(Some(&folder));
                 false

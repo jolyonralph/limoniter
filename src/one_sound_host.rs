@@ -46,6 +46,9 @@ impl Limoniter {
         if self.music.as_ref().is_some_and(super::music_host::Music::is_sounding) {
             heard.push(Kind::TabMusic);
         }
+        if self.videos.sounding() {
+            heard.push(Kind::Video);
+        }
         if self.docs.iter().any(|d| d.roll.as_ref().is_some_and(|t| t.is_playing())) {
             heard.push(Kind::PianoRoll);
         }
@@ -133,6 +136,7 @@ impl Limoniter {
             }
             Kind::AudioscapePreview => self.stop_audioscape_preview(),
             Kind::TabMusic => self.silence_music(),
+            Kind::Video => self.videos.pause(),
             Kind::PianoRoll => self.docs.iter_mut().filter_map(|d| d.roll.as_deref_mut()).for_each(crate::roll::RollTab::stop),
             Kind::SoundEditor => {
                 for doc in &mut self.docs {

@@ -12,6 +12,9 @@ pub struct Scale<'a> {
     pub end: f64,
     /// The least two places are apart: 1 for frames.
     pub step: f64,
+    /// How long what's shown at a place lasts, to take it in when the clip ends with it: nothing for frames, which are
+    /// counted whole.
+    pub lasts: f64,
     /// A place in words, as it's shown and typed over.
     pub words: &'a dyn Fn(f64) -> String,
     /// What was typed, as a place.
@@ -124,7 +127,7 @@ pub fn choices(ui: &mut Ui, scale: &Scale<'_>, clip: &mut (f64, f64), at: f64) -
                 go = set;
             }
             if ui.button(tr(here)).on_hover_text(tr(hint)).clicked() {
-                set = Some(scale.round(at));
+                set = Some(scale.round(if n == 0 { at } else { at + scale.lasts }));
             }
             match set {
                 Some(to) if n == 0 => set_start(clip, to, scale.end),
@@ -164,7 +167,7 @@ mod tests {
         for events in [vec![], vec![egui::Event::PointerMoved(pos2(from, y))], vec![button(pos2(from, y), true)], vec![egui::Event::PointerMoved(pos2(to, y))], vec![egui::Event::PointerMoved(pos2(to, y))]] {
             let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(422.0, 100.0))), events, ..Default::default() };
             ctx.run_ui(input, |ui| {
-                let scale = Scale { end: 10.0, step: 1.0, words: &|v| v.to_string(), read: &|t| t.parse().ok(), all: "All" };
+                let scale = Scale { end: 10.0, step: 1.0, lasts: 0.0, words: &|v| v.to_string(), read: &|t| t.parse().ok(), all: "All" };
                 let mut room = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(0.0, 0.0), vec2(422.0, 40.0))));
                 go = line(&mut room, &scale, &mut clip, 4.0).or(go);
             })

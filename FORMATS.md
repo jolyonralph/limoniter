@@ -138,7 +138,7 @@ Pictures are shown at the machine's own pixel shape beside their bytes, and any 
 |---|---|---|---|---|---|
 | PNG | `.png` | ✓ | ✓ | image + hex | Shown as a picture; every picture saves as PNG; PNGs are taken into the converters and Limonite Paint. |
 | JPEG | `.jpg`, `.jpeg` | ✓ | ✗ | image + hex | Shown as a picture, and taken into the Amiga, Atari ST and C64 picture converters. |
-| GIF | `.gif` | ✓ | ✓ | image + hex | Plays, with every disposal, interlacing and tables of their own; cropped and resized with the animation intact; its first frame is taken into the converters. |
+| GIF | `.gif` | ✓ | ✓ | image + hex | Plays, with every disposal, interlacing and tables of their own; cropped, resized and trimmed with the animation intact, and made from videos; its first frame is taken into the converters. |
 | Amiga IFF ILBM picture | `.iff`, `.ilbm`, `.lbm`, `.bbm`, `.brush` | ✓ | ✓ | image + hex | HAM, HAM8, Extra Half-Brite and deep pictures; colour cycling plays; made by the converters. |
 | Amiga IFF PBM picture | `.iff`, `.lbm` | ✓ | ✗ | image + hex | Chunky Deluxe Paint pictures. |
 | Degas and Degas Elite picture | `.pi1`, `.pi2`, `.pi3`, `.pc1`, `.pc2`, `.pc3` | ✓ | ✓ | image + hex | Atari ST, packed or not, with colour cycling; made by the ST converter. |
@@ -183,6 +183,8 @@ Pictures are shown at the machine's own pixel shape beside their bytes, and any 
 | Commodore screen memory | — | ✓ | ✓ | text + image | Screen codes drawn as the screen. |
 | Teletext and BBC Mode 7 page | `.ep1`, `.tti`, `.ttix` | ✓ | ✓ | text + image | Mosaics, double height, concealing and all national sets. The Mode 7 editor opens and saves `.tti` (every subpage kept), the 1,000 and 1,024-byte screens, and a BBC BASIC program that shows the page. |
 | ZX Spectrum text with controls | — | ✓ | ✓ | text + image | Drawn with the Spectrum's colour and position controls. |
+| MP4, QuickTime | `.mp4`, `.m4v`, `.mov` | ✓ | ◐ | video + hex | Through your own FFmpeg. MP4s are written, as H.264 and AAC; QuickTime's only read. |
+| WebM, Matroska | `.webm`, `.mkv` | ✓ | ◐ | video + hex | Through your own FFmpeg. WebMs are written, as VP9 or AV1 and Opus, with see-through parts kept in VP9; Matroska's only read. |
 
 ## Sound and music
 

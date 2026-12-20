@@ -13,6 +13,8 @@ pub enum Action {
     TidySvg,
     ResizePictures,
     CropGif,
+    ConvertVideos,
+    GifFromVideo,
     QrCode,
     AddGitignore,
     AddLicence,
@@ -134,6 +136,8 @@ impl Limoniter {
                 }
             }
             Action::CropGif => self.open_gif_box(),
+            Action::ConvertVideos => self.open_convert_videos(Vec::new(), &self.window_ctx()),
+            Action::GifFromVideo => self.open_video_gif_box(),
             Action::QrCode => {
                 let selected = {
                     let doc = &self.docs[self.active];
@@ -726,7 +730,8 @@ impl Limoniter {
                     p.options.webp.lossy = true;
                 }
             }
-            "gif" => self.gif_screenshot_step(arg),
+            "gif" => self.gif_screenshot_step(arg, false),
+            "video-gif" => self.gif_screenshot_step(arg, true),
             "qr" => {
                 self.assets_command(Action::QrCode);
                 if let Some(q) = self.assets.qr.as_mut() {

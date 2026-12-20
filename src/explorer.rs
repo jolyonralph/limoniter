@@ -181,6 +181,10 @@ pub enum Act {
     Terminal(PathBuf),
     /// An old word processor's file, or the documents in a folder, converted to RTF.
     ConvertToRtf(PathBuf),
+    /// A video converted, with the usual choices.
+    ConvertVideo(PathBuf, crate::video_convert::To),
+    /// Every video in a folder, in the box that converts them.
+    ConvertVideos(PathBuf),
     FindIn(PathBuf),
     /// Look for what uses this file or folder.
     FindUsages(PathBuf),
@@ -1032,6 +1036,13 @@ impl Explorer {
         }
         item(ui, "Show in the file manager", Act::Reveal(path.clone()));
         item(ui, if entry.folder { "Convert its old documents to RTF\u{2026}" } else { "Convert to RTF\u{2026}" }, Act::ConvertToRtf(path.clone()));
+        if entry.folder {
+            item(ui, "Convert its videos\u{2026}", Act::ConvertVideos(path.clone()));
+        } else if crate::ffmpeg::is_video_name(&path.to_string_lossy()) {
+            for &to in crate::video_convert::To::others(&path) {
+                item(ui, if to == crate::video_convert::To::WebM { "Convert to WebM" } else { "Convert to MP4" }, Act::ConvertVideo(path.clone(), to));
+            }
+        }
         ui.separator();
         item(ui, "Copy path", Act::CopyPath(path.clone()));
         item(ui, "Copy relative path", Act::CopyRelativePath(path.clone()));

@@ -1672,6 +1672,8 @@ pub(super) const PICTURES_AND_COLOUR: &[Entry] = &[
     Line,
     Item("Resize and convert pictures\u{2026}", Command::Assets(crate::app::assets_host::Action::ResizePictures)),
     Item("Crop, resize and trim a GIF\u{2026}", Command::Assets(crate::app::assets_host::Action::CropGif)),
+    Item("Convert videos, MP4 and WebM\u{2026}", Command::Assets(crate::app::assets_host::Action::ConvertVideos)),
+    Item("Make a GIF from a video\u{2026}", Command::Assets(crate::app::assets_host::Action::GifFromVideo)),
     Item("QR code maker\u{2026}", Command::Assets(crate::app::assets_host::Action::QrCode)),
 ];
 

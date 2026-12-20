@@ -25,10 +25,10 @@ pub trait Moving: Send {
 }
 
 /// The speeds it can be played at.
-const SPEEDS: [f32; 6] = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0];
+pub const SPEEDS: [f32; 6] = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0];
 
 /// The sizes it can be shown at; 0 is as large as fits.
-const ZOOMS: [f32; 8] = [0.0, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
+pub const ZOOMS: [f32; 8] = [0.0, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
 
 /// A frame the thread has made.
 struct Made {
@@ -351,11 +351,11 @@ impl Player {
     }
 }
 
-fn speed_text(speed: f32) -> String {
+pub fn speed_text(speed: f32) -> String {
     format!("{speed}\u{D7}")
 }
 
-fn zoom_text(zoom: f32) -> String {
+pub fn zoom_text(zoom: f32) -> String {
     if zoom == 0.0 { tr("Fit").to_string() } else { format!("{}%", zoom * 100.0) }
 }
 

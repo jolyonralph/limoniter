@@ -58,6 +58,8 @@ pub enum Kind {
     Module,
     /// A sound file: MP3, WAV, FLAC, Ogg, AIFF, 8SVX, VOC or AU.
     Sound,
+    /// A video, played through FFmpeg by the window: MP4, QuickTime, WebM or Matroska.
+    Video,
     /// An old word processor's document, converted and laid out.
     Document,
     /// A web page, laid out from its HTML: headings, paragraphs, lists, tables and links, with no scripts or styles.
@@ -85,6 +87,7 @@ impl Kind {
             Kind::Picture => "Picture",
             Kind::Module => "Music module",
             Kind::Sound => "Sound",
+            Kind::Video => "Video",
             Kind::Document => "Converted document",
             Kind::Html => "Web page",
             Kind::Svg => "SVG drawing",
@@ -96,7 +99,7 @@ impl Kind {
 
     /// Drawn as a machine's screen, rather than laid out as a document.
     pub fn is_screen(self) -> bool {
-        !matches!(self, Kind::Markdown | Kind::Html | Kind::Basic | Kind::Picture | Kind::Module | Kind::Sound | Kind::Document | Kind::Svg | Kind::Script | Kind::GeoJson | Kind::Json)
+        !matches!(self, Kind::Markdown | Kind::Html | Kind::Basic | Kind::Picture | Kind::Module | Kind::Sound | Kind::Video | Kind::Document | Kind::Svg | Kind::Script | Kind::GeoJson | Kind::Json)
     }
 
     /// Made from the file's exact bytes rather than its text, so it works from hex mode too.
@@ -131,6 +134,9 @@ pub fn kind_for_file(path: Option<&Path>, language: &str, format: &crate::codec:
     }
     if extension.as_deref().is_some_and(|e| crate::sound::ENDINGS.contains(&e) && e != "snd") {
         return Some(Kind::Sound);
+    }
+    if path.and_then(Path::file_name).is_some_and(|n| crate::ffmpeg::is_video_name(&n.to_string_lossy())) {
+        return Some(Kind::Video);
     }
     if extension.as_deref().is_some_and(|e| crate::basic::is_program_file(e, None)) {
         return Some(Kind::Basic);
@@ -168,7 +174,7 @@ pub fn render_screen(kind: Kind, bytes: &[u8], format: &crate::codec::TextFormat
             crate::retro_screens::teletext(bytes, set, format.newline.parity(), mode7)
         }
         Kind::AnsiArt if is_amiga_console(format) => crate::ansi_art::render_amiga(bytes),
-        Kind::AnsiArt | Kind::Markdown | Kind::Html | Kind::Basic | Kind::Picture | Kind::Module | Kind::Sound | Kind::Document | Kind::Svg | Kind::Script | Kind::GeoJson | Kind::Json => crate::ansi_art::render(bytes, dos),
+        Kind::AnsiArt | Kind::Markdown | Kind::Html | Kind::Basic | Kind::Picture | Kind::Module | Kind::Sound | Kind::Video | Kind::Document | Kind::Svg | Kind::Script | Kind::GeoJson | Kind::Json => crate::ansi_art::render(bytes, dos),
     }
 }
 
