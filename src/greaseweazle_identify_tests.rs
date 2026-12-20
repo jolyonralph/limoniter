@@ -57,6 +57,24 @@ fn each_kind_of_disk_is_told_from_a_few_of_its_tracks() {
 }
 
 #[test]
+fn an_hp_150s_disk_is_read_one_side_only() {
+    let one_side = Shape { heads: 1, per_track: 16, code: 1, first: 0, ..DD };
+    let mut disk = vec![0xE5; 70 * 16 * 256];
+    disk[3..11].copy_from_slice(b"HP150   ");
+    let told = guess("hp150", made::ibm(&disk, one_side));
+    assert_eq!((told.format, told.said.as_str(), told.double_step), ("hp.150", "HP 150, one side, 280K", false));
+    assert!(crate::greaseweazle::all_formats().contains(&"hp.150"));
+    // The drive's own small sector tells one with some other system's files, and isn't counted with the sixteen.
+    let place = (0, 0);
+    let sector = |id: u8, size: usize| Found { cylinder: 0, head: 0, id, size, data: Some(vec![0; size]) };
+    let mut track: Vec<Found> = (0..16).map(|id| sector(id, 256)).collect();
+    let tell = |track: &[Found]| ibm(&track.iter().map(|f| (&place, f)).collect::<Vec<_>>(), 1, false, Some(40));
+    assert_eq!(tell(&track).0, "");
+    track.push(sector(17, 128));
+    assert_eq!(tell(&track), ("hp.150", "HP, one side, 280K".to_string()));
+}
+
+#[test]
 fn an_st_disk_is_told_from_a_pcs_by_its_boot_sector_or_its_files() {
     let mut disk = Blank::PcFloppy720.make("GAMES");
     let root = 512 * (1 + 2 * usize::from(disk[22]));
@@ -125,6 +143,14 @@ fn names_come_from_the_label_then_from_whats_on_the_disk() {
     let path = dir.join("st.st");
     std::fs::write(&path, &disk).unwrap();
     assert_eq!(names_for(&path), ["ELITE"]);
+    // Or the one file of any kind.
+    disk[root + 40..][..3].copy_from_slice(b"WKS");
+    std::fs::write(&path, &disk).unwrap();
+    assert_eq!(names_for(&path), ["ELITE"]);
+    disk[root + 64..][..11].copy_from_slice(b"OTHER   WKS");
+    disk[root + 75] = 0x20;
+    std::fs::write(&path, &disk).unwrap();
+    assert!(names_for(&path).is_empty(), "two, and neither says more than the other");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

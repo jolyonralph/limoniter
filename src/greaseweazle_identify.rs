@@ -96,9 +96,9 @@ fn amiga(good: &Good) -> (&'static str, String) {
 /// The disks that a PC's kind of controller writes, which is most of them.
 fn ibm(good: &Good, sides: usize, double_step: bool, middle: Option<u8>) -> (&'static str, String) {
     let first: Vec<&Found> = good.iter().filter(|((c, h), _)| (*c, *h) == (0, 0)).map(|(_, f)| *f).collect();
-    let ids: BTreeSet<u8> = first.iter().map(|f| f.id).collect();
-    let (Some(lowest), Some(highest)) = (ids.first().copied(), ids.last().copied()) else { return ("", tr("A disk whose first track couldn't be read").to_string()) };
     let size = first.iter().map(|f| f.size).max().unwrap_or(0);
+    let ids: BTreeSet<u8> = first.iter().filter(|f| f.size == size).map(|f| f.id).collect();
+    let (Some(lowest), Some(highest)) = (ids.first().copied(), ids.last().copied()) else { return ("", tr("A disk whose first track couldn't be read").to_string()) };
     // The longest track says how many sectors there are, in case one didn't read.
     let count = usize::from(highest - lowest) + 1;
     let eighty = !double_step && middle == Some(40);
@@ -134,6 +134,9 @@ fn ibm(good: &Good, sides: usize, double_step: bool, middle: Option<u8>) -> (&'s
                 _ => ("acorn.dfs.ss", "BBC Micro DFS, 40 tracks".into()),
             }
         }
+        // HP's drives put a small sector of their own after the sixteen. The other side was never formatted.
+        (256, 0, 16) if sides == 1 && at(0).get(3..8) == Some(b"HP150") => ("hp.150", "HP 150, one side, 280K".into()),
+        (256, 0, 16) if sides == 1 && first.iter().any(|f| (f.id, f.size) == (17, 128)) => ("hp.150", "HP, one side, 280K".into()),
         (256, 0, 16) => match at(0).get(0xFC..0xFF).map(|b| usize::from(b[0]) | usize::from(b[1]) << 8 | usize::from(b[2]) << 16) {
             Some(640) => ("acorn.adfs.160", "Acorn ADFS S, 160K".into()),
             Some(1280) => ("acorn.adfs.320", "Acorn ADFS M, 320K".into()),
@@ -267,10 +270,11 @@ fn names(volume: &dyn Volume) -> Vec<String> {
         .filter(|n| !usual(n))
         .collect();
     let folders: Vec<&str> = entries.iter().filter(|e| e.is_dir && !usual(&e.name)).map(|e| e.name.as_str()).collect();
+    let files: Vec<String> = entries.iter().filter(|e| !e.is_dir).map(|e| stem(&e.name)).collect();
     // A Commodore disk's first program is the one LOAD"*" loads.
     let first = entries.iter().find(|e| !e.is_dir && e.kind.starts_with("PRG")).map(|e| e.name.clone());
     let only = |all: &[String]| if let [one] = all { Some(one.clone()) } else { None };
-    for name in [only(&programs), if let [one] = folders[..] { Some(one.to_string()) } else { None }, first].into_iter().flatten() {
+    for name in [only(&programs), if let [one] = folders[..] { Some(one.to_string()) } else { None }, first, only(&files).filter(|_| entries.len() == 1)].into_iter().flatten() {
         if let Some(name) = fit(&name)
             && !usual(&name)
             && !out.iter().any(|o| o.eq_ignore_ascii_case(&name))

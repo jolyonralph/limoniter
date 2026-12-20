@@ -30,9 +30,27 @@ pub const PIP_SOURCE: &str = "git+https://github.com/keirf/greaseweazle@latest";
 /// The drives `gw --drive` knows: A and B on the PC cable, 0 to 3 on the Shugart one (util.py, `Drive`).
 pub const DRIVES: [&str; 6] = ["A", "B", "0", "1", "2", "3"];
 
-/// Every disk format `gw` knows by name, from its diskdefs files (one to a line, such as `ibm.1440`).
+/// Every disk format by name: `gw`'s own, from its diskdefs files (one to a line, such as `ibm.1440`), then Limoniter's.
 pub fn all_formats() -> Vec<&'static str> {
-    include_str!("../data/gw_formats.txt").lines().map(str::trim).filter(|l| !l.is_empty()).collect()
+    include_str!("../data/gw_formats.txt").lines().map(str::trim).filter(|l| !l.is_empty()).chain(OWN_FORMATS).collect()
+}
+
+/// The formats `gw` hasn't got, which it's told of in a file of descriptions written for it.
+pub const OWN_FORMATS: [&str; 1] = ["hp.150"];
+const OWN_DESCRIPTIONS: &str = include_str!("../data/gw_own_formats.cfg");
+
+fn own_descriptions() -> PathBuf {
+    std::env::temp_dir().join(format!("limoniter-gw-formats-{}.cfg", std::process::id()))
+}
+
+/// A format as `gw` is given it, with the descriptions to look in when it's one of Limoniter's.
+fn format_option(format: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if OWN_FORMATS.contains(&format) {
+        out.extend(["--diskdefs".into(), own_descriptions().display().to_string()]);
+    }
+    out.extend(["--format".into(), format.to_string()]);
+    out
 }
 
 /// A kind of disk in the short list: what it's called, its format in `gw`, and the sector image it's saved as.
@@ -255,7 +273,7 @@ pub fn arguments(prefs: &Prefs, action: &Action) -> Vec<String> {
             let ending = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
             // A flux file is raw; the format, when there is one, still checks the sectors as they come.
             if !prefs.format.is_empty() {
-                out.extend(["--format".into(), prefs.format.clone()]);
+                out.extend(format_option(&prefs.format));
             }
             if ending == "scp" {
                 out.push("--raw".into());
@@ -274,7 +292,7 @@ pub fn arguments(prefs: &Prefs, action: &Action) -> Vec<String> {
             out.extend(prefs.drive_option());
             let ending = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
             if !prefs.format.is_empty() && !is_flux_ending(&ending) {
-                out.extend(["--format".into(), prefs.format.clone()]);
+                out.extend(format_option(&prefs.format));
             }
             if !prefs.tracks.trim().is_empty() {
                 out.extend(["--tracks".into(), prefs.tracks.trim().into()]);
@@ -710,6 +728,12 @@ impl Job {
         let finished = Arc::new(Mutex::new(None));
         let child_slot = Arc::new(Mutex::new(None));
         let arguments = arguments(prefs, &action);
+        if arguments.iter().any(|a| a == "--diskdefs")
+            && let Err(e) = std::fs::write(own_descriptions(), OWN_DESCRIPTIONS)
+        {
+            *lock(&finished) = Some(Err(crate::i18n::tf!("{} couldn't be written: {e}", own_descriptions().display())));
+            return Job { action, output, finished, child: child_slot };
+        }
         lock(&output).push(format!("$ gw {}\n", arguments.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect::<Vec<_>>().join(" ")).as_bytes());
         // Nothing to type into: a gw that stops to ask a question ends instead of waiting for ever. Python is
         // told not to hold its words back, so the progress comes as it happens.
@@ -850,6 +874,12 @@ pub(crate) mod tests {
         prefs.drive = "1".into();
         prefs.port = "/dev/ttyACM0".into();
         prefs.revs = " 5 ".into();
+        // gw has no HP format of its own: it's told where one's described.
+        let hp = read(&prefs_with("hp.150"), "disk.img");
+        assert!(hp[3] == "--diskdefs" && hp[4].ends_with(".cfg") && hp[5..] == ["--format", "hp.150", "disk.img"], "{hp:?}");
+        for format in OWN_FORMATS {
+            assert!(OWN_DESCRIPTIONS.contains(&format!("\ndisk {format}\n")), "{format} is described");
+        }
         prefs.tracks = "c=0-39:h=0".into();
         assert_eq!(read(&prefs, "d.scp"), ["read", "--device", "/dev/ttyACM0", "--drive", "1", "--format", "ibm.1440", "--raw", "--revs", "5", "--tracks", "c=0-39:h=0", "d.scp"]);
         // Raw flux of any disk: no format at all.
