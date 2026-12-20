@@ -370,7 +370,7 @@ impl Limoniter {
     }
 
     /// The types of the Save As box: the name's ending picks which one is written.
-    pub(super) fn paint_save_dialog(stem: &str, machine: &str) -> rfd::FileDialog {
+    pub(super) fn paint_save_dialog(stem: &str, machine: &str) -> crate::sys_dialogs::FileDialog {
         use crate::i18n::tr;
         // A cell machine's picture is offered its own files first, and they are what the name's ending then asks for.
         let first = cell_files::CellFile::for_format(machine).first().map_or("ora", |k| k.extension());
@@ -390,7 +390,7 @@ impl Limoniter {
     }
 
     /// The types of a cell machine's own files (none for the other pictures).
-    pub(super) fn machine_filters(mut dialog: rfd::FileDialog, machine: &str) -> rfd::FileDialog {
+    pub(super) fn machine_filters(mut dialog: crate::sys_dialogs::FileDialog, machine: &str) -> crate::sys_dialogs::FileDialog {
         use crate::i18n::tr;
         use cell_files::CellFile;
         if crate::paint::bsave::supports(machine) {

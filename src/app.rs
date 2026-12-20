@@ -12979,7 +12979,7 @@ const OPEN_FILTERS: &[(&str, &[&str])] = &[
     ("Disk, tape and archive images", &crate::media::IMAGE_ENDINGS),
 ];
 
-fn with_open_filters(dialog: rfd::FileDialog) -> rfd::FileDialog {
+fn with_open_filters(dialog: crate::sys_dialogs::FileDialog) -> crate::sys_dialogs::FileDialog {
     if cfg!(target_os = "macos") {
         return dialog;
     }

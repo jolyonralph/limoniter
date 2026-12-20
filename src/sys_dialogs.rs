@@ -7,6 +7,13 @@
 use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle, WindowHandle};
 use std::sync::OnceLock;
 
+#[cfg(not(test))]
+pub use rfd::{FileDialog, MessageDialog};
+#[cfg(test)]
+pub type FileDialog = unseen::Unseen<rfd::FileDialog>;
+#[cfg(test)]
+pub type MessageDialog = unseen::Unseen<rfd::MessageDialog>;
+
 /// Limoniter's main window, as the system knows it.
 struct Handles {
     window: RawWindowHandle,
@@ -71,7 +78,9 @@ impl FolderDialog {
     /// The folder chosen; None if the picker was cancelled.
     pub fn pick_folder(self) -> Option<std::path::PathBuf> {
         #[cfg(windows)]
-        if let Ok(chosen) = shell_folder_picker(&self.title, self.directory.as_deref()) {
+        if !cfg!(test)
+            && let Ok(chosen) = shell_folder_picker(&self.title, self.directory.as_deref())
+        {
             return chosen;
         }
         let mut dialog = file_dialog();
@@ -175,21 +184,81 @@ fn wsl_places() -> Vec<windows::Win32::UI::Shell::IShellItem> {
 
 /// A file picker (open, save or choose a folder) over Limoniter's window.
 #[allow(clippy::disallowed_methods)] // The one place a file dialog is made.
-pub fn file_dialog() -> rfd::FileDialog {
+pub fn file_dialog() -> FileDialog {
     let dialog = rfd::FileDialog::new();
-    match MAIN.get() {
+    let dialog = match MAIN.get() {
         Some(main) => dialog.set_parent(&Parent(main)),
         None => dialog,
-    }
+    };
+    #[cfg(test)]
+    let dialog = unseen::Unseen(dialog);
+    dialog
 }
 
 /// A message box (a question, a warning) over Limoniter's window.
 #[allow(clippy::disallowed_methods)] // The one place a message box is made.
-pub fn message_dialog() -> rfd::MessageDialog {
+pub fn message_dialog() -> MessageDialog {
     let dialog = rfd::MessageDialog::new();
-    match MAIN.get() {
+    let dialog = match MAIN.get() {
         Some(main) => dialog.set_parent(&Parent(main)),
         None => dialog,
+    };
+    #[cfg(test)]
+    let dialog = unseen::Unseen(dialog);
+    dialog
+}
+
+/// The dialogs the tests get: made as the real ones are, but never shown, and answered with Cancel. A real one would come up
+/// on the screen of whoever runs the tests, and wait there for an answer.
+#[cfg(test)]
+pub mod unseen {
+    use std::path::{Path, PathBuf};
+
+    pub struct Unseen<T>(pub(super) T);
+
+    impl Unseen<rfd::FileDialog> {
+        pub fn set_title(self, title: impl Into<String>) -> Self {
+            Self(self.0.set_title(title))
+        }
+        pub fn add_filter(self, name: impl Into<String>, endings: &[impl ToString]) -> Self {
+            Self(self.0.add_filter(name, endings))
+        }
+        pub fn set_directory(self, folder: impl AsRef<Path>) -> Self {
+            Self(self.0.set_directory(folder))
+        }
+        pub fn set_file_name(self, name: impl Into<String>) -> Self {
+            Self(self.0.set_file_name(name))
+        }
+        pub fn pick_file(self) -> Option<PathBuf> {
+            None
+        }
+        pub fn pick_files(self) -> Option<Vec<PathBuf>> {
+            None
+        }
+        pub fn pick_folder(self) -> Option<PathBuf> {
+            None
+        }
+        pub fn save_file(self) -> Option<PathBuf> {
+            None
+        }
+    }
+
+    impl Unseen<rfd::MessageDialog> {
+        pub fn set_title(self, title: impl Into<String>) -> Self {
+            Self(self.0.set_title(title))
+        }
+        pub fn set_level(self, level: rfd::MessageLevel) -> Self {
+            Self(self.0.set_level(level))
+        }
+        pub fn set_description(self, words: impl Into<String>) -> Self {
+            Self(self.0.set_description(words))
+        }
+        pub fn set_buttons(self, buttons: rfd::MessageButtons) -> Self {
+            Self(self.0.set_buttons(buttons))
+        }
+        pub fn show(self) -> rfd::MessageDialogResult {
+            rfd::MessageDialogResult::Cancel
+        }
     }
 }
 
@@ -200,6 +269,13 @@ mod tests {
         // Before the window exists (a message at startup, or in tests), a dialog is made with no parent.
         let _ = super::file_dialog().set_title("x");
         let _ = super::message_dialog().set_title("x");
+    }
+
+    #[test]
+    fn a_test_never_puts_a_dialog_on_the_screen() {
+        assert_eq!(super::message_dialog().set_title("x").set_description("Save?").show(), rfd::MessageDialogResult::Cancel);
+        assert!(super::file_dialog().set_title("x").save_file().is_none());
+        assert!(super::folder_dialog().set_title("x").pick_folder().is_none());
     }
 
     #[cfg(windows)]
