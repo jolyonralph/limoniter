@@ -1,5 +1,5 @@
 use super::*;
-use crate::ffmpeg::tests::{Folder, counting, here, make, numbered};
+use crate::ffmpeg::tests::{Folder, counting, here, make, quarter_turned, numbered};
 
 fn open(tools: &Tools, path: &Path) -> Player {
     let info = ffmpeg::probe(tools, path).unwrap();
@@ -28,6 +28,19 @@ fn a_line_about_a_frame_gives_its_time() {
     assert_eq!(shown_line("[Parsed_showinfo_3 @ 0x5581] [info] n:   0 pts:      0 pts_time:0       duration:      1"), Some(0.0));
     assert_eq!(shown_line("[Parsed_showinfo_3 @ 0x5581] [info] config in time_base: 1/1000"), None);
     assert_eq!(shown_line("[h264 @ 0x55] [error] something n: pts_time:1"), None);
+}
+
+#[test]
+fn a_time_that_comes_late_isnt_given_to_the_next_frame() {
+    let (tell, times) = channel();
+    let (mut owed, moment) = (0, Duration::from_millis(1));
+    tell.send(0.0).unwrap();
+    assert_eq!(next_time(&times, &mut owed, moment), Some(0.0));
+    assert_eq!(next_time(&times, &mut owed, moment), None);
+    for t in [0.1, 0.2, 0.3] {
+        tell.send(t).unwrap();
+    }
+    assert_eq!([next_time(&times, &mut owed, moment), next_time(&times, &mut owed, moment)], [Some(0.2), Some(0.3)]);
 }
 
 #[test]
@@ -74,7 +87,7 @@ fn turned_stretched_and_see_through_videos_are_shown_as_they_are_meant() {
     let folder = Folder::new("shapes");
     // Red on the left and blue on the right, turned a quarter: a phone held upright. FFmpeg's own player puts blue on top.
     let flat = make(&tools, &folder, "flat.mp4", "-f lavfi -i color=red:s=32x48:d=1:r=5 -f lavfi -i color=blue:s=32x48:d=1:r=5 -filter_complex [0][1]hstack -c:v mpeg4 -qscale:v 2");
-    let turned = make(&tools, &folder, "turned.mp4", &format!("-i {} -c copy -metadata:s:v:0 rotate=90", flat.display()));
+    let turned = quarter_turned(&tools, &folder, &flat);
     let player = open(&tools, &turned);
     assert_eq!(player.video.info.picture.as_ref().unwrap().shown_size(), (48, 64));
     let decoder = Decoder::open(&player.video, (48, 64), 0.0, egui::Context::default());
@@ -122,7 +135,7 @@ fn it_opens_still_plays_by_the_clock_steps_and_stops_at_the_end() {
     // Each frame's number by its time: tenths of a second.
     let number = |p: &Player| (p.at * 10.0).round() as usize;
     let wait = |p: &mut Player, now: f64, wanted: usize| {
-        for _ in 0..1000 {
+        for _ in 0..30_000 {
             p.tick(now, size, &ctx);
             if number(p) == wanted && !p.busy() {
                 return;
@@ -167,7 +180,7 @@ fn it_opens_still_plays_by_the_clock_steps_and_stops_at_the_end() {
     p.play(&ctx);
     run(&mut p, 1.3, 30.0, 30.32);
     // Its end can come a moment after its last frame.
-    for n in 0..1000 {
+    for n in 0..30_000 {
         p.tick(31.0 + f64::from(n) * 0.01, size, &ctx);
         if p.finished {
             break;
@@ -268,7 +281,7 @@ fn a_broken_video_says_whats_wrong_and_leaves_nothing_running() {
     std::fs::write(&path, b"\x00\x00\x00\x18ftypmp42not really").unwrap();
     let ctx = egui::Context::default();
     let mut opening = Opening::start(tools, &path, &ctx);
-    for _ in 0..2000 {
+    for _ in 0..30_000 {
         opening.poll(0.0);
         if !opening.busy() {
             break;

@@ -142,11 +142,12 @@ impl Limoniter {
         let before = (self.prefs.theme_music.preview_volume, self.videos.muted);
         let (mut volume, mut muted) = before;
         let mut started = false;
+        let waiting = self.videos.shown[n].opening.waiting();
         match &mut self.videos.shown[n].opening {
-            Opening::Asking(_) => {
+            Opening::Asking(..) => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(tr("Reading the video\u{2026}"));
+                    ui.label(waiting);
                 });
             }
             Opening::Failed(why) => {

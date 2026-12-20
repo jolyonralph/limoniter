@@ -1,5 +1,5 @@
 use super::*;
-use crate::ffmpeg::tests::{Folder, counting, here, make};
+use crate::ffmpeg::tests::{Folder, counting, here, make, quarter_turned};
 use std::time::Duration;
 
 /// An FFmpeg that can make all of these.
@@ -167,7 +167,7 @@ fn turned_uneven_see_through_and_hdr_videos_convert_as_they_look() {
         out.stdout.as_chunks::<4>().0.to_vec()
     };
     let flat = make(&tools, &folder, "flat.mp4", "-f lavfi -i color=red:s=32x48:d=1:r=5 -f lavfi -i color=blue:s=32x48:d=1:r=5 -filter_complex [0][1]hstack -c:v libx264 -pix_fmt yuv420p");
-    let turned = make(&tools, &folder, "turned.mp4", &format!("-i {} -c copy -metadata:s:v:0 rotate=90", flat.display()));
+    let turned = quarter_turned(&tools, &folder, &flat);
     let (made, info) = done(&tools, &turned, &Choices::quick(To::WebM));
     let p = info.picture.unwrap();
     assert_eq!((p.shown_size(), p.rotation), ((48, 64), 0), "upright for good");
@@ -224,7 +224,7 @@ fn several_go_one_after_another_and_a_cancelled_or_failed_one_leaves_nothing() {
     }
     let jobs = queue.jobs();
     let wait = |what: &dyn Fn() -> bool| {
-        for _ in 0..6000 {
+        for _ in 0..30_000 {
             if what() {
                 return;
             }

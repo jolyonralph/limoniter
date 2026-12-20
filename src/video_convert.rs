@@ -179,6 +179,10 @@ pub fn plan(path: &Path, info: &Info, choices: &Choices, abilities: &Abilities, 
             picture = Track::Copied;
         } else {
             let (name, seen_through) = picture_encoder(&mut output, p, size.unwrap_or_else(|| p.shown_size()), choices, abilities)?;
+            if lead > 0.0 && name == "H.264" && !abilities.fps_mode {
+                // FFmpeg 4.2 writes the length wrong when the first frame is a long one and others are stored out of order.
+                say(&mut output, &["-bf", "0"]);
+            }
             input.extend(ffmpeg::decoder_for(p, abilities));
             let mut filters = ffmpeg::picture_filters(p, size, "lanczos");
             if lead > 0.0 {

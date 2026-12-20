@@ -30,9 +30,23 @@ impl Drop for Folder {
 /// A little video made with these arguments.
 pub fn make(tools: &Tools, folder: &Folder, name: &str, args: &str) -> PathBuf {
     let path = folder.0.join(name);
+    // Said as this FFmpeg has it: 9 no longer knows `-vsync`.
+    let args = if args.contains("-vsync") && abilities(tools).fps_mode { args.replace("-vsync", "-fps_mode") } else { args.to_string() };
     // Arguments are parted by spaces, with "~" for a space inside one.
     let out = command(tools).args(["-loglevel", "error", "-y"]).args(args.split_whitespace().map(|a| a.replace('~', " "))).arg(file_argument(&path)).output().unwrap();
     assert!(out.status.success(), "{args}: {}", String::from_utf8_lossy(&out.stderr));
+    path
+}
+
+/// The same video marked as turned a quarter, as a phone held upright does.
+pub fn quarter_turned(tools: &Tools, folder: &Folder, flat: &Path) -> PathBuf {
+    let path = folder.0.join("turned.mp4");
+    // The first way came with FFmpeg 6, and the second went with it.
+    let well = [(["-display_rotation", "90"], ["-c", "copy"]), (["-loglevel", "error"], ["-metadata:s:v:0", "rotate=90"])].into_iter().any(|(before, after)| {
+        let out = command(tools).arg("-y").args(before).arg("-i").arg(file_argument(flat)).args(["-c", "copy"]).args(after).arg(file_argument(&path)).output().unwrap();
+        out.status.success()
+    });
+    assert!(well, "a turned video couldn't be made");
     path
 }
 
@@ -141,11 +155,22 @@ fn it_is_found_where_each_installer_puts_it() {
         assert_eq!((found.ffmpeg, found.ffprobe), (bin.join(name("ffmpeg")), bin.join(name("ffprobe"))));
         // Chosen in Settings: the program, its folder, or the folder above.
         for chosen in [bin.join(name("ffmpeg")), bin.clone(), bin.parent().unwrap().to_path_buf()] {
-            assert_eq!(look(Some(&chosen), &[]).unwrap().ffmpeg, bin.join(name("ffmpeg")));
+            assert_eq!(look(Some(&chosen), &[], &[]).unwrap().ffmpeg, bin.join(name("ffmpeg")));
         }
     }
     assert!(stands_in(Path::new(r"C:\ProgramData\chocolatey\bin\ffmpeg.exe")) && stands_in(Path::new(r"C:\Users\me\scoop\shims\ffmpeg.exe")) && !stands_in(Path::new("/usr/bin/ffmpeg")));
     assert!(at(&folder.0).is_none());
+    // Another program's own copy, without ffprobe, comes first on the PATH and isn't mixed with the real pair after it.
+    let other = folder.0.join("ImageMagick");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join(name("ffmpeg")), "x").unwrap();
+    let pair = put("pair");
+    for (path, usual) in [(vec![other.clone(), pair.clone()], vec![]), (vec![other.clone()], vec![pair.clone()])] {
+        assert_eq!(look(None, &path, &usual).unwrap().ffmpeg, pair.join(name("ffmpeg")));
+    }
+    // Apart is better than not at all.
+    std::fs::remove_file(pair.join(name("ffmpeg"))).unwrap();
+    assert_eq!(look(None, &[other.clone(), pair.clone()], &[]).unwrap(), Tools { ffmpeg: other.join(name("ffmpeg")), ffprobe: pair.join(name("ffprobe")) });
 }
 
 #[test]

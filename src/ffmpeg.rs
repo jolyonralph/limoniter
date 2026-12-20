@@ -57,7 +57,7 @@ pub fn find() -> Option<Tools> {
         Looked::Missing(when) if when.elapsed() < LOOK_AGAIN => return None,
         _ => {}
     }
-    let found = look(own().as_deref(), &usual_folders());
+    let found = look(own().as_deref(), &crate::program_search::searched(), &usual_folders());
     *looked = found.clone().map_or_else(|| Looked::Missing(Instant::now()), Looked::Found);
     found
 }
@@ -92,25 +92,29 @@ pub fn at(place: &Path) -> Option<Tools> {
     both(&[folder.join("bin"), folder])
 }
 
-fn both(folders: &[PathBuf]) -> Option<Tools> {
-    // Beside each other, as they come, or else each wherever it is.
-    let beside = folders.iter().find_map(|f| {
+/// The two beside each other, as they come. Other programs bring an old `ffmpeg` of their own without its `ffprobe`
+/// (ImageMagick on Windows does), and one of those isn't to be paired with the `ffprobe` of another.
+fn beside(folders: &[PathBuf]) -> Option<Tools> {
+    folders.iter().find_map(|f| {
         let one = std::slice::from_ref(f);
         Some(Tools { ffmpeg: crate::program_search::find_in("ffmpeg", one)?, ffprobe: crate::program_search::find_in("ffprobe", one)? })
-    });
-    beside.or_else(|| Some(Tools { ffmpeg: crate::program_search::find_in("ffmpeg", folders)?, ffprobe: crate::program_search::find_in("ffprobe", folders)? }))
+    })
 }
 
-fn look(own: Option<&Path>, usual: &[PathBuf]) -> Option<Tools> {
+/// Beside each other, or else each wherever it is.
+fn both(folders: &[PathBuf]) -> Option<Tools> {
+    beside(folders).or_else(|| Some(Tools { ffmpeg: crate::program_search::find_in("ffmpeg", folders)?, ffprobe: crate::program_search::find_in("ffprobe", folders)? }))
+}
+
+fn look(own: Option<&Path>, path: &[PathBuf], usual: &[PathBuf]) -> Option<Tools> {
     if let Some(tools) = own.and_then(at) {
         return Some(tools);
     }
-    let on_path = || Some(Tools { ffmpeg: crate::program_search::find("ffmpeg")?, ffprobe: crate::program_search::find("ffprobe")? });
     // Scoop and Chocolatey put a small program on the PATH that starts the real one, which would go on by itself when the
     // small one is stopped; so the real one is taken where it's there.
-    match on_path() {
+    match beside(path) {
         Some(tools) if !stands_in(&tools.ffmpeg) => Some(tools),
-        found => both(usual).or(found),
+        found => beside(usual).or(found).or_else(|| both(&[path, usual].concat())),
     }
 }
 

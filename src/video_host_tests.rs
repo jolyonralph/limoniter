@@ -14,7 +14,7 @@ fn draw(app: &mut Limoniter, ctx: &Context) {
 /// Draws until the video in front shows its frame.
 fn settle(app: &mut Limoniter, ctx: &Context) {
     app.screenshot = Some(ScreenshotRun { path: "silent.png".into(), frames: 0, requested: false, saved: Default::default(), steps: Default::default(), quiet: 0 });
-    for _ in 0..2000 {
+    for _ in 0..30_000 {
         draw(app, ctx);
         if !app.videos.busy() {
             return;

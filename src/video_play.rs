@@ -189,6 +189,21 @@ struct Raw {
     bytes: Vec<u8>,
 }
 
+/// The time of the next frame, waited for so long. One that came too late belongs to a frame already shown, so it's let go,
+/// or each after it would be given the time of the one before.
+fn next_time(times: &Receiver<f64>, owed: &mut usize, patience: Duration) -> Option<f64> {
+    loop {
+        match times.recv_timeout(patience) {
+            Ok(_) if *owed > 0 => *owed -= 1,
+            Ok(time) => return Some(time),
+            Err(_) => {
+                *owed += 1;
+                return None;
+            }
+        }
+    }
+}
+
 /// Reads the frames and passes them on. False when nobody wants them any more.
 fn decode(video: &Video, (w, h): (usize, usize), at: f64, guard: &Guard, send: &SyncSender<Said>, wake: &egui::Context) -> Result<bool, String> {
     let picture = video.info.picture.as_ref().ok_or_else(|| tr("There's no picture in this file.").to_string())?;
@@ -211,13 +226,14 @@ fn decode(video: &Video, (w, h): (usize, usize), at: f64, guard: &Guard, send: &
         let mut before: Option<Raw> = None;
         let mut started = false;
         let mut last = from - 1.0 / picture.rate;
+        let mut owed = 0;
         loop {
             let mut bytes = vec![0u8; w * h * 4];
             if out.read_exact(&mut bytes).is_err() {
                 break;
             }
             // The time was said before the frame was written.
-            last = times.recv_timeout(Duration::from_secs(5)).map_or(last + 1.0 / picture.rate, |t| from + t);
+            last = next_time(&times, &mut owed, Duration::from_secs(5)).map_or(last + 1.0 / picture.rate, |t| from + t);
             let raw = Raw { at: last, bytes };
             if started {
                 if !pass(raw) {
@@ -885,7 +901,8 @@ impl Player {
 
 /// A video being looked into on a thread of its own, and then its player.
 pub enum Opening {
-    Asking(Receiver<Result<Video, String>>),
+    /// Asked at a time, for a slow one to be explained.
+    Asking(Receiver<Result<Video, String>>, Instant),
     Ready(Box<Player>),
     Failed(String),
 }
@@ -903,12 +920,12 @@ impl Opening {
             let _ = send.send(asked);
             ctx.request_repaint();
         });
-        Opening::Asking(answer)
+        Opening::Asking(answer, Instant::now())
     }
 
     /// Takes the answer in when it has come, to start at a time.
     pub fn poll(&mut self, at: f64) {
-        if let Opening::Asking(answer) = self {
+        if let Opening::Asking(answer, _) = self {
             *self = match answer.try_recv() {
                 Ok(Ok(video)) => Opening::Ready(Box::new(Player::new(video, at))),
                 Ok(Err(why)) => Opening::Failed(why),
@@ -918,13 +935,22 @@ impl Opening {
         }
     }
 
+    /// What's said while it's waited for. On one PC, winget's FFmpeg 9.1 takes 21 seconds
+    /// to start about once a minute, whatever it's asked.
+    pub fn waiting(&self) -> &'static str {
+        match self {
+            Opening::Asking(_, since) if since.elapsed() > Duration::from_secs(3) => tr("Waiting for FFmpeg, which is slow to start this time\u{2026}"),
+            _ => tr("Reading the video\u{2026}"),
+        }
+    }
+
     pub fn player(&mut self) -> Option<&mut Player> {
         if let Opening::Ready(player) = self { Some(player) } else { None }
     }
 
     pub fn busy(&self) -> bool {
         match self {
-            Opening::Asking(_) => true,
+            Opening::Asking(..) => true,
             Opening::Ready(player) => player.busy(),
             Opening::Failed(_) => false,
         }

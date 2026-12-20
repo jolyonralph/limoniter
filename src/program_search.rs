@@ -19,7 +19,12 @@ pub fn find(program: &str) -> Option<PathBuf> {
     if Path::new(program).is_file() {
         return Some(PathBuf::from(program));
     }
-    find_in(program, &folders(std::env::var_os("PATH").as_deref(), later_folders()))
+    find_in(program, &searched())
+}
+
+/// The folders a program is looked for in, in order.
+pub fn searched() -> Vec<PathBuf> {
+    folders(std::env::var_os("PATH").as_deref(), later_folders())
 }
 
 /// The first of these folders that holds the program, with its path.

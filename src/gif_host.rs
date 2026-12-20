@@ -153,7 +153,7 @@ impl GifBox {
         opening.poll(at);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         match opening {
-            Opening::Asking(_) => self.opening = Some((path, opening, at)),
+            Opening::Asking(..) => self.opening = Some((path, opening, at)),
             Opening::Failed(why) => self.problem = format!("{name}: {why}"),
             Opening::Ready(mut player) => {
                 let Some(picture) = player.video.info.picture.clone() else {
@@ -528,9 +528,9 @@ fn box_ui(ui: &mut Ui, b: &mut GifBox, in_front: bool, asked: &mut Asked) {
             Some(Source { name, size, of: Of::Video { player, .. }, .. }) => {
                 ui.label(tf!("{name}: {} \u{D7} {}, {}", size.0, size.1, ffmpeg::time_text(player.length())));
             }
-            None if b.opening.is_some() => {
+            None if let Some((_, opening, _)) = &b.opening => {
                 ui.spinner();
-                ui.label(tr("Reading the video\u{2026}"));
+                ui.label(opening.waiting());
             }
             Some(s @ Source { of: Of::Gif { gif: g, .. }, .. }) => {
                 ui.label(if g.moves() {

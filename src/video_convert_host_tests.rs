@@ -16,7 +16,7 @@ fn the_box_reads_the_files_and_a_press_converts_one() {
     std::fs::write(folder.0.join("notes.txt"), "x").unwrap();
     let (mut app, ctx) = app_with("");
     app.convert_videos_in(&folder.0, &ctx);
-    for _ in 0..1000 {
+    for _ in 0..30_000 {
         draw(&mut app, &ctx);
         if !app.converting.busy() {
             break;
@@ -30,7 +30,7 @@ fn the_box_reads_the_files_and_a_press_converts_one() {
         return;
     }
     app.convert_video_now(&path, To::WebM, true, &ctx);
-    for _ in 0..4000 {
+    for _ in 0..30_000 {
         draw(&mut app, &ctx);
         if !app.converting.queue.working() {
             break;

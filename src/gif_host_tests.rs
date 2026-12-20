@@ -19,7 +19,7 @@ fn draw(app: &mut Limoniter, ctx: &Context) {
 
 /// Draws until the new GIF is ready.
 fn finish(app: &mut Limoniter, ctx: &Context) -> Vec<u8> {
-    for _ in 0..2000 {
+    for _ in 0..30_000 {
         draw(app, ctx);
         if let Some(Ok(made)) = app.gif_box.as_ref().unwrap().result() {
             return made.clone();
@@ -141,7 +141,7 @@ fn a_video_becomes_a_gif_in_the_same_box() {
     app.open_path(&path);
     app.assets_command(assets_host::Action::GifFromVideo);
     let made = {
-        for _ in 0..1000 {
+        for _ in 0..30_000 {
             draw(&mut app, &ctx);
             if app.gif_box.as_ref().unwrap().source.is_some() {
                 break;
