@@ -22087,3 +22087,26 @@ you start the mix with it	vous démarrez le mix avec lui
 Waiting for FFmpeg, which is slow to start this time…	En attente de FFmpeg, qui est lent à démarrer cette fois…
 Stop all sound	Arrêter tous les sons
 Silences the synthesizer at once: held notes, echoes and drums, and a pedal that's stuck. Esc does it too. Other music carries on	Fait taire le synthétiseur immédiatement : notes tenues, échos et batterie, ainsi qu'une pédale bloquée. Échap le fait aussi. Les autres musiques continuent
+ It's a 40-track disk in an 80-track drive, so the heads will move two tracks at a time.	 C'est une disquette de 40 pistes dans un lecteur de 80 pistes : les têtes avanceront donc de deux pistes à la fois.
+A disk of a kind not known by name, with {count} sectors of {size} bytes to a track	Une disquette d'un type inconnu, avec {count} secteurs de {size} octets par piste
+A disk whose first track couldn't be read	Une disquette dont la première piste n'a pas pu être lue
+Also on the disk:	Aussi sur la disquette :
+Amiga, named “{name}”	Amiga, nommée « {name} »
+Amiga, with no files to list: probably a game or a demo that loads itself	Amiga, sans fichiers à lister : sans doute un jeu ou une démo qui se charge tout seul
+Floppy	Disquette
+Identify this disk	Identifier cette disquette
+It's already saved. If another disk is read first, it keeps the name above.	Elle est déjà enregistrée. Si une autre disquette est lue avant, elle garde le nom ci-dessus.
+Name this disk	Nommer cette disquette
+Nothing on it is in a recording Limoniter knows: it may be blank, damaged, high-density in a drive that isn't, or from an unusual machine. A raw copy keeps whatever is there.	Rien n'y est enregistré d'une façon que Limoniter connaît : elle est peut-être vierge, abîmée, haute densité dans un lecteur qui ne l'est pas, ou d'une machine peu courante. Une copie brute garde ce qui s'y trouve.
+PC or Atari ST, {size}. They're recorded alike, and nothing on this one says which	PC ou Atari ST, {size}. Elles sont enregistrées de la même façon, et rien sur celle-ci ne dit laquelle c'est
+Reads a few tracks, and says what kind of disk it is	Lit quelques pistes et dit de quel type de disquette il s'agit
+Save in	Enregistrer dans
+Sets the counter to 000 here. Rewinding stops when it's back at 000	Remet le compteur à 000 ici. Le rembobinage s'arrête quand il revient à 000
+This disk: {guess}	Cette disquette : {guess}
+What was read couldn't be made sense of. {problem}	Ce qui a été lu n'a pas pu être interprété. {problem}
+Where to save disk images	Où enregistrer les images de disquette
+Work it out for me	Le trouver pour moi
+Working out what kind of disk it is…	Recherche du type de disquette…
+{name}, but some of its tracks aren't recorded in the usual way, so it may be copy protected. A raw copy keeps everything on it.	{name}, mais certaines de ses pistes ne sont pas enregistrées de la façon habituelle : elle est peut-être protégée contre la copie. Une copie brute garde tout ce qu'elle contient.
+{name}. gw has no format for it, so a raw copy is the one to make: Limoniter can open it.	{name}. gw n'a pas de format pour elle, il faut donc faire une copie brute : Limoniter peut l'ouvrir.
+{} couldn't be made: {problem}	{} n'a pas pu être créé : {problem}

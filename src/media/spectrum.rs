@@ -188,6 +188,10 @@ impl TrDos {
 }
 
 impl Volume for TrDos {
+    fn label(&self) -> Option<String> {
+        Some(self.label.clone()).filter(|l| !l.is_empty())
+    }
+
     fn describe(&self) -> String {
         if self.scl { crate::i18n::tr("TR-DOS archive (SCL)").to_string() } else { crate::i18n::tf!("TR-DOS disk (TRD) \u{B7} {}", if self.label.is_empty() { "no label" } else { &self.label }) }
     }

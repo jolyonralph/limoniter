@@ -257,6 +257,10 @@ impl AmigaFs {
 }
 
 impl Volume for AmigaFs {
+    fn label(&self) -> Option<String> {
+        Some(self.name.clone()).filter(|l| !l.is_empty())
+    }
+
     fn describe(&self) -> String {
         format!("{} \u{B7} {} \u{B7} {}", self.what, self.kind(), if self.name.is_empty() { "no name" } else { &self.name })
     }
@@ -382,6 +386,10 @@ impl HardDisk {
 }
 
 impl Volume for HardDisk {
+    fn label(&self) -> Option<String> {
+        if let Self::Partition(fs) = self { fs.label() } else { None }
+    }
+
     fn describe(&self) -> String {
         match self {
             Self::Partition(fs) => fs.describe(),

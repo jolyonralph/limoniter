@@ -134,18 +134,22 @@ pub struct Prefs {
     pub revs: String,
     /// Writing checks what was written, which takes a revolution a track more.
     pub verify: bool,
+    /// Each disk is looked at before it's read, to tell its format.
+    pub work_out: bool,
+    /// Where images are saved, or empty for the usual place.
+    pub folder: String,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { drive: "A".into(), port: String::new(), program: None, format: "ibm.1440".into(), kind: Kind::Sectors, tracks: String::new(), revs: String::new(), verify: true }
+        Prefs { drive: "A".into(), port: String::new(), program: None, format: "ibm.1440".into(), kind: Kind::Sectors, tracks: String::new(), revs: String::new(), verify: true, work_out: true, folder: String::new() }
     }
 }
 
 impl Prefs {
     pub fn to_settings(&self) -> String {
         format!(
-            "gw_drive={}\ngw_port={}\ngw_program={}\ngw_format={}\ngw_kind={}\ngw_tracks={}\ngw_revs={}\ngw_verify={}\n",
+            "gw_drive={}\ngw_port={}\ngw_program={}\ngw_format={}\ngw_kind={}\ngw_tracks={}\ngw_revs={}\ngw_verify={}\ngw_work_out={}\ngw_folder={}\n",
             self.drive,
             self.port,
             self.program.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
@@ -153,7 +157,9 @@ impl Prefs {
             self.kind.id(),
             self.tracks,
             self.revs,
-            self.verify
+            self.verify,
+            self.work_out,
+            self.folder
         )
     }
 
@@ -171,6 +177,8 @@ impl Prefs {
             "gw_kind" => self.kind = Kind::ALL.into_iter().find(|k| k.id() == value).unwrap_or(Kind::Sectors),
             "gw_tracks" => self.tracks = value.to_string(),
             "gw_revs" => self.revs = value.to_string(),
+            "gw_work_out" => self.work_out = value != "false",
+            "gw_folder" => self.folder = value.to_string(),
             "gw_verify" => self.verify = value != "false",
             _ => {}
         }
@@ -190,6 +198,8 @@ impl Prefs {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Action {
     Info,
+    /// Read a few tracks into a file, to see what kind of disk it is.
+    Identify(PathBuf),
     /// Read into a file.
     Read(PathBuf),
     /// Write a file.
@@ -230,6 +240,13 @@ pub fn arguments(prefs: &Prefs, action: &Action) -> Vec<String> {
         Action::Update => {
             out.push("update".into());
             out.extend(prefs.device());
+        }
+        Action::Identify(path) => {
+            out.push("read".into());
+            out.extend(prefs.device());
+            out.extend(prefs.drive_option());
+            out.extend(["--raw", "--revs", "2", "--tracks", crate::greaseweazle_identify::TRACKS].map(String::from));
+            out.push(path.display().to_string());
         }
         Action::Read(path) => {
             out.push("read".into());
@@ -491,6 +508,7 @@ pub fn summary(action: &Action, ok: bool, text: &str) -> String {
     }
     let p = progress(text);
     match action {
+        Action::Identify(_) => crate::i18n::tr("Working out what kind of disk it is\u{2026}").to_string(),
         Action::Read(_) => {
             let mut said = p.summary.clone().unwrap_or_else(|| crate::i18n::tf!("Read {} tracks.", p.done));
             if !p.bad.is_empty() {
@@ -877,7 +895,7 @@ pub(crate) mod tests {
 
     #[test]
     fn settings_are_kept() {
-        let prefs = Prefs { drive: "B".into(), port: "COM3".into(), program: Some("C:\\gw\\gw.exe".into()), format: "amiga.amigados".into(), kind: Kind::Hfe, tracks: "c=0-79".into(), revs: "2".into(), verify: false };
+        let prefs = Prefs { drive: "B".into(), port: "COM3".into(), program: Some("C:\\gw\\gw.exe".into()), format: "amiga.amigados".into(), kind: Kind::Hfe, tracks: "c=0-79".into(), revs: "2".into(), verify: false, work_out: false, folder: "D:\\Old disks".into() };
         let mut read = Prefs::default();
         for line in prefs.to_settings().lines() {
             let (name, value) = line.split_once('=').unwrap();

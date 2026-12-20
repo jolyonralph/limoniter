@@ -602,6 +602,10 @@ pub fn open(source: Arc<dyn Source>) -> Result<Box<dyn Volume>, String> {
 }
 
 impl Volume for WozDisk {
+    fn label(&self) -> Option<String> {
+        self.inner.as_ref()?.label()
+    }
+
     fn describe(&self) -> String {
         self.what.clone()
     }

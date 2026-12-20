@@ -1238,6 +1238,11 @@ impl Limoniter {
                         music.press(key, controls.time);
                     }
                 }
+                Action::TapeZero { pressed } => {
+                    if let Some(music) = music {
+                        music.counter_zeroed(pressed);
+                    }
+                }
                 Action::Remaining => {
                     self.prefs.theme_music.decade_remaining = !self.prefs.theme_music.decade_remaining;
                     changed = true;
@@ -1336,15 +1341,35 @@ impl Music {
                 }
             }
             (_, way) => match &mut tape.cue {
-                Some(cue) => cue.engage(way),
+                Some(cue) => {
+                    cue.engage(way);
+                    cue.stop = self.display.looks.deck().rewind_stop(cue.position);
+                }
                 None => {
                     tape.seed = tape.seed.wrapping_add(0x9E37_79B9);
-                    tape.cue = Some(Cue::new(way, time, length, rate, tape.seed));
+                    let mut cue = Cue::new(way, time, length, rate, tape.seed);
+                    cue.stop = self.display.looks.deck().rewind_stop(time);
+                    tape.cue = Some(cue);
                 }
             },
         }
         tape.keys = after;
         shared.paused = !after.playing();
+    }
+
+    /// The 1970s deck's counter has been set to 000, with a light click as its button went down. A tape that's
+    /// rewinding has another place to stop.
+    fn counter_zeroed(&mut self, pressed: bool) {
+        use crate::tape_cue::{Clunk, clunk};
+        let mut shared = lock(&self.shared);
+        if let Some(cue) = &mut shared.tape.cue {
+            cue.stop = self.display.looks.deck().rewind_stop(cue.position);
+        }
+        if pressed {
+            let variant = shared.tape.effects.next;
+            shared.tape.effects.next = variant.wrapping_add(1);
+            shared.tape.effects.play(clunk(Clunk::Release, variant, self.rate), 0);
+        }
     }
 
     /// One of the 1990s look's LimAmp buttons: previous goes back to the start (playing on if it was), play plays

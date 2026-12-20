@@ -177,6 +177,10 @@ impl Disk {
 }
 
 impl Volume for Disk {
+    fn label(&self) -> Option<String> {
+        Some(self.name.clone()).filter(|l| !l.is_empty())
+    }
+
     fn describe(&self) -> String {
         let drive = match self.kind {
             Kind::D64 => "1541 disk (D64)",

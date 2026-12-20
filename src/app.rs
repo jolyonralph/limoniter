@@ -10709,8 +10709,9 @@ impl Limoniter {
                     // The Greaseweazle window: "TAB;PROGRAM" (setup, read, write or tools; the program a stand-in for gw,
                     // as no Greaseweazle is plugged in here), run to its end.
                     let (tab, program) = value.split_once(';').unwrap_or((value, ""));
+                    let named = tab == "name";
                     let tab = match tab {
-                        "read" => greaseweazle_host::Tab::Read,
+                        "read" | "name" => greaseweazle_host::Tab::Read,
                         "write" => greaseweazle_host::Tab::Write,
                         "tools" => greaseweazle_host::Tab::Tools,
                         _ => greaseweazle_host::Tab::Setup,
@@ -10721,6 +10722,9 @@ impl Limoniter {
                     self.open_greaseweazle(tab, None);
                     if let Some(window) = &mut self.gw {
                         window.settle_now(&self.gw_prefs);
+                        if named {
+                            window.name_for_picture();
+                        }
                     }
                 }
                 // A notebook in front: "run-all", "select-N" (a cell by its place, from 0), "edit-N" (typing in it),

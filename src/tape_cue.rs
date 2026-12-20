@@ -228,7 +228,9 @@ pub struct Cue {
     /// Where the tape is, in seconds, and how long it is.
     pub position: f64,
     length: f64,
-    /// It ran to the start or the end of the tape.
+    /// Where rewinding stops by itself: the start of the tape, or where its counter reads 000.
+    pub stop: f64,
+    /// It ran to the start or the end of the tape, or to its stop.
     pub at_end: bool,
     fragments: Vec<Fragment>,
     until_next: usize,
@@ -252,6 +254,7 @@ impl Cue {
             motor: 0.0,
             position: position.clamp(0.0, length.max(0.0)),
             length: length.max(0.0),
+            stop: 0.0,
             at_end: false,
             fragments: Vec::new(),
             until_next: 0,
@@ -300,8 +303,9 @@ impl Cue {
             let wobble = 1.0 + 0.015 * (std::f32::consts::TAU * 5.3 * self.clock).sin() + 0.008 * (std::f32::consts::TAU * 0.9 * self.clock).sin();
             let speed = self.motor * wobble;
             self.position += f64::from(self.direction) * WIND_SPEED * f64::from(speed) / f64::from(rate);
-            if self.position <= 0.0 || self.position >= self.length {
-                self.position = self.position.clamp(0.0, self.length);
+            let start = if self.direction < 0 { self.stop.clamp(0.0, self.length) } else { 0.0 };
+            if self.position <= start || self.position >= self.length {
+                self.position = self.position.clamp(start, self.length);
                 if self.engaged {
                     self.engaged = false;
                     self.at_end = true;

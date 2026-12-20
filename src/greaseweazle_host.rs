@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::greaseweazle::{self as gw, Action, Info, Job, Kind, Progress};
+use crate::greaseweazle_identify::{self as identify, Guess};
 use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 
@@ -48,16 +49,36 @@ pub(super) struct GwWindow {
     /// Shows every format `gw` knows, with a filter.
     more: bool,
     filter: String,
-    save_to: String,
+    /// A disk's first look, being made sense of.
+    looking: Option<Receiver<Result<Guess, String>>>,
+    /// What the last one looked at is.
+    guess: Option<String>,
+    /// The disk is to be read once it's known what it is.
+    then_read: bool,
+    /// What the read that's waiting or going on was asked with, which isn't always what's chosen.
+    reading: Option<gw::Prefs>,
+    /// An image that's been read, while names for it are looked for on the disk.
+    finding_names: Option<(PathBuf, Receiver<Vec<String>>)>,
+    naming: Option<Naming>,
     write_from: String,
     /// What's been asked that wants a yes first.
     confirm: Option<Action>,
 }
 
+/// An image that's been read and has only a name for now.
+struct Naming {
+    image: PathBuf,
+    text: String,
+    /// What it might be called, the likeliest first.
+    names: Vec<String>,
+    /// Not drawn yet: the name is to be chosen whole, for typing over.
+    fresh: bool,
+}
+
 impl GwWindow {
     fn new(prefs: &gw::Prefs, tab: Tab) -> GwWindow {
         let program = gw::found_cached(prefs);
-        let mut window = GwWindow { tab, program, info: None, job: None, queue: VecDeque::new(), install: None, latest: None, latest_version: None, note: String::new(), output: String::new(), summary: None, more: false, filter: String::new(), save_to: String::new(), write_from: String::new(), confirm: None };
+        let mut window = GwWindow { tab, program, info: None, job: None, queue: VecDeque::new(), install: None, latest: None, latest_version: None, note: String::new(), output: String::new(), summary: None, more: false, filter: String::new(), looking: None, guess: None, then_read: false, reading: None, finding_names: None, naming: None, write_from: String::new(), confirm: None };
         // What's plugged in, and the tools' version, whenever there are tools to ask.
         if window.program.is_some() {
             window.queue.push_back(Action::Info);
@@ -75,6 +96,10 @@ impl GwWindow {
             return;
         };
         if let Some(action) = self.queue.pop_front() {
+            let prefs = match (&action, &self.reading) {
+                (Action::Read(_), Some(asked)) => asked,
+                _ => prefs,
+            };
             match gw::check(prefs, &action) {
                 Ok(()) => {
                     self.output.clear();
@@ -83,6 +108,7 @@ impl GwWindow {
                 }
                 Err(problem) => {
                     self.queue.clear();
+                    self.then_read = false;
                     self.summary = Some(problem);
                 }
             }
@@ -101,6 +127,7 @@ impl GwWindow {
             Err(problem) => {
                 self.summary = Some(problem);
                 self.queue.clear();
+                self.then_read = false;
                 return None;
             }
         };
@@ -109,6 +136,7 @@ impl GwWindow {
         }
         if !ok {
             self.queue.clear();
+            self.then_read = false;
         }
         self.summary = Some(gw::summary(&action, ok, &text));
         // The words stay as they were said: Info's answer is a few lines, and a read's are what its bar followed.
@@ -126,7 +154,7 @@ impl GwWindow {
     }
 
     fn running(&self) -> bool {
-        self.job.is_some() || self.install.is_some()
+        self.job.is_some() || self.install.is_some() || self.looking.is_some() || self.finding_names.is_some()
     }
 
     /// Runs what's waiting to its end, there and then: for a screenshot, which can't wait for frames.
@@ -145,6 +173,16 @@ impl GwWindow {
     }
 }
 
+impl GwWindow {
+    /// A disk that's been read and is to be named, for a picture.
+    pub(super) fn name_for_picture(&mut self) {
+        let names = vec!["Deluxe Paint II".to_string(), "Artwork".to_string()];
+        self.guess = Some("Amiga, named \u{201C}Deluxe Paint II\u{201D}".into());
+        self.summary = Some("Found 1760 sectors of 1760 (100%)".into());
+        self.naming = Some(Naming { image: PathBuf::from("Floppy.adf"), text: names[0].clone(), names, fresh: true });
+    }
+}
+
 /// What the window's buttons asked for.
 enum Asked {
     Do(Action),
@@ -157,7 +195,9 @@ enum Asked {
     Test,
     ChooseProgram,
     ForgetProgram,
-    ChooseSaveTo,
+    ChooseFolder,
+    /// The image that's been read has its name.
+    Name,
     ChooseWriteFrom,
     UseFront,
 }
@@ -224,15 +264,48 @@ impl Limoniter {
                 Err(problem) => window.note = problem,
             }
         }
-        if let Some((action, ok, _)) = window.finished()
-            && let Action::Read(path) = action
-            && ok
-        {
-            // The image made opens as any disk image does, in the disk browser.
-            if path.is_file() {
-                self.open_path(&path);
+        match window.finished() {
+            Some((Action::Identify(copy), ok, _)) => {
+                if ok {
+                    let (send, receive) = std::sync::mpsc::channel();
+                    let repaint = ctx.clone();
+                    std::thread::spawn(move || {
+                        let guess = identify::identify(&copy);
+                        let _ = std::fs::remove_file(&copy);
+                        let _ = send.send(guess);
+                        repaint.request_repaint();
+                    });
+                    window.looking = Some(receive);
+                } else {
+                    let _ = std::fs::remove_file(&copy);
+                }
             }
-            window.summary = window.summary.take().map(|s| crate::i18n::tf!("{s} Saved as {}.", path.display()));
+            Some((Action::Read(path), true, _)) if path.is_file() => {
+                let (send, receive) = std::sync::mpsc::channel();
+                let (repaint, image) = (ctx.clone(), path.clone());
+                std::thread::spawn(move || {
+                    let _ = send.send(identify::names_for(&image));
+                    repaint.request_repaint();
+                });
+                window.summary = window.summary.take().map(|s| crate::i18n::tf!("{s} Saved as {}.", path.display()));
+                window.finding_names = Some((path, receive));
+            }
+            // What a read that was stopped leaves behind, if there's nothing in it.
+            Some((Action::Read(path), false, _)) if std::fs::metadata(&path).is_ok_and(|m| m.len() == 0) => drop(std::fs::remove_file(&path)),
+            _ => {}
+        }
+        if let Some(receiver) = &window.looking
+            && let Some(looked) = answer(receiver, Err(String::new()))
+        {
+            window.looking = None;
+            self.gw_identified(&mut window, looked);
+        }
+        if let Some((_, receiver)) = &window.finding_names
+            && let Some(names) = answer(receiver, Vec::new())
+            && let Some((image, _)) = window.finding_names.take()
+        {
+            let text = names.first().cloned().unwrap_or_else(|| image.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
+            window.naming = Some(Naming { image, text, names, fresh: true });
         }
         window.next(&self.gw_prefs);
         let front = self.front_image();
@@ -252,10 +325,73 @@ impl Limoniter {
         if self.gw_prefs != before {
             self.save_settings_if_changed();
         }
-        if open {
+        // It isn't closed on an image that's about to be given its name.
+        if open || window.finding_names.is_some() {
             self.gw = Some(window);
-        } else if let Some(job) = &window.job {
-            job.stop();
+        } else {
+            if let Some(job) = &window.job {
+                job.stop();
+            }
+            self.gw_name(&mut window);
+        }
+    }
+
+    /// A disk has been looked at: what it is becomes the kind of disk chosen, and it's read if that's what was wanted.
+    fn gw_identified(&mut self, window: &mut GwWindow, looked: Result<Guess, String>) {
+        let then_read = std::mem::take(&mut window.then_read);
+        window.summary = None;
+        let guess = match looked {
+            Ok(guess) => guess,
+            Err(problem) => {
+                window.guess = None;
+                window.summary = Some(crate::i18n::tf!("What was read couldn't be made sense of. {problem}"));
+                return;
+            }
+        };
+        window.guess = Some(guess.said);
+        let mut prefs = self.gw_prefs.clone();
+        if guess.format.is_empty() {
+            prefs.kind = Kind::Scp;
+        } else if prefs.format.is_empty() {
+            prefs.kind = Kind::Sectors;
+        }
+        prefs.format = guess.format.to_string();
+        if guess.double_step && prefs.tracks.trim().is_empty() {
+            prefs.tracks = DOUBLE_STEP.to_string();
+        } else if !guess.double_step && prefs.tracks.trim() == DOUBLE_STEP {
+            prefs.tracks.clear();
+        }
+        if then_read {
+            self.gw_read(window, prefs);
+        } else if !self.gw_prefs.work_out {
+            self.gw_prefs = prefs;
+        }
+    }
+
+    /// Reads the disk into a file with a name for now, in the folder chosen.
+    fn gw_read(&mut self, window: &mut GwWindow, prefs: gw::Prefs) {
+        let folder = gw_folder(&prefs);
+        if let Err(problem) = std::fs::create_dir_all(&folder) {
+            window.summary = Some(crate::i18n::tf!("{} couldn't be made: {problem}", folder.display()));
+            return;
+        }
+        let ending = if prefs.format.is_empty() { "scp" } else { prefs.kind.ending(&prefs.format) };
+        window.queue.push_back(Action::Read(identify::free_path(&folder, &identify::for_now(), ending)));
+        window.reading = Some(prefs);
+    }
+
+    /// Gives the image that was read the name in the box, and opens it in the disk browser.
+    fn gw_name(&mut self, window: &mut GwWindow) {
+        let Some(naming) = window.naming.take() else { return };
+        match identify::rename(&naming.image, &naming.text) {
+            Ok(image) => {
+                window.summary = Some(crate::i18n::tf!("Saved as {}.", image.display()));
+                self.open_path(&image);
+            }
+            Err(problem) => {
+                window.summary = Some(problem);
+                self.open_path(&naming.image);
+            }
         }
     }
 
@@ -263,8 +399,15 @@ impl Limoniter {
         match asked {
             Asked::Do(action) => {
                 window.confirm = None;
+                // The last one read is given its name before anything else is begun.
+                self.gw_name(window);
                 let action = match action {
-                    Action::Read(_) => Action::Read(self.read_target(window)),
+                    Action::Read(_) if !self.gw_prefs.work_out => return self.gw_read(window, self.gw_prefs.clone()),
+                    Action::Read(_) | Action::Identify(_) => {
+                        window.then_read = matches!(action, Action::Read(_));
+                        window.guess = None;
+                        Action::Identify(std::env::temp_dir().join(format!("limoniter-disk-{}.scp", std::process::id())))
+                    }
                     Action::Write(_) => Action::Write(PathBuf::from(window.write_from.trim())),
                     other => other,
                 };
@@ -282,6 +425,7 @@ impl Limoniter {
                     job.stop();
                 }
                 window.queue.clear();
+                window.then_read = false;
             }
             Asked::Install => {
                 let (send, receive) = std::sync::mpsc::channel();
@@ -315,13 +459,13 @@ impl Limoniter {
                 window.program = gw::find(&self.gw_prefs);
                 window.info = None;
             }
-            Asked::ChooseSaveTo => {
-                let ending = self.gw_prefs.kind.ending(&self.gw_prefs.format);
-                let ending = if self.gw_prefs.format.is_empty() { "scp" } else { ending };
-                if let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save the disk image")).set_file_name(format!("disk.{ending}")).save_file() {
-                    window.save_to = path.display().to_string();
+            Asked::ChooseFolder => {
+                let chosen = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("Where to save disk images")).set_directory(gw_folder(&self.gw_prefs)).pick_folder();
+                if let Some(folder) = chosen {
+                    self.gw_prefs.folder = folder.display().to_string();
                 }
             }
+            Asked::Name => self.gw_name(window),
             Asked::ChooseWriteFrom => {
                 if let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Choose the disk image to write")).pick_file() {
                     window.write_from = path.display().to_string();
@@ -330,20 +474,38 @@ impl Limoniter {
             Asked::UseFront => window.write_from = front.map(|p| p.display().to_string()).unwrap_or_default(),
         }
     }
+}
 
-    /// Where a read is saved: the place chosen, with the ending the kind of image needs.
-    fn read_target(&self, window: &GwWindow) -> PathBuf {
-        let ending = if self.gw_prefs.format.is_empty() { "scp" } else { self.gw_prefs.kind.ending(&self.gw_prefs.format) };
-        PathBuf::from(window.save_to.trim()).with_extension(ending)
+/// What `gw` is told of a 40-track disk in an 80-track drive.
+const DOUBLE_STEP: &str = "step=2";
+
+/// What a thread has sent, or `lost` if it ended without sending anything.
+fn answer<T>(receiver: &Receiver<T>, lost: T) -> Option<T> {
+    match receiver.try_recv() {
+        Ok(answer) => Some(answer),
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(lost),
+        Err(std::sync::mpsc::TryRecvError::Empty) => None,
     }
 }
 
-/// The kind of disk: the short list by name, and every format `gw` has under More.
-fn disk_choice(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, id: &str) {
-    let name = gw::COMMON.iter().find(|d| d.format == prefs.format).map(|d| crate::i18n::tr(d.name).to_string()).unwrap_or_else(|| prefs.format.clone());
+/// Where images are saved.
+fn gw_folder(prefs: &gw::Prefs) -> PathBuf {
+    if prefs.folder.trim().is_empty() { identify::usual_folder() } else { PathBuf::from(prefs.folder.trim()) }
+}
+
+/// The kind of disk: the short list by name, and every format `gw` has under More. One that's to be read can be
+/// worked out from the disk.
+fn disk_choice(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, id: &str, reading: bool) {
+    let working_out = reading && prefs.work_out;
+    let name = if working_out { crate::i18n::tr("Work it out for me").to_string() } else { gw::COMMON.iter().find(|d| d.format == prefs.format).map(|d| crate::i18n::tr(d.name).to_string()).unwrap_or_else(|| prefs.format.clone()) };
     egui::ComboBox::from_id_salt(id).selected_text(name).width(240.0).show_ui(ui, |ui| {
+        if reading && ui.selectable_label(working_out, crate::i18n::tr("Work it out for me")).clicked() {
+            prefs.work_out = true;
+            window.more = false;
+        }
         for disk in gw::COMMON {
-            if ui.selectable_label(prefs.format == disk.format, crate::i18n::tr(disk.name)).clicked() {
+            if ui.selectable_label(!working_out && prefs.format == disk.format, crate::i18n::tr(disk.name)).clicked() {
+                prefs.work_out &= !reading;
                 prefs.format = disk.format.to_string();
                 prefs.kind = if disk.format.is_empty() { Kind::Scp } else { Kind::Sectors };
                 window.more = false;
@@ -360,7 +522,8 @@ fn disk_choice(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, id: &s
         egui::ScrollArea::vertical().id_salt(format!("{id}-more")).max_height(120.0).show(ui, |ui| {
             ui.set_min_width(240.0);
             for format in gw::all_formats().into_iter().filter(|f| wanted.is_empty() || f.contains(&wanted)) {
-                if ui.selectable_label(prefs.format == format, format).clicked() {
+                if ui.selectable_label(!working_out && prefs.format == format, format).clicked() {
+                    prefs.work_out &= !reading;
                     // From raw flux to a format: the sectors are the usual thing to save.
                     if prefs.format.is_empty() {
                         prefs.kind = Kind::Sectors;
@@ -425,7 +588,7 @@ fn draw(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, front: Option
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.spinner();
-            if matches!(job.action, Action::Read(_) | Action::Write(_) | Action::Erase) {
+            if matches!(job.action, Action::Read(_) | Action::Identify(_) | Action::Write(_) | Action::Erase) {
                 let shown = match progress.fraction() {
                     Some(f) => egui::ProgressBar::new(f).desired_width(300.0).text(crate::i18n::tf!("{} of {} tracks ({})", progress.done, progress.total, progress.current)),
                     None => egui::ProgressBar::new(0.0).desired_width(300.0).animate(true),
@@ -556,11 +719,11 @@ fn draw_read(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, running:
         drive_choice(ui, prefs);
         ui.end_row();
         ui.label(crate::i18n::tr("Kind of disk"));
-        ui.vertical(|ui| disk_choice(ui, window, prefs, "gw-read-disk"));
+        ui.vertical(|ui| disk_choice(ui, window, prefs, "gw-read-disk", true));
         ui.end_row();
         ui.label(crate::i18n::tr("Save as"));
         ui.vertical(|ui| {
-            let raw = prefs.format.is_empty();
+            let raw = prefs.format.is_empty() && !prefs.work_out;
             if raw {
                 prefs.kind = Kind::Scp;
             }
@@ -577,22 +740,62 @@ fn draw_read(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, running:
         ui.label(crate::i18n::tr("Revolutions"));
         ui.add(egui::TextEdit::singleline(&mut prefs.revs).hint_text(crate::i18n::tr("Empty: gw chooses (more for flux)")).desired_width(120.0));
         ui.end_row();
-        ui.label(crate::i18n::tr("Save to"));
+        ui.label(crate::i18n::tr("Save in"));
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut window.save_to).desired_width(300.0));
+            let usual = identify::usual_folder().display().to_string();
+            ui.add(egui::TextEdit::singleline(&mut prefs.folder).hint_text(usual).desired_width(300.0));
             if ui.button(crate::i18n::tr("Choose\u{2026}")).clicked() {
-                asked = Some(Asked::ChooseSaveTo);
+                asked = Some(Asked::ChooseFolder);
             }
         });
         ui.end_row();
     });
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        if ui.add_enabled(!running && !window.save_to.trim().is_empty(), egui::Button::new(crate::i18n::tr("Read the disk"))).clicked() {
+        if ui.add_enabled(!running, egui::Button::new(crate::i18n::tr("Read the disk"))).clicked() {
             asked = Some(Asked::Do(Action::Read(PathBuf::new())));
         }
-        ui.label(RichText::new(crate::i18n::tr("It opens in Limoniter when it's done.")).color(theme::text_faint()));
+        if ui.add_enabled(!running, egui::Button::new(crate::i18n::tr("Identify this disk"))).on_hover_text(crate::i18n::tr("Reads a few tracks, and says what kind of disk it is")).clicked() {
+            asked = Some(Asked::Do(Action::Identify(PathBuf::new())));
+        }
+        if window.looking.is_some() || window.finding_names.is_some() {
+            ui.spinner();
+        }
     });
+    if let Some(guess) = &window.guess {
+        ui.add(egui::Label::new(RichText::new(crate::i18n::tf!("This disk: {guess}")).strong()).wrap());
+    }
+    if let Some(naming) = &mut window.naming {
+        ui.add_space(4.0);
+        ui.group(|ui| {
+            ui.label(RichText::new(crate::i18n::tr("Name this disk")).strong());
+            ui.horizontal(|ui| {
+                let id = ui.make_persistent_id("gw-name");
+                let edit = ui.add(egui::TextEdit::singleline(&mut naming.text).id(id).desired_width(300.0));
+                if std::mem::take(&mut naming.fresh) {
+                    edit.request_focus();
+                    let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+                    state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(naming.text.chars().count()))));
+                    state.store(ui.ctx(), id);
+                }
+                let entered = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if ui.button(crate::i18n::tr("Save")).clicked() || entered {
+                    asked = Some(Asked::Name);
+                }
+            });
+            if naming.names.len() > 1 {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(crate::i18n::tr("Also on the disk:")).color(theme::text_faint()));
+                    for name in &naming.names {
+                        if *name != naming.text && ui.small_button(name).clicked() {
+                            naming.text.clone_from(name);
+                        }
+                    }
+                });
+            }
+            ui.label(RichText::new(crate::i18n::tr("It's already saved. If another disk is read first, it keeps the name above.")).color(theme::text_faint()));
+        });
+    }
     asked
 }
 
@@ -624,7 +827,7 @@ fn draw_write(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, front: 
         }
         ui.end_row();
         ui.label(crate::i18n::tr("Kind of disk"));
-        ui.vertical(|ui| disk_choice(ui, window, prefs, "gw-write-disk"));
+        ui.vertical(|ui| disk_choice(ui, window, prefs, "gw-write-disk", false));
         ui.end_row();
         ui.label(crate::i18n::tr("Tracks"));
         ui.add(egui::TextEdit::singleline(&mut prefs.tracks).hint_text(crate::i18n::tr("All the image has, such as c=0-79:h=0-1")).desired_width(260.0));
@@ -675,7 +878,7 @@ mod tests {
         loop {
             draw(app, ctx, Vec::new());
             let window = app.gw.as_ref().unwrap();
-            if window.job.is_none() && window.queue.is_empty() && window.install.is_none() {
+            if !window.running() && window.queue.is_empty() {
                 break;
             }
             assert!(began.elapsed() < Duration::from_secs(30), "gw never finished");
@@ -694,7 +897,7 @@ mod tests {
     fn a_read_runs_follows_gw_and_opens_the_image() {
         let dir = temp("read");
         let image = dir.join("blank.adf");
-        std::fs::write(&image, Blank::AmigaDd.make("FLOPPY")).unwrap();
+        std::fs::write(&image, Blank::AmigaDd.make("LETTERS")).unwrap();
         let gw = fake_gw(&dir.join("bin"), "badsector", Some(&image));
         let (mut app, ctx) = app_with("");
         app.gw_prefs.program = Some(gw.clone());
@@ -703,23 +906,71 @@ mod tests {
         settle(&mut app, &ctx);
         // On opening: gw asked who's there.
         assert_eq!(app.gw.as_ref().unwrap().info.as_ref().unwrap().model.as_deref(), Some("Greaseweazle F7 Lightning"));
-        // Read, into a place whose ending is wrong: it gets the kind's own.
-        let target = dir.join("copy.img");
-        let mut window = app.gw.take().unwrap();
-        window.save_to = target.display().to_string();
-        app.gw_asked(&mut window, Asked::Do(Action::Read(PathBuf::new())), None);
-        app.gw = Some(window);
+        // Read, as the kind of disk that was chosen.
+        app.gw_prefs.work_out = false;
+        app.gw_prefs.folder = dir.join("read").display().to_string();
+        ask(&mut app, Asked::Do(Action::Read(PathBuf::new())));
         settle(&mut app, &ctx);
         let said = app.gw.as_ref().unwrap().summary.clone().unwrap();
         assert!(said.contains("Found 43 sectors of 44"), "{said}");
         assert!(said.contains("couldn't be read"), "{said}");
-        let adf = dir.join("copy.adf");
-        assert!(adf.is_file() && !target.exists());
-        assert_eq!(std::fs::read(&adf).unwrap().len(), 901120);
+        // It's there already, and the box has a name for it from the disk's label.
+        let naming = app.gw.as_ref().unwrap().naming.as_ref().unwrap();
+        let (adf, read_as) = (dir.join("read/My game.adf"), naming.image.clone());
+        assert_eq!(naming.text, "LETTERS");
+        assert_eq!(std::fs::read(&read_as).unwrap().len(), 901120);
+        app.gw.as_mut().unwrap().naming.as_mut().unwrap().text = "My game".into();
+        ask(&mut app, Asked::Name);
+        assert!(adf.is_file() && !read_as.exists());
         // It opened in the disk browser.
         assert!(app.docs[app.active].browser.is_some(), "the image should open in the disk browser");
         let log = std::fs::read_to_string(dir.join("bin/log")).unwrap();
-        assert!(log.contains(&format!("read --drive A --format amiga.amigados {}", adf.display())), "{log}");
+        assert!(log.contains(&format!("read --drive A --format amiga.amigados {}", read_as.display())), "{log}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn ask(app: &mut Limoniter, asked: Asked) {
+        let mut window = app.gw.take().unwrap();
+        app.gw_asked(&mut window, asked, None);
+        app.gw = Some(window);
+    }
+
+    #[test]
+    fn disks_are_told_apart_read_and_named_one_after_another() {
+        let dir = temp("stack");
+        let image = dir.join("disk.img");
+        let adf = Blank::AmigaDd.make("LETTERS");
+        std::fs::write(&image, &adf).unwrap();
+        std::fs::write(dir.join("disk.scp"), crate::media::flux::made::amiga(&adf)).unwrap();
+        let gw = fake_gw(&dir.join("bin"), "good", Some(&image));
+        let (mut app, ctx) = app_with("");
+        app.gw_prefs = gw::Prefs { program: Some(gw), folder: dir.join("read").display().to_string(), ..gw::Prefs::default() };
+        assert!(app.gw_prefs.work_out, "unless told otherwise");
+        app.open_greaseweazle(Tab::Read, None);
+        settle(&mut app, &ctx);
+        // Only looked at: said, and nothing's kept.
+        ask(&mut app, Asked::Do(Action::Identify(PathBuf::new())));
+        settle(&mut app, &ctx);
+        let window = app.gw.as_ref().unwrap();
+        assert!(window.guess.as_deref().unwrap().contains("Amiga") && window.naming.is_none() && !dir.join("read").exists());
+        // Read, with nothing chosen and nothing typed.
+        ask(&mut app, Asked::Do(Action::Read(PathBuf::new())));
+        settle(&mut app, &ctx);
+        assert_eq!(app.gw.as_ref().unwrap().naming.as_ref().unwrap().text, "LETTERS");
+        // The next disk's put in and read: the last has the name that was in the box.
+        let names = || {
+            let mut names: Vec<String> = std::fs::read_dir(dir.join("read")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
+        ask(&mut app, Asked::Do(Action::Read(PathBuf::new())));
+        assert_eq!(names(), ["LETTERS.adf"]);
+        settle(&mut app, &ctx);
+        ask(&mut app, Asked::Name);
+        assert_eq!(names(), ["LETTERS (2).adf", "LETTERS.adf"]);
+        let log = std::fs::read_to_string(dir.join("bin/log")).unwrap();
+        assert!(log.contains("--raw --revs 2 --tracks c=0-2,39-40:h=0-1") && log.contains("--format amiga.amigados"), "{log}");
+        assert_eq!(app.gw_prefs.format, "ibm.1440", "what was chosen for writing is left alone");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

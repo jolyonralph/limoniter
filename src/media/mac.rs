@@ -311,6 +311,10 @@ pub(super) fn file_entries(index: usize, file: &MacFile) -> Vec<Entry> {
 }
 
 impl Volume for Mfs {
+    fn label(&self) -> Option<String> {
+        Some(self.name.clone()).filter(|l| !l.is_empty())
+    }
+
     fn describe(&self) -> String {
         format!("{} \u{B7} MFS \u{B7} {}", self.what, self.name)
     }
@@ -514,6 +518,10 @@ impl Hfs {
 }
 
 impl Volume for Hfs {
+    fn label(&self) -> Option<String> {
+        Some(self.name.clone()).filter(|l| !l.is_empty())
+    }
+
     fn describe(&self) -> String {
         let made = mac_date(self.created);
         format!("{} \u{B7} HFS \u{B7} {}{}", self.what, self.name, if made.is_empty() { String::new() } else { format!(" \u{B7} made {}", &made[..10]) })
@@ -718,6 +726,9 @@ pub fn open_disk_copy(source: Arc<dyn Source>) -> Result<Box<dyn Volume>, String
 }
 
 impl Volume for DiskCopy {
+    fn label(&self) -> Option<String> {
+        self.inner.label()
+    }
     fn describe(&self) -> String {
         self.inner.describe()
     }

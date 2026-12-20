@@ -445,6 +445,10 @@ fn hires(address: u64, length: u64) -> bool {
 }
 
 impl Volume for Apple2 {
+    fn label(&self) -> Option<String> {
+        if let System::Prodos { name, .. } = &self.system { Some(name.clone()) } else { None }
+    }
+
     fn describe(&self) -> String {
         self.what.clone()
     }

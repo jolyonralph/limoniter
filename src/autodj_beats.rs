@@ -14,7 +14,7 @@ use crate::limamp_vis::fft;
 
 /// The part's analyser version, kept in the data file: bump it when the listening gets better, and only this part is
 /// redone for files already analysed.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// Only the first stretch of a track is listened to for beats: a longer one (a whole DJ set) has a grid for this much.
 pub const MOST_SECONDS: f64 = 20.0 * 60.0;
 /// The tempos looked for, in beats a minute, and the one most music is nearest to (which settles half and double).
@@ -490,7 +490,7 @@ pub fn track(features: &Features, fps: f64, lag: f64) -> Beats {
     while beats.len() > 8 && weak(&beats[beats.len() - 1]) {
         beats.pop();
     }
-    let times: Vec<f64> = beats.iter().map(|b| b.0).collect();
+    let mut times: Vec<f64> = beats.iter().map(|b| b.0).collect();
     let gaps: Vec<f64> = times.windows(2).map(|w| w[1] - w[0]).collect();
     let typical_gap = median(&mut gaps.clone());
     // How steady the beats are: the share of gaps within a tenth of their neighbours' middle one.
@@ -513,13 +513,55 @@ pub fn track(features: &Features, fps: f64, lag: f64) -> Beats {
     // (Over stretches of sixteen beats, so that a beat found a frame early or late hardly moves it.)
     let span = 16.min(times.len() - 1);
     let mut lengths: Vec<f64> = (0..times.len() - span).map(|i| (times[i + span] - times[i]) / span as f64).collect();
-    let bpm = if typical_gap > 0.0 { 60.0 / median(&mut lengths) } else { 0.0 };
+    let mut bpm = if typical_gap > 0.0 { 60.0 / median(&mut lengths) } else { 0.0 };
     // How nearly the other octave is as likely, which lowers how sure of the tempo (not the beats) we are.
-    let doubt = doubt.map(|(lag, near)| Sure::new((bpm_of(lag, fps) * 100.0).round() / 100.0, (near * 100.0).round().clamp(0.0, 100.0) as u8));
+    let mut doubt = doubt.map(|(lag, near)| Sure::new((bpm_of(lag, fps) * 100.0).round() / 100.0, (near * 100.0).round().clamp(0.0, 100.0) as u8));
+    // A slow song counted at double its speed, which its drums give away: every second beat is the real one.
+    let slower = doubt.filter(|d| d.value < bpm && bpm / 2.0 >= SLOWEST);
+    if let Some(d) = slower
+        && let Some(first) = counted_double(&beats, features, fps, lag)
+    {
+        beats = beats.into_iter().skip(first).step_by(2).collect();
+        times = beats.iter().map(|b| b.0).collect();
+        doubt = Some(Sure::new((bpm * 100.0).round() / 100.0, d.confidence));
+        bpm /= 2.0;
+    }
     let tempo_conf = doubt.map_or(confidence, |d| (f32::from(confidence) * (1.0 - 0.5 * f32::from(d.confidence) / 100.0)).round() as u8);
     let (bars, bars_confidence) = downbeats(&beats, features, fps, lag);
     let sections = tempo_sections(&times, confidence);
     Beats { beats: times, confidence, bars, bars_confidence, bpm: Sure::new((bpm * 100.0).round() / 100.0, tempo_conf), doubt, sections }
+}
+
+/// Whether the beats are a slow song's counted at double its speed, and if so which of the first two is a real one.
+/// A song's kick is on the first beat of its bar and its snare on the second, so counted double the kick is on one beat
+/// in four, the snare on the one two after it, and there's little on the two between. (A song that really is that
+/// fast has its snare on every second beat.)
+fn counted_double(beats: &[(f64, f32, f32)], features: &Features, fps: f64, lag: f64) -> Option<usize> {
+    if beats.len() < PER_BAR * 8 {
+        return None;
+    }
+    let low: Vec<f32> = beats.iter().map(|b| b.1).collect();
+    let snare: Vec<f32> = beats.iter().map(|b| snare_at(features, (((b.0 - lag) * fps).round().max(0.0)) as usize)).collect();
+    let places = |v: &[f32]| -> [f32; PER_BAR] {
+        let v = against_neighbours(v);
+        std::array::from_fn(|p| v.iter().skip(p).step_by(PER_BAR).sum::<f32>() / v.iter().skip(p).step_by(PER_BAR).count().max(1) as f32)
+    };
+    let (kick, snare) = (places(&low), places(&snare));
+    let one = argmax4(&kick);
+    let (two, between) = ((one + 2) % PER_BAR, [(one + 1) % PER_BAR, (one + 3) % PER_BAR]);
+    let double = kick[one] > kick[two] * 1.15 && snare[two] > snare[one] * 1.15 && between.iter().all(|b| kick[*b] < kick[one] * 0.85 && snare[*b] < snare[two] * 0.75);
+    double.then_some(one % 2)
+}
+
+/// How sharply the middle (snare) bands rose at the beat on a frame.
+fn snare_at(features: &Features, frame: usize) -> f32 {
+    (frame.saturating_sub(2)..(frame + 6).min(features.mid_flux.len())).map(|j| features.mid_flux[j]).fold(0.0, f32::max)
+}
+
+/// Each beat's strength against the beats around it, so that a louder verse does not look like a downbeat.
+fn against_neighbours(v: &[f32]) -> Vec<f32> {
+    let m = moving_mean(v, 8);
+    v.iter().zip(&m).map(|(x, m)| x / m.max(1e-9)).collect()
 }
 
 /// What each beat sounded like, for finding which of every four is the first of a bar.
@@ -666,7 +708,7 @@ fn downbeats(beats: &[(f64, f32, f32)], features: &Features, fps: f64, lag: f64)
         let next = if i + 1 < n { frames[i + 1] } else { f + (fps * 0.5) as usize };
         let end = next.clamp(f + 1, spectrum_frames.max(f + 1));
         attack[i] = (f.saturating_sub(2)..(f + 3).min(features.low_flux.len())).map(|j| features.low_flux[j]).fold(0.0, f32::max);
-        snare[i] = (f.saturating_sub(2)..(f + 6).min(features.mid_flux.len())).map(|j| features.mid_flux[j]).fold(0.0, f32::max);
+        snare[i] = snare_at(features, f);
         let counted = end.min(spectrum_frames).saturating_sub(f.min(spectrum_frames));
         if counted > 0 {
             for j in f..end.min(spectrum_frames) {
@@ -686,15 +728,10 @@ fn downbeats(beats: &[(f64, f32, f32)], features: &Features, fps: f64, lag: f64)
             }
         }
     }
-    // Each beat's low strength against the beats around it, so that a louder verse does not look like a downbeat.
-    let around = |v: &[f32]| -> Vec<f32> {
-        let m = moving_mean(v, 8);
-        v.iter().zip(&m).map(|(x, m)| x / m.max(1e-9)).collect()
-    };
     let low: Vec<f32> = beats.iter().map(|b| b.1).collect();
-    let kick = around(&low);
-    let snare = around(&snare);
-    let attack = around(&attack);
+    let kick = against_neighbours(&low);
+    let snare = against_neighbours(&snare);
+    let attack = against_neighbours(&attack);
     // The distance between the sound before a beat and the sound after it, with the track's usual sound taken out.
     let change = |vectors: &[Vec<f32>]| -> Vec<f32> {
         let width = vectors[0].len();
@@ -1195,6 +1232,36 @@ pub(crate) mod tests {
         assert!(b.bpm.value > 60.0, "{}", b.bpm.value);
         let in_doubt = b.doubt.is_some_and(|d| (d.value - 150.0).abs() < 2.0 || (d.value - 37.5).abs() < 1.0) || (b.bpm.value - 150.0).abs() < 2.0;
         assert!(in_doubt, "bpm {:?}, doubt {:?}", b.bpm, b.doubt);
+    }
+
+    #[test]
+    fn a_slow_song_with_busy_hats_is_not_counted_double() {
+        // 75 BPM: a kick on one, a snare on two, a kick on three, a snare on four, and hats and a pulsing bass on
+        // them and between them all. The same drums with the snare on every second beat at 150 stay at 150.
+        let song = |bpm: f64, slow: bool| {
+            let seconds = 60.0;
+            let mut x = vec![0.0f32; (seconds * f64::from(RATE)) as usize];
+            let (mut noise, mut crack) = (Noise(7), Noise(9));
+            for (i, t) in steady(bpm, 0.3, seconds).iter().enumerate() {
+                let (kicks, snares) = if slow { (i % 4 == 0, i % 4 == 2) } else { (i % 2 == 0, i % 2 == 1) };
+                if kicks {
+                    kick(&mut x, *t, 0.9);
+                }
+                if snares {
+                    hat(&mut x, *t, 0.8, &mut crack);
+                }
+                hat(&mut x, *t, 0.3, &mut noise);
+                kick(&mut x, *t, 0.3);
+            }
+            hear(&x)
+        };
+        let b = song(150.0, true);
+        assert!((b.bpm.value - 75.0).abs() < 0.5, "{:?} {:?}", b.bpm, b.doubt);
+        let truth = steady(75.0, 0.3, 60.0);
+        let (found, all) = within(&b.beats, &truth, 25.0);
+        assert!(found * 100 >= all * 95, "{found} of {all}");
+        let b = song(150.0, false);
+        assert!((b.bpm.value - 150.0).abs() < 0.8, "{:?} {:?}", b.bpm, b.doubt);
     }
 
     #[test]

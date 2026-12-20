@@ -220,6 +220,10 @@ impl Dfs {
 }
 
 impl Volume for Dfs {
+    fn label(&self) -> Option<String> {
+        self.sides.iter().map(|(_, side)| side.title.clone()).find(|t| !t.is_empty())
+    }
+
     fn describe(&self) -> String {
         let (_, first) = &self.sides[0];
         let kind = if first.watford { "Watford DFS" } else { "Acorn DFS" };
@@ -601,6 +605,10 @@ impl Adfs {
 }
 
 impl Volume for Adfs {
+    fn label(&self) -> Option<String> {
+        Some(self.title.clone()).filter(|l| !l.is_empty())
+    }
+
     fn describe(&self) -> String {
         format!("Acorn {} \u{B7} {}", self.what, if self.title.is_empty() { "no title" } else { &self.title })
     }

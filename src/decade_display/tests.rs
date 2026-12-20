@@ -819,6 +819,34 @@ fn the_spatial_options_are_kept_in_the_settings() {
 }
 
 #[test]
+fn zero_springs_each_wheel_back_by_its_nearer_way() {
+    let mut deck = deck::Deck::default();
+    let keys = deck::Keys::default();
+    let began = deck::Zeroing::new([1.0, 8.0, 5.5]);
+    assert_eq!(began.left(), [1.0, -2.0, -4.5], "down from 1, and up through 9 from 8");
+    assert!(!deck.settling(keys));
+    deck.zero(100.0);
+    assert!(deck.reset == 100.0 && deck.settling(keys), "it's drawn until they've landed");
+    for _ in 0..40 {
+        deck.advance(1.0 / 60.0, keys);
+    }
+    assert!(!deck.settling(keys));
+}
+
+#[test]
+fn rewinding_stops_at_the_next_000_back() {
+    assert!((deck::rewind_stop(120.0, 50.0) - 50.0).abs() < 1e-6);
+    // At 000, or before where it was set, it goes on to the start of the tape.
+    assert_eq!(deck::rewind_stop(50.0, 50.0), 0.0);
+    assert_eq!(deck::rewind_stop(30.0, 50.0), 0.0);
+    assert_eq!(deck::rewind_stop(30.0, 0.0), 0.0);
+    // A long tape's counter has been right round, and it's 000 there too.
+    let stop = deck::rewind_stop(3600.0, 100.0);
+    let reads = deck::counter(stop, 100.0);
+    assert!(stop > 2000.0 && (reads < 1e-6 || reads > 1000.0 - 1e-6), "{stop} {reads}");
+}
+
+#[test]
 fn the_tape_counter_counts_reel_turns_from_where_it_was_set() {
     // About one every two seconds at first, slowing as the take-up reel fills.
     let start = deck::reel_turns(1.0) - deck::reel_turns(0.0);

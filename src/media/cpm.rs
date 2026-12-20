@@ -399,6 +399,10 @@ fn amsdos_checksum_ok(header: &[u8]) -> bool {
 }
 
 impl Volume for Cpm {
+    fn label(&self) -> Option<String> {
+        self.label.clone()
+    }
+
     fn describe(&self) -> String {
         match &self.label {
             Some(label) => format!("{}, labelled {label}", self.kind),

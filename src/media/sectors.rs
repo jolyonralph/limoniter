@@ -621,6 +621,10 @@ pub(super) fn open_inner(disk: Arc<dyn Source>, tracks: super::cpm::Shape) -> Re
 }
 
 impl Volume for SectorDisk {
+    fn label(&self) -> Option<String> {
+        self.inner.as_ref()?.label()
+    }
+
     fn describe(&self) -> String {
         match &self.inner {
             Some(inner) => format!("{} \u{B7} {}", self.what, inner.describe()),

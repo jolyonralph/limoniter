@@ -164,6 +164,10 @@ pub trait Volume: Send + Sync {
     fn list(&self, dir: Option<&Entry>) -> Result<Vec<Entry>, String>;
     /// A file's bytes.
     fn read(&self, entry: &Entry) -> Result<Vec<u8>, String>;
+    /// The disk's own name, if its format keeps one and it's been given.
+    fn label(&self) -> Option<String> {
+        None
+    }
     /// What the reader couldn't follow, so it's never taken for the whole story.
     fn notes(&self) -> Vec<String> {
         Vec::new()

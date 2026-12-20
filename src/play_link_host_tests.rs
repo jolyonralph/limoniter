@@ -519,6 +519,16 @@ fn the_1970s_deck_over_limamp_winds_the_tape_and_sends_limamp_where_it_stopped()
     assert!(!keys.down(Key::Play) && !keys.down(Key::Rew));
     assert_eq!(deck.press(Key::Play, &at(70.0, false)), vec![Ctl::Resume]);
 
+    // Rewinding stops where the counter was set to 000.
+    deck.zeroed(60.0);
+    deck.press(Key::Rew, &at(70.0, true));
+    let mut sent = Vec::new();
+    for _ in 0..120 {
+        sent.extend(deck.tick(&at(70.0, false), 1.0 / 30.0));
+    }
+    assert!(matches!(sent[..], [Ctl::Seek(s)] if (s - 60.0).abs() < 1e-6), "{sent:?}");
+    deck.zeroed(0.0);
+
     // Rewinding to the start of the tape stops there by itself.
     deck.press(Key::Rew, &at(5.0, true));
     let held = at(5.0, false);

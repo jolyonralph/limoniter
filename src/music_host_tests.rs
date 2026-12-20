@@ -329,6 +329,30 @@ fn the_1970s_deck_and_the_control_row_work_the_one_player() {
 }
 
 #[test]
+fn zero_sets_the_counter_and_rewinding_stops_there() {
+    let (mut app, ctx) = playing();
+    app.prefs.theme_music.decade = Decade::Seventies;
+    app.music.as_mut().unwrap().seek(3.0);
+    frames(&mut app, &ctx, 3);
+    let zero = ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique(crate::decade_display::deck::ZERO_RECT))).unwrap();
+    click(&mut app, &ctx, zero.center());
+    let reset = app.music.as_mut().unwrap().display.looks.deck().reset;
+    assert!((reset - tape(&app).3).abs() < 0.2 && reset > 2.9, "{reset}");
+    app.music.as_mut().unwrap().seek(9.0);
+    frames(&mut app, &ctx, 1);
+    let keys = keys_of(&ctx);
+    click(&mut app, &ctx, keys[0].center());
+    frames(&mut app, &ctx, 60);
+    let (k, paused, cue, time) = tape(&app);
+    assert!(cue.is_none() && paused && k == crate::decade_display::deck::Keys::default(), "REW has come up: {k:?} {cue:?}");
+    assert!((time - reset).abs() < 0.05, "it stopped at 000: {time}, not {reset}");
+    // Again, and it goes on back to the start.
+    click(&mut app, &ctx, keys[0].center());
+    frames(&mut app, &ctx, 60);
+    assert!(tape(&app).3 < 0.05, "{}", tape(&app).3);
+}
+
+#[test]
 fn fast_forward_winds_the_tape_on_till_play_or_the_end() {
     let (mut app, ctx) = playing();
     app.prefs.theme_music.decade = Decade::Seventies;

@@ -153,6 +153,8 @@ pub enum Action {
     Spatial(SpatialPrefs),
     /// A key of the 1970s deck pressed.
     Tape(deck::Key),
+    /// The 1970s counter set to 000 where the tape is: just now, or still held there.
+    TapeZero { pressed: bool },
     /// The 2000s display swapped between the skyline and the name.
     CarName,
     /// One of the 1990s look's transport buttons.
@@ -314,7 +316,6 @@ impl State {
         self.deck.reset = deck::reset_for(time, reading);
     }
 
-    #[cfg(test)]
     pub fn deck(&mut self) -> &mut deck::Deck {
         &mut self.deck
     }

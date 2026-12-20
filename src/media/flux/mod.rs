@@ -122,7 +122,7 @@ impl Container {
 
 /// The encodings a disk can be decoded as.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Family {
+pub enum Family {
     Ibm,
     Amiga,
     Commodore,
@@ -265,11 +265,8 @@ pub fn open_zip_set(source: Arc<dyn Source>) -> Option<Result<Box<dyn Volume>, S
     Some(Ok(Box::new(read_disk(Container::KryoFlux(files), vec![note])) as Box<dyn Volume>))
 }
 
-/// Reads every track, works out the encoding, lays out the sectors and opens the disk inside.
-fn read_disk(container: Container, mut notes: Vec<String>) -> FluxDisk {
-    let places = container.places();
-    let mut info = vec![InfoSection { title: crate::i18n::tr("Flux image").into(), rows: container.about() }];
-    // The encoding is chosen on a few tracks spread over the disk, by which gives the most good sector bytes.
+/// The encoding, chosen on a few tracks spread over the disk by which gives the most good sector bytes.
+fn family_of(container: &Container, places: &[(u8, u8)]) -> Option<Family> {
     let mut probes: Vec<(u8, u8)> = [0, 1, places.len() / 4, places.len() / 2, places.len() * 3 / 4, places.len().saturating_sub(4)].iter().filter_map(|i| places.get(*i).copied()).collect();
     probes.dedup();
     let probe_flux = in_parallel(&probes, |place| container.flux(*place).ok().map(|(flux, _)| flux));
@@ -282,7 +279,28 @@ fn read_disk(container: Container, mut notes: Vec<String>) -> FluxDisk {
         })
         .collect();
     drop(probe_flux);
-    let best = (0..families.len()).max_by_key(|&i| (scores[i], std::cmp::Reverse(i))).filter(|&i| scores[i] > 0).map(|i| families[i]);
+    (0..families.len()).max_by_key(|&i| (scores[i], std::cmp::Reverse(i))).filter(|&i| scores[i] > 0).map(|i| families[i])
+}
+
+/// The encoding and the sectors of a SuperCard Pro image of only some of a disk's tracks, with where each was read.
+pub fn glance(path: &Path) -> Result<(Option<Family>, Vec<((u8, u8), Found)>), String> {
+    let container = Container::Scp(scp::Scp::open(Arc::new(super::FileSource::open(path)?))?);
+    let places = container.places();
+    let Some(family) = family_of(&container, &places) else { return Ok((None, Vec::new())) };
+    let reads = in_parallel(&places, |place| {
+        let Ok((flux, _)) = container.flux(*place) else { return Vec::new() };
+        let mut found = decode(&flux, family, pll::QUICK, 1.0).found;
+        found.extend(decode(&flux, family, pll::STEADY, 1.0).found);
+        found
+    });
+    Ok((Some(family), places.iter().zip(reads).flat_map(|(place, found)| found.into_iter().map(move |f| (*place, f))).collect()))
+}
+
+/// Reads every track, works out the encoding, lays out the sectors and opens the disk inside.
+fn read_disk(container: Container, mut notes: Vec<String>) -> FluxDisk {
+    let places = container.places();
+    let mut info = vec![InfoSection { title: crate::i18n::tr("Flux image").into(), rows: container.about() }];
+    let best = family_of(&container, &places);
     let Some(family) = best else {
         notes.push(crate::i18n::tr("No sectors in an encoding Limoniter knows (IBM FM or MFM, Amiga MFM, Commodore GCR, Apple II 6-and-2 or 5-and-3 GCR, Macintosh GCR) could be decoded from the flux.").into());
         return FluxDisk { what: container.name().to_string(), inner: None, plain: Arc::new(Vec::new()), plain_name: String::new(), notes, info };
@@ -695,6 +713,10 @@ fn lay_out_sony(found: &[((u8, u8), Found)]) -> Result<Laid, String> {
 
 
 impl Volume for FluxDisk {
+    fn label(&self) -> Option<String> {
+        self.inner.as_ref()?.label()
+    }
+
     fn describe(&self) -> String {
         match &self.inner {
             Some(inner) => format!("{} \u{B7} {}", self.what, inner.describe()),
@@ -756,6 +778,94 @@ impl Volume for FluxDisk {
 
     fn picture(&self) -> Option<Vec<u8>> {
         self.inner.as_ref().and_then(|inner| inner.picture())
+    }
+}
+
+/// Raw copies of the tracks that tell a disk's kind, made from plain images as a drive would read them.
+#[cfg(test)]
+pub(crate) mod made {
+    use super::*;
+    use mfm::tests::{Write, amiga_track, ibm_fm_track, ibm_mfm_track};
+
+    /// How a disk is recorded by a PC's kind of controller.
+    #[derive(Clone, Copy)]
+    pub struct Shape {
+        pub heads: u8,
+        pub per_track: u8,
+        /// 128 bytes doubled this many times.
+        pub code: u8,
+        pub first: u8,
+        pub cell: f64,
+        pub fm: bool,
+        /// How many of the drive's tracks there are to one of the disk's.
+        pub step: u8,
+    }
+
+    const CYLINDERS: [u8; 5] = [0, 1, 2, 39, 40];
+
+    fn copy(track: impl Fn(u8, u8) -> Option<(Vec<u8>, f64)>) -> Vec<u8> {
+        let places = CYLINDERS.iter().flat_map(|c| [(*c, 0), (*c, 1)]);
+        let tracks: Vec<((u8, u8), Vec<f32>)> = places.filter_map(|(c, h)| track(c, h).map(|(cells, cell)| ((c, h), pll::tests::gaps_of(&[cells.clone(), cells].concat(), cell, 0.03, 0.1)))).collect();
+        scp::tests::scp_of(&tracks, 1)
+    }
+
+    /// A disk that's never been formatted: noise.
+    pub fn noise() -> Vec<u8> {
+        let mut seed = 1u32;
+        let mut gap = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            1500.0 + (seed >> 16) as f32 / 8.0
+        };
+        let tracks: Vec<((u8, u8), Vec<f32>)> = CYLINDERS.iter().map(|c| ((*c, 0), (0..40_000).map(|_| gap()).collect())).collect();
+        scp::tests::scp_of(&tracks, 1)
+    }
+
+    pub fn ibm(image: &[u8], shape: Shape) -> Vec<u8> {
+        let size = 128usize << shape.code;
+        let long = size * usize::from(shape.per_track);
+        copy(|cylinder, head| {
+            let on = cylinder / shape.step;
+            let at = (usize::from(on) * usize::from(shape.heads) + usize::from(head)) * long;
+            if head >= shape.heads || cylinder % shape.step != 0 || at + long > image.len() {
+                return None;
+            }
+            let sectors: Vec<Write> = (0..shape.per_track).map(|n| Write { cylinder: on, head, id: shape.first + n, code: shape.code, data: &image[at + usize::from(n) * size..][..size] }).collect();
+            Some((if shape.fm { ibm_fm_track(&sectors) } else { ibm_mfm_track(&sectors) }, shape.cell))
+        })
+    }
+
+    pub fn amiga(adf: &[u8]) -> Vec<u8> {
+        copy(|cylinder, head| {
+            let track = usize::from(cylinder) * 2 + usize::from(head);
+            let sectors: Vec<&[u8]> = (0..11).map(|s| &adf[(track * 11 + s) * 512..][..512]).collect();
+            Some((amiga_track(track as u8, &sectors), 2000.0))
+        })
+    }
+
+    pub fn commodore(d64: &[u8], step: u8) -> Vec<u8> {
+        copy(|cylinder, head| {
+            let track = cylinder / step + 1;
+            if head == 1 || cylinder % step != 0 || track > 35 {
+                return None;
+            }
+            let at: usize = (1..track).map(sectors_1541).sum();
+            let sectors: Vec<Vec<u8>> = (0..sectors_1541(track)).map(|s| d64[(at + s) * 256..][..256].to_vec()).collect();
+            Some((gcr::tests::commodore_track(track, &sectors), if track < 18 { 3250.0 } else { 3500.0 }))
+        })
+    }
+
+    /// An image in DOS's order, or ProDOS's.
+    pub fn apple(image: &[u8], prodos: bool) -> Vec<u8> {
+        const DOS: [usize; 16] = [0, 7, 14, 6, 13, 5, 12, 4, 11, 3, 10, 2, 9, 1, 8, 15];
+        const PRODOS: [usize; 16] = [0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15];
+        copy(|cylinder, head| {
+            if head == 1 || cylinder >= 35 {
+                return None;
+            }
+            let order = if prodos { PRODOS } else { DOS };
+            let sectors: Vec<Vec<u8>> = (0..16).map(|s| image[(usize::from(cylinder) * 16 + order[s]) * 256..][..256].to_vec()).collect();
+            Some((gcr::tests::apple_track(cylinder, &sectors), 4000.0))
+        })
     }
 }
 

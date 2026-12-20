@@ -5,6 +5,7 @@
 #
 # Options before gw's own: --log FILE (every argument it was given), --scenario NAME, --image FILE.
 # Scenarios: good, badsector (a track with a missing sector, retried), nodevice, denied, nodisk, protected.
+import os
 import sys
 
 ARGS = sys.argv[1:]
@@ -140,6 +141,9 @@ elif action == "read":
         say("H. S: 01")
         total = 4 * sectors
         say("Found %d sectors of %d (%d%%)" % (total - bad, total, (total - bad) * 100 // total))
+    # A raw copy comes from beside the image, if there's one.
+    if IMAGE and path.endswith(".scp") and os.path.exists(os.path.splitext(IMAGE)[0] + ".scp"):
+        IMAGE = os.path.splitext(IMAGE)[0] + ".scp"
     data = open(IMAGE, "rb").read() if IMAGE else bytes(901120)
     with open(path, "wb") as f:
         f.write(data)

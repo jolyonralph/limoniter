@@ -11,7 +11,7 @@
 use crate::autodj_store::{Analysis, Curve, Mark};
 
 /// The part's analyser version, kept in the data file (the phrases and the sections are found together).
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// The phrase lengths looked for, in bars.
 const LENGTHS: [usize; 3] = [8, 16, 32];
 /// The fewest bars a track needs to have phrases.

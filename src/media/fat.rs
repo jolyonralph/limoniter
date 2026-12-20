@@ -271,6 +271,10 @@ impl Fat {
 }
 
 impl Volume for Fat {
+    fn label(&self) -> Option<String> {
+        Some(self.label.clone()).filter(|l| !l.is_empty())
+    }
+
     fn describe(&self) -> String {
         let width = match self.width {
             Width::Fat12 => "FAT12",

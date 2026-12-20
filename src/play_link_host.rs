@@ -41,6 +41,8 @@ pub(super) struct LinkedDeck {
     /// The keys as last pressed, while the other player isn't sounding or the tape winds.
     keys: Option<crate::decade_display::deck::Keys>,
     wind: Option<Wind>,
+    /// Where its counter was last set to 000.
+    reset: f64,
 }
 
 /// The tape winding: as `tape_cue::Cue` winds it, without the sound (the other player makes no cue sound).
@@ -51,6 +53,8 @@ struct Wind {
     motor: f32,
     position: f64,
     length: f64,
+    /// Where rewinding stops by itself.
+    stop: f64,
     /// PLAY was pressed: the music plays on from where the tape stops.
     then_play: bool,
 }
@@ -68,8 +72,9 @@ impl Wind {
             }
         }
         self.position += f64::from(self.direction) * WIND_SPEED * f64::from((before + self.motor) / 2.0) * f64::from(seconds);
-        if self.position <= 0.0 || self.position >= self.length {
-            self.position = self.position.clamp(0.0, self.length);
+        let start = if self.direction < 0 { self.stop.clamp(0.0, self.length) } else { 0.0 };
+        if self.position <= start || self.position >= self.length {
+            self.position = self.position.clamp(start, self.length);
             self.engaged = false;
         }
     }
@@ -101,7 +106,7 @@ impl LinkedDeck {
 
     /// A key pressed: what the player that has the music is asked to do.
     pub(super) fn press(&mut self, key: crate::decade_display::deck::Key, p: &Playing) -> Vec<Ctl> {
-        use crate::decade_display::deck::Key;
+        use crate::decade_display::deck::{Key, rewind_stop};
         let after = self.keys(p).press(key);
         let mut ctls = Vec::new();
         match (&mut self.wind, after.wind) {
@@ -114,6 +119,7 @@ impl LinkedDeck {
             (Some(wind), way) => {
                 wind.direction = way;
                 wind.engaged = true;
+                wind.stop = rewind_stop(wind.position, self.reset);
             }
             (None, 0) => {
                 if key == Key::Stop {
@@ -126,11 +132,19 @@ impl LinkedDeck {
                 if p.sounding {
                     ctls.push(Ctl::Toggle);
                 }
-                self.wind = Some(Wind { direction: way, engaged: true, motor: 0.0, position: p.seconds, length: p.length.unwrap_or(p.seconds + 3600.0).max(0.0), then_play: false });
+                self.wind = Some(Wind { direction: way, engaged: true, motor: 0.0, position: p.seconds, length: p.length.unwrap_or(p.seconds + 3600.0).max(0.0), stop: rewind_stop(p.seconds, self.reset), then_play: false });
             }
         }
         self.keys = Some(after);
         ctls
+    }
+
+    /// The counter has been set to 000 at `reset`: a tape that's rewinding has another place to stop.
+    pub(super) fn zeroed(&mut self, reset: f64) {
+        self.reset = reset;
+        if let Some(wind) = &mut self.wind {
+            wind.stop = crate::decade_display::deck::rewind_stop(wind.position, reset);
+        }
     }
 
     /// A frame `seconds` long gone by: the tape winds on, and when it has stopped the player is sent there.
@@ -519,6 +533,12 @@ impl Limoniter {
                 Action::Tape(key) => {
                     if let Some(linked) = self.play_link.display.as_mut() {
                         ctls.extend(linked.deck.press(key, p));
+                    }
+                }
+                Action::TapeZero { .. } => {
+                    if let Some(linked) = self.play_link.display.as_mut() {
+                        let reset = linked.display.looks.deck().reset;
+                        linked.deck.zeroed(reset);
                     }
                 }
                 Action::Transport(button) => match button {

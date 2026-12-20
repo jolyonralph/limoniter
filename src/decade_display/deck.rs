@@ -144,6 +144,56 @@ pub fn counter(position: f64, reset: f64) -> f64 {
     (reel_turns(position) - reel_turns(reset)).rem_euclid(1000.0)
 }
 
+/// Where rewinding stops by itself from `position`: the next place back where the counter reads 000, or the start of
+/// the tape. Already at 000 (or near enough, as it's just stopped there), it goes on past it.
+pub fn rewind_stop(position: f64, reset: f64) -> f64 {
+    let set_at = reel_turns(reset);
+    let rounds = ((reel_turns(position) - set_at - 0.25) / 1000.0).floor();
+    let turns = set_at + rounds * 1000.0;
+    if turns <= 0.0 { 0.0 } else { REEL_SPAN * ((turns / REEL_SCALE + 1.0).powi(2) - 1.0) }
+}
+
+/// The wheels on their way back to 000, as ZERO sends them: each is let go and sprung round to its 0 whichever way is
+/// nearer, those with further to go landing later, with a small rebound as they land.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Zeroing {
+    /// How far each wheel has to go, in digits: below 0 for one that goes on up through 9.
+    from: [f32; 3],
+    /// Seconds since they were let go.
+    since: f32,
+}
+
+impl Zeroing {
+    const REBOUND: f32 = 0.09;
+
+    pub fn new(shown: [f32; 3]) -> Zeroing {
+        Zeroing { from: shown.map(|w| if w > 5.0 { w - 10.0 } else { w }), since: 0.0 }
+    }
+
+    fn lands(from: f32) -> f32 {
+        0.1 + 0.035 * from.abs()
+    }
+
+    /// How far from 0 each wheel still is.
+    pub fn left(&self) -> [f32; 3] {
+        self.from.map(|from| {
+            let lands = Self::lands(from);
+            if self.since < lands {
+                // Faster and faster, as the spring pulls it.
+                from * (1.0 - (self.since / lands).powi(2))
+            } else if self.since < lands + Self::REBOUND && from.abs() > 0.05 {
+                0.1 * from.signum() * (std::f32::consts::PI * (self.since - lands) / Self::REBOUND).sin()
+            } else {
+                0.0
+            }
+        })
+    }
+
+    fn done(&self) -> bool {
+        self.from.iter().all(|from| self.since >= Self::lands(*from) + Self::REBOUND)
+    }
+}
+
 /// Where each wheel has turned to (hundreds, tens, units; each 0 to 10, 10 being the 0 again), for a reading: the
 /// units wheel turns smoothly all the time, as the reel drives it, and a wheel is dragged round by the one to its
 /// right as that goes from 9 to 0: the tens turn with the units through the last count before each ten, the hundreds
@@ -184,6 +234,12 @@ pub struct Deck {
     pub reset: f64,
     pub travel: [f32; 5],
     stop_down: f32,
+    /// The ZERO button: how far down it is, and whether it's being held there.
+    zero_travel: f32,
+    zero_held: bool,
+    zeroing: Option<Zeroing>,
+    /// The wheels as they were last drawn.
+    wheels: [f32; 3],
     art: Option<Option<Art>>,
 }
 
@@ -195,11 +251,20 @@ impl std::fmt::Debug for Deck {
 
 /// How long a key takes to go down or spring up, in seconds.
 const TRAVEL: f32 = 0.1;
+/// The same for the small ZERO button.
+const ZERO_TRAVEL: f32 = 0.05;
 
 impl Deck {
     /// The keys go down (or spring up) towards where the latches have them.
     pub fn advance(&mut self, dt: f32, keys: Keys) {
         self.stop_down = (self.stop_down - dt).max(0.0);
+        self.zero_travel = if self.zero_held { (self.zero_travel + dt / ZERO_TRAVEL).min(1.0) } else { (self.zero_travel - dt / ZERO_TRAVEL).max(0.0) };
+        if let Some(zeroing) = &mut self.zeroing {
+            zeroing.since += dt;
+            if zeroing.done() {
+                self.zeroing = None;
+            }
+        }
         for key in KEYS {
             let down = keys.down(key) || (key == Key::Stop && self.stop_down > 0.0);
             let travel = &mut self.travel[key.index()];
@@ -208,7 +273,18 @@ impl Deck {
     }
 
     pub fn settling(&self, keys: Keys) -> bool {
-        self.stop_down > 0.0 || KEYS.iter().any(|k| self.travel[k.index()] != if keys.down(*k) { 1.0 } else { 0.0 })
+        self.stop_down > 0.0 || self.zeroing.is_some() || self.zero_held || self.zero_travel > 0.0 || KEYS.iter().any(|k| self.travel[k.index()] != if keys.down(*k) { 1.0 } else { 0.0 })
+    }
+
+    /// The counter begins again from 000 at `time`, its wheels springing back there.
+    pub fn zero(&mut self, time: f64) {
+        self.zeroing = Some(Zeroing::new(self.wheels));
+        self.reset = time;
+    }
+
+    /// Where rewinding from `position` stops by itself.
+    pub fn rewind_stop(&self, position: f64) -> f64 {
+        rewind_stop(position, self.reset)
     }
 
     /// STOP goes down for a moment.
@@ -222,6 +298,8 @@ mod place {
     pub const METERS: [(f32, f32, f32, f32); 2] = [(98.0, 31.0, 353.0, 111.0), (640.0, 31.0, 895.0, 111.0)];
     pub const LAMPS: [(f32, f32); 2] = [(368.0, 45.0), (910.0, 45.0)];
     pub const COUNTER: (f32, f32, f32, f32) = (471.0, 52.0, 565.0, 98.0);
+    /// Beside the counter, its lettering above it.
+    pub const ZERO: (f32, f32, f32, f32) = (586.0, 61.0, 618.0, 89.0);
     pub const WHEEL: (f32, f32, f32, f32) = (480.0, 59.0, 24.0, 32.0);
     pub const WELL: (f32, f32, f32, f32) = (262.0, 148.0, 774.0, 228.0);
     pub const KEY: (f32, f32, f32, f32) = (268.0, 152.0, 100.0, 72.0);
@@ -230,6 +308,7 @@ mod place {
 /// Where the keys and the counter were last drawn, for the tests to press them.
 pub const KEY_RECTS: &str = "test-decade-deck-keys";
 pub const COUNTER_RECT: &str = "test-decade-deck-counter";
+pub const ZERO_RECT: &str = "test-decade-deck-zero";
 
 /// Draws the deck in `rect` and works its keys and counter.
 pub fn show(ui: &mut Ui, id: Id, rect: Rect, meters: &tape::Meters, deck: &mut Deck, controls: &Controls, shown: &mut Shown) {
@@ -243,7 +322,27 @@ pub fn show(ui: &mut Ui, id: Id, rect: Rect, meters: &tape::Meters, deck: &mut D
     ui.ctx().data_mut(|d| d.insert_temp(Id::unique(COUNTER_RECT), window));
     let reset = ui.interact(window, id.with("counter"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(crate::i18n::tr("Tape counter: click to set it to 000 here"));
     shown.over_control |= reset.hovered();
-    let reset_now = reset.clicked();
+    let mut zero_now = reset.clicked();
+    let button = block(place::ZERO);
+    ui.ctx().data_mut(|d| d.insert_temp(Id::unique(ZERO_RECT), button));
+    let zero = ui.interact(button.expand(3.0 * scale), id.with("zero"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(crate::i18n::tr("Sets the counter to 000 here. Rewinding stops when it's back at 000"));
+    shown.over_control |= zero.hovered();
+    // As it goes down, not as it comes up. Held down, it holds the counter at 000.
+    let held = zero.is_pointer_button_down_on();
+    zero_now |= held && !deck.zero_held || zero.clicked() && !deck.zero_held;
+    if zero_now {
+        deck.zero(controls.time);
+    } else if held {
+        deck.reset = controls.time;
+    }
+    if zero_now || held {
+        shown.actions.push(Action::TapeZero { pressed: zero_now });
+    }
+    deck.zero_held = held;
+    zero_button(&painter, button, scale, deck.zero_travel);
+    if zero.has_focus() {
+        painter.rect_stroke(button.expand(1.0), 4.0 * scale, Stroke::new(1.5, ui.visuals().selection.stroke.color), egui::StrokeKind::Outside);
+    }
     let art = deck.art.as_ref().and_then(Option::as_ref);
     // The keys in their well, each with its lettering above it.
     let well = block(place::WELL);
@@ -285,9 +384,6 @@ pub fn show(ui: &mut Ui, id: Id, rect: Rect, meters: &tape::Meters, deck: &mut D
     if stop_pressed {
         deck.stop_pressed();
     }
-    if reset_now {
-        deck.reset = controls.time;
-    }
 }
 
 /// The two meters with their lamps, and the counter's lettering, bevelled window and wheels behind glass; the window
@@ -309,7 +405,10 @@ fn meters_and_counter(ui: &mut Ui, painter: &Painter, scale: f32, at: &dyn Fn(f3
     bevel(painter, window, scale, [Color32::from_rgb(88, 86, 85), Color32::from_rgb(238, 238, 238)], Color32::from_rgb(9, 8, 8));
     let reading = counter(controls.time, deck.reset);
     let (wx, wy, ww, wh) = place::WHEEL;
-    for (i, turned) in wheels(reading).into_iter().enumerate() {
+    let left = deck.zeroing.map_or([0.0; 3], |z| z.left());
+    let turned = wheels(reading);
+    deck.wheels = std::array::from_fn(|i| (turned[i] + left[i]).rem_euclid(10.0));
+    for (i, turned) in deck.wheels.into_iter().enumerate() {
         let wheel = Rect::from_min_size(at(wx + i as f32 * 26.0, wy), vec2(ww, wh) * scale);
         match art {
             Some(art) => {
@@ -324,6 +423,21 @@ fn meters_and_counter(ui: &mut Ui, painter: &Painter, scale: f32, at: &dyn Fn(f3
         }
     }
     window
+}
+
+/// The ZERO button: a small black push button in its socket, which sinks and darkens as it's pressed, with its lettering
+/// above it.
+fn zero_button(painter: &Painter, rect: Rect, scale: f32, travel: f32) {
+    spaced(painter, pos2(rect.center().x, rect.top() - 9.0 * scale), "ZERO", 8.0 * scale, Color32::from_rgb(37, 35, 34));
+    bevel(painter, rect, scale, [Color32::from_rgb(88, 86, 85), Color32::from_rgb(238, 238, 238)], Color32::from_rgb(9, 8, 8));
+    let socket = rect.shrink(4.0 * scale);
+    let cap = socket.shrink(0.8 * scale * travel).translate(vec2(0.0, 1.2 * scale * travel));
+    let shade = |up: u8, down: u8| Color32::from_gray(egui::lerp(f32::from(up)..=f32::from(down), travel) as u8);
+    painter.rect_filled(cap, 2.5 * scale, shade(58, 38));
+    let mut face = egui::Mesh::default();
+    super::gradient(&mut face, cap.shrink(1.5 * scale), shade(104, 52), shade(52, 40));
+    painter.add(face);
+    painter.line_segment([cap.left_top() + vec2(2.5, 0.8) * scale, cap.right_top() + vec2(-2.5, 0.8) * scale], Stroke::new(scale.max(0.6), shade(150, 70)));
 }
 
 /// The deck's upper half alone, as high as it is in its own points: the meters with the counter between them.

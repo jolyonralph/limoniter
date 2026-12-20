@@ -97,6 +97,7 @@
  (what Mode {mode} writes)
  ({v} written)
  Emulators that run them: {}.
+ It's a 40-track disk in an 80-track drive, so the heads will move two tracks at a time.
  These read it the same way: {}.
  and 
  and a third at ${t:04X}
@@ -982,6 +983,8 @@ A disk for the Mac
 A disk image of it is recorded at Atari Legend
 A disk image or archive to compare
 A disk image was made
+A disk of a kind not known by name, with {count} sectors of {size} bytes to a track
+A disk whose first track couldn't be read
 A display list interrupt's handler spends the frame's lines in a loop: each pass waits for the end of the line with WSYNC and then stores the colour, so it lands in the horizontal blank.
 A document theme can have an Audioscape, music of its own (under Themes, Document themes, Audioscape). It plays while the theme is in front, carries on from where it was when you come back, and fades into the next theme's. Off until you choose it, so nothing makes a sound by itself
 A door: opens with a key when pushed against
@@ -1751,6 +1754,7 @@ Also in Settings, under Files
 Also known as
 Also look for text with a zero byte after each character, as Windows keeps it
 Also make a window theme
+Also on the disk:
 Also write a WAV of how LSP will sound on the Amiga
 Alt
 Alt+F12
@@ -1812,6 +1816,8 @@ Amiga, 4 tracks (MOD)
 Amiga, 4 tracks (ProTracker)
 Amiga, 8 tracks (8CHN module)
 Amiga, 8 tracks (MOD)
+Amiga, named “{name}”
+Amiga, with no files to list: probably a game or a demo that loads itself
 Amiga, {n} tracks
 Amiga:
 AmigaGuide
@@ -5244,6 +5250,7 @@ Float in its own window
 Float in its own windows
 Floating point
 Floppies, in the order they go in: {}.
+Floppy
 Flow
 Flow control
 Floyd-Steinberg
@@ -6079,6 +6086,7 @@ Icon
 Icon set…
 Id
 Id and raw JSON
+Identify this disk
 Identity (linear)
 Idle
 If one is needed
@@ -6455,7 +6463,6 @@ It needs the {} core: Get an emulator, under Devices and emulators, downloads it
 It needs {}, which Limoniter doesn't have, so there's nothing to play.
 It needs {}, which Limoniter doesn't have; the rest is played.
 It opens a 40-column text page and the keyboard, writes a line and waits for a key.
-It opens in Limoniter when it's done.
 It opens in the tracker in a tab of its own, and this song's left as it is
 It plays until a run doesn't move the cursor down a line, and doesn't remove any lines
 It plays, shuffled, on your Spotify app when a theme with it is chosen and Audioscapes are on. It pauses when Limoniter plays a sound of its own, and when Audioscapes are turned off. The sound comes from Spotify.
@@ -6508,6 +6515,7 @@ It's a file on one side and a folder on the other, so it's left for you to sort 
 It's a zip archive too large to be a ROM set.
 It's a zip archive, and there's no Kickstart in it.
 It's already a JPEG {side} pixels on its shorter side
+It's already saved. If another disk is read first, it keeps the name above.
 It's an encrypted Amiga Forever ROM, and its rom.key isn't beside it or in Amiga Forever's Shared/rom folder. Copy rom.key next to it and try again.
 It's an encrypted Amiga Forever ROM, and the rom.key found for it doesn't open it.
 It's been damaged.
@@ -8075,6 +8083,7 @@ Name maker…
 Name of the list
 Name on the tape
 Name them with the assistant
+Name this disk
 Name, address, email: one to a line, for the top of the title page
 Name:
 Name: value, one to a line
@@ -8665,6 +8674,7 @@ Nothing matches that.
 Nothing matches that. Try another word.
 Nothing matches.
 Nothing on Open VSX matches that.
+Nothing on it is in a recording Limoniter knows: it may be blank, damaged, high-density in a drive that isn't, or from an unusual machine. A raw copy keeps whatever is there.
 Nothing on the Next starts what .sync fetches, so Send and run sends two files: the program, and a small BASIC launcher, {launcher}, that loads and starts it (a BASIC program, a .nex, a .tap, or a .sna, .snx or .z80 snapshot; anything else is sent as a plain copy). On the Next, type LOAD "/limoniter/syncrun" instead of .sync: it fetches what's waiting and then starts it. Install NextSync on the Next's SD card puts syncrun there. Once per change. .sync5 in its live mode can't start programs: press BREAK first and LOAD "{launcher}", or use the classic .sync for this. A Next on the debug cable (DeZog's dezogif) runs and debugs programs directly, with Run on machine (F9) instead.
 Nothing on the clipboard looks like a place.
 Nothing on the disk yet: add a program, assembled from its source, and any data it needs.
@@ -9289,6 +9299,7 @@ PC ANSI art
 PC floppy, 1.44MB, FAT12 (.img)
 PC floppy, 360K, FAT12 (.img)
 PC floppy, 720K, FAT12 (.img)
+PC or Atari ST, {size}. They're recorded alike, and nothing on this one says which
 PC {} ({})   next {}   AC {}   L {}
 PC, 16 tracks (XM)
 PC, 32 tracks (XM)
@@ -10282,6 +10293,7 @@ Reads a RIM or BIN tape into memory, as DEC's loaders did: your own, or FOCAL or
 Reads a byte of the page of I/O space at &FC00; X is the low byte of the address, Y comes back with the value.
 Reads a byte of the page of I/O space at &FD00; X is the low byte of the address, Y comes back with the value.
 Reads a byte of the page of I/O space at &FE00; X is the low byte of the address, Y comes back with the value.
+Reads a few tracks, and says what kind of disk it is
 Reads bytes from the file, from where its pointer already is.
 Reads bytes from the file, starting at the pointer in the block.
 Reads or sets the code the Escape key gives.
@@ -10989,6 +11001,7 @@ Save everything…
 Save files by themselves
 Save files by themselves:
 Save here
+Save in
 Save into a disk image
 Save into a disk image…
 Save it as a WAV, AIFF, FLAC, MP3, Ogg Vorbis, 8SVX or other sound file, with a choice of old machines' rates and bits
@@ -11047,7 +11060,6 @@ Save the details as JSON
 Save the differences as a unified diff, as patch and git apply read
 Save the disc
 Save the disk
-Save the disk image
 Save the disk…
 Save the document as
 Save the equaliser as a preset
@@ -11148,7 +11160,6 @@ Save this server first (File, Open remote, A terminal on a server) so the projec
 Save this video as a file to play it: FFmpeg, which plays it, reads files.
 Save this {} as a PNG, pixel for pixel
 Save tile set…
-Save to
 Save to a file…
 Save to the sample library
 Save to the sample library…
@@ -11542,6 +11553,7 @@ Set where
 Set where the picture is see-through, for machines that AND with the opposite sense
 Setpalette (from the next vertical blank)
 Sets how fast the sound and cassette counter runs: the divider for its clock.
+Sets the counter to 000 here. Rewinding stops when it's back at 000
 Sets the first beat of a bar to the beat nearest to where this deck is now, and counts the bars from it
 Sets the key from the pitches in the melody
 Setting it up would:
@@ -11791,6 +11803,7 @@ Signs in to the Pi and sees how it's set up, changing nothing
 Signum!
 Signum!'s own bitmap fonts ({}) can't be kept; the text is in plain characters.
 Silences the sound and the music
+Silences the synthesizer at once: held notes, echoes and drums, and a pedal that's stuck. Esc does it too. Other music carries on
 Simple
 Simple attack
 Simple controls
@@ -12155,6 +12168,7 @@ Stop
 Stop          no: b divides a exactly
 Stop  {}
 Stop (Space)
+Stop all sound
 Stop and save nothing
 Stop at the next statement
 Stop bits
@@ -15328,6 +15342,7 @@ This disk's VTOC isn't DOS 3.3's 35 tracks of 16 sectors, so it's only read.
 This disk's VTOC marks its boot sectors or itself free, so it isn't one DOS wrote; it's only read.
 This disk's format isn't one Limoniter knows by name, so its layout was worked out from its directory, which it reads completely. Check that its files look right.
 This disk's partition map has no Mac volume in it.
+This disk: {guess}
 This divides by zero
 This document
 This document has no layout section, so its text is shown without styles.
@@ -16440,6 +16455,7 @@ Wait for the next horizontal retrace to start (al is used).
 Wait for the vertical sync
 Wait until Codex has finished what it is doing: switching {} starts Codex again.
 Wait until the knob passes it
+Waiting for FFmpeg, which is slow to start this time…
 Waiting for Xdebug on port {port}: open the page in the browser, or run the script from the terminal with XDEBUG_SESSION=1
 Waiting for a note
 Waiting for sound…
@@ -16533,6 +16549,7 @@ What to put back at the end: the resolution, the two screens and the palette.
 What was made can't be read, so it wasn't kept. {why}
 What was made is {} long and not {}, so it wasn't kept.
 What was pasted isn't GeoJSON, WKT or coordinates the map can read.
+What was read couldn't be made sense of. {problem}
 What was recorded
 What went wrong with the kernel
 What would make the project and {host} alike. Nothing is done until you say. Each file replaced or deleted is kept first, in the project's backups.
@@ -16625,6 +16642,7 @@ Where to put it (a folder of its own is made in it)
 Where to put the example game (a folder of its own is made in it)
 Where to put the samples
 Where to put what's made
+Where to save disk images
 Where to unpack it (a folder of its own is made in it)
 Where to write the converted files
 Whether Limoniter uses it
@@ -16755,6 +16773,7 @@ Work
 Work in a separate copy (Git worktree)
 Work it out
 Work it out ({name})
+Work it out for me
 Work out the SID's notes and the CIA timers for a PAL machine (985248 Hz) rather than NTSC (1022727 Hz)
 Work out the hashes
 Work to do each frame goes here.
@@ -16764,6 +16783,7 @@ Working
 Working in a separate copy on the branch {}, at {}
 Working it out…
 Working on a folder of code
+Working out what kind of disk it is…
 Working, through a branch: the host refuses Limoniter's hidden refs
 Working…
 Working… {seconds}s
@@ -20216,11 +20236,13 @@ zx_notation
 {name}( ) takes {n}.
 {name}( ) works on at most 64 MB.
 {name}({}): one of TRSE's built-ins, on {systems}
+{name}, but some of its tracks aren't recorded in the usual way, so it may be copy protected. A raw copy keeps everything on it.
 {name}, if a6 is exec
 {name}, line {}
 {name}, which needs you
 {name}, {size} bytes
 {name}, {} bytes
+{name}. gw has no format for it, so a raw copy is the one to make: Limoniter can open it.
 {name}.{ending} doesn't fit: there isn't room left on the disk.
 {name}.{ending} isn't on the disk.
 {name}: a vector
@@ -20871,6 +20893,7 @@ zx_notation
 {} couldn't be found: {e}
 {} couldn't be listed: {e}
 {} couldn't be made: {e}
+{} couldn't be made: {problem}
 {} couldn't be put in place: {e}
 {} couldn't be read
 {} couldn't be read ({}).
@@ -21497,6 +21520,3 @@ zx_notation
 ✔ AROS (free, built in)
 ➕ Add files…
 ⟳ Compare again
-Waiting for FFmpeg, which is slow to start this time…
-Stop all sound
-Silences the synthesizer at once: held notes, echoes and drums, and a pedal that's stuck. Esc does it too. Other music carries on

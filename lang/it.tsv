@@ -22087,3 +22087,26 @@ you start the mix with it	lo usi per iniziare il mix
 Waiting for FFmpeg, which is slow to start this time…	In attesa di FFmpeg, che questa volta è lento ad avviarsi…
 Stop all sound	Ferma tutti i suoni
 Silences the synthesizer at once: held notes, echoes and drums, and a pedal that's stuck. Esc does it too. Other music carries on	Fa tacere subito il sintetizzatore: note tenute, echi e batteria, e un pedale bloccato. Anche Esc lo fa. L'altra musica continua
+ It's a 40-track disk in an 80-track drive, so the heads will move two tracks at a time.	 È un disco da 40 tracce in un'unità da 80, quindi le testine si sposteranno di due tracce alla volta.
+A disk of a kind not known by name, with {count} sectors of {size} bytes to a track	Un disco di tipo sconosciuto, con {count} settori da {size} byte per traccia
+A disk whose first track couldn't be read	Un disco la cui prima traccia non è stata letta
+Also on the disk:	Inoltre sul disco:
+Amiga, named “{name}”	Amiga, con il nome “{name}”
+Amiga, with no files to list: probably a game or a demo that loads itself	Amiga, senza file da elencare: probabilmente un gioco o una demo che si carica da sé
+Floppy	Dischetto
+Identify this disk	Identifica questo disco
+It's already saved. If another disk is read first, it keeps the name above.	È già salvato. Se prima si legge un altro disco, mantiene il nome qui sopra.
+Name this disk	Dai un nome a questo disco
+Nothing on it is in a recording Limoniter knows: it may be blank, damaged, high-density in a drive that isn't, or from an unusual machine. A raw copy keeps whatever is there.	Niente è registrato in un modo che Limoniter conosca: può essere vuoto, danneggiato, ad alta densità in un'unità che non lo è, o di una macchina insolita. Una copia grezza conserva quello che c'è.
+PC or Atari ST, {size}. They're recorded alike, and nothing on this one says which	PC o Atari ST, {size}. Si registrano allo stesso modo, e niente su questo dice quale sia
+Reads a few tracks, and says what kind of disk it is	Legge alcune tracce e dice che tipo di disco è
+Save in	Salva in
+Sets the counter to 000 here. Rewinding stops when it's back at 000	Azzera qui il contatore a 000. Il riavvolgimento si ferma quando torna a 000
+This disk: {guess}	Questo disco: {guess}
+What was read couldn't be made sense of. {problem}	Non è stato possibile interpretare ciò che è stato letto. {problem}
+Where to save disk images	Dove salvare le immagini dei dischi
+Work it out for me	Scoprilo per me
+Working out what kind of disk it is…	Ricerca del tipo di disco…
+{name}, but some of its tracks aren't recorded in the usual way, so it may be copy protected. A raw copy keeps everything on it.	{name}, ma alcune delle sue tracce non sono registrate nel modo consueto, quindi potrebbe essere protetto dalla copia. Una copia grezza conserva tutto ciò che contiene.
+{name}. gw has no format for it, so a raw copy is the one to make: Limoniter can open it.	{name}. gw non ha un formato per questo, quindi conviene fare una copia grezza: Limoniter può aprirla.
+{} couldn't be made: {problem}	Non è stato possibile creare {}: {problem}
