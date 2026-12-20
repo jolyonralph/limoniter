@@ -55,6 +55,9 @@ pub(super) struct GwWindow {
     guess: Option<String>,
     /// The disk is to be read once it's known what it is.
     then_read: bool,
+    /// What Identify found, for the Read that comes next: that one needn't look at the disk again. It's for one read
+    /// only, so the next disk of a pile is looked at.
+    identified: Option<gw::Prefs>,
     /// What the read that's waiting or going on was asked with, which isn't always what's chosen.
     reading: Option<gw::Prefs>,
     /// An image that's been read, while names for it are looked for on the disk.
@@ -78,7 +81,7 @@ struct Naming {
 impl GwWindow {
     fn new(prefs: &gw::Prefs, tab: Tab) -> GwWindow {
         let program = gw::found_cached(prefs);
-        let mut window = GwWindow { tab, program, info: None, job: None, queue: VecDeque::new(), install: None, latest: None, latest_version: None, note: String::new(), output: String::new(), summary: None, more: false, filter: String::new(), looking: None, guess: None, then_read: false, reading: None, finding_names: None, naming: None, write_from: String::new(), confirm: None };
+        let mut window = GwWindow { tab, program, info: None, job: None, queue: VecDeque::new(), install: None, latest: None, latest_version: None, note: String::new(), output: String::new(), summary: None, more: false, filter: String::new(), looking: None, guess: None, then_read: false, identified: None, reading: None, finding_names: None, naming: None, write_from: String::new(), confirm: None };
         // What's plugged in, and the tools' version, whenever there are tools to ask.
         if window.program.is_some() {
             window.queue.push_back(Action::Info);
@@ -363,7 +366,9 @@ impl Limoniter {
         }
         if then_read {
             self.gw_read(window, prefs);
-        } else if !self.gw_prefs.work_out {
+        } else if self.gw_prefs.work_out {
+            window.identified = Some(prefs);
+        } else {
             self.gw_prefs = prefs;
         }
     }
@@ -401,6 +406,12 @@ impl Limoniter {
                 window.confirm = None;
                 // The last one read is given its name before anything else is begun.
                 self.gw_name(window);
+                let identified = window.identified.take().filter(|found| found.drive == self.gw_prefs.drive);
+                if matches!(action, Action::Read(_)) && self.gw_prefs.work_out
+                    && let Some(found) = identified
+                {
+                    return self.gw_read(window, found);
+                }
                 let action = match action {
                     Action::Read(_) if !self.gw_prefs.work_out => return self.gw_read(window, self.gw_prefs.clone()),
                     Action::Read(_) | Action::Identify(_) => {
@@ -957,6 +968,8 @@ mod tests {
         ask(&mut app, Asked::Do(Action::Read(PathBuf::new())));
         settle(&mut app, &ctx);
         assert_eq!(app.gw.as_ref().unwrap().naming.as_ref().unwrap().text, "LETTERS");
+        let looks = || std::fs::read_to_string(dir.join("bin/log")).unwrap().matches("--tracks c=0-2,39-40:h=0-1").count();
+        assert_eq!(looks(), 1, "what Identify found is used by the Read after it");
         // The next disk's put in and read: the last has the name that was in the box.
         let names = || {
             let mut names: Vec<String> = std::fs::read_dir(dir.join("read")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
@@ -968,6 +981,7 @@ mod tests {
         settle(&mut app, &ctx);
         ask(&mut app, Asked::Name);
         assert_eq!(names(), ["LETTERS (2).adf", "LETTERS.adf"]);
+        assert_eq!(looks(), 2, "the next disk is looked at");
         let log = std::fs::read_to_string(dir.join("bin/log")).unwrap();
         assert!(log.contains("--raw --revs 2 --tracks c=0-2,39-40:h=0-1") && log.contains("--format amiga.amigados"), "{log}");
         assert_eq!(app.gw_prefs.format, "ibm.1440", "what was chosen for writing is left alone");
