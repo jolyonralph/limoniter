@@ -217,7 +217,7 @@ impl Remote {
         self.send(Command::MasterLevel(level))
     }
 
-    /// Stops the song and fades out every note.
+    /// Stops the song, fades out every note at once, and lets every pedal go.
     pub fn panic(&mut self) -> bool {
         self.send(Command::Panic)
     }

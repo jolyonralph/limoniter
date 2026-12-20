@@ -2,7 +2,7 @@
 //! synthesizer. When nothing has been sent to them for a while they're not run, so they cost nothing and change
 //! nothing.
 
-use super::MAX_BLOCK;
+use super::{FADE_SECONDS, MAX_BLOCK};
 
 /// What's sent to the effects, each in one channel. They spread it to both sides.
 #[derive(Default)]
@@ -147,17 +147,25 @@ pub struct Effects {
     /// Samples until the last thing sent has died away.
     left: u32,
     tail: u32,
+    /// Samples left of being faded out, if they've been told to stop, and how many that takes.
+    fading: Option<u32>,
+    fade: u32,
 }
 
 impl Effects {
     pub fn new(rate: f64) -> Effects {
         // By when the reverb is 100 dB down.
         let tail = (FALL * 100.0 / 60.0 * rate) as u32;
-        Effects { reverb: Reverb::new(rate), chorus: Chorus::new(rate), left: 0, tail }
+        Effects { reverb: Reverb::new(rate), chorus: Chorus::new(rate), left: 0, tail, fading: None, fade: ((FADE_SECONDS * rate) as u32).max(1) }
     }
 
     pub fn sounding(&self) -> bool {
         self.left > 0
+    }
+
+    /// Everything there is to be gone, in the time the notes take to fade, so without a click.
+    pub fn hush(&mut self) {
+        self.fading = self.fading.or((self.left > 0).then_some(self.fade));
     }
 
     /// Adds the effects of what's been sent to the mix.
@@ -174,14 +182,24 @@ impl Effects {
             } else {
                 self.left -= 1;
                 if self.left == 0 {
+                    self.fading = None;
                     self.clear();
                     continue;
                 }
             }
             let (a, b) = self.reverb.run(reverb);
             let (c, d) = self.chorus.run(chorus);
-            *l += a + c;
-            *r += b + d;
+            let mut open = 1.0;
+            if let Some(left) = &mut self.fading {
+                *left -= 1;
+                open = *left as f32 / self.fade as f32;
+            }
+            *l += (a + c) * open;
+            *r += (b + d) * open;
+            if self.fading == Some(0) {
+                (self.fading, self.left) = (None, 0);
+                self.clear();
+            }
         }
     }
 

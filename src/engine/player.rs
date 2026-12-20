@@ -571,10 +571,16 @@ impl Engine {
             }
             Command::Panic => {
                 (self.playing, self.count_in) = (false, None);
+                // Nor is a pedal that's stuck to hold what's played next: it holds again once it's pressed again.
+                self.pedals.fill(0);
                 for voice in self.voices.iter_mut().filter(|v| v.on) {
                     voice.fading = voice.fading.or(Some(self.fade));
                 }
                 self.rack.0.iter_mut().for_each(|part| part.instrument.hush());
+                self.effects.hush();
+                if let Some(taper) = &mut self.taper {
+                    taper.hush();
+                }
             }
         }
     }

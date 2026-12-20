@@ -159,6 +159,56 @@ fn keys_sound_while_its_drawn_and_stop_when_it_isnt() {
 }
 
 #[test]
+fn stop_all_sound_silences_what_a_pedal_and_an_echo_hold() {
+    let driver = MadeUp::default();
+    driver.plug("1", "Keys");
+    let inputs = Inputs::made_up(&driver);
+    let mut tab = SynthTab::default();
+    let mut engine = tab.playing.test(&inputs);
+    let mut screen = Screen::new(1280.0, 620.0);
+    for (place, value) in [(ECHO, 1.0), (REVERB, 1.0)] {
+        tab.set(place, value);
+    }
+    screen.draw(&mut tab, vec![]);
+    let mut loud = |frames: usize| {
+        let (mut left, mut right) = (vec![0.0f32; frames], vec![0.0f32; frames]);
+        engine.render(&mut left, &mut right);
+        left.iter().chain(&right).fold(0.0f32, |most, s| most.max(s.abs()))
+    };
+    let play = |bytes: &[u8]| driver.send("1", bytes);
+    for by_key in [false, true] {
+        // The pedal goes down and is never let go of, as when its plug's pulled out.
+        play(&[0xB0, 64, 127]);
+        play(&[0x90, 60, 100]);
+        loud(9600);
+        play(&[0x80, 60, 0]);
+        assert!(loud(48_000) > 0.005, "the pedal holds it");
+        if by_key {
+            screen.draw(&mut tab, vec![key(Key::Escape, true)]);
+            screen.draw(&mut tab, vec![key(Key::Escape, false)]);
+        } else {
+            let at = screen.find(&mut tab, "\u{25A0} Stop all sound");
+            let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+            screen.draw(&mut tab, vec![Event::PointerMoved(at)]);
+            screen.draw(&mut tab, vec![button(true)]);
+            screen.draw(&mut tab, vec![button(false)]);
+        }
+        loud(4800);
+        let left = loud(9600);
+        assert!(left < 1e-5, "all of it has stopped: {left}, by the key: {by_key}");
+        assert!(!tab.is_sounding() && !tab.is_held(60));
+        // The next note plays, and ends when it's let go of.
+        play(&[0x90, 64, 100]);
+        assert!(loud(9600) > 0.005);
+        play(&[0x80, 64, 0]);
+        for _ in 0..20 {
+            loud(48_000);
+        }
+        assert!(!tab.is_sounding(), "the pedal has let go");
+    }
+}
+
+#[test]
 fn the_octave_moves_and_a_held_key_lets_go_of_its_own_note() {
     let mut tab = quiet_tab();
     let mut screen = Screen::new(1280.0, 620.0);

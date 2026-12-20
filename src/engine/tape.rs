@@ -148,6 +148,11 @@ impl Taper {
         }
     }
 
+    /// What's kept stops as what's heard does.
+    pub(super) fn hush(&mut self) {
+        self.parts.iter_mut().for_each(|part| part.effects.hush());
+    }
+
     pub(super) fn begin(&mut self, n: usize) {
         for part in &mut self.parts {
             part.left[..n].fill(0.0);

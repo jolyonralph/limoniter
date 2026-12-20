@@ -148,6 +148,10 @@ impl SynthTab {
             let seed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(1, |t| t.as_nanos() as u64);
             self.surprise(seed);
         }
+        // Where there's no room for both, Undo goes back too.
+        if !big && self.ui.narrow {
+            return;
+        }
         let back = Button::new(tr("The one before")).min_size(if big { vec2(0.0, 34.0) } else { Vec2::ZERO });
         if ui.add_enabled(self.can_go_back(), back).on_hover_text(tr("Back to the sound that was here before this one. Redo returns")).clicked() {
             self.go_back();
@@ -200,6 +204,14 @@ impl SynthTab {
                 ui.painter().rect_filled(rect.with_max_x(rect.left() + rect.width() * full), 2.0, if level > 1.0 { theme::problem_mark() } else { theme::accent() });
             }
         });
+    }
+
+    /// Always there to be pressed: what's stuck may not be a note that's known of.
+    fn stop_button(&mut self, ui: &mut Ui) {
+        let tip = tr("Silences the synthesizer at once: held notes, echoes and drums, and a pedal that's stuck. Esc does it too. Other music carries on");
+        if ui.small_button(format!("\u{25A0} {}", tr("Stop all sound"))).on_hover_text(tip).clicked() {
+            self.stop_all();
+        }
     }
 
     /// The last half minute, to be looked at as a recording is.
@@ -355,6 +367,7 @@ impl SynthTab {
             if self.playing.recorder.state() == Recording::Off && self.playing.recorder.has_some() && ui.small_button(tr("Keep what I just played")).on_hover_text(tr("The last 30 seconds of it, to make a sample of, though it wasn't being recorded")).clicked() {
                 self.keep_last();
             }
+            self.stop_button(ui);
             if let Some(drum) = self.drum_shown() {
                 ui.label(RichText::new(drum).size(12.0).color(theme::accent()));
             }

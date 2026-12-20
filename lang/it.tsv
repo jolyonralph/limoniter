@@ -22085,3 +22085,5 @@ you start the mix with it	lo usi per iniziare il mix
 {}; {} format command(s) in reverse video	{}; {} comandi di formato in video inverso
 • List	• Elenco
 Waiting for FFmpeg, which is slow to start this time…	In attesa di FFmpeg, che questa volta è lento ad avviarsi…
+Stop all sound	Ferma tutti i suoni
+Silences the synthesizer at once: held notes, echoes and drums, and a pedal that's stuck. Esc does it too. Other music carries on	Fa tacere subito il sintetizzatore: note tenute, echi e batteria, e un pedale bloccato. Anche Esc lo fa. L'altra musica continua

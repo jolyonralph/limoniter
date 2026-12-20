@@ -3,7 +3,7 @@
 
 use super::{Held, Mix, SynthTab};
 use crate::engine::drums::Drums;
-use crate::engine::instrument::Part;
+use crate::engine::instrument::{Control as Order, Part};
 use crate::engine::remote::Remote;
 use crate::engine::speakers::Speakers;
 use crate::fm::patch::{self, COUNT, Patch};
@@ -377,6 +377,18 @@ impl SynthTab {
     pub fn release_all(&mut self, by: Held) {
         for key in self.held_by(by) {
             self.release(by, key);
+        }
+    }
+
+    /// Silences it at once: the notes held and dying away, the drums, the echoes and the reverb. Bends, wheels and
+    /// pedals are put back too, as one that's stuck is often why this is wanted.
+    pub fn stop_all(&mut self) {
+        self.held.clear();
+        (self.playing.trial, self.playing.wants_trial) = (None, false);
+        if let Some(sound) = &mut self.playing.sound {
+            sound.remote().control(KEYS, Order::Controller(121, 0));
+            sound.remote().control(KEYS, Order::Pressure(0));
+            sound.remote().panic();
         }
     }
 

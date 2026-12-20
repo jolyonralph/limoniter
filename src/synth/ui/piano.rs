@@ -47,6 +47,7 @@ impl SynthTab {
             match (key, down, other) {
                 (Key::PageUp, true, false) => self.move_octave(1),
                 (Key::PageDown, true, false) => self.move_octave(-1),
+                (Key::Escape, true, false) if self.ui.typing.is_none() => self.stop_all(),
                 (_, true, false) => {
                     let Some(up) = semitones_up(key) else { continue };
                     let note = self.octave * 12 + 12 + up;
