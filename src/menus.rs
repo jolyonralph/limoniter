@@ -1674,6 +1674,8 @@ pub(super) const PICTURES_AND_COLOUR: &[Entry] = &[
 /// Tools, Music and sound: for the sound of a module or an 8-bit sample, and the players.
 pub(super) const MUSIC_AND_SOUND: &[Entry] = &[
     Item("Synthesizer", Command::Synthesizer),
+    Item("New MIDI song", Command::NewMidiSong),
+    Item("Edit in the piano roll", Command::EditInRoll),
     Item("Restore 8-bit samples\u{2026}", Command::RestoreSamples),
     sound(SoundCmd::Library),
     Sub("Sound editor", SOUND_TOOLS),
@@ -2376,6 +2378,18 @@ impl Limoniter {
         if command.needs_gw() {
             return crate::greaseweazle::found_cached(&self.gw_prefs).is_some();
         }
+        if let Some(roll) = &doc.roll {
+            match command {
+                Command::Undo => return roll.can_undo(),
+                Command::Redo => return roll.can_redo(),
+                Command::Cut | Command::Copy => return roll.has_picked(),
+                Command::Paste | Command::SelectAll => return true,
+                _ => {}
+            }
+        }
+        if command == Command::EditInRoll {
+            return !no_file && doc.roll.is_none() && self.front_is_midi();
+        }
         let hex = doc.hex_mode;
         let text = !hex && !no_file;
         let t = &doc.text;
@@ -2384,7 +2398,7 @@ impl Limoniter {
         let has_project = self.project.is_some();
         // A file shown as something other than its text (a notebook, a table, the data viewer, a picture or a disk)
         // isn't offered what works on the text underneath: tokenising it as BASIC, or reformatting it.
-        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.catalogue.is_some() || doc.autodj.is_some();
+        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some();
         if shown_otherwise && works_on_text(command) {
             return false;
         }
@@ -2646,6 +2660,7 @@ impl Limoniter {
             | Command::ReadTape
             | Command::SoundEffects
             | Command::Synthesizer
+            | Command::NewMidiSong
             | Command::Ripper
             | Command::TableGenerator
             | Command::GradientMaker
@@ -2963,6 +2978,10 @@ impl Limoniter {
                                 }
                             }
                             ui.separator();
+                            if ui.button(crate::i18n::tr("MIDI song")).on_hover_text(crate::i18n::tr("A song to write in the piano roll with any of Limoniter's instruments, saved as a .mid or a .limsong")).clicked() {
+                                picks.push(Pick::Command(Command::NewMidiSong));
+                                ui.close();
+                            }
                             if ui.button(crate::i18n::tr("Sound")).on_hover_text(crate::i18n::tr("A sound to record, draw or edit in Limoniter's sound editor, saved as WAV, FLAC, MP3 and more")).clicked() {
                                 picks.push(Pick::Command(Command::Sound(SoundCmd::New)));
                                 ui.close();

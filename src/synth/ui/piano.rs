@@ -6,7 +6,7 @@ use crate::theme;
 use eframe::egui::{self, Align2, Color32, Event, FontId, Key, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 /// How hard the computer's keys strike.
-const STRUCK: u8 = 100;
+pub(crate) const STRUCK: u8 = 100;
 /// The least a white key may be wide.
 const NARROWEST: f32 = 20.0;
 pub const OCTAVES: std::ops::RangeInclusive<u8> = 0..=8;
@@ -18,7 +18,12 @@ const KEYS: [(Key, u8); 29] = [
     (Key::I, 24), (Key::Num9, 25), (Key::O, 26), (Key::Num0, 27), (Key::P, 28),
 ];
 
-fn is_black(key: u8) -> bool {
+/// How many semitones above the octave's C one of the computer's keys plays, if it plays at all.
+pub(crate) fn semitones_up(key: Key) -> Option<u8> {
+    KEYS.iter().find(|(k, _)| *k == key).map(|(_, up)| *up)
+}
+
+pub(crate) fn is_black(key: u8) -> bool {
     matches!(key % 12, 1 | 3 | 6 | 8 | 10)
 }
 
@@ -43,7 +48,7 @@ impl SynthTab {
                 (Key::PageUp, true, false) => self.move_octave(1),
                 (Key::PageDown, true, false) => self.move_octave(-1),
                 (_, true, false) => {
-                    let Some((_, up)) = KEYS.iter().find(|(k, _)| *k == key) else { continue };
+                    let Some(up) = semitones_up(key) else { continue };
                     let note = self.octave * 12 + 12 + up;
                     if note < 128 && self.ui.computer.insert(key, note).is_none() {
                         self.press(Held::Computer, note, STRUCK);

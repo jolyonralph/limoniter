@@ -711,6 +711,7 @@ mod picture_skin;
 mod picture_examples;
 mod tools;
 mod synth;
+mod roll;
 mod tracker;
 mod trse;
 mod rgc_basic;

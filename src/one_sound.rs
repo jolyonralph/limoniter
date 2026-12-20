@@ -16,6 +16,8 @@ pub enum Kind {
     AudioscapePreview,
     /// A tab's music (a sound file, module, MIDI or chip song, the trackers), and the previews of the file boxes.
     TabMusic,
+    /// The piano roll's song. Notes played by hand in it are an instrument's, and aren't this.
+    PianoRoll,
     /// A sound editor's play.
     SoundEditor,
     /// The sound effects designer's play.

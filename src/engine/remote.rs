@@ -99,6 +99,18 @@ impl Remote {
         self.racks.give(Box::new(rack(parts, self.rate)));
     }
 
+    /// Either or both of these at once, all made before any is handed over, so that they're taken together.
+    pub fn set_both(&self, parts: Option<Vec<Part>>, song: Option<&SongData>) {
+        let rack = parts.map(|parts| Box::new(rack(parts, self.rate)));
+        let song = song.map(|song| Box::new(Song::new(song, self.rate)));
+        if let Some(rack) = rack {
+            self.racks.give(rack);
+        }
+        if let Some(song) = song {
+            self.songs.give(song);
+        }
+    }
+
     /// Frees songs and instruments the engine has done with. To be called each frame while it plays.
     pub fn tidy(&self) {
         self.songs.tidy();

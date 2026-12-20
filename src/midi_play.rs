@@ -15,7 +15,8 @@ use crate::midi_doc::{MidiSong, What, meta};
 use crate::midi_file::Division;
 use crate::midi_song::Choices;
 
-mod sounds;
+pub mod sounds;
+pub mod studio;
 
 /// Something to switch off or hear alone: a track, or for a song that's all in one track, a channel of it.
 #[derive(Clone, Debug, PartialEq)]
@@ -93,49 +94,7 @@ fn tick(at: u64) -> Tick {
 
 /// A song as the engine takes it, with the notes of the tracks and channels that are to be heard.
 pub fn song_data(song: &MidiSong, heard: impl Fn(usize, u8) -> bool) -> SongData {
-    let ports = Ports::new(song);
-    let (beat, fixed) = match song.division() {
-        Division::Ticks(beat) => (u32::from(beat), None),
-        // Timed in film frames: a "beat" of a second, whatever tempo the file gives. 29.97 is 30 frames in 1.001 s.
-        Division::Smpte { fps, ticks } => {
-            let frames = fps.round() as u32;
-            (frames * u32::from(ticks), Some(if fps.fract() > 0.0 { 1_001_000 } else { 1_000_000 }))
-        }
-    };
-    let mut data = SongData { beat, ..SongData::default() };
-    data.tempos.extend(fixed.map(|beat| (0, beat)));
-    let mut unended = Vec::new();
-    // A type 2 file's tracks are songs of their own, played one after another, each with its own tempo.
-    let mut offset = 0;
-    for (t, track) in song.tracks.iter().enumerate() {
-        if song.format == 2 && fixed.is_none() {
-            data.tempos.push((tick(offset), USUAL_TEMPO));
-        }
-        for p in &track.points {
-            let at = tick(offset + p.at.tick);
-            match p.what {
-                What::Control { channel, control } => data.controls.push(ControlData { part: ports.part(t, channel), tick: at, control }),
-                What::Tempo(beat) if fixed.is_none() && beat > 0 => data.tempos.push((at, beat)),
-                What::Tempo(_) => {}
-            }
-        }
-        for n in &track.notes {
-            let start = tick(offset + n.start.tick);
-            let length = n.end.map(|e| tick(e.at.tick - n.start.tick).min(Tick::MAX - start));
-            if length.is_none() {
-                unended.push((data.notes.len(), t));
-            }
-            data.notes.push(NoteData { part: ports.part(t, n.channel), key: n.key, velocity: n.velocity, start, length: length.unwrap_or(0) });
-        }
-        let last = offset + track.last_tick();
-        data.end = data.end.max(tick(last));
-        if song.format == 2 {
-            offset = last;
-        }
-    }
-    if !unended.is_empty() {
-        end_the_unended(song, &ports, &mut data, &unended);
-    }
+    let (mut data, _) = everything(song);
     let mut from = 0;
     for (t, track) in song.tracks.iter().enumerate() {
         // The notes went in track by track: the ones not to be heard go now that every end is known.
@@ -148,6 +107,84 @@ pub fn song_data(song: &MidiSong, heard: impl Fn(usize, u8) -> bool) -> SongData
     }
     data.notes.retain(|n| n.velocity > 0);
     data
+}
+
+/// How far into the whole each track begins: only a type 2 file's, whose tracks are songs of their own, aren't all 0.
+pub fn offsets(song: &MidiSong) -> Vec<u64> {
+    let mut at = 0;
+    song.tracks
+        .iter()
+        .map(|track| {
+            let begins = at;
+            if song.format == 2 {
+                at += track.last_tick();
+            }
+            begins
+        })
+        .collect()
+}
+
+/// The ticks in a beat as the engine counts them, and the tempo if the file's own tempos don't count.
+pub fn beat_of(song: &MidiSong) -> (u32, Option<u32>) {
+    match song.division() {
+        Division::Ticks(beat) => (u32::from(beat), None),
+        // Timed in film frames: a "beat" of a second, whatever tempo the file gives. 29.97 is 30 frames in 1.001 s.
+        Division::Smpte { fps, ticks } => {
+            let frames = fps.round() as u32;
+            (frames * u32::from(ticks), Some(if fps.fract() > 0.0 { 1_001_000 } else { 1_000_000 }))
+        }
+    }
+}
+
+/// Where each tick of a song falls, with so many samples to the second.
+pub fn tempo_map(song: &MidiSong, rate: u32) -> TempoMap {
+    let (beat, _) = beat_of(song);
+    TempoMap::new(beat, &tempos(song), rate)
+}
+
+fn tempos(song: &MidiSong) -> Vec<(Tick, u32)> {
+    if let (_, Some(fixed)) = beat_of(song) {
+        return vec![(0, fixed)];
+    }
+    let mut all = Vec::new();
+    for (track, offset) in song.tracks.iter().zip(offsets(song)) {
+        // A type 2 file's tracks are songs of their own, played one after another, each with its own tempo.
+        if song.format == 2 {
+            all.push((tick(offset), USUAL_TEMPO));
+        }
+        all.extend(track.points.iter().filter_map(|p| match p.what {
+            What::Tempo(beat) if beat > 0 => Some((tick(offset + p.at.tick), beat)),
+            _ => None,
+        }));
+    }
+    all
+}
+
+/// A song with all its notes, track by track in the order the tracks have them, and then their controllers likewise.
+fn everything(song: &MidiSong) -> (SongData, Ports) {
+    let ports = Ports::new(song);
+    let mut data = SongData { beat: beat_of(song).0, tempos: tempos(song), ..SongData::default() };
+    let mut unended = Vec::new();
+    for ((t, track), offset) in song.tracks.iter().enumerate().zip(offsets(song)) {
+        for p in &track.points {
+            if let What::Control { channel, control } = p.what {
+                data.controls.push(ControlData { part: ports.part(t, channel), tick: tick(offset + p.at.tick), control });
+            }
+        }
+        for n in &track.notes {
+            let start = tick(offset + n.start.tick);
+            let length = n.end.map(|e| tick(e.at.tick - n.start.tick).min(Tick::MAX - start));
+            if length.is_none() {
+                unended.push((data.notes.len(), t));
+            }
+            data.notes.push(NoteData { part: ports.part(t, n.channel), key: n.key, velocity: n.velocity, start, length: length.unwrap_or(0) });
+        }
+        data.end = data.end.max(tick(offset + track.last_tick()));
+    }
+    if !unended.is_empty() {
+        end_the_unended(song, &ports, &mut data, &unended);
+    }
+    (data, ports)
 }
 
 /// A note its track never ends stops at whatever would stop it on a synthesizer: its key struck again or let go by

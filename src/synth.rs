@@ -11,7 +11,7 @@ pub mod playing;
 pub mod settings;
 pub mod surprise;
 pub mod syx;
-mod ui;
+pub(crate) mod ui;
 
 #[cfg(test)]
 mod tests;

@@ -56,6 +56,9 @@ impl Limoniter {
         if !self.front_is_midi() {
             return;
         }
+        if ui.button(tr("Edit in the piano roll")).on_hover_text(tr("See and change its notes, tracks and instruments, and hear it as you work")).clicked() {
+            self.pending_command = Some(super::Command::EditInRoll);
+        }
         let key = {
             let doc = &self.docs[self.active];
             (doc.id, if doc.hex_mode { doc.hex.version() } else { doc.text.version() })

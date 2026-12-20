@@ -11,7 +11,7 @@ use crate::engine::song::{Song, What};
 use crate::midi_made;
 use crate::soundfont::player::{Bank, Player};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// A sample, how it's tuned, and how it grows and dies away (in seconds).
 struct Sound {
@@ -43,6 +43,8 @@ type Patch = ((u16, u8), Box<[u16; 128]>);
 struct Sounds {
     all: Vec<Sound>,
     patches: Vec<Patch>,
+    /// It has every program of bank 0 and every drum, which stand in for other banks and kits.
+    every: bool,
 }
 
 impl Sound {
@@ -112,6 +114,96 @@ pub fn parts(song: &Song, font: Option<&Arc<Bank>>, drums: u8) -> Vec<Part> {
         }
     };
     (0..count).map(part).collect()
+}
+
+/// Every sound Limoniter makes, for a song that's being worked on, which may want any of them next. Made once, and kept.
+fn every() -> Arc<Sounds> {
+    static MADE: OnceLock<Arc<Sounds>> = OnceLock::new();
+    MADE.get_or_init(|| {
+        let mut sounds = Sounds { every: true, ..Sounds::default() };
+        let families: Vec<u16> = (0..16).map(|family| sounds.add(Sound::made(midi_made::melodic(family), false))).collect();
+        sounds.patches = (0..128).map(|program| ((0, program), Box::new([families[usize::from(midi_made::family_of(program))]; 128]))).collect();
+        // Outside the numbers that have a drum of their own, all are the same short click.
+        let other = sounds.add(Sound::made(midi_made::drum(0), true));
+        let mut keys = Box::new([other; 128]);
+        for (key, slot) in (0u8..).zip(keys.iter_mut()).filter(|(key, _)| (27..=87).contains(key)) {
+            *slot = sounds.add(Sound::made(midi_made::drum(key), true));
+        }
+        sounds.patches.push(((128, 0), keys));
+        Arc::new(sounds)
+    })
+    .clone()
+}
+
+/// An instrument that plays what the song's own program changes ask for, whatever they come to ask for.
+pub fn as_asked(font: Option<&Arc<Bank>>, drums: bool) -> Part {
+    let made = Channel::new(every(), drums);
+    match font {
+        None => Part::new(made),
+        Some(font) => Part::new(Both { font: Player::new(font.clone(), drums), made, by_font: vec![true; SLOTS] }),
+    }
+}
+
+/// One that plays a single sound, whatever programs the song asks for. Bank 128 is the drum kits.
+pub fn one(font: Option<&Arc<Bank>>, bank: u16, program: u8) -> Part {
+    let mut one = One { part: as_asked(font, bank == 128), bank, program };
+    one.choose();
+    Part::new(one)
+}
+
+struct One {
+    part: Part,
+    bank: u16,
+    program: u8,
+}
+
+impl One {
+    fn choose(&mut self) {
+        self.part.instrument.control(Control::Program(self.program));
+        // A SoundFont has banks that no controller can ask for.
+        self.part.instrument.control(crate::soundfont::player::choose(self.bank, self.program));
+    }
+}
+
+impl Instrument for One {
+    fn set_rate(&mut self, rate: f64) {
+        self.part.instrument.set_rate(rate);
+    }
+
+    fn start(&mut self, place: usize, key: u8, velocity: u8) {
+        self.part.instrument.start(place, key, velocity);
+    }
+
+    fn release(&mut self, place: usize) {
+        self.part.instrument.release(place);
+    }
+
+    fn render(&mut self, place: usize, left: &mut [f32], right: &mut [f32]) -> bool {
+        self.part.instrument.render(place, left, right)
+    }
+
+    fn render_with_sends(&mut self, place: usize, left: &mut [f32], right: &mut [f32], sends: &mut Sends) -> bool {
+        self.part.instrument.render_with_sends(place, left, right, sends)
+    }
+
+    fn stop(&mut self, place: usize) {
+        self.part.instrument.stop(place);
+    }
+
+    fn level(&self, place: usize) -> f32 {
+        self.part.instrument.level(place)
+    }
+
+    fn control(&mut self, control: Control) {
+        if !matches!(control, Control::Program(_) | Control::Controller(0 | 32, _) | Control::Setting(..)) {
+            self.part.instrument.control(control);
+        }
+    }
+
+    fn reset_controls(&mut self) {
+        self.part.instrument.reset_controls();
+        self.choose();
+    }
 }
 
 impl Sounds {
@@ -297,6 +389,7 @@ impl Channel {
 
     fn find_patch(&mut self) {
         let wanted = self.chosen.patch(self.drums);
+        let wanted = if self.sounds.every { (if self.drums { 128 } else { 0 }, if self.drums { 0 } else { wanted.1 }) } else { wanted };
         self.patch = self.sounds.patches.iter().position(|(is, _)| *is == wanted).unwrap_or(usize::MAX);
     }
 

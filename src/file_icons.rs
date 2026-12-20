@@ -104,7 +104,7 @@ pub fn badge(name: &str) -> (&'static str, Color32) {
         (_, "sql") => ("SQL", rgb(0xe3, 0x8c, 0x00)),
         (_, "svg") => ("SVG", rgb(0xff, 0xb1, 0x3b)),
         (_, "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "ico" | "iff" | "ilbm" | "pcx") => ("IMG", rgb(0x26, 0xa6, 0x9a)),
-        (_, "wav" | "mp3" | "ogg" | "flac" | "mod" | "xm" | "s3m" | "it" | "sid" | "ym" | "sndh" | "limfm") => ("\u{266A}", rgb(0xef, 0x53, 0x50)),
+        (_, "wav" | "mp3" | "ogg" | "flac" | "mod" | "xm" | "s3m" | "it" | "sid" | "ym" | "sndh" | "limfm" | "limsong") => ("\u{266A}", rgb(0xef, 0x53, 0x50)),
         (_, "s" | "asm" | "a65" | "a" | "z80" | "i" | "inc" | "x68") => ("ASM", rgb(0x6e, 0x4c, 0x13)),
         (_, "bas" | "bbc" | "prg" | "tap" | "tzx") => ("BAS", rgb(0x5c, 0x6b, 0xc0)),
         (_, "e") => ("E", rgb(0xd0, 0x5c, 0x1e)),

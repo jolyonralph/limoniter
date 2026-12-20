@@ -4,13 +4,12 @@ mod envelope;
 mod field;
 mod full;
 mod operators;
-mod piano;
+pub(crate) mod piano;
 mod picture;
 mod simple;
 
 use super::{Act, From, Page, SynthTab};
 use crate::i18n::{tf, tr};
-use crate::midi_in::Status;
 use crate::midi_learn::Kind;
 use crate::theme;
 use eframe::egui::{self, Align, Button, Id, Key, Layout, RichText, ScrollArea, TextEdit, Ui, Vec2, vec2};
@@ -344,18 +343,8 @@ impl SynthTab {
         (tr("Play it on a MIDI keyboard, on the computer's letters, or with the mouse.").to_string(), theme::text_faint())
     }
 
-    /// The MIDI keyboards, in a few words, and whether something's wrong with one.
     fn keyboards(&self) -> (String, bool) {
-        let Some(inputs) = self.playing.inputs() else { return (String::new(), false) };
-        if let Some(trouble) = inputs.trouble() {
-            return (tf!("No MIDI keyboards: {}", trouble), true);
-        }
-        let shown: Vec<_> = inputs.shown().into_iter().filter(|s| s.on).collect();
-        if shown.is_empty() {
-            return (tr("No MIDI keyboard is plugged in.").to_string(), false);
-        }
-        let trouble = shown.iter().any(|s| matches!(s.status, Status::Trouble(_)));
-        (shown.iter().map(|s| format!("{}: {}", s.name, s.status.words())).collect::<Vec<_>>().join("   "), trouble)
+        self.playing.inputs().map_or_else(|| (String::new(), false), crate::midi_in::Inputs::in_words)
     }
 
     #[cfg(test)]

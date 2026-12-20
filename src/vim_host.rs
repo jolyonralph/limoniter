@@ -53,7 +53,7 @@ impl Limoniter {
 
     /// Whether the text in front is one Vim's keys work on: plain text, with nothing else drawn in its place.
     fn vim_text_in_front(&self) -> bool {
-        self.docs.get(self.active).is_some_and(|doc| !doc.placeholder && !doc.hex_mode && doc.table.is_none() && doc.notebook.is_none() && doc.paint.is_none() && doc.compare.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.synth.is_none() && doc.data.is_none() && !doc.text.is_disk_backed())
+        self.docs.get(self.active).is_some_and(|doc| !doc.placeholder && !doc.hex_mode && doc.table.is_none() && doc.notebook.is_none() && doc.paint.is_none() && doc.compare.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.synth.is_none() && doc.roll.is_none() && doc.data.is_none() && !doc.text.is_disk_backed())
     }
 
     /// What the status bar says of the mode, if the keys are Vim's and the text in front is theirs.

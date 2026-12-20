@@ -1,9 +1,10 @@
 //! Changing a song, and undoing it. A step holds each note and point it touched as it was before and as it is after,
 //! so undoing puts back exactly what was there, down to its place among others at its tick.
 
+use super::tracks::Turn;
 use super::{ENDS, End, Id, MidiSong, Note, POINTS, Place, Point, STARTS, Track, What};
 use crate::engine::instrument::Control;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// A note as it's wanted.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,7 +45,17 @@ enum Item {
 
 /// Each thing touched, by its track and number: as it was and as it is.
 #[derive(Clone, Debug, Default)]
-pub struct Step(BTreeMap<(usize, Id), (Option<Item>, Option<Item>)>);
+pub struct Step {
+    things: BTreeMap<(usize, Id), (Option<Item>, Option<Item>)>,
+    /// What's been done to whole tracks, after those.
+    pub(super) turns: Vec<Turn>,
+}
+
+impl Step {
+    pub(super) fn is_empty(&self) -> bool {
+        self.things.is_empty() && self.turns.is_empty()
+    }
+}
 
 /// The last tick a note or point can be put at: the engine counts no further.
 const LAST: u64 = u32::MAX as u64;
@@ -52,8 +63,20 @@ const LAST: u64 = u32::MAX as u64;
 /// The things in one track, by number.
 type Found = HashMap<Id, Item>;
 
-fn found(track: &Track) -> Found {
-    track.notes.iter().map(|n| (n.id, Item::Note(*n))).chain(track.points.iter().map(|p| (p.id, Item::Point(*p)))).collect()
+/// Only those wanted: a track may have a hundred thousand.
+fn found(track: &Track, wanted: &HashSet<Id>) -> Found {
+    let notes = track.notes.iter().filter(|n| wanted.contains(&n.id)).map(|n| (n.id, Item::Note(*n)));
+    notes.chain(track.points.iter().filter(|p| wanted.contains(&p.id)).map(|p| (p.id, Item::Point(*p)))).collect()
+}
+
+impl Edit {
+    /// The track it's in, and what it changes if that's there already.
+    fn whose(&self) -> (usize, Option<Id>) {
+        match *self {
+            Edit::AddNote(t, _) | Edit::AddPoint(t, ..) => (t, None),
+            Edit::ChangeNote(t, id, _) | Edit::RemoveNote(t, id) | Edit::ChangePoint(t, id, ..) | Edit::RemovePoint(t, id) => (t, Some(id)),
+        }
+    }
 }
 
 /// A note as wanted, staying in its place among others wherever its tick is the same as before.
@@ -76,7 +99,7 @@ fn made(id: Id, to: NewNote, was: Option<Note>) -> Option<Note> {
     Some(Note { id, channel: to.channel, key: to.key, velocity: to.velocity, start, end })
 }
 
-fn fits(what: What) -> bool {
+pub(super) fn fits(what: What) -> bool {
     match what {
         What::Tempo(beat) => (1..=0xFF_FFFF).contains(&beat),
         What::Control { channel, control } => {
@@ -111,7 +134,7 @@ impl MidiSong {
     /// number out of range. Gives the new things' numbers, in order.
     pub fn edit(&mut self, edits: &[Edit]) -> Option<Vec<Id>> {
         let (step, ids) = self.step_for(edits)?;
-        if !step.0.is_empty() {
+        if !step.is_empty() {
             self.take_up(step);
         }
         Some(ids)
@@ -123,25 +146,29 @@ impl MidiSong {
         if self.unchanged() || !self.redo.is_empty() || self.undo.is_empty() {
             return self.edit(edits);
         }
+        if self.undo.last().is_some_and(|last| !last.turns.is_empty()) {
+            return self.edit(edits);
+        }
         let (step, ids) = self.step_for(edits)?;
         let mut last = self.undo.pop()?;
         self.put(&step, true);
-        for (key, (before, after)) in step.0 {
-            last.0.entry(key).and_modify(|e| e.1 = after).or_insert((before, after));
+        for (key, (before, after)) in step.things {
+            last.things.entry(key).and_modify(|e| e.1 = after).or_insert((before, after));
         }
-        last.0.retain(|_, (before, after)| before != after);
+        last.things.retain(|_, (before, after)| before != after);
         // Kept even if it has all come back to where it was, so that the next move doesn't join the step before.
         self.undo.push(last);
         Some(ids)
     }
 
-    fn take_up(&mut self, step: Step) {
+    pub(super) fn take_up(&mut self, mut step: Step) {
         self.redo.clear();
         // The file's own state was among the steps undone, and they're gone.
         if self.source_at.is_some_and(|at| at > self.undo.len()) {
             self.source_at = None;
         }
         self.put(&step, true);
+        step.turns.iter_mut().for_each(|turn| self.turn(turn));
         self.undo.push(step);
     }
 
@@ -154,32 +181,35 @@ impl MidiSong {
     }
 
     pub fn undo(&mut self) -> bool {
-        let Some(step) = self.undo.pop() else { return false };
+        let Some(mut step) = self.undo.pop() else { return false };
+        step.turns.iter_mut().rev().for_each(|turn| self.turn(turn));
         self.put(&step, false);
         self.redo.push(step);
         true
     }
 
     pub fn redo(&mut self) -> bool {
-        let Some(step) = self.redo.pop() else { return false };
+        let Some(mut step) = self.redo.pop() else { return false };
         self.put(&step, true);
+        step.turns.iter_mut().for_each(|turn| self.turn(turn));
         self.undo.push(step);
         true
     }
 
     /// Works out what a list of edits would do, doing nothing yet.
-    fn step_for(&mut self, edits: &[Edit]) -> Option<(Step, Vec<Id>)> {
+    pub(super) fn step_for(&mut self, edits: &[Edit]) -> Option<(Step, Vec<Id>)> {
         let mut tracks: HashMap<usize, Found> = HashMap::new();
         let mut step = Step::default();
         let mut ids = Vec::new();
         let mut next_id = self.next_id;
+        let mut wanted: HashMap<usize, HashSet<Id>> = HashMap::new();
+        for (t, id) in edits.iter().map(Edit::whose) {
+            wanted.entry(t).or_default().extend(id);
+        }
         for edit in edits {
-            let (t, id) = match *edit {
-                Edit::AddNote(t, _) | Edit::AddPoint(t, ..) => (t, None),
-                Edit::ChangeNote(t, id, _) | Edit::RemoveNote(t, id) | Edit::ChangePoint(t, id, ..) | Edit::RemovePoint(t, id) => (t, Some(id)),
-            };
+            let (t, id) = edit.whose();
             let track = self.tracks.get(t)?;
-            let here = tracks.entry(t).or_insert_with(|| found(track));
+            let here = tracks.entry(t).or_insert_with(|| found(track, &wanted[&t]));
             let is = id.map(|id| here.get(&id).copied());
             let id = id.unwrap_or_else(|| {
                 next_id += 1;
@@ -199,9 +229,9 @@ impl MidiSong {
                 Some(item) => here.insert(id, item),
                 None => here.remove(&id),
             };
-            step.0.entry((t, id)).and_modify(|e| e.1 = to).or_insert((is.flatten(), to));
+            step.things.entry((t, id)).and_modify(|e| e.1 = to).or_insert((is.flatten(), to));
         }
-        step.0.retain(|_, (before, after)| before != after);
+        step.things.retain(|_, (before, after)| before != after);
         self.next_id = next_id;
         Some((step, ids))
     }
@@ -209,7 +239,7 @@ impl MidiSong {
     /// Puts a step's things as they are after it, or as they were before.
     fn put(&mut self, step: &Step, after: bool) {
         let mut tracks: BTreeMap<usize, HashMap<Id, Option<Item>>> = BTreeMap::new();
-        for (&(t, id), (was, is)) in &step.0 {
+        for (&(t, id), (was, is)) in &step.things {
             tracks.entry(t).or_default().insert(id, if after { *is } else { *was });
         }
         for (t, items) in tracks {

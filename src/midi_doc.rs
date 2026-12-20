@@ -12,6 +12,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub mod edit;
+pub mod setup;
+pub mod text;
+pub mod tracks;
 
 /// What a note or point is known by for as long as the song is open, whatever's done to it.
 pub type Id = u32;
@@ -83,6 +86,11 @@ pub struct Track {
     end: Option<Raw>,
     /// Bytes after that mark, which nothing plays.
     tail: Vec<u8>,
+    /// What a MIDI file can't say of it, and a .limsong can.
+    pub setup: setup::Setup,
+    /// For listening, so no part of undo, though a .limsong keeps them.
+    pub mute: bool,
+    pub solo: bool,
 }
 
 /// What's round the song in an .rmi file.
@@ -112,11 +120,13 @@ pub struct MidiSong {
     running: bool,
     /// The damaged file it came from.
     protected: Option<PathBuf>,
+    /// What a .limsong says of the song that this Limoniter doesn't know, to be written back.
+    rest: Vec<String>,
 
     next_id: Id,
     undo: Vec<edit::Step>,
     redo: Vec<edit::Step>,
-    /// The file's bytes, and how many steps had been made when the song was just that.
+    /// The file's bytes (none if it isn't a MIDI file), and how many steps had been made when the song was just that.
     source: Vec<u8>,
     source_at: Option<usize>,
 }
@@ -447,6 +457,7 @@ impl MidiSong {
             riff,
             running: false,
             protected: None,
+            rest: Vec::new(),
             next_id: 0,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -515,35 +526,50 @@ impl MidiSong {
 
     /// The song as a file: the very bytes it came as if it hasn't been changed. A damaged one is its readable part.
     pub fn bytes(&self) -> Vec<u8> {
-        if self.unchanged() && self.damage.is_empty() { self.source.clone() } else { self.packed() }
+        if self.unchanged() && self.damage.is_empty() && !self.source.is_empty() { self.source.clone() } else { self.packed() }
     }
 
-    /// Saves it, all or nothing. A damaged file's readable part can't be saved over the file itself.
+    /// Saves it as a MIDI file, all or nothing. A damaged file's readable part can't be saved over the file itself.
     pub fn save(&mut self, path: &Path) -> Result<(), String> {
+        let bytes = self.bytes();
+        self.write_whole(path, &bytes)?;
+        self.saved_as(bytes);
+        Ok(())
+    }
+
+    /// The same as a .limsong.
+    pub fn save_text(&mut self, path: &Path) -> Result<(), String> {
+        self.write_whole(path, self.text().as_bytes())?;
+        self.saved_as(Vec::new());
+        Ok(())
+    }
+
+    /// What's open is the new file now, which is whole. The damaged one stays protected.
+    fn saved_as(&mut self, source: Vec<u8>) {
+        self.damage.clear();
+        self.source = source;
+        self.source_at = Some(self.undo.len());
+    }
+
+    fn write_whole(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
         // A link is followed, so the file it leads to is what's compared and what's replaced.
         let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         if self.protected.as_ref().is_some_and(|p| *p == target) {
             return Err(crate::i18n::tr("This file is damaged, and only part of it could be read. Save it under another name, so that the original is kept.").into());
         }
-        let bytes = self.bytes();
         let mut beside = target.clone().into_os_string();
         beside.push(format!(".{}.saving", std::process::id()));
         let beside = PathBuf::from(beside);
-        let written = std::fs::write(&beside, &bytes).and_then(|()| {
+        let written = std::fs::write(&beside, bytes).and_then(|()| {
             if let Ok(old) = std::fs::metadata(&target) {
                 std::fs::set_permissions(&beside, old.permissions())?;
             }
             std::fs::rename(&beside, &target)
         });
-        if let Err(e) = written {
+        written.map_err(|e| {
             let _ = std::fs::remove_file(&beside);
-            return Err(crate::i18n::tf!("{} couldn't be saved: {e}", path.display()));
-        }
-        // What's open is the new file now, which is whole. The damaged one stays protected.
-        self.damage.clear();
-        self.source = bytes;
-        self.source_at = Some(self.undo.len());
-        Ok(())
+            crate::i18n::tf!("{} couldn't be saved: {e}", path.display())
+        })
     }
 
     fn packed(&self) -> Vec<u8> {
@@ -554,7 +580,8 @@ impl MidiSong {
         out.extend(self.time.to_be_bytes());
         out.extend(&self.header_extra);
         for i in 0..=self.tracks.len() {
-            for (_, bytes) in self.strange.iter().filter(|(before, _)| *before == i) {
+            // Some of the tracks before it may have been taken out since.
+            for (_, bytes) in self.strange.iter().filter(|(before, _)| (*before).min(self.tracks.len()) == i) {
                 out.extend(bytes);
             }
             if let Some(track) = self.tracks.get(i) {

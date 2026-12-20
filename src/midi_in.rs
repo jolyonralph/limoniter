@@ -16,7 +16,7 @@ pub use made_up::MadeUp;
 
 use crate::engine::live::{Clock, Lines};
 use crate::engine::ring::{Receiver, ring};
-use crate::i18n::tr;
+use crate::i18n::{tf, tr};
 use listener::{Listener, Outlet};
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -219,6 +219,19 @@ impl Inputs {
     pub fn shown(&self) -> Vec<Shown> {
         let state = lock(&self.0.state);
         state.inputs.iter().map(|i| Shown { name: i.name.clone(), on: !state.off.contains(&i.name), status: i.status.clone() }).collect()
+    }
+
+    /// The keyboards that are used, in a few words, and whether something's wrong with one.
+    pub fn in_words(&self) -> (String, bool) {
+        if let Some(trouble) = self.trouble() {
+            return (tf!("No MIDI keyboards: {}", trouble), true);
+        }
+        let shown: Vec<Shown> = self.shown().into_iter().filter(|s| s.on).collect();
+        if shown.is_empty() {
+            return (tr("No MIDI keyboard is plugged in.").to_string(), false);
+        }
+        let trouble = shown.iter().any(|s| matches!(s.status, Status::Trouble(_)));
+        (shown.iter().map(|s| format!("{}: {}", s.name, s.status.words())).collect::<Vec<_>>().join("   "), trouble)
     }
 
     /// Why no inputs can be listed, if they can't.

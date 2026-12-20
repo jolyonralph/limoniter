@@ -3,10 +3,10 @@ use super::*;
 use crate::midi_file::tests::{file, tempo, track, vlq_bytes};
 
 /// Random numbers that are the same each run.
-struct Dice(u64);
+pub(super) struct Dice(pub(super) u64);
 
 impl Dice {
-    fn under(&mut self, n: u64) -> u64 {
+    pub(super) fn under(&mut self, n: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -17,11 +17,11 @@ impl Dice {
     }
 }
 
-type Listed = Vec<(u64, Vec<u8>)>;
+pub(super) type Listed = Vec<(u64, Vec<u8>)>;
 
 /// Every event of each track of a well-made file, with its tick and its status written out: a reader that shares
 /// nothing with the one being tested.
-fn list(bytes: &[u8]) -> Vec<Listed> {
+pub(super) fn list(bytes: &[u8]) -> Vec<Listed> {
     let mut b = bytes;
     if b.starts_with(b"RIFF") {
         let at = b.windows(4).position(|w| w == b"MThd").unwrap();
@@ -76,7 +76,7 @@ fn list(bytes: &[u8]) -> Vec<Listed> {
 }
 
 /// A whole random file, and what's in it. Few keys and channels, so that notes overlap, go unended and end twice.
-fn random_file(d: &mut Dice) -> (Vec<u8>, Vec<Listed>) {
+pub(super) fn random_file(d: &mut Dice) -> (Vec<u8>, Vec<Listed>) {
     let mut tracks = Vec::new();
     let mut listed = Vec::new();
     for _ in 0..1 + d.under(4) {
@@ -146,7 +146,7 @@ fn every_event_of_thousands_of_random_songs_survives_packing() {
     }
 }
 
-fn any_edit(song: &MidiSong, d: &mut Dice) -> Edit {
+pub(super) fn any_edit(song: &MidiSong, d: &mut Dice) -> Edit {
     let t = d.under(song.tracks.len() as u64) as usize;
     let track = &song.tracks[t];
     let note = NewNote { channel: d.under(2) as u8, key: 60 + d.under(3) as u8, velocity: 1 + d.under(127) as u8, start: d.under(300), length: (d.under(9) > 0).then(|| d.under(100)), release: d.seven() };
