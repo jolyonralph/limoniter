@@ -109,9 +109,10 @@ impl Limoniter {
         let index = self.active;
         let Some(mut tab) = self.docs[index].tracker.take() else { return };
         let id = self.docs[index].id;
-        let blocked = !matches!(self.dialog, Dialog::None) || self.tracker_convert.is_some();
+        let blocked = !matches!(self.dialog, Dialog::None) || self.tracker_convert.is_some() || self.sample_maker.is_some();
         // What's playing: where it is now, for the meters and the edit row to follow.
         let place = self.music.as_ref().filter(|m| m.belongs_to(id) && m.sounding()).and_then(|m| m.place());
+        self.tracker_midi(&mut tab, ui.ctx(), blocked);
         // The song is playing in another player (LimAmp, the preview): the markers follow that, and edits end it.
         let linked = if place.is_none() { self.link_for_doc(index, crate::play_link::Who::Tracker).filter(|p| p.module) } else { None };
         tab.following = linked.as_ref().map(|p| super::play_link_host::where_text(p.who));
@@ -128,7 +129,7 @@ impl Limoniter {
         if linked.is_none() && tab.playing.is_none() && place.is_some() && self.music.as_ref().is_some_and(|m| m.belongs_to(id) && m.whole && m.who == crate::play_link::Who::Tracker) {
             tab.playing = Some(PlayKind::Song);
             tab.play_start = tab.editor.position;
-            tab.played_revision = tab.editor.revision;
+            (tab.played_revision, tab.played_settings) = (tab.editor.revision, tab.editor.settings);
         }
         if linked.is_none() && tab.playing.is_some() && place.is_none() && !tab.hold {
             tab.playing = None;
@@ -143,7 +144,13 @@ impl Limoniter {
             }
             // What's changed is heard at once.
             if tab.editor.revision != tab.played_revision {
-                self.tracker_replay(&mut tab, id, (place.position, place.row));
+                // Notes written as it plays mustn't make a break in it: only what's in the patterns is swapped.
+                let swapped = tab.editor.settings == tab.played_settings && tab.editor.module.to_song().is_ok_and(|song| self.music.as_mut().is_some_and(|m| m.belongs_to(id) && m.swap_song(Arc::new(song))));
+                if swapped {
+                    tab.played_revision = tab.editor.revision;
+                } else {
+                    self.tracker_replay(&mut tab, id, (place.position, place.row));
+                }
             }
             if let Some(m) = &mut self.music {
                 m.set_silenced(&tab.editor.muted);
@@ -164,7 +171,7 @@ impl Limoniter {
     fn tracker_replay(&mut self, tab: &mut TrackerTab, id: u64, at: (usize, usize)) {
         match tab.editor.module.to_song() {
             Ok(song) => {
-                tab.played_revision = tab.editor.revision;
+                (tab.played_revision, tab.played_settings) = (tab.editor.revision, tab.editor.settings);
                 if let Some(m) = self.music.as_mut().filter(|m| m.belongs_to(id)) {
                     m.set_song(Arc::new(song), at, &tab.editor.muted, true);
                 }
@@ -228,7 +235,7 @@ impl Limoniter {
                                 self.music = Some(music);
                                 tab.playing = Some(kind);
                                 tab.play_start = tab.editor.position;
-                                tab.played_revision = tab.editor.revision;
+                                (tab.played_revision, tab.played_settings) = (tab.editor.revision, tab.editor.settings);
                                 tab.said.clear();
                             }
                             Err(why) => tab.said = why,
@@ -289,6 +296,7 @@ impl Limoniter {
             }
             Act::Convert => self.open_convert_box(index),
             Act::LoadSample => self.tracker_load_sample(index),
+            Act::FromSynth => self.sample_from_synth(index),
             Act::RestoreSample => {
                 if let Some(tab) = self.docs[index].tracker.as_mut() {
                     tab.restore_sample();
@@ -470,7 +478,7 @@ impl Limoniter {
 
     pub(super) fn tracker_keys(&mut self, ui: &Ui) {
         let ctx = ui.ctx().clone();
-        if !self.tracker_front() || !matches!(self.dialog, Dialog::None) || self.tracker_convert.is_some() || self.pending.is_some() {
+        if !self.tracker_front() || !matches!(self.dialog, Dialog::None) || self.tracker_convert.is_some() || self.sample_maker.is_some() || self.pending.is_some() {
             return;
         }
         let index = self.active;

@@ -74,6 +74,8 @@ pub(super) fn meter_colour(at: f32) -> Color32 {
 /// What the tab asks of the window around it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
+    /// A sample made from one of the synthesizer's sounds.
+    FromSynth,
     PlaySong,
     PlayPattern,
     PlayRow,
@@ -117,6 +119,8 @@ pub enum MenuAct {
     ClearSample,
     SaveSampleWav,
     Sound(super::sound_edit_host::SoundCmd),
+    MidiKeyboard,
+    FromSynth,
 }
 
 impl MenuAct {
@@ -147,13 +151,15 @@ impl MenuAct {
             MenuAct::ClearSample => tr("Clear the sample"),
             MenuAct::SaveSampleWav => tr("Save the sample as WAV"),
             MenuAct::Sound(cmd) => tr(cmd.label()),
+            MenuAct::MidiKeyboard => tr("MIDI keyboard"),
+            MenuAct::FromSynth => tr("Sample from the synthesizer"),
         }
         .to_string()
     }
 }
 
-const EDIT_MENU: [MenuAct; 17] = [MenuAct::Copy, MenuAct::Cut, MenuAct::Paste, MenuAct::Mark, MenuAct::ClearBlock, MenuAct::Up(1), MenuAct::Down(1), MenuAct::Up(12), MenuAct::Down(12), MenuAct::ClonePattern, MenuAct::NewPattern, MenuAct::InsertPosition, MenuAct::DeletePosition, MenuAct::Longer, MenuAct::Shorter, MenuAct::Undo, MenuAct::Redo];
-const DISK_MENU: [MenuAct; 15] = [MenuAct::Save, MenuAct::SaveAs, MenuAct::Convert, MenuAct::LoadSample, MenuAct::RestoreSample, MenuAct::ClearSample, MenuAct::SaveSampleWav, MenuAct::Sound(SoundCmd::TrackerEdit), MenuAct::Sound(SoundCmd::TrackerNewEmpty), MenuAct::Sound(SoundCmd::TrackerNewFile), MenuAct::Sound(SoundCmd::TrackerNewRecord), MenuAct::Sound(SoundCmd::TrackerFromLibrary), MenuAct::Sound(SoundCmd::TrackerToLibrary), MenuAct::Sound(SoundCmd::TrackerAllToLibrary), MenuAct::Sound(SoundCmd::Library)];
+const EDIT_MENU: [MenuAct; 18] = [MenuAct::Copy, MenuAct::Cut, MenuAct::Paste, MenuAct::Mark, MenuAct::ClearBlock, MenuAct::Up(1), MenuAct::Down(1), MenuAct::Up(12), MenuAct::Down(12), MenuAct::ClonePattern, MenuAct::NewPattern, MenuAct::InsertPosition, MenuAct::DeletePosition, MenuAct::Longer, MenuAct::Shorter, MenuAct::Undo, MenuAct::Redo, MenuAct::MidiKeyboard];
+const DISK_MENU: [MenuAct; 16] = [MenuAct::Save, MenuAct::SaveAs, MenuAct::Convert, MenuAct::LoadSample, MenuAct::FromSynth, MenuAct::RestoreSample, MenuAct::ClearSample, MenuAct::SaveSampleWav, MenuAct::Sound(SoundCmd::TrackerEdit), MenuAct::Sound(SoundCmd::TrackerNewEmpty), MenuAct::Sound(SoundCmd::TrackerNewFile), MenuAct::Sound(SoundCmd::TrackerNewRecord), MenuAct::Sound(SoundCmd::TrackerFromLibrary), MenuAct::Sound(SoundCmd::TrackerToLibrary), MenuAct::Sound(SoundCmd::TrackerAllToLibrary), MenuAct::Sound(SoundCmd::Library)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Naming {
@@ -188,6 +194,8 @@ pub struct TrackerTab {
     /// Another player (LimAmp, the preview) has this song, and the tab's markers follow it: what it says, as the status line has it.
     pub following: Option<String>,
     pub played_revision: u64,
+    /// The same for what's not in its patterns.
+    pub played_settings: u64,
     /// The position a pattern being played goes round.
     pub play_start: usize,
     pub said: String,
@@ -213,12 +221,14 @@ pub struct TrackerTab {
     splitting: bool,
     /// A drag in the pattern: the row offset it began on and how many rows it has moved since.
     drag_pat: Option<(i32, i32)>,
+    /// The MIDI keyboards, while the tab's in front.
+    pub midi: super::tracker_midi::Midi,
 }
 
 impl TrackerTab {
     pub fn new(editor: Editor) -> TrackerTab {
         let channels = editor.module.channels();
-        TrackerTab { editor, scale: ScaleMode::Fill, four_at_a_time: false, first: 0, hold: false, sampler: false, menu: None, naming: None, ins_menu: None, ins_shown: false, shot: None, playing: None, following: None, played_revision: 0, play_start: 0, said: String::new(), vu: vec![0.0; channels], scope: vec![0; channels], last_row: None, drag_from: None, acts: Vec::new(), atlas: None, layout: None, prefs: crate::tracker::prefs::Prefs::remembered(), geo: None, fonts: None, pattern_only: false, took_tab: false, seen_channel: 0, splitting: false, drag_pat: None }
+        TrackerTab { editor, scale: ScaleMode::Fill, four_at_a_time: false, first: 0, hold: false, sampler: false, menu: None, naming: None, ins_menu: None, ins_shown: false, shot: None, playing: None, following: None, played_revision: 0, played_settings: 0, play_start: 0, said: String::new(), vu: vec![0.0; channels], scope: vec![0; channels], last_row: None, drag_from: None, acts: Vec::new(), atlas: None, layout: None, prefs: crate::tracker::prefs::Prefs::remembered(), geo: None, fonts: None, pattern_only: false, took_tab: false, seen_channel: 0, splitting: false, drag_pat: None, midi: Default::default() }
     }
 
     pub fn status_words(&self) -> String {
@@ -229,7 +239,13 @@ impl TrackerTab {
             Some(says) => format!("{says} \u{B7} {at}"),
             None => at,
         };
-        if self.said.is_empty() { at } else { format!("{at} \u{B7} {}", self.said) }
+        match self.midi.words() {
+            // What's wrong with the keyboard is said beside anything else.
+            Some((words, true)) if !self.said.is_empty() => format!("{at} \u{B7} {} \u{B7} {words}", self.said),
+            _ if !self.said.is_empty() => format!("{at} \u{B7} {}", self.said),
+            Some((words, _)) => format!("{at} \u{B7} {words}"),
+            None => at,
+        }
     }
 
     /// Meters fall away, and rise as the song reaches a note.
@@ -526,6 +542,8 @@ impl TrackerTab {
             MenuAct::ClearSample => self.acts.push(Act::ClearSample),
             MenuAct::SaveSampleWav => self.acts.push(Act::SaveSampleWav),
             MenuAct::Sound(cmd) => self.acts.push(Act::Sound(cmd)),
+            MenuAct::MidiKeyboard => self.midi.open = !self.midi.open,
+            MenuAct::FromSynth => self.acts.push(Act::FromSynth),
         }
     }
 

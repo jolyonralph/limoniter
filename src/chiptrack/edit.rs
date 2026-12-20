@@ -55,6 +55,8 @@ pub struct ChipEditor {
     saved: u64,
     /// A stroke of drawing is going on: its changes are one undo step.
     stroke: bool,
+    /// The undo step that more of the same belongs to, and how deep the list was with it: a chord's notes.
+    joined: Option<(u64, usize)>,
     undo: Vec<ChipSong>,
     redo: Vec<ChipSong>,
 }
@@ -62,7 +64,7 @@ pub struct ChipEditor {
 impl ChipEditor {
     pub fn new(song: ChipSong) -> ChipEditor {
         let tracks = song.tracks();
-        ChipEditor { song, position: 0, row: 0, track: 0, field: CField::Note, octave: 3, instrument: 1, step: 1, edit_mode: true, muted: vec![false; tracks], clip: None, table: TableKind::Volume, table_at: 0, revision: 0, saved: 0, stroke: false, undo: Vec::new(), redo: Vec::new() }
+        ChipEditor { song, position: 0, row: 0, track: 0, field: CField::Note, octave: 3, instrument: 1, step: 1, edit_mode: true, muted: vec![false; tracks], clip: None, table: TableKind::Volume, table_at: 0, revision: 0, saved: 0, stroke: false, joined: None, undo: Vec::new(), redo: Vec::new() }
     }
 
     pub fn is_modified(&self) -> bool {
@@ -105,7 +107,28 @@ impl ChipEditor {
         self.stroke = false;
     }
 
+    /// Writes in a cell wherever it is, for a MIDI keyboard. What's written with one number is undone together.
+    pub fn write(&mut self, (pattern, row, track): (usize, usize, usize), with: u64, f: impl FnOnce(&mut Cell)) {
+        let mut cell = self.song.cell(pattern, row, track);
+        let before = cell;
+        f(&mut cell);
+        if cell == before || self.song.cell_mut(pattern, row, track).is_none() {
+            return;
+        }
+        if self.joined == Some((with, self.undo.len())) {
+            self.redo.clear();
+            self.revision += 1;
+        } else {
+            self.change();
+            self.joined = Some((with, self.undo.len()));
+        }
+        if let Some(c) = self.song.cell_mut(pattern, row, track) {
+            *c = cell;
+        }
+    }
+
     pub fn undo(&mut self) -> bool {
+        self.joined = None;
         let Some(s) = self.undo.pop() else { return false };
         self.redo.push(std::mem::replace(&mut self.song, s));
         self.revision += 1;
@@ -180,7 +203,8 @@ impl ChipEditor {
         self.octave = (i32::from(self.octave) + by).clamp(0, 7) as u8;
     }
 
-    fn advance(&mut self) {
+    /// Down by the edit step, as after a note.
+    pub fn advance(&mut self) {
         self.move_rows(self.step as i32);
     }
 

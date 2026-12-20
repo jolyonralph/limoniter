@@ -694,11 +694,12 @@ pub enum StatusBtn {
     Bank,
     View,
     Panel,
+    Midi,
 }
 
 impl StatusBtn {
     /// In the order they are given up when there isn't room (the last goes first).
-    pub const ORDER: [(StatusBtn, i32); 6] = [(StatusBtn::Panel, 30), (StatusBtn::Look, 30), (StatusBtn::Scale, 30), (StatusBtn::View, 30), (StatusBtn::Density, 30), (StatusBtn::Bank, 36)];
+    pub const ORDER: [(StatusBtn, i32); 7] = [(StatusBtn::Panel, 30), (StatusBtn::Look, 30), (StatusBtn::Scale, 30), (StatusBtn::View, 30), (StatusBtn::Density, 30), (StatusBtn::Bank, 36), (StatusBtn::Midi, 36)];
 }
 
 /// What the sample panel is made of, top to bottom.

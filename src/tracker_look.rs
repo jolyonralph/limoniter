@@ -659,7 +659,7 @@ impl TrackerTab {
         px.text(F::F6, range_well.x + 3, y + 2, &tf!("CH {a}-{b} / {n}"), if g.hidden_any() { GOLD } else { DISPLAY_TEXT });
         for (r, b) in g.status_buttons(STATUS_LEFT) {
             let label = self.status_label(b, g);
-            self.small_button(px, r, &label, b == StatusBtn::Panel && g.panel.is_some());
+            self.small_button(px, r, &label, b == StatusBtn::Panel && g.panel.is_some() || b == StatusBtn::Midi && self.midi.open);
         }
     }
 
@@ -678,6 +678,7 @@ impl TrackerTab {
             StatusBtn::Bank => if class.bank > 0 { format!("B{}", class.bank) } else { tr("ALL").to_string() },
             StatusBtn::View => tr("PAT").to_string(),
             StatusBtn::Panel => tr("SMP").to_string(),
+            StatusBtn::Midi => tr("MIDI").to_string(),
         }
     }
 
@@ -1160,6 +1161,7 @@ impl TrackerTab {
                 class.bank = sizes[(at + 1) % sizes.len()];
             }
             StatusBtn::View => self.pattern_only = !self.pattern_only,
+            StatusBtn::Midi => self.midi.open = !self.midi.open,
             StatusBtn::Panel => {
                 let open = g.panel.is_some();
                 let class = self.prefs.class_mut(channels);

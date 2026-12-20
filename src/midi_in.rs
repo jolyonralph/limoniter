@@ -11,7 +11,7 @@ mod made_up;
 mod system;
 
 pub use decoder::Message;
-pub use listener::{DRUM_CHANNEL, PadSound, Plan, Routes};
+pub use listener::{DRUM_CHANNEL, PadSound, Plan, Routes, Way};
 pub use made_up::MadeUp;
 
 use crate::engine::live::{Clock, Lines};
@@ -22,7 +22,7 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often the keyboards are looked for.
 const EVERY: Duration = Duration::from_secs(1);
@@ -260,15 +260,23 @@ impl Inputs {
 
     /// What has arrived since the last look, and from which keyboard.
     pub fn heard(&self) -> Vec<(String, Message)> {
+        self.heard_when().into_iter().map(|(name, message, _)| (name, message)).collect()
+    }
+
+    /// The same, with when each arrived.
+    pub fn heard_when(&self) -> Vec<(String, Message, Instant)> {
+        let began = listener::began();
         let mut state = lock(&self.0.state);
         let mut heard = Vec::new();
         for input in &mut state.inputs {
             if let Some(receiver) = &mut input.heard {
-                while let Some(message) = receiver.pop().and_then(|[word, ..]| Message::unpack(word)) {
-                    heard.push((input.name.clone(), message));
+                while let Some((message, at)) = receiver.pop().and_then(|[word, at, _]| Some((Message::unpack(word)?, at))) {
+                    heard.push((input.name.clone(), message, began + Duration::from_nanos(at)));
                 }
             }
         }
+        // Two keyboards are looked at one after the other.
+        heard.sort_by_key(|(_, _, at)| *at);
         heard
     }
 }

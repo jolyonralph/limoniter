@@ -38,6 +38,7 @@ pub mod edit;
 pub mod export;
 pub mod file;
 pub mod replay;
+pub mod sounder;
 pub mod z80;
 #[cfg(test)]
 mod tests;

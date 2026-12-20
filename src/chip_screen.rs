@@ -58,9 +58,10 @@ pub enum Btn {
     Wav,
     Vgm,
     Save,
+    Midi,
 }
 
-const BUTTONS: [(Btn, &str); 8] = [(Btn::Play, "PLAY"), (Btn::PlayPattern, "PATTERN"), (Btn::Stop, "STOP"), (Btn::Edit, "EDIT"), (Btn::Instruments, "INSTR."), (Btn::Wav, "AUDIO"), (Btn::Vgm, "VGM"), (Btn::Save, "SAVE")];
+const BUTTONS: [(Btn, &str); 9] = [(Btn::Play, "PLAY"), (Btn::PlayPattern, "PATTERN"), (Btn::Stop, "STOP"), (Btn::Edit, "EDIT"), (Btn::Instruments, "INSTR."), (Btn::Wav, "AUDIO"), (Btn::Vgm, "VGM"), (Btn::Save, "SAVE"), (Btn::Midi, "MIDI")];
 
 /// A field's label, value box and arrows.
 pub fn field_rects(i: usize) -> (R, R, R, R) {
@@ -204,19 +205,30 @@ pub struct ChipTab {
     drawing: Option<TableKind>,
     atlas: Option<(egui::TextureHandle, HashMap<char, Rect>)>,
     pub layout: Option<Layout>,
+    /// The MIDI keyboards, while the tab's in front.
+    pub midi: super::tracker_midi::Midi,
+    /// Counts the changes to what the instruments sound like: how many, the song's revision when they were last looked
+    /// at, and what they were.
+    pub sounds: (u64, Option<u64>, Option<(crate::chiptrack::Machine, u8, Vec<crate::chiptrack::Instrument>)>),
 }
 
 impl ChipTab {
     pub fn new(editor: ChipEditor) -> ChipTab {
         let tracks = editor.song.tracks();
-        ChipTab { editor, scale: ScaleMode::Fill, first: 0, instruments_view: false, naming: None, playing: None, played_revision: 0, play_start: 0, said: String::new(), vu: vec![0.0; tracks], scope: Vec::new(), hold: false, acts: Vec::new(), drawing: None, atlas: None, layout: None }
+        ChipTab { editor, scale: ScaleMode::Fill, first: 0, instruments_view: false, naming: None, playing: None, played_revision: 0, play_start: 0, said: String::new(), vu: vec![0.0; tracks], scope: Vec::new(), hold: false, acts: Vec::new(), drawing: None, atlas: None, layout: None, midi: Default::default(), sounds: (0, None, None) }
     }
 
     pub fn status_words(&self) -> String {
         let e = &self.editor;
         let machine = e.song.machine.label();
         let at = tf!("{machine} \u{B7} position {} of {} \u{B7} pattern {:02X} \u{B7} row {:02X}", e.position, e.song.order.len(), e.pattern_number(), e.row);
-        if self.said.is_empty() { at } else { format!("{at} \u{B7} {}", self.said) }
+        match self.midi.words() {
+            // What's wrong with the keyboard is said beside anything else.
+            Some((words, true)) if !self.said.is_empty() => format!("{at} \u{B7} {} \u{B7} {words}", self.said),
+            _ if !self.said.is_empty() => format!("{at} \u{B7} {}", self.said),
+            Some((words, _)) => format!("{at} \u{B7} {words}"),
+            None => at,
+        }
     }
 
     /// Meters fall away and rise with the levels the player gives.
@@ -430,6 +442,7 @@ impl ChipTab {
             Btn::Wav => self.acts.push(ChipAct::Wav),
             Btn::Vgm => self.acts.push(ChipAct::Vgm),
             Btn::Save => self.acts.push(ChipAct::Save),
+            Btn::Midi => self.midi.open = !self.midi.open,
         }
     }
 
@@ -494,6 +507,7 @@ impl ChipTab {
                 Btn::PlayPattern => self.playing == Some(super::tracker_screen::PlayKind::Pattern),
                 Btn::Edit => self.editor.edit_mode,
                 Btn::Instruments => self.instruments_view,
+                Btn::Midi => self.midi.open,
                 _ => false,
             };
             c.button(button_rect(i), tr(label), on);

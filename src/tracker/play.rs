@@ -4,7 +4,7 @@
 //! samples sounding. A channel has one voice in front, and Impulse Tracker's instruments can leave notes playing
 //! behind it, which is why the two are kept apart.
 
-use super::{Cell, Format, Fx, Loop, NOTE_CUT, NOTE_FADE, NOTE_OFF, NewNote, Song, Vol};
+use super::{Cell, Format, Fx, Loop, NOTE_CUT, NOTE_FADE, NOTE_OFF, NewNote, Sample, Song, Vol};
 use std::sync::Arc;
 
 /// ProTracker's vibrato and tremolo sine, a whole cycle in 64 steps, from -255 to 255.
@@ -51,37 +51,157 @@ const MOST_SEEK_TICKS: u32 = 2_000_000;
 /// How many notes left behind can sound at once before the quietest are let go.
 const MOST_VOICES: usize = 96;
 /// Samples over which a change of volume is spread, so it doesn't click.
-const RAMP: usize = 64;
+pub(super) const RAMP: usize = 64;
 
 #[derive(Clone, Default)]
-struct Voice {
+pub(super) struct Voice {
     /// The channel that started it, for that channel's tap.
-    channel: usize,
-    sample: usize,
-    instrument: Option<usize>,
-    position: f64,
-    backwards: bool,
-    on: bool,
+    pub(super) channel: usize,
+    pub(super) sample: usize,
+    pub(super) instrument: Option<usize>,
+    pub(super) position: f64,
+    pub(super) backwards: bool,
+    pub(super) on: bool,
     /// Samples a second, before the arpeggio and vibrato.
-    rate: f64,
+    pub(super) rate: f64,
     /// From the channel: 0 to 1 before envelopes; panning 0 to 1.
-    volume: f32,
-    pan: f32,
-    surround: bool,
-    released: bool,
-    fading: bool,
-    fade: f32,
-    volume_tick: u16,
-    pan_tick: u16,
+    pub(super) volume: f32,
+    pub(super) pan: f32,
+    pub(super) surround: bool,
+    pub(super) released: bool,
+    pub(super) fading: bool,
+    pub(super) fade: f32,
+    pub(super) volume_tick: u16,
+    pub(super) pan_tick: u16,
     /// Set for notes left behind, and for those being quickly faded out to stop a click.
-    background: bool,
-    vanishing: bool,
+    pub(super) background: bool,
+    pub(super) vanishing: bool,
     /// What each side was mixed at last, for the ramp to the next.
-    left: f32,
-    right: f32,
-    target_left: f32,
-    target_right: f32,
-    ramp: usize,
+    pub(super) left: f32,
+    pub(super) right: f32,
+    pub(super) target_left: f32,
+    pub(super) target_right: f32,
+    pub(super) ramp: usize,
+}
+
+impl Voice {
+    /// Plays the sample on for `frames` samples, giving each with the level of either side.
+    pub(super) fn mix(&mut self, sample: &Sample, rate: f64, smooth: bool, frames: usize, mut put: impl FnMut(usize, f32, f32, f32)) {
+        let data = &sample.data;
+        if data.is_empty() {
+            self.on = false;
+            return;
+        }
+        let (loop_kind, start, end) = match sample.sustain {
+            Some((s, e, kind)) if !self.released => (kind, s, e),
+            _ => (sample.loop_kind, sample.loop_start, sample.loop_end),
+        };
+        let looping = loop_kind != Loop::None && end > start;
+        let length = if looping { end } else { data.len() };
+        let step = self.rate / rate;
+        for i in 0..frames {
+            let at = self.position as usize;
+            if at >= length && !looping {
+                self.on = false;
+                break;
+            }
+            let along = (self.position - at as f64) as f32;
+            let a = f32::from(data[at.min(data.len() - 1)]);
+            let next = if at + 1 < length {
+                at + 1
+            } else if looping && loop_kind == Loop::Forward {
+                start
+            } else {
+                at
+            };
+            let b = f32::from(data[next.min(data.len() - 1)]);
+            let value = if smooth {
+                // The samples either side as well, following the loop round where there is one.
+                let before = if at > 0 { at - 1 } else { at };
+                let after = if next + 1 < length {
+                    next + 1
+                } else if looping && loop_kind == Loop::Forward {
+                    start + (next + 1 - length).min(end - start - 1)
+                } else {
+                    next
+                };
+                super::enhance::cubic(f32::from(data[before.min(data.len() - 1)]), a, b, f32::from(data[after.min(data.len() - 1)]), along) / 32768.0
+            } else {
+                (a + (b - a) * along) / 32768.0
+            };
+            if self.ramp > 0 {
+                self.left += (self.target_left - self.left) / self.ramp as f32;
+                self.right += (self.target_right - self.right) / self.ramp as f32;
+                self.ramp -= 1;
+            }
+            put(i, value, self.left, self.right);
+            if self.backwards {
+                self.position -= step;
+                if self.position < start as f64 {
+                    self.position = 2.0 * start as f64 - self.position;
+                    self.backwards = false;
+                }
+            } else {
+                self.position += step;
+                if looping && self.position >= end as f64 {
+                    if loop_kind == Loop::PingPong {
+                        self.position = (2.0 * end as f64 - self.position - 1.0).max(start as f64);
+                        self.backwards = true;
+                    } else {
+                        let span = (end - start) as f64;
+                        self.position = start as f64 + (self.position - end as f64) % span;
+                    }
+                }
+            }
+        }
+        if self.vanishing && self.ramp == 0 {
+            self.on = false;
+        }
+    }
+
+    /// Moves the envelopes on by one of the song's ticks, and sets the level the next tick's sound goes to.
+    pub(super) fn tick(&mut self, song: &Song, global: f32) {
+        let instrument = self.instrument.and_then(|i| song.instruments.get(i));
+        let mut envelope = 1.0;
+        let mut pan = self.pan;
+        if let Some(instrument) = instrument {
+            if instrument.volume.on {
+                envelope = instrument.volume.value(self.volume_tick) / 64.0;
+                if song.format == Format::It && instrument.volume.ended(self.volume_tick, self.released) {
+                    if envelope <= 0.0 {
+                        self.vanishing = true;
+                    }
+                    self.fading = true;
+                }
+                self.volume_tick = instrument.volume.next(self.volume_tick, self.released);
+            }
+            if instrument.panning.on {
+                let offset = (instrument.panning.value(self.pan_tick) - 32.0) / 32.0;
+                pan = (pan + offset * (0.5 - (pan - 0.5).abs())).clamp(0.0, 1.0);
+                self.pan_tick = instrument.panning.next(self.pan_tick, self.released);
+            }
+            envelope *= f32::from(instrument.global_volume) / 128.0;
+            if self.fading {
+                self.fade = (self.fade - instrument.fadeout).max(0.0);
+                if self.fade <= 0.0 {
+                    self.vanishing = true;
+                }
+            }
+        }
+        let level = self.volume * envelope * self.fade * global;
+        let (left, right) = if self.surround { (1.0, -1.0) } else { ((1.0 - pan).min(0.5) * 2.0, pan.min(0.5) * 2.0) };
+        if self.vanishing {
+            self.target_left = 0.0;
+            self.target_right = 0.0;
+            if self.ramp == 0 {
+                self.ramp = RAMP;
+            }
+        } else {
+            self.target_left = level * left;
+            self.target_right = level * right;
+            self.ramp = RAMP;
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -192,7 +312,12 @@ pub struct Player {
     taps: Vec<ChannelTap>,
     /// Whether the channels' taps are kept. Off until asked for, so playing for a file or the theme costs nothing.
     pub tapping: bool,
+    /// When each of the last rows began, in seconds played, to tell which was heard at some moment.
+    begun: std::collections::VecDeque<(f64, Place)>,
 }
+
+/// How many rows back it can be told when they began: far more than there are between two looks by the window.
+const ROWS_KEPT: usize = 64;
 
 /// How many samples of a channel's sound are kept.
 pub const TAP_LEN: usize = 1024;
@@ -216,6 +341,65 @@ fn protracker_period(from_c4: i32, finetune: i16) -> Option<f64> {
 #[cfg(test)]
 pub fn protracker_period_for_test(from_c4: i32, finetune: i16) -> Option<f64> {
     protracker_period(from_c4, finetune)
+}
+
+/// What a note's pitch and sample come to: the player's, and the same for a note played live (`sounder`).
+impl Song {
+    /// A note's pitch as the trackers keep it: a period in quarters, or a linear one.
+    pub(super) fn note_period(&self, note: u8, sample: usize, finetune: Option<i16>) -> f64 {
+        let s = self.samples.get(sample);
+        let relative = s.map_or(0, |s| i32::from(s.relative));
+        let finetune = finetune.or(s.map(|s| s.finetune)).unwrap_or(0);
+        let semitones = f64::from(i32::from(note) - 1 + relative - i32::from(self.middle)) + f64::from(finetune) / 128.0;
+        if self.linear {
+            -semitones * 64.0
+        } else if self.format == Format::Mod
+            && let Some(period) = protracker_period(i32::from(note) - 1 + relative - i32::from(self.middle), finetune)
+        {
+            period * 4.0
+        } else {
+            let base = s.map_or(8363.0, |s| f64::from(s.base_rate)).max(1.0);
+            let period = 14_317_056.0 / (base * 2f64.powf(semitones / 12.0));
+            if self.amiga_limits { period.round().clamp(113.0 * 4.0, 856.0 * 4.0) } else { period }
+        }
+    }
+
+    /// How fast a sample plays at a period, in samples a second.
+    pub(super) fn period_rate(&self, period: f64, sample: usize) -> f64 {
+        if self.linear {
+            let base = self.samples.get(sample).map_or(8363.0, |s| f64::from(s.base_rate));
+            base * 2f64.powf(-period / 768.0)
+        } else if period <= 0.0 {
+            0.0
+        } else if self.format == Format::Mod {
+            PAL_CLOCK_4 / period
+        } else {
+            14_317_056.0 / period
+        }
+    }
+
+    /// The instrument and sample a note plays, by the instrument's note map; and the note it's played as.
+    pub(super) fn resolve(&self, instrument: usize, note: u8) -> (Option<usize>, u8) {
+        if self.instruments.is_empty() {
+            return (instrument.checked_sub(1), note);
+        }
+        let Some(i) = instrument.checked_sub(1).and_then(|i| self.instruments.get(i)) else { return (None, note) };
+        match i.keymap.get(usize::from(note.max(1) - 1)) {
+            Some(&(mapped, sample)) if sample > 0 => (Some(usize::from(sample) - 1), if self.format == Format::It { mapped } else { note }),
+            _ => (None, note),
+        }
+    }
+
+    /// How loud each voice is mixed: at the same level however many channels there are, as libopenmpt mixes them. A
+    /// busy song is kept from clipping by the limiter rather than turned down.
+    pub(super) fn gain(&self) -> f32 {
+        if self.format == Format::Mod && self.channels == 4 { 0.34 } else { 0.28 }
+    }
+}
+
+/// How many samples one of a song's ticks lasts.
+pub(super) fn tick_samples(rate: f64, tempo: u32) -> usize {
+    (rate * 2.5 / f64::from(tempo)).round().max(1.0) as usize
 }
 
 impl Player {
@@ -248,6 +432,7 @@ impl Player {
             enhance: None,
             taps: vec![ChannelTap { ring: vec![0.0; TAP_LEN], head: 0 }; song.channels],
             tapping: false,
+            begun: std::collections::VecDeque::with_capacity(ROWS_KEPT),
             song,
         };
         player.skip_markers();
@@ -277,7 +462,7 @@ impl Player {
     }
 
     fn tick_samples(&self) -> usize {
-        (self.rate * 2.5 / f64::from(self.tempo)).round().max(1.0) as usize
+        tick_samples(self.rate, self.tempo)
     }
 
     /// Plays on without mixing until `seconds` in, as when the slider is moved. Returns false if the song ends first.
@@ -348,9 +533,7 @@ impl Player {
 
     fn mix(&mut self, out: &mut [f32]) {
         let song = &self.song;
-        // Each voice at the same level however many channels there are, as libopenmpt mixes them; a busy song
-        // is kept from clipping by the limiter below rather than turned down.
-        let gain = if song.format == Format::Mod && song.channels == 4 { 0.34 } else { 0.28 };
+        let gain = song.gain();
         let smooth = self.enhance.as_ref().is_some_and(|e| e.options.smooth);
         // Only the last TAP_LEN frames of a long stretch are kept: the ones before are left out.
         let frames = out.len() / 2;
@@ -368,83 +551,17 @@ impl Player {
                 voice.on = false;
                 continue;
             };
-            let data = &sample.data;
-            if data.is_empty() {
-                voice.on = false;
-                continue;
-            }
-            let (loop_kind, start, end) = match sample.sustain {
-                Some((s, e, kind)) if !voice.released => (kind, s, e),
-                _ => (sample.loop_kind, sample.loop_start, sample.loop_end),
-            };
-            let looping = loop_kind != Loop::None && end > start;
-            let length = if looping { end } else { data.len() };
-            let step = voice.rate / self.rate;
             let mut tap = if tapping { self.taps.get_mut(voice.channel) } else { None };
-            for (i, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
-                let at = voice.position as usize;
-                if at >= length && !looping {
-                    voice.on = false;
-                    break;
-                }
-                let along = (voice.position - at as f64) as f32;
-                let a = f32::from(data[at.min(data.len() - 1)]);
-                let next = if at + 1 < length {
-                    at + 1
-                } else if looping && loop_kind == Loop::Forward {
-                    start
-                } else {
-                    at
-                };
-                let b = f32::from(data[next.min(data.len() - 1)]);
-                let value = if smooth {
-                    // The samples either side as well, following the loop round where there is one.
-                    let before = if at > 0 { at - 1 } else { at };
-                    let after = if next + 1 < length {
-                        next + 1
-                    } else if looping && loop_kind == Loop::Forward {
-                        start + (next + 1 - length).min(end - start - 1)
-                    } else {
-                        next
-                    };
-                    super::enhance::cubic(f32::from(data[before.min(data.len() - 1)]), a, b, f32::from(data[after.min(data.len() - 1)]), along) / 32768.0
-                } else {
-                    (a + (b - a) * along) / 32768.0
-                };
-                if voice.ramp > 0 {
-                    voice.left += (voice.target_left - voice.left) / voice.ramp as f32;
-                    voice.right += (voice.target_right - voice.right) / voice.ramp as f32;
-                    voice.ramp -= 1;
-                }
-                frame[0] += value * voice.left * gain;
-                frame[1] += value * voice.right * gain;
+            let frames = out.as_chunks_mut::<2>().0;
+            voice.mix(sample, self.rate, smooth, frames.len(), |i, value, left, right| {
+                frames[i][0] += value * left * gain;
+                frames[i][1] += value * right * gain;
                 if i >= first
                     && let Some(tap) = &mut tap
                 {
-                    tap.ring[(tap.head + i) % TAP_LEN] += value * voice.left.abs().max(voice.right.abs()) * gain;
+                    tap.ring[(tap.head + i) % TAP_LEN] += value * left.abs().max(right.abs()) * gain;
                 }
-                if voice.backwards {
-                    voice.position -= step;
-                    if voice.position < start as f64 {
-                        voice.position = 2.0 * start as f64 - voice.position;
-                        voice.backwards = false;
-                    }
-                } else {
-                    voice.position += step;
-                    if looping && voice.position >= end as f64 {
-                        if loop_kind == Loop::PingPong {
-                            voice.position = (2.0 * end as f64 - voice.position - 1.0).max(start as f64);
-                            voice.backwards = true;
-                        } else {
-                            let span = (end - start) as f64;
-                            voice.position = start as f64 + (voice.position - end as f64) % span;
-                        }
-                    }
-                }
-            }
-            if voice.vanishing && voice.ramp == 0 {
-                voice.on = false;
-            }
+            });
         }
         if tapping {
             for tap in &mut self.taps {
@@ -545,7 +662,21 @@ impl Player {
         }
     }
 
+    /// How much has been given out, in seconds played: `time` goes up by a whole tick as the tick begins.
+    pub fn given(&self) -> f64 {
+        self.time - self.left_in_tick as f64 / self.rate
+    }
+
+    /// The row that was playing at a time, if that isn't too long ago.
+    pub fn place_at(&self, seconds: f64) -> Option<Place> {
+        self.begun.iter().rev().find(|(at, _)| *at <= seconds + 1e-9).map(|(_, place)| *place)
+    }
+
     fn start_row(&mut self) {
+        if self.begun.len() == ROWS_KEPT {
+            self.begun.pop_front();
+        }
+        self.begun.push_back((self.time, self.place()));
         let song = self.song.clone();
         let Some(pattern) = song.orders.get(self.position).and_then(|&p| song.pattern(p)) else {
             return;
@@ -579,36 +710,11 @@ impl Player {
     }
 
     fn note_period(&self, note: u8, sample: usize, finetune: Option<i16>) -> f64 {
-        let song = &self.song;
-        let s = song.samples.get(sample);
-        let relative = s.map_or(0, |s| i32::from(s.relative));
-        let finetune = finetune.or(s.map(|s| s.finetune)).unwrap_or(0);
-        let semitones = f64::from(i32::from(note) - 1 + relative - i32::from(song.middle)) + f64::from(finetune) / 128.0;
-        if song.linear {
-            -semitones * 64.0
-        } else if song.format == Format::Mod
-            && let Some(period) = protracker_period(i32::from(note) - 1 + relative - i32::from(song.middle), finetune)
-        {
-            period * 4.0
-        } else {
-            let base = s.map_or(8363.0, |s| f64::from(s.base_rate)).max(1.0);
-            let period = 14_317_056.0 / (base * 2f64.powf(semitones / 12.0));
-            if song.amiga_limits { period.round().clamp(113.0 * 4.0, 856.0 * 4.0) } else { period }
-        }
+        self.song.note_period(note, sample, finetune)
     }
 
     fn period_rate(&self, period: f64, sample: usize) -> f64 {
-        let song = &self.song;
-        if song.linear {
-            let base = song.samples.get(sample).map_or(8363.0, |s| f64::from(s.base_rate));
-            base * 2f64.powf(-period / 768.0)
-        } else if period <= 0.0 {
-            0.0
-        } else if song.format == Format::Mod {
-            PAL_CLOCK_4 / period
-        } else {
-            14_317_056.0 / period
-        }
+        self.song.period_rate(period, sample)
     }
 
     fn clamp_period(&self, period: f64) -> f64 {
@@ -621,16 +727,8 @@ impl Player {
         }
     }
 
-    /// The instrument and sample a note plays, by the instrument's note map; and the note it's played as.
     fn resolve(&self, instrument: usize, note: u8) -> (Option<usize>, u8) {
-        if self.song.instruments.is_empty() {
-            return (instrument.checked_sub(1), note);
-        }
-        let Some(i) = instrument.checked_sub(1).and_then(|i| self.song.instruments.get(i)) else { return (None, note) };
-        match i.keymap.get(usize::from(note.max(1) - 1)) {
-            Some(&(mapped, sample)) if sample > 0 => (Some(usize::from(sample) - 1), if self.song.format == Format::It { mapped } else { note }),
-            _ => (None, note),
-        }
+        self.song.resolve(instrument, note)
     }
 
     fn start_cell(&mut self, c: usize) {
@@ -1268,46 +1366,7 @@ impl Player {
         }
         let global = self.global_volume as f32 / 128.0;
         for voice in self.voices.iter_mut().filter(|v| v.on) {
-            let instrument = voice.instrument.and_then(|i| song.instruments.get(i));
-            let mut envelope = 1.0;
-            let mut pan = voice.pan;
-            if let Some(instrument) = instrument {
-                if instrument.volume.on {
-                    envelope = instrument.volume.value(voice.volume_tick) / 64.0;
-                    if song.format == Format::It && instrument.volume.ended(voice.volume_tick, voice.released) {
-                        if envelope <= 0.0 {
-                            voice.vanishing = true;
-                        }
-                        voice.fading = true;
-                    }
-                    voice.volume_tick = instrument.volume.next(voice.volume_tick, voice.released);
-                }
-                if instrument.panning.on {
-                    let offset = (instrument.panning.value(voice.pan_tick) - 32.0) / 32.0;
-                    pan = (pan + offset * (0.5 - (pan - 0.5).abs())).clamp(0.0, 1.0);
-                    voice.pan_tick = instrument.panning.next(voice.pan_tick, voice.released);
-                }
-                envelope *= f32::from(instrument.global_volume) / 128.0;
-                if voice.fading {
-                    voice.fade = (voice.fade - instrument.fadeout).max(0.0);
-                    if voice.fade <= 0.0 {
-                        voice.vanishing = true;
-                    }
-                }
-            }
-            let level = voice.volume * envelope * voice.fade * global;
-            let (left, right) = if voice.surround { (1.0, -1.0) } else { ((1.0 - pan).min(0.5) * 2.0, pan.min(0.5) * 2.0) };
-            if voice.vanishing {
-                voice.target_left = 0.0;
-                voice.target_right = 0.0;
-                if voice.ramp == 0 {
-                    voice.ramp = RAMP;
-                }
-            } else {
-                voice.target_left = level * left;
-                voice.target_right = level * right;
-                voice.ramp = RAMP;
-            }
+            voice.tick(&song, global);
         }
     }
 }

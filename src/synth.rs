@@ -7,7 +7,9 @@
 pub mod arrange;
 pub mod file;
 pub mod library;
+pub mod looper;
 pub mod playing;
+pub mod sampler;
 pub mod settings;
 pub mod surprise;
 pub mod syx;
@@ -85,6 +87,8 @@ pub enum Section {
 pub enum Act {
     Save,
     OpenSyx,
+    /// The box that makes samples of the sound.
+    MakeSamples,
     /// Settings, at MIDI keyboards.
     Settings,
     ShowFolder,

@@ -92,6 +92,11 @@ struct Voice {
     trigger: bool,
 }
 
+/// More than any of the machines' chips have between them, so that no room is asked for as it plays.
+const REGISTERS: usize = 64;
+/// The most tracks a machine has: the Next's three chips of three.
+const MOST_TRACKS: usize = 9;
+
 pub struct Replayer {
     pub song: ChipSong,
     pub position: usize,
@@ -111,7 +116,7 @@ pub struct Replayer {
 impl Replayer {
     pub fn new(song: &ChipSong) -> Replayer {
         let tracks = song.tracks();
-        Replayer { song: song.clone(), position: 0, row: 0, tick: 0, speed: song.speed.max(1), looped: false, chans: vec![Chan { vol: 15, ..Chan::default() }; tracks], shadow: HashMap::new(), muted: vec![false; tracks], jump: None, break_row: None, frames: 0 }
+        Replayer { song: song.clone(), position: 0, row: 0, tick: 0, speed: song.speed.max(1), looped: false, chans: vec![Chan { vol: 15, ..Chan::default() }; tracks], shadow: HashMap::with_capacity(REGISTERS), muted: vec![false; tracks], jump: None, break_row: None, frames: 0 }
     }
 
     /// A channel's state in words, for the tests that compare a Z80 player with this.
@@ -182,7 +187,16 @@ impl Replayer {
         }
         let tick = self.tick;
         self.run_effects(tick);
-        let writes = self.registers();
+        let mut writes = Vec::new();
+        self.registers(&mut writes);
+        self.next_tick();
+        if self.tick == 0 {
+            self.next_row();
+        }
+        writes
+    }
+
+    fn next_tick(&mut self) {
         for c in &mut self.chans {
             c.trigger = false;
         }
@@ -190,9 +204,34 @@ impl Replayer {
         self.tick += 1;
         if self.tick >= u32::from(self.speed) {
             self.tick = 0;
-            self.next_row();
         }
-        writes
+    }
+
+    // ---------- Played live ----------
+
+    /// A frame of what's been played by `live_note`, with nothing read from the song's patterns. It asks for no memory
+    /// if there's room in `writes` for them.
+    pub fn live_frame(&mut self, writes: &mut Vec<Write>) {
+        self.registers(writes);
+        self.next_tick();
+    }
+
+    /// Starts a note on a track, as a cell of the song would.
+    pub fn live_note(&mut self, track: usize, cell: super::Cell) {
+        if track < self.chans.len() {
+            self.apply(track, cell);
+        }
+    }
+
+    pub fn live_off(&mut self, track: usize) {
+        if let Some(ch) = self.chans.get_mut(track) {
+            ch.on = false;
+        }
+    }
+
+    /// How loud a track was in the last frame, 0 to 15.
+    pub fn live_level(&self, track: usize) -> u8 {
+        self.chans.get(track).map_or(0, |c| if c.on { c.last_amp } else { 0 })
     }
 
     // ---------- Rows and effects ----------
@@ -342,7 +381,7 @@ impl Replayer {
         let family = self.song.machine.family();
         let muted = self.muted.get(t).copied().unwrap_or(false);
         let tick = self.tick;
-        let instr = self.song.instrument(self.chans[t].instr).cloned();
+        let instr = self.song.instrument(self.chans[t].instr);
         let ch = &mut self.chans[t];
         if !ch.on {
             ch.last_amp = 0;
@@ -350,7 +389,7 @@ impl Replayer {
         }
         let get = |kind: TableKind, pos: [usize; 6]| -> i16 {
             let d = kind.default_value(family);
-            instr.as_ref().map_or(d, |i| i.table(kind).at(pos[kind.index()], d))
+            instr.map_or(d, |i| i.table(kind).at(pos[kind.index()], d))
         };
         let pos = ch.pos;
         let inst_vol = i32::from(get(TableKind::Volume, pos));
@@ -363,9 +402,9 @@ impl Replayer {
         let mix = if muted { 0 } else { get(TableKind::Mix, pos) as u8 };
         let noise = ch.noise_fx.unwrap_or(get(TableKind::Noise, pos) as u8);
         let wave = ch.noise_fx.map_or(get(TableKind::Wave, pos) as u8, |n| n & 15);
-        let env = instr.as_ref().filter(|i| i.envelope.on).map(|i| i.envelope);
+        let env = instr.filter(|i| i.envelope.on).map(|i| i.envelope);
         // The tables move on a step.
-        if let Some(i) = &instr {
+        if let Some(i) = instr {
             for kind in TableKind::ALL {
                 ch.pos[kind.index()] = i.table(kind).next(ch.pos[kind.index()]);
             }
@@ -376,16 +415,20 @@ impl Replayer {
         Voice { on: true, amp, pitch, mix, noise, wave, env, trigger: ch.trigger }
     }
 
-    fn registers(&mut self) -> Vec<Write> {
-        let voices: Vec<Voice> = (0..self.chans.len()).map(|t| self.voice(t)).collect();
+    fn registers(&mut self, out: &mut Vec<Write>) {
+        let mut voices = [Voice::default(); MOST_TRACKS];
+        let tracks = self.chans.len().min(MOST_TRACKS);
+        for (t, voice) in voices.iter_mut().enumerate().take(tracks) {
+            *voice = self.voice(t);
+        }
+        let voices = &voices[..tracks];
         let machine = self.song.machine;
-        let mut out = Vec::new();
         let mut sh = std::mem::take(&mut self.shadow);
         {
-            let mut put = |key: u16, val: u16, force: bool, out: &mut Vec<Write>, make: &dyn Fn(u16) -> Vec<Write>| {
+            let mut put = |key: u16, val: u16, force: bool, out: &mut Vec<Write>, make: &dyn Fn(u16, &mut Vec<Write>)| {
                 if force || sh.get(&key) != Some(&val) {
                     sh.insert(key, val);
-                    out.extend(make(val));
+                    make(val, out);
                 }
             };
             match machine.family() {
@@ -394,7 +437,7 @@ impl Replayer {
                         let base = (unit as u16) << 8;
                         let vs = &voices[unit * 3..unit * 3 + 3];
                         let reg = |r: u16| base | r;
-                        let one = |r: u16| move |v: u16| vec![(r, v as u8)];
+                        let one = |r: u16| move |v: u16, out: &mut Vec<Write>| out.push((r, v as u8));
                         let mut mixer = 0u8;
                         for (k, v) in vs.iter().enumerate() {
                             let tone = v.on && v.mix & 1 != 0 && v.amp > 0;
@@ -407,14 +450,14 @@ impl Replayer {
                             }
                             if v.on {
                                 let p = divider(machine, 0, v.pitch);
-                                put(reg(k as u16 * 2), p & 255, false, &mut out, &one(reg(k as u16 * 2)));
-                                put(reg(k as u16 * 2 + 1), p >> 8, false, &mut out, &one(reg(k as u16 * 2 + 1)));
+                                put(reg(k as u16 * 2), p & 255, false, out, &one(reg(k as u16 * 2)));
+                                put(reg(k as u16 * 2 + 1), p >> 8, false, out, &one(reg(k as u16 * 2 + 1)));
                             }
                         }
                         if let Some(v) = vs.iter().find(|v| v.on && v.mix & 2 != 0 && v.amp > 0) {
-                            put(reg(6), u16::from(v.noise & 31), false, &mut out, &one(reg(6)));
+                            put(reg(6), u16::from(v.noise & 31), false, out, &one(reg(6)));
                         }
-                        put(reg(7), u16::from(mixer), false, &mut out, &one(reg(7)));
+                        put(reg(7), u16::from(mixer), false, out, &one(reg(7)));
                         let env = vs.iter().find(|v| v.on && v.env.is_some() && v.amp > 0);
                         for (k, v) in vs.iter().enumerate() {
                             let amp = if !v.on || v.amp == 0 {
@@ -424,15 +467,15 @@ impl Replayer {
                             } else {
                                 v.amp
                             };
-                            put(reg(8 + k as u16), u16::from(amp), false, &mut out, &one(reg(8 + k as u16)));
+                            put(reg(8 + k as u16), u16::from(amp), false, out, &one(reg(8 + k as u16)));
                         }
                         if let Some(v) = env
                             && let Some(e) = v.env
                         {
                             let period = if e.raw { e.value.max(1) as u16 } else { (divider(machine, 0, v.pitch + i32::from(e.value.clamp(-MAX_ENVELOPE_NOTES, MAX_ENVELOPE_NOTES)) * FINE) >> 4).max(1) };
-                            put(reg(11), period & 255, false, &mut out, &one(reg(11)));
-                            put(reg(12), period >> 8, false, &mut out, &one(reg(12)));
-                            put(reg(13), u16::from(e.shape & 15), v.trigger, &mut out, &one(reg(13)));
+                            put(reg(11), period & 255, false, out, &one(reg(11)));
+                            put(reg(12), period >> 8, false, out, &one(reg(12)));
+                            put(reg(13), u16::from(e.shape & 15), v.trigger, out, &one(reg(13)));
                         }
                     }
                 }
@@ -443,13 +486,13 @@ impl Replayer {
                         if t < 3 {
                             if v.on {
                                 let p = divider(machine, 0, v.pitch);
-                                put(t as u16 * 2, p, false, &mut out, &move |p| vec![(0, 0x80 | ch | (p & 15) as u8), (0, (p >> 4) as u8 & 0x3F)]);
+                                put(t as u16 * 2, p, false, out, &move |p, out| out.extend([(0, 0x80 | ch | (p & 15) as u8), (0, (p >> 4) as u8 & 0x3F)]));
                             }
                         } else if v.on {
                             let mode = (v.wave & 7) as u16;
-                            put(7, mode, v.trigger, &mut out, &|m| vec![(0, 0xE0 | m as u8)]);
+                            put(7, mode, v.trigger, out, &|m, out| out.push((0, 0xE0 | m as u8)));
                         }
-                        put(t as u16 * 2 + 1, u16::from(att), false, &mut out, &move |a| vec![(0, 0x90 | ch | a as u8)]);
+                        put(t as u16 * 2 + 1, u16::from(att), false, out, &move |a, out| out.push((0, 0x90 | ch | a as u8)));
                     }
                 }
                 Family::Tia => {
@@ -457,17 +500,16 @@ impl Replayer {
                         let t16 = t as u16;
                         if v.on {
                             let wave = v.wave & 15;
-                            put(t16, u16::from(wave), false, &mut out, &move |w| vec![(t16, w as u8)]);
+                            put(t16, u16::from(wave), false, out, &move |w, out| out.push((t16, w as u8)));
                             let f = divider(machine, wave, v.pitch);
-                            put(2 + t16, f, false, &mut out, &move |f| vec![(2 + t16, f as u8)]);
+                            put(2 + t16, f, false, out, &move |f, out| out.push((2 + t16, f as u8)));
                         }
                         let amp = if v.on { v.amp } else { 0 };
-                        put(4 + t16, u16::from(amp), false, &mut out, &move |a| vec![(4 + t16, a as u8)]);
+                        put(4 + t16, u16::from(amp), false, out, &move |a, out| out.push((4 + t16, a as u8)));
                     }
                 }
             }
         }
         self.shadow = sh;
-        out
     }
 }

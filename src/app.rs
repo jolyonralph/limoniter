@@ -2205,6 +2205,8 @@ pub struct Limoniter {
     paint_prefs: paint_host::PaintPrefs,
     /// The tracker's Convert box.
     tracker_convert: Option<Box<tracker_host::ConvertBox>>,
+    /// The box that makes samples of a synthesizer's sound.
+    sample_maker: Option<Box<sample_maker_host::SampleMaker>>,
     /// What the sound editor's Copy and Cut hold, and its boxes that aren't a tab's own.
     sound_clip: Option<crate::sound_edit::Clip>,
     sound_new: Option<sound_edit_host::NewBox>,
@@ -2982,6 +2984,7 @@ impl Limoniter {
             colour_picker: None,
             paint_prefs: paint_host::PaintPrefs::from_settings(&settings),
             tracker_convert: None,
+            sample_maker: None,
             sound_clip: None,
             sound_new: None,
             sound_send: None,
@@ -9787,6 +9790,7 @@ impl Limoniter {
         self.next_install_dialog(ctx);
         self.sound_boxes(ctx);
         self.library_boxes(ctx);
+        self.sample_maker_window(ctx);
         self.mindat_windows(ctx);
         if self.project_bar_dialog(ctx) || self.palette_dialog(ctx) || self.profile_dialog(ctx) || self.toolbar_dialog(ctx) || self.keys_dialog(ctx) || self.addons_dialog(ctx) || self.extensions_dialog(ctx) || self.coming_from_dialog(ctx) || self.remote_dialog(ctx) || self.theme_dialog(ctx) || self.picture_theme_dialog(ctx) || self.send_dialog(ctx) || self.devices_dialog(ctx) || self.run_dialog(ctx) || self.assembler_dialog(ctx) || self.compilers_dialog(ctx) || self.new_kinds_dialog(ctx) || self.rename_dialog(ctx) || self.password_dialog(ctx) || self.query_rows_dialog(ctx) || self.disassemble_dialog(ctx) || self.new_image_dialog(ctx) || self.web_dialog(ctx) || self.module_open_dialog(ctx) || self.web_project_dialog(ctx) || self.c64_tools_dialog(ctx) || self.restore_samples_dialog(ctx) || self.audio_out_dialog(ctx) || self.autodj_export_dialog(ctx) || self.autodj_order_dialog(ctx) || self.dj_set_dialog(ctx) || self.read_as_dialog(ctx) || self.doc_batch_dialog(ctx) || self.ndk_dialog(ctx) || self.amiga_project_dialog(ctx) || self.rebuild_dialog(ctx) || self.new_manuscript_dialog(ctx) || self.compile_manuscript_dialog(ctx) || self.database_dialog(ctx) || self.amiga_tools_dialog(ctx) || self.amiga_icon_dialog(ctx) || self.st_tools_dialog(ctx) || self.language_servers_dialog(ctx) || self.tasks_dialog(ctx) || self.git_history_dialog(ctx) || self.quick_diff_dialog(ctx) || self.move_to_list_dialog(ctx) || self.git_wizard_dialog(ctx) || self.script_dialog(ctx) || self.file_tool_dialogs(ctx) || self.assistant_dialogs(ctx) || self.recovery_dialog(ctx) || self.update_dialog(ctx) || self.encoding_dialog(ctx) || self.node_dialog(ctx) || self.templates_dialog(ctx) || self.compare_dialogs(ctx) {
             return;
@@ -10230,6 +10234,9 @@ impl Limoniter {
                 "gamekit" => self.gamekit_screenshot_step(value),
                 "synth" => self.synth_screenshot_step(value),
                 "roll" => self.roll_screenshot_step(value),
+                // The box that makes samples, for the synthesizer or the tracker in front; and a MIDI keyboard in a tracker.
+                "sample-maker" => self.sample_maker_screenshot_step(value),
+                "tracker-midi" => self.tracker_midi_screenshot_step(value),
                 // The software catalogue: its panel searching for some words (`words;machine=zx81;entry=3012`).
                 "catalogue" => self.catalogue_screenshot_step(value),
                 // The sound editor: a sound file opened in it; then a selection (seconds, as "a-b"), a zoom, a box or a song's sample.
@@ -11935,6 +11942,7 @@ impl Limoniter {
         self.about_sae_tick();
         self.synths_before_frame();
         self.rolls_before_frame();
+        self.trackers_before_frame();
         self.one_sound_tick(&ctx);
         self.limamp_tick(&ctx);
         self.play_link_tick();
@@ -13336,6 +13344,12 @@ mod paint_screen;
 mod tracker_screen;
 #[path = "tracker_host.rs"]
 mod tracker_host;
+#[path = "tracker_midi.rs"]
+mod tracker_midi;
+#[path = "tracker_midi_host.rs"]
+mod tracker_midi_host;
+#[path = "sample_maker_host.rs"]
+mod sample_maker_host;
 #[path = "sound_edit_screen.rs"]
 mod sound_edit_screen;
 #[path = "sound_edit_host.rs"]

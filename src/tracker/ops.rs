@@ -68,6 +68,12 @@ pub struct Editor {
     saved: Option<usize>,
     /// Counts every change, for what plays it to know.
     pub revision: u64,
+    /// Counts the changes to what the instruments sound like, but for their volumes.
+    pub sounds: u64,
+    /// Counts the changes that aren't only to what's written in patterns.
+    pub settings: u64,
+    /// The undo step that more of the same belongs to, and how deep the list was with it: a chord's notes, a knob's turn.
+    joined: Option<(u64, usize)>,
     pub position: usize,
     pub row: usize,
     pub channel: usize,
@@ -90,7 +96,7 @@ impl Editor {
     pub fn new(module: Module) -> Editor {
         let channels = module.channels();
         let octave = if module.target.is_amiga() { 2 } else { 4 };
-        Editor { module, undo: Vec::new(), redo: Vec::new(), saved: Some(0), revision: 0, position: 0, row: 0, channel: 0, field: Field::Note, edit_mode: true, octave, sample: 1, step: 1, anchor: None, clip: None, muted: vec![false; channels] }
+        Editor { module, undo: Vec::new(), redo: Vec::new(), saved: Some(0), revision: 0, sounds: 0, settings: 0, joined: None, position: 0, row: 0, channel: 0, field: Field::Note, edit_mode: true, octave, sample: 1, step: 1, anchor: None, clip: None, muted: vec![false; channels] }
     }
 
     pub fn caps(&self) -> Caps {
@@ -120,6 +126,7 @@ impl Editor {
     // ---------- Undo ----------
 
     fn apply(&mut self, part: &Part) {
+        self.settings += u64::from(!matches!(part, Part::Pattern(..)));
         match part {
             Part::Pattern(i, Some(p)) => {
                 if *i < self.module.patterns.len() {
@@ -133,11 +140,13 @@ impl Editor {
             }
             Part::Slot(n, s) => {
                 if let Some(slot) = self.module.slots.get_mut(n - 1) {
+                    self.sounds += u64::from(!slot.sounds_like(s));
                     *slot = (**s).clone();
                 }
             }
             Part::Instr(n, i) => {
                 if let Some(slot) = self.module.instruments.get_mut(n - 1) {
+                    self.sounds += u64::from(!slot.sounds_like(i));
                     *slot = (**i).clone();
                 }
             }
@@ -145,7 +154,11 @@ impl Editor {
                 self.module.order = table.clone();
                 self.module.length = *length;
             }
-            Part::Head(h) => self.module.set_head(h),
+            Part::Head(h) => {
+                // The envelopes go by the tempo.
+                self.sounds += u64::from(h.tempo != self.module.tempo);
+                self.module.set_head(h);
+            }
         }
         self.revision += 1;
         self.fit_cursor();
@@ -164,7 +177,29 @@ impl Editor {
         }
     }
 
+    /// The same, as part of the last undo step if that was made with the same number: they're undone together.
+    fn commit_joined(&mut self, with: u64, before: Part, after: Part) {
+        let same = match (&before, self.undo.last().map(|e| &e.after)) {
+            (Part::Pattern(a, Some(_)), Some(Part::Pattern(b, Some(_)))) => a == b,
+            (Part::Slot(a, _), Some(Part::Slot(b, _))) | (Part::Instr(a, _), Some(Part::Instr(b, _))) => a == b,
+            _ => false,
+        };
+        let depth = self.undo.len();
+        // Not if it was saved in between: that place has to be there to come back to.
+        if same && self.joined == Some((with, depth)) && self.saved != Some(depth) {
+            self.apply(&after);
+            if let Some(last) = self.undo.last_mut() {
+                last.after = after;
+            }
+            self.redo.clear();
+        } else {
+            self.commit(before, after);
+            self.joined = Some((with, self.undo.len()));
+        }
+    }
+
     pub fn undo(&mut self) -> bool {
+        self.joined = None;
         let Some(edit) = self.undo.pop() else { return false };
         self.apply(&edit.before);
         self.redo.push(edit);
@@ -202,6 +237,37 @@ impl Editor {
                 f(s);
             }
         });
+    }
+
+    // ---------- From a MIDI keyboard ----------
+
+    /// Writes in a step wherever it is. What's written with one number is undone together.
+    pub fn write(&mut self, (pattern, row, channel): (usize, usize, usize), with: u64, f: impl FnOnce(&mut Step)) {
+        let channels = self.module.channels();
+        let Some(old) = self.module.patterns.get(pattern) else { return };
+        let mut new = old.clone();
+        let Some(step) = new.steps.get_mut(row * channels + channel).filter(|_| channel < channels) else { return };
+        f(step);
+        if new != *old {
+            let old = old.clone();
+            self.commit_joined(with, Part::Pattern(pattern, Some(old)), Part::Pattern(pattern, Some(new)));
+        }
+    }
+
+    /// The chosen sample's volume as a knob turns it: one undo step for the whole turn.
+    pub fn turn_volume(&mut self, volume: u8, with: u64) {
+        let n = self.sample;
+        let Some(before) = self.sample_part(n) else { return };
+        let mut after = before.clone();
+        let slot = match &mut after {
+            Part::Slot(_, slot) => Some(&mut **slot),
+            Part::Instr(_, instr) => instr.samples.first_mut(),
+            _ => None,
+        };
+        if let Some(slot) = slot.filter(|s| s.volume != volume.min(64)) {
+            slot.volume = volume.min(64);
+            self.commit_joined(with, before, after);
+        }
     }
 
     // ---------- The cursor ----------
@@ -297,7 +363,8 @@ impl Editor {
         }
     }
 
-    fn advance(&mut self) {
+    /// Down by the edit step, as after a note.
+    pub fn advance(&mut self) {
         self.move_rows(self.step as i32);
     }
 
@@ -689,6 +756,11 @@ impl Module {
             trailer: Vec::new(),
             ..self.clone_shell()
         }
+    }
+
+    /// A copy without its patterns.
+    pub(super) fn clone_with_samples(&self) -> Module {
+        Module { slots: self.slots.clone(), instruments: self.instruments.clone(), ..self.clone_shell() }
     }
 
     fn clone_shell(&self) -> Module {

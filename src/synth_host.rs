@@ -142,6 +142,7 @@ impl Limoniter {
             Act::Save => {
                 self.synth_save(index);
             }
+            Act::MakeSamples => self.make_samples(index),
             Act::Settings => self.dialog = Dialog::Settings(settings::WindowState { find: tr("MIDI keyboards").to_string(), focus: true, ..settings::WindowState::default() }),
             Act::OpenSyx => {
                 let picked = crate::sys_dialogs::file_dialog().set_title(tr("Open a DX7's sounds")).add_filter(tr("DX7 sounds"), &["syx", "SYX"]).pick_file();

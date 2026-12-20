@@ -20,6 +20,7 @@ mod load_mod;
 mod load_s3m;
 mod load_xm;
 pub mod play;
+pub mod sounder;
 
 use crate::media::InfoSection;
 use crate::preview::{Block, BlockKind, Span};

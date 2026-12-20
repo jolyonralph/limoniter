@@ -11,6 +11,7 @@ use super::replay::Replayer;
 use super::{ChipSong, Family, Machine};
 use crate::chips::SoundChip;
 use crate::i18n::tr;
+use std::collections::VecDeque;
 
 /// What the chips' sum is brought down by, so the loudest chord (three full voices on a mono chip) stays inside -1..1.
 pub const OUTPUT_GAIN: f32 = 0.7;
@@ -32,15 +33,25 @@ pub struct ChipPlayer {
     pub time: f64,
     /// The last stretch of sound as one wave (mono), for the screen's scope.
     pub scope: Vec<f32>,
+    /// When each of the last rows began, in seconds played, and which it was.
+    begun: VecDeque<(f64, (usize, usize))>,
 }
+
+/// How many rows back it can be told when they began.
+const ROWS_KEPT: usize = 64;
 
 impl ChipPlayer {
     pub fn new(song: &ChipSong, rate: u32) -> ChipPlayer {
-        ChipPlayer { replayer: Replayer::new(song), chip: song.machine.make_chip(), rate, carry: 0.0, left: 0, looping: true, ended: false, time: 0.0, scope: vec![0.0; SCOPE_LEN] }
+        ChipPlayer { replayer: Replayer::new(song), chip: song.machine.make_chip(), rate, carry: 0.0, left: 0, looping: true, ended: false, time: 0.0, scope: vec![0.0; SCOPE_LEN], begun: VecDeque::with_capacity(ROWS_KEPT) }
     }
 
     pub fn place(&self) -> (usize, usize) {
         self.replayer.place()
+    }
+
+    /// The row that was playing at a time, if that isn't too long ago.
+    pub fn place_at(&self, seconds: f64) -> Option<(usize, usize)> {
+        self.begun.iter().rev().find(|(at, _)| *at <= seconds + 1e-9).map(|(_, place)| *place)
     }
 
     /// Plays another version of the song from where this one is.
@@ -58,6 +69,12 @@ impl ChipPlayer {
                 break;
             }
             if self.left == 0 {
+                if self.replayer.at_row_start() {
+                    if self.begun.len() == ROWS_KEPT {
+                        self.begun.pop_front();
+                    }
+                    self.begun.push_back((self.time + at as f64 / f64::from(self.rate), self.replayer.place()));
+                }
                 for (reg, val) in self.replayer.frame() {
                     self.chip.write(reg, val);
                 }

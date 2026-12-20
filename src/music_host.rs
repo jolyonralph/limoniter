@@ -14,6 +14,7 @@ use crate::chiptune;
 use cpal::{FromSample, SampleFormat, SizedSample};
 use eframe::egui::{self, Button, RichText, Ui};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 enum Source {
     Tracker(Box<Player>),
@@ -77,6 +78,8 @@ struct Shared {
     level: Level,
     /// The 1970s deck: its keys, the tape winding, and its clunks.
     tape: Tape,
+    /// For a module: when the start of the last block is heard, and how far into the song that is, in seconds played.
+    heard: Option<(Instant, f64)>,
 }
 
 /// The 1970s deck's part of the player: its keys' latches, the tape winding (with its cue and review sound), the
@@ -233,6 +236,16 @@ fn fill(shared: &mut Shared, scratch: &mut [f32], rate: u32) {
     shared.tape.effects.mix(scratch);
 }
 
+/// The same, for a block that's heard after `delay`.
+fn fill_heard(shared: &mut Shared, scratch: &mut [f32], rate: u32, delay: Duration) {
+    shared.heard = match &shared.source {
+        Source::Tracker(player) if !shared.paused => Some((Instant::now() + delay, player.given())),
+        Source::ChipSong(player) if !shared.paused => Some((Instant::now() + delay, player.time)),
+        _ => None,
+    };
+    fill(shared, scratch, rate);
+}
+
 /// `frames` frames of the music from `start` seconds in, for the cue and review sound: a sound file goes there and
 /// plays them; other music (chip tunes, whose players would take a while to get anywhere) is silent while winding.
 fn read_at(source: &mut Source, start: f64, frames: usize) -> Vec<[f32; 2]> {
@@ -254,10 +267,12 @@ fn stream<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: &cpal
     device
         .build_output_stream::<T, _, _>(
             *config,
-            move |data: &mut [T], _| {
+            move |data: &mut [T], info| {
                 let frames = data.len() / channels;
                 scratch.resize(frames * 2, 0.0);
-                fill(&mut lock(&shared), &mut scratch, rate);
+                let at = info.timestamp();
+                let delay = at.playback.saturating_duration_since(at.callback);
+                fill_heard(&mut lock(&shared), &mut scratch, rate, delay);
                 for (frame, sample) in data.chunks_mut(channels).zip(scratch.as_chunks::<2>().0.iter()) {
                     for (channel, out) in frame.iter_mut().enumerate() {
                         *out = T::from_sample(if channel % 2 == 0 { sample[0] } else { sample[1] });
@@ -346,7 +361,7 @@ impl Music {
         if let Some(song) = &song {
             silenced = vec![false; song.channels];
         }
-        let shared = Arc::new(Mutex::new(Shared { source, paused: false, looping: false, tap: Default::default(), level: Default::default(), tape: Default::default() }));
+        let shared = Arc::new(Mutex::new(Shared { source, paused: false, looping: false, tap: Default::default(), level: Default::default(), tape: Default::default(), heard: None }));
         let stream = match speakers {
             Some((device, config)) => {
                 let format = config.sample_format();
@@ -381,7 +396,7 @@ impl Music {
         let mut music = match speakers {
             Some((device, config)) => Self::open_stream(doc, device, config, source, rate)?,
             None => {
-                let shared = Arc::new(Mutex::new(Shared { source, paused: false, looping: false, tap: Default::default(), level: Default::default(), tape: Default::default() }));
+                let shared = Arc::new(Mutex::new(Shared { source, paused: false, looping: false, tap: Default::default(), level: Default::default(), tape: Default::default(), heard: None }));
                 Music { doc, shared, _stream: None, rate, length: None, song: None, silenced: Vec::new(), dragging: None, chip: None, channel_levels: Vec::new(), display: Default::default(), who: crate::play_link::Who::Preview, whole: true, file: None }
             }
         };
@@ -458,7 +473,40 @@ impl Music {
             fresh.silenced.resize(song.channels, false);
         }
         self.song = Some(song);
-        lock(&self.shared).source = Source::Tracker(Box::new(fresh));
+        let mut shared = lock(&self.shared);
+        shared.heard = None;
+        shared.source = Source::Tracker(Box::new(fresh));
+    }
+
+    /// Goes on with another version of the song that differs only in what's written in its patterns, with no break in
+    /// the sound. False if it isn't that.
+    pub(super) fn swap_song(&mut self, song: Arc<Song>) -> bool {
+        let old = {
+            let mut shared = lock(&self.shared);
+            let Source::Tracker(player) = &mut shared.source else { return false };
+            let rows = |song: &Song| song.patterns.iter().map(|p| p.rows).collect::<Vec<_>>();
+            if (player.song.channels, player.song.samples.len(), &player.song.orders) != (song.channels, song.samples.len(), &song.orders) || rows(&player.song) != rows(&song) {
+                return false;
+            }
+            std::mem::replace(&mut player.song, song.clone())
+        };
+        // Freed with the speakers' thread not waiting.
+        drop(old);
+        self.song = Some(song);
+        true
+    }
+
+    /// The position and row of a tracker's song that was being heard at a moment, if it's known: what's been mixed is a
+    /// little ahead.
+    pub(super) fn place_at(&self, at: Instant) -> Option<(usize, usize)> {
+        let shared = lock(&self.shared);
+        let (heard, seconds) = shared.heard?;
+        let seconds = if at >= heard { seconds + (at - heard).as_secs_f64() } else { seconds - (heard - at).as_secs_f64() };
+        match &shared.source {
+            Source::Tracker(player) => player.place_at(seconds).map(|p| (p.position, p.row)),
+            Source::ChipSong(player) => player.place_at(seconds),
+            _ => None,
+        }
     }
 
     /// Channels switched off, for a song being edited.
@@ -491,6 +539,22 @@ impl Music {
     pub(super) fn advance(&mut self, seconds: f64) {
         let mut scratch = vec![0.0; (f64::from(self.rate) * seconds) as usize * 2];
         fill(&mut lock(&self.shared), &mut scratch, self.rate);
+    }
+
+    /// A song with no speakers, for a test to move on by hand.
+    #[cfg(test)]
+    pub(super) fn silent_song(doc: u64, song: Arc<Song>) -> Music {
+        let rate = 48_000;
+        let source = Source::Tracker(Box::new(Player::new(song.clone(), rate)));
+        let shared = Arc::new(Mutex::new(Shared { source, paused: false, looping: true, tap: Default::default(), level: Default::default(), tape: Default::default(), heard: None }));
+        Music { doc, shared, _stream: None, rate, length: None, song: Some(song), silenced: Vec::new(), dragging: None, chip: None, channel_levels: Vec::new(), display: Default::default(), who: crate::play_link::Who::Tracker, whole: true, file: None }
+    }
+
+    /// `advance` in one block, which begins to be heard now.
+    #[cfg(test)]
+    pub(super) fn advance_heard(&mut self, seconds: f64) {
+        let mut scratch = vec![0.0; (f64::from(self.rate) * seconds) as usize * 2];
+        fill_heard(&mut lock(&self.shared), &mut scratch, self.rate, Duration::ZERO);
     }
 
     /// Held where it is, or going on.
@@ -549,7 +613,7 @@ impl Music {
     }
 
     fn open_stream(doc: u64, device: cpal::Device, config: cpal::SupportedStreamConfig, source: Source, rate: u32) -> Result<Music, String> {
-        let shared = Arc::new(Mutex::new(Shared { source, paused: false, looping: false, tap: Default::default(), level: Default::default(), tape: Default::default() }));
+        let shared = Arc::new(Mutex::new(Shared { source, paused: false, looping: false, tap: Default::default(), level: Default::default(), tape: Default::default(), heard: None }));
         let sample_format = config.sample_format();
         let config: cpal::StreamConfig = config.config();
         let stream = match sample_format {

@@ -16,12 +16,13 @@ pub enum InsItem {
     Edit,
     Replace,
     LoadFile,
+    FromSynth,
     SaveWav,
     Clear,
 }
 
 impl InsItem {
-    pub const ALL: [InsItem; 9] = [InsItem::Play, InsItem::Rename, InsItem::SaveOne, InsItem::SaveAll, InsItem::Edit, InsItem::Replace, InsItem::LoadFile, InsItem::SaveWav, InsItem::Clear];
+    pub const ALL: [InsItem; 10] = [InsItem::Play, InsItem::Rename, InsItem::SaveOne, InsItem::SaveAll, InsItem::Edit, InsItem::Replace, InsItem::LoadFile, InsItem::FromSynth, InsItem::SaveWav, InsItem::Clear];
 
     pub fn label(self) -> String {
         match self {
@@ -32,6 +33,7 @@ impl InsItem {
             InsItem::Edit => tr("Edit in the sound editor"),
             InsItem::Replace => tr("Replace from the library\u{2026}"),
             InsItem::LoadFile => tr("Load a sample from a file\u{2026}"),
+            InsItem::FromSynth => tr("From the synthesizer\u{2026}"),
             InsItem::SaveWav => tr("Save as WAV\u{2026}"),
             InsItem::Clear => tr("Clear the sample"),
         }
@@ -103,6 +105,7 @@ impl TrackerTab {
             InsItem::Edit => self.acts.push(Act::Sound(SoundCmd::TrackerEdit)),
             InsItem::Replace => self.acts.push(Act::Sound(SoundCmd::TrackerFromLibrary)),
             InsItem::LoadFile => self.acts.push(Act::LoadSample),
+            InsItem::FromSynth => self.acts.push(Act::FromSynth),
             InsItem::SaveWav => self.acts.push(Act::SaveSampleWav),
             InsItem::Clear => self.acts.push(Act::ClearSample),
         }

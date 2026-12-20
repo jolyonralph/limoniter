@@ -107,6 +107,7 @@ impl Limoniter {
                 tab.tick_meters(None);
             }
         }
+        self.chip_midi(&mut tab, ui.ctx(), blocked);
         tab.draw(ui, input_on && !blocked);
         let acts = std::mem::take(&mut tab.acts);
         self.docs[index].chip = Some(tab);

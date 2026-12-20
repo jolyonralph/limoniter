@@ -92,7 +92,7 @@ fn a_right_click_on_a_row_chooses_the_slot_and_opens_the_menu_in_both_looks() {
         assert_eq!((tab(&mut app).editor.sample, tab(&mut app).ins_menu), (2, Some(2)), "modern: {modern}; under the pointer: {:?}", ctx.layer_id_at(row));
         assert!(egui::Popup::is_any_open(&ctx), "the menu is open (modern: {modern})");
         let items = tab(&mut app).ins_menu_items(2);
-        assert_eq!(items.len(), 9);
+        assert_eq!(items.len(), 10);
         assert!(items.iter().all(|i| i.2), "every item can be used on a slot with a sample");
         // Another row: the menu moves to it; an empty slot greys what needs a sample.
         let (row5, _) = spots(&mut app, 5);
@@ -103,7 +103,7 @@ fn a_right_click_on_a_row_chooses_the_slot_and_opens_the_menu_in_both_looks() {
         assert_eq!(tab(&mut app).ins_menu, Some(5));
         let items = tab(&mut app).ins_menu_items(5);
         let on: Vec<InsItem> = items.iter().filter(|i| i.2).map(|i| i.0).collect();
-        assert_eq!(on, vec![InsItem::Rename, InsItem::SaveAll, InsItem::Replace, InsItem::LoadFile], "modern: {modern}");
+        assert_eq!(on, vec![InsItem::Rename, InsItem::SaveAll, InsItem::Replace, InsItem::LoadFile, InsItem::FromSynth], "modern: {modern}");
     }
 }
 

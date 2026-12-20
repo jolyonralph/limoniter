@@ -6,7 +6,8 @@ use crate::engine::instrument::Control;
 use crate::engine::live::Live;
 use crate::engine::ring::Sender;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Instant;
 
 /// The channel that General MIDI keeps for drums: the tenth.
 pub const DRUM_CHANNEL: u8 = 9;
@@ -73,8 +74,9 @@ fn place(channel: u8, number: u8) -> usize {
 
 /// How a note is to be played.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Way {
+pub enum Way {
     Key,
+    /// It isn't to be: it's a button's, or the pads are being set up.
     Kept,
     Pad(PadSound),
 }
@@ -106,7 +108,7 @@ impl Routes {
         self.hush.store(on, Ordering::Relaxed);
     }
 
-    fn way(&self, channel: u8, key: u8) -> Way {
+    pub fn way(&self, channel: u8, key: u8) -> Way {
         let word = self.notes[place(channel, key)].load(Ordering::Relaxed);
         if word == KEPT {
             Way::Kept
@@ -128,6 +130,12 @@ impl Routes {
     }
 }
 
+/// What the times messages arrived at are counted from, which is when this was first asked.
+pub fn began() -> Instant {
+    static BEGAN: OnceLock<Instant> = OnceLock::new();
+    *BEGAN.get_or_init(Instant::now)
+}
+
 /// No note went anywhere from this key.
 const NOWHERE: (u8, u8) = (255, 255);
 
@@ -136,16 +144,19 @@ pub struct Listener {
     outlet: Arc<Mutex<Outlet>>,
     routes: Arc<Routes>,
     heard: Sender,
+    /// What `At` counts from.
+    began: Instant,
     /// The part and key each key held down was sent to, so it's let go there whatever has been changed since.
     went: Box<[(u8, u8)]>,
 }
 
 impl Listener {
     pub fn new(outlet: Arc<Mutex<Outlet>>, routes: Arc<Routes>, heard: Sender) -> Listener {
-        Listener { decoder: Decoder::default(), outlet, routes, heard, went: vec![NOWHERE; 2048].into() }
+        Listener { decoder: Decoder::default(), outlet, routes, heard, began: began(), went: vec![NOWHERE; 2048].into() }
     }
 
     pub fn hear(&mut self, bytes: &[u8]) {
+        let at = u64::try_from(self.began.elapsed().as_nanos()).unwrap_or(u64::MAX);
         let mut outlet = self.outlet.lock().unwrap_or_else(PoisonError::into_inner);
         let Outlet { live, plan } = &mut *outlet;
         let (routes, went, heard) = (&self.routes, &mut self.went, &mut self.heard);
@@ -155,7 +166,7 @@ impl Listener {
             }
             // If the window has stopped looking there may be no room: it can do without.
             if message.by_hand() {
-                heard.push([message.pack(), 0, 0]);
+                heard.push([message.pack(), at, 0]);
             }
         });
     }

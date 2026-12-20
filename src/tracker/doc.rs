@@ -126,6 +126,12 @@ impl Slot {
         super::text(&self.name)
     }
 
+    /// Whether it plays just as another does, but for its volume.
+    pub fn sounds_like(&self, other: &Slot) -> bool {
+        let how = |s: &Slot| (s.wide, s.finetune, s.relative, s.pan, s.kind, s.loop_start, s.loop_len, s.sustain);
+        how(self) == how(other) && self.data == other.data
+    }
+
     pub fn set_name(&mut self, text: &str) {
         self.name = text.bytes().take(22).collect();
         self.name.resize(22, 0);
@@ -190,6 +196,17 @@ impl Instr {
         header[225] = 1;
         header[226] = 1;
         Instr { header, samples: vec![slot] }
+    }
+
+    /// Which of its samples a note plays, by its keymap: FastTracker's, with a byte for each of 96 notes.
+    pub fn sample_for(&self, note: u8) -> usize {
+        self.header.get(33 + usize::from(note.clamp(1, 96)) - 1).copied().unwrap_or(0).into()
+    }
+
+    /// Whether it plays just as another does, but for its samples' volumes.
+    pub fn sounds_like(&self, other: &Instr) -> bool {
+        let keys_and_envelopes = |i: &Instr| i.header.get(27..).map(<[u8]>::to_vec);
+        keys_and_envelopes(self) == keys_and_envelopes(other) && self.samples.len() == other.samples.len() && self.samples.iter().zip(&other.samples).all(|(a, b)| a.sounds_like(b))
     }
 
     pub fn name(&self) -> Vec<u8> {

@@ -126,6 +126,9 @@ impl SynthTab {
                     if ui.button(tr("Save")).on_hover_text(tr("Keeps the sound in a file of its own, in a folder of yours")).clicked() {
                         self.acts.push(Act::Save);
                     }
+                    if ui.button(tr("Make samples\u{2026}")).on_hover_text(tr("Makes the sound into samples: for a song in the tracker, for the sample library, or as WAV files")).clicked() {
+                        self.acts.push(Act::MakeSamples);
+                    }
                 }
             });
         });
