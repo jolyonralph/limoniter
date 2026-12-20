@@ -21,6 +21,20 @@ impl Default for Setup {
     }
 }
 
+/// Whether the SoundFonts a song plays are kept in its file. However it is, each is named by where its own file is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Keep {
+    #[default]
+    No,
+    /// Only the sounds that it uses.
+    Used,
+    Whole,
+}
+
+impl Keep {
+    pub const ALL: [Keep; 3] = [Keep::No, Keep::Used, Keep::Whole];
+}
+
 /// The loudest a track can be turned up to.
 pub const LOUDEST: f32 = 2.0;
 

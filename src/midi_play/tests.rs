@@ -2,7 +2,7 @@ use super::*;
 use crate::engine::song::What as Happens;
 use crate::engine::tests::memory_asked;
 use crate::midi_file::tests::{file, tempo, track};
-use std::sync::Arc;
+
 
 fn song(format: u16, time: u16, tracks: &[Vec<u8>]) -> MidiSong {
     MidiSong::read(&file(format, time, tracks)).unwrap()
@@ -19,7 +19,7 @@ fn notes(data: &SongData) -> Vec<(u8, u8, u64, u64)> {
 }
 
 fn player(song: MidiSong) -> Player {
-    Player::new(song, &Choices::default(), 48_000).unwrap()
+    Player::new(song, &Choices::default(), 48_000, false).unwrap()
 }
 
 fn run(player: &mut Player, frames: usize, block: usize) -> Vec<f32> {
@@ -222,7 +222,7 @@ fn write_a_file_as_sound() {
     let song = MidiSong::open(std::path::Path::new(&path)).unwrap();
     println!("{:?} {} tracks, {} notes", song.damage, song.tracks.len(), song.tracks.iter().map(|t| t.notes.len()).sum::<usize>());
     let began = std::time::Instant::now();
-    let out = render(Player::new(song, &Choices::default(), 44_100).unwrap(), &[], Length::Once, 600.0);
+    let out = render(Player::new(song, &Choices::default(), 44_100, false).unwrap(), &[], Length::Once, 600.0);
     println!("{} s of sound in {:?}, loudness {}", out.len() / 88_200, began.elapsed(), loudness(&out));
     std::fs::write(format!("{path}.wav"), crate::music_export::wav(&out, 44_100)).unwrap();
 }
@@ -242,7 +242,7 @@ fn the_soundfont_chosen_plays_the_whole_file() {
     let choices = Choices { soundfont: Some(path.clone()), ..Choices::default() };
     let sound = |program: u8, reverb: u8, choices: &Choices| {
         let t = track(&[(0, vec![0xC0, program]), (0, vec![0xB0, 91, reverb]), (0, vec![0x90, 60, 100]), (96, vec![0x80, 60, 0])]);
-        render(Player::new(song(0, 96, &[t]), choices, 48_000).unwrap(), &[], Length::Once, 20.0)
+        render(Player::new(song(0, 96, &[t]), choices, 48_000, false).unwrap(), &[], Length::Once, 20.0)
     };
     let (own, made) = (sound(5, 0, &choices), sound(40, 0, &choices));
     let wet = sound(5, 127, &choices);
@@ -250,4 +250,22 @@ fn the_soundfont_chosen_plays_the_whole_file() {
     assert!(loudness(&own) > 0.01 && own != sound(5, 0, &Choices::default()));
     assert!(made == sound(40, 0, &Choices::default()), "it has no program 41");
     assert!(wet.len() > own.len() + 48_000 && wet.len() < own.len() + 48_000 * 6);
+}
+
+#[test]
+fn the_sounds_of_a_big_soundfont_come_in_as_it_plays() {
+    let font = crate::soundfont::player::ready(Arc::new(crate::soundfont::SoundFont::read(&crate::soundfont::tests::tiny()).unwrap()));
+    let long = || song(0, 96, &[track(&[(0, vec![0xC0, 5]), (0, vec![0x90, 60, 100]), (960, vec![0x80, 60, 0])])]);
+    let hear = |late: bool| {
+        let mut player = Player::new(long(), &Choices::default(), 48_000, true).unwrap();
+        let data = song_data(&long(), |_, _| true);
+        player.late = late.then(|| Arc::new(Mutex::new(Some(sounds::parts(&Song::new(&data, 48_000), Some(&font), DRUMS)))));
+        let mut out = vec![0f32; 48_000];
+        player.render(&mut out[..960]);
+        assert!(player.late.is_none());
+        player.render(&mut out[960..]);
+        out
+    };
+    let (own, its) = (hear(false), hear(true));
+    assert!(own.iter().any(|v| v.abs() > 0.001) && own != its);
 }

@@ -3,7 +3,7 @@
 //! the silence, resample with a windowed-sinc low-pass, normalise, fade, reduce the bits with dither) and then each
 //! format's own encoder, written here from the formats' public descriptions.
 
-mod flac;
+pub(crate) mod flac;
 mod formats;
 mod mp3;
 mod mp3_tables;

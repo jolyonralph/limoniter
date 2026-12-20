@@ -7,11 +7,13 @@
 //! Undo keeps what changed, not copies of the song.
 
 use crate::engine::instrument::Control;
+use crate::soundfont::packed::Fail;
 use crate::midi_file::{Division, be16, be32, be32_le, text_of, vlq};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub mod edit;
+pub mod inside;
 pub mod setup;
 pub mod text;
 pub mod tracks;
@@ -120,6 +122,10 @@ pub struct MidiSong {
     running: bool,
     /// The damaged file it came from.
     protected: Option<PathBuf>,
+    /// Whether its SoundFonts are to be kept in its file.
+    pub keep: setup::Keep,
+    /// The SoundFont kept there that plays what the song's own programs ask for, by its path.
+    pub midi_font: Option<PathBuf>,
     /// What a .limsong says of the song that this Limoniter doesn't know, to be written back.
     rest: Vec<String>,
 
@@ -405,6 +411,27 @@ fn track_of(scan: Scan, next_id: &mut Id) -> Track {
     track
 }
 
+/// Writes a file whole or not at all: beside where it's to be, and then in its place. `named` is what it's called if
+/// that can't be done.
+pub fn write_over(target: &Path, named: &Path, write: impl FnOnce(&mut std::fs::File) -> Result<(), Fail>) -> Result<(), Fail> {
+    let mut beside = target.to_path_buf().into_os_string();
+    beside.push(format!(".{}.saving", std::process::id()));
+    let beside = PathBuf::from(beside);
+    let written = std::fs::File::create(&beside).map_err(Fail::from).and_then(|mut file| write(&mut file)).and_then(|()| {
+        if let Ok(old) = std::fs::metadata(target) {
+            std::fs::set_permissions(&beside, old.permissions())?;
+        }
+        Ok(std::fs::rename(&beside, target)?)
+    });
+    written.map_err(|why| {
+        let _ = std::fs::remove_file(&beside);
+        match why {
+            Fail::Wrong(e) => Fail::Wrong(crate::i18n::tf!("{} couldn't be saved: {e}", named.display())),
+            Fail::Stopped => Fail::Stopped,
+        }
+    })
+}
+
 impl Track {
     fn sort(&mut self) {
         self.notes.sort_by_key(|n| (n.start, n.id));
@@ -457,6 +484,8 @@ impl MidiSong {
             riff,
             running: false,
             protected: None,
+            keep: setup::Keep::No,
+            midi_font: None,
             rest: Vec::new(),
             next_id: 0,
             undo: Vec::new(),
@@ -552,24 +581,43 @@ impl MidiSong {
     }
 
     fn write_whole(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
-        // A link is followed, so the file it leads to is what's compared and what's replaced.
+        let written = write_over(&self.target(path)?, path, |file| Ok(std::io::Write::write_all(file, bytes)?));
+        written.map_err(|why| match why {
+            Fail::Wrong(why) => why,
+            Fail::Stopped => String::new(),
+        })
+    }
+
+    /// The file it'd be saved in. A link is followed, so the file it leads to is what's compared and what's replaced.
+    fn target(&self, path: &Path) -> Result<PathBuf, String> {
         let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         if self.protected.as_ref().is_some_and(|p| *p == target) {
             return Err(crate::i18n::tr("This file is damaged, and only part of it could be read. Save it under another name, so that the original is kept.").into());
         }
-        let mut beside = target.clone().into_os_string();
-        beside.push(format!(".{}.saving", std::process::id()));
-        let beside = PathBuf::from(beside);
-        let written = std::fs::write(&beside, bytes).and_then(|()| {
-            if let Ok(old) = std::fs::metadata(&target) {
-                std::fs::set_permissions(&beside, old.permissions())?;
-            }
-            std::fs::rename(&beside, &target)
-        });
-        written.map_err(|e| {
-            let _ = std::fs::remove_file(&beside);
-            crate::i18n::tf!("{} couldn't be saved: {e}", path.display())
-        })
+        Ok(target)
+    }
+
+    /// More that's been found wrong with the file it's from.
+    pub fn harmed(&mut self, path: &Path, wrong: Vec<String>) {
+        self.damage.extend(wrong);
+        if !self.damage.is_empty() {
+            self.protected = Some(path.canonicalize().unwrap_or_else(|_| path.to_path_buf()));
+        }
+    }
+
+    /// All that's needed to save it with SoundFonts in it, which may take long enough to be done on another thread.
+    /// What's to be in it comes from `wants`; `midi_font` is the one that plays what the song's own programs ask for.
+    pub fn save_with_fonts(&self, path: &Path, wants: Vec<inside::Want>, midi_font: Option<&Path>, inside: &inside::Inside, filed: Option<std::sync::Arc<inside::Filed>>) -> Result<inside::Job, String> {
+        Ok(inside::Job { text: self.text_with_fonts(midi_font), keep: self.keep, wants, path: path.to_path_buf(), target: self.target(path)?, inside: inside.clone(), filed })
+    }
+
+    /// Once that's done. If the song's been changed since, it still has changes to save.
+    pub fn saved_with_fonts(&mut self, text: &str, midi_font: Option<&Path>) {
+        if self.text_with_fonts(midi_font) == text {
+            self.saved_as(Vec::new());
+        } else {
+            (self.source_at, self.source) = (None, Vec::new());
+        }
     }
 
     fn packed(&self) -> Vec<u8> {

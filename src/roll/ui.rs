@@ -2,6 +2,7 @@
 //! beside it.
 
 mod grid;
+mod kept;
 mod notes;
 mod strip;
 mod tracks;
@@ -82,6 +83,7 @@ impl RollTab {
     /// `away` is for when something over the tab wants the speakers and the keyboards.
     pub fn draw(&mut self, ui: &mut Ui, away: bool) {
         self.look_again();
+        self.look_at_saving();
         if !away {
             self.in_front();
         }
@@ -92,6 +94,7 @@ impl RollTab {
             ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
             self.header(ui);
             self.question(ui);
+            self.saving_bar(ui);
             let room = ui.available_size();
             let body = (room.y - 22.0).max(120.0);
             let list = !self.ui.hide_tracks && room.x >= NARROW;
@@ -111,6 +114,7 @@ impl RollTab {
         if !ui.input(|i| i.pointer.any_down()) {
             self.ui.sliding = None;
         }
+        self.keeping_window(ui.ctx());
         if !away {
             self.send();
         }
@@ -232,11 +236,21 @@ impl RollTab {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(words).color(theme::strong_text()));
-                for (words, tip, act) in [
-                    (tr("Save as a Limoniter song\u{2026}"), tr("A .limsong, which holds everything"), Some(Act::SaveAsSong)),
-                    (tr("Save the MIDI file anyway"), tr("What's left out stays here until the song's closed"), Some(Act::SaveAnyway)),
-                    (tr("Cancel"), "", None),
-                ] {
+                // A song of our own only ever asks about SoundFonts.
+                let choices = if self.save_to.as_deref().is_some_and(super::is_song_file) {
+                    [
+                        (tr("Keep them in the song"), tr("Saves it with them inside"), Some(Act::KeepFonts)),
+                        (tr("Save without them"), tr("They stay here until the song's closed"), Some(Act::SaveAnyway)),
+                        (tr("Cancel"), "", None),
+                    ]
+                } else {
+                    [
+                        (tr("Save as a Limoniter song\u{2026}"), tr("A .limsong, which holds everything"), Some(Act::SaveAsSong)),
+                        (tr("Save the MIDI file anyway"), tr("What's left out stays here until the song's closed"), Some(Act::SaveAnyway)),
+                        (tr("Cancel"), "", None),
+                    ]
+                };
+                for (words, tip, act) in choices {
                     let button = ui.button(words);
                     let button = if tip.is_empty() { button } else { button.on_hover_text(tip) };
                     if button.clicked() {

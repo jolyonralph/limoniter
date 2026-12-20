@@ -694,6 +694,9 @@ pub(super) const ACORN: &[Entry] = &[
             Item("Copy How To Code's BBC Micro examples to a folder\u{2026}", Command::HowToCodeBbcExamples),
         ];
 
+/// Apple's machines: the Macintosh, switched on with no disk in front.
+pub(super) const APPLE: &[Entry] = &[Item("Macintosh", Command::Macintosh)];
+
 pub(super) const FANTASY: &[Entry] = &[Item("Cart's sprites, map and sounds", Command::CartView)];
 
 pub(super) const ATARI_ST: &[Entry] = &[
@@ -1542,6 +1545,7 @@ pub(super) const RETRO: &[Entry] = &[
     Sub("Greaseweazle", GREASEWEAZLE),
     Line,
     Sub("Amiga", AMIGA),
+    Sub("Apple", APPLE),
     Sub("Atari 2600", ATARI_2600),
     Sub("BBC Micro and Electron", ACORN),
     Sub("PICO-8 and TIC-80", FANTASY),
@@ -2398,7 +2402,7 @@ impl Limoniter {
         let has_project = self.project.is_some();
         // A file shown as something other than its text (a notebook, a table, the data viewer, a picture or a disk)
         // isn't offered what works on the text underneath: tokenising it as BASIC, or reformatting it.
-        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some();
+        let shown_otherwise = (doc.notebook.is_some() && !doc.notebook_text) || doc.table.is_some() || doc.data.is_some() || doc.browser.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.mac_tab;
         if shown_otherwise && works_on_text(command) {
             return false;
         }
@@ -2630,6 +2634,7 @@ impl Limoniter {
             | Command::OpenUrl
             | Command::OpenMindatLink
             | Command::LoadFromPaper
+            | Command::Macintosh
             | Command::OpenModuleOnline
             | Command::CatalogueSearch
             | Command::CatalogueSearchZxdb

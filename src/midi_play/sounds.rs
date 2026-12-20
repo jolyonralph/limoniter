@@ -116,6 +116,40 @@ pub fn parts(song: &Song, font: Option<&Arc<Bank>>, drums: u8) -> Vec<Part> {
     (0..count).map(part).collect()
 }
 
+/// The sounds that each part's program changes have it play, wherever the song's begun from, gone round, or left while
+/// it's played by hand. `drums` are the parts that choose among drum kits.
+pub fn asked(song: &Song, drums: &[bool]) -> Vec<BTreeSet<(u16, u8)>> {
+    #[derive(Clone, Default)]
+    struct Heard {
+        now: Chosen,
+        banks: BTreeSet<u8>,
+        programs: BTreeSet<u8>,
+        /// It had a note before it was told what to play.
+        usual: bool,
+    }
+    let mut heard = vec![Heard::default(); drums.len()];
+    for event in &song.events {
+        let Some(part) = heard.get_mut(usize::from(event.part)) else { continue };
+        match event.what {
+            What::Control(control) => {
+                if part.now.hear(control) {
+                    part.banks.insert(part.now.bank);
+                    part.programs.insert(part.now.program);
+                } else if matches!(control, Control::Controller(0, _)) {
+                    part.banks.insert(part.now.next_bank);
+                }
+            }
+            What::Note { .. } => part.usual |= part.programs.is_empty(),
+        }
+    }
+    let of = |(part, drums): (Heard, &bool)| {
+        // Going round, a program may be asked for with a bank from further on.
+        let pairs = part.programs.iter().flat_map(|p| part.banks.iter().map(|b| (*b, *p)));
+        pairs.chain(part.usual.then_some((0, 0))).map(|(bank, program)| Chosen { next_bank: bank, bank, program }.patch(*drums)).collect()
+    };
+    heard.into_iter().zip(drums).map(of).collect()
+}
+
 /// Every sound Limoniter makes, for a song that's being worked on, which may want any of them next. Made once, and kept.
 fn every() -> Arc<Sounds> {
     static MADE: OnceLock<Arc<Sounds>> = OnceLock::new();

@@ -80,8 +80,14 @@ fn by_hand_real_fonts() {
     for path in std::env::var("LIMONITER_FONTS").unwrap().split('|').map(PathBuf::from) {
         let mut fonts = Fonts::default();
         let from = std::time::Instant::now();
-        let bank = fonts.get(&path);
-        let took = from.elapsed();
+        // The window's thread waits for no more than the first of these.
+        let mut bank = fonts.get(&path, None);
+        let held = from.elapsed();
+        while bank.is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            bank = fonts.get(&path, None);
+        }
+        let (took, bank) = (from.elapsed(), bank.unwrap());
         let mut heard = 0;
         for program in [0, 33, 48, 73] {
             let mut song = four_tracks();
@@ -96,6 +102,60 @@ fn by_hand_real_fonts() {
                 println!("  {program}: {why}");
             }
         }
-        println!("{}: read in {took:?}, {}, {heard} of 4 sounds heard", path.display(), if bank.is_ok() { "fine" } else { "NOT READ" });
+        println!("{}: read in {took:?} with the window held for {held:?}, {}, {heard} of 4 sounds heard", path.display(), if bank.is_ok() { "fine" } else { "NOT READ" });
     }
+}
+
+#[test]
+fn the_sounds_a_song_asks_for_are_all_it_can_play() {
+    let font = PathBuf::from("chosen.sf2");
+    let ask = |tracks: &[Vec<u8>]| {
+        let song = MidiSong::read(&file(1, 96, tracks)).unwrap();
+        let mut song = song.clone();
+        song.tracks[0].mute = true;
+        let mut asked = asked(&song, &Layout::new(&song), Some(&font));
+        assert!(asked.len() <= 1);
+        asked.pop().map_or_else(Vec::new, |a| a.1.into_iter().collect::<Vec<_>>())
+    };
+    let note = |channel: u8| [(0, vec![0x90 | channel, 60, 100]), (96, vec![0x80 | channel, 60, 0])];
+    let with = |first: Vec<(u32, Vec<u8>)>, channel: u8| track(&[first, note(channel).to_vec()].concat());
+    // A piano, if nothing says; just what's said, if it is; and a kit on the drums' channel.
+    assert_eq!(ask(&[with(vec![], 0)]), [(0, 0)]);
+    assert_eq!(ask(&[with(vec![(0, vec![0xC0, 19])], 0)]), [(0, 19)]);
+    assert_eq!(ask(&[with(vec![(0, vec![0xC9, 8])], 9)]), [(128, 8)]);
+    assert_eq!(ask(&[with(vec![(0, vec![0xB0, 0, 8]), (0, vec![0xC0, 5])], 0)]), [(8, 5)]);
+    // One that's set by another track on the channel, and every pair that going round could make.
+    assert_eq!(ask(&[with(vec![], 0), track(&[(0, vec![0xC0, 7]), (200, vec![0xB0, 0, 1]), (0, vec![0xC0, 9])])]), [(0, 7), (0, 9), (1, 7), (1, 9)]);
+    // Two tracks on a channel may each be the first to have a note.
+    assert_eq!(ask(&[track(&[(96, vec![0xC0, 7])]), with(vec![], 0)]), [(0, 0), (0, 7)]);
+}
+
+#[test]
+fn a_song_plays_while_its_soundfont_is_read() {
+    let path = PathBuf::from("slow.sf2");
+    let sound = crate::midi_doc::setup::FontSound { path: path.clone(), bank: 0, program: 5, name: String::new() };
+    let seats = [Seat { instrument: Instrument::Font(Arc::new(sound)), drums: false }];
+    let began = std::time::Instant::now();
+    let reading = read_apart(|| {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        Ok(crate::soundfont::player::ready(Arc::new(crate::soundfont::SoundFont::read(&crate::soundfont::tests::tiny()).unwrap())))
+    });
+    assert!(began.elapsed() < std::time::Duration::from_millis(1000), "it was waited for");
+    let mut fonts = no_font();
+    fonts.read.push(Slot { path: path.clone(), from: Where::File(path.clone()), read: reading, seen: false });
+    let note = SongData { beat: 96, notes: vec![crate::engine::song::NoteData { part: 0, key: 60, velocity: 100, start: 0, length: 96 }], end: 96, ..Default::default() };
+    // Something's heard, nothing's said to be wrong, and the track can say it's loading.
+    let (made, trouble) = parts(&seats, &mut fonts, None);
+    let before = render(&note, made);
+    assert!(before.iter().any(|v| v.abs() > 0.001) && trouble.is_none() && fonts.is_reading(&path));
+    fonts.look();
+    assert_eq!(fonts.arrived, 0);
+    _ = fonts.read[0].read.wait();
+    fonts.look();
+    fonts.look();
+    assert!(fonts.arrived == 1 && !fonts.is_reading(&path));
+    let after = render(&note, parts(&seats, &mut fonts, None).0);
+    assert!(after.iter().any(|v| v.abs() > 0.001) && after != before);
+    // One that goes wrong in a way nobody thought of still comes to an end.
+    assert!(read_apart(|| panic!("for the test")).wait().is_err());
 }

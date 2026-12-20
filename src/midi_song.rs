@@ -6,10 +6,11 @@
 use crate::midi_arrange::{Arrangement, Options, Placed, Sound, Target, arrange};
 use crate::midi_file::{self, MidiFile};
 use crate::midi_made::{self, Made};
+use crate::soundfont::player::Bank;
 use crate::soundfont::{Picked, SoundFont};
 use crate::tracker::{Cell, Envelope, Fx, Format, Instrument, Loop, NOTE_CUT, NOTE_OFF, Pattern, Sample, Song, Vol, effect};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// Everything chosen for an import.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -186,10 +187,37 @@ pub fn load_font(path: &std::path::Path) -> Result<Arc<SoundFont>, String> {
             return Ok(f.clone());
         }
     }
-    let bytes = std::fs::read(path).map_err(|e| crate::i18n::tf!("The SoundFont couldn't be read ({e})."))?;
-    let font = Arc::new(SoundFont::read(&bytes)?);
+    let mut file = std::fs::File::open(path).map_err(|e| crate::i18n::tf!("The SoundFont couldn't be read ({e})."))?;
+    let font = Arc::new(SoundFont::read_from(&mut file)?);
     *font_cache().lock().unwrap_or_else(PoisonError::into_inner) = Some((path.to_path_buf(), stamp, font.clone()));
     Ok(font)
+}
+
+/// A SoundFont being read on a thread of its own, as a big one takes seconds. Nothing, until it's been read.
+pub type Reading = Arc<OnceLock<Result<Arc<Bank>, String>>>;
+
+/// One that's small is read before this, so that nothing's said of it, nor another sound heard in its place.
+const AT_ONCE: std::time::Duration = std::time::Duration::from_millis(60);
+
+/// Reads a SoundFont on another thread, and makes it ready to play.
+pub fn read_apart(read: impl FnOnce() -> Result<Arc<Bank>, String> + Send + 'static) -> Reading {
+    let reading = Reading::default();
+    let done = reading.clone();
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // Whatever's in the file, nobody's to be left waiting for ever.
+        let bank = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read));
+        _ = done.set(bank.unwrap_or_else(|_| Err(crate::i18n::tr("The SoundFont is damaged.").to_string())));
+        _ = send.send(());
+    });
+    _ = receive.recv_timeout(AT_ONCE);
+    reading
+}
+
+/// The same for a file.
+pub fn load_apart(path: &std::path::Path) -> Reading {
+    let path = path.to_path_buf();
+    read_apart(move || load_font(&path).map(crate::soundfont::player::ready))
 }
 
 fn source_of(sound: Sound, font: Option<&SoundFont>) -> Source {

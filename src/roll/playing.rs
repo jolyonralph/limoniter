@@ -31,6 +31,8 @@ enum Way {
 struct Rack {
     seats: Vec<Seat>,
     font: Option<PathBuf>,
+    /// How many SoundFonts have come since they were first asked for.
+    arrived: u64,
 }
 
 struct Sound {
@@ -164,7 +166,7 @@ impl RollTab {
     }
 
     fn rack(&self) -> Rack {
-        Rack { seats: self.shown.layout.seats.clone(), font: (self.playing.fonts.chosen)() }
+        Rack { seats: self.shown.layout.seats.clone(), font: self.playing.fonts.for_programs(), arrived: self.playing.fonts.arrived }
     }
 
     /// Each part's level and pan. The last is for pads, where no track has drums.
@@ -219,6 +221,7 @@ impl RollTab {
         let Some(inputs) = self.playing.inputs.clone() else { return };
         if !std::mem::replace(&mut self.playing.asked, true) && !self.playing.pretend {
             self.playing.trouble = None;
+            self.playing.fonts.forget_failures();
             let parts = self.parts();
             match Speakers::open(parts, None) {
                 Ok(speakers) => self.playing.sound = Some(self.sound_by(Way::Speakers(speakers))),
@@ -255,6 +258,8 @@ impl RollTab {
     /// Tells the engine whatever has changed. An edit is heard from here, at once.
     pub fn send(&mut self) {
         self.look_again();
+        self.playing.fonts.look();
+        self.look_at_font();
         if self.playing.sound.is_none() {
             self.playing.wants_trial = None;
             return;
@@ -485,6 +490,10 @@ impl RollTab {
                 self.marked = rest.split_once('-').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)));
                 self.looping = true;
             }
+            "font" => self.use_font(PathBuf::from(rest)),
+            "keep" => self.set_keep(crate::midi_doc::setup::Keep::ALL[number.min(2)]),
+            "keeping" => self.picture_of_keeping(),
+            "save" => self.said = self.save(std::path::Path::new(rest)).err().map(|why| (why, true)),
             "menu" => self.ui.open_menu = true,
             "draw" => self.tool = super::Tool::Draw,
             "some" => self.picked = self.song.tracks[self.track].notes.iter().take(number).map(|n| n.id).collect(),

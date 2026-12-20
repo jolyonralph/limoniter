@@ -137,7 +137,6 @@ impl Floppy {
     }
 
     /// The image's sectors alone.
-    #[cfg(test)]
     pub fn sectors(&mut self) -> &[u8] {
         self.gather();
         &self.data

@@ -234,11 +234,14 @@ impl Limoniter {
                 self.micro_panel(ui);
                 self.acorn_panel(ui);
                 self.archimedes_panel(ui);
-                self.mac_panel(ui);
+                self.mac_panel(ui, true);
                 self.teaching_panel(ui);
             }
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::editor_back())).show(ui, |_| {});
+        // A Mac's panel fills the window already.
+        if !matches!(held, Held::Machine(id) if self.mac_of(id).is_some()) {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::editor_back())).show(ui, |_| {});
+        }
         self.active = main_front.and_then(|front| self.docs.iter().position(|doc| doc.id == front)).unwrap_or(0);
     }
 

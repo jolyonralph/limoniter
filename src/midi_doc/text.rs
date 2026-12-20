@@ -4,7 +4,7 @@
 //! has a line of its own, with the mark that the note's line has in place of a length.
 
 use super::edit::{NewNote, fits};
-use super::setup::{FmSound, FontSound, Instrument, LOUDEST};
+use super::setup::{FmSound, FontSound, Instrument, Keep, LOUDEST};
 use super::{ENDS, End, GAP, Id, MidiSong, Note, Place, Point, Raw, Track, What, next_event, put_vlq, tracks};
 use crate::engine::instrument::Control;
 use crate::i18n::{tf, tr};
@@ -17,11 +17,15 @@ use std::sync::Arc;
 pub const ENDING: &str = "limsong";
 const FIRST: &str = "Limoniter song";
 /// Far more than a song needs: anything bigger is something else.
-const MOST: u64 = 1 << 28;
+pub(super) const MOST: u64 = 1 << 28;
 /// The last tick there's any sense in. A MIDI file may go past where the engine stops counting.
 const LAST: u64 = 1 << 48;
 const ABOUT: &str = "# A line that begins with a number is something that happens, and the number is when, in ticks.
 # note: channel, key, how hard it's struck, how long it is, and how fast it's let go where the song says.
+";
+
+/// Said near the top of one with SoundFonts in its file, for whoever opens that with something else.
+const FONTS: &str = "# The SoundFonts it plays are in this file too. Limoniter 0.25 and later open it.
 ";
 
 /// The kinds of text a MIDI file has names for.
@@ -311,6 +315,8 @@ impl<'a> Reader<'a> {
                     self.song.time = u16::from_be_bytes([(-fps) as u8, ticks]);
                 }
                 "running" => self.song.running = said == "yes",
+                "soundfonts" => self.song.keep = [("used", Keep::Used), ("whole", Keep::Whole)].iter().find(|(word, _)| *word == said)?.1,
+                "midi-soundfont" => self.song.midi_font = Some(PathBuf::from(said)),
                 "header" => self.song.header_extra = unhex(said)?,
                 "strange" => {
                     let (before, bytes) = said.split_once(' ')?;
@@ -443,7 +449,24 @@ pub fn looks_like(bytes: &[u8]) -> bool {
 impl MidiSong {
     /// The song as a .limsong. The wrapper of an .rmi file isn't a part of it.
     pub fn text(&self) -> String {
-        let mut out = format!("{FIRST} 1\n{ABOUT}type = {}\n", self.format);
+        self.text_as("", None)
+    }
+
+    /// The text of one whose SoundFonts are in its file with it, and which of them is for the song's own programs.
+    pub fn text_with_fonts(&self, midi_font: Option<&Path>) -> String {
+        self.text_as(FONTS, midi_font)
+    }
+
+    fn text_as(&self, more: &str, midi_font: Option<&Path>) -> String {
+        let mut out = format!("{FIRST} 1\n{more}{ABOUT}type = {}\n", self.format);
+        match self.keep {
+            Keep::No => {}
+            Keep::Used => out.push_str("soundfonts = used\n"),
+            Keep::Whole => out.push_str("soundfonts = whole\n"),
+        }
+        if let Some(path) = midi_font {
+            _ = writeln!(out, "midi-soundfont = {}", path.display());
+        }
         _ = match self.division() {
             Division::Ticks(ticks) => writeln!(out, "ticks = {ticks}"),
             Division::Smpte { ticks, .. } => writeln!(out, "frames = {} {ticks}", ((self.time >> 8) as u8 as i8).unsigned_abs()),

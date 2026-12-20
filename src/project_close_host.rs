@@ -145,7 +145,7 @@ impl Limoniter {
     /// False if that was cancelled.
     fn close_project_tabs(&mut self) -> bool {
         for index in self.project_tab_places().into_iter().rev() {
-            if !self.confirm_close(index) {
+            if !self.mac_tab_can_close(index) || !self.confirm_close(index) {
                 return false;
             }
             self.remove_tab(index);

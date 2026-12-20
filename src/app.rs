@@ -410,6 +410,8 @@ enum Command {
     OpenMindatLink,
     /// Retro, Load from paper: a magazine's PDF opened in the Paper tab.
     LoadFromPaper,
+    /// Retro, Apple: the built-in Macintosh in a tab of its own.
+    Macintosh,
     /// File, Open a module from Modland: the module archive searched, the module chosen opened in a tab.
     OpenModuleOnline,
     /// File, Open retro, From the software catalogue: the panel, with its search box ready.
@@ -757,6 +759,7 @@ impl Command {
                 | Command::OpenUrl
                 | Command::OpenMindatLink
                 | Command::LoadFromPaper
+                | Command::Macintosh
                 | Command::OpenModuleOnline
                 | Command::CatalogueSearch
                 | Command::CatalogueSearchZxdb
@@ -1258,6 +1261,8 @@ struct Document {
     catalogue: Option<Box<catalogue_host::EntryTab>>,
     /// The Auto DJ tab: LimAmp's playlist as a mix, shown in the text's place.
     autodj: Option<Box<autodj_tab_host::AutoDjTab>>,
+    /// The built-in Macintosh's own tab, switched on with no disk in front (see `mac_host`).
+    mac_tab: bool,
     /// A magazine's PDF shown as pages to draw boxes round listings on, read into programs (Load from paper).
     paper: Option<Box<crate::paper_tab::PaperTab>>,
 }
@@ -1386,6 +1391,7 @@ impl Document {
             roll: None,
             catalogue: None,
             autodj: None,
+            mac_tab: false,
             tab_cover: crate::tab_cover::TabCover::default(),
             listing: None,
         }
@@ -1831,11 +1837,11 @@ impl Document {
 
     /// Whether the document is tied up with its scan or a save, and so can't be edited yet.
     fn is_busy(&self) -> bool {
-        self.scanning.is_some() || self.saving.is_some() || self.rewriting
+        self.scanning.is_some() || self.saving.is_some() || self.rewriting || self.roll.as_ref().is_some_and(|r| r.is_saving())
     }
 
     fn is_blank(&self) -> bool {
-        self.placeholder || self.path.is_none() && self.compare.is_none() && self.paint.is_none() && self.tracker.is_none() && self.sound.is_none() && self.chip.is_none() && self.gamekit.is_none() && self.synth.is_none() && self.roll.is_none() && self.catalogue.is_none() && self.autodj.is_none() && self.paper.is_none() && self.data.is_none() && !self.is_modified() && !self.hex_mode && self.text.line_count() == 1 && self.text.line(0).is_empty()
+        self.placeholder || self.path.is_none() && self.compare.is_none() && self.paint.is_none() && self.tracker.is_none() && self.sound.is_none() && self.chip.is_none() && self.gamekit.is_none() && self.synth.is_none() && self.roll.is_none() && self.catalogue.is_none() && self.autodj.is_none() && !self.mac_tab && self.paper.is_none() && self.data.is_none() && !self.is_modified() && !self.hex_mode && self.text.line_count() == 1 && self.text.line(0).is_empty()
     }
 }
 
@@ -3202,7 +3208,7 @@ impl Limoniter {
     fn keep_for_next_start(&mut self, index: usize) -> bool {
         let doc = &self.docs[index];
         // An encrypted file's plain text is never kept in a recovery copy, so it's asked about instead.
-        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.paper.is_some() || doc.saving.is_some() || doc.password.is_some() {
+        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.mac_tab || doc.paper.is_some() || doc.saving.is_some() || doc.password.is_some() {
             return false;
         }
         let kept = self.recovery.as_mut().is_some_and(|session| session.write_now(&doc.snapshot()).is_ok());
@@ -3844,7 +3850,7 @@ impl Limoniter {
             return self.roll_save(index);
         }
         // A catalogue entry's page is read, never saved; nor is the Auto DJ tab.
-        if self.docs[index].catalogue.is_some() || self.docs[index].autodj.is_some() {
+        if self.docs[index].catalogue.is_some() || self.docs[index].autodj.is_some() || self.docs[index].mac_tab {
             return false;
         }
         if self.docs[index].data.is_some() {
@@ -3905,7 +3911,7 @@ impl Limoniter {
             return self.roll_save_as(index);
         }
         // A catalogue entry's page is read, never saved; nor is the Auto DJ tab.
-        if self.docs[index].catalogue.is_some() || self.docs[index].autodj.is_some() {
+        if self.docs[index].catalogue.is_some() || self.docs[index].autodj.is_some() || self.docs[index].mac_tab {
             return false;
         }
         if self.docs[index].data.is_some() {
@@ -4868,6 +4874,9 @@ impl Limoniter {
 
     /// Waits for a background save, for when the app is about to close.
     fn wait_for_save(&mut self, index: usize) -> bool {
+        if !self.wait_for_roll(index) {
+            return false;
+        }
         while self.docs[index].saving.is_some() {
             std::thread::sleep(Duration::from_millis(50));
             let finished = self.docs[index].saving.as_ref().and_then(|job| job.result.lock().unwrap().take());
@@ -4942,7 +4951,7 @@ impl Limoniter {
             if Some(index) == keep {
                 continue;
             }
-            if !self.confirm_close(index) {
+            if !self.mac_tab_can_close(index) || !self.confirm_close(index) {
                 break;
             }
             self.remember_closed(index);
@@ -6313,6 +6322,7 @@ impl Limoniter {
             }
             Command::ToggleHex => self.toggle_hex(),
             Command::LoadFromPaper => self.load_from_paper(),
+            Command::Macintosh => self.open_mac_tab(),
             // The panes and windows are views of the text, so hex mode has one of each.
             Command::SplitHorizontal | Command::SplitVertical | Command::DuplicateWindow if hex => {}
             Command::SplitHorizontal => self.toggle_split(false),
@@ -6850,6 +6860,10 @@ impl Limoniter {
             return;
         }
         let ctx = ui.ctx().clone();
+        // Command with a letter is the Mac's own while it has the keyboard, as Ctrl+S there saves and Ctrl+W closes.
+        if mac_host::has_keys(&ctx) {
+            return;
+        }
 
         // While a box is open the document behind it takes no commands from the keyboard.
         let in_editor = !self.full_preview_shown && self.script.is_none() && matches!(self.dialog, Dialog::None) && self.pending.is_none() && !self.docs[self.active].is_busy() && (ctx.memory(|m| m.focused().is_none_or(views::is_editor_id)) || (self.synth_front() || self.roll_front()) && !ctx.text_edit_focused());
@@ -7846,7 +7860,7 @@ impl Limoniter {
             crate::paper_screen::beside(ui, tab);
             return;
         }
-        let plain =!doc.hex_mode && !doc.placeholder && doc.browser.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.synth.is_none() && doc.roll.is_none() && doc.catalogue.is_none() && doc.autodj.is_none() && doc.paper.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && doc.table.is_none() && doc.data.is_none() && !shown_as_notebook;
+        let plain =!doc.hex_mode && !doc.placeholder && doc.browser.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.synth.is_none() && doc.roll.is_none() && doc.catalogue.is_none() && doc.autodj.is_none() && !doc.mac_tab && doc.paper.is_none() && doc.game.is_none() && doc.compare.is_none() && doc.merge.is_none() && doc.table.is_none() && doc.data.is_none() && !shown_as_notebook;
         if plain {
             doc.update_syntax();
             views::text_pane(ui, &mut doc.text, &mut doc.text_state, &mut self.clip, view, false, Pane { number: 2, active: false, ..Pane::default() });
@@ -7919,6 +7933,10 @@ impl Limoniter {
         }
         if self.docs[index].autodj.is_some() {
             self.autodj_tab_view(ui);
+            return None;
+        }
+        if self.docs[index].mac_tab {
+            self.mac_tab_view(ui);
             return None;
         }
         if self.docs[index].tracker.is_some() {
@@ -11160,6 +11178,11 @@ impl Limoniter {
                     }
                     self.run_frames_for_screenshot(value.parse().unwrap_or(2500));
                 }
+                // The Mac's own tab, run for a number of frames.
+                "macintosh" => {
+                    self.open_mac_tab();
+                    self.run_frames_for_screenshot(value.parse().unwrap_or(1500));
+                }
                 "mac-click" => self.click_on_mac_for_screenshot(value),
                 // Text typed on the built-in Acorn machine running (\n for RETURN), and time for it to be typed.
                 "acorn-type" => self.type_on_acorn_for_screenshot(&value.replace("\\n", "\r")),
@@ -11718,6 +11741,7 @@ impl Limoniter {
                         text.move_caret(line.min(last), col, false);
                     }
                     text.reveal = true;
+                    self.mac_follows(self.docs[index].id, fresh.id);
                     self.docs[index] = fresh;
                     self.pending_focus = true;
                 }
@@ -11742,7 +11766,7 @@ impl Limoniter {
             }
             let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
             // Files dropped on an image that can be changed are put on it; anywhere else they open.
-            if !self.drop_on_visual_md(ctx, &dropped) && !self.drop_on_visual_rtf(ctx, &dropped) && !self.drop_on_agent_panel(ctx, &dropped) && !self.drop_on_autodj_tab(ctx, &dropped) && !self.drop_on_limamp(ctx, &dropped) && !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) && !self.drop_on_paint(ctx, &dropped) {
+            if !self.drop_on_visual_md(ctx, &dropped) && !self.drop_on_visual_rtf(ctx, &dropped) && !self.drop_on_agent_panel(ctx, &dropped) && !self.drop_on_mac(ctx, &dropped) && !self.drop_on_autodj_tab(ctx, &dropped) && !self.drop_on_limamp(ctx, &dropped) && !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) && !self.drop_on_paint(ctx, &dropped) {
                 for path in dropped {
                     // A folder dropped on the window is opened as a project, as File, Open folder opens one.
                     if path.is_dir() {
@@ -11941,7 +11965,7 @@ impl Limoniter {
         self.apply_themes(&ctx);
         self.about_sae_tick();
         self.synths_before_frame();
-        self.rolls_before_frame();
+        self.rolls_before_frame(&ctx);
         self.trackers_before_frame();
         self.one_sound_tick(&ctx);
         self.limamp_tick(&ctx);
@@ -12103,7 +12127,7 @@ impl Limoniter {
                 self.micro_panel(ui);
                 self.acorn_panel(ui);
                 self.archimedes_panel(ui);
-                self.mac_panel(ui);
+                self.mac_panel(ui, false);
                 self.teaching_panel(ui);
             }
             self.remote_debug_panel(ui);
@@ -12399,7 +12423,7 @@ fn offer_changes<'a>(session: &mut recovery::Session, docs: impl IntoIterator<It
             continue;
         }
         // A comparison's own text is nothing; its sides are its own files.
-        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.paper.is_some() || doc.password.is_some() {
+        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.mac_tab || doc.paper.is_some() || doc.password.is_some() {
             doc.recovery_key = None;
             session.remove(doc.id);
             continue;
@@ -12429,7 +12453,7 @@ fn offer_changes<'a>(session: &mut recovery::Session, docs: impl IntoIterator<It
 fn save_everything_now<'a>(session: &mut recovery::Session, docs: impl IntoIterator<Item = &'a Document>) {
     for doc in docs {
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if doc.scanning.is_none() && doc.compare.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.synth.is_none() && doc.roll.is_none() && doc.catalogue.is_none() && doc.autodj.is_none() && doc.paper.is_none() && doc.password.is_none() && doc.is_modified() {
+            if doc.scanning.is_none() && doc.compare.is_none() && doc.paint.is_none() && doc.tracker.is_none() && doc.sound.is_none() && doc.chip.is_none() && doc.gamekit.is_none() && doc.synth.is_none() && doc.roll.is_none() && doc.catalogue.is_none() && doc.autodj.is_none() && !doc.mac_tab && doc.paper.is_none() && doc.password.is_none() && doc.is_modified() {
                 let _ = session.write_now(&doc.snapshot());
             }
         }));

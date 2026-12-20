@@ -1001,4 +1001,4 @@ const _: () = assert!(GENS <= super::COUNT);
 
 #[cfg(test)]
 #[path = "player_tests.rs"]
-mod tests;
+pub mod tests;

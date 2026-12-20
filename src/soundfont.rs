@@ -7,9 +7,13 @@
 
 mod bank;
 mod modulators;
+pub mod packed;
+pub mod part;
 pub mod player;
 
 use modulators::RawModulator;
+use std::io::{Read, Seek, SeekFrom};
+use std::ops::Range;
 
 /// Generator numbers, as the SoundFont 2 specification lists them.
 mod gen_id {
@@ -177,47 +181,167 @@ fn zones(bags: &[u8], gens: &[u8], mods: &[u8], from: usize, to: usize, last_gen
     (global, out)
 }
 
-impl SoundFont {
-    pub fn read(bytes: &[u8]) -> Result<SoundFont, String> {
-        if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"sfbk" {
-            return Err(crate::i18n::tr("This isn't a SoundFont 2 file: it doesn't start RIFF, sfbk.").into());
+/// Where the parts of a SoundFont are in its file, by byte, so that they can be had without reading all of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    pub len: u64,
+    /// What's in the list of what it says of itself, and in the one of its presets, instruments and zones.
+    pub info: Range<u64>,
+    pub tables: Range<u64>,
+    /// The samples, two bytes each, and the third byte of each where there's one for every sample.
+    pub samples: Range<u64>,
+    pub low: Range<u64>,
+}
+
+impl Places {
+    /// Found by going from chunk to chunk.
+    pub fn find(file: &mut (impl Read + Seek)) -> std::io::Result<Option<Places>> {
+        let len = file.seek(SeekFrom::End(0))?;
+        let mut head = [0u8; 12];
+        if len < 12 {
+            return Ok(None);
         }
-        let mut name = String::new();
-        let mut smpl: &[u8] = &[];
-        let mut pdta: Vec<(&[u8], &[u8])> = Vec::new();
-        for (id, body) in chunks(&bytes[12..]) {
-            if id != b"LIST" || body.len() < 4 {
+        file.seek(SeekFrom::Start(0))?;
+        file.read_exact(&mut head)?;
+        if &head[..4] != b"RIFF" || &head[8..12] != b"sfbk" {
+            return Ok(None);
+        }
+        let mut places = Places { len, ..Places::default() };
+        for (id, list) in chunk_places(file, 12..len)? {
+            if &id != b"LIST" || list.end - list.start < 4 {
                 continue;
             }
-            match &body[..4] {
-                b"INFO" => {
-                    for (cid, cb) in chunks(&body[4..]) {
-                        if cid == b"INAM" {
-                            name = name_of(cb);
-                        }
-                        if cid == b"ifil" && le16(cb, 0) >= 3 {
-                            return Err(crate::i18n::tr("This is a SoundFont 3 file, with compressed samples, which isn't read.").into());
-                        }
-                    }
-                }
+            let mut kind = [0u8; 4];
+            file.seek(SeekFrom::Start(list.start))?;
+            file.read_exact(&mut kind)?;
+            let inside = list.start + 4..list.end;
+            match &kind {
+                b"INFO" => places.info = inside,
+                b"pdta" => places.tables = inside,
                 b"sdta" => {
-                    for (cid, cb) in chunks(&body[4..]) {
-                        if cid == b"smpl" {
-                            smpl = cb;
+                    for (id, body) in chunk_places(file, inside)? {
+                        match &id {
+                            b"smpl" => places.samples = body.start..body.end - (body.end - body.start) % 2,
+                            b"sm24" => places.low = body,
+                            _ => {}
                         }
                     }
                 }
-                b"pdta" => pdta = chunks(&body[4..]),
                 _ => {}
             }
         }
+        let count = places.count() as u64;
+        let low = places.low.start;
+        // With one too few, they can't be told to belong to these samples.
+        places.low = if count > 0 && places.low.end - low >= count { low..low + count } else { 0..0 };
+        Ok(Some(places))
+    }
+
+    /// How many samples there are.
+    pub fn count(&self) -> usize {
+        ((self.samples.end - self.samples.start) / 2) as usize
+    }
+
+    /// Some of the file's bytes.
+    fn bytes(file: &mut (impl Read + Seek), at: &Range<u64>) -> std::io::Result<Vec<u8>> {
+        file.seek(SeekFrom::Start(at.start))?;
+        let mut out = Vec::new();
+        file.take(at.end - at.start).read_to_end(&mut out)?;
+        Ok(out)
+    }
+}
+
+/// The chunks in a stretch of a file, each with its name and where its body is. The last may be cut short.
+fn chunk_places(file: &mut (impl Read + Seek), within: Range<u64>) -> std::io::Result<Vec<([u8; 4], Range<u64>)>> {
+    let mut out = Vec::new();
+    let mut at = within.start;
+    while at + 8 <= within.end {
+        let mut head = [0u8; 8];
+        file.seek(SeekFrom::Start(at))?;
+        file.read_exact(&mut head)?;
+        let size = u64::from(le32(&head, 4));
+        out.push(([head[0], head[1], head[2], head[3]], at + 8..(at + 8 + size).min(within.end)));
+        at += 8 + size + (size & 1);
+    }
+    Ok(out)
+}
+
+/// What a SoundFont says of itself, for whoever's thinking of passing it on.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Words {
+    pub name: String,
+    pub author: String,
+    pub copyright: String,
+    pub comment: String,
+}
+
+impl Words {
+    fn read(info: &[u8]) -> Words {
+        let chunks = chunks(info);
+        let of = |id: &[u8; 4]| {
+            let text = chunks.iter().find(|(i, _)| i == id).map_or(&[][..], |(_, b)| b);
+            let text = &text[..text.iter().position(|b| *b == 0).unwrap_or(text.len())];
+            // Older ones are in whatever Windows had.
+            let text = std::str::from_utf8(text).map_or_else(|_| text.iter().map(|b| char::from(*b)).collect(), str::to_string);
+            text.replace("\r\n", "\n").replace(|c: char| c.is_control() && c != '\n', " ").trim().to_string()
+        };
+        Words { name: of(b"INAM"), author: of(b"IENG"), copyright: of(b"ICOP"), comment: of(b"ICMT") }
+    }
+}
+
+/// So many samples, read a little at a time so there's never a second copy of them.
+fn read_samples(file: &mut impl Read, count: usize) -> std::io::Result<Vec<i16>> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(count).map_err(|_| std::io::ErrorKind::OutOfMemory)?;
+    let mut some = vec![0u8; (count * 2).min(1 << 20)];
+    while out.len() < count {
+        let now = ((count - out.len()) * 2).min(some.len());
+        file.read_exact(&mut some[..now])?;
+        out.extend(some[..now].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)));
+    }
+    Ok(out)
+}
+
+impl SoundFont {
+    #[cfg(test)]
+    pub fn read(bytes: &[u8]) -> Result<SoundFont, String> {
+        SoundFont::read_from(&mut std::io::Cursor::new(bytes))
+    }
+
+    pub fn read_from(file: &mut (impl Read + Seek)) -> Result<SoundFont, String> {
+        let wrong = |e: std::io::Error| crate::i18n::tf!("The SoundFont couldn't be read ({e}).");
+        let Some(places) = Places::find(file).map_err(wrong)? else {
+            return Err(crate::i18n::tr("This isn't a SoundFont 2 file: it doesn't start RIFF, sfbk.").into());
+        };
+        let info = Places::bytes(file, &places.info).map_err(wrong)?;
+        let tables = Places::bytes(file, &places.tables).map_err(wrong)?;
+        let mut font = SoundFont::of_tables(&info, &tables)?;
+        if places.count() == 0 {
+            return Err(crate::i18n::tr("The SoundFont is missing its presets, instruments or samples.").into());
+        }
+        file.seek(SeekFrom::Start(places.samples.start)).map_err(wrong)?;
+        font.samples = read_samples(file, places.count()).map_err(wrong)?;
+        Ok(font)
+    }
+
+    /// All of one but its samples.
+    fn of_tables(info: &[u8], tables: &[u8]) -> Result<SoundFont, String> {
+        let mut name = String::new();
+        for (id, body) in chunks(info) {
+            if id == b"INAM" {
+                name = name_of(body);
+            }
+            if id == b"ifil" && le16(body, 0) >= 3 {
+                return Err(crate::i18n::tr("This is a SoundFont 3 file, with compressed samples, which isn't read.").into());
+            }
+        }
+        let pdta = chunks(tables);
         let get = |id: &[u8]| pdta.iter().find(|(i, _)| *i == id).map_or(&[][..], |(_, d)| d);
         let (phdr, pbag, pgen, inst, ibag, igen, shdr) = (get(b"phdr"), get(b"pbag"), get(b"pgen"), get(b"inst"), get(b"ibag"), get(b"igen"), get(b"shdr"));
         let (pmod, imod) = (get(b"pmod"), get(b"imod"));
-        if phdr.len() < 38 * 2 || inst.len() < 22 * 2 || shdr.len() < 46 * 2 || smpl.is_empty() {
+        if phdr.len() < 38 * 2 || inst.len() < 22 * 2 || shdr.len() < 46 * 2 {
             return Err(crate::i18n::tr("The SoundFont is missing its presets, instruments or samples.").into());
         }
-        let samples: Vec<i16> = smpl.as_chunks::<2>().0.iter().map(|p| i16::from_le_bytes(*p)).collect();
         let headers: Vec<Header> = (0..shdr.len() / 46 - 1)
             .map(|i| {
                 let h = &shdr[i * 46..];
@@ -241,7 +365,7 @@ impl SoundFont {
                 Preset { name: name_of(&h[..20]), number: le16(h, 20), bank: le16(h, 22), global, zones: zs }
             })
             .collect();
-        Ok(SoundFont { name, samples, presets, instruments, headers })
+        Ok(SoundFont { name, samples: Vec::new(), presets, instruments, headers })
     }
 
     fn find_preset(&self, bank: u16, program: u8) -> Option<&Preset> {

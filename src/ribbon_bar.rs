@@ -358,6 +358,7 @@ const RETRO: &[Group] = &[
         name: "Machines",
         controls: &[
             drop("Amiga", Icon::Text("A"), menus::AMIGA),
+            drop("Apple", Icon::Text("Mac"), menus::APPLE),
             drop("Atari ST", Icon::Text("ST"), menus::ATARI_ST),
             drop("Commodore 64", Icon::Text("64"), menus::C64),
             drop("Atari 2600", Icon::Text("26"), menus::ATARI_2600),

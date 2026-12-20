@@ -1,7 +1,7 @@
 //! Whole tracks put in, taken out, moved, named and set up, all of which can be undone.
 
 use super::edit::{Edit, Step};
-use super::setup::{Instrument, Setup};
+use super::setup::{Instrument, Keep, Setup};
 use super::{End, GAP, MidiSong, Note, POINTS, Place, Point, Raw, Track, What, meta};
 use crate::engine::instrument::Control;
 
@@ -14,6 +14,7 @@ pub enum Turn {
     Setup(usize, Box<Setup>),
     Others(usize, Vec<Raw>),
     Format(u16),
+    Keep(Keep),
 }
 
 /// The channel General MIDI has for drums, counted from 0.
@@ -61,6 +62,8 @@ impl MidiSong {
             riff: None,
             running: false,
             protected: None,
+            keep: Keep::No,
+            midi_font: None,
             rest: Vec::new(),
             next_id: 0,
             undo: Vec::new(),
@@ -110,6 +113,14 @@ impl MidiSong {
             Turn::Setup(t, setup) => std::mem::swap(&mut self.tracks[*t].setup, setup),
             Turn::Others(t, others) => std::mem::swap(&mut self.tracks[*t].others, others),
             Turn::Format(format) => std::mem::swap(&mut self.format, format),
+            Turn::Keep(keep) => std::mem::swap(&mut self.keep, keep),
+        }
+    }
+
+    /// Whether its SoundFonts are to be kept in its file, which can be undone like anything else that's in it.
+    pub fn set_keep(&mut self, keep: Keep) {
+        if keep != self.keep {
+            self.do_turns(vec![Turn::Keep(keep)]);
         }
     }
 

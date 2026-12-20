@@ -24,9 +24,47 @@ pub fn is_hard_disk(bytes: &[u8]) -> bool {
     bytes.starts_with(b"ER") && matches!(bytes.get(512..514), Some(b"PM" | b"TS"))
 }
 
+/// Whether it's a hard disk's volume by itself, as Mini vMac and Basilisk II have one: no driver or partitions, but the HFS volume
+/// from the first block. Its third block describes it, and is looked at closely, as it can be of any size.
+pub fn is_volume(bytes: &[u8]) -> bool {
+    let Some(about) = bytes.get(1024..1536).filter(|about| about.starts_with(b"BD")) else { return false };
+    let blocks = u16::from_be_bytes([about[18], about[19]]);
+    let block_bytes = u32::from_be_bytes([about[20], about[21], about[22], about[23]]);
+    !is_floppy(bytes) && blocks > 0 && block_bytes > 0 && block_bytes.is_multiple_of(512) && (1..=27).contains(&about[36])
+}
+
+/// Any disk of a Mac's: a floppy, a whole hard disk or a volume by itself.
+pub fn is_disk(bytes: &[u8]) -> bool {
+    is_floppy(bytes) || is_hard_disk(bytes) || is_volume(bytes)
+}
+
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+
+    /// A made-up volume by itself, in an image of this many bytes.
+    pub fn volume(bytes: usize) -> Vec<u8> {
+        let mut image = vec![0u8; bytes];
+        image[..2].copy_from_slice(b"LK");
+        image[1024..1026].copy_from_slice(b"BD");
+        image[1042..1044].copy_from_slice(&100u16.to_be_bytes());
+        image[1044..1048].copy_from_slice(&1024u32.to_be_bytes());
+        image[1060..1065].copy_from_slice(b"\x04Disk");
+        image
+    }
+
+    #[test]
+    fn a_volume_by_itself_is_known_whatever_its_size() {
+        for size in [200_000, 1_000_448, 5_000_000] {
+            let image = volume(size);
+            assert!(is_volume(&image) && is_disk(&image) && !is_hard_disk(&image) && !is_floppy(&image), "{size}");
+        }
+        // A floppy is one by its size, and two letters alone don't make a volume.
+        assert!(!is_volume(&volume(819_200)) && is_floppy(&volume(819_200)));
+        let mut chance = vec![0u8; 5_000_000];
+        chance[1024..1026].copy_from_slice(b"BD");
+        assert!(!is_disk(&chance) && !is_disk(b"BD"));
+    }
 
     #[test]
     fn mac_floppies_are_known_by_their_volume() {

@@ -75,7 +75,7 @@ pub(super) enum SessionKind {
     /// The built-in Archimedes, in the same way.
     Archimedes { machine: Box<super::arc_host::ArcRun>, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
     /// The built-in Macintosh, in the same way.
-    Mac { machine: Box<super::mac_host::MacRun>, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
+    Mac { machine: Box<super::mac_host::MacRun>, doc_id: u64, run: Option<Box<Runnable>>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
 }
 
 /// Watchpoints in an emulator that reports only where it stopped: what was last sent, the watchpoints it was made
@@ -560,17 +560,23 @@ impl Limoniter {
         let chosen = self.running.default_for(runnable.machine).and_then(|name| self.target_named(name)).filter(|target| self.suits(*target, &runnable).is_ok());
         // The teaching machines run only where they're built in, so there's nothing to ask.
         let teaching = super::teaching_host::MACHINES.iter().any(|(m, _)| *m == runnable.machine).then_some(Target::Teaching(runnable.machine));
-        match chosen.or(teaching) {
+        match chosen.or(teaching).or_else(|| self.mini_vmac_for(&runnable)) {
             Some(target) => self.begin_run(target),
             None => self.dialog = Dialog::Run(Box::new(RunBox::Where { runnable: Box::new(runnable), remember: true, ready: false })),
         }
+    }
+
+    /// Mini vMac, for a Mac's disk that the built-in one can't start: with nothing to choose between, F9 runs it there.
+    fn mini_vmac_for(&self, run: &Runnable) -> Option<Target> {
+        let there = Target::Retro(Machine::Mac);
+        (super::mac_host::why_elsewhere(run).is_some() && self.suits(there, run).is_ok()).then_some(there)
     }
 
     /// Runs something already made (a disk image built elsewhere) where its machine's programs run, asking the
     /// first time, as Run on machine does.
     pub(super) fn run_made(&mut self, runnable: Runnable) {
         let chosen = self.running.default_for(runnable.machine).and_then(|name| self.target_named(name)).filter(|target| self.suits(*target, &runnable).is_ok());
-        match chosen {
+        match chosen.or_else(|| self.mini_vmac_for(&runnable)) {
             Some(target) => self.run_on(target, runnable),
             None => self.dialog = Dialog::Run(Box::new(RunBox::Where { runnable: Box::new(runnable), remember: true, ready: true })),
         }

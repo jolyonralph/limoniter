@@ -338,7 +338,7 @@ impl Music {
             chip = Some(ChipUi { file, song, options });
             (Source::Chip(Box::new(player)), length, None)
         } else if crate::midi_play::plays(&bytes) {
-            let player = crate::midi_play::open(&bytes, rate)?;
+            let player = crate::midi_play::open(&bytes, rate, true)?;
             track.title = std::path::Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             silenced = vec![false; player.rows().len()];
             let length = Some(player.seconds());

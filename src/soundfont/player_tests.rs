@@ -786,3 +786,88 @@ fn what_it_costs() {
     let b = ready(font);
     println!("{} sounds of 100 zones each made ready in {:?}; a strand is {} bytes", b.sounds().len(), began.elapsed(), size_of::<Strand>());
 }
+
+/// Noise, which packs badly, and is the same each time.
+fn noise(seed: u32, count: usize) -> Vec<i16> {
+    let mut now = seed;
+    let next = |_| {
+        now = now.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (now >> 16) as i16 / 3
+    };
+    (0..count).map(next).collect()
+}
+
+/// A SoundFont with a little of everything, for packing it and taking it apart: sounds that share instruments and
+/// samples, zones for all of them, modulators, samples read from a little way in and past their ends, a pair of which
+/// only one side's played, two that are the same, and some that only the last sound (0:99) uses. The last sample but
+/// one is followed by nothing, so what's read past it runs into the end.
+pub fn varied() -> Vec<u8> {
+    let mut quick = sine(50);
+    quick.rate = 22_050;
+    quick.root = 72;
+    let wavs = [sine(109), wav(noise(7, 9000), (2000, 8000)), steady(), wav(noise(9, 3000), (0, 0)), quick, wav(vec![900; 480], (10, 400)), wav(vec![900; 480], (10, 400)), wav(noise(11, 30_000), (5, 900)), wav(noise(13, 4000), (3000, 4090))];
+    let looped = (54, 1);
+    let velocity = |low: u8, high: u8| (44, keys(low, high));
+    let instruments = [
+        Set { all: Z { gens: vec![(38, 1200), looped], mods: vec![(0x0502, 48, 480, 0, 0)] }, zones: vec![(0, z(&[(43, keys(0, 63))])), (4, z(&[(43, keys(64, 127)), (51, 12)]))] },
+        set(vec![(1, z(&[looped, velocity(0, 90), (0, 300), (2, 70), (17, -500)])), (2, z(&[velocity(91, 127), (1, 60), looped, (8, 9000)]))]),
+        set((35..60u8).map(|k| (3, z(&[(43, keys(k, k)), (52, i32::from(k)), (0, i32::from(k) * 10)]))).collect()),
+        set(vec![(7, z(&[looped]))]),
+        set(vec![(5, z(&[looped, (43, keys(0, 60))])), (6, z(&[looped, (43, keys(61, 127))])), (8, z(&[looped, (12, 0), (1, 200)]))]),
+    ];
+    let presets = vec![
+        (0, 0, set(vec![(0, Z::default())])),
+        (0, 5, Set { all: Z { gens: vec![(48, 60)], mods: vec![(0x0081, 5, 100, 0, 0)] }, zones: vec![(0, z(&[(43, keys(0, 80))])), (1, z(&[(52, 7)]))] }),
+        (8, 5, set(vec![(1, z(&[(51, -12)]))])),
+        (0, 30, set(vec![(4, Z::default())])),
+        (128, 0, set(vec![(2, Z::default())])),
+        (0, 99, set(vec![(3, Z::default()), (0, Z::default())])),
+    ];
+    let mut bytes = file(&wavs, &instruments, presets);
+    // The first noise is the left of a pair, whose right no zone has.
+    let at = bytes.windows(4).rposition(|w| w == b"shdr").unwrap() + 8;
+    bytes[at + 46 + 42..at + 46 + 46].copy_from_slice(&[3, 0, 4, 0]);
+    bytes[at + 3 * 46 + 42..at + 3 * 46 + 46].copy_from_slice(&[1, 0, 2, 0]);
+    bytes
+}
+
+/// The same SoundFont with a third byte to each sample.
+pub fn with_low(bytes: &[u8]) -> Vec<u8> {
+    let places = super::super::Places::find(&mut std::io::Cursor::new(bytes)).unwrap().unwrap();
+    let low: Vec<u8> = (0..places.count()).map(|i| (i * 37 % 251) as u8).collect();
+    let extra = chunk(b"sm24", &low);
+    let at = places.samples.end as usize;
+    let mut out = [&bytes[..at], &extra, &bytes[at..]].concat();
+    for size_at in [4, places.samples.start as usize - 16] {
+        let size = u32::from_le_bytes(out[size_at..size_at + 4].try_into().unwrap()) + extra.len() as u32;
+        out[size_at..size_at + 4].copy_from_slice(&size.to_le_bytes());
+    }
+    out
+}
+
+/// Two SoundFonts playing a sound on every few keys at three velocities, with the wheel turned: whether every sample
+/// made is the same.
+pub fn sound_alike(a: &Arc<Bank>, b: &Arc<Bank>, sound: (u16, u8)) -> bool {
+    let song = SongData {
+        beat: 480,
+        notes: (0..60u32).map(|i| NoteData { part: 0, key: (24 + i * 7 % 80) as u8, velocity: [40, 90, 127][i as usize % 3], start: i * 60, length: 200 }).collect(),
+        controls: vec![ControlData { part: 0, tick: 900, control: Control::Controller(1, 100) }],
+        end: 4800,
+        ..Default::default()
+    };
+    let hear = |bank: &Arc<Bank>| {
+        let (mut engine, mut remote) = remote::engine(vec![crate::midi_play::sounds::one(Some(bank), sound.0, sound.1)], RATE);
+        remote.set_song(&song);
+        remote.play();
+        let mut out = Vec::new();
+        for _ in 0..500 {
+            let (mut left, mut right) = ([0.0; 480], [0.0; 480]);
+            engine.render(&mut left, &mut right);
+            out.extend(left.into_iter().chain(right));
+        }
+        out
+    };
+    let (a, b) = (hear(a), hear(b));
+    assert!(a.iter().any(|v| v.abs() > 0.001), "{sound:?} is silent");
+    a.iter().zip(&b).all(|(a, b)| a.to_bits() == b.to_bits())
+}

@@ -4,7 +4,7 @@
 use super::*;
 use crate::engine::player::Engine;
 use crate::fm::sounds::patches;
-use crate::midi_doc::setup::{FmSound, LOUDEST};
+use crate::midi_doc::setup::{FmSound, Keep, LOUDEST};
 use crate::midi_in::{Inputs, MadeUp};
 use eframe::egui::{self, Context, Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 use std::sync::Arc;
@@ -673,4 +673,74 @@ fn a_hundred_thousand_notes_are_drawn_quickly_however_far_out() {
     tab.send();
     println!("an edit {:?}", began.elapsed());
     assert!(began.elapsed().as_millis() < 400, "{:?}", began.elapsed());
+}
+
+fn wait_for(tab: &mut RollTab, what: &str, done: impl Fn(&mut RollTab) -> bool) {
+    let began = Instant::now();
+    while !done(tab) {
+        assert!(began.elapsed() < Duration::from_secs(60), "still waiting for {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_song_is_saved_with_its_soundfonts_and_plays_without_them() {
+    let folder = std::env::temp_dir().join(format!("limoniter-roll-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (font, path) = (folder.join("Tiny.sf2"), folder.join("Song.limsong"));
+    std::fs::write(&font, crate::soundfont::tests::tiny()).unwrap();
+    let mut tab = quiet(song(3));
+    tab.use_font(font.clone());
+    wait_for(&mut tab, "the SoundFont", |t| { t.playing.fonts.look(); t.look_at_font(); t.font_coming.is_none() });
+    assert!(matches!(tab.instrument(tab.track), Instrument::Font(_)), "{:?}", tab.said);
+    // As it is, it's only named.
+    tab.save(&path).unwrap();
+    assert!(!tab.is_saving() && std::fs::read(&path).unwrap().starts_with(b"Limoniter song"));
+    // The window says how big each would be, and what's chosen there is a change to the song.
+    tab.keeping.open = true;
+    let mut screen = Screen::new(&mut tab);
+    wait_for(&mut tab, "the sizes", |t| t.sizes().of.iter().all(|s| matches!(s, Some(Ok((size, true))) if *size > 0)));
+    assert_eq!((tab.sizes().fonts.len(), tab.sizes().fonts[0].words.name.as_str()), (1, "Tiny test font"));
+    screen.draw(&mut tab, vec![]);
+    tab.set_keep(Keep::Used);
+    tab.keeping.open = false;
+    assert!(tab.is_modified());
+    tab.save(&path).unwrap();
+    assert!(tab.is_saving() && tab.save(&path).is_err());
+    wait_for(&mut tab, "saving", RollTab::look_at_saving);
+    assert_eq!((tab.is_modified(), tab.take_saved()), (false, Some(path.clone())), "{:?}", tab.said);
+    // A change made while it's being saved is still to be saved.
+    tab.save(&path).unwrap();
+    tab.set_tempo(77.0, false);
+    wait_for(&mut tab, "saving", RollTab::look_at_saving);
+    assert!(tab.is_modified());
+    std::fs::remove_file(&font).unwrap();
+    let mut tab = RollTab::open(&path).unwrap();
+    tab.playing.fonts.chosen = || None;
+    tab.silent_for_picture();
+    let mut ear = Ear::new(&mut tab);
+    wait_for(&mut tab, "what came in the song", |t| { t.send(); t.playing.fonts.arrived > 0 || t.playing.fonts.ready(&font).is_some() });
+    assert_eq!(tab.playing.missing, None);
+    tab.play();
+    assert!(ear.hear(&mut tab, 0.4).0 > 0.003);
+    assert!(tab.playing.fonts.inside.fonts()[0].about.sounds.is_some());
+    // It's nowhere else now, so saving without it is asked about first.
+    assert_eq!(tab.would_lose(&path), None);
+    let told = |tab: &mut RollTab| {
+        wait_for(tab, "the SoundFont's line", |t| !t.sizes().fonts.is_empty());
+        let font = tab.sizes().fonts.remove(0);
+        (font.kept, font.here, font.came)
+    };
+    assert_eq!(told(&mut tab), (Some(false), false, true));
+    tab.set_keep(Keep::No);
+    assert!(tab.would_lose(&path).is_some_and(|w| w.contains("Tiny.sf2")));
+    tab.save(&path).unwrap();
+    assert_eq!(told(&mut tab), (None, false, true));
+    // It's still here till the tab's closed, and can be put back.
+    tab.keep_fonts();
+    assert_eq!((tab.keep(), tab.would_lose(&path)), (Keep::Used, None));
+    tab.save(&path).unwrap();
+    wait_for(&mut tab, "saving", RollTab::look_at_saving);
+    assert_eq!(told(&mut tab), (Some(false), false, true));
+    std::fs::remove_dir_all(&folder).unwrap();
 }

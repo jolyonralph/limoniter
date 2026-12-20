@@ -994,6 +994,11 @@ pub fn write_game(run: &Runnable, folder: &Path) -> Result<(PathBuf, Vec<(String
         let drive = crate::amiga_run::hard_drive(folder, &run).map_err(|e| crate::i18n::tf!("The Amiga's drive couldn't be made.\n\n{e}"))?;
         return Ok((drive, vec![("puae_use_whdload".to_string(), "disabled".to_string())]));
     }
+    // Mini vMac knows a disk only as .dsk or .img.
+    if run.machine == Machine::Mac && !run.name.rsplit_once('.').is_some_and(|(_, ending)| ["dsk", "img"].iter().any(|known| ending.eq_ignore_ascii_case(known))) {
+        let run = Runnable { name: format!("{}.img", crate::running::file_stem(&run.name)), ..run };
+        return Ok((write_program(&run, folder)?, Vec::new()));
+    }
     Ok((write_program(&run, folder)?, Vec::new()))
 }
 
@@ -1022,6 +1027,19 @@ pub fn unhex(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mini vMac is given a disk under an ending it knows.
+    #[test]
+    fn a_macs_disk_is_named_as_mini_vmac_wants_it() {
+        let folder = scratch("mac");
+        for (name, wanted) in [("Disk 7.hfs", "Disk 7.img"), ("a.hda", "a.img"), ("a.DSK", "a.DSK"), ("b.img", "b.img")] {
+            let run = Runnable::from_file(name, crate::classic_mac::tests::volume(300_000)).expect("a Mac's");
+            let (path, _) = write_game(&run, &folder).unwrap();
+            assert_eq!(path.file_name().unwrap(), wanted);
+            assert_eq!(std::fs::read(path).unwrap(), *run.bytes);
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("limoniter-retro-{name}-{}", std::process::id()));

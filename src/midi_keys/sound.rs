@@ -6,6 +6,7 @@ use crate::engine::drums::Drums;
 use crate::engine::instrument::{Part, Sine};
 use crate::fm::{self, Fm, Quality};
 use crate::i18n::{tf, tr};
+use crate::midi_song::{Reading, load_apart};
 use crate::soundfont::player::{self, Bank, Player};
 use crate::theme;
 use eframe::egui::{self, RichText, Ui};
@@ -18,6 +19,8 @@ pub(super) struct Font {
     /// Nothing if it couldn't be read.
     bank: Option<Arc<Bank>>,
     sounds: Vec<player::Sound>,
+    /// It's still being read.
+    reading: Option<Reading>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,11 +38,13 @@ pub(super) struct Choice {
     pub font: Option<Font>,
     /// Until one is chosen, it's the SoundFont's first if there is one.
     chosen: Option<Keys>,
+    /// One that's been picked, to be used once it's known that it can be read.
+    coming: Option<(PathBuf, Reading)>,
 }
 
 impl Default for Choice {
     fn default() -> Choice {
-        Choice { font_at: || crate::midi_song::chosen().soundfont, font: None, chosen: None }
+        Choice { font_at: || crate::midi_song::chosen().soundfont, font: None, chosen: None, coming: None }
     }
 }
 
@@ -55,13 +60,25 @@ impl Choice {
             self.chosen = None;
         }
         let Some(path) = path else { return Ok(()) };
-        let (bank, wrong) = match crate::midi_song::load_font(&path) {
-            Ok(font) => (Some(player::ready(font)), Ok(())),
-            Err(e) => (None, Err(e)),
-        };
-        let sounds = bank.as_ref().map_or(Vec::new(), |b| b.sounds());
-        self.font = Some(Font { path, bank, sounds });
-        wrong
+        let reading = load_apart(&path);
+        self.font = Some(Font { path, bank: None, sounds: Vec::new(), reading: Some(reading) });
+        self.read().unwrap_or(Ok(()))
+    }
+
+    /// What's come of reading the SoundFont, the first time it's asked once that's over.
+    fn read(&mut self) -> Option<Result<(), String>> {
+        let font = self.font.as_mut()?;
+        let read = font.reading.as_ref()?.get()?.clone();
+        font.reading = None;
+        Some(read.map(|bank| {
+            font.sounds = bank.sounds();
+            font.bank = Some(bank);
+        }))
+    }
+
+    /// The SoundFont that's still being read, if one is.
+    fn is_reading(&self) -> Option<&PathBuf> {
+        self.coming.as_ref().map(|(path, _)| path).or_else(|| self.font.as_ref().filter(|f| f.reading.is_some()).map(|f| &f.path))
     }
 
     /// What the keys play, with the SoundFont as it was last read.
@@ -161,7 +178,26 @@ impl Panel {
 
     /// Uses a SoundFont from now on, if it can be read.
     fn take_font(&mut self, path: PathBuf) {
-        match crate::midi_song::load_font(&path) {
+        let reading = load_apart(&path);
+        self.keys.coming = Some((path, reading));
+        self.look_at_reading();
+    }
+
+    /// Sees whether a SoundFont has been read, and has the keys play it if so.
+    pub(super) fn look_at_reading(&mut self) {
+        if let Some(read) = self.keys.read() {
+            if let Err(e) = read {
+                self.trouble = Some(e);
+            }
+            if self.sound.is_some() {
+                self.choose(self.keys.chosen);
+            } else {
+                self.use_sets();
+            }
+        }
+        let Some((path, read)) = self.keys.coming.as_ref().and_then(|(path, reading)| Some((path.clone(), reading.get()?.clone()))) else { return };
+        self.keys.coming = None;
+        match read {
             Ok(_) => {
                 self.trouble = None;
                 crate::midi_song::choose(crate::midi_song::Choices { soundfont: Some(path), ..crate::midi_song::chosen() });
@@ -173,6 +209,14 @@ impl Panel {
 
     /// What the keys play, and the SoundFont it's from.
     pub(super) fn draw_sound(&mut self, ui: &mut Ui) {
+        self.look_at_reading();
+        if let Some(path) = self.keys.is_reading() {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(tf!("Loading {}\u{2026} Its sounds come in when it's ready.", name));
+            });
+        }
         let path = (self.keys.font_at)();
         let read = self.keys.font.as_ref().map(|f| &f.path) == path.as_ref();
         let wanted = !matches!(self.keys.now(), Keys::Fm(_));

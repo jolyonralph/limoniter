@@ -1,13 +1,15 @@
 //! The ROMs for the built-in Mac, which are Apple's and which Limoniter can't give away. The person chooses the ones they
 //! have, once. Each starts with the sum of its own words, which is how Apple's engineers and everyone since have told them apart, so it's
 //! known by that, and checked by it. They're kept in Limoniter's ROM folder, and what was chosen in `mac.txt` beside the
-//! settings, with the model and its memory, whether its hard disk is in, and (in files of their own) the parameter RAM each
+//! settings, with the model and its memory, its hard disk and the floppies last put in the Mac that has a tab of its own, and (in files of their own) the parameter RAM each
 //! model's battery keeps.
 
 use crate::mac_machine::Model;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
+#[cfg(not(test))]
+use std::sync::RwLock;
 
 /// A ROM Limoniter knows.
 #[derive(Debug, PartialEq, Eq)]
@@ -105,6 +107,8 @@ pub struct Chosen {
     pub kilobytes: Option<usize>,
     /// The hard disk that's in, if there's one: Limoniter's own, or an image of the person's.
     pub hard_disk: Option<PathBuf>,
+    /// The floppies last put in the drives of the Mac that has a tab of its own.
+    pub floppies: [Option<PathBuf>; 2],
     /// Those read already, or found only for this run.
     read: BTreeMap<u32, Arc<Vec<u8>>>,
 }
@@ -124,6 +128,11 @@ impl Chosen {
         if let Some(disk) = &self.hard_disk {
             text += &format!("hard-disk={}\n", disk.display());
         }
+        for (name, disk) in ["floppy", "second-floppy"].into_iter().zip(&self.floppies) {
+            if let Some(disk) = disk {
+                text += &format!("{name}={}\n", disk.display());
+            }
+        }
         text
     }
 
@@ -136,6 +145,8 @@ impl Chosen {
                 "model" => chosen.model = Model::ALL.into_iter().find(|m| m.id() == value),
                 "kilobytes" => chosen.kilobytes = value.parse().ok(),
                 "hard-disk" if !value.is_empty() => chosen.hard_disk = Some(value.into()),
+                "floppy" if !value.is_empty() => chosen.floppies[0] = Some(value.into()),
+                "second-floppy" if !value.is_empty() => chosen.floppies[1] = Some(value.into()),
                 sum if !value.is_empty() => {
                     if let Some(sum) = known(sum) {
                         chosen.roms.insert(sum, value.into());
@@ -177,7 +188,37 @@ impl Chosen {
     }
 }
 
+#[cfg(not(test))]
 static CHOSEN: RwLock<Option<Chosen>> = RwLock::new(None);
+
+#[cfg(test)]
+thread_local! {
+    /// What's been chosen in a test, which is that test's alone, and the file it has for a hard disk.
+    static CHOSEN_HERE: std::cell::RefCell<Option<Chosen>> = const { std::cell::RefCell::new(None) };
+    pub static TEST_HARD_DISK: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+fn known() -> Option<Chosen> {
+    #[cfg(test)]
+    return CHOSEN_HERE.with_borrow(Clone::clone);
+    #[cfg(not(test))]
+    CHOSEN.read().ok().and_then(|c| c.clone())
+}
+
+fn know(chosen: Chosen) {
+    #[cfg(test)]
+    CHOSEN_HERE.set(Some(chosen));
+    #[cfg(not(test))]
+    if let Ok(mut kept) = CHOSEN.write() {
+        *kept = Some(chosen);
+    }
+}
+
+/// For a test: a ROM of its own making, as if it had been chosen.
+#[cfg(test)]
+pub fn choose_for_test(sum: u32, image: Vec<u8>) {
+    change(|c| drop(c.read.insert(sum, Arc::new(image))));
+}
 
 /// A file of Limoniter's own beside the settings; none in a test, which never reads or writes the person's.
 fn own_file(name: &str) -> Option<PathBuf> {
@@ -187,16 +228,14 @@ fn own_file(name: &str) -> Option<PathBuf> {
 /// What's been chosen, read the first time it's asked for, with any ROMs in the folder `LIMONITER_MAC_ROMS` names (for
 /// pictures and tests) found there and not kept.
 pub fn chosen() -> Chosen {
-    if let Some(known) = CHOSEN.read().ok().and_then(|c| c.clone()) {
+    if let Some(known) = known() {
         return known;
     }
     let mut chosen = own_file("mac.txt").and_then(|f| std::fs::read_to_string(f).ok()).map(|t| Chosen::from_text(&t)).unwrap_or_default();
     if let Some(folder) = std::env::var_os("LIMONITER_MAC_ROMS") {
         chosen.read.extend(find(&[folder.into()]).into_iter().map(|(rom, image)| (rom.sum, Arc::new(image))));
     }
-    if let Ok(mut kept) = CHOSEN.write() {
-        *kept = Some(chosen.clone());
-    }
+    know(chosen.clone());
     chosen
 }
 
@@ -208,9 +247,7 @@ pub fn change(with: impl FnOnce(&mut Chosen)) {
         let _ = std::fs::create_dir_all(file.parent().expect("in a folder"));
         let _ = std::fs::write(&file, now.to_text());
     }
-    if let Ok(mut kept) = CHOSEN.write() {
-        *kept = Some(now);
-    }
+    know(now);
 }
 
 /// Keeps every ROM that's known among the files or folders chosen.
@@ -234,7 +271,7 @@ pub fn choose(paths: &[PathBuf]) -> Result<(), String> {
 
 /// A ROM's bytes, read if they haven't been; or what's wrong.
 pub fn read(rom: &Rom) -> Result<Arc<Vec<u8>>, String> {
-    let chosen = chosen();
+    let mut chosen = chosen();
     if let Some(image) = chosen.read.get(&rom.sum) {
         return Ok(image.clone());
     }
@@ -244,11 +281,8 @@ pub fn read(rom: &Rom) -> Result<Arc<Vec<u8>>, String> {
         return Err(crate::i18n::tf!("The ROM chosen before, {}, isn't {} any more.", path.display(), rom.name));
     }
     let image = Arc::new(image);
-    if let Ok(mut kept) = CHOSEN.write()
-        && let Some(kept) = kept.as_mut()
-    {
-        kept.read.insert(rom.sum, image.clone());
-    }
+    chosen.read.insert(rom.sum, image.clone());
+    know(chosen);
     Ok(image)
 }
 
@@ -270,6 +304,9 @@ pub fn keep_battery(model: Model, memory: &[u8; 256]) {
 
 /// Where Limoniter's own hard disk for it is.
 pub fn own_hard_disk() -> Option<PathBuf> {
+    #[cfg(test)]
+    return TEST_HARD_DISK.with_borrow(Clone::clone);
+    #[cfg(not(test))]
     own_file("mac-hard-disk.img")
 }
 
@@ -279,7 +316,7 @@ mod tests {
 
     #[test]
     fn what_was_chosen_is_kept_as_text() {
-        let mut chosen = Chosen { using: Some(0x28BA_61CE), model: Some(Model::Mac512), kilobytes: Some(512), hard_disk: Some("/a/b=c.img".into()), ..Chosen::default() };
+        let mut chosen = Chosen { using: Some(0x28BA_61CE), model: Some(Model::Mac512), kilobytes: Some(512), hard_disk: Some("/a/b=c.img".into()), floppies: [None, Some("/a/d=e.dsk".into())], ..Chosen::default() };
         chosen.roms.insert(0x28BA_61CE, "/roms/a=b.rom".into());
         assert_eq!(Chosen::from_text(&chosen.to_text()), chosen);
         assert_eq!((chosen.models(), chosen.model()), (vec![Model::Mac128, Model::Mac512], Some(Model::Mac512)));

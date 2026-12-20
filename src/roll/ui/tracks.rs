@@ -5,7 +5,8 @@ use super::super::{Act, RollTab};
 use super::colour;
 use crate::fm;
 use crate::i18n::{tf, tr};
-use crate::midi_doc::setup::{FmSound, FontSound, Instrument, LOUDEST, Setup};
+use crate::midi_doc::setup::{FmSound, FontSound, Instrument, Keep, LOUDEST, Setup};
+use crate::midi_doc::inside::file_name;
 use crate::synth::file;
 use crate::{fit, theme};
 use eframe::egui::{self, Align, Button, CursorIcon, Key, Layout, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, vec2};
@@ -27,6 +28,7 @@ enum Ask {
     Split(usize),
     Remove(usize),
     Add(bool),
+    Keeping,
 }
 
 impl RollTab {
@@ -38,7 +40,8 @@ impl RollTab {
         frame.show(ui, |ui| {
             ui.set_min_size(vec2(super::TRACKS - 12.0, height - 12.0));
             ui.set_max_width(super::TRACKS - 12.0);
-            ScrollArea::vertical().max_height(height - 12.0 - 30.0).auto_shrink([false, false]).show(ui, |ui| {
+            let keeps = self.plays_fonts();
+            ScrollArea::vertical().max_height(height - 12.0 - if keeps { 58.0 } else { 30.0 }).auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 for (place, t) in shown.iter().enumerate() {
                     let rect = self.track_row(ui, *t, place, &shown, &mut asks);
@@ -53,6 +56,17 @@ impl RollTab {
                     asks.push(Ask::Add(true));
                 }
             });
+            if keeps {
+                let words = match self.keep() {
+                    Keep::No => tr("SoundFonts: not in the song"),
+                    Keep::Used => tr("SoundFonts: the sounds used"),
+                    Keep::Whole => tr("SoundFonts: in the song"),
+                };
+                let button = Button::new(RichText::new(words).size(12.0)).truncate().min_size(vec2(ui.available_width(), 20.0));
+                if ui.add(button).on_hover_text(tr("Whether the song's file has its SoundFonts in it, so that it plays the same anywhere")).clicked() {
+                    asks.push(Ask::Keeping);
+                }
+            }
         });
         self.drag_track(ui, &shown, &tops, &mut asks);
         asks.into_iter().for_each(|ask| self.do_as_asked(ask));
@@ -85,6 +99,7 @@ impl RollTab {
             Ask::Split(t) => self.split_track(t),
             Ask::Remove(t) => self.remove_track(t),
             Ask::Add(drums) => self.add_track(drums),
+            Ask::Keeping => self.keeping.open = true,
         }
     }
 
@@ -101,18 +116,36 @@ impl RollTab {
 
     /// Lists a SoundFont's sounds in the menu from now on, and gives the chosen track the first that suits it.
     pub fn use_font(&mut self, path: PathBuf) {
-        match self.playing.fonts.get(&path) {
+        self.playing.fonts.forget_failures();
+        self.font_coming = Some((path, Some(self.track)));
+        self.look_at_font();
+    }
+
+    /// The tracks have moved, so the SoundFont that's being read isn't known to be for any of them.
+    pub(in super::super) fn lose_track_coming(&mut self) {
+        if let Some((_, track)) = &mut self.font_coming {
+            *track = None;
+        }
+    }
+
+    /// Whether the SoundFont that was picked has been read.
+    pub(in super::super) fn look_at_font(&mut self) {
+        let Some((path, track)) = self.font_coming.clone() else { return };
+        let Some(read) = self.playing.fonts.get(&path, None) else { return };
+        self.font_coming = None;
+        match read {
             Ok(bank) => {
-                let drums = self.is_drums(self.track);
+                self.font_chosen = Some(path.clone());
+                let Some(track) = track else { return };
+                let drums = self.is_drums(track);
                 let sounds = bank.sounds();
                 let Some(sound) = sounds.iter().find(|s| (s.bank == 128) == drums).or(sounds.first()) else {
                     self.said = Some((tr("That SoundFont has no sounds in it.").to_string(), true));
                     return;
                 };
                 let font = FontSound { path: path.clone(), bank: sound.bank, program: sound.program, name: sound.name.clone() };
-                self.font_chosen = Some(path);
                 self.said = Some((tf!("{} plays this track now. Its other sounds are in the instrument menu, under SoundFont.", font.name), false));
-                self.set_instrument(self.track, Instrument::Font(Arc::new(font)));
+                self.set_instrument(track, Instrument::Font(Arc::new(font)));
             }
             Err(why) => self.said = Some((why, true)),
         }
@@ -122,7 +155,18 @@ impl RollTab {
     pub(in super::super) fn instrument_words(&self, t: usize) -> String {
         let track = &self.song.tracks[t];
         let program = track.program().map_or(0, |p| p.3);
-        words(&track.setup.instrument, self.is_drums(t), program)
+        let words = words(&track.setup.instrument, self.is_drums(t), program);
+        let coming = self.font_coming.as_ref().filter(|(_, track)| *track == Some(t)).map(|(path, _)| path);
+        if let Some(path) = coming {
+            return tf!("Loading {}\u{2026}", file_name(path));
+        }
+        let fonts = &self.playing.fonts;
+        let reading = match &track.setup.instrument {
+            Instrument::Font(sound) => fonts.is_reading(&sound.path),
+            Instrument::Song => fonts.for_programs().is_some_and(|path| fonts.is_reading(&path)),
+            _ => false,
+        };
+        if reading { tf!("Loading: {}", words) } else { words }
     }
 
     /// Dragging a track by its number to another's place.
@@ -343,14 +387,15 @@ impl RollTab {
     fn font_menu(&mut self, ui: &mut Ui, t: usize, drums: bool, now: &Instrument, choose: &mut impl FnMut(&mut Ui, bool, &str, Ask)) {
         let path = match now {
             Instrument::Font(sound) => Some(sound.path.clone()),
-            _ => self.font_chosen.clone().or_else(|| (self.playing.fonts.chosen)()),
+            _ => self.font_chosen.clone().or_else(|| self.playing.fonts.for_programs()),
         };
         if let Some(path) = path {
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            ui.label(RichText::new(name).size(11.0).color(theme::text_dim()));
-            match self.playing.fonts.get(&path) {
-                Err(why) => _ = ui.label(RichText::new(why).color(theme::problem_mark())),
-                Ok(bank) => {
+            ui.label(RichText::new(file_name(&path)).size(11.0).color(theme::text_dim()));
+            let folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+            match self.playing.fonts.get(&path, folder.as_deref()) {
+                None => _ = ui.label(tr("Loading\u{2026}")),
+                Some(Err(why)) => _ = ui.label(RichText::new(why).color(theme::problem_mark())),
+                Some(Ok(bank)) => {
                     // A track of drums most likely wants a kit, so those are first for it.
                     let mut sounds = bank.sounds();
                     sounds.sort_by_key(|s| ((s.bank == 128) != drums, s.bank, s.program));
@@ -374,5 +419,13 @@ impl RollTab {
             ui.separator();
         }
         choose(ui, false, tr("Choose a SoundFont\u{2026}"), Ask::Act(Act::ChooseFont));
+        if let Some(path) = match now { Instrument::Font(sound) => Some(sound.path.clone()), _ => self.playing.fonts.for_programs() }
+            && let Some(at) = self.playing.fonts.inside.fonts().iter().position(|k| k.about.path == path)
+        {
+            choose(ui, false, tr("Save this SoundFont as .sf2\u{2026}"), Ask::Act(Act::SaveFont(at)));
+        }
+        if self.plays_fonts() {
+            choose(ui, false, tr("Keep SoundFonts in the song\u{2026}"), Ask::Keeping);
+        }
     }
 }

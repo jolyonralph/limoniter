@@ -9,9 +9,12 @@ use crate::engine::instrument::Part;
 use crate::engine::song::{ControlData, SongData};
 use crate::fm::{Fm, Quality};
 use crate::i18n::tf;
+use crate::midi_doc::inside::{self, Inside};
 use crate::midi_doc::setup::Instrument;
 use crate::midi_doc::tracks::DRUMS;
 use crate::midi_doc::{MidiSong, What};
+use crate::midi_song::{Reading, load_apart, read_apart};
+use crate::soundfont::packed::{Print, Sounds};
 use crate::soundfont::player::Bank;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -68,9 +71,12 @@ impl Layout {
     /// The song with its notes and controllers given to these parts. Tracks that are muted, or not among those to be
     /// heard alone, are left out.
     pub fn data(&self, song: &MidiSong) -> SongData {
-        let (mut data, ports) = everything(song);
         let alone = song.tracks.iter().any(|t| t.solo);
-        let heard = |t: usize| if alone { song.tracks[t].solo } else { !song.tracks[t].mute };
+        self.data_of(song, |t| if alone { song.tracks[t].solo } else { !song.tracks[t].mute })
+    }
+
+    fn data_of(&self, song: &MidiSong, heard: impl Fn(usize) -> bool) -> SongData {
+        let (mut data, ports) = everything(song);
         let mut notes = data.notes.iter_mut();
         for (t, track) in song.tracks.iter().enumerate() {
             let on = heard(t);
@@ -115,81 +121,188 @@ pub fn is_drums(seat: &Seat) -> bool {
     }
 }
 
-/// The SoundFonts a song has wanted, each read once, or why it couldn't be.
+/// Where a song's SoundFont is read from.
+#[derive(Clone, Debug, PartialEq)]
+enum Where {
+    File(PathBuf),
+    /// The song's own file, by what it calls it there.
+    Song(PathBuf),
+}
+
+struct Slot {
+    /// What the song calls it by.
+    path: PathBuf,
+    from: Where,
+    read: Reading,
+    /// It's been seen to be ready.
+    seen: bool,
+}
+
+/// The SoundFonts a song has wanted, each read once, on a thread of its own as a big one takes seconds.
 pub struct Fonts {
-    read: Vec<(PathBuf, Result<Arc<Bank>, String>)>,
+    read: Vec<Slot>,
+    /// Those that came in the song's file.
+    pub inside: Inside,
+    /// Which of those is for what the song's own programs ask for.
+    pub midi_font: Option<PathBuf>,
     /// The one chosen for MIDI files.
     pub chosen: fn() -> Option<PathBuf>,
+    /// The one whose sounds are being chosen from, which is kept though no track may have it yet.
+    looked_at: Option<PathBuf>,
+    /// How many have become ready since they were first asked for, for telling when to ask again.
+    pub arrived: u64,
 }
 
 impl Default for Fonts {
     fn default() -> Fonts {
-        Fonts { read: Vec::new(), chosen: || crate::midi_song::chosen().soundfont }
+        Fonts { read: Vec::new(), inside: Inside::default(), midi_font: None, looked_at: None, chosen: || crate::midi_song::chosen().soundfont, arrived: 0 }
     }
 }
 
 impl Fonts {
-    pub fn get(&mut self, path: &Path) -> Result<Arc<Bank>, String> {
-        if let Some((_, bank)) = self.read.iter().find(|(p, bank)| p == path && bank.is_ok()) {
-            return bank.clone();
+    /// The sounds of the one that a song calls by this path, why they can't be had, or nothing if it's still being read.
+    pub fn get(&mut self, path: &Path, beside: Option<&Path>) -> Option<Result<Arc<Bank>, String>> {
+        self.looked_at = Some(path.to_path_buf());
+        if let Some(slot) = self.read.iter().find(|s| s.path == path) {
+            return slot.read.get().cloned();
         }
-        let bank = crate::midi_song::load_font(path).map(crate::soundfont::player::ready);
-        self.read.retain(|(p, _)| p != path);
-        self.read.push((path.to_path_buf(), bank.clone()));
-        bank
+        let from = self.source(path, beside);
+        self.read(path, from)
     }
 
-    /// Where a song's SoundFont is now: where it was, or beside the song, or the one chosen for MIDI files if that has
+    fn read(&mut self, path: &Path, from: Where) -> Option<Result<Arc<Bank>, String>> {
+        if let Some(slot) = self.read.iter().find(|s| s.from == from && s.path == path) {
+            return slot.read.get().cloned();
+        }
+        let read = match &from {
+            Where::File(file) => load_apart(file),
+            Where::Song(path) => {
+                let kept = self.inside.find(path).cloned()?;
+                read_apart(move || inside::bank(&kept))
+            }
+        };
+        let now = read.get().cloned();
+        self.read.push(Slot { path: path.to_path_buf(), from, read, seen: now.is_some() });
+        now
+    }
+
+    /// Sees whether any has become ready.
+    pub fn look(&mut self) {
+        for slot in self.read.iter_mut().filter(|s| !s.seen && s.read.get().is_some()) {
+            slot.seen = true;
+            self.arrived += 1;
+        }
+    }
+
+    /// Whether it's still being read.
+    pub fn is_reading(&self, path: &Path) -> bool {
+        self.read.iter().any(|s| s.path == path && s.read.get().is_none())
+    }
+
+    /// One that has been read, as it's wanted for playing.
+    pub fn ready(&self, path: &Path) -> Option<Arc<Bank>> {
+        self.read.iter().find(|s| s.path == path)?.read.get()?.as_ref().ok().cloned()
+    }
+
+    /// Those that couldn't be had may be there by now, so they're to be tried again.
+    pub fn forget_failures(&mut self) {
+        self.read.retain(|s| !matches!(s.read.get(), Some(Err(_))));
+    }
+
+    /// What plays a song's own programs.
+    pub fn for_programs(&self) -> Option<PathBuf> {
+        self.midi_font.clone().filter(|p| self.inside.find(p).is_some()).or_else(self.chosen)
+    }
+
+    /// The one in the song's file comes first, as that's the one it was made with. But a part of one gives way to the
+    /// whole of it, if that's here.
+    fn source(&self, path: &Path, beside: Option<&Path>) -> Where {
+        let Some(kept) = self.inside.find(path) else { return Where::File(self.file(path, beside)) };
+        if kept.about.sounds.is_some() {
+            let file = self.file(path, beside);
+            if Print::of(&file) == Some(kept.about.print) {
+                return Where::File(file);
+            }
+        }
+        Where::Song(path.to_path_buf())
+    }
+
+    /// Where a SoundFont's file is now: where it was, or beside the song, or the one chosen for MIDI files if that has
     /// the same name.
-    fn find(&self, path: &Path, beside: Option<&Path>) -> PathBuf {
-        let Some(name) = path.file_name() else { return path.to_path_buf() };
-        let near = beside.map(|folder| folder.join(name));
-        let chosen = (self.chosen)().filter(|c| c.file_name() == Some(name));
+    pub fn file(&self, path: &Path, beside: Option<&Path>) -> PathBuf {
+        let name = inside::file_name(path);
+        if name.is_empty() {
+            return path.to_path_buf();
+        }
+        let near = beside.map(|folder| folder.join(&name));
+        let chosen = (self.chosen)().filter(|c| c.file_name().is_some_and(|n| n == &name[..]));
         [Some(path.to_path_buf()), near, chosen].into_iter().flatten().find(|p| p.is_file()).unwrap_or_else(|| path.to_path_buf())
     }
 
     /// Forgets those no longer wanted, which may be big.
-    fn keep(&mut self, wanted: &[PathBuf]) {
-        self.read.retain(|(path, _)| wanted.contains(path));
+    fn keep(&mut self, wanted: &[Where]) {
+        let looked_at = self.looked_at.clone();
+        self.read.retain(|s| wanted.contains(&s.from) || Some(&s.path) == looked_at.as_ref());
     }
 }
 
-/// The instruments for some seats, with one more for pads, and what's to be said of those that can't be had.
+/// The instruments for some seats, with one more for pads, and what's to be said of those that can't be had. Until one
+/// has been read, Limoniter's own sounds play in its place.
 pub fn parts(seats: &[Seat], fonts: &mut Fonts, beside: Option<&Path>) -> (Vec<Part>, Option<String>) {
     let mut trouble = None;
     let mut wanted = Vec::new();
-    let chosen_at = (fonts.chosen)();
-    let found: Vec<Option<PathBuf>> = seats
-        .iter()
-        .map(|seat| match &seat.instrument {
-            Instrument::Font(font) => Some(fonts.find(&font.path, beside)),
-            _ => None,
-        })
-        .collect();
-    let mut get = |path: PathBuf| {
-        let bank = fonts.get(&path);
-        wanted.push(path.clone());
-        bank.map_err(|why| {
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            trouble = Some(tf!("{}: {} Limoniter's own sounds play in its place.", name, why));
-        })
-        .ok()
+    let for_programs = fonts.for_programs();
+    let mut get = |path: &Path| {
+        let from = fonts.source(path, beside);
+        let bank = fonts.read(path, from.clone());
+        wanted.push(from);
+        bank?.map_err(|why| trouble = Some(tf!("{}: {} Limoniter's own sounds play in its place.", inside::file_name(path), why))).ok()
     };
-    let chosen = if seats.iter().any(|s| s.instrument == Instrument::Song) { chosen_at.and_then(&mut get) } else { None };
+    let chosen = if seats.iter().any(|s| s.instrument == Instrument::Song) { for_programs.as_deref().and_then(&mut get) } else { None };
     let mut all: Vec<Part> = seats
         .iter()
-        .zip(found)
-        .map(|(seat, found)| match &seat.instrument {
+        .map(|seat| match &seat.instrument {
             Instrument::Song => sounds::as_asked(chosen.as_ref(), seat.drums),
             Instrument::Made(program) => sounds::one(None, 0, *program),
             Instrument::MadeDrums => sounds::one(None, 128, 0),
-            Instrument::Font(font) => sounds::one(found.and_then(&mut get).as_ref(), font.bank, font.program),
+            Instrument::Font(font) => sounds::one(get(&font.path).as_ref(), font.bank, font.program),
             Instrument::Fm(sound) => Part::new(Fm::new([sound.patch.clone()].into(), Quality::Live)),
         })
         .collect();
     all.push(Part::new(Drums::new()));
     fonts.keep(&wanted);
     (all, trouble)
+}
+
+/// The SoundFonts a song plays, by what it calls them, and the sounds it asks of each. `for_programs` is the one for
+/// what its own programs ask for.
+pub fn asked(song: &MidiSong, layout: &Layout, for_programs: Option<&Path>) -> Vec<(PathBuf, Sounds)> {
+    let mut all: Vec<(PathBuf, Sounds)> = Vec::new();
+    let mut add = |path: &Path, sounds: &mut dyn Iterator<Item = (u16, u8)>| {
+        let at = all.iter().position(|(p, _)| p == path).unwrap_or_else(|| {
+            all.push((path.to_path_buf(), Sounds::new()));
+            all.len() - 1
+        });
+        all[at].1.extend(sounds);
+    };
+    for track in &song.tracks {
+        if let Instrument::Font(font) = &track.setup.instrument {
+            add(&font.path, &mut std::iter::once((font.bank, font.program)));
+        }
+    }
+    if let Some(path) = for_programs
+        && layout.seats.iter().any(|s| s.instrument == Instrument::Song)
+    {
+        // With every track, as one that's muted now may not be later.
+        let song = crate::engine::song::Song::new(&layout.data_of(song, |_| true), 48_000);
+        let drums: Vec<bool> = layout.seats.iter().map(|s| s.drums).collect();
+        for (seat, sounds) in layout.seats.iter().zip(sounds::asked(&song, &drums)) {
+            if seat.instrument == Instrument::Song && !sounds.is_empty() {
+                add(path, &mut sounds.into_iter());
+            }
+        }
+    }
+    all
 }
 
 #[cfg(test)]

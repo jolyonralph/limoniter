@@ -2,6 +2,79 @@ use super::super::tests::app_with;
 use super::*;
 use crate::running::Format;
 
+thread_local! {
+    /// What's answered to a question, and those that have been asked.
+    static ANSWER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static QUESTIONS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub(super) fn answer(_title: &str, question: &str) -> bool {
+    QUESTIONS.with_borrow_mut(|all| all.push(question.into()));
+    ANSWER.get()
+}
+
+/// What's been asked since the last time, and what's answered from now on.
+fn asked_then(next: bool) -> usize {
+    ANSWER.set(next);
+    QUESTIONS.take().len()
+}
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("limoniter-test-mac-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A hard disk with a driver's and a volume's partitions, and a System on it or not.
+fn hard_disk_image(system: bool) -> Vec<u8> {
+    let mut image = vec![0u8; 64 * 512];
+    image[..2].copy_from_slice(b"ER");
+    for (n, kind, first) in [(1, "Apple_Driver", 4u32), (2, "Apple_HFS", 16)] {
+        let entry = &mut image[n * 512..(n + 1) * 512];
+        entry[..2].copy_from_slice(b"PM");
+        entry[4..8].copy_from_slice(&2u32.to_be_bytes());
+        entry[8..12].copy_from_slice(&first.to_be_bytes());
+        entry[48..48 + kind.len()].copy_from_slice(kind.as_bytes());
+    }
+    image[16 * 512..19 * 512].copy_from_slice(&disk(1536, system));
+    image
+}
+
+/// Its own tab open, the ROM being one of ours.
+fn with_its_own_tab() -> (Limoniter, Context) {
+    crate::mac_roms::choose_for_test(0x4D1F_8172, rom());
+    let (mut app, ctx) = app_with("");
+    ctx.enable_accesskit();
+    app.open_mac_tab();
+    (app, ctx)
+}
+
+/// A frame of the window's middle, as the tab draws it, with these done to it.
+fn tab_frame(app: &mut Limoniter, ctx: &Context, events: Vec<egui::Event>) -> egui::FullOutput {
+    let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), events, ..Default::default() };
+    let mut output = ctx.run_ui(input, |ui| app.mac_tab_view(ui));
+    output.textures_delta.clear();
+    output
+}
+
+fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }
+}
+
+/// Clicks the button that says this, wherever it's been drawn.
+fn click_on(app: &mut Limoniter, ctx: &Context, words: &str) {
+    use crate::access::tests::{find, listing, nodes};
+    tab_frame(app, ctx, Vec::new());
+    let found = nodes(&tab_frame(app, ctx, Vec::new()));
+    let node = find(&found, egui::accesskit::Role::Button, words).unwrap_or_else(|| panic!("no {words}: {}", listing(&found)));
+    let bounds = node.bounds().expect("it's drawn");
+    let at = egui::pos2(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32);
+    tab_frame(app, ctx, vec![egui::Event::PointerMoved(at)]);
+    tab_frame(app, ctx, vec![button(at, true)]);
+    tab_frame(app, ctx, vec![button(at, false)]);
+}
+
 /// A floppy with a volume on it, and the marker of one that can be started from if it's to have that.
 fn disk(bytes: usize, system: bool) -> Vec<u8> {
     let mut image = vec![0u8; bytes];
@@ -81,7 +154,7 @@ fn it_is_offered_for_its_disk_and_asks_for_its_rom() {
     let doc = app.docs[app.active].id;
     assert_eq!(app.mac_source(doc, &run), Some(path), "Save disk can write it back");
     let mut frame = || {
-        let mut output = ctx.run_ui(Default::default(), |ui| app.mac_panel(ui));
+        let mut output = ctx.run_ui(Default::default(), |ui| app.mac_panel(ui, false));
         output.textures_delta.clear();
         output
     };
@@ -112,7 +185,7 @@ fn typing_and_the_mouse_reach_the_machine() {
     let (mut app, ctx) = with_a_mac();
     let frame = |app: &mut Limoniter, events: Vec<egui::Event>| {
         let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), events, ..Default::default() };
-        ctx.run_ui(input, |ui| app.mac_panel(ui)).textures_delta.clear();
+        ctx.run_ui(input, |ui| app.mac_panel(ui, false)).textures_delta.clear();
     };
     frame(&mut app, Vec::new());
     frame(&mut app, Vec::new());
@@ -164,4 +237,188 @@ fn it_can_be_looked_at_and_its_disks_changed() {
     on(&mut app).floppy(0).unwrap().changed = false;
     app.stop_all_sessions();
     assert!(app.running.sessions.is_empty());
+}
+
+/// Retro, Apple, Macintosh: one tab, that says what to do with no disk, and has what was put in it the next time.
+#[test]
+fn it_has_a_tab_of_its_own_and_remembers_its_disks() {
+    let dir = folder("tab");
+    let (data, system) = (dir.join("data.dsk"), dir.join("system.dsk"));
+    std::fs::write(&data, disk(819_200, false)).unwrap();
+    std::fs::write(&system, disk(819_200, true)).unwrap();
+    let (mut app, ctx) = with_its_own_tab();
+    let tabs = app.docs.len();
+    app.open_mac_tab();
+    assert_eq!((app.docs.len(), app.running.sessions.len()), (tabs, 1), "it's shown, not opened twice");
+    assert!(on(&mut app).note.as_deref().unwrap().contains("no disk in it"));
+    assert_eq!(on(&mut app).machine.board.model, Model::Plus);
+    // Let go over its screen, each goes in a drive that's empty.
+    tab_frame(&mut app, &ctx, Vec::new());
+    let screen = on(&mut app).screen;
+    assert!(screen.width() >= 1024.0, "the panel fills the tab: {screen:?}");
+    tab_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(egui::pos2(2.0, 2.0))]);
+    assert!(!app.drop_on_mac(&ctx, std::slice::from_ref(&data)), "not over the screen");
+    tab_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(screen.center())]);
+    let text = dir.join("notes.txt");
+    std::fs::write(&text, "notes").unwrap();
+    assert!(!app.drop_on_mac(&ctx, &[text]), "a text is opened");
+    assert!(app.drop_on_mac(&ctx, &[data.clone(), system.clone()]));
+    let names = |app: &mut Limoniter| on(app).labels.iter().map(|l| l.as_ref().map(|l| l.name.clone()).unwrap_or_default()).collect::<Vec<_>>();
+    assert_eq!(names(&mut app), ["data.dsk", "system.dsk"]);
+    assert!(app.drop_on_mac(&ctx, std::slice::from_ref(&data)) && matches!(app.dialog, Dialog::Message { .. }), "both are full");
+    // Switched off and on, it has them again.
+    app.mac_do(0, Asked::Stop);
+    assert!(app.running.sessions.is_empty());
+    click_on(&mut app, &ctx, "Switch it on");
+    assert_eq!(names(&mut app), ["data.dsk", "system.dsk"]);
+    assert!(on(&mut app).note.is_none());
+    // With a System on a hard disk, that starts it, and the floppy that would have waits.
+    let hard = dir.join("hard.img");
+    std::fs::write(&hard, hard_disk_image(true)).unwrap();
+    asked_then(true);
+    tab_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(screen.center())]);
+    assert!(app.drop_on_mac(&ctx, std::slice::from_ref(&hard)));
+    assert_eq!(asked_then(false), 1, "it's asked whether to write to it");
+    let running = on(&mut app);
+    assert!(running.machine.board.scsi.drives[0].is_some());
+    let drives = &running.machine.board.iwm.drives;
+    assert!(drives[0].disk.is_some() && drives[1].disk.is_none() && drives[1].out.is_some());
+    // A disk that's been written to is asked about as its tab closes.
+    on(&mut app).floppy(0).unwrap().changed = true;
+    let tab = app.active;
+    app.close_tab(tab);
+    assert!(app.docs.iter().any(|d| d.mac_tab) && asked_then(false) == 1);
+    app.close_all(None);
+    assert!(app.docs.iter().any(|d| d.mac_tab) && asked_then(true) == 1, "closing them all asks too");
+    app.close_tab(tab);
+    assert!(app.running.sessions.is_empty() && !app.docs.iter().any(|d| d.mac_tab));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_hard_disk_is_known_to_start_by_its_volume() {
+    let starts = |bytes| hard_disk_starts(&mut HardDisk::in_memory(bytes));
+    assert!(starts(hard_disk_image(true)) && !starts(hard_disk_image(false)) && !starts(vec![0; 64 * 512]));
+    let mut nonsense = hard_disk_image(true);
+    nonsense[512 + 4..512 + 8].fill(0xFF);
+    nonsense[1024 + 8..1024 + 12].fill(0xFF);
+    assert!(!starts(nonsense));
+}
+
+/// A blank hard disk made from the menu; what's written to it is in its file at once; and it's replaced only when that's said.
+#[test]
+fn a_hard_disk_is_made_from_the_menu_and_kept() {
+    let dir = folder("hard");
+    let path = dir.join("made").join("mac-hard-disk.img");
+    crate::mac_roms::TEST_HARD_DISK.set(Some(path.clone()));
+    let (mut app, ctx) = with_its_own_tab();
+    asked_then(false);
+    click_on(&mut app, &ctx, "Hard disk\u{2026}");
+    click_on(&mut app, &ctx, "Make a blank one: 20 MB");
+    let length = u64::from(hard_disk::SIZES[0]) * 512;
+    assert_eq!((std::fs::metadata(&path).unwrap().len(), asked_then(false)), (length, 0));
+    let write = |app: &mut Limoniter, byte: u8| {
+        let drive = on(app).machine.board.scsi.drives[0].as_mut().expect("it's in");
+        assert!(matches!(drive.command(&[0x0A, 0, 0, 5, 1, 0]), hard_disk::Answer::Take(512)));
+        assert!(drive.finish(&[0x0A, 0, 0, 5, 1, 0], &[byte; 512]));
+    };
+    write(&mut app, 0x5A);
+    let there = |path: &Path| std::fs::read(path).unwrap()[5 * 512];
+    assert_eq!(there(&path), 0x5A, "it's in the file before anything's closed");
+    // Another Mac can't have the same one at the same time.
+    assert!(open_hard_disk(&path).is_err());
+    app.mac_do(0, Asked::MakeHardDisk(hard_disk::SIZES[0]));
+    assert_eq!((there(&path), asked_then(true)), (0x5A, 1), "No leaves it as it was");
+    drop(app);
+    assert!(open_hard_disk(&path).is_ok() && there(&path) == 0x5A);
+    let (mut app, _) = with_its_own_tab();
+    assert!(on(&mut app).machine.board.scsi.drives[0].is_some(), "it's in the next one");
+    app.mac_do(0, Asked::MakeHardDisk(hard_disk::SIZES[0]));
+    assert_eq!((there(&path), asked_then(false)), (0, 1), "Yes makes a blank one");
+    drop(app);
+    crate::mac_roms::TEST_HARD_DISK.set(None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Save disk writes over the disk's file only when that's said, and then has nothing left to save.
+#[test]
+fn a_floppy_is_saved_over_its_file_once_asked() {
+    let dir = folder("save");
+    let path = dir.join("data.dsk");
+    let before = disk(819_200, false);
+    std::fs::write(&path, &before).unwrap();
+    let (mut app, _) = with_its_own_tab();
+    app.mac_insert_file(0, 0, &path);
+    let mut written = before.clone();
+    written[5000] = 0x77;
+    *on(&mut app).floppy(0).unwrap() = Floppy::new(&written).unwrap();
+    on(&mut app).floppy(0).unwrap().changed = true;
+    asked_then(false);
+    app.mac_do(0, Asked::Save { drive: 0, over: true });
+    assert!(std::fs::read(&path).unwrap() == before && on(&mut app).unsaved());
+    assert_eq!(asked_then(true), 1);
+    app.mac_do(0, Asked::Save { drive: 0, over: true });
+    assert!(std::fs::read(&path).unwrap() == written && !on(&mut app).unsaved());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Held, the mouse moves the Mac's by how far it goes, wherever it is, until Esc.
+#[test]
+fn the_mouse_can_be_held_and_let_go() {
+    let (mut app, ctx) = with_its_own_tab();
+    click_on(&mut app, &ctx, "Press\u{2026}");
+    click_on(&mut app, &ctx, "Hold the mouse");
+    tab_frame(&mut app, &ctx, Vec::new());
+    assert!(on(&mut app).held && has_keys(&ctx));
+    let away = egui::pos2(1390.0, 890.0);
+    tab_frame(&mut app, &ctx, vec![button(away, true), egui::Event::MouseMoved(egui::vec2(9.0, 4.0))]);
+    on(&mut app).machine.frame();
+    assert!(on(&mut app).machine.board.mouse_down, "pressed away from its screen");
+    let escape = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+    tab_frame(&mut app, &ctx, vec![button(away, false), escape]);
+    assert!(!on(&mut app).held);
+}
+
+/// In a window of its own its panel fills that, and its tab says where it's gone.
+#[test]
+fn it_goes_to_a_window_of_its_own() {
+    use crate::access::tests::{listing, nodes};
+    let (mut app, ctx) = with_its_own_tab();
+    let id = app.docs[app.active].id;
+    app.pop_out_panel(crate::popout::Held::Machine(id));
+    assert!(app.front_machine_popped());
+    let found = nodes(&tab_frame(&mut app, &ctx, Vec::new()));
+    assert!(listing(&found).contains("window of its own"), "{}", listing(&found));
+    let input = || egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1100.0, 900.0))), ..Default::default() };
+    let mut asked = Default::default();
+    for _ in 0..2 {
+        ctx.run_ui(input(), |ui| app.popout_frame(ui, crate::popout::Held::Machine(id), false, &mut asked)).textures_delta.clear();
+    }
+    assert!(on(&mut app).screen.width() >= 1024.0, "{:?}", on(&mut app).screen);
+    app.put_back_panel(crate::popout::Held::Machine(id));
+    assert!(!app.front_machine_popped() && app.running.sessions.len() == 1);
+}
+
+/// A hard disk's volume by itself is a Mac's, whatever it's called, and it's said why another has to run it.
+#[test]
+fn a_volume_by_itself_is_for_mini_vmac() {
+    let image = crate::classic_mac::tests::volume(3_000_320);
+    for name in ["a.img", "a.dsk", "a.hda", "a.hfs"] {
+        let run = Runnable::from_file(name, image.clone()).expect("a Mac's");
+        assert_eq!(run.machine, Machine::Mac, "{name}");
+        assert!(takes(&run).unwrap_err().contains("volume by itself"));
+        assert!(why_elsewhere(&run).unwrap().contains("Mini vMac"));
+    }
+    let large = Runnable::from_file("a.img", disk(1_474_560, true)).unwrap();
+    assert!(why_elsewhere(&large).unwrap().contains("1.4 MB"));
+    assert!(why_elsewhere(&Runnable::from_file("a.img", disk(819_200, true)).unwrap()).is_none());
+    // Chosen as this Mac's hard disk, it's turned down in the same way.
+    let dir = folder("volume");
+    let path = dir.join("a.hfs");
+    std::fs::write(&path, image).unwrap();
+    let (mut app, _) = with_its_own_tab();
+    asked_then(true);
+    app.mac_choose_hard_disk(0, &path);
+    assert!(matches!(&app.dialog, Dialog::Message { body, .. } if body.contains("press F9")) && asked_then(false) == 0);
+    let _ = std::fs::remove_dir_all(&dir);
 }

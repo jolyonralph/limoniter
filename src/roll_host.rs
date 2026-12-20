@@ -94,10 +94,36 @@ impl Limoniter {
     }
 
     /// At the start of each frame, for every piano roll: those not in front give up the speakers.
-    pub(super) fn rolls_before_frame(&mut self) {
-        for tab in self.docs.iter_mut().filter_map(|d| d.roll.as_deref_mut()) {
-            tab.before_frame();
+    pub(super) fn rolls_before_frame(&mut self, ctx: &egui::Context) {
+        for index in 0..self.docs.len() {
+            if let Some(tab) = self.docs[index].roll.as_deref_mut() {
+                tab.before_frame();
+                if !tab.look_at_saving() {
+                    ctx.request_repaint_after(Duration::from_millis(100));
+                }
+                self.roll_saved(index);
+            }
         }
+    }
+
+    /// Takes note of a song that's been saved on its own thread.
+    fn roll_saved(&mut self, index: usize) -> bool {
+        let doc = &mut self.docs[index];
+        let Some(path) = doc.roll.as_deref_mut().and_then(RollTab::take_saved) else { return false };
+        doc.disk_stamp = super::file_stamp(&path);
+        doc.path = Some(path.clone());
+        self.note_recent_file(&path);
+        true
+    }
+
+    /// Waits for a song that's being saved, for when it's about to be closed. False if it couldn't be.
+    pub(super) fn wait_for_roll(&mut self, index: usize) -> bool {
+        let Some(tab) = self.docs[index].roll.as_deref_mut().filter(|t| t.is_saving()) else { return true };
+        while !tab.look_at_saving() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // It may only have been a SoundFont that was being written.
+        self.roll_saved(index) || !self.docs[index].is_modified()
     }
 
     /// Its own keys, after the menus have had theirs and before the shortcuts that mean something in a text.
@@ -130,6 +156,13 @@ impl Limoniter {
         match act {
             Act::Save => _ = self.roll_save(index),
             Act::SaveAsSong => _ = self.roll_save_to(index, true),
+            Act::KeepFonts => {
+                let Some(tab) = self.docs[index].roll.as_deref_mut() else { return };
+                tab.keep_fonts();
+                if let Some(path) = tab.save_to.take() {
+                    self.roll_write(index, &path);
+                }
+            }
             Act::SaveAnyway => {
                 if let Some(path) = self.docs[index].roll.as_deref_mut().and_then(|t| t.save_to.take()) {
                     self.roll_write(index, &path);
@@ -140,6 +173,14 @@ impl Limoniter {
                 let picked = crate::sys_dialogs::file_dialog().set_title(tr("Choose a SoundFont")).add_filter(tr("SoundFonts"), &["sf2", "SF2"]).pick_file();
                 if let (Some(path), Some(tab)) = (picked, self.docs[index].roll.as_deref_mut()) {
                     tab.use_font(path);
+                }
+            }
+            Act::SaveFont(at) => {
+                let kept = self.docs[index].roll.as_deref().and_then(|t| t.playing.fonts.inside.fonts().get(at).cloned());
+                let Some(kept) = kept else { return };
+                let picked = crate::sys_dialogs::file_dialog().set_title(tr("Save this SoundFont")).add_filter(tr("SoundFonts"), &["sf2"]).set_file_name(kept.name()).save_file();
+                if let (Some(path), Some(tab)) = (picked, self.docs[index].roll.as_deref_mut()) {
+                    tab.save_font(kept, &path);
                 }
             }
             Act::OpenSound => {
@@ -217,6 +258,10 @@ impl Limoniter {
         let doc = &mut self.docs[index];
         let Some(tab) = doc.roll.as_deref_mut() else { return false };
         let saved = tab.save(path);
+        if saved.is_ok() && tab.is_saving() {
+            // The rest is done when it has been: see `roll_saved`.
+            return true;
+        }
         let done = saved.is_ok();
         tab.said = Some(match saved {
             Ok(()) => (tf!("Saved {}.", path.display()), false),
@@ -230,7 +275,7 @@ impl Limoniter {
         done
     }
 
-    /// What a picture of the piano roll can be told, with semicolons between: "new", "track=2", "all", "fm=3" for a
+    /// What a picture of the piano roll can be told, with semicolons between: "new", "track=2", "font=A.sf2", "keep=1", "keeping", "save=A.limsong", "all", "fm=3" for a
     /// sound for the chosen track, "made", "at=960" for the place, "playing", "loop=0-3840", "draw", "row=20", "snap=8",
     /// "asks", "said" and "trouble".
     pub(super) fn roll_screenshot_step(&mut self, value: &str) {

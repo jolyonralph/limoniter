@@ -14,6 +14,7 @@ use crate::engine::MAX_PARTS;
 use crate::midi_doc::{MidiSong, What, meta};
 use crate::midi_file::Division;
 use crate::midi_song::Choices;
+use std::sync::{Arc, Mutex, PoisonError};
 
 pub mod sounds;
 pub mod studio;
@@ -222,6 +223,8 @@ pub struct Player {
     /// The channels chosen in Import options, a bit for each.
     channels: u16,
     rows: Vec<Row>,
+    /// The instruments of a SoundFont that's still being read. Until it has been, Limoniter's own play.
+    late: Option<Arc<Mutex<Option<Vec<Part>>>>>,
     tempo: TempoMap,
     rate: u32,
     end_tick: Tick,
@@ -234,21 +237,38 @@ pub struct Player {
 }
 
 impl Player {
-    pub fn new(song: MidiSong, choices: &Choices, rate: u32) -> Result<Player, String> {
+    /// With `live`, a big SoundFont isn't waited for: the song plays meanwhile, and its sounds come in when it's ready.
+    pub fn new(song: MidiSong, choices: &Choices, rate: u32, live: bool) -> Result<Player, String> {
         let channels = choices.options.channels;
         let data = song_data(&song, |_, c| channels & 1 << c != 0);
         if data.notes.is_empty() {
             return Err(crate::i18n::tr("There are no notes to play in this MIDI file with these choices.").into());
         }
-        let font = choices.soundfont.as_ref().and_then(|p| crate::midi_song::load_font(p).ok()).map(crate::soundfont::player::ready);
         let made = Song::new(&data, rate);
+        let reading = choices.soundfont.as_ref().map(|p| crate::midi_song::load_apart(p));
+        let (mut font, mut late) = (None, None);
+        if let Some(reading) = reading {
+            if live && reading.get().is_none() {
+                let put = Arc::new(Mutex::new(None));
+                late = Some(put.clone());
+                let data = data.clone();
+                std::thread::spawn(move || {
+                    if let Ok(bank) = reading.wait() {
+                        let parts = sounds::parts(&Song::new(&data, rate), Some(bank), DRUMS);
+                        *put.lock().unwrap_or_else(PoisonError::into_inner) = Some(parts);
+                    }
+                });
+            } else {
+                font = reading.wait().clone().ok();
+            }
+        }
         let parts: Vec<Part> = sounds::parts(&made, font.as_ref(), DRUMS);
         let (engine, mut remote) = remote::engine(parts, rate);
         remote.set_song(&data);
         remote.play();
         let end_tick = data.notes.iter().map(|n| n.start.saturating_add(n.length)).fold(data.end, Tick::max);
         let rows = rows(&song);
-        Ok(Player { engine, remote, song, channels, rows, tempo: made.tempo, rate, end_tick, end: made.end, asked: Some(0), left: Vec::new(), right: Vec::new() })
+        Ok(Player { engine, remote, song, channels, rows, late, tempo: made.tempo, rate, end_tick, end: made.end, asked: Some(0), left: Vec::new(), right: Vec::new() })
     }
 
     pub fn rows(&self) -> &[Row] {
@@ -281,6 +301,11 @@ impl Player {
         let frames = out.len() / 2;
         if frames == 0 {
             return;
+        }
+        // This is the sound's own thread, so it never waits.
+        if let Some(parts) = self.late.as_ref().and_then(|late| late.try_lock().ok()?.take()) {
+            self.remote.set_parts(parts);
+            self.late = None;
         }
         self.left.resize(frames, 0.0);
         self.right.resize(frames, 0.0);
@@ -323,8 +348,9 @@ pub fn plays(bytes: &[u8]) -> bool {
     crate::midi_file::looks_like(bytes) && !crate::midi_song::chosen().as_module
 }
 
-pub fn open(bytes: &[u8], rate: u32) -> Result<Player, String> {
-    Player::new(MidiSong::read(bytes)?, &crate::midi_song::chosen(), rate)
+/// `live` is for one that's to be heard now: see `Player::new`.
+pub fn open(bytes: &[u8], rate: u32, live: bool) -> Result<Player, String> {
+    Player::new(MidiSong::read(bytes)?, &crate::midi_song::chosen(), rate, live)
 }
 
 /// The whole song as sound, for a file: once, a number of times, or for some seconds, and never longer than `longest`.

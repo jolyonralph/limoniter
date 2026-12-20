@@ -35,7 +35,7 @@ impl Limoniter {
         let Some(path) = doc.path.clone() else {
             return;
         };
-        if doc.placeholder || doc.paint.is_some() || doc.tracker.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.compare.is_some() || doc.merge.is_some() || doc.game.is_some() || doc.browser.is_some() || doc.live.is_some() || doc.remote.is_some() {
+        if doc.placeholder || doc.paint.is_some() || doc.tracker.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.mac_tab || doc.compare.is_some() || doc.merge.is_some() || doc.game.is_some() || doc.browser.is_some() || doc.live.is_some() || doc.remote.is_some() {
             return;
         }
         let closed = ClosedTab {

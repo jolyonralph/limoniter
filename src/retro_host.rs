@@ -106,7 +106,7 @@ impl RetroRun {
             reading: None,
             read_at: None,
             waiting: Vec::new(),
-            note: None,
+            note: super::mac_host::why_elsewhere(run),
             folder,
             state_file,
             trainer: Trainer::default(),

@@ -5,6 +5,7 @@
 
 pub mod index;
 pub mod instruments;
+mod keeping;
 mod keys;
 pub mod playing;
 pub mod time;
@@ -43,6 +44,10 @@ pub enum Act {
     Settings,
     ChooseFont,
     OpenSound,
+    /// A SoundFont that came in the song, by its place among them, as a file of its own.
+    SaveFont(usize),
+    /// Saves the song where it was going, with the SoundFonts that are nowhere else kept in it.
+    KeepFonts,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -106,6 +111,9 @@ pub struct RollTab {
     pub asks: Option<String>,
     /// The file it was being saved to then.
     pub save_to: Option<PathBuf>,
+    keeping: keeping::Keeping,
+    /// A SoundFont that's been picked and is being read, and the track that's to have it, if that's still there.
+    font_coming: Option<(PathBuf, Option<usize>)>,
     ui: ui::State,
 }
 
@@ -148,6 +156,8 @@ impl RollTab {
             said,
             asks: None,
             save_to: None,
+            keeping: keeping::Keeping::default(),
+            font_coming: None,
             ui: ui::State::default(),
         };
         tab.look_again();
@@ -157,8 +167,15 @@ impl RollTab {
     /// A song from a file, by what's in it.
     pub fn open(path: &Path) -> Result<RollTab, String> {
         let is_text = path.extension().is_some_and(|e| e.eq_ignore_ascii_case(text::ENDING));
-        let song = if is_text { MidiSong::open_text(path)? } else { MidiSong::open(path)? };
-        Ok(RollTab::new(song, Some(path.to_path_buf()), String::new()))
+        if !is_text {
+            return Ok(RollTab::new(MidiSong::open(path)?, Some(path.to_path_buf()), String::new()));
+        }
+        let opened = crate::midi_doc::inside::open(path)?;
+        let midi_font = opened.song.midi_font.clone();
+        let mut tab = RollTab::new(opened.song, Some(path.to_path_buf()), String::new());
+        (tab.playing.fonts.inside, tab.playing.fonts.midi_font) = (opened.inside, midi_font);
+        tab.keeping.filed = opened.filed;
+        Ok(tab)
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -179,8 +196,22 @@ impl RollTab {
     }
 
     /// Writes it as what the file's ending says: a .limsong, or a MIDI file.
+    /// With SoundFonts to go in it, that's only begun here: see `look_at_saving`.
     pub fn save(&mut self, path: &Path) -> Result<(), String> {
-        if is_song_file(path) { self.song.save_text(path)? } else { self.song.save(path)? }
+        if self.saves_with_fonts(path) {
+            self.save_with_fonts(path)?;
+            (self.asks, self.save_to) = (None, None);
+            return Ok(());
+        }
+        if self.is_saving() {
+            return Err(tr("It's still being saved.").to_string());
+        }
+        if is_song_file(path) {
+            self.song.save_text(path)?;
+            self.keeping.saved_without();
+        } else {
+            self.song.save(path)?;
+        }
         self.path = Some(path.to_path_buf());
         (self.asks, self.save_to) = (None, None);
         Ok(())
@@ -189,7 +220,7 @@ impl RollTab {
     /// What saving to this file would leave out, in words, if anything.
     pub fn would_lose(&self, path: &Path) -> Option<String> {
         if is_song_file(path) {
-            return None;
+            return self.would_lose_fonts();
         }
         let (instruments, levels) = self.song.left_out();
         let names = |tracks: &[usize]| tracks.iter().map(|t| self.track_name(*t)).collect::<Vec<_>>().join(", ");
@@ -264,6 +295,7 @@ impl RollTab {
     pub fn remove_track(&mut self, t: usize) {
         if self.song.remove_track(t) {
             self.picked.clear();
+            self.lose_track_coming();
             let before = self.track;
             if before > t {
                 self.track -= 1;
@@ -275,6 +307,7 @@ impl RollTab {
     /// Moves a track up or down the list to another's place.
     pub fn move_track(&mut self, from: usize, to: usize) {
         if self.song.move_track(from, to) {
+            self.lose_track_coming();
             self.track = if self.track == from {
                 to
             } else {
@@ -408,6 +441,7 @@ impl RollTab {
 
     fn after_undo(&mut self) {
         self.nudged = None;
+        self.lose_track_coming();
         self.changed();
         if !self.picked.is_empty() {
             let there: HashSet<Id> = self.picked_notes().iter().map(|n| n.id).collect();
