@@ -4,6 +4,7 @@
 mod grid;
 mod kept;
 mod notes;
+mod record;
 mod strip;
 mod tracks;
 
@@ -95,6 +96,7 @@ impl RollTab {
             self.header(ui);
             self.question(ui);
             self.saving_bar(ui);
+            self.takes_bar(ui);
             let room = ui.available_size();
             let body = (room.y - 22.0).max(120.0);
             let list = !self.ui.hide_tracks && room.x >= NARROW;
@@ -138,6 +140,7 @@ impl RollTab {
             if ui.add(play).on_hover_text(tip).clicked() {
                 self.play_or_stop();
             }
+            self.record_buttons(ui);
             let mut on = self.is_looping();
             if ui.add(Button::selectable(on, tr("Loop")).frame_when_inactive(true).min_size(vec2(0.0, 26.0))).on_hover_text(tr("Goes round what's marked on the ruler, or the whole song. Drag along the ruler to mark some of it")).clicked() {
                 on = !on;
@@ -288,6 +291,9 @@ impl RollTab {
     }
 
     fn what_to_say(&self) -> (String, Color32) {
+        if let Some(words) = self.recording_words() {
+            return (words, theme::strong_text());
+        }
         if let Some(words) = &self.playing.missing {
             return (words.clone(), theme::problem_mark());
         }
@@ -324,6 +330,6 @@ impl RollTab {
     }
 
     fn seconds(&self, tick: u64) -> f64 {
-        self.shown.tempo.as_ref().map_or(0.0, |t| t.sample(u32::try_from(tick).unwrap_or(u32::MAX)) as f64 / 1000.0)
+        self.shown.tempo.as_ref().map_or(0.0, |t| t.sample(u32::try_from(tick).unwrap_or(u32::MAX)) as f64 / 1e6)
     }
 }

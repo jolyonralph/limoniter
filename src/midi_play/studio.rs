@@ -12,7 +12,7 @@ use crate::i18n::tf;
 use crate::midi_doc::inside::{self, Inside};
 use crate::midi_doc::setup::Instrument;
 use crate::midi_doc::tracks::DRUMS;
-use crate::midi_doc::{MidiSong, What};
+use crate::midi_doc::{Id, MidiSong, What};
 use crate::midi_song::{Reading, load_apart, read_apart};
 use crate::soundfont::packed::{Print, Sounds};
 use crate::soundfont::player::Bank;
@@ -44,8 +44,8 @@ impl Layout {
             let channels = track.channels() | track.channel().map_or(0, |c| 1 << c);
             for channel in (0..16u8).filter(|c| channels & 1 << c != 0) {
                 let seat = Seat { instrument: track.setup.instrument.clone(), drums: channel == DRUMS };
-                // One's left for pads where no track has drums.
-                let place = if layout.seats.len() < MAX_PARTS - 1 {
+                // One's left for pads where no track has drums, and one for the metronome.
+                let place = if layout.seats.len() < MAX_PARTS - 2 {
                     layout.seats.push(seat);
                     layout.tracks.push(t);
                     layout.seats.len() - 1
@@ -69,30 +69,30 @@ impl Layout {
     }
 
     /// The song with its notes and controllers given to these parts. Tracks that are muted, or not among those to be
-    /// heard alone, are left out.
-    pub fn data(&self, song: &MidiSong) -> SongData {
+    /// heard alone, are left out, and so are any notes and controllers that are to be hushed.
+    pub fn data(&self, song: &MidiSong, hushed: &dyn Fn(Id) -> bool) -> SongData {
         let alone = song.tracks.iter().any(|t| t.solo);
-        self.data_of(song, |t| if alone { song.tracks[t].solo } else { !song.tracks[t].mute })
+        self.data_of(song, |t| if alone { song.tracks[t].solo } else { !song.tracks[t].mute }, hushed)
     }
 
-    fn data_of(&self, song: &MidiSong, heard: impl Fn(usize) -> bool) -> SongData {
+    fn data_of(&self, song: &MidiSong, heard: impl Fn(usize) -> bool, hushed: &dyn Fn(Id) -> bool) -> SongData {
         let (mut data, ports) = everything(song);
         let mut notes = data.notes.iter_mut();
         for (t, track) in song.tracks.iter().enumerate() {
             let on = heard(t);
             for (n, note) in track.notes.iter().zip(&mut notes) {
                 note.part = self.places.get(&(t, n.channel)).copied().unwrap_or(0);
-                if !on {
+                if !on || hushed(n.id) {
                     note.velocity = 0;
                 }
             }
         }
         data.notes.retain(|n| n.velocity > 0);
-        data.controls = self.controls(song, &ports, &data.controls);
+        data.controls = self.controls(song, &ports, &data.controls, hushed);
         data
     }
 
-    fn controls(&self, song: &MidiSong, ports: &Ports, controls: &[ControlData]) -> Vec<ControlData> {
+    fn controls(&self, song: &MidiSong, ports: &Ports, controls: &[ControlData], hushed: &dyn Fn(Id) -> bool) -> Vec<ControlData> {
         // The parts that hear each channel of each port.
         let mut hear: [Vec<u8>; MAX_PARTS] = std::array::from_fn(|_| Vec::new());
         for (&(t, channel), &place) in &self.places {
@@ -103,11 +103,11 @@ impl Layout {
         }
         let places = song.tracks.iter().enumerate().flat_map(|(t, track)| {
             track.points.iter().filter_map(move |p| match p.what {
-                What::Control { channel, .. } => Some((t, channel)),
+                What::Control { channel, .. } => Some((t, channel, p.id)),
                 What::Tempo(_) => None,
             })
         });
-        controls.iter().zip(places).flat_map(|(c, (t, channel))| hear[usize::from(ports.part(t, channel))].iter().map(|&part| ControlData { part, ..*c })).collect()
+        controls.iter().zip(places).filter(|(_, (.., id))| !hushed(*id)).flat_map(|(c, (t, channel, _))| hear[usize::from(ports.part(t, channel))].iter().map(|&part| ControlData { part, ..*c })).collect()
     }
 }
 
@@ -294,7 +294,7 @@ pub fn asked(song: &MidiSong, layout: &Layout, for_programs: Option<&Path>) -> V
         && layout.seats.iter().any(|s| s.instrument == Instrument::Song)
     {
         // With every track, as one that's muted now may not be later.
-        let song = crate::engine::song::Song::new(&layout.data_of(song, |_| true), 48_000);
+        let song = crate::engine::song::Song::new(&layout.data_of(song, |_| true, &|_| false), 48_000);
         let drums: Vec<bool> = layout.seats.iter().map(|s| s.drums).collect();
         for (seat, sounds) in layout.seats.iter().zip(sounds::asked(&song, &drums)) {
             if seat.instrument == Instrument::Song && !sounds.is_empty() {

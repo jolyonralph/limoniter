@@ -8,6 +8,7 @@ pub mod instruments;
 mod keeping;
 mod keys;
 pub mod playing;
+mod record;
 pub mod time;
 mod ui;
 
@@ -66,7 +67,7 @@ struct Shown {
     offsets: Vec<u64>,
     layout: Layout,
     end: u64,
-    /// For telling the time, in thousandths of a second.
+    /// For telling the time, in millionths of a second.
     tempo: Option<TempoMap>,
 }
 
@@ -114,6 +115,7 @@ pub struct RollTab {
     keeping: keeping::Keeping,
     /// A SoundFont that's been picked and is being read, and the track that's to have it, if that's still there.
     font_coming: Option<(PathBuf, Option<usize>)>,
+    record: record::State,
     ui: ui::State,
 }
 
@@ -158,6 +160,7 @@ impl RollTab {
             save_to: None,
             keeping: keeping::Keeping::default(),
             font_coming: None,
+            record: record::State::default(),
             ui: ui::State::default(),
         };
         tab.look_again();
@@ -198,6 +201,7 @@ impl RollTab {
     /// Writes it as what the file's ending says: a .limsong, or a MIDI file.
     /// With SoundFonts to go in it, that's only begun here: see `look_at_saving`.
     pub fn save(&mut self, path: &Path) -> Result<(), String> {
+        self.finish_recording();
         if self.saves_with_fonts(path) {
             self.save_with_fonts(path)?;
             (self.asks, self.save_to) = (None, None);
@@ -241,7 +245,7 @@ impl RollTab {
         let crotchet = self.bars.crotchet;
         let offsets = crate::midi_play::offsets(&self.song);
         let end = self.song.tracks.iter().zip(&offsets).map(|(t, from)| from + t.last_tick()).max().unwrap_or(0);
-        self.shown = Shown { version: Some(self.version), tracks: self.song.tracks.iter().map(|t| Index::new(t, crotchet)).collect(), offsets, layout: Layout::new(&self.song), end, tempo: Some(crate::midi_play::tempo_map(&self.song, 1000)) };
+        self.shown = Shown { version: Some(self.version), tracks: self.song.tracks.iter().map(|t| Index::new(t, crotchet)).collect(), offsets, layout: Layout::new(&self.song), end, tempo: Some(crate::midi_play::tempo_map(&self.song, record::clock::MILLIONTHS)) };
         self.track = self.track.min(self.song.tracks.len() - 1);
         if self.song.is_conductor(self.track) {
             self.track = 1;
@@ -279,6 +283,7 @@ impl RollTab {
 
     pub fn choose_track(&mut self, t: usize) {
         if t != self.track && t < self.song.tracks.len() && !self.song.is_conductor(t) {
+            self.finish_recording();
             self.track = t;
             self.picked.clear();
             self.ui.drag = None;
@@ -293,6 +298,8 @@ impl RollTab {
     }
 
     pub fn remove_track(&mut self, t: usize) {
+        self.finish_recording();
+        self.forget_takes();
         if self.song.remove_track(t) {
             self.picked.clear();
             self.lose_track_coming();
@@ -306,6 +313,8 @@ impl RollTab {
 
     /// Moves a track up or down the list to another's place.
     pub fn move_track(&mut self, from: usize, to: usize) {
+        self.finish_recording();
+        self.forget_takes();
         if self.song.move_track(from, to) {
             self.lose_track_coming();
             self.track = if self.track == from {
@@ -325,6 +334,8 @@ impl RollTab {
     }
 
     pub fn split_track(&mut self, t: usize) {
+        self.finish_recording();
+        self.forget_takes();
         if self.song.split_track(t) > 1 {
             self.picked.clear();
             self.changed();
@@ -425,7 +436,9 @@ impl RollTab {
         self.song.can_redo()
     }
 
+    /// While it's recording, that's ended, and the last of it undone.
     pub fn undo(&mut self) {
+        self.finish_recording();
         self.ui.drag = None;
         if self.song.undo() {
             self.after_undo();
@@ -433,6 +446,7 @@ impl RollTab {
     }
 
     pub fn redo(&mut self) {
+        self.finish_recording();
         self.ui.drag = None;
         if self.song.redo() {
             self.after_undo();
@@ -524,6 +538,14 @@ impl RollTab {
         if up != 0 {
             self.sound(moved[0].1.key, moved[0].1.velocity);
         }
+    }
+
+    /// Moves the beginnings of the notes chosen to the snap, with their lengths as they are.
+    pub fn quantise(&mut self) {
+        let offset = self.offset();
+        let moved = |n: &Note| NewNote { start: self.snap.nearest(&self.bars, (n.start.tick + offset) as f64).saturating_sub(offset), ..NewNote::from(n) };
+        let all: Vec<(Id, NewNote)> = self.picked_notes().iter().map(|n| (n.id, moved(n))).collect();
+        self.change_notes(&all, false);
     }
 
     /// The tempo in force at the place, in beats a minute, and whether there's a tempo to change.

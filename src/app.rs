@@ -3239,6 +3239,8 @@ impl Limoniter {
 
     fn settle_unsaved_shown_for_quit(&mut self) -> bool {
         self.hot_exit_kept = false;
+        // What's being recorded is there to be asked about, or kept.
+        self.docs.iter_mut().filter_map(|doc| doc.roll.as_deref_mut()).for_each(crate::roll::RollTab::finish_recording);
         for index in 0..self.docs.len() {
             if !self.docs[index].is_modified() || self.keep_for_next_start(index) {
                 continue;
@@ -4916,6 +4918,10 @@ impl Limoniter {
 
     /// Asks about unsaved changes; returns false if the person cancels.
     fn confirm_close(&mut self, index: usize) -> bool {
+        // What's being recorded is there to be asked about.
+        if let Some(roll) = self.docs[index].roll.as_deref_mut() {
+            roll.finish_recording();
+        }
         if !self.docs[index].is_modified() {
             return true;
         }

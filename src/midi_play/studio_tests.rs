@@ -35,7 +35,7 @@ fn a_plain_midi_file_sounds_as_it_does_in_its_preview() {
     let preview = render(&data, sounds::parts(&crate::engine::song::Song::new(&data, 48_000), None, super::super::DRUMS));
     let layout = Layout::new(&song);
     assert_eq!(layout.seats.len(), 4);
-    let here = render(&layout.data(&song), parts(&layout.seats, &mut no_font(), None).0);
+    let here = render(&layout.data(&song, &|_| false), parts(&layout.seats, &mut no_font(), None).0);
     let size = |sound: &[f32]| (sound.iter().map(|s| s * s).sum::<f32>() / sound.len() as f32).sqrt();
     let apart: Vec<f32> = preview.iter().zip(&here).map(|(a, b)| a - b).collect();
     assert!(size(&preview) > 0.01);
@@ -46,7 +46,7 @@ fn a_plain_midi_file_sounds_as_it_does_in_its_preview() {
 fn muted_tracks_are_left_out_and_solo_comes_before_mute() {
     let mut song = four_tracks();
     let heard = |song: &MidiSong| {
-        let mut parts: Vec<u8> = Layout::new(song).data(song).notes.iter().map(|n| n.part).collect();
+        let mut parts: Vec<u8> = Layout::new(song).data(song, &|_| false).notes.iter().map(|n| n.part).collect();
         parts.sort_unstable();
         parts.dedup();
         parts
@@ -69,7 +69,7 @@ fn more_tracks_than_there_are_parts_share_the_last() {
     let layout = Layout::new(&song);
     let made = parts(&layout.seats, &mut no_font(), None).0;
     assert!(layout.seats.len() < MAX_PARTS && made.len() == layout.seats.len() + 1);
-    assert_eq!(layout.data(&song).notes.len(), 80, "none is lost");
+    assert_eq!(layout.data(&song, &|_| false).notes.len(), 80, "none is lost");
     assert!(usize::from(layout.drums()) < made.len());
 }
 
@@ -95,7 +95,7 @@ fn by_hand_real_fonts() {
             song.tracks[0].setup.instrument = Instrument::Font(Arc::new(crate::midi_doc::setup::FontSound { path: path.clone(), bank: 0, program, name: String::new() }));
             let layout = Layout::new(&song);
             let (made, why) = parts(&layout.seats, &mut fonts, None);
-            let sound = render(&layout.data(&song), made);
+            let sound = render(&layout.data(&song, &|_| false), made);
             heard += usize::from(sound.iter().any(|s| s.abs() > 0.001));
             assert!(sound.iter().all(|s| s.is_finite()));
             if let Some(why) = why {

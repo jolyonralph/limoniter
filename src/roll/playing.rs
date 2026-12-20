@@ -3,6 +3,7 @@
 //! other music; what's played by hand goes along with whatever's heard.
 
 use super::RollTab;
+use crate::engine::drums::Drums;
 use crate::engine::instrument::Part;
 use crate::engine::remote::Remote;
 use crate::engine::speakers::Speakers;
@@ -46,7 +47,7 @@ struct Sound {
     mix: Vec<(f32, f32)>,
     level: Option<f32>,
     /// The song the engine has, by the count of changes to it.
-    version: Option<u64>,
+    version: Option<(u64, super::record::Given)>,
     looping: Option<(u32, u32)>,
 }
 
@@ -83,7 +84,7 @@ pub struct Playing {
     /// It has asked for the speakers since it came to the front, so it doesn't ask again in every frame.
     asked: bool,
     sound: Option<Sound>,
-    inputs: Option<Inputs>,
+    pub(super) inputs: Option<Inputs>,
     hold: Option<Hold>,
     /// Only for what the pads have been set up to play, in Settings.
     learner: Learner,
@@ -136,6 +137,10 @@ impl Playing {
         self.inputs.as_ref()
     }
 
+    pub(super) fn remote(&mut self) -> Option<&mut Remote> {
+        self.sound.as_mut().map(Sound::remote)
+    }
+
     #[cfg(test)]
     pub fn is_holding(&self) -> bool {
         self.hold.is_some()
@@ -152,12 +157,15 @@ impl RollTab {
 
     /// Gives up the speakers and the keyboards. The song stops where it is.
     pub fn let_go(&mut self) {
+        // What's been played is written while it's still known where the song was.
+        self.finish_recording();
         self.place = self.position().round() as u64;
         let playing = &mut self.playing;
         playing.going = Going::Stopped;
         (playing.sound, playing.hold, playing.trial, playing.trouble) = (None, None, None, None);
         (playing.asked, playing.wants_trial) = (false, None);
         self.held.clear();
+        self.forget_heard();
     }
 
     /// Asks for the speakers again.
@@ -169,16 +177,17 @@ impl RollTab {
         Rack { seats: self.shown.layout.seats.clone(), font: self.playing.fonts.for_programs(), arrived: self.playing.fonts.arrived }
     }
 
-    /// Each part's level and pan. The last is for pads, where no track has drums.
+    /// Each part's level and pan. After the tracks' come the pads', where no track has drums, and the metronome's.
     fn mix(&self) -> Vec<(f32, f32)> {
         let of = |t: &usize| (self.song.tracks[*t].setup.level, self.song.tracks[*t].setup.pan);
-        self.shown.layout.tracks.iter().map(of).chain([(1.0, 0.0)]).collect()
+        self.shown.layout.tracks.iter().map(of).chain([(1.0, 0.0), (self.record.choices.click, 0.0)]).collect()
     }
 
     /// The instruments, each at its level.
     fn parts(&mut self) -> Vec<Part> {
         let folder = self.path.as_deref().and_then(std::path::Path::parent).map(std::path::Path::to_path_buf);
         let (mut parts, missing) = studio::parts(&self.shown.layout.seats, &mut self.playing.fonts, folder.as_deref());
+        parts.push(Part::new(Drums::new()));
         for (part, (level, pan)) in parts.iter_mut().zip(self.mix()) {
             (part.level, part.pan) = (level, pan);
         }
@@ -187,9 +196,10 @@ impl RollTab {
     }
 
     /// The parts the keyboards play: the chosen track's, and the drums'.
-    fn plan(&self) -> (u8, u8) {
+    pub(super) fn plan(&self) -> (u8, u8) {
         let layout = &self.shown.layout;
-        (layout.part(&self.song, self.track).unwrap_or(0), layout.drums())
+        let keys = layout.part(&self.song, self.track).unwrap_or(0);
+        (keys, if self.is_drums(self.track) { keys } else { layout.drums() })
     }
 
     fn sound_by(&mut self, way: Way) -> Sound {
@@ -204,6 +214,7 @@ impl RollTab {
     /// The tab is in front: takes what it needs, and what's arrived since the last frame.
     pub fn in_front(&mut self) {
         self.playing.drawn = true;
+        self.take_up_choices();
         if self.playing.hold.is_none() {
             // Settings may have taught it something since.
             let inputs = match &self.playing.inputs {
@@ -228,9 +239,7 @@ impl RollTab {
                 Err(why) => self.playing.trouble = Some(why),
             }
         }
-        for (_, message) in inputs.heard() {
-            self.hear(message);
-        }
+        self.listen();
         // Only what Settings has been told of the keyboards is asked for here: nothing's learned, so nothing's saved.
         let _ = self.playing.learner.settle(&inputs, true);
         if let Some(Sound { way: Way::Speakers(speakers), .. }) = &self.playing.sound {
@@ -246,7 +255,7 @@ impl RollTab {
     }
 
     /// A key or pad of a keyboard. The engine's had it already: here it's shown.
-    fn hear(&mut self, message: Message) {
+    pub(super) fn hear(&mut self, message: Message) {
         let part = self.plan().0;
         match message {
             Message::NoteOn { channel, key, .. } if channel != crate::midi_in::DRUM_CHANNEL => _ = self.held.insert((Held::Midi, part, key)),
@@ -264,11 +273,11 @@ impl RollTab {
             self.playing.wants_trial = None;
             return;
         }
-        let (rack, plan, mix, version, level) = (self.rack(), self.plan(), self.mix(), self.version, self.playing.level);
+        let (rack, plan, mix, version, level) = (self.rack(), self.plan(), self.mix(), (self.version, self.given()), self.playing.level);
         let looping = self.loop_range().map(|(from, to)| (tick(from), tick(to)));
         let new_rack = self.playing.sound.as_ref().is_some_and(|s| s.rack != rack);
         let parts = new_rack.then(|| self.parts());
-        let data = self.playing.sound.as_ref().is_some_and(|s| s.version != Some(version)).then(|| self.shown.layout.data(&self.song));
+        let data = self.playing.sound.as_ref().is_some_and(|s| s.version != Some(version)).then(|| self.song_to_hear());
         let inputs = self.playing.inputs.clone();
         let Some(sound) = &mut self.playing.sound else { return };
         // Both are made before either's given, so that the engine has the two together.
@@ -341,6 +350,20 @@ impl RollTab {
     }
 
     pub fn play(&mut self) {
+        self.begin(0);
+    }
+
+    /// Whether there's anything to play through, once it's been asked for again.
+    pub(super) fn can_sound(&mut self) -> bool {
+        if self.playing.sound.is_none() && !self.playing.pretend {
+            self.try_again();
+            self.in_front();
+        }
+        self.playing.sound.is_some() || self.playing.pretend
+    }
+
+    /// Plays from the place, after so many bars of counting in.
+    pub(super) fn begin(&mut self, count_in: u8) {
         if self.playing.trouble.is_some() {
             // It may have been plugged in since.
             self.try_again();
@@ -348,22 +371,31 @@ impl RollTab {
         }
         self.send();
         let end = self.loop_range().map_or(self.shown.end, |(_, to)| to);
-        if self.place >= end {
+        // A recording may go on past the end.
+        if self.place >= end && (self.looping || !self.is_recording()) {
             self.place = self.loop_range().map_or(0, |(from, _)| from);
         }
         self.bring_into_sight(self.place);
         let from = tick(self.place);
+        self.listen();
+        self.forget_heard();
         if let Some(sound) = &mut self.playing.sound {
             sound.remote().seek(from);
-            sound.remote().play();
+            if count_in == 0 {
+                sound.remote().play();
+            }
             self.playing.began = self.place;
             self.playing.going = Going::Starting(Instant::now());
         } else if self.playing.pretend {
             self.playing.going = Going::Playing;
         }
+        if count_in > 0 {
+            self.count_in(count_in);
+        }
     }
 
     pub fn stop(&mut self) {
+        self.finish_recording();
         if self.is_playing() {
             self.place = self.position().round() as u64;
             if let Some(sound) = &mut self.playing.sound {
@@ -409,6 +441,7 @@ impl RollTab {
     }
 
     fn ended(&mut self) {
+        self.finish_recording();
         self.playing.going = Going::Stopped;
         self.place = self.playing.began;
     }
@@ -428,18 +461,20 @@ impl RollTab {
     /// A key of the screen's or the computer's goes down, on the chosen track.
     pub fn press(&mut self, by: Held, key: u8, velocity: u8) {
         let part = self.plan().0;
-        if self.held.insert((by, part, key))
-            && let Some(sound) = &mut self.playing.sound
-        {
-            sound.remote().note_on(part, key, velocity);
+        if self.held.insert((by, part, key)) {
+            self.played_here(by, key, Some(velocity));
+            if let Some(sound) = &mut self.playing.sound {
+                sound.remote().note_on(part, key, velocity);
+            }
         }
     }
 
     fn release(&mut self, by: Held, part: u8, key: u8) {
-        if self.held.remove(&(by, part, key))
-            && let Some(sound) = &mut self.playing.sound
-        {
-            sound.remote().note_off(part, key);
+        if self.held.remove(&(by, part, key)) {
+            self.played_here(by, key, None);
+            if let Some(sound) = &mut self.playing.sound {
+                sound.remote().note_off(part, key);
+            }
         }
     }
 
@@ -494,6 +529,7 @@ impl RollTab {
             "keep" => self.set_keep(crate::midi_doc::setup::Keep::ALL[number.min(2)]),
             "keeping" => self.picture_of_keeping(),
             "save" => self.said = self.save(std::path::Path::new(rest)).err().map(|why| (why, true)),
+            "recording" => self.picture_of_recording(number),
             "menu" => self.ui.open_menu = true,
             "draw" => self.tool = super::Tool::Draw,
             "some" => self.picked = self.song.tracks[self.track].notes.iter().take(number).map(|n| n.id).collect(),

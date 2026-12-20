@@ -3,7 +3,7 @@
 use super::command::Command;
 use super::instrument::{Control, Instrument, Part, Shape, Sine};
 use super::player::{Engine, Moment};
-use super::remote::{Remote, engine, render, render_in_blocks};
+use super::remote::{Going, Remote, engine, render, render_in_blocks};
 use super::song::{ControlData, NoteData, SongData, TempoMap};
 use super::speakers::{Blocks, Feed};
 use super::{SLOTS, VOICES};
@@ -414,7 +414,7 @@ fn every_order_survives_the_ring_and_a_full_ring_says_so() {
     let controls = [Control::Controller(64, 127), Control::Bend(-8192), Control::Bend(8191), Control::Pressure(9), Control::KeyPressure(60, 3), Control::Program(127)];
     let mut orders = vec![Command::Play, Command::Stop, Command::Seek(u32::MAX), Command::Loop(7, u32::MAX), Command::NoLoop, Command::NoteOn { part: 63, key: 127, velocity: 1, stamp: u64::MAX }, Command::NoteOff { part: 1, key: 2 }];
     orders.extend(controls.map(|control| Command::Control { part: 5, control }));
-    orders.extend([Command::Level(3, 0.5), Command::Pan(4, -1.0), Command::Mute(5, true), Command::Mute(5, false), Command::MasterLevel(2.0), Command::Panic]);
+    orders.extend([Command::Level(3, 0.5), Command::Pan(4, -1.0), Command::Mute(5, true), Command::Mute(5, false), Command::MasterLevel(2.0), Command::Panic, Command::CountIn { part: 63, bar: 12, beat: 11, whole: u64::MAX, each: u32::MAX, first: 1 }]);
     for order in orders {
         assert_eq!(Command::unpack(order.pack()), Some(order));
     }
@@ -453,7 +453,7 @@ fn a_measured_key_gives_its_wait_and_the_systems_delay() {
     let mut data = vec![0i16; 960];
     assert_eq!(blocks.sizes(), None);
     remote.note_on_measured(0, 84, 100, 1_000_000);
-    feed.fill(&mut data, 2, Moment { asked: 8_000_000, delay: 20_000_000 });
+    feed.fill(&mut data, 2, Moment { asked: 8_000_000, delay: 20_000_000, heard: 0 });
     let answer = remote.answer().unwrap();
     assert_eq!((answer.stamp, answer.wait, answer.delay), (1_000_000, 7_000_000, 20_000_000));
     assert_eq!(remote.answer(), None);
@@ -464,6 +464,40 @@ fn a_measured_key_gives_its_wait_and_the_systems_delay() {
     assert_eq!(blocks.sizes(), Some((441, 512)), "the first few are left out");
     feed.fill(&mut [0u16; 3000], 1, Moment::default());
     assert_eq!(blocks.sizes(), Some((441, 3000)));
+}
+
+#[test]
+fn it_counts_in_and_says_where_the_song_is_when_its_heard() {
+    let (mut engine, mut remote) = engine(vec![Part::new(Sine::held()), Part::new(super::drums::Drums::new())], 48_000);
+    remote.set_song(&song(vec![note(0, 60, 480, 480)]));
+    remote.set_loop(Some((480, 960)));
+    remote.seek(480);
+    // Two beats of a hundredth of a second, the first after a thousandth.
+    remote.count_in(1, (4, 3), 960, 480, 48);
+    let (mut left, mut right) = (vec![0f32; 60_000], vec![0f32; 60_000]);
+    let mut told = Vec::new();
+    for (i, (l, r)) in left.chunks_mut(600).zip(right.chunks_mut(600)).enumerate() {
+        engine.at_moment(Moment { heard: 5_000_000 + i as u64 * 12_500_000, ..Moment::default() });
+        engine.render(l, r);
+        told.extend(std::iter::from_fn(|| remote.place()));
+    }
+    assert_eq!(left.iter().position(|s| *s != 0.0).map(|at| (48..60).contains(&at)), Some(true));
+    let nanos = |sample: u64| 5_000_000 + sample * 1_000_000_000 / 48_000;
+    let jumps: Vec<(u64, f64, Going)> = told.iter().filter(|p| p.jumped).map(|p| (p.heard, p.tick, p.going)).collect();
+    // A crotchet at the usual tempo is 24,000 samples.
+    let wanted = [(nanos(0), 480.0, Going::CountIn), (nanos(960), 480.0, Going::Playing), (nanos(24_960), 480.0, Going::Playing), (nanos(48_960), 480.0, Going::Playing)];
+    assert_eq!(jumps, wanted);
+    assert_eq!((told[0].at, told[1].at), (960, 360), "what's left of the count-in");
+    assert!(told.len() >= 100 && told.windows(2).all(|w| w[0].heard < w[1].heard));
+    remote.stop();
+    engine.at_moment(Moment { heard: nanos(60_000), ..Moment::default() });
+    engine.render(&mut [0.0; 64], &mut [0.0; 64]);
+    assert_eq!(remote.place().map(|p| (p.going, p.jumped)), Some((Going::Stopped, true)));
+    // A file that's being written has nobody to tell.
+    engine.at_moment(Moment::default());
+    remote.play();
+    engine.render(&mut [0.0; 64], &mut [0.0; 64]);
+    assert_eq!(remote.place(), None);
 }
 
 #[test]
@@ -482,6 +516,7 @@ fn the_sound_thread_never_allocates_or_frees() {
             5 => assert!(remote.seek(dice.roll(4000)) && remote.play()),
             7 => assert!(remote.set_loop((round % 24 == 7).then_some((300, 900)))),
             9 => assert!(remote.stop() && remote.play() && remote.level(1, 0.3) && remote.pan(0, 0.2) && remote.control(0, Control::Bend(50))),
+            10 => assert!(remote.count_in(1, (4, 2), 9000, 2000, 100)),
             11 if round % 5 == 0 => assert!(remote.panic()),
             _ => {}
         }
@@ -490,7 +525,9 @@ fn the_sound_thread_never_allocates_or_frees() {
         }
         while remote.answer().is_some() {}
         let frames = 1 + dice.roll(3000) as usize;
-        let asked = memory_asked(|| feed.fill(&mut out[..frames * 2], 2, Moment::default()));
+        let asked = memory_asked(|| feed.fill(&mut out[..frames * 2], 2, Moment { heard: 1 + round as u64, ..Moment::default() }));
+        // Nobody looks at the places half the time, so there's no room for them.
+        while round > 300 && remote.place().is_some() {}
         assert_eq!(asked, 0, "in round {round}");
     }
 }

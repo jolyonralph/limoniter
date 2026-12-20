@@ -265,7 +265,7 @@ impl Inputs {
 
     /// The same, with when each arrived.
     pub fn heard_when(&self) -> Vec<(String, Message, Instant)> {
-        let began = listener::began();
+        let began = crate::engine::live::began();
         let mut state = lock(&self.0.state);
         let mut heard = Vec::new();
         for input in &mut state.inputs {
@@ -394,7 +394,7 @@ fn decide(state: &mut State, found: Result<Vec<Found>, String>) -> (Vec<Found>, 
                 // Lets go of what it was holding.
                 lock(&outlet).live = None;
             }
-            input.heard = None;
+            // What it sent before that is still there to be heard.
         }
         input.status = match &input.status {
             _ if !here => Status::Gone,

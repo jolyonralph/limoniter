@@ -7,7 +7,7 @@ use super::instrument::{Control, Part};
 use super::lately::Lately;
 use super::live::{Lines, lines};
 use super::player::{Ends, Engine, Rack};
-use super::ring::{Receiver, Sender, ring};
+use super::ring::{Receiver, Sender, Words, ring};
 use super::song::{Song, SongData, Tick};
 use super::{MAX_BLOCK, MAX_PARTS};
 use std::sync::Arc;
@@ -38,6 +38,40 @@ impl Status {
     }
 }
 
+/// What the song's doing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Going {
+    #[default]
+    Stopped,
+    CountIn,
+    Playing,
+}
+
+/// Where the song is at a moment, told at the start of each block from the speakers and wherever it jumps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    /// When that part of it is heard, by `live::now`.
+    pub heard: u64,
+    /// The sample of the song, or in a count-in, the samples left of it.
+    pub at: u64,
+    /// The tick, or where it'll begin.
+    pub tick: f64,
+    pub going: Going,
+    /// It doesn't follow on from the last: it's begun, stopped, gone round its loop or been moved.
+    pub jumped: bool,
+}
+
+impl Place {
+    pub(super) fn pack(self) -> Words {
+        [self.heard << 8 | self.going as u64 | u64::from(self.jumped) << 2, self.at, self.tick.to_bits()]
+    }
+
+    fn unpack([first, at, tick]: Words) -> Place {
+        let going = [Going::Stopped, Going::CountIn, Going::Playing][(first & 3).min(2) as usize];
+        Place { heard: first >> 8, at, tick: f64::from_bits(tick), going, jumped: first & 4 != 0 }
+    }
+}
+
 /// How long one measured key took, in billionths of a second.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Answer {
@@ -58,6 +92,7 @@ pub struct Remote {
     lines: Lines,
     commands: Sender,
     answers: Receiver,
+    places: Receiver,
     songs: Giver<Song>,
     racks: Giver<Rack>,
     status: Arc<Status>,
@@ -77,13 +112,15 @@ pub fn engine(parts: Vec<Part>, rate: u32) -> (Engine, Remote) {
     let rate = rate.max(1);
     let (commands, to_obey) = ring(1024);
     let (to_answer, answers) = ring(256);
+    // Half a minute of the usual blocks, for a window that's been held up.
+    let (to_place, places) = ring(4096);
     let (songs, songs_in) = handover();
     let (racks, racks_in) = handover();
     let status = Arc::new(Status::default());
     let (lines, keyboards) = lines();
-    let ends = Ends { commands: to_obey, keyboards, answers: to_answer, songs: songs_in, racks: racks_in, status: status.clone() };
+    let ends = Ends { commands: to_obey, keyboards, answers: to_answer, places: to_place, songs: songs_in, racks: racks_in, status: status.clone() };
     let engine = Engine::new(Song::new(&SongData::default(), rate), rack(parts, rate), rate, ends);
-    (engine, Remote { lines, commands, answers, songs, racks, status, rate })
+    (engine, Remote { lines, commands, answers, places, songs, racks, status, rate })
 }
 
 /// The orders say whether there was room to send them: there always is while the speakers are running.
@@ -128,6 +165,11 @@ impl Remote {
 
     pub fn play(&mut self) -> bool {
         self.send(Command::Play)
+    }
+
+    /// Counts in, and then plays: see `Command::CountIn`.
+    pub fn count_in(&mut self, part: u8, (bar, beat): (u8, u8), whole: u64, each: u32, first: u32) -> bool {
+        self.send(Command::CountIn { part, bar, beat, whole, each, first })
     }
 
     pub fn stop(&mut self) -> bool {
@@ -183,6 +225,16 @@ impl Remote {
     /// The next measured key's answer, if there is one.
     pub fn answer(&mut self) -> Option<Answer> {
         self.answers.pop().map(|[stamp, wait, delay]| Answer { from: (delay >> 56) as u8, stamp, wait, delay: delay & MOST_DELAY })
+    }
+
+    /// The next of the places the song has been told to be at, if there is one.
+    pub fn place(&mut self) -> Option<Place> {
+        self.places.pop().map(Place::unpack)
+    }
+
+    /// The speakers' samples in a second.
+    pub fn rate(&self) -> u32 {
+        self.rate
     }
 
     /// Where the song has got to, in ticks.

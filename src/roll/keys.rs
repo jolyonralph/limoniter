@@ -51,6 +51,16 @@ impl RollTab {
                     self.play_or_stop();
                 }
             }
+            (Key::Space, false, true, false) => {
+                if !repeat {
+                    self.record_or_not();
+                }
+            }
+            (Key::Enter, false, true, false) => {
+                if !repeat {
+                    self.keep_played();
+                }
+            }
             (Key::Z, true, false, false) => self.undo(),
             (Key::Z, true, true, false) | (Key::Y, true, false, false) => self.redo(),
             (Key::A, true, false, false) => self.pick_all(),

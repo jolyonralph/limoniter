@@ -2,7 +2,7 @@
 //! opens the device and gives it to the feed, which no test does.
 
 use super::instrument::Part;
-use super::live::Clock;
+use super::live::{self, Clock};
 use super::player::{Engine, Moment};
 use super::remote::{self, Remote};
 use super::MAX_BLOCK;
@@ -112,8 +112,8 @@ fn stream<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: cpal:
         config,
         move |data: &mut [T], info| {
             let at = info.timestamp();
-            let delay = at.playback.saturating_duration_since(at.callback);
-            feed.fill(data, channels, Moment { asked: nanos(at.callback), delay: u64::try_from(delay.as_nanos()).unwrap_or(u64::MAX) });
+            let delay = u64::try_from(at.playback.saturating_duration_since(at.callback).as_nanos()).unwrap_or(u64::MAX);
+            feed.fill(data, channels, Moment { asked: nanos(at.callback), delay, heard: live::now().saturating_add(delay) });
         },
         move |error| match error.kind() {
             cpal::ErrorKind::Xrun => {
@@ -145,6 +145,8 @@ impl Speakers {
         if let Some(block) = block {
             config.buffer_size = cpal::BufferSize::Fixed(block);
         }
+        // What time is counted from is settled here, so that the sound thread never has to.
+        live::began();
         let (mut engine, remote) = remote::engine(parts, config.sample_rate);
         prepare(&mut engine, config.sample_rate);
         let blocks = Arc::new(Blocks::default());

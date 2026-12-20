@@ -5,7 +5,7 @@
 use super::command::Command;
 use super::instrument::Control;
 use super::ring::{Receiver, Sender, Words, ring};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Instant;
 
@@ -81,6 +81,32 @@ impl Clock {
     pub fn now(&self) -> u64 {
         self.said.saturating_add(u64::try_from(self.then.elapsed().as_nanos()).unwrap_or(u64::MAX))
     }
+}
+
+/// What the moments things are heard and played at are counted from: the first time anybody asked.
+pub fn began() -> Instant {
+    static BEGAN: OnceLock<Instant> = OnceLock::new();
+    *BEGAN.get_or_init(Instant::now)
+}
+
+/// Now, in billionths of a second since then: for a keyboard's thread and the speakers' alike.
+pub fn now() -> u64 {
+    #[cfg(test)]
+    if let Some(now) = MADE_UP.get() {
+        return now;
+    }
+    u64::try_from(began().elapsed().as_nanos()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+thread_local! {
+    static MADE_UP: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// A test says what time it is, for its own thread.
+#[cfg(test)]
+pub fn set_now(now: u64) {
+    MADE_UP.set(Some(now));
 }
 
 /// One keyboard's end. Each order says whether there was room for it. Dropping it lets go of every note it holds.

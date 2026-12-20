@@ -5,7 +5,7 @@ use super::super::index::end_of;
 use super::super::time::{Snap, View};
 use super::super::{RollTab, Tool, moved};
 use super::{STRIP, colour, notes::Notes};
-use crate::i18n::tr;
+use crate::i18n::{tf, tr};
 use crate::midi_doc::edit::NewNote;
 use crate::midi_doc::{Id, Note};
 use crate::synth::Held;
@@ -158,7 +158,7 @@ impl RollTab {
     /// How far along it can be moved: past the end, to where more can be written.
     fn longest(&self, view: &View) -> u64 {
         let bar = self.bars.mark(self.shown.end).bar;
-        self.shown.end.max(self.place) + (bar * 8).max((f64::from(self.ui.area.width()) * 0.5 / view.scale) as u64)
+        self.shown.end.max(self.place).max(self.position() as u64) + (bar * 8).max((f64::from(self.ui.area.width()) * 0.5 / view.scale) as u64)
     }
 
     /// The wheel: up and down; along, with Shift; and with Ctrl, wider and narrower in time, or with both, in pitch.
@@ -473,6 +473,9 @@ impl RollTab {
                 self.delete();
             }
             ui.separator();
+            if item(ui, any && self.snap != Snap::Off, &tf!("Quantise to {}", self.snap.words()), "") {
+                self.quantise();
+            }
             if item(ui, true, tr("Select all"), "Ctrl+A") {
                 self.pick_all();
             }
@@ -653,6 +656,12 @@ impl RollTab {
             Some(Doing::Change(all)) => all.iter().for_each(|(_, n)| new(n)),
             Some(Doing::Add(all)) => all.iter().for_each(new),
             _ => {}
+        }
+        shapes += notes.finish();
+        // What's being recorded, as it's played.
+        let mut notes = Notes::new(painter, area, view);
+        for (key, start, end, _) in self.coming_notes() {
+            notes.add(start, end.max(start + 1.0), key, theme::mix(back, theme::problem_mark(), 0.85), Some(edge));
         }
         shapes + notes.finish()
     }

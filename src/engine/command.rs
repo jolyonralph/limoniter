@@ -22,6 +22,9 @@ pub enum Command {
     MasterLevel(f32),
     /// Everything quiet, now.
     Panic,
+    /// Counts the beats before playing from where the song is: on this part, with so many beats to a bar, beginning
+    /// with this one of them (from 0). The rest is in samples: how long it all is, a beat, and the wait for the first.
+    CountIn { part: u8, bar: u8, beat: u8, whole: u64, each: u32, first: u32 },
 }
 
 /// The first word: which order, then three small numbers.
@@ -61,6 +64,7 @@ impl Command {
             Command::Mute(part, on) => [head(11, part, on.into(), 0), 0, 0],
             Command::MasterLevel(level) => [head(12, 0, 0, 0), level.to_bits().into(), 0],
             Command::Panic => [head(13, 0, 0, 0), 0, 0],
+            Command::CountIn { part, bar, beat, whole, each, first } => [head(14, part, bar, beat), whole, u64::from(each) << 32 | u64::from(first)],
         }
     }
 
@@ -92,6 +96,7 @@ impl Command {
             11 => Command::Mute(a, b != 0),
             12 => Command::MasterLevel(number),
             13 => Command::Panic,
+            14 => Command::CountIn { part: a, bar: b, beat: c, whole: second, each: (third >> 32) as u32, first: third as u32 },
             _ => return None,
         })
     }

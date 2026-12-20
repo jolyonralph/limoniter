@@ -7,9 +7,9 @@ use super::handover::{Taken, Taker};
 use super::instrument::{Control, Part};
 use super::live::{Keyboards, LINES};
 use super::mixer::{Master, Strip, smoothing};
-use super::remote::{MOST_DELAY, Status};
+use super::remote::{Going, MOST_DELAY, Place, Status};
 use super::ring::{Receiver, Sender};
-use super::song::{Song, Tick, What};
+use super::song::{Event, Song, Tick, What};
 use super::tape::{Tape, Taper};
 use super::{FADE_SECONDS, MAX_BLOCK, MAX_PARTS, SLOTS, VOICES};
 use std::sync::Arc;
@@ -22,6 +22,8 @@ pub struct Rack(pub Vec<Part>);
 pub struct Moment {
     pub asked: u64,
     pub delay: u64,
+    /// The same first sample by `live::now`, or 0 where nobody's told where the song is.
+    pub heard: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,6 +56,20 @@ struct Voice {
 
 const NO_VOICE: Voice = Voice { on: false, part: 0, key: 0, from: From::Live(0), order: 0, let_go: false, by_pedal: false, fresh: false, tapped: false, fading: None, old_rack: false };
 
+/// The beats before the song begins, in samples.
+#[derive(Clone, Copy, Debug)]
+struct CountIn {
+    part: u8,
+    bar: u8,
+    beat: u8,
+    each: u64,
+    left: u64,
+    until_beat: u64,
+}
+
+/// What counts in: General MIDI's high and low wood blocks, the high one for the first of a bar.
+pub const CLICKS: [(u8, u8); 2] = [(76, 127), (77, 100)];
+
 pub struct Engine {
     rate: u32,
     commands: Receiver,
@@ -62,6 +78,7 @@ pub struct Engine {
     pedals: [u64; LINES + 1],
     bent: [u64; LINES + 1],
     answers: Sender,
+    places: Sender,
     songs: Taker<Song>,
     racks: Taker<Rack>,
     status: Arc<Status>,
@@ -74,6 +91,10 @@ pub struct Engine {
     old_rack: Option<Box<Rack>>,
 
     playing: bool,
+    count_in: Option<CountIn>,
+    /// Where the song should be next if nothing moves it, once that's been told in this block.
+    told: Option<(Going, u64)>,
+    tell: bool,
     /// The next sample of the song to be made, and the next event not yet done.
     at: u64,
     next: usize,
@@ -115,6 +136,7 @@ pub struct Ends {
     pub commands: Receiver,
     pub keyboards: Keyboards,
     pub answers: Sender,
+    pub places: Sender,
     pub songs: Taker<Song>,
     pub racks: Taker<Rack>,
     pub status: Arc<Status>,
@@ -122,7 +144,7 @@ pub struct Ends {
 
 impl Engine {
     pub fn new(song: Song, rack: Rack, rate: u32, ends: Ends) -> Engine {
-        let Ends { commands, keyboards, answers, songs, racks, status } = ends;
+        let Ends { commands, keyboards, answers, places, songs, racks, status } = ends;
         let hertz = f64::from(rate);
         let buffer = || (vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]);
         let mut engine = Engine {
@@ -132,6 +154,7 @@ impl Engine {
             pedals: [0; LINES + 1],
             bent: [0; LINES + 1],
             answers,
+            places,
             songs,
             racks,
             status,
@@ -140,6 +163,9 @@ impl Engine {
             rack: Box::new(rack),
             old_rack: None,
             playing: false,
+            count_in: None,
+            told: None,
+            tell: false,
             at: 0,
             next: 0,
             looping: None,
@@ -177,6 +203,7 @@ impl Engine {
     pub fn at_moment(&mut self, moment: Moment) {
         self.moment = moment;
         self.since = 0;
+        self.tell = moment.heard != 0;
     }
 
     /// Makes the next stretch of sound, of any length, into two buffers of one length.
@@ -188,13 +215,23 @@ impl Engine {
             self.hear_the_keyboards();
             let mut done = 0;
             while done < left.len() {
+                self.count();
                 if self.playing {
                     self.do_whats_due();
                 }
                 let most = left.len() - done;
-                let n = if self.playing { self.until_something().min(most as u64) as usize } else { most };
+                let until = match &self.count_in {
+                    Some(c) => c.left.min(c.until_beat).max(1),
+                    None if self.playing => self.until_something(),
+                    None => most as u64,
+                };
+                let n = until.min(most as u64) as usize;
+                self.tell_place(done as u64, n as u64);
                 loudest = loudest.max(self.make(&mut left[done..done + n], &mut right[done..done + n]));
-                if self.playing {
+                if let Some(c) = &mut self.count_in {
+                    c.left = c.left.saturating_sub(n as u64);
+                    c.until_beat = c.until_beat.saturating_sub(n as u64);
+                } else if self.playing {
                     self.at += n as u64;
                 }
                 done += n;
@@ -202,11 +239,52 @@ impl Engine {
             self.since += left.len() as u64;
         }
         self.status.made(left, right);
-        self.status.tell(self.song.tempo.tick(self.at), self.playing, self.sounding(), loudest);
+        self.status.tell(self.song.tempo.tick(self.at), self.playing(), self.sounding(), loudest);
     }
 
+    /// The count-in is part of it.
     pub fn playing(&self) -> bool {
-        self.playing
+        self.playing || self.count_in.is_some()
+    }
+
+    /// Strikes the count-in's beats, and begins the song when they're over.
+    fn count(&mut self) {
+        let Some(mut c) = self.count_in else { return };
+        if c.left == 0 {
+            self.obey(Command::Play, 0);
+            return;
+        }
+        if c.until_beat == 0 {
+            let (key, velocity) = CLICKS[usize::from(c.beat != 0)];
+            c.beat = (c.beat + 1) % c.bar.max(1);
+            c.until_beat = c.each;
+            self.count_in = Some(c);
+            self.start(c.part, key, velocity, From::Song { tick: Tick::MAX, end: u64::MAX });
+        }
+    }
+
+    /// Says where the song is, if it's the start of a block or it isn't where it would have been. If nobody's looking
+    /// there may be no room, and nothing's missed.
+    fn tell_place(&mut self, done: u64, n: u64) {
+        if self.moment.heard == 0 {
+            return;
+        }
+        let (going, at) = match &self.count_in {
+            Some(c) => (Going::CountIn, c.left),
+            None if self.playing => (Going::Playing, self.at),
+            None => (Going::Stopped, 0),
+        };
+        let jumped = self.told != Some((going, at));
+        if jumped || self.tell && going != Going::Stopped {
+            let heard = self.moment.heard + (self.since + done) * 1_000_000_000 / u64::from(self.rate.max(1));
+            self.places.push(Place { heard, at, tick: self.song.tempo.tick(self.at), going, jumped }.pack());
+        }
+        self.tell = false;
+        self.told = Some((going, match going {
+            Going::Stopped => 0,
+            Going::CountIn => at.saturating_sub(n),
+            Going::Playing => at + n,
+        }));
     }
 
     /// The next sample of the song to be made.
@@ -411,7 +489,14 @@ impl Engine {
         }
         self.looping = self.looping.map(|(from, to)| (moved(from), moved(to)));
         self.place_loop();
-        self.go_to(self.song.tempo.sample(tick) + into);
+        let at = self.song.tempo.sample(tick) + into;
+        // Where the controllers so far are the same, they're left as they are, with whatever's been turned by hand.
+        let next = self.song.events.partition_point(|e| e.at < at);
+        if controls(&old.events[..self.next]).eq(controls(&self.song.events[..next])) {
+            (self.at, self.next) = (at, next);
+        } else {
+            self.go_to(at);
+        }
         self.old_song = Some(old);
         true
     }
@@ -419,10 +504,12 @@ impl Engine {
     fn obey(&mut self, command: Command, player: u8) {
         match command {
             Command::Play => {
+                self.count_in = None;
                 self.go_to(self.at);
                 self.playing = true;
             }
             Command::Stop => {
+                self.count_in = None;
                 self.playing = false;
                 self.let_go_of_song();
             }
@@ -476,8 +563,14 @@ impl Engine {
                     self.master.arrive();
                 }
             }
-            Command::Panic => {
+            Command::CountIn { part, bar, beat, whole, each, first } => {
+                self.let_go_of_song();
                 self.playing = false;
+                self.go_to(self.at);
+                self.count_in = Some(CountIn { part, bar, beat, each: u64::from(each.max(1)), left: whole, until_beat: u64::from(first) });
+            }
+            Command::Panic => {
+                (self.playing, self.count_in) = (false, None);
                 for voice in self.voices.iter_mut().filter(|v| v.on) {
                     voice.fading = voice.fading.or(Some(self.fade));
                 }
@@ -763,6 +856,10 @@ impl Engine {
         self.voices[i].fresh = false;
         self.voices[i].on = on;
     }
+}
+
+fn controls(events: &[Event]) -> impl Iterator<Item = (u8, What)> {
+    events.iter().filter(|e| matches!(e.what, What::Control(_))).map(|e| (e.part, e.what))
 }
 
 /// An instrument gone wrong mustn't spoil the rest: what isn't a number is silence, and nothing's absurdly loud.

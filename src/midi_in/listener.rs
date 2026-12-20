@@ -3,11 +3,10 @@
 
 use super::decoder::{Decoder, Message};
 use crate::engine::instrument::Control;
-use crate::engine::live::Live;
+use crate::engine::live::{self, Live};
 use crate::engine::ring::Sender;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::Instant;
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// The channel that General MIDI keeps for drums: the tenth.
 pub const DRUM_CHANNEL: u8 = 9;
@@ -124,16 +123,10 @@ impl Routes {
         }
     }
 
-    fn controller_kept(&self, channel: u8, number: u8) -> bool {
+    pub fn controller_kept(&self, channel: u8, number: u8) -> bool {
         let at = place(channel, number);
         self.controllers[at / 64].load(Ordering::Relaxed) & 1 << (at % 64) != 0
     }
-}
-
-/// What the times messages arrived at are counted from, which is when this was first asked.
-pub fn began() -> Instant {
-    static BEGAN: OnceLock<Instant> = OnceLock::new();
-    *BEGAN.get_or_init(Instant::now)
 }
 
 /// No note went anywhere from this key.
@@ -144,19 +137,17 @@ pub struct Listener {
     outlet: Arc<Mutex<Outlet>>,
     routes: Arc<Routes>,
     heard: Sender,
-    /// What `At` counts from.
-    began: Instant,
     /// The part and key each key held down was sent to, so it's let go there whatever has been changed since.
     went: Box<[(u8, u8)]>,
 }
 
 impl Listener {
     pub fn new(outlet: Arc<Mutex<Outlet>>, routes: Arc<Routes>, heard: Sender) -> Listener {
-        Listener { decoder: Decoder::default(), outlet, routes, heard, began: began(), went: vec![NOWHERE; 2048].into() }
+        Listener { decoder: Decoder::default(), outlet, routes, heard, went: vec![NOWHERE; 2048].into() }
     }
 
     pub fn hear(&mut self, bytes: &[u8]) {
-        let at = u64::try_from(self.began.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let at = live::now();
         let mut outlet = self.outlet.lock().unwrap_or_else(PoisonError::into_inner);
         let Outlet { live, plan } = &mut *outlet;
         let (routes, went, heard) = (&self.routes, &mut self.went, &mut self.heard);

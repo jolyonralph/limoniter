@@ -145,7 +145,7 @@ impl Rig {
     fn loud(&mut self, frames: usize) -> f32 {
         let mut out = vec![0f32; frames * 2];
         for block in out.chunks_mut(960) {
-            self.feed.fill(block, 2, Moment { asked: 1 << 40, delay: 1000 });
+            self.feed.fill(block, 2, Moment { asked: 1 << 40, delay: 1000, heard: 0 });
         }
         out.iter().fold(0.0, |m, s| m.max(s.abs()))
     }
@@ -345,7 +345,7 @@ fn keys_are_timed_on_the_speakers_clock() {
     rig.driver.send("1", &[0x99, 36, 100, 0x99, 36, 0, 0xB0, 74, 1]);
     let now = clock.now();
     rig.remote.note_on_measured(0, 84, 100, now);
-    rig.feed.fill(&mut [0f32; 960], 2, Moment { asked: now + 1_000_000, delay: 7_000_000 });
+    rig.feed.fill(&mut [0f32; 960], 2, Moment { asked: now + 1_000_000, delay: 7_000_000, heard: 0 });
     let mut answers: Vec<_> = std::iter::from_fn(|| rig.remote.answer()).collect();
     answers.sort_by_key(|a| a.from);
     assert_eq!(answers.len(), 2);
