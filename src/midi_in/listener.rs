@@ -143,6 +143,8 @@ pub struct Listener {
 
 impl Listener {
     pub fn new(outlet: Arc<Mutex<Outlet>>, routes: Arc<Routes>, heard: Sender) -> Listener {
+        // macOS asks for a lock's memory when it's first used: that's now, not when the first note comes.
+        drop(outlet.lock());
         Listener { decoder: Decoder::default(), outlet, routes, heard, went: vec![NOWHERE; 2048].into() }
     }
 

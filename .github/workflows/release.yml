@@ -58,7 +58,7 @@ jobs:
     needs: check
     runs-on: windows-latest
     # The whole test suite with no cache, which has taken most of an hour on its own.
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
 
@@ -108,7 +108,7 @@ jobs:
     needs: check
     runs-on: macos-latest
     # Built twice (Apple Silicon and Intel) with no cache.
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
 

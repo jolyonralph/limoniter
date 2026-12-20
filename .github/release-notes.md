@@ -1,36 +1,52 @@
 Limoniter 0.24.0 edits Markdown and RTF files as the pages they make, opens the files of the old word processors as pages, puts tabs, terminals and a machine's screen in windows of their own for a second monitor, and opens web pages from F9 in a Chrome or Edge window of its own. AI agents can work by rules and within limits, run as another user, and rebuild a Spectrum program from its tape. And LimAmp's Auto DJ becomes a DJ: it hears each song's beat, bars, key and phrases, beatmatches and blends from phrase to phrase with the equaliser and effects, suggests the best order with your say over it, saves DJ sets and exports the mix, all on a tab of its own.
 
-**Writing**
-- **Visual Markdown editing** (Show, Preview, Visual editing, or the **Visual** button of Show as): a `.md` file edited as it reads, as Typora and Obsidian's live preview do. The Markdown of a line shows, dimmed, only while the caret is in it, and a bar has bold, italic, links (Ctrl+K), headings, lists, task boxes, quotes, code blocks, tables, pictures and rules. A table is a grid you type in, with rows and columns put in, moved and aligned from its right-click menu; pictures dropped or pasted are saved beside the file; Mermaid diagrams and TeX maths are drawn in place (the maths by Limoniter's own layout, in the preview too); and spelling mistakes are marked. The view never rewrites the file: every edit is an edit of its text, so the rest of its bytes stay as they were.
-- **Visual RTF editing** (Settings, Files, "Open RTF files as a page to edit", or the **Visual** button; File, New as, Rich Text document): a `.rtf` file edited as a page, as WordPad did, with fonts, sizes, colours, highlights, alignment, indents, lists, tables and pictures, a bar, and WordPad's keys. What the view doesn't understand is kept, and pictures dropped or pasted are saved in the file as WordPad writes them.
-- **Old documents open as pages**: a file from an old word processor that Limoniter is sure of opens as a page of its conversion to RTF, read only, saying what format it is, how sure Limoniter is and why. **Save as RTF...** and **Edit as RTF** take it further, notes give the byte offset wherever something was skipped, and **Bytes** shows the original beside the page, a selection in one showing its place in the other. **Read as...** tries any reader on a file, and **All documents to RTF...** converts every document on a disk image, or in a folder of the Project panel, at once.
-- **New readers for old documents**: Acorn VIEW, SpeedScript, WordStar 5, 6 and 7 (footnotes and all), Windows Write, Word for DOS, Microsoft Works for DOS, Quill (out of QL microdrive images), LocoScript (out of PCW discs: all of version 1, the words of 2 to 4), Tasword Two, AtariWriter and AtariWriter Plus (out of ATR images), AppleWorks and AppleWorks GS (out of ProDOS images, whose file types the image browser now shows), geoWrite (out of D64 images), Psion Word, and MacWrite 4.5 to 5.
+Limoniter 0.25.0 makes music and runs more machines. There's a synthesizer, a piano roll that edits and records MIDI songs, and MIDI keyboards played straight into both and into the trackers. The compact Macintosh and the Acorn Archimedes are built in, with your own ROMs, along with the VZ200, the VZ300 and the Mattel Aquarius. GIFs and videos play, and can be cropped, trimmed and converted. The Greaseweazle window tells what an old floppy is and names it for you, and two more How To Code guides cover the Atari 2600 and the BBC Micro.
 
-**Windows, the web and looks**
-- **Pop-out windows for a second monitor**: right-click a tab and choose **Move to its own window**; the terminals, a built-in machine's screen (the machine keeps running) and the debugger can go too. Drag them to any monitor, and close one to put it back. F11 makes one full screen, and where each was put is kept with the project and opens again with it.
-- **Web pages in a browser window of Limoniter's own**: F9 on a web project, or Serve this folder, opens the page in a Chrome or Edge window with its own profile, back where you last put it for that project. F9 again reloads it rather than opening another tab, and the page's console, errors and warnings show in the Output panel with the file and line as a link. Without Chrome or Edge, or with it turned off (Settings, Web pages), the default browser opens as before.
-- **Terminal tabs** show just the terminal's name ("app (2)" for a second one), and **Close** is on a terminal tab's right-click menu.
-- **Gradient backdrops**: wherever a backdrop picture can be chosen there's **Gradient...** too, linear or radial with two to four colours, or made from the theme's colours, drawn smooth at any size. A theme can give the Project, Functions and AI agents panels and the other side panels a backdrop each, and a project's own panel pictures come first.
-- **A LimAmp skin that matches the theme**: LimAmp's **Theme colours** look takes the window theme's colours and stays readable whatever they are. **Make a skin for this window theme** links the two in one click, **Save this look as a skin file** writes a `.wsz` that Winamp opens too, and New from a picture can make skins with a quiet slice of the photo behind them.
+**Making music**
+- **Synthesizer** (Tools, Music and sound): a tab for making and playing sounds with a six-operator FM synthesizer, from a MIDI keyboard, the computer's letters or the piano on the screen, over LimAmp or any other music if you like. **Simple** has six large knobs that work on any of its 14 sounds, and **Surprise me**; **Full** has the six operators as blocks to join by dragging. It reads DX7 sounds from `.syx` files, which come out close rather than the same. **Stop all sound** silences everything.
+- **Piano roll** (**Edit in the piano roll** by a MIDI file's Play, or File, New, Music, MIDI song): every note drawn, and heard at once as you change it. Each track has its own instrument, level and pan: a General MIDI sound, a SoundFont's, the synthesizer's or one from the sample library.
+- **Record what you play** (the red button, or Shift+Space): onto the chosen track, with pedals, bend and knobs, a count-in, a metronome, passes round a loop kept as takes, and the speakers' delay allowed for. **Keep what I just played** (Shift+Enter) saves what you played with nothing recording.
+- **MIDI keyboards** (Settings, Sound): found as they're plugged in. **Assign controller**, then turn a knob to give it a control; pads play drums; and all of it is remembered for each keyboard. **Measure the delay** shows how long a key takes to be heard.
+- **MIDI files play as they're written**, with every note at its exact time, on SoundFonts played whole. **Tracks** mutes any of them or lets you hear some alone.
+- **SoundFonts inside a song**, if you choose: only the sounds it uses, or all of them, packed with nothing lost, so that a `.limsong` plays the same where nobody has them.
+- **The trackers and MIDI**: play and write patterns from a MIDI keyboard, open a module in the piano roll, and make an Amiga or PC module from a piano-roll song, with what won't fit listed first.
+- **Sounds made into samples**: **Make samples** turns any synthesizer sound into a tracker instrument, sample-library instruments or WAV files, and **Record** keeps your playing as a sample.
 
-**AI agents**
-- **Approve by rule**: let an agent make edits and new files inside its own folder, and run the commands you list (`cargo build`, `make`), without asking. Anything that chains, pipes or redirects is still asked, paths are judged by where they really lead, and the transcript says each time something went through by rule.
-- **Limits** of rounds, minutes at work and spending for each session, with a default for each account: the session stops after the step it's on and says which limit it reached, and **Continue once** carries on.
-- **Questions with choices** from the agent, shown as a form in the transcript, and **investigation notes** about a program being taken apart, tied to its addresses, kept in `.limoniter/notes/` and marked on the disassembly's lines (Tools, **Investigation notes**).
-- **Rebuild a program** (Project, Rebuild a program...): give it a ZX Spectrum `.tap` or `.sna` and it makes a project with the original kept by its SHA-1 and Limoniter's disassembly as the source, and Claude Code or Codex rebuilds it in rounds, in its own copy and within your limits. Limoniter's own checks compare every byte with the original, and run the two side by side in the built-in Spectrum to compare their screens; Tools, **Rebuild rounds...** shows each round.
-- **Run as another user**: an account can name a user the agent runs as (in WSL through `wsl -u`; on Linux and macOS through sudo, with a rule or a password asked once), so it can't reach what that user can't. The session shows the user.
-- When Claude Code stops by itself, everything it said on its way out is shown, even on a busy machine. The New session box is quicker, looking at Git only when a separate copy is wanted.
+**Pictures and video**
+- **GIFs** are shown moving, with play, pause and a step each way. **Crop, resize and trim a GIF** does so to a size or a shape, with every frame, time and loop kept, and shows the size in bytes before saving.
+- **Videos** (MP4, M4V, WebM, QuickTime and Matroska) play beside their bytes, through the FFmpeg on your computer; Limoniter offers to install it, and shows the command first.
+- **Convert videos** between MP4 and WebM, one or several at once, and **Make a GIF from a video**, choosing the clip, its size and its colours.
 
-**LimAmp's Auto DJ**
-- **The Auto DJ tab** (MISC, Auto DJ, Show the Auto DJ tab): two decks with each track's cover, a scrolling waveform and its marks, the crossfader moving by itself, a dial for the mode, the next transition with a countdown, and **Preview** to hear it. Previous, Play, Pause and Next sit between the decks; with Auto DJ on, Pause fades out and Play fades back in (LimAmp's buttons and the media keys too). The mix is a list, a song to a line with its tempo and key, and a line between songs says what each transition will do and, where a mode falls back to a plain fade, why. Drag a song to move it, or click a transition to change it by hand.
-- **DJ mode beatmatches**: every beat of each song is heard (a live drummer's drift and a change of tempo kept), with its bars, and the next song comes in on a bar, sped up or slowed to the tempo of the one playing and eased back afterwards. In a blend the basses are swapped on a bar, never both at once, and songs that can't be matched are echoed out or filtered away. Where the beat isn't sure, it fades as Smooth does.
-- **Club mode blends from phrase to phrase**: Auto DJ also hears each song's key (on the Camelot wheel) and its phrases and sections (intro, build, drop, breakdown, outro), scores several ways from one song into the next for rhythm, key, energy, sound and voices on top of each other, and plays the best, with long blends of 16 or 32 bars. **Crazy** (experimental) throws in spinbacks, brakes and scratches on a bar.
-- **The best order, with your say over it**: **Suggest an order** scores how well each song really mixes into the next and offers a better order beside the old one, with a reason for each move. Start or end with a track, keep tracks in place or together, choose the shape of the set, or reorder only what's still to come; **Suggest a swap** tints the other tracks from green to red by how well they'd fit.
-- **Play once or Loop**: by default the last track now plays out to its end, then there's silence; **Loop** starts the list again, mixed in like any other track. It's LimAmp's Repeat, so a playlist you had on repeat stays on Loop.
-- **Replay request**: right-click a track that has played and it plays again where it fits best among the tracks still to come, never last. It's for this time only, never saved with the playlist, and **Cancel replay request** takes it back.
-- **DJ sets**: save the playlist with its Auto DJ choices as an ordinary M3U8 that any player plays in order; opening it brings everything back, finding tracks that have moved by their names.
-- **Export the mix** as one WAV, FLAC or MP3, made exactly as Auto DJ plays it, with a cue sheet if you like.
-- **Tuned on real music**: bars are found from the kick, the backbeat and the chords changing, and the key no longer leans a fifth upward. Songs analysed before are analysed again the next time they play.
+**New machines built in**
+- **The compact Macintosh**: the 128K, 512K, Plus, SE and Classic, with your own ROMs. F9 on a floppy's or a hard disk's image runs it in a panel beside the file, with sound, drives that read, write and format, and a debugger. Retro, Apple, Macintosh switches one on with no disk.
+- **The Acorn Archimedes**: an A310 with your own RISC OS ROMs. F9 runs RISC OS floppies, ARM source and BBC BASIC V; files can be added to RISC OS discs, changed and deleted, keeping their types and dates.
+- **The VZ200 and VZ300, and the Mattel Aquarius**, with your own ROMs, their BASICs listed and typed as text, and their tapes. **The Enterprise 64 and 128** run in Limoniter's window through ep128emu, and the **SAM Coupé's** discs in SimCoupé or MAME.
+
+**Acorn's 8-bit machines**
+- **BeebAsm source** is built by Limoniter's own assembler, and F9 runs the disc it describes. BBC BASIC's inline assembler is coloured and checked, and hovering explains the MOS calls and the hardware.
+- **Mode 7 teletext editor** (Retro): type and draw pages with their control codes, and save them as `.tti`, screen bytes or a BASIC program.
+- **A 6502 second processor** for the built-in BBC Micro and Master, **sideways ROMs** made, checked and run, the Atom's tapes as sound, joysticks on keys, and tapes and discs saved back.
+- **Rebuild a program** takes programs from the BBC Micro, Electron and Atom as well as the Spectrum.
+- BeebEm, Elkulator and MAME can be used beside b2.
+
+**How To Code**
+- **The Atari 2600** in 17 chapters with 19 example programs, and **the BBC Micro and the Electron** in 21 chapters with 21 programs, in Help and on the website, free to use (CC0).
+
+**Old floppies (Greaseweazle)**
+- **Identify this disk** reads a few tracks and says what it is, from PC, Amiga and Atari ST to Macintosh, BBC Micro and HP 150. Reading a disk does that first by itself and needs no file name typed: **Name this disk** offers its label, or its one program or file, when it's been read, and never writes over a file.
+
+**LimAmp and Auto DJ**
+- **Beatmatched joins sound clean**: the speed is changed in a new way, **Steady**, **Crisp** or **Turntable**, chosen for each join.
+- **Rate transitions** from 1 to 5 stars: Auto DJ plays those you liked again, and finds another way where you didn't.
+- **A time bar** says how long the whole list plays for and when it will end. **Slow songs are no longer counted at double speed**: songs analysed before are analysed again the next time they play.
+- The 1970s display's tape deck has a **ZERO** button, and its rewind stops at 000.
+
+**Languages**
+- Each language is fetched from limoniter.com when you choose it and kept for working offline, so languages and corrections come without a new Limoniter. The program is smaller for it.
+
+**Mended**
+- A click in a tracker is no longer lost when something new is drawn above it at that moment.
+- The built-in Atom starts instead of waiting for a printer, fast tape saves on the BBC Micro are whole, and the built-in Atari 2600 no longer loses a line when a WSYNC ends on a line's last cycle.
 
 ## Downloads
 

@@ -2,6 +2,58 @@
 
 Every release since 0.5.0, newest first. The latest five are described in full; older ones in short, each with a link to its full notes.
 
+## 0.25.0
+
+Released 20 December 2026.
+
+Limoniter 0.25.0 makes music and runs more machines. There's a synthesizer, a piano roll that edits and records MIDI songs, and MIDI keyboards played straight into both and into the trackers. The compact Macintosh and the Acorn Archimedes are built in, with your own ROMs, along with the VZ200, the VZ300 and the Mattel Aquarius. GIFs and videos play, and can be cropped, trimmed and converted. The Greaseweazle window tells what an old floppy is and names it for you, and two more How To Code guides cover the Atari 2600 and the BBC Micro.
+
+**Making music**
+- **Synthesizer** (Tools, Music and sound): a tab for making and playing sounds with a six-operator FM synthesizer, from a MIDI keyboard, the computer's letters or the piano on the screen, over LimAmp or any other music if you like. **Simple** has six large knobs that work on any of its 14 sounds, and **Surprise me**; **Full** has the six operators as blocks to join by dragging. It reads DX7 sounds from `.syx` files, which come out close rather than the same. **Stop all sound** silences everything.
+- **Piano roll** (**Edit in the piano roll** by a MIDI file's Play, or File, New, Music, MIDI song): every note drawn, and heard at once as you change it. Each track has its own instrument, level and pan: a General MIDI sound, a SoundFont's, the synthesizer's or one from the sample library.
+- **Record what you play** (the red button, or Shift+Space): onto the chosen track, with pedals, bend and knobs, a count-in, a metronome, passes round a loop kept as takes, and the speakers' delay allowed for. **Keep what I just played** (Shift+Enter) saves what you played with nothing recording.
+- **MIDI keyboards** (Settings, Sound): found as they're plugged in. **Assign controller**, then turn a knob to give it a control; pads play drums; and all of it is remembered for each keyboard. **Measure the delay** shows how long a key takes to be heard.
+- **MIDI files play as they're written**, with every note at its exact time, on SoundFonts played whole. **Tracks** mutes any of them or lets you hear some alone.
+- **SoundFonts inside a song**, if you choose: only the sounds it uses, or all of them, packed with nothing lost, so that a `.limsong` plays the same where nobody has them.
+- **The trackers and MIDI**: play and write patterns from a MIDI keyboard, open a module in the piano roll, and make an Amiga or PC module from a piano-roll song, with what won't fit listed first.
+- **Sounds made into samples**: **Make samples** turns any synthesizer sound into a tracker instrument, sample-library instruments or WAV files, and **Record** keeps your playing as a sample.
+
+**Pictures and video**
+- **GIFs** are shown moving, with play, pause and a step each way. **Crop, resize and trim a GIF** does so to a size or a shape, with every frame, time and loop kept, and shows the size in bytes before saving.
+- **Videos** (MP4, M4V, WebM, QuickTime and Matroska) play beside their bytes, through the FFmpeg on your computer; Limoniter offers to install it, and shows the command first.
+- **Convert videos** between MP4 and WebM, one or several at once, and **Make a GIF from a video**, choosing the clip, its size and its colours.
+
+**New machines built in**
+- **The compact Macintosh**: the 128K, 512K, Plus, SE and Classic, with your own ROMs. F9 on a floppy's or a hard disk's image runs it in a panel beside the file, with sound, drives that read, write and format, and a debugger. Retro, Apple, Macintosh switches one on with no disk.
+- **The Acorn Archimedes**: an A310 with your own RISC OS ROMs. F9 runs RISC OS floppies, ARM source and BBC BASIC V; files can be added to RISC OS discs, changed and deleted, keeping their types and dates.
+- **The VZ200 and VZ300, and the Mattel Aquarius**, with your own ROMs, their BASICs listed and typed as text, and their tapes. **The Enterprise 64 and 128** run in Limoniter's window through ep128emu, and the **SAM Coupé's** discs in SimCoupé or MAME.
+
+**Acorn's 8-bit machines**
+- **BeebAsm source** is built by Limoniter's own assembler, and F9 runs the disc it describes. BBC BASIC's inline assembler is coloured and checked, and hovering explains the MOS calls and the hardware.
+- **Mode 7 teletext editor** (Retro): type and draw pages with their control codes, and save them as `.tti`, screen bytes or a BASIC program.
+- **A 6502 second processor** for the built-in BBC Micro and Master, **sideways ROMs** made, checked and run, the Atom's tapes as sound, joysticks on keys, and tapes and discs saved back.
+- **Rebuild a program** takes programs from the BBC Micro, Electron and Atom as well as the Spectrum.
+- BeebEm, Elkulator and MAME can be used beside b2.
+
+**How To Code**
+- **The Atari 2600** in 17 chapters with 19 example programs, and **the BBC Micro and the Electron** in 21 chapters with 21 programs, in Help and on the website, free to use (CC0).
+
+**Old floppies (Greaseweazle)**
+- **Identify this disk** reads a few tracks and says what it is, from PC, Amiga and Atari ST to Macintosh, BBC Micro and HP 150. Reading a disk does that first by itself and needs no file name typed: **Name this disk** offers its label, or its one program or file, when it's been read, and never writes over a file.
+
+**LimAmp and Auto DJ**
+- **Beatmatched joins sound clean**: the speed is changed in a new way, **Steady**, **Crisp** or **Turntable**, chosen for each join.
+- **Rate transitions** from 1 to 5 stars: Auto DJ plays those you liked again, and finds another way where you didn't.
+- **A time bar** says how long the whole list plays for and when it will end. **Slow songs are no longer counted at double speed**: songs analysed before are analysed again the next time they play.
+- The 1970s display's tape deck has a **ZERO** button, and its rewind stops at 000.
+
+**Languages**
+- Each language is fetched from limoniter.com when you choose it and kept for working offline, so languages and corrections come without a new Limoniter. The program is smaller for it.
+
+**Mended**
+- A click in a tracker is no longer lost when something new is drawn above it at that moment.
+- The built-in Atom starts instead of waiting for a printer, fast tape saves on the BBC Micro are whole, and the built-in Atari 2600 no longer loses a line when a WSYNC ends on a line's last cycle.
+
 ## 0.24.0
 
 Released 17 December 2026.

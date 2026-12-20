@@ -4,6 +4,7 @@ use super::*;
 use crate::fm::patch::*;
 use crate::midi_in::{Inputs, MadeUp, Message};
 use eframe::egui::{self, Context, Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
+use std::time::{Duration, Instant};
 
 fn quiet_tab() -> SynthTab {
     let mut tab = SynthTab::default();
@@ -170,6 +171,12 @@ fn stop_all_sound_silences_what_a_pedal_and_an_echo_hold() {
         tab.set(place, value);
     }
     screen.draw(&mut tab, vec![]);
+    // Another thread opens the keyboard, and what's played before that isn't heard.
+    let begun = Instant::now();
+    while !inputs.in_words().0.contains("Ready") {
+        assert!(begun.elapsed() < Duration::from_secs(20), "the keyboard never opened");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let mut loud = |frames: usize| {
         let (mut left, mut right) = (vec![0.0f32; frames], vec![0.0f32; frames]);
         engine.render(&mut left, &mut right);

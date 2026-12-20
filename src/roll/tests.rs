@@ -581,7 +581,7 @@ fn the_keyboard_plays_the_chosen_track_and_its_pads_the_drums_over_the_song() {
     let mut ear = Ear::new(&mut tab);
     tab.in_front();
     let begun = Instant::now();
-    while !ear.keyboard.is_open("1") {
+    while !ear.keyboard.is_open("1") || !tab.playing.inputs().unwrap().in_words().0.contains("Ready") {
         assert!(begun.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(1));
     }
