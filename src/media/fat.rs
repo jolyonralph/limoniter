@@ -100,6 +100,8 @@ pub struct Fat {
     clusters: u64,
     label: String,
     partition: bool,
+    /// Where the volume starts in the image: 0, or its partition's first byte.
+    base: u64,
 }
 
 impl Fat {
@@ -110,6 +112,7 @@ impl Fat {
             let inner: Arc<dyn Source> = Arc::new(Slice { inner: source, start, len });
             let mut fat = Self::open(inner, "FAT hard disk image")?;
             fat.partition = true;
+            fat.base = start;
             return Ok(fat);
         }
         if !looks_like_fat(&head) {
@@ -154,6 +157,7 @@ impl Fat {
             clusters,
             label: if label == "NO NAME" { String::new() } else { label },
             partition: false,
+            base: 0,
         };
         // DOS before 4.0 has no label in the boot sector; it's an entry in the root directory marked as one.
         if fat.label.is_empty()
@@ -217,6 +221,20 @@ impl Fat {
             steps += 1;
         }
         Ok(out)
+    }
+
+    /// The clusters of a chain, at most `most` of them.
+    fn chain(&self, first: u64, most: u64) -> Vec<u64> {
+        let mut out = Vec::new();
+        let mut cluster = Some(first).filter(|c| *c >= 2 && *c < self.clusters + 2);
+        while let Some(c) = cluster {
+            if out.len() as u64 >= most.min(self.clusters) {
+                break;
+            }
+            out.push(c);
+            cluster = self.next_cluster(c).ok().flatten();
+        }
+        out
     }
 
     fn entries(&self, raw: &[u8]) -> Vec<Entry> {
@@ -314,6 +332,29 @@ impl Volume for Fat {
             return Err(crate::i18n::tf!("Only {} of this file's {} bytes could be found on the disk.", bytes.len(), entry.size));
         }
         Ok(bytes)
+    }
+
+    fn extents(&self, entry: &Entry) -> Option<Vec<(u64, u64)>> {
+        let bytes = self.cluster_bytes();
+        let clusters = match entry.location {
+            // The root of a FAT12 or FAT16 disk is its fixed area.
+            0 if entry.is_dir && self.width != Width::Fat32 => return Some(vec![(self.base + self.root_start, self.root_entries * 32)]),
+            0 if entry.is_dir => self.chain(self.root_cluster, u64::MAX),
+            first if entry.is_dir => self.chain(first, u64::MAX),
+            first => self.chain(first, entry.size.div_ceil(bytes.max(1))),
+        };
+        Some(clusters.into_iter().map(|c| (self.base + self.data_start + (c - 2) * bytes, bytes)).collect())
+    }
+
+    fn structure(&self) -> Vec<(String, Vec<(u64, u64)>)> {
+        let mut parts = vec![(crate::i18n::tr("boot sector").to_string(), vec![(self.base, self.bytes_per_sector)]), (crate::i18n::tr("FAT").to_string(), vec![(self.base + self.fat_start, self.root_start - self.fat_start)])];
+        if self.width == Width::Fat32 {
+            let bytes = self.cluster_bytes();
+            parts.push((crate::i18n::tr("root folder").to_string(), self.chain(self.root_cluster, u64::MAX).into_iter().map(|c| (self.base + self.data_start + (c - 2) * bytes, bytes)).collect()));
+        } else {
+            parts.push((crate::i18n::tr("root folder").to_string(), vec![(self.base + self.root_start, self.root_entries * 32)]));
+        }
+        parts
     }
 }
 

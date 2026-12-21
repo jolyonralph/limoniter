@@ -806,7 +806,7 @@ pub fn machine_for(format: Format, bytes: &[u8]) -> Option<Machine> {
         Format::Hunk if bytes.starts_with(&[0, 0, 3, 0xF3]) => Machine::Amiga,
         Format::Hunk => return None,
         // A double-density disk, or a high-density one.
-        Format::Adf if matches!(bytes.len(), 901_120 | 1_802_240) => Machine::Amiga,
+        Format::Adf if matches!(bytes.len(), 901_120 | 1_802_240) || bytes.starts_with(b"UAE-1ADF") => Machine::Amiga,
         // An 8-bit ADFS floppy (old map: its root directory says Hugo at sector 2) runs on the BBC Master.
         Format::Adf | Format::Adl if is_old_adfs(bytes) => Machine::Bbc,
         // RISC OS's D, E and F floppies.

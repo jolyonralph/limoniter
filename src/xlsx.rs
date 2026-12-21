@@ -193,7 +193,7 @@ fn styles(xml: &[u8]) -> Result<Vec<Shown>, String> {
 
 /// A date from a count of days since the workbook's own start. The 1900 system counts a 29 February 1900 that
 /// never happened (a mistake kept from Lotus 1-2-3), so day 60 has no real date and later days are one off.
-fn date_text(days: i64, system_1904: bool) -> String {
+pub(crate) fn date_text(days: i64, system_1904: bool) -> String {
     if !system_1904 && days == 60 {
         return "1900-02-29".into();
     }
@@ -344,7 +344,7 @@ fn sheet_rows(xml: &[u8], strings: &[String], styles: &[Shown], system_1904: boo
 
 /// A table from rows of cells. If the first row is all words it names the columns; otherwise they're lettered, as
 /// a spreadsheet does.
-fn table_of(mut rows: Vec<Vec<Cell>>) -> DataTable {
+pub(crate) fn table_of(mut rows: Vec<Vec<Cell>>) -> DataTable {
     while rows.last().is_some_and(|r| r.iter().all(|c| *c == Cell::Null)) {
         rows.pop();
     }

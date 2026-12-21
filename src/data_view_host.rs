@@ -16,7 +16,7 @@ const STRIP_WIDTH: f32 = 250.0;
 /// Whether a file's name says it opens in the data viewer rather than as text.
 pub(super) fn is_data_name(name: &str) -> bool {
     let lower = name.to_lowercase();
-    lower.ends_with(".xlsx") || crate::jsonl::is_jsonl_name(&lower)
+    lower.ends_with(".xlsx") || crate::lotus::is_lotus_name(&lower) || crate::jsonl::is_jsonl_name(&lower)
 }
 
 use crate::data_view::grouped;
@@ -70,7 +70,13 @@ impl Limoniter {
     pub(super) fn open_data_file(&mut self, path: &Path) -> bool {
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         let read = std::fs::read(path).map_err(|e| e.to_string()).and_then(|bytes| {
-            if crate::jsonl::is_jsonl_name(&name) { crate::jsonl::read(&String::from_utf8_lossy(&bytes)).map(|table| vec![(name.clone(), table)]) } else { crate::xlsx::read(bytes) }
+            if crate::jsonl::is_jsonl_name(&name) {
+                crate::jsonl::read(&String::from_utf8_lossy(&bytes)).map(|table| vec![(name.clone(), table)])
+            } else if crate::lotus::is_lotus_name(&name) {
+                crate::lotus::read(&bytes)
+            } else {
+                crate::xlsx::read(bytes)
+            }
         });
         match read {
             Ok(sheets) => {
@@ -108,9 +114,11 @@ impl Limoniter {
         let Some(sheet) = self.docs[index].data.as_deref().and_then(|d| d.sheets.get(d.active)) else { return false };
         let stem = Path::new(&self.docs[index].name()).file_stem().map_or_else(|| "data".to_string(), |s| s.to_string_lossy().into_owned());
         let name = if self.docs[index].data.as_deref().is_some_and(|d| d.sheets.len() > 1) { format!("{stem} {}", sheet.name) } else { stem };
-        let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save as CSV")).add_filter("CSV", &["csv"]).set_file_name(format!("{name}.csv")).save_file() else { return false };
-        let text = crate::data_view::to_csv(&sheet.table, &sheet.rows);
-        match std::fs::write(&path, text) {
+        let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save as CSV")).add_filter("CSV", &["csv"]).add_filter(crate::i18n::tr("Lotus 1-2-3 worksheet"), &["wk1"]).set_file_name(format!("{name}.csv")).save_file() else { return false };
+        // The Lotus file keeps values and words only: formulas have already given way to what they worked out.
+        let wk1 = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wk1"));
+        let bytes = if wk1 { crate::lotus::write_wk1(&sheet.table, &sheet.rows) } else { crate::data_view::to_csv(&sheet.table, &sheet.rows).into_bytes() };
+        match std::fs::write(&path, bytes) {
             Ok(()) => {
                 crate::files_changing::note_own_write(&path);
                 self.print_status = crate::i18n::tf!("Saved {} as CSV.", path.display());

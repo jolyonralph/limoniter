@@ -17,6 +17,7 @@ mod hfe;
 mod kryoflux;
 mod mfm;
 mod pll;
+mod recover;
 mod scp;
 
 use super::{Entry, InfoSection, Source, Volume};
@@ -29,6 +30,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub struct Flux {
     pub gaps: Vec<f32>,
     pub revolutions: usize,
+    /// Where in `gaps` the index hole passed: each revolution runs from one to the next. Empty when the image
+    /// doesn't say.
+    pub index: Vec<usize>,
+}
+
+impl Flux {
+    /// Each whole revolution's gaps, from index to index.
+    pub fn revolutions(&self) -> Vec<&[f32]> {
+        self.index.windows(2).filter(|w| w[0] < w[1] && w[1] <= self.gaps.len()).map(|w| &self.gaps[w[0]..w[1]]).collect()
+    }
 }
 
 /// A sector as decoded from a track.
@@ -225,17 +236,23 @@ pub struct FluxDisk {
     inner: Option<Box<dyn Volume>>,
     plain: Arc<Vec<u8>>,
     plain_name: String,
+    /// For an Amiga disk with tracks that aren't AmigaDOS's: the whole disk as UAE's extended ADF.
+    extended: Option<Arc<Vec<u8>>>,
     notes: Vec<String>,
     info: Vec<InfoSection>,
 }
 
 /// An entry's `extra` for the plain image of the whole disk.
 pub const WHOLE_DISK: u64 = u64::MAX;
+/// An entry's `extra` for an Amiga disk as an extended ADF, its own tracks kept as they are.
+pub const EXTENDED_DISK: u64 = u64::MAX - 1;
 
 /// The sectors decoded from a flux image, as the plain image of the disk (an `.adf`, `.st`, `.d64` and so on), with
 /// the name it's offered under; None when nothing could be decoded.
 pub fn decoded_image(volume: &dyn Volume) -> Option<(String, Vec<u8>)> {
-    let whole = volume.list(None).ok()?.into_iter().find(|e| e.extra == WHOLE_DISK)?;
+    // An Amiga disk with tracks of its own runs as the extended ADF, which keeps them.
+    let entries = volume.list(None).ok()?;
+    let whole = entries.iter().find(|e| e.extra == EXTENDED_DISK).or_else(|| entries.iter().find(|e| e.extra == WHOLE_DISK))?.clone();
     let bytes = volume.read(&whole).ok()?;
     Some((whole.name, bytes))
 }
@@ -273,6 +290,37 @@ pub fn open_zip_set(source: Arc<dyn Source>) -> Option<Result<Box<dyn Volume>, S
     Some(Ok(Box::new(read_disk(Container::KryoFlux(files), vec![note])) as Box<dyn Volume>))
 }
 
+/// A flux image's file (or one of a KryoFlux set's) as the tracks it holds.
+fn container_of(path: &Path) -> Result<Container, String> {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if kryoflux::place_of(&name).is_some()
+        && let Some(files) = kryoflux::folder_set(path)
+    {
+        return Ok(Container::KryoFlux(files));
+    }
+    let source: Arc<dyn Source> = Arc::new(super::FileSource::open(path)?);
+    let head = source.read_vec(0, source.len().min(64) as usize)?;
+    let ending = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    match detect(&head, &ending) {
+        Some(Kind::Scp) => Ok(Container::Scp(scp::Scp::open(source)?)),
+        Some(Kind::Hfe) => Ok(Container::Hfe(hfe::Hfe::open(source)?)),
+        Some(Kind::KryoFlux) => Ok(Container::KryoFlux(kryoflux::Files::Single(kryoflux::place_of(&name).map_or((0, 0), |(_, p)| p), source))),
+        None => Err(crate::i18n::tf!("{name} isn't a flux image (SuperCard Pro, HxC or KryoFlux).")),
+    }
+}
+
+/// Opens several reads of the same disk as one: each sector is taken from whichever read has it, the first read's
+/// first, and sectors none has right are got back from all their readings together.
+pub fn open_combined(paths: &[std::path::PathBuf]) -> Result<Box<dyn Volume>, String> {
+    let containers = paths.iter().map(|p| container_of(p)).collect::<Result<Vec<_>, _>>()?;
+    if containers.is_empty() {
+        return Err(crate::i18n::tr("There's no read to open.").into());
+    }
+    let names: Vec<String> = paths.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+    let note = crate::i18n::tf!("{} reads of the disk combined: {}.", paths.len(), names.join(", "));
+    Ok(Box::new(read_disks(containers, vec![note])))
+}
+
 /// The encoding, chosen on a few tracks spread over the disk by which gives the most good sector bytes.
 fn family_of(container: &Container, places: &[(u8, u8)]) -> Option<Family> {
     let mut probes: Vec<(u8, u8)> = [0, 1, places.len() / 4, places.len() / 2, places.len() * 3 / 4, places.len().saturating_sub(4)].iter().filter_map(|i| places.get(*i).copied()).collect();
@@ -305,22 +353,82 @@ pub fn glance(path: &Path) -> Result<(Option<Family>, Vec<((u8, u8), Found)>), S
 }
 
 /// Reads every track, works out the encoding, lays out the sectors and opens the disk inside.
-fn read_disk(container: Container, mut notes: Vec<String>) -> FluxDisk {
-    let places = container.places();
+fn read_disk(container: Container, notes: Vec<String>) -> FluxDisk {
+    read_disks(vec![container], notes)
+}
+
+/// A sector's place as its header gives it.
+type Key = (u8, u8, u8);
+
+/// The good sectors in what was found.
+fn good_keys(found: &[Found]) -> std::collections::BTreeSet<Key> {
+    found.iter().filter(|f| f.data.is_some()).map(|f| (f.cylinder, f.head, f.id)).collect()
+}
+
+/// A track decoded from each read of it, the first read's sectors first.
+fn decode_reads(containers: &[Container], place: (u8, u8), family: Family, pull: pll::Loop, nudge: f64) -> (TrackRead, Vec<std::collections::BTreeSet<Key>>) {
+    let mut merged = TrackRead::default();
+    let mut by_read = Vec::new();
+    for (n, container) in containers.iter().enumerate() {
+        match container.flux(place) {
+            Ok((flux, trouble)) => {
+                let read = decode(&flux, family, pull, nudge);
+                by_read.push(good_keys(&read.found));
+                if n == 0 {
+                    merged.trouble = trouble;
+                    merged.revolutions = read.revolutions;
+                    merged.fm = read.fm;
+                }
+                merged.cell = merged.cell.or(read.cell);
+                merged.found.extend(read.found);
+            }
+            Err(problem) => {
+                by_read.push(Default::default());
+                if n == 0 {
+                    merged.trouble = Some(problem);
+                }
+            }
+        }
+    }
+    (merged, by_read)
+}
+
+/// The name of the read a sector came from, for a disk made from several.
+fn read_name(n: usize) -> String {
+    match n {
+        1 => crate::i18n::tr("from the second read").to_string(),
+        2 => crate::i18n::tr("from the third read").to_string(),
+        n => crate::i18n::tf!("from read {}", n + 1),
+    }
+}
+
+/// Reads every track of one or more reads of the same disk, works out the encoding, takes each sector from whichever
+/// read has it (or gets it back from them all, see recover.rs), lays out the sectors and opens the disk inside.
+fn read_disks(containers: Vec<Container>, mut notes: Vec<String>) -> FluxDisk {
+    let container = &containers[0];
+    let mut places = container.places();
+    for other in &containers[1..] {
+        for place in other.places() {
+            if !places.contains(&place) {
+                places.push(place);
+            }
+        }
+    }
     let mut info = vec![InfoSection { title: crate::i18n::tr("Flux image").into(), rows: container.about() }];
-    let best = family_of(&container, &places);
+    if containers.len() > 1 {
+        info[0].rows.push((crate::i18n::tr("Reads combined").into(), containers.len().to_string()));
+    }
+    let best = family_of(container, &container.places());
     let Some(family) = best else {
         notes.push(crate::i18n::tr("No sectors in an encoding Limoniter knows (IBM FM or MFM, Amiga MFM, Commodore GCR, Apple II 6-and-2 or 5-and-3 GCR, Macintosh GCR) could be decoded from the flux.").into());
-        return FluxDisk { what: container.name().to_string(), inner: None, plain: Arc::new(Vec::new()), plain_name: String::new(), notes, info };
+        return FluxDisk { what: container.name().to_string(), inner: None, plain: Arc::new(Vec::new()), plain_name: String::new(), extended: None, notes, info };
     };
     // Every track, with the quick loop; then any track with a bad sector, or fewer good ones than most tracks have,
     // again with the steady loop, keeping whatever it adds.
-    let mut reads: Vec<TrackRead> = in_parallel(&places, |place| match container.flux(*place) {
-        Ok((flux, trouble)) => TrackRead { trouble, ..decode(&flux, family, pll::QUICK, 1.0) },
-        Err(problem) => TrackRead { trouble: Some(problem), ..TrackRead::default() },
-    });
+    let first: Vec<(TrackRead, Vec<std::collections::BTreeSet<Key>>)> = in_parallel(&places, |place| decode_reads(&containers, *place, family, pll::QUICK, 1.0));
+    let (mut reads, mut by_read): (Vec<TrackRead>, Vec<Vec<std::collections::BTreeSet<Key>>>) = first.into_iter().unzip();
     // Sectors are counted once each, however many revolutions read them.
-    let good = |read: &TrackRead| read.found.iter().filter(|f| f.data.is_some()).map(|f| (f.cylinder, f.head, f.id)).collect::<std::collections::BTreeSet<_>>().len();
+    let good = |read: &TrackRead| good_keys(&read.found).len();
     let unread = |read: &TrackRead| read.found.iter().any(|f| f.data.is_none() && !read.found.iter().any(|g| g.data.is_some() && (g.cylinder, g.head, g.id) == (f.cylinder, f.head, f.id)));
     let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
     for read in &reads {
@@ -331,10 +439,51 @@ fn read_disk(container: Container, mut notes: Vec<String>) -> FluxDisk {
     // and a little fast, in case the shortest gap misled it.
     for (pull, nudge) in [(pll::STEADY, 1.0), (pll::QUICK, 0.96), (pll::QUICK, 1.04), (pll::STEADY, 0.96), (pll::STEADY, 1.04)] {
         let again: Vec<usize> = (0..reads.len()).filter(|&i| reads[i].cell.is_some() && (good(&reads[i]) < usual || unread(&reads[i]))).collect();
-        let more = in_parallel(&again, |&i| container.flux(places[i]).map(|(flux, _)| decode(&flux, family, pull, nudge)).unwrap_or_default());
-        for (&i, extra) in again.iter().zip(more) {
+        let more = in_parallel(&again, |&i| decode_reads(&containers, places[i], family, pull, nudge));
+        for (&i, (extra, extra_by)) in again.iter().zip(more) {
             reads[i].found.extend(extra.found);
+            for (set, more) in by_read[i].iter_mut().zip(extra_by) {
+                set.extend(more);
+            }
         }
+    }
+    // Sectors no reading has right are got back, where they can be, from all the readings together.
+    let mut got_back: Vec<String> = Vec::new();
+    if matches!(family, Family::Amiga | Family::Ibm) {
+        let stuck: Vec<usize> = (0..reads.len()).filter(|&i| !reads[i].fm && reads[i].cell.is_some() && unread(&reads[i])).collect();
+        let found = in_parallel(&stuck, |&i| {
+            let cell = reads[i].cell.unwrap_or(2000.0);
+            let copies: Vec<mfm::Copy> = containers
+                .iter()
+                .filter_map(|c| c.flux(places[i]).ok())
+                .flat_map(|(flux, _)| {
+                    let cells = pll::cells(&flux.gaps, cell, pll::QUICK);
+                    if family == Family::Amiga { mfm::amiga_copies(&cells) } else { mfm::ibm_mfm_copies(&cells) }
+                })
+                .collect();
+            recover::get_back(&copies, &good_keys(&reads[i].found))
+        });
+        for (&i, got) in stuck.iter().zip(found) {
+            for sector in got {
+                got_back.push(crate::i18n::tf!("track {} side {} sector {} {}", sector.cylinder, sector.head, sector.id, sector.how));
+                reads[i].found.push(Found { cylinder: sector.cylinder, head: sector.head, id: sector.id, size: sector.size, data: Some(sector.data) });
+            }
+        }
+    }
+    // With several reads, the sectors the first didn't have, and which read they came from.
+    if containers.len() > 1 {
+        for sets in &by_read {
+            let mut before = sets[0].clone();
+            for (n, set) in sets.iter().enumerate().skip(1) {
+                for key in set.difference(&before) {
+                    got_back.push(crate::i18n::tf!("track {} side {} sector {} {}", key.0, key.1, key.2, read_name(n)));
+                }
+                before.extend(set.iter().copied());
+            }
+        }
+    }
+    if !got_back.is_empty() {
+        notes.push(crate::i18n::tf!("Sectors got back: {}.", list(&got_back)));
     }
     for (place, read) in places.iter().zip(&reads) {
         if let Some(trouble) = &read.trouble {
@@ -356,6 +505,7 @@ fn read_disk(container: Container, mut notes: Vec<String>) -> FluxDisk {
         Family::Apple13 => "Apple II 5-and-3 GCR (DOS 3.2)",
         Family::Sony => "Macintosh 3.5-inch GCR",
     };
+    let track_cells: Vec<Option<f64>> = reads.iter().map(|r| r.cell).collect();
     let found: Vec<((u8, u8), Found)> = places.iter().zip(reads).flat_map(|(place, read)| read.found.into_iter().map(move |f| (*place, f))).collect();
     let mut laid = match family {
         Family::Ibm => lay_out_ibm(&found),
@@ -397,23 +547,202 @@ fn read_disk(container: Container, mut notes: Vec<String>) -> FluxDisk {
             if !laid.bad.is_empty() {
                 rows.push((crate::i18n::tr("Never read cleanly").into(), list(&laid.bad)));
             }
+            if !got_back.is_empty() {
+                rows.push((crate::i18n::tr("Got back").into(), list(&got_back)));
+            }
+            // An Amiga disk with tracks AmigaDOS didn't write (a game's own loader, copy protection) is offered as an
+            // extended ADF too, which keeps those tracks as they are.
+            let median = cells.get(cells.len() / 2).copied().unwrap_or(2000.0);
+            let extended = (family == Family::Amiga && laid.ending == "adf" && laid.bytes.len() == 901_120).then(|| amiga_extended(container, &places, &track_cells, &found, &laid.bytes, median)).flatten();
+            if let Some(extended) = &extended {
+                rows.push((crate::i18n::tr("Tracks of its own").into(), list(&extended.raw)));
+                notes.push(crate::i18n::tf!("{} track(s) aren't ordinary AmigaDOS tracks (a game's own loader or copy protection): {}. They're kept as they are in the extended ADF, which is what F9 runs.", extended.raw.len(), list(&extended.raw)));
+                if !extended.weak.is_empty() {
+                    notes.push(crate::i18n::tf!("Some of those tracks read differently each time round ({}): weak bits, a copy protection that an extended ADF can't hold. This game needs the .scp itself, in an emulator that takes flux.", list(&extended.weak)));
+                }
+            }
             info.push(InfoSection { title: "Decoded".into(), rows });
             notes.extend(laid.notes.iter().cloned());
             let inner = match opened.unwrap_or_else(|| Err(String::new())) {
-                Ok(volume) => Some(volume),
+                Ok(volume) => Some(super::damage::wrap(volume, laid.gaps.clone())),
                 Err(problem) => {
                     notes.push(crate::i18n::tf!("{problem} The decoded sectors are offered as a plain image to look at in hex or save."));
                     None
                 }
             };
-            FluxDisk { what: format!("{} \u{B7} {encoding} \u{B7} {}", container.name(), laid.shape), inner, plain: Arc::new(laid.bytes), plain_name: crate::i18n::tf!("Decoded disk.{}", laid.ending), notes, info }
+            FluxDisk { what: format!("{} \u{B7} {encoding} \u{B7} {}", container.name(), laid.shape), inner, plain: Arc::new(laid.bytes), plain_name: crate::i18n::tf!("Decoded disk.{}", laid.ending), extended: extended.map(|e| Arc::new(e.bytes)), notes, info }
         }
         Err(problem) => {
             info.push(InfoSection { title: "Decoded".into(), rows });
             notes.push(problem);
-            FluxDisk { what: format!("{} \u{B7} {encoding}", container.name()), inner: None, plain: Arc::new(Vec::new()), plain_name: String::new(), notes, info }
+            FluxDisk { what: format!("{} \u{B7} {encoding}", container.name()), inner: None, plain: Arc::new(Vec::new()), plain_name: String::new(), extended: None, notes, info }
         }
     }
+}
+
+/// An Amiga disk as UAE's extended ADF, when some of its tracks aren't AmigaDOS's.
+struct Extended {
+    bytes: Vec<u8>,
+    /// The tracks kept as raw MFM, by place.
+    raw: Vec<String>,
+    /// Those whose revolutions differ where they shouldn't.
+    weak: Vec<String>,
+}
+
+/// How many cells in a revolution break MFM's rules (two 1s together, or more than three 0s): fewest is the clearest.
+fn mfm_faults(cells: &[u8]) -> usize {
+    let mut faults = 0;
+    let mut zeros = 0;
+    for pair in cells.windows(2) {
+        if pair[0] == 1 && pair[1] == 1 {
+            faults += 1;
+        }
+        zeros = if pair[1] == 0 { zeros + 1 } else { 0 };
+        if zeros == 4 {
+            faults += 1;
+        }
+    }
+    faults
+}
+
+/// Whether two revolutions of a track differ where they shouldn't: most of the first is found again in the second,
+/// but some stretches can't be found at all, as weak bits read at random give.
+fn weak_bits(first: &[u8], second: &[u8]) -> bool {
+    const BLOCK: usize = 2048;
+    const KEY: usize = 64;
+    let (mut matched, mut lost) = (0, 0);
+    // The first and last blocks are left out: where a revolution starts depends on the index hole's timing.
+    for block in (BLOCK..first.len().saturating_sub(2 * BLOCK)).step_by(BLOCK) {
+        let found = (0..4).any(|part| {
+            let at = block + part * (BLOCK / 4);
+            let key = &first[at..at + KEY];
+            let from = at.saturating_sub(4096);
+            let to = (at + 4096).min(second.len().saturating_sub(KEY));
+            (from..to).any(|j| &second[j..j + KEY] == key)
+        });
+        if found { matched += 1 } else { lost += 1 }
+    }
+    lost > 0 && matched * 10 >= (matched + lost) * 6
+}
+
+/// The extended ADF of an Amiga disk, if any of its tracks (as read) isn't an ordinary AmigaDOS track: a track with
+/// no AmigaDOS sectors of its own, or written with a shorter bit cell to fit more on (a long track). Those are kept as
+/// the raw MFM of their clearest revolution, from the index hole round; the rest as their sectors.
+fn amiga_extended(container: &Container, places: &[(u8, u8)], cells: &[Option<f64>], found: &[((u8, u8), Found)], adf: &[u8], median: f64) -> Option<Extended> {
+    let mut odd: Vec<(usize, (u8, u8), f64)> = Vec::new();
+    for (i, place) in places.iter().enumerate() {
+        let track = usize::from(place.0) * 2 + usize::from(place.1);
+        if track >= 160 || i >= cells.len() {
+            continue;
+        }
+        let own = found.iter().any(|(p, f)| p == place && usize::from(f.cylinder) * 2 + usize::from(f.head) == track && f.id < 11);
+        let long = cells[i].is_some_and(|cell| cell < median * 0.96);
+        if !own || long {
+            odd.push((track, *place, if long { cells[i].unwrap_or(median) } else { median }));
+        }
+    }
+    if odd.is_empty() {
+        return None;
+    }
+    let raw_tracks = in_parallel(&odd, |(_, place, cell)| {
+        let Ok((flux, _)) = container.flux(*place) else { return None };
+        let mut revolutions: Vec<Vec<u8>> = flux.revolutions().iter().map(|rev| pll::cells(rev, *cell, pll::QUICK)).collect();
+        if revolutions.is_empty() {
+            revolutions.push(pll::cells(&flux.gaps, *cell, pll::QUICK));
+        }
+        revolutions.retain(|r| r.len() >= 1024);
+        let weak = revolutions.len() >= 2 && weak_bits(&revolutions[0], &revolutions[1]);
+        let best = revolutions.into_iter().min_by_key(|r| mfm_faults(r) * 1000 / r.len().max(1))?;
+        Some((best, weak))
+    });
+    let mut tracks: Vec<Option<Vec<u8>>> = vec![None; 160];
+    let (mut raw, mut weak) = (Vec::new(), Vec::new());
+    for ((track, place, _), cells) in odd.iter().zip(raw_tracks) {
+        let Some((cells, wobbly)) = cells else { continue };
+        let name = crate::i18n::tf!("track {} side {}", place.0, place.1);
+        if wobbly {
+            weak.push(name.clone());
+        }
+        raw.push(name);
+        tracks[*track] = Some(cells);
+    }
+    if raw.is_empty() {
+        return None;
+    }
+    Some(Extended { bytes: extended_adf(adf, &tracks), raw, weak })
+}
+
+/// UAE's extended ADF, as PUAE's disk.c reads it: "UAE-1ADF", two bytes kept, the number of tracks (two bytes), then
+/// for each track two bytes kept, the revolutions less one, its type (0 an AmigaDOS track of 11 sectors, 1 raw MFM),
+/// its length in the file and its length in bits (four bytes each); then each track's bytes. Raw tracks are their
+/// cells packed eight to a byte, first cell highest, to an even length.
+fn extended_adf(adf: &[u8], raw: &[Option<Vec<u8>>]) -> Vec<u8> {
+    let mut out = b"UAE-1ADF".to_vec();
+    out.extend([0, 0]);
+    out.extend((raw.len() as u16).to_be_bytes());
+    let mut bodies: Vec<Vec<u8>> = Vec::new();
+    for (track, cells) in raw.iter().enumerate() {
+        let (kind, body, bits) = match cells {
+            Some(cells) => {
+                let mut bytes: Vec<u8> = cells.chunks(8).map(|c| c.iter().enumerate().fold(0u8, |b, (i, cell)| b | ((cell & 1) << (7 - i)))).collect();
+                if bytes.len() % 2 == 1 {
+                    bytes.push(0);
+                }
+                (1u8, bytes, cells.len())
+            }
+            None => {
+                let sectors = adf.get(track * 5632..track * 5632 + 5632).map_or_else(|| vec![0; 5632], <[u8]>::to_vec);
+                (0u8, sectors, 5632 * 8)
+            }
+        };
+        out.extend([0, 0, 0, kind]);
+        out.extend((body.len() as u32).to_be_bytes());
+        out.extend((bits as u32).to_be_bytes());
+        bodies.push(body);
+    }
+    for body in bodies {
+        out.extend(body);
+    }
+    out
+}
+
+/// An extended ADF as a plain one: its AmigaDOS tracks as they are, and any AmigaDOS sectors on its raw tracks
+/// decoded into their places, so its files can be listed. A raw track with none is left as zeros.
+pub fn extended_to_adf(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let bad = || crate::i18n::tr("This extended ADF is cut short or damaged.").to_string();
+    if !bytes.starts_with(b"UAE-1ADF") {
+        return Err(crate::i18n::tr("This isn't an extended ADF.").into());
+    }
+    let count = usize::from(u16::from_be_bytes([*bytes.get(10).ok_or_else(bad)?, *bytes.get(11).ok_or_else(bad)?]));
+    let mut at = 12 + count * 12;
+    let mut adf = vec![0u8; 160 * 5632];
+    for track in 0..count {
+        let head = bytes.get(12 + track * 12..24 + track * 12).ok_or_else(bad)?;
+        let length = u32::from_be_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        let bits = u32::from_be_bytes([head[8], head[9], head[10], head[11]]) as usize;
+        let body = bytes.get(at..at + length).ok_or_else(bad)?;
+        at += length;
+        if track >= 160 {
+            continue;
+        }
+        if head[3] == 0 {
+            let take = length.min(5632);
+            adf[track * 5632..track * 5632 + take].copy_from_slice(&body[..take]);
+            continue;
+        }
+        // The track's cells, twice round, so a sector across where it was cut still reads.
+        let cells: Vec<u8> = (0..bits.min(length * 8)).map(|i| (body[i / 8] >> (7 - i % 8)) & 1).collect();
+        for sector in mfm::amiga(&[cells.clone(), cells].concat()) {
+            if usize::from(sector.cylinder) * 2 + usize::from(sector.head) == track
+                && sector.id < 11
+                && let Some(data) = sector.data
+            {
+                let slot = track * 5632 + usize::from(sector.id) * 512;
+                adf[slot..slot + 512].copy_from_slice(&data);
+            }
+        }
+    }
+    Ok(adf)
 }
 
 /// A decoded disk laid out as a plain image.
@@ -428,6 +757,8 @@ struct Laid {
     ending: &'static str,
     /// The tracks' shape, for the IBM disks whose file system needs telling it.
     tracks: Option<super::cpm::Shape>,
+    /// The sectors that never read cleanly, where they are in `bytes`, to say which files they damage.
+    gaps: Vec<super::damage::Gap>,
 }
 
 impl Laid {
@@ -484,7 +815,7 @@ fn lay_out_ibm(found: &[((u8, u8), Found)]) -> Result<Laid, String> {
         notes.push(crate::i18n::tf!("{decoys} sector ID(s) whose data never read on any track, as copy protection writes, aren't part of the disk here."));
     }
     let good = expected.saturating_sub(count_missing(&sectors, &laid.tracks));
-    Ok(Laid { shape: laid.shape, notes, good, expected, bad, ending: "img", tracks: Some(laid.tracks), bytes: laid.bytes })
+    Ok(Laid { shape: laid.shape, notes, good, expected, bad, ending: "img", tracks: Some(laid.tracks), bytes: laid.bytes, gaps: laid.gaps })
 }
 
 /// How many of the laid-out sectors had no good copy: the slots of the usual geometry with no data. The first
@@ -549,6 +880,7 @@ fn lay_out_amiga(found: &[((u8, u8), Found)]) -> Result<Laid, String> {
     }
     let place = |slot: usize| crate::i18n::tf!("track {} side {} sector {}", slot / per_track / 2, slot / per_track % 2, slot % per_track);
     let missing: Vec<String> = (0..have.len()).filter(|s| !have[*s]).map(place).collect();
+    let gaps = (0..have.len()).filter(|s| !have[*s]).map(|s| super::damage::Gap { place: place(s), at: s as u64 * 512, len: 512 }).collect();
     let bad = seen_bad.into_iter().filter(|s| !have[*s]).map(place).collect();
     let mut notes: Vec<String> = missing_note(&missing).into_iter().collect();
     if beyond > 0 {
@@ -556,7 +888,7 @@ fn lay_out_amiga(found: &[((u8, u8), Found)]) -> Result<Laid, String> {
     }
     let good = have.iter().filter(|h| **h).count();
     let shape = crate::i18n::tf!("80 tracks, 2 sides, {per_track} \u{D7} 512-byte sectors");
-    Ok(Laid { bytes, shape, notes, good, expected: have.len(), bad, ending: "adf", tracks: None })
+    Ok(Laid { bytes, shape, notes, good, expected: have.len(), bad, ending: "adf", tracks: None, gaps })
 }
 
 /// The sectors on a 1541 track.
@@ -611,10 +943,11 @@ fn lay_out_commodore(found: &[((u8, u8), Found)]) -> Result<Laid, String> {
         format!("track {track} sector {}", slot - start(track))
     };
     let missing: Vec<String> = (0..total).filter(|s| !have[*s]).map(place).collect();
+    let gaps = (0..total).filter(|s| !have[*s]).map(|s| super::damage::Gap { place: place(s), at: s as u64 * 256, len: 256 }).collect();
     let bad = seen_bad.into_iter().filter(|s| !have[*s]).map(place).collect();
     let good = have.iter().filter(|h| **h).count();
     let shape = if double { crate::i18n::tr("1571, 2 sides of 35 tracks, 17 to 21 \u{D7} 256-byte sectors").to_string() } else { crate::i18n::tf!("{tracks} tracks, 17 to 21 \u{D7} 256-byte sectors") };
-    Ok(Laid { bytes, shape, notes: missing_note(&missing).into_iter().collect(), good, expected: total, bad, ending: if double { "d71" } else { "d64" }, tracks: None })
+    Ok(Laid { bytes, shape, notes: missing_note(&missing).into_iter().collect(), good, expected: total, bad, ending: if double { "d71" } else { "d64" }, tracks: None, gaps })
 }
 
 /// Apple II sectors into a DOS-ordered image of 35 tracks of 16: DOS 3.3 numbers its sectors in a different order
@@ -644,7 +977,7 @@ fn lay_out_apple(found: &[((u8, u8), Found)]) -> Result<Laid, String> {
     let missing: Vec<String> = (0..have.len()).filter(|s| !have[*s]).map(place).collect();
     let bad = seen_bad.into_iter().filter(|s| !have[*s]).map(place).collect();
     let good = have.iter().filter(|h| **h).count();
-    Ok(Laid { bytes, shape: crate::i18n::tr("35 tracks, 16 \u{D7} 256-byte sectors").into(), notes: missing_note(&missing).into_iter().collect(), good, expected: have.len(), bad, ending: "do", tracks: None })
+    Ok(Laid { bytes, shape: crate::i18n::tr("35 tracks, 16 \u{D7} 256-byte sectors").into(), notes: missing_note(&missing).into_iter().collect(), good, expected: have.len(), bad, ending: "do", tracks: None, gaps: Vec::new() })
 }
 
 /// DOS 3.2 sectors into an image of 35 tracks of 16 sectors, as a 13-sector WOZ disk is read: each sector in its
@@ -673,7 +1006,7 @@ fn lay_out_apple13(found: &[((u8, u8), Found)]) -> Result<Laid, String> {
     let missing: Vec<String> = (0..have.len()).filter(|p| !have[*p]).map(name).collect();
     let bad = seen_bad.into_iter().filter(|p| !have[*p]).map(name).collect();
     let good = have.iter().filter(|h| **h).count();
-    Ok(Laid { bytes, shape: crate::i18n::tr("35 tracks, 13 \u{D7} 256-byte sectors").into(), notes: missing_note(&missing).into_iter().collect(), good, expected: have.len(), bad, ending: "do", tracks: None })
+    Ok(Laid { bytes, shape: crate::i18n::tr("35 tracks, 13 \u{D7} 256-byte sectors").into(), notes: missing_note(&missing).into_iter().collect(), good, expected: have.len(), bad, ending: "do", tracks: None, gaps: Vec::new() })
 }
 
 /// Macintosh sectors into a disk of 512-byte blocks: 80 tracks of 12 sectors on the outside down to 8 on the
@@ -716,7 +1049,7 @@ fn lay_out_sony(found: &[((u8, u8), Found)]) -> Result<Laid, String> {
     let good = have.iter().filter(|h| **h).count();
     // A Mac disk opens as its file system by its bytes; a ProDOS one (an Apple IIgs disk) as a ProDOS-order image.
     let ending = if super::mac::kind_of(&bytes[..bytes.len().min(4096)]).is_some() { "img" } else { "po" };
-    Ok(Laid { bytes, shape: crate::i18n::tf!("{}K, 80 tracks, {sides} side(s), 8 to 12 \u{D7} 512-byte sectors", total / 2), notes: missing_note(&missing).into_iter().collect(), good, expected: total, bad, ending, tracks: None })
+    Ok(Laid { bytes, shape: crate::i18n::tf!("{}K, 80 tracks, {sides} side(s), 8 to 12 \u{D7} 512-byte sectors", total / 2), notes: missing_note(&missing).into_iter().collect(), good, expected: total, bad, ending, tracks: None, gaps: Vec::new() })
 }
 
 
@@ -747,12 +1080,24 @@ impl Volume for FluxDisk {
             whole.detail = crate::i18n::tr("the sectors decoded from the flux, as a plain image").into();
             entries.push(whole);
         }
+        if let Some(extended) = &self.extended {
+            let mut whole = Entry::file(crate::i18n::tr("Decoded disk (extended).adf").into(), extended.len() as u64, 0);
+            whole.extra = EXTENDED_DISK;
+            whole.kind = crate::i18n::tr("Disk image").into();
+            whole.detail = crate::i18n::tr("UAE's extended ADF: the AmigaDOS tracks as sectors, the others as they are").into();
+            entries.push(whole);
+        }
         Ok(entries)
     }
 
     fn read(&self, entry: &Entry) -> Result<Vec<u8>, String> {
         if entry.extra == WHOLE_DISK {
             return Ok(self.plain.as_ref().clone());
+        }
+        if entry.extra == EXTENDED_DISK
+            && let Some(extended) = &self.extended
+        {
+            return Ok(extended.as_ref().clone());
         }
         self.inner.as_ref().ok_or(crate::i18n::tr("That isn't on this disk."))?.read(entry)
     }
@@ -774,14 +1119,26 @@ impl Volume for FluxDisk {
     }
 
     fn text_preset(&self, entry: &Entry) -> Option<&'static str> {
-        self.inner.as_ref().filter(|_| entry.extra != WHOLE_DISK).and_then(|inner| inner.text_preset(entry))
+        self.inner.as_ref().filter(|_| entry.extra < EXTENDED_DISK).and_then(|inner| inner.text_preset(entry))
     }
 
     fn reading_bytes(&self, entry: &Entry, bytes: Vec<u8>) -> Vec<u8> {
         match &self.inner {
-            Some(inner) if entry.extra != WHOLE_DISK => inner.reading_bytes(entry, bytes),
+            Some(inner) if entry.extra < EXTENDED_DISK => inner.reading_bytes(entry, bytes),
             _ => bytes,
         }
+    }
+
+    fn extents(&self, entry: &Entry) -> Option<Vec<(u64, u64)>> {
+        self.inner.as_ref().filter(|_| entry.extra < EXTENDED_DISK)?.extents(entry)
+    }
+
+    fn structure(&self) -> Vec<(String, Vec<(u64, u64)>)> {
+        self.inner.as_ref().map(|inner| inner.structure()).unwrap_or_default()
+    }
+
+    fn damage(&self, entry: &Entry) -> Option<String> {
+        self.inner.as_ref().filter(|_| entry.extra < EXTENDED_DISK)?.damage(entry)
     }
 
     fn picture(&self) -> Option<Vec<u8>> {
@@ -839,6 +1196,35 @@ pub(crate) mod made {
             }
             let sectors: Vec<Write> = (0..shape.per_track).map(|n| Write { cylinder: on, head, id: shape.first + n, code: shape.code, data: &image[at + usize::from(n) * size..][..size] }).collect();
             Some((if shape.fm { ibm_fm_track(&sectors) } else { ibm_mfm_track(&sectors) }, shape.cell))
+        })
+    }
+
+    /// A track a game writes its own way: its own sync word, then its own bytes, as a trackloader reads them.
+    pub fn own_track(seed: u32) -> Vec<u8> {
+        let mut cells = Vec::new();
+        super::mfm::tests::mfm_bytes(&mut cells, &[0; 300]);
+        cells.extend((0..16).rev().map(|i| ((0x8914u16 >> i) & 1) as u8));
+        let mut state = seed;
+        let bytes: Vec<u8> = (0..6000)
+            .map(|_| {
+                state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                (state >> 16) as u8
+            })
+            .collect();
+        super::mfm::tests::mfm_bytes(&mut cells, &bytes);
+        super::mfm::tests::mfm_bytes(&mut cells, &[0; 300]);
+        cells
+    }
+
+    /// An Amiga disk whose cylinder 1, side 1 is written a game's own way, as a copy protected game's is.
+    pub fn amiga_protected(adf: &[u8]) -> Vec<u8> {
+        copy(|cylinder, head| {
+            let track = usize::from(cylinder) * 2 + usize::from(head);
+            if track == 3 {
+                return Some((own_track(7), 2000.0));
+            }
+            let sectors: Vec<&[u8]> = (0..11).map(|s| &adf[(track * 11 + s) * 512..][..512]).collect();
+            Some((amiga_track(track as u8, &sectors), 2000.0))
         })
     }
 
@@ -937,7 +1323,7 @@ mod tests {
         assert!(super::super::is_image("disk.scp", &image[..0x8800], image.len() as u64));
         let volume = super::super::open(Arc::new(image), "disk.scp").unwrap();
         assert_eq!(volume.describe(), "SuperCard Pro (SCP) flux \u{B7} IBM MFM \u{B7} 40 tracks, 2 sides, 9 \u{D7} 512-byte sectors numbered from 1 \u{B7} FAT12 \u{B7} TESTVOL");
-        assert_eq!(volume.notes(), ["Sectors that never decoded cleanly from the flux are zeros here: track 7 side 0 sector 2."]);
+        assert_eq!(volume.notes(), ["Sectors that never decoded cleanly from the flux are zeros here: track 7 side 0 sector 2.", "1 sector missing: no file is damaged. They're in no file listed: free space, or a file's header that's lost."]);
         let files = volume.list(None).unwrap();
         let whole = files.iter().find(|f| f.name == "Decoded disk.img").unwrap();
         let mut expected = disk.clone();
@@ -1175,6 +1561,161 @@ mod tests {
                 Err(problem) => println!("{shown}\tREFUSED\t{problem}"),
             }
         }
+    }
+
+    /// Where an Amiga track's sector's data longwords start, in the cells `amiga_track` makes: 300 bytes of gap,
+    /// then each sector is two bytes of zeros, two sync words and 270 longwords, its data from the fifteenth.
+    fn amiga_data_cell(sector: usize) -> usize {
+        4800 + sector * (32 + 32 + 270 * 32) + 64 + 14 * 32
+    }
+
+    /// An Amiga disk's 160 tracks as SuperCard Pro flux of several revolutions, each revolution's cells (and the
+    /// bit cell, in nanoseconds) as `change` makes them from the track's own.
+    fn amiga_scp(adf: &[u8], revolutions: usize, change: impl Fn(usize, usize, Vec<u8>) -> (Vec<u8>, f64)) -> Vec<u8> {
+        let tracks: Vec<((u8, u8), Vec<Vec<f32>>)> = (0..160)
+            .map(|track| {
+                let sectors: Vec<&[u8]> = (0..11).map(|s| &adf[(track * 11 + s) * 512..][..512]).collect();
+                let cells = amiga_track(track as u8, &sectors);
+                let revs = (0..revolutions).map(|rev| {
+                    let (cells, cell) = change(track, rev, cells.clone());
+                    flux_of(&cells, cell)
+                });
+                (((track / 2) as u8, (track % 2) as u8), revs.collect())
+            })
+            .collect();
+        scp::tests::scp_of_revolutions(&tracks)
+    }
+
+    /// Flips data bits of a sector's data, by longword and bit, with the clock cells either side made right again,
+    /// so the flux is good MFM that reads as the wrong bit (a lone extra change would be taken for noise).
+    fn flip(mut cells: Vec<u8>, spots: &[(usize, usize, usize)]) -> Vec<u8> {
+        for &(sector, long, bit) in spots {
+            let at = amiga_data_cell(sector) + long * 32 + bit * 2 + 1;
+            cells[at] ^= 1;
+            cells[at - 1] = u8::from(cells[at - 2] == 0 && cells[at] == 0);
+            cells[at + 1] = u8::from(cells[at] == 0 && cells[at + 2] == 0);
+        }
+        cells
+    }
+
+    /// A file of the OFS fixture, and the track and sector of its last block.
+    fn ofs_file() -> (Entry, usize, usize) {
+        let plain = super::super::open(Arc::new(fixture("ofs.adf")), "ofs.adf").unwrap();
+        let file = plain.list(None).unwrap().into_iter().find(|e| !e.is_dir && e.size > 600).expect("a file of more than a block");
+        let block = (plain.extents(&file).unwrap().last().unwrap().0 / 512) as usize;
+        (file, block / 11, block % 11)
+    }
+
+    #[test]
+    fn a_sector_no_revolution_reads_marks_the_file_it_belongs_to() {
+        let adf = fixture("ofs.adf");
+        let (file, track, sector) = ofs_file();
+        // The same cell wrong every time round: nothing can get it back.
+        let image = amiga_scp(&adf, 2, |t, _, cells| (if t == track { flip(cells, &[(sector, 10, 3)]) } else { cells }, 2000.0));
+        let volume = super::super::open(Arc::new(image), "game.scp").unwrap();
+        let notes = volume.notes();
+        assert!(notes.iter().any(|n| n == &format!("1 sector missing: this file is damaged: {}.", file.name)), "{notes:?}");
+        let listed = volume.list(None).unwrap();
+        let entry = listed.iter().find(|e| e.name == file.name).unwrap();
+        assert!(volume.damage(entry).unwrap().starts_with(&format!("Damaged: track {} side {} sector {sector}", track / 2, track % 2)), "{:?}", volume.damage(entry));
+        assert!(listed.iter().filter(|e| e.name != file.name).all(|e| volume.damage(e).is_none()));
+    }
+
+    #[test]
+    fn sectors_no_revolution_reads_are_got_back_by_majority_or_by_trying() {
+        let adf = fixture("ofs.adf");
+        let (_, track, sector) = ofs_file();
+        // Three revolutions, each wrong somewhere else: the majority is right.
+        let image = amiga_scp(&adf, 3, |t, rev, cells| (if t == track { flip(cells, &[(sector, 5 + rev * 40, 3 + rev)]) } else { cells }, 2000.0));
+        let volume = super::super::open(Arc::new(image), "three.scp").unwrap();
+        let (_, decoded) = decoded_image(&*volume).unwrap();
+        assert_eq!(decoded, adf);
+        let place = format!("track {} side {} sector {sector}", track / 2, track % 2);
+        assert!(volume.notes().iter().any(|n| n == &format!("Sectors got back: {place} by a bit-by-bit majority of 3 readings.")), "{:?}", volume.notes());
+        // Two revolutions, wrong in different bits: no majority, but only one of the four ways passes the checksum.
+        let image = amiga_scp(&adf, 2, |t, rev, cells| (if t == track { flip(cells, &[(sector, 5 + rev * 195, 3 + rev * 6)]) } else { cells }, 2000.0));
+        let volume = super::super::open(Arc::new(image), "two.scp").unwrap();
+        assert_eq!(decoded_image(&*volume).unwrap().1, adf);
+        assert!(volume.notes().iter().any(|n| n == &format!("Sectors got back: {place} by trying the 4 ways its 2 doubtful bits could be, across 2 readings.")), "{:?}", volume.notes());
+        assert!(volume.info()[1].rows.iter().any(|(k, _)| k == "Got back"));
+    }
+
+    #[test]
+    fn two_reads_of_a_disk_combined_take_each_sector_from_whichever_has_it() {
+        let adf = fixture("ofs.adf");
+        let folder = std::env::temp_dir().join(format!("limoniter-combine-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // Each read has a sector the other hasn't, wrong the same way every time round.
+        let spoil = |sector| [(sector, 10, 3), (sector, 11, 5), (sector, 12, 7)];
+        let first = amiga_scp(&adf, 2, |t, _, cells| (if t == 3 { flip(cells, &spoil(2)) } else { cells }, 2000.0));
+        let second = amiga_scp(&adf, 2, |t, _, cells| (if t == 90 { flip(cells, &spoil(9)) } else { cells }, 2000.0));
+        let (a, b) = (folder.join("first.scp"), folder.join("second.scp"));
+        std::fs::write(&a, first).unwrap();
+        std::fs::write(&b, second).unwrap();
+        // Alone, each misses a sector (these are empty ones, so the image itself looks the same).
+        let alone = super::super::open_file(&a).unwrap();
+        assert!(alone.info()[1].rows.contains(&("Sectors read cleanly".into(), "1759 of 1760".into())), "{:?}", alone.info());
+        let both = open_combined(&[a.clone(), b.clone()]).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(decoded_image(&*both).unwrap().1, adf);
+        assert!(both.info()[1].rows.contains(&("Sectors read cleanly".into(), "1760 of 1760".into())), "{:?}", both.info());
+        let notes = both.notes();
+        assert_eq!(notes[0], "2 reads of the disk combined: first.scp, second.scp.");
+        assert!(notes.iter().any(|n| n == "Sectors got back: track 1 side 1 sector 2 from the second read."), "{notes:?}");
+        assert!(both.info()[0].rows.contains(&("Reads combined".into(), "2".into())));
+    }
+
+    #[test]
+    fn a_protected_amiga_disk_becomes_an_extended_adf_that_runs() {
+        let adf = fixture("ofs.adf");
+        // Track 11 is a game's own; track 30 a long track, its cells written shorter to fit more on.
+        let image = amiga_scp(&adf, 2, |t, _, cells| match t {
+            11 => (made::own_track(5), 2000.0),
+            30 => (cells, 1860.0),
+            _ => (cells, 2000.0),
+        });
+        let volume = super::super::open(Arc::new(image), "game.scp").unwrap();
+        let notes = volume.notes();
+        assert!(notes.iter().any(|n| n.starts_with("2 track(s) aren't ordinary AmigaDOS tracks") && n.contains("track 5 side 1; track 15 side 0")), "{notes:?}");
+        assert!(!notes.iter().any(|n| n.contains("weak bits")), "{notes:?}");
+        let (name, extended) = decoded_image(&*volume).unwrap();
+        assert_eq!(name, "Decoded disk (extended).adf");
+        assert!(extended.starts_with(b"UAE-1ADF\0\0\0\xA0"));
+        // Each track's entry: its type, length in the file and in bits; the game's own track holds its sync.
+        let entry = |t: usize| &extended[12 + t * 12..24 + t * 12];
+        assert_eq!(entry(0), [0, 0, 0, 0, 0, 0, 0x16, 0, 0, 0, 0xB0, 0]);
+        assert_eq!((entry(11)[3], entry(30)[3]), (1, 1));
+        let start: usize = 12 + 160 * 12 + (0..11).map(|t| u32::from_be_bytes(entry(t)[4..8].try_into().unwrap()) as usize).sum::<usize>();
+        let own = &extended[start..start + u32::from_be_bytes(entry(11)[4..8].try_into().unwrap()) as usize];
+        let bits: Vec<u8> = own.iter().flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1)).collect();
+        let sync: Vec<u8> = (0..16).rev().map(|i| ((0x8914u16 >> i) & 1) as u8).collect();
+        assert!(bits.windows(16).any(|w| w == sync.as_slice()), "the game's own sync is kept");
+        // Opened, it's the disk again: the long track's sectors decode from its raw bits; the game's own track has none.
+        let mut expected = adf.clone();
+        expected[11 * 5632..12 * 5632].fill(0);
+        assert_eq!(extended_to_adf(&extended).unwrap(), expected);
+        let reopened = super::super::open(Arc::new(extended.clone()), "game.adf").unwrap();
+        assert!(reopened.describe().starts_with("Amiga floppy (extended ADF)"), "{}", reopened.describe());
+        // F9 runs it on the Amiga.
+        assert_eq!(crate::running::Runnable::from_file("game.adf", extended).unwrap().machine, crate::running::Machine::Amiga);
+    }
+
+    #[test]
+    fn weak_bits_say_the_flux_is_needed() {
+        let adf = fixture("ofs.adf");
+        // Track 11's second revolution reads differently in one stretch, as weak bits do.
+        let image = amiga_scp(&adf, 2, |t, rev, cells| match (t, rev) {
+            (11, 0) => (made::own_track(5), 2000.0),
+            (11, _) => {
+                let mut cells = made::own_track(5);
+                let other = made::own_track(99);
+                cells[40_000..52_000].copy_from_slice(&other[40_000..52_000]);
+                (cells, 2000.0)
+            }
+            _ => (cells, 2000.0),
+        });
+        let volume = super::super::open(Arc::new(image), "weak.scp").unwrap();
+        assert!(volume.notes().iter().any(|n| n.contains("weak bits") && n.contains("track 5 side 1") && n.contains(".scp")), "{:?}", volume.notes());
     }
 
     #[test]

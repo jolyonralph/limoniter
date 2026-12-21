@@ -10,6 +10,7 @@
 //! and its variables' places, when it next tests it, as it does after any line is edited.
 
 mod tokens;
+pub mod banks;
 
 use crate::basic::Listing;
 use std::collections::HashMap;
@@ -281,10 +282,32 @@ pub fn list(data: &[u8]) -> Listing {
         if count > 0 {
             let names = bank_names(&data[banks_at + 6..], count);
             listing.info.push((crate::i18n::tr("Memory banks").into(), if names.is_empty() { count.to_string() } else { format!("{count}: {}", names.join(", ")) }));
-            listing.notes.push(crate::i18n::tr("Its memory banks aren't kept when the listing is tokenised again: load them in AMOS, or keep this file.").into());
+            listing.notes.push(crate::i18n::tr("Its memory banks are kept when the listing is tokenised again. To take them out as pictures, sounds and the like, open the program from the file list as banks.").into());
         }
     }
     listing
+}
+
+/// The memory banks saved after a program's code, as "AmBs", the count and the banks, to keep when the listing is
+/// tokenised again. Nothing if it has none.
+pub fn banks_section(data: &[u8]) -> Vec<u8> {
+    if !looks_like(data) {
+        return Vec::new();
+    }
+    let at = 20 + (long(data, 16) as usize).min(data.len() - 20);
+    match data.get(at..) {
+        Some(rest) if rest.len() > 6 && rest.starts_with(b"AmBs") && word(rest, 4) > 0 => rest.to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+/// A tokenised program with banks put back after its code, in place of the empty set `tokenise` ends with.
+pub fn with_banks(mut program: Vec<u8>, banks: &[u8]) -> Vec<u8> {
+    if banks.starts_with(b"AmBs") && program.ends_with(b"AmBs\0\0") {
+        program.truncate(program.len() - 6);
+        program.extend_from_slice(banks);
+    }
+    program
 }
 
 /// The banks after the program: sprites, icons, or a named bank (Music, Samples, Pac.Pic...).

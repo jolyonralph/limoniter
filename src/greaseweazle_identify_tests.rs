@@ -176,3 +176,12 @@ fn nothing_is_ever_written_over() {
     assert_eq!(rename(&to, "../a/b").unwrap().parent(), Some(dir.as_path()));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_amiga_disk_with_a_track_of_its_own_is_read_into_an_extended_adf() {
+    let found = guess("own-tracks", made::amiga_protected(&Blank::AmigaDd.make("GAME")));
+    assert_eq!(found.format, "amiga.amigados");
+    assert!(found.extended, "{found:?}");
+    assert!(found.said.contains("track 1 side 1") && found.said.contains("extended ADF"), "{}", found.said);
+    assert!(!guess("ordinary", made::amiga(&Blank::AmigaDd.make("GAME"))).extended);
+}

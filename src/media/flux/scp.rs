@@ -80,6 +80,7 @@ impl Scp {
         }
         let mut gaps = Vec::new();
         let mut revolutions = 0;
+        let mut index = Vec::new();
         for entry in table[4..].as_chunks::<12>().0 {
             let count = u64::from(u32::from_le_bytes(entry[4..8].try_into().unwrap_or_default()));
             let start = offset + u64::from(u32::from_le_bytes(entry[8..12].try_into().unwrap_or_default()));
@@ -94,6 +95,10 @@ impl Scp {
                 return Err(crate::i18n::tf!("Track {} side {} has more flux than any disk holds, so the image is damaged.", place.0, place.1));
             }
             let values = self.source.read_vec(start, count as usize * 2)?;
+            // Each revolution starts at the index hole; the last one's end is the next index.
+            if index.last() != Some(&gaps.len()) {
+                index.push(gaps.len());
+            }
             let mut carry = 0u64;
             for pair in values.as_chunks::<2>().0 {
                 let value = u64::from(u16::from_be_bytes(*pair));
@@ -105,13 +110,59 @@ impl Scp {
                 carry = 0;
             }
             revolutions += 1;
+            index.push(gaps.len());
         }
-        Ok(Flux { gaps, revolutions })
+        Ok(Flux { gaps, revolutions, index })
     }
 }
 
 #[cfg(test)]
 pub(super) mod tests {
+    /// A SuperCard Pro image of tracks given as each revolution's gaps in nanoseconds, every track with as many.
+    pub fn scp_of_revolutions(tracks: &[((u8, u8), Vec<Vec<f32>>)]) -> Vec<u8> {
+        let revolutions = tracks.first().map_or(1, |(_, r)| r.len());
+        let mut out = vec![0u8; 0x10 + 168 * 4];
+        out[..3].copy_from_slice(b"SCP");
+        out[3] = 0x22;
+        out[4] = 0x80;
+        out[5] = revolutions as u8;
+        out[8] = 1;
+        for ((cylinder, head), revs) in tracks {
+            let number = usize::from(*cylinder) * 2 + usize::from(*head);
+            let at = out.len();
+            out[0x10 + number * 4..0x14 + number * 4].copy_from_slice(&(at as u32).to_le_bytes());
+            let values: Vec<Vec<u8>> = revs
+                .iter()
+                .map(|gaps| {
+                    let mut values = Vec::new();
+                    for gap in gaps {
+                        let mut ticks = (f64::from(*gap) / 25.0).round() as u64;
+                        while ticks >= 65536 {
+                            values.extend([0, 0]);
+                            ticks -= 65536;
+                        }
+                        values.extend((ticks.max(1) as u16).to_be_bytes());
+                    }
+                    values
+                })
+                .collect();
+            out.extend(b"TRK");
+            out.push(number as u8);
+            let mut start = 4 + 12 * revolutions;
+            for (gaps, values) in revs.iter().zip(&values) {
+                let time: f64 = gaps.iter().map(|g| f64::from(*g) / 25.0).sum();
+                out.extend((time as u32).to_le_bytes());
+                out.extend(((values.len() / 2) as u32).to_le_bytes());
+                out.extend((start as u32).to_le_bytes());
+                start += values.len();
+            }
+            for values in &values {
+                out.extend(values);
+            }
+        }
+        out
+    }
+
     /// A SuperCard Pro image of tracks given as gaps in nanoseconds, each the same flux for every revolution.
     pub fn scp_of(tracks: &[((u8, u8), Vec<f32>)], revolutions: u8) -> Vec<u8> {
         let mut out = vec![0u8; 0x10 + 168 * 4];

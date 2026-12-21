@@ -106,6 +106,20 @@ impl Disk {
     }
 }
 
+impl Disk {
+    /// The sectors of a chain, as places in the image, however its data reads.
+    fn chain_places(&self, track: u8, sector: u8, out: &mut Vec<(u64, u64)>) {
+        let (mut t, mut s) = (track, sector);
+        let mut seen = std::collections::HashSet::new();
+        while t != 0 && seen.insert((t, s)) {
+            let Some(at) = self.offset(t, s) else { break };
+            out.push((at, 256));
+            let Ok(data) = self.sector(t, s) else { break };
+            (t, s) = (data[0], data[1]);
+        }
+    }
+}
+
 /// Marks a directory entry that is a GEOS VLIR file (in `Entry::extra`).
 const GEOS_VLIR: u64 = 0x4745_4F53;
 
@@ -241,6 +255,36 @@ impl Volume for Disk {
 
     fn notes(&self) -> Vec<String> {
         vec![crate::i18n::tr("Sizes are the directory's, in 254-byte blocks; a file opened has its exact length.").into()]
+    }
+
+    fn extents(&self, entry: &Entry) -> Option<Vec<(u64, u64)>> {
+        let (t, s) = ((entry.location >> 8) as u8, entry.location as u8);
+        let mut out = Vec::new();
+        if entry.extra == GEOS_VLIR {
+            // The index of records, then each record's chain.
+            let index = self.sector(t, s).ok()?;
+            out.extend(self.offset(t, s).map(|at| (at, 256)));
+            for i in 0..127 {
+                if index[2 + 2 * i] != 0 {
+                    self.chain_places(index[2 + 2 * i], index[3 + 2 * i], &mut out);
+                }
+            }
+        } else if !entry.kind.starts_with("DEL") {
+            self.chain_places(t, s, &mut out);
+        }
+        Some(out)
+    }
+
+    fn structure(&self) -> Vec<(String, Vec<(u64, u64)>)> {
+        let at = |t: u8, s: u8| self.offset(t, s).map(|at| (at, 256));
+        let (bam, (t, s)) = match self.kind {
+            Kind::D81 => ([at(40, 0), at(40, 1), at(40, 2)].into_iter().flatten().collect::<Vec<_>>(), (40, 3)),
+            Kind::D71 => ([at(18, 0), at(53, 0)].into_iter().flatten().collect(), (18, 1)),
+            Kind::D64 => (at(18, 0).into_iter().collect(), (18, 1)),
+        };
+        let mut directory = Vec::new();
+        self.chain_places(t, s, &mut directory);
+        vec![(crate::i18n::tr("header and block map").to_string(), bam), (crate::i18n::tr("directory").to_string(), directory)]
     }
 }
 

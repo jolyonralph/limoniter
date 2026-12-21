@@ -9,6 +9,7 @@
 mod acorn;
 mod adfs;
 mod amiga;
+mod amosbanks;
 mod apple2;
 mod atari;
 mod cbm;
@@ -144,6 +145,7 @@ pub fn writer(name: &str, bytes: Vec<u8>) -> Result<Box<dyn ImageWriter>, String
         Some(Format::Scl) => Ok(Box::new(trdos::Scl::open(bytes)?)),
         Some(Format::MacDisk | Format::MacDiskCopy) => Ok(Box::new(hfs::Hfs::open(bytes)?)),
         Some(Format::QlMicrodrive) => Ok(Box::new(ql::Mdv::open(bytes)?)),
+        Some(Format::AmosBanks) => Ok(Box::new(amosbanks::Banks::open(bytes)?)),
         Some(_) => Err(crate::i18n::tr("Limoniter can read this kind of image, but can't change it yet.").into()),
         None => Err(crate::i18n::tr("This isn't an image Limoniter can change.").into()),
     }
@@ -155,7 +157,7 @@ pub fn may_write(name: &str, head: &[u8], len: u64) -> bool {
     len <= MOST_WRITABLE_BYTES
         && matches!(
             super::detect(head, len, &ending),
-            Some(Format::ZxTape | Format::D64 | Format::D71 | Format::D81 | Format::Fat | Format::Adf | Format::Atari8 | Format::Coco | Format::Dsk | Format::Apple2 | Format::Dfs | Format::DoubleDfs | Format::Adfs | Format::TrDos | Format::Scl | Format::MacDisk | Format::MacDiskCopy | Format::QlMicrodrive)
+            Some(Format::ZxTape | Format::D64 | Format::D71 | Format::D81 | Format::Fat | Format::Adf | Format::Atari8 | Format::Coco | Format::Dsk | Format::Apple2 | Format::Dfs | Format::DoubleDfs | Format::Adfs | Format::TrDos | Format::Scl | Format::MacDisk | Format::MacDiskCopy | Format::QlMicrodrive | Format::AmosBanks)
         )
 }
 

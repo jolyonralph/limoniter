@@ -244,6 +244,31 @@ impl AmigaFs {
         Ok(out)
     }
 
+    /// The blocks a file uses: its header, its extension blocks and the data blocks they list. A list that can't
+    /// be read any more ends it, as AmigaDOS would stop there too.
+    fn file_blocks(&self, number: u32) -> Vec<u32> {
+        let mut blocks = vec![number];
+        let Ok(mut list) = self.block(number) else { return blocks };
+        if self.tail(&list, 1) != ST_FILE {
+            return blocks;
+        }
+        let mut seen = HashSet::new();
+        loop {
+            let count = (self.long(&list, 2) as usize).min(self.table_size());
+            blocks.extend((0..count).map(|i| self.long(&list, 6 + self.table_size() - 1 - i)).filter(|b| *b != 0));
+            let next = self.tail(&list, 2);
+            if next == 0 || !seen.insert(next) || seen.len() > MOST_BLOCKS_FOLLOWED {
+                break;
+            }
+            blocks.push(next);
+            match self.block(next) {
+                Ok(block) if self.long(&block, 0) == T_LIST => list = block,
+                _ => break,
+            }
+        }
+        blocks
+    }
+
     fn kind(&self) -> String {
         let mut words = vec![if self.dos_type & 1 == 0 { "OFS" } else { "FFS" }];
         match self.dos_type {
@@ -279,6 +304,35 @@ impl Volume for AmigaFs {
 
     fn text_preset(&self, _entry: &Entry) -> Option<&'static str> {
         Some(super::AMIGA_TEXT_PRESET)
+    }
+
+    fn extents(&self, entry: &Entry) -> Option<Vec<(u64, u64)>> {
+        let size = self.block_size as u64;
+        let blocks = if entry.is_dir { vec![entry.location as u32] } else { self.file_blocks(entry.location as u32) };
+        Some(blocks.into_iter().map(|b| (u64::from(b) * size, size)).collect())
+    }
+
+    fn structure(&self) -> Vec<(String, Vec<(u64, u64)>)> {
+        let size = self.block_size as u64;
+        let span = |blocks: &[u32]| blocks.iter().map(|b| (u64::from(*b) * size, size)).collect::<Vec<_>>();
+        let mut parts = vec![(crate::i18n::tr("boot block").to_string(), vec![(0, 1024)]), (crate::i18n::tr("root block").to_string(), span(&[self.root]))];
+        // The bitmap: up to 25 blocks the root lists, then extension blocks listing more.
+        let mut bitmap = Vec::new();
+        if let Ok(root) = self.block(self.root) {
+            bitmap.extend((0..25).map(|i| self.long(&root, self.block_size / 4 - 49 + i)).filter(|b| *b != 0));
+            let mut next = self.tail(&root, 24);
+            let mut seen = HashSet::new();
+            while next != 0 && seen.insert(next) && seen.len() < 64 {
+                bitmap.push(next);
+                let Ok(extension) = self.block(next) else { break };
+                bitmap.extend((0..self.block_size / 4 - 1).map(|i| self.long(&extension, i)).filter(|b| *b != 0));
+                next = self.tail(&extension, 1);
+            }
+        }
+        if !bitmap.is_empty() {
+            parts.push((crate::i18n::tr("bitmap").to_string(), span(&bitmap)));
+        }
+        parts
     }
 }
 

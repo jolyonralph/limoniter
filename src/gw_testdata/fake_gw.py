@@ -139,6 +139,11 @@ elif action == "read":
         bad = 1 if SCENARIO == "badsector" else 0
         say("Cyl-> 0 ")
         say("H. S: 01")
+        # gw's sector map: a row each side and sector, a column each cylinder, X where a sector wasn't read.
+        for h in range(2):
+            for sec in range(sectors):
+                row = "".join("X" if SCENARIO == "badsector" and (c, h, sec) == (1, 0, 3) else "." for c in range(2))
+                say("%d.%2d: %s" % (h, sec, row))
         total = 4 * sectors
         say("Found %d sectors of %d (%d%%)" % (total - bad, total, (total - bad) * 100 // total))
     # A raw copy comes from beside the image, if there's one.

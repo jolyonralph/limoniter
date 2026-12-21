@@ -98,7 +98,9 @@
  ({v} written)
  Emulators that run them: {}.
  It's a 40-track disk in an 80-track drive, so the heads will move two tracks at a time.
+ The disk's own {} {} hit, so files may be missing from the list or wrong.
  These read it the same way: {}.
+ They're in no file listed: free space, or a file's header that's lost.
  and 
  and a third at ${t:04X}
  and load address
@@ -130,6 +132,7 @@
  {extra} more lines weren't kept.
  {retries} read(s) were retried.
  {spare} bits are left over after the last whole byte.
+ {} more in no file listed (free space, or a file's header that's lost).
  · its loop is kept
  · locked
  — not the screen RAM's bank
@@ -459,6 +462,7 @@ ${} is too large a number
 1 problem
 1 problem.
 1 second
+1 sector missing
 1 short overlap
 1 stray spot found.
 1 syllable
@@ -679,7 +683,11 @@ ${} is too large a number
 : colour {colour}, low bits of red {r}, green {g}, blue {b}
 : colour {colour}, red {r}, green {g}, blue {b}
 : its first 32K, banks 0 and 1
+: no file is damaged.
 : the VIC sees {r} there, not RAM
+: these files are damaged: {}.
+: this disk's files can't be told apart by sector, so which are damaged isn't known.
+: this file is damaged: {}.
 ; ${:04X}-${:04X}, so keep your own code and data out of there.
 ; --- LightSpeedPlayer: {stem}, played by LSP's CIA toolkit ---
 ; --- LightSpeedPlayer: {stem}, played from your own interrupt once a frame ---
@@ -1141,6 +1149,7 @@ A machine-code block can't be 64K or more.
 A magazine's PDF, or pictures of its pages
 A mask plane
 A mask plane, not used here
+A memory bank ends before it should.
 A merge is partway through. Settle each conflict below, press + beside it, then Commit.
 A merge or rebase is half done in the project. Finish or abort it first.
 A message can be up to 60 letters long.
@@ -1193,6 +1202,7 @@ A number was wanted here.
 A number, a name or a bracket
 A numbered list
 A packed program can be tried at once: open it, then F9 runs it in VICE or on an Ultimate.
+A pad with no name
 A palette from a file
 A paragraph ends without its carriage return; it's closed here.
 A paragraph has a justification byte beyond left, centre and right; it is shown left aligned.
@@ -1288,6 +1298,7 @@ A saved DJ set becomes a playlist of its own, with its Auto DJ choice and rules 
 A says which function and X and Y point at its block of bytes, which holds what goes in and gets what comes out. A=0 reads a line of text, 1 and 2 read and set the clock, 7 makes a sound, 8 sets an envelope, 9 reads a pixel, &A reads a character's shape, &B and &C read and set the palette.
 A says which function, X and Y are what it needs (and often hold the answer: X the low byte, Y the high). The numbers below &80 mostly set things and below &7C tell what they were before; &80 and above read things.
 A screen is 6912 bytes; {} is {}.
+A screen picture must be between 1 and 1280 pixels across and 1024 down.
 A script needs the AmigaShell's own commands, which vamos doesn't have. Choose a copy of a Workbench's files (with its C, Libs and S folders) for vamos in File, Devices, then run it again.
 A search has no option called {other}. It can have match_case, whole_word, regex and backward.
 A second earlier
@@ -1323,8 +1334,10 @@ A split is already being written.
 A sprite
 A sprite can be up to 511 rows high.
 A sprite is 16×16 pixels, a byte each, and one palette number is clear so the screen shows through.
+A sprite must be between 1 and 1024 pixels each way.
 A sprite picture has colours the Next's 256 sprite colours (RRRGGGBB) don't hold exactly: they are rounded to the nearest.
 A sprite pointer:
+A sprite's picture runs past the end of its bank.
 A stable interrupt's first half comes {} lines before line {}, which is too near line 0 or 256 for it; pick another line.
 A starting point for an Amiga demo, for any Amiga from the A500 on (OCS, ECS or AGA, Kickstart 1.3 or later).
 A starting point for an Atari ST demo, for any ST, Mega ST, STE or Mega STE (or a Falcon in ST low resolution).
@@ -1450,7 +1463,11 @@ ALL
 ALL RIGHT
 ALL TRACKS
 AMOS
+AMOS memory bank
+AMOS memory banks
+AMOS program and its memory banks
 AMOS programs can be saved (File, Export, Tokenised BASIC, Save as an AMOS program) and loaded in AMOS, but Limoniter can't run them in an emulator yet.
+AMOS's own music format isn't converted: the bank is kept as its bytes.
 AND
 ANSI art
 APFS, which Limoniter can't read yet
@@ -1559,6 +1576,7 @@ Add a .gitignore…
 Add a Spotify playlist…
 Add a bar
 Add a breakpoint
+Add a button as a key…
 Add a cell above
 Add a cell below
 Add a clear layer above this one
@@ -1725,6 +1743,7 @@ All documents to RTF…
 All eight sprites at an empty sprite.
 All files
 All my projects (user settings)
+All of AMOS's banks, 1 to 15, are in use.
 All of it
 All of them, with the sjasmplus source…
 All of video memory cleared, then the colours, and the vertical scroll.
@@ -1733,6 +1752,7 @@ All the conflicts here are settled.
 All the disk has, such as c=0-79:h=0-1
 All the image has, such as c=0-79:h=0-1
 All {all} features
+All {} on one picture
 All {} rows of {table}.
 All {} starter instruments are there already.
 AllocMem, MUIA_, exec
@@ -1964,6 +1984,7 @@ Another pattern
 Another picture shown beside your work to trace, line up with or draw over. It is never painted into and never saved in the picture.
 Another program
 Another program seems to be using it. When that lets it go, Limoniter takes it up.
+Another read of the same disk
 Another skin file…
 Another tab on this file
 Another terminal
@@ -2053,6 +2074,7 @@ As .editorconfig's trim_trailing_whitespace does; a file's .editorconfig has the
 As BASIC (RUN)
 As Workbench shows it, and selected (double-clicked):
 As a CSV file…
+As a bank file, number {}
 As a new file…
 As a range from this register on, in the picture in front
 As a tile map (.ltm), or a CharPad project (.ctm) for the C64's modes
@@ -2265,6 +2287,8 @@ Autosave is leaving this file for you to save: {why}.
 Autosave starts
 Availability
 Average error {:.1}
+Axis {} +
+Axis {} −
 B and C are the border's two colours (the same for no flashing)
 B shift
 BA low (writes only)
@@ -2392,6 +2416,9 @@ Bank {bank}
 Bank {b}: ${:04X}-${:04X}
 Bank {}
 Bank {} (${:04X})
+Bank {} ({what}) couldn't be taken apart: {e}
+Bank {} of {count} couldn't be read, so it and any after it are left out. {problem}
+Bank {} – {}
 Bar
 Bar, beat and ticks
 Baritone saxophone
@@ -2620,6 +2647,7 @@ Busiest instructions (offset in the program, cycles)
 Busiest lines
 Busiest lines (cycles, share of the program's, times run)
 Busy
+Button {}
 Buttons
 Buttons, in order
 Buzz
@@ -2816,6 +2844,7 @@ Cconis: is a key waiting?
 Cconws equ 9 and the rest, to push the numbers by name
 Cconws: say why
 Celesta
+Cell
 Cell colours
 Cell colours: colour {slot} (bits {pair}); 1, 2, 3 choose
 Cell colours: left paints INK, right paints PAPER
@@ -3192,7 +3221,7 @@ Click a column's name for its statistics (sorts too).
 Click a command to give it a button. Buttons have the ribbon's picture for the command, or its name where the ribbon has none.
 Click a command to give it a key. A * marks a key you have changed.
 Click a comment to go to its line.
-Click a control's key, then press the key it's to be on. Esc leaves it as it was.
+Click a control's key, then press the key it's to be on; or click its game controller input, then press a button or push a stick or hat on the pad. Esc leaves it as it was.
 Click a dot to set or clear that bit, as the Baby's typewriter buttons did.
 Click a feature on the map to edit it here. Shift-click or drag a box with Shift to pick several.
 Click a file to see its changes beside the project's file.
@@ -3412,6 +3441,8 @@ Columns depend on every character being the same width, so only fonts like that 
 Columns from one tab stop to the next, for all open files
 Columns start at (change these if a value got split):
 Columns: {list}{more}
+Combine with another read
+Combine with another read…
 Comes back with X the character's code (0 if it's not recognised) and Y the screen mode.
 Comes back with X the column and Y the row, counted from 0 at the top left of the text window.
 Comes back with X=0 for a soft break (the Break key), 1 for power on, 2 for a hard break (Ctrl-Break).
@@ -4064,6 +4095,11 @@ DX7 file…
 DX7 sounds
 DX7's arrangement {}
 DX7's rates
+Damage
+Damaged files
+Damaged parts of the disk
+Damaged: this folder's own sectors couldn't all be read ({}), so it may not list everything it held.
+Damaged: {} couldn't be read, so {bytes} bytes of it are zeros or lost.
 Dark
 Dark red
 Darken
@@ -4132,6 +4168,7 @@ Decide later
 Decimal
 Decimal places written
 Decimal: {value}\nHex: 0x{value:X}\nOctal: 0o{value:o}\nBinary: 0b{value:b}
+Decoded disk (extended).adf
 Decoded disk.{}
 Decrease the indent
 Decrunched size
@@ -4791,6 +4828,7 @@ Every colour chosen goes to the nearest one the machine can show
 Every colour turned into its opposite, like a photographic negative
 Every colour's pixels become rectangles, runs joined, drawn with crisp edges. The pixel's shape is kept.
 Every conflict is settled.
+Every control back on the key it started on, and nothing on the game controller
 Every copy of the selection
 Every copy of the word at the cursor
 Every entry…
@@ -4921,6 +4959,7 @@ FA (12K, CBS RAM Plus)
 FACE
 FACEPLATE REMOVED
 FASTCALL
+FAT
 FE (8K, Activision)
 FFmpeg couldn't read it, and didn't say why.
 FFmpeg couldn't read it: {words}
@@ -5382,6 +5421,8 @@ Formatted
 Formatters
 Formatters…
 Formatting is done by a language server for the file's language (Settings, Editing, Language servers), or by a formatter such as Prettier, Black or clang-format when one is installed (Format, Formatters).
+Formula
+Formulas
 Forth
 Forth: create with c, or ,
 Fortran DATA
@@ -5522,6 +5563,9 @@ Game Boy, NES and SNES
 Game Boy, RGBDS: db, dw
 Game Reset
 Game Select
+Game controller
+Game controller buttons as the machine's keys
+Game controllers are read by the helper, limoniter-retro, which isn't here yet: Get an emulator, under Devices and emulators, downloads it.
 Game recording
 Game rule {}
 Games and graphics
@@ -5673,6 +5717,7 @@ Goes with track… ({given})
 Goes with your next message:
 Gold
 Good
+Got back
 Got: {actual}
 Gradient
 Gradient maker
@@ -5781,6 +5826,7 @@ Has a byte order mark
 Has the boot signature (55 AA)
 Hashes
 Hashes: MD5, SHA-1, SHA-256, SHA-512, CRC-32…
+Hat {} {way}
 Hatari couldn't be told: {e}
 Hatari didn't say where it is.
 Hatari didn't say where the program is.
@@ -5887,6 +5933,7 @@ Hold the mouse
 Hold to the machine's colours
 Hold-and-modify: {planes} bitplanes (HAM6)
 Hold-and-modify: {planes} bitplanes (HAM8)
+Holds damaged files.
 Holds files edited lately. {}
 Holds the picture back until the text has at least 4.5 to 1 contrast against every part of it
 Holds this address at the value, written back every frame
@@ -6492,6 +6539,9 @@ It unpacks, but what it holds isn't SNDH music: there's no SNDH at byte 12.
 It uses PlaySID's own extras, so it may not sound right on a real C64.
 It uses PlaySID's sample playing, which Limoniter doesn't have: those parts are silent.
 It was made for a {} C64 and a {} SID.
+It was read as flux and made into an extended ADF, which keeps the tracks of its own.
+It was read as flux and made into an extended ADF, which keeps the tracks of its own; some have weak bits, which only the flux keeps, so {} is kept beside it.
+It was read as flux, but every track was ordinary, so it's a plain ADF.
 It was sent on more than {MOST_HOPS} times: the redirects may be going round in a circle.
 It was stopped before this file.
 It was stopped before this.
@@ -6590,7 +6640,7 @@ Its limits are kept in a later version, so it can't be chosen yet.
 Its manifest can't be read: {problem}
 Its manifest can't be unpacked: {problem}
 Its memory
-Its memory banks aren't kept when the listing is tokenised again: load them in AMOS, or keep this file.
+Its memory banks are kept when the listing is tokenised again. To take them out as pictures, sounds and the like, open the program from the file list as banks.
 Its memory banks aren't kept when the listing is tokenised again: load them in STOS, or keep this file.
 Its memory. With more, it takes longer over testing it as it starts, as the real one did
 Its memory: some early games want an unexpanded machine's 1 MB, and most later programs 4
@@ -6677,6 +6727,7 @@ Join this layer into the one below
 Joined at the edges
 Joined byte by byte from both recordings ({} bytes differed).
 Joins conditions: if keys is at least 1 and the exit is closed.
+Joystick
 Joysticks, mice, pots and serial
 July
 Jump
@@ -6777,6 +6828,7 @@ Keeps the addresses whose value is different from the last snapshot
 Keeps the addresses whose value is smaller than in the last snapshot
 Keeps the addresses whose value is the same as in the last snapshot
 Keeps the machine as it is now, in {}
+Keeps the mouse in the window as the machine's own, as WinUAE does, until F12 or the middle button
 Keeps the one that's chosen, and forgets the others
 Keeps the pitch and leaves most of the sound untouched, so drums stay sharp. Beats can be a few thousandths of a second out
 Keeps the pitch and puts every beat exactly in place. Drum hits can sound a little softer
@@ -6785,6 +6837,7 @@ Keeps them. They're offered again next time, or from File, This file, Recover un
 Keeps these settings first, then opens the project's tasks
 Keeps this version, with your message
 Kept
+Kept as its bytes, in hex.
 Kept as they are
 Kept for this program, and held whenever it runs, with this box open or not.
 Kept in Limoniter's settings, for this file.
@@ -7463,6 +7516,7 @@ Looking at the project's Git repository…
 Looking every few seconds
 Looking for
 Looking for Claude Code and Codex in WSL...
+Looking for game controllers…
 Looking for kernels…
 Looking for music…
 Looking for outdated packages…
@@ -7503,6 +7557,7 @@ Lossless
 Lossless keeps every pixel exactly, and suits drawings and pixel art.
 Lossy
 Lossy is much smaller for photographs, but loses fine detail. Transparency is kept exactly.
+Lotus 1-2-3 worksheet
 Loud level
 Low agogo
 Low bongo
@@ -8358,6 +8413,7 @@ No focus
 No folder chosen
 No font was found by looking; choose the offset.
 No form of it could be assembled here on its own.
+No game controller is plugged in.
 No good loop was found for {}: the best there is may wobble. It may loop better without the effects or the doubling, or with a longer sample.
 No good loop was found: the best there is may wobble. A longer note may do better.
 No inputs were found.
@@ -8516,6 +8572,7 @@ None yet. Make one for each person, yourself included.
 None yet. Save puts them here.
 None yet. Sites are kept when you connect with File, Open remote, A file on a server.
 None yet. “Use this skin” keeps one here.
+None yet: any button, or a stick or hat pushed one way, can be any of the machine's keys.
 None.
 None: no memory is free for a player
 None: sign in with a password
@@ -8637,6 +8694,7 @@ Nothing called {name} has been read yet.
 Nothing can be written in {} ({e}). Choose another folder for the results.
 Nothing can be written in {}.
 Nothing changed: the picture's palette already has these colours.
+Nothing could be decoded from the flux, so it's kept as it is.
 Nothing could be mended: {} blocks are bad in both.
 Nothing counted for these days yet.
 Nothing follows a name such as @daily.
@@ -8812,6 +8870,7 @@ On the Master 128: reads the clock as text (A=0), BCD digits (1) or the date and
 On the Master 128: sets the date, the time or both from a block.
 On the RISC OS desktop, open HostFS, then the {SHARED} folder in it, and double-click {what}. It's on a disc too, to put in with the emulator's Disc menu: {disc}
 On the background
+On the game controller: {}.
 On the sprite
 On their own
 On to the next song, mixed in as it would be
@@ -8890,6 +8949,7 @@ Only a list can be indexed with [ ].
 Only a member of an object has a key.
 Only a polygon can have a hole.
 Only a preview laid out as a document can be saved as a PDF: Markdown, a web page, a converted document or a BASIC listing.
+Only a sample has a name of its own to change.
 Only a script of a package.json can be debugged from here.
 Only a song for an AY chip (the Spectrum 128, CPC, MSX, Atari ST or Next) plays on the Spectrum 128's or the Next's AY.
 Only a square glyph can be turned.
@@ -8913,6 +8973,7 @@ Only one copy of this block was heard.
 Only one of Claude Code and Codex is installed, so the same one reviews.
 Only part of this file could be read, so it has to be saved under another name. {}
 Only pixels above, below and beside count as joined
+Only plain PCM WAV files of 8 or 16 bits can be made into an AMOS sample.
 Only programs to type in from a magazine or book
 Only recorded metadata is read; watermarks inside the pixels (SynthID and the like) can't be seen this way.
 Only show lines with the selection
@@ -9035,6 +9096,7 @@ Open an SVG drawing to tidy.
 Open an exported file…
 Open an image
 Open another file beside the one in front.
+Open another flux read of the same disk with this one: each sector is taken from whichever read has it, and sectors neither has right are got back from both together
 Open another recording of the same tape
 Open as C64 sprites
 Open as Next sprites
@@ -9180,6 +9242,7 @@ Opening…
 Opens Spotify's page in your browser, where you agree to let Limoniter control playback
 Opens a .syx file of sounds for Yamaha's DX7, to hear and pick from
 Opens a shell inside the service, in the terminal
+Opens as its listing
 Opens beside your copy of the file, as a compare
 Opens it in a tab
 Opens it to edit; a built-in one is copied to your templates folder first
@@ -9420,6 +9483,8 @@ Pad each row to
 Pad or key {}
 Pad {} ({})
 Pad {} has no instrument yet: give it one in the MIDI keyboard window.
+Pad {} {input}
+Pad {}: {name} (buttons: {}, axes: {}, hats: {})
 Pad, channel
 Pads
 Pads need a track of drums to be recorded on. + Drums adds one.
@@ -9802,9 +9867,11 @@ Press a key
 Press a key…
 Press a pad or button now…
 Press it again to give up
+Press on the pad…
 Press the key…
 Press the pad or button for {}.
 Press the second key…
+Pressed now: {}
 Presses its BREAK key (F12 does too while it has the keyboard)
 Pressing harder
 Pressure on {} ({}): channel {}, value {}
@@ -10299,6 +10366,7 @@ Reads a byte of the page of I/O space at &FE00; X is the low byte of the address
 Reads a few tracks, and says what kind of disk it is
 Reads bytes from the file, from where its pointer already is.
 Reads bytes from the file, starting at the pointer in the block.
+Reads combined
 Reads or sets the code the Escape key gives.
 Reads or writes the 6845 register chosen by the last write to &FE00.
 Reads or writes the eight lines of port A (with its handshake).
@@ -10899,6 +10967,7 @@ Sample {n} is made from the sound.
 Sample {}
 Sample {} has volume {}, above the 64 Paula plays at most.
 Sample {} of the song · {} Hz
+Sample {} starts past the end of its bank.
 Sample {}'s loop runs past its end ({} + {} of {} bytes).
 Sample {}'s loop start is in bytes, as older trackers wrote it.
 Sampled at
@@ -11358,6 +11427,8 @@ Sector size
 Sector {sector} (cylinder {cylinder}, side {side}, sector {s}): {whose}
 Sector {sector} is past the end of the image.
 Sectors
+Sectors got back: {}.
+Sectors missing
 Sectors read
 Sectors read cleanly
 Sectors read with a data error, so they may be wrong: track 41 sector 2.
@@ -11902,6 +11973,7 @@ Some of the lines this changed have been changed again since. Take back the late
 Some of the picture's colours aren't the map's: they're matched to the nearest, by the map's colour rules.
 Some of the tape couldn't be played, and is left out:\n\n{}
 Some of these colours are CMYK or Lab, which red, green and blue can only approximate.
+Some of those tracks read differently each time round ({}): weak bits, a copy protection that an extended ADF can't hold. This game needs the .scp itself, in an emulator that takes flux.
 Some places of this picture have nothing on them. What should the file have there?
 Some small screens and players show a frame's own colours wrongly. With this no frame has any, so colours may be less exact
 Some take effect only when the machine is restarted.
@@ -12374,6 +12446,7 @@ Switch to text mode to put these in.
 Switch to text mode to read this file here.
 Switch to {branch}
 Switch tracks off, or hear some alone
+Switched on and off here or with {switch}
 Switches it off and on with the disc as it was when it was run
 Switches it off and on with the disk as it was when it was run
 Switches it off and on, and runs the program again
@@ -12598,6 +12671,7 @@ Takes out characters no tile uses, and makes those just like another one
 Takes programs apart with its own decoders, disassembler and decompiler, and serves them as tools to an agent. Useful for x86, ARM and the web, which Limoniter doesn't take apart itself. Licence: MIT or Apache-2.0. Install it yourself first: clone the repository and run cargo install --path apps/craft-anything-cli (Rust is needed), or use a download from its Releases page. Its README doesn't say how the server talks, so it's offered as a program to start; Limoniter installs and downloads nothing.
 Takes recorded: {}. The last is in the song.
 Takes the folder and what was found in it out of your collection. Nothing on disk is touched.
+Takes the game controller off this control
 Takes the key off this control
 Takes the picture on the clipboard
 Takes the picture selected out of this theme (the file stays in the themes folder)
@@ -12786,6 +12860,7 @@ That isn't an IPS, BPS or UPS patch.
 That isn't an encoded polyline.
 That isn't hex: pairs of digits 0 to 9 and A to F, such as 1B 5B 41.
 That isn't in the snapshot.
+That isn't in these banks.
 That isn't on this disk.
 That isn't one of @yearly, @annually, @monthly, @weekly, @daily, @midnight, @hourly or @reboot.
 That isn't the Jupiter Ace ROM Limoniter knows (its CRC-32 is {crc:08X}).
@@ -13139,6 +13214,7 @@ The Vectrex BIOS
 The Vectrex BIOS's routines this calls, as VECTREX.I names them.
 The WAV file has no format chunk.
 The WAV file has no sound data.
+The WAV file has no sound in it.
 The WHATWG Encoding Standard's tables, through the encoding_rs crate
 The WebP picture couldn't be made: {e}
 The XMP packet isn't valid XML: {e}
@@ -13802,6 +13878,7 @@ The helper didn't answer.
 The helper didn't say it was ready.
 The helper is {}.
 The helper isn't built for this kind of computer: build it from its source, and choose it by hand.
+The helper reading game controllers stopped.
 The helper speaks protocol {}, and this Limoniter speaks {PROTOCOL}: get the helper again.
 The helper stopped.
 The helper stopped. It said: {tail}
@@ -13813,6 +13890,7 @@ The helper's latest release ({tag}) has no {wanted} for this computer.
 The helper's log is in {}
 The helper's output couldn't be reached.
 The helper, limoniter-retro, is too old for the Enterprise, and shows only a black screen. Download the newest in Get an emulator, under Devices and emulators, and start this again.
+The helper, limoniter-retro, is too old to read game controllers. Download the newest in Get an emulator, under Devices and emulators.
 The helper, limoniter-retro, isn't here: Get an emulator gets it, or choose it by hand.
 The high byte first
 The high byte of the value timer 1 starts from again.
@@ -14186,6 +14264,7 @@ The picture couldn't be put back.\n\n{e}
 The picture couldn't be read: {e}
 The picture couldn't be saved: {e}
 The picture data ends early; the rest is shown in colour 0
+The picture has more than 31 colours, which is all a sprite bank's palette holds. Reduce its colours first.
 The picture has other layers, which keep the background they have
 The picture has {had} colours, and this screen mode can show up to {most}.
 The picture has {n} layers. Editing colours again merges them into one: the picture the HAM values show.
@@ -14413,6 +14492,7 @@ The same kind of patterns, for files that stay in the Explorer but are left out 
 The same pitch whatever the key
 The same seed always gives the same table
 The same sounds from the last stressed vowel: light and night
+The sample bank's list of samples runs past its end.
 The sample is made 8-bit, with dither.
 The sample is over the 128 KB a module allows and is cut.
 The sample is restored to 16 bits.
@@ -15047,6 +15127,7 @@ There's no program here to take a picture of the screen. Install scrot, maim, Im
 There's no program on the cartridge to start, and no BOOT file.
 There's no program there yet: build it first (Ctrl+Shift+B).
 There's no public key or certificate in that PEM text.
+There's no read to open.
 There's no record of the script as it was at its last lock or revision to compare with. Lock the script first.
 There's no recording to save.
 There's no remote to fetch from.
@@ -15363,6 +15444,7 @@ This emulator can't be given a disc as it starts. Put this one in drive 0 with i
 This emulator can't change registers.
 This emulator's debugger can't judge the value
 This emulator's debugger can't watch reads
+This extended ADF is cut short or damaged.
 This feature has parts the map could not read, so it has to be edited in the text.
 This file
 This file ({name})
@@ -15404,6 +15486,7 @@ This file is too big to edit its tags here.
 This file is too big to hold in memory, so it's read a part at a time
 This file is too large for a map. It can be up to {} MB.
 This file is too large for that. It is being kept on disk so that it opens quickly.
+This file is too large to be AMOS memory banks.
 This file is too large to be a picture of this kind.
 This file is too large to convert as a whole. Select the part you want instead.
 This file is too large to copy into another encoding, because that would have to read it all into memory. Save As can copy it in the encoding it has.
@@ -15467,6 +15550,7 @@ This hard link's file isn't in the volume's hidden folder of linked files, so th
 This holds an anchor or an alias, and moving it could put an alias before its anchor.
 This holds an anchor or an alias, which can't be copied without changing what they point to.
 This icon has no picture.
+This image has no file to combine with.
 This installs it:
 This instruction needs an address.
 This is 68000 source written Motorola's way (vasm's and Devpac's), which GNU as can't read. Choose another assembler for 68000 source in Retro, Set up, Assemblers, or choose Assembly 680x0 (GNU as) as the language if it's really GNU as's.
@@ -15483,6 +15567,7 @@ This is a block of text (| or >). Edit it in the text.
 This is a copy made by an alias, so it isn't in the text. Change the value the alias points to.
 This is a dot command, run by typing .{} on a Next: put {name} in the dot folder of the Next's SD card (open the card's image in Limoniter and add it, or copy it to the card).
 This is a haiku: 5, 7 and 5 syllables.
+This is a later 1-2-3 worksheet (release 3 or 4), which isn't read yet: only releases 1 and 2 and Symphony's files are.
 This is a limerick: it rhymes AABBA and has the usual syllables and beats.
 This is a web page about it rather than a file.
 This is an Amiga program (a hunk executable).
@@ -15498,6 +15583,7 @@ This is larger than any Z88 or NC memory card.
 This is machine code, not BASIC: {} bytes, loaded and started at &{start:04X}.
 This is mindat's test server, on this computer.
 This is off, so the keys and pads make no sound. Click it to hear them.
+This is only a view of part of a bank. Take the bank itself off, or one sprite or sample.
 This is put at $4009, as a whole ZX81 program, but it isn't one: {problem}
 This is the first time Limoniter has connected to {}. Its key's fingerprint is\n\n{print}\n\nIf that's what the server's owner says it should be, trust it and connect.
 This is the portable Limoniter, which doesn't change itself: download the new portable .zip and unpack it beside this one (its settings folder can be moved across).
@@ -15542,6 +15628,7 @@ This isn't a LIF volume: record 0 has no LIF mark and directory.
 This isn't a Limoniter chip song.
 This isn't a Limoniter game file.
 This isn't a LocoScript document: it doesn't start with JOY.
+This isn't a Lotus 1-2-3 worksheet: it doesn't start with the right record.
 This isn't a MIDI file: it doesn't start “MThd”.
 This isn't a Mac HFS disk Limoniter can change.
 This isn't a MacWrite 4.5 to 5 file, or its paragraph lists lie outside the file.
@@ -15552,6 +15639,7 @@ This isn't a PSF font file.
 This isn't a Photo CD image pack.
 This isn't a Photoshop picture.
 This isn't a ProTracker module.
+This isn't a ProTracker module: it has no M.K. or similar mark at byte 1080.
 This isn't a ProTracker module: there's no tag such as M.K. at byte 1080, and it isn't laid out as an older 15-sample Soundtracker module either.
 This isn't a Psion Word file.
 This isn't a QL program kept with its header.
@@ -15608,6 +15696,9 @@ This isn't a tokenised BBC BASIC program, so it can't be saved as a BBC tape.
 This isn't an 8-bit ADFS disc: its root directory isn't where ADFS keeps it.
 This isn't an ADFS disc: there's no root directory or disc record where ADFS keeps them.
 This isn't an ADFS disc: there's no root directory where ADFS keeps it.
+This isn't an AMOS memory bank file.
+This isn't an AMOS memory bank file: it starts AmBs, AmBk, AmSp or AmIc.
+This isn't an AMOS memory bank: it starts AmSp, AmIc or AmBk.
 This isn't an AMOS program: it starts “AMOS Basic” or “AMOS Pro”.
 This isn't an AY file: it doesn't start with ZXAY.
 This isn't an Amiga program, so it can only be crunched as data.
@@ -15637,6 +15728,7 @@ This isn't an NDIF disk image in a MacBinary file.
 This isn't an OpenRaster picture: it isn't a ZIP archive.
 This isn't an Oric disk image: it hasn't the MFM_DISK header.
 This isn't an SVG drawing: there is no <svg> element.
+This isn't an extended ADF.
 This isn't an image Limoniter can change.
 This isn't an image or archive Limoniter can read yet.
 This isn't assembler source Limoniter knows: Z80, 6502, 6809 or 68000.
@@ -15695,6 +15787,7 @@ This notebook is in nbformat {version}, an old layout that Limoniter doesn't rea
 This notebook is in nbformat {version}, which is newer than Limoniter knows. You can still see and edit it as text.
 This only works on Windows.
 This operation doesn't read the source, so the skew and FXSR and NFSR don't matter.
+This packed picture is damaged or isn't one AMOS made.
 This page is too big to draw at that resolution.
 This page isn't a scan: there's no picture on it to read.
 This partition holds another partition map, so the disk is damaged.
@@ -15801,6 +15894,7 @@ This workbook has no sheets with cells in them.
 This works in Z80, 6502, 6809 and 68000 source.
 This works in assembler source, and with a language server for the file's language (Settings, Editing, Language servers).
 This works on the whole text. Go back to the text, and show the whole file, first.
+This worksheet has no cells in it.
 This {name} file couldn't be unpacked: {why}.
 This {name} file says it unpacks to {unpacked} bytes, more than Limoniter unpacks.
 This {name} file says it's {packed} bytes packed, but the file is {} bytes: it may be cut short.
@@ -15989,6 +16083,7 @@ Tracks
 Tracks 1 to {number} (what has played, and the track playing) stay as they are
 Tracks in all
 Tracks in the image
+Tracks of its own
 Tracks that are muted, or aren't among those with S: {}. They're left out.
 Tracks with no notes left: {}.
 Trailing spaces are trimmed on the lines changed since the file was opened, so the rest of its history isn't touched
@@ -16129,6 +16224,7 @@ Typewriter scrolling when editing
 Typing it in…
 Typing the program in…
 U+{:04X}  In this file: {bytes}
+UAE's extended ADF: the AmigaDOS tracks as sectors, the others as they are
 UBOUND
 UBOUND(array, n): the highest index of the array's nth dimension.
 UBYTE
@@ -17461,6 +17557,7 @@ apple-ii
 apple2
 apply_patch
 approving by rule
+are
 array
 array() to []
 array() to []…
@@ -17516,6 +17613,7 @@ back to the desktop
 backdrop-preview
 backup_on_save
 bad
+bank {}
 banks 48 to 111 are stored, which need the 2MB Next: say so with SAVENEX CFG's fourth value
 bars not told
 bars on lines 20 to 47, in the top border
@@ -17544,6 +17642,7 @@ bit 6 is 0 while the left mouse button is down
 bit 7 is set during the vertical blank
 bit {n}, part of {} (bits {}): {}
 bit {n}: not used
+bitmap
 bitmap on
 bitplane colours XOR ${:02X}, even sprites use colours from {}, odd from {}
 bitplane pointers, filled in by {}_set_planes: split {}
@@ -17561,7 +17660,9 @@ blog/2026-11-19.html
 blue
 blue behind, a yellow face, white, black
 boolean
+boot block
 boot code that isn't the standard one
+boot sector
 borders
 both
 bottom
@@ -17578,7 +17679,9 @@ bun
 bun.lock
 bun.lockb
 bus error, address error, illegal instruction and the rest
+by a bit-by-bit majority of {n} readings
 by hand
+by trying the {} ways its {k} doubtful bits could be, across {n} readings
 by {a}
 by {name}
 by {}
@@ -17742,6 +17845,7 @@ compute_hash
 conda
 connected
 console
+consoles
 contents
 controller {} on channel {}
 controllers {} and {} on channel {}
@@ -17808,6 +17912,7 @@ device="$1"; mode=info ;;
 dezogif refused to start.
 dezogif speaks DZRP {version}, and Limoniter {}.{}.{}.
 differs from
+directory
 disk
 display line {line}
 divide
@@ -17980,9 +18085,12 @@ from colour 0, on by itself after each
 from every side
 from line 60
 from pattern slot 0
+from read {}
 from register
 from sprite 0
 from the second for 160 pixels after that, then from the third. A display routine timed to the
+from the second read
+from the third read
 from the tools' own logs, so sessions in a terminal count too
 from {}, {}
 from {}:00 through {}:59
@@ -18029,6 +18137,7 @@ hard link to a folder
 hard: the mix would flow much worse
 hardware text, 40 columns
 header
+header and block map
 header only: no data in the KERNAL's format
 hebrevc
 height
@@ -18164,6 +18273,7 @@ it isn't JSON that can be read: {e}
 it isn't XML that can be read: {e}
 it isn't YAML that can be read: {e}
 it isn't a JSON object
+it isn't a ProTracker module.
 it looks like a binary file
 it moves, so it was left alone. Tools, Pictures and colour, Crop, resize and trim a GIF keeps it moving.
 it names no signature algorithm
@@ -18835,6 +18945,7 @@ rb
 reached {count} times
 read
 read character: waits for a key
+read cleanly once its header was found
 read in line 18's last cycle, or line 19's first
 read in line 251's last cycle, or line 252's first
 read-only
@@ -18886,6 +18997,8 @@ rises
 room
 room "Name": a section for one room. Also 'in room "Name"' as a condition and as part of 'send the player to'.
 root
+root block
+root folder
 rough
 routine is called with JSR and ends with RTS. Stable ones start in cycle 4 of their line: keep
 row by row, as a blitter object
@@ -19105,6 +19218,7 @@ swap greedy and lazy
 swap_with_clipboard
 switch the same bits on again.
 syncrun: LOAD "/limoniter/syncrun" does .sync and then starts what Send and run sent
+system tracks
 tab settings and dot leaders
 tab stops
 table
@@ -19544,14 +19658,19 @@ top
 top and bottom
 top line first
 tr
+track {cylinder} sector {number}
 track {cylinder} side {head} sector {id} isn't in the image
+track {cylinder} side {head} sector {number}
 track {cylinder} side {head} sector {} isn't in the image
+track {c} side {h}
 track {c} side {h} sector {id}
 track {track} isn't in the image
 track {track} isn't on the disk
 track {track} sector {sector} isn't on the disk
 track {track} side {side} sector {id}
+track {} side {}
 track {} side {} sector {}
+track {} side {} sector {} {}
 trackdisk's IORequest, for each read
 tracker-font
 transparency
@@ -19888,6 +20007,7 @@ zx_notation
 {count} paragraph(s) of Final Draft's "{name}" kind were read as action.
 {count} problems
 {count} routines and {calls} calls. Click a routine to go to it.
+{count} sectors missing
 {cut} text properties were longer than a Shapefile allows (254 bytes) and were cut.
 {cylinders} tracks, {sides}, {per_track} × {size}-byte sectors numbered from {first}
 {c} T-states
@@ -20142,6 +20262,7 @@ zx_notation
 {name} is {}
 {name} isn't a 400K or 800K Mac floppy's image.
 {name} isn't a DEVICE Limoniter knows (ZXSPECTRUM48, ZXSPECTRUM128 and the larger ones, ZXSPECTRUMNEXT, NOSLOT64K, AMSTRADCPC464, AMSTRADCPC6128)
+{name} isn't a flux image (SuperCard Pro, HxC or KryoFlux).
 {name} isn't a picture Limoniter can read.
 {name} isn't a program Limoniter knows how to run.
 {name} isn't a program or disk Limoniter knows how to run.
@@ -20246,6 +20367,7 @@ zx_notation
 {name}( ) takes {n}.
 {name}( ) works on at most 64 MB.
 {name}({}): one of TRSE's built-ins, on {systems}
+{name}, but some of its tracks aren't ordinary AmigaDOS tracks ({}), as a game's own loader or copy protection writes them. Reading its sectors reads its flux and makes an extended ADF, which keeps those tracks as they are: that's the one to make, and F9 runs it.
 {name}, but some of its tracks aren't recorded in the usual way, so it may be copy protected. A raw copy keeps everything on it.
 {name}, if a6 is exec
 {name}, line {}
@@ -20793,6 +20915,7 @@ zx_notation
 {} GB
 {} Hz
 {} Hz a sample (PAL)
+{} Hz, {} bytes
 {} KB
 {} MB
 {} MCUs
@@ -20808,6 +20931,7 @@ zx_notation
 {} already has files in it. Choose a folder that's new or empty.
 {} already has files in it. Choose another name or folder.
 {} and {} both want sectors from {}.
+{} and {} more
 {} answered, but not as a Limoniter relay does.
 {} archive
 {} as a song for the tracker, with each track's own instrument in it.
@@ -20871,6 +20995,7 @@ zx_notation
 {} character(s) in the selection can't be written in {}. Change the encoding, or select less.
 {} character(s) with no Unicode equivalent (printer-control and user-defined graphics): {}.
 {} character(s) won't fit in {}
+{} characters
 {} characters ({} different cells{})
 {} checksum lists added ({} games, {} files).
 {} chosen; results go beside the originals
@@ -21068,6 +21193,7 @@ zx_notation
 {} is still running, so it was moved aside as {} for the build to go ahead. Close it when you like.
 {} is the GIF this was made from. Save over it?
 {} is the {chip}'s, not the 6502's: put .setcpu "{chip}" near the top to use it
+{} is the {} key
 {} is there already, so nothing was written.
 {} is there already. A script can't write over another file.
 {} is there already. Choose it in the box to save over it, or give another name.
@@ -21251,6 +21377,7 @@ zx_notation
 {} programs don't run on a built-in teaching machine.
 {} range(s) on; play it to see them cycle
 {} reading the tape: {} of {} characters
+{} reads of the disk combined: {}.
 {} recent projects
 {} record(s) from record {}
 {} refused: not from the team, tampered with, or sent twice
@@ -21298,6 +21425,7 @@ zx_notation
 {} tasks, in Code, Tasks
 {} tempo changes written as speed and tempo effects.
 {} that aren't text. The first of them: Save body keeps them all.
+{} the {} key
 {} through {}
 {} ticks a row at {} BPM
 {} ticks recorded
@@ -21314,6 +21442,7 @@ zx_notation
 {} took over {} seconds, so it was stopped.
 {} took too long to unpack, and was stopped.
 {} took too long, and was stopped.
+{} track(s) aren't ordinary AmigaDOS tracks (a game's own loader or copy protection): {}. They're kept as they are in the extended ADF, which is what F9 runs.
 {} tracks don't fit in {channels}: the last {} are left out.
 {} tracks × {} side(s) × {} sectors × {} bytes
 {} tracks, {} patterns of 64 rows, {} rows to a beat, {} instruments.
@@ -21372,7 +21501,9 @@ zx_notation
 {} · {} rounds so far
 {} × {} on the left, {} × {} on the right
 {} × {} pixels
+{} × {} pixels, {planes} bitplanes {mode}
 {} × {}, true colour
+{} × {}, {} bitplanes, hot spot {},{}
 {} × {}, {} colours
 {} – feature {}
 {} — mindat.org
@@ -21431,6 +21562,7 @@ zx_notation
 {}: not made for the {}, so Hatari may change machine or not start.
 {}: not made for the {}, so it may not start.
 {}: nothing takes argument {place}, which the original's {} takes.
+{}: now press a key…
 {}: opened, it shows as it is; Disassemble shows it decrunched.
 {}: opened, it shows as what it holds.
 {}: the original ends with “...”, but the translation doesn't.

@@ -191,6 +191,113 @@ pub fn amiga(cells: &[u8]) -> Vec<Found> {
     found
 }
 
+/// What a sector's check is: the Amiga's XOR of its data, or IBM's CRC from its data mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Check {
+    Amiga,
+    Ibm(u8),
+}
+
+/// One reading of a sector, as its bits came off the disk, whether its check passed or not: for getting back a
+/// sector no single reading has right, by comparing readings bit by bit (see recover.rs).
+#[derive(Clone, Debug)]
+pub struct Copy {
+    pub cylinder: u8,
+    pub head: u8,
+    pub id: u8,
+    pub size: usize,
+    pub check: Check,
+    /// The bytes the check is taken over: the Amiga's stored data checksum then its data, decoded; IBM's data then
+    /// its CRC.
+    pub payload: Vec<u8>,
+}
+
+impl Copy {
+    /// Whether these bytes pass the sector's check.
+    pub fn passes(check: Check, payload: &[u8]) -> bool {
+        match check {
+            Check::Amiga => {
+                const ODD: u32 = 0x5555_5555;
+                let Some((stored, data)) = payload.split_first_chunk::<4>() else { return false };
+                let sum = data.as_chunks::<4>().0.iter().map(|c| u32::from_be_bytes(*c)).fold(0, |s, l| s ^ ((l >> 1) & ODD) ^ (l & ODD));
+                sum == u32::from_be_bytes(*stored)
+            }
+            Check::Ibm(mark) => crc16(crc16(crc16(0xFFFF, &[0xA1; 3]), &[mark]), payload) == 0,
+        }
+    }
+
+    /// The sector's data, from bytes that pass its check.
+    pub fn data(&self, payload: &[u8]) -> Vec<u8> {
+        match self.check {
+            Check::Amiga => payload[4..].to_vec(),
+            Check::Ibm(_) => payload[..self.size].to_vec(),
+        }
+    }
+}
+
+/// Every reading of every Amiga sector whose header checks, its data good or not.
+pub fn amiga_copies(cells: &[u8]) -> Vec<Copy> {
+    const ODD: u32 = 0x5555_5555;
+    let mut copies = Vec::new();
+    let mut window = 0u32;
+    let mut i = 0;
+    while i < cells.len() {
+        window = (window << 1) | u32::from(cells[i] & 1);
+        i += 1;
+        if window != 0x4489_4489 {
+            continue;
+        }
+        let mut at = i;
+        while word(cells, at) == Some(MFM_SYNC) {
+            at += 16;
+        }
+        let Some(raw) = (0..270).map(|n| long(cells, at + n * 32)).collect::<Option<Vec<u32>>>() else {
+            break;
+        };
+        let pair = |n: usize| ((raw[n] & ODD) << 1) | (raw[n + 1] & ODD);
+        if raw[..10].iter().fold(0, |s, l| s ^ l) & ODD != pair(10) {
+            continue;
+        }
+        let info = pair(0).to_be_bytes();
+        if info[0] != 0xFF || info[2] >= 22 {
+            continue;
+        }
+        let mut payload = pair(12).to_be_bytes().to_vec();
+        payload.extend((0..128).flat_map(|n| (((raw[14 + n] & ODD) << 1) | (raw[142 + n] & ODD)).to_be_bytes()));
+        copies.push(Copy { cylinder: info[1] / 2, head: info[1] % 2, id: info[2], size: 512, check: Check::Amiga, payload });
+        i = at + 270 * 32;
+        window = 0;
+    }
+    copies
+}
+
+/// Every reading of every IBM MFM sector whose ID checks: the first data field after it, its CRC good or not.
+pub fn ibm_mfm_copies(cells: &[u8]) -> Vec<Copy> {
+    let start = crc16(0xFFFF, &[0xA1; 3]);
+    let mut copies = Vec::new();
+    let mut at = 0;
+    while let Some((field, mark)) = next_mark(cells, at, false) {
+        at = field;
+        if mark != 0xFE {
+            continue;
+        }
+        let Some(id) = bytes(cells, field, 6) else { break };
+        if crc16(crc16(start, &[0xFE]), &id) != 0 || id[3] > 7 {
+            continue;
+        }
+        at = field + 6 * 16;
+        let size = 128usize << id[3];
+        if let Some((data_at, data_mark)) = next_mark(cells, at, false).filter(|(data_at, _)| *data_at - at <= MOST_DATA_GAP)
+            && (0xF8..=0xFB).contains(&data_mark)
+            && let Some(payload) = bytes(cells, data_at, size + 2)
+        {
+            copies.push(Copy { cylinder: id[0], head: id[1], id: id[2], size, check: Check::Ibm(data_mark), payload });
+            at = data_at + size * 16;
+        }
+    }
+    copies
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;

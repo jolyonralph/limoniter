@@ -22131,3 +22131,136 @@ HP 150, double-sided	HP 150, doppelseitig
 Macintosh 400K	Macintosh 400K
 Macintosh 800K	Macintosh 800K
 Keeps the mouse in the window as the machine's own, as WinUAE does, until F12 or the middle button	Hält die Maus im Fenster als die der Maschine, wie WinUAE, bis F12 oder die mittlere Taste
+ The disk's own {} {} hit, so files may be missing from the list or wrong.	 Die eigenen {} {} der Diskette haben getroffen, daher können Dateien in der Liste fehlen oder falsch sein.
+ They're in no file listed: free space, or a file's header that's lost.	 Sie stehen in keiner aufgeführten Datei: freier Platz oder ein verlorener Dateikopf.
+ {} more in no file listed (free space, or a file's header that's lost).	 {} weitere in keiner aufgeführten Datei (freier Platz oder ein verlorener Dateikopf).
+1 sector missing	1 Sektor fehlt
+: no file is damaged.	: keine Datei ist beschädigt.
+: these files are damaged: {}.	: diese Dateien sind beschädigt: {}.
+: this disk's files can't be told apart by sector, so which are damaged isn't known.	: die Dateien dieser Diskette lassen sich nicht nach Sektoren unterscheiden, daher ist nicht bekannt, welche beschädigt sind.
+: this file is damaged: {}.	: diese Datei ist beschädigt: {}.
+A memory bank ends before it should.	Eine Speicherbank endet zu früh.
+A pad with no name	Ein Pad ohne Namen
+A screen picture must be between 1 and 1280 pixels across and 1024 down.	Ein Bildschirmbild muss 1 bis 1280 Pixel breit und 1024 hoch sein.
+A sprite must be between 1 and 1024 pixels each way.	Ein Sprite muss in jeder Richtung 1 bis 1024 Pixel groß sein.
+A sprite's picture runs past the end of its bank.	Das Bild eines Sprites reicht über das Ende seiner Bank hinaus.
+AMOS memory bank	AMOS-Speicherbank
+AMOS memory banks	AMOS-Speicherbänke
+AMOS program and its memory banks	AMOS-Programm und seine Speicherbänke
+AMOS's own music format isn't converted: the bank is kept as its bytes.	Das eigene Musikformat von AMOS wird nicht umgewandelt: Die Bank bleibt als ihre Bytes erhalten.
+Add a button as a key…	Eine Taste als Button hinzufügen…
+All of AMOS's banks, 1 to 15, are in use.	Alle Bänke von AMOS, 1 bis 15, sind belegt.
+All {} on one picture	Alle {} auf einem Bild
+Another read of the same disk	Ein weiteres Auslesen derselben Diskette
+As a bank file, number {}	Als Bankdatei, Nummer {}
+Axis {} +	Achse {} +
+Axis {} −	Achse {} −
+Bank {} ({what}) couldn't be taken apart: {e}	Bank {} ({what}) konnte nicht zerlegt werden: {e}
+Bank {} of {count} couldn't be read, so it and any after it are left out. {problem}	Bank {} von {count} konnte nicht gelesen werden, daher bleiben sie und alle folgenden weg. {problem}
+Bank {} – {}	Bank {} – {}
+Button {}	Button {}
+Cell	Zelle
+Click a control's key, then press the key it's to be on; or click its game controller input, then press a button or push a stick or hat on the pad. Esc leaves it as it was.	Klicken Sie auf die Taste einer Steuerung und drücken Sie dann die Taste, auf die sie gelegt werden soll; oder klicken Sie auf ihre Gamecontroller-Eingabe und drücken Sie dann einen Button oder bewegen Sie einen Stick oder Hat am Pad. Mit Esc bleibt es, wie es war.
+Combine with another read	Mit einem anderen Auslesen kombinieren
+Combine with another read…	Mit einem anderen Auslesen kombinieren…
+Damage	Schaden
+Damaged files	Beschädigte Dateien
+Damaged parts of the disk	Beschädigte Teile der Diskette
+Damaged: this folder's own sectors couldn't all be read ({}), so it may not list everything it held.	Beschädigt: Die eigenen Sektoren dieses Ordners konnten nicht alle gelesen werden ({}), daher führt er möglicherweise nicht alles auf, was er enthielt.
+Damaged: {} couldn't be read, so {bytes} bytes of it are zeros or lost.	Beschädigt: {} konnte nicht gelesen werden, daher sind {bytes} Bytes davon Nullen oder verloren.
+Decoded disk (extended).adf	Decoded disk (extended).adf
+Every control back on the key it started on, and nothing on the game controller	Jede Steuerung wieder auf der Taste, mit der sie begann, und nichts auf dem Gamecontroller
+FAT	FAT
+Formula	Formel
+Formulas	Formeln
+Game controller	Gamecontroller
+Game controller buttons as the machine's keys	Gamecontroller-Buttons als Tasten der Maschine
+Game controllers are read by the helper, limoniter-retro, which isn't here yet: Get an emulator, under Devices and emulators, downloads it.	Gamecontroller werden vom Hilfsprogramm limoniter-retro gelesen, das noch nicht vorhanden ist: Emulator holen unter Geräte und Emulatoren lädt es herunter.
+Got back	Wiederhergestellt
+Hat {} {way}	Hat {} {way}
+Holds damaged files.	Enthält beschädigte Dateien.
+It was read as flux and made into an extended ADF, which keeps the tracks of its own.	Sie wurde als Flux gelesen und in ein erweitertes ADF umgewandelt, das die eigenen Spuren beibehält.
+It was read as flux and made into an extended ADF, which keeps the tracks of its own; some have weak bits, which only the flux keeps, so {} is kept beside it.	Sie wurde als Flux gelesen und in ein erweitertes ADF umgewandelt, das die eigenen Spuren beibehält; einige haben schwache Bits, die nur der Flux bewahrt, daher wird {} daneben aufbewahrt.
+It was read as flux, but every track was ordinary, so it's a plain ADF.	Sie wurde als Flux gelesen, aber jede Spur war gewöhnlich, daher ist es ein einfaches ADF.
+Its memory banks are kept when the listing is tokenised again. To take them out as pictures, sounds and the like, open the program from the file list as banks.	Ihre Speicherbänke bleiben erhalten, wenn die Liste erneut tokenisiert wird. Um sie als Bilder, Klänge und Ähnliches herauszuholen, öffnen Sie das Programm aus der Dateiliste als Bänke.
+Joystick	Joystick
+Kept as its bytes, in hex.	Als Bytes aufbewahrt, in Hex.
+Looking for game controllers…	Suche nach Gamecontrollern…
+Lotus 1-2-3 worksheet	Lotus 1-2-3-Arbeitsblatt
+No game controller is plugged in.	Es ist kein Gamecontroller angeschlossen.
+None yet: any button, or a stick or hat pushed one way, can be any of the machine's keys.	Noch keine: Jeder Button oder ein in eine Richtung bewegter Stick oder Hat kann jede beliebige Taste der Maschine sein.
+Nothing could be decoded from the flux, so it's kept as it is.	Aus dem Flux konnte nichts dekodiert werden, daher bleibt er, wie er ist.
+On the game controller: {}.	Am Gamecontroller: {}.
+Only a sample has a name of its own to change.	Nur ein Sample hat einen eigenen Namen, den man ändern kann.
+Only plain PCM WAV files of 8 or 16 bits can be made into an AMOS sample.	Nur einfache PCM-WAV-Dateien mit 8 oder 16 Bit können zu einem AMOS-Sample gemacht werden.
+Open another flux read of the same disk with this one: each sector is taken from whichever read has it, and sectors neither has right are got back from both together	Ein weiteres Flux-Auslesen derselben Diskette mit diesem öffnen: Jeder Sektor wird aus dem Auslesen genommen, das ihn hat, und Sektoren, die keines richtig hat, werden aus beiden zusammen wiederhergestellt
+Opens as its listing	Öffnet sich als ihre Liste
+Pad {} {input}	Pad {} {input}
+Pad {}: {name} (buttons: {}, axes: {}, hats: {})	Pad {}: {name} (Buttons: {}, Achsen: {}, Hats: {})
+Press on the pad…	Am Pad drücken…
+Pressed now: {}	Jetzt gedrückt: {}
+Reads combined	Kombinierte Auslesungen
+Sample {} starts past the end of its bank.	Sample {} beginnt hinter dem Ende seiner Bank.
+Sectors got back: {}.	Wiederhergestellte Sektoren: {}.
+Sectors missing	Fehlende Sektoren
+Some of those tracks read differently each time round ({}): weak bits, a copy protection that an extended ADF can't hold. This game needs the .scp itself, in an emulator that takes flux.	Einige dieser Spuren werden jedes Mal anders gelesen ({}): schwache Bits, ein Kopierschutz, den ein erweitertes ADF nicht aufnehmen kann. Dieses Spiel braucht die .scp selbst, in einem Emulator, der Flux versteht.
+Switched on and off here or with {switch}	Hier oder mit {switch} ein- und ausgeschaltet
+Takes the game controller off this control	Nimmt den Gamecontroller von dieser Steuerung
+That isn't in these banks.	Das ist in diesen Bänken nicht enthalten.
+The WAV file has no sound in it.	Die WAV-Datei enthält keinen Ton.
+The helper reading game controllers stopped.	Das Hilfsprogramm zum Lesen von Gamecontrollern wurde beendet.
+The helper, limoniter-retro, is too old to read game controllers. Download the newest in Get an emulator, under Devices and emulators.	Das Hilfsprogramm limoniter-retro ist zu alt, um Gamecontroller zu lesen. Laden Sie die neueste Version unter Emulator holen, bei Geräte und Emulatoren, herunter.
+The picture has more than 31 colours, which is all a sprite bank's palette holds. Reduce its colours first.	Das Bild hat mehr als 31 Farben, so viele fasst die Palette einer Sprite-Bank. Verringern Sie zuerst seine Farben.
+The sample bank's list of samples runs past its end.	Die Sample-Liste der Sample-Bank reicht über ihr Ende hinaus.
+There's no read to open.	Es gibt kein Auslesen zum Öffnen.
+This extended ADF is cut short or damaged.	Dieses erweiterte ADF ist abgeschnitten oder beschädigt.
+This file is too large to be AMOS memory banks.	Diese Datei ist zu groß für AMOS-Speicherbänke.
+This image has no file to combine with.	Dieses Image hat keine Datei zum Kombinieren.
+This is a later 1-2-3 worksheet (release 3 or 4), which isn't read yet: only releases 1 and 2 and Symphony's files are.	Dies ist ein späteres 1-2-3-Arbeitsblatt (Release 3 oder 4), das noch nicht gelesen wird: Nur Release 1 und 2 sowie Dateien von Symphony werden gelesen.
+This is only a view of part of a bank. Take the bank itself off, or one sprite or sample.	Dies ist nur eine Ansicht eines Teils einer Bank. Nehmen Sie die Bank selbst oder einen Sprite oder ein Sample heraus.
+This isn't a Lotus 1-2-3 worksheet: it doesn't start with the right record.	Dies ist kein Lotus 1-2-3-Arbeitsblatt: Es beginnt nicht mit dem richtigen Record.
+This isn't a ProTracker module: it has no M.K. or similar mark at byte 1080.	Dies ist kein ProTracker-Modul: Es hat bei Byte 1080 weder M.K. noch eine ähnliche Kennung.
+This isn't an AMOS memory bank file.	Dies ist keine AMOS-Speicherbankdatei.
+This isn't an AMOS memory bank file: it starts AmBs, AmBk, AmSp or AmIc.	Dies ist keine AMOS-Speicherbankdatei: Sie beginnt nicht mit AmBs, AmBk, AmSp oder AmIc.
+This isn't an AMOS memory bank: it starts AmSp, AmIc or AmBk.	Dies ist keine AMOS-Speicherbank: Sie beginnt nicht mit AmSp, AmIc oder AmBk.
+This isn't an extended ADF.	Dies ist kein erweitertes ADF.
+This packed picture is damaged or isn't one AMOS made.	Dieses gepackte Bild ist beschädigt oder stammt nicht von AMOS.
+This worksheet has no cells in it.	Dieses Arbeitsblatt enthält keine Zellen.
+Tracks of its own	Eigene Spuren
+UAE's extended ADF: the AmigaDOS tracks as sectors, the others as they are	Erweitertes ADF von UAE: die AmigaDOS-Spuren als Sektoren, die anderen unverändert
+are	sind
+bank {}	Bank {}
+bitmap	Bitmap
+boot block	Bootblock
+boot sector	Bootsektor
+by a bit-by-bit majority of {n} readings	durch eine bitweise Mehrheit aus {n} Auslesungen
+by trying the {} ways its {k} doubtful bits could be, across {n} readings	durch Ausprobieren der {} Möglichkeiten, wie seine {k} zweifelhaften Bits sein könnten, über {n} Auslesungen
+consoles	Konsolen
+directory	Verzeichnis
+from read {}	aus Auslesung {}
+from the second read	aus dem zweiten Auslesen
+from the third read	aus dem dritten Auslesen
+header and block map	Header und Blockkarte
+it isn't a ProTracker module.	es ist kein ProTracker-Modul.
+read cleanly once its header was found	sauber gelesen, sobald sein Header gefunden war
+root block	Root-Block
+root folder	Stammordner
+system tracks	Systemspuren
+track {cylinder} sector {number}	Spur {cylinder} Sektor {number}
+track {cylinder} side {head} sector {number}	Spur {cylinder} Seite {head} Sektor {number}
+track {c} side {h}	Spur {c} Seite {h}
+track {} side {}	Spur {} Seite {}
+track {} side {} sector {} {}	Spur {} Seite {} Sektor {} {}
+{count} sectors missing	{count} Sektoren fehlen
+{name} isn't a flux image (SuperCard Pro, HxC or KryoFlux).	{name} ist kein Flux-Image (SuperCard Pro, HxC oder KryoFlux).
+{name}, but some of its tracks aren't ordinary AmigaDOS tracks ({}), as a game's own loader or copy protection writes them. Reading its sectors reads its flux and makes an extended ADF, which keeps those tracks as they are: that's the one to make, and F9 runs it.	{name}, aber einige seiner Spuren sind keine gewöhnlichen AmigaDOS-Spuren ({}), wie sie der Loader oder Kopierschutz eines Spiels schreibt. Beim Lesen seiner Sektoren wird sein Flux gelesen und ein erweitertes ADF erzeugt, das diese Spuren unverändert beibehält: Das ist das, was zu erzeugen ist, und F9 führt es aus.
+{} Hz, {} bytes	{} Hz, {} Bytes
+{} and {} more	{} und {} weitere
+{} characters	{} Zeichen
+{} is the {} key	{} ist die Taste {}
+{} reads of the disk combined: {}.	{} Auslesungen der Diskette kombiniert: {}.
+{} the {} key	{} die Taste {}
+{} track(s) aren't ordinary AmigaDOS tracks (a game's own loader or copy protection): {}. They're kept as they are in the extended ADF, which is what F9 runs.	{} Spur(en) sind keine gewöhnlichen AmigaDOS-Spuren (Loader oder Kopierschutz eines Spiels): {}. Sie bleiben im erweiterten ADF unverändert, und das führt F9 aus.
+{} × {} pixels, {planes} bitplanes {mode}	{} × {} Pixel, {planes} Bitplanes {mode}
+{} × {}, {} bitplanes, hot spot {},{}	{} × {}, {} Bitplanes, Hotspot {},{}
+{}: now press a key…	{}: Jetzt eine Taste drücken…

@@ -1193,6 +1193,8 @@ struct Document {
     /// A BASIC listing, with the machine it goes back to as a program and the program's name: sending it sends
     /// the program, tokenised.
     listing_of: Option<(basic::Machine, String)>,
+    /// For an AMOS listing: the memory banks the program had, put back when it's tokenised again.
+    amos_banks: Vec<u8>,
     /// For 6502 source whose code doesn't say: the machine chosen when F9 asked.
     machine_6502: Option<crate::asm::output::Micro6502>,
     /// For a Spectrum tape: the Spectrum chosen for it in the built-in Spectrum, and what a catalogue says it's for.
@@ -1354,6 +1356,7 @@ impl Document {
             remote: None,
             upload_wanted: false,
             listing_of: None,
+            amos_banks: Vec::new(),
             machine_6502: None,
             tape_model: Default::default(),
             from_tape: false,

@@ -60,6 +60,10 @@ pub(super) struct GwWindow {
     identified: Option<gw::Prefs>,
     /// What the read that's waiting or going on was asked with, which isn't always what's chosen.
     reading: Option<gw::Prefs>,
+    /// The disk Identify last looked at is an Amiga one with tracks of its own: its sectors are read as flux.
+    extended: bool,
+    /// The flux being read to be made into an extended ADF.
+    to_extend: Option<PathBuf>,
     /// An image that's been read, while names for it are looked for on the disk.
     finding_names: Option<(PathBuf, Receiver<Vec<String>>)>,
     naming: Option<Naming>,
@@ -81,7 +85,7 @@ struct Naming {
 impl GwWindow {
     fn new(prefs: &gw::Prefs, tab: Tab) -> GwWindow {
         let program = gw::found_cached(prefs);
-        let mut window = GwWindow { tab, program, info: None, job: None, queue: VecDeque::new(), install: None, latest: None, latest_version: None, note: String::new(), output: String::new(), summary: None, more: false, filter: String::new(), looking: None, guess: None, then_read: false, identified: None, reading: None, finding_names: None, naming: None, write_from: String::new(), confirm: None };
+        let mut window = GwWindow { tab, program, info: None, job: None, queue: VecDeque::new(), install: None, latest: None, latest_version: None, note: String::new(), output: String::new(), summary: None, more: false, filter: String::new(), looking: None, guess: None, then_read: false, identified: None, reading: None, extended: false, to_extend: None, finding_names: None, naming: None, write_from: String::new(), confirm: None };
         // What's plugged in, and the tools' version, whenever there are tools to ask.
         if window.program.is_some() {
             window.queue.push_back(Action::Info);
@@ -298,7 +302,17 @@ impl Limoniter {
                     let _ = std::fs::remove_file(&copy);
                 }
             }
-            Some((Action::Read(path), true, _)) if path.is_file() => {
+            Some((Action::Read(path), true, text)) if path.is_file() => {
+                let format = window.reading.as_ref().map(|p| p.format.clone()).unwrap_or_default();
+                // An Amiga disk with tracks of its own was read as flux: it's made into the extended ADF here.
+                let (path, made) = match window.to_extend.take().filter(|p| *p == path) {
+                    Some(flux) => match gw::extend(&flux) {
+                        Ok((adf, said)) => (adf, Some(said)),
+                        Err(problem) => (flux, Some(problem)),
+                    },
+                    None => (path, None),
+                };
+                let damaged = if made.is_some() { None } else { gw::after_read(&path, &text, &format) };
                 let (send, receive) = std::sync::mpsc::channel();
                 let (repaint, image) = (ctx.clone(), path.clone());
                 std::thread::spawn(move || {
@@ -306,6 +320,9 @@ impl Limoniter {
                     repaint.request_repaint();
                 });
                 window.summary = window.summary.take().map(|s| crate::i18n::tf!("{s} Saved as {}.", path.display()));
+                if let Some(damaged) = damaged.or(made) {
+                    window.summary = window.summary.take().map(|s| format!("{s} {damaged}"));
+                }
                 window.finding_names = Some((path, receive));
             }
             // What a read that was stopped leaves behind, if there's nothing in it.
@@ -370,6 +387,7 @@ impl Limoniter {
             }
         };
         window.guess = Some(guess.said);
+        window.extended = guess.extended;
         let mut prefs = self.gw_prefs.clone();
         if guess.format.is_empty() {
             prefs.kind = Kind::Scp;
@@ -399,7 +417,12 @@ impl Limoniter {
             return;
         }
         let ending = if prefs.format.is_empty() { "scp" } else { prefs.kind.ending(&prefs.format) };
-        window.queue.push_back(Action::Read(identify::free_path(&folder, &identify::for_now(), ending)));
+        // The sectors of an Amiga disk with tracks of its own are read as flux, to make the extended ADF from.
+        let extend = window.extended && prefs.kind == Kind::Sectors && prefs.format.starts_with("amiga.");
+        let path = identify::free_path(&folder, &identify::for_now(), if extend { "scp" } else { ending });
+        window.to_extend = extend.then(|| path.clone());
+        window.extended = false;
+        window.queue.push_back(Action::Read(path));
         window.reading = Some(prefs);
     }
 
@@ -435,7 +458,10 @@ impl Limoniter {
                     Action::Read(_) | Action::Identify(_) => {
                         window.then_read = matches!(action, Action::Read(_));
                         window.guess = None;
-                        Action::Identify(std::env::temp_dir().join(format!("limoniter-disk-{}.scp", std::process::id())))
+                        // A file of its own each time, so no other look (another window's, or a test's) shares it.
+                        static LOOKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                        let look = LOOKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        Action::Identify(std::env::temp_dir().join(format!("limoniter-disk-{}-{look}.scp", std::process::id())))
                     }
                     Action::Write(_) => Action::Write(PathBuf::from(window.write_from.trim())),
                     other => other,
@@ -1008,6 +1034,8 @@ mod tests {
         let said = app.gw.as_ref().unwrap().summary.clone().unwrap();
         assert!(said.contains("Found 43 sectors of 44"), "{said}");
         assert!(said.contains("couldn't be read"), "{said}");
+        // The map's one missing sector is kept beside the image, and said: on a blank disk it's in free space.
+        assert!(said.contains("1 sector missing: no file is damaged."), "{said}");
         // It's there already, and the box has a name for it from the disk's label.
         let naming = app.gw.as_ref().unwrap().naming.as_ref().unwrap();
         let (adf, read_as) = (dir.join("read/My game.adf"), naming.image.clone());
@@ -1016,8 +1044,12 @@ mod tests {
         app.gw.as_mut().unwrap().naming.as_mut().unwrap().text = "My game".into();
         ask(&mut app, Asked::Name);
         assert!(adf.is_file() && !read_as.exists());
-        // It opened in the disk browser.
-        assert!(app.docs[app.active].browser.is_some(), "the image should open in the disk browser");
+        // The list of missing sectors went with it: track 1 side 0 sector 3 is block 25.
+        let side = std::fs::read_to_string(crate::media::damage::side_file(&adf)).unwrap();
+        assert!(side.contains(&format!("track 1 side 0 sector 3: {}+512", 25 * 512)), "{side}");
+        // It opened in the disk browser, saying so.
+        let browser = app.docs[app.active].browser.as_ref().expect("the image should open in the disk browser");
+        assert!(browser.view().sections[0].rows.iter().any(|(_, said)| said.starts_with("1 sector missing")), "{:?}", browser.view().sections);
         let log = std::fs::read_to_string(dir.join("bin/log")).unwrap();
         assert!(log.contains(&format!("read --drive A --format amiga.amigados {}", read_as.display())), "{log}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1027,6 +1059,34 @@ mod tests {
         let mut window = app.gw.take().unwrap();
         app.gw_asked(&mut window, asked, None);
         app.gw = Some(window);
+    }
+
+    #[test]
+    fn a_protected_amiga_disk_is_read_as_flux_into_an_extended_adf() {
+        let dir = temp("extended");
+        let image = dir.join("game.adf");
+        let adf = Blank::AmigaDd.make("GAME");
+        std::fs::write(&image, &adf).unwrap();
+        std::fs::write(dir.join("game.scp"), crate::media::flux::made::amiga_protected(&adf)).unwrap();
+        let gw = fake_gw(&dir.join("bin"), "good", Some(&image));
+        let (mut app, ctx) = app_with("");
+        app.gw_prefs = gw::Prefs { program: Some(gw), folder: dir.join("read").display().to_string(), ..gw::Prefs::default() };
+        app.open_greaseweazle(Tab::Read, None);
+        settle(&mut app, &ctx);
+        ask(&mut app, Asked::Do(Action::Read(PathBuf::new())));
+        settle(&mut app, &ctx);
+        let window = app.gw.as_ref().unwrap();
+        assert!(window.guess.as_deref().unwrap().contains("extended ADF"), "{:?}", window.guess);
+        let said = window.summary.clone().unwrap();
+        assert!(said.contains("made into an extended ADF"), "{said}");
+        // It was read as flux, and the ADF made from it is the one kept, ready to be named.
+        let log = std::fs::read_to_string(dir.join("bin/log")).unwrap();
+        assert!(log.lines().last().unwrap().contains("--format amiga.amigados --raw"), "{log}");
+        let made = window.naming.as_ref().unwrap().image.clone();
+        assert_eq!(made.extension().unwrap(), "adf");
+        assert!(std::fs::read(&made).unwrap().starts_with(b"UAE-1ADF"));
+        assert!(!made.with_extension("scp").exists(), "the flux isn't needed without weak bits");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

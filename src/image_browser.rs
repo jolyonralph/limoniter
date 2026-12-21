@@ -48,6 +48,8 @@ pub(super) struct ImageBrowser {
     icons: Option<(String, Vec<Option<egui::TextureHandle>>)>,
     /// For a tape being loaded by a machine running beside it: where the tape has got to, set each frame.
     pub(super) tape_spot: Option<crate::zx_machine::TapeSpot>,
+    /// For a flux image: the other reads of the same disk combined with it.
+    combined: Vec<PathBuf>,
 }
 
 /// What a file holds: unpacked if it's packed with an Atari ST packer, decrunched if it's crunched data from the
@@ -78,11 +80,13 @@ enum BrowserAction {
     Edit(EditAction),
     /// Converts every document in this folder of the image to RTF, into a folder chosen.
     ConvertAllToRtf,
+    /// Opens another read of the same disk, as flux, with this one: each sector from whichever read has it.
+    Combine,
 }
 
 impl ImageBrowser {
     pub(super) fn new(name: String, volume: Box<dyn Volume>) -> Self {
-        let mut browser = Self { levels: Vec::new(), selected: None, problem: None, document: None, crunched: None, path: None, abilities: None, pending: Vec::new(), editing: None, undo: Vec::new(), free: None, changed: false, icons: None, tape_spot: None };
+        let mut browser = Self { levels: Vec::new(), selected: None, problem: None, document: None, crunched: None, path: None, abilities: None, pending: Vec::new(), editing: None, undo: Vec::new(), free: None, changed: false, icons: None, tape_spot: None, combined: Vec::new() };
         browser.push(name, volume);
         browser
     }
@@ -95,6 +99,25 @@ impl ImageBrowser {
         let picture = volume.picture();
         self.levels.push(Level { name, volume, folders: Vec::new(), entries: Vec::new(), info, picture });
         self.refresh();
+    }
+
+    /// Whether the image is a flux image, which another read of the same disk can be combined with.
+    fn is_flux(&self) -> bool {
+        self.path.as_deref().and_then(Path::extension).is_some_and(|e| matches!(e.to_string_lossy().to_ascii_lowercase().as_str(), "scp" | "hfe" | "raw"))
+    }
+
+    /// Combines another read of the same disk with this one's, and shows the disk made from them all.
+    pub(super) fn combine_with(&mut self, other: PathBuf) -> Result<(), String> {
+        let first = self.path.clone().ok_or_else(|| crate::i18n::tr("This image has no file to combine with.").to_string())?;
+        let mut paths = vec![first];
+        paths.extend(self.combined.iter().cloned());
+        paths.push(other.clone());
+        let volume = media::flux::open_combined(&paths)?;
+        let name = self.levels[0].name.clone();
+        self.levels.clear();
+        self.combined.push(other);
+        self.push(name, volume);
+        Ok(())
     }
 
     /// What File properties shows of this tab.
@@ -333,6 +356,12 @@ impl ImageBrowser {
             if ui.button(crate::i18n::tr("All documents to RTF\u{2026}")).on_hover_text(crate::i18n::tr("Convert every old word processor's document in this folder to RTF, into a folder you choose, and report what each one lost")).clicked() {
                 action = Some(BrowserAction::ConvertAllToRtf);
             }
+            if self.levels.len() == 1
+                && self.is_flux()
+                && ui.button(crate::i18n::tr("Combine with another read\u{2026}")).on_hover_text(crate::i18n::tr("Open another flux read of the same disk with this one: each sector is taken from whichever read has it, and sectors neither has right are got back from both together")).clicked()
+            {
+                action = Some(BrowserAction::Combine);
+            }
             if self.levels.len() == 1 && ui.button(crate::i18n::tr("Show the image in hex")).on_hover_text(crate::i18n::tr("Open the image file itself, read only, as bytes")).clicked() {
                 action = Some(BrowserAction::ImageInHex);
             }
@@ -383,8 +412,12 @@ impl ImageBrowser {
                     let progress = spot.and_then(|spot| volume.tape_blocks(entry).map(|blocks| (spot, blocks)));
                     let (loading_now, loaded) = progress.map_or((false, false), |(spot, (first, last))| (spot.block >= first && spot.block <= last, spot.block > last));
                     let backdrop = ui.painter().add(egui::Shape::Noop);
-                    let name = format!("{icon}{}", entry.name);
-                    let name = if loading_now { RichText::new(format!("\u{25B6} {name}")).strong() } else if loaded { RichText::new(name).color(theme::text_faint()) } else { RichText::new(name) };
+                    // A file or folder that sectors which couldn't be read have damaged is marked, and says why.
+                    let damaged = volume.damage(entry);
+                    let name = format!("{}{icon}{}", if damaged.is_some() { "\u{26A0} " } else { "" }, entry.name);
+                    let name = if damaged.is_some() {
+                        RichText::new(name).color(theme::rainbow_mistake())
+                    } else if loading_now { RichText::new(format!("\u{25B6} {name}")).strong() } else if loaded { RichText::new(name).color(theme::text_faint()) } else { RichText::new(name) };
                     let row = match own_icon {
                         Some(texture) => {
                             let picture = egui::Image::from_texture(texture).fit_to_exact_size(texture.size_vec2() * (18.0 / texture.size_vec2().y).min(36.0 / texture.size_vec2().x));
@@ -392,10 +425,14 @@ impl ImageBrowser {
                         }
                         None => ui.add(egui::Button::selectable(self.selected == Some(index), name)),
                     };
+                    let row = match &damaged {
+                        Some(why) => row.on_hover_text(why),
+                        None => row,
+                    };
                     // Read out as an option in the list, with its type, size and details; reached with Tab, it's
                     // chosen, and Enter opens it.
                     let size = if entry.is_dir { String::new() } else { short_size(entry.size) };
-                    let what = [entry.kind.as_str(), size.as_str(), entry.detail.as_str()].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(", ");
+                    let what = [entry.kind.as_str(), size.as_str(), entry.detail.as_str(), damaged.as_deref().unwrap_or("")].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(", ");
                     crate::access::chosen(&row, egui::Role::ListBoxOption, self.selected == Some(index), &entry.name);
                     crate::access::describe(&row, &what);
                     if row.gained_focus() {
@@ -625,6 +662,18 @@ impl Limoniter {
                 browser.up();
             }
             Some(BrowserAction::Open(i)) => self.open_from_browser(index, i),
+            Some(BrowserAction::Combine) => {
+                let mut picker = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Another read of the same disk")).add_filter(crate::i18n::tr("Flux image"), &["scp", "hfe", "raw"]);
+                if let Some(folder) = self.docs[index].path.as_deref().and_then(Path::parent) {
+                    picker = picker.set_directory(folder);
+                }
+                if let Some(other) = picker.pick_file()
+                    && let Some(browser) = self.docs[index].browser.as_mut()
+                    && let Err(problem) = browser.combine_with(other)
+                {
+                    self.message("Combine with another read", problem);
+                }
+            }
             Some(BrowserAction::SaveCopy(i)) => match browser.take_to_save(i) {
                 Ok((name, bytes, when)) => {
                     let mut picker = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save a copy of the file")).set_file_name(&name);

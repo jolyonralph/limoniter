@@ -9,6 +9,7 @@ mod apple2;
 mod cards;
 mod atari8;
 mod amiga;
+pub(crate) mod amosbanks;
 pub(crate) use amiga::undms;
 mod c64tap;
 mod cas;
@@ -16,6 +17,7 @@ mod cbm;
 mod coco;
 pub mod cpm;
 mod cpm_formats;
+pub(crate) mod damage;
 pub(crate) mod crt;
 mod dmg;
 mod fat;
@@ -195,6 +197,21 @@ pub trait Volume: Send + Sync {
     fn picture(&self) -> Option<Vec<u8>> {
         None
     }
+    /// The disk's bytes a file or folder uses, its headers and lists as well as its data, as (start, length): bytes
+    /// of the disk's sectors laid one after another, track by track and a cylinder's sides in turn (for a plain
+    /// image, the image's own bytes). None where the format can't say. See `damage`.
+    fn extents(&self, _entry: &Entry) -> Option<Vec<(u64, u64)>> {
+        None
+    }
+    /// The file system's own parts, named for people ("the root block", "the FAT"), and the bytes each uses, as
+    /// `extents` gives them.
+    fn structure(&self) -> Vec<(String, Vec<(u64, u64)>)> {
+        Vec::new()
+    }
+    /// Why a file or folder is damaged, for its mark in the browser and the line it shows on hover; None if it isn't.
+    fn damage(&self, _entry: &Entry) -> Option<String> {
+        None
+    }
 }
 
 /// One member of an archive as its own directory lists it, for File properties: packed and unpacked sizes and
@@ -222,8 +239,8 @@ pub struct InfoSection {
 pub const AMIGA_TEXT_PRESET: &str = "amiga-ansi";
 
 /// File endings that say a file is an image or archive this can open.
-pub const IMAGE_ENDINGS: [&str; 77] = [
-    "crt", "mdv", "woz", "xex", "obx", "sit", "hqx", "macbin", "scp", "hfe", "raw", "iso", "dmg", "bin", "cue", "img", "ima", "vfd", "st", "msa", "dsk", "d64", "d71", "d81", "t64", "zip", "hdf", "vhd", "trd", "scl", "mdr", "tap", "tzx", "z80", "sna", "adf", "adz", "dms", "lha", "lzh", "ssd", "dsd", "adl", "ads", "adm", "uef", "image", "hfs", "dc42", "toast", "cdr", "imd", "td0", "lif", "hpi", "rp9", "cpm", "do", "po", "2mg", "2img", "hdv", "atr", "xfd", "dmk", "jv1", "jv3", "dis", "vdk", "jvc", "os9", "nex", "cas", "mgt", "sad", "epr", "card",
+pub const IMAGE_ENDINGS: [&str; 80] = [
+    "crt", "mdv", "woz", "xex", "obx", "sit", "hqx", "macbin", "scp", "hfe", "raw", "iso", "dmg", "bin", "cue", "img", "ima", "vfd", "st", "msa", "dsk", "d64", "d71", "d81", "t64", "zip", "hdf", "vhd", "trd", "scl", "mdr", "tap", "tzx", "z80", "sna", "adf", "adz", "dms", "lha", "lzh", "ssd", "dsd", "adl", "ads", "adm", "uef", "image", "hfs", "dc42", "toast", "cdr", "imd", "td0", "lif", "hpi", "rp9", "cpm", "do", "po", "2mg", "2img", "hdv", "atr", "xfd", "dmk", "jv1", "jv3", "dis", "vdk", "jvc", "os9", "nex", "cas", "mgt", "sad", "epr", "card", "abk", "abs", "amos",
 ];
 
 /// Whether a file is an image to browse, going by its ending and, for the less certain endings, its first bytes.
@@ -244,7 +261,7 @@ pub fn is_image(name: &str, head: &[u8], len: u64) -> bool {
         "raw" => flux::detect(head, "raw").is_some(),
         // .crt is a certificate as often as a cartridge.
         "crt" => crt::looks_like(head),
-        "scp" | "hfe" | "cas" | "mgt" | "sad" | "sit" | "hqx" | "macbin" | "bin" | "img" | "dsk" | "cpm" | "vdk" | "jvc" | "os9" | "dmk" | "jv1" | "jv3" | "dis" | "atr" | "xfd" | "do" | "po" | "2mg" | "2img" | "hdv" | "ima" | "vhd" | "hdf" | "tap" | "trd" | "sna" | "z80" | "adf" | "adz" | "lha" | "lzh" | "uef" | "image" | "hfs" | "dc42" | "toast" | "cdr" | "imd" | "td0" | "lif" | "hpi" | "card" | "mdv" => detect(head, len, &ending).is_some(),
+        "scp" | "hfe" | "cas" | "mgt" | "sad" | "sit" | "hqx" | "macbin" | "bin" | "img" | "dsk" | "cpm" | "vdk" | "jvc" | "os9" | "dmk" | "jv1" | "jv3" | "dis" | "atr" | "xfd" | "do" | "po" | "2mg" | "2img" | "hdv" | "ima" | "vhd" | "hdf" | "tap" | "trd" | "sna" | "z80" | "adf" | "adz" | "lha" | "lzh" | "uef" | "image" | "hfs" | "dc42" | "toast" | "cdr" | "imd" | "td0" | "lif" | "hpi" | "card" | "mdv" | "abk" | "abs" | "amos" => detect(head, len, &ending).is_some(),
         "xex" | "obx" => detect(head, len, &ending).is_some(),
         _ => true,
     }
@@ -318,6 +335,8 @@ enum Format {
     C64Tap,
     /// A Sinclair QL microdrive cartridge, in QLAY's format (.mdv).
     QlMicrodrive,
+    /// AMOS memory banks: a bank file, a set, or the banks after an AMOS program.
+    AmosBanks,
 }
 
 /// Which format an image is in: its signature where it has one, its size for the Commodore disks, its ending last.
@@ -325,6 +344,9 @@ fn detect(head: &[u8], len: u64, ending: &str) -> Option<Format> {
     let at = |offset: usize, bytes: &[u8]| head.get(offset..offset + bytes.len()) == Some(bytes);
     if at(0, b"PK\x03\x04") || at(0, b"PK\x05\x06") {
         return Some(Format::Zip);
+    }
+    if (matches!(ending, "abk" | "abs") && crate::amos::banks::looks_like(head)) || (ending == "amos" && crate::amos::banks::program_has_banks(head)) {
+        return Some(Format::AmosBanks);
     }
     if let Some(kind) = flux::detect(head, ending) {
         return Some(Format::Flux(kind));
@@ -365,7 +387,7 @@ fn detect(head: &[u8], len: u64, ending: &str) -> Option<Format> {
     }
     // Amiga floppies start with their boot block's DOS type; one that isn't AmigaDOS's still opens, to say so.
     match ending {
-        "adf" if len.is_multiple_of(512) && len >= 1024 => return Some(Format::Adf),
+        "adf" if (len.is_multiple_of(512) && len >= 1024) || head.starts_with(b"UAE-1ADF") => return Some(Format::Adf),
         "adz" if at(0, &[0x1F, 0x8B]) => return Some(Format::Adz),
         _ if at(0, b"DMS!") => return Some(Format::Dms),
         "hdf" if (0..16).any(|b| at(b * 512, b"RDSK")) || (at(0, b"DOS") && head.get(3).is_some_and(|t| *t <= 7)) => return Some(Format::AmigaHardDisk),
@@ -503,6 +525,11 @@ pub fn open(source: Arc<dyn Source>, name: &str) -> Result<Box<dyn Volume>, Stri
         Some(Format::D71) => Ok(Box::new(cbm::Disk::open(source, cbm::Kind::D71)?)),
         Some(Format::D81) => Ok(Box::new(cbm::Disk::open(source, cbm::Kind::D81)?)),
         Some(Format::Fat) => Ok(Box::new(fat::Fat::open(source, if ending == "st" { "Atari ST disk" } else { "FAT" })?)),
+        // UAE's extended ADF, as an emulator runs a game whose tracks AmigaDOS didn't all write.
+        Some(Format::Adf) if head.starts_with(b"UAE-1ADF") => {
+            let plain = flux::extended_to_adf(&source.read_vec(0, source.len().min(8 * 1024 * 1024) as usize)?)?;
+            Ok(Box::new(amiga::AmigaFs::open(Arc::new(plain), 512, "Amiga floppy (extended ADF)")?))
+        }
         Some(Format::Adf) => Ok(Box::new(amiga::open_adf(source)?)),
         Some(Format::Adz) => Ok(Box::new(amiga::open_adf(Arc::new(amiga::gunzip(&*source)?))?)),
         Some(Format::Dms) => Ok(Box::new(amiga::AmigaFs::open(Arc::new(amiga::undms(&*source)?), 512, "Amiga floppy (DMS)")?)),
@@ -552,6 +579,7 @@ pub fn open(source: Arc<dyn Source>, name: &str) -> Result<Box<dyn Volume>, Stri
         Some(Format::Z80) => Ok(Box::new(spectrum::Snapshot::open(source, false)?)),
         Some(Format::Sna) => Ok(Box::new(spectrum::Snapshot::open(source, true)?)),
         Some(Format::Nex) => Ok(Box::new(nex::Nex::open(source)?)),
+        Some(Format::AmosBanks) => Ok(Box::new(amosbanks::AmosBanks::open(source, name)?)),
         Some(Format::Woz) => woz::open(source),
         Some(Format::Xex) => Ok(Box::new(xex::Xex::open(source)?)),
         Some(Format::Flux(kind)) => flux::open(source, kind, name),
@@ -589,7 +617,12 @@ pub fn open_file(path: &Path) -> Result<Box<dyn Volume>, String> {
         return disk;
     }
     let source: Arc<dyn Source> = Arc::new(FileSource::open(path)?);
-    open(source, &path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+    let volume = open(source, &path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())?;
+    // A read image keeps the sectors that couldn't be read beside it, so its damaged files are marked.
+    Ok(match damage::read_beside(path) {
+        Some(gaps) => damage::wrap(volume, gaps),
+        None => volume,
+    })
 }
 
 /// Whether bytes taken out of an image are themselves an image or archive, to open in the browser too.

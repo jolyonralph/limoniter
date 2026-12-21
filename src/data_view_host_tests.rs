@@ -257,3 +257,23 @@ fn the_variables_panel_says_so_when_no_notebook_is_in_front() {
     frames(&mut app, &ctx, 3);
     assert!(app.panels.variables, "drawing it with no notebook leaves it open");
 }
+
+#[test]
+fn a_lotus_worksheet_opens_in_the_data_viewer() {
+    let (mut app, ctx) = app();
+    let dir = std::env::temp_dir().join(format!("limoniter-data-lotus-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("budget.wk1");
+    let table = DataTable {
+        columns: vec![DataColumn { name: "Item".into(), kind: ColumnKind::Text }, DataColumn { name: "Cost".into(), kind: ColumnKind::Integer }],
+        rows: vec![vec![Cell::Text("Disks".into()), Cell::Int(12)]],
+        note: None,
+    };
+    std::fs::write(&path, crate::lotus::write_wk1(&table, &[0])).unwrap();
+    assert!(app.open_path(&path));
+    frames(&mut app, &ctx, 3);
+    assert_eq!(app.docs[app.active].name(), "budget.wk1");
+    let state = data(&mut app);
+    assert_eq!(state.sheets[0].table.rows, table.rows);
+    let _ = std::fs::remove_dir_all(&dir);
+}

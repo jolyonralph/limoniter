@@ -287,6 +287,20 @@ impl Cpm {
         self.notes.push(note);
     }
 
+    /// Where a block's sectors are, as bytes of the disk's sectors laid one after another, track by track.
+    fn block_places(&self, block: u64) -> Vec<(u64, u64)> {
+        let l = &self.layout;
+        let per_block = l.block_size / l.sector_size.max(1);
+        (0..per_block)
+            .map(|i| {
+                let logical = block * per_block + i + l.boot_tracks * l.sectors_per_track;
+                let (track, sector) = (logical / l.sectors_per_track.max(1), logical % l.sectors_per_track.max(1));
+                let place = l.skew.get(sector as usize).copied().unwrap_or(sector);
+                ((track * l.sectors_per_track + place) * l.sector_size, l.sector_size)
+            })
+            .collect()
+    }
+
     /// A block's bytes, through the skew table.
     fn block(&self, block: u64) -> Result<Vec<u8>, String> {
         let l = &self.layout;
@@ -466,6 +480,24 @@ impl Volume for Cpm {
 
     fn reading_bytes(&self, _entry: &Entry, bytes: Vec<u8>) -> Vec<u8> {
         cut_at_ctrl_z(bytes)
+    }
+
+    fn extents(&self, entry: &Entry) -> Option<Vec<(u64, u64)>> {
+        // A user area is only a number: it has no sectors of its own.
+        if entry.is_dir {
+            return Some(Vec::new());
+        }
+        let file = self.files.get(entry.location as usize)?;
+        Some(file.blocks.iter().flat_map(|b| self.block_places(*b)).collect())
+    }
+
+    fn structure(&self) -> Vec<(String, Vec<(u64, u64)>)> {
+        let l = &self.layout;
+        let mut parts = vec![(crate::i18n::tr("directory").to_string(), (0..l.directory_blocks()).flat_map(|b| self.block_places(b)).collect())];
+        if l.boot_tracks > 0 {
+            parts.push((crate::i18n::tr("system tracks").to_string(), vec![(0, l.boot_tracks * l.sectors_per_track * l.sector_size)]));
+        }
+        parts
     }
 }
 

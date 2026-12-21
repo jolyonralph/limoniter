@@ -350,7 +350,7 @@ impl Limoniter {
         // A BASIC listing goes as the program it lists, tokenised as Save as program would.
         if let Some((machine, stem)) = doc.listing_of.clone().filter(|_| !doc.hex_mode) {
             return super::file_tools::tokenised(&doc.text.all_lines(), machine, &stem, None)
-                .map(|(bytes, ..)| Payload::Bytes(Arc::new(bytes)))
+                .map(|(bytes, ..)| Payload::Bytes(Arc::new(if machine == basic::Machine::Amos { crate::amos::with_banks(bytes, &doc.amos_banks) } else { bytes })))
                 .map_err(|problem| Some(crate::i18n::tf!("This listing couldn't be tokenised, so nothing was sent.\n\n{problem}")));
         }
         let Some(preset) = device.preset.as_deref().and_then(codec::preset_by_id) else {

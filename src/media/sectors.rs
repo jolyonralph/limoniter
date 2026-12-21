@@ -31,6 +31,8 @@ pub(super) struct Laid {
     pub notes: Vec<String>,
     /// The tracks' shape, for a file system such as CP/M's that has to be told it.
     pub tracks: super::cpm::Shape,
+    /// The sectors with no data, where they are in `bytes`, to say which files they damage.
+    pub gaps: Vec<super::damage::Gap>,
 }
 
 /// The sectors in order, in the geometry most tracks have: sector size, first sector number and sectors per track.
@@ -62,6 +64,7 @@ pub(super) fn lay_out(tracks: &Tracks) -> Result<Laid, String> {
     let cylinders = tracks.iter().filter(|(_, sectors)| !sectors.is_empty()).map(|((cylinder, _), _)| *cylinder).max().unwrap_or(0) as usize + 1;
     let mut bytes = Vec::with_capacity(cylinders * heads.len() * per_track * size);
     let (mut missing, mut errors, mut extra): (Vec<String>, Vec<String>, usize) = (Vec::new(), Vec::new(), 0);
+    let mut gaps = Vec::new();
     for cylinder in 0..cylinders as u8 {
         for &head in &heads {
             let sectors = tracks.get(&(cylinder, head)).map(Vec::as_slice).unwrap_or_default();
@@ -77,6 +80,7 @@ pub(super) fn lay_out(tracks: &Tracks) -> Result<Laid, String> {
                         }
                     }
                     None => {
+                        gaps.push(super::damage::Gap { place: format!("{place} sector {id}"), at: bytes.len() as u64, len: size as u64 });
                         bytes.resize(bytes.len() + size, 0);
                         gone.push(id);
                     }
@@ -103,7 +107,7 @@ pub(super) fn lay_out(tracks: &Tracks) -> Result<Laid, String> {
     }
     let sides = if heads.len() == 1 { "1 side".to_string() } else { format!("{} sides", heads.len()) };
     let shape = crate::i18n::tf!("{cylinders} tracks, {sides}, {per_track} \u{D7} {size}-byte sectors numbered from {first}");
-    Ok(Laid { bytes, shape, notes, tracks: super::cpm::Shape { sector_size: size as u64, per_track: per_track as u64, heads: heads.len() as u64 } })
+    Ok(Laid { bytes, shape, notes, tracks: super::cpm::Shape { sector_size: size as u64, per_track: per_track as u64, heads: heads.len() as u64 }, gaps })
 }
 
 // ---------- ImageDisk ----------
@@ -602,7 +606,7 @@ pub fn open(source: Arc<dyn Source>, format: Kind) -> Result<Box<dyn Volume>, St
     notes.extend(laid.notes);
     let disk: Arc<dyn Source> = Arc::new(plain.as_ref().clone());
     let inner = match open_inner(disk, laid.tracks) {
-        Ok(volume) => Some(volume),
+        Ok(volume) => Some(super::damage::wrap(volume, laid.gaps)),
         Err(problem) => {
             notes.push(crate::i18n::tf!("{problem} The disk's sectors are offered as a plain image to look at in hex or save."));
             None
@@ -674,6 +678,18 @@ impl Volume for SectorDisk {
             Some(inner) if entry.extra != WHOLE_DISK => inner.reading_bytes(entry, bytes),
             _ => bytes,
         }
+    }
+
+    fn extents(&self, entry: &Entry) -> Option<Vec<(u64, u64)>> {
+        self.inner.as_ref().filter(|_| entry.extra != WHOLE_DISK)?.extents(entry)
+    }
+
+    fn structure(&self) -> Vec<(String, Vec<(u64, u64)>)> {
+        self.inner.as_ref().map(|inner| inner.structure()).unwrap_or_default()
+    }
+
+    fn damage(&self, entry: &Entry) -> Option<String> {
+        self.inner.as_ref().filter(|_| entry.extra != WHOLE_DISK)?.damage(entry)
     }
 }
 
@@ -906,6 +922,8 @@ pub mod tests {
             crate::i18n::tr("The image's comment: HP 150 test disk").to_string(),
             crate::i18n::tr("Sectors that couldn't be read when the image was made are zeros here: track 40 sector 5.").into(),
             crate::i18n::tr("Sectors read with a data error, so they may be wrong: track 41 sector 2.").into(),
+            // What the unread sector damages: it's in free space.
+            "1 sector missing: no file is damaged. They're in no file listed: free space, or a file's header that's lost.".into(),
         ]);
         let files = volume.list(None).unwrap();
         assert_eq!(names(&files), ["HELLO.TXT", "NAMELESS", "Whole disk (sectors).raw"]);

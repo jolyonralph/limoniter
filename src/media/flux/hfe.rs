@@ -139,7 +139,7 @@ impl Hfe {
                 push_cells(byte, 8, cell, &mut gaps);
             }
         }
-        Ok(Flux { gaps, revolutions: 1 })
+        Ok(Flux { index: vec![0, gaps.len()], gaps, revolutions: 1 })
     }
 }
 

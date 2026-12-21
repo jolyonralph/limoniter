@@ -697,6 +697,7 @@ mod structure_panel;
 mod side_tabs;
 mod tabs;
 mod table;
+mod lotus;
 mod xlsx;
 mod scripting;
 mod text_buffer;

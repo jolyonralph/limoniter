@@ -74,6 +74,7 @@ Delimited data can be edited as a table, with the text still the document undern
 | JSON | `.json` | ✓ | ✓ | text | Tree panel; laid out or compressed. |
 | XML | `.xml` | ✓ | ✓ | text | Tree panel; laid out or compressed. |
 | EDI (X12 and EDIFACT) | — | ✓ | ✓ | text | One segment to a line, or all on one line. |
+| Lotus 1-2-3 worksheet | `.wks`, `.wk1`, `.wrk`, `.wr1` | ◐ | ◐ | data viewer | Releases 1 and 2 and Symphony: labels, numbers, dates by format, formulas shown in 1-2-3 notation beside their last values. Written as `.wk1` with values and words only. `.wk3` and `.wk4` are not read. |
 
 ## Programs and BASIC
 

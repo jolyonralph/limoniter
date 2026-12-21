@@ -741,6 +741,9 @@ impl Limoniter {
         // A 48K program from a tape goes back as a tape, though its file in the image is a +3DOS one.
         let machine = basic::machine_of(listing.dialect, &extension, &bytes).or_else(|| (doc.from_tape && listing.dialect == basic::ZxDialect::Spectrum.name()).then_some(basic::Machine::Spectrum));
         listed.listing_of = machine.map(|machine| (machine, stem.clone()));
+        if machine == Some(basic::Machine::Amos) {
+            listed.amos_banks = crate::amos::banks_section(&bytes);
+        }
         if let Some((_, syntax)) = grammar.and_then(|grammar| highlight::engine().and_then(|engine| engine.names().iter().find(|(name, _)| name == grammar))) {
             listed.set_language(Language::Named(*syntax));
         }
@@ -760,7 +763,7 @@ impl Limoniter {
         let doc = &self.docs[self.active];
         let lines = doc.text.all_lines();
         let stem = doc.path.as_deref().and_then(Path::file_stem).map_or_else(|| doc.name().replace(" listing", ""), |s| s.to_string_lossy().replace(" listing", ""));
-        let made = tokenised(&lines, machine, &stem, run_from);
+        let made = tokenised(&lines, machine, &stem, run_from).map(|(bytes, extension, kind)| (if machine == basic::Machine::Amos { crate::amos::with_banks(bytes, &doc.amos_banks) } else { bytes }, extension, kind));
         let (bytes, extension, kind) = match made {
             Ok(made) => made,
             Err(problem) => return self.message("Tokenise BASIC", crate::i18n::tf!("The program couldn't be tokenised, so nothing was saved.\n\n{problem}")),

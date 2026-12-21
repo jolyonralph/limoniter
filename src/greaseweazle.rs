@@ -382,6 +382,36 @@ impl Progress {
     }
 }
 
+/// The numbers a list such as `0-79`, `0,2,4` or `0-80/2` holds.
+fn numbers_in(list: &str) -> Vec<u32> {
+    let mut out = Vec::new();
+    for part in list.split(',') {
+        let (range, step) = part.split_once('/').map_or((part, 1), |(r, s)| (r, s.parse().unwrap_or(1).max(1)));
+        match range.split_once('-') {
+            Some((a, b)) => {
+                if let (Ok(a), Ok(b)) = (a.parse::<u32>(), b.parse::<u32>()) {
+                    out.extend((a..=b.min(a + 255)).step_by(step));
+                }
+            }
+            None => out.extend(range.parse::<u32>().ok()),
+        }
+    }
+    out
+}
+
+/// The places (cylinder, side) in a track set such as `c=0-2,39-40:h=0-1`.
+pub fn places_in(spec: &str) -> Vec<(u8, u8)> {
+    let (mut cylinders, mut heads) = (Vec::new(), Vec::new());
+    for part in spec.split(':') {
+        if let Some(list) = part.strip_prefix("c=") {
+            cylinders = numbers_in(list);
+        } else if let Some(list) = part.strip_prefix("h=") {
+            heads = numbers_in(list);
+        }
+    }
+    cylinders.iter().flat_map(|c| heads.iter().map(move |h| (*c as u8, *h as u8))).collect()
+}
+
 /// How many numbers a list such as `0-79`, `0,2,4` or `0-80/2` holds.
 fn count_range(list: &str) -> usize {
     list.split(',')
@@ -573,6 +603,55 @@ pub fn summary(action: &Action, ok: bool, text: &str) -> String {
         Action::Info => parse_info(text).describe(),
         Action::Update => crate::i18n::tr("The firmware was updated.").to_string(),
     }
+}
+
+/// After a read into a sector image: the sectors `gw`'s map says it couldn't read are kept in a side file beside
+/// the image (see `media::damage`), so its damaged files are marked whenever it's opened, and the sentence that
+/// says which files they are is given. None when nothing is missing, or `gw` printed no map.
+pub fn after_read(image: &Path, text: &str, format: &str) -> Option<String> {
+    use crate::media::damage;
+    let map = damage::gw_map(text)?;
+    let len = std::fs::metadata(image).ok()?.len();
+    // Amiga and Commodore disks number their sectors from 0, a DSK's layout says, and the IBM kinds from 1.
+    let (size, first) = match crate::greaseweazle_dsk::layout(format) {
+        Some(layout) => (512, u32::from(layout.first)),
+        None if format.starts_with("commodore") => (256, 0),
+        None if format.starts_with("amiga") => (512, 0),
+        None => (512, 1),
+    };
+    let gaps = damage::gw_gaps(&map, len, size, first);
+    let _ = damage::keep_beside(image, &gaps);
+    if gaps.is_empty() {
+        return None;
+    }
+    let source: Arc<dyn crate::media::Source> = Arc::new(crate::media::FileSource::open(image).ok()?);
+    let name = image.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    Some(match crate::media::open(source, &name) {
+        Ok(volume) => damage::summary(&damage::report(&*volume, &gaps), &gaps),
+        Err(_) => damage::summary(&damage::Report::default(), &gaps),
+    })
+}
+
+/// Makes the flux read of an Amiga disk with tracks of its own into an extended ADF beside it (or a plain one, if
+/// every track turned out ordinary after all), and says what was done. The flux is kept only when the extended ADF
+/// can't hold the disk, as when it has weak bits.
+pub fn extend(flux: &Path) -> Result<(PathBuf, String), String> {
+    let volume = crate::media::open_file(flux)?;
+    let (_, bytes) = crate::media::flux::decoded_image(&*volume).ok_or_else(|| crate::i18n::tr("Nothing could be decoded from the flux, so it's kept as it is.").to_string())?;
+    let adf = flux.with_extension("adf");
+    std::fs::write(&adf, &bytes).map_err(|e| crate::i18n::tf!("{} couldn't be written: {e}", adf.display()))?;
+    let weak = volume.notes().iter().any(|n| n.contains("weak bits"));
+    let said = if !bytes.starts_with(b"UAE-1ADF") {
+        crate::i18n::tr("It was read as flux, but every track was ordinary, so it's a plain ADF.").to_string()
+    } else if weak {
+        crate::i18n::tf!("It was read as flux and made into an extended ADF, which keeps the tracks of its own; some have weak bits, which only the flux keeps, so {} is kept beside it.", flux.display())
+    } else {
+        crate::i18n::tr("It was read as flux and made into an extended ADF, which keeps the tracks of its own.").to_string()
+    };
+    if !weak {
+        let _ = std::fs::remove_file(flux);
+    }
+    Ok((adf, said))
 }
 
 // ---------- Finding it ----------

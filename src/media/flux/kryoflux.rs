@@ -37,6 +37,7 @@ pub fn decode(stream: &[u8]) -> Result<(Flux, Option<String>), String> {
     let mut ticks = Vec::with_capacity(stream.len());
     let mut sample_clock = SAMPLE_CLOCK;
     let mut indexes = 0;
+    let mut index = Vec::new();
     let mut trouble = None;
     let mut overflow = 0u64;
     let mut i = 0;
@@ -69,7 +70,11 @@ pub fn decode(stream: &[u8]) -> Result<(Flux, Option<String>), String> {
                 }
                 let body = stream.get(i + 4..i + 4 + size).ok_or(crate::i18n::tr("A KryoFlux stream ends partway through one of its blocks, so it's damaged."))?;
                 match kind {
-                    0x02 => indexes += 1,
+                    // The index block comes after the flux it marks, near enough for telling revolutions apart.
+                    0x02 => {
+                        indexes += 1;
+                        index.push(ticks.len());
+                    }
                     // The stream's end, and whether the board kept up: 1 is a buffer overrun, 2 no index found.
                     0x03 if size >= 8 => match u32::from_le_bytes(body[4..8].try_into().unwrap_or_default()) {
                         0 => {}
@@ -99,7 +104,7 @@ pub fn decode(stream: &[u8]) -> Result<(Flux, Option<String>), String> {
     }
     let scale = 1e9 / sample_clock;
     let gaps = ticks.into_iter().map(|t| (t as f64 * scale) as f32).collect();
-    Ok((Flux { gaps, revolutions: indexes.max(1) - 1 }, trouble))
+    Ok((Flux { gaps, revolutions: indexes.max(1) - 1, index }, trouble))
 }
 
 /// Where a set's stream files are.
