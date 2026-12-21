@@ -29,7 +29,7 @@ pub fn show<R>(ctx: &Context, panel: Option<&mut Ui>, dialog: crate::fit::Dialog
                 let (pressed, released, origin, at) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.any_released(), i.pointer.press_origin(), i.pointer.latest_pos()));
                 // Whether the press was on its title bar is decided where the window was when it was pressed: by the
                 // time it's let go of, the window has moved with the pointer, and the press may be nowhere near it.
-                let grabbed = egui::Id::new(("docking-grabbed", id));
+                let grabbed = egui::Id::unique(("docking-grabbed", id));
                 if pressed {
                     let on_title = origin.is_some_and(|o| title_bar(shown.response.rect).contains(o));
                     ctx.data_mut(|d| d.insert_temp(grabbed, on_title));
