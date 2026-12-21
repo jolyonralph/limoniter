@@ -2556,6 +2556,8 @@ pub struct Limoniter {
     /// The keys the built-in machines' joysticks and buttons are on, and the window that changes them.
     control_keys: crate::control_hints::ControlKeys,
     control_editor: Option<crate::control_hints::Editor>,
+    /// Game controllers, read by the helper once a machine or the Controls window wants them.
+    pads: crate::pads::Pads,
     palette_editor: crate::amiga_palette_ui::PaletteEditor,
     /// A send waiting for the add-ons' on_send functions.
     send_pending: Option<deploy_host::PendingSend>,
@@ -2833,6 +2835,7 @@ impl Limoniter {
             amiga_palette: crate::ansi_art::AmigaPalette::from_settings(&settings),
             control_keys: crate::control_hints::ControlKeys::from_settings(&settings),
             control_editor: None,
+            pads: crate::pads::Pads::default(),
             palette_editor: Default::default(),
             themes: theme_host::Themes::from_settings(&settings, Prefs::from_settings(&settings).light),
             sound_tags: None,
@@ -11132,6 +11135,20 @@ impl Limoniter {
                     if let Some(pad) = crate::control_hints::Pad::ALL.into_iter().find(|p| p.id() == value) {
                         self.control_editor = Some(crate::control_hints::Editor::new(pad));
                     }
+                }
+                // A pretend game controller (with LIMONITER_RETRO_FAKE_PADS set, so the helper reads no real one), with
+                // this button held, for the controls window.
+                "fake-pad" => {
+                    self.pads.want();
+                    let until = std::time::Instant::now() + Duration::from_secs(5);
+                    while !self.pads.reading() && self.pads.problem.is_none() && std::time::Instant::now() < until {
+                        std::thread::sleep(Duration::from_millis(10));
+                        self.pads.pump();
+                    }
+                    self.pads.send(&serde_json::json!({"cmd": "fake_pad", "pad": 0, "name": "USB Gamepad", "buttons": 12, "axes": 4, "hats": 1}));
+                    self.pads.send(&serde_json::json!({"cmd": "fake_pad", "pad": 0, "button": value.parse::<u64>().unwrap_or(1), "down": true}));
+                    std::thread::sleep(Duration::from_millis(300));
+                    self.pads.pump();
                 }
                 // File, Make its tape sound, on the file in front.
                 "tape-sound" => self.tape_sound(),

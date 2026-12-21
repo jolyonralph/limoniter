@@ -599,6 +599,7 @@ mod zx81;
 mod zx81_program;
 mod ssem;
 mod edsac;
+mod pads;
 mod pdp8;
 mod pal8;
 mod jupiter_ace;

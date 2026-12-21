@@ -348,6 +348,13 @@ impl Limoniter {
         let control_keys = self.control_keys.clone();
         let disc_source = self.acorn_disc_source(index);
         let (mut save_tape, mut save_disc, mut insert_tape, mut open_controls) = (false, None::<bool>, false, false);
+        let (pad_events, pad_state) = match &self.running.sessions[index].kind {
+            SessionKind::Acorn { model, .. } => match model.pad() {
+                Some(pad) => (self.pad_events(pad), Some(self.pads.state.clone())),
+                None => (Vec::new(), None),
+            },
+            _ => (Vec::new(), None),
+        };
         let session = &mut self.running.sessions[index];
         let title = format!("{}: {}", session.target.trim_start_matches("Built-in "), session.file);
         let SessionKind::Acorn { machine: run_state, texture, error, shown, model, run: program, .. } = &mut session.kind else {
@@ -603,7 +610,17 @@ impl Limoniter {
         let mut stopped_line = None;
         if let AcornRun::Running(machine) = run_state.as_mut() {
             if focused && !choosing {
-                let (events, modifiers) = ctx.input(|i| (i.events.clone(), i.modifiers));
+                let (mut events, modifiers) = ctx.input(|i| (i.events.clone(), i.modifiers));
+                events.extend(pad_events);
+                // A pad's stick on a joystick's axes moves it as far as the stick's pushed, as a real one would.
+                if let (Some(pad), Some(state)) = (pad, &pad_state) {
+                    for (stick, second) in [(0, ""), (1, "2")] {
+                        for (axis, (less, more)) in [("left", "right"), ("up", "down")].into_iter().enumerate() {
+                            let at = control_keys.analogue(state, pad, &format!("{less}{second}"), &format!("{more}{second}")).filter(|at| *at != 0.0);
+                            machine.analogue(stick, axis, at);
+                        }
+                    }
+                }
                 for event in events {
                     if let egui::Event::Key { key, physical_key, pressed, repeat: false, .. } = event {
                         // A key given to a joystick (see `control_hints`) moves it rather than typing.

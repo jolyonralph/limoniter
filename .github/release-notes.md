@@ -46,6 +46,9 @@ Limoniter 0.25.0 makes music and runs more machines. There's a synthesizer, a pi
 - **A time bar** says how long the whole list plays for and when it will end. **Slow songs are no longer counted at double speed**: songs analysed before are analysed again the next time they play.
 - The 1970s display's tape deck has a **ZERO** button, and its rewind stops at 000.
 
+**Game controllers**
+- **USB pads and joysticks** work with the built-in machines (the Spectrum's Kempston joystick, the ZX80, ZX81, Jupiter Ace, BBC Micro and Master, VZ, Aquarius, Atari 2600 and Vectrex), with the Amiga, Atari ST and C64 in Limoniter's window, and as the RetroPad of the consoles there. In **Controls…**, click a control's game controller box and press a button or push a stick or hat: no layout is assumed, so any pad works, its buttons named by number as Windows' Game Controllers settings shows them. Any button can be one of the machine's keys too. A stick moves the BBC Micro's and the Vectrex's joysticks as far as it's pushed. Pads are read by the helper, limoniter-retro, from version 0.1.3 (Get an emulator downloads it).
+
 **Languages**
 - Each language is fetched from limoniter.com when you choose it and kept for working offline, so languages and corrections come without a new Limoniter. The program is smaller for it.
 

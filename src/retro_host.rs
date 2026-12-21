@@ -177,8 +177,24 @@ impl RetroRun {
         self.send(serde_json::json!({"cmd": "key", "code": code, "down": down, "character": if down { character } else { 0 }, "modifiers": modifiers}));
     }
 
-    /// The keys pressed while the screen has the keyboard: a computer's keys, or a console's joypad.
-    fn keys_from(&mut self, events: &[egui::Event], modifiers: egui::Modifiers) {
+    /// The machine's joystick keys, for the cores of machines that have them chosen (see `control_hints`).
+    fn pad(&self) -> Option<crate::control_hints::Pad> {
+        use crate::control_hints::Pad;
+        match self.machine {
+            Machine::Amiga => Some(Pad::Amiga),
+            Machine::AtariSt => Some(Pad::AtariSt),
+            Machine::C64 => Some(Pad::C64),
+            // The consoles: their RetroPad's buttons are on keys and pads that can be chosen.
+            _ if !self.core.keyboard => Some(Pad::Console),
+            _ => None,
+        }
+    }
+
+    /// The keys pressed while the screen has the keyboard: a computer's keys, or a console's joypad. The
+    /// `joystick` keys (a computer's while it's switched on, and the stand-ins for a pad's always) are its joystick,
+    /// each with its RetroPad button, rather than typing; `switch` switches it, and gives back true when pressed.
+    fn keys_from(&mut self, events: &[egui::Event], modifiers: egui::Modifiers, joystick: &[(egui::Key, u16)], switch: Option<egui::Key>) -> bool {
+        let mut switched = false;
         let joypad_before = self.joypad;
         if self.core.keyboard {
             // egui tells of Shift, Ctrl and Alt as modifiers, not keys: they're pressed and let go here as keys.
@@ -199,18 +215,25 @@ impl RetroRun {
             if self.mouse_held && *key == egui::Key::F12 {
                 continue;
             }
-            if self.core.keyboard {
-                if let Some(code) = retro::retro_key(*key) {
-                    self.key(code, *pressed);
-                }
-            } else if let Some(bit) = retro::joypad_bit(*key) {
+            if self.core.keyboard && Some(*key) == switch {
+                switched |= *pressed;
+                continue;
+            }
+            if let Some(&(_, bit)) = joystick.iter().find(|(k, _)| k == key) {
                 self.joypad = if *pressed { self.joypad | 1 << bit } else { self.joypad & !(1 << bit) };
+                continue;
+            }
+            if self.core.keyboard
+                && let Some(code) = retro::retro_key(*key)
+            {
+                self.key(code, *pressed);
             }
         }
         if self.joypad != joypad_before {
             let buttons = self.joypad;
             self.send(serde_json::json!({"cmd": "joypad", "port": 0, "buttons": buttons}));
         }
+        switched
     }
 
     /// The core's newest picture, if there's a new one.
@@ -367,7 +390,15 @@ impl Limoniter {
         let (mut stop, mut restart) = (false, false);
         let mut set_option: Option<(String, String)> = None;
         let mut get_bios: Option<&'static str> = None;
+        let mut keys_changed = false;
         let choosing = self.choosing_a_control_key();
+        let pad_events = match &self.running.sessions[index].kind {
+            SessionKind::Retro { machine, .. } => match machine.pad() {
+                Some(pad) => self.pad_events(pad),
+                None => Vec::new(),
+            },
+            _ => Vec::new(),
+        };
         let session = &mut self.running.sessions[index];
         let file = session.file.clone();
         let SessionKind::Retro { machine: run, texture, .. } = &mut session.kind else {
@@ -460,6 +491,20 @@ impl Limoniter {
                     let has_memory = ready.as_ref().and_then(retro::Ready::memory).is_some();
                     if ui.add_enabled(has_memory, egui::Button::selectable(run.show_memory, crate::i18n::tr("Memory")).small()).on_hover_text(crate::i18n::tr("The machine's memory, as it runs")).on_disabled_hover_text(crate::i18n::tr("This core doesn't let its memory be seen")).clicked() {
                         run.show_memory = !run.show_memory;
+                    }
+                    if let Some(pad) = run.pad() {
+                        if ui.small_button(crate::i18n::tr("Controls\u{2026}")).on_hover_text(crate::i18n::tr("Which keys are its joystick, and changing them")).clicked() {
+                            self.control_editor = Some(crate::control_hints::Editor::new(pad));
+                        }
+                        let on = self.control_keys.is_on(pad);
+                        let switch = self.control_keys.key(pad, "on").map(crate::control_hints::key_name).unwrap_or_default();
+                        if pad.switched()
+                            && ui.add(egui::Button::selectable(on, crate::i18n::tr("Joystick")).small()).on_hover_text(self.control_keys.hint(pad)).on_hover_text(crate::i18n::tf!("Switched on and off here or with {switch}")).clicked() {
+                            self.control_keys.set_on(pad, !on);
+                            run.release_all();
+                            keys_changed = true;
+                            ui.memory_mut(|m| m.request_focus(focus_id));
+                        }
                     }
                     if run.core.mouse && ui.add_enabled(!run.mouse_held, Button::new(crate::i18n::tr("Hold the mouse")).small()).on_hover_text(crate::i18n::tr("Keeps the mouse in the window as the machine's own, as WinUAE does, until F12 or the middle button")).clicked() {
                         run.hold_mouse(&ctx, true);
@@ -579,8 +624,18 @@ impl Limoniter {
             });
         });
         if focused && !choosing {
-            let (events, modifiers) = ctx.input(|i| (i.events.clone(), i.modifiers));
-            run.keys_from(&events, modifiers);
+            let (mut events, modifiers) = ctx.input(|i| (i.events.clone(), i.modifiers));
+            events.extend(pad_events);
+            let pad = run.pad();
+            let joystick = pad.map(|p| self.control_keys.joystick(p, !p.switched() || self.control_keys.is_on(p))).unwrap_or_default();
+            let switch = pad.and_then(|p| self.control_keys.key(p, "on"));
+            if run.keys_from(&events, modifiers, &joystick, switch)
+                && let Some(pad) = pad
+            {
+                self.control_keys.set_on(pad, !self.control_keys.is_on(pad));
+                run.release_all();
+                keys_changed = true;
+            }
         } else {
             run.hold_mouse(&ctx, false);
             run.release_all();
@@ -628,6 +683,9 @@ impl Limoniter {
         }
         if let Some(core) = get_bios {
             self.open_bios_get(Some(super::bios_get_host::Focus::Core(core)));
+        }
+        if keys_changed {
+            self.save_settings_if_changed();
         }
     }
 
@@ -849,6 +907,50 @@ mod tests {
         assert!(RetroRun::held_mouse(&[middle], false, false).3);
         let f12 = egui::Event::Key { key: egui::Key::F12, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::default() };
         assert!(RetroRun::held_mouse(&[f12], false, false).3);
+    }
+
+    #[test]
+    fn a_computers_joystick_keys_are_its_joystick_and_not_typing_and_its_switch_switches() {
+        let mut run = RetroRun {
+            helper: None,
+            core: retro::core_for(Machine::Amiga).unwrap(),
+            machine: Machine::Amiga,
+            frame: 0,
+            size: [0, 0],
+            paused: false,
+            muted: false,
+            keys: Vec::new(),
+            joypad: 0,
+            modifiers: egui::Modifiers::default(),
+            mouse_buttons: 0,
+            mouse_held: false,
+            show_memory: false,
+            show_options: false,
+            typed: String::new(),
+            memory: None,
+            memory_before: None,
+            reading: None,
+            read_at: None,
+            waiting: Vec::new(),
+            note: None,
+            folder: PathBuf::new(),
+            state_file: PathBuf::new(),
+            trainer: Trainer::default(),
+        };
+        assert_eq!(run.pad(), Some(crate::control_hints::Pad::Amiga));
+        let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::default() };
+        let joystick = [(egui::Key::ArrowLeft, 6), (egui::Key::Space, 0)];
+        let none = egui::Modifiers::default();
+        assert!(!run.keys_from(&[key(egui::Key::ArrowLeft, true), key(egui::Key::Space, true), key(egui::Key::A, true)], none, &joystick, Some(egui::Key::F11)));
+        assert_eq!(run.joypad, 1 << 6 | 1);
+        assert_eq!(run.keys, vec![retro::retro_key(egui::Key::A).unwrap()], "only A types");
+        assert!(!run.keys_from(&[key(egui::Key::Space, false)], none, &joystick, Some(egui::Key::F11)));
+        assert_eq!(run.joypad, 1 << 6);
+        // Switched off, the arrows type again; F11 is the switch and never typed.
+        assert!(run.keys_from(&[key(egui::Key::F11, true)], none, &[], Some(egui::Key::F11)));
+        run.release_all();
+        assert!(!run.keys_from(&[key(egui::Key::ArrowLeft, true), key(egui::Key::F11, false)], none, &[], Some(egui::Key::F11)));
+        assert_eq!((run.joypad, run.keys.clone()), (0, vec![retro::retro_key(egui::Key::ArrowLeft).unwrap()]));
     }
 
     #[test]

@@ -772,6 +772,8 @@ pub struct Bbc {
     pub at_prompt: bool,
     /// The joysticks' directions held from the computer's keys: for each, left, right, up and down.
     sticks: [[bool; 4]; 2],
+    /// The joysticks' axes held where a game controller's stick is (see `AcornMachine::analogue`).
+    analogue: [[Option<f32>; 2]; 2],
 
     last: Instant,
     owed: f64,
@@ -801,6 +803,7 @@ impl Bbc {
             boot_shift: false,
             at_prompt: false,
             sticks: [[false; 4]; 2],
+            analogue: [[None; 2]; 2],
             last: Instant::now(),
             owed: 0.0,
             speaker,
@@ -990,6 +993,11 @@ impl Bbc {
                     _ => MIDDLE,
                 };
                 let channel = &mut self.sys.adc.channels[stick * 2 + axis];
+                // A pad's stick puts it where it is, at once: the highest reading at the left and the top.
+                if let Some(at) = self.analogue[stick][axis] {
+                    *channel = (MIDDLE as f32 - at.clamp(-1.0, 1.0) * MIDDLE as f32).round().clamp(0.0, 65520.0) as u16 & 0xFFF0;
+                    continue;
+                }
                 let now = i32::from(*channel);
                 let moved = if now < target { (now + STEP).min(target) } else { (now - STEP).max(target) };
                 *channel = moved as u16;
@@ -1136,6 +1144,7 @@ impl Acorn for Bbc {
     fn release_all(&mut self) {
         // The joysticks are let go too, and spring back.
         self.sticks = [[false; 4]; 2];
+        self.analogue = [[None; 2]; 2];
         self.sys.fire = 0;
         if !self.held.is_empty() || self.shift || self.ctrl {
             self.held.clear();
@@ -1348,6 +1357,12 @@ impl Acorn for Bbc {
             _ => return,
         };
         self.sticks[stick][direction] = pressed;
+    }
+
+    fn analogue(&mut self, stick: usize, axis: usize, at: Option<f32>) {
+        if let Some(held) = self.analogue.get_mut(stick).and_then(|s| s.get_mut(axis)) {
+            *held = at;
+        }
     }
 }
 

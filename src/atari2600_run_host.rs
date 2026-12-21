@@ -43,6 +43,7 @@ impl Limoniter {
         let mut debug: Option<crate::debug_panel::Action> = None;
         let ctx = ui.ctx().clone();
         let (keys, hint, choosing) = (self.control_keys.clone(), self.control_keys.hint(Pad::Atari2600), self.choosing_a_control_key());
+        let pad_events = self.pad_events(Pad::Atari2600);
         let mut open_controls = false;
         let session = &mut self.running.sessions[index];
         let title = format!("{}: {}", session.machine.name(), session.file);
@@ -165,7 +166,8 @@ impl Limoniter {
             });
         });
         if focused && !choosing {
-            let events = ctx.input(|i| i.events.clone());
+            let mut events = ctx.input(|i| i.events.clone());
+            events.extend(pad_events);
             joystick_keys(machine, &events, &keys);
         } else {
             machine.release_all();

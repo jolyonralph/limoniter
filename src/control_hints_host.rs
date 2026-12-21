@@ -10,7 +10,7 @@ impl Limoniter {
         let Some(editor) = self.control_editor.as_mut() else {
             return;
         };
-        let (changed, open) = editor.show(ctx, &mut self.control_keys);
+        let (changed, open) = editor.show(ctx, &mut self.control_keys, &mut self.pads);
         if !open {
             self.control_editor = None;
         }
@@ -22,6 +22,14 @@ impl Limoniter {
     /// Whether the controls window is waiting for a key, which the machines then leave alone.
     pub(super) fn choosing_a_control_key(&self) -> bool {
         self.control_editor.is_some()
+    }
+
+    /// What the game controllers have done since a machine's panel last asked, as key events for it (see
+    /// `pads::Pads::events`). Asking starts the helper reading them, the first time.
+    pub(super) fn pad_events(&mut self, pad: crate::control_hints::Pad) -> Vec<egui::Event> {
+        self.pads.want();
+        self.pads.pump();
+        self.pads.events(pad, &self.control_keys)
     }
 }
 

@@ -85,6 +85,9 @@ impl Limoniter {
         let mut debug: Option<crate::debug_panel::Action> = None;
         let ctx = ui.ctx().clone();
         let (keys, hint, choosing) = (self.control_keys.clone(), self.control_keys.hint(Pad::Vectrex), self.choosing_a_control_key());
+        // The pad's held inputs, and its sticks where they're analogue; its events are only taken to keep them current.
+        let _ = self.pad_events(Pad::Vectrex);
+        let pads = self.pads.state.clone();
         let mut open_controls = false;
         let session = &mut self.running.sessions[index];
         let title = format!("{}: {}", session.machine.name(), session.file);
@@ -214,7 +217,7 @@ impl Limoniter {
         let mut stopped_line = None;
         if let VectrexRun::Running(machine) = run_state.as_mut() {
             if focused && !choosing {
-                controller_keys(machine, &ctx, &keys);
+                controller_keys(machine, &ctx, &keys, &pads);
             } else {
                 machine.release_all();
             }
@@ -287,16 +290,19 @@ impl Limoniter {
 /// The keys held, as the first controller: the arrow keys its joystick (all the way over, as a digital joystick
 /// would be), and A, S, D and F its buttons 1 to 4, as vecx and ParaJVE have them, unless they've been moved (see
 /// `control_hints`).
-fn controller_keys(machine: &mut Vectrex, ctx: &egui::Context, keys: &crate::control_hints::ControlKeys) {
-    let held = |i: &egui::InputState, control: &str| keys.key(Pad::Vectrex, control).is_some_and(|k| i.key_down(k));
+fn controller_keys(machine: &mut Vectrex, ctx: &egui::Context, keys: &crate::control_hints::ControlKeys, pads: &crate::pads::PadState) {
+    let on_pad = |control: &str| keys.pad_binding(Pad::Vectrex, control).is_some_and(|b| pads.held(b));
+    let held = |i: &egui::InputState, control: &str| keys.key(Pad::Vectrex, control).is_some_and(|k| i.key_down(k)) || on_pad(control) || keys.pad_keys(Pad::Vectrex).iter().any(|(b, k)| pads.held(*b) && keys.control_for(Pad::Vectrex, *k) == Some(control));
     let (left, right, up, down, buttons) = ctx.input(|i| (held(i, "left"), held(i, "right"), held(i, "up"), held(i, "down"), ["button1", "button2", "button3", "button4"].map(|b| held(i, b))));
     let axis = |less: bool, more: bool| match (less, more) {
         (true, false) => -127,
         (false, true) => 127,
         _ => 0,
     };
+    // A stick on the pad's axes is the Vectrex's own analogue joystick.
+    let analogue = |less: &str, more: &str, digital: i8| keys.analogue(pads, Pad::Vectrex, less, more).filter(|at| *at != 0.0).map_or(digital, |at| (at * 127.0).round() as i8);
     let controls = machine.controls();
-    controls.sticks[0] = [axis(left, right), axis(down, up)];
+    controls.sticks[0] = [analogue("left", "right", axis(left, right)), analogue("down", "up", axis(down, up))];
     controls.buttons[0] = buttons;
 }
 

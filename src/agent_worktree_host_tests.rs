@@ -24,7 +24,8 @@ fn app_in_repository(tag: &str) -> Option<(Limoniter, Context, PathBuf)> {
     crate::git::run(&dir, &["add", "-A"]).unwrap();
     crate::git::commit(&dir, "first", false).unwrap();
     let dir = crate::platform::canonical(&dir).unwrap();
-    let options = fake_options(&dir, &[])?;
+    // The stand-in's log goes beside the project, not in it, or a second copy would find it as a change not committed.
+    let options = fake_options(&top, &[])?;
     let (mut app, ctx) = app_with("");
     app.agents.program = (options.program, options.prefix);
     Some((app, ctx, dir))

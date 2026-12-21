@@ -951,23 +951,6 @@ pub const KEY_LEFT_SHIFT: u32 = 304;
 pub const KEY_LEFT_CTRL: u32 = 306;
 pub const KEY_LEFT_ALT: u32 = 308;
 
-/// The joypad button a key is on a console: the arrows the D-pad, Z and X its B and A, A and S its Y and X,
-/// Enter Start and Shift Select. Bit numbers are libretro's.
-pub fn joypad_bit(key: egui::Key) -> Option<u16> {
-    use egui::Key as K;
-    Some(match key {
-        K::Z => 0,
-        K::A => 1,
-        K::Enter => 3,
-        K::ArrowUp => 4,
-        K::ArrowDown => 5,
-        K::ArrowLeft => 6,
-        K::ArrowRight => 7,
-        K::X => 8,
-        K::S => 9,
-        _ => return None,
-    })
-}
 /// Select's bit, which Shift holds.
 pub const JOYPAD_SELECT: u16 = 2;
 
@@ -1213,8 +1196,6 @@ mod tests {
         assert_eq!(retro_key(egui::Key::Enter), Some(13));
         assert_eq!(retro_key(egui::Key::ArrowLeft), Some(276));
         assert_eq!(retro_key(egui::Key::F1), Some(282));
-        assert_eq!(joypad_bit(egui::Key::X), Some(8));
-        assert_eq!(joypad_bit(egui::Key::Q), None);
     }
 
     #[test]

@@ -1022,6 +1022,7 @@ impl Limoniter {
         };
         let ctx = ui.ctx().clone();
         let (keys, hint, choosing) = (self.control_keys.clone(), self.control_keys.hint(crate::control_hints::Pad::Spectrum), self.choosing_a_control_key());
+        let pad_events = self.pad_events(crate::control_hints::Pad::Spectrum);
         let mut open_controls = false;
         // A tape can be loaded at the real speed; its Spectrum can be changed here too (restarting it), a listing's as
         // well as a tape file's, with why it's on the one it's on when the tape or a catalogue chose it.
@@ -1245,7 +1246,8 @@ impl Limoniter {
             ctx.memory_mut(|m| m.request_focus(focus_id));
         }
         if focused && !choosing {
-            let events = ctx.input(|i| i.events.clone());
+            let mut events = ctx.input(|i| i.events.clone());
+            events.extend(pad_events);
             let ctrl = ctx.input(|i| i.modifiers.ctrl || i.modifiers.alt);
             spectrum_keys(machine, &events, ctrl, &keys);
         } else {
@@ -1841,7 +1843,7 @@ fn basic_debugger(ui: &mut Ui, line: u16, statement: u8, variables: &[crate::zx_
 fn spectrum_keys(machine: &mut crate::zx_machine::BuiltIn, events: &[egui::Event], symbol_shift: bool, controls: &crate::control_hints::ControlKeys) {
     use rustzx_core::zx::keys::{CompoundKey, ZXKey};
     machine.key(ZXKey::SymShift, symbol_shift);
-    let joystick: Vec<Key> = crate::control_hints::Pad::Spectrum.controls().iter().filter_map(|(id, ..)| controls.key(crate::control_hints::Pad::Spectrum, id)).collect();
+    let joystick: Vec<Key> = controls.keys_of(crate::control_hints::Pad::Spectrum);
     for event in events {
         match event {
             egui::Event::Key { key, pressed, .. } if joystick.contains(key) => {

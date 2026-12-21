@@ -463,6 +463,13 @@ impl Limoniter {
         let mut asked: Option<Asked> = None;
         let ctx = ui.ctx().clone();
         let (keys, choosing) = (self.control_keys.clone(), self.choosing_a_control_key());
+        let pad_events = match &self.running.sessions[index].kind {
+            SessionKind::Micro { machine, .. } => {
+                let pad = machine.pad();
+                self.pad_events(pad)
+            }
+            _ => Vec::new(),
+        };
         let mut open_controls = false;
         let session = &mut self.running.sessions[index];
         let title = format!("{}: {}", session.machine.name(), session.file);
@@ -616,7 +623,8 @@ impl Limoniter {
             });
         });
         if focused && !choosing {
-            let events = ctx.input(|i| i.events.clone());
+            let mut events = ctx.input(|i| i.events.clone());
+            events.extend(pad_events);
             let modifiers = ctx.input(|i| i.modifiers);
             machine.keys(&events, modifiers, &keys);
         } else {

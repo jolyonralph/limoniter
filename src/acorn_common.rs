@@ -102,6 +102,9 @@ pub trait Acorn: Send {
     fn disc_saved(&mut self) {}
     /// One of its joysticks' controls ("left", "fire2" and so on, as `control_hints` names them) held or let go.
     fn joystick(&mut self, _control: &str, _pressed: bool) {}
+    /// One of its joysticks' axes (0 left and right, 1 up and down) held where a game controller's stick is, -1 left
+    /// or up to 1 right or down, or left to its keys again (None).
+    fn analogue(&mut self, _stick: usize, _axis: usize, _at: Option<f32>) {}
 }
 
 /// What a program saved to tape: the whole tape as a UEF, and for the Atom each file on it as an .atm, by its name.
