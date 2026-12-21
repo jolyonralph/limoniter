@@ -330,7 +330,13 @@ fn a_hard_disk_is_made_from_the_menu_and_kept() {
     app.mac_do(0, Asked::MakeHardDisk(hard_disk::SIZES[0]));
     assert_eq!((there(&path), asked_then(true)), (0x5A, 1), "No leaves it as it was");
     drop(app);
-    assert!(open_hard_disk(&path).is_ok() && there(&path) == 0x5A);
+    // Closed, it's free again. Another test starting a program shares the lock for a moment between fork and exec
+    // (files close on exec), so it's given a few tries when the machine is busy.
+    let free = (0..50).any(|_| open_hard_disk(&path).is_ok() || {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        false
+    });
+    assert!(free && there(&path) == 0x5A);
     let (mut app, _) = with_its_own_tab();
     assert!(on(&mut app).machine.board.scsi.drives[0].is_some(), "it's in the next one");
     app.mac_do(0, Asked::MakeHardDisk(hard_disk::SIZES[0]));

@@ -36,7 +36,7 @@ pub fn all_formats() -> Vec<&'static str> {
 }
 
 /// The formats `gw` hasn't got, which it's told of in a file of descriptions written for it.
-pub const OWN_FORMATS: [&str; 1] = ["hp.150"];
+pub const OWN_FORMATS: [&str; 4] = ["hp.150", "hp.150ds", "amstrad.cpc.data", "amstrad.cpc.system"];
 const OWN_DESCRIPTIONS: &str = include_str!("../data/gw_own_formats.cfg");
 
 fn own_descriptions() -> PathBuf {
@@ -62,14 +62,25 @@ pub struct Disk {
     pub ending: &'static str,
 }
 
-pub const COMMON: [Disk; 8] = [
+pub const COMMON: [Disk; 16] = [
     Disk { name: "Amiga DD", format: "amiga.amigados", ending: "adf" },
     Disk { name: "PC 1.44 MB", format: "ibm.1440", ending: "img" },
     Disk { name: "PC 720 KB", format: "ibm.720", ending: "img" },
     Disk { name: "Atari ST", format: "atarist.720", ending: "st" },
-    Disk { name: "Commodore 1541", format: "commodore.1541", ending: "d64" },
+    Disk { name: "Commodore 64 / 1541 (5\u{BC}\")", format: "commodore.1541", ending: "d64" },
     Disk { name: "Apple II", format: "apple2.appledos.140", ending: "do" },
+    // Read on a PC drive, whose speed is steady: gw follows the Mac drive's speed changing across the disk.
+    Disk { name: "Macintosh 400K", format: "mac.400", ending: "img" },
+    Disk { name: "Macintosh 800K", format: "mac.800", ending: "img" },
     Disk { name: "BBC DFS", format: "acorn.dfs.ss", ending: "ssd" },
+    // One side of a 3½" disk, the other never having been formatted: Limoniter's own description for gw.
+    Disk { name: "HP 150", format: "hp.150", ending: "img" },
+    Disk { name: "HP 150, double-sided", format: "hp.150ds", ending: "img" },
+    // The 3-inch disks, kept as DSK files (greaseweazle_dsk.rs).
+    Disk { name: "Spectrum +3 or PCW, 180K (3\")", format: "zx.3dos.ss40", ending: "dsk" },
+    Disk { name: "Amstrad PCW, 720K (3\")", format: "zx.3dos.ds80", ending: "dsk" },
+    Disk { name: "Amstrad CPC data (3\")", format: "amstrad.cpc.data", ending: "dsk" },
+    Disk { name: "Amstrad CPC system (3\")", format: "amstrad.cpc.system", ending: "dsk" },
     Disk { name: "Raw flux (any disk)", format: "", ending: "scp" },
 ];
 
@@ -84,6 +95,7 @@ pub fn ending_for(format: &str) -> &'static str {
         "commodore.1581" => "d81",
         "acorn.dfs.ds" | "acorn.dfs.ds80" => "dsd",
         "acorn.adfs.160" | "acorn.adfs.320" | "acorn.adfs.640" | "acorn.adfs.800" | "acorn.adfs.1600" => "adf",
+        f if crate::greaseweazle_dsk::layout(f).is_some() => "dsk",
         f if f.starts_with("amiga.") => "adf",
         f if f.starts_with("atarist.") => "st",
         f if f.starts_with("apple2.prodos") => "po",
@@ -156,18 +168,20 @@ pub struct Prefs {
     pub work_out: bool,
     /// Where images are saved, or empty for the usual place.
     pub folder: String,
+    /// Where the window is docked as a panel: "left", "right", or empty while it floats.
+    pub dock: String,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { drive: "A".into(), port: String::new(), program: None, format: "ibm.1440".into(), kind: Kind::Sectors, tracks: String::new(), revs: String::new(), verify: true, work_out: true, folder: String::new() }
+        Prefs { drive: "A".into(), port: String::new(), program: None, format: "ibm.1440".into(), kind: Kind::Sectors, tracks: String::new(), revs: String::new(), verify: true, work_out: true, folder: String::new(), dock: String::new() }
     }
 }
 
 impl Prefs {
     pub fn to_settings(&self) -> String {
         format!(
-            "gw_drive={}\ngw_port={}\ngw_program={}\ngw_format={}\ngw_kind={}\ngw_tracks={}\ngw_revs={}\ngw_verify={}\ngw_work_out={}\ngw_folder={}\n",
+            "gw_drive={}\ngw_port={}\ngw_program={}\ngw_format={}\ngw_kind={}\ngw_tracks={}\ngw_revs={}\ngw_verify={}\ngw_work_out={}\ngw_folder={}\ngw_dock={}\n",
             self.drive,
             self.port,
             self.program.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
@@ -177,7 +191,8 @@ impl Prefs {
             self.revs,
             self.verify,
             self.work_out,
-            self.folder
+            self.folder,
+            self.dock
         )
     }
 
@@ -197,6 +212,7 @@ impl Prefs {
             "gw_revs" => self.revs = value.to_string(),
             "gw_work_out" => self.work_out = value != "false",
             "gw_folder" => self.folder = value.to_string(),
+            "gw_dock" => self.dock = if matches!(value, "left" | "right") { value.to_string() } else { String::new() },
             "gw_verify" => self.verify = value != "false",
             _ => {}
         }
@@ -238,6 +254,12 @@ pub fn check(prefs: &Prefs, action: &Action) -> Result<(), String> {
     if !prefs.revs.trim().is_empty() && prefs.revs.trim().parse::<u32>().ok().filter(|n| *n >= 1).is_none() {
         return Err(crate::i18n::tr("The number of revolutions must be 1 or more, or empty to let gw choose.").to_string());
     }
+    if let Action::Write(path) = action
+        && crate::greaseweazle_dsk::is_dsk(path)
+        && crate::greaseweazle_dsk::layout(&prefs.format).is_none()
+    {
+        return Err(crate::i18n::tr("A .dsk file is written to a Spectrum +3, PCW or Amstrad CPC disk: choose which as the kind of disk.").to_string());
+    }
     if let Action::Write(path) = action {
         let ending = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         if !is_flux_ending(&ending) && prefs.format.is_empty() && !matches!(ending.as_str(), "adf" | "d64") {
@@ -245,6 +267,11 @@ pub fn check(prefs: &Prefs, action: &Action) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The file `gw` is given: a DSK's plain sectors, as it has no DSK of its own, or the image itself.
+fn gw_file(path: &Path) -> PathBuf {
+    if crate::greaseweazle_dsk::is_dsk(path) { crate::greaseweazle_dsk::sectors_file(path) } else { path.to_path_buf() }
 }
 
 /// The command line for an action, after the program's name.
@@ -284,7 +311,7 @@ pub fn arguments(prefs: &Prefs, action: &Action) -> Vec<String> {
             if !prefs.tracks.trim().is_empty() {
                 out.extend(["--tracks".into(), prefs.tracks.trim().into()]);
             }
-            out.push(path.display().to_string());
+            out.push(gw_file(path).display().to_string());
         }
         Action::Write(path) => {
             out.push("write".into());
@@ -300,7 +327,7 @@ pub fn arguments(prefs: &Prefs, action: &Action) -> Vec<String> {
             if !prefs.verify {
                 out.push("--no-verify".into());
             }
-            out.push(path.display().to_string());
+            out.push(gw_file(path).display().to_string());
         }
         Action::Rpm => {
             out.push("rpm".into());
@@ -734,6 +761,17 @@ impl Job {
             *lock(&finished) = Some(Err(crate::i18n::tf!("{} couldn't be written: {e}", own_descriptions().display())));
             return Job { action, output, finished, child: child_slot };
         }
+        let dsk = match &action {
+            Action::Read(path) | Action::Write(path) if crate::greaseweazle_dsk::is_dsk(path) => crate::greaseweazle_dsk::layout(&prefs.format).map(|layout| (path.clone(), layout)),
+            _ => None,
+        };
+        if let (Action::Write(_), Some((path, layout))) = (&action, &dsk) {
+            let made = std::fs::read(path).map_err(|e| e.to_string()).and_then(|bytes| crate::greaseweazle_dsk::to_sectors(&bytes, *layout)).and_then(|sectors| std::fs::write(crate::greaseweazle_dsk::sectors_file(path), sectors).map_err(|e| e.to_string()));
+            if let Err(e) = made {
+                *lock(&finished) = Some(Err(crate::i18n::tf!("{} couldn't be written to the disk: {e}", path.display())));
+                return Job { action, output, finished, child: child_slot };
+            }
+        }
         lock(&output).push(format!("$ gw {}\n", arguments.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect::<Vec<_>>().join(" ")).as_bytes());
         // Nothing to type into: a gw that stops to ask a question ends instead of waiting for ever. Python is
         // told not to hold its words back, so the progress comes as it happens.
@@ -771,6 +809,7 @@ impl Job {
                     .collect();
                 *lock(&child_slot) = Some(child);
                 let (slot, done) = (child_slot.clone(), finished.clone());
+                let is_read = matches!(action, Action::Read(_));
                 std::thread::spawn(move || {
                     for reader in readers {
                         let _ = reader.join();
@@ -784,6 +823,18 @@ impl Job {
                             Some(Err(e)) => break Err(e.to_string()),
                             None => break Ok(false),
                         }
+                    };
+                    let result = match (result, dsk, is_read) {
+                        (result, Some((path, layout)), read) => {
+                            let sectors = crate::greaseweazle_dsk::sectors_file(&path);
+                            let made = match result {
+                                Ok(true) if read => std::fs::read(&sectors).map_err(|e| e.to_string()).and_then(|bytes| crate::greaseweazle_dsk::from_sectors(&bytes, layout)).and_then(|dsk| std::fs::write(&path, dsk).map_err(|e| e.to_string())).map(|()| true).map_err(|e| crate::i18n::tf!("What was read couldn't be made into {}: {e}", path.display())),
+                                other => other,
+                            };
+                            let _ = std::fs::remove_file(&sectors);
+                            made
+                        }
+                        (result, None, _) => result,
                     };
                     *lock(&done) = Some(result);
                 });
@@ -925,7 +976,7 @@ pub(crate) mod tests {
 
     #[test]
     fn settings_are_kept() {
-        let prefs = Prefs { drive: "B".into(), port: "COM3".into(), program: Some("C:\\gw\\gw.exe".into()), format: "amiga.amigados".into(), kind: Kind::Hfe, tracks: "c=0-79".into(), revs: "2".into(), verify: false, work_out: false, folder: "D:\\Old disks".into() };
+        let prefs = Prefs { drive: "B".into(), port: "COM3".into(), program: Some("C:\\gw\\gw.exe".into()), format: "amiga.amigados".into(), kind: Kind::Hfe, tracks: "c=0-79".into(), revs: "2".into(), verify: false, work_out: false, folder: "D:\\Old disks".into(), dock: String::new() };
         let mut read = Prefs::default();
         for line in prefs.to_settings().lines() {
             let (name, value) = line.split_once('=').unwrap();
@@ -1018,6 +1069,38 @@ pub(crate) mod tests {
         let chosen = dir.join("mine");
         std::fs::write(&chosen, "").unwrap();
         assert_eq!(find(&Prefs { program: Some(chosen.clone()), ..Prefs::default() }), Some(chosen));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_three_inch_disk_is_read_into_a_dsk_and_a_dsk_written_back() {
+        let dir = std::env::temp_dir().join(format!("limoniter-gw-dsk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let layout = crate::greaseweazle_dsk::layout("amstrad.cpc.data").unwrap();
+        let sectors: Vec<u8> = (0..184_320usize).map(|i| (i / 512 + i) as u8).collect();
+        let read_by_gw = dir.join("as-gw-reads-it.img");
+        std::fs::write(&read_by_gw, &sectors).unwrap();
+        let gw = fake_gw(&dir.join("bin"), "good", Some(&read_by_gw));
+        let prefs = prefs_with("amstrad.cpc.data");
+        let out = dir.join("Games.dsk");
+        let (ok, text) = run(&gw, &prefs, Action::Read(out.clone()));
+        assert!(ok, "{text}");
+        let log = std::fs::read_to_string(dir.join("bin/log")).unwrap();
+        assert!(log.contains("--diskdefs") && log.contains("--format amstrad.cpc.data") && log.contains("Games.sectors.img"), "{log}");
+        let dsk = std::fs::read(&out).unwrap();
+        assert!(dsk.starts_with(b"MV - CPCEMU Disk-File"));
+        assert_eq!(crate::greaseweazle_dsk::to_sectors(&dsk, layout).unwrap(), sectors);
+        assert!(!crate::greaseweazle_dsk::sectors_file(&out).exists(), "the plain sectors are tidied away");
+        assert_eq!(ending_for("zx.3dos.ss40"), "dsk");
+        // Written back: gw is given the plain sectors, which go once it's done.
+        let (ok, text) = run(&gw, &prefs, Action::Write(out.clone()));
+        assert!(ok, "{text}");
+        assert!(std::fs::read_to_string(dir.join("bin/log")).unwrap().lines().last().unwrap().contains("Games.sectors.img"));
+        assert!(!crate::greaseweazle_dsk::sectors_file(&out).exists());
+        // A DSK with no 3-inch kind chosen is refused before anything runs.
+        assert!(check(&prefs_with("ibm.720"), &Action::Write(out.clone())).unwrap_err().contains(".dsk"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

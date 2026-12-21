@@ -741,6 +741,7 @@ A . label needs a name
 A .COM program fits in 65,280 bytes, and this is {}.
 A .bootdisk file: the pieces, their sectors and addresses, and the boot block
 A .cue sheet only says how to read a .bin image beside it: open the .bin itself.
+A .dsk file is written to a Spectrum +3, PCW or Amstrad CPC disk: choose which as the kind of disk.
 A .ggr file for GIMP's gradients folder
 A .gpl file of the colour scale's steps
 A .gpl file, which GIMP, Krita and Inkscape read
@@ -5246,6 +5247,7 @@ Flip top to bottom
 Flip ↔
 Flip ↕
 Float LimAmp in its own windows
+Float as a window
 Float in its own window
 Float in its own windows
 Floating point
@@ -9210,6 +9212,7 @@ OpticOS {version} is out, but its ROM isn't used: {why}
 OpticOS {version} is the latest, and it's the one the built-in Spectrum runs.
 Options
 Or double-click a row
+Or drag it to a side of the window to dock it as a panel
 Or edit the result by hand.
 Or press Enter (Shift+Enter for a new line)
 Or press Enter, or double-click it
@@ -15183,6 +15186,9 @@ This BinHex file's header is damaged: its CRC doesn't match.
 This CD image has no primary volume descriptor.
 This DMS archive can't be read: {e}
 This DMS archive couldn't be unpacked: {e}
+This DSK file is cut short.
+This DSK has {sides} sides, and the kind of disk chosen has {}.
+This DSK has {tracks} tracks, and the kind of disk chosen has {}.
 This Disk Copy image holds an Apple II disk (ProDOS), which Limoniter can't read yet.
 This Disk Copy image holds an Apple II disk, which isn't changed here.
 This EDIFACT file's UNA segment is too short to read.
@@ -15525,6 +15531,7 @@ This isn't a DFS catalogue: a file name has characters a name can't.
 This isn't a DFS catalogue: it says the disk has no sectors.
 This isn't a DFS catalogue: its file count isn't a whole number of entries.
 This isn't a DFS catalogue: {} lies outside the disk.
+This isn't a DSK file: it doesn't start as one.
 This isn't a FLAC file.
 This isn't a FastTracker 2 module: it doesn't start “Extended Module:”.
 This isn't a Final Draft file Limoniter can read: {e}
@@ -15965,6 +15972,7 @@ Track {cylinder} has a sector record of a kind ({kind}) ImageDisk doesn't write.
 Track {cylinder} has a sector size code ({size_code}) ImageDisk doesn't use.
 Track {cylinder} has a sector stored a way ({method}) Teledisk doesn't use.
 Track {cylinder} has a sector whose runs don't make sense, so the image is damaged.
+Track {cylinder}, side {side} of this DSK isn't laid out as an ordinary disk of this kind (it may be copy protected), so it can't be written as one. Write a raw copy (.scp) of it instead.
 Track {index} of the DSK image has no track header.
 Track {t} sector {physical}
 Track {}
@@ -16515,6 +16523,7 @@ What follows byte {at} doesn't look like a BASIC line, so it isn't listed.
 What follows byte {} doesn't look like BASIC lines, so it isn't listed.
 What goes in
 What goes in steps, such as a wave, can't be moved.
+What gw read ({} bytes) isn't whole tracks of this kind of disk.
 What happens when a track ends: the list starts again from the top, or the same track plays again
 What in the project refers to something in this folder
 What in the project refers to this file
@@ -16549,6 +16558,7 @@ What to put back at the end: the resolution, the two screens and the palette.
 What was made can't be read, so it wasn't kept. {why}
 What was made is {} long and not {}, so it wasn't kept.
 What was pasted isn't GeoJSON, WKT or coordinates the map can read.
+What was read couldn't be made into {}: {e}
 What was read couldn't be made sense of. {problem}
 What was recorded
 What went wrong with the kernel
@@ -20913,6 +20923,7 @@ zx_notation
 {} couldn't be sent: {e}
 {} couldn't be started: {e}
 {} couldn't be unpacked ({status}).
+{} couldn't be written to the disk: {e}
 {} couldn't be written: {e}
 {} couldn't format it:\n\n{said}
 {} couldn't read this file as a document.\n\n{}

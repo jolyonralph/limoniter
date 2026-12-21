@@ -579,6 +579,8 @@ mod xmodem;
 mod eprom;
 mod greaseweazle;
 mod greaseweazle_identify;
+mod greaseweazle_dsk;
+mod docking;
 mod tasks;
 mod vscode_project;
 mod compose;

@@ -22110,3 +22110,23 @@ Working out what kind of disk it is…	Die Art der Diskette wird ermittelt…
 {name}, but some of its tracks aren't recorded in the usual way, so it may be copy protected. A raw copy keeps everything on it.	{name}, aber einige Spuren sind nicht auf die übliche Art aufgezeichnet, sie könnte also kopiergeschützt sein. Eine Rohkopie behält alles, was darauf ist.
 {name}. gw has no format for it, so a raw copy is the one to make: Limoniter can open it.	{name}. gw hat kein Format dafür, daher ist eine Rohkopie die richtige Wahl: Limoniter kann sie öffnen.
 {} couldn't be made: {problem}	{} konnte nicht angelegt werden: {problem}
+HP 150	HP 150
+A .dsk file is written to a Spectrum +3, PCW or Amstrad CPC disk: choose which as the kind of disk.	Eine .dsk-Datei wird auf eine Diskette für Spectrum +3, PCW oder Amstrad CPC geschrieben: Wählen Sie die passende Diskettenart.
+Float as a window	Als Fenster lösen
+Or drag it to a side of the window to dock it as a panel	Oder an einen Rand des Fensters ziehen, um es als Leiste anzudocken
+This DSK file is cut short.	Diese DSK-Datei ist unvollständig.
+This DSK has {sides} sides, and the kind of disk chosen has {}.	Diese DSK hat {sides} Seiten, die gewählte Diskettenart hat {}.
+This DSK has {tracks} tracks, and the kind of disk chosen has {}.	Diese DSK hat {tracks} Spuren, die gewählte Diskettenart hat {}.
+This isn't a DSK file: it doesn't start as one.	Das ist keine DSK-Datei: Sie beginnt nicht wie eine.
+Track {cylinder}, side {side} of this DSK isn't laid out as an ordinary disk of this kind (it may be copy protected), so it can't be written as one. Write a raw copy (.scp) of it instead.	Spur {cylinder}, Seite {side} dieser DSK ist nicht wie eine gewöhnliche Diskette dieser Art aufgebaut (sie ist vielleicht kopiergeschützt) und kann daher nicht so geschrieben werden. Schreiben Sie stattdessen eine Rohkopie (.scp).
+What gw read ({} bytes) isn't whole tracks of this kind of disk.	Was gw gelesen hat ({} Bytes), sind keine ganzen Spuren dieser Diskettenart.
+What was read couldn't be made into {}: {e}	Aus dem Gelesenen ließ sich {} nicht machen: {e}
+{} couldn't be written to the disk: {e}	{} konnte nicht auf die Diskette geschrieben werden: {e}
+Commodore 64 / 1541 (5¼")	Commodore 64 / 1541 (5¼")
+Spectrum +3 or PCW, 180K (3")	Spectrum +3 oder PCW, 180K (3")
+Amstrad PCW, 720K (3")	Amstrad PCW, 720K (3")
+Amstrad CPC data (3")	Amstrad CPC, Daten (3")
+Amstrad CPC system (3")	Amstrad CPC, System (3")
+HP 150, double-sided	HP 150, doppelseitig
+Macintosh 400K	Macintosh 400K
+Macintosh 800K	Macintosh 800K

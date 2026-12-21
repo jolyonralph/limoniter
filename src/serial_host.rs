@@ -145,7 +145,22 @@ impl Limoniter {
         }
     }
 
+    /// The window, while it floats. Docked, it's drawn with the side panels (`serial_panel`).
     pub(super) fn serial_window(&mut self, ctx: &Context) {
+        if self.panels.dock_of("serial-panel").is_empty() {
+            self.serial_frame(ctx, None);
+        }
+    }
+
+    /// The window docked as a panel at a side, if it's open and docked.
+    pub(super) fn serial_panel(&mut self, ui: &mut Ui) {
+        if self.serial.is_some() && !self.panels.dock_of("serial-panel").is_empty() {
+            let ctx = ui.ctx().clone();
+            self.serial_frame(&ctx, Some(ui));
+        }
+    }
+
+    fn serial_frame(&mut self, ctx: &Context, panel: Option<&mut Ui>) {
         let Some(mut window) = self.serial.take() else { return };
         let before = self.serial_prefs.clone();
         let mut prefs = self.serial_prefs.clone();
@@ -153,9 +168,14 @@ impl Limoniter {
         let ultimates: Vec<String> = self.sends.devices.iter().filter_map(|d| if let crate::deploy::Place::Ultimate { host } = &d.place { Some(host.clone()) } else { None }).collect();
         let mut asked = Vec::new();
         let mut open = true;
-        crate::fit::Dialog::new(crate::i18n::tr(TITLE)).open(&mut open).resizable(true).default_size([820.0, 560.0]).show(ctx, |ui| {
+        let mut dock = self.panels.dock_of("serial-panel");
+        let dialog = crate::fit::Dialog::new(crate::i18n::tr(TITLE)).resizable(true).default_size([820.0, 560.0]);
+        crate::docking::show(ctx, panel, dialog, "serial-panel", crate::i18n::tr(TITLE), 520.0, &mut dock, &mut open, |ui| {
             draw_serial(ui, &mut window, &mut prefs, &ultimates, &mut asked);
         });
+        if self.panels.set_dock("serial-panel", dock) {
+            self.save_settings_if_changed();
+        }
         for asked in asked {
             self.serial_asked(&mut window, &mut prefs, asked);
         }

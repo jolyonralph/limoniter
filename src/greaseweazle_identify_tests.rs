@@ -32,7 +32,7 @@ fn each_kind_of_disk_is_told_from_a_few_of_its_tracks() {
         ("pc720", made::ibm(&of(Blank::PcFloppy720), DD), "ibm.720", "PC"),
         ("pc1440", made::ibm(&of(Blank::PcFloppy1440), Shape { per_track: 18, cell: 1000.0, ..DD }), "ibm.1440", "PC, 1440K"),
         ("plus3", made::ibm(&vec![0xE5; 184_320], Shape { heads: 1, ..DD }), "zx.3dos.ss40", "Spectrum +3"),
-        ("cpc", made::ibm(&vec![0xE5; 184_320], Shape { heads: 1, first: 0xC1, ..DD }), "", "Amstrad CPC"),
+        ("cpc", made::ibm(&vec![0xE5; 184_320], Shape { heads: 1, first: 0xC1, ..DD }), "amstrad.cpc.data", "Amstrad CPC"),
         ("d81", made::ibm(&of(Blank::D81), Shape { per_track: 10, ..DD }), "commodore.1581", "1581"),
         ("adfss", made::ibm(&of(Blank::AdfsS), acorn), "acorn.adfs.160", "160K"),
         ("adfsm", made::ibm(&of(Blank::AdfsM), acorn), "acorn.adfs.320", "320K"),
@@ -64,6 +64,13 @@ fn an_hp_150s_disk_is_read_one_side_only() {
     let told = guess("hp150", made::ibm(&disk, one_side));
     assert_eq!((told.format, told.said.as_str(), told.double_step), ("hp.150", "HP 150, one side, 280K", false));
     assert!(crate::greaseweazle::all_formats().contains(&"hp.150"));
+    // Its later disk has two sides, and a PC's files but not a PC's tracks.
+    let mut disk = Blank::PcFloppy720.make("WORK");
+    disk[3..11].copy_from_slice(b"HP150   ");
+    disk[19..21].copy_from_slice(&1386u16.to_le_bytes());
+    let told = guess("hp150ds", made::ibm(&disk[..77 * 18 * 512], DD));
+    assert_eq!((told.format, told.said.as_str()), ("hp.150ds", "HP 150, 693K"));
+    assert!(crate::greaseweazle::all_formats().contains(&"hp.150ds"));
     // The drive's own small sector tells one with some other system's files, and isn't counted with the sixteen.
     let place = (0, 0);
     let sector = |id: u8, size: usize| Found { cylinder: 0, head: 0, id, size, data: Some(vec![0; size]) };

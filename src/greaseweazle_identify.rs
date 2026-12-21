@@ -122,8 +122,8 @@ fn ibm(good: &Good, sides: usize, double_step: bool, middle: Option<u8>) -> (&'s
                 _ => ("", unknown(count, size)),
             }
         }
-        (512, 0x41, 9) => ("", "Amstrad CPC (system)".into()),
-        (512, 0xC1, 9) => ("", "Amstrad CPC (data)".into()),
+        (512, 0x41, 9) => ("amstrad.cpc.system", "Amstrad CPC (system)".into()),
+        (512, 0xC1, 9) => ("amstrad.cpc.data", "Amstrad CPC (data)".into()),
         (256, 0, 10) => {
             // How many sectors the catalogue says there are.
             let total = at(1).get(6..8).map_or(0, |b| usize::from(b[0] & 3) << 8 | usize::from(b[1]));
@@ -166,6 +166,9 @@ fn fat(good: &Good, count: usize) -> Option<(&'static str, String)> {
     let sound = word(11) == 512 && cluster.is_power_of_two() && (1..=2).contains(&copies) && (1..=2).contains(&heads) && (1..=8).contains(&reserved) && per_track == count && (1..=40).contains(&long) && roots > 0 && total > 0;
     if !sound {
         return None;
+    }
+    if boot[3..8] == *b"HP150" && (per_track, heads) == (9, 2) {
+        return Some(("hp.150ds", "HP 150, 693K".into()));
     }
     let cylinders = total / (per_track * heads);
     // The names in the root directory, as far as it was read.

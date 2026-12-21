@@ -170,7 +170,22 @@ impl Limoniter {
         Ok((path, format))
     }
 
+    /// The window, while it floats. Docked, it's drawn with the side panels (`eprom_panel`).
     pub(super) fn eprom_window(&mut self, ctx: &Context) {
+        if self.panels.dock_of("eprom-panel").is_empty() {
+            self.eprom_frame(ctx, None);
+        }
+    }
+
+    /// The window docked as a panel at a side, if it's open and docked.
+    pub(super) fn eprom_panel(&mut self, ui: &mut Ui) {
+        if self.eprom.is_some() && !self.panels.dock_of("eprom-panel").is_empty() {
+            let ctx = ui.ctx().clone();
+            self.eprom_frame(&ctx, Some(ui));
+        }
+    }
+
+    fn eprom_frame(&mut self, ctx: &Context, panel: Option<&mut Ui>) {
         let Some(mut window) = self.eprom.take() else { return };
         let before = self.eprom_prefs.clone();
         if let Some((action, succeeded, _)) = window.finished()
@@ -197,9 +212,14 @@ impl Limoniter {
         let mut asked = None;
         let mut open = true;
         let prefs = &mut self.eprom_prefs;
-        crate::fit::Dialog::new(crate::i18n::tr(TITLE)).open(&mut open).resizable(true).default_width(620.0).show(ctx, |ui| {
+        let mut dock = self.panels.dock_of("eprom-panel");
+        let dialog = crate::fit::Dialog::new(crate::i18n::tr(TITLE)).resizable(true).default_width(620.0);
+        crate::docking::show(ctx, panel, dialog, "eprom-panel", crate::i18n::tr(TITLE), 480.0, &mut dock, &mut open, |ui| {
             asked = draw_eprom(ui, &mut window, prefs, front.as_deref());
         });
+        if self.panels.set_dock("eprom-panel", dock) {
+            self.save_settings_if_changed();
+        }
         if let Some(asked) = asked {
             let action = match asked {
                 Asked::Again => {

@@ -241,7 +241,22 @@ impl Limoniter {
         self.docs[self.active].path.clone().filter(|p| p.is_file())
     }
 
+    /// The window, while it floats. Docked, it's drawn with the side panels (`greaseweazle_panel`).
     pub(super) fn greaseweazle_window(&mut self, ctx: &Context) {
+        if self.gw_prefs.dock.is_empty() {
+            self.greaseweazle_frame(ctx, None);
+        }
+    }
+
+    /// The window docked as a panel at a side, if it's open and docked.
+    pub(super) fn greaseweazle_panel(&mut self, ui: &mut Ui) {
+        if self.gw.is_some() && !self.gw_prefs.dock.is_empty() {
+            let ctx = ui.ctx().clone();
+            self.greaseweazle_frame(&ctx, Some(ui));
+        }
+    }
+
+    fn greaseweazle_frame(&mut self, ctx: &Context, panel: Option<&mut Ui>) {
         let Some(mut window) = self.gw.take() else { return };
         let before = self.gw_prefs.clone();
         // An install that's finished.
@@ -315,9 +330,12 @@ impl Limoniter {
         let mut asked = None;
         let mut open = true;
         let prefs = &mut self.gw_prefs;
-        crate::fit::Dialog::new(crate::i18n::tr(TITLE)).open(&mut open).resizable(true).default_width(640.0).show(ctx, |ui| {
+        let mut dock = prefs.dock.clone();
+        let dialog = crate::fit::Dialog::new(crate::i18n::tr(TITLE)).resizable(true).default_width(640.0);
+        crate::docking::show(ctx, panel, dialog, "greaseweazle-panel", crate::i18n::tr(TITLE), 440.0, &mut dock, &mut open, |ui| {
             asked = draw(ui, &mut window, prefs, front.as_deref());
         });
+        prefs.dock = dock;
         if let Some(asked) = asked {
             self.gw_asked(&mut window, asked, front);
         }
@@ -883,6 +901,71 @@ mod tests {
     use super::*;
     use crate::greaseweazle::tests::fake_gw;
     use crate::media::write::Blank;
+
+    #[test]
+    fn docked_it_is_drawn_as_a_panel_and_remembered() {
+        let (mut app, ctx) = app_with("");
+        app.gw_prefs.dock = "right".into();
+        app.open_greaseweazle(Tab::Read, None);
+        let mut prefs = gw::Prefs::default();
+        for line in app.gw_prefs.to_settings().lines() {
+            let (name, value) = line.split_once('=').unwrap();
+            prefs.read_setting(name, value);
+        }
+        assert_eq!(prefs.dock, "right");
+        let panel = |app: &mut Limoniter| {
+            let mut rect = None;
+            for _ in 0..3 {
+                ctx.run_ui(super::super::tests::input(Vec::new()), |ui| {
+                    app.draw_frame(ui);
+                    rect = egui::containers::panel::PanelState::load(ui.ctx(), ui.scope_id().with_salt(egui::IdSalt::new("greaseweazle-panel"))).map(|s| s.outer_rect);
+                })
+                .textures_delta
+                .clear();
+            }
+            rect
+        };
+        let rect = panel(&mut app).expect("docked as a panel");
+        assert!(rect.max.x > 1000.0, "at the right: {rect:?}");
+        assert!(app.gw.is_some(), "still open");
+        // Floating again: a window, not a panel, and closing it ends it.
+        app.gw_prefs.dock.clear();
+        let fresh = egui::Context::default();
+        let mut rect = None;
+        fresh.run_ui(super::super::tests::input(Vec::new()), |ui| {
+            app.draw_frame(ui);
+            rect = egui::containers::panel::PanelState::load(ui.ctx(), ui.scope_id().with_salt(egui::IdSalt::new("greaseweazle-panel")));
+        })
+        .textures_delta
+        .clear();
+        assert!(rect.is_none() && app.gw.is_some());
+    }
+
+    #[test]
+    fn the_other_tool_windows_dock_too_and_where_is_kept() {
+        let (mut app, ctx) = app_with("");
+        app.open_serial_terminal();
+        app.open_eprom();
+        let ids = ["serial-panel", "eprom-panel"];
+        app.panels.docked.insert(ids[0].into(), "left".into());
+        app.panels.docked.insert(ids[1].into(), "right".into());
+        let mut found = Vec::new();
+        for _ in 0..3 {
+            ctx.run_ui(super::super::tests::input(Vec::new()), |ui| {
+                app.draw_frame(ui);
+                found = ids.iter().map(|id| egui::containers::panel::PanelState::load(ui.ctx(), ui.scope_id().with_salt(egui::IdSalt::new(id))).map(|s| s.outer_rect)).collect();
+            })
+            .textures_delta
+            .clear();
+        }
+        let (left, right) = (found[0].expect("the serial monitor docked"), found[1].expect("the EPROM programmer docked"));
+        assert!(left.max.x < right.min.x, "{left:?} {right:?}");
+        assert!(app.serial.is_some() && app.eprom.is_some());
+        let mut panels = crate::panels::Panels::default();
+        panels.read_settings(&app.panels.to_settings());
+        assert_eq!((panels.dock_of("serial-panel"), panels.dock_of("eprom-panel"), panels.dock_of("tape-reader-panel")), ("left".into(), "right".into(), String::new()));
+        assert!(panels.set_dock("eprom-panel", String::new()) && !panels.set_dock("eprom-panel", String::new()));
+    }
 
     fn settle(app: &mut Limoniter, ctx: &Context) {
         let began = std::time::Instant::now();

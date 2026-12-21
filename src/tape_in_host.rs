@@ -44,15 +44,35 @@ impl Limoniter {
         }
     }
 
+    /// The window, while it floats. Docked, it's drawn with the side panels (`tape_reader_panel`).
     pub(super) fn tape_reader_window(&mut self, ctx: &Context) {
+        if self.panels.dock_of("tape-reader-panel").is_empty() {
+            self.tape_reader_frame(ctx, None);
+        }
+    }
+
+    /// The window docked as a panel at a side, if it's open and docked.
+    pub(super) fn tape_reader_panel(&mut self, ui: &mut Ui) {
+        if self.tape_reader.is_some() && !self.panels.dock_of("tape-reader-panel").is_empty() {
+            let ctx = ui.ctx().clone();
+            self.tape_reader_frame(&ctx, Some(ui));
+        }
+    }
+
+    fn tape_reader_frame(&mut self, ctx: &Context, panel: Option<&mut Ui>) {
         let Some(mut reader) = self.tape_reader.take() else {
             return;
         };
         let mut open = true;
         let mut asked = None;
-        crate::fit::Dialog::new(crate::i18n::tr(TITLE)).open(&mut open).resizable(true).default_pos([160.0, 80.0]).default_width(860.0).show(ctx, |ui| {
+        let mut dock = self.panels.dock_of("tape-reader-panel");
+        let dialog = crate::fit::Dialog::new(crate::i18n::tr(TITLE)).resizable(true).default_pos([160.0, 80.0]).default_width(860.0);
+        crate::docking::show(ctx, panel, dialog, "tape-reader-panel", crate::i18n::tr(TITLE), 560.0, &mut dock, &mut open, |ui| {
             asked = reader.draw(ui);
         });
+        if self.panels.set_dock("tape-reader-panel", dock) {
+            self.save_settings_if_changed();
+        }
         if !open {
             return;
         }

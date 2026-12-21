@@ -230,7 +230,15 @@ pub struct FluxDisk {
 }
 
 /// An entry's `extra` for the plain image of the whole disk.
-const WHOLE_DISK: u64 = u64::MAX;
+pub const WHOLE_DISK: u64 = u64::MAX;
+
+/// The sectors decoded from a flux image, as the plain image of the disk (an `.adf`, `.st`, `.d64` and so on), with
+/// the name it's offered under; None when nothing could be decoded.
+pub fn decoded_image(volume: &dyn Volume) -> Option<(String, Vec<u8>)> {
+    let whole = volume.list(None).ok()?.into_iter().find(|e| e.extra == WHOLE_DISK)?;
+    let bytes = volume.read(&whole).ok()?;
+    Some((whole.name, bytes))
+}
 
 /// Opens a flux image as the disk it holds.
 pub fn open(source: Arc<dyn Source>, kind: Kind, name: &str) -> Result<Box<dyn Volume>, String> {
@@ -963,6 +971,10 @@ mod tests {
         let files = volume.list(None).unwrap();
         let whole = files.iter().find(|f| f.name == "Decoded disk.adf").unwrap();
         assert_eq!(volume.read(whole).unwrap(), adf);
+        // F9 runs it as that .adf, on the Amiga.
+        let (name, decoded) = decoded_image(&*volume).unwrap();
+        assert!(name.ends_with(".adf") && decoded == adf);
+        assert_eq!(crate::running::Runnable::from_file("game.adf", decoded).unwrap().machine, crate::running::Machine::Amiga);
         let plain = super::super::open(Arc::new(adf), "ofs.adf").unwrap();
         assert_eq!(names(&files[..files.len() - 1]), names(&plain.list(None).unwrap()));
     }

@@ -265,7 +265,18 @@ impl Limoniter {
                     // The whole image, if it's one a machine mounts.
                     let name = doc.name();
                     let bytes = doc.path.as_deref().map(std::fs::read).transpose().map_err(|e| e.to_string())?.unwrap_or_default();
-                    Runnable::from_file(&name, bytes).map(Some).ok_or_else(|| crate::i18n::tr("Select the program to run in the list first.").to_string())
+                    Runnable::from_file(&name, bytes)
+                        .or_else(|| {
+                            // A flux image runs as the disk decoded from it (an Amiga's .adf, an ST's .st), under its own name.
+                            let path = doc.path.as_deref()?;
+                            let volume = crate::media::open_file(path).ok()?;
+                            let (decoded, bytes) = crate::media::flux::decoded_image(&*volume)?;
+                            let ending = Path::new(&decoded).extension()?.to_string_lossy().into_owned();
+                            let stem = path.file_stem()?.to_string_lossy().into_owned();
+                            Runnable::from_file(&format!("{stem}.{ending}"), bytes)
+                        })
+                        .map(Some)
+                        .ok_or_else(|| crate::i18n::tr("Select the program to run in the list first.").to_string())
                 }
             };
         }

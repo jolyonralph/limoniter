@@ -314,6 +314,14 @@ impl Limoniter {
         Ok(())
     }
 
+    /// Whether a machine with a keyboard (the Amiga, the C64, the Spectrum and the others in a core) has the keys:
+    /// its screen has been clicked. Then every key is the machine's, its function keys too, and none is one of
+    /// Limoniter's shortcuts, until something else is clicked.
+    pub(super) fn retro_has_keys(&self, ctx: &Context) -> bool {
+        let keyboard = self.docs.get(self.active).is_some_and(|doc| self.running.sessions.iter().any(|s| matches!(&s.kind, SessionKind::Retro { doc_id, machine, .. } if *doc_id == doc.id && machine.core.keyboard)));
+        machine_has_keys(ctx, keyboard)
+    }
+
     /// The panel of a machine in Limoniter's window, beside the file it's running.
     pub(super) fn retro_panel(&mut self, ui: &mut Ui) {
         let Some(doc_id) = self.docs.get(self.active).map(|doc| doc.id) else {
@@ -322,7 +330,7 @@ impl Limoniter {
         let Some(index) = self.running.sessions.iter().position(|s| matches!(&s.kind, SessionKind::Retro { doc_id: d, .. } if *d == doc_id)) else {
             return;
         };
-        let focus_id = egui::Id::unique("retro-machine-screen");
+        let focus_id = screen_id();
         let ctx = ui.ctx().clone();
         let (mut stop, mut restart) = (false, false);
         let mut set_option: Option<(String, String)> = None;
@@ -761,9 +769,39 @@ pub(super) fn getting_section(ui: &mut Ui, state: &mut Getting) -> Option<GetAsk
     ask
 }
 
+/// The machine's screen, which has the keyboard once it's clicked.
+fn screen_id() -> egui::Id {
+    egui::Id::unique("retro-machine-screen")
+}
+
+fn machine_has_keys(ctx: &Context, keyboard: bool) -> bool {
+    keyboard && ctx.memory(|m| m.has_focus(screen_id()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_machine_with_a_keyboard_has_the_keys_once_its_screen_is_clicked() {
+        let ctx = Context::default();
+        let frame = |focus: bool| {
+            ctx.run_ui(egui::RawInput::default(), |ui| {
+                let response = ui.interact(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320.0, 256.0)), screen_id(), egui::Sense::click());
+                if focus {
+                    response.request_focus();
+                }
+            })
+            .textures_delta
+            .clear();
+        };
+        frame(false);
+        assert!(!machine_has_keys(&ctx, true));
+        frame(true);
+        frame(false);
+        assert!(machine_has_keys(&ctx, true), "the screen, clicked, keeps the keyboard");
+        assert!(!machine_has_keys(&ctx, false), "a core with only a joypad leaves Limoniter its keys");
+    }
 
     #[test]
     fn the_picture_is_scaled_by_whole_numbers_where_it_fits() {

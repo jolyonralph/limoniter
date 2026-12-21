@@ -40,6 +40,11 @@ Limoniter 0.25.0 makes music and runs more machines. There's a synthesizer, a pi
 
 **Old floppies (Greaseweazle)**
 - **Identify this disk** reads a few tracks and says what it is, from PC, Amiga and Atari ST to Macintosh, BBC Micro and HP 150. Reading a disk does that first by itself and needs no file name typed: **Name this disk** offers its label, or its one program or file, when it's been read, and never writes over a file.
+- **3-inch disks**: the Spectrum +3's, the Amstrad PCW's (180K and 720K) and the Amstrad CPC's (data and system) are read into `.dsk` files, the kind their emulators open, and `.dsk` files are written back to real disks. The HP 150's disks, one-sided and double-sided, and the Macintosh's 400K and 800K ones are in the list of kinds too, and Commodore 64 disks are easier to find in it. F9 on a flux image runs the disk decoded from it, as F9 on the disk image would.
+- After **Identify this disk**, **Read the disk** uses what it found instead of looking at the disk again.
+
+**Windows that carry on while you work**
+- **Greaseweazle, the serial monitor, the EPROM programmer and Read a tape recording dock as panels**: drag one against the left or right side of Limoniter's window by its title bar, and it stays there as a panel while you work in your tabs. **Float as a window** undoes it, and each is docked where it was the next time.
 
 **LimAmp and Auto DJ**
 - **Beatmatched joins sound clean**: the speed is changed in a new way, **Steady**, **Crisp** or **Turntable**, chosen for each join.
@@ -52,6 +57,7 @@ Limoniter 0.25.0 makes music and runs more machines. There's a synthesizer, a pi
 
 **Mended**
 - A click in a tracker is no longer lost when something new is drawn above it at that moment.
+- A machine running in Limoniter's window (PUAE's Amiga, VICE's C64 and the others with a keyboard) has every key once its screen is clicked, its function keys too: Limoniter's own shortcuts, such as F1 for the command box, wait until something else is clicked.
 - The built-in Atom starts instead of waiting for a printer, fast tape saves on the BBC Micro are whole, and the built-in Atari 2600 no longer loses a line when a WSYNC ends on a line's last cycle.
 
 ## 0.24.0

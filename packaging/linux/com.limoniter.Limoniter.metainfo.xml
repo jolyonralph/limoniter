@@ -70,7 +70,7 @@
   <releases>
     <release version="0.25.0" date="2026-12-20">
       <description>
-        <p>A synthesizer, a piano roll that edits and records MIDI songs, and MIDI keyboards played into both and into the trackers; the compact Macintosh, the Acorn Archimedes, the VZ200 and VZ300 and the Mattel Aquarius built in; GIFs and videos shown playing, cropped, trimmed and converted; old floppies identified and named by the Greaseweazle window; How To Code guides for the Atari 2600 and the BBC Micro; Auto DJ's joins sounding clean, and rated with stars; languages fetched when chosen.</p>
+        <p>A synthesizer, a piano roll that edits and records MIDI songs, and MIDI keyboards played into both and into the trackers; the compact Macintosh, the Acorn Archimedes, the VZ200 and VZ300 and the Mattel Aquarius built in; GIFs and videos shown playing, cropped, trimmed and converted; old floppies identified and named by the Greaseweazle window, 3-inch disks read into DSK files, and tool windows docked as panels; How To Code guides for the Atari 2600 and the BBC Micro; Auto DJ's joins sounding clean, and rated with stars; languages fetched when chosen.</p>
       </description>
       <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.25.0</url>
     </release>

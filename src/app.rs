@@ -6869,6 +6869,26 @@ impl Limoniter {
         self.message("Sum Selection", body);
     }
 
+    /// Limoniter's own keys, each place's in turn and then the shortcuts; none of them while a machine has the keys.
+    fn limoniter_keys(&mut self, ui: &mut Ui, ctx: &Context) {
+        let ctx = ctx.clone();
+        self.debug_keys(&ctx);
+        // With Vim's keys chosen, the text's keys go to its modes first.
+        self.vim_keys(ui, &ctx);
+        // A picture being painted has its own keys, which come before the editor's (even F1 and F10).
+        self.paint_keys(ui);
+        self.tracker_keys(ui);
+        self.sound_keys(ui);
+        self.chip_keys(ui);
+        self.gamekit_keys(ui);
+        // Alt's letters for the ribbon take their keys before anything else.
+        self.ribbon_keys(&ctx);
+        self.keyboard_routes(&ctx);
+        self.synth_keys(&ctx);
+        self.roll_keys(&ctx);
+        self.shortcuts(ui);
+    }
+
     fn shortcuts(&mut self, ui: &Ui) {
         // A picture being painted has its own keys, and only the global ones of the bar.
         if self.paint_front() {
@@ -7453,6 +7473,10 @@ impl Limoniter {
         self.team_panel(ui);
         self.memory_panel(ui);
         self.catalogue_panel(ui);
+        self.greaseweazle_panel(ui);
+        self.serial_panel(ui);
+        self.eprom_panel(ui);
+        self.tape_reader_panel(ui);
         self.spotify_panel(ui);
         self.http_panel(ui);
         let mut explorer_acts = Vec::new();
@@ -12076,21 +12100,12 @@ impl Limoniter {
         }
         // The keys box, waiting for a press, takes every key first.
         self.keys_capture(&ctx);
-        self.debug_keys(&ctx);
-        // With Vim's keys chosen, the text's keys go to its modes first.
-        self.vim_keys(ui, &ctx);
-        // A picture being painted has its own keys, which come before the editor's (even F1 and F10).
-        self.paint_keys(ui);
-        self.tracker_keys(ui);
-        self.sound_keys(ui);
-        self.chip_keys(ui);
-        self.gamekit_keys(ui);
-        // Alt's letters for the ribbon take their keys before anything else.
-        self.ribbon_keys(&ctx);
-        self.keyboard_routes(&ctx);
-        self.synth_keys(&ctx);
-        self.roll_keys(&ctx);
-        self.shortcuts(ui);
+        // A machine in a core that has the keyboard (its screen was clicked) takes every key after that, the Amiga's
+        // F1 to F10 too: none is one of Limoniter's own until something else is clicked.
+        let machine_keys = self.retro_has_keys(&ctx);
+        if !machine_keys {
+            self.limoniter_keys(ui, &ctx);
+        }
 
         let mut chosen = None;
         // Distraction-free writing draws the text and nothing else: no menus, ribbon, tabs, panels or status bar.

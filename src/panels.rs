@@ -277,6 +277,8 @@ struct FunctionsPanel {
 
 #[derive(Default)]
 pub struct Panels {
+    /// The tool windows docked as panels (docking.rs), by their panel's id: "left" or "right".
+    pub docked: std::collections::BTreeMap<String, String>,
     pub file_properties: bool,
     pub json_manager: bool,
     pub xml_manager: bool,
@@ -362,6 +364,23 @@ impl Panels {
         let flags: String = self.flags().iter().map(|(name, value)| format!("{name}={value}\n")).collect();
         let tags: String = self.custom_tags.iter().map(|tag| format!("custom_tag={}\u{1}{}\u{1}{}\n", tag.name, tag.before.replace('\n', "\u{2}"), tag.after.replace('\n', "\u{2}"))).collect();
         flags + tags.as_str() + self.project_panel.explorer.order.to_settings().as_str() + format!("functions_order={}\n", self.functions_panel.order.id()).as_str() + format!("stack_panels={}\nstack_share={}\n", self.stacked, self.stack_share()).as_str()
+            + self.docked.iter().map(|(id, side)| format!("docked_{id}={side}\n")).collect::<String>().as_str()
+    }
+
+    /// Where a tool window is docked: "left", "right", or empty while it floats.
+    pub fn dock_of(&self, id: &str) -> String {
+        self.docked.get(id).cloned().unwrap_or_default()
+    }
+
+    /// Keeps where a tool window is docked; says whether that changed.
+    pub fn set_dock(&mut self, id: &str, side: String) -> bool {
+        let before = self.dock_of(id);
+        if side.is_empty() {
+            self.docked.remove(id);
+        } else {
+            self.docked.insert(id.to_string(), side.clone());
+        }
+        before != side
     }
 
     fn flags(&self) -> [(&'static str, bool); 34] {
@@ -423,6 +442,12 @@ impl Panels {
                     && share.is_finite()
                 {
                     self.stack_share = Some(share.clamp(0.0, 1.0));
+                }
+                continue;
+            }
+            if let Some(id) = name.trim().strip_prefix("docked_") {
+                if matches!(value.trim(), "left" | "right") {
+                    self.docked.insert(id.to_string(), value.trim().to_string());
                 }
                 continue;
             }
