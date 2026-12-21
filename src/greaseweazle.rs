@@ -1008,7 +1008,8 @@ pub(crate) mod tests {
         let hp = read(&prefs_with("hp.150"), "disk.img");
         assert!(hp[3] == "--diskdefs" && hp[4].ends_with(".cfg") && hp[5..] == ["--format", "hp.150", "disk.img"], "{hp:?}");
         for format in OWN_FORMATS {
-            assert!(OWN_DESCRIPTIONS.contains(&format!("\ndisk {format}\n")), "{format} is described");
+            // By lines, as Windows checks the file out with CR LF ends.
+            assert!(OWN_DESCRIPTIONS.lines().any(|l| l.trim_end() == format!("disk {format}")), "{format} is described");
         }
         prefs.tracks = "c=0-39:h=0".into();
         assert_eq!(read(&prefs, "d.scp"), ["read", "--device", "/dev/ttyACM0", "--drive", "1", "--format", "ibm.1440", "--raw", "--revs", "5", "--tracks", "c=0-39:h=0", "d.scp"]);
