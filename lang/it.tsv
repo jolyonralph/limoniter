@@ -22264,3 +22264,37 @@ track {} side {} sector {} {}	traccia {} lato {} settore {} {}
 {} × {} pixels, {planes} bitplanes {mode}	{} × {} pixel, {planes} bitplane {mode}
 {} × {}, {} bitplanes, hot spot {},{}	{} × {}, {} bitplane, hot spot {},{}
 {}: now press a key…	{}: ora premere un tasto…
+${stored:04X} stored, ${worked:04X} worked out: {verdict}	${stored:04X} memorizzato, ${worked:04X} calcolato: {verdict}
+8-bit, even addresses	8 bit, indirizzi pari
+8-bit, odd addresses	8 bit, indirizzi dispari
+; the header says the ROM is {said} bytes	; l'intestazione dice che la ROM è di {said} byte
+Cartridge header	Intestazione della cartuccia
+Change…	Modifica…
+Curate	Cataloga
+Curated archive folder	Cartella dell'archivio catalogato
+Don't ask for this file	Non chiedere per questo file
+Each machine's programs run where F9 was told to always run them: change or forget that here, in Devices and emulators	I programmi di ogni macchina girano dove a F9 è stato detto di eseguirli sempre: modificalo o dimenticalo qui, in Dispositivi ed emulatori
+Goes in {there}	Va in {there}
+Goes in {there}, or the folders for the disk found	Va in {there}, o nelle cartelle del disco trovato
+It was copied to {}, but {} couldn't be removed: {e}	È stato copiato in {}, ma non è stato possibile rimuovere {}: {e}
+It's on a disk that can't be written to, so it can only be copied.	Si trova su un disco non scrivibile, quindi può solo essere copiato.
+Keep in the archive	Tieni nell'archivio
+Keep “{name}” in your archive, as {there}?	Tenere “{name}” nel tuo archivio, come {there}?
+Mega Drive cartridge	Cartuccia Mega Drive
+None: not used	Nessuno: non usato
+Puts a copy in the archive; the file stays where it is	Mette una copia nell'archivio; il file resta dov'è
+Puts the file in the archive, and this tab follows it	Mette il file nell'archivio, e questa scheda lo segue
+Sorts what's saved into folders inside this one (or inside the curated archive folder in Settings, Opening, if you've set one): by machine, then by kind of file, with the machine's folder first, such as amiga then adf, amiga then flux, or pc then img. Raw flux of a disk that isn't known goes in unknown, then flux. The folders are made as needed.	Ordina ciò che viene salvato in cartelle dentro questa (o dentro la cartella dell'archivio catalogato in Impostazioni, Apertura, se ne hai impostata una): per macchina, poi per tipo di file, con la cartella della macchina per prima, come amiga poi adf, amiga poi flux, o pc poi img. Il flux grezzo di un disco sconosciuto va in unknown, poi flux. Le cartelle vengono create se servono.
+The curated archive folder	La cartella dell'archivio catalogato
+The curated archive folder (Settings, Opening) keeps ROMs and disk and tape images sorted by machine and kind of file. Files beside it with the same name and more on the end, such as a .missing list, go with it.	La cartella dell'archivio catalogato (Impostazioni, Apertura) conserva ROM e immagini di dischi e nastri ordinate per macchina e tipo di file. I file accanto con lo stesso nome e qualcosa in più in fondo, come un elenco .missing, vanno con esso.
+Where ROMs and disk and tape images are kept sorted by machine and kind of file, such as amiga\\adf. Greaseweazle's Curate option writes into it, and a ROM or image opened from Downloads, the Desktop, a temporary folder, a CD-ROM or a USB key is offered a move or copy into it	Dove vengono conservate le ROM e le immagini di dischi e nastri, ordinate per macchina e tipo di file, come amiga\\adf. L'opzione Cataloga di Greaseweazle scrive qui, e per una ROM o un'immagine aperta da Download, dalla Scrivania, da una cartella temporanea, da un CD-ROM o da una chiavetta USB viene offerto di spostarla o copiarla qui
+a game	un gioco
+amiga.amigados	amiga.amigados
+an educational title	un titolo educativo
+atarist.720	atarist.720
+commodore.1541	commodore.1541
+does not match	non corrisponde
+matches	corrisponde
+of a kind not known	di un tipo sconosciuto
+{size} bytes ({} KB)	{size} byte ({} KB)
+{} couldn't be copied: {e}	Non è stato possibile copiare {}: {e}

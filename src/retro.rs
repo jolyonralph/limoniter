@@ -645,7 +645,10 @@ pub enum Incoming {
 /// Makes sense of one line from the helper. Anything that isn't JSON, or isn't one of these, is let go (a core
 /// may print to stdout on systems where the helper can't stop it).
 pub fn parse_line(line: &str) -> Option<Incoming> {
-    let value: Value = serde_json::from_str(line.trim()).ok()?;
+    // The core's printing (on Windows it shares the pipe) can run into the start of a line with no line end of its
+    // own: the helper's object is then the last part of the line that reads as one.
+    let line = line.trim();
+    let value: Value = serde_json::from_str(line).ok().or_else(|| line.match_indices('{').filter(|&(at, _)| at > 0).find_map(|(at, _)| serde_json::from_str(&line[at..]).ok()))?;
     if let Some(event) = value["event"].as_str() {
         return Some(if event == "ready" { Incoming::Ready(value) } else { Incoming::Event(event.to_string(), value) });
     }
@@ -726,8 +729,17 @@ impl Helper {
         let stdout = child.stdout.take().ok_or(crate::i18n::tr("The helper's output couldn't be reached."))?;
         let (send, heard) = mpsc::channel();
         std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
+            // On Windows the core's own printing comes down the same pipe: a line that isn't UTF-8 is read as well
+            // as it can be, not taken for the helper's end.
+            let mut reader = BufReader::new(stdout);
+            let mut bytes = Vec::new();
+            loop {
+                bytes.clear();
+                match reader.read_until(b'\n', &mut bytes) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                let line = String::from_utf8_lossy(&bytes);
                 if let Some(incoming) = parse_line(&line)
                     && send.send(Heard::Line(incoming)).is_err()
                 {
@@ -1090,6 +1102,8 @@ mod tests {
     #[test]
     fn lines_from_the_helper_are_made_sense_of() {
         assert!(matches!(parse_line(r#"{"event":"ready","core":"Fuse"}"#), Some(Incoming::Ready(v)) if v["core"] == "Fuse"));
+        // The core's own printing run into the start of the line, as it can on Windows.
+        assert!(matches!(parse_line(r#"retro_vfs_file_open_impl 'C:\x{\y' 1  {"event":"ready","core":"PUAE"}"#), Some(Incoming::Ready(v)) if v["core"] == "PUAE"));
         assert_eq!(parse_line(r#"{"id":3,"ok":false,"error":"No."}"#), Some(Incoming::Reply(3, Err("No.".into()))));
         assert!(matches!(parse_line(r#"{"id":4,"ok":true,"data":"00"}"#), Some(Incoming::Reply(4, Ok(v))) if v["data"] == "00"));
         assert!(matches!(parse_line(r#"{"event":"geometry","width":320}"#), Some(Incoming::Event(name, _)) if name == "geometry"));

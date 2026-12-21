@@ -493,6 +493,8 @@ pub struct Target<'a> {
     pub profile: &'a str,
     /// The Spotify section: the Client ID being typed, and the account's state.
     pub spotify: crate::spotify_settings::View<'a>,
+    /// The curated archive folder, empty if none.
+    pub archive: &'a mut String,
 }
 
 /// What the window asks the app to do, beyond changing a value.
@@ -512,6 +514,7 @@ pub enum Outcome {
     AmigaNdk,
     AmigaTools,
     RetroHelper,
+    WhereF9Runs,
     NewKinds,
     LanguageServers,
     CompareRules,
@@ -658,6 +661,7 @@ enum Special {
     AmigaNdk,
     AmigaTools,
     RetroHelper,
+    WhereF9Runs,
     NewKinds,
     LanguageServers,
     OwnGrammars,
@@ -673,6 +677,7 @@ enum Special {
     ThemeMusicVolume,
     ThemeMusicFade,
     Spotify,
+    ArchiveFolder,
 }
 
 #[derive(Clone, Copy)]
@@ -776,6 +781,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Special("Amiga code hints", Special::AmigaNdk),
             Row::Special("Amiga crunchers and music", Special::AmigaTools),
             Row::Special("Helper for emulators in Limoniter's window", Special::RetroHelper),
+            Row::Special("Where F9 runs programs", Special::WhereF9Runs),
             Row::Flag("Check for a newer Limoniter", "Once a day, Limoniter asks GitHub whether a newer version is out, and says so once for each. The Store's Limoniter and the Flatpak are updated by the Store and Flathub instead. Help, Check for a newer Limoniter asks at once", |t| &mut t.prefs.update_checks),
             Row::Flag("Download a newer Limoniter by itself", "When the daily check finds one, it's downloaded in the background and checked against its signature, and Limoniter says when it's ready to restart into. Off, it asks first. Nothing is installed without asking, and never while anything is unsaved", |t| &mut t.prefs.update_download),
             Row::Flag("Keep the OpticOS ROM up to date", "Once a day, Limoniter asks github.com/brixham99/OpticOS for a newer release and runs its ROM in the built-in Spectrum. A ROM whose OpticBASIC keywords differ waits for a newer Limoniter. Retro, Set up, Check for a newer OpticOS ROM asks at once", |t| &mut t.prefs.opticos_updates),
@@ -825,6 +831,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Special("Format for new files", Special::Preset),
             Row::Special("Kinds of new file (File, New as)", Special::NewKinds),
             Row::Special("Recently opened files", Special::ClearRecent),
+            Row::Special("Curated archive folder", Special::ArchiveFolder),
             Row::Special("Open Markdown files as", Special::MarkdownView),
             Row::Heading("Comparing"),
             Row::Special("How files are compared", Special::CompareRules),
@@ -1177,6 +1184,14 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                     *outcome = Some(Outcome::AmigaTools);
                 }
             }
+            Special::ArchiveFolder => {
+                ui.add(egui::TextEdit::singleline(target.archive).hint_text(crate::i18n::tr("None: not used")).desired_width(260.0));
+                if ui.button(crate::i18n::tr("Choose folder\u{2026}")).on_hover_text(crate::i18n::tr("Where ROMs and disk and tape images are kept sorted by machine and kind of file, such as amiga\\adf. Greaseweazle's Curate option writes into it, and a ROM or image opened from Downloads, the Desktop, a temporary folder, a CD-ROM or a USB key is offered a move or copy into it")).clicked()
+                    && let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("The curated archive folder")).pick_folder()
+                {
+                    *target.archive = folder.display().to_string();
+                }
+            }
             Special::InstrumentFolder => {
                 if !crate::instrument_library::is_set_up() {
                     ui.label(RichText::new(crate::i18n::tr("Not set up yet: the library asks where to keep its folders the first time it's used")).color(theme::text_dim()));
@@ -1211,6 +1226,11 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                 }
                 if crate::ffmpeg::own().is_some() && ui.button(crate::i18n::tr("Look for it")).on_hover_text(crate::i18n::tr("Forget the one chosen, and look in the usual places")).clicked() {
                     let _ = crate::ffmpeg::set_own(None);
+                }
+            }
+            Special::WhereF9Runs => {
+                if ui.button(crate::i18n::tr("Change\u{2026}")).on_hover_text(crate::i18n::tr("Each machine's programs run where F9 was told to always run them: change or forget that here, in Devices and emulators")).clicked() {
+                    *outcome = Some(Outcome::WhereF9Runs);
                 }
             }
             Special::RetroHelper => {
@@ -1520,7 +1540,7 @@ mod tests {
             let (mut view, mut prefs, mut tabs, mut status) = check_values();
             let before = snapshot(&view, &prefs, tabs, status);
             let mut servers = false;
-        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "", recent_files: 0, profile: "All", spotify: crate::spotify_settings::View { client_id: &mut String::new(), account: crate::spotify::Account::SignedOut, name: String::new(), trouble: None } };
+        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "", recent_files: 0, profile: "All", spotify: crate::spotify_settings::View { client_id: &mut String::new(), account: crate::spotify::Account::SignedOut, name: String::new(), trouble: None }, archive: &mut String::new() };
             let flag = value(&mut target);
             *flag = !*flag;
             let after = snapshot(&view, &prefs, tabs, status);
@@ -1641,7 +1661,7 @@ mod tests {
             theme::apply(&ctx);
             let (mut view, mut prefs, mut tabs, mut status) = check_values();
             let mut servers = false;
-        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "Windows", recent_files: 3, profile: "All", spotify: crate::spotify_settings::View { client_id: &mut String::new(), account: crate::spotify::Account::SignedOut, name: String::new(), trouble: None } };
+        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "Windows", recent_files: 3, profile: "All", spotify: crate::spotify_settings::View { client_id: &mut String::new(), account: crate::spotify::Account::SignedOut, name: String::new(), trouble: None }, archive: &mut String::new() };
             let states: Vec<WindowState> = (0..SECTIONS.len())
                 .map(|section| WindowState { section, ..WindowState::default() })
                 .chain(["size", "zzz"].map(|find| WindowState { find: find.to_string(), ..WindowState::default() }))
@@ -1664,7 +1684,7 @@ mod tests {
         let ctx = Context::default();
         let (mut view, mut prefs, mut tabs, mut status) = check_values();
         let mut servers = false;
-        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "", recent_files: 0, profile: "All", spotify: crate::spotify_settings::View { client_id: &mut String::new(), account: crate::spotify::Account::SignedOut, name: String::new(), trouble: None } };
+        let mut target = Target { language_servers: &mut servers, view: &mut view, prefs: &mut prefs, file_tabs: &mut tabs, status_bar: &mut status, font: None, new_file_preset: "", recent_files: 0, profile: "All", spotify: crate::spotify_settings::View { client_id: &mut String::new(), account: crate::spotify::Account::SignedOut, name: String::new(), trouble: None }, archive: &mut String::new() };
         let mut state = WindowState::default();
         let key = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
         let raw = RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1200.0, 800.0))), events: vec![key], ..RawInput::default() };

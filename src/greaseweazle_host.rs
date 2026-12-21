@@ -306,7 +306,7 @@ impl Limoniter {
                 let format = window.reading.as_ref().map(|p| p.format.clone()).unwrap_or_default();
                 // An Amiga disk with tracks of its own was read as flux: it's made into the extended ADF here.
                 let (path, made) = match window.to_extend.take().filter(|p| *p == path) {
-                    Some(flux) => match gw::extend(&flux) {
+                    Some(flux) => match gw::extend(&flux, window.reading.as_ref().filter(|p| p.curate).map(|p| curated_folder(p, false)).as_deref()) {
                         Ok((adf, said)) => (adf, Some(said)),
                         Err(problem) => (flux, Some(problem)),
                     },
@@ -411,14 +411,15 @@ impl Limoniter {
 
     /// Reads the disk into a file with a name for now, in the folder chosen.
     fn gw_read(&mut self, window: &mut GwWindow, prefs: gw::Prefs) {
-        let folder = gw_folder(&prefs);
+        // A protected Amiga disk's sectors are read as flux, so the flux goes in the flux folder when curating.
+        let extend = window.extended && prefs.kind == Kind::Sectors && prefs.format.starts_with("amiga.");
+        let folder = curated_folder(&prefs, extend);
         if let Err(problem) = std::fs::create_dir_all(&folder) {
             window.summary = Some(crate::i18n::tf!("{} couldn't be made: {problem}", folder.display()));
             return;
         }
         let ending = if prefs.format.is_empty() { "scp" } else { prefs.kind.ending(&prefs.format) };
         // The sectors of an Amiga disk with tracks of its own are read as flux, to make the extended ADF from.
-        let extend = window.extended && prefs.kind == Kind::Sectors && prefs.format.starts_with("amiga.");
         let path = identify::free_path(&folder, &identify::for_now(), if extend { "scp" } else { ending });
         window.to_extend = extend.then(|| path.clone());
         window.extended = false;
@@ -546,6 +547,14 @@ fn answer<T>(receiver: &Receiver<T>, lost: T) -> Option<T> {
 /// Where images are saved.
 fn gw_folder(prefs: &gw::Prefs) -> PathBuf {
     if prefs.folder.trim().is_empty() { identify::usual_folder() } else { PathBuf::from(prefs.folder.trim()) }
+}
+
+/// Where an image is written: the output folder, or with curating on, the machine's and type's folder in it.
+/// `flux` is for a read that's kept as flux whatever the kind chosen.
+fn curated_folder(prefs: &gw::Prefs, flux: bool) -> PathBuf {
+    // The archive folder from Settings, if there is one, is where curated files go; otherwise Save in.
+    let root = if prefs.curate && !prefs.archive.trim().is_empty() { PathBuf::from(prefs.archive.trim()) } else { gw_folder(prefs) };
+    if prefs.curate { root.join(gw::curated_under(&prefs.format, prefs.kind, flux)) } else { root }
 }
 
 /// The kind of disk: the short list by name, and every format `gw` has under More. One that's to be read can be
@@ -802,8 +811,15 @@ fn draw_read(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, running:
             if ui.button(crate::i18n::tr("Choose\u{2026}")).clicked() {
                 asked = Some(Asked::ChooseFolder);
             }
+            ui.checkbox(&mut prefs.curate, crate::i18n::tr("Curate")).on_hover_text(crate::i18n::tr("Sorts what's saved into folders inside this one (or inside the curated archive folder in Settings, Opening, if you've set one): by machine, then by kind of file, with the machine's folder first, such as amiga then adf, amiga then flux, or pc then img. Raw flux of a disk that isn't known goes in unknown, then flux. The folders are made as needed."));
         });
         ui.end_row();
+        if prefs.curate {
+            ui.label("");
+            let there = curated_folder(prefs, false).display().to_string();
+            ui.label(if prefs.work_out { crate::i18n::tf!("Goes in {there}, or the folders for the disk found") } else { crate::i18n::tf!("Goes in {there}") });
+            ui.end_row();
+        }
     });
     ui.add_space(4.0);
     ui.horizontal(|ui| {
@@ -1059,6 +1075,30 @@ mod tests {
         let mut window = app.gw.take().unwrap();
         app.gw_asked(&mut window, asked, None);
         app.gw = Some(window);
+    }
+
+    #[test]
+    fn curating_sorts_images_into_machine_and_type_folders() {
+        let dir = temp("curate");
+        let image = dir.join("blank.adf");
+        let adf = Blank::AmigaDd.make("LETTERS");
+        std::fs::write(&image, &adf).unwrap();
+        let gw = fake_gw(&dir.join("bin"), "good", Some(&image));
+        let (mut app, ctx) = app_with("");
+        let root = dir.join("read");
+        app.gw_prefs = gw::Prefs { program: Some(gw), folder: root.display().to_string(), curate: true, work_out: false, format: "amiga.amigados".into(), ..gw::Prefs::default() };
+        app.open_greaseweazle(Tab::Read, None);
+        settle(&mut app, &ctx);
+        ask(&mut app, Asked::Do(Action::Read(PathBuf::new())));
+        settle(&mut app, &ctx);
+        let made = app.gw.as_ref().unwrap().naming.as_ref().unwrap().image.clone();
+        assert_eq!(made.parent().unwrap(), root.join("amiga").join("adf"));
+        assert!(made.is_file());
+        // Raw flux of a disk nobody knows goes under unknown.
+        assert_eq!(curated_folder(&gw::Prefs { curate: true, format: String::new(), kind: Kind::Scp, folder: root.display().to_string(), ..gw::Prefs::default() }, false), root.join("unknown").join("flux"));
+        // And the folder is the plain one with curating off.
+        assert_eq!(curated_folder(&gw::Prefs { curate: false, folder: root.display().to_string(), ..gw::Prefs::default() }, false), root);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

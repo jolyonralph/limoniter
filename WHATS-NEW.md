@@ -2,6 +2,14 @@
 
 Every release since 0.5.0, newest first. The latest five are described in full; older ones in short, each with a link to its full notes.
 
+## 0.25.1
+
+Not yet released.
+
+- **Mega Drive cartridges named `.md`**: a file ending in `.md` whose bytes are a Mega Drive cartridge opens in hex, as a `.gen` does, not as Markdown, with a preview of its header: the console, copyright and date, domestic and overseas titles, product code, the checksum stored and worked out (and whether they match), the I/O devices, ROM, RAM and save RAM ranges, regions and size. F9 runs it on the Mega Drive core. A Markdown file that merely says SEGA stays Markdown. (Interleaved `.smd` files aren't read yet.)
+- **Greaseweazle can curate the disks it reads**: tick **Curate** by the folder it saves in, and each file goes to `folder\machine\type`, such as `amiga\flux` for a flux image, `amiga\adf` for an ADF, `atari-st\st` or `c64\d64`, with the folders made as needed and raw flux of a disk it can't place in `unknown\flux`. Notes beside an image go with it, and the panel shows where the next read will go. Off unless you turn it on.
+- **A curated archive folder** (Settings, Opening): one folder where ROMs, disk images and tape images are kept sorted as `machine\type\name`. Greaseweazle's **Curate** option writes into it (with none set, into the folder it saves in). And a ROM, disk or tape image opened from Downloads, the Desktop, a temporary folder, a CD-ROM or a USB key gets a bar offering to **Move** it into the archive (the tab follows) or **Copy** it, with its `.missing` notes and the like; a disk that can't be written to offers only Copy, and nothing is ever written over. **Don't ask for this file** is remembered.
+
 ## 0.25.0
 
 Released 21 December 2026.

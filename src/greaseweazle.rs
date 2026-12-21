@@ -60,29 +60,61 @@ pub struct Disk {
     /// Empty for a raw flux copy of any disk.
     pub format: &'static str,
     pub ending: &'static str,
+    /// The folder for these disks when curating: short and lowercase.
+    pub machine: &'static str,
 }
 
 pub const COMMON: [Disk; 16] = [
-    Disk { name: "Amiga DD", format: "amiga.amigados", ending: "adf" },
-    Disk { name: "PC 1.44 MB", format: "ibm.1440", ending: "img" },
-    Disk { name: "PC 720 KB", format: "ibm.720", ending: "img" },
-    Disk { name: "Atari ST", format: "atarist.720", ending: "st" },
-    Disk { name: "Commodore 64 / 1541 (5\u{BC}\")", format: "commodore.1541", ending: "d64" },
-    Disk { name: "Apple II", format: "apple2.appledos.140", ending: "do" },
+    Disk { name: "Amiga DD", format: "amiga.amigados", ending: "adf", machine: "amiga" },
+    Disk { name: "PC 1.44 MB", format: "ibm.1440", ending: "img", machine: "pc" },
+    Disk { name: "PC 720 KB", format: "ibm.720", ending: "img", machine: "pc" },
+    Disk { name: "Atari ST", format: "atarist.720", ending: "st", machine: "atari-st" },
+    Disk { name: "Commodore 64 / 1541 (5\u{BC}\")", format: "commodore.1541", ending: "d64", machine: "c64" },
+    Disk { name: "Apple II", format: "apple2.appledos.140", ending: "do", machine: "apple2" },
     // Read on a PC drive, whose speed is steady: gw follows the Mac drive's speed changing across the disk.
-    Disk { name: "Macintosh 400K", format: "mac.400", ending: "img" },
-    Disk { name: "Macintosh 800K", format: "mac.800", ending: "img" },
-    Disk { name: "BBC DFS", format: "acorn.dfs.ss", ending: "ssd" },
+    Disk { name: "Macintosh 400K", format: "mac.400", ending: "img", machine: "mac" },
+    Disk { name: "Macintosh 800K", format: "mac.800", ending: "img", machine: "mac" },
+    Disk { name: "BBC DFS", format: "acorn.dfs.ss", ending: "ssd", machine: "bbc" },
     // One side of a 3½" disk, the other never having been formatted: Limoniter's own description for gw.
-    Disk { name: "HP 150", format: "hp.150", ending: "img" },
-    Disk { name: "HP 150, double-sided", format: "hp.150ds", ending: "img" },
+    Disk { name: "HP 150", format: "hp.150", ending: "img", machine: "hp150" },
+    Disk { name: "HP 150, double-sided", format: "hp.150ds", ending: "img", machine: "hp150" },
     // The 3-inch disks, kept as DSK files (greaseweazle_dsk.rs).
-    Disk { name: "Spectrum +3 or PCW, 180K (3\")", format: "zx.3dos.ss40", ending: "dsk" },
-    Disk { name: "Amstrad PCW, 720K (3\")", format: "zx.3dos.ds80", ending: "dsk" },
-    Disk { name: "Amstrad CPC data (3\")", format: "amstrad.cpc.data", ending: "dsk" },
-    Disk { name: "Amstrad CPC system (3\")", format: "amstrad.cpc.system", ending: "dsk" },
-    Disk { name: "Raw flux (any disk)", format: "", ending: "scp" },
+    Disk { name: "Spectrum +3 or PCW, 180K (3\")", format: "zx.3dos.ss40", ending: "dsk", machine: "spectrum-plus3" },
+    Disk { name: "Amstrad PCW, 720K (3\")", format: "zx.3dos.ds80", ending: "dsk", machine: "pcw" },
+    Disk { name: "Amstrad CPC data (3\")", format: "amstrad.cpc.data", ending: "dsk", machine: "amstrad-cpc" },
+    Disk { name: "Amstrad CPC system (3\")", format: "amstrad.cpc.system", ending: "dsk", machine: "amstrad-cpc" },
+    Disk { name: "Raw flux (any disk)", format: "", ending: "scp", machine: "unknown" },
 ];
+
+/// The machine a format is for, as a short lowercase folder name, or "unknown" when there's no format (raw flux of
+/// any disk) or it isn't one Limoniter knows.
+pub fn machine_for(format: &str) -> &'static str {
+    if let Some(disk) = COMMON.iter().find(|d| d.format == format) {
+        return disk.machine;
+    }
+    match format {
+        f if crate::greaseweazle_dsk::layout(f).is_some() => "amstrad-cpc",
+        f if f.starts_with("amiga.") => "amiga",
+        f if f.starts_with("atarist.") => "atari-st",
+        f if f.starts_with("commodore.") => "c64",
+        f if f.starts_with("apple2.") => "apple2",
+        f if f.starts_with("mac.") => "mac",
+        f if f.starts_with("acorn.") => "bbc",
+        f if f.starts_with("hp.") => "hp150",
+        f if f.starts_with("zx.") => "spectrum-plus3",
+        f if f.starts_with("amstrad.") => "amstrad-cpc",
+        f if f.starts_with("ibm.") => "pc",
+        _ => "unknown",
+    }
+}
+
+/// The folder under the output folder for an image when curating: `<machine>/<type>`, where the type is "flux" for
+/// raw flux and otherwise the image's own ending in lowercase. With no machine known it's `unknown/<type>`.
+pub fn curated_under(format: &str, kind: Kind, flux: bool) -> PathBuf {
+    let ending = kind.ending(format);
+    let kind_folder = if flux || format.is_empty() || ending == "scp" { "flux".to_string() } else { ending.to_ascii_lowercase() };
+    PathBuf::from(machine_for(format)).join(kind_folder)
+}
 
 /// The ending of the sector image that suits a format, for one that isn't in the short list.
 pub fn ending_for(format: &str) -> &'static str {
@@ -168,20 +200,25 @@ pub struct Prefs {
     pub work_out: bool,
     /// Where images are saved, or empty for the usual place.
     pub folder: String,
+    /// Images go in folders by machine and type under the output folder.
+    pub curate: bool,
+    /// The curated archive folder, a setting for all of Limoniter (Settings, Opening): when it's set, Curate uses it in
+    /// place of the folder above. Kept with these because it's read and written with them.
+    pub archive: String,
     /// Where the window is docked as a panel: "left", "right", or empty while it floats.
     pub dock: String,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { drive: "A".into(), port: String::new(), program: None, format: "ibm.1440".into(), kind: Kind::Sectors, tracks: String::new(), revs: String::new(), verify: true, work_out: true, folder: String::new(), dock: String::new() }
+        Prefs { drive: "A".into(), port: String::new(), program: None, format: "ibm.1440".into(), kind: Kind::Sectors, tracks: String::new(), revs: String::new(), verify: true, work_out: true, folder: String::new(), curate: false, archive: String::new(), dock: String::new() }
     }
 }
 
 impl Prefs {
     pub fn to_settings(&self) -> String {
         format!(
-            "gw_drive={}\ngw_port={}\ngw_program={}\ngw_format={}\ngw_kind={}\ngw_tracks={}\ngw_revs={}\ngw_verify={}\ngw_work_out={}\ngw_folder={}\ngw_dock={}\n",
+            "gw_drive={}\ngw_port={}\ngw_program={}\ngw_format={}\ngw_kind={}\ngw_tracks={}\ngw_revs={}\ngw_verify={}\ngw_work_out={}\ngw_folder={}\ngw_curate={}\narchive_folder={}\ngw_dock={}\n",
             self.drive,
             self.port,
             self.program.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
@@ -192,6 +229,8 @@ impl Prefs {
             self.verify,
             self.work_out,
             self.folder,
+            self.curate,
+            self.archive,
             self.dock
         )
     }
@@ -212,6 +251,8 @@ impl Prefs {
             "gw_revs" => self.revs = value.to_string(),
             "gw_work_out" => self.work_out = value != "false",
             "gw_folder" => self.folder = value.to_string(),
+            "archive_folder" => self.archive = value.to_string(),
+            "gw_curate" => self.curate = value == "true",
             "gw_dock" => self.dock = if matches!(value, "left" | "right") { value.to_string() } else { String::new() },
             "gw_verify" => self.verify = value != "false",
             _ => {}
@@ -635,10 +676,17 @@ pub fn after_read(image: &Path, text: &str, format: &str) -> Option<String> {
 /// Makes the flux read of an Amiga disk with tracks of its own into an extended ADF beside it (or a plain one, if
 /// every track turned out ordinary after all), and says what was done. The flux is kept only when the extended ADF
 /// can't hold the disk, as when it has weak bits.
-pub fn extend(flux: &Path) -> Result<(PathBuf, String), String> {
+pub fn extend(flux: &Path, adf_folder: Option<&Path>) -> Result<(PathBuf, String), String> {
     let volume = crate::media::open_file(flux)?;
     let (_, bytes) = crate::media::flux::decoded_image(&*volume).ok_or_else(|| crate::i18n::tr("Nothing could be decoded from the flux, so it's kept as it is.").to_string())?;
-    let adf = flux.with_extension("adf");
+    let adf = match adf_folder {
+        // Curating: the ADF goes to a folder of its own, under a name that's free there.
+        Some(folder) => {
+            std::fs::create_dir_all(folder).map_err(|e| crate::i18n::tf!("{} couldn't be made: {e}", folder.display()))?;
+            crate::greaseweazle_identify::free_path(folder, &flux.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), "adf")
+        }
+        None => flux.with_extension("adf"),
+    };
     std::fs::write(&adf, &bytes).map_err(|e| crate::i18n::tf!("{} couldn't be written: {e}", adf.display()))?;
     let weak = volume.notes().iter().any(|n| n.contains("weak bits"));
     let said = if !bytes.starts_with(b"UAE-1ADF") {
@@ -1045,6 +1093,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn each_kind_of_disk_has_a_folder_for_its_machine() {
+        for disk in COMMON {
+            let machine = machine_for(disk.format);
+            assert_eq!(machine, disk.machine);
+            assert!(!machine.is_empty() && machine.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'), "{machine}");
+        }
+        assert_eq!(machine_for("commodore.1581"), "c64");
+        assert_eq!(machine_for("something.else"), "unknown");
+        let under = |f, k, flux| curated_under(f, k, flux).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert_eq!(under("amiga.amigados", Kind::Sectors, false), ["amiga", "adf"]);
+        assert_eq!(under("amiga.amigados", Kind::Scp, false), ["amiga", "flux"]);
+        assert_eq!(under("amiga.amigados", Kind::Sectors, true), ["amiga", "flux"]);
+        assert_eq!(under("atarist.720", Kind::Hfe, false), ["atari-st", "hfe"]);
+        assert_eq!(under("", Kind::Scp, false), ["unknown", "flux"]);
+        assert_eq!(under("commodore.1541", Kind::Sectors, false), ["c64", "d64"]);
+    }
+
+    #[test]
     fn endings_follow_the_disk() {
         assert_eq!(ending_for("amiga.amigados_hd"), "adf");
         assert_eq!(ending_for("commodore.1581"), "d81");
@@ -1056,7 +1122,7 @@ pub(crate) mod tests {
 
     #[test]
     fn settings_are_kept() {
-        let prefs = Prefs { drive: "B".into(), port: "COM3".into(), program: Some("C:\\gw\\gw.exe".into()), format: "amiga.amigados".into(), kind: Kind::Hfe, tracks: "c=0-79".into(), revs: "2".into(), verify: false, work_out: false, folder: "D:\\Old disks".into(), dock: String::new() };
+        let prefs = Prefs { drive: "B".into(), port: "COM3".into(), program: Some("C:\\gw\\gw.exe".into()), format: "amiga.amigados".into(), kind: Kind::Hfe, tracks: "c=0-79".into(), revs: "2".into(), verify: false, work_out: false, folder: "D:\\Old disks".into(), curate: true, archive: String::new(), dock: String::new() };
         let mut read = Prefs::default();
         for line in prefs.to_settings().lines() {
             let (name, value) = line.split_once('=').unwrap();

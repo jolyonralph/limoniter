@@ -192,12 +192,17 @@ fn signing_in_to_a_new_codex_account_runs_the_device_sign_in_on_its_folder() {
     assert!(app.agents.account.login.is_some());
     until(&mut app, &ctx, "the code", |app| app.agents.account.code.is_some());
     until(&mut app, &ctx, "the end", |app| app.agents.account.login.is_none());
+    // The stand-in may finish a moment before its line is in the log (GitHub's Windows machine was once behind).
+    let log = dir.join("log.txt");
+    let logged = |n: usize| { let log = log.clone(); move |_: &Limoniter| lines_of(&log).iter().filter(|l| l.get("login").is_some()).count() >= n };
+    until(&mut app, &ctx, "the sign-in written down", logged(1));
     let logins: Vec<Value> = lines_of(&dir.join("log.txt")).into_iter().filter(|l| l.get("login").is_some()).collect();
     assert_eq!(logins[0]["login"], serde_json::json!(["login", "--device-auth"]));
     assert_eq!(logins[0]["codex_home"], dir.join("data").join("agent-accounts").join("codex").join("Team").display().to_string());
     // And the person's own is left to the program when no account is meant.
     app.account_sign_in(&ctx, Tool::Codex, "");
     until(&mut app, &ctx, "the end", |app| app.agents.account.login.is_none() && app.agents.account.login_said.is_some());
+    until(&mut app, &ctx, "the second sign-in written down", logged(2));
     let logins: Vec<Value> = lines_of(&dir.join("log.txt")).into_iter().filter(|l| l.get("login").is_some()).collect();
     assert_eq!(logins[1]["codex_home"], Value::Null);
 }

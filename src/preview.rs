@@ -72,6 +72,8 @@ pub enum Kind {
     GeoJson,
     /// JSON (or YAML or TOML, read-only) as a tree that can be edited in place, drawn by the window.
     Json,
+    /// A console cartridge's header: a Mega Drive's, read from its bytes.
+    Cartridge,
 }
 
 impl Kind {
@@ -94,12 +96,13 @@ impl Kind {
             Kind::Script => "Screenplay pages",
             Kind::GeoJson => "Map",
             Kind::Json => "JSON tree",
+            Kind::Cartridge => "Cartridge header",
         }
     }
 
     /// Drawn as a machine's screen, rather than laid out as a document.
     pub fn is_screen(self) -> bool {
-        !matches!(self, Kind::Markdown | Kind::Html | Kind::Basic | Kind::Picture | Kind::Module | Kind::Sound | Kind::Video | Kind::Document | Kind::Svg | Kind::Script | Kind::GeoJson | Kind::Json)
+        !matches!(self, Kind::Markdown | Kind::Html | Kind::Basic | Kind::Picture | Kind::Module | Kind::Sound | Kind::Video | Kind::Document | Kind::Svg | Kind::Script | Kind::GeoJson | Kind::Json | Kind::Cartridge)
     }
 
     /// Made from the file's exact bytes rather than its text, so it works from hex mode too.
@@ -174,7 +177,7 @@ pub fn render_screen(kind: Kind, bytes: &[u8], format: &crate::codec::TextFormat
             crate::retro_screens::teletext(bytes, set, format.newline.parity(), mode7)
         }
         Kind::AnsiArt if is_amiga_console(format) => crate::ansi_art::render_amiga(bytes),
-        Kind::AnsiArt | Kind::Markdown | Kind::Html | Kind::Basic | Kind::Picture | Kind::Module | Kind::Sound | Kind::Video | Kind::Document | Kind::Svg | Kind::Script | Kind::GeoJson | Kind::Json => crate::ansi_art::render(bytes, dos),
+        Kind::AnsiArt | Kind::Markdown | Kind::Html | Kind::Basic | Kind::Picture | Kind::Module | Kind::Sound | Kind::Video | Kind::Document | Kind::Svg | Kind::Script | Kind::GeoJson | Kind::Json | Kind::Cartridge => crate::ansi_art::render(bytes, dos),
     }
 }
 
@@ -230,6 +233,9 @@ pub fn render_bytes(kind: Kind, bytes: &[u8], format: &crate::codec::TextFormat,
             Ok(picture) => FromBytes::Picture(picture),
             Err(why) => FromBytes::Nothing(why),
         };
+    }
+    if kind == Kind::Cartridge {
+        return FromBytes::Blocks(crate::sega::header_blocks(bytes));
     }
     if kind == Kind::Picture {
         let name = path.and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

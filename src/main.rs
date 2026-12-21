@@ -577,6 +577,7 @@ mod terminal_kept;
 mod serial_link;
 mod xmodem;
 mod eprom;
+mod curated_archive;
 mod greaseweazle;
 mod greaseweazle_identify;
 mod greaseweazle_dsk;

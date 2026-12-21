@@ -1014,4 +1014,86 @@ mod tests {
         assert_eq!(RetroRun::peek(&memory, 0x103), None);
         assert_eq!(RetroRun::peek(&None, 0), None);
     }
+
+    /// The whole way, as it's used: an Amiga in the window beside its file, its screen clicked, then F1, F3 and F9
+    /// (Limoniter's Command palette, Find next and Run) go to the machine and not to Limoniter, and its buttons can
+    /// be pressed. The helper is a stand-in that writes down what it's sent, and its ready line comes after the
+    /// core's printing with no line end between, as it can on Windows.
+    #[cfg(unix)]
+    #[test]
+    fn a_clicked_amiga_screen_has_limoniters_function_keys_and_its_buttons_work() {
+        let dir = std::env::temp_dir().join(format!("limoniter-retro-keys-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("helper");
+        let sent = dir.join("sent.txt");
+        std::fs::write(&script, format!("#!/bin/sh\nprintf 'retro_vfs_file_open_impl kick 1  '\necho '{{\"event\":\"ready\",\"core\":\"PUAE\",\"version\":\"5\",\"loaded\":true,\"protocol\":1,\"width\":360,\"height\":287,\"aspect\":1.25}}'\ncat > '{}'\n", sent.display())).unwrap();
+        crate::emulator_get::make_runnable(&script, 0o755);
+        let frames = dir.join("frames");
+        let start = retro::Start { helper: &script, core: &dir, frames: &frames, system: &dir, saves: &dir, game: None, options: &[], silent: true };
+        let mut helper = Helper::start(&start).unwrap();
+        helper.wait_ready(std::time::Duration::from_secs(5)).unwrap();
+        let run = RetroRun {
+            helper: Some(helper),
+            core: retro::core_for(Machine::Amiga).unwrap(),
+            machine: Machine::Amiga,
+            frame: 0,
+            size: [0, 0],
+            paused: false,
+            muted: false,
+            keys: Vec::new(),
+            joypad: 0,
+            modifiers: egui::Modifiers::default(),
+            mouse_buttons: 0,
+            mouse_held: false,
+            show_memory: false,
+            show_options: false,
+            typed: String::new(),
+            memory: None,
+            memory_before: None,
+            reading: None,
+            read_at: None,
+            waiting: Vec::new(),
+            note: None,
+            folder: dir.clone(),
+            state_file: dir.join("state"),
+            trainer: Trainer::default(),
+        };
+        let (mut app, ctx) = super::super::tests::app_with("");
+        let doc_id = app.docs[app.active].id;
+        let program = crate::running::Runnable { machine: Machine::Amiga, format: crate::running::Format::Adf, name: "game".into(), bytes: std::sync::Arc::new(vec![0; 16]) };
+        app.running.sessions.push(Session { target: retro::target_name(Machine::Amiga), machine: Machine::Amiga, file: "game.adf".into(), kind: SessionKind::Retro { machine: Box::new(run), doc_id, run: Box::new(program), texture: None }, started: Instant::now() });
+        let draw = |app: &mut Limoniter, events: Vec<egui::Event>| super::super::tests::draw(app, &ctx, events);
+        draw(&mut app, Vec::new());
+        draw(&mut app, Vec::new());
+        let screen = ctx.read_response(screen_id()).expect("the screen is drawn").rect;
+        let at = screen.center();
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::default() };
+        draw(&mut app, vec![egui::Event::PointerMoved(at), button(true)]);
+        draw(&mut app, vec![button(false)]);
+        draw(&mut app, Vec::new());
+        assert!(app.retro_has_keys(&ctx), "the clicked screen has the keys");
+        let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::default() };
+        for k in [egui::Key::F1, egui::Key::F3, egui::Key::F9] {
+            draw(&mut app, vec![key(k, true)]);
+            draw(&mut app, vec![key(k, false)]);
+        }
+        assert!(matches!(app.dialog, Dialog::None), "Limoniter didn't take a key for itself");
+        assert!(app.retro_has_keys(&ctx), "the screen still has the keys");
+        // Pause, as a button, is there to be pressed.
+        let SessionKind::Retro { machine, .. } = &app.running.sessions[0].kind else { unreachable!() };
+        assert!(machine.helper.as_ref().is_some_and(|h| h.ready.is_some() && h.gone.is_none()), "the buttons are usable");
+        let mut got = String::new();
+        for _ in 0..100 {
+            got = std::fs::read_to_string(&sent).unwrap_or_default();
+            if got.matches("\"code\":290").count() >= 2 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        for code in [282, 284, 290] {
+            assert!(got.contains(&format!("\"code\":{code},\"down\":true")) || got.contains(&format!("\"code\":{code}")), "key {code} was sent: {got}");
+        }
+        app.running.sessions.clear();
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

@@ -334,6 +334,14 @@ pub fn rename(image: &Path, name: &str) -> Result<PathBuf, String> {
     let flux = image.with_extension("scp");
     if ending.eq_ignore_ascii_case("adf") && flux.is_file() {
         let _ = std::fs::rename(&flux, to.with_extension("scp"));
+    } else if ending.eq_ignore_ascii_case("adf")
+        && let (Some(machine), Some(stem), Some(to_stem)) = (image.parent().and_then(Path::parent), image.file_stem(), to.file_stem())
+    {
+        // Curated: the flux an extended ADF was made from is in the flux folder beside the adf folder.
+        let kept = machine.join("flux").join(stem).with_extension("scp");
+        if kept.is_file() {
+            let _ = std::fs::rename(&kept, free_path(&machine.join("flux"), &to_stem.to_string_lossy(), "scp"));
+        }
     }
     Ok(to)
 }

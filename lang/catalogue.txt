@@ -224,6 +224,7 @@ ${count:04X} ({count}): runs out {pal:.2} times a second on PAL, {ntsc:.2} on NT
 ${key:02X} isn't a key Limoniter knows for it.
 ${load:X} (its ORG)
 ${logical:04X} isn't in {} (${start:04X} to ${:04X})
+${stored:04X} stored, ${worked:04X} worked out: {verdict}
 ${v:04X}: low ${:02X}, high ${:02X}{note}
 ${v:X}.W is sign-extended, so it's the address ${:X}; leave off the .W for ${v:X}
 ${value:02X}, stored on line {} to {} (${address:04X}), the {} byte of the {}
@@ -668,6 +669,8 @@ ${} is too large a number
 8 weeks
 8-bit
 8-bit accumulator and index
+8-bit, even addresses
+8-bit, odd addresses
 80 tracks, 2 sides, {per_track} × 512-byte sectors
 80 tracks, one side (360K)
 80 tracks, two sides (720K)
@@ -721,6 +724,7 @@ ${} is too large a number
 ; and {stem}.lsmusic and {stem}.lsbank from LSPConvert. The toolkit takes the CIA-B timer and its
 ; script:
 ; the biggest stretch is ${a:04X}-${:04X}, {} bytes
+; the header says the ROM is {said} bytes
 ; {clamped} notes were out of the chip's range and are held at its limit.
 ; {file_name} is packed with {}: save what it holds (Limoniter opens it unpacked) and include
 ; {name}: a picture for the ZX Spectrum Next, {}, made by Limoniter.\n; Assemble with sjasmplus (or F9 in Limoniter), with {name}.nxp and {pixels} beside it:\n; it writes {name}.nex, which shows the picture until the Next is reset.\n\n
@@ -2836,6 +2840,7 @@ Carry on with this session
 Carry the changes over to the copy
 Cart's sprites, map and sounds
 Cartridge
+Cartridge header
 Cartridges
 Catalog translation
 Catalogue
@@ -2930,6 +2935,7 @@ Changes made in the session: {}
 Changes made since, here or anywhere else, stay as they are
 Changes save at once
 Changes to the theme in use show at once.
+Change…
 Changing these makes the chosen effect again.
 Changing {host}
 Channel
@@ -4008,6 +4014,8 @@ Cube, in
 Cube, in and out
 Cube, out
 Cue sheet
+Curate
+Curated archive folder
 Currency Symbols
 Current
 Current Time:
@@ -4350,6 +4358,7 @@ Does what OSRDCH does but goes straight to the operating system, not through the
 Does what OSWRCH does but goes straight to the operating system, not through the WRCHV vector.
 Don't ask again
 Don't ask again (Settings, Projects)
+Don't ask for this file
 Don't check code
 Don't end the mix with this
 Don't erase first
@@ -4595,6 +4604,7 @@ Each line's problem written faintly after it, as well as marked beside it
 Each line, its cycles counted from the end of the WSYNC: the colours while the beam is off the picture, the
 Each line: wait for it
 Each line: wait for it (line, then $07 for the left edge; $fffe is the mask), then a colour.
+Each machine's programs run where F9 was told to always run them: change or forget that here, in Devices and emulators
 Each of red, green and blue cut to a few levels, so smooth shading becomes flat bands
 Each of your commits keeps its own message
 Each one is got the simplest way there is on this computer. Anything run in the Terminal panel can be seen there first.
@@ -5711,6 +5721,8 @@ Go to where a function or label is defined.
 Go to: lat, lon
 Goals…
 Goes in
+Goes in {there}
+Goes in {there}, or the folders for the disk found
 Goes round what's marked on the ruler, or the whole song. Drag along the ruler to mark some of it
 Goes with track…
 Goes with track… ({given})
@@ -6538,6 +6550,7 @@ It unpacks to more than a gigabyte, which is more than an extension should.
 It unpacks, but what it holds isn't SNDH music: there's no SNDH at byte 12.
 It uses PlaySID's own extras, so it may not sound right on a real C64.
 It uses PlaySID's sample playing, which Limoniter doesn't have: those parts are silent.
+It was copied to {}, but {} couldn't be removed: {e}
 It was made for a {} C64 and a {} SID.
 It was read as flux and made into an extended ADF, which keeps the tracks of its own.
 It was read as flux and made into an extended ADF, which keeps the tracks of its own; some have weak bits, which only the flux keeps, so {} is kept beside it.
@@ -6581,6 +6594,7 @@ It's kept beside Limoniter's settings. Tools, Compare, Saved comparisons lists i
 It's listed under Comparisons in the Project panel, and goes wherever the project goes
 It's neither JSON, TOML nor YAML that can be read: {e}
 It's no longer set up.
+It's on a disk that can't be written to, so it can only be copied.
 It's on this computer, and not in the song's file.
 It's one held note, so a place is found where going round isn't heard
 It's open here with changes not saved yet.
@@ -6775,6 +6789,7 @@ Keep colour 0 as the background
 Keep count of the time spent working
 Keep for new sessions on this account
 Keep going until the end of the file
+Keep in the archive
 Keep in this place
 Keep it
 Keep it in the project {project}
@@ -6820,6 +6835,7 @@ Keep vibrato narrower than
 Keep what I just played
 Keep what was played
 Keep with this project
+Keep “{name}” in your archive, as {there}?
 Keeping a checkpoint of the files...
 Keeping the machine from writing to the card…
 Keeps the addresses that hold this number now (decimal, or hex with $ before it)
@@ -7895,6 +7911,7 @@ Media descriptor
 Mega Drive
 Mega Drive (9-bit)
 Mega Drive / Genesis
+Mega Drive cartridge
 Mega ST
 Mega ST (68000, 8 MHz, blitter)
 Mega STE
@@ -8575,6 +8592,7 @@ None yet. “Use this skin” keeps one here.
 None yet: any button, or a stick or hat pushed one way, can be any of the machine's keys.
 None.
 None: no memory is free for a player
+None: not used
 None: sign in with a password
 None: the emulator's own
 None: the file has the bitmap alone, shown as black on white
@@ -10085,6 +10103,7 @@ Put this listing into it
 Put this name in the text at the cursor
 Put this part back as it was before it
 Put {} back in
+Puts a copy in the archive; the file stays where it is
 Puts a gradient quietly behind the text of this theme, made from its background and accent colours to begin with
 Puts a link to the lines selected in the file in front into the message, which opens them in the reader's copy
 Puts a picture quietly behind the text of this theme
@@ -10095,6 +10114,7 @@ Puts it in the chosen track: where it was played, if the song was playing, or el
 Puts the changes into the file, to be saved as any change is; nothing else in it changes
 Puts the changes into your files, merging with anything you changed since. Nothing is committed.
 Puts the dot commands that fetch what Limoniter sends on the Next's SD card, with this computer's address, so a plain .sync or .sync5 on the Next finds Limoniter. They are downloaded when Install is pressed.
+Puts the file in the archive, and this tab follows it
 Puts the machine back as Save state kept it
 Puts the pictures'
 Puts the pictures' addresses into the list's bitplane pointers: call it once, from your code section,
@@ -12015,6 +12035,7 @@ Sort lines
 Sort lines…
 Sort the file by this column
 Sort the file by this column does. Rows with the wrong number of fields are marked by their number.
+Sorts what's saved into folders inside this one (or inside the curated archive folder in Settings, Opening, if you've set one): by machine, then by kind of file, with the machine's folder first, such as amiga then adf, amiga then flux, or pc then img. Raw flux of a disk that isn't known goes in unknown, then flux. The folders are made as needed.
 Sound
 Sound chosen: program {}, channel {}
 Sound delay
@@ -13495,6 +13516,8 @@ The counts only…
 The cover is still being drawn; try again in a moment.
 The crossfader: Auto DJ moves it by itself through each transition
 The cue sheet is {}.
+The curated archive folder
+The curated archive folder (Settings, Opening) keeps ROMs and disk and tape images sorted by machine and kind of file. Files beside it with the same name and more on the end, such as a .missing list, go with it.
 The current language ROM's number
 The current layer only
 The cursor and selection edges move to where the wave crosses the middle line, so cuts don't click
@@ -16705,6 +16728,7 @@ When two or more projects are open
 When you run claude in Limoniter's terminal, it shows its proposed changes here to accept, reject or edit, sees what you've selected and the problems the language servers found, and can be told about a file with Mention in Claude Code. Codex sessions in the AI agents panel are offered the same through a small tool server. Limoniter listens only on this computer, and only for a program that has the key it keeps for it
 Where 16 palette words are: 2 in a Degas picture, 4 in NEOchrome
 Where F9 runs programs
+Where ROMs and disk and tape images are kept sorted by machine and kind of file, such as amiga\\adf. Greaseweazle's Curate option writes into it, and a ROM or image opened from Downloads, the Desktop, a temporary folder, a CD-ROM or a USB key is offered a move or copy into it
 Where each effect starts among the frames, and how many it has.
 Where each frame's lines and colours are: the low bytes, then the high.
 Where each sprite starts, for SPR0PT onwards.
@@ -17347,6 +17371,7 @@ a file of storage type {other}, which ProDOS 8 doesn't have
 a folder's path
 a form feed
 a free channel, or else the one that's played longest
+a game
 a game, its product number and version
 a grammar for {}
 a group that captures what it matches
@@ -17479,6 +17504,7 @@ amiga-gcc: clean
 amiga-icon-newicons
 amiga-plain
 amiga-text
+amiga.amigados
 an 8-bit number
 an AI agents session
 an API key
@@ -17497,6 +17523,7 @@ an address indexed by X (value,X)
 an address indexed by Y (value,Y)
 an address needs a base register
 an address, in hex
+an educational title
 an empty character
 an immediate value (#value)
 an indirect address ((value))
@@ -17585,6 +17612,7 @@ at the loud end
 at {time}
 atari-8bit
 atari-st
+atarist.720
 atascii
 atm
 attack
@@ -17827,6 +17855,7 @@ comment
 comments
 comments and annotations
 commodore
+commodore.1541
 compare
 compare_files
 compare_folders
@@ -17921,6 +17950,7 @@ division by 0
 division by zero
 divsl
 divul
+does not match
 doesn't switch banks the {} way yet: run it in Stella or MAME.
 doesn't switch banks yet, so it runs cartridges of up to 32K: run this one in MAME or ParaJVE.
 done
@@ -18522,6 +18552,7 @@ margins, tab stops and line spacing
 markdown_view
 mask
 master volume {} dB
+matches
 matte
 mb_convert_encoding() or iconv()
 md
@@ -18736,6 +18767,7 @@ octave {}
 odd and even page ejects (shown as plain page breaks)
 odd sprites {} too
 of
+of a kind not known
 of channels 0-7, only the keyboard, so keys still come in
 of channels 8-15, only Timer B
 of the line, before the picture starts, bad line or not.
@@ -20611,6 +20643,7 @@ zx_notation
 {sizes}. {bytes}, in 1 place
 {sizes}. {bytes}, in {places} places
 {size} (stored as {} × {})
+{size} bytes ({} KB)
 {size} of 1024 bytes used, {} free
 {skipped} features could not be read and were skipped.
 {skipped} features that are not lines were left out; a polyline is a line.
@@ -21024,6 +21057,7 @@ zx_notation
 {} copy
 {} core
 {} couldn't be copied to build: {e}
+{} couldn't be copied: {e}
 {} couldn't be found.
 {} couldn't be found: {e}
 {} couldn't be listed: {e}

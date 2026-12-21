@@ -22264,3 +22264,37 @@ track {} side {} sector {} {}	piste {} face {} secteur {} {}
 {} × {} pixels, {planes} bitplanes {mode}	{} × {} pixels, {planes} bitplanes {mode}
 {} × {}, {} bitplanes, hot spot {},{}	{} × {}, {} bitplanes, point actif {},{}
 {}: now press a key…	{} : appuyez maintenant sur une touche…
+${stored:04X} stored, ${worked:04X} worked out: {verdict}	${stored:04X} enregistré, ${worked:04X} calculé : {verdict}
+8-bit, even addresses	8 bits, adresses paires
+8-bit, odd addresses	8 bits, adresses impaires
+; the header says the ROM is {said} bytes	; l’en-tête indique que la ROM fait {said} octets
+Cartridge header	En-tête de cartouche
+Change…	Modifier…
+Curate	Classer
+Curated archive folder	Dossier d’archives classées
+Don't ask for this file	Ne pas demander pour ce fichier
+Each machine's programs run where F9 was told to always run them: change or forget that here, in Devices and emulators	Les programmes de chaque machine s’exécutent là où F9 a reçu l’ordre de toujours les lancer : modifiez ou oubliez cela ici, dans Périphériques et émulateurs
+Goes in {there}	Va dans {there}
+Goes in {there}, or the folders for the disk found	Va dans {there}, ou dans les dossiers du disque trouvé
+It was copied to {}, but {} couldn't be removed: {e}	Il a été copié dans {}, mais {} n’a pas pu être supprimé : {e}
+It's on a disk that can't be written to, so it can only be copied.	Il se trouve sur un disque non inscriptible, il ne peut donc qu’être copié.
+Keep in the archive	Garder dans les archives
+Keep “{name}” in your archive, as {there}?	Garder « {name} » dans vos archives, sous {there} ?
+Mega Drive cartridge	Cartouche Mega Drive
+None: not used	Aucun : non utilisé
+Puts a copy in the archive; the file stays where it is	Place une copie dans les archives ; le fichier reste où il est
+Puts the file in the archive, and this tab follows it	Place le fichier dans les archives, et cet onglet le suit
+Sorts what's saved into folders inside this one (or inside the curated archive folder in Settings, Opening, if you've set one): by machine, then by kind of file, with the machine's folder first, such as amiga then adf, amiga then flux, or pc then img. Raw flux of a disk that isn't known goes in unknown, then flux. The folders are made as needed.	Range ce qui est enregistré dans des dossiers à l’intérieur de celui-ci (ou du dossier d’archives classées dans Réglages, Ouverture, si vous en avez défini un) : par machine, puis par type de fichier, avec le dossier de la machine en premier, par exemple amiga puis adf, amiga puis flux, ou pc puis img. Le flux brut d’un disque inconnu va dans unknown, puis flux. Les dossiers sont créés au besoin.
+The curated archive folder	Le dossier d’archives classées
+The curated archive folder (Settings, Opening) keeps ROMs and disk and tape images sorted by machine and kind of file. Files beside it with the same name and more on the end, such as a .missing list, go with it.	Le dossier d’archives classées (Réglages, Ouverture) conserve les ROM et les images de disque et de cassette classées par machine et type de fichier. Les fichiers placés à côté, de même nom avec un ajout à la fin, comme une liste .missing, l’accompagnent.
+Where ROMs and disk and tape images are kept sorted by machine and kind of file, such as amiga\\adf. Greaseweazle's Curate option writes into it, and a ROM or image opened from Downloads, the Desktop, a temporary folder, a CD-ROM or a USB key is offered a move or copy into it	Où les ROM et les images de disque et de cassette sont conservées, classées par machine et type de fichier, par exemple amiga\\adf. L’option Classer de Greaseweazle y écrit, et pour une ROM ou une image ouverte depuis Téléchargements, le Bureau, un dossier temporaire, un CD-ROM ou une clé USB, un déplacement ou une copie vers ce dossier est proposé
+a game	un jeu
+amiga.amigados	amiga.amigados
+an educational title	un titre éducatif
+atarist.720	atarist.720
+commodore.1541	commodore.1541
+does not match	ne correspond pas
+matches	correspond
+of a kind not known	d’un type inconnu
+{size} bytes ({} KB)	{size} octets ({} Ko)
+{} couldn't be copied: {e}	{} n’a pas pu être copié : {e}

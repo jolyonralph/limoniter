@@ -22264,3 +22264,37 @@ track {} side {} sector {} {}	pista {} cara {} sector {} {}
 {} × {} pixels, {planes} bitplanes {mode}	{} × {} píxeles, {planes} bitplanes {mode}
 {} × {}, {} bitplanes, hot spot {},{}	{} × {}, {} bitplanes, punto activo {},{}
 {}: now press a key…	{}: ahora pulse una tecla…
+${stored:04X} stored, ${worked:04X} worked out: {verdict}	${stored:04X} guardado, ${worked:04X} calculado: {verdict}
+8-bit, even addresses	8 bits, direcciones pares
+8-bit, odd addresses	8 bits, direcciones impares
+; the header says the ROM is {said} bytes	; la cabecera dice que la ROM tiene {said} bytes
+Cartridge header	Cabecera del cartucho
+Change…	Cambiar…
+Curate	Organizar
+Curated archive folder	Carpeta de archivo organizado
+Don't ask for this file	No preguntar por este archivo
+Each machine's programs run where F9 was told to always run them: change or forget that here, in Devices and emulators	Los programas de cada máquina se ejecutan donde se indicó a F9 que siempre lo hiciera: cámbielo u olvídelo aquí, en Dispositivos y emuladores
+Goes in {there}	Va en {there}
+Goes in {there}, or the folders for the disk found	Va en {there}, o en las carpetas del disco encontrado
+It was copied to {}, but {} couldn't be removed: {e}	Se copió en {}, pero no se pudo quitar {}: {e}
+It's on a disk that can't be written to, so it can only be copied.	Está en un disco en el que no se puede escribir, así que solo se puede copiar.
+Keep in the archive	Guardar en el archivo
+Keep “{name}” in your archive, as {there}?	¿Guardar “{name}” en su archivo, como {there}?
+Mega Drive cartridge	Cartucho de Mega Drive
+None: not used	Ninguno: sin usar
+Puts a copy in the archive; the file stays where it is	Pone una copia en el archivo; el archivo original se queda donde está
+Puts the file in the archive, and this tab follows it	Pone el archivo en el archivo organizado, y esta pestaña lo sigue
+Sorts what's saved into folders inside this one (or inside the curated archive folder in Settings, Opening, if you've set one): by machine, then by kind of file, with the machine's folder first, such as amiga then adf, amiga then flux, or pc then img. Raw flux of a disk that isn't known goes in unknown, then flux. The folders are made as needed.	Ordena lo guardado en carpetas dentro de esta (o dentro de la carpeta de archivo organizado de Configuración, Abriendo, si ha indicado una): por máquina, luego por tipo de archivo, con la carpeta de la máquina primero, como amiga y luego adf, amiga y luego flux, o pc y luego img. El flux en bruto de un disco desconocido va en unknown, y luego flux. Las carpetas se crean según hagan falta.
+The curated archive folder	La carpeta de archivo organizado
+The curated archive folder (Settings, Opening) keeps ROMs and disk and tape images sorted by machine and kind of file. Files beside it with the same name and more on the end, such as a .missing list, go with it.	La carpeta de archivo organizado (Configuración, Abriendo) guarda ROM e imágenes de disco y cinta ordenadas por máquina y tipo de archivo. Los archivos junto a él con el mismo nombre y algo más al final, como una lista .missing, van con él.
+Where ROMs and disk and tape images are kept sorted by machine and kind of file, such as amiga\\adf. Greaseweazle's Curate option writes into it, and a ROM or image opened from Downloads, the Desktop, a temporary folder, a CD-ROM or a USB key is offered a move or copy into it	Donde se guardan las ROM y las imágenes de disco y cinta ordenadas por máquina y tipo de archivo, como amiga\\adf. La opción Organizar de Greaseweazle escribe aquí, y a una ROM o imagen abierta desde Descargas, el Escritorio, una carpeta temporal, un CD-ROM o una memoria USB se le ofrece moverla o copiarla aquí
+a game	un juego
+amiga.amigados	amiga.amigados
+an educational title	un título educativo
+atarist.720	atarist.720
+commodore.1541	commodore.1541
+does not match	no coincide
+matches	coincide
+of a kind not known	de un tipo desconocido
+{size} bytes ({} KB)	{size} bytes ({} KB)
+{} couldn't be copied: {e}	No se pudo copiar {}: {e}

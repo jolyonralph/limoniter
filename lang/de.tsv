@@ -22264,3 +22264,37 @@ track {} side {} sector {} {}	Spur {} Seite {} Sektor {} {}
 {} × {} pixels, {planes} bitplanes {mode}	{} × {} Pixel, {planes} Bitplanes {mode}
 {} × {}, {} bitplanes, hot spot {},{}	{} × {}, {} Bitplanes, Hotspot {},{}
 {}: now press a key…	{}: Jetzt eine Taste drücken…
+${stored:04X} stored, ${worked:04X} worked out: {verdict}	${stored:04X} gespeichert, ${worked:04X} berechnet: {verdict}
+8-bit, even addresses	8 Bit, gerade Adressen
+8-bit, odd addresses	8 Bit, ungerade Adressen
+; the header says the ROM is {said} bytes	; laut Header ist die ROM {said} Bytes groß
+Cartridge header	Cartridge-Header
+Change…	Ändern…
+Curate	Kuratieren
+Curated archive folder	Kuratierter Archivordner
+Don't ask for this file	Nicht nach dieser Datei fragen
+Each machine's programs run where F9 was told to always run them: change or forget that here, in Devices and emulators	Die Programme jeder Maschine laufen dort, wo F9 sie immer ausführen soll: Ändern oder Vergessen geht hier, unter Geräte und Emulatoren
+Goes in {there}	Kommt nach {there}
+Goes in {there}, or the folders for the disk found	Kommt nach {there} oder in die Ordner für die gefundene Diskette
+It was copied to {}, but {} couldn't be removed: {e}	Es wurde nach {} kopiert, aber {} konnte nicht entfernt werden: {e}
+It's on a disk that can't be written to, so it can only be copied.	Sie liegt auf einem Datenträger, der nicht beschreibbar ist, daher kann sie nur kopiert werden.
+Keep in the archive	Im Archiv behalten
+Keep “{name}” in your archive, as {there}?	„{name}“ in Ihrem Archiv behalten, als {there}?
+Mega Drive cartridge	Mega-Drive-Cartridge
+None: not used	Keines: nicht verwendet
+Puts a copy in the archive; the file stays where it is	Legt eine Kopie im Archiv ab; die Datei bleibt, wo sie ist
+Puts the file in the archive, and this tab follows it	Legt die Datei im Archiv ab, und dieser Tab folgt ihr
+Sorts what's saved into folders inside this one (or inside the curated archive folder in Settings, Opening, if you've set one): by machine, then by kind of file, with the machine's folder first, such as amiga then adf, amiga then flux, or pc then img. Raw flux of a disk that isn't known goes in unknown, then flux. The folders are made as needed.	Sortiert das Gespeicherte in Ordner innerhalb dieses Ordners (oder innerhalb des kuratierten Archivordners unter Einstellungen, Öffnen, falls Sie einen festgelegt haben): nach Maschine, dann nach Dateityp, mit dem Ordner der Maschine zuerst, etwa amiga dann adf, amiga dann flux oder pc dann img. Rohe Flux-Daten einer unbekannten Diskette kommen in unknown, dann flux. Die Ordner werden bei Bedarf angelegt.
+The curated archive folder	Der kuratierte Archivordner
+The curated archive folder (Settings, Opening) keeps ROMs and disk and tape images sorted by machine and kind of file. Files beside it with the same name and more on the end, such as a .missing list, go with it.	Der kuratierte Archivordner (Einstellungen, Öffnen) enthält ROMs sowie Disketten- und Bandabbilder, sortiert nach Maschine und Dateityp. Dateien daneben mit demselben Namen und einem Zusatz am Ende, etwa eine .missing-Liste, wandern mit.
+Where ROMs and disk and tape images are kept sorted by machine and kind of file, such as amiga\\adf. Greaseweazle's Curate option writes into it, and a ROM or image opened from Downloads, the Desktop, a temporary folder, a CD-ROM or a USB key is offered a move or copy into it	Hier werden ROMs sowie Disketten- und Bandabbilder nach Maschine und Dateityp sortiert aufbewahrt, etwa amiga\\adf. Die Option Kuratieren von Greaseweazle schreibt hierhin, und für eine ROM oder ein Abbild, das aus Downloads, vom Desktop, aus einem temporären Ordner, von einer CD-ROM oder einem USB-Stick geöffnet wird, wird das Verschieben oder Kopieren hierher angeboten
+a game	ein Spiel
+amiga.amigados	amiga.amigados
+an educational title	ein Lernprogramm
+atarist.720	atarist.720
+commodore.1541	commodore.1541
+does not match	stimmt nicht überein
+matches	stimmt überein
+of a kind not known	von unbekannter Art
+{size} bytes ({} KB)	{size} Bytes ({} KB)
+{} couldn't be copied: {e}	{} konnte nicht kopiert werden: {e}

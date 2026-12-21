@@ -20,6 +20,143 @@ pub fn mega_drive_checksum(bytes: &[u8]) -> u16 {
     bytes.get(0x200..).unwrap_or_default().chunks(2).fold(0u16, |sum, word| sum.wrapping_add(u16::from_be_bytes([word[0], *word.get(1).unwrap_or(&0)])))
 }
 
+/// Whether a file is a Mega Drive cartridge rather than text: its header, and a zero byte in the first 512 bytes
+/// (the vectors and the header's padding have them), so a Markdown file that happens to say SEGA at $100 isn't.
+pub fn is_mega_drive_file(bytes: &[u8]) -> bool {
+    is_mega_drive(bytes) && bytes[..0x200].contains(&0)
+}
+
+/// A cartridge's checksum as the header says it is worked out: the words from $200 to the ROM's end, which is the
+/// end the header gives when that lies inside the file, and the file's end when it doesn't.
+pub fn header_checksum(bytes: &[u8]) -> u16 {
+    let end = bytes.get(MD_ROM_END..MD_ROM_END + 4).map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    let covered = if end >= 0x200 && end < bytes.len() { &bytes[..=end] } else { bytes };
+    mega_drive_checksum(covered)
+}
+
+/// A header text field: its printable ASCII, with the padding trimmed (the Japanese names are in Shift JIS, and
+/// show as far as they are ASCII).
+fn field(bytes: &[u8], at: usize, len: usize) -> String {
+    let text: String = bytes.get(at..at + len).unwrap_or_default().iter().map(|&b| if (0x20..0x7F).contains(&b) { b as char } else { ' ' }).collect();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn long(bytes: &[u8], at: usize) -> u32 {
+    bytes.get(at..at + 4).map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// What a header's I/O support letters mean (Plutiedev's list).
+fn device(letter: char) -> Option<&'static str> {
+    Some(match letter {
+        'J' => "3-button pad",
+        '6' => "6-button pad",
+        '0' => "Master System pad",
+        'A' => "analog joystick",
+        '4' => "multitap",
+        'G' => "light gun",
+        'L' => "Activator",
+        'M' => "mouse",
+        'B' => "trackball",
+        'T' => "tablet",
+        'V' => "paddle",
+        'K' => "keyboard",
+        'R' => "RS-232",
+        'P' => "printer",
+        'C' => "CD-ROM",
+        'F' => "floppy drive",
+        'D' => "download",
+        _ => return None,
+    })
+}
+
+/// The regions a header's region field allows: as letters (J, U and E), or as the one hex digit newer cartridges
+/// have (1 Japan, 2 Asia, 4 Americas, 8 Europe).
+fn regions(text: &str) -> Vec<&'static str> {
+    let mut found = Vec::new();
+    let one_digit = text.len() == 1 && text.chars().all(|c| c.is_ascii_hexdigit());
+    if one_digit {
+        let bits = text.chars().next().and_then(|c| c.to_digit(16)).unwrap_or(0);
+        for (bit, name) in [(1, "Japan"), (2, "Asia"), (4, "Americas"), (8, "Europe")] {
+            if bits & bit != 0 {
+                found.push(name);
+            }
+        }
+    } else {
+        for c in text.chars() {
+            match c {
+                'J' => found.push("Japan"),
+                'U' => found.push("Americas"),
+                'E' => found.push("Europe"),
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+/// A Mega Drive cartridge's header, laid out as a page to preview: the console and the game's names, its product
+/// code, checksum, devices, memory and regions, and the size.
+pub fn header_blocks(bytes: &[u8]) -> Vec<crate::preview::Block> {
+    use crate::preview::{Block, BlockKind, Span};
+    use crate::i18n::{tf, tr};
+    let paragraph = |key: String, value: String| Block {
+        kind: BlockKind::Paragraph,
+        spans: vec![Span { text: format!("{key}: "), strong: true, ..Span::default() }, Span { text: value, ..Span::default() }],
+        indent: 0,
+        quote: 0,
+        marker: None,
+    };
+    let mut blocks = vec![Block { kind: BlockKind::Heading(2), spans: vec![Span { text: tr("Mega Drive cartridge").into(), ..Span::default() }], indent: 0, quote: 0, marker: None }];
+    if !is_mega_drive(bytes) {
+        return blocks;
+    }
+    let at = |offset: usize| MD_HEADER + offset;
+    let mut line = |key: &str, value: String| blocks.push(paragraph(tr(key).into(), value));
+    line("Console", field(bytes, at(0), 16));
+    line("Copyright and date", field(bytes, at(0x10), 16));
+    line("Domestic title", field(bytes, at(0x20), 48));
+    line("Overseas title", field(bytes, at(0x50), 48));
+    let serial = field(bytes, at(0x80), 14);
+    let kind = match serial.get(..2) {
+        Some("GM") => tr("a game"),
+        Some("AI") => tr("an educational title"),
+        _ => tr("of a kind not known"),
+    };
+    line("Product code and version", format!("{serial} ({kind})"));
+    let stored = u16::from_be_bytes([bytes[MD_CHECKSUM], bytes[MD_CHECKSUM + 1]]);
+    let worked = header_checksum(bytes);
+    let verdict = if stored == worked { tr("matches").to_string() } else { tr("does not match").to_string() };
+    line("Checksum", tf!("${stored:04X} stored, ${worked:04X} worked out: {verdict}"));
+    let letters = field(bytes, at(0x90), 16);
+    let named: Vec<String> = letters.chars().filter_map(|c| device(c).map(|d| format!("{c} {}", tr(d)))).collect();
+    line("I/O devices", if named.is_empty() { letters } else { named.join(", ") });
+    let range = |from: usize| format!("${:06X} to ${:06X}", long(bytes, from), long(bytes, from + 4));
+    line("ROM", range(MD_HEADER + 0xA0));
+    line("RAM", range(MD_HEADER + 0xA8));
+    if bytes.get(0x1B0..0x1B2) == Some(b"RA") {
+        let kind = match bytes.get(0x1B2) {
+            Some(0xF8) => tr("8-bit, odd addresses"),
+            Some(0xE8) => tr("8-bit, even addresses"),
+            Some(0xA0) => tr("16-bit"),
+            _ => tr("of a kind not known"),
+        };
+        line("Save RAM", format!("{} ({kind})", range(0x1B4)));
+    } else {
+        line("Save RAM", tr("none").into());
+    }
+    let letters = field(bytes, at(0xF0), 16);
+    let places = regions(&letters);
+    line("Regions", if places.is_empty() { letters } else { format!("{} ({})", letters, places.iter().map(|p| tr(p)).collect::<Vec<_>>().join(", ")) });
+    let size = bytes.len();
+    let said = long(bytes, MD_ROM_END) as usize + 1;
+    let mut text = tf!("{size} bytes ({} KB)", size.div_ceil(1024));
+    if said != size {
+        text += &tf!("; the header says the ROM is {said} bytes");
+    }
+    line("Size", text);
+    blocks
+}
+
 /// A Mega Drive cartridge made ready to run: an even length, its header's ROM end set to its last byte and its
 /// checksum fixed.
 pub fn fix_mega_drive(mut bytes: Vec<u8>) -> Result<Vec<u8>, String> {
@@ -873,6 +1010,66 @@ mod tests {
 
     fn image(assembly: &crate::asm::Assembly) -> Vec<u8> {
         assembly.image(assembly.lowest().unwrap(), assembly.highest().unwrap())
+    }
+
+    /// A cartridge built by hand: its header's fields, and a program of a few words.
+    fn built_cartridge() -> Vec<u8> {
+        let mut bytes = vec![0u8; 0x400];
+        let mut put = |at: usize, text: &[u8]| bytes[at..at + text.len()].copy_from_slice(text);
+        put(0x100, b"SEGA MEGA DRIVE ");
+        put(0x110, b"(C)TEST 2026.DEC");
+        put(0x120, b"TEST GAME                                       ");
+        put(0x150, b"TEST GAME OVERSEAS                              ");
+        put(0x180, b"GM 12345678-01");
+        put(0x190, b"J6              ");
+        put(0x1B0, b"RA\xF8\x20");
+        put(0x1F0, b"JUE             ");
+        bytes[0x1A0..0x1A4].copy_from_slice(&[0, 0, 0, 0]);
+        bytes[0x1A8..0x1B0].copy_from_slice(&[0, 0xFF, 0, 0, 0, 0xFF, 0xFF, 0xFF]);
+        bytes[0x1B4..0x1BC].copy_from_slice(&[0, 0x20, 0, 1, 0, 0x20, 0x7F, 0xFF]);
+        for (n, byte) in bytes[0x200..].iter_mut().enumerate() {
+            *byte = (n * 7 + 1) as u8;
+        }
+        fix_mega_drive(bytes).unwrap()
+    }
+
+    fn page_text(bytes: &[u8]) -> String {
+        header_blocks(bytes).iter().map(|b| b.spans.iter().map(|s| s.text.as_str()).collect::<String>()).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn a_built_cartridge_is_told_from_text_and_its_header_is_shown() {
+        let bytes = built_cartridge();
+        assert!(is_mega_drive_file(&bytes));
+        let page = page_text(&bytes);
+        for want in ["SEGA MEGA DRIVE", "(C)TEST 2026.DEC", "Domestic title: TEST GAME", "Overseas title: TEST GAME OVERSEAS", "GM 12345678-01", "matches", "J 3-button pad, 6 6-button pad", "$000000 to $0003FF", "$FF0000 to $FFFFFF", "$200001 to $207FFF", "JUE (Japan, Americas, Europe)", "1024 bytes (1 KB)"] {
+            assert!(page.contains(want), "{want} in {page}");
+        }
+        // A changed byte shows the checksum as wrong.
+        let mut broken = bytes.clone();
+        broken[0x300] ^= 1;
+        assert!(page_text(&broken).contains("does not match"));
+    }
+
+    #[test]
+    fn markdown_that_says_sega_stays_text() {
+        let mut text = vec![b' '; 0x300];
+        text[0x100..0x104].copy_from_slice(b"SEGA");
+        assert!(is_mega_drive(&text), "the header test alone is fooled");
+        assert!(!is_mega_drive_file(&text));
+        assert!(!is_mega_drive_file(b"# SEGA\n\nSome notes about the Mega Drive."));
+    }
+
+    #[test]
+    fn a_cartridge_named_md_runs_on_the_mega_drive_and_gets_the_cartridge_preview() {
+        let bytes = built_cartridge();
+        let run = Runnable::from_file("game.md", bytes.clone()).unwrap();
+        assert_eq!((run.machine, run.format), (Machine::MegaDrive, Format::MdRom));
+        assert!(Runnable::from_file("notes.md", b"# SEGA\n".to_vec()).is_none());
+        match crate::preview::render_bytes(crate::preview::Kind::Cartridge, &bytes, &crate::codec::TextFormat::default(), Some(std::path::Path::new("game.md"))) {
+            crate::preview::FromBytes::Blocks(blocks) => assert!(blocks.len() > 8),
+            _ => panic!("blocks"),
+        }
     }
 
     #[test]

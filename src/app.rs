@@ -1695,7 +1695,7 @@ impl Document {
         doc.text.format = format;
         charset_widths(&doc.text.format);
         doc.format_chosen = chosen.is_some() && by_ending.is_none();
-        if chosen.is_none() && text_buffer::edit_prefs().nulls_open_in_hex && codec::looks_binary(&bytes) {
+        if chosen.is_none() && text_buffer::edit_prefs().nulls_open_in_hex && (codec::looks_binary(&bytes) || crate::sega::is_mega_drive_file(&bytes)) {
             doc.hex.load(bytes);
             doc.hex_mode = true;
         } else {
@@ -2554,6 +2554,7 @@ pub struct Limoniter {
     vamos_runs: Vec<crate::amiga_vamos::Running>,
     c64_jobs: Vec<c64_music_host::Job>,
     git: git_host::GitState,
+    archive: curated_archive_host::ArchiveState,
     /// The Amiga's pens for ANSI previews, and the table that changes them.
     amiga_palette: crate::ansi_art::AmigaPalette,
     /// The keys the built-in machines' joysticks and buttons are on, and the window that changes them.
@@ -2835,6 +2836,7 @@ impl Limoniter {
             vamos_runs: Vec::new(),
             c64_jobs: Vec::new(),
             git: git_host::GitState::from_settings(&settings),
+            archive: curated_archive_host::ArchiveState::from_settings(&settings),
             amiga_palette: crate::ansi_art::AmigaPalette::from_settings(&settings),
             control_keys: crate::control_hints::ControlKeys::from_settings(&settings),
             control_editor: None,
@@ -3503,6 +3505,10 @@ impl Limoniter {
         if doc.hex_mode && crate::sound::recognised(&doc.hex.read(0, 64), &doc.name()) {
             return Some(preview::Kind::Sound);
         }
+        // A Mega Drive cartridge, whatever it's named (.md is as often a cartridge as Markdown).
+        if doc.hex_mode && crate::sega::is_mega_drive_file(&doc.hex.read(0, 0x200)) {
+            return Some(preview::Kind::Cartridge);
+        }
         let kind = preview::kind_for_file(Some(&doc.path_or_name()), &doc.language_name(), &doc.text.format);
         // GeoJSON has a map of its own, told by its ending or by what the file holds.
         if kind == Some(preview::Kind::Json) && !doc.hex_mode && !doc.placeholder && !doc.text.is_disk_backed() && crate::json_view::is_geojson_doc(doc.id, &doc.text) {
@@ -3674,7 +3680,7 @@ impl Limoniter {
             doc.set_read_only(true);
             doc.fragile = Some(kind);
         }
-        doc.preview_view = self.opening_view(Some(full), doc.picture.is_some() || matches!(Self::preview_kind(&doc), Some(preview::Kind::Module | preview::Kind::Sound | preview::Kind::Video | preview::Kind::Document)) || Self::amos_or_stos(&doc));
+        doc.preview_view = self.opening_view(Some(full), doc.picture.is_some() || matches!(Self::preview_kind(&doc), Some(preview::Kind::Module | preview::Kind::Sound | preview::Kind::Video | preview::Kind::Document | preview::Kind::Cartridge)) || Self::amos_or_stos(&doc));
         // An encrypted file keeps nothing about its text on the disk, so there is nothing to bring back.
         if doc.password.is_none() {
             self.recall_history(&mut doc, full);
@@ -4578,6 +4584,8 @@ impl Limoniter {
         let mut busy = self.check_big_job() | self.check_remote_jobs() | self.check_sends() | self.check_sessions();
         busy |= self.remote_project_tick(ctx);
         busy |= self.git_tick(ctx);
+        self.archive_tick();
+        busy |= self.archive_waiting();
         if self.lsp_tick() {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
@@ -6906,6 +6914,11 @@ impl Limoniter {
         if mac_host::has_keys(&ctx) {
             return;
         }
+        // So is every key, the function keys too, while a machine in a core has them (its screen was clicked): in a
+        // document's own window as in the main one.
+        if self.retro_has_keys(&ctx) {
+            return;
+        }
 
         // While a box is open the document behind it takes no commands from the keyboard.
         let in_editor = !self.full_preview_shown && self.script.is_none() && matches!(self.dialog, Dialog::None) && self.pending.is_none() && !self.docs[self.active].is_busy() && (ctx.memory(|m| m.focused().is_none_or(views::is_editor_id)) || (self.synth_front() || self.roll_front()) && !ctx.text_edit_focused());
@@ -7256,7 +7269,7 @@ impl Limoniter {
             self.current_macro.as_ref().and_then(|current| current.path.as_ref()).map_or_else(String::new, |path| format!("current_macro={}\n", path.display())),
             file_tools::snippets_to_settings(&self.snippets),
             self.assistant.to_settings(),
-            self.run_history.iter().map(|line| format!("run_command={line}\n")).collect::<String>() + self.recent_languages.iter().map(|name| format!("recent_language={name}\n")).collect::<String>().as_str() + self.recent_new_kinds.iter().map(|name| format!("recent_new_kind={name}\n")).collect::<String>().as_str() + self.paint_prefs.to_settings().as_str() + self.paint_dither.to_settings().as_str() + self.paint_recent.iter().map(|id| format!("paint_recent={id}\n")).collect::<String>().as_str() + format!("terminal_shell={}\n", self.terminal_shell).as_str() + format!("language_view={}\npalette_width={}\nwindow_scale={}\n", self.language_view.setting(), self.palette_width.round(), self.window_scale).as_str() + self.status_layout.to_settings().as_str() + self.flashing.to_settings().as_str() + self.serial_prefs.to_settings().as_str() + self.eprom_prefs.to_settings().as_str() + self.gw_prefs.to_settings().as_str() + crate::ext_formatters::to_settings(&self.formatter_choices).as_str() + WINDOW_FONT.lock().ok().and_then(|f| f.clone()).map(|f| format!("window_font={}\n", f.display())).unwrap_or_default().as_str() + new_kinds::kinds_to_settings(&self.new_kinds).as_str() + self.lsp.to_settings().as_str() + self.compare_rules.to_settings().as_str() + crate::layouts::to_settings(&self.layouts).as_str() + crate::dap::kept_to_settings(&self.debug_configs).as_str() + self.database.to_settings().as_str() + self.python.to_settings().as_str() + self.http_ui.to_settings().as_str() + self.side_tabs.to_settings().as_str() + self.toolbar.to_settings().as_str() + crate::own_tags::to_settings(&crate::own_tags::user()).as_str()
+            self.run_history.iter().map(|line| format!("run_command={line}\n")).collect::<String>() + self.recent_languages.iter().map(|name| format!("recent_language={name}\n")).collect::<String>().as_str() + self.recent_new_kinds.iter().map(|name| format!("recent_new_kind={name}\n")).collect::<String>().as_str() + self.paint_prefs.to_settings().as_str() + self.paint_dither.to_settings().as_str() + self.paint_recent.iter().map(|id| format!("paint_recent={id}\n")).collect::<String>().as_str() + format!("terminal_shell={}\n", self.terminal_shell).as_str() + format!("language_view={}\npalette_width={}\nwindow_scale={}\n", self.language_view.setting(), self.palette_width.round(), self.window_scale).as_str() + self.status_layout.to_settings().as_str() + self.flashing.to_settings().as_str() + self.serial_prefs.to_settings().as_str() + self.eprom_prefs.to_settings().as_str() + self.gw_prefs.to_settings().as_str() + self.archive.to_settings().as_str() + crate::ext_formatters::to_settings(&self.formatter_choices).as_str() + WINDOW_FONT.lock().ok().and_then(|f| f.clone()).map(|f| format!("window_font={}\n", f.display())).unwrap_or_default().as_str() + new_kinds::kinds_to_settings(&self.new_kinds).as_str() + self.lsp.to_settings().as_str() + self.compare_rules.to_settings().as_str() + crate::layouts::to_settings(&self.layouts).as_str() + crate::dap::kept_to_settings(&self.debug_configs).as_str() + self.database.to_settings().as_str() + self.python.to_settings().as_str() + self.http_ui.to_settings().as_str() + self.side_tabs.to_settings().as_str() + self.toolbar.to_settings().as_str() + crate::own_tags::to_settings(&crate::own_tags::user()).as_str()
         )
     }
 
@@ -8772,6 +8785,7 @@ impl Limoniter {
                     recent_files: self.panels.recent.len(),
                     language_servers: &mut self.lsp.on,
                     profile: self.profile.profile.name(),
+                    archive: &mut self.gw_prefs.archive,
                 };
                 let outcome = settings::window(ctx, state, &mut target);
                 if let Some(outcome) = outcome {
@@ -8801,6 +8815,7 @@ impl Limoniter {
                             self.running.note = Some((said, std::time::Instant::now()));
                         }
                     }
+                    Some(settings::Outcome::WhereF9Runs) => self.open_devices_box(),
                     Some(settings::Outcome::NewKinds) => self.open_new_kinds_box(),
                     Some(settings::Outcome::CompareRules) => self.open_rules_box(None),
                     Some(settings::Outcome::ToolbarButtons) => self.open_toolbar_box(),
@@ -12228,6 +12243,7 @@ impl Limoniter {
             self.check_for_table();
             self.table_offer_bar(ui);
             self.git_offer_bar(ui);
+            self.archive_bar(ui);
             self.lsp_offer_bar(ui);
             self.vscode_offer_bar(ui);
             self.env_bar(ui);
@@ -13633,6 +13649,13 @@ mod live_host;
 
 #[path = "git_host.rs"]
 mod git_host;
+
+#[path = "curated_archive_host.rs"]
+mod curated_archive_host;
+
+#[cfg(test)]
+#[path = "curated_archive_host_tests.rs"]
+mod curated_archive_host_tests;
 
 #[path = "changelists_host.rs"]
 mod changelists_host;
