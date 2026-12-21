@@ -329,6 +329,7 @@ ${} is too large a number
 , comparing only the line bits in ${line_mask:02X}
 , comparing only the x bits in ${x_mask:02X}
 , decrypted
+, fast-saved
 , hyper mono
 , in the folder {} names,
 , in the project
@@ -5080,6 +5081,7 @@ Fewer {what}
 Fibonacci-delta packing
 Fiddle
 Field id
+Field instructions are left out and only their results shown.
 Field number
 Fields are counted from 1.
 File
@@ -9546,6 +9548,7 @@ Panels hide themselves
 Paper
 Paragraph
 Paragraph setup
+Paragraphs in the styles numbered 1 to 9 are shown as headings of that level.
 Paragraphs set to Quill's right justification (aligned on both margins) are shown left aligned.
 Parameter hints below the line
 Parameter {}
@@ -9674,6 +9677,7 @@ Picture, sprite and font converter
 Picture: {}
 Pictures
 Pictures and colour
+Pictures are shown as [picture]; their images aren't carried over.
 Pictures for the shared palette
 Pictures inside it
 Picture…
@@ -10300,6 +10304,7 @@ Read as '{}', but not surely.
 Read as '{}', but the BASIC needs '{}' here.
 Read as Latin-1 (ISO-8859-1)
 Read as Windows-1252
+Read as Word 2 is described; no real Word 1.x file was seen, so its details may differ.
 Read as a document…
 Read as a tape…
 Read as precision {used}.
@@ -12375,6 +12380,7 @@ String explorer
 Strings
 Stripes of the four colours in the 128 by 64 mode, until a key is pressed.
 Stronger colours, more contrast or fewer levels before the colours are matched leave less for the dither to do, so a picture with few colours is less messy
+Struck-out text is shown struck out; other character effects aren't carried over.
 Structs go more than {MOST_DEPTH} deep here; a struct may be inside itself for ever.
 Structure
 Structure templates
@@ -12609,6 +12615,7 @@ Table of numbers
 Table view
 Table view (CSV, TSV)
 Table view shows text. Switch the file to text first.
+Tables are shown as rows and columns of plain text; their widths and borders aren't carried over.
 Tables with headers of their own can't be moved from the tree. Cut and paste them in the text.
 Tabs
 Tabs and spaces
@@ -13877,6 +13884,7 @@ The hard disk {name} is in another Mac that's on, and two can't write to one dis
 The hardware's registers, as hardware.inc names them.
 The hardware, as short addresses: $FFFF8240.W is $FF8240, reached with a 16-bit address.
 The header and footer after the body don't read, so they're left out: {}
+The header and footer text is shown as headers; the file's tables of which is which aren't read.
 The header at offset {offset} was read with a wrong checksum in both copies.
 The header has no HDNS to say where it ends.
 The header says it's {header_length} bytes long, under the 64 it is: read as 64.
@@ -14324,6 +14332,8 @@ The picture's palette took none of them: those colours are fixed by the machine 
 The picture: columns of colours 1 to 15, 16 pixels wide, in a band across the middle, 640 pixels wide. In low
 The picture: columns of colours 1 to 15, 16 pixels wide, in a band across the middle. In low resolution each
 The pictures from files, converted into new pictures of the machine's format
+The piece table of this fast-saved file is cut short.
+The piece table of this fast-saved file is missing or runs past its end.
 The pitch found is drawn on the wave, with the note it will be pulled to and the notes of the scale.
 The pitch is changed by {:+.2} semitones.
 The pitch of the selection:
@@ -14775,6 +14785,7 @@ The text and the formatted page side by side
 The text ends in the middle of a paragraph, with no end mark.
 The text has no character {i}.
 The text is edited with Vim's modes (the status bar shows which). Esc always gets back to normal mode.
+The text is read in Windows' code page 1252.
 The text is read in the PC's code page 437; a file from a machine set up for 850 shows some accented letters differently.
 The text is read in the PC's code page {}.
 The text must be valid JSON before the map can edit it ({}).
@@ -14786,6 +14797,7 @@ The text snaps to the 8×8 character cells; off, it goes at any pixel
 The text starting here never ends: it needs a closing '
 The text style {} has no equivalent here and is left out (the first is here).
 The text typed here
+The text was read without its formats, because the file's tables couldn't be followed.
 The text {}.
 The theme for documents no rule picks another for
 The theme has no name.
@@ -15468,6 +15480,7 @@ This emulator can't change registers.
 This emulator's debugger can't judge the value
 This emulator's debugger can't watch reads
 This extended ADF is cut short or damaged.
+This fast-saved file has no piece table.
 This feature has parts the map could not read, so it has to be edited in the text.
 This file
 This file ({name})
@@ -15688,6 +15701,7 @@ This isn't a WOZ disk image: it doesn't start with "WOZ1" or "WOZ2".
 This isn't a WebP picture Limoniter can read: {e}
 This isn't a Windows Write file: its header is missing.
 This isn't a Word for DOS file.
+This isn't a Word for Windows 1 or 2 file.
 This isn't a Workbench icon.
 This isn't a Works for DOS file, or its text limits are wrong.
 This isn't a YM file Limoniter can read.
@@ -16303,6 +16317,7 @@ Under the page, where it is see-through
 Underline
 Underline (Ctrl+U)
 Underline mistakes
+Underlining, fonts, sizes, colours, indents, tab stops, line spacing, sections and the pictures' images aren't carried over.
 Undo
 Undo (u, Ctrl+Z)
 Undo the change at the cursor
@@ -16883,6 +16898,7 @@ Word
 Word (DOCX)
 Word Count
 Word for DOS
+Word for Windows 1 and 2
 Word wrap
 Word:
 WordPerfect
@@ -19353,6 +19369,7 @@ the border
 the border shows which
 the bottom border
 the bus error vector
+the bytes DB A5, version {} (Word {}.x for Windows), text from 0x{:X} to 0x{:X}{}
 the changes in {}
 the channel's two bits in the mixer
 the channel: 0, 1, 2
@@ -21030,6 +21047,7 @@ zx_notation
 {} character(s) won't fit in {}
 {} characters
 {} characters ({} different cells{})
+{} characters of annotations or macros after the headers aren't shown.
 {} checksum lists added ({} games, {} files).
 {} chosen; results go beside the originals
 {} chosen; results go in {}

@@ -30,6 +30,7 @@ mod macwrite;
 mod ms_works;
 mod psion_word;
 mod word_dos;
+pub(crate) mod word_win;
 
 /// How a stretch of text looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -152,6 +153,8 @@ pub enum Kind {
     MsWorks,
     /// Microsoft Word for DOS 1 to 5.5.
     WordDos,
+    /// Word 1.x and 2.x for Windows (.DOC files starting DB A5).
+    WordWin,
     /// MacWrite 4.5 to 5.01.
     MacWrite,
     /// AtariWriter and AtariWriter Plus, on the Atari 8-bit computers.
@@ -186,6 +189,7 @@ impl Kind {
             Kind::PsionWord => "Psion Word",
             Kind::MsWorks => "Microsoft Works (DOS)",
             Kind::WordDos => "Word for DOS",
+            Kind::WordWin => "Word for Windows 1 and 2",
             Kind::MacWrite => "MacWrite",
             Kind::AtariWriter => "AtariWriter",
             Kind::AppleWorks => "AppleWorks",
@@ -293,6 +297,7 @@ pub fn probe(name: &str, bytes: &[u8]) -> Option<Probe> {
         (Kind::MacWrite, macwrite::probe(bytes)),
         (Kind::MsWorks, ms_works::probe(bytes)),
         (Kind::WordDos, word_dos::probe(bytes)),
+        (Kind::WordWin, word_win::probe(bytes)),
     ] {
         if let Some((confidence, why)) = found_by {
             offer(found(kind, confidence, why));
@@ -387,7 +392,7 @@ pub fn awgs_sample() -> Vec<u8> {
 }
 
 /// Every reader, for choosing one by hand.
-pub const ALL_KINDS: [Kind; 25] = [Kind::WordStar, Kind::Ftxt, Kind::ProWrite, Kind::AmigaGuide, Kind::Protext, Kind::FirstWord, Kind::WordPerfect, Kind::Signum, Kind::FinalWriter, Kind::Wordworth, Kind::PipeDream, Kind::AcornView, Kind::SpeedScript, Kind::WindowsWrite, Kind::Quill, Kind::LocoScript, Kind::Tasword, Kind::GeoWrite, Kind::PsionWord, Kind::MsWorks, Kind::WordDos, Kind::MacWrite, Kind::AtariWriter, Kind::AppleWorks, Kind::AppleWorksGs];
+pub const ALL_KINDS: [Kind; 26] = [Kind::WordStar, Kind::Ftxt, Kind::ProWrite, Kind::AmigaGuide, Kind::Protext, Kind::FirstWord, Kind::WordPerfect, Kind::Signum, Kind::FinalWriter, Kind::Wordworth, Kind::PipeDream, Kind::AcornView, Kind::SpeedScript, Kind::WindowsWrite, Kind::Quill, Kind::LocoScript, Kind::Tasword, Kind::GeoWrite, Kind::PsionWord, Kind::MsWorks, Kind::WordDos, Kind::WordWin, Kind::MacWrite, Kind::AtariWriter, Kind::AppleWorks, Kind::AppleWorksGs];
 
 pub fn convert(kind: Kind, bytes: &[u8]) -> Result<Doc, String> {
     match kind {
@@ -412,6 +417,7 @@ pub fn convert(kind: Kind, bytes: &[u8]) -> Result<Doc, String> {
         Kind::PsionWord => psion_word::read(bytes),
         Kind::MsWorks => ms_works::read(bytes),
         Kind::WordDos => word_dos::read(bytes),
+        Kind::WordWin => word_win::read(bytes),
         Kind::MacWrite => macwrite::read(bytes),
         Kind::AtariWriter => atariwriter::read(bytes),
         Kind::AppleWorks => appleworks::read(bytes),

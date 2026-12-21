@@ -22298,3 +22298,21 @@ matches	corrisponde
 of a kind not known	di un tipo sconosciuto
 {size} bytes ({} KB)	{size} byte ({} KB)
 {} couldn't be copied: {e}	Non è stato possibile copiare {}: {e}
+, fast-saved	, salvataggio rapido
+Field instructions are left out and only their results shown.	I codici di campo vengono omessi e se ne mostrano solo i risultati.
+Paragraphs in the styles numbered 1 to 9 are shown as headings of that level.	I paragrafi negli stili numerati da 1 a 9 vengono mostrati come titoli di quel livello.
+Pictures are shown as [picture]; their images aren't carried over.	Le immagini vengono mostrate come [picture]; il loro contenuto non viene riportato.
+Read as Word 2 is described; no real Word 1.x file was seen, so its details may differ.	Letto secondo la descrizione di Word 2; non è stato visto nessun vero file Word 1.x, quindi i suoi dettagli potrebbero differire.
+Struck-out text is shown struck out; other character effects aren't carried over.	Il testo barrato viene mostrato barrato; gli altri effetti di carattere non vengono riportati.
+Tables are shown as rows and columns of plain text; their widths and borders aren't carried over.	Le tabelle vengono mostrate come righe e colonne di testo semplice; larghezze e bordi non vengono riportati.
+The header and footer text is shown as headers; the file's tables of which is which aren't read.	Il testo di intestazioni e piè di pagina viene mostrato come intestazioni; le tabelle del file che indicano quale sia quale non vengono lette.
+The piece table of this fast-saved file is cut short.	La tabella dei frammenti di questo file a salvataggio rapido è troncata.
+The piece table of this fast-saved file is missing or runs past its end.	La tabella dei frammenti di questo file a salvataggio rapido manca o va oltre la sua fine.
+The text is read in Windows' code page 1252.	Il testo viene letto nella tabella codici 1252 di Windows.
+The text was read without its formats, because the file's tables couldn't be followed.	Il testo è stato letto senza formattazione, perché non è stato possibile seguire le tabelle del file.
+This fast-saved file has no piece table.	Questo file a salvataggio rapido non ha una tabella dei frammenti.
+This isn't a Word for Windows 1 or 2 file.	Non è un file di Word per Windows 1 o 2.
+Underlining, fonts, sizes, colours, indents, tab stops, line spacing, sections and the pictures' images aren't carried over.	Sottolineatura, caratteri, dimensioni, colori, rientri, tabulazioni, interlinea, sezioni e contenuto delle immagini non vengono riportati.
+Word for Windows 1 and 2	Word per Windows 1 e 2
+the bytes DB A5, version {} (Word {}.x for Windows), text from 0x{:X} to 0x{:X}{}	i byte DB A5, versione {} (Word {}.x per Windows), testo da 0x{:X} a 0x{:X}{}
+{} characters of annotations or macros after the headers aren't shown.	{} caratteri di annotazioni o macro dopo le intestazioni non vengono mostrati.
