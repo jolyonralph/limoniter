@@ -31,6 +31,8 @@ pub(super) struct RetroRun {
     joypad: u16,
     modifiers: egui::Modifiers,
     mouse_buttons: u8,
+    /// The PC's mouse is the machine's, kept in the window and hidden, until F12 or the middle button (as WinUAE).
+    mouse_held: bool,
     /// The memory view: whether it's open, the address typed, the bytes read and where they start, those
     /// read before them, the read waiting for its reply, and when memory was last read.
     show_memory: bool,
@@ -98,6 +100,7 @@ impl RetroRun {
             joypad: 0,
             modifiers: egui::Modifiers::default(),
             mouse_buttons: 0,
+            mouse_held: false,
             show_memory: false,
             show_options: false,
             typed: String::new(),
@@ -131,6 +134,31 @@ impl RetroRun {
             self.send(serde_json::json!({"cmd": "mouse", "dx": 0, "dy": 0, "buttons": 0}));
         }
         self.modifiers = egui::Modifiers::default();
+    }
+
+    /// Gives the PC's mouse to the machine, or back.
+    fn hold_mouse(&mut self, ctx: &Context, on: bool) {
+        if self.mouse_held != on {
+            self.mouse_held = on;
+            super::arc_host::hold_mouse(ctx, on);
+        }
+    }
+
+    /// While the mouse is held: how far it moved, its left and right buttons, and whether F12 or the middle button
+    /// asked for it back.
+    fn held_mouse(events: &[egui::Event], primary: bool, secondary: bool) -> (i64, i64, u8, bool) {
+        let (mut dx, mut dy, mut back) = (0.0, 0.0, false);
+        for event in events {
+            match event {
+                egui::Event::MouseMoved(by) => {
+                    dx += by.x;
+                    dy += by.y;
+                }
+                egui::Event::PointerButton { button: egui::PointerButton::Middle, pressed: true, .. } | egui::Event::Key { key: egui::Key::F12, pressed: true, .. } => back = true,
+                _ => {}
+            }
+        }
+        (dx.round() as i64, dy.round() as i64, u8::from(primary) | u8::from(secondary) << 1, back)
     }
 
     fn key(&mut self, code: u32, down: bool) {
@@ -167,6 +195,10 @@ impl RetroRun {
             let egui::Event::Key { key, pressed, repeat: false, .. } = event else {
                 continue;
             };
+            // F12 lets go of a held mouse, so the machine doesn't have it then.
+            if self.mouse_held && *key == egui::Key::F12 {
+                continue;
+            }
             if self.core.keyboard {
                 if let Some(code) = retro::retro_key(*key) {
                     self.key(code, *pressed);
@@ -429,6 +461,10 @@ impl Limoniter {
                     if ui.add_enabled(has_memory, egui::Button::selectable(run.show_memory, crate::i18n::tr("Memory")).small()).on_hover_text(crate::i18n::tr("The machine's memory, as it runs")).on_disabled_hover_text(crate::i18n::tr("This core doesn't let its memory be seen")).clicked() {
                         run.show_memory = !run.show_memory;
                     }
+                    if run.core.mouse && ui.add_enabled(!run.mouse_held, Button::new(crate::i18n::tr("Hold the mouse")).small()).on_hover_text(crate::i18n::tr("Keeps the mouse in the window as the machine's own, as WinUAE does, until F12 or the middle button")).clicked() {
+                        run.hold_mouse(&ctx, true);
+                        ui.memory_mut(|m| m.request_focus(focus_id));
+                    }
                     let has_options = ready.as_ref().is_some_and(|r| !r.options.is_empty());
                     if ui.add_enabled(has_options, egui::Button::selectable(run.show_options, crate::i18n::tr("Options")).small()).on_hover_text(crate::i18n::tr("The core's own options, kept for next time")).clicked() {
                         run.show_options = !run.show_options;
@@ -437,7 +473,7 @@ impl Limoniter {
             });
             ui.separator();
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                let room = egui::vec2(ui.available_width(), (ui.available_height() - 60.0).max(120.0));
+                let room = screen_room(ui.available_size(), run.show_memory || run.show_options);
                 let aspect = ready.as_ref().map_or(4.0 / 3.0, |r| r.aspect);
                 let picture = if run.size[0] > 0 { run.size } else { ready.as_ref().map_or([320, 240], |r| [r.width as usize, r.height as usize]) };
                 let screen = screen_size(picture, aspect, room);
@@ -459,7 +495,18 @@ impl Limoniter {
                     ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
                 }
                 // The mouse, for machines that have one: its movement over the screen, in the machine's pixels.
-                if run.core.mouse && focused {
+                if run.core.mouse && focused && run.mouse_held {
+                    let (events, primary, secondary) = ctx.input(|i| (i.events.clone(), i.pointer.primary_down(), i.pointer.secondary_down()));
+                    let (dx, dy, buttons, back) = RetroRun::held_mouse(&events, primary, secondary);
+                    if back {
+                        run.hold_mouse(&ctx, false);
+                    }
+                    let buttons = if back { 0 } else { buttons };
+                    if dx != 0 || dy != 0 || buttons != run.mouse_buttons {
+                        run.mouse_buttons = buttons;
+                        run.send(serde_json::json!({"cmd": "mouse", "dx": dx, "dy": dy, "buttons": buttons}));
+                    }
+                } else if run.core.mouse && focused {
                     let (delta, primary, secondary, middle, over) = ctx.input(|i| (i.pointer.delta(), i.pointer.primary_down(), i.pointer.secondary_down(), i.pointer.middle_down(), i.pointer.hover_pos().is_some_and(|p| rect.contains(p))));
                     let buttons = if over { u8::from(primary) | u8::from(secondary) << 1 | u8::from(middle) << 2 } else { 0 };
                     let per_pixel = picture[1].max(1) as f32 / rect.height().max(1.0);
@@ -535,7 +582,11 @@ impl Limoniter {
             let (events, modifiers) = ctx.input(|i| (i.events.clone(), i.modifiers));
             run.keys_from(&events, modifiers);
         } else {
+            run.hold_mouse(&ctx, false);
             run.release_all();
+        }
+        if !ctx.input(|i| i.focused) || stop || restart {
+            run.hold_mouse(&ctx, false);
         }
         if let Some((key, value)) = set_option {
             run.send(serde_json::json!({"cmd": "option", "key": key, "value": value}));
@@ -774,6 +825,13 @@ fn screen_id() -> egui::Id {
     egui::Id::unique("retro-machine-screen")
 }
 
+/// The room the machine's screen may have in the panel. The memory view and the options go under it, and while either
+/// is open the screen leaves them room enough to be seen (at least 200 points, or nearly half the panel).
+fn screen_room(available: egui::Vec2, under_it: bool) -> egui::Vec2 {
+    let under = if under_it { (available.y * 0.45).max(200.0) } else { 60.0 };
+    egui::vec2(available.x, (available.y - under).max(120.0))
+}
+
 fn machine_has_keys(ctx: &Context, keyboard: bool) -> bool {
     keyboard && ctx.memory(|m| m.has_focus(screen_id()))
 }
@@ -781,6 +839,27 @@ fn machine_has_keys(ctx: &Context, keyboard: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_mouse_moves_by_the_raw_moves_and_f12_or_the_middle_button_lets_go() {
+        let moved = |x, y| egui::Event::MouseMoved(egui::vec2(x, y));
+        assert_eq!(RetroRun::held_mouse(&[moved(3.0, -2.0), moved(1.4, 0.0)], true, false), (4, -2, 1, false));
+        assert_eq!(RetroRun::held_mouse(&[], false, true), (0, 0, 2, false));
+        let middle = egui::Event::PointerButton { pos: egui::Pos2::ZERO, button: egui::PointerButton::Middle, pressed: true, modifiers: egui::Modifiers::default() };
+        assert!(RetroRun::held_mouse(&[middle], false, false).3);
+        let f12 = egui::Event::Key { key: egui::Key::F12, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::default() };
+        assert!(RetroRun::held_mouse(&[f12], false, false).3);
+    }
+
+    #[test]
+    fn the_memory_view_and_options_have_room_under_the_screen() {
+        let panel = egui::vec2(520.0, 800.0);
+        assert_eq!(screen_room(panel, false).y, 740.0);
+        let shrunk = screen_room(panel, true);
+        assert!(panel.y - shrunk.y >= 360.0 && shrunk.x == 520.0, "{shrunk:?}");
+        // A short panel still leaves them 200 points.
+        assert_eq!(screen_room(egui::vec2(400.0, 340.0), true).y, 140.0);
+    }
 
     #[test]
     fn a_machine_with_a_keyboard_has_the_keys_once_its_screen_is_clicked() {

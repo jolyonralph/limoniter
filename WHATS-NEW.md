@@ -57,7 +57,7 @@ Limoniter 0.25.0 makes music and runs more machines. There's a synthesizer, a pi
 
 **Mended**
 - A click in a tracker is no longer lost when something new is drawn above it at that moment.
-- A machine running in Limoniter's window (PUAE's Amiga, VICE's C64 and the others with a keyboard) has every key once its screen is clicked, its function keys too: Limoniter's own shortcuts, such as F1 for the command box, wait until something else is clicked.
+- A machine running in Limoniter's window (PUAE's Amiga, VICE's C64 and the others with a keyboard) has every key once its screen is clicked, its function keys too: Limoniter's own shortcuts, such as F1 for the command box, wait until something else is clicked. Its Memory and Options show under the screen again, rather than below the foot of the panel, and **Hold the mouse** keeps the mouse in the window as the machine's own, as WinUAE does, until F12 or the middle button.
 - The built-in Atom starts instead of waiting for a printer, fast tape saves on the BBC Micro are whole, and the built-in Atari 2600 no longer loses a line when a WSYNC ends on a line's last cycle.
 
 ## 0.24.0
