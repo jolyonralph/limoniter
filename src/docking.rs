@@ -27,17 +27,16 @@ pub fn show<R>(ctx: &Context, panel: Option<&mut Ui>, dialog: crate::fit::Dialog
         None => {
             if let Some(shown) = dialog.open(open).show(ctx, add) {
                 let (pressed, released, origin, at) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.any_released(), i.pointer.press_origin(), i.pointer.latest_pos()));
-                // Whether the press was on its title bar is decided where the window was when it was pressed: by the
-                // time it's let go of, the window has moved with the pointer, and the press may be nowhere near it.
+                // Where it was pressed, and whether that was on its title bar, are kept from the press: by the time
+                // it's let go of, the window has moved with the pointer, and egui has already forgotten the press.
                 let grabbed = egui::Id::unique(("docking-grabbed", id));
-                if pressed {
-                    let on_title = origin.is_some_and(|o| title_bar(shown.response.rect).contains(o));
-                    ctx.data_mut(|d| d.insert_temp(grabbed, on_title));
+                if pressed && let Some(origin) = origin {
+                    ctx.data_mut(|d| d.insert_temp(grabbed, (title_bar(shown.response.rect).contains(origin), origin)));
                 }
-                let by_title = ctx.data(|d| d.get_temp::<bool>(grabbed)).unwrap_or(false);
+                let (by_title, origin) = ctx.data(|d| d.get_temp::<(bool, Pos2)>(grabbed)).map_or((false, None), |(t, o)| (t, Some(o)));
                 moved = pushed_to_side(shown.response.rect, ctx.content_rect(), released, by_title, origin, at).map(str::to_string);
                 if released {
-                    ctx.data_mut(|d| d.remove::<bool>(grabbed));
+                    ctx.data_mut(|d| d.remove::<(bool, Pos2)>(grabbed));
                 }
                 out = shown.inner;
             }

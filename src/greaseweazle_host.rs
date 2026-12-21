@@ -1246,4 +1246,34 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// Floating, it's dragged by its title bar to the left of the window, a long way and down as well as across, as a
+    /// person drags it: let go there, it's docked at the left.
+    #[test]
+    fn dragged_by_its_title_to_a_side_it_docks() {
+        let (mut app, ctx) = app_with("");
+        app.open_greaseweazle(Tab::Read, None);
+        assert!(app.gw_prefs.dock.is_empty());
+        let frame = |app: &mut Limoniter, events: Vec<egui::Event>| {
+            ctx.run_ui(super::super::tests::input(events), |ui| app.draw_frame(ui)).textures_delta.clear();
+        };
+        for _ in 0..3 {
+            frame(&mut app, Vec::new());
+        }
+        // The window: the biggest area in the middle layer.
+        let window = ctx.memory(|m| m.layer_ids().filter(|l| l.order == egui::Order::Middle).filter_map(|l| m.area_rect(l.id)).max_by(|a, b| a.area().total_cmp(&b.area()))).expect("the window is shown");
+        let grab = egui::pos2(window.center().x, window.min.y + 10.0);
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::default() };
+        frame(&mut app, vec![egui::Event::PointerMoved(grab)]);
+        frame(&mut app, vec![button(grab, true)]);
+        let end = egui::pos2(1.0, grab.y + 120.0);
+        for step in 1..=10 {
+            let t = step as f32 / 10.0;
+            frame(&mut app, vec![egui::Event::PointerMoved(grab + (end - grab) * t)]);
+        }
+        frame(&mut app, vec![button(end, false)]);
+        frame(&mut app, Vec::new());
+        let moved = ctx.memory(|m| m.layer_ids().filter(|l| l.order == egui::Order::Middle).filter_map(|l| m.area_rect(l.id)).max_by(|a, b| a.area().total_cmp(&b.area())));
+        assert_eq!(app.gw_prefs.dock, "left", "the window was at {window:?}, grabbed at {grab:?}, and is now at {moved:?}; the screen is {:?}", ctx.content_rect());
+    }
 }
