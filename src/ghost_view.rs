@@ -113,6 +113,11 @@ impl Ghost {
         self.shown.as_ref().map(|s| s.text.as_str())
     }
 
+    /// How many rows below the cursor's the grey text needs for its later lines, so the real lines can be pushed down.
+    pub fn extra_rows(&self, buffer: &crate::text_buffer::TextBuffer) -> usize {
+        self.shown.as_ref().filter(|s| s.fits(buffer)).map_or(0, |s| s.text.matches('\n').count())
+    }
+
     /// The line a next edit is suggested for, if there is one.
     pub fn next_line(&self) -> Option<usize> {
         self.next.as_ref().map(|n| n.edit.line)
@@ -416,10 +421,10 @@ fn ask(config: &Config, context: &Context, path: Option<&std::path::Path>) -> Re
 }
 
 /// Draws the answer after the cursor, in the theme's faint colour. `caret` is the left of the cursor's cell on its
-/// row and `row_top` the top of that row; later lines of the answer go over the rows below it, in front of
+/// row and `row_top` the top of that row; later lines of the answer go on the rows below it (blank rows if `pushed`, else over the real lines, hiding them), in front of
 /// `text_left`, with the line's own left edge at `column_zero`.
 #[allow(clippy::too_many_arguments)]
-pub fn paint(ui: &Ui, buffer: &crate::text_buffer::TextBuffer, ghost: &Ghost, view: Rect, text_left: f32, column_zero: f32, caret: Pos2, row_top: f32, cell: Vec2, pad: f32, font: &FontId, tab_size: usize) {
+pub fn paint(ui: &Ui, buffer: &crate::text_buffer::TextBuffer, ghost: &Ghost, view: Rect, text_left: f32, column_zero: f32, caret: Pos2, row_top: f32, cell: Vec2, pad: f32, font: &FontId, tab_size: usize, pushed: bool) {
     let Some(shown) = ghost.shown.as_ref().filter(|s| s.fits(buffer)) else { return };
     let painter = ui.painter_at(view);
     let colour = crate::theme::text_faint();
@@ -434,8 +439,10 @@ pub fn paint(ui: &Ui, buffer: &crate::text_buffer::TextBuffer, ghost: &Ghost, vi
         if top > view.max.y {
             break;
         }
-        // The rows below are hidden while the answer shows, so the grey text reads on its own.
-        painter.rect_filled(Rect::from_min_size(egui::pos2(text_left, top), egui::vec2(view.max.x - text_left, cell.y)), 0.0, crate::theme::editor_back());
+        // Unless the real lines were pushed down, the rows below are hidden while the answer shows.
+        if !pushed {
+            painter.rect_filled(Rect::from_min_size(egui::pos2(text_left, top), egui::vec2(view.max.x - text_left, cell.y)), 0.0, crate::theme::editor_back());
+        }
         painter.text(egui::pos2(column_zero, top + pad), egui::Align2::LEFT_TOP, spaced(line), font.clone(), colour);
     }
     if !following.is_empty() {

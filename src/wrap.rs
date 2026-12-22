@@ -15,7 +15,21 @@ pub struct Slot {
     pub last: bool,
 }
 
+/// Where a blank row made room for AI completion's grey text starts: far beyond any real column.
+const FILLER_START: usize = usize::MAX / 4;
+
 impl Slot {
+    /// A blank row under a line, making room for a later line of AI completion's grey text. It has a `sub` of its
+    /// own so the line's number, fold mark and the like are left off, as for the second row of a wrapped line.
+    pub fn filler(line: usize, number: usize, count: usize) -> Slot {
+        Slot { line, sub: number, start: FILLER_START, end: FILLER_START + count, last: true }
+    }
+
+    /// Whether this is such a blank row (see `filler`).
+    pub fn is_filler(&self) -> bool {
+        self.sub > 0 && self.start == FILLER_START
+    }
+
     /// Whether a cursor at this column is drawn on this row. A column on a break belongs to the next row.
     pub fn holds(&self, col: usize) -> bool {
         col >= self.start && (col < self.end || self.last)

@@ -1176,6 +1176,19 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
             None => plain_slots(state.top, total_lines, rows, state.left, cols + 2),
         },
     };
+    // AI completion's later lines get rows of their own under the cursor's line, pushing the real lines down.
+    let mut slots = slots;
+    let ghost_rows = if wrapping || pane.filter.is_some() { 0 } else { state.ghost.extra_rows(buffer) };
+    let ghost_rows = match slots.iter().position(|slot| slot.line == buffer.caret_line) {
+        Some(at) if ghost_rows > 0 => {
+            for number in 1..=ghost_rows {
+                slots.insert(at + number, Slot::filler(buffer.caret_line, number, cols + 2));
+            }
+            slots.truncate(rows + 1);
+            ghost_rows
+        }
+        _ => 0,
+    };
     let (top, left) = (state.top, state.left);
     let sense = if input_on { Sense::click_and_drag() } else { Sense::hover() };
     let response = ui.interact(view, id, sense).on_hover_cursor(CursorIcon::Text);
@@ -1197,12 +1210,14 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
             }
         }
     }
+    // Where the cursor's line ends: a click on the grey text's rows goes there.
+    let ghost_end = if ghost_rows > 0 { buffer.line(buffer.caret_line).chars().count() } else { 0 };
     let to_position = |p: Pos2| {
         let row = ((p.y - view.min.y - ruler_h) / cell.y).floor() as isize;
         let col = ((p.x - view.min.x - gutter) / cell.x).round() as isize;
         // Inlay hints take room in a line, so a point across it is further along the cells than along the text.
         if hints_on && !wrapping {
-            let line = if filtering {
+            let line = if filtering || ghost_rows > 0 {
                 usize::try_from(row).ok().and_then(|row| slots.get(row).or(slots.last())).or(slots.first()).map_or(0, |slot| slot.line)
             } else {
                 top.saturating_add_signed(row)
@@ -1211,6 +1226,11 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
                 let cells = (p.x - view.min.x - gutter) / cell.x + left as f32;
                 return (line, crate::inlay::column_at(shifts, cells).0);
             }
+        }
+        if ghost_rows > 0 {
+            // Rows are no longer one per line; a click on the grey text's rows is at the end of its line.
+            let slot = usize::try_from(row).ok().and_then(|row| slots.get(row).or(slots.last())).or(slots.first());
+            return slot.map_or((top, 0), |slot| if slot.is_filler() { (slot.line, ghost_end) } else { (slot.line, left.saturating_add_signed(col)) });
         }
         if wrapping {
             // Below the text belongs to the last row; past a row's end belongs to that row.
@@ -1658,7 +1678,7 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     {
         let text_left = view.min.x + gutter;
         let column_zero = at.x - (buffer.caret_col as f32 - ghost_slot_start as f32) * cell.x;
-        crate::ghost_view::paint(ui, buffer, &state.ghost, view, text_left, column_zero, at, at.y - cell.y, cell, pad, &font, options.tab_size);
+        crate::ghost_view::paint(ui, buffer, &state.ghost, view, text_left, column_zero, at, at.y - cell.y, cell, pad, &font, options.tab_size, ghost_rows > 0);
     }
     if let Some(row) = ghost_next_row {
         let text_left = view.min.x + gutter;
@@ -2823,6 +2843,10 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
         let udgs = udg_marks(b, r, &raw);
 
         for (offset, slot) in l.slots[first..first + group].iter().enumerate() {
+            // A blank row for AI completion's grey text has nothing of the line on it.
+            if slot.is_filler() {
+                continue;
+            }
             let y = row_y(first + offset);
             let start = slot.start;
             let count = if slot.last { col_count } else { slot.end - slot.start };
@@ -3063,7 +3087,7 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
     if l.options.problems_at_line_end {
         let small = FontId::monospace((f.size * 0.85).round());
         for (index, slot) in l.slots.iter().enumerate() {
-            if l.slots.get(index + 1).is_some_and(|next| next.line == slot.line) {
+            if slot.is_filler() || l.slots.get(index + 1).is_some_and(|next| next.line == slot.line && !next.is_filler()) {
                 continue;
             }
             let from_code = b.code.as_ref().and_then(|c| c.problem_at(slot.line)).map(|p| p.to_string());
@@ -3080,7 +3104,7 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
     if let Some(marks) = b.note_marks.as_ref() {
         let small = FontId::monospace((f.size * 0.85).round());
         for (index, slot) in l.slots.iter().enumerate() {
-            if l.slots.get(index + 1).is_some_and(|next| next.line == slot.line) {
+            if slot.is_filler() || l.slots.get(index + 1).is_some_and(|next| next.line == slot.line && !next.is_filler()) {
                 continue;
             }
             let Some(note) = marks.get(&slot.line).and_then(|n| n.first()) else { continue };

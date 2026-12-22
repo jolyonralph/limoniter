@@ -13,6 +13,8 @@ struct Bench {
     state: ViewState,
     clip: ClipState,
     drawn: Vec<String>,
+    /// The same texts with where each was drawn down the screen.
+    placed: Vec<(String, f32)>,
 }
 
 fn key(key: Key, modifiers: Modifiers) -> Event {
@@ -27,7 +29,26 @@ fn texts(shape: &egui::epaint::Shape, into: &mut Vec<String>) {
     }
 }
 
+fn placed(shape: &egui::epaint::Shape, into: &mut Vec<(String, f32)>) {
+    match shape {
+        egui::epaint::Shape::Text(t) => into.push((t.galley.text().to_string(), t.pos.y)),
+        egui::epaint::Shape::Vec(list) => list.iter().for_each(|s| placed(s, into)),
+        _ => {}
+    }
+}
+
 impl Bench {
+    /// How far down the screen a text was drawn, if it was (the first with exactly these words).
+    fn y_of(&self, words: &str) -> Option<f32> {
+        self.placed.iter().find(|(text, _)| text == words).map(|(_, y)| *y)
+    }
+
+    /// The caret on the end of a line, with no selection.
+    fn put_caret(&mut self, line: usize) {
+        let end = self.buffer.line(line).chars().count();
+        self.buffer.move_caret(line, end, false);
+    }
+
     /// With the next edit off, so the only questions the fake server hears are the completion's own.
     fn new(source: &str, server: &str) -> Bench {
         Bench::build(source, server, false)
@@ -46,7 +67,7 @@ impl Bench {
         let last = buffer.line_count() - 1;
         let end = buffer.line(last).chars().count();
         buffer.move_caret(last, end, false);
-        let mut bench = Bench { ctx: egui::Context::default(), time: 0.0, buffer, state, clip: ClipState::default(), drawn: Vec::new() };
+        let mut bench = Bench { ctx: egui::Context::default(), time: 0.0, buffer, state, clip: ClipState::default(), drawn: Vec::new(), placed: Vec::new() };
         bench.frame(Vec::new());
         bench
     }
@@ -61,8 +82,10 @@ impl Bench {
             });
         });
         self.drawn.clear();
+        self.placed.clear();
         for clipped in &output.shapes {
             texts(&clipped.shape, &mut self.drawn);
+            placed(&clipped.shape, &mut self.placed);
         }
         // There's no screen here, so the drawing that would go to it is discarded.
         output.textures_delta.clear();
@@ -356,4 +379,57 @@ fn a_next_edit_is_dropped_by_escape_or_by_more_typing_and_off_it_is_never_asked(
     }
     assert!(off.state.ghost.next_line().is_none());
     assert!(asked.lock().unwrap().iter().all(|a| !a.line.contains("/api/chat")));
+}
+
+#[test]
+fn a_several_line_answer_pushes_the_lines_below_down_and_they_come_back() {
+    let (url, _, server) = serve(vec![reply("{\n    one;\n    two;\n}")]);
+    let mut bench = Bench::new("fn main()\nsecond\nthird", &url);
+    bench.put_caret(0);
+    bench.frame(Vec::new());
+    let (second, third) = (bench.y_of("second").unwrap(), bench.y_of("third").unwrap());
+    let step = third - second;
+    bench.type_text(" ");
+    assert!(bench.wait_for_ghost().is_some());
+    server.join().unwrap();
+    bench.frame(Vec::new());
+    // The answer has three lines after the first, so the real lines are three rows lower.
+    assert!((bench.y_of("second").unwrap() - second - 3.0 * step).abs() < 0.5, "{:?}", bench.placed);
+    assert!((bench.y_of("third").unwrap() - third - 3.0 * step).abs() < 0.5);
+    assert!(bench.drawn.iter().any(|t| t == "    one;"));
+    // The line numbers skip the grey rows: 1, then 2 and 3 three rows further down.
+    let (two, three) = (bench.y_of("2").unwrap(), bench.y_of("3").unwrap());
+    assert!((three - two - step).abs() < 0.5 && two > bench.y_of("1").unwrap() + 3.5 * step, "{:?}", bench.placed);
+    assert!(bench.y_of("4").is_none() && bench.y_of("5").is_none());
+    // A click on the row of "second" lands on that line, and the grey text goes.
+    let click = Pos2::new(120.0, bench.y_of("second").unwrap() + 4.0);
+    bench.frame(vec![Event::PointerMoved(click), Event::PointerButton { pos: click, button: egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    bench.frame(vec![Event::PointerButton { pos: click, button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    assert_eq!(bench.buffer.caret_line, 1);
+}
+
+#[test]
+fn tab_and_escape_close_the_gap_again() {
+    for take in [true, false] {
+        let (url, _, server) = serve(vec![reply("{\n    one;\n}")]);
+        let mut bench = Bench::new("fn main()\nsecond", &url);
+        bench.put_caret(0);
+        bench.frame(Vec::new());
+        let before = bench.y_of("second").unwrap();
+        bench.type_text(" ");
+        assert!(bench.wait_for_ghost().is_some());
+        server.join().unwrap();
+        bench.frame(Vec::new());
+        assert!(bench.y_of("second").unwrap() > before + 1.0);
+        bench.frame(vec![key(if take { Key::Tab } else { Key::Escape }, Modifiers::NONE)]);
+        bench.frame(Vec::new());
+        if take {
+            // The lines are real now: "second" is the line after the answer's three.
+            assert_eq!(bench.line(3), "second");
+            assert!(bench.y_of("second").unwrap() > before + 1.0);
+        } else {
+            assert!((bench.y_of("second").unwrap() - before).abs() < 0.5, "{:?}", bench.placed);
+            assert!(bench.state.ghost.offered().is_none());
+        }
+    }
 }

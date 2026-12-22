@@ -153,8 +153,12 @@ Choices live in `ai-completion.txt` beside settings.txt (never a key); keys in t
 "Limoniter AI completion", accounts `anthropic` and `openai`; today's tokens in `ai-completion-usage.txt`.
 Anthropic request (checked with the claude-api skill): POST /v1/messages, x-api-key, anthropic-version 2023-06-01,
 `claude-haiku-5-5`, thinking disabled, effort low, system prompt with <CURSOR> marker; no temperature or prefill (400 on 5.5).
-Deviations: a multi-line answer is drawn over the rows below (they're hidden while it shows) rather than pushing them
-down, to keep the shared drawing code untouched; ghost text is offered only when the cursor is at the end of a line.
+A multi-line answer pushes the real lines below it down (ghostdown26): `views.rs` puts blank "filler" slots (`wrap::Slot::filler`,
+a `sub` above 0 so no line number, fold mark or other gutter item) under the cursor's line, so everything below shifts;
+a click on those rows lands at the end of the cursor's line. Word wrap and filtered views still draw it over (hiding) the rows
+below. Ghost text is still offered only when the cursor is at the end of a line (mid-line would need the rest of the line
+drawn after the last grey line; left out). Tests: `ghost_view_tests` (rows move down and back after Tab/Esc, line numbers,
+click). Not tested: a screenshot, sticky headers with a ghost showing.
 Next edit goes by chat on every source (a small FIM-only local model may answer badly; its answer is strictly checked).
 Not tested: real Ollama/LM Studio/llama.cpp, the real Anthropic API, the keychain, the look on screen.
 Tested: unit tests in each module; egui tests (views::tests) for clicks skipping a hint, Ctrl+Alt, sticky click, the map
