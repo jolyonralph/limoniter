@@ -185,3 +185,30 @@ fn an_amiga_disk_with_a_track_of_its_own_is_read_into_an_extended_adf() {
     assert!(found.said.contains("track 1 side 1") && found.said.contains("extended ADF"), "{}", found.said);
     assert!(!guess("ordinary", made::amiga(&Blank::AmigaDd.make("GAME"))).extended);
 }
+
+#[test]
+fn an_amiga_disk_says_what_its_boot_block_is_and_names_a_virus_from_the_brainfile() {
+    use crate::amiga_bootblock_id::{self as id, Kind, tests::{bbbf, odd_boot_block}};
+    let mut disk = Blank::AmigaDd.make("GAME");
+    // The blank's own boot block is empty (a formatted disk, not bootable).
+    let plain = guess("boot-empty", made::amiga(&disk));
+    assert_eq!(plain.boot.as_ref().map(|b| b.kind), Some(Kind::Empty), "{:?}", plain.boot);
+    disk[..1024].copy_from_slice(&id::standard_boot_block(1, 880, true));
+    let standard = guess("boot-standard", made::amiga(&disk));
+    assert_eq!(standard.boot.as_ref().map(|b| b.kind), Some(Kind::Standard), "{:?}", standard.boot);
+    // A made-up boot block that a brainfile built here names as a virus.
+    let virus = odd_boot_block(6);
+    disk[..1024].copy_from_slice(&virus);
+    let places = [3u8, 4, 5, 6];
+    let total = places.iter().fold(0u32, |s, i| s.wrapping_add(u32::from_be_bytes(virus[usize::from(*i) * 4..usize::from(*i) * 4 + 4].try_into().unwrap())));
+    let dir = temp("brainfile");
+    let file = dir.join("Bootblock.brainfile");
+    std::fs::write(&file, bbbf(&[(places, total, "Test Bug")], "BBBF 1.0")).unwrap();
+    id::set_brainfile(Some(&file)).unwrap();
+    let found = guess("boot-virus", made::amiga(&disk));
+    id::set_brainfile(None).unwrap();
+    let boot = found.boot.expect("the boot block was read");
+    assert!(boot.is_virus() && boot.line().contains("Test Bug virus"), "{boot:?}");
+    assert!(guess("ibm", made::ibm(&Blank::PcFloppy720.make("X"), DD)).boot.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}

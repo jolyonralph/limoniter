@@ -34,6 +34,7 @@ const BOXES: &[(&str, Command)] = &[
     ("Amiga crunchers and music", Command::AmigaTools),
     ("Set up the Amiga", Command::AmigaSetup),
     ("Get BIOS files", Command::GetBios),
+    ("Scan for boot-block viruses", Command::ScanBootBlocks),
     ("Install NextSync", Command::NextInstall),
     ("New Amiga C project", Command::AmigaNewProject),
     ("Rebuild a program", Command::RebuildNewProject),

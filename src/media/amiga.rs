@@ -306,6 +306,11 @@ impl Volume for AmigaFs {
         Some(super::AMIGA_TEXT_PRESET)
     }
 
+    fn boot_block(&self) -> Option<crate::amiga_bootblock_id::Identity> {
+        let boot = self.source.read_vec(0, crate::amiga_bootblock_id::BOOT_SIZE.min(self.source.len() as usize)).ok()?;
+        Some(crate::amiga_bootblock_id::identify(&boot))
+    }
+
     fn extents(&self, entry: &Entry) -> Option<Vec<(u64, u64)>> {
         let size = self.block_size as u64;
         let blocks = if entry.is_dir { vec![entry.location as u32] } else { self.file_blocks(entry.location as u32) };
@@ -486,6 +491,10 @@ impl Volume for HardDisk {
             Self::Partition(fs) => fs.read(entry),
             Self::Disk { partitions } => partitions.get(entry.extra as usize).ok_or(crate::i18n::tr("That partition isn't on the disk."))?.1.as_ref().map_err(Clone::clone)?.read(entry),
         }
+    }
+
+    fn boot_block(&self) -> Option<crate::amiga_bootblock_id::Identity> {
+        if let Self::Partition(fs) = self { fs.boot_block() } else { None }
     }
 
     fn notes(&self) -> Vec<String> {

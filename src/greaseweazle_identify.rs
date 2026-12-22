@@ -22,6 +22,8 @@ pub struct Guess {
     pub double_step: bool,
     /// An Amiga disk with tracks AmigaDOS didn't write: a read of its sectors reads flux and makes an extended ADF.
     pub extended: bool,
+    /// For an Amiga disk, what its boot block is (see `amiga_bootblock_id`), if the first two sectors read.
+    pub boot: Option<crate::amiga_bootblock_id::Identity>,
 }
 
 /// What kind of disk a raw copy of `TRACKS` came from.
@@ -29,7 +31,7 @@ pub fn identify(copy: &Path) -> Result<Guess, String> {
     let (family, found) = crate::media::flux::glance(copy)?;
     Ok(match family {
         Some(family) => tell(family, &found),
-        None => Guess { format: "", said: tr("Nothing on it is in a recording Limoniter knows: it may be blank, damaged, high-density in a drive that isn't, or from an unusual machine. A raw copy keeps whatever is there.").to_string(), double_step: false, extended: false },
+        None => Guess { format: "", said: tr("Nothing on it is in a recording Limoniter knows: it may be blank, damaged, high-density in a drive that isn't, or from an unusual machine. A raw copy keeps whatever is there.").to_string(), double_step: false, extended: false, boot: None },
     })
 }
 
@@ -63,6 +65,14 @@ fn tell(family: Family, found: &Sectors) -> Guess {
         Family::Sony => ("mac.400", "Macintosh 400K".into()),
         Family::Ibm => ibm(&good, sides, double_step, says(40)),
     };
+    // The boot block is the first two sectors of the first track.
+    let boot = (family == Family::Amiga)
+        .then(|| {
+            let mut block = sector(&good, 0, 0, 0)?.to_vec();
+            block.extend_from_slice(sector(&good, 0, 0, 1)?);
+            (block.len() == crate::amiga_bootblock_id::BOOT_SIZE).then(|| crate::amiga_bootblock_id::identify(&block))
+        })
+        .flatten();
     // An Amiga track read with no AmigaDOS sectors of its own was written some other way: a game's own loader, or
     // copy protection. Its sectors are read as flux, and made into an extended ADF that keeps such tracks.
     if family == Family::Amiga {
@@ -70,17 +80,17 @@ fn tell(family: Family, found: &Sectors) -> Guess {
         let own = |place: &(u8, u8)| found.iter().any(|(p, f)| p == place && (f.cylinder, f.head) == *place);
         let odd: Vec<String> = read.iter().filter(|p| !own(p)).map(|(c, h)| tf!("track {c} side {h}")).collect();
         if !odd.is_empty() {
-            return Guess { format, said: tf!("{name}, but some of its tracks aren't ordinary AmigaDOS tracks ({}), as a game's own loader or copy protection writes them. Reading its sectors reads its flux and makes an extended ADF, which keeps those tracks as they are: that's the one to make, and F9 runs it.", odd.join(", ")), double_step: false, extended: true };
+            return Guess { format, said: tf!("{name}, but some of its tracks aren't ordinary AmigaDOS tracks ({}), as a game's own loader or copy protection writes them. Reading its sectors reads its flux and makes an extended ADF, which keeps those tracks as they are: that's the one to make, and F9 runs it.", odd.join(", ")), double_step: false, extended: true, boot };
         }
     }
     if odd {
-        return Guess { format: "", said: tf!("{name}, but some of its tracks aren't recorded in the usual way, so it may be copy protected. A raw copy keeps everything on it."), double_step, extended: false };
+        return Guess { format: "", said: tf!("{name}, but some of its tracks aren't recorded in the usual way, so it may be copy protected. A raw copy keeps everything on it."), double_step, extended: false, boot: None };
     }
     let mut said = if format.is_empty() { tf!("{name}. gw has no format for it, so a raw copy is the one to make: Limoniter can open it.") } else { name };
     if double_step && !format.is_empty() {
         said += tr(" It's a 40-track disk in an 80-track drive, so the heads will move two tracks at a time.");
     }
-    Guess { format, said, double_step: double_step && !format.is_empty(), extended: false }
+    Guess { format, said, double_step: double_step && !format.is_empty(), extended: false, boot }
 }
 
 type Good<'a> = [(&'a (u8, u8), &'a Found)];

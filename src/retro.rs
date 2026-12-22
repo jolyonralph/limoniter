@@ -170,11 +170,16 @@ pub fn installed_core(core: &str) -> Option<PathBuf> {
 }
 
 /// What's remembered: the helper chosen by hand, and the options set for each core.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Prefs {
     pub helper: Option<PathBuf>,
     /// Each core's options as set from Limoniter: the core, then the option's key and value.
     pub options: Vec<(String, String, String)>,
+    /// How each core's mouse was calibrated, for each size its picture has been: the core, the picture's width and
+    /// height, and the calibration.
+    pub mouse: Vec<(String, usize, usize, crate::retro_mouse::Cal)>,
+    /// The PC's pointer is hidden over a screen whose mouse is calibrated.
+    pub hide_pointer: bool,
 }
 
 thread_local! {
@@ -214,12 +219,36 @@ impl Prefs {
             .as_array()
             .map(|all| all.iter().filter_map(|o| Some((o["core"].as_str()?.to_string(), o["key"].as_str()?.to_string(), o["value"].as_str()?.to_string()))).collect())
             .unwrap_or_default();
-        Prefs { helper, options }
+        let mouse = json["mouse"]
+            .as_array()
+            .map(|all| {
+                all.iter()
+                    .filter_map(|m| {
+                        let number = |key: &str| m[key].as_f64().map(|n| n as f32);
+                        let cal = crate::retro_mouse::Cal { sx: number("sx")?, sy: number("sy")?, ox: number("ox")?, oy: number("oy")? };
+                        cal.sane().then_some(())?;
+                        Some((m["core"].as_str()?.to_string(), m["width"].as_u64()? as usize, m["height"].as_u64()? as usize, cal))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Prefs { helper, options, mouse, hide_pointer: json["hide_pointer"].as_bool().unwrap_or(false) }
     }
 
     pub fn to_json(&self) -> String {
         let options: Vec<Value> = self.options.iter().map(|(core, key, value)| json!({"core": core, "key": key, "value": value})).collect();
-        serde_json::to_string_pretty(&json!({"helper": self.helper.as_ref().map(|p| p.display().to_string()), "options": options})).unwrap_or_default()
+        let mouse: Vec<Value> = self.mouse.iter().map(|(core, width, height, c)| json!({"core": core, "width": width, "height": height, "sx": c.sx, "sy": c.sy, "ox": c.ox, "oy": c.oy})).collect();
+        serde_json::to_string_pretty(&json!({"helper": self.helper.as_ref().map(|p| p.display().to_string()), "options": options, "mouse": mouse, "hide_pointer": self.hide_pointer})).unwrap_or_default()
+    }
+
+    /// How the mouse was calibrated for a core at a picture size.
+    pub fn mouse_for(&self, core: &str, width: usize, height: usize) -> Option<crate::retro_mouse::Cal> {
+        self.mouse.iter().find(|(c, w, h, _)| c == core && *w == width && *h == height).map(|m| m.3)
+    }
+
+    pub fn set_mouse(&mut self, core: &str, width: usize, height: usize, cal: crate::retro_mouse::Cal) {
+        self.mouse.retain(|(c, w, h, _)| !(c == core && *w == width && *h == height));
+        self.mouse.push((core.to_string(), width, height, cal));
     }
 
     /// The options set for a core.
@@ -1195,8 +1224,13 @@ mod tests {
 
     #[test]
     fn prefs_are_kept() {
-        let mut prefs = Prefs { helper: Some(PathBuf::from("/opt/limoniter-retro")), options: Vec::new() };
+        let mut prefs = Prefs { helper: Some(PathBuf::from("/opt/limoniter-retro")), ..Prefs::default() };
         prefs.set_option("fuse", "fuse_machine", "Spectrum 48K");
+        prefs.set_mouse("puae", 720, 576, crate::retro_mouse::Cal { sx: 1.5, sy: 2.0, ox: 3.0, oy: 4.0 });
+        prefs.set_mouse("puae", 720, 576, crate::retro_mouse::Cal { sx: 2.0, sy: 2.0, ox: 3.0, oy: 4.0 });
+        prefs.hide_pointer = true;
+        assert_eq!(prefs.mouse_for("puae", 720, 576).map(|c| c.sx), Some(2.0));
+        assert_eq!(prefs.mouse_for("puae", 360, 288), None);
         prefs.set_option("fuse", "fuse_machine", "Spectrum 128K");
         assert_eq!(Prefs::from_json(&prefs.to_json()), prefs);
         assert_eq!(prefs.options_for("fuse"), [("fuse_machine".to_string(), "Spectrum 128K".to_string())]);

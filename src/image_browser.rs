@@ -21,6 +21,8 @@ struct Level {
     /// What the image says about itself, read once, for File properties.
     info: Vec<InfoSection>,
     picture: Option<Vec<u8>>,
+    /// What the disk's boot block is, if it has one, looked at once when the image is opened.
+    boot: Option<crate::amiga_bootblock_id::Identity>,
 }
 
 pub(super) struct ImageBrowser {
@@ -50,6 +52,9 @@ pub(super) struct ImageBrowser {
     pub(super) tape_spot: Option<crate::zx_machine::TapeSpot>,
     /// For a flux image: the other reads of the same disk combined with it.
     combined: Vec<PathBuf>,
+    /// For a damaged Amiga floppy: what a repaired copy would do, in a sentence or two, whether it's being asked about, and
+    /// whether installing a standard bootable boot block is offered, and ticked.
+    repair: Option<(String, bool, Option<bool>)>,
 }
 
 /// What a file holds: unpacked if it's packed with an Atari ST packer, decrunched if it's crunched data from the
@@ -82,11 +87,17 @@ enum BrowserAction {
     ConvertAllToRtf,
     /// Opens another read of the same disk, as flux, with this one: each sector from whichever read has it.
     Combine,
+    /// Shows or hides what a repaired copy of a damaged disk would do.
+    RepairAsk,
+    /// Ticks or unticks installing a standard bootable boot block.
+    RepairBoot,
+    /// Saves the repaired copy and opens it.
+    Repair,
 }
 
 impl ImageBrowser {
     pub(super) fn new(name: String, volume: Box<dyn Volume>) -> Self {
-        let mut browser = Self { levels: Vec::new(), selected: None, problem: None, document: None, crunched: None, path: None, abilities: None, pending: Vec::new(), editing: None, undo: Vec::new(), free: None, changed: false, icons: None, tape_spot: None, combined: Vec::new() };
+        let mut browser = Self { levels: Vec::new(), selected: None, problem: None, document: None, crunched: None, path: None, abilities: None, pending: Vec::new(), editing: None, undo: Vec::new(), free: None, changed: false, icons: None, tape_spot: None, combined: Vec::new(), repair: None };
         browser.push(name, volume);
         browser
     }
@@ -97,7 +108,8 @@ impl ImageBrowser {
         let mut info = vec![InfoSection { title: "Image".into(), rows }];
         info.extend(volume.info());
         let picture = volume.picture();
-        self.levels.push(Level { name, volume, folders: Vec::new(), entries: Vec::new(), info, picture });
+        let boot = volume.boot_block();
+        self.levels.push(Level { name, volume, folders: Vec::new(), entries: Vec::new(), info, picture, boot });
         self.refresh();
     }
 
@@ -300,6 +312,35 @@ impl ImageBrowser {
         ui.label(RichText::new(level.volume.describe()).color(theme::text_dim()));
         for note in level.volume.notes() {
             ui.label(RichText::new(note).color(theme::text_faint()).size(11.5));
+        }
+        if let Some(boot) = &level.boot {
+            // A virus is in the warning colour; anything else is only said, quietly.
+            let colour = if boot.is_virus() { theme::problem_mark() } else { theme::text_faint() };
+            ui.add(egui::Label::new(RichText::new(boot.line()).color(colour).size(11.5)).wrap()).on_hover_text(crate::i18n::tf!("Recognised by: {}", boot.source));
+        }
+        if let Some((preview, asking, boot)) = self.repair.as_ref().filter(|_| self.levels.len() == 1) {
+            ui.horizontal_wrapped(|ui| {
+                if ui.selectable_label(*asking, crate::i18n::tr("Repair a copy\u{2026}")).on_hover_text(crate::i18n::tr("Make a copy of this disk with the damaged files taken off and the bad blocks replaced by clean formatted ones, so the missing files can be put back from another source. This image isn't changed.")).clicked() {
+                    action = Some(BrowserAction::RepairAsk);
+                }
+            });
+            if *asking {
+                ui.label(RichText::new(preview).size(12.0));
+                if let Some(ticked) = boot {
+                    let mut ticked = *ticked;
+                    if ui.checkbox(&mut ticked, crate::i18n::tr("Install a standard bootable boot block")).on_hover_text(crate::i18n::tr("Replaces the disk's boot block with the standard one that starts AmigaDOS. Ticked when the boot block is damaged; left unticked when it reads but isn't the standard one, as old disks often carried boot-block viruses.")).clicked() {
+                        action = Some(BrowserAction::RepairBoot);
+                    }
+                }
+                ui.horizontal(|ui| {
+                    if ui.button(crate::i18n::tr("Save the repaired copy")).on_hover_text(crate::i18n::tr("Saved beside this image as NAME (repaired).adf, with NAME (repaired).txt listing the files to replace")).clicked() {
+                        action = Some(BrowserAction::Repair);
+                    }
+                    if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                        action = Some(BrowserAction::RepairAsk);
+                    }
+                });
+            }
         }
         if let Some(problem) = &self.problem {
             ui.label(RichText::new(problem).color(theme::rainbow_mistake()));
@@ -540,6 +581,7 @@ pub(super) fn image_document(path: &Path) -> Result<Document, String> {
     doc.disk_stamp = file_stamp(path);
     let mut browser = ImageBrowser::new(name, volume);
     browser.path = Some(path.to_path_buf());
+    browser.repair = media::write::amiga_repair::plan(path).map(|r| (r.preview(), false, r.boot_offer));
     doc.browser = Some(Box::new(browser));
     Ok(doc)
 }
@@ -640,6 +682,24 @@ impl Limoniter {
             run_host::SessionKind::BuiltIn { machine, doc_id: d, run, .. } if *d == doc_id && matches!(run.format, crate::running::Format::Tap | crate::running::Format::Tzx) => machine.tape_spot(),
             _ => None,
         })
+    }
+
+    /// Saves the repaired copy of the image in this tab, beside it with its report, and opens the copy.
+    pub(super) fn repair_open_image(&mut self, index: usize) {
+        let Some(path) = self.docs[index].path.clone() else {
+            return;
+        };
+        let boot = self.docs[index].browser.as_ref().and_then(|b| b.repair.as_ref()).and_then(|r| r.2);
+        match media::write::amiga_repair::save(&path, boot) {
+            Ok((copy, report, repaired)) => {
+                if let Some(browser) = self.docs[index].browser.as_mut() {
+                    browser.repair = browser.repair.take().map(|(preview, _, boot)| (preview, false, boot));
+                }
+                self.open_path(&copy);
+                self.message("Repair a copy", crate::i18n::tf!("Saved the repaired copy as {} and its report as {}.\n\n{}\n\nFiles can be added to the copy here to put back what was removed.", copy.display(), report.display(), repaired.preview()));
+            }
+            Err(problem) => self.message("Repair a copy", problem),
+        }
     }
 
     pub(super) fn browser_view(&mut self, ui: &mut Ui) {
@@ -799,6 +859,17 @@ impl Limoniter {
                 let start = self.docs[index].path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
                 self.convert_documents_to_rtf(files, start);
             }
+            Some(BrowserAction::RepairAsk) => {
+                if let Some((_, asking, _)) = &mut browser.repair {
+                    *asking = !*asking;
+                }
+            }
+            Some(BrowserAction::RepairBoot) => {
+                if let Some((_, _, Some(ticked))) = &mut browser.repair {
+                    *ticked = !*ticked;
+                }
+            }
+            Some(BrowserAction::Repair) => self.repair_open_image(index),
             Some(BrowserAction::ToggleInfo) => {
                 self.panels.file_properties = !info_open;
             }
@@ -904,6 +975,57 @@ mod tests {
         let names: Vec<_> = (0..2).map(|i| browser.take_to_save(i).unwrap()).map(|(name, _, when)| (name, when.is_some())).collect();
         assert_eq!(names, [("!Run,feb".to_string(), true), ("!RunImage,ffb".to_string(), true)]);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_damaged_amiga_disk_offers_a_repaired_copy_that_takes_the_missing_files_back() {
+        let dir = std::env::temp_dir().join(format!("limoniter-repair-ui-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut writer = crate::media::write::writer("game.adf", crate::media::write::Blank::AmigaDd.make("GAME")).unwrap();
+        for (name, bytes) in [("Intro", vec![7u8; 3000]), ("Level1", vec![9u8; 5000])] {
+            writer.add(None, &crate::media::write::Addition { name: name.into(), bytes, ..Default::default() }).unwrap();
+        }
+        let image = dir.join("game.adf");
+        std::fs::write(&image, writer.bytes()).unwrap();
+        let (mut app, ctx) = crate::app::tests::app_with("");
+        // A clean disk has nothing to repair.
+        assert!(app.open_path(&image));
+        assert!(app.docs[app.active].browser.as_ref().unwrap().repair.is_none());
+        // Its Level1 has a sector that couldn't be read.
+        let volume = media::open_file(&image).unwrap();
+        let level1 = volume.list(None).unwrap().into_iter().find(|e| e.name == "Level1").unwrap();
+        let hit = volume.extents(&level1).unwrap()[1].0;
+        media::damage::keep_beside(&image, &[media::damage::Gap { place: "track 1 sector 3".into(), at: hit, len: 512 }]).unwrap();
+        let mut app = crate::app::tests::app_with("").0;
+        assert!(app.open_path(&image));
+        let index = app.active;
+        let (preview, asking, _) = app.docs[index].browser.as_ref().unwrap().repair.clone().expect("the button is offered");
+        assert!(preview.contains("Level1") && !asking, "{preview}");
+        app.docs[index].browser.as_mut().unwrap().repair.as_mut().unwrap().1 = true;
+        for _ in 0..3 {
+            ctx.run_ui(crate::app::tests::input(Vec::new()), |ui| app.draw_frame(ui)).textures_delta.clear();
+        }
+        app.repair_open_image(index);
+        let copy = dir.join("game (repaired).adf");
+        assert!(copy.is_file() && dir.join("game (repaired).txt").is_file());
+        assert!(std::fs::read_to_string(dir.join("game (repaired).txt")).unwrap().contains("Level1 (5000 bytes)"));
+        assert!(!media::damage::side_file(&copy).exists());
+        // The copy is open, with the file gone; the file is added back from another source.
+        let browser = app.docs[app.active].browser.as_ref().unwrap();
+        assert_eq!(app.docs[app.active].path.as_deref(), Some(copy.as_path()));
+        assert!(browser.repair.is_none());
+        let source = dir.join("Level1");
+        std::fs::write(&source, vec![9u8; 5000]).unwrap();
+        assert!(app.drop_on_image(&[source]));
+        let browser = app.docs[app.active].browser.as_mut().unwrap();
+        assert_eq!(browser.pending.len(), 1);
+        browser.act(EditAction::ConfirmAdd);
+        assert!(browser.pending.is_empty(), "{:?}", browser.pending.iter().map(|p| p.problem.clone()).collect::<Vec<_>>());
+        let volume = media::open_file(&copy).unwrap();
+        let level1 = volume.list(None).unwrap().into_iter().find(|e| e.name == "Level1").expect("Level1 is back");
+        assert_eq!(volume.read(&level1).unwrap(), vec![9u8; 5000]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

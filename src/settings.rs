@@ -513,6 +513,10 @@ pub enum Outcome {
     InstrumentLibrary,
     AmigaNdk,
     AmigaTools,
+    /// Choose the boot block brainfile from a file.
+    ChooseBrainfile,
+    /// Download the boot block brainfile.
+    GetBrainfile,
     RetroHelper,
     WhereF9Runs,
     NewKinds,
@@ -660,6 +664,7 @@ enum Special {
     Assemblers,
     AmigaNdk,
     AmigaTools,
+    BootBrainfile,
     RetroHelper,
     WhereF9Runs,
     NewKinds,
@@ -780,6 +785,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Special("With the memory management unit (MMU)", Special::M68kMmu),
             Row::Special("Amiga code hints", Special::AmigaNdk),
             Row::Special("Amiga crunchers and music", Special::AmigaTools),
+            Row::Special("Boot block brainfile", Special::BootBrainfile),
             Row::Special("Helper for emulators in Limoniter's window", Special::RetroHelper),
             Row::Special("Where F9 runs programs", Special::WhereF9Runs),
             Row::Flag("Check for a newer Limoniter", "Once a day, Limoniter asks GitHub whether a newer version is out, and says so once for each. The Store's Limoniter and the Flatpak are updated by the Store and Flathub instead. Help, Check for a newer Limoniter asks at once", |t| &mut t.prefs.update_checks),
@@ -1182,6 +1188,18 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
             Special::AmigaTools => {
                 if ui.button(crate::i18n::tr("Amiga crunchers and music\u{2026}")).on_hover_text(crate::i18n::tr("Shrinkler and Cranker for programs (and crunching what F9 builds), LSPConvert and P61Con for music modules: where they are, and their options")).clicked() {
                     *outcome = Some(Outcome::AmigaTools);
+                }
+            }
+            Special::BootBrainfile => {
+                ui.add(egui::Label::new(RichText::new(crate::amiga_bootblock_id::brainfile_summary()).color(theme::text_dim())).wrap());
+                if ui.button(crate::i18n::tr("Choose file\u{2026}")).on_hover_text(crate::i18n::tr("A boot block brainfile (Safe Hex International's Bootblock.brainfile) that names the boot block viruses and other boot blocks Limoniter doesn't know itself. It's used when a disk is opened, in Identify for Amiga disks, and by Retro, Set up, Scan for boot-block viruses")).clicked() {
+                    *outcome = Some(Outcome::ChooseBrainfile);
+                }
+                if ui.button(crate::i18n::tr("Get it\u{2026}")).on_hover_text(crate::i18n::tr("Downloads Safe Hex International's brainfile from Aminet, after you've said you understand it's a third-party file")).clicked() {
+                    *outcome = Some(Outcome::GetBrainfile);
+                }
+                if crate::amiga_bootblock_id::brainfile_path().is_some() && ui.button(crate::i18n::tr("Use none")).clicked() {
+                    let _ = crate::amiga_bootblock_id::set_brainfile(None);
                 }
             }
             Special::ArchiveFolder => {

@@ -131,6 +131,8 @@ pub(super) struct Running {
     pub amiga_setup: Option<Box<super::amiga_setup_host::SetupBox>>,
     /// The Get BIOS files box, when it's open (see `bios_get_host`).
     pub bios_get: Option<Box<super::bios_get_host::BiosBox>>,
+    /// The boot block scan and brainfile boxes, when they're open (see `amiga_bootblock_host`).
+    pub boot_blocks: super::amiga_bootblock_host::BootBoxes,
     /// The Install NextSync box, when it's open (see `next_install_host`).
     pub next_install: Option<Box<super::next_install_host::InstallBox>>,
     /// Whether the built-in Spectrum loads tapes at the real speed, rather than taking the ROM's loads at once.

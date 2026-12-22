@@ -17,10 +17,15 @@
 \n  STE: {} red {sr}, green {sg}, blue {sb} (of 15)
 \n&{value:02X} (%{value:08b}) written.
 \n(settled: {})
+\nBlocks cleaned (overwritten with zeros): {}.\nFree space now: {} bytes in {} blocks.\n
 \nDefined on line {}{file}
+\nFiles and folders put back in their folders after a damaged part of the folder:\n
+\nFolders made again (their own header was lost, so their names and dates are Limoniter's):\n
+\nFound by searching the disk (the root and bitmap were lost, so these are in the folder Recovered; they may be old deleted files):\n
 \nLogical colour {logical} is given actual colour {number} ({colour}).
 \nMade: {}
 \nNode: {}
+\nParts of the disk rebuilt: {}.\n
 \nRegister {r}: {}
 \nSideways bank {} is paged in at &8000.
 \nSkipped (not numbers): {}
@@ -95,10 +100,12 @@
  (version {v})
  (vertical unit differs)
  (what Mode {mode} writes)
+ ({s} bytes)
  ({v} written)
  Emulators that run them: {}.
  It's a 40-track disk in an 80-track drive, so the heads will move two tracks at a time.
  The disk's own {} {} hit, so files may be missing from the list or wrong.
+ The scan was stopped early.
  These read it the same way: {}.
  They're in no file listed: free space, or a file's header that's lost.
  and 
@@ -275,6 +282,7 @@ ${} is too large a number
 (damaged text)
 (expired)
 (files at the top)
+(folder at block {})/
 (it starts with {})
 (magnetic north)
 (mindat's test server)
@@ -919,6 +927,7 @@ A blank tile after this one
 A block of the file is past the end of the card.
 A block of type &{id:02X} ({what}) was left out.
 A block of {} bytes at offset {offset} has no header before it{}.
+A boot block brainfile (Safe Hex International's Bootblock.brainfile) that names the boot block viruses and other boot blocks Limoniter doesn't know itself. It's used when a disk is opened, in Identify for Amiga disks, and by Retro, Set up, Scan for boot-block viruses
 A boot sector ends with 55 AA at byte 510, or the PC won't boot it: end the source with TIMES 510-($-$$) DB 0 and DW 0AA55h.
 A bootable floppy
 A bounce
@@ -982,6 +991,7 @@ A copy of this frame after it
 A copy of this tile after it, made of the same characters
 A core's memory can only have the value written back each frame; its writes can't be stopped
 A count is more than there's room for.
+A count moves the pointer {sx} screen pixels across and {sy} down ({kind}). Calibrating is kept for next time, for each picture size.
 A counter's start and most must be from 0 to 65535.
 A cron expression: 5 fields, 6 with seconds first, or @daily and the like:
 A crunched Amiga file to decrunch
@@ -2558,6 +2568,12 @@ Bookmarks
 Bookmarks are for text mode.
 Bookmarks panel
 Boot block
+Boot block brainfile
+Boot block is
+Boot block: {name}
+Boot block: {name}. Repair a copy can install a standard boot block
+Boot block: {name}: a known virus. Repair a copy can install a standard boot block
+Boot code Limoniter doesn't know
 Boot disk plan
 Boot disk with no file system (trackmo)
 Boot it on the Amiga emulator in File, Devices
@@ -2652,6 +2668,7 @@ Busiest instructions (offset in the program, cycles)
 Busiest lines
 Busiest lines (cycles, share of the program's, times run)
 Busy
+But the pointer speeds up when it's moved further, which spoils lining up. Turn off its acceleration (on the Amiga, Accelerate in Workbench's Input preferences) and calibrate again.
 Button {}
 Buttons
 Buttons, in order
@@ -2803,6 +2820,13 @@ Cabasa
 Cache read
 Cache written
 Calculate...
+Calibrate mouse
+Calibrating didn't work: the picture changed or the clicks didn't show the pointer moving down and right. Try again.
+Calibrating the mouse: measuring across…
+Calibrating the mouse: measuring down…
+Calibrating the mouse: moving the pointer along…
+Calibrating the mouse: moving the pointer to the corner…
+Calibrating was cancelled.
 Call from the vertical interrupt (VBlank) every frame, with a0 free: the table's first colour, ready for line 0.
 Call graph
 Call once: the display list interrupt's handler, and the interrupt on.
@@ -2821,6 +2845,7 @@ Can't be stored
 Can't convert: {} character(s) won't fit in {}
 Can't save: {} character(s) won't fit in {}
 Cancel
+Cancel calibrating
 Cancel replay request
 Cancelled.
 Cancelled: nothing was saved.
@@ -2835,6 +2860,7 @@ Car stereo
 Card ID {:02X} {:02X} {:02X} {:02X}; {}K free.
 Carries on working, and says when it's ready to restart into
 Carry on
+Carry on first: calibrating needs the machine running
 Carry on playing
 Carry on where you stopped.
 Carry on with this session
@@ -3027,6 +3053,7 @@ Choose a ROM or memory file first.
 Choose a SoundFont
 Choose a SoundFont…
 Choose a bar or split on the picture, or add one.
+Choose a boot block brainfile
 Choose a classic skin…
 Choose a disk image
 Choose a disk image…
@@ -3229,6 +3256,7 @@ Click a command to give it a button. Buttons have the ribbon's picture for the c
 Click a command to give it a key. A * marks a key you have changed.
 Click a comment to go to its line.
 Click a control's key, then press the key it's to be on; or click its game controller input, then press a button or push a stick or hat on the pad. Esc leaves it as it was.
+Click a disk to open it.
 Click a dot to set or clear that bit, as the Baby's typewriter buttons did.
 Click a feature on the map to edit it here. Shift-click or drag a box with Shift to pick several.
 Click a file to see its changes beside the project's file.
@@ -3255,6 +3283,8 @@ Click the screen to type on the Archimedes. The mouse's middle button is Menu.
 Click the screen to type on the Mac. Its pointer goes where yours does.
 Click the screen to type on the Spectrum.
 Click the screen to type on the {name}.
+Click the tip of the {machine}'s pointer, in the corner.
+Click the tip of the {machine}'s pointer, where it is now.
 Click to add a note, and drag for its length
 Click to add a stop. Drag a marker to move it, off the bar to take it away. Drag a diamond to move the midpoint (double-click puts it back in the middle). Delete takes the chosen stop away.
 Click to assign another. Right-click for how it works.
@@ -4105,6 +4135,7 @@ DX7 sounds
 DX7's arrangement {}
 DX7's rates
 Damage
+Damaged
 Damaged files
 Damaged parts of the disk
 Damaged: this folder's own sectors couldn't all be read ({}), so it may not list everything it held.
@@ -4426,6 +4457,7 @@ Downloading and writing…
 Downloading from Aminet and unpacking…
 Downloading js-debug {version} from {address}…
 Downloading the PHP debug adapter (VS Code's PHP Debug, from open-vsx.org)…
+Downloading the brainfile…
 Downloading what F9 needs…
 Downloading {id} from Open VSX…
 Downloading {name} ({} of {count})…
@@ -4434,6 +4466,7 @@ Downloading {}: {}
 Downloading {}…
 Downloading…
 Downloads .sync and .sync5 and puts them on the Next's SD card, which is in this computer
+Downloads Safe Hex International's brainfile from Aminet, after you've said you understand it's a third-party file
 Downloads each ticked file from RetroBIOS and checks it before it's kept
 Downloads it, as Get an emulator does, under Devices and emulators
 Downloads it, then restarts into it with your files open again
@@ -4751,6 +4784,7 @@ Empty it
 Empty the list
 Empty: gw chooses (more for flux)
 Empty: gw looks for it (COM3, /dev/ttyACM0)
+Empty: nothing in the boot block
 Empty: what's copied or cut now goes here.
 EmuTOS couldn't be downloaded: {e}
 EmuTOS couldn't be put in place: {e}
@@ -5115,6 +5149,7 @@ Files added, deleted or renamed on this image are saved to it straight away; Und
 Files and folders
 Files and folders dropped here open.
 Files and folders matching these are left out
+Files and folders removed (replace these from another copy of the disk):\n
 Files can't be copied into {} from a comparison. Each kind of disk image has its own rules for names and kinds of file, and an archive is only read here; open the image in a tab of its own to add files to it, choosing how each one goes on.
 Files can't be copied into {}.
 Files changed on both sides since then are shown as conflicts, and left alone unless you tick them
@@ -5218,6 +5253,7 @@ Find what:
 Finding
 Finding lines: {:.0}%
 Finding where it fits best…
+Finds how far the {} pointer moves for each step of the mouse, so that it stays under the PC's pointer over the screen. It takes a few seconds, and needs no other program using the pointer.
 Find…
 Fine
 Fine dots
@@ -5339,6 +5375,7 @@ Folder:
 Folders
 Folders first
 Folders hold both the document themes and the window themes
+Folders made again: {}.
 Folders on the disk
 Folder…
 Folding
@@ -5430,6 +5467,7 @@ Format for new files
 Format on save
 Format:
 Formatted
+Formatted, with no boot code: not bootable
 Formatters
 Formatters…
 Formatting is done by a language server for the file's language (Settings, Editing, Language servers), or by a formatter such as Prettier, Black or clang-format when one is installed (Format, Formatters).
@@ -5604,8 +5642,10 @@ Get Limoniter's ambient tracks…
 Get NextSync's .sync (NextSync 1.1 or later), from Jari Komppa's page
 Get a byte from a buffer
 Get an emulator…
+Get it…
 Get skins
 Get skins…
+Get the boot block brainfile
 Get the list
 Get {}
 Get {}, {}
@@ -5901,6 +5941,7 @@ Hide goals
 Hide lines
 Hide or show this cell's output
 Hide other layers
+Hide the PC's pointer over the screen once the mouse is calibrated
 Hide the build and dependency folders ({})?
 Hide the cursor
 Hide the selected lines
@@ -6293,6 +6334,7 @@ Install NextSync on the Next's SD card…
 Install a VS Code extension
 Install a kernel
 Install a kernel for {language}…
+Install a standard bootable boot block
 Install again
 Install downloads the latest release (a zip with gw.exe in it) from GitHub into Limoniter's own folder.
 Install from a file…
@@ -6367,6 +6409,7 @@ Into the sample slot chosen in the song: converted to the song's kind, with its 
 Into {}:
 Into:
 Intro
+Intro or demo
 Introduced by:
 Invented names
 Inverse characters are written with % before them.
@@ -7177,6 +7220,7 @@ Limonite Paint…
 Limoniter
 Limoniter Light
 Limoniter MIDI import
+Limoniter can download Safe Hex International's boot block brainfile, the list old virus checkers used to tell boot block viruses by, from Aminet (aminet.net/util/virus). It is one small data file, taken out of its archive and checked before it's kept. Nothing from the archive is run.
 Limoniter can download the BIOS and ROM files that machines need from RetroBIOS (abdess.github.io/retrobios), a collection other people keep.
 Limoniter can edit the tags of Ogg Vorbis files, not of other sound in Ogg.
 Limoniter can now open 1 type. To finish, choose Limoniter for it on the Windows page that just opened.
@@ -7217,6 +7261,7 @@ Limoniter has no folder for sounds.
 Limoniter has no folder for themes' pictures.
 Limoniter has no folder of its own to keep your collection in.
 Limoniter has no folder to keep downloads in.
+Limoniter has no folder to keep the file in.
 Limoniter has no settings folder to keep the relay's passes in.
 Limoniter has one tab size: indents for a language are kept in a .editorconfig file, which it reads.
 Limoniter hasn't connected to {} before. Connect to it once with File, Open remote, A file on a server, to check its key and trust it, and keep its password if it needs one.
@@ -7288,6 +7333,7 @@ Line number:
 Line numbers
 Line spacing
 Line tool
+Line up
 Line up the table
 Line {at} of the store was already filled, by source line {}.
 Line {first_bad} isn't JSON, and no line is: this isn't a JSON-lines file.
@@ -7460,6 +7506,7 @@ Loaded into memory
 Loaded to
 Loaded {name}.
 Loaded {}.
+Loader
 Loading bar
 Loading {}…
 Loading {}… Its sounds come in when it's ready.
@@ -7551,6 +7598,7 @@ Looking through the pages: {waiting} to go.
 Looking through the project…
 Looking…
 Looking… {done} of {total} files, {n_resolved} found
+Looks at the boot block of every .adf, .adz and .dms disk image in a folder and the folders inside it, and says which are known viruses. Nothing is changed.
 Looks at the drives again, after the card is put in
 Looks for Kickstarts where Amiga Forever, FS-UAE and WinUAE keep them, and chooses the best for each model
 Looks for TOS ROMs where Hatari and Steem keep them, and in folders of emulators, and chooses the best for each machine
@@ -7755,6 +7803,8 @@ Make a blank one: 40 MB
 Make a blank one: 80 MB
 Make a bootable ST floppy
 Make a bootable ST floppy…
+Make a copy of the disk just read with the damaged files taken off and the bad blocks replaced by clean formatted ones, so the missing files can be put back from another source
+Make a copy of this disk with the damaged files taken off and the bad blocks replaced by clean formatted ones, so the missing files can be put back from another source. This image isn't changed.
 Make a copy of this layer
 Make a copy to change
 Make a dark theme
@@ -8025,6 +8075,7 @@ More than one piece is marked to start: mark only one.
 More than the eight sprites there are: narrow it, or reuse sprites further down.
 More {what}
 More…
+Mouse
 MouseText characters, shown as a box
 Move
 Move and scale it on the page
@@ -8404,6 +8455,7 @@ No device
 No differences
 No differences in the text
 No disk image chosen yet.
+No disk images were found there.
 No earlier sessions in this folder.
 No effect
 No environment
@@ -8413,6 +8465,8 @@ No extensions yet. Find one on Open VSX above, or install a .vsix file you have.
 No favorite files yet.
 No feature has properties yet. Add a column to start.
 No file chosen
+No file had to be removed.\n
+No file has to be removed.
 No file is different from how it was then.
 No file is open.
 No file is open. new_file() or open_file() can give it one.
@@ -8595,6 +8649,7 @@ None yet: any button, or a stick or hat pushed one way, can be any of the machin
 None.
 None: no memory is free for a player
 None: not used
+None: only the standard boot blocks are known
 None: sign in with a password
 None: the emulator's own
 None: the file has the bitmap alone, shown as black on white
@@ -8607,18 +8662,23 @@ Normalise to a peak of
 Normalise…
 North
 Norway
+Not AmigaDOS
 Not TIFF data (it should start with II or MM); {n} bytes not read
 Not a .prg, so it's packed as data.
 Not a JSON value
 Not a command Limoniter's Vim keys know: {name}
 Not a defined version
+Not a disk image this reads, or too big to be a floppy.
 Not a number
 Not a word boundary.
+Not an AmigaDOS boot block (NDOS, a Kickstart disk or something that loads itself)
 Not analysed yet
 Not assembled yet.
 Not at all
 Not available
 Not available in a file this large.
+Not bootable: its checksum is wrong
+Not bootable: the boot block is cut short
 Not both ends are on phrase boundaries the analysis is sure of.
 Not changed
 Not checked: {why}
@@ -8999,6 +9059,7 @@ Only recorded metadata is read; watermarks inside the pixels (SynthID and the li
 Only show lines with the selection
 Only side {head} holds a file system Limoniter knows, so the disk is laid out from that side alone.
 Only single-sided RS-DOS disks of 18 sectors a track are changed here.
+Only standard 880K and 1.76MB Amiga floppy images are repaired.
 Only standard 880K and 1.76MB floppy images are changed here.
 Only tables can be opened in the data viewer
 Only the AppImage updates itself on Linux, and this Limoniter isn't one.
@@ -10120,6 +10181,7 @@ Puts the changes into your files, merging with anything you changed since. Nothi
 Puts the dot commands that fetch what Limoniter sends on the Next's SD card, with this computer's address, so a plain .sync or .sync5 on the Next finds Limoniter. They are downloaded when Install is pressed.
 Puts the file in the archive, and this tab follows it
 Puts the machine back as Save state kept it
+Puts the machine's pointer in the corner and walks it under the PC's pointer, if they have drifted apart
 Puts the pictures'
 Puts the pictures' addresses into the list's bitplane pointers: call it once, from your code section,
 Puts the rows of the file itself in order. Clicking a heading only changes how they're shown.
@@ -10419,6 +10481,7 @@ Rebuild
 Rebuild a program
 Rebuild a program…
 Rebuild rounds…
+Rebuilt: {}.
 Receive
 Received {count} files, with {retries} blocks tried again.
 Received {} file(s) from the Next
@@ -10431,6 +10494,7 @@ Recently edited files
 Recently opened
 Recently opened files
 Recognise: {}
+Recognised by: {}
 Recolour
 Recolour the cell
 Recolour: the left colour made the right one
@@ -10454,6 +10518,8 @@ Recover edits
 Recover selected
 Recover unsaved edits
 Recover unsaved edits…
+Recovered
+Recovered-{parent}
 Recovering opens them as unsaved changes. The files on disk aren't touched until you save.
 Rectangle
 Rectangle (r)
@@ -10573,7 +10639,11 @@ Reopen using encoding
 Reopen with another encoding…
 Reopen with…
 Reopened {name}.
+Repair a copy
+Repair a copy…
 Repair from another recording…
+Repair of {image}, made by Limoniter. The original image wasn't changed.\n\n
+Repaired copy saved as {}; the files to replace are listed in {}.
 Repeat
 Repeat one
 Repeat one track
@@ -10607,6 +10677,7 @@ Replace these...
 Replace with
 Replace with ?
 Replace with:
+Replaces the disk's boot block with the standard one that starts AmigaDOS. Ticked when the boot block is damaged; left unticked when it reads but isn't the standard one, as old disks often carried boot-block viruses.
 Replaces the length taken from the file, or goes in at the cursor
 Replaces the points with ones along the cubic-bezier curve, to start from
 Replaces the sheet with the one LimAmp draws for itself; the sheet's steps of undo are lost
@@ -11207,6 +11278,7 @@ Save the program
 Save the raw data into a folder
 Save the recording
 Save the recording as WAV…
+Save the repaired copy
 Save the restored sample as a 16-bit WAV file
 Save the result
 Save the sample as WAV
@@ -11281,12 +11353,14 @@ Saved as the file's ending says: .tti, .bas (a BBC BASIC program), or the screen
 Saved as {name}.
 Saved as {name}{}.
 Saved as {}.
+Saved beside this image as NAME (repaired).adf, with NAME (repaired).txt listing the files to replace
 Saved by
 Saved comparisons
 Saved comparisons…
 Saved sites
 Saved the DJ set {name} ({n} tracks).
 Saved the plan as {}.
+Saved the repaired copy as {} and its report as {}.\n\n{}\n\nFiles can be added to the copy here to put back what was removed.
 Saved the skin as {name}.
 Saved the tags of {}.
 Saved the template {}
@@ -11372,9 +11446,12 @@ Scale to {side} px
 Scaled to {w} × {h}: {} became {}
 Scaling
 Scaling and dithering are the screen picture's.
+Scan
 Scan again
 Scan all again
 Scan at archive.org
+Scan for boot-block viruses
+Scan for boot-block viruses…
 Scan lines per character row, less one: 7 for the usual eight-line characters, 9 for Mode 7's ten.
 Scanned on its side; turned {turned}
 Scene {}
@@ -12185,6 +12262,9 @@ Stack:
 Stage
 Staged ({})
 Stages
+Standard
+Standard AmigaDOS boot block (1.x, or Limoniter's own)
+Standard AmigaDOS boot block (2.0 and later)
 Standard manuscript: double-spaced, a header with surname, title and page number, chapters a third of the way down a new page
 Start
 Start a new script, with notes on what scripts can do
@@ -12800,6 +12880,7 @@ That feature has changed; try again.
 That file has been closed.
 That file has no song lengths in it (Songlengths.md5 has lines of a 32-digit md5, =, and times).
 That file holds no equaliser preset.
+That file is too big to be a boot block brainfile.
 That file is too big to play.
 That file is too large to insert. It can be up to 64 MB.
 That file is {} bytes; the VZ's ROM is 16,384.
@@ -13278,6 +13359,7 @@ The answer was larger than it should be, so it was dropped.
 The archive ended before that file.
 The archive ends before this file's packed data does, so it's damaged or cut short.
 The archive ends in the middle of an entry's header.
+The archive has no brainfile in it.
 The archive is full: a TR-DOS disk holds 128 files.
 The archive's directory points somewhere that isn't a file.
 The arrow keys are the joypad, Z and X its B and A, A and S its Y and X, Enter Start and Shift Select. Click the text to type there again.
@@ -13323,6 +13405,8 @@ The boot block has to start with "DOS" (then a byte, 0 for the old file system),
 The boot block is {high} bytes, {} more than the 1024 it has. Make its code or its table smaller.
 The boot block jumps here once everything's loaded
 The boot block of a disk with no file system, made by Limoniter. Kickstart reads these 1024 bytes when
+The boot block was damaged: a standard one for DOS\\{dos} was written. It isn't bootable, so a bootable disk needs its boot block put back (or installed with the Workbench's Install command).
+The boot block {old}: a standard bootable one for DOS\\{dos} was installed. It starts the disk's AmigaDOS as the Workbench's Install command does; any other boot code the disk had is gone.
 The boot block's source has to start at ORG 0, with "DOS",0 first.
 The boot block, line {}: {}
 The boot sector code is {} bytes: it has to be a whole boot sector (512 bytes) or code of at most 480.
@@ -13334,6 +13418,7 @@ The boundary is {} MB, more than the 10 MB mindat.org takes. Simplify it (Operat
 The box is empty.
 The box is too small to hold a listing.
 The box that greeted you on the first run: choose a profile, or bring another editor's settings across
+The brainfile is downloaded, checked and chosen: {}
 The branch. Click to open Source control
 The bright parts are blurred and added back, so they shine
 The brush
@@ -13523,6 +13608,7 @@ The counts only…
 The cover is still being drawn; try again in a moment.
 The crossfader: Auto DJ moves it by itself through each transition
 The cue sheet is {}.
+The curated archive
 The curated archive folder
 The curated archive folder (Settings, Opening) keeps ROMs and disk and tape images sorted by machine and kind of file. Files beside it with the same name and more on the end, such as a .missing list, go with it.
 The current language ROM's number
@@ -13573,9 +13659,11 @@ The disc's map has no number left for another file.
 The disc's map is damaged: its record of the disc's shape doesn't make sense.
 The disk couldn't be read.
 The disk couldn't be saved: {problem}
+The disk had a directory cache, which the removals would leave out of date; it was dropped, and the disk is now an ordinary one of the same kind.
 The disk has no boot sector.
 The disk has no eight free sectors in a row for the folder's directory.
 The disk has no header.
+The disk has no room for its bitmap.
 The disk has no root block where AmigaDOS keeps one.
 The disk has no sectors.
 The disk image has no table of contents, so its disk can't be put together.
@@ -13630,6 +13718,7 @@ The download has no KickAss.jar in it.
 The download isn't a zip or a tar.gz, so it couldn't be unpacked.
 The download of {} isn't a kind Limoniter can unpack: get it from {}.
 The download stopped unexpectedly.
+The download stopped.
 The download stopped: {e}
 The download was stopped.
 The download was unpacked, but phpDebug.js wasn't in it.
@@ -13824,6 +13913,7 @@ The folder has files in it; take them off first.
 The folder has more than {} files: only that many are looked among.
 The folder has no blocks.
 The folder has no clusters.
+The folder of disk images to scan
 The folder tasks run in:
 The folder to apply it to
 The folder to make the manuscript in
@@ -14132,6 +14222,7 @@ The most alike are made one until there are no more than this
 The most characters Suno's boxes take. These change with its models, so they can be changed here.
 The most joined pixels a speck may have and still be filled in
 The most this machine allows is {w} × {h}.
+The mouse is calibrated: a count moves the {machine} pointer {sx} screen pixels across and {sy} down.
 The museum answered {status}.
 The museum can't be reached just now: {}
 The museum doesn't have that skin.
@@ -14362,6 +14453,7 @@ The playlist mixed as Auto DJ plays it, saved as one WAV, FLAC or MP3 file
 The playlist saved as an ordinary M3U8 file any player can play, with what Auto DJ was told about it (start, end, kept places, groups, shape) and what you set by hand for each track
 The plot after
 The plot before
+The pointer couldn't be found in the pictures by itself, so point it out.
 The pointers are its last 8 bytes
 The polygons came to nothing when joined together, so there's no boundary to send.
 The port was refused: another program (a terminal, or another copy of gw) may be using it.
@@ -14494,6 +14586,9 @@ The release has no {inside} in it.
 The release's ROM isn't among OpticOS's own downloads.
 The release's list of fingerprints doesn't have {name}.
 The release's sound effect files aren't used yet: the release has its own effects.
+The repaired disk doesn't open: {e}
+The repaired disk's bitmap disagrees with its files at block {b}.
+The repaired disk's bitmap is missing.
 The replay calls were put into {name}, at the cursor.
 The report is saved in {}.
 The request can't be made: {e}
@@ -15406,6 +15501,8 @@ This ZIP archive has no central directory at its end.
 This ZIP archive isn't an Excel workbook: it has no xl/workbook.xml.
 This ZIP archive isn't an OpenRaster picture: it has no stack.xml.
 This ZIP archive's directory isn't where it says it is.
+This brainfile is cut short.
+This brainfile names no boot blocks.
 This build of Limoniter has no key to check updates with yet, so it doesn't update itself: download the new version from the page.
 This card has no ZCN drive on it. Cards the NC's own software keeps files on aren't read yet.
 This card holds a program the NC runs from its card, starting at &C210. Its bytes can be seen in hex.
@@ -15444,6 +15541,7 @@ This disc uses RISC OS 4's big directories (E+ or F+), which Limoniter can't rea
 This disc's catalogue can't be read: it isn't a DFS disc.
 This disc's record says it holds {size} bytes, and the image is {len}.
 This disk has an AmigaDOS boot block but no root block where AmigaDOS keeps one, so it has no files to list: it's probably a game or demo that loads itself its own way. It can still be shown in hex.
+This disk has no AmigaDOS boot block, so it's probably not an AmigaDOS disk: it isn't repaired.
 This disk has no DFS catalogue.
 This disk has no Macintosh file system that Limoniter can find: no MFS, HFS, HFS+ or partition map.
 This disk has no RS-DOS, Dragon DOS or OS-9 directory: it may boot a program of its own. It can still be shown in hex.
@@ -15605,6 +15703,7 @@ This is a dot command, run by typing .{} on a Next: put {name} in the dot folder
 This is a haiku: 5, 7 and 5 syllables.
 This is a later 1-2-3 worksheet (release 3 or 4), which isn't read yet: only releases 1 and 2 and Symphony's files are.
 This is a limerick: it rhymes AABBA and has the usual syllables and beats.
+This is a third-party file. It belongs to its authors, and you are responsible for your own checks that you are authorised to use it.
 This is a web page about it rather than a file.
 This is an Amiga program (a hunk executable).
 This is an HFS+ (Mac OS Extended) disk inside an HFS wrapper, to be opened as HFS+.
@@ -15707,6 +15806,7 @@ This isn't a Works for DOS file, or its text limits are wrong.
 This isn't a YM file Limoniter can read.
 This isn't a YM file: it doesn't start with YM2!, YM3!, YM3b, YM5! or YM6!.
 This isn't a Z88 card: there's no oz or OZ at its very top.
+This isn't a boot block brainfile Limoniter reads: it reads Safe Hex International's Bootblock.brainfile, and its own text list.
 This isn't a document Limoniter can convert any more.
 This isn't a document Limoniter can convert.
 This isn't a file Limoniter encrypted, or it has been cut short.
@@ -15795,6 +15895,7 @@ This list has no changes to commit.
 This list has no changes to put aside.
 This list is put aside: bring it back, or throw it away, first.
 This list is {total} bytes of the copper's 2048; palette entries take four instructions a colour, the fallback colour two.
+This list names no boot blocks.
 This listing couldn't be tokenised, so it can't be run.\n\n{problem}
 This listing couldn't be tokenised, so nothing was sent.\n\n{problem}
 This listing couldn't be tokenised, so there's no program to make the tape of.\n\n{problem}
@@ -16075,6 +16176,7 @@ Too deeply nested
 Too many blocks went wrong, so the transfer was given up. A slower speed, or flow control, may help.
 Too many to list; drag them on the map.
 Too short to be an ICC profile ({n} bytes)
+Too short to hold a boot block.
 Took away {}
 Took the changes on lines {} to {} out of the next commit
 Tool
@@ -16407,10 +16509,12 @@ Use in LimAmp
 Use it
 Use it for Press a key
 Use its own
+Use none
 Use the 16-bit range
 Use the angle
 Use the closest window theme ({nearest})
 Use the cursor's text
+Use the folder set in Settings, Curated archive folder
 Use the machine's own
 Use the nearest of the cell's colours
 Use the one in front
@@ -16444,6 +16548,7 @@ User:
 Using {}
 Usual
 Usual account
+Utility
 VAL
 VAL(s$): the number a string holds.
 VALUE
@@ -16545,6 +16650,7 @@ Vim's plugins can't be used here.
 Viola
 Violet
 Violin
+Virus
 Visual
 Visual editing
 Visualiser (viscolor.txt): background, dots, the analyser from the top, the scope, the peak
@@ -16689,6 +16795,7 @@ What this commit does, in a line; more below if needed
 What this list's commit does
 What this session changes goes in its own list in Source control, kept apart from your work, so you can commit or put aside the two separately.
 What to put back at the end: the resolution, the two screens and the palette.
+What was downloaded isn't the archive expected (its size or checksum is different), so it wasn't kept.
 What was made can't be read, so it wasn't kept. {why}
 What was made is {} long and not {}, so it wasn't kept.
 What was pasted isn't GeoJSON, WKT or coordinates the map can read.
@@ -17354,6 +17461,10 @@ a bit is 0 to 7, not {value}
 a bitmap
 a black border
 a blank disk
+a block of its data couldn't be read
+a block of its data is damaged
+a block of its list couldn't be read
+a block of its list is damaged
 a block of {}×{}
 a bundle
 a byte
@@ -17391,6 +17502,7 @@ a game
 a game, its product number and version
 a grammar for {}
 a group that captures what it matches
+a guess, not calibrated
 a header like AppleWorks GS's, but the chunks don't read: {}{}
 a jump goes to the line after the number it finds here
 a jump to another block
@@ -17705,6 +17817,7 @@ blue
 blue behind, a yellow face, white, black
 boolean
 boot block
+boot block list
 boot code that isn't the standard one
 boot sector
 borders
@@ -17715,7 +17828,10 @@ bottom line first
 box
 box only
 box-shadow
+brainfile
+brainfile {version}
 built here
+built in
 built-in-archimedes
 built-in-mac
 bullets
@@ -17741,6 +17857,7 @@ c to 26       line 26 = -b
 c to 27
 c to 27       line 27 = b
 ca65 --cpu 65816 gradient.s -o gradient.o
+calibrated
 call_user_func([$object, 'method'], ...)
 call_user_func_array([$object, 'method'], ...)
 call_user_method
@@ -18351,6 +18468,7 @@ its address: the offset counts from the offset's own second byte
 its backup couldn't be written: {e}
 its backup is listed oddly
 its bitmap, on track 20, isn't marked as Sedoric marks it
+its blocks hold less than its size
 its bus back
 its changes; each change waits for $D012 to reach its line, then stores, so it lands in the first cycles
 its colours 0 to 15, not flipped
@@ -18363,9 +18481,13 @@ its descriptors list {} of its {count} sectors.
 its encoding couldn't be kept exactly as it is
 its first descriptor isn't marked as one.
 its frame interrupt is the Z80's NMI, which can't be switched off, so all the video chip's work after the start
+its header couldn't be read, so its name and size are lost
 its lines, bottom first in memory
+its list of blocks is cut short
+its list of blocks is damaged
 its list of sectors can't be read: {problem}.
 its list of sectors leads back on itself.
+its list points outside the disk
 its load address (2), so for one that loads at $1000:
 its log
 its name in Japan
@@ -19161,6 +19283,7 @@ so-so
 soft line ends and Protext's own codes in text
 software
 software end of interrupt: handlers clear their in-service bit
+some of its blocks are also used by another file, so it can't be told which is whole
 some text
 something is missing at the end
 something went wrong reading it
@@ -19428,6 +19551,7 @@ the event
 the file ends inside a meta event
 the file ends inside an event
 the file got shorter while it was being saved
+the file it links to was removed
 the file it was run from
 the file's chain of granules leaves the disk
 the file's chain of granules loops
@@ -19547,6 +19671,7 @@ the relative minor is {}
 the rest filled with $
 the rest of the overscan but its last line, which Frame ends
 the rest of the sector
+the root block
 the root block: not used, as there's no file system
 the row
 the same for planes 2 and 3
@@ -19840,7 +19965,9 @@ walk 1 forward / towards the player / away from the player: like move, but along
 walk speed
 wants its code relocated
 warning: {}
+was damaged
 was {}%, has since reset
+wasn't the standard one
 watch_files
 watch_often
 wbinvd
@@ -20102,6 +20229,7 @@ zx_notation
 {folder} couldn't be listed: {e}
 {folder} hasn't been listed.
 {folder} isn't being served any more.
+{folder}(unknown entry, header block {})
 {folder}.{text} runs past the end of the disc.
 {format} files (YM-Tracker songs, remixed samples and the early YM4) are not played by Limoniter, only named.
 {found} (stopped at {})
@@ -20926,6 +21054,7 @@ zx_notation
 {} (as it is)
 {} (as {})
 {} (at character {})
+{} (can't be read)
 {} (chunky, not planar)
 {} (copy)
 {} (decimal {byte}, hex {byte:02X})\nUnicode: {}\nType: {}\nIn {}
@@ -20954,6 +21083,7 @@ zx_notation
 {} (view)
 {} (you)
 {} ({runs} run(s) of up to {PAGES_A_RUN} pages)
+{} ({} boot blocks, {})
 {} ({} bytes)
 {} ({} calls at {rate} Hz)
 {} ({} files)
@@ -20999,6 +21129,7 @@ zx_notation
 {} bits per primary
 {} bits per sample
 {} blocks taken from the other recording, {} joined from both, {} still bad.
+{} blocks will be overwritten with clean formatted ones; {} KB will be free.
 {} byte(s) VIEW's character set doesn't have, shown as �, at {}
 {} byte(s) after the program aren't listed.
 {} byte(s) after the program, usually machine code, aren't listed.
@@ -21115,10 +21246,13 @@ zx_notation
 {} didn't accept the sign-in. {why}
 {} didn't have the files expected in it.
 {} didn't make an Amiga program.
+{} disk(s) looked at: no known boot block viruses.
+{} disk(s) looked at: {viruses} with a known boot block virus.
 {} document, shown converted
 {} doesn't compile for the {}.
 {} doesn't offer SFTP: {e}
 {} doesn't offer TLS, and this connection is set always to use it.
+{} doesn't read back from the repaired disk: {e}
 {} doesn't run {} programs.
 {} doesn't take .{} files.
 {} doesn't take {}
@@ -21130,6 +21264,7 @@ zx_notation
 {} file(s) to make UTF-8.
 {} file(s) waiting for .sync on the Next
 {} files
+{} files and folders will be removed: {}.
 {} files clash with your changes and are open in the merge view: settle each one and save it.
 {} files couldn't be read as lists.
 {} files that aren't text were changed in both places and are left as they are: {}
@@ -21145,6 +21280,8 @@ zx_notation
 {} font and pitch change(s) aren't carried over.
 {} formatting code(s), such as margins, tab settings and spacing, aren't carried over.
 {} found
+{} found beyond a damaged part of a folder will be put back: {}.
+{} found by searching the disk, as the root and bitmap are lost, go in a folder called Recovered: {}.
 {} frames
 {} frames before starting, {} after each bank
 {} frames, average difference {:.3} (Oklab)
@@ -21244,6 +21381,7 @@ zx_notation
 {} is still running and couldn't be moved aside, so it can't be built again until it's closed.\n\n{e}
 {} is still running, so it was moved aside as {} for the build to go ahead. Close it when you like.
 {} is the GIF this was made from. Save over it?
+{} is the boot block brainfile now.
 {} is the {chip}'s, not the 6502's: put .setcpu "{chip}" near the top to use it
 {} is the {} key
 {} is there already, so nothing was written.
@@ -21605,6 +21743,7 @@ zx_notation
 {}: Limoniter can't read {} as a key
 {}: Limoniter has no command by that name
 {}: TRAP #{} with d0 = ${:02X}, to {}.
+{}: a known virus
 {}: choosing another switches to it and runs the program again
 {}: empty
 {}: its owner doesn't allow its programs to be given away, so none is offered here.

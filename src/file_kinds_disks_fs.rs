@@ -80,6 +80,12 @@ fn amiga(source: &dyn Source, head: &[u8], out: &mut Rows) {
             out.push((tr("Boot block").into(), format!("{}; {}", kind, sum)));
             out.push((tr("Bootable").into(), if checksum_ok { tr("Yes").into() } else { tr("No").into() }));
         }
+        // Which boot block it is, by the standard ones and the brainfile chosen in Settings.
+        let known = crate::amiga_bootblock_id::identify(&head[..1024]);
+        if has_code {
+            let what = if known.is_virus() { tf!("{}: a known virus", known.name) } else { known.name.clone() };
+            out.push((tr("Boot block is").into(), what));
+        }
     }
     // The root block is in the middle; its bitmap pages list the free blocks.
     let Ok(root) = source.read_vec(blocks / 2 * 512, 512) else {

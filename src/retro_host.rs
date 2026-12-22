@@ -6,6 +6,7 @@
 use super::*;
 use crate::retro::{self, Helper};
 use crate::running::Machine;
+use crate::retro_mouse::{self, Cal, Calibration, Stage, Tracker};
 use run_host::{Session, SessionKind};
 use std::time::Instant;
 
@@ -33,6 +34,8 @@ pub(super) struct RetroRun {
     mouse_buttons: u8,
     /// The PC's mouse is the machine's, kept in the window and hidden, until F12 or the middle button (as WinUAE).
     mouse_held: bool,
+    /// The mouse's calibration and where its pointer is (see `retro_mouse`).
+    mouse: MouseState,
     /// The memory view: whether it's open, the address typed, the bytes read and where they start, those
     /// read before them, the read waiting for its reply, and when memory was last read.
     show_memory: bool,
@@ -51,6 +54,96 @@ pub(super) struct RetroRun {
     state_file: PathBuf,
     /// The trainer's reads and writes of the machine's memory, which go through the helper like the memory view's.
     trainer: Trainer,
+}
+
+/// What's kept of lining the machine's pointer up with the PC's.
+struct MouseState {
+    tracker: Tracker,
+    /// The picture's size the tracker's calibration is for.
+    picture: [usize; 2],
+    /// Whether the calibration is one made (by hand or by itself), not a guess.
+    calibrated: bool,
+    /// A calibration under way.
+    calib: Option<Calibration>,
+    /// What the last calibration said.
+    said: Option<String>,
+    /// Whether the PC's pointer was over the screen at the last look.
+    over: bool,
+    /// Whether the PC's pointer is hidden over the screen.
+    hide: bool,
+}
+
+impl Default for MouseState {
+    fn default() -> MouseState {
+        MouseState { tracker: Tracker::new(Cal::guess(0, 0)), picture: [0, 0], calibrated: false, calib: None, said: None, over: false, hide: false }
+    }
+}
+
+impl MouseState {
+    /// The picture has this size: its calibration is the one kept for the core at it, or a guess.
+    fn picture_is(&mut self, core: &str, size: [usize; 2]) {
+        if self.picture == size {
+            return;
+        }
+        self.picture = size;
+        let prefs = retro::Prefs::load();
+        let kept = prefs.mouse_for(core, size[0], size[1]);
+        self.calibrated = kept.is_some();
+        self.hide = prefs.hide_pointer;
+        self.tracker.set(kept.unwrap_or_else(|| Cal::guess(size[0], size[1])));
+    }
+
+    /// A place over the screen, in the picture's pixels.
+    fn picture_place(at: egui::Pos2, rect: egui::Rect, picture: [usize; 2]) -> (f32, f32) {
+        ((at.x - rect.min.x) / rect.width().max(1.0) * picture[0] as f32, (at.y - rect.min.y) / rect.height().max(1.0) * picture[1] as f32)
+    }
+
+    /// A new picture has come while calibrating: the next move to send, and whether it's finished.
+    fn calibrate(&mut self, core: &str, machine: &str, frame: retro_mouse::Picture) -> Option<(i32, i32)> {
+        let calib = self.calib.as_mut()?;
+        let by_hand_before = calib.why_manual.is_some();
+        let step = calib.frame(&frame);
+        if !by_hand_before && calib.why_manual.is_some() {
+            self.said = Some(crate::i18n::tr("The pointer couldn't be found in the pictures by itself, so point it out.").to_string());
+        }
+        match calib.result().cloned() {
+            None => {}
+            Some(Ok(outcome)) => {
+                let mut prefs = retro::Prefs::load();
+                prefs.set_mouse(core, frame.w, frame.h, outcome.cal);
+                prefs.save();
+                self.tracker.set(outcome.cal);
+                self.calibrated = true;
+                let (sx, sy) = (format!("{:.2}", outcome.cal.sx), format!("{:.2}", outcome.cal.sy));
+                let mut words = crate::i18n::tf!("The mouse is calibrated: a count moves the {machine} pointer {sx} screen pixels across and {sy} down.");
+                if outcome.accelerated {
+                    words.push(' ');
+                    words.push_str(crate::i18n::tr("But the pointer speeds up when it's moved further, which spoils lining up. Turn off its acceleration (on the Amiga, Accelerate in Workbench's Input preferences) and calibrate again."));
+                }
+                self.said = Some(words);
+                self.calib = None;
+            }
+            Some(Err(_)) => {
+                self.said = Some(crate::i18n::tr("Calibrating didn't work: the picture changed or the clicks didn't show the pointer moving down and right. Try again.").to_string());
+                self.calib = None;
+            }
+        }
+        Some(step)
+    }
+
+    /// The words for what a calibration's doing.
+    fn stage_words(&self, machine: &str) -> Option<String> {
+        let calib = self.calib.as_ref()?;
+        Some(match calib.stage() {
+            Stage::Pinning => crate::i18n::tr("Calibrating the mouse: moving the pointer to the corner\u{2026}").to_string(),
+            Stage::Across => crate::i18n::tr("Calibrating the mouse: measuring across\u{2026}").to_string(),
+            Stage::Down => crate::i18n::tr("Calibrating the mouse: measuring down\u{2026}").to_string(),
+            Stage::Moving => crate::i18n::tr("Calibrating the mouse: moving the pointer along\u{2026}").to_string(),
+            Stage::ClickCorner => crate::i18n::tf!("Click the tip of the {machine}'s pointer, in the corner."),
+            Stage::ClickMoved => crate::i18n::tf!("Click the tip of the {machine}'s pointer, where it is now."),
+            Stage::Done => String::new(),
+        })
+    }
 }
 
 /// What the trainer has of a core's memory: the last whole read, the read waiting for its reply, and the writes
@@ -101,6 +194,7 @@ impl RetroRun {
             modifiers: egui::Modifiers::default(),
             mouse_buttons: 0,
             mouse_held: false,
+            mouse: MouseState::default(),
             show_memory: false,
             show_options: false,
             typed: String::new(),
@@ -140,13 +234,45 @@ impl RetroRun {
     fn hold_mouse(&mut self, ctx: &Context, on: bool) {
         if self.mouse_held != on {
             self.mouse_held = on;
+            self.mouse.over = false;
+            if !on {
+                self.mouse.tracker.entered();
+            }
             super::arc_host::hold_mouse(ctx, on);
+        }
+    }
+
+    /// The buttons that line the machine's pointer up with the PC's: Calibrate mouse (or Cancel while it goes) and
+    /// Line up. `in_options` makes them full size.
+    fn mouse_controls(&mut self, ui: &mut Ui, ctx: &Context, in_options: bool) {
+        if !self.core.mouse {
+            return;
+        }
+        let small = |text: String| if in_options { Button::new(text) } else { Button::new(text).small() };
+        if self.mouse.calib.is_some() {
+            if ui.add(small(crate::i18n::tr("Cancel calibrating").to_string())).clicked() {
+                self.mouse.calib = None;
+                self.mouse.said = Some(crate::i18n::tr("Calibrating was cancelled.").to_string());
+            }
+            return;
+        }
+        let hover = crate::i18n::tf!("Finds how far the {} pointer moves for each step of the mouse, so that it stays under the PC's pointer over the screen. It takes a few seconds, and needs no other program using the pointer.", self.machine.name());
+        let calibrate = ui.add_enabled(!self.paused, small(crate::i18n::tr("Calibrate mouse").to_string())).on_hover_text(hover).on_disabled_hover_text(crate::i18n::tr("Carry on first: calibrating needs the machine running"));
+        #[cfg(test)]
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(if in_options { "retro-calibrate-options" } else { "retro-calibrate-bar" }), calibrate.rect));
+        if calibrate.clicked() {
+            self.hold_mouse(ctx, false);
+            self.mouse.calib = Some(Calibration::new(false));
+            self.mouse.said = None;
+        }
+        if ui.add(small(crate::i18n::tr("Line up").to_string())).on_hover_text(crate::i18n::tr("Puts the machine's pointer in the corner and walks it under the PC's pointer, if they have drifted apart")).clicked() {
+            self.mouse.tracker.line_up();
         }
     }
 
     /// While the mouse is held: how far it moved, its left and right buttons, and whether F12 or the middle button
     /// asked for it back.
-    fn held_mouse(events: &[egui::Event], primary: bool, secondary: bool) -> (i64, i64, u8, bool) {
+    fn held_mouse(events: &[egui::Event], primary: bool, secondary: bool) -> (f32, f32, u8, bool) {
         let (mut dx, mut dy, mut back) = (0.0, 0.0, false);
         for event in events {
             match event {
@@ -158,7 +284,7 @@ impl RetroRun {
                 _ => {}
             }
         }
-        (dx.round() as i64, dy.round() as i64, u8::from(primary) | u8::from(secondary) << 1, back)
+        (dx, dy, u8::from(primary) | u8::from(secondary) << 1, back)
     }
 
     fn key(&mut self, code: u32, down: bool) {
@@ -413,12 +539,26 @@ impl Limoniter {
             }
             None => (None, Some(crate::i18n::tr("The helper stopped.").to_string()), PathBuf::new()),
         };
-        if let Some(frame) = run.new_frame() {
+        let fresh = run.new_frame();
+        let fresh_picture = fresh.is_some();
+        if let Some(frame) = fresh {
+            if run.core.mouse {
+                run.mouse.picture_is(run.core.core, [frame.width, frame.height]);
+            }
             let image = egui::ColorImage::from_rgba_unmultiplied([frame.width, frame.height], &frame.pixels);
             let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..egui::TextureOptions::default() };
             match texture {
                 Some(texture) => texture.set(image, options),
                 None => *texture = Some(ctx.load_texture("retro-machine", image, options)),
+            }
+            if run.mouse.calib.is_some() {
+                let machine = run.machine.name().to_string();
+                let picture = retro_mouse::Picture { w: frame.width, h: frame.height, rgba: frame.pixels };
+                if let Some((dx, dy)) = run.mouse.calibrate(run.core.core, &machine, picture)
+                    && (dx != 0 || dy != 0)
+                {
+                    run.send(serde_json::json!({"cmd": "mouse", "dx": dx, "dy": dy, "buttons": 0}));
+                }
             }
         }
         let title = match &ready {
@@ -510,6 +650,7 @@ impl Limoniter {
                         run.hold_mouse(&ctx, true);
                         ui.memory_mut(|m| m.request_focus(focus_id));
                     }
+                    run.mouse_controls(ui, &ctx, false);
                     let has_options = ready.as_ref().is_some_and(|r| !r.options.is_empty());
                     if ui.add_enabled(has_options, egui::Button::selectable(run.show_options, crate::i18n::tr("Options")).small()).on_hover_text(crate::i18n::tr("The core's own options, kept for next time")).clicked() {
                         run.show_options = !run.show_options;
@@ -539,30 +680,61 @@ impl Limoniter {
                     ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
                     ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
                 }
-                // The mouse, for machines that have one: its movement over the screen, in the machine's pixels.
-                if run.core.mouse && focused && run.mouse_held {
+                // The mouse, for machines that have one: its movement over the screen, in counts of the machine's own.
+                let picture_size = run.mouse.picture;
+                if let Some(calib) = run.mouse.calib.as_mut() {
+                    // Calibrating: a click on the screen shows where the pointer's tip is, and nothing else goes to the machine.
+                    if calib.asking()
+                        && response.clicked()
+                        && let Some(at) = response.interact_pointer_pos()
+                    {
+                        let (x, y) = MouseState::picture_place(at, rect, picture_size);
+                        calib.click(x, y);
+                    }
+                } else if run.core.mouse && focused && run.mouse_held {
                     let (events, primary, secondary) = ctx.input(|i| (i.events.clone(), i.pointer.primary_down(), i.pointer.secondary_down()));
                     let (dx, dy, buttons, back) = RetroRun::held_mouse(&events, primary, secondary);
                     if back {
                         run.hold_mouse(&ctx, false);
                     }
                     let buttons = if back { 0 } else { buttons };
+                    let (dx, dy) = run.mouse.tracker.moved_raw((dx, dy));
                     if dx != 0 || dy != 0 || buttons != run.mouse_buttons {
                         run.mouse_buttons = buttons;
                         run.send(serde_json::json!({"cmd": "mouse", "dx": dx, "dy": dy, "buttons": buttons}));
                     }
                 } else if run.core.mouse && focused {
-                    let (delta, primary, secondary, middle, over) = ctx.input(|i| (i.pointer.delta(), i.pointer.primary_down(), i.pointer.secondary_down(), i.pointer.middle_down(), i.pointer.hover_pos().is_some_and(|p| rect.contains(p))));
-                    let buttons = if over { u8::from(primary) | u8::from(secondary) << 1 | u8::from(middle) << 2 } else { 0 };
-                    let per_pixel = picture[1].max(1) as f32 / rect.height().max(1.0);
-                    let (dx, dy) = ((delta.x * per_pixel).round() as i64, (delta.y * per_pixel).round() as i64);
-                    if (over && (dx != 0 || dy != 0)) || buttons != run.mouse_buttons {
-                        run.mouse_buttons = buttons;
-                        run.send(serde_json::json!({"cmd": "mouse", "dx": if over { dx } else { 0 }, "dy": if over { dy } else { 0 }, "buttons": buttons}));
+                    let (delta, primary, secondary, middle, hover) = ctx.input(|i| (i.pointer.delta(), i.pointer.primary_down(), i.pointer.secondary_down(), i.pointer.middle_down(), i.pointer.hover_pos().filter(|p| rect.contains(*p))));
+                    let over = hover.is_some();
+                    if over && !run.mouse.over {
+                        run.mouse.tracker.entered();
+                    }
+                    run.mouse.over = over;
+                    if over && run.mouse.hide && run.mouse.calibrated {
+                        ctx.set_cursor_icon(egui::CursorIcon::None);
+                    }
+                    if let (Some(at), true) = (hover, run.mouse.tracker.walking()) {
+                        // Bringing the machine's pointer under the PC's, a small step for each new picture.
+                        if fresh_picture {
+                            let (dx, dy) = run.mouse.tracker.step(MouseState::picture_place(at, rect, picture_size));
+                            if dx != 0 || dy != 0 || run.mouse_buttons != 0 {
+                                run.mouse_buttons = 0;
+                                run.send(serde_json::json!({"cmd": "mouse", "dx": dx, "dy": dy, "buttons": 0}));
+                            }
+                        }
+                    } else {
+                        let buttons = if over { u8::from(primary) | u8::from(secondary) << 1 | u8::from(middle) << 2 } else { 0 };
+                        let (dx, dy) = if over { run.mouse.tracker.moved((delta.x * picture_size[0] as f32 / rect.width().max(1.0), delta.y * picture_size[1] as f32 / rect.height().max(1.0))) } else { (0, 0) };
+                        if dx != 0 || dy != 0 || buttons != run.mouse_buttons {
+                            run.mouse_buttons = buttons;
+                            run.send(serde_json::json!({"cmd": "mouse", "dx": dx, "dy": dy, "buttons": buttons}));
+                        }
                     }
                 }
+                let calibrating = run.mouse.stage_words(run.machine.name());
                 let words = match (&gone, &ready) {
                     (Some(problem), _) => problem.clone(),
+                    _ if calibrating.is_some() => calibrating.clone().unwrap_or_default(),
                     (None, None) => crate::i18n::tf!("Starting {}\u{2026}", run.core.name),
                     (None, Some(ready)) if ready.error.is_some() => ready.error.clone().unwrap_or_default(),
                     (None, Some(_)) if focused && run.core.keyboard => crate::i18n::tr("The keys go to the machine. Click the text to type there again.").into(),
@@ -570,6 +742,12 @@ impl Limoniter {
                     (None, Some(_)) => crate::i18n::tr("Click the screen to give the machine the keyboard.").into(),
                 };
                 ui.add(egui::Label::new(RichText::new(words).color(theme::text_faint()).size(12.0)).wrap());
+                if let Some(calib) = &run.mouse.calib {
+                    ui.add(egui::ProgressBar::new(calib.progress()).desired_width(220.0));
+                }
+                if let Some(said) = &run.mouse.said {
+                    ui.label(RichText::new(said.as_str()).color(theme::text_dim()).size(12.0));
+                }
                 if gone.is_some() && log.is_file() {
                     ui.label(RichText::new(crate::i18n::tf!("The helper's log is in {}", log.display())).color(theme::text_faint()).size(11.5));
                 }
@@ -584,6 +762,22 @@ impl Limoniter {
                 }
                 if let Some(note) = &run.note {
                     ui.label(RichText::new(note.as_str()).color(theme::text_dim()).size(12.0));
+                }
+                if run.show_options && run.core.mouse {
+                    egui::CollapsingHeader::new(crate::i18n::tr("Mouse")).id_salt("retro-mouse").default_open(true).show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| run.mouse_controls(ui, &ctx, true));
+                        let cal = run.mouse.tracker.cal;
+                        let (sx, sy) = (format!("{:.2}", cal.sx), format!("{:.2}", cal.sy));
+                        let kind = if run.mouse.calibrated { crate::i18n::tr("calibrated") } else { crate::i18n::tr("a guess, not calibrated") };
+                        ui.label(RichText::new(crate::i18n::tf!("A count moves the pointer {sx} screen pixels across and {sy} down ({kind}). Calibrating is kept for next time, for each picture size.")).color(theme::text_faint()).size(11.5));
+                        let mut hide = run.mouse.hide;
+                        if ui.checkbox(&mut hide, crate::i18n::tr("Hide the PC's pointer over the screen once the mouse is calibrated")).changed() {
+                            run.mouse.hide = hide;
+                            let mut prefs = retro::Prefs::load();
+                            prefs.hide_pointer = hide;
+                            prefs.save();
+                        }
+                    });
                 }
                 if run.show_options
                     && let Some(ready) = &ready
@@ -901,8 +1095,8 @@ mod tests {
     #[test]
     fn a_held_mouse_moves_by_the_raw_moves_and_f12_or_the_middle_button_lets_go() {
         let moved = |x, y| egui::Event::MouseMoved(egui::vec2(x, y));
-        assert_eq!(RetroRun::held_mouse(&[moved(3.0, -2.0), moved(1.4, 0.0)], true, false), (4, -2, 1, false));
-        assert_eq!(RetroRun::held_mouse(&[], false, true), (0, 0, 2, false));
+        assert_eq!(RetroRun::held_mouse(&[moved(3.0, -2.0), moved(1.5, 0.0)], true, false), (4.5, -2.0, 1, false));
+        assert_eq!(RetroRun::held_mouse(&[], false, true), (0.0, 0.0, 2, false));
         let middle = egui::Event::PointerButton { pos: egui::Pos2::ZERO, button: egui::PointerButton::Middle, pressed: true, modifiers: egui::Modifiers::default() };
         assert!(RetroRun::held_mouse(&[middle], false, false).3);
         let f12 = egui::Event::Key { key: egui::Key::F12, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::default() };
@@ -924,6 +1118,7 @@ mod tests {
             modifiers: egui::Modifiers::default(),
             mouse_buttons: 0,
             mouse_held: false,
+            mouse: MouseState::default(),
             show_memory: false,
             show_options: false,
             typed: String::new(),
@@ -1045,6 +1240,7 @@ mod tests {
             modifiers: egui::Modifiers::default(),
             mouse_buttons: 0,
             mouse_held: false,
+            mouse: MouseState::default(),
             show_memory: false,
             show_options: false,
             typed: String::new(),
@@ -1093,6 +1289,132 @@ mod tests {
         for code in [282, 284, 290] {
             assert!(got.contains(&format!("\"code\":{code},\"down\":true")) || got.contains(&format!("\"code\":{code}")), "key {code} was sent: {got}");
         }
+        app.running.sessions.clear();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Writes a frames file as the helper does: two buffers of the same blank picture, this frame number.
+    #[cfg(unix)]
+    fn write_blank_frame(path: &Path, width: u32, height: u32, number: u64) {
+        let capacity = (width * height * 4) as usize;
+        let mut bytes = vec![0u8; retro::FRAME_HEADER + capacity * 2];
+        bytes[..8].copy_from_slice(b"LIMRETRO");
+        bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
+        bytes[12..16].copy_from_slice(&(capacity as u32).to_le_bytes());
+        bytes[16..24].copy_from_slice(&number.to_le_bytes());
+        for i in 0..2 {
+            bytes[24 + i * 8..28 + i * 8].copy_from_slice(&width.to_le_bytes());
+            bytes[28 + i * 8..32 + i * 8].copy_from_slice(&height.to_le_bytes());
+            for px in bytes[retro::FRAME_HEADER + capacity * i..][..capacity].chunks_mut(4) {
+                px.copy_from_slice(&[10, 20, 30, 255]);
+            }
+        }
+        let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(path).unwrap();
+        std::io::Write::write_all(&mut file, &bytes).unwrap();
+    }
+
+    /// The Calibrate mouse button pins the machine's pointer in the corner with big moves, then (the pictures
+    /// showing no pointer to find) asks for clicks on its tip and works the scale out from them.
+    #[cfg(unix)]
+    #[test]
+    fn calibrate_mouse_pins_the_pointer_and_takes_clicks_when_it_cant_be_found() {
+        let dir = std::env::temp_dir().join(format!("limoniter-retro-mouse-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("helper");
+        let sent = dir.join("sent.txt");
+        std::fs::write(&script, format!("#!/bin/sh\necho '{{\"event\":\"ready\",\"core\":\"PUAE\",\"version\":\"5\",\"loaded\":true,\"protocol\":1,\"width\":64,\"height\":48,\"aspect\":1.3333}}'\ncat > '{}'\n", sent.display())).unwrap();
+        crate::emulator_get::make_runnable(&script, 0o755);
+        let frames = dir.join("frames");
+        let mut number = 1;
+        write_blank_frame(&frames, 64, 48, number);
+        let start = retro::Start { helper: &script, core: &dir, frames: &frames, system: &dir, saves: &dir, game: None, options: &[], silent: true };
+        let mut helper = Helper::start(&start).unwrap();
+        helper.wait_ready(std::time::Duration::from_secs(5)).unwrap();
+        let run = RetroRun {
+            helper: Some(helper),
+            core: retro::core_for(Machine::Amiga).unwrap(),
+            machine: Machine::Amiga,
+            frame: 0,
+            size: [0, 0],
+            paused: false,
+            muted: false,
+            keys: Vec::new(),
+            joypad: 0,
+            modifiers: egui::Modifiers::default(),
+            mouse_buttons: 0,
+            mouse_held: false,
+            mouse: MouseState::default(),
+            show_memory: false,
+            show_options: false,
+            typed: String::new(),
+            memory: None,
+            memory_before: None,
+            reading: None,
+            read_at: None,
+            waiting: Vec::new(),
+            note: None,
+            folder: dir.clone(),
+            state_file: dir.join("state"),
+            trainer: Trainer::default(),
+        };
+        let core_name = run.core.core;
+        let (mut app, ctx) = super::super::tests::app_with("");
+        let doc_id = app.docs[app.active].id;
+        let program = crate::running::Runnable { machine: Machine::Amiga, format: crate::running::Format::Adf, name: "game".into(), bytes: std::sync::Arc::new(vec![0; 16]) };
+        app.running.sessions.push(Session { target: retro::target_name(Machine::Amiga), machine: Machine::Amiga, file: "game.adf".into(), kind: SessionKind::Retro { machine: Box::new(run), doc_id, run: Box::new(program), texture: None }, started: Instant::now() });
+        // Each drawing has a new picture, as a running machine's would.
+        let mut draw = |app: &mut Limoniter, events: Vec<egui::Event>| {
+            number += 1;
+            write_blank_frame(&frames, 64, 48, number);
+            super::super::tests::draw(app, &ctx, events)
+        };
+        draw(&mut app, Vec::new());
+        draw(&mut app, Vec::new());
+        let button = ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("retro-calibrate-bar"))).expect("the Calibrate mouse button is drawn").center();
+        let click = |at: egui::Pos2, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::default() };
+        draw(&mut app, vec![egui::Event::PointerMoved(button), click(button, true)]);
+        draw(&mut app, vec![click(button, false)]);
+        let calibrating = |app: &Limoniter| match &app.running.sessions[0].kind {
+            SessionKind::Retro { machine, .. } => (machine.mouse.calib.is_some(), machine.mouse.calib.as_ref().is_some_and(Calibration::asking)),
+            _ => unreachable!(),
+        };
+        assert!(calibrating(&app).0, "the button started a calibration");
+        // On to where it asks, a picture at a time.
+        let mut frames_drawn = 0;
+        while !calibrating(&app).1 && frames_drawn < 1000 {
+            draw(&mut app, Vec::new());
+            frames_drawn += 1;
+        }
+        assert!(calibrating(&app).1, "with nothing to find, it asks the person");
+        let screen = ctx.read_response(screen_id()).expect("the screen is drawn").rect;
+        let (a, b) = (screen.min + egui::vec2(screen.width() * 0.1, screen.height() * 0.1), screen.min + egui::vec2(screen.width() * 0.6, screen.height() * 0.5));
+        draw(&mut app, vec![egui::Event::PointerMoved(a), click(a, true)]);
+        draw(&mut app, vec![click(a, false)]);
+        frames_drawn = 0;
+        while !calibrating(&app).1 && calibrating(&app).0 && frames_drawn < 1000 {
+            draw(&mut app, Vec::new());
+            frames_drawn += 1;
+        }
+        draw(&mut app, vec![egui::Event::PointerMoved(b), click(b, true)]);
+        draw(&mut app, vec![click(b, false)]);
+        draw(&mut app, Vec::new());
+        assert!(!calibrating(&app).0, "finished");
+        let (pa, pb) = (MouseState::picture_place(a, screen, [64, 48]), MouseState::picture_place(b, screen, [64, 48]));
+        let kept = retro::Prefs::load().mouse_for(core_name, 64, 48).expect("kept for next time");
+        assert!((kept.sx - (pb.0 - pa.0) / 60.0).abs() < 0.01 && (kept.sy - (pb.1 - pa.1) / 60.0).abs() < 0.01, "{kept:?}");
+        assert!((kept.ox - pa.0).abs() < 0.01 && (kept.oy - pa.1).abs() < 0.01);
+        let mut got = String::new();
+        for _ in 0..100 {
+            got = std::fs::read_to_string(&sent).unwrap_or_default();
+            if got.matches("\"dx\":1,\"dy\":1").count() >= 60 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(got.matches("\"dx\":-30,\"dy\":-30").count() >= 30, "pinned the pointer in the corner: {got}");
+        assert!(got.matches("\"dx\":1,\"dy\":1").count() >= 60, "then moved it a count at a time");
+        assert!(!got.contains("\"dx\":2"), "never more than a count or two at once outside the pinning");
         app.running.sessions.clear();
         std::fs::remove_dir_all(&dir).ok();
     }

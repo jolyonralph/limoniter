@@ -22316,3 +22316,142 @@ Underlining, fonts, sizes, colours, indents, tab stops, line spacing, sections a
 Word for Windows 1 and 2	Word für Windows 1 und 2
 the bytes DB A5, version {} (Word {}.x for Windows), text from 0x{:X} to 0x{:X}{}	die Bytes DB A5, Version {} (Word {}.x für Windows), Text von 0x{:X} bis 0x{:X}{}
 {} characters of annotations or macros after the headers aren't shown.	{} Zeichen an Anmerkungen oder Makros nach den Kopfzeilen werden nicht angezeigt.
+\nBlocks cleaned (overwritten with zeros): {}.\nFree space now: {} bytes in {} blocks.\n	\nBlöcke bereinigt (mit Nullen überschrieben): {}.\nJetzt freier Platz: {} Bytes in {} Blöcken.\n
+\nFiles and folders put back in their folders after a damaged part of the folder:\n	\nDateien und Ordner, die nach einem beschädigten Teil des Ordners wieder in ihre Ordner gelegt wurden:\n
+\nFolders made again (their own header was lost, so their names and dates are Limoniter's):\n	\nOrdner, die neu angelegt wurden (ihr eigener Kopf ging verloren, daher stammen ihre Namen und Daten von Limoniter):\n
+\nFound by searching the disk (the root and bitmap were lost, so these are in the folder Recovered; they may be old deleted files):\n	\nBei der Suche auf dem Datenträger gefunden (Root und Bitmap gingen verloren, daher liegen sie im Ordner Recovered; es können alte gelöschte Dateien sein):\n
+\nParts of the disk rebuilt: {}.\n	\nTeile des Datenträgers wiederhergestellt: {}.\n
+ ({s} bytes)	 ({s} Bytes)
+ The scan was stopped early.	 Die Suche wurde vorzeitig abgebrochen.
+(folder at block {})/	(Ordner bei Block {})/
+A boot block brainfile (Safe Hex International's Bootblock.brainfile) that names the boot block viruses and other boot blocks Limoniter doesn't know itself. It's used when a disk is opened, in Identify for Amiga disks, and by Retro, Set up, Scan for boot-block viruses	Ein Bootblock-Brainfile (Bootblock.brainfile von Safe Hex International), das die Bootblock-Viren und andere Bootblöcke nennt, die Limoniter nicht selbst kennt. Es wird beim Öffnen eines Datenträgers verwendet, bei Erkennen für Amiga-Datenträger und bei Retro, Einrichten, Nach Bootblock-Viren suchen
+A count moves the pointer {sx} screen pixels across and {sy} down ({kind}). Calibrating is kept for next time, for each picture size.	Eine Zählung bewegt den Zeiger {sx} Bildschirmpixel nach rechts und {sy} nach unten ({kind}). Die Kalibrierung wird für jede Bildgröße für das nächste Mal gespeichert.
+Boot block brainfile	Bootblock-Brainfile
+Boot block is	Der Bootblock ist
+Boot block: {name}	Bootblock: {name}
+Boot block: {name}. Repair a copy can install a standard boot block	Bootblock: {name}. Mit „Kopie reparieren“ kann ein Standard-Bootblock installiert werden
+Boot block: {name}: a known virus. Repair a copy can install a standard boot block	Bootblock: {name}: ein bekanntes Virus. Mit „Kopie reparieren“ kann ein Standard-Bootblock installiert werden
+Boot code Limoniter doesn't know	Bootcode, den Limoniter nicht kennt
+But the pointer speeds up when it's moved further, which spoils lining up. Turn off its acceleration (on the Amiga, Accelerate in Workbench's Input preferences) and calibrate again.	Der Zeiger wird aber schneller, wenn man ihn weiter bewegt, und das stört das Ausrichten. Schalten Sie seine Beschleunigung ab (beim Amiga „Accelerate“ in den Input-Einstellungen der Workbench) und kalibrieren Sie erneut.
+Calibrate mouse	Maus kalibrieren
+Calibrating didn't work: the picture changed or the clicks didn't show the pointer moving down and right. Try again.	Das Kalibrieren hat nicht funktioniert: Das Bild hat sich geändert, oder die Klicks zeigten nicht, dass sich der Zeiger nach unten und rechts bewegt. Versuchen Sie es erneut.
+Calibrating the mouse: measuring across…	Maus wird kalibriert: Messung nach rechts…
+Calibrating the mouse: measuring down…	Maus wird kalibriert: Messung nach unten…
+Calibrating the mouse: moving the pointer along…	Maus wird kalibriert: Zeiger wird weiterbewegt…
+Calibrating the mouse: moving the pointer to the corner…	Maus wird kalibriert: Zeiger wird in die Ecke bewegt…
+Calibrating was cancelled.	Das Kalibrieren wurde abgebrochen.
+Cancel calibrating	Kalibrieren abbrechen
+Carry on first: calibrating needs the machine running	Fahren Sie zuerst fort: Zum Kalibrieren muss die Maschine laufen
+Choose a boot block brainfile	Bootblock-Brainfile wählen
+Click a disk to open it.	Klicken Sie auf einen Datenträger, um ihn zu öffnen.
+Click the tip of the {machine}'s pointer, in the corner.	Klicken Sie auf die Spitze des Zeigers des {machine} in der Ecke.
+Click the tip of the {machine}'s pointer, where it is now.	Klicken Sie auf die Spitze des Zeigers des {machine}, dort, wo er jetzt ist.
+Damaged	Beschädigt
+Downloading the brainfile…	Das Brainfile wird heruntergeladen…
+Downloads Safe Hex International's brainfile from Aminet, after you've said you understand it's a third-party file	Lädt das Brainfile von Safe Hex International von Aminet herunter, nachdem Sie bestätigt haben, dass Sie verstehen, dass es eine Datei von Dritten ist
+Empty: nothing in the boot block	Leer: nichts im Bootblock
+Files and folders removed (replace these from another copy of the disk):\n	Entfernte Dateien und Ordner (ersetzen Sie diese aus einer anderen Kopie des Datenträgers):\n
+Finds how far the {} pointer moves for each step of the mouse, so that it stays under the PC's pointer over the screen. It takes a few seconds, and needs no other program using the pointer.	Ermittelt, wie weit sich der Zeiger des {} bei jedem Schritt der Maus bewegt, damit er über dem Bildschirm unter dem Zeiger des PCs bleibt. Das dauert einige Sekunden, und kein anderes Programm darf den Zeiger verwenden.
+Folders made again: {}.	Ordner neu angelegt: {}.
+Formatted, with no boot code: not bootable	Formatiert, ohne Bootcode: nicht bootfähig
+Get it…	Herunterladen…
+Get the boot block brainfile	Bootblock-Brainfile herunterladen
+Hide the PC's pointer over the screen once the mouse is calibrated	Den Zeiger des PCs über dem Bildschirm ausblenden, sobald die Maus kalibriert ist
+Install a standard bootable boot block	Standardmäßigen bootfähigen Bootblock installieren
+Intro or demo	Intro oder Demo
+Limoniter can download Safe Hex International's boot block brainfile, the list old virus checkers used to tell boot block viruses by, from Aminet (aminet.net/util/virus). It is one small data file, taken out of its archive and checked before it's kept. Nothing from the archive is run.	Limoniter kann das Bootblock-Brainfile von Safe Hex International von Aminet (aminet.net/util/virus) herunterladen, die Liste, an der alte Virenscanner Bootblock-Viren erkannten. Es ist eine kleine Datendatei, die aus ihrem Archiv herausgenommen und geprüft wird, bevor sie behalten wird. Nichts aus dem Archiv wird ausgeführt.
+Limoniter has no folder to keep the file in.	Limoniter hat keinen Ordner, in dem die Datei gespeichert werden kann.
+Line up	Ausrichten
+Loader	Loader
+Looks at the boot block of every .adf, .adz and .dms disk image in a folder and the folders inside it, and says which are known viruses. Nothing is changed.	Prüft den Bootblock jedes .adf-, .adz- und .dms-Datenträgerimages in einem Ordner und seinen Unterordnern und meldet, welche bekannte Viren sind. Nichts wird verändert.
+Make a copy of the disk just read with the damaged files taken off and the bad blocks replaced by clean formatted ones, so the missing files can be put back from another source	Eine Kopie des soeben gelesenen Datenträgers erstellen, bei der die beschädigten Dateien entfernt und die defekten Blöcke durch saubere formatierte ersetzt sind, sodass die fehlenden Dateien aus einer anderen Quelle zurückgelegt werden können
+Make a copy of this disk with the damaged files taken off and the bad blocks replaced by clean formatted ones, so the missing files can be put back from another source. This image isn't changed.	Eine Kopie dieses Datenträgers erstellen, bei der die beschädigten Dateien entfernt und die defekten Blöcke durch saubere formatierte ersetzt sind, sodass die fehlenden Dateien aus einer anderen Quelle zurückgelegt werden können. Dieses Image wird nicht verändert.
+Mouse	Maus
+No disk images were found there.	Dort wurden keine Datenträgerimages gefunden.
+No file had to be removed.\n	Es musste keine Datei entfernt werden.\n
+No file has to be removed.	Es muss keine Datei entfernt werden.
+None: only the standard boot blocks are known	Keines: Nur die Standard-Bootblöcke sind bekannt
+Not AmigaDOS	Kein AmigaDOS
+Not a disk image this reads, or too big to be a floppy.	Kein Datenträgerimage, das hier gelesen wird, oder zu groß für eine Diskette.
+Not an AmigaDOS boot block (NDOS, a Kickstart disk or something that loads itself)	Kein AmigaDOS-Bootblock (NDOS, eine Kickstart-Diskette oder etwas, das sich selbst lädt)
+Not bootable: its checksum is wrong	Nicht bootfähig: Die Prüfsumme ist falsch
+Not bootable: the boot block is cut short	Nicht bootfähig: Der Bootblock ist abgeschnitten
+Only standard 880K and 1.76MB Amiga floppy images are repaired.	Nur Amiga-Diskettenimages der Standardgrößen 880K und 1,76MB werden repariert.
+Puts the machine's pointer in the corner and walks it under the PC's pointer, if they have drifted apart	Setzt den Zeiger der Maschine in die Ecke und führt ihn unter den Zeiger des PCs, falls sie auseinandergedriftet sind
+Rebuilt: {}.	Wiederhergestellt: {}.
+Recognised by: {}	Erkannt an: {}
+Recovered	Recovered
+Recovered-{parent}	Recovered-{parent}
+Repair a copy	Kopie reparieren
+Repair a copy…	Kopie reparieren…
+Repair of {image}, made by Limoniter. The original image wasn't changed.\n\n	Reparatur von {image}, erstellt von Limoniter. Das ursprüngliche Image wurde nicht verändert.\n\n
+Repaired copy saved as {}; the files to replace are listed in {}.	Reparierte Kopie gespeichert als {}; die zu ersetzenden Dateien sind in {} aufgelistet.
+Replaces the disk's boot block with the standard one that starts AmigaDOS. Ticked when the boot block is damaged; left unticked when it reads but isn't the standard one, as old disks often carried boot-block viruses.	Ersetzt den Bootblock des Datenträgers durch den Standard-Bootblock, der AmigaDOS startet. Angehakt, wenn der Bootblock beschädigt ist; nicht angehakt, wenn er lesbar, aber nicht der Standard-Bootblock ist, da alte Datenträger oft Bootblock-Viren trugen.
+Save the repaired copy	Die reparierte Kopie speichern
+Saved beside this image as NAME (repaired).adf, with NAME (repaired).txt listing the files to replace	Neben diesem Image gespeichert als NAME (repaired).adf, mit NAME (repaired).txt, das die zu ersetzenden Dateien auflistet
+Saved the repaired copy as {} and its report as {}.\n\n{}\n\nFiles can be added to the copy here to put back what was removed.	Die reparierte Kopie wurde als {} gespeichert und ihr Bericht als {}.\n\n{}\n\nDateien können hier zur Kopie hinzugefügt werden, um zurückzulegen, was entfernt wurde.
+Scan	Suchen
+Scan for boot-block viruses	Nach Bootblock-Viren suchen
+Scan for boot-block viruses…	Nach Bootblock-Viren suchen…
+Standard	Standard
+Standard AmigaDOS boot block (1.x, or Limoniter's own)	Standard-AmigaDOS-Bootblock (1.x oder der eigene von Limoniter)
+Standard AmigaDOS boot block (2.0 and later)	Standard-AmigaDOS-Bootblock (2.0 und neuer)
+That file is too big to be a boot block brainfile.	Diese Datei ist zu groß für ein Bootblock-Brainfile.
+The archive has no brainfile in it.	Das Archiv enthält kein Brainfile.
+The boot block was damaged: a standard one for DOS\\{dos} was written. It isn't bootable, so a bootable disk needs its boot block put back (or installed with the Workbench's Install command).	Der Bootblock war beschädigt: Ein Standard-Bootblock für DOS\\{dos} wurde geschrieben. Er ist nicht bootfähig, daher muss für einen bootfähigen Datenträger sein Bootblock wieder eingespielt werden (oder mit dem Befehl Install der Workbench installiert werden).
+The boot block {old}: a standard bootable one for DOS\\{dos} was installed. It starts the disk's AmigaDOS as the Workbench's Install command does; any other boot code the disk had is gone.	Der Bootblock {old}: Ein bootfähiger Standard-Bootblock für DOS\\{dos} wurde installiert. Er startet das AmigaDOS des Datenträgers, wie es der Befehl Install der Workbench tut; anderer Bootcode des Datenträgers ist weg.
+The brainfile is downloaded, checked and chosen: {}	Das Brainfile wurde heruntergeladen, geprüft und gewählt: {}
+The curated archive	Das kuratierte Archiv
+The disk had a directory cache, which the removals would leave out of date; it was dropped, and the disk is now an ordinary one of the same kind.	Der Datenträger hatte einen Verzeichnis-Cache, den die Entfernungen veraltet zurückgelassen hätten; er wurde verworfen, und der Datenträger ist jetzt ein gewöhnlicher der gleichen Art.
+The disk has no room for its bitmap.	Der Datenträger hat keinen Platz für seine Bitmap.
+The download stopped.	Der Download wurde abgebrochen.
+The folder of disk images to scan	Der Ordner mit den zu prüfenden Datenträgerimages
+The mouse is calibrated: a count moves the {machine} pointer {sx} screen pixels across and {sy} down.	Die Maus ist kalibriert: Eine Zählung bewegt den Zeiger des {machine} {sx} Bildschirmpixel nach rechts und {sy} nach unten.
+The pointer couldn't be found in the pictures by itself, so point it out.	Der Zeiger konnte in den Bildern nicht selbst gefunden werden, zeigen Sie ihn daher an.
+The repaired disk doesn't open: {e}	Der reparierte Datenträger lässt sich nicht öffnen: {e}
+The repaired disk's bitmap disagrees with its files at block {b}.	Die Bitmap des reparierten Datenträgers stimmt bei Block {b} nicht mit seinen Dateien überein.
+The repaired disk's bitmap is missing.	Die Bitmap des reparierten Datenträgers fehlt.
+This brainfile is cut short.	Dieses Brainfile ist abgeschnitten.
+This brainfile names no boot blocks.	Dieses Brainfile nennt keine Bootblöcke.
+This disk has no AmigaDOS boot block, so it's probably not an AmigaDOS disk: it isn't repaired.	Dieser Datenträger hat keinen AmigaDOS-Bootblock, ist also wahrscheinlich kein AmigaDOS-Datenträger: Er wird nicht repariert.
+This is a third-party file. It belongs to its authors, and you are responsible for your own checks that you are authorised to use it.	Dies ist eine Datei von Dritten. Sie gehört ihren Autoren, und Sie sind selbst dafür verantwortlich zu prüfen, ob Sie sie verwenden dürfen.
+This isn't a boot block brainfile Limoniter reads: it reads Safe Hex International's Bootblock.brainfile, and its own text list.	Das ist kein Bootblock-Brainfile, das Limoniter liest: Es liest das Bootblock.brainfile von Safe Hex International und seine eigene Textliste.
+This list names no boot blocks.	Diese Liste nennt keine Bootblöcke.
+Too short to hold a boot block.	Zu kurz für einen Bootblock.
+Use none	Keines verwenden
+Use the folder set in Settings, Curated archive folder	Den in den Einstellungen unter Kuratierter Archivordner festgelegten Ordner verwenden
+Utility	Utility
+Virus	Virus
+What was downloaded isn't the archive expected (its size or checksum is different), so it wasn't kept.	Das Heruntergeladene ist nicht das erwartete Archiv (seine Größe oder Prüfsumme ist anders), daher wurde es nicht behalten.
+a block of its data couldn't be read	ein Block seiner Daten konnte nicht gelesen werden
+a block of its data is damaged	ein Block seiner Daten ist beschädigt
+a block of its list couldn't be read	ein Block seiner Liste konnte nicht gelesen werden
+a block of its list is damaged	ein Block seiner Liste ist beschädigt
+a guess, not calibrated	eine Schätzung, nicht kalibriert
+boot block list	Bootblock-Liste
+brainfile	Brainfile
+brainfile {version}	Brainfile {version}
+built in	eingebaut
+calibrated	kalibriert
+its blocks hold less than its size	seine Blöcke fassen weniger als seine Größe
+its header couldn't be read, so its name and size are lost	sein Kopf konnte nicht gelesen werden, daher gingen Name und Größe verloren
+its list of blocks is cut short	seine Blockliste ist abgeschnitten
+its list of blocks is damaged	seine Blockliste ist beschädigt
+its list points outside the disk	seine Liste verweist außerhalb des Datenträgers
+some of its blocks are also used by another file, so it can't be told which is whole	einige seiner Blöcke werden auch von einer anderen Datei verwendet, daher lässt sich nicht sagen, welche intakt ist
+the file it links to was removed	die Datei, auf die er verweist, wurde entfernt
+the root block	der Root-Block
+was damaged	war beschädigt
+wasn't the standard one	war nicht der Standard-Bootblock
+{folder}(unknown entry, header block {})	{folder}(unbekannter Eintrag, Kopfblock {})
+{} (can't be read)	{} (kann nicht gelesen werden)
+{} ({} boot blocks, {})	{} ({} Bootblöcke, {})
+{} blocks will be overwritten with clean formatted ones; {} KB will be free.	{} Blöcke werden mit sauberen formatierten überschrieben; {} KB werden frei sein.
+{} disk(s) looked at: no known boot block viruses.	{} Datenträger angesehen: keine bekannten Bootblock-Viren.
+{} disk(s) looked at: {viruses} with a known boot block virus.	{} Datenträger angesehen: {viruses} mit einem bekannten Bootblock-Virus.
+{} doesn't read back from the repaired disk: {e}	{} lässt sich vom reparierten Datenträger nicht zurücklesen: {e}
+{} files and folders will be removed: {}.	{} Dateien und Ordner werden entfernt: {}.
+{} found beyond a damaged part of a folder will be put back: {}.	{} jenseits eines beschädigten Teils eines Ordners gefunden, wird zurückgelegt: {}.
+{} found by searching the disk, as the root and bitmap are lost, go in a folder called Recovered: {}.	{} bei der Suche auf dem Datenträger gefunden, da Root und Bitmap verloren sind, kommen in einen Ordner namens Recovered: {}.
+{} is the boot block brainfile now.	{} ist jetzt das Bootblock-Brainfile.
+{}: a known virus	{}: ein bekanntes Virus

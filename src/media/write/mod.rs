@@ -9,6 +9,7 @@
 mod acorn;
 mod adfs;
 mod amiga;
+pub(crate) mod amiga_repair;
 mod amosbanks;
 mod apple2;
 mod atari;

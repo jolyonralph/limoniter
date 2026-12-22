@@ -18,15 +18,15 @@ const BLOCK: usize = 512;
 const TABLE: usize = 72;
 
 pub struct Adf {
-    bytes: Vec<u8>,
-    blocks: u32,
-    root: u32,
-    ffs: bool,
-    international: bool,
+    pub(super) bytes: Vec<u8>,
+    pub(super) blocks: u32,
+    pub(super) root: u32,
+    pub(super) ffs: bool,
+    pub(super) international: bool,
 }
 
 /// A date now, as AmigaDOS keeps it: days since 1978, minutes, ticks.
-fn now() -> [u32; 3] {
+pub(super) fn now() -> [u32; 3] {
     let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let since_1978 = seconds.saturating_sub(252_460_800);
     [(since_1978 / 86_400) as u32, ((since_1978 % 86_400) / 60) as u32, ((since_1978 % 60) * 50) as u32]
@@ -60,6 +60,12 @@ pub fn blank(label: &str, ffs: bool, high_density: bool) -> Vec<u8> {
 }
 
 impl Adf {
+    /// The bytes of a floppy as they are, whatever state they're in, for the repair to work on (see `amiga_repair`).
+    pub(super) fn raw(bytes: Vec<u8>, ffs: bool, international: bool) -> Self {
+        let blocks = (bytes.len() / BLOCK) as u32;
+        Self { bytes, blocks, root: blocks / 2, ffs, international }
+    }
+
     pub fn open(bytes: Vec<u8>) -> Result<Self, String> {
         if !bytes.starts_with(b"DOS") || bytes.len() < 4 {
             return Err(crate::i18n::tr("This Amiga disk has no AmigaDOS boot block.").into());
@@ -86,23 +92,23 @@ impl Adf {
         block as usize * BLOCK + index * 4
     }
 
-    fn long(&self, block: u32, index: usize) -> u32 {
+    pub(super) fn long(&self, block: u32, index: usize) -> u32 {
         let at = Self::at(block, index);
         u32::from_be_bytes([self.bytes[at], self.bytes[at + 1], self.bytes[at + 2], self.bytes[at + 3]])
     }
 
-    fn set_long(&mut self, block: u32, index: usize, value: u32) {
+    pub(super) fn set_long(&mut self, block: u32, index: usize, value: u32) {
         let at = Self::at(block, index);
         self.bytes[at..at + 4].copy_from_slice(&value.to_be_bytes());
     }
 
-    fn clear(&mut self, block: u32) {
+    pub(super) fn clear(&mut self, block: u32) {
         let at = block as usize * BLOCK;
         self.bytes[at..at + BLOCK].fill(0);
     }
 
     /// Sets a block's checksum (long 5, or long 0 in a bitmap block), so its longs add to zero.
-    fn checksum_at(&mut self, block: u32, index: usize) {
+    pub(super) fn checksum_at(&mut self, block: u32, index: usize) {
         self.set_long(block, index, 0);
         let sum = (0..BLOCK / 4).fold(0u32, |sum, i| sum.wrapping_add(self.long(block, i)));
         self.set_long(block, index, sum.wrapping_neg());
@@ -153,7 +159,7 @@ impl Adf {
         self.set_long(bitmap, long, if free { value | mask } else { value & !mask });
     }
 
-    fn free_blocks(&self) -> usize {
+    pub(super) fn free_blocks(&self) -> usize {
         (2..self.blocks).filter(|b| self.is_free(*b)).count()
     }
 
@@ -172,7 +178,7 @@ impl Adf {
 
     /// The hash of a name in a folder's table, as AmigaDOS works it out (upper-casing accented letters too on an
     /// international disk).
-    fn hash(&self, name: &str) -> usize {
+    pub(super) fn hash(&self, name: &str) -> usize {
         let mut hash = name.chars().count() as u32;
         for c in name.chars() {
             let mut b = u32::from(c) & 0xFF;

@@ -46,6 +46,8 @@ pub(super) struct GwWindow {
     note: String,
     output: String,
     summary: Option<String>,
+    /// A damaged Amiga floppy just read: the image, what a repaired copy would do, and whether that's being asked about.
+    repair: Option<(PathBuf, String, bool, Option<bool>)>,
     /// Shows every format `gw` knows, with a filter.
     more: bool,
     filter: String,
@@ -53,6 +55,8 @@ pub(super) struct GwWindow {
     looking: Option<Receiver<Result<Guess, String>>>,
     /// What the last one looked at is.
     guess: Option<String>,
+    /// What the boot block of the disk Identify looked at is, for an Amiga disk.
+    boot: Option<crate::amiga_bootblock_id::Identity>,
     /// The disk is to be read once it's known what it is.
     then_read: bool,
     /// What Identify found, for the Read that comes next: that one needn't look at the disk again. It's for one read
@@ -85,7 +89,7 @@ struct Naming {
 impl GwWindow {
     fn new(prefs: &gw::Prefs, tab: Tab) -> GwWindow {
         let program = gw::found_cached(prefs);
-        let mut window = GwWindow { tab, program, info: None, job: None, queue: VecDeque::new(), install: None, latest: None, latest_version: None, note: String::new(), output: String::new(), summary: None, more: false, filter: String::new(), looking: None, guess: None, then_read: false, identified: None, reading: None, extended: false, to_extend: None, finding_names: None, naming: None, write_from: String::new(), confirm: None };
+        let mut window = GwWindow { tab, program, info: None, job: None, queue: VecDeque::new(), install: None, latest: None, latest_version: None, note: String::new(), output: String::new(), summary: None, repair: None, more: false, filter: String::new(), looking: None, guess: None, boot: None, then_read: false, identified: None, reading: None, extended: false, to_extend: None, finding_names: None, naming: None, write_from: String::new(), confirm: None };
         // What's plugged in, and the tools' version, whenever there are tools to ask.
         if window.program.is_some() {
             window.queue.push_back(Action::Info);
@@ -207,6 +211,12 @@ enum Asked {
     Name,
     ChooseWriteFrom,
     UseFront,
+    /// Shows or hides what a repaired copy of the disk just read would do.
+    RepairAsk,
+    /// Ticks or unticks installing a standard bootable boot block.
+    RepairBoot,
+    /// Saves the repaired copy and opens it.
+    Repair,
 }
 
 impl Limoniter {
@@ -382,11 +392,13 @@ impl Limoniter {
             Ok(guess) => guess,
             Err(problem) => {
                 window.guess = None;
+                window.boot = None;
                 window.summary = Some(crate::i18n::tf!("What was read couldn't be made sense of. {problem}"));
                 return;
             }
         };
         window.guess = Some(guess.said);
+        window.boot = guess.boot;
         window.extended = guess.extended;
         let mut prefs = self.gw_prefs.clone();
         if guess.format.is_empty() {
@@ -433,6 +445,7 @@ impl Limoniter {
         match identify::rename(&naming.image, &naming.text) {
             Ok(image) => {
                 window.summary = Some(crate::i18n::tf!("Saved as {}.", image.display()));
+                window.repair = crate::media::write::amiga_repair::plan(&image).map(|r| (image.clone(), r.preview(), false, r.boot_offer));
                 self.open_path(&image);
             }
             Err(problem) => {
@@ -446,6 +459,7 @@ impl Limoniter {
         match asked {
             Asked::Do(action) => {
                 window.confirm = None;
+                window.repair = None;
                 // The last one read is given its name before anything else is begun.
                 self.gw_name(window);
                 let identified = window.identified.take().filter(|found| found.drive == self.gw_prefs.drive);
@@ -459,6 +473,7 @@ impl Limoniter {
                     Action::Read(_) | Action::Identify(_) => {
                         window.then_read = matches!(action, Action::Read(_));
                         window.guess = None;
+                        window.boot = None;
                         // A file of its own each time, so no other look (another window's, or a test's) shares it.
                         static LOOKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                         let look = LOOKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -525,6 +540,27 @@ impl Limoniter {
             Asked::ChooseWriteFrom => {
                 if let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Choose the disk image to write")).pick_file() {
                     window.write_from = path.display().to_string();
+                }
+            }
+            Asked::RepairAsk => {
+                if let Some((_, _, asking, _)) = &mut window.repair {
+                    *asking = !*asking;
+                }
+            }
+            Asked::RepairBoot => {
+                if let Some((_, _, _, Some(ticked))) = &mut window.repair {
+                    *ticked = !*ticked;
+                }
+            }
+            Asked::Repair => {
+                if let Some((image, _, _, boot)) = window.repair.take() {
+                    match crate::media::write::amiga_repair::save(&image, boot) {
+                        Ok((copy, report, _)) => {
+                            window.summary = Some(crate::i18n::tf!("Repaired copy saved as {}; the files to replace are listed in {}.", copy.display(), report.display()));
+                            self.open_path(&copy);
+                        }
+                        Err(problem) => window.summary = Some(problem),
+                    }
                 }
             }
             Asked::UseFront => window.write_from = front.map(|p| p.display().to_string()).unwrap_or_default(),
@@ -674,6 +710,28 @@ fn draw(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, front: Option
     if let Some(summary) = &window.summary {
         ui.add_space(4.0);
         ui.label(RichText::new(summary).strong());
+    }
+    if let Some((_, preview, asking, boot)) = &window.repair {
+        if ui.selectable_label(*asking, crate::i18n::tr("Repair a copy\u{2026}")).on_hover_text(crate::i18n::tr("Make a copy of the disk just read with the damaged files taken off and the bad blocks replaced by clean formatted ones, so the missing files can be put back from another source")).clicked() {
+            asked = Some(Asked::RepairAsk);
+        }
+        if *asking {
+            ui.label(preview);
+            if let Some(ticked) = boot {
+                let mut ticked = *ticked;
+                if ui.checkbox(&mut ticked, crate::i18n::tr("Install a standard bootable boot block")).clicked() {
+                    asked = Some(Asked::RepairBoot);
+                }
+            }
+            ui.horizontal(|ui| {
+                if ui.button(crate::i18n::tr("Save the repaired copy")).clicked() {
+                    asked = Some(Asked::Repair);
+                }
+                if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                    asked = Some(Asked::RepairAsk);
+                }
+            });
+        }
     }
     if !text.is_empty() {
         egui::ScrollArea::vertical().id_salt("gw-output").max_height(170.0).stick_to_bottom(true).show(ui, |ui| {
@@ -835,6 +893,10 @@ fn draw_read(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, running:
     });
     if let Some(guess) = &window.guess {
         ui.add(egui::Label::new(RichText::new(crate::i18n::tf!("This disk: {guess}")).strong()).wrap());
+        if let Some(boot) = &window.boot {
+            let colour = if boot.is_virus() { theme::problem_mark() } else { theme::text_dim() };
+            ui.add(egui::Label::new(RichText::new(boot.line()).color(colour)).wrap());
+        }
     }
     if let Some(naming) = &mut window.naming {
         ui.add_space(4.0);
@@ -1068,6 +1130,11 @@ mod tests {
         assert!(browser.view().sections[0].rows.iter().any(|(_, said)| said.starts_with("1 sector missing")), "{:?}", browser.view().sections);
         let log = std::fs::read_to_string(dir.join("bin/log")).unwrap();
         assert!(log.contains(&format!("read --drive A --format amiga.amigados {}", read_as.display())), "{log}");
+        // A repaired copy is offered in the window too, and made.
+        assert!(app.gw.as_ref().unwrap().repair.is_some());
+        ask(&mut app, Asked::Repair);
+        assert!(dir.join("read/My game (repaired).adf").is_file() && dir.join("read/My game (repaired).txt").is_file());
+        assert!(app.gw.as_ref().unwrap().summary.as_deref().unwrap().contains("Repaired copy saved"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

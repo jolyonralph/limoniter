@@ -50,7 +50,7 @@
     <section class="hero">
       <div class="wrap hero-inner">
         <div class="hero-text">
-          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.24: Markdown and RTF edited as pages, old documents opened, windows for a second monitor and an Auto DJ that beatmatches</a> · Free and open source · Windows, macOS and Linux</p>
+          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.25: a synthesizer and piano roll, the compact Mac and the Archimedes built in, GIFs and videos edited, and old floppies identified</a> · Free and open source · Windows, macOS and Linux</p>
           <h1>A full IDE for today's code, and one that speaks <span class="speaks-line"><span class="speaks">PETSCII</span><span class="cursor" aria-hidden="true"></span></span></h1>
           <p class="lead">Limoniter is a full-strength text and hex editor, and now <a href="#ide">a full IDE</a>. Open a folder and you get an Explorer with Git's status, Go to file and symbol, a Search panel that shows every replacement before it's made, language servers it installs for you, and debugging for Python, C, C++ and Rust. It has column editing, an undo tree, Find in Files, <a href="#compare">folder and file compare with three-way merge</a>, code layout, macros, scripts and add-ons, and files of 10 GB open in milliseconds.</p>
           <p class="lead">It's also the only editor that knows the files of older computers, and a workshop for making new software for them. It edits their text byte for byte in the machine's own character set, opens their disks and tapes, lists their BASIC, and reads the type-in listings of old magazines from their scans. It <a href="#develop">assembles and disassembles</a> Z80, 6502, the Game Boy's SM83, 6809, 6309, 68000, x86 and ARM code, compiles BASIC and C for them, runs it on a built-in machine or in an emulator with <kbd>F9</kbd>, debugs it there at your source line, and sends your work back to the machine. <a href="#paint">Limonite Paint</a> draws their pictures within each machine's own limits, <a href="#new">a tracker</a> writes music for their sound chips, and a game kit makes platform games for the ZX Spectrum and the Spectrum Next.</p>
@@ -117,7 +117,7 @@
     <section class="numbers" aria-label="Limoniter in numbers">
       <div class="wrap numbers-grid">
         <div><strong>10 GB</strong><span>files opened in milliseconds, edited and searched</span></div>
-        <div><strong>7,900+</strong><span>automated tests, on Windows, macOS and Linux</span></div>
+        <div><strong>8,900+</strong><span>automated tests, on Windows, macOS and Linux</span></div>
         <div><strong>201</strong><span>single-byte character sets, from CP437 to Mode 7</span></div>
         <div><strong>50+</strong><span>disk, tape and archive formats</span></div>
       </div>
@@ -125,7 +125,55 @@
 
     <section id="new" class="section">
       <div class="wrap">
-        <p class="eyebrow">New in 0.24</p>
+        <p class="eyebrow">New in 0.25</p>
+        <h2>Make music, and run more machines</h2>
+        <p class="section-lead">A synthesizer, and a piano roll that edits and records MIDI songs. The compact Macintosh and the Acorn Archimedes built in, with the VZ200, VZ300 and Mattel Aquarius. GIFs and videos that play and can be cropped, trimmed and converted. And a Greaseweazle window that tells what an old floppy is and names it for you. <a href="whats-new.html">Everything new in 0.25</a></p>
+        <div class="cards">
+          <article class="card">
+            <h3>A synthesizer</h3>
+            <p>Make and play sounds with a <strong>six-operator FM synthesizer</strong>, from a MIDI keyboard, the computer's letters or the piano on the screen. <strong>Simple</strong> has six large knobs that work on any of its 14 sounds, and <strong>Surprise me</strong>; <strong>Full</strong> has the six operators as blocks to join by dragging. It reads DX7 sounds from <code>.syx</code> files, and <strong>Make samples</strong> turns any sound into a tracker instrument.</p>
+          </article>
+          <article class="card">
+            <h3>A piano roll that records</h3>
+            <p>Every note of a MIDI song drawn, and heard at once as you change it, each track with its own instrument, level and pan. Press the red button or <kbd>Shift</kbd>+<kbd>Space</kbd> to <strong>record what you play</strong> with a count-in, a metronome and passes round a loop kept as takes. <strong>MIDI keyboards</strong> are found as they're plugged in, with knobs assigned by turning them and pads that play drums, and they play the trackers too.</p>
+          </article>
+          <article class="card">
+            <h3>The compact Mac and the Archimedes</h3>
+            <p>The <strong>Macintosh 128K, 512K, Plus, SE and Classic</strong> and the <strong>Acorn Archimedes A310</strong> are built in, with your own ROMs. <kbd>F9</kbd> on a Mac disk image, a RISC OS floppy, ARM source or BBC BASIC V runs it in a panel beside the file. Add the <strong>VZ200, VZ300 and Mattel Aquarius</strong>, with their BASICs listed and their tapes, and the Enterprise 64 and 128 in Limoniter's window.</p>
+          </article>
+          <article class="card">
+            <h3>GIFs and videos</h3>
+            <p><strong>GIFs</strong> play, with pause and a step each way, and can be <strong>cropped, resized and trimmed</strong> with every frame, time and loop kept and the size in bytes shown before you save. <strong>MP4, WebM, QuickTime and Matroska videos</strong> play beside their bytes, convert between MP4 and WebM, and make a GIF from a clip you choose.</p>
+          </article>
+          <article class="card">
+            <h3>Old floppies, identified</h3>
+            <p><strong>Identify this disk</strong> reads a few tracks and says what it is, from PC, Amiga and Atari ST to Macintosh, BBC Micro and HP 150. <strong>Name this disk</strong> offers its label for the file. When sectors can't be read, the summary says <strong>which files are damaged</strong>, and the disk browser marks them. Copy protected Amiga games are kept from flux as extended ADFs, and the 3-inch disks of the +3, PCW and CPC are read.</p>
+          </article>
+          <article class="card">
+            <h3>Two more guides to code by</h3>
+            <p><strong>How To Code: the Atari 2600</strong> (17 chapters, 19 programs) and <strong>How To Code: the BBC Micro and the Electron</strong> (21 chapters, 21 programs) are in Help and on the website, free to use. Acorn's 8-bit side also gains <strong>BeebAsm source</strong>, a Mode 7 teletext editor and a 6502 second processor. Coming in 0.25.1: repairing a copy of a damaged Amiga disk, and calibrating the mouse for F9's machines.</p>
+          </article>
+        </div>
+        <div class="gallery">
+          <figure>
+            <button class="shot" data-full="images/tracker.webp" aria-label="Enlarge: a tracker"><img src="images/tracker-close.webp" alt="A ProTracker module open in the tracker, with its four channels, sample waveforms and the pattern's notes" loading="lazy" width="1280" height="720"></button>
+            <figcaption>The tracker, which now plays and writes from a MIDI keyboard.</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" data-full="images/machine.webp" aria-label="Enlarge: a built-in machine"><img src="images/machine-close.webp" alt="A built-in machine's panel with its Machine list, running a BASIC program that draws a sine wave" loading="lazy" width="1280" height="720"></button>
+            <figcaption>A built-in machine in a panel beside its file, as the Mac and Archimedes now run.</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" data-full="images/amiga-disk.webp" aria-label="Enlarge: an Amiga floppy"><img src="images/amiga-disk-close.webp" alt="Fred Fish disk 801 open in the disk browser" loading="lazy" width="1280" height="720"></button>
+            <figcaption>A floppy's files in the disk browser, where damaged ones are now marked.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="since-024" class="section alt">
+      <div class="wrap">
+        <p class="eyebrow">Since 0.24</p>
         <h2>Edit what you see, and mix what you hear</h2>
         <p class="section-lead">Markdown and RTF are edited as the pages they make, the old word processors' files open as pages, tabs and terminals go to a second monitor, AI agents work by rules and within limits, and LimAmp's Auto DJ beatmatches and blends from phrase to phrase. <a href="whats-new.html">Everything new in 0.24</a></p>
         <div class="cards">
@@ -168,55 +216,6 @@
             <figcaption>The Auto DJ tab in Club mode, halfway through a blend.</figcaption>
           </figure>
         </div>
-      </div>
-    </section>
-
-    <section id="since-023" class="section alt">
-      <div class="wrap">
-        <p class="eyebrow">Since 0.23</p>
-        <h2>The release that reads from paper</h2>
-        <p class="section-lead">Limoniter reads a 1980s magazine's type-in listing from its scan into a program that runs, finds old software in one catalogue for every source, has the BBC Micro, BBC Master, Electron and Atom built in, and runs every target machine from <kbd>F9</kbd>. <a href="whats-new.html">Everything new in 0.23</a></p>
-        <div class="cards">
-          <article class="card">
-            <h3>Load from paper</h3>
-            <p>Open a magazine's scanned PDF and draw boxes round a type-in listing. A listing printed by a Spectrum or a C64 is read in the machine's own print, learning the printer's letters as it goes, and what the BASIC says a character must be is put right. <strong>Review only the doubts</strong>, then <strong>Make the program</strong> and press <kbd>F9</kbd>. Typeset listings can be read by your own Claude Code or Codex.</p>
-          </article>
-          <article class="card">
-            <h3>One catalogue for everything</h3>
-            <p><strong>ZXDB</strong>, the TOSEC and No-Intro lists, Atari Legend, the demoscene archive and <strong>your own collection</strong>, searched in one panel. Entry pages with screens, authors, releases and magazine references, and files to Open, Run or Send to device where their owners allow it. A tape or disk you open that a catalogue knows says so.</p>
-          </article>
-          <article class="card">
-            <h3>The Acorn machines, built in</h3>
-            <p>The BBC Micro, BBC Master 128, Acorn Electron and Acorn Atom run in a panel beside the file, as the Spectrum does: BBC BASIC, Atom BASIC and 6502 source, mode 7's teletext, the sound chip, UEF tapes and discs, and the debugger at your lines. Their ROMs are chosen once, or fetched.</p>
-          </article>
-          <article class="card">
-            <h3>Every machine from F9</h3>
-            <p>The BBC (b2), Apple II and classic Mac run in Limoniter's window through their libretro cores, and the Oric in Oricutron; a test keeps every target runnable. A <strong>Machine</strong> list moves a running program between models, and <strong>Get BIOS files</strong> fetches what a machine is missing, each file checked by its SHA-1.</p>
-          </article>
-          <article class="card">
-            <h3>Tapes and devices</h3>
-            <p>A tape runs on the 48K, the 128K or in USR 0 mode, with a <strong>bar beside each file</strong> as it loads, at once or at real speed with the stripes. A Raspberry Pi Zero W in a Gotek becomes a <strong>Wi-Fi USB stick</strong> you send disk images to, and FlashAir cards take files in a machine's SD slot.</p>
-          </article>
-          <article class="card">
-            <h3>Music, projects and agents</h3>
-            <p>LimAmp playlists <strong>follow a folder</strong>, Rhymes and Thesaurus are on the right-click menu in lyrics and scripts, and <strong>Switch to no project</strong> puts the project behind you. In 0.23.1, AI agents get <strong>environment variables</strong> kept out of the project's files, and terminals are renamed on their tabs. And in 0.23.2, LimAmp's <strong>Auto DJ</strong> plays a playlist as one continuous mix, and terminals open again with their project.</p>
-          </article>
-        </div>
-        <div class="gallery">
-          <figure>
-            <button class="shot" data-full="images/paper.webp" aria-label="Enlarge: Load from paper"><img src="images/paper-close.webp" alt="A Spectrum listing from a made-up magazine page in Review: each printed row's scan above the text read from it, with doubtful characters marked" loading="lazy" width="1280" height="720"></button>
-            <figcaption>Load from paper: each printed row above what was read, doubts marked.</figcaption>
-          </figure>
-          <figure>
-            <button class="shot" data-full="images/tape128.webp" aria-label="Enlarge: a tape loading on the 128K"><img src="images/tape128-close.webp" alt="A tape loading at real speed on the built-in Spectrum 128K, its loading screen being drawn, with a bar beside each file in the tape's list" loading="lazy" width="1280" height="720"></button>
-            <figcaption>A tape loading on the 128K, with a bar beside each file.</figcaption>
-          </figure>
-          <figure>
-            <button class="shot" data-full="images/machine.webp" aria-label="Enlarge: the built-in Spectrum"><img src="images/machine-close.webp" alt="The built-in Spectrum's panel with its Machine list, running a BASIC program that draws a sine wave" loading="lazy" width="1280" height="720"></button>
-            <figcaption>A BASIC sine wave on the built-in Spectrum, its Machine list above.</figcaption>
-          </figure>
-        </div>
-        <p class="section-lead">And every new piece of text in 0.23.0 is in German, French, Italian and Spanish.</p>
       </div>
     </section>
 

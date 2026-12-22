@@ -208,6 +208,10 @@ pub trait Volume: Send + Sync {
     fn structure(&self) -> Vec<(String, Vec<(u64, u64)>)> {
         Vec::new()
     }
+    /// What the disk's boot block is, where the format has one (an Amiga disk's): see `amiga_bootblock_id`.
+    fn boot_block(&self) -> Option<crate::amiga_bootblock_id::Identity> {
+        None
+    }
     /// Why a file or folder is damaged, for its mark in the browser and the line it shows on hover; None if it isn't.
     fn damage(&self, _entry: &Entry) -> Option<String> {
         None

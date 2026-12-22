@@ -424,6 +424,8 @@ enum Command {
     AmigaSetup,
     /// Retro, Set up, Get BIOS files: BIOS and ROM files downloaded from RetroBIOS (see `bios_get_host`).
     GetBios,
+    /// Retro, Set up, Scan for boot-block viruses: the boot blocks of the disk images in a folder, looked at (see `amiga_bootblock_host`).
+    ScanBootBlocks,
     /// Puts NextSync's dot commands on the Next's SD card (see `next_install_host`).
     NextInstall,
     AmigaIcon,
@@ -716,6 +718,7 @@ impl Command {
                 | Command::AmigaTools
                 | Command::AmigaSetup
                 | Command::GetBios
+                | Command::ScanBootBlocks
                 | Command::NextInstall
                 | Command::StTools
                 | Command::C64Tools
@@ -6061,6 +6064,7 @@ impl Limoniter {
             Command::AmigaTools => self.open_amiga_tools(),
             Command::AmigaSetup => self.open_amiga_setup(),
             Command::GetBios => self.open_bios_get(None),
+            Command::ScanBootBlocks => self.open_boot_scan(),
             Command::NextInstall => self.open_next_install(),
             Command::AmigaIcon => self.open_amiga_icon(ui.ctx()),
             Command::HatariProfile => self.profile_in_hatari(),
@@ -8815,6 +8819,8 @@ impl Limoniter {
                             self.running.note = Some((said, std::time::Instant::now()));
                         }
                     }
+                    Some(settings::Outcome::ChooseBrainfile) => self.choose_brainfile(),
+                    Some(settings::Outcome::GetBrainfile) => self.open_brainfile_get(),
                     Some(settings::Outcome::WhereF9Runs) => self.open_devices_box(),
                     Some(settings::Outcome::NewKinds) => self.open_new_kinds_box(),
                     Some(settings::Outcome::CompareRules) => self.open_rules_box(None),
@@ -9871,6 +9877,7 @@ impl Limoniter {
         self.manuscript_frame(ctx);
         self.amiga_setup_dialog(ctx);
         self.bios_get_dialog(ctx);
+        self.boot_block_dialogs(ctx);
         self.next_install_dialog(ctx);
         self.sound_boxes(ctx);
         self.library_boxes(ctx);
@@ -13217,6 +13224,8 @@ mod st_host;
 mod amiga_tools_host;
 #[path = "amiga_setup_host.rs"]
 mod amiga_setup_host;
+#[path = "amiga_bootblock_host.rs"]
+mod amiga_bootblock_host;
 #[path = "bios_get_host.rs"]
 mod bios_get_host;
 #[path = "next_install_host.rs"]
