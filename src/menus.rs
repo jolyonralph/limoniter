@@ -953,7 +953,7 @@ pub(super) const SET_UP: &[Entry] = &[
             Item("Set up the Amiga\u{2026}", Command::AmigaSetup),
             Item("Get BIOS files\u{2026}", Command::GetBios),
             Item("Scan for boot-block viruses\u{2026}", Command::ScanBootBlocks),
-            Sub("Boot block brainfile", &BRAINFILE),
+            Sub("Boot block brainfile", BRAINFILE),
             Line,
             Item("Install NextSync on the Next's SD card\u{2026}", Command::NextInstall),
             Item("Check for a newer OpticOS ROM", Command::CheckOpticos),
