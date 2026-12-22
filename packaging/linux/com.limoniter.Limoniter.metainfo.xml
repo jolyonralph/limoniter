@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.25.1" date="2026-12-22">
+      <description>
+        <p>A copy of a damaged Amiga disk repaired, with a standard boot block installed if needed; known boot-block viruses named from a brainfile, and a folder scanned for them; the mouse calibrated for F9's machines; Word for Windows 1 and 2 documents read; the Amiga's buttons and function keys in Limoniter's window and the docking of tool windows fixed; Mega Drive cartridges named .md opened; disks read by Greaseweazle sorted into a curated archive.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.25.1</url>
+    </release>
     <release version="0.25.0" date="2026-12-21">
       <description>
         <p>A synthesizer, a piano roll that edits and records MIDI songs, and MIDI keyboards played into both and into the trackers; the compact Macintosh, the Acorn Archimedes, the VZ200 and VZ300 and the Mattel Aquarius built in; GIFs and videos shown playing, cropped, trimmed and converted; old floppies identified and named by the Greaseweazle window, 3-inch disks read into DSK files, damaged files named, copy-protected Amiga disks kept as extended ADFs, and tool windows docked as panels; game controllers for every machine; AMOS memory banks taken out and put back; Lotus 1-2-3 worksheets opened; How To Code guides for the Atari 2600 and the BBC Micro; Auto DJ's joins sounding clean, and rated with stars; languages fetched when chosen.</p>

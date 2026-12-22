@@ -190,6 +190,7 @@ pub const ITEMS: &[Item] = &[
     item(Sub, "Retro/Run on", R),
     item(Sub, "Retro/Send to device", R),
     item(Sub, "Retro/Set up", R),
+    item(Sub, "Retro/Set up/Boot block brainfile", R),
     item(Sub, "Retro/General", R),
     item(Sub, "Retro/Hardware", R),
     item(Sub, "Retro/Greaseweazle", R),

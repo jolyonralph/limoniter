@@ -8,7 +8,10 @@ use crate::tracker::doc::Target;
 /// The synthesizer in front with the box open over it, of a riff or a held note.
 fn app(what: &str) -> (Limoniter, egui::Context, PathBuf) {
     let (mut app, ctx) = app_with("");
-    let dir = std::env::temp_dir().join(format!("limoniter-take-{what}-{}", std::process::id()));
+    // Each call has a folder of its own: tests run side by side, and one clearing its folder mustn't take another's.
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("limoniter-take-{what}-{}-{call}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     app.show_synth();
     draw(&mut app, &ctx, vec![]);
