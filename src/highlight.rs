@@ -783,6 +783,11 @@ impl Engine {
         let Some(reference) = self.syntaxes.syntaxes().get(syntax) else {
             return Vec::new();
         };
+        // Tree-sitter (ts26): its tags query, for the languages it has.
+        if let Some(found) = crate::ts_editor::definitions(&reference.name, lines).filter(|_| !stop.load(std::sync::atomic::Ordering::Relaxed)) {
+            let classes_too = matches!(reference.name.as_str(), "JavaScript" | "TypeScript" | "TypeScriptReact");
+            return found.into_iter().filter(|(_, _, class)| classes_too || !class).map(|(line, name, _)| (line, name)).take(MOST_LISTED).collect();
+        }
         let mut wanted = vec![Scope::new("entity.name.function").expect("a valid scope"), Scope::new("entity.name.label").expect("a valid scope")];
         // In JavaScript and TypeScript a class is how a component is written as often as a function is, so classes
         // are listed too.
@@ -861,6 +866,16 @@ impl Engine {
         let Some(reference) = self.syntaxes.syntaxes().get(syntax) else {
             return Vec::new();
         };
+        // Tree-sitter (ts26): its tags query, for the languages it has.
+        if let Some(found) = crate::ts_editor::definitions(&reference.name, lines) {
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                return Vec::new();
+            }
+            let texts: Vec<&str> = lines.iter().map(|l| &**l).collect();
+            let code = vec![true; lines.len()];
+            let found: Vec<_> = found.into_iter().take(MOST_LISTED).map(|(line, name, is_class)| crate::function_classes::Found { line, name, is_class }).collect();
+            return crate::function_classes::arrange(&reference.name, &texts, &code, &found);
+        }
         let scope = |name: &str| Scope::new(name).expect("a valid scope");
         let functions = [scope("entity.name.function"), scope("entity.name.label")];
         let classes = [scope("entity.name.class"), scope("entity.name.type.class"), scope("entity.name.impl"), scope("entity.name.trait"), scope("entity.name.interface"), scope("entity.name.type.interface"), scope("entity.name.type.trait")];
@@ -951,6 +966,9 @@ pub struct LineColours {
     chain: Option<Chain>,
     /// The syntax colour scheme the lines were coloured with.
     scheme: String,
+    /// Tree-sitter (ts26): the document's syntax tree, whose colours go over the grammar's where it has the
+    /// language, and which gives folds and Expand Selection.
+    pub tree_sitter: crate::ts_editor::DocTree,
 }
 
 fn fresh_state(engine: &Engine, syntax: usize, highlighter: &Highlighter<'_>) -> State {
@@ -1091,12 +1109,22 @@ impl LineColours {
         let plain = scheme == NO_SYNTAX_COLOURS;
         let theme = engine.scheme(&scheme);
         let highlighter = Highlighter::new(&theme);
+        // Tree-sitter (ts26): bring the tree up to date; a new one recolours the lines already worked out.
+        if self.tree_sitter.update(engine.name_of(syntax), buffer) == crate::ts_editor::Update::NewTree && !plain {
+            for (number, coloured) in &mut self.lines {
+                if let Some(spans) = self.tree_sitter.line_spans(*number, &buffer.line(*number), &scheme, &theme) {
+                    coloured.spans = spans;
+                }
+            }
+        }
+        buffer.tree_folds = self.tree_sitter.folds();
         let mut coloured_any = false;
         loop {
             let need = (top..bottom).find(|r| self.lines.get(r).is_none_or(|l| l.stale));
             let Some(need) = need else {
                 self.lines.retain(|line, _| line + KEEP_AROUND_LINES >= top && *line < bottom + KEEP_AROUND_LINES);
-                return true;
+                // Tree-sitter (ts26): while a parse is away, come back for its tree.
+                return !self.tree_sitter.is_parsing();
             };
             let usable = self.chain.as_ref().is_some_and(|c| c.next <= need && need - c.next <= MAX_WALK_LINES);
             if !usable {
@@ -1110,11 +1138,17 @@ impl LineColours {
                     return false;
                 }
                 let number = chain.next;
-                let mut coloured = colour_line(engine, &highlighter, &mut chain.state, &buffer.line(number));
+                let line_text = buffer.line(number);
+                let mut coloured = colour_line(engine, &highlighter, &mut chain.state, &line_text);
                 if plain {
                     // Brackets and the strings and comments around them are still known; only the colours go.
                     let length = coloured.spans.iter().map(|(run, _)| run).sum();
                     coloured.spans = vec![(length, crate::theme::editor_text())];
+                } else if (top..bottom).contains(&number)
+                    && let Some(spans) = self.tree_sitter.line_spans(number, &line_text, &scheme, &theme)
+                {
+                    // Tree-sitter (ts26): its colours instead of the grammar's.
+                    coloured.spans = spans;
                 }
                 coloured_any = true;
                 chain.next += 1;
@@ -1551,6 +1585,15 @@ mod tests {
     }
 
     /// Colours lines in a language chosen by its name.
+    #[test]
+    fn tree_sitter_colours_go_over_the_grammars() {
+        // Tree-sitter (ts26): a raw string with quotes in it is one string.
+        let (colours, buffer) = colours_in("Rust", &["fn main() {", "    let raw = r#\"quoted \"text\"\"#;", "}"]);
+        assert!(colours.tree_sitter.is_active());
+        assert_eq!(colour_of_word(&colours, &buffer, 1, "text"), colour_of_word(&colours, &buffer, 1, "quoted"));
+        assert!(buffer.tree_folds.as_ref().is_some_and(|folds| folds.contains_key(&0)));
+    }
+
     fn colours_in(language: &str, lines: &[&str]) -> (LineColours, TextBuffer) {
         let mut buffer = buffer_of(lines);
         let mut colours = LineColours::default();

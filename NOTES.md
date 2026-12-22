@@ -1,17 +1,74 @@
+# editor26: inlay hints, semantic colouring, sticky headers, the map
+# ts26: Tree-sitter in safe Rust
+
+Runtime: `src/treesitter/` (port of tree-sitter v0.27.3 `lib/src`, a1e07467; MIT, Max Brunsfeld): `lexer.rs`,
+`subtree.rs` (Arc subtrees, all C "inline" leaves made heap ones), `stack.rs` (arena of nodes with manual reference
+counts), `parser.rs` (parser.c nearly line for line), `node.rs` (Tree, Node), `language.rs` (tables), `query.rs` (a
+backtracking matcher of my own, not a port of query.c: fields, `!field`, alternatives (with fields), groups, `? * +`
+(greedy), anchors, `#eq? #match? #any-of?` with `not-`/`any-`, `#set!`; unknown node names make a pattern never match).
+Left out: wasm, included ranges, cancellation, logging, changed ranges. Converter `tools/treesitter_convert.py`
+(run with `python3 -I tools/treesitter_convert.py SRC/parser.c data/treesitter/NAME.bin`) turns parser.c into
+zlib-compressed tables; lex functions become per-state character-range tables. Scanners ported by hand in
+`src/treesitter/scanners/` (Rust, C++, Python, JavaScript, TypeScript/TSX shared, Bash, PHP). Notices in
+`data/treesitter/LICENSES.txt`. Queries (highlights, tags) in `data/treesitter/queries/`, joined per language as each
+grammar's tree-sitter.json lists them (C++ takes C's, TypeScript and TSX take JavaScript's).
+
+Sources (tags and commits): json v0.24.8 ee35a6eb, rust v0.24.2 77a37472, c v0.24.2 b780e47f, cpp v0.23.4 f41e1a04,
+python v0.25.0 293fdc02, javascript v0.25.0 44c892e0, typescript v0.23.2 f975a621, go v0.25.0 1547678a, java
+v0.23.5 94703d5a, bash v0.25.1 a06c2e44, php v0.25.2 c1e13490 (the `php` grammar only; `php_only` not shipped).
+
+Corpus (each grammar's test/corpus, in `src/treesitter/testdata/`): json 6/6, rust 151/151, c 85/85, cpp 105/105,
+python 117/117, javascript 116/116, typescript+tsx 112/112, go 67/67, java 108/108, bash 100/100, php 161/161 (2 more
+are for php_only). Random edits reparsed incrementally equal fresh parses (Rust, Python, JavaScript, 150 each).
+
+Speed (release, this PC while other builds ran; test `a_ten_thousand_line_file_parses_and_reparses_quickly`): a
+10,024-line Rust file (244 KB) parses in about 100 ms; a one-character edit reparses in about 6 ms (the brief asked
+under 5: a little over; the editor then reparses on a thread, so typing doesn't wait). Memory: the tree is about
+27 MB for that file (every subtree a 136-byte heap record; C keeps leaves inline in 8 bytes, so it would be a few
+times smaller); the editor also keeps one copy of the text. Not done: shrinking the subtree record.
+
+Checks (22 Dec): Linux full tests 8888 passed, 0 failed; clippy -D warnings clean on Linux and Windows; Windows
+tests (treesitter ts_editor highlight text_buffer views menus settings) 465 passed. Screenshots of a Rust and a PHP
+file looked right. Not checked: macOS, typing by hand in the window (only tests drive edits), a C oracle (building
+the C sources here was refused, so the corpus files are the only check).
+
+Editor: `src/ts_editor.rs` (DocTree per document: incremental reparse by diffing old and new text; a parse that
+took 6 ms or more makes the next one go to a thread, as does the first parse of a file over 64 KB; colours a 64-line chunk at a time from highlights.scm mapped to
+syntect theme scopes; folds; expand/shrink; `definitions` from tags.scm). Shared files touched, each marked
+"Tree-sitter (ts26)": `highlight.rs` (LineColours field, prepare(), list_functions/outline_functions),
+`text_buffer.rs` (`tree_folds` field; fold_end/can_fold use it), `views.rs` (ViewOptions.tree_sitter, written last
+in to_settings), `settings.rs` (one row), `app.rs` (Expand/ShrinkSelection commands, Shift+Alt+Right/Left only when
+the document has a tree, set_enabled), `menus.rs` (Edit, Select entries), `main.rs` (two mods).
+
+Decisions for the person: Shift+Alt+Right/Left go to Expand/Shrink selection (VS Code) only in Tree-sitter languages;
+elsewhere they still start a column block. Uncaptured text is the theme's plain colour, not the grammar's. Syntect still
+runs underneath for brackets, strings and comments (spell checking) and when switched off.
+
 # repair25: Repair a copy of a damaged Amiga ADF
 
-`src/media/write/amiga_repair.rs` (a child of `write` so it can use the `Adf` writer's block helpers, made `pub(super)`):
-`repair(bytes, gaps) -> Repair`, `plan(path)`, `save(path)`, `repaired_names`. UI: `image_browser.rs` (button in the
-disk view, `repair_open_image`), `greaseweazle_host.rs` (button under the summary after a read is named).
-Tested: unit tests on built OFS/FFS DD/HD disks (data block, gap, mid-chain header, lost folder, root, bitmap, boot,
-undamaged, deleted file not revived, DOS4 cache dropped), 400 random corruptions and truncations, an app-level test
-that the button appears and the copy takes the replacement file, the gw read test. xdftool test is ignored (run with
-`--ignored`). Not tested: real disks, DOS6/7 long-name disks (layout read from amitools), hard-link rebuilds,
-disks whose root is so damaged AmigaFs can't open them (the browser button needs the image to open).
-Decisions: a deleted file's header is never revived when the old bitmap is readable; when the root is lost and no
-bitmap can be found, headers of long-deleted files with the root as parent can come back (the report names them).
+New modules: `src/inlay.rs` (hints, their columns and the room they take), `src/semantic.rs` (token legend, decoding,
+delta, per-line spans), `src/sticky.rs` (scopes from symbols or indentation), `src/minimap.rs` (the map's cached texture
+and marks), `src/lsp_view_host.rs` (child of `lsp_host.rs`: asking for what's on screen, taking the answers in, and
+`ide_demo` for pictures). Shared files touched, each by a small marked hook:
+- `lsp.rs`: client capabilities (semanticTokens, documentSymbol, refresh support), `Server::capability`, the old
+  `inlay_hints` removed (now `inlay::parse`), the fake server answers hints with a tooltip, tokens (full, range, delta)
+  and symbols.
+- `lsp_host.rs`: `Pending::{Hints,Tokens,Symbols}`, the refresh handler, the call to `lsp_ask_for_the_view`, the child module.
+- `code_intel.rs`: `lsp_hints` is now `Vec<inlay::Hint>`; new `lsp_tokens`, `lsp_scopes`, covers.
+- `views.rs`: `ViewOptions.ide` (`Ide`: inlay_hints, semantic_colours, sticky_lines, minimap_width, saved in the same
+  settings text), `ViewState.{sticky: Vec<usize>, hint_goto, minimap, sticky_pieces}`, `TextLayout.hints_on`; in
+  `paint_text` the column mapping (`col_x` adds the room of hints before a column), the split of text pieces at hints,
+  semantic overlay, strike/italic, hint patches; `to_position` and hover/Ctrl+click for hints; the sticky strips; the
+  map's drawing in `document_map` (large-file mode keeps the old plain map).
+- `app.rs`: step `ide-demo`; sticky lines set via `sticky_lines` (in `outline.rs`).
+- `menus.rs`, `settings.rs`: View, Show, Inlay hints and Semantic colours; Settings rows Sticky lines, Document map width,
+  Inlay hints, Semantic colours.
+- `text_buffer.rs`: nothing but `next_visual` was already public.
 
-# winword25: Word for Windows 1.x and 2.x documents
+Decisions: the existing "Document map" is the minimap (same switch, same menu label); hints are off in wrapped text
+(they'd change where rows break) and for large-file mode; a hint is left out while its line differs from when it was placed,
+and tokens are likewise kept by line with a fingerprint; a cursor at a type hint's column sits before it, at a parameter
+name's column after it. A theme can't name its own semantic colours (they come from the syntax scheme's scopes).
 
 Built `src/legacy_docs/word_win.rs` (Kind::WordWin, "Word for Windows 1 and 2"), listed with the other old-document
 readers (probe, ALL_KINDS, convert). High confidence for nFib 44/45, Medium for 33/35 (no real Word 1.x file seen).
@@ -81,3 +138,48 @@ BBBF109u brainfile through the parser by hand (207 entries read, version 1.09). 
 Decisions: Get it downloads from Aminet because the Virus Help Team site doesn't host the brainfile; DMS/ADZ disks are
 scanned, but only plain ADFs open in the disk browser as AmigaDOS volumes with the line (ADZ and DMS unpack to ADFs
 there too, so they get it as well). A boot block with a wrong checksum that a brainfile names is still called a virus.
+
+# ghost26: inline AI completion (0.26)
+
+New modules: `ghost.rs` (sources, requests, replies, cleaning, keys, usage, local-server finding; tests in `ghost_tests.rs`
+with a fake HTTP server), `ghost_view.rs` (per-view state, debounce, thread, cache, keys, drawing; tests in
+`ghost_view_tests.rs`), `ghost_next.rs` (next edit: diff, prompt, strict parse), `ghost_host.rs` (per-file rules,
+Code menu switches, status-bar mark), `ghost_settings.rs` (Settings page).
+Shared files touched (small hooks): `views.rs` (ViewState.ghost; `ghost_view::key` at the top of the event loop,
+`typed` after it, `tick` after input, `paint`/`paint_next` at the end of text_pane), `app.rs` (`mod ghost_host`,
+`ghost_prepare` before a view is drawn, `ghost_status` in the status bar), `menus.rs` (Flag::Ghost, three Check rows in
+Code, Assistant), `settings.rs` (Special::AiCompletion row and heading), `main.rs` (mods).
+Choices live in `ai-completion.txt` beside settings.txt (never a key); keys in the system keychain, service
+"Limoniter AI completion", accounts `anthropic` and `openai`; today's tokens in `ai-completion-usage.txt`.
+Anthropic request (checked with the claude-api skill): POST /v1/messages, x-api-key, anthropic-version 2023-06-01,
+`claude-haiku-5-5`, thinking disabled, effort low, system prompt with <CURSOR> marker; no temperature or prefill (400 on 5.5).
+Deviations: a multi-line answer is drawn over the rows below (they're hidden while it shows) rather than pushing them
+down, to keep the shared drawing code untouched; ghost text is offered only when the cursor is at the end of a line.
+Next edit goes by chat on every source (a small FIM-only local model may answer badly; its answer is strictly checked).
+Not tested: real Ollama/LM Studio/llama.cpp, the real Anthropic API, the keychain, the look on screen.
+Tested: unit tests in each module; egui tests (views::tests) for clicks skipping a hint, Ctrl+Alt, sticky click, the map
+redrawn only on change, dragging in the map; lsp_host test with the fake server for hints, tokens (delta), symbols and
+re-asking after an edit. Not tested: a real language server (none installed here: rust-analyzer's proxy has no
+component); Mac; high-DPI textures.
+Left: horizontal scrolling counts columns, not cells, so a caret hidden by wide hints at the right edge isn't revealed;
+`/range` tokens aren't merged with a delta.
+
+# textblock26: Edit as text (a stretch of a binary as a text tab)
+
+Where: Edit, Edit as text... and Select text block; the hex view's right-click menu (Edit as text...); View, Show as, Hex. No key (none free that fits VS Code's way).
+
+New modules: `src/text_block.rs` (finding the block, own-font-order guess, the rules learned from a block, encode and decode; tests in `text_block_tests.rs`) and `src/text_block_host.rs` (the box, the tab's bar, keeping the text to the rules, write-back, checksum fix; tests in `text_block_host_tests.rs`).
+
+Shared files touched (small hooks): `app.rs` (Document field `block`, `Limoniter.block_ask`, Commands `EditAsText` and `SelectTextBlock`, `save`/`save_as` go to `block_save`, `block_bar` beside `narrow_bar`, `block_ask_box` in `dialogs`, word wrap forced for a block with no line breaks in `text_view_options`, block tabs left out of recovery copies), `menus.rs` (two Edit items, two Hex items, `can`), `views.rs` (a hex right-click item and `ContextCommand::EditAsText`), `main.rs` (`mod text_block`).
+
+Choices: the block's rules are learned from its bytes (case, line breaks, own-font span, fill). An own font order is a constant offset (A=0, A=1, space=0, ASCII minus 32, any other), with the space byte named when the font puts it elsewhere. A zero or $FF ends text when found; a last character with the top bit set ends it too. A selection ending in a zero or $FF has that byte kept as the end marker. Fill with zeros is only offered where a zero byte isn't a letter of the font. The text is kept as Unicode in the tab, converted through the character set's table (a byte it can't show, or can't write back as itself, is a `{$XX}` token; a real `{` before `$` is one too). Writing back compares the block's bytes with what they were when read (not the version), so Undo in the binary is fine. Checksums: ROM headers (Mega Drive, Game Boy, SNES, Kickstart) and the Amiga boot block use the fixes that exist (`binary_tools`, `amiga_bootdisk`); nothing new built.
+
+Tested: the unit and window tests above (zero, $FF and high-bit ends, own font orders, padding, too long, upper-casing, refused characters, line breaks with and without, tokens, write-back exact, one Undo, binary changed meanwhile, Select text block, boot-block checksum). Not tested: a real demo or disk, the look of the bar and box (no screenshot taken), ADF disk browser case (only the boot block is covered), multi-byte character sets (Latin-1 is used instead), keyboard/mouse editing through a real window (edits were driven through the text buffer).
+# mapmodes26
+
+Built: document map colourings (right-click the map, or Settings, Document map colours): Syntax colours (default), Plain, Newest. Kept as `minimap_mode` in the view settings.
+Newest: this session's edit times (new `times` map in `LineStore`, moved with the `changes` map, so inserts/deletes shift them; undo/redo count as fresh edits), then `git blame --line-porcelain` run on a thread (when Newest is first shown, and after each save), lined up with the document by a short diff if line counts differ. Log-scaled heat, hover text in the map. No edits and no Git looks Plain. Disk-backed (64 MB+) files keep the old plain map.
+Colour tags: own layer `minimap::paint_tags` drawn after the picture in every mode (and in the large-file map).
+Shared files touched: line_store.rs (times), text_buffer.rs (change_times, saved_at, blame_target), views.rs (menu, Ide.map_mode, ContextCommand::MapMode), app.rs (handler, `map-mode:` screenshot step), settings.rs (row), git_host.rs (sets blame_target).
+Tested: unit tests in minimap.rs, views.rs, text_buffer.rs; blame run against a real temp repository (not a fake git script: PATH changes would race other tests). Screenshots of Syntax and Newest looked at (Newest's warm colour changed afterwards, not re-photographed). Plain not photographed.
+Not tested: macOS/BSD; very large files' blame time.

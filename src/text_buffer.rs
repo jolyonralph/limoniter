@@ -269,6 +269,9 @@ impl CodeMarks {
 
 pub struct TextBuffer {
     lines: LineStore,
+    /// Tree-sitter (ts26): the folds the syntax tree gives, by first line, used instead of folding by indent while
+    /// the document has a tree.
+    pub tree_folds: Option<Arc<std::collections::BTreeMap<usize, usize>>>,
     /// How this document's bytes and text relate. Undo brings it back along with the text.
     pub format: TextFormat,
     pub caret_line: usize,
@@ -303,6 +306,8 @@ pub struct TextBuffer {
     pub notice: Option<String>,
     /// Each line's change since the last commit, for the margin, when the file is in a Git repository.
     pub git_marks: Option<std::sync::Arc<Vec<Option<crate::git::Mark>>>>,
+    /// The repository and the file's name in it, for the document map's Newest colouring (git blame).
+    pub blame_target: Option<(std::path::PathBuf, String)>,
     /// Lines (from, to, 0-based and inclusive) someone else in the team has changed where I have too, in their
     /// colour (0xRRGGBB), for the margin.
     pub team_marks: Vec<(usize, usize, u32)>,
@@ -429,6 +434,7 @@ impl Default for TextBuffer {
     fn default() -> Self {
         Self {
             lines: LineStore::from_vec(vec![Arc::from("")]),
+            tree_folds: None,
             format: TextFormat::default(),
             caret_line: 0,
             caret_col: 0,
@@ -452,6 +458,7 @@ impl Default for TextBuffer {
             max_visual: 0,
             reveal: false,
             git_marks: None,
+            blame_target: None,
             team_marks: Vec::new(),
             code: None,
             zx: None,
@@ -1366,8 +1373,10 @@ impl TextBuffer {
     pub fn rebase_on_source(&mut self, source: Arc<Source>) {
         let bookmarks = self.lines.bookmarks();
         let changes = self.lines.changed_lines().clone();
+        let times = self.lines.change_times().clone();
         self.lines = LineStore::from_source(source);
         self.lines.set_changes(changes);
+        self.lines.set_change_times(times);
         for line in bookmarks {
             self.lines.toggle_bookmark(line);
         }
@@ -1421,6 +1430,16 @@ impl TextBuffer {
     /// Whether a line has changed since the file was opened, and if so whether that's been saved.
     pub fn change_at(&self, line: usize) -> Option<bool> {
         self.lines.change_at(line)
+    }
+
+    /// When each changed line was last changed (milliseconds since 1970), kept with the lines as they move.
+    pub fn change_times(&self) -> &std::sync::Arc<std::collections::BTreeMap<usize, u64>> {
+        self.lines.change_times()
+    }
+
+    /// A number that changes each time the file is saved.
+    pub fn saved_at(&self) -> u64 {
+        self.saved_version
     }
 
     pub fn changed_line_count(&self) -> usize {
@@ -3707,6 +3726,10 @@ impl TextBuffer {
         if self.song {
             return crate::lyrics::section_fold_end(self.lines.len(), line, MOST_FOLD_LINES, |i| self.lines.get(i));
         }
+        // Tree-sitter (ts26): by the syntax tree when there is one.
+        if let Some(folds) = &self.tree_folds {
+            return folds.get(&line).copied().filter(|last| *last < self.lines.len());
+        }
         let indent = indent_of(&self.lines.get(line))?;
         let mut last = None;
         let limit = (line + 1 + MOST_FOLD_LINES).min(self.lines.len());
@@ -3722,7 +3745,7 @@ impl TextBuffer {
 
     /// Whether anything's indented under a line. This only looks as far as the next line with something on it.
     pub fn can_fold(&self, line: usize) -> bool {
-        if self.song {
+        if self.song || self.tree_folds.is_some() {
             return self.fold_end(line).is_some();
         }
         let Some(indent) = indent_of(&self.lines.get(line)) else {
@@ -4988,6 +5011,21 @@ mod tests {
         column.set_column_mode(true);
         assert!(!column.select_line_if_none(), "column mode has its own idea of a selection");
         set_edit_prefs(EditPrefs::default());
+    }
+
+    #[test]
+    fn change_times_move_with_their_lines_and_new_lines_are_stamped() {
+        let mut b = buffer(&["a", "b", "c", "d"]);
+        assert!(b.change_times().is_empty());
+        b.move_caret(2, 1, false);
+        b.type_text("x");
+        let when = b.change_times()[&2];
+        assert!(when > 0);
+        b.move_caret(0, 1, false);
+        b.new_line();
+        assert_eq!(b.change_times().get(&3), Some(&when), "the stamp moved down with its line");
+        assert!(!b.change_times().contains_key(&2) || b.change_times()[&2] >= when);
+        assert!(b.change_times().contains_key(&1), "the new line is stamped");
     }
 
     #[test]

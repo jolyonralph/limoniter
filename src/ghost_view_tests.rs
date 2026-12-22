@@ -1,0 +1,359 @@
+use super::*;
+use crate::ghost::tests_support::{serve, serve_with};
+use crate::ghost::{Config, LocalKind, Source};
+use crate::text_buffer::TextBuffer;
+use crate::views::{ClipState, Pane, ViewOptions, ViewState, text_pane};
+use eframe::egui::{Modifiers, Pos2, RawInput};
+
+/// The text view with no window, as the real one is drawn, with AI completion pointed at a fake server.
+struct Bench {
+    ctx: egui::Context,
+    time: f64,
+    buffer: TextBuffer,
+    state: ViewState,
+    clip: ClipState,
+    drawn: Vec<String>,
+}
+
+fn key(key: Key, modifiers: Modifiers) -> Event {
+    Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }
+}
+
+fn texts(shape: &egui::epaint::Shape, into: &mut Vec<String>) {
+    match shape {
+        egui::epaint::Shape::Text(t) => into.push(t.galley.text().to_string()),
+        egui::epaint::Shape::Vec(list) => list.iter().for_each(|s| texts(s, into)),
+        _ => {}
+    }
+}
+
+impl Bench {
+    /// With the next edit off, so the only questions the fake server hears are the completion's own.
+    fn new(source: &str, server: &str) -> Bench {
+        Bench::build(source, server, false)
+    }
+
+    fn new_next(source: &str, server: &str) -> Bench {
+        Bench::build(source, server, true)
+    }
+
+    fn build(source: &str, server: &str, next_edit: bool) -> Bench {
+        let mut buffer = TextBuffer::default();
+        buffer.set_content(source.lines().map(str::to_string).collect());
+        let mut state = ViewState::default();
+        state.ghost.scope = Some(Scope { name: "main.rs".into(), language: "Rust".into(), path: None, tabs: Vec::new() });
+        state.ghost.config = Some(Config { enabled: true, source: Source::Local, local_kind: LocalKind::Ollama, local_url: server.to_string(), delay_ms: 50, next_edit, ..Config::default() });
+        let last = buffer.line_count() - 1;
+        let end = buffer.line(last).chars().count();
+        buffer.move_caret(last, end, false);
+        let mut bench = Bench { ctx: egui::Context::default(), time: 0.0, buffer, state, clip: ClipState::default(), drawn: Vec::new() };
+        bench.frame(Vec::new());
+        bench
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        self.time += 1.0 / 60.0;
+        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, 600.0))), time: Some(self.time), predicted_dt: 1.0 / 60.0, events, ..Default::default() };
+        let (buffer, state, clip) = (&mut self.buffer, &mut self.state, &mut self.clip);
+        let mut output = self.ctx.run_ui(raw, |ui| {
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+                text_pane(ui, buffer, state, clip, ViewOptions::default(), true, Pane::default());
+            });
+        });
+        self.drawn.clear();
+        for clipped in &output.shapes {
+            texts(&clipped.shape, &mut self.drawn);
+        }
+        // There's no screen here, so the drawing that would go to it is discarded.
+        output.textures_delta.clear();
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.frame(vec![Event::Text(text.to_string())]);
+    }
+
+    /// Frames until the pause is over and an answer has come back, or the time is up.
+    fn wait_for_ghost(&mut self) -> Option<String> {
+        for _ in 0..600 {
+            self.frame(Vec::new());
+            if let Some(text) = self.state.ghost.offered() {
+                return Some(text.to_string());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        None
+    }
+
+    fn line(&self, n: usize) -> String {
+        self.buffer.line(n).to_string()
+    }
+}
+
+use std::time::Duration;
+
+fn reply(text: &str) -> (u16, String) {
+    (200, serde_json::json!({"response": text}).to_string())
+}
+
+#[test]
+fn after_a_pause_the_answer_shows_in_grey_after_the_cursor_and_tab_takes_it_all_as_one_undo() {
+    let (url, asked, server) = serve(vec![reply("1 + 2;")]);
+    let mut bench = Bench::new("fn main() {\n    let x =", &url);
+    bench.frame(Vec::new());
+    assert!(asked.lock().unwrap().is_empty(), "nothing is asked until something is typed");
+    bench.type_text(" ");
+    assert_eq!(bench.wait_for_ghost().as_deref(), Some("1 + 2;"));
+    server.join().unwrap();
+    let body: serde_json::Value = serde_json::from_str(&asked.lock().unwrap()[0].body).unwrap();
+    assert_eq!(body["prompt"], "fn main() {\n    let x = ");
+    assert!(bench.drawn.iter().any(|t| t == "1 + 2;"), "drawn in the editor: {:?}", bench.drawn);
+    assert_eq!(bench.line(1), "    let x = ", "the grey text isn't in the file");
+    bench.frame(vec![key(Key::Tab, Modifiers::NONE)]);
+    assert_eq!(bench.line(1), "    let x = 1 + 2;");
+    assert!(bench.state.ghost.offered().is_none());
+    bench.buffer.undo();
+    assert_eq!(bench.line(1), "    let x = ", "taking it is one Undo, back to what was typed");
+}
+
+#[test]
+fn ctrl_right_takes_a_word_and_the_rest_stays() {
+    let (url, _, server) = serve(vec![reply("foo(bar, baz);")]);
+    let mut bench = Bench::new("let y =", &url);
+    bench.type_text(" ");
+    assert!(bench.wait_for_ghost().is_some());
+    server.join().unwrap();
+    bench.frame(vec![key(Key::ArrowRight, Modifiers::CTRL)]);
+    assert_eq!(bench.line(0), "let y = foo");
+    assert_eq!(bench.state.ghost.offered(), Some("(bar, baz);"));
+    bench.frame(vec![key(Key::ArrowRight, Modifiers::CTRL)]);
+    assert_eq!(bench.line(0), "let y = foo(");
+    assert_eq!(bench.state.ghost.offered(), Some("bar, baz);"));
+}
+
+#[test]
+fn escape_drops_it_and_it_isnt_asked_for_again_until_something_is_typed() {
+    let (url, asked, server) = serve(vec![reply("abc"), reply("abcd")]);
+    let mut bench = Bench::new("x", &url);
+    bench.type_text(" ");
+    assert_eq!(bench.wait_for_ghost().as_deref(), Some("abc"));
+    bench.frame(vec![key(Key::Escape, Modifiers::NONE)]);
+    assert!(bench.state.ghost.offered().is_none());
+    for _ in 0..40 {
+        bench.frame(Vec::new());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(bench.state.ghost.offered().is_none());
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    bench.type_text("y");
+    assert_eq!(bench.wait_for_ghost().as_deref(), Some("abcd"));
+    server.join().unwrap();
+    assert_eq!(bench.line(0), "x y", "Escape took nothing");
+}
+
+#[test]
+fn typing_what_it_says_keeps_the_rest_showing_and_anything_else_drops_it() {
+    let (url, asked, server) = serve(vec![reply("hello world")]);
+    let mut bench = Bench::new("say", &url);
+    bench.type_text(" ");
+    assert!(bench.wait_for_ghost().is_some());
+    server.join().unwrap();
+    bench.type_text("hel");
+    assert_eq!(bench.state.ghost.offered(), Some("lo world"));
+    bench.type_text("lo");
+    assert_eq!(bench.state.ghost.offered(), Some(" world"));
+    bench.type_text("!");
+    assert!(bench.state.ghost.offered().is_none(), "typing something else drops it");
+    assert_eq!(bench.line(0), "say hello!");
+    assert_eq!(asked.lock().unwrap().len(), 1, "keeping on typing it asked nothing more");
+}
+
+#[test]
+fn the_lists_of_words_take_tab_first_and_a_selection_hides_it() {
+    let (url, _, server) = serve(vec![reply("tail")]);
+    let mut bench = Bench::new("head", &url);
+    bench.type_text(" ");
+    assert!(bench.wait_for_ghost().is_some());
+    server.join().unwrap();
+    // With the list open the key isn't the ghost's.
+    let mut ghost = std::mem::take(&mut bench.state.ghost);
+    assert!(!key_used(&mut bench.buffer, &mut ghost, true), "the list of words has Tab");
+    assert_eq!(bench.line(0), "head ");
+    // A selection means the caret isn't simply at the end of what's written.
+    bench.buffer.select_all();
+    assert!(!key_used(&mut bench.buffer, &mut ghost, false));
+    bench.state.ghost = ghost;
+}
+
+fn key_used(buffer: &mut TextBuffer, ghost: &mut Ghost, list_open: bool) -> bool {
+    super::key(buffer, ghost, list_open, &key(Key::Tab, Modifiers::NONE))
+}
+
+#[test]
+fn an_answer_for_where_the_cursor_was_is_not_shown_after_it_moved_on() {
+    let (url, asked, server) = serve(vec![reply("OLD"), reply("NEW")]);
+    let mut bench = Bench::new("a", &url);
+    bench.type_text("b");
+    // Run to the moment the first request goes out, then type again before its answer is read.
+    let mut sent = false;
+    for _ in 0..200 {
+        bench.frame(Vec::new());
+        if bench.state.ghost.waiting.is_some() {
+            sent = true;
+            break;
+        }
+    }
+    assert!(sent);
+    bench.type_text("c");
+    assert_ne!(bench.state.ghost.offered(), Some("OLD"));
+    let shown = bench.wait_for_ghost();
+    server.join().unwrap();
+    assert_eq!(shown.as_deref(), Some("NEW"));
+    assert_eq!(asked.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn it_only_asks_at_the_end_of_a_line_and_never_where_it_isnt_allowed() {
+    let (url, asked, _server) = serve(vec![reply("never")]);
+    let mut bench = Bench::new("let a = (1);", &url);
+    bench.buffer.move_caret(0, 9, false);
+    bench.type_text("2");
+    for _ in 0..60 {
+        bench.frame(Vec::new());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(asked.lock().unwrap().is_empty(), "the cursor is in the middle of a line");
+    // Not allowed here (read-only, a secrets file, Vim's normal mode...): the window gives the view no scope.
+    bench.buffer.move_caret(0, 12, false);
+    bench.state.ghost.scope = None;
+    bench.type_text(" ");
+    for _ in 0..60 {
+        bench.frame(Vec::new());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(asked.lock().unwrap().is_empty());
+    assert!(bench.state.ghost.offered().is_none());
+}
+
+#[test]
+fn off_it_asks_nothing_and_draws_nothing() {
+    let (url, asked, _server) = serve(vec![reply("never")]);
+    let mut bench = Bench::new("x", &url);
+    bench.state.ghost.config.as_mut().unwrap().enabled = false;
+    bench.type_text(" ");
+    for _ in 0..60 {
+        bench.frame(Vec::new());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_server_that_isnt_there_is_said_in_the_mark_and_typing_goes_on() {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}", closed.local_addr().unwrap().port());
+    drop(closed);
+    let mut bench = Bench::new("x", &url);
+    bench.type_text(" ");
+    for _ in 0..600 {
+        bench.frame(Vec::new());
+        if matches!(bench.state.ghost.mark, Mark::Error(_)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let Mark::Error(why) = bench.state.ghost.mark.clone() else { panic!("{:?}", bench.state.ghost.mark) };
+    assert!(why.contains("No server is answering"), "{why}");
+    bench.type_text("y");
+    assert_eq!(bench.line(0), "x y");
+}
+
+#[test]
+fn an_answer_of_several_lines_is_taken_whole_and_drawn_over_the_rows_below() {
+    let (url, _, server) = serve(vec![reply("{\n\tprintln!(\"hi\");\n}")]);
+    let mut bench = Bench::new("fn main()", &url);
+    bench.type_text(" ");
+    assert!(bench.wait_for_ghost().is_some());
+    server.join().unwrap();
+    assert!(bench.drawn.iter().any(|t| t == "{") && bench.drawn.iter().any(|t| t.contains("println!") && !t.contains('\t')), "{:?}", bench.drawn);
+    bench.frame(vec![key(Key::Tab, Modifiers::NONE)]);
+    assert_eq!(bench.buffer.line_count(), 3);
+    assert_eq!(bench.line(0), "fn main() {");
+    assert_eq!(bench.line(2), "}");
+}
+
+#[test]
+fn it_is_never_asked_for_a_secrets_file_by_the_window_rules() {
+    // The rule the window applies: the names alone settle it, before anything is read or sent.
+    assert!(crate::ghost::looks_secret(".env"));
+}
+
+#[test]
+fn after_an_edit_the_same_change_elsewhere_is_marked_and_tab_goes_there_then_makes_it() {
+    // The cursor is inside the line, so the completion asks nothing; the question about the next edit gets a line.
+    let (url, asked, server) = serve_with(1, |asked| {
+        if asked.line.contains("/api/chat") {
+            (200, serde_json::json!({"message": {"content": "{\"line\": 3, \"new\": \"call(2, true)\"}"}}).to_string())
+        } else {
+            (200, serde_json::json!({"response": ""}).to_string())
+        }
+    });
+    let mut bench = Bench::new_next("call(1)\nother\ncall(2)\nend", &url);
+    bench.buffer.move_caret(0, 7, false);
+    // The first call gets its new argument.
+    bench.buffer.move_caret(0, 6, false);
+    bench.type_text(", true");
+    let mut marked = false;
+    for _ in 0..600 {
+        bench.frame(Vec::new());
+        if bench.state.ghost.next_line() == Some(2) {
+            marked = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(marked, "the next edit is suggested for the third line");
+    server.join().unwrap();
+    let chat = asked.lock().unwrap().iter().find(|a| a.line.contains("/api/chat")).unwrap().body.clone();
+    assert!(chat.contains("+ call(1, true)") && chat.contains("3: call(2)"), "the diff and the numbered file went: {chat}");
+    assert!(bench.drawn.iter().any(|t| t.contains("call(2, true)") && t.contains("Tab")), "the change is shown as a hint: {:?}", bench.drawn);
+    // The first Tab only goes there.
+    bench.frame(vec![key(Key::Tab, Modifiers::NONE)]);
+    assert_eq!((bench.buffer.caret_line, bench.line(2)), (2, "call(2)".to_string()));
+    // The second makes the change, as one Undo.
+    bench.frame(vec![key(Key::Tab, Modifiers::NONE)]);
+    assert_eq!(bench.line(2), "call(2, true)");
+    assert!(bench.state.ghost.next_line().is_none());
+    bench.buffer.undo();
+    assert_eq!(bench.line(2), "call(2)");
+}
+
+#[test]
+fn a_next_edit_is_dropped_by_escape_or_by_more_typing_and_off_it_is_never_asked() {
+    let (url, _, server) = serve_with(2, |asked| if asked.line.contains("/api/chat") { (200, serde_json::json!({"message": {"content": "{\"line\": 2, \"new\": \"b!\"}"}}).to_string()) } else { (200, serde_json::json!({"response": ""}).to_string()) });
+    let mut bench = Bench::new_next("a\nb", &url);
+    bench.buffer.move_caret(0, 1, false);
+    bench.type_text("!");
+    for _ in 0..600 {
+        bench.frame(Vec::new());
+        if bench.state.ghost.next_line().is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    server.join().unwrap();
+    assert_eq!(bench.state.ghost.next_line(), Some(1));
+    bench.frame(vec![key(Key::Escape, Modifiers::NONE)]);
+    assert!(bench.state.ghost.next_line().is_none());
+    assert_eq!(bench.line(0), "a!", "Escape changed nothing");
+
+    let (url, asked, _server) = serve(vec![]);
+    let mut off = Bench::new("a\nb", &url);
+    off.buffer.move_caret(0, 1, false);
+    off.type_text("!");
+    for _ in 0..60 {
+        off.frame(Vec::new());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(off.state.ghost.next_line().is_none());
+    assert!(asked.lock().unwrap().iter().all(|a| !a.line.contains("/api/chat")));
+}

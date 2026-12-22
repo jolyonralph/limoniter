@@ -19,11 +19,26 @@ enum Pending {
     Hover(u64, usize, usize),
     /// The call being typed: the document and line.
     Signature(u64, usize),
-    /// Inline hints for a document, at a version.
-    Hints(u64, u64),
+    /// Inline hints for a document, at a version, for these lines.
+    Hints(u64, u64, usize, usize),
+    /// Semantic tokens for a document, at a version: all of them, what's changed since the last, or those of some lines.
+    Tokens(u64, u64, TokenAsk),
+    /// The scopes of a document's symbols, at a version.
+    Symbols(u64, u64),
     /// A command run, whose answer doesn't matter (what it changes comes as edits asked for).
     Ignored,
 }
+
+/// Which semantic tokens were asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TokenAsk {
+    Whole,
+    Changes,
+    Lines(usize, usize),
+}
+
+/// A document longer than this has only the tokens for what's on screen asked for, where the server can say them.
+const WHOLE_TOKENS_UP_TO: usize = 3000;
 
 /// One edit to a file: (line, from, to, text), with the columns in UTF-16 as servers count them.
 type Edit = (usize, usize, usize, usize, String);
@@ -334,6 +349,7 @@ impl Limoniter {
             }
             return false;
         }
+        self.lsp_follow_hint_click();
         if !self.no_file() {
             self.lsp_follow(self.active);
             self.lsp_follow_eslint(self.active);
@@ -493,19 +509,8 @@ impl Limoniter {
             let id = self.lsp.servers[server].1.at("textDocument/signatureHelp", &path, line, lsp::to_utf16(&before, col));
             self.lsp.pending.push((server, id, Pending::Signature(doc_id, line)));
         }
-        // Inline hints, for the whole file, once the server has its latest text.
-        let doc = &self.docs[index];
-        if self.lsp.hints
-            && self.lsp.servers[server].1.can("inlayHintProvider")
-            && doc.text.intel.as_ref().is_some_and(|i| i.lsp_hints_version != version)
-            && self.lsp.opened.get(&doc_id).is_some_and(|(_, v, _)| *v == version)
-            && !self.lsp.pending.iter().any(|(_, _, p)| matches!(p, Pending::Hints(d, v) if *d == doc_id && *v == version))
-        {
-            let last = doc.text.line_count().saturating_sub(1);
-            let end = lsp::to_utf16(&doc.text.line(last), doc.text.line(last).chars().count());
-            let id = self.lsp.servers[server].1.request("textDocument/inlayHint", json!({ "textDocument": { "uri": lsp::uri(&path) }, "range": { "start": { "line": 0, "character": 0 }, "end": { "line": last, "character": end } } }));
-            self.lsp.pending.push((server, id, Pending::Hints(doc_id, version)));
-        }
+        // The editor's own wants of the server, in a module of their own: hints, semantic tokens and symbols.
+        self.lsp_ask_for_the_view(index, server, &path);
         let doc = &self.docs[index];
         if let Some((line, col)) = doc.text_state.hover_at {
             let text = doc.text.line(line).to_string();
@@ -609,12 +614,19 @@ impl Limoniter {
                 continue;
             }
             // The server's hints have changed (it's read the project, say): they're asked for again.
-            if message.get("method").and_then(Value::as_str) == Some("workspace/inlayHint/refresh") {
+            if matches!(message.get("method").and_then(Value::as_str), Some("workspace/inlayHint/refresh" | "workspace/semanticTokens/refresh")) {
+                let tokens = message.get("method").and_then(Value::as_str) == Some("workspace/semanticTokens/refresh");
                 for (doc_id, (s, ..)) in &self.lsp.opened {
                     if *s == server
                         && let Some(intel) = self.docs.iter_mut().find(|d| d.id == *doc_id).and_then(|d| d.text.intel.as_mut())
                     {
-                        intel.lsp_hints_version = u64::MAX;
+                        if tokens {
+                            // Asked for again in full: the server's idea of what each name is has changed.
+                            intel.lsp_tokens = None;
+                            intel.lsp_tokens_cover = None;
+                        } else {
+                            intel.lsp_hints_version = u64::MAX;
+                        }
                     }
                 }
                 if let Some(id) = message.get("id").cloned() {
@@ -661,10 +673,13 @@ impl Limoniter {
                         intel.lsp_signature = lsp::signature(&result).map(|(words, part)| (line, words, part));
                     }
                 }
-                Pending::Hints(doc_id, version) => {
-                    if let Some(intel) = self.docs.iter_mut().find(|d| d.id == doc_id).and_then(|d| d.text.intel.as_mut()) {
-                        intel.lsp_hints = lsp::inlay_hints(&result);
-                        intel.lsp_hints_version = version;
+                Pending::Hints(doc_id, version, first, last) => self.lsp_took_hints(doc_id, version, (first, last), &result),
+                Pending::Tokens(doc_id, version, ask) => self.lsp_took_tokens(doc_id, version, ask, server, &result),
+                Pending::Symbols(doc_id, version) => {
+                    if let Some(doc) = self.docs.iter_mut().find(|d| d.id == doc_id)
+                        && doc.text.version() == version
+                    {
+                        doc.text.intel.get_or_insert_with(Box::default).lsp_scopes = Some((version, crate::sticky::parse_symbols(&result)));
                     }
                 }
                 Pending::Ignored => {}
@@ -1035,6 +1050,10 @@ impl Limoniter {
     }
 }
 
+// What the text view wants of a server: hints, semantic tokens and symbols for the lines on screen.
+#[path = "lsp_view_host.rs"]
+mod view_host;
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::app_with;
@@ -1091,7 +1110,8 @@ mod tests {
         assert_eq!(&*app.doc().text.line(2), "let y = count_more(1);");
         // Inline hints come for the file once the server has its text.
         settle(&mut app);
-        assert_eq!(app.doc().text.intel.as_ref().map(|i| i.lsp_hints.clone()), Some(vec![(2, ": u32".to_string())]));
+        let hints = app.doc().text.intel.as_ref().map(|i| i.lsp_hints.clone()).unwrap_or_default();
+        assert_eq!(hints.iter().map(|h| (h.line, h.col, h.label.as_str(), h.tooltip.as_deref())).collect::<Vec<_>>(), [(2, 5, ": u32", Some("an unsigned number"))]);
         // Inside a call's brackets, its signature, with the parameter picked out.
         app.doc().text.move_caret(2, 19, false);
         settle(&mut app);
@@ -1120,6 +1140,80 @@ mod tests {
         assert_eq!(&*app.doc().text.line(0), "// counts");
         app.lsp.stop_all();
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// A server's names are coloured by their kinds, its symbols make the scopes pinned at the top, and after an edit
+    /// the hints and colours are for the lines as they are now.
+    #[test]
+    fn a_server_colours_names_pins_scopes_and_keeps_up_with_edits() {
+        crate::highlight::load_now();
+        let (mut app, _ctx) = app_with("");
+        let folder = std::env::temp_dir().join(format!("limoniter-lsp-view-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("lib.rs");
+        std::fs::write(&file, "fn count_up(n: u32) -> u32 { n }\nlet x = 1;\nlet y = count_up(1);\n").unwrap();
+        assert!(app.open_path(&file));
+        app.doc().update_syntax();
+        app.lsp.on = true;
+        let key = format!("rust-analyzer\u{1}{}", lsp::root_for(&file).display());
+        app.lsp.servers.push((key, crate::lsp::tests::fake_server(&folder)));
+        let settle = |app: &mut Limoniter| {
+            for _ in 0..80 {
+                app.lsp_tick();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        settle(&mut app);
+        let tokens_on = |app: &mut Limoniter, line: usize| -> Vec<(usize, usize, u32, u32)> {
+            let tokens = app.doc().text.intel.as_ref().and_then(|i| i.lsp_tokens.clone()).expect("tokens came");
+            tokens.lines.iter().find(|l| l.line == line).map(|l| l.tokens.iter().map(|t| (t.start, t.len, t.kind, t.mods)).collect()).unwrap_or_default()
+        };
+        // The stand-in calls `count_up` a function (kind 1) and `u32` a deprecated type (kind 0, modifier 1).
+        assert_eq!(tokens_on(&mut app, 0), [(3, 8, 1, 0), (15, 3, 0, 1), (23, 3, 0, 1)]);
+        assert_eq!(tokens_on(&mut app, 2), [(8, 8, 1, 0)]);
+        // A deprecated name is struck through, whatever colour the scheme has.
+        let text = app.doc().text.line(0).to_string();
+        let spans = crate::semantic::spans_on_line(app.doc().text.intel.as_ref().unwrap().lsp_tokens.as_ref().unwrap(), 0, &text);
+        assert!(spans.iter().any(|s| s.strike && (s.from, s.to) == (15, 18)), "{spans:?}");
+        // The symbols: the function on the first line is a scope.
+        let scopes = app.doc().text.intel.as_ref().and_then(|i| i.lsp_scopes.clone());
+        assert_eq!(scopes.map(|(_, s)| s), Some(vec![crate::sticky::Scope { header: 0, end: 1 }]));
+        // Typing before the call: the line's old tokens go at once, and new ones come with the new places.
+        app.doc().text.move_caret(2, 0, false);
+        app.doc().text.type_text("ab");
+        {
+            let doc = app.doc();
+            let tokens = doc.text.intel.as_ref().and_then(|i| i.lsp_tokens.as_ref()).unwrap();
+            assert!(crate::semantic::spans_on_line(tokens, 2, &doc.text.line(2)).is_empty(), "the edited line isn't coloured by what it was");
+        }
+        settle(&mut app);
+        assert_eq!(tokens_on(&mut app, 2), [(10, 8, 1, 0)]);
+        let doc = app.doc();
+        let hash = crate::inlay::line_hash(&doc.text.line(2));
+        let hints = &doc.text.intel.as_ref().unwrap().lsp_hints;
+        assert_eq!(hints.len(), 1);
+        assert_eq!((hints[0].line, hints[0].hash), (2, hash), "the hint is placed against the line as it is");
+        app.lsp.stop_all();
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// For pictures, `ide_demo` gives the file in front hints and colours, and they stay through the frames drawn.
+    #[test]
+    fn the_demo_hints_stay_while_frames_are_drawn() {
+        crate::highlight::load_now();
+        let (mut app, ctx) = app_with("");
+        let file = std::env::temp_dir().join(format!("limoniter-ide-demo-{}.rs", std::process::id()));
+        std::fs::write(&file, "fn main() {\n    let first = 1;\n    let list = make_list(3);\n}\n").unwrap();
+        assert!(app.open_path(&file));
+        app.ide_demo();
+        for _ in 0..20 {
+            super::super::tests::draw(&mut app, &ctx, Vec::new());
+        }
+        let intel = app.doc().text.intel.clone().expect("what's known about the code is kept");
+        assert_eq!(intel.lsp_hints.len(), 3, "a type for each let and the parameter's name: {:?}", intel.lsp_hints);
+        assert!(intel.lsp_tokens.is_some());
+        let _ = std::fs::remove_file(file);
     }
 
     /// With LIMONITER_PYLSP naming a real Python language server: a Python file's mistake is marked, and F12 goes

@@ -27,6 +27,7 @@ use super::database_host::Act as DatabaseAct;
 use crate::text_objects::{Action as TextAction, Object as TextObject};
 use crate::app::words_host::{Action as WordsAction, Switch as WordsSwitch};
 use super::team_host::{TeamAct, TeamSwitch};
+use super::ghost_host::GhostSwitch;
 
 /// A switch that's simply on or off, toggled from a menu or the command box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,9 +39,13 @@ pub(super) enum Flag {
     DocumentMap,
     Breadcrumbs,
     StickyScroll,
+    InlayHints,
+    SemanticColours,
     IndentGuides,
     HideComments,
     PanelsHide,
+    /// AI completion's switches (see `ghost_host`).
+    Ghost(GhostSwitch),
     /// Project and Functions in one strip at the left.
     StackPanels,
     /// Web pages open in Limoniter's own Chrome or Edge window.
@@ -230,6 +235,8 @@ pub(super) const SELECT: &[Entry] = &[
             Sub("Around", &SELECT_AROUND),
             Line,
             Item("To the matching bracket", Command::SelectToBrace),
+            Keyed("Expand selection", Command::ExpandSelection, "Shift+Alt+Right"),
+            Keyed("Shrink selection", Command::ShrinkSelection, "Shift+Alt+Left"),
             Keyed("Every copy of the selection", Command::MakeSelections, "Ctrl+Shift+L"),
             Keyed("Next copy of the selection", Command::AddNextCopy, "Ctrl+D"),
             Keyed("Skip this copy, take the next", Command::SkipNextCopy, "Ctrl+K Ctrl+D"),
@@ -430,6 +437,8 @@ pub(super) const SHOW: &[Entry] = &[
             Check("Hide comments", Flag::HideComments),
             Check("Panels hide themselves", Flag::PanelsHide),
             Check("Sticky scroll", Flag::StickyScroll),
+            Check("Inlay hints", Flag::InlayHints),
+            Check("Semantic colours", Flag::SemanticColours),
             Check("Bookmark margin", Flag::BookmarkGutter),
             Check("Fold markers", Flag::FoldLines),
             Check("Changed lines", Flag::LineChange),
@@ -458,6 +467,8 @@ pub(super) const HEX: &[Entry] = &[
             Item("Insert or delete bytes\u{2026}", Command::HexInsertDelete),
             Item("Copy the selected rows", Command::HexCopySelected),
             Item("Open the selection as a raw sound\u{2026}", Command::Sound(SoundCmd::OpenRawHex)),
+            Item("Edit as text\u{2026}", Command::EditAsText),
+            Item("Select text block", Command::SelectTextBlock),
             Line,
             Check("String explorer", Flag::Panel(PanelFlag::Strings)),
             Check("Value inspector", Flag::Panel(PanelFlag::Inspector)),
@@ -777,6 +788,10 @@ pub(super) const ASSISTANT: &[Entry] = &[
             Item("Write code\u{2026}", Command::Assist(assistant::Task::Write)),
             Item("Explain\u{2026}", Command::Assist(assistant::Task::Explain)),
             Item("Ask about it\u{2026}", Command::Assist(assistant::Task::Ask)),
+            Line,
+            Check("Finish my code as I type (AI completion)", Flag::Ghost(GhostSwitch::On)),
+            Check("In this language", Flag::Ghost(GhostSwitch::Language)),
+            Check("In this project", Flag::Ghost(GhostSwitch::Project)),
         ];
 
 pub(super) const RUN: &[Entry] = &[
@@ -1412,6 +1427,8 @@ pub(super) const EDIT: &[Entry] = &[
     Line,
     Keyed("Select all", Command::SelectAll, "Ctrl+A"),
     Sub("Select", SELECT),
+    Item("Select text block", Command::SelectTextBlock),
+    Item("Edit as text\u{2026}", Command::EditAsText),
     Sub("Replace inside", &REPLACE_INSIDE),
     Sub("Delete", &[Sub("Inside", &DELETE_INSIDE), Sub("Around", &DELETE_AROUND)]),
     Line,
@@ -2224,11 +2241,14 @@ impl Limoniter {
             Flag::IndentGuides => v.indent_guides,
             Flag::HideComments => v.hide_comments,
             Flag::PanelsHide => v.panels_hide,
+            Flag::Ghost(switch) => self.ghost_switch_on(switch),
             Flag::StackPanels => self.panels.stacked,
             Flag::OwnBrowser => self.prefs.own_browser,
             Flag::LimAmpPanel => self.limamp.prefs.open && self.limamp.prefs.dock != crate::limamp::Dock::Floating,
             Flag::SpotifyPanel => self.spotify_panel_on(),
             Flag::StickyScroll => v.sticky_scroll,
+            Flag::InlayHints => v.ide.inlay_hints,
+            Flag::SemanticColours => v.ide.semantic_colours,
             Flag::BookmarkGutter => v.bookmark_gutter,
             Flag::FoldLines => v.fold_lines,
             Flag::LineChange => v.line_change,
@@ -2282,6 +2302,8 @@ impl Limoniter {
             Flag::StackPanels => &mut self.panels.stacked,
             Flag::OwnBrowser => &mut self.prefs.own_browser,
             Flag::StickyScroll => &mut v.sticky_scroll,
+            Flag::InlayHints => &mut v.ide.inlay_hints,
+            Flag::SemanticColours => &mut v.ide.semantic_colours,
             Flag::BookmarkGutter => &mut v.bookmark_gutter,
             Flag::FoldLines => &mut v.fold_lines,
             Flag::LineChange => &mut v.line_change,
@@ -2311,6 +2333,10 @@ impl Limoniter {
             }
             Flag::Team(switch) => {
                 self.team_toggle(switch);
+                return;
+            }
+            Flag::Ghost(switch) => {
+                self.ghost_toggle(switch);
                 return;
             }
             Flag::LimAmpPanel => {
@@ -2437,6 +2463,7 @@ impl Limoniter {
             Command::FindUses | Command::RenameLabel => !no_file && (self.doc_cpu(self.active).is_some() || self.has_lsp()),
             Command::GoToDefinition | Command::PeekDefinition => !no_file,
             Command::QuickFix => self.has_lsp(),
+            Command::ExpandSelection | Command::ShrinkSelection => text && doc.text_state.colours.tree_sitter.is_active(),
             Command::FormatDocument => self.has_lsp() || (text && crate::ext_formatters::chosen_near(&doc.language_name(), &self.formatter_choices_now(), doc.path.as_deref()).is_some()),
             Command::AssembleAndSave | Command::AssembleBinary => !no_file && self.doc_cpu(self.active).is_some(),
             Command::StopRunning => !self.running.sessions.is_empty() || !self.vamos_runs.is_empty(),
@@ -2490,6 +2517,7 @@ impl Limoniter {
             Command::Widen => doc.narrow.is_some(),
             Command::HexInsertDelete => hex,
             Command::HexCopySelected => hex && doc.hex.has_selection(),
+            Command::EditAsText | Command::SelectTextBlock => hex && doc.block.is_none(),
             Command::Comment | Command::Uncomment => text && tools::comment_marks(&doc.language_name()).is_some(),
             Command::DocComment => text && crate::doc_comments::style_for(&doc.language_name()).is_some(),
             Command::MarkdownToc | Command::MarkdownTable => text && t.markdown,

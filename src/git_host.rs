@@ -302,12 +302,20 @@ impl Limoniter {
         let doc = &self.docs[self.active];
         let id = doc.id;
         let version = doc.text.version();
-        if doc.hex_mode || doc.text.is_disk_backed() || doc.text.line_count() > 200_000 || self.git.marked.get(&id) == Some(&(version, head.clone())) {
+        if doc.hex_mode || doc.text.is_disk_backed() || doc.text.line_count() > 200_000 {
             return;
         }
         let Some(relative) = doc.path.as_deref().and_then(|path| git::relative(&root, path)) else {
             return;
         };
+        // For the document map's Newest colouring (git blame).
+        if doc.text.blame_target.as_ref() != Some(&(root.clone(), relative.clone())) {
+            self.docs[self.active].text.blame_target = Some((root.clone(), relative.clone()));
+        }
+        let doc = &self.docs[self.active];
+        if self.git.marked.get(&id) == Some(&(version, head.clone())) {
+            return;
+        }
         if self.git.heads.get(&id).is_none_or(|(at, _)| *at != head) {
             // The file as it was at the last commit, read as the document reads it; a new file wasn't there.
             let lines = git::file_at(&root, "HEAD", &relative).map(|bytes| {

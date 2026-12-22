@@ -143,6 +143,27 @@ impl Limoniter {
         self.outline_of(index)?.iter().rev().find(|(line, _)| *line < top).map(|(line, _)| *line)
     }
 
+    /// The lines sticky headers pin at the top of a document: the scopes the first line shown is inside, outermost first, up
+    /// to the number set. From the language server's symbols when it has given them for this text, otherwise from how the
+    /// lines are indented (so only where the file has a language, and isn't Markdown, where indents mean lists).
+    pub(super) fn sticky_lines(&self, index: usize) -> Vec<usize> {
+        let Some(doc) = self.docs.get(index) else { return Vec::new() };
+        if !self.view.sticky_scroll || doc.text.is_disk_backed() {
+            return Vec::new();
+        }
+        if self.view.ide.sticky_lines == 0 {
+            return Vec::new();
+        }
+        let scopes = doc.text.intel.as_deref().and_then(|i| i.lsp_scopes.as_ref()).filter(|(version, _)| *version == doc.text.version()).map(|(_, scopes)| scopes.as_slice());
+        let by_indent = scopes.is_some() || (doc.resolved_syntax.flatten().is_some() && doc.language_name() != "Markdown");
+        let found = if by_indent { crate::sticky::pinned(&doc.text, scopes, doc.text_state.top, self.view.ide.sticky_lines) } else { Vec::new() };
+        // Nothing found, as in assembler source whose labels all start in the first column: the label scrolled past.
+        if found.is_empty() && scopes.is_none() {
+            return self.sticky_line(index).into_iter().collect();
+        }
+        found
+    }
+
     /// The bar above the text: the file's folders and its name, then the function or label the cursor is in. Each
     /// is a menu: a folder's files to open, or the file's functions and labels to go to.
     pub(super) fn breadcrumbs(&mut self, ui: &mut Ui, index: usize) {

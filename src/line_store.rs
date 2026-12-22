@@ -415,6 +415,11 @@ fn same_identity(_file: &File, _now: &std::fs::Metadata) -> bool {
 }
 
 /// Reports whether the data so far is valid UTF-8, holding back a character split across chunks.
+/// The time now, in milliseconds since 1970.
+pub fn now_ms() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
 fn check_utf8(chunk: &[u8], carry: &mut Vec<u8>) -> bool {
     let joined;
     let data: &[u8] = if carry.is_empty() {
@@ -461,6 +466,8 @@ pub struct LineStore {
     bookmarks: BTreeSet<usize>,
     /// Lines changed since the file was opened, each saying whether that's been saved since.
     changes: Arc<BTreeMap<usize, bool>>,
+    /// When each changed line was last changed (milliseconds since 1970), for the document map's Newest colouring.
+    times: Arc<BTreeMap<usize, u64>>,
     /// Folded stretches: the line that stays showing, and the last line hidden after it.
     folds: Arc<BTreeMap<usize, usize>>,
     /// Colour-tagged stretches: the first line, and the last line and colour.
@@ -478,7 +485,7 @@ pub struct LineStore {
 impl LineStore {
     pub fn from_vec(lines: Vec<Arc<str>>) -> Self {
         let total = lines.len();
-        Self { pieces: vec![Piece::Memory(lines)], starts: vec![0], total, bookmarks: BTreeSet::new(), changes: Arc::default(), folds: Arc::default(), tags: Arc::default(), changed_from: 0, base_eol: Eol::CrLf, insert_eol: Eol::CrLf, eols: Arc::new(BTreeMap::new()) }
+        Self { pieces: vec![Piece::Memory(lines)], starts: vec![0], total, bookmarks: BTreeSet::new(), changes: Arc::default(), times: Arc::default(), folds: Arc::default(), tags: Arc::default(), changed_from: 0, base_eol: Eol::CrLf, insert_eol: Eol::CrLf, eols: Arc::new(BTreeMap::new()) }
     }
 
     /// Lines as a file had them, each with its own ending.
@@ -493,7 +500,7 @@ impl LineStore {
     pub fn from_source(source: Arc<Source>) -> Self {
         let count = source.known_lines();
         let base = source.eol_counts().predominant(Eol::CrLf);
-        Self { pieces: vec![Piece::Disk { source, first: 0, count }], starts: vec![0], total: count, bookmarks: BTreeSet::new(), changes: Arc::default(), folds: Arc::default(), tags: Arc::default(), changed_from: 0, base_eol: base, insert_eol: base, eols: Arc::new(BTreeMap::new()) }
+        Self { pieces: vec![Piece::Disk { source, first: 0, count }], starts: vec![0], total: count, bookmarks: BTreeSet::new(), changes: Arc::default(), times: Arc::default(), folds: Arc::default(), tags: Arc::default(), changed_from: 0, base_eol: base, insert_eol: base, eols: Arc::new(BTreeMap::new()) }
     }
 
     pub fn len(&self) -> usize {
@@ -545,7 +552,7 @@ impl LineStore {
             starts: Vec::new(),
             total: 0,
             bookmarks: image.bookmarks.into_iter().collect(),
-            changes: Arc::default(),
+            changes: Arc::default(), times: Arc::default(),
             folds: Arc::default(),
             tags: Arc::default(),
             changed_from: 0,
@@ -708,8 +715,11 @@ impl LineStore {
             self.set_terminator(*line, *eol);
         }
         let changes = Arc::make_mut(&mut self.changes);
+        let times = Arc::make_mut(&mut self.times);
+        let now = now_ms();
         for (line, _, _) in &edits {
             changes.insert(*line, false);
+            times.insert(*line, now);
         }
         if !self.folds.is_empty() {
             let kept = self.folds.iter().filter(|(start, last)| {
@@ -758,6 +768,7 @@ impl LineStore {
     pub fn set(&mut self, i: usize, line: Arc<str>) {
         self.note_changed(i);
         Arc::make_mut(&mut self.changes).insert(i, false);
+        Arc::make_mut(&mut self.times).insert(i, now_ms());
         let (piece, offset) = self.locate(i);
         if let Piece::Memory(lines) = &mut self.pieces[piece] {
             lines[offset] = line;
@@ -1080,6 +1091,16 @@ impl LineStore {
         self.changes = Arc::new(changes);
     }
 
+    /// When each changed line was last changed, in milliseconds since 1970.
+    pub fn change_times(&self) -> &Arc<BTreeMap<usize, u64>> {
+        &self.times
+    }
+
+    /// Takes on the times from before a file's lines were read afresh.
+    pub fn set_change_times(&mut self, times: Arc<BTreeMap<usize, u64>>) {
+        self.times = times;
+    }
+
     /// Keeps the marks with their lines when lines start..end become `new_len` lines, and marks the new ones.
     /// Deleted lines have nothing left to mark, so the line that takes their place shows the change.
     fn move_changes(&mut self, start: usize, end: usize, new_len: usize) {
@@ -1096,13 +1117,22 @@ impl LineStore {
                 }
             })
             .collect();
+        let now = now_ms();
+        let mut times: BTreeMap<usize, u64> = self
+            .times
+            .iter()
+            .filter_map(|(&line, &when)| if line < start { Some((line, when)) } else if line >= end { Some((line - (end - start) + new_len, when)) } else { None })
+            .collect();
         for line in start..start + new_len {
             moved.insert(line, false);
+            times.insert(line, now);
         }
         if new_len == 0 && start < self.total - (end - start) {
             moved.insert(start, false);
+            times.insert(start, now);
         }
         self.changes = Arc::new(moved);
+        self.times = Arc::new(times);
     }
 
     /// Keeps bookmarks on their lines when lines start..end become `new_len` lines.

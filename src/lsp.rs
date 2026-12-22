@@ -327,9 +327,16 @@ impl Server {
                     "resolveSupport": { "properties": ["edit"] }
                 },
                 "signatureHelp": { "signatureInformation": { "parameterInformation": { "labelOffsetSupport": true } } },
-                "inlayHint": {}
+                "inlayHint": { "resolveSupport": { "properties": ["tooltip", "location"] } },
+                "semanticTokens": {
+                    "requests": { "range": true, "full": { "delta": true } },
+                    "tokenTypes": ["namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator"],
+                    "tokenModifiers": ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"],
+                    "formats": ["relative"]
+                },
+                "documentSymbol": { "hierarchicalDocumentSymbolSupport": true }
             },
-            "workspace": { "applyEdit": true, "workspaceEdit": { "documentChanges": true }, "configuration": true, "didChangeConfiguration": {} },
+            "workspace": { "applyEdit": true, "workspaceEdit": { "documentChanges": true }, "configuration": true, "didChangeConfiguration": {}, "inlayHint": { "refreshSupport": true }, "semanticTokens": { "refreshSupport": true } },
             "general": { "positionEncodings": ["utf-16"] }
         });
         server.initialize_id = server.request("initialize", json!({ "processId": std::process::id(), "rootUri": root_uri, "capabilities": capabilities, "clientInfo": { "name": "Limoniter" } }));
@@ -400,7 +407,7 @@ impl Server {
             return false;
         }
         // So is an edit the server asks to have made, and its asking for the hints again.
-        if matches!(message.get("method").and_then(Value::as_str), Some("workspace/applyEdit" | "workspace/inlayHint/refresh")) {
+        if matches!(message.get("method").and_then(Value::as_str), Some("workspace/applyEdit" | "workspace/inlayHint/refresh" | "workspace/semanticTokens/refresh")) {
             return true;
         }
         if let (Some(id), Some(_)) = (message.get("id"), message.get("method")) {
@@ -442,6 +449,11 @@ impl Server {
     /// Whether the server said it can do something, by its capability's name (formattingProvider and the rest).
     pub fn can(&self, capability: &str) -> bool {
         self.capabilities.as_ref().and_then(|c| c.get(capability)).is_some_and(|v| !v.is_null() && v != &Value::Bool(false))
+    }
+
+    /// What a server said about one capability (a place in its answer to initialize, as a JSON pointer).
+    pub fn capability(&self, pointer: &str) -> Option<&Value> {
+        self.capabilities.as_ref()?.pointer(pointer).filter(|v| !v.is_null() && **v != Value::Bool(false))
     }
 
     pub fn ready(&self) -> bool {
@@ -697,26 +709,6 @@ pub fn signature(result: &Value) -> Option<(String, Option<(usize, usize)>)> {
     Some((label, range))
 }
 
-/// Inline hints, by line: what's shown there (a type, a parameter's name).
-pub fn inlay_hints(result: &Value) -> Vec<(usize, String)> {
-    result
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .filter_map(|h| {
-                    let line = h.pointer("/position/line")?.as_u64()? as usize;
-                    let label = match h.get("label")? {
-                        Value::String(text) => text.clone(),
-                        Value::Array(parts) => parts.iter().filter_map(|p| p.get("value").and_then(Value::as_str)).collect(),
-                        _ => return None,
-                    };
-                    Some((line, label.trim().to_string()))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 /// The edits in a rename's answer: for each file, its changes as (line, from, to, text), the columns in UTF-16.
 pub fn workspace_edits(result: &Value) -> Vec<(PathBuf, Vec<(usize, usize, usize, usize, String)>)> {
     let mut out: Vec<(PathBuf, Vec<(usize, usize, usize, usize, String)>)> = Vec::new();
@@ -800,12 +792,14 @@ pub mod tests {
                 let _ = out.write_all(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
                 let _ = out.flush();
             };
+            let mut last_text = String::new();
+            let mut tokens_len = 0usize;
             while let Ok(message) = incoming.recv() {
                 let method = message.get("method").and_then(Value::as_str).unwrap_or("").to_string();
                 let id = message.get("id").cloned();
                 let uri = message.pointer("/params/textDocument/uri").and_then(Value::as_str).unwrap_or("").to_string();
                 let answer = match method.as_str() {
-                    "initialize" => json!({ "capabilities": { "completionProvider": {}, "hoverProvider": true, "documentFormattingProvider": true, "codeActionProvider": true, "signatureHelpProvider": { "triggerCharacters": ["(", ","] }, "inlayHintProvider": true } }),
+                    "initialize" => json!({ "capabilities": { "completionProvider": {}, "hoverProvider": true, "documentFormattingProvider": true, "codeActionProvider": true, "signatureHelpProvider": { "triggerCharacters": ["(", ","] }, "inlayHintProvider": true, "documentSymbolProvider": true, "semanticTokensProvider": { "legend": { "tokenTypes": ["type", "function"], "tokenModifiers": ["deprecated"] }, "full": { "delta": true }, "range": true } } }),
                     // Formatting: "let  " with two spaces becomes one, on each line.
                     "textDocument/formatting" => json!([{ "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 1, "character": 5 } }, "newText": "let " }]),
                     "textDocument/codeAction" => json!([
@@ -820,9 +814,39 @@ pub mod tests {
                         Value::Null
                     }
                     "textDocument/signatureHelp" => json!({ "signatures": [{ "label": "fn count_up(n: u32) -> u32", "parameters": [{ "label": "n: u32" }] }], "activeSignature": 0, "activeParameter": 0 }),
-                    "textDocument/inlayHint" => json!([{ "position": { "line": 2, "character": 5 }, "label": [{ "value": ": " }, { "value": "u32" }], "kind": 1 }]),
+                    "textDocument/inlayHint" => json!([{ "position": { "line": 2, "character": 5 }, "label": [{ "value": ": " }, { "value": "u32" }], "kind": 1, "tooltip": "an unsigned number" }]),
+                    // Every `count_up` or `count_more` is a function, every `u32` a type (one marked deprecated).
+                    "textDocument/semanticTokens/full" | "textDocument/semanticTokens/range" | "textDocument/semanticTokens/full/delta" => {
+                        let (first, last) = (message.pointer("/params/range/start/line").and_then(Value::as_u64).unwrap_or(0) as usize, message.pointer("/params/range/end/line").and_then(Value::as_u64).map_or(usize::MAX, |n| n as usize));
+                        let mut data: Vec<u64> = Vec::new();
+                        let (mut before_line, mut before_col) = (0usize, 0usize);
+                        for (n, text) in last_text.lines().enumerate().filter(|(n, _)| *n >= first && *n <= last) {
+                            let mut found: Vec<(usize, usize, u64, u64)> = Vec::new();
+                            for (word, kind, mods) in [("count_up", 1, 0), ("count_more", 1, 0), ("u32", 0, 1)] {
+                                found.extend(text.match_indices(word).map(|(at, w)| (at, w.len(), kind, mods)));
+                            }
+                            found.sort();
+                            for (at, len, kind, mods) in found {
+                                let (dl, dc) = if n == before_line { (0, at - before_col) } else { (n - before_line, at) };
+                                data.extend([dl as u64, dc as u64, len as u64, kind, mods]);
+                                (before_line, before_col) = (n, at);
+                            }
+                        }
+                        let kept = std::mem::replace(&mut tokens_len, data.len());
+                        if method == "textDocument/semanticTokens/full/delta" {
+                            // What changed, as a server says it: all of the old numbers replaced by the new.
+                            json!({ "resultId": "2", "edits": [{ "start": 0, "deleteCount": kept, "data": data }] })
+                        } else {
+                            json!({ "resultId": "1", "data": data })
+                        }
+                    }
+                    "textDocument/documentSymbol" => {
+                        let symbols: Vec<Value> = last_text.lines().enumerate().filter(|(_, l)| l.starts_with("fn ")).map(|(n, l)| json!({ "name": l, "kind": 12, "range": { "start": { "line": n, "character": 0 }, "end": { "line": n + 1, "character": 0 } }, "selectionRange": { "start": { "line": n, "character": 3 }, "end": { "line": n, "character": 8 } } })).collect();
+                        json!(symbols)
+                    }
                     "textDocument/didOpen" | "textDocument/didChange" => {
                         let text = message.pointer("/params/textDocument/text").or_else(|| message.pointer("/params/contentChanges/0/text")).and_then(Value::as_str).unwrap_or("");
+                        last_text = text.to_string();
                         let bad: Vec<Value> = text.lines().enumerate().filter(|(_, l)| l.contains("oops")).map(|(n, _)| json!({ "range": { "start": { "line": n, "character": 0 }, "end": { "line": n, "character": 4 } }, "severity": 1, "message": "oops isn't allowed", "source": "fake" })).collect();
                         say(json!({ "jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": { "uri": uri, "diagnostics": bad } }));
                         continue;

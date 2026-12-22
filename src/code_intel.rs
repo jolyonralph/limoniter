@@ -32,9 +32,16 @@ pub struct CodeIntel {
     pub lsp_problems: Vec<serde_json::Value>,
     /// The signature of the call being typed: its line, its words, and the parameter being typed in them.
     pub lsp_signature: Option<(usize, String, Option<(usize, usize)>)>,
-    /// Inline hints (types, parameters' names) by line, and the version they're for.
-    pub lsp_hints: Vec<(usize, String)>,
+    /// Inline hints (types, parameters' names), in order of place, the version of the text they were asked for and
+    /// the lines they were asked for (only those on screen, and a screenful either side).
+    pub lsp_hints: Vec<crate::inlay::Hint>,
     pub lsp_hints_version: u64,
+    pub lsp_hints_cover: Option<(usize, usize)>,
+    /// What the server says each name is (semantic colouring), and the lines asked about, when only a part was.
+    pub lsp_tokens: Option<crate::semantic::Tokens>,
+    pub lsp_tokens_cover: Option<(usize, usize)>,
+    /// The scopes a server's symbols make (sticky headers), and the version of the text they're for.
+    pub lsp_scopes: Option<(u64, Vec<crate::sticky::Scope>)>,
     /// What the last build task said about this file, by line.
     pub build_problems: Vec<(usize, String)>,
     /// For Amiga code: the system's functions, from the NDK.

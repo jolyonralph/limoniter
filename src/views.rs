@@ -211,6 +211,8 @@ pub struct ViewOptions {
     pub hide_comments: bool,
     /// A fold takes in the line closing its bracket, shown as { … } on the folded line.
     pub fold_closer: bool,
+    /// Tree-sitter (ts26): colouring, folding and Expand selection by syntax tree in the languages it has.
+    pub tree_sitter: bool,
     /// Now and then, a note of the keys for a command chosen from a menu or the command box.
     pub learn_keys: bool,
     /// The ribbon in place of the menus, as Word and UltraEdit have, and whether it's folded to its tabs.
@@ -233,6 +235,51 @@ pub struct ViewOptions {
     pub typewriter: Option<f32>,
     /// What's dimmed in distraction-free writing: all but the paragraph or the sentence being written.
     pub focus: Focus,
+    /// The editor's modern-coding extras (inlay hints, semantic colours, sticky headers, the minimap): see `ide`.
+    pub ide: Ide,
+}
+
+/// The settings of inlay hints, semantic colouring, sticky headers and the minimap, kept apart from the rest.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Ide {
+    /// A language server's hints (types, parameters' names) drawn inside the lines. Off, they show while Ctrl+Alt is held.
+    pub inlay_hints: bool,
+    /// A language server's colours for names (types, functions, parameters...) laid over the grammar's.
+    pub semantic_colours: bool,
+    /// How many scopes the sticky headers pin at the most.
+    pub sticky_lines: usize,
+    /// How wide the document map (the minimap) is, in points.
+    pub minimap_width: usize,
+    /// How the document map is coloured: by syntax, plain, or by how recently lines changed.
+    pub map_mode: crate::minimap::Mode,
+}
+
+impl Default for Ide {
+    fn default() -> Self {
+        Ide { inlay_hints: true, semantic_colours: true, sticky_lines: 5, minimap_width: MAP_WIDTH as usize, map_mode: crate::minimap::Mode::Syntax }
+    }
+}
+
+impl Ide {
+    pub const MOST_STICKY: usize = 8;
+
+    fn to_settings(self) -> String {
+        format!("inlay_hints={}\nsemantic_colours={}\nsticky_lines={}\nminimap_width={}\nminimap_mode={}\n", self.inlay_hints, self.semantic_colours, self.sticky_lines, self.minimap_width, self.map_mode.word())
+    }
+
+    /// Reads one setting, if it's one of these.
+    fn read(&mut self, name: &str, value: &str) {
+        let flag = value.trim().parse::<bool>().ok();
+        let number = value.trim().parse::<usize>().ok();
+        match name.trim() {
+            "inlay_hints" => self.inlay_hints = flag.unwrap_or(self.inlay_hints),
+            "semantic_colours" => self.semantic_colours = flag.unwrap_or(self.semantic_colours),
+            "sticky_lines" => self.sticky_lines = number.filter(|n| *n <= Self::MOST_STICKY).unwrap_or(self.sticky_lines),
+            "minimap_width" => self.minimap_width = number.filter(|n| crate::minimap::WIDTHS.contains(n)).unwrap_or(self.minimap_width),
+            "minimap_mode" => self.map_mode = crate::minimap::Mode::from_word(value.trim()).unwrap_or(self.map_mode),
+            _ => {}
+        }
+    }
 }
 
 /// How much of the text is kept at full strength while writing.
@@ -291,17 +338,20 @@ impl std::fmt::Display for MarkerColumns {
 
 impl Default for ViewOptions {
     fn default() -> Self {
-        Self { ruler: false, line_numbers: true, active_line: true, active_col: false, whitespace: false, line_endings: false, document_map: true, bookmark_gutter: true, rainbow_parentheses: false, source_view: true, word_wrap: false, highlight_selected: false, highlight_word: true, complete_words: false, fold_lines: true, line_change: true, tab_size: DEFAULT_TAB_SIZE, font_size: 14.0, column_markers: false, marker_columns: MarkerColumns::default(), breadcrumbs: true, sticky_scroll: true, hints_below: false, focus_follows_mouse: false, indent_guides: true, indent_rainbow: false, rainbow_csv: true, problems_at_line_end: true, colour_swatches: true, comment_kinds: true, hide_comments: false, fold_closer: true, learn_keys: true, panels_hide: false, track_time: false, trim_on_save: false, trim_only_changed: true, line_spacing: 1.0, ribbon: false, ribbon_folded: false, start_page: true, typewriter: None, focus: Focus::Off }
+        Self { ruler: false, line_numbers: true, active_line: true, active_col: false, whitespace: false, line_endings: false, document_map: true, bookmark_gutter: true, rainbow_parentheses: false, source_view: true, word_wrap: false, highlight_selected: false, highlight_word: true, complete_words: false, fold_lines: true, line_change: true, tab_size: DEFAULT_TAB_SIZE, font_size: 14.0, column_markers: false, marker_columns: MarkerColumns::default(), breadcrumbs: true, sticky_scroll: true, hints_below: false, focus_follows_mouse: false, indent_guides: true, indent_rainbow: false, rainbow_csv: true, problems_at_line_end: true, colour_swatches: true, comment_kinds: true, hide_comments: false, fold_closer: true, tree_sitter: true, learn_keys: true, panels_hide: false, track_time: false, trim_on_save: false, trim_only_changed: true, line_spacing: 1.0, ribbon: false, ribbon_folded: false, start_page: true, typewriter: None, focus: Focus::Off, ide: Ide::default() }
     }
 }
 
 impl ViewOptions {
     /// One "name=value" per line, for the settings file.
     pub fn to_settings(self) -> String {
-        format!(
+        let mut text = format!(
             "ruler={}\nline_numbers={}\nactive_line={}\nactive_col={}\nwhitespace={}\nline_endings={}\ndocument_map={}\nbookmark_gutter={}\nrainbow_parentheses={}\nsource_view={}\nword_wrap={}\nhighlight_selected={}\nhighlight_word={}\ncomplete_words={}\nfold_lines={}\nline_change={}\ntab_size={}\nfont_size={}\ncolumn_markers={}\nmarker_columns={}\nline_spacing={}\nbreadcrumbs={}\nsticky_scroll={}\nhints_below={}\nfocus_follows_mouse={}\nindent_guides={}\nindent_rainbow={}\nrainbow_csv={}\nproblems_at_line_end={}\ncolour_swatches={}\ncomment_kinds={}\nhide_comments={}\nfold_closer={}\nlearn_keys={}\npanels_hide={}\ntrack_time={}\ntrim_on_save={}\ntrim_only_changed={}\nribbon={}\nribbon_folded={}\nstart_page={}\n",
             self.ruler, self.line_numbers, self.active_line, self.active_col, self.whitespace, self.line_endings, self.document_map, self.bookmark_gutter, self.rainbow_parentheses, self.source_view, self.word_wrap, self.highlight_selected, self.highlight_word, self.complete_words, self.fold_lines, self.line_change, self.tab_size, self.font_size, self.column_markers, self.marker_columns, self.line_spacing, self.breadcrumbs, self.sticky_scroll, self.hints_below, self.focus_follows_mouse, self.indent_guides, self.indent_rainbow, self.rainbow_csv, self.problems_at_line_end, self.colour_swatches, self.comment_kinds, self.hide_comments, self.fold_closer, self.learn_keys, self.panels_hide, self.track_time, self.trim_on_save, self.trim_only_changed, self.ribbon, self.ribbon_folded, self.start_page
-        )
+        );
+        text.push_str(&self.ide.to_settings());
+        text.push_str(&format!("tree_sitter={}\n", self.tree_sitter));
+        text
     }
 
     /// Reads the settings file; anything missing or unreadable keeps its default.
@@ -342,6 +392,7 @@ impl ViewOptions {
                 "comment_kinds" => options.comment_kinds = flag.unwrap_or(options.comment_kinds),
                 "hide_comments" => options.hide_comments = flag.unwrap_or(options.hide_comments),
                 "fold_closer" => options.fold_closer = flag.unwrap_or(options.fold_closer),
+                "tree_sitter" => options.tree_sitter = flag.unwrap_or(options.tree_sitter),
                 "learn_keys" => options.learn_keys = flag.unwrap_or(options.learn_keys),
                 "panels_hide" => options.panels_hide = flag.unwrap_or(options.panels_hide),
                 "track_time" => options.track_time = flag.unwrap_or(options.track_time),
@@ -351,6 +402,7 @@ impl ViewOptions {
                 "ribbon_folded" => options.ribbon_folded = flag.unwrap_or(options.ribbon_folded),
                 "start_page" => options.start_page = flag.unwrap_or(options.start_page),
                 "marker_columns" => options.marker_columns = MarkerColumns::parse(value).unwrap_or(options.marker_columns),
+                "inlay_hints" | "semantic_colours" | "sticky_lines" | "minimap_width" | "minimap_mode" => options.ide.read(name, value),
                 "tab_size" => {
                     if let Ok(size) = value.trim().parse::<usize>()
                         && (MIN_TAB_SIZE..=MAX_TAB_SIZE).contains(&size)
@@ -428,14 +480,20 @@ pub struct ViewState {
     pub script_links: Vec<(usize, String)>,
     /// The version of the text those were read from, so a file isn't read again until it changes.
     pub script_links_version: Option<u64>,
-    /// The line kept at the top as the text scrolls past it (sticky scroll), set before drawing.
-    pub sticky: Option<usize>,
+    /// The lines kept at the top as the text scrolls past them (sticky headers), outermost first, set before drawing.
+    pub sticky: Vec<usize>,
+    /// Where an inlay hint that was Ctrl+clicked leads, for the window to go to.
+    pub hint_goto: Option<crate::inlay::Target>,
+    /// The minimap's picture, and the colours it's made with.
+    pub minimap: crate::minimap::Cache,
+    /// The coloured pieces of the sticky headers' text, so their colours aren't worked out every frame.
+    pub sticky_pieces: Vec<(String, Vec<(String, Color32)>)>,
     /// The folder the file's in, for finishing paths typed in it.
     pub folder: Option<std::path::PathBuf>,
     /// The colour at the cursor being changed with the picker: its line, where it starts, and how it's written.
     colour_picking: Option<(usize, usize, crate::view_extras::Form)>,
     left: usize,
-    rows: usize,
+    pub rows: usize,
     wheel: Vec2,
     last_activity: f64,
     rainbow: RainbowCache,
@@ -478,6 +536,8 @@ pub struct ViewState {
     /// Whether the file is creative writing (song lyrics, a screenplay, a manuscript's chapter): the right-click menu
     /// then offers rhymes for a word that's selected.
     pub writing: bool,
+    /// AI completion's grey text and requests for this view (see `ghost_view`).
+    pub ghost: crate::ghost_view::Ghost,
 }
 
 /// The list of words offered to finish the one being typed.
@@ -635,11 +695,15 @@ pub enum ContextCommand {
     PeekDefinition,
     FindUses,
     Rename,
+    /// How the document map is coloured, chosen from its right-click menu.
+    MapMode(crate::minimap::Mode),
     /// The selected lines' changes put in the next commit, or put back as they were at the last commit.
     StageSelection,
     UndoSelection,
     /// The hex view's selection opened as a raw sound.
     OpenRawSound,
+    /// The hex view's selection, or the text under the cursor, opened as a text tab of its own.
+    EditAsText,
     /// The selected lines' changes moved to another changelist.
     MoveToList,
     /// The selection sent to someone in the team (see `team_host`).
@@ -772,7 +836,7 @@ fn scrollbar_with_thumb(ui: &Ui, rect: Rect, salt: &'static str, vertical: bool,
 
 /// The document map: a tiny picture of the text beside the scrollbar, with the visible part marked.
 /// On a huge file it shows the stretch around the view, so only those lines are read.
-fn document_map(ui: &Ui, rect: Rect, salt: &'static str, buffer: &TextBuffer, state: &mut ViewState, rows: usize, shown: Option<Shown<'_>>, marker: Option<&crate::same_word::Marker>) {
+fn document_map(ui: &Ui, rect: Rect, salt: &'static str, buffer: &TextBuffer, state: &mut ViewState, rows: usize, shown: Option<Shown<'_>>, marker: Option<&crate::same_word::Marker>, mode: crate::minimap::Mode) -> Option<ContextCommand> {
     const LINE_H: f32 = 2.0;
     const CHAR_W: f32 = 1.0;
     let painter = ui.painter_at(rect);
@@ -789,15 +853,28 @@ fn document_map(ui: &Ui, rect: Rect, salt: &'static str, buffer: &TextBuffer, st
     };
 
     let response = ui.interact(rect, Id::unique(salt), Sense::click_and_drag());
-    // Over a tagged section, the map says what the tag is called.
+    // Over a tagged section, the map says what the tag is called; in Newest, how old the line is.
     if let Some(p) = response.hover_pos()
         && !response.dragged()
     {
         let line = map_top + (((p.y - rect.min.y) / LINE_H).max(0.0) as usize);
         if let Some((_, _, tag)) = buffer.tag_at(line) {
             response.clone().on_hover_text_at_pointer(crate::own_tags::name(tag));
+        } else if mode == crate::minimap::Mode::Newest
+            && let Some(Some(age)) = state.minimap.ages.get(line)
+        {
+            response.clone().on_hover_text_at_pointer(crate::minimap::age_text(line, age, crate::line_store::now_ms()));
         }
     }
+    let mut command = None;
+    crate::fit::context_menu(&response, |ui| {
+        for choice in crate::minimap::Mode::ALL {
+            if ui.radio(mode == choice, choice.label()).clicked() {
+                command = Some(ContextCommand::MapMode(choice));
+                ui.close();
+            }
+        }
+    });
     if let Some(pointer) = response.interact_pointer_pos()
         && response.is_pointer_button_down_on()
     {
@@ -813,17 +890,16 @@ fn document_map(ui: &Ui, rect: Rect, salt: &'static str, buffer: &TextBuffer, st
         painter.rect_filled(band, 0.0, theme::map_view());
     }
 
-    // Tagged sections run right across the map in their colours, so they can be found and clicked at a glance.
-    let shown_end = map_top + map_rows;
-    for (first, last, colour) in buffer.tags() {
-        if last < map_top || first >= shown_end {
-            continue;
-        }
-        let y1 = rect.min.y + (first.max(map_top) - map_top) as f32 * LINE_H;
-        let y2 = (rect.min.y + ((last + 1).min(shown_end) - map_top) as f32 * LINE_H).max(y1 + 3.0);
-        painter.rect_filled(Rect::from_min_max(pos2(rect.min.x, y1), pos2(rect.max.x, y2)), 0.0, crate::own_tags::colour(colour).gamma_multiply(0.6));
+    if !buffer.is_disk_backed() {
+        // The picture in colour, made again only when it has to be; the marks beside it are drawn each frame.
+        let window = crate::minimap::Window { rect, first: map_top, rows: map_rows };
+        let syntax = state.colours.syntax();
+        crate::minimap::paint_picture(ui, &mut state.minimap, buffer, syntax, window, mode);
+        crate::minimap::paint_tags(ui, buffer, window);
+        let copies = marker.map(|marker| crate::same_word::map_marks(marker, buffer, map_top, map_rows)).unwrap_or_default();
+        crate::minimap::paint_marks(ui, buffer, window, &copies);
+        return command;
     }
-
     let columns = (rect.width() / CHAR_W).floor() as usize;
     let mut mesh = egui::Mesh::default();
     for i in 0..map_rows.min(total.saturating_sub(map_top)) {
@@ -846,6 +922,7 @@ fn document_map(ui: &Ui, rect: Rect, salt: &'static str, buffer: &TextBuffer, st
         }
     }
     painter.add(egui::Shape::mesh(mesh));
+    crate::minimap::paint_tags(ui, buffer, crate::minimap::Window { rect, first: map_top, rows: map_rows });
     // Where the copies of the selection, or of the word at the cursor, are: a small mark at the right of each line.
     if let Some(marker) = marker {
         for i in crate::same_word::map_marks(marker, buffer, map_top, map_rows) {
@@ -853,6 +930,7 @@ fn document_map(ui: &Ui, rect: Rect, salt: &'static str, buffer: &TextBuffer, st
             painter.rect_filled(Rect::from_min_max(pos2(rect.max.x - 6.0, y), pos2(rect.max.x - 1.0, y + LINE_H)), 0.0, theme::caret());
         }
     }
+    command
 }
 
 /// How wide a tagged section's block is, down the left of the editor.
@@ -909,6 +987,23 @@ struct TextLayout {
     fold_width: f32,
     diff: Option<std::sync::Arc<crate::diff_engine::Marks>>,
     diff_space: f32,
+    /// Whether the language server's inlay hints are drawn inside the lines.
+    hints_on: bool,
+}
+
+/// Whether inlay hints are drawn: on in the settings, or off but Ctrl+Alt held; never in wrapped text, where a hint
+/// would change where the rows break, or for a file kept on disk.
+fn inlay_hints_shown(ui: &Ui, options: &ViewOptions, buffer: &TextBuffer, wrapping: bool) -> bool {
+    let held = ui.input(|i| i.modifiers.ctrl && i.modifiers.alt);
+    (options.ide.inlay_hints || held) && !wrapping && !buffer.is_disk_backed() && buffer.intel.as_deref().is_some_and(|i| !i.lsp_hints.is_empty())
+}
+
+/// What the hints on a line do to it, if hints are drawn.
+fn hint_shifts_of(buffer: &TextBuffer, on: bool, line: usize, text: &str) -> Vec<crate::inlay::Shift> {
+    if !on {
+        return Vec::new();
+    }
+    buffer.intel.as_deref().map_or_else(Vec::new, |i| crate::inlay::shifts(&i.lsp_hints, line, text))
 }
 
 /// Where the rows on screen come from, for a view with no wrapping: one row per line.
@@ -957,7 +1052,7 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     // An empty document has no map, and a scrollbar only appears when there's something to scroll to.
     let has_text = buffer.line_count() > 1 || !buffer.line(0).is_empty();
     // The map and word wrap both think in whole lines of the file, so they step aside while filtering.
-    let map_width = if options.document_map && has_text && (pane.filter.is_none() || pane.folded) { MAP_WIDTH.min((outer.width() / 4.0).max(0.0)) } else { 0.0 };
+    let map_width = if options.document_map && has_text && (pane.filter.is_none() || pane.folded) { (options.ide.minimap_width as f32).min((outer.width() / 4.0).max(0.0)) } else { 0.0 };
     let wrapping = options.word_wrap && pane.filter.is_none();
     let total_lines = pane.filter.map_or(buffer.line_count(), |shown| shown.len());
     let total_cols = if wrapping { 0 } else { buffer.max_visual().max(buffer.caret_col).max(buffer.anchor_col) + 3 };
@@ -991,6 +1086,9 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
             snap_to_filter(buffer, lines, before);
         }
     }
+
+    // AI completion: takes in an answer that has come, and asks when typing has paused (ghost_view).
+    crate::ghost_view::tick(ui, buffer, &mut state.ghost, focused && state.completion.is_none());
 
     if let Some(width) = wrap_width {
         if buffer.reveal && pane.active {
@@ -1033,9 +1131,10 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     let vbar = Rect::from_min_max(pos2(outer.max.x - BAR, outer.min.y), pos2(outer.max.x, view.max.y));
     let hbar = Rect::from_min_max(pos2(outer.min.x, view.max.y), pos2(outer.max.x - v_space, outer.max.y));
     let marker = copies_marker(ui, buffer, state, &options);
+    let mut map_command = None;
     if map_width > 0.0 {
         let map = Rect::from_min_max(pos2(view.max.x, outer.min.y), pos2(outer.max.x - v_space, view.max.y));
-        document_map(ui, map, map_salt, buffer, state, rows, pane.filter, marker.as_ref());
+        map_command = document_map(ui, map, map_salt, buffer, state, rows, pane.filter, marker.as_ref(), options.ide.map_mode);
     }
     if need_v && wrapping {
         // Dragging picks a line. The very end can be reached, since the rows may outnumber the lines.
@@ -1085,9 +1184,34 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
         crate::access::editor(&response, "Text", &buffer.line(buffer.caret_line.min(buffer.line_count().saturating_sub(1))), &buffer.position_text(), buffer.read_only);
     }
     let filtering = pane.filter.is_some();
+    let hints_on = inlay_hints_shown(ui, &options, buffer, wrapping);
+    // What the hints do to each line on screen, for turning points into columns.
+    let mut line_shifts: std::collections::HashMap<usize, Vec<crate::inlay::Shift>> = std::collections::HashMap::new();
+    if hints_on {
+        for slot in &slots {
+            if slot.line < buffer.line_count() && !line_shifts.contains_key(&slot.line) {
+                let shifts = hint_shifts_of(buffer, true, slot.line, &buffer.line(slot.line));
+                if !shifts.is_empty() {
+                    line_shifts.insert(slot.line, shifts);
+                }
+            }
+        }
+    }
     let to_position = |p: Pos2| {
         let row = ((p.y - view.min.y - ruler_h) / cell.y).floor() as isize;
         let col = ((p.x - view.min.x - gutter) / cell.x).round() as isize;
+        // Inlay hints take room in a line, so a point across it is further along the cells than along the text.
+        if hints_on && !wrapping {
+            let line = if filtering {
+                usize::try_from(row).ok().and_then(|row| slots.get(row).or(slots.last())).or(slots.first()).map_or(0, |slot| slot.line)
+            } else {
+                top.saturating_add_signed(row)
+            };
+            if let Some(shifts) = line_shifts.get(&line) {
+                let cells = (p.x - view.min.x - gutter) / cell.x + left as f32;
+                return (line, crate::inlay::column_at(shifts, cells).0);
+            }
+        }
         if wrapping {
             // Below the text belongs to the last row; past a row's end belongs to that row.
             let slot = usize::try_from(row).ok().and_then(|row| slots.get(row).or(slots.last())).or(slots.first());
@@ -1104,12 +1228,27 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     };
 
     let (pressed, modifiers, pointer) = ui.input(|i| (i.pointer.primary_pressed(), i.modifiers, i.pointer.interact_pos()));
+    // The inlay hint under the pointer, if any: which of the document's hints it is.
+    let hover_hint = ui.input(|i| i.pointer.hover_pos()).filter(|p| hints_on && view.contains(*p) && p.x > view.min.x + gutter).and_then(|p| {
+        slots.iter().enumerate().find_map(|(row, slot)| {
+            let y = view.min.y + ruler_h + row as f32 * cell.y;
+            if p.y < y || p.y >= y + cell.y {
+                return None;
+            }
+            let shifts = line_shifts.get(&slot.line)?;
+            crate::inlay::spots(shifts, view.min.x + gutter - slot.start as f32 * cell.x, y, cell).into_iter().find(|(rect, _)| rect.contains(p)).map(|(_, index)| index)
+        })
+    });
+    let hint_target = hover_hint.and_then(|index| buffer.intel.as_deref().and_then(|i| i.lsp_hints.get(index))).and_then(|hint| hint.target.clone());
     let mut cell_links = state.cells.map(|style| cell_links(ui, buffer, style, &slots, view, ruler_h, cell, options.font_size)).unwrap_or_default();
     cell_links.extend(http_links(ui, &state.http_links, &slots, view, ruler_h, cell, options.font_size));
     cell_links.extend(script_links(ui, &state.script_links, &slots, view, ruler_h, cell, options.font_size));
     let mut cell_command = None;
     if let Some(p) = pointer {
-        if input_on && pressed && response.hovered() && let Some(link) = cell_links.iter().find(|l| l.rect.contains(p)) {
+        if input_on && pressed && response.hovered() && modifiers.command && hint_target.is_some() {
+            // Ctrl+click on an inlay hint goes to what it names (the type's definition), not adding a cursor.
+            state.hint_goto = hint_target.clone();
+        } else if input_on && pressed && response.hovered() && let Some(link) = cell_links.iter().find(|l| l.rect.contains(p)) {
             cell_command = Some(link.command.clone());
         } else if input_on && pressed && response.hovered() && p.x < view.min.x + mark_width && p.y >= view.min.y + ruler_h {
             // Clicking beside a line's number sets or clears its bookmark; in assembler source, its breakpoint.
@@ -1250,6 +1389,8 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     };
     // Where the cursor is drawn, for the list of words offered to finish the one being typed.
     let caret_spot = slots.iter().enumerate().find(|(_, slot)| slot.line == buffer.caret_line && slot.holds(buffer.caret_col)).map(|(row, slot)| pos2(view.min.x + gutter + (buffer.caret_col as f32 - slot.start as f32) * cell.x, view.min.y + ruler_h + (row + 1) as f32 * cell.y));
+    let ghost_slot_start = slots.iter().find(|slot| slot.line == buffer.caret_line && slot.holds(buffer.caret_col)).map_or(0, |slot| slot.start);
+    let ghost_next_row = state.ghost.next_line().and_then(|line| slots.iter().position(|slot| slot.line == line && slot.start == 0));
     // Words from a language server, come since the last frame, open the list.
     if focused && buffer.intel.as_ref().is_some_and(|i| i.lsp_fresh) {
         if let Some(intel) = buffer.intel.as_mut() {
@@ -1343,24 +1484,62 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
             });
         }
     }
-    let layout = TextLayout { font: font.clone(), cell, gutter, git_space, ruler_h, pad, options, marker, caret_on, left, cols, rainbow, columns, slots, mark_width, fold_width, diff: state.diff.clone(), diff_space };
+    let layout = TextLayout { font: font.clone(), cell, gutter, git_space, ruler_h, pad, options, marker, caret_on, left, cols, rainbow, columns, slots, mark_width, fold_width, diff: state.diff.clone(), diff_space, hints_on };
     paint_text(ui, buffer, view, &layout, &state.colours, start_state, &word_marks);
     if options.focus != Focus::Off && pane.filter.is_none() {
         dim_all_but_focus(ui, buffer, view, &layout, state.markdown);
     }
     paint_cell_links(ui, view, &cell_links, pointer);
-    // Sticky scroll: the function or label scrolled past, kept along the top; a click goes to it.
-    if let Some(line) = state.sticky.filter(|line| pane.filter.is_none() && *line < state.top && *line < buffer.line_count()) {
-        let strip = Rect::from_min_size(pos2(view.min.x, view.min.y + ruler_h), vec2(view.width(), cell.y));
-        let painter = ui.painter_at(view);
-        painter.rect_filled(strip, 0.0, theme::editor_back());
-        painter.hline(strip.x_range(), strip.max.y, Stroke::new(1.0, theme::gutter_text().gamma_multiply(0.5)));
-        if options.line_numbers {
-            painter.text(pos2(view.min.x + gutter - cell.x, strip.min.y + pad), Align2::RIGHT_TOP, (line + 1 + buffer.line_offset).to_string(), font.clone(), theme::gutter_text());
+    // A hint under the pointer says more about itself; Ctrl+click (handled above) goes to what it names.
+    if let Some(hint) = hover_hint.and_then(|index| buffer.intel.as_deref().and_then(|i| i.lsp_hints.get(index))) {
+        if hint.target.is_some() && modifiers.command {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
-        let shown: String = display_text(&buffer.line(line)).chars().skip(state.left).take(cols).collect();
-        painter.text(pos2(view.min.x + gutter, strip.min.y + pad), Align2::LEFT_TOP, shown, font.clone(), theme::editor_text());
-        if ui.interact(strip, id.with("sticky"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        response.clone().on_hover_text_at_pointer(crate::inlay::describe(hint));
+    }
+    // Sticky headers: the scopes scrolled past, kept along the top in their syntax colours; a click goes to one.
+    if !state.sticky.is_empty() && pane.filter.is_none() && !wrapping {
+        let painter = ui.painter_at(view);
+        let wanted: Vec<usize> = state.sticky.iter().copied().filter(|line| *line < state.top && *line < buffer.line_count()).collect();
+        let syntax = state.colours.syntax();
+        let (left, total) = (state.left, wanted.len());
+        let mut go_to = None;
+        for (n, line) in wanted.iter().enumerate() {
+            let strip = Rect::from_min_size(pos2(view.min.x, view.min.y + ruler_h + n as f32 * cell.y), vec2(view.width(), cell.y));
+            painter.rect_filled(strip, 0.0, theme::editor_back());
+            if options.line_numbers {
+                painter.text(pos2(view.min.x + gutter - cell.x, strip.min.y + pad), Align2::RIGHT_TOP, (line + 1 + buffer.line_offset).to_string(), font.clone(), theme::gutter_text());
+            }
+            let text = display_text(&buffer.line(*line));
+            if !state.sticky_pieces.iter().any(|(t, _)| *t == text) {
+                if state.sticky_pieces.len() > 32 {
+                    state.sticky_pieces.clear();
+                }
+                let pieces = crate::highlight::colour_pieces(syntax, &text);
+                state.sticky_pieces.push((text.clone(), pieces));
+            }
+            if let Some((_, pieces)) = state.sticky_pieces.iter().find(|(t, _)| *t == text) {
+                let mut column = 0usize;
+                for (piece, colour) in pieces {
+                    let width = piece.chars().count();
+                    let (from, to) = (column.max(left), (column + width).min(left + cols));
+                    if from < to {
+                        let shown: String = piece.chars().skip(from - column).take(to - from).collect();
+                        painter.text(pos2(view.min.x + gutter + (from - left) as f32 * cell.x, strip.min.y + pad), Align2::LEFT_TOP, shown, font.clone(), colour.gamma_multiply(1.0));
+                    }
+                    column += width;
+                }
+            }
+            if ui.interact(strip, id.with(("sticky", n)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                go_to = Some(*line);
+            }
+        }
+        if total > 0 {
+            // A rule under the last pinned row, so they read as a block apart from the text.
+            let y = view.min.y + ruler_h + total as f32 * cell.y;
+            painter.hline(view.x_range(), y, Stroke::new(1.0, theme::gutter_text().gamma_multiply(0.5)));
+        }
+        if let Some(line) = go_to {
             buffer.move_caret(line, 0, false);
             buffer.reveal = true;
         }
@@ -1473,7 +1652,19 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
             accept_completion(buffer, state);
         }
     }
-    command.or(cell_command)
+    // AI completion's grey text, after the cursor.
+    if let Some(at) = caret_spot
+        && state.ghost.offered().is_some()
+    {
+        let text_left = view.min.x + gutter;
+        let column_zero = at.x - (buffer.caret_col as f32 - ghost_slot_start as f32) * cell.x;
+        crate::ghost_view::paint(ui, buffer, &state.ghost, view, text_left, column_zero, at, at.y - cell.y, cell, pad, &font, options.tab_size);
+    }
+    if let Some(row) = ghost_next_row {
+        let text_left = view.min.x + gutter;
+        crate::ghost_view::paint_next(ui, &state.ghost, view, text_left, text_left - state.left as f32 * cell.x, view.min.y + ruler_h + row as f32 * cell.y, cell, pad, &font, options.tab_size, state.left);
+    }
+    command.or(cell_command).or(map_command)
 }
 
 /// A link above a script's cell, and where it's drawn.
@@ -1735,6 +1926,12 @@ fn handle_text_input(ui: &Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     // The text a GRAPH mode key would also have typed is left out, as the key has typed its graphic instead.
     let mut swallow = events.iter().filter(|event| matches!(graph_key(buffer, event), Some(GraphKey::Type(_) | GraphKey::Leave(true)))).count();
     for event in events {
+        // AI completion's grey text: Tab takes it, Ctrl+Right a word of it, Escape drops it (ghost_view). The list of
+        // words below comes first when it's open.
+        if crate::ghost_view::key(buffer, &mut state.ghost, state.completion.is_some(), &event) {
+            state.last_activity = ui.input(|i| i.time);
+            continue;
+        }
         // While words are offered, the arrows choose among them, Enter or Tab puts one in, and Escape closes them.
         if let (Some(completion), Event::Key { key, pressed: true, modifiers, .. }) = (state.completion.as_mut(), &event)
             && !modifiers.ctrl
@@ -1825,6 +2022,7 @@ fn handle_text_input(ui: &Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
         }
         state.last_activity = ui.input(|i| i.time);
     }
+    crate::ghost_view::typed(buffer, &mut state.ghost);
     // Typing a word, or Ctrl+Space, offers words to finish it; an edit keeps the list up to date, and moving
     // away closes it.
     if asked || typed_word {
@@ -2097,6 +2295,9 @@ fn context_menu(ui: &mut Ui, text: bool, code: bool, git: Option<bool>, explain:
     }
     if !text && ui.button(crate::i18n::tr("Open the selection as a raw sound\u{2026}")).clicked() {
         command = Some(ContextCommand::OpenRawSound);
+    }
+    if !text && ui.button(crate::i18n::tr("Edit as text\u{2026}")).on_hover_text(crate::i18n::tr("Edit the selected bytes, or the text under the cursor, as a text tab of its own, with the bytes around it kept safe")).clicked() {
+        command = Some(ContextCommand::EditAsText);
     }
     if text {
         ui.separator();
@@ -2522,6 +2723,9 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
     let row_y = |index: usize| view.min.y + ruler_h + index as f32 * cell.y;
     let col_at = |row_start: usize, c: usize| view.min.x + gutter + (c as f64 - row_start as f64) as f32 * cell.x;
     let mut open_brackets = l.rainbow.clone();
+    // What inlay hints do to each line drawn, for the things drawn after the lines.
+    let mut shifts_by_line: std::collections::HashMap<usize, Vec<crate::inlay::Shift>> = std::collections::HashMap::new();
+    let hint_cells_x = |shifts: &std::collections::HashMap<usize, Vec<crate::inlay::Shift>>, line: usize, col: usize| shifts.get(&line).map_or(0.0, |s| crate::inlay::glyph_cells(s, col) as f32) * cell.x;
     // The indentation of the last line with any, for a blank line's guides.
     let mut last_indent: Option<usize> = None;
     // The guides' step: the file's own indent, as the smallest indent of the lines in view, else a tab's width.
@@ -2589,6 +2793,19 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
         if l.options.hide_comments && !comment_columns.is_empty() {
             runs = crate::view_extras::overlay(&runs, &comment_columns.iter().map(|(a, z)| (*a, *z, Color32::TRANSPARENT)).collect::<Vec<_>>());
         }
+        // Inlay hints on this line, and the colours a language server gives its names, laid over the grammar's.
+        let hint_shifts = if l.hints_on { hint_shifts_of(b, true, r, &raw) } else { Vec::new() };
+        if !hint_shifts.is_empty() {
+            shifts_by_line.insert(r, hint_shifts.clone());
+        }
+        let semantic = if l.options.ide.semantic_colours { b.intel.as_deref().and_then(|i| i.lsp_tokens.as_ref()).map(|t| crate::semantic::spans_on_line(t, r, &raw)).unwrap_or_default() } else { Vec::new() };
+        if !semantic.is_empty() {
+            if runs.is_empty() {
+                runs = vec![(0, shown.chars().count(), theme::editor_text())];
+            }
+            let over: Vec<(usize, usize, Color32)> = semantic.iter().filter_map(|s| s.colour.map(|c| (s.from, s.to, c))).collect();
+            runs = crate::view_extras::overlay(&runs, &over);
+        }
         let colours_written = if l.options.colour_swatches && raw.len() <= MAX_SWATCH_LINE { crate::view_extras::colours_in(&raw) } else { Vec::new() };
         let indent = if l.options.indent_guides { crate::view_extras::indent_levels(&raw, crate::text_buffer::tab_size(), indent_step) } else { None };
         if indent.is_some() {
@@ -2609,7 +2826,7 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
             let y = row_y(first + offset);
             let start = slot.start;
             let count = if slot.last { col_count } else { slot.end - slot.start };
-            let col_x = |c: usize| col_at(start, c);
+            let col_x = |c: usize| col_at(start, c) + crate::inlay::glyph_cells(&hint_shifts, c) as f32 * cell.x;
             let text_pos = |c: usize| pos2(col_x(c), y + 1.0 + l.pad);
             // A tagged section has a wash of its colour behind it, as well as the block in the margin.
             if let Some(colour) = tag {
@@ -2690,19 +2907,40 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
             if shown.is_ascii() {
                 let end = (start + count).min(shown.len());
                 let mut done = start;
+                // A piece is split where a hint comes in, so the hint's room falls between its two halves, and where
+                // an italic name starts or stops.
+                let mut cuts: Vec<usize> = hint_shifts.iter().map(|s| s.col).collect();
+                for span in semantic.iter().filter(|s| s.italic) {
+                    cuts.extend([span.from, span.to]);
+                }
+                let italic_at = |column: usize| semantic.iter().any(|s| s.italic && s.from <= column && column < s.to);
+                let draw = |from: usize, to: usize, colour: Color32| {
+                    let mut at = from;
+                    let mut stops: Vec<usize> = cuts.iter().copied().filter(|c| *c > from && *c < to).collect();
+                    stops.sort_unstable();
+                    stops.push(to);
+                    for stop in stops {
+                        let piece = &shown[at..stop];
+                        if stop > at && italic_at(at) && !piece.trim().is_empty() {
+                            let mut job = egui::text::LayoutJob::default();
+                            job.append(piece, 0.0, egui::TextFormat { font_id: f.clone(), color: colour, italics: true, ..Default::default() });
+                            painter.galley(text_pos(at), painter.layout_job(job), colour);
+                        } else if stop > at && !piece.trim().is_empty() {
+                            painter.text(text_pos(at), Align2::LEFT_TOP, piece, f.clone(), colour);
+                        }
+                        at = at.max(stop);
+                    }
+                };
                 for (run_start, stop, colour) in &runs {
                     let (from, to) = ((*run_start).max(start), (*stop).min(end));
                     if from < to {
-                        let piece = &shown[from..to];
-                        if !piece.trim().is_empty() {
-                            painter.text(text_pos(from), Align2::LEFT_TOP, piece, f.clone(), *colour);
-                        }
+                        draw(from, to, *colour);
                         done = to;
                     }
                 }
                 // Whatever has no colour yet is drawn plain.
                 if done < end {
-                    painter.text(text_pos(done), Align2::LEFT_TOP, &shown[done..end], f.clone(), theme::editor_text());
+                    draw(done, end, theme::editor_text());
                 }
             } else {
                 // Characters from other fonts have other widths, so each goes in its own cell.
@@ -2722,6 +2960,19 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
                 if on_row && !selected.is_some_and(|(from, to)| from < *z && to > *a) {
                     let rect = Rect::from_min_max(pos2(col_x(*a), y + l.pad), pos2(col_x(*z), y + cell.y - l.pad));
                     paint_udg(&painter, rect, rows, *letter, l.options.active_line && r == b.caret_line && !b.has_selection());
+                }
+            }
+            // A deprecated name is struck through.
+            for span in semantic.iter().filter(|s| s.strike) {
+                let (a, z) = (span.from.max(start), span.to.min(start + count));
+                if a < z {
+                    painter.hline(col_x(a)..=col_x(z), y + cell.y * 0.55, Stroke::new(1.0, span.colour.unwrap_or_else(theme::editor_text)));
+                }
+            }
+            // The language server's hints, each in the room left for it.
+            for (spot, index) in crate::inlay::spots(&hint_shifts, col_at(start, 0), y, cell) {
+                if let Some(hint) = b.intel.as_deref().and_then(|i| i.lsp_hints.get(index)) {
+                    crate::inlay::paint(&painter, spot, hint, f);
                 }
             }
             for (a, z) in &mistakes {
@@ -2771,7 +3022,7 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
             if l.caret_on {
                 for (_, _, head) in &spots {
                     if slot.holds(*head) {
-                        painter.rect_filled(Rect::from_min_size(pos2(col_x(*head), y), vec2(1.5, cell.y)), 0.0, theme::caret());
+                        painter.rect_filled(Rect::from_min_size(pos2(col_at(start, *head) + crate::inlay::caret_cells(&hint_shifts, *head) as f32 * cell.x, y), vec2(1.5, cell.y)), 0.0, theme::caret());
                     }
                 }
             }
@@ -2800,28 +3051,11 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
         };
         for (index, slot) in l.slots.iter().enumerate() {
             if slot.line >= from && slot.line <= to && slot.holds(b.caret_col) {
-                let x = col_at(slot.start, b.caret_col);
+                let x = col_at(slot.start, b.caret_col) + shifts_by_line.get(&slot.line).map_or(0, |s| crate::inlay::caret_cells(s, b.caret_col)) as f32 * cell.x;
                 let width = if b.overwrite { cell.x } else { 1.5 };
                 let color = if b.overwrite { theme::overwrite_caret() } else { theme::caret() };
                 painter.rect_filled(Rect::from_min_size(pos2(x, row_y(index)), vec2(width, cell.y)), 0.0, color);
             }
-        }
-    }
-
-    // A language server's hints for each line (types, parameters' names), faint, after its text.
-    if let Some(intel) = b.intel.as_deref().filter(|i| !i.lsp_hints.is_empty()) {
-        let small = FontId::monospace((f.size * 0.85).round());
-        for (index, slot) in l.slots.iter().enumerate() {
-            // On the line's last row.
-            if l.slots.get(index + 1).is_some_and(|next| next.line == slot.line) {
-                continue;
-            }
-            let hints: Vec<&str> = intel.lsp_hints.iter().filter(|(line, _)| *line == slot.line).map(|(_, h)| h.as_str()).collect();
-            if hints.is_empty() {
-                continue;
-            }
-            let end = col_at(slot.start, display_text(&b.line(slot.line)).trim_end().chars().count());
-            painter.text(pos2(end + cell.x * 2.0, row_y(index) + 1.0 + l.pad), Align2::LEFT_TOP, hints.join("  "), small.clone(), theme::text_faint());
         }
     }
 
@@ -2835,8 +3069,8 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
             let from_code = b.code.as_ref().and_then(|c| c.problem_at(slot.line)).map(|p| p.to_string());
             let from_intel = b.intel.as_ref().and_then(|i| i.diagnostics.iter().chain(&i.build_problems).find(|(line, _)| *line == slot.line).map(|(_, words)| words.clone()));
             let Some(words) = from_code.or(from_intel) else { continue };
-            let hints = b.intel.as_ref().map_or(0, |i| i.lsp_hints.iter().filter(|(line, _)| *line == slot.line).map(|(_, h)| h.chars().count() + 2).sum::<usize>());
-            let end = col_at(slot.start, display_text(&b.line(slot.line)).trim_end().chars().count() + hints);
+            let count = display_text(&b.line(slot.line)).trim_end().chars().count();
+            let end = col_at(slot.start, count) + hint_cells_x(&shifts_by_line, slot.line, count);
             let words: String = words.lines().next().unwrap_or("").chars().take(160).collect();
             painter.text(pos2(end + cell.x * 3.0, row_y(index) + 1.0 + l.pad), Align2::LEFT_TOP, format!("\u{25CF} {words}"), small.clone(), theme::problem_mark().gamma_multiply(0.85));
         }
@@ -2850,7 +3084,8 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
                 continue;
             }
             let Some(note) = marks.get(&slot.line).and_then(|n| n.first()) else { continue };
-            let end = col_at(slot.start, display_text(&b.line(slot.line)).trim_end().chars().count());
+            let count = display_text(&b.line(slot.line)).trim_end().chars().count();
+            let end = col_at(slot.start, count) + hint_cells_x(&shifts_by_line, slot.line, count);
             let words: String = note.words.lines().next().unwrap_or("").chars().take(120).collect();
             painter.text(pos2(end + cell.x * 3.0, row_y(index) + 1.0 + l.pad), Align2::LEFT_TOP, format!("\u{25C6} {words}"), small.clone(), note.kind.colour().gamma_multiply(if note.settled { 0.5 } else { 0.9 }));
         }
@@ -2863,7 +3098,8 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
         for (index, slot) in l.slots.iter().enumerate().filter(|(_, s)| s.sub == 0) {
             if let Some(text) = notes.get(&slot.line) {
                 let right = view.max.x - cell.x;
-                let end = col_at(slot.start, display_text(&b.line(slot.line)).trim_end().chars().count());
+                let count = display_text(&b.line(slot.line)).trim_end().chars().count();
+            let end = col_at(slot.start, count) + hint_cells_x(&shifts_by_line, slot.line, count);
                 if end + cell.x * (text.len() as f32 + 1.0) < right {
                     painter.text(pos2(right, row_y(index) + 1.0 + l.pad), Align2::RIGHT_TOP, text, small.clone(), theme::gutter_text());
                 }
@@ -3320,6 +3556,7 @@ mod tests {
         folded: bool,
         number: usize,
         active: bool,
+        command: Option<ContextCommand>,
     }
 
     impl Bench {
@@ -3350,6 +3587,7 @@ mod tests {
                 folded: false,
                 number: 0,
                 active: true,
+                command: None,
             }
         }
 
@@ -3364,11 +3602,13 @@ mod tests {
             };
             let (buffer, state, clip, options, input_on) = (&mut self.buffer, &mut self.state, &mut self.clip, self.options, self.input_on);
             let pane = Pane { number: self.number, active: self.active, filter: self.filter.as_deref().map(Shown::Lines), folded: self.folded };
+            let mut command = self.command.take();
             let mut output = self.ctx.run_ui(raw, |ui| {
                 egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-                    text_pane(ui, buffer, state, clip, options, input_on, pane);
+                    command = text_pane(ui, buffer, state, clip, options, input_on, pane).or(command.take());
                 });
             });
+            self.command = command;
             // There's no screen here, so the drawing that would go to it is discarded.
             output.textures_delta.clear();
         }
@@ -3431,6 +3671,174 @@ mod tests {
         assert_eq!((bench.buffer.anchor_line, bench.buffer.caret_line), (clicked.0 - 1, clicked.0 + 1));
         assert!(within_selection(&bench.buffer, clicked.0, clicked.1));
         assert!(!within_selection(&bench.buffer, clicked.0 + 2, 0));
+    }
+
+    // ---- Inlay hints, sticky headers and the minimap ----
+
+    /// The size of a cell and where the first row's text starts down the page, as the tests above work them out.
+    fn cell_of(b: &Bench) -> (Vec2, f32) {
+        let font = FontId::monospace(14.0);
+        let cell = b.ctx.fonts_mut(|f| vec2(f.glyph_width(&font, 'M'), f.row_height(&font).ceil() + 2.0));
+        (cell, cell.y + 4.0)
+    }
+
+    /// A buffer with one hint (a type, after the `x`) in its first line.
+    fn hinted_bench() -> Bench {
+        let mut b = Bench::new(3);
+        b.buffer.set_content(vec!["let x = 1; let y = 2;".into(), "let z = 3;".into(), "".into()]);
+        let mut hints = vec![crate::inlay::Hint { line: 0, units: 5, col: 0, label: ": u32".into(), kind: crate::inlay::Kind::Type, pad_left: false, pad_right: false, tooltip: None, target: None, hash: 0 }];
+        let text: Vec<String> = b.buffer.all_lines().iter().map(|l| l.to_string()).collect();
+        crate::inlay::place(&mut hints, &|line| text.get(line).cloned());
+        b.buffer.intel = Some(Box::new(crate::code_intel::CodeIntel { lsp_hints: hints, ..Default::default() }));
+        b
+    }
+
+    #[test]
+    fn a_hint_takes_room_in_the_line_but_clicks_skip_over_it() {
+        let mut plain = Bench::new(3);
+        plain.buffer.set_content(vec!["let x = 1; let y = 2;".into(), "let z = 3;".into(), "".into()]);
+        plain.settle();
+        let (cell, ruler) = cell_of(&plain);
+        let row = ruler + cell.y * 0.5;
+        plain.press_and_release(pos2(150.0, row), 0);
+        let baseline = plain.buffer.caret_col;
+        assert!((8..18).contains(&baseline), "a column well past the hint, inside the line: {baseline}");
+
+        let mut b = hinted_bench();
+        b.settle();
+        let room = crate::inlay::cells_for(": u32") as f32;
+        // The same column is `room` cells further along now.
+        b.press_and_release(pos2(150.0 + room * cell.x, row), 0);
+        assert_eq!(b.buffer.caret_col, baseline, "the columns after the hint are the same columns");
+        // Over the hint itself, the cursor goes to the column the hint comes at.
+        let hint_x = 150.0 + (5.0 - baseline as f32) * cell.x + room * cell.x / 2.0;
+        b.press_and_release(pos2(hint_x, row), 0);
+        assert_eq!(b.buffer.caret_col, 5);
+        // The text itself is as it was.
+        assert_eq!(&*b.buffer.line(0), "let x = 1; let y = 2;");
+        // A line with no hint is as ever.
+        b.press_and_release(pos2(150.0, row + cell.y), 0);
+        assert_eq!((b.buffer.caret_line, b.buffer.caret_col), (1, baseline.min(10)), "a line with no hint is as ever");
+    }
+
+    #[test]
+    fn hints_turned_off_show_while_ctrl_and_alt_are_held() {
+        let b = hinted_bench();
+        let shown = |options: ViewOptions, held: bool, wrapping: bool| {
+            let ctx = egui::Context::default();
+            let modifiers = if held { Modifiers { ctrl: true, alt: true, ..Modifiers::NONE } } else { Modifiers::NONE };
+            let mut answer = false;
+            let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, WINDOW_SIZE)), events: vec![Event::ModifiersChanged(modifiers)], ..Default::default() };
+            let _ = ctx.run_ui(raw, |ui| answer = inlay_hints_shown(ui, &options, &b.buffer, wrapping));
+            answer
+        };
+        let on = ViewOptions::default();
+        let mut off = on;
+        off.ide.inlay_hints = false;
+        assert!(shown(on, false, false));
+        assert!(!shown(off, false, false));
+        assert!(shown(off, true, false), "Ctrl+Alt shows them while they're off");
+        assert!(!shown(on, false, true), "not in wrapped text");
+    }
+
+    #[test]
+    fn a_sticky_header_is_drawn_over_the_top_and_a_click_goes_to_it() {
+        let mut b = Bench::new(120);
+        b.settle();
+        b.state.top = 40;
+        b.state.sticky = vec![3, 7];
+        b.settle();
+        let (cell, ruler) = cell_of(&b);
+        // The second pinned row.
+        b.state.sticky = vec![3, 7];
+        b.press_and_release(pos2(300.0, ruler + cell.y * 1.5), 0);
+        assert_eq!(b.buffer.caret_line, 7, "the header that was clicked");
+        assert!(b.buffer.reveal || b.state.top <= 7, "and the view is taken there");
+    }
+
+    #[test]
+    fn the_map_is_made_again_only_when_the_text_or_its_place_changes() {
+        let mut b = Bench::new(300);
+        b.settle();
+        let made = b.state.minimap.made;
+        assert!(made >= 1);
+        for _ in 0..30 {
+            b.frame(Vec::new());
+        }
+        assert_eq!(b.state.minimap.made, made, "an idle map isn't redrawn");
+        b.buffer.move_caret(0, 0, false);
+        b.buffer.type_text("x");
+        b.settle();
+        assert!(b.state.minimap.made > made, "an edit makes it again");
+    }
+
+    #[test]
+    fn right_clicking_the_map_offers_the_colourings_and_the_choice_is_kept() {
+        let mut b = Bench::new(100);
+        b.settle();
+        let at = pos2(WINDOW_SIZE.x - BAR - MAP_WIDTH / 2.0, 60.0);
+        let mut chosen = None;
+        for step in 0..48 {
+            // The menu opens at the pointer, or to its left near the edge of the window; each try clicks a little
+            // lower down, or further left.
+            b.frame(vec![Event::PointerMoved(at)]);
+            for pressed in [true, false] {
+                b.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE }]);
+            }
+            b.settle();
+            let click = at + vec2(if step % 2 == 0 { 20.0 } else { -40.0 }, 6.0 + (step / 2) as f32 * 3.0);
+            b.frame(vec![Event::PointerMoved(click)]);
+            for pressed in [true, false] {
+                b.frame(vec![Event::PointerButton { pos: click, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
+            }
+            if let Some(ContextCommand::MapMode(mode)) = b.command.take() {
+                chosen = Some(mode);
+                break;
+            }
+        }
+        assert!(chosen.is_some(), "a menu item in the map's right-click menu sets a mode");
+        let options = ViewOptions { ide: Ide { map_mode: chosen.unwrap(), ..Ide::default() }, ..ViewOptions::default() };
+        assert_eq!(ViewOptions::from_settings(&options.to_settings()).ide.map_mode, chosen.unwrap(), "and it's remembered with the view settings");
+    }
+
+    #[test]
+    fn colour_tags_show_over_the_map_in_every_colouring() {
+        use crate::minimap::{Mode, Window};
+        let mut b = Bench::new(100);
+        b.buffer.tag_lines(10, 14, 2);
+        let window = Window { rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(MAP_WIDTH, 300.0)), first: 0, rows: 100 };
+        let bands = crate::minimap::tag_bands(&b.buffer, window);
+        assert_eq!(bands.len(), 1);
+        assert_eq!(bands[0].0.min.y, window.y_of(10));
+        for mode in Mode::ALL {
+            b.options.ide.map_mode = mode;
+            b.settle();
+            assert!(b.state.minimap.made >= 1, "the {mode:?} map was drawn with the tag laid over it as its own layer");
+            assert_eq!(crate::minimap::tag_bands(&b.buffer, window), bands, "{mode:?}: the tagged section is where it was");
+        }
+    }
+
+    #[test]
+    fn dragging_in_the_map_scrolls_the_text_and_marks_follow_the_view() {
+        let mut b = Bench::new(600);
+        b.settle();
+        let x = WINDOW_SIZE.x - BAR - MAP_WIDTH / 2.0;
+        b.frame(vec![Event::PointerMoved(pos2(x, 100.0))]);
+        b.frame(vec![Event::PointerButton { pos: pos2(x, 100.0), button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+        let after_press = b.state.top;
+        b.frame(vec![Event::PointerMoved(pos2(x, 250.0))]);
+        b.frame(vec![Event::PointerMoved(pos2(x, 400.0))]);
+        assert!(b.state.top > after_press + 20, "dragging down the map moves the view down: {after_press} then {}", b.state.top);
+        b.frame(vec![Event::PointerButton { pos: pos2(x, 400.0), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+        assert_eq!(b.buffer.caret_line, 0, "the cursor stays");
+    }
+
+    #[test]
+    fn the_new_settings_are_kept_and_odd_ones_ignored() {
+        let options = ViewOptions { ide: Ide { inlay_hints: false, semantic_colours: false, sticky_lines: 3, minimap_width: 90, map_mode: crate::minimap::Mode::Newest }, ..ViewOptions::default() };
+        assert_eq!(ViewOptions::from_settings(&options.to_settings()), options);
+        let odd = ViewOptions::from_settings("sticky_lines=99\nminimap_width=5\ninlay_hints=maybe");
+        assert_eq!(odd.ide, Ide::default());
     }
 
     fn folded_bench() -> Bench {

@@ -644,6 +644,9 @@ enum Special {
     Font,
     TextSize,
     LineSpacing,
+    StickyLines,
+    MinimapWidth,
+    MinimapMode,
     TabSize,
     MarkerColumns,
     HexRow,
@@ -669,6 +672,8 @@ enum Special {
     WhereF9Runs,
     NewKinds,
     LanguageServers,
+    /// AI completion's own page (see `ghost_settings`).
+    AiCompletion,
     OwnGrammars,
     FileTypes,
     CompareRules,
@@ -730,7 +735,12 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Flag("Bookmark gutter", "The strip beside the line numbers that shows bookmarks", |t| &mut t.view.bookmark_gutter),
             Row::Flag("Document map", "The small picture of the whole file on the right", |t| &mut t.view.document_map),
             Row::Flag("Breadcrumbs", "Above the text: the file's folders, and the function or label the cursor is in, each a menu to go to another", |t| &mut t.view.breadcrumbs),
-            Row::Flag("Sticky scroll", "The function or label scrolled past stays at the top of the text", |t| &mut t.view.sticky_scroll),
+            Row::Flag("Sticky scroll", "The scopes scrolled past (the function, the class, a short loop) stay pinned at the top of the text", |t| &mut t.view.sticky_scroll),
+            Row::Special("Sticky lines", Special::StickyLines),
+            Row::Special("Document map width", Special::MinimapWidth),
+            Row::Special("Document map colours", Special::MinimapMode),
+            Row::Flag("Inlay hints", "A language server's hints (a variable's type, a parameter's name) drawn inside the lines, in small faint patches; with this off, holding Ctrl+Alt shows them. Not in wrapped text or files of 64 MB and more", |t| &mut t.view.ide.inlay_hints),
+            Row::Flag("Semantic colours", "A language server's colours for names (types, functions, parameters, constants) over the grammar's, which can only go by how a word looks. Not for files of 64 MB and more", |t| &mut t.view.ide.semantic_colours),
             Row::Flag("Indentation guides", "A faint line down each level of indentation", |t| &mut t.view.indent_guides),
             Row::Flag("Indentation guides coloured by depth", "Each level of the guides in its own colour, as the rainbow brackets are", |t| &mut t.view.indent_rainbow),
             Row::Flag("Problems at the ends of their lines", "Each line's problem written faintly after it, as well as marked beside it", |t| &mut t.view.problems_at_line_end),
@@ -739,6 +749,7 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Flag("Comment kinds in colour", "TODO, FIXME, NOTE and the like, and comments beginning with ! or ?, in colours of their own", |t| &mut t.view.comment_kinds),
             Row::Flag("Trim trailing spaces as a file's saved", "As .editorconfig's trim_trailing_whitespace does; a file's .editorconfig has the last word", |t| &mut t.view.trim_on_save),
             Row::Flag("Only on the lines changed", "Trailing spaces are trimmed on the lines changed since the file was opened, so the rest of its history isn't touched", |t| &mut t.view.trim_only_changed),
+            Row::Flag("Tree-sitter colouring, folding and selection", "In Rust, C, C++, Python, JavaScript, TypeScript, Go, Java, Bash, PHP and JSON, colours, folds and Expand selection come from the syntax tree Tree-sitter builds, which knows the code exactly; off, the language's grammar colours them and folds go by indent. Not used in files of 64 MB or more", |t| &mut t.view.tree_sitter),
             Row::Flag("Folds take in their closing bracket", "A folded block shows as { … } on one line, the line with its closing bracket folded in with it", |t| &mut t.view.fold_closer),
             Row::Flag("Show the keys for commands chosen from a menu", "Now and then, a note of the shortcut for a command just chosen from a menu or the command box, to learn the keys by", |t| &mut t.view.learn_keys),
             Row::Flag("Panels hide themselves", "The side panels come out when the pointer reaches the window's edge, and go again when it leaves them", |t| &mut t.view.panels_hide),
@@ -796,6 +807,8 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Flag("Open pictures the agent makes as tabs", "When an AI agent writes a picture file, or names one that exists (a screenshot it took), it opens as a tab in the background, once, without taking the focus from the panel. Off, a picture is shown under the message as a link and a small thumbnail, which open it when clicked", |t| &mut t.prefs.agent_prompt.open_pictures),
             Row::Flag("Show Claude's limits for terminal sessions too", "Adds a status line command to Claude Code's user settings file, .claude/settings.json in your home folder (or in the folder CLAUDE_CONFIG_DIR names; on Windows also in the home folder of each WSL distribution where Claude Code is). Claude Code passes it the session's model, context and plan limits, and Limoniter's Usage window then shows the five-hour and weekly limits for claude run in a terminal. A status line you already have keeps working, and turning this off puts the file back as it was", |t| &mut t.prefs.claude_limits),
             Row::Special("Language servers", Special::LanguageServers),
+            Row::Heading("AI completion"),
+            Row::Special("AI completion", Special::AiCompletion),
             Row::Special("Your own highlighting grammars", Special::OwnGrammars),
             Row::Flag("Keep undo history after a file is closed", "Kept in a folder beside the settings, and that includes text you've since deleted. Turn this off if that matters for what you edit", |t| &mut t.prefs.keep_undo_history),
         ],
@@ -1021,6 +1034,18 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
             Special::LineSpacing => {
                 ui.add(egui::Slider::new(&mut target.view.line_spacing, crate::views::LINE_SPACINGS).step_by(0.05).custom_formatter(|n, _| format!("{n:.2}\u{D7}")));
             }
+            Special::StickyLines => {
+                ui.add(egui::DragValue::new(&mut target.view.ide.sticky_lines).range(0..=crate::views::Ide::MOST_STICKY)).on_hover_text(crate::i18n::tr("At the most, how many scopes are pinned at the top; none turns the pinning off"));
+            }
+            Special::MinimapWidth => {
+                ui.add(egui::DragValue::new(&mut target.view.ide.minimap_width).range(crate::minimap::WIDTHS).suffix(" px"));
+            }
+            Special::MinimapMode => {
+                // Large files (64 MB and more) keep the plain map, whatever this says.
+                for mode in crate::minimap::Mode::ALL {
+                    ui.radio_value(&mut target.view.ide.map_mode, mode, mode.label());
+                }
+            }
             Special::TabSize => {
                 ui.add(egui::DragValue::new(&mut target.view.tab_size).range(MIN_TAB_SIZE..=MAX_TAB_SIZE));
             }
@@ -1088,7 +1113,7 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                 }
             }
             // Drawn as a block of its own (see `draw_row`).
-            Special::Spotify | Special::SoundDelay | Special::MidiKeyboards => {}
+            Special::Spotify | Special::SoundDelay | Special::MidiKeyboards | Special::AiCompletion => {}
             Special::ThemeMusicFade => {
                 let mut seconds = f32::from(target.prefs.theme_music.fade_tenths) / 10.0;
                 if ui.add(egui::Slider::new(&mut seconds, 0.1..=10.0).suffix(" s")).changed() {
@@ -1338,6 +1363,7 @@ fn draw_row(ui: &mut Ui, row: Row, target: &mut Target<'_>, types: &mut FileType
     match row {
         Row::Special(label, Special::FileTypes) => draw_file_types(ui, label, types, outcome),
         Row::Special(_, Special::Spotify) => crate::spotify_settings::draw(ui, &mut target.spotify, outcome),
+        Row::Special(_, Special::AiCompletion) => crate::ghost_settings::draw(ui),
         Row::Special(_, Special::SoundDelay) => delay.draw(ui),
         Row::Special(_, Special::MidiKeyboards) => midi.draw(ui),
         Row::Heading(text) => {

@@ -136,6 +136,10 @@ enum Command {
     Copy,
     Paste,
     SelectAll,
+    /// Tree-sitter (ts26): grows the selection to the syntax node around it.
+    ExpandSelection,
+    /// Tree-sitter (ts26): goes back to the selection before the last Expand selection.
+    ShrinkSelection,
     Upper,
     /// Edit, Change case, ROT13.
     Rot13,
@@ -338,6 +342,10 @@ enum Command {
     ViewEbcdic,
     HexInsertDelete,
     HexCopySelected,
+    /// The hex view's selection, or the text under the cursor, opened as a text tab of its own (see `text_block_host`).
+    EditAsText,
+    /// Selects the text block the cursor is in.
+    SelectTextBlock,
     Toggle(menus::Flag),
     HidePanels,
     CommandPalette,
@@ -1277,6 +1285,8 @@ struct Document {
     mac_tab: bool,
     /// A magazine's PDF shown as pages to draw boxes round listings on, read into programs (Load from paper).
     paper: Option<Box<crate::paper_tab::PaperTab>>,
+    /// A stretch of text inside a binary file, edited here as if it were a file of its own (see `text_block_host`).
+    block: Option<Box<text_block_host::BlockTab>>,
 }
 
 /// Anything that changes what a recovery copy would hold.
@@ -1399,6 +1409,7 @@ impl Document {
             sound: None,
             chip: None,
             paper: None,
+            block: None,
             gamekit: None,
             synth: None,
             roll: None,
@@ -2231,6 +2242,8 @@ pub struct Limoniter {
     /// What the sound editor's Copy and Cut hold, and its boxes that aren't a tab's own.
     sound_clip: Option<crate::sound_edit::Clip>,
     sound_new: Option<sound_edit_host::NewBox>,
+    /// The box asking which bytes to edit as text, and how they're read.
+    block_ask: Option<Box<text_block_host::BlockAsk>>,
     sound_send: Option<sound_edit_host::SendBox>,
     /// The sample library's box, and the box that saves an instrument into it.
     inslib: Option<Box<instrument_library_host::LibraryBox>>,
@@ -3019,6 +3032,7 @@ impl Limoniter {
             module_maker: None,
             sound_clip: None,
             sound_new: None,
+            block_ask: None,
             sound_send: None,
             inslib: None,
             inslib_save: None,
@@ -3236,7 +3250,7 @@ impl Limoniter {
     fn keep_for_next_start(&mut self, index: usize) -> bool {
         let doc = &self.docs[index];
         // An encrypted file's plain text is never kept in a recovery copy, so it's asked about instead.
-        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.mac_tab || doc.paper.is_some() || doc.saving.is_some() || doc.password.is_some() {
+        if !self.hot_exit_now() || doc.scanning.is_some() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.mac_tab || doc.paper.is_some() || doc.block.is_some() || doc.saving.is_some() || doc.password.is_some() {
             return false;
         }
         let kept = self.recovery.as_mut().is_some_and(|session| session.write_now(&doc.snapshot()).is_ok());
@@ -3857,6 +3871,10 @@ impl Limoniter {
     }
 
     fn save(&mut self, index: usize) -> bool {
+        // A block of text taken from a binary goes back into the binary, not to a file of its own.
+        if self.docs[index].block.is_some() {
+            return self.block_save(index);
+        }
         // The Paper tab keeps its own state as it goes; there's no file of its own to save.
         if let Some(tab) = &mut self.docs[index].paper {
             tab.save();
@@ -3920,6 +3938,9 @@ impl Limoniter {
     }
 
     fn save_as(&mut self, index: usize) -> bool {
+        if self.docs[index].block.is_some() {
+            return self.block_save(index);
+        }
         if self.docs[index].paper.is_some() {
             return true;
         }
@@ -6346,6 +6367,12 @@ impl Limoniter {
                 let doc = self.doc();
                 if hex { doc.hex.select_all() } else { doc.text.select_all() }
             }
+            Command::ExpandSelection | Command::ShrinkSelection => {
+                // Tree-sitter (ts26).
+                let doc = self.doc();
+                let tree = &mut doc.text_state.colours.tree_sitter;
+                if matches!(command, Command::ExpandSelection) { tree.expand_selection(&mut doc.text) } else { tree.shrink_selection(&mut doc.text) };
+            }
             Command::Find => self.open_find(FindTab::Find),
             Command::Replace => self.open_find(FindTab::Replace),
             Command::FindInFiles => self.open_find(FindTab::InFiles),
@@ -6393,6 +6420,8 @@ impl Limoniter {
                 }
             }
             Command::HexCopySelected => self.copy_hex_view(ui),
+            Command::EditAsText => self.block_ask_open(),
+            Command::SelectTextBlock => self.block_select(),
             Command::CopyPath => {
                 if let Some(path) = &self.docs[self.active].path {
                     ui.ctx().copy_text(path.display().to_string());
@@ -7059,6 +7088,16 @@ impl Limoniter {
                 self.run(Command::PyR(python_host::PyAction::SendToConsole), ui);
             }
         }
+        // Tree-sitter (ts26): Shift+Alt+Right and Left grow and shrink the selection by syntax node, as VS Code has
+        // them, in a document with a tree; elsewhere they still select a column block.
+        if in_editor && !self.no_file() && self.docs[self.active].text_state.colours.tree_sitter.is_active() {
+            if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::SHIFT | Modifiers::ALT, Key::ArrowRight))) {
+                self.run(Command::ExpandSelection, ui);
+            }
+            if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::SHIFT | Modifiers::ALT, Key::ArrowLeft))) {
+                self.run(Command::ShrinkSelection, ui);
+            }
+        }
         let always = [
             // Settings, as VS Code and every Mac program have it (Cmd+, there).
             (ctrl, Key::Comma, Command::Settings),
@@ -7220,6 +7259,8 @@ impl Limoniter {
     fn text_view_options(&self) -> ViewOptions {
         let mut view = self.view;
         view.font_size /= self.window_scale.max(0.1);
+        // A block of text with no line breaks of its own is shown as one wrapped line.
+        view.word_wrap |= self.docs[self.active].block.as_ref().is_some_and(|b| b.wraps());
         if self.zen.active { zen_host::zen_view(view) } else { zen_host::editing_view(view) }
     }
 
@@ -8070,7 +8111,7 @@ impl Limoniter {
         }
         let markdown = plain_text && matches!(Self::preview_kind(&self.docs[index]), Some(preview::Kind::Markdown));
         self.docs[index].text_state.markdown = markdown;
-        let sticky = if plain_text { self.sticky_line(index) } else { None };
+        let sticky = if plain_text { self.sticky_lines(index) } else { Vec::new() };
         self.docs[index].text_state.sticky = sticky;
         // A sound file that opened read-only, with its tags being edited beside it: the keys stay with the tags.
         let pass = ui.ctx().cumulative_pass_nr();
@@ -8078,6 +8119,7 @@ impl Limoniter {
         // Song lyrics, a screenplay and a manuscript's chapters are creative writing: right-click offers rhymes.
         let language = self.docs[index].language_name();
         let writing = language == highlight::SONG_LYRICS || language == highlight::FOUNTAIN || self.manuscript_status(self.docs[index].path.as_deref()).is_some();
+        self.ghost_prepare(index);
         let doc = &mut self.docs[index];
         doc.hex_state.wait_for_click = tags_beside;
         doc.text_state.writing = writing;
@@ -9349,6 +9391,7 @@ impl Limoniter {
             if let Some(words) = self.vim_status_words() {
                 ui.colored_label(theme::accent(), words);
             }
+            self.ghost_status(ui);
             if scripting::recording() {
                 ui.colored_label(theme::rainbow_mistake(), crate::i18n::tr("\u{25CF} Recording a macro")).on_hover_text(crate::i18n::tr("Choose Tools, Automate, Macros, Record or stop, or press Ctrl+Shift+R, when you're done"));
             }
@@ -9890,6 +9933,7 @@ impl Limoniter {
         self.boot_block_dialogs(ctx);
         self.next_install_dialog(ctx);
         self.sound_boxes(ctx);
+        self.block_ask_box(ctx);
         self.library_boxes(ctx);
         self.sample_maker_window(ctx);
         self.take_window(ctx);
@@ -10591,6 +10635,9 @@ impl Limoniter {
                     // What uses a file or folder (a path), found now for the picture.
                     self.find_usages_now(Path::new(value));
                 }
+                // What a language server would give the file in front (hints, names' colours), guessed from its words,
+                // so the pictures of them can be taken with no server.
+                "ide-demo" => self.ide_demo(),
                 "line" => {
                     // To a line (and a column, as line;column), shown a few rows down so what's above it has scrolled past.
                     let (line, column) = value.split_once(';').unwrap_or((value, "0"));
@@ -10921,6 +10968,12 @@ impl Limoniter {
                     let after = self.window_theme_wanted();
                     self.window_fade.show(&after, 1.0, true);
                     self.fade_clock = Some(1.0 + theme_fade::SECONDS * share.parse::<f64>().unwrap_or(0.5));
+                }
+                "map-mode" => {
+                    // The document map's colouring ("syntax", "plain" or "newest"), to look at it in a screenshot.
+                    if let Some(mode) = crate::minimap::Mode::from_word(value) {
+                        self.view.ide.map_mode = mode;
+                    }
                 }
                 "colour-as" => {
                     // The Colour as box, grouped a way ("kind", "machine" or "all"), with letters typed after a ;.
@@ -11766,6 +11819,22 @@ impl Limoniter {
                     self.find.replace = "pin".into();
                 }
                 "column" => self.doc().text.set_column_mode(true),
+                // Edit as text, for a picture of its box and its tab: the first text in the file's bytes.
+                "block-ask" | "block-tab" => {
+                    self.set_view(Some(false));
+                    let hex = &mut self.doc().hex;
+                    let bytes = hex.bytes();
+                    let at = bytes.windows(5).position(|w| w == b"WELCO").unwrap_or(0);
+                    hex.anchor = at + 3;
+                    hex.caret = at + 3;
+                    self.block_ask_open();
+                    if step == "block-tab" && let Some(ask) = self.block_ask.take() {
+                        let source = self.active;
+                        if let Some(found) = ask.found {
+                            self.block_open_tab(source, found, ask.coding);
+                        }
+                    }
+                }
                 "column-select" => {
                     let text = &mut self.doc().text;
                     text.set_column_mode(true);
@@ -12022,6 +12091,9 @@ impl Limoniter {
             }
         } else if let Some(ContextCommand::AddProjectWord(word)) = &context_command {
             self.add_project_word(word);
+        } else if let Some(ContextCommand::MapMode(mode)) = &context_command {
+            // The document map's colouring, chosen from its right-click menu, is kept with the view settings.
+            self.view.ide.map_mode = *mode;
         } else if let Some(command) = context_command {
             self.run(
                 match command {
@@ -12040,11 +12112,12 @@ impl Limoniter {
                     ContextCommand::StageSelection => Command::GitStageSelection,
                     ContextCommand::UndoSelection => Command::GitUndoSelection,
                     ContextCommand::OpenRawSound => Command::Sound(sound_edit_host::SoundCmd::OpenRawHex),
+                    ContextCommand::EditAsText => Command::EditAsText,
                     ContextCommand::MoveToList => Command::GitMoveToList,
                     ContextCommand::TeamSendSelection => Command::Team(team_host::TeamAct::SendSelection),
                     ContextCommand::Rhymes => Command::Words(words_host::Action::Rhymes),
                     ContextCommand::Thesaurus => Command::Words(words_host::Action::Thesaurus),
-                    ContextCommand::Explain(_) | ContextCommand::DebugScript(_) | ContextCommand::AddProjectWord(_) => Command::AutoDocs,
+                    ContextCommand::Explain(_) | ContextCommand::DebugScript(_) | ContextCommand::AddProjectWord(_) | ContextCommand::MapMode(_) => Command::AutoDocs,
                     ContextCommand::RunCell(line) => Command::PyR(python_host::PyAction::RunCellAt(line)),
                     ContextCommand::SendRequest(number) => Command::SendRequestNumber(number),
                     ContextCommand::RunCellsAbove(line) => Command::PyR(python_host::PyAction::RunAboveAt(line)),
@@ -12116,6 +12189,8 @@ impl Limoniter {
         }
         text_buffer::set_edit_prefs(edit);
         text_buffer::set_fold_closer(self.view.fold_closer);
+        // Tree-sitter (ts26).
+        crate::ts_editor::set_enabled(self.view.tree_sitter);
         // Time spent: keys, typing, clicks and scrolling in a file count; the pointer passing over doesn't.
         if self.view.track_time && !self.no_file() && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. } | egui::Event::Text(_) | egui::Event::PointerButton { pressed: true, .. } | egui::Event::MouseWheel { .. }))) {
             let doc = &self.docs[self.active];
@@ -12255,6 +12330,7 @@ impl Limoniter {
         }
         if !zen {
             self.narrow_bar(ui);
+            self.block_bar(ui);
         }
         if !self.no_file() && !zen {
             self.check_for_table();
@@ -12532,7 +12608,7 @@ fn offer_changes<'a>(session: &mut recovery::Session, docs: impl IntoIterator<It
             continue;
         }
         // A comparison's own text is nothing; its sides are its own files.
-        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.mac_tab || doc.paper.is_some() || doc.password.is_some() {
+        if !doc.is_modified() || doc.compare.is_some() || doc.paint.is_some() || doc.tracker.is_some() || doc.sound.is_some() || doc.chip.is_some() || doc.gamekit.is_some() || doc.synth.is_some() || doc.roll.is_some() || doc.catalogue.is_some() || doc.autodj.is_some() || doc.mac_tab || doc.paper.is_some() || doc.block.is_some() || doc.password.is_some() {
             doc.recovery_key = None;
             session.remove(doc.id);
             continue;
@@ -13493,6 +13569,11 @@ mod synth_record_host;
 mod sound_edit_screen;
 #[path = "sound_edit_host.rs"]
 mod sound_edit_host;
+#[path = "text_block_host.rs"]
+mod text_block_host;
+#[cfg(test)]
+#[path = "text_block_host_tests.rs"]
+mod text_block_host_tests;
 #[path = "raw_sound_host.rs"]
 mod raw_sound_host;
 #[path = "instrument_library_host.rs"]
@@ -13643,6 +13724,8 @@ mod toolbar_host;
 mod keys_host;
 #[path = "vim_host.rs"]
 mod vim_host;
+#[path = "ghost_host.rs"]
+mod ghost_host;
 #[path = "save_all_host.rs"]
 mod save_all_host;
 #[path = "closed_tabs_host.rs"]
@@ -13888,6 +13971,9 @@ impl Limoniter {
 #[cfg(test)]
 #[path = "file_tools_tests.rs"]
 mod file_tools_tests;
+#[cfg(test)]
+#[path = "ghost_host_tests.rs"]
+mod ghost_host_tests;
 
 #[cfg(test)]
 #[path = "paint_import_tests.rs"]
