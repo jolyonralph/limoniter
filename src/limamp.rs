@@ -321,6 +321,24 @@ pub fn apply(op: ListOp, files: &mut Vec<String>, selected: &mut BTreeSet<usize>
     }
 }
 
+/// After the list is sorted, reversed or randomised: the tracks the mix starts and ends with go back to the first and
+/// last places, the others keeping the order they were put in.
+pub fn keep_ends(files: &mut Vec<String>, start: Option<&str>, end: Option<&str>) {
+    if let Some(start) = start
+        && let Some(at) = files.iter().position(|f| f == start)
+    {
+        let track = files.remove(at);
+        files.insert(0, track);
+    }
+    if let Some(end) = end
+        && start != Some(end)
+        && let Some(at) = files.iter().position(|f| f == end)
+    {
+        let track = files.remove(at);
+        files.push(track);
+    }
+}
+
 /// Adds files that aren't there already; how many were added.
 pub fn add_files(files: &mut Vec<String>, more: Vec<String>) -> usize {
     let mut added = 0;
@@ -864,6 +882,28 @@ mod tests {
         assert_eq!(back.get("Calm").unwrap().len(), 2);
         l.delete("Calm");
         assert_eq!(l.names(), vec!["Road 2"]);
+    }
+
+    #[test]
+    fn randomising_keeps_the_start_and_end_tracks_in_their_places() {
+        let names: Vec<String> = (0..12).map(|i| format!("t{i}.mp3")).collect();
+        for seed in 1..40 {
+            let mut files = names.clone();
+            let mut sel = BTreeSet::new();
+            apply(ListOp::Randomise, &mut files, &mut sel, &|f| f.to_string(), seed);
+            keep_ends(&mut files, Some("t5.mp3"), Some("t2.mp3"));
+            assert_eq!(files.first().map(String::as_str), Some("t5.mp3"));
+            assert_eq!(files.last().map(String::as_str), Some("t2.mp3"));
+            assert_eq!(files.len(), 12);
+        }
+        // Only a start, a track no longer in the list, or the same track for both, are all fine.
+        let mut files = names.clone();
+        keep_ends(&mut files, Some("t3.mp3"), Some("gone.mp3"));
+        assert_eq!(files[0], "t3.mp3");
+        assert_eq!(files.last().unwrap(), "t11.mp3");
+        let mut files = names.clone();
+        keep_ends(&mut files, Some("t3.mp3"), Some("t3.mp3"));
+        assert_eq!(files[0], "t3.mp3");
     }
 
     #[test]

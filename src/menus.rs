@@ -953,10 +953,14 @@ pub(super) const SET_UP: &[Entry] = &[
             Item("Set up the Amiga\u{2026}", Command::AmigaSetup),
             Item("Get BIOS files\u{2026}", Command::GetBios),
             Item("Scan for boot-block viruses\u{2026}", Command::ScanBootBlocks),
+            Sub("Boot block brainfile", &BRAINFILE),
             Line,
             Item("Install NextSync on the Next's SD card\u{2026}", Command::NextInstall),
             Item("Check for a newer OpticOS ROM", Command::CheckOpticos),
         ];
+
+/// Retro, Set up, Boot block brainfile: as its row in Settings.
+pub(super) const BRAINFILE: &[Entry] = &[Item("Get it\u{2026}", Command::GetBrainfile), Item("Choose file\u{2026}", Command::ChooseBrainfile), Item("Use none", Command::NoBrainfile)];
 
 pub(super) const SEND_TO: &[Entry] = &[Entry::Live("Devices", Live::Devices), Line, Keyed("Send again", Command::SendAgain, "Ctrl+Alt+S"), Keyed("Send and run on the Next", Command::SendAndRun, "Ctrl+Shift+Alt+S"), Item("Manage devices\u{2026}", Command::ManageDevices)];
 
@@ -2573,6 +2577,9 @@ impl Limoniter {
             | Command::AmigaSetup
             | Command::GetBios
             | Command::ScanBootBlocks
+            | Command::GetBrainfile
+            | Command::ChooseBrainfile
+            | Command::NoBrainfile
             | Command::NextInstall
             | Command::Themes
             | Command::ThemeFromPicture

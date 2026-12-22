@@ -75,6 +75,15 @@ impl Limoniter {
         self.keep_brainfile(&path);
     }
 
+    /// Retro, Set up, Boot block brainfile, Use none.
+    pub(super) fn forget_brainfile(&mut self) {
+        let said = match id::set_brainfile(None) {
+            Ok(()) => crate::i18n::tr("No boot block brainfile is used now: only the boot blocks Limoniter knows itself are named.").to_string(),
+            Err(problem) => problem,
+        };
+        self.running.note = Some((said, std::time::Instant::now()));
+    }
+
     fn keep_brainfile(&mut self, path: &std::path::Path) {
         let said = match id::set_brainfile(Some(path)) {
             Ok(()) => crate::i18n::tf!("{} is the boot block brainfile now.", path.display()),

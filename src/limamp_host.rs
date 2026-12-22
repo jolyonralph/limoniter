@@ -1080,6 +1080,13 @@ impl Limoniter {
                         limamp::apply(op, files, &mut sel, &|f| infos.get(f).cloned().unwrap_or_else(|| limamp::plain_title(f)), seed);
                         changed_list = true;
                     }
+                    // Sorting, reversing or randomising keeps the mix's chosen first and last tracks where they are.
+                    if matches!(op, ListOp::SortTitle | ListOp::SortFile | ListOp::SortPath | ListOp::Reverse | ListOp::Randomise) {
+                        let ends = self.autodj_ends();
+                        if let Some(files) = self.limamp_files_mut() {
+                            limamp::keep_ends(files, ends.start.as_deref(), ends.end.as_deref());
+                        }
+                    }
                     self.limamp.sel = sel;
                 }
                 Do::Want(want) => self.autodj_want(want),

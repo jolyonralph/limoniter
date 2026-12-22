@@ -595,10 +595,10 @@ fn curated_folder(prefs: &gw::Prefs, flux: bool) -> PathBuf {
 
 /// The kind of disk: the short list by name, and every format `gw` has under More. One that's to be read can be
 /// worked out from the disk.
-fn disk_choice(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, id: &str, reading: bool) {
+fn disk_choice(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, id: &str, reading: bool, width: f32) {
     let working_out = reading && prefs.work_out;
     let name = if working_out { crate::i18n::tr("Work it out for me").to_string() } else { gw::COMMON.iter().find(|d| d.format == prefs.format).map(|d| crate::i18n::tr(d.name).to_string()).unwrap_or_else(|| prefs.format.clone()) };
-    egui::ComboBox::from_id_salt(id).selected_text(name).width(240.0).show_ui(ui, |ui| {
+    let combo = egui::ComboBox::from_id_salt(id).selected_text(name).width(width).show_ui(ui, |ui| {
         if reading && ui.selectable_label(working_out, crate::i18n::tr("Work it out for me")).clicked() {
             prefs.work_out = true;
             window.more = false;
@@ -616,11 +616,12 @@ fn disk_choice(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, id: &s
             window.more = true;
         }
     });
+    note_field(ui, "kind", combo.response.rect);
     if window.more {
-        ui.add(egui::TextEdit::singleline(&mut window.filter).hint_text(crate::i18n::tr("Type part of its name: amiga, ibm, 1541")).desired_width(240.0));
+        ui.add(egui::TextEdit::singleline(&mut window.filter).hint_text(crate::i18n::tr("Type part of its name: amiga, ibm, 1541")).desired_width(width));
         let wanted = window.filter.trim().to_ascii_lowercase();
         egui::ScrollArea::vertical().id_salt(format!("{id}-more")).max_height(120.0).show(ui, |ui| {
-            ui.set_min_width(240.0);
+            ui.set_min_width(width);
             for format in gw::all_formats().into_iter().filter(|f| wanted.is_empty() || f.contains(&wanted)) {
                 if ui.selectable_label(!working_out && prefs.format == format, format).clicked() {
                     prefs.work_out &= !reading;
@@ -834,14 +835,39 @@ fn draw_setup(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs) -> Opti
     asked
 }
 
+/// The width of the fields in a form (Kind of disk, Tracks, Save in, all alike), and the room the field column has:
+/// 300 points where there's room, less when the window is docked narrow, but never under 140.
+fn field_width(ui: &Ui, labels: &[&str]) -> (f32, f32) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let label = labels.iter().map(|l| ui.fonts_mut(|f| f.layout_no_wrap(crate::i18n::tr(l).to_string(), font.clone(), egui::Color32::WHITE).size().x)).fold(0.0, f32::max);
+    let room = ui.available_width() - label - 10.0 - ui.spacing().item_spacing.x;
+    (room.clamp(140.0, 300.0), room)
+}
+
+/// How wide Choose... and Curate are side by side.
+fn choose_and_curate_width(ui: &Ui) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text = |s: &str| ui.fonts_mut(|f| f.layout_no_wrap(crate::i18n::tr(s).to_string(), font.clone(), egui::Color32::WHITE).size().x);
+    let spacing = ui.spacing();
+    text("Choose\u{2026}") + 2.0 * spacing.button_padding.x + spacing.item_spacing.x + spacing.icon_width + spacing.icon_spacing + text("Curate") + spacing.item_spacing.x
+}
+
+/// For the tests: how wide a field of the form was drawn.
+fn note_field(ui: &Ui, name: &str, rect: egui::Rect) {
+    if cfg!(test) {
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("gw-field", name)), rect));
+    }
+}
+
 fn draw_read(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, running: bool) -> Option<Asked> {
     let mut asked = None;
+    let (field, room) = field_width(ui, &["Drive", "Kind of disk", "Save as", "Tracks", "Revolutions", "Save in"]);
     egui::Grid::new("gw-read").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
         ui.label(crate::i18n::tr("Drive"));
         drive_choice(ui, prefs);
         ui.end_row();
         ui.label(crate::i18n::tr("Kind of disk"));
-        ui.vertical(|ui| disk_choice(ui, window, prefs, "gw-read-disk", true));
+        ui.vertical(|ui| disk_choice(ui, window, prefs, "gw-read-disk", true, field));
         ui.end_row();
         ui.label(crate::i18n::tr("Save as"));
         ui.vertical(|ui| {
@@ -857,20 +883,37 @@ fn draw_read(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, running:
         });
         ui.end_row();
         ui.label(crate::i18n::tr("Tracks"));
-        ui.add(egui::TextEdit::singleline(&mut prefs.tracks).hint_text(crate::i18n::tr("All the disk has, such as c=0-79:h=0-1")).desired_width(260.0));
+        let tracks = ui.add(egui::TextEdit::singleline(&mut prefs.tracks).hint_text(crate::i18n::tr("All the disk has, such as c=0-79:h=0-1")).desired_width(field));
+        note_field(ui, "tracks", tracks.rect);
         ui.end_row();
         ui.label(crate::i18n::tr("Revolutions"));
         ui.add(egui::TextEdit::singleline(&mut prefs.revs).hint_text(crate::i18n::tr("Empty: gw chooses (more for flux)")).desired_width(120.0));
         ui.end_row();
         ui.label(crate::i18n::tr("Save in"));
-        ui.horizontal(|ui| {
-            let usual = identify::usual_folder().display().to_string();
-            ui.add(egui::TextEdit::singleline(&mut prefs.folder).hint_text(usual).desired_width(300.0));
+        // Choose and Curate sit beside the folder when there's room, and go onto the next line when docked narrow.
+        let beside = room >= field + 10.0 + choose_and_curate_width(ui);
+        let usual = identify::usual_folder().display().to_string();
+        let mut buttons = |ui: &mut Ui| {
             if ui.button(crate::i18n::tr("Choose\u{2026}")).clicked() {
                 asked = Some(Asked::ChooseFolder);
             }
             ui.checkbox(&mut prefs.curate, crate::i18n::tr("Curate")).on_hover_text(crate::i18n::tr("Sorts what's saved into folders inside this one (or inside the curated archive folder in Settings, Opening, if you've set one): by machine, then by kind of file, with the machine's folder first, such as amiga then adf, amiga then flux, or pc then img. Raw flux of a disk that isn't known goes in unknown, then flux. The folders are made as needed."));
-        });
+        };
+        let mut folder = std::mem::take(&mut prefs.folder);
+        if beside {
+            ui.horizontal(|ui| {
+                let edit = ui.add(egui::TextEdit::singleline(&mut folder).hint_text(usual.clone()).desired_width(field));
+                note_field(ui, "folder", edit.rect);
+                buttons(ui);
+            });
+        } else {
+            ui.vertical(|ui| {
+                let edit = ui.add(egui::TextEdit::singleline(&mut folder).hint_text(usual.clone()).desired_width(field));
+                note_field(ui, "folder", edit.rect);
+                ui.horizontal(|ui| buttons(ui));
+            });
+        }
+        prefs.folder = folder;
         ui.end_row();
         if prefs.curate {
             ui.label("");
@@ -934,13 +977,14 @@ fn draw_read(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, running:
 
 fn draw_write(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, front: Option<&Path>, running: bool) -> Option<Asked> {
     let mut asked = None;
+    let (field, _) = field_width(ui, &["Drive", "Image to write", "Kind of disk", "Tracks", "Check it"]);
     egui::Grid::new("gw-write").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
         ui.label(crate::i18n::tr("Drive"));
         drive_choice(ui, prefs);
         ui.end_row();
         ui.label(crate::i18n::tr("Image to write"));
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut window.write_from).desired_width(300.0));
+            ui.add(egui::TextEdit::singleline(&mut window.write_from).desired_width(field));
             if ui.button(crate::i18n::tr("Choose\u{2026}")).clicked() {
                 asked = Some(Asked::ChooseWriteFrom);
             }
@@ -960,10 +1004,10 @@ fn draw_write(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, front: 
         }
         ui.end_row();
         ui.label(crate::i18n::tr("Kind of disk"));
-        ui.vertical(|ui| disk_choice(ui, window, prefs, "gw-write-disk", false));
+        ui.vertical(|ui| disk_choice(ui, window, prefs, "gw-write-disk", false, field));
         ui.end_row();
         ui.label(crate::i18n::tr("Tracks"));
-        ui.add(egui::TextEdit::singleline(&mut prefs.tracks).hint_text(crate::i18n::tr("All the image has, such as c=0-79:h=0-1")).desired_width(260.0));
+        ui.add(egui::TextEdit::singleline(&mut prefs.tracks).hint_text(crate::i18n::tr("All the image has, such as c=0-79:h=0-1")).desired_width(field));
         ui.end_row();
         ui.label(crate::i18n::tr("Check it"));
         ui.checkbox(&mut prefs.verify, crate::i18n::tr("Read each track back after writing it")).on_hover_text(crate::i18n::tr("Takes a little longer; a track that fails is written again"));
@@ -1003,6 +1047,26 @@ fn draw_tools(ui: &mut Ui, window: &mut GwWindow, running: bool) -> Option<Asked
 mod tests {
     use super::super::tests::{app_with, draw};
     use super::*;
+
+    #[test]
+    fn the_read_forms_fields_are_one_width_and_choose_folds_under_when_narrow() {
+        // Wide, as a floating window; then narrow, as when docked at a side.
+        for (width, folded) in [(700.0, false), (330.0, true)] {
+            let ctx = egui::Context::default();
+            let mut prefs = gw::Prefs { curate: true, ..gw::Prefs::default() };
+            let mut window = GwWindow::new(&prefs, Tab::Read);
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 900.0))), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                draw_read(ui, &mut window, &mut prefs, false);
+            });
+            out.textures_delta.clear();
+            let rect = |name: &str| ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique(("gw-field", name)))).unwrap_or_else(|| panic!("{name} drawn"));
+            let (kind, tracks, folder) = (rect("kind"), rect("tracks"), rect("folder"));
+            assert!((kind.width() - tracks.width()).abs() < 1.0 && (tracks.width() - folder.width()).abs() < 1.0, "at {width}: {} {} {}", kind.width(), tracks.width(), folder.width());
+            assert!(folder.right() <= width, "the folder fits at {width}");
+            assert_eq!(folded, width < 500.0);
+        }
+    }
     use crate::greaseweazle::tests::fake_gw;
     use crate::media::write::Blank;
 

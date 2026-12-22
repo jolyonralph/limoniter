@@ -426,6 +426,10 @@ enum Command {
     GetBios,
     /// Retro, Set up, Scan for boot-block viruses: the boot blocks of the disk images in a folder, looked at (see `amiga_bootblock_host`).
     ScanBootBlocks,
+    /// Retro, Set up, Boot block brainfile: Get it, Choose file, Use none.
+    GetBrainfile,
+    ChooseBrainfile,
+    NoBrainfile,
     /// Puts NextSync's dot commands on the Next's SD card (see `next_install_host`).
     NextInstall,
     AmigaIcon,
@@ -719,6 +723,9 @@ impl Command {
                 | Command::AmigaSetup
                 | Command::GetBios
                 | Command::ScanBootBlocks
+                | Command::GetBrainfile
+                | Command::ChooseBrainfile
+                | Command::NoBrainfile
                 | Command::NextInstall
                 | Command::StTools
                 | Command::C64Tools
@@ -6065,6 +6072,9 @@ impl Limoniter {
             Command::AmigaSetup => self.open_amiga_setup(),
             Command::GetBios => self.open_bios_get(None),
             Command::ScanBootBlocks => self.open_boot_scan(),
+            Command::GetBrainfile => self.open_brainfile_get(),
+            Command::ChooseBrainfile => self.choose_brainfile(),
+            Command::NoBrainfile => self.forget_brainfile(),
             Command::NextInstall => self.open_next_install(),
             Command::AmigaIcon => self.open_amiga_icon(ui.ctx()),
             Command::HatariProfile => self.profile_in_hatari(),

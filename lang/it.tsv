@@ -22455,3 +22455,4 @@ wasn't the standard one	non era quello standard
 {} found by searching the disk, as the root and bitmap are lost, go in a folder called Recovered: {}.	{} trovati cercando nel disco, poiché root e bitmap sono andati persi, vanno in una cartella chiamata Recovered: {}.
 {} is the boot block brainfile now.	{} è ora il brainfile dei blocchi di avvio.
 {}: a known virus	{}: un virus noto
+No boot block brainfile is used now: only the boot blocks Limoniter knows itself are named.	Ora non si usa nessun brainfile dei blocchi di avvio: vengono nominati solo i blocchi di avvio che Limoniter conosce da sé.
