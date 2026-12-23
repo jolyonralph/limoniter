@@ -127,6 +127,8 @@ pub(super) struct Running {
     pub st: super::st_host::StRuns,
     /// The helper and core being installed from the Where box, and what's said about it.
     pub install: super::retro_host::Install,
+    /// Saved machines: the box that lists them and F9's question (see `machine_host`).
+    pub machines: super::machine_host::State,
     /// The Set up the Amiga box, when it's open (see `amiga_setup_host`).
     pub amiga_setup: Option<Box<super::amiga_setup_host::SetupBox>>,
     /// The Get BIOS files box, when it's open (see `bios_get_host`).

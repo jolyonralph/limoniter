@@ -57,6 +57,8 @@ struct Shown {
     col: usize,
     version: u64,
     text: String,
+    /// What follows the cursor on its line (without trailing spaces), which the suggestion goes in front of.
+    tail: String,
 }
 
 struct Waiting {
@@ -84,6 +86,79 @@ struct NextWaiting {
 /// The most lines of a file that next edits are worked out for: each is looked at once per pause.
 const NEXT_EDIT_LINES: usize = 20_000;
 
+/// One row of the grey text as drawn: its words, and how many of their characters are grey. The rest are the
+/// line's own text that was pushed along (after a suggestion in the middle of a line).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub text: String,
+    pub grey: usize,
+}
+
+/// The rows the grey text takes: the first continues the cursor's row, each later one is a row of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub rows: Vec<Row>,
+    /// Whether the rest of the cursor's line is drawn by the grey text (so its own drawing is covered).
+    pub moves_rest: bool,
+}
+
+impl Layout {
+    /// How many rows below the cursor's the grey text needs, so the real lines can be pushed down.
+    pub fn extra_rows(&self) -> usize {
+        self.rows.len().saturating_sub(1)
+    }
+}
+
+/// Breaks text into rows of `width` cells (one cell a character), the first row already holding `used`. Like the
+/// editor's own wrapping it breaks after a space where it can and splits a word only if it is wider than a row.
+/// Returns the start of each row, as character numbers.
+fn break_rows(chars: &[char], used: usize, width: Option<usize>) -> Vec<usize> {
+    let mut starts = vec![0];
+    let Some(width) = width.map(|w| w.max(1)) else { return starts };
+    let (mut row_start, mut after_space, mut filled) = (0, 0, used);
+    for (i, c) in chars.iter().enumerate() {
+        if filled + 1 > width && (i > row_start || (starts.len() == 1 && used > 0 && i == 0)) {
+            let at = if after_space > row_start { after_space } else { i };
+            starts.push(at);
+            filled = i - at;
+            row_start = at;
+        }
+        filled += 1;
+        if *c == ' ' {
+            after_space = i + 1;
+        }
+    }
+    starts
+}
+
+fn layout_of(text: &str, tail: &str, used: usize, width: Option<usize>, tab_size: usize) -> Layout {
+    let spaced = |line: &str| line.replace('\t', &" ".repeat(tab_size.max(1)));
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut rows = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let grey = spaced(line).chars().count();
+        let whole = if index + 1 == lines.len() { spaced(&format!("{line}{tail}")) } else { spaced(line) };
+        let chars: Vec<char> = whole.chars().collect();
+        let starts = break_rows(&chars, if index == 0 { used } else { 0 }, width);
+        for (n, start) in starts.iter().enumerate() {
+            let end = starts.get(n + 1).copied().unwrap_or(chars.len());
+            rows.push(Row { text: chars[*start..end].iter().collect(), grey: grey.saturating_sub(*start).min(end - start) });
+        }
+    }
+    Layout { rows, moves_rest: !tail.is_empty() }
+}
+
+/// What may follow the cursor for text to be offered before it, as in VS Code: closing brackets and quotes.
+fn is_closing(c: char) -> bool {
+    c.is_whitespace() || matches!(c, ')' | ']' | '}' | '>' | '"' | '\'' | '`' | ';' | ',')
+}
+
+/// What follows the cursor on its line, without trailing spaces.
+fn tail_at(buffer: &crate::text_buffer::TextBuffer) -> String {
+    let line = buffer.line(buffer.caret_line);
+    line.chars().skip(buffer.caret_col).collect::<String>().trim_end().to_string()
+}
+
 /// One view's AI completion.
 #[derive(Default)]
 pub struct Ghost {
@@ -105,17 +180,33 @@ pub struct Ghost {
     next_checked: Option<u64>,
     next_waiting: Option<NextWaiting>,
     next: Option<NextShown>,
+    /// Set by the screenshot step, which shows a suggestion with no model behind it: the pause and the request
+    /// are left alone.
+    demo: bool,
 }
 
 impl Ghost {
+    /// Shows `text` at the cursor as if a model had said it, for pictures of the program (the `ghost-demo` step).
+    pub fn show_demo(&mut self, buffer: &crate::text_buffer::TextBuffer, text: &str) {
+        self.demo = true;
+        self.shown = Some(Shown { line: buffer.caret_line, col: buffer.caret_col, version: buffer.version(), text: text.to_string(), tail: tail_at(buffer) });
+    }
+
     /// The grey text being offered, for tests and the status bar.
+    #[cfg(test)]
     pub fn offered(&self) -> Option<&str> {
         self.shown.as_ref().map(|s| s.text.as_str())
     }
 
-    /// How many rows below the cursor's the grey text needs for its later lines, so the real lines can be pushed down.
-    pub fn extra_rows(&self, buffer: &crate::text_buffer::TextBuffer) -> usize {
-        self.shown.as_ref().filter(|s| s.fits(buffer)).map_or(0, |s| s.text.matches('\n').count())
+    /// How the grey text lies on screen: `used` cells of the cursor's row are before the cursor, `width` is the row's
+    /// width where lines wrap, and `row_last` says the cursor is on its line's last row (a suggestion before the
+    /// rest of a line is only shown there). None when nothing is shown.
+    pub fn layout(&self, buffer: &crate::text_buffer::TextBuffer, used: usize, width: Option<usize>, tab_size: usize, row_last: bool) -> Option<Layout> {
+        let shown = self.shown.as_ref().filter(|s| s.fits(buffer))?;
+        if !shown.tail.is_empty() && !row_last {
+            return None;
+        }
+        Some(layout_of(&shown.text, &shown.tail, used, width, tab_size))
     }
 
     /// The line a next edit is suggested for, if there is one.
@@ -161,7 +252,8 @@ pub fn key(buffer: &mut crate::text_buffer::TextBuffer, ghost: &mut Ghost, list_
     buffer.paste_text(&text, false);
     buffer.reveal = true;
     ghost.asked = Some(buffer.version());
-    ghost.shown = (!rest.is_empty()).then(|| Shown { line: buffer.caret_line, col: buffer.caret_col, version: buffer.version(), text: rest });
+    let tail = shown.tail.clone();
+    ghost.shown = (!rest.is_empty()).then(|| Shown { line: buffer.caret_line, col: buffer.caret_col, version: buffer.version(), text: rest, tail });
     true
 }
 
@@ -207,13 +299,13 @@ pub fn typed(buffer: &crate::text_buffer::TextBuffer, ghost: &mut Ghost) {
     if shown.version == buffer.version() {
         return;
     }
-    if buffer.caret_line == shown.line && buffer.caret_col > shown.col && !buffer.has_selection() && !buffer.has_multi() {
+    if buffer.caret_line == shown.line && buffer.caret_col > shown.col && !buffer.has_selection() && !buffer.has_multi() && tail_at(buffer) == shown.tail {
         let line = buffer.line(shown.line);
         let chars: Vec<char> = line.chars().collect();
-        if buffer.caret_col <= chars.len() && chars[buffer.caret_col..].iter().all(|c| c.is_whitespace()) {
+        if buffer.caret_col <= chars.len() {
             let typed: String = chars[shown.col..buffer.caret_col].iter().collect();
             if let Some(rest) = shown.text.strip_prefix(&typed) {
-                ghost.shown = (!rest.is_empty()).then(|| Shown { line: shown.line, col: buffer.caret_col, version: buffer.version(), text: rest.to_string() });
+                ghost.shown = (!rest.is_empty()).then(|| Shown { line: shown.line, col: buffer.caret_col, version: buffer.version(), text: rest.to_string(), tail: shown.tail.clone() });
                 ghost.asked = Some(buffer.version());
                 return;
             }
@@ -246,17 +338,23 @@ pub fn context_at(buffer: &crate::text_buffer::TextBuffer, scope: &Scope) -> Con
     Context { name: scope.name.clone(), language: scope.language.clone(), before, after, tabs: scope.tabs.clone() }
 }
 
-/// Whether text is wanted at the cursor now: at the end of a line, nothing selected.
-fn wanted_here(buffer: &crate::text_buffer::TextBuffer) -> bool {
+/// Whether text is wanted at the cursor now: nothing selected, and at the end of a line or, as in VS Code, in front
+/// of closing brackets and quotes only (or anything, if the setting says so).
+fn wanted_here(buffer: &crate::text_buffer::TextBuffer, config: &Config) -> bool {
     if buffer.read_only || buffer.has_selection() || buffer.has_multi() {
         return false;
     }
-    let line = buffer.line(buffer.caret_line);
-    line.chars().skip(buffer.caret_col).all(|c| c.is_whitespace())
+    config.mid_line_always || tail_at(buffer).chars().all(is_closing)
 }
 
 /// Once a frame: takes in an answer that has come, and asks for one when typing has paused.
 pub fn tick(ui: &Ui, buffer: &crate::text_buffer::TextBuffer, ghost: &mut Ghost, live: bool) {
+    if ghost.demo {
+        if ghost.shown.as_ref().is_some_and(|s| !s.fits(buffer)) {
+            ghost.shown = None;
+        }
+        return;
+    }
     let Some(scope) = ghost.scope.clone().filter(|_| live) else {
         ghost.shown = None;
         ghost.waiting = None;
@@ -296,8 +394,8 @@ pub fn tick(ui: &Ui, buffer: &crate::text_buffer::TextBuffer, ghost: &mut Ghost,
                 ghost.cache.put(waiting.key, text.clone());
                 ghost.note(Mark::Ready);
                 // Only if the person hasn't moved on.
-                if let Some(text) = text.filter(|_| waiting.version == version && (waiting.line, waiting.col) == at && wanted_here(buffer)) {
-                    ghost.shown = Some(Shown { line: waiting.line, col: waiting.col, version, text });
+                if let Some(text) = text.filter(|_| waiting.version == version && (waiting.line, waiting.col) == at && wanted_here(buffer, &config)) {
+                    ghost.shown = Some(Shown { line: waiting.line, col: waiting.col, version, text, tail: tail_at(buffer) });
                 }
             }
             Ok(Err(failure)) => ghost.note(if failure.why == Why::NotAllowed { Mark::Skipped(failure.explain()) } else { Mark::Error(failure.explain()) }),
@@ -310,7 +408,7 @@ pub fn tick(ui: &Ui, buffer: &crate::text_buffer::TextBuffer, ghost: &mut Ghost,
     if ghost.shown.is_some() || asked == version {
         return;
     }
-    if !wanted_here(buffer) {
+    if !wanted_here(buffer, &config) {
         ghost.asked = Some(version);
         return;
     }
@@ -329,7 +427,7 @@ pub fn tick(ui: &Ui, buffer: &crate::text_buffer::TextBuffer, ghost: &mut Ghost,
     let key = ghost::cache_key(&config, &context);
     if let Some(found) = ghost.cache.get(key) {
         if let Some(text) = found {
-            ghost.shown = Some(Shown { line: at.0, col: at.1, version, text });
+            ghost.shown = Some(Shown { line: at.0, col: at.1, version, text, tail: tail_at(buffer) });
         }
         ghost.note(Mark::Ready);
         return;
@@ -421,33 +519,46 @@ fn ask(config: &Config, context: &Context, path: Option<&std::path::Path>) -> Re
 }
 
 /// Draws the answer after the cursor, in the theme's faint colour. `caret` is the left of the cursor's cell on its
-/// row and `row_top` the top of that row; later lines of the answer go on the rows below it (blank rows if `pushed`, else over the real lines, hiding them), in front of
-/// `text_left`, with the line's own left edge at `column_zero`.
+/// row and `row_top` the top of that row; later rows of the layout go on the blank rows below it, in front of
+/// `row_left`. Where the rest of the cursor's line follows the grey text, that rest's own drawing is covered and it
+/// is drawn again after the grey text, in the text's colour (`active` says the line has the active-line wash and
+/// `caret_on` that the caret is showing, which the cover would otherwise hide).
 #[allow(clippy::too_many_arguments)]
-pub fn paint(ui: &Ui, buffer: &crate::text_buffer::TextBuffer, ghost: &Ghost, view: Rect, text_left: f32, column_zero: f32, caret: Pos2, row_top: f32, cell: Vec2, pad: f32, font: &FontId, tab_size: usize, pushed: bool) {
-    let Some(shown) = ghost.shown.as_ref().filter(|s| s.fits(buffer)) else { return };
+pub fn paint(ui: &Ui, layout: &Layout, view: Rect, text_left: f32, row_left: f32, caret: Pos2, row_top: f32, cell: Vec2, pad: f32, font: &FontId, active: bool, caret_on: bool) {
     let painter = ui.painter_at(view);
-    let colour = crate::theme::text_faint();
-    let spaced = |line: &str| line.replace('\t', &" ".repeat(tab_size.max(1)));
-    let mut lines = shown.text.split('\n');
-    if let Some(first) = lines.next() {
-        painter.text(egui::pos2(caret.x, row_top + pad), egui::Align2::LEFT_TOP, spaced(first), font.clone(), colour);
+    let faint = crate::theme::text_faint();
+    let plain = crate::theme::editor_text();
+    let draw = |x: f32, top: f32, row: &Row| {
+        let (grey, rest): (String, String) = (row.text.chars().take(row.grey).collect(), row.text.chars().skip(row.grey).collect());
+        if !grey.is_empty() {
+            painter.text(egui::pos2(x, top + pad), egui::Align2::LEFT_TOP, &grey, font.clone(), faint);
+        }
+        if !rest.is_empty() {
+            painter.text(egui::pos2(x + grey.chars().count() as f32 * cell.x, top + pad), egui::Align2::LEFT_TOP, rest, font.clone(), plain);
+        }
+    };
+    if layout.moves_rest && !layout.rows.is_empty() {
+        let cover = Rect::from_min_max(egui::pos2(caret.x, row_top), egui::pos2(view.max.x, row_top + cell.y));
+        painter.rect_filled(cover, 0.0, crate::theme::editor_back());
+        if active {
+            painter.rect_filled(cover, 0.0, crate::theme::active_line());
+        }
+        if caret_on {
+            painter.rect_filled(Rect::from_min_size(egui::pos2(caret.x, row_top), egui::vec2(1.5, cell.y)), 0.0, crate::theme::caret());
+        }
     }
-    let following: Vec<&str> = lines.collect();
-    for (index, line) in following.iter().enumerate() {
+    let Some((first, following)) = layout.rows.split_first() else { return };
+    draw(caret.x, row_top, first);
+    for (index, row) in following.iter().enumerate() {
         let top = row_top + cell.y * (index + 1) as f32;
         if top > view.max.y {
             break;
         }
-        // Unless the real lines were pushed down, the rows below are hidden while the answer shows.
-        if !pushed {
-            painter.rect_filled(Rect::from_min_size(egui::pos2(text_left, top), egui::vec2(view.max.x - text_left, cell.y)), 0.0, crate::theme::editor_back());
-        }
-        painter.text(egui::pos2(column_zero, top + pad), egui::Align2::LEFT_TOP, spaced(line), font.clone(), colour);
+        draw(row_left, top, row);
     }
     if !following.is_empty() {
         let bottom = (row_top + cell.y * (following.len() + 1) as f32).min(view.max.y);
-        painter.vline(text_left, row_top + cell.y..=bottom, egui::Stroke::new(1.0, colour));
+        painter.vline(text_left, row_top + cell.y..=bottom, egui::Stroke::new(1.0, faint));
     }
 }
 

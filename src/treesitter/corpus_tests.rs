@@ -309,3 +309,13 @@ fn corpus_bash() {
 fn corpus_php() {
     check("php", "php", 161);
 }
+
+#[test]
+fn corpus_html() {
+    check("html", "html", 20);
+}
+
+#[test]
+fn corpus_css() {
+    check("css", "css", 40);
+}

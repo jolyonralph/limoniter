@@ -5,6 +5,7 @@
 //! tokens at once (instead of being coloured wrongly) and the rest stay until the server has answered again.
 
 use eframe::egui::Color32;
+use crate::semantic_theme::SemanticRules;
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -22,6 +23,12 @@ impl Legend {
         Legend { kinds: names("tokenTypes"), modifiers: names("tokenModifiers") }
     }
 
+    /// The names of the modifiers a token has.
+    pub fn modifier_names(&self, mods: u32) -> Vec<&str> {
+        self.modifiers.iter().enumerate().filter(|(bit, _)| *bit < 32 && mods & (1 << bit) != 0).map(|(_, m)| m.as_str()).collect()
+    }
+
+    #[cfg(test)]
     fn modifier(&self, mods: u32, name: &str) -> bool {
         self.modifiers.iter().position(|m| m == name).is_some_and(|bit| bit < 32 && mods & (1 << bit) != 0)
     }
@@ -53,8 +60,36 @@ pub struct Tokens {
     /// The numbers as the server sent them (so a delta can be applied), and the document version they're for.
     pub data: Vec<u32>,
     pub version: u64,
+    /// Whether a full answer (or a delta on one) is in here, so that `data` and `result_id` are the server's whole set.
+    /// Until then only what a range answer gave is.
+    pub complete: bool,
+    /// The document version the last range answer was for.
+    pub ranged_at: u64,
     /// By line, in order.
     pub lines: Vec<LineTokens>,
+}
+
+impl Tokens {
+    /// The one set of tokens after a range answer for lines `first` to `last` of document version `version`: the
+    /// lines asked about are replaced, the rest stay (each guarded by its fingerprint), and a full set's numbers and
+    /// result id are kept, so that a delta still applies to them.
+    pub fn after_range(previous: Option<Tokens>, legend: Legend, version: u64, first: usize, last: usize, ranged: Vec<LineTokens>) -> Tokens {
+        let mut tokens = previous.unwrap_or_default();
+        tokens.legend = legend;
+        tokens.lines.retain(|l| l.line < first || l.line > last);
+        tokens.lines.extend(ranged);
+        tokens.lines.sort_by_key(|l| l.line);
+        if !tokens.complete {
+            tokens.version = version;
+        }
+        tokens.ranged_at = version;
+        tokens
+    }
+
+    /// The set after a full answer, or a delta applied to the full set: it replaces every line, ranges included.
+    pub fn after_full(legend: Legend, result_id: Option<String>, data: Vec<u32>, version: u64, lines: Vec<LineTokens>, ranged_at: u64) -> Tokens {
+        Tokens { legend, result_id, data, version, complete: true, ranged_at, lines }
+    }
 }
 
 /// Turns the server's numbers into tokens by line: (line, token) in order.
@@ -114,7 +149,7 @@ pub fn data_of(result: &Value) -> Option<Vec<u32>> {
     Some(result.get("data")?.as_array()?.iter().filter_map(|v| v.as_u64().map(|n| n as u32)).collect())
 }
 
-/// How a token is to be drawn: a colour if the theme has one for its kind (else the grammar's stays), italic and struck out.
+/// How a token is to be drawn: a colour if the theme has one for its kind (else the grammar's stays), italic, bold, underlined and struck out.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Span {
     pub from: usize,
@@ -122,49 +157,60 @@ pub struct Span {
     pub colour: Option<Color32>,
     pub italic: bool,
     pub strike: bool,
+    pub bold: bool,
+    pub underline: bool,
 }
 
-/// The scopes a kind of token is looked up by in the syntax colour scheme, the first with a colour of its own winning.
-fn scopes_for(kind: &str) -> &'static [&'static str] {
-    match kind {
-        "namespace" | "module" => &["entity.name.namespace", "entity.name.module", "support.other.namespace"],
-        "type" | "class" | "struct" | "enum" | "interface" | "typeParameter" | "builtinType" | "selfTypeKeyword" => &["entity.name.type", "entity.name.class", "support.type", "support.class", "storage.type"],
-        "function" | "method" => &["entity.name.function", "support.function", "meta.function-call"],
-        "macro" => &["entity.name.function.macro", "support.function.macro", "entity.name.macro", "entity.name.function"],
-        "parameter" => &["variable.parameter"],
-        "variable" => &["variable.other", "variable"],
-        "property" | "field" => &["variable.other.member", "variable.other.property", "support.variable.property", "meta.property"],
-        "enumMember" => &["variable.other.enummember", "constant.other.enum", "constant.other", "constant"],
-        "decorator" | "attribute" => &["meta.annotation", "entity.name.function.decorator", "storage.type.annotation"],
-        _ => &[],
-    }
+/// How a token ends up looking: a colour if the theme or the syntax scheme has one for it (else the grammar's stays),
+/// and the styles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub colour: Option<Color32>,
+    pub italic: bool,
+    pub strike: bool,
+    pub bold: bool,
+    pub underline: bool,
+}
+
+/// Works out a token's look: what the theme's own semantic rules say first; where they say nothing, the syntax scheme's
+/// colour for the scopes VS Code's fallback map names, and Limoniter's usual styles (readonly and static in italics,
+/// deprecated struck out). `scheme_colour` finds a scope's colour in the syntax scheme.
+pub fn look_of(rules: Option<&SemanticRules>, scheme_colour: &dyn Fn(&str) -> Option<Color32>, kind: &str, modifiers: &[&str]) -> Look {
+    let said = rules.map(|r| r.resolve(kind, modifiers)).unwrap_or_default();
+    let colour = said.colour.or_else(|| crate::semantic_theme::fallback_scopes(kind, modifiers).into_iter().find_map(scheme_colour));
+    let has = |m: &str| modifiers.contains(&m);
+    Look { colour, italic: said.italic.unwrap_or(has("readonly") || has("static")), strike: said.strike.unwrap_or(has("deprecated")), bold: said.bold.unwrap_or(false), underline: said.underline.unwrap_or(false) }
 }
 
 thread_local! {
-    /// What each kind's colour is in each syntax colour scheme, kept so that the scheme isn't searched every frame.
-    static COLOURS: std::cell::RefCell<HashMap<(String, String), Option<Color32>>> = std::cell::RefCell::new(HashMap::new());
+    /// What each kind of token (with its modifiers) looks like in each syntax colour scheme, kept so that the scheme
+    /// isn't searched every frame.
+    static LOOKS: std::cell::RefCell<HashMap<(String, String), Look>> = std::cell::RefCell::new(HashMap::new());
 }
 
-/// The colour the syntax scheme gives a kind of token, if it gives one that differs from plain text.
-pub fn colour_of_kind(kind: &str) -> Option<Color32> {
-    if scopes_for(kind).is_empty() {
-        return None;
-    }
+/// The look the current theme gives a kind of token with some modifiers.
+pub fn look(kind: &str, modifiers: &[&str]) -> Look {
     let scheme = crate::theme::syntax_scheme();
-    if let Some(known) = COLOURS.with(|c| c.borrow().get(&(scheme.clone(), kind.to_string())).copied()) {
+    let key = (scheme.clone(), format!("{kind}.{}", modifiers.join(".")));
+    if let Some(known) = LOOKS.with(|c| c.borrow().get(&key).copied()) {
         return known;
     }
-    let found = crate::highlight::engine().and_then(|engine| {
-        let theme = engine.scheme(&scheme);
-        let highlighter = syntect::highlighting::Highlighter::new(&theme);
-        let plain = highlighter.get_default().foreground;
-        scopes_for(kind).iter().find_map(|name| {
-            let scope = syntect::parsing::Scope::new(name).ok()?;
-            let fore = highlighter.style_for_stack(&[scope]).foreground;
-            (fore != plain).then(|| Color32::from_rgb(fore.r, fore.g, fore.b))
-        })
-    });
-    COLOURS.with(|c| c.borrow_mut().insert((scheme, kind.to_string()), found));
+    let rules = crate::vsix::semantic_rules(&scheme);
+    let found = match crate::highlight::engine() {
+        Some(engine) => {
+            let theme = engine.scheme(&scheme);
+            let highlighter = syntect::highlighting::Highlighter::new(&theme);
+            let plain = highlighter.get_default().foreground;
+            let colour = |name: &str| {
+                let scope = syntect::parsing::Scope::new(name).ok()?;
+                let fore = highlighter.style_for_stack(&[scope]).foreground;
+                (fore != plain).then(|| Color32::from_rgb(fore.r, fore.g, fore.b))
+            };
+            look_of(rules.as_deref(), &colour, kind, modifiers)
+        }
+        None => look_of(rules.as_deref(), &|_| None, kind, modifiers),
+    };
+    LOOKS.with(|c| c.borrow_mut().insert(key, found));
     found
 }
 
@@ -188,20 +234,19 @@ pub fn spans_on_line(tokens: &Tokens, line: usize, text: &str) -> Vec<Span> {
     }
     columns.push(column);
     units.push(unit);
+    let mut looks: HashMap<(u32, u32), Look> = HashMap::new();
     let char_at = |u: usize| units.partition_point(|x| *x < u).min(units.len() - 1);
     found
         .tokens
         .iter()
         .filter_map(|t| {
             let kind = tokens.legend.kinds.get(t.kind as usize)?;
-            let colour = colour_of_kind(kind);
-            let strike = tokens.legend.modifier(t.mods, "deprecated");
-            let italic = tokens.legend.modifier(t.mods, "readonly") || tokens.legend.modifier(t.mods, "static");
-            if colour.is_none() && !strike && !italic {
+            let Look { colour, italic, strike, bold, underline } = *looks.entry((t.kind, t.mods)).or_insert_with(|| look(kind, &tokens.legend.modifier_names(t.mods)));
+            if colour.is_none() && !strike && !italic && !bold && !underline {
                 return None;
             }
             let (a, z) = (char_at(t.start), char_at(t.start + t.len));
-            (a < z).then(|| Span { from: columns[a], to: columns[z], colour, italic, strike })
+            (a < z).then(|| Span { from: columns[a], to: columns[z], colour, italic, strike, bold, underline })
         })
         .collect()
 }
@@ -237,6 +282,81 @@ mod tests {
         let legend = Legend::from_provider(&json!({ "legend": { "tokenTypes": ["type", "function"], "tokenModifiers": ["declaration", "deprecated", "readonly"] } }));
         assert_eq!(legend.kinds, ["type", "function"]);
         assert!(legend.modifier(0b010, "deprecated") && !legend.modifier(0b010, "readonly") && legend.modifier(0b100, "readonly"));
+    }
+
+    #[test]
+    fn a_themes_bold_and_underline_reach_the_spans() {
+        let rules = SemanticRules::parse(serde_json::json!({ "class": { "bold": true, "underline": true }, "function": { "foreground": "#00ff00" } }).as_object().unwrap(), None, Color32::BLACK);
+        let none = |_: &str| None;
+        let class = look_of(Some(&rules), &none, "class", &[]);
+        assert!(class.bold && class.underline && class.colour.is_none());
+        let function = look_of(Some(&rules), &none, "function", &[]);
+        assert!(!function.bold && !function.underline);
+    }
+
+    #[test]
+    fn a_theme_colours_a_readonly_variable_and_strikes_out_a_deprecated_function() {
+        let rules = SemanticRules::parse(
+            serde_json::json!({ "variable.readonly": "#ff0000", "function": "#00ff00", "*.deprecated": { "strikethrough": true }, "variable": { "italic": false } }).as_object().unwrap(),
+            None,
+            Color32::BLACK,
+        );
+        let none = |_: &str| None;
+        let constant = look_of(Some(&rules), &none, "variable", &["readonly"]);
+        assert_eq!(constant.colour, Some(Color32::from_rgb(255, 0, 0)));
+        assert!(!constant.italic, "the theme turns the usual italics off");
+        let old = look_of(Some(&rules), &none, "function", &["deprecated"]);
+        assert_eq!(old.colour, Some(Color32::from_rgb(0, 255, 0)));
+        assert!(old.strike);
+        // Without the theme's rules, the usual styles.
+        assert!(look_of(None, &none, "variable", &["readonly"]).italic);
+        assert!(look_of(None, &none, "function", &["deprecated"]).strike);
+    }
+
+    #[test]
+    fn without_a_say_in_the_theme_the_scopes_colour_it() {
+        let scheme = |scope: &str| (scope == "variable.other.constant").then_some(Color32::from_rgb(1, 2, 3));
+        assert_eq!(look_of(None, &scheme, "variable", &["readonly"]).colour, Some(Color32::from_rgb(1, 2, 3)), "the readonly scope first");
+        assert_eq!(look_of(None, &scheme, "variable", &[]).colour, None);
+        let only_other = |scope: &str| (scope == "variable.other").then_some(Color32::from_rgb(4, 5, 6));
+        assert_eq!(look_of(None, &only_other, "variable", &["readonly"]).colour, Some(Color32::from_rgb(4, 5, 6)), "then the plainer ones");
+        // A theme's rule for the kind beats the scheme, and a rule for another kind changes nothing.
+        let rules = SemanticRules::parse(serde_json::json!({ "variable": "#0000ff" }).as_object().unwrap(), None, Color32::BLACK);
+        assert_eq!(look_of(Some(&rules), &scheme, "variable", &["readonly"]).colour, Some(Color32::from_rgb(0, 0, 255)));
+        assert_eq!(look_of(Some(&rules), &scheme, "function", &[]).colour, None);
+    }
+
+    fn line(n: usize, tokens: &[(usize, u32)]) -> LineTokens {
+        LineTokens { line: n, hash: n as u64, tokens: tokens.iter().map(|(start, kind)| Token { start: *start, len: 2, kind: *kind, mods: 0 }).collect() }
+    }
+
+    #[test]
+    fn ranges_fill_in_until_the_full_answer_and_a_delta_then_applies_to_it() {
+        let legend = Legend { kinds: vec!["type".into(), "function".into()], modifiers: vec![] };
+        // Nothing yet: a range for lines 2 to 3 answers first.
+        let set = Tokens::after_range(None, legend.clone(), 1, 2, 3, vec![line(2, &[(0, 0)]), line(3, &[(1, 1)])]);
+        assert!(!set.complete && set.data.is_empty());
+        assert_eq!(set.lines.iter().map(|l| l.line).collect::<Vec<_>>(), [2, 3]);
+        // The full answer arrives, and is the set (its numbers: line 0 col 0, line 2 col 0, line 3 col 1).
+        let data = vec![0, 0, 2, 0, 0, 2, 0, 2, 0, 0, 1, 1, 2, 1, 0];
+        let lines = group(&decode(&data), &|l| Some(l as u64));
+        let full = Tokens::after_full(legend.clone(), Some("a".into()), data, 1, lines, set.ranged_at);
+        assert!(full.complete);
+        assert_eq!(full.lines.iter().map(|l| l.line).collect::<Vec<_>>(), [0, 2, 3]);
+        // The text changes (version 2): a range answers for lines 3 to 4 before the delta. It changes those lines and
+        // leaves the full set's numbers and id as they were.
+        let ranged = Tokens::after_range(Some(full.clone()), legend.clone(), 2, 3, 4, vec![line(3, &[(5, 0)]), line(4, &[(0, 1)])]);
+        assert!(ranged.complete && ranged.version == 1 && ranged.ranged_at == 2, "still the full set of version 1, with a range of version 2 in it");
+        assert_eq!(ranged.result_id.as_deref(), Some("a"));
+        assert_eq!(ranged.data, full.data);
+        assert_eq!(ranged.lines.iter().map(|l| (l.line, l.tokens[0].start)).collect::<Vec<_>>(), [(0, 0), (2, 0), (3, 5), (4, 0)]);
+        // The delta is applied to the full set's numbers, and the whole set is what it says.
+        let mut data = ranged.data.clone();
+        assert!(apply_delta(&mut data, &json!([{ "start": 10, "deleteCount": 5, "data": [1, 5, 2, 0, 0, 1, 0, 2, 1, 0] }])));
+        let lines = group(&decode(&data), &|l| Some(l as u64));
+        let merged = Tokens::after_full(legend, Some("b".into()), data, 2, lines, ranged.ranged_at);
+        assert_eq!(merged.lines.iter().map(|l| (l.line, l.tokens[0].start)).collect::<Vec<_>>(), [(0, 0), (2, 0), (3, 5), (4, 0)]);
+        assert_eq!(merged.version, 2);
     }
 
     #[test]

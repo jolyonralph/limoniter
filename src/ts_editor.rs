@@ -9,7 +9,9 @@
 //! shown with Tree-sitter colouring switched off (Settings, Appearance) or in a language Tree-sitter doesn't have here.
 //! None of this is used for files of 64 MB or more, which are kept on disk.
 
+use crate::semantic_theme::{capture_as_token, SemanticRules};
 use crate::text_buffer::TextBuffer;
+use crate::treesitter::injection::{self, Layer};
 use crate::treesitter::{self, InputEdit, Language, Parser, Query, Tree};
 use eframe::egui::Color32;
 use std::collections::{BTreeMap, HashMap};
@@ -57,6 +59,8 @@ pub fn language_for(syntax_name: &str) -> Option<&'static str> {
         "Java" => "java",
         "Bourne Again Shell (bash)" => "bash",
         "PHP" => "php",
+        "HTML" => "html",
+        "CSS" => "css",
         _ => return None,
     })
 }
@@ -93,11 +97,14 @@ fn query_source(language: &str, kind: &str) -> Option<&'static str> {
                 ("go", "tags") => Some(include_str!("../data/treesitter/queries/go-tags.scm")),
                 ("java", "tags") => Some(include_str!("../data/treesitter/queries/java-tags.scm")),
                 ("php", "tags") => Some(include_str!("../data/treesitter/queries/php-tags.scm")),
+                ("php", "injections") => Some(include_str!("../data/treesitter/queries/php-injections.scm")),
+                ("html", "injections") => Some(include_str!("../data/treesitter/queries/html-injections.scm")),
+                ("javascript", "injections") => Some(include_str!("../data/treesitter/queries/javascript-injections.scm")),
                 _ => None,
             }
         };
     }
-    queries!("json", "rust", "c", "cpp", "python", "javascript", "typescript", "tsx", "go", "java", "bash", "php")
+    queries!("json", "rust", "c", "cpp", "python", "javascript", "typescript", "tsx", "go", "java", "bash", "php", "html", "css")
 }
 
 /// The theme scope a highlight capture is coloured as, the way Sublime Text's grammars name theirs. A name not
@@ -146,13 +153,23 @@ pub fn scope_for(capture: &str) -> Option<&'static str> {
     }
 }
 
-/// The colour a theme gives each capture of a query (None: plain text).
-fn capture_colours(query: &Query, theme: &Theme) -> Vec<Option<Color32>> {
+/// The colour a theme gives each capture of a query (None: plain text). Where the theme has semantic colours
+/// (VS Code's `semanticTokenColors`), a capture takes the one its kind of token would; otherwise, or when they say
+/// nothing about it, the colour of the scope it stands for in the syntax colour scheme.
+fn capture_colours(query: &Query, theme: &Theme, rules: Option<&SemanticRules>) -> Vec<Option<Color32>> {
     let highlighter = Highlighter::new(theme);
     query
         .capture_names()
         .iter()
         .map(|name| {
+            if let Some(rules) = rules {
+                let (kind, modifiers) = capture_as_token(name);
+                if !kind.is_empty()
+                    && let Some(colour) = rules.resolve(kind, modifiers).colour
+                {
+                    return Some(colour);
+                }
+            }
             let scope = Scope::new(scope_for(name)?).ok()?;
             let mut stack = ScopeStack::new();
             stack.push(Scope::new("source").ok()?);
@@ -162,6 +179,46 @@ fn capture_colours(query: &Query, theme: &Theme) -> Vec<Option<Color32>> {
             Some(Color32::from_rgb(colour.r, colour.g, colour.b))
         })
         .collect()
+}
+
+fn query_for(language: &'static str) -> Option<Arc<Query>> {
+    query(language, "highlights")
+}
+
+/// Paints the colours of a highlight query's captures in `range` of a tree's text into `painted` (which starts at
+/// byte `offset` of the document); `place` gives where a stretch of the tree's text is in the document. When
+/// several patterns capture one node, the last in the query counts, as in Tree-sitter's own highlighter; an inner
+/// node's colour goes over its outer one's.
+#[allow(clippy::too_many_arguments)]
+fn paint(
+    query: &Query,
+    tree: &Tree,
+    text: &[u8],
+    range: std::ops::Range<usize>,
+    colours: &[Option<Color32>],
+    painted: &mut [Option<Color32>],
+    offset: usize,
+    place: impl Fn(std::ops::Range<usize>) -> Vec<std::ops::Range<usize>>,
+) {
+    let captures: Vec<_> = query
+        .captures(tree.root_node(), text, range)
+        .into_iter()
+        .filter(|(capture, _)| !query.capture_names()[capture.index as usize].starts_with('_'))
+        .filter_map(|(capture, _)| Some((capture.node, colours.get(capture.index as usize).copied().flatten()?)))
+        .collect();
+    let mut final_colours: HashMap<usize, Color32> = HashMap::new();
+    for (node, colour) in &captures {
+        final_colours.insert(node.id(), *colour);
+    }
+    let end = offset + painted.len();
+    for (node, _) in &captures {
+        let Some(colour) = final_colours.remove(&node.id()) else { continue };
+        for stretch in place(node.byte_range()) {
+            let from = stretch.start.clamp(offset, end) - offset;
+            let to = stretch.end.clamp(offset, end) - offset;
+            painted[from..to].fill(Some(colour));
+        }
+    }
 }
 
 /// The text a tree was made from: the lines joined by line feeds, with where each starts.
@@ -232,6 +289,7 @@ struct Parsed {
     version: u64,
     text: Text,
     tree: Option<Tree>,
+    layers: Vec<Layer>,
     took: Duration,
 }
 
@@ -243,12 +301,25 @@ fn parse(language: &'static Language, text: &Text, old_tree: Option<Tree>) -> (O
     (tree, began.elapsed())
 }
 
+/// Parses a document and the languages injected into it (HTML in PHP, scripts in HTML), reusing the old trees.
+fn parse_with_layers(name: &'static str, language: &'static Language, text: &Text, old_tree: Option<Tree>, old_layers: &[Layer]) -> Parsed {
+    let began = Instant::now();
+    let (tree, _) = parse(language, text, old_tree);
+    let layers = match &tree {
+        Some(tree) => injection::layers(name, tree, &text.bytes, old_layers, &|language| query(language, "injections")),
+        None => Vec::new(),
+    };
+    Parsed { version: 0, text: text.clone(), tree, layers, took: began.elapsed() }
+}
+
 /// One document's syntax tree, kept up to date with its text.
 #[derive(Default)]
 pub struct DocTree {
     language: Option<&'static str>,
     text: Text,
     tree: Option<Tree>,
+    /// The languages inside the document's own (Tree-sitter injections), each with its tree.
+    layers: Vec<Layer>,
     /// The buffer version the tree is for, and the one being parsed on another thread.
     version: u64,
     pending: Option<(u64, Receiver<Parsed>)>,
@@ -257,7 +328,8 @@ pub struct DocTree {
     last_took: Duration,
     /// Each line's colours as runs, worked out a chunk at a time; cleared with each new tree or colour scheme.
     spans: HashMap<usize, Vec<(usize, Color32)>>,
-    colours: Option<(String, Vec<Option<Color32>>)>,
+    /// The colour scheme's name, and the colour of each highlight capture for each language coloured so far.
+    colours: Option<(String, HashMap<&'static str, Vec<Option<Color32>>>)>,
     folds: Option<Arc<BTreeMap<usize, usize>>>,
     /// Selections that Expand Selection grew from, for Shrink Selection.
     expansions: Vec<((usize, usize), (usize, usize))>,
@@ -337,8 +409,8 @@ impl DocTree {
             Some(_) => self.last_took < QUICK_PARSE,
         };
         if quick {
-            let (tree, took) = parse(language, &text, old_tree);
-            self.install(Parsed { version, text, tree, took });
+            let parsed = parse_with_layers(name, language, &text, old_tree, &self.layers);
+            self.install(Parsed { version, ..parsed });
             return Update::NewTree;
         }
         // Slow to parse: another thread does it, and the lines that changed keep their grammar colours meanwhile.
@@ -353,9 +425,10 @@ impl DocTree {
         let first_changed = if self.tree.is_some() { first_changed } else { 0 };
         self.stale_from = Some(self.stale_from.map_or(first_changed, |s| s.min(first_changed)));
         let (send, receive) = std::sync::mpsc::channel();
+        let old_layers = self.layers.clone();
         std::thread::spawn(move || {
-            let (tree, took) = parse(language, &text, old_tree);
-            let _ = send.send(Parsed { version, text, tree, took });
+            let parsed = parse_with_layers(name, language, &text, old_tree, &old_layers);
+            let _ = send.send(Parsed { version, ..parsed });
         });
         self.pending = Some((version, receive));
         update
@@ -365,6 +438,7 @@ impl DocTree {
         self.version = parsed.version;
         self.text = parsed.text;
         self.tree = parsed.tree;
+        self.layers = parsed.layers;
         self.last_took = parsed.took;
         self.stale_from = None;
         self.spans.clear();
@@ -382,8 +456,7 @@ impl DocTree {
             return None;
         }
         if self.colours.as_ref().is_none_or(|(name, _)| name != theme_name) {
-            let colours = capture_colours(&*query(language, "highlights")?, theme);
-            self.colours = Some((theme_name.to_string(), colours));
+            self.colours = Some((theme_name.to_string(), HashMap::new()));
             self.spans.clear();
         }
         if !self.spans.contains_key(&line) {
@@ -392,33 +465,40 @@ impl DocTree {
         self.spans.get(&line).cloned()
     }
 
+    /// The colour of each of a language's highlight captures in the scheme in use, worked out once per scheme.
+    fn colours_for(&mut self, language: &'static str, theme: &Theme) -> Option<Vec<Option<Color32>>> {
+        let (scheme, colours) = self.colours.as_mut()?;
+        if let Some(found) = colours.get(language) {
+            return Some(found.clone());
+        }
+        let rules = crate::vsix::semantic_rules(scheme);
+        let found = capture_colours(&*query(language, "highlights")?, theme, rules.as_deref());
+        colours.insert(language, found.clone());
+        Some(found)
+    }
+
     fn colour_chunk(&mut self, language: &'static str, first: usize, theme: &Theme) -> Option<()> {
         let query = query(language, "highlights")?;
+        let colours = self.colours_for(language, theme)?;
         let tree = self.tree.as_ref()?;
-        let colours = &self.colours.as_ref()?.1;
         let plain = Highlighter::new(theme).get_default().foreground;
         let plain = Color32::from_rgb(plain.r, plain.g, plain.b);
         let last = (first + CHUNK_LINES).min(self.text.line_count());
         let start = self.text.line_starts.get(first).copied()?;
         let end = self.text.line_range(last.saturating_sub(1)).map_or(self.text.bytes.len(), |r| r.end);
-        // Each byte's colour, from the captures in order. When several patterns capture one node, the last in the
-        // query counts, as in Tree-sitter's own highlighter; an inner node's colour goes over its outer one's.
-        let captures: Vec<_> = query
-            .captures(tree.root_node(), &self.text.bytes, start..end)
-            .into_iter()
-            .filter(|(capture, _)| !query.capture_names()[capture.index as usize].starts_with('_'))
-            .filter_map(|(capture, _)| Some((capture.node, colours.get(capture.index as usize).copied().flatten()?)))
-            .collect();
-        let mut final_colours: HashMap<usize, Color32> = HashMap::new();
-        for (node, colour) in &captures {
-            final_colours.insert(node.id(), *colour);
-        }
         let mut painted: Vec<Option<Color32>> = vec![None; end - start];
-        for (node, _) in &captures {
-            let Some(colour) = final_colours.remove(&node.id()) else { continue };
-            let from = node.start_byte().clamp(start, end) - start;
-            let to = node.end_byte().clamp(start, end) - start;
-            painted[from..to].fill(Some(colour));
+        paint(&query, tree, &self.text.bytes, start..end, &colours, &mut painted, start, |r| std::iter::once(r).collect());
+        // Then the languages inside it (HTML in PHP, then the scripts in that HTML), each over the one it's in.
+        let layers = self.layers.clone();
+        for layer in &layers {
+            let joined = layer.to_joined(start..end);
+            if joined.is_empty() {
+                continue;
+            }
+            let (Some(layer_query), Some(layer_colours)) = (query_for(layer.language), self.colours_for(layer.language, theme)) else {
+                continue;
+            };
+            paint(&layer_query, &layer.tree, &layer.text, joined, &layer_colours, &mut painted, start, |r| layer.to_document(r));
         }
         for line in first..last {
             let Some(range) = self.text.line_range(line) else { break };
@@ -617,7 +697,7 @@ mod tests {
 
     #[test]
     fn every_language_has_a_highlight_query_that_compiles() {
-        for name in ["json", "rust", "c", "cpp", "python", "javascript", "typescript", "tsx", "go", "java", "bash", "php"] {
+        for name in ["json", "rust", "c", "cpp", "python", "javascript", "typescript", "tsx", "go", "java", "bash", "php", "html", "css"] {
             let source = query_source(name, "highlights").expect("a query");
             let grammar = treesitter::languages::get(name).expect("a grammar");
             let compiled = Query::new(grammar, source);
@@ -719,5 +799,107 @@ mod tests {
         let mut doc = DocTree::default();
         assert_eq!(doc.update("BBC BASIC", &buffer), Update::Same);
         assert!(!doc.is_active());
+    }
+
+    /// Each character's colour on a line, from a document in a language.
+    fn colours_of(syntax: &str, lines: &[&str], line: usize) -> Vec<Color32> {
+        let engine = crate::highlight::load_now();
+        let theme = engine.scheme(&crate::theme::syntax_scheme());
+        let buffer = buffer_of(&lines.join("\n"));
+        let mut doc = DocTree::default();
+        doc.update(syntax, &buffer);
+        let spans = doc.line_spans(line, lines[line], "scheme", &theme).expect("colours");
+        spans.into_iter().flat_map(|(n, c)| std::iter::repeat_n(c, n)).collect()
+    }
+
+    const PAGE: [&str; 7] = [
+        "<html>",
+        "<head><style>body { color: red; }</style></head>",
+        "<body>",
+        "<?php echo \"hello\"; ?>",
+        "<script>let total = add(1, 2);</script>",
+        "</body>",
+        "</html>",
+    ];
+
+    #[test]
+    fn a_php_file_colours_its_html_and_the_script_and_style_inside() {
+        let php: Vec<Vec<Color32>> = (0..PAGE.len()).map(|n| colours_of("PHP", &PAGE, n)).collect();
+        let html: Vec<Vec<Color32>> = (0..PAGE.len()).map(|n| colours_of("HTML", &PAGE, n)).collect();
+        // Outside the PHP block the page is coloured as HTML would be on its own, scripts and styles too.
+        for n in [0, 1, 2, 4, 5, 6] {
+            assert_eq!(php[n], html[n], "line {n}");
+        }
+        // The tag name isn't the plain colour of the brackets around it.
+        assert_ne!(php[0][1], php[0][0]);
+        // The script is coloured as JavaScript is.
+        let script = "let total = add(1, 2);";
+        let js = colours_of("JavaScript", &[script], 0);
+        let at = PAGE[4].find("let").expect("let");
+        assert_eq!(&php[4][at..at + script.len()], js.as_slice());
+        assert_ne!(js[0], js[4], "`let` is a keyword, `total` isn't");
+        // The style is coloured as CSS is.
+        let style = "body { color: red; }";
+        let css = colours_of("CSS", &[style], 0);
+        let at = PAGE[1].find("body {").expect("style");
+        assert_eq!(&php[1][at..at + style.len()], css.as_slice());
+        // The PHP itself is still PHP's: `echo` a keyword, the string a string.
+        let echo = colours_of("PHP", &["<?php echo \"hello\"; ?>"], 0);
+        assert_eq!(php[3], echo);
+    }
+
+    #[test]
+    fn an_edit_inside_a_script_is_reparsed_and_coloured_as_a_fresh_parse() {
+        let engine = crate::highlight::load_now();
+        let theme = engine.scheme(&crate::theme::syntax_scheme());
+        let mut buffer = buffer_of(&PAGE.join("\n"));
+        let mut doc = DocTree::default();
+        doc.update("PHP", &buffer);
+        // `let` becomes `const`, inside the script.
+        let at = PAGE[4].find("let").expect("let");
+        buffer.select_chars((4, at), (4, at + 3));
+        buffer.insert_exact("const");
+        assert_eq!(doc.update("PHP", &buffer), Update::NewTree);
+        let edited: Vec<String> = buffer.all_lines().iter().map(|l| l.to_string()).collect();
+        assert!(edited[4].contains("const total"));
+        let script = doc.layers.iter().find(|l| l.language == "javascript").expect("a script layer");
+        assert_eq!(script.text.as_slice(), b"const total = add(1, 2);");
+        let mut fresh = DocTree::default();
+        fresh.update("PHP", &buffer_of(&edited.join("\n")));
+        assert_eq!(script.tree.root_node().to_sexp(), fresh.layers.iter().find(|l| l.language == "javascript").unwrap().tree.root_node().to_sexp());
+        for (n, line) in edited.iter().enumerate() {
+            assert_eq!(doc.line_spans(n, line, "scheme", &theme), fresh.line_spans(n, line, "scheme", &theme), "line {n}");
+        }
+    }
+
+    #[test]
+    fn php_text_is_one_html_layer_across_the_php_blocks() {
+        let lines = ["<ul>", "<?php foreach ($items as $item): ?>", "  <li><?= $item ?></li>", "<?php endforeach; ?>", "</ul>"];
+        let buffer = buffer_of(&lines.join("\n"));
+        let mut doc = DocTree::default();
+        doc.update("PHP", &buffer);
+        let html: Vec<_> = doc.layers.iter().filter(|l| l.language == "html").collect();
+        assert_eq!(html.len(), 1, "combined into one");
+        assert!(html[0].ranges.len() >= 3);
+        let sexp = html[0].tree.root_node().to_sexp();
+        assert!(sexp.contains("(element (start_tag (tag_name))"), "{sexp}");
+        assert!(!html[0].tree.root_node().has_error(), "{sexp}");
+    }
+
+    #[test]
+    fn a_themes_semantic_colours_go_to_the_captures_they_name() {
+        let engine = crate::highlight::load_now();
+        let theme = engine.scheme(&crate::theme::syntax_scheme());
+        let query = query("rust", "highlights").expect("a query");
+        let red = Color32::from_rgb(0xff, 0, 0);
+        let rules = SemanticRules::parse(serde_json::json!({ "function": "#ff0000" }).as_object().unwrap(), None, Color32::BLACK);
+        let themed = capture_colours(&query, &theme, Some(&rules));
+        let plain = capture_colours(&query, &theme, None);
+        let names = query.capture_names();
+        let at = |name: &str| names.iter().position(|n| n == name).expect(name);
+        assert_eq!(themed[at("function")], Some(red), "@function takes the theme's function colour");
+        assert_ne!(plain[at("function")], Some(red));
+        // A capture the rules don't name keeps the colour of its scope.
+        assert_eq!(themed[at("keyword")], plain[at("keyword")]);
     }
 }

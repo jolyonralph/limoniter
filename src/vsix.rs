@@ -815,6 +815,7 @@ pub struct LoadedTheme {
     pub document: crate::theme::DocumentTheme,
     pub window: crate::theme::WindowTheme,
     pub scheme: Arc<syntect::highlighting::Theme>,
+    pub semantic: Arc<crate::semantic_theme::SemanticRules>,
 }
 
 /// Everything the extensions that are on give, read once each time they change.
@@ -887,7 +888,7 @@ fn take_in(loaded: &mut Loaded, installed: &mut Installed, on: bool) {
                 let converted = crate::vsix_theme::convert(&file, &entry.label, &scheme_name(&entry.label), &entry.ui_theme);
                 theme_names.push(entry.label.clone());
                 if on {
-                    loaded.themes.push(LoadedTheme { document: converted.document, window: converted.window, scheme: Arc::new(converted.scheme) });
+                    loaded.themes.push(LoadedTheme { document: converted.document, window: converted.window, scheme: Arc::new(converted.scheme), semantic: Arc::new(converted.semantic) });
                 }
             }
             Err(problem) => installed.problems.push(crate::i18n::tf!("The theme {}: {problem}", entry.label)),
@@ -1362,6 +1363,11 @@ pub fn server_for(name: &str) -> Option<String> {
 /// A syntax colour scheme from an extension's theme, by name.
 pub fn scheme(name: &str) -> Option<Arc<syntect::highlighting::Theme>> {
     current().themes.iter().find(|t| t.document.syntax == name).map(|t| t.scheme.clone())
+}
+
+/// What an extension's theme says about semantic colours, by its syntax colour scheme's name.
+pub fn semantic_rules(name: &str) -> Option<Arc<crate::semantic_theme::SemanticRules>> {
+    current().themes.iter().find(|t| t.document.syntax == name).map(|t| t.semantic.clone()).filter(|s| !s.is_empty() || s.highlighting.is_some())
 }
 
 pub fn scheme_names() -> Vec<String> {

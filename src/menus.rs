@@ -974,6 +974,9 @@ pub(super) const SET_UP: &[Entry] = &[
             Item("Check for a newer OpticOS ROM", Command::CheckOpticos),
         ];
 
+/// Retro, Machines: saved machines with their own disks, which F9 can run a program on (see `machine_host`).
+pub(super) const MACHINES: &[Entry] = &[Item("New machine\u{2026}", Command::NewMachine), Item("Open, copy, rename or delete\u{2026}", Command::Machines)];
+
 /// Retro, Set up, Boot block brainfile: as its row in Settings.
 pub(super) const BRAINFILE: &[Entry] = &[Item("Get it\u{2026}", Command::GetBrainfile), Item("Choose file\u{2026}", Command::ChooseBrainfile), Item("Use none", Command::NoBrainfile)];
 
@@ -1560,6 +1563,7 @@ pub(super) const RETRO: &[Entry] = &[
     Sub("Run on", RUN_ON),
     Sub("Send to device", SEND_TO),
     Sub("Set up", SET_UP),
+    Sub("Machines", MACHINES),
     Item("Load from paper (a magazine's PDF or pictures)\u{2026}", Command::LoadFromPaper),
     Line,
     Sub("General", GENERAL),
@@ -2603,6 +2607,8 @@ impl Limoniter {
             | Command::OpenWebProject
             | Command::ManageDevices
             | Command::AmigaSetup
+            | Command::NewMachine
+            | Command::Machines
             | Command::GetBios
             | Command::ScanBootBlocks
             | Command::GetBrainfile

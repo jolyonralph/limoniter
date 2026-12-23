@@ -186,7 +186,12 @@ mod audio_out;
 mod navigation;
 mod panel_pictures;
 mod panels;
+mod pc;
 mod pc_starters;
+mod machine_store;
+mod hard_disk;
+mod machine_choice;
+mod machine_launch;
 mod pictures;
 mod paper_ai;
 mod paper_check;
@@ -459,6 +464,7 @@ mod loupe;
 mod lsp;
 mod inlay;
 mod semantic;
+mod semantic_theme;
 mod sticky;
 mod minimap;
 mod amiga_chips;
@@ -827,6 +833,11 @@ fn main() -> eframe::Result {
         let _ = associations::remove_if_mine();
         return Ok(());
     }
+    // A registration for Open with left pointing at a program that's gone (a renamed folder) is mended, so Windows
+    // shows this one, with its icon. Nothing is waited for.
+    std::thread::spawn(|| {
+        let _ = associations::repair_if_moved();
+    });
     // Claude Code's status line asking Limoniter for a line to show: no window, and nothing else printed.
     {
         let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();

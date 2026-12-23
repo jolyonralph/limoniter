@@ -12,6 +12,9 @@ struct Bench {
     buffer: TextBuffer,
     state: ViewState,
     clip: ClipState,
+    options: ViewOptions,
+    /// Lines to show alone, as a filtered view does.
+    filter: Option<Vec<usize>>,
     drawn: Vec<String>,
     /// The same texts with where each was drawn down the screen.
     placed: Vec<(String, f32)>,
@@ -67,7 +70,7 @@ impl Bench {
         let last = buffer.line_count() - 1;
         let end = buffer.line(last).chars().count();
         buffer.move_caret(last, end, false);
-        let mut bench = Bench { ctx: egui::Context::default(), time: 0.0, buffer, state, clip: ClipState::default(), drawn: Vec::new(), placed: Vec::new() };
+        let mut bench = Bench { ctx: egui::Context::default(), time: 0.0, buffer, state, clip: ClipState::default(), options: ViewOptions::default(), filter: None, drawn: Vec::new(), placed: Vec::new() };
         bench.frame(Vec::new());
         bench
     }
@@ -75,10 +78,11 @@ impl Bench {
     fn frame(&mut self, events: Vec<Event>) {
         self.time += 1.0 / 60.0;
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, 600.0))), time: Some(self.time), predicted_dt: 1.0 / 60.0, events, ..Default::default() };
-        let (buffer, state, clip) = (&mut self.buffer, &mut self.state, &mut self.clip);
+        let (buffer, state, clip, options) = (&mut self.buffer, &mut self.state, &mut self.clip, self.options);
+        let pane = Pane { filter: self.filter.as_deref().map(crate::views::Shown::Lines), ..Pane::default() };
         let mut output = self.ctx.run_ui(raw, |ui| {
             egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-                text_pane(ui, buffer, state, clip, ViewOptions::default(), true, Pane::default());
+                text_pane(ui, buffer, state, clip, options, true, pane);
             });
         });
         self.drawn.clear();
@@ -89,6 +93,14 @@ impl Bench {
         }
         // There's no screen here, so the drawing that would go to it is discarded.
         output.textures_delta.clear();
+    }
+
+    /// Shows `text` as the suggestion at the caret, as if the server had said it.
+    fn show(&mut self, text: &str) {
+        let tail = tail_at(&self.buffer);
+        self.state.ghost.shown = Some(Shown { line: self.buffer.caret_line, col: self.buffer.caret_col, version: self.buffer.version(), text: text.to_string(), tail });
+        self.state.ghost.asked = Some(self.buffer.version());
+        self.frame(Vec::new());
     }
 
     fn type_text(&mut self, text: &str) {
@@ -312,8 +324,9 @@ fn it_is_never_asked_for_a_secrets_file_by_the_window_rules() {
 
 #[test]
 fn after_an_edit_the_same_change_elsewhere_is_marked_and_tab_goes_there_then_makes_it() {
-    // The cursor is inside the line, so the completion asks nothing; the question about the next edit gets a line.
-    let (url, asked, server) = serve_with(1, |asked| {
+    // The cursor is before a closing bracket, so a completion is asked for too (and given nothing); the question
+    // about the next edit gets a line.
+    let (url, asked, server) = serve_with(2, |asked| {
         if asked.line.contains("/api/chat") {
             (200, serde_json::json!({"message": {"content": "{\"line\": 3, \"new\": \"call(2, true)\"}"}}).to_string())
         } else {
@@ -335,7 +348,8 @@ fn after_an_edit_the_same_change_elsewhere_is_marked_and_tab_goes_there_then_mak
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(marked, "the next edit is suggested for the third line");
-    server.join().unwrap();
+    // The completion may be asked for before or after; the server isn't waited for, as it may still be waiting for it.
+    drop(server);
     let chat = asked.lock().unwrap().iter().find(|a| a.line.contains("/api/chat")).unwrap().body.clone();
     assert!(chat.contains("+ call(1, true)") && chat.contains("3: call(2)"), "the diff and the numbered file went: {chat}");
     assert!(bench.drawn.iter().any(|t| t.contains("call(2, true)") && t.contains("Tab")), "the change is shown as a hint: {:?}", bench.drawn);
@@ -432,4 +446,143 @@ fn tab_and_escape_close_the_gap_again() {
             assert!(bench.state.ghost.offered().is_none());
         }
     }
+}
+
+// ---- Word wrap, filtered views and the middle of a line (wrapghost26) ----
+
+fn rows_of(layout: &Layout) -> Vec<(String, usize)> {
+    layout.rows.iter().map(|r| (r.text.clone(), r.grey)).collect()
+}
+
+#[test]
+fn grey_text_breaks_into_rows_as_real_text_does() {
+    // Three cells already used on a row of ten: "one " fits, and "two" would run past the end, so it goes below.
+    let layout = layout_of("one two three four", "", 3, Some(10), 4);
+    assert_eq!(rows_of(&layout), [("one ".to_string(), 4), ("two three ".to_string(), 10), ("four".to_string(), 4)]);
+    assert_eq!(layout.extra_rows(), 2);
+    // A word that is wider than the row is split.
+    let layout = layout_of("abcdefghijklmnop", "", 0, Some(6), 4);
+    assert_eq!(layout.rows.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["abcdef", "ghijkl", "mnop"]);
+    // The cursor at the very end of a row: the first grey row is empty and the text starts the next row.
+    let layout = layout_of("word", "", 6, Some(6), 4);
+    assert_eq!(rows_of(&layout), [(String::new(), 0), ("word".to_string(), 4)]);
+    // Without wrapping, each line of the answer is one row however long.
+    assert_eq!(layout_of("a\n\tb", "", 99, None, 2).rows.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["a", "  b"]);
+}
+
+#[test]
+fn the_rest_of_the_line_follows_the_last_grey_line() {
+    let one = layout_of("arg", ")", 4, None, 4);
+    assert_eq!(rows_of(&one), [("arg)".to_string(), 3)]);
+    assert!(one.moves_rest);
+    let several = layout_of("x,\n    y", ");", 4, None, 4);
+    assert_eq!(rows_of(&several), [("x,".to_string(), 2), ("    y);".to_string(), 5)]);
+    // The rest wraps with the grey text before it, and stays in its own colour.
+    let wrapped = layout_of("abcd", "efgh", 0, Some(6), 4);
+    assert_eq!(rows_of(&wrapped), [("abcdef".to_string(), 4), ("gh".to_string(), 0)]);
+    assert!(!layout_of("arg", "", 4, None, 4).moves_rest);
+}
+
+#[test]
+fn mid_line_text_is_wanted_before_closing_characters_unless_the_setting_says_always() {
+    let mut buffer = TextBuffer::default();
+    buffer.set_content(vec!["foo()".into(), "foo(bar)".into(), "foo(bar);  ".into(), "let x = y".into()]);
+    let closing = Config::default();
+    let always = Config { mid_line_always: true, ..Config::default() };
+    let at = |buffer: &mut TextBuffer, line: usize, col: usize| buffer.move_caret(line, col, false);
+    at(&mut buffer, 0, 4);
+    assert!(wanted_here(&buffer, &closing), "between brackets");
+    at(&mut buffer, 1, 4);
+    assert!(!wanted_here(&buffer, &closing), "before a word");
+    assert!(wanted_here(&buffer, &always));
+    at(&mut buffer, 2, 7);
+    assert!(wanted_here(&buffer, &closing), "before a bracket and a semicolon, spaces after");
+    at(&mut buffer, 3, 8);
+    assert!(!wanted_here(&buffer, &closing), "before a word");
+    assert!(wanted_here(&buffer, &Config::from_text(&always.to_text())), "the setting is saved");
+}
+
+#[test]
+fn with_word_wrap_the_grey_text_wraps_and_the_lines_below_move_down() {
+    let mut bench = Bench::new("fn main()\nsecond", "http://127.0.0.1:1");
+    bench.options.word_wrap = true;
+    bench.put_caret(0);
+    bench.frame(Vec::new());
+    let second = bench.y_of("second").unwrap();
+    let step = {
+        let one = bench.y_of("1").unwrap();
+        bench.y_of("2").unwrap() - one
+    };
+    let width = bench.state.wrap_width.expect("wrapped");
+    let text = " word".repeat(width / 2);
+    bench.show(&text);
+    let layout = bench.state.ghost.layout(&bench.buffer, 9, Some(width), 4, true).unwrap();
+    assert!(layout.extra_rows() >= 2, "{layout:?}");
+    assert!(layout.rows.iter().all(|r| r.text.chars().count() <= width));
+    bench.frame(Vec::new());
+    let moved = bench.y_of("second").unwrap() - second;
+    assert!((moved - layout.extra_rows() as f32 * step).abs() < 0.5, "moved {moved}, step {step}, rows {}", layout.extra_rows());
+    assert!(bench.drawn.iter().any(|t| t.trim() == "word word" || t.starts_with(" word")), "{:?}", bench.drawn);
+    // Escape closes the gap again.
+    bench.frame(vec![key(Key::Escape, Modifiers::NONE)]);
+    bench.frame(Vec::new());
+    assert!((bench.y_of("second").unwrap() - second).abs() < 0.5);
+}
+
+#[test]
+fn in_a_filtered_view_the_rows_below_are_pushed_down_not_hidden() {
+    let mut bench = Bench::new("one\nhidden\ntwo\nthree", "http://127.0.0.1:1");
+    bench.filter = Some(vec![0, 2, 3]);
+    bench.put_caret(0);
+    bench.frame(Vec::new());
+    let (two, three) = (bench.y_of("two").unwrap(), bench.y_of("three").unwrap());
+    bench.show("{\n    inner;\n}");
+    assert!(bench.drawn.iter().any(|t| t == "    inner;"), "{:?}", bench.drawn);
+    let step = three - two;
+    assert!((bench.y_of("two").unwrap() - two - 2.0 * step).abs() < 0.5, "two rows of grey text push it down");
+    assert!((bench.y_of("three").unwrap() - three - 2.0 * step).abs() < 0.5);
+    assert!(bench.drawn.iter().all(|t| t != "hidden"));
+}
+
+#[test]
+fn a_suggestion_in_the_middle_of_a_line_goes_before_the_rest_and_tab_takes_it() {
+    let mut bench = Bench::new("foo()\nnext", "http://127.0.0.1:1");
+    bench.buffer.move_caret(0, 4, false);
+    bench.frame(Vec::new());
+    bench.show("arg");
+    // The grey words and the line's own rest are drawn after them, each in its own colour.
+    assert!(bench.drawn.iter().any(|t| t == "arg") && bench.drawn.iter().any(|t| t == ")"), "{:?}", bench.drawn);
+    // Typing what it says keeps the rest showing, with the same tail.
+    bench.type_text("a");
+    assert_eq!(bench.state.ghost.offered(), Some("rg"));
+    // Typing something else, or changing what follows, drops it.
+    bench.frame(vec![key(Key::Tab, Modifiers::NONE)]);
+    assert_eq!(bench.line(0), "foo(arg)");
+    assert_eq!(bench.buffer.caret_col, 7);
+    assert!(bench.state.ghost.offered().is_none());
+    bench.buffer.move_caret(0, 4, false);
+    bench.frame(Vec::new());
+    bench.show("zz");
+    bench.type_text("q");
+    assert!(bench.state.ghost.offered().is_none(), "what was typed isn't what it said");
+}
+
+#[test]
+fn several_lines_in_the_middle_of_a_line_put_the_rest_after_the_last_grey_line() {
+    let mut bench = Bench::new("call()\nnext", "http://127.0.0.1:1");
+    bench.buffer.move_caret(0, 5, false);
+    bench.frame(Vec::new());
+    let next = bench.y_of("next").unwrap();
+    bench.show("\n    a,\n    b\n");
+    let step = bench.y_of("    b").unwrap() - bench.y_of("    a,").unwrap();
+    assert!((bench.y_of("next").unwrap() - next - 3.0 * step).abs() < 0.5, "{:?}", bench.placed);
+    // The line's own ")" is drawn on the last grey row, level with the grey words before it.
+    let last = bench.state.ghost.layout(&bench.buffer, 5, None, 4, true).unwrap();
+    assert_eq!(last.rows.last().unwrap().text, ")");
+    assert_eq!(last.rows.last().unwrap().grey, 0);
+    assert!(bench.drawn.iter().any(|t| t == ")"));
+    bench.frame(vec![key(Key::Tab, Modifiers::NONE)]);
+    assert_eq!(bench.line(0), "call(");
+    assert_eq!(bench.line(2), "    b");
+    assert_eq!(bench.line(3), ")");
 }

@@ -214,6 +214,18 @@ fn a_ten_thousand_line_file_parses_and_reparses_quickly() {
         edit.as_secs_f64() * 1000.0,
         memory / 1024
     );
+    // A letter typed into a name in the middle, which leaves the code correct (the edit above makes an error,
+    // and recovering from it reparses more).
+    let at = text[text.len() / 2..].find("Counter").expect("a name") + text.len() / 2 + 3;
+    let mut valid_text = text.clone();
+    valid_text.insert(at, 'x');
+    let mut tree = parse("rust", text.as_bytes(), None);
+    tree.edit(&InputEdit::from_texts(text.as_bytes(), valid_text.as_bytes(), at, at, at + 1));
+    let began = Instant::now();
+    let valid = parse("rust", valid_text.as_bytes(), Some(&tree));
+    let valid_edit = began.elapsed();
+    assert!(!valid.root_node().has_error());
+    eprintln!("Tree-sitter speed: a letter typed into a name reparsed in {:.2} ms", valid_edit.as_secs_f64() * 1000.0);
     // Loose limits, so a busy machine doesn't fail the test; the times printed are what's reported.
     assert!(full.as_secs_f64() < 5.0);
     assert!(edit < full);

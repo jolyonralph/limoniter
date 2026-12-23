@@ -88,6 +88,9 @@ fn plan(exe: &str, exe_name: &str, types: &[String]) -> Vec<Entry> {
         entry(format!(r"{prog}\DefaultIcon"), None, format!("\"{exe}\",0")),
         entry(format!(r"{prog}\shell\open\command"), None, &command),
         entry(&app, Some("FriendlyAppName"), APP_NAME),
+        // Open with shows this icon; without it Windows takes one from the command, and shows a blank one if that
+        // program has gone.
+        entry(format!(r"{app}\DefaultIcon"), None, format!("\"{exe}\",0")),
         entry(format!(r"{app}\shell\open\command"), None, &command),
         entry(CAPABILITIES, Some("ApplicationName"), APP_NAME),
         entry(CAPABILITIES, Some("ApplicationDescription"), "A text and hex editor"),
@@ -414,6 +417,45 @@ pub fn remove_if_mine() -> Result<bool, String> {
     Ok(false)
 }
 
+/// The program a registered command runs: the path in its first quotes.
+fn command_program(command: &str) -> Option<&str> {
+    command.trim().strip_prefix('"')?.split('"').next().filter(|path| !path.is_empty())
+}
+
+/// When what's registered runs a program that's no longer there (the folder was renamed or a build was moved),
+/// it's pointed at this copy instead, with the same types. Only for the program's usual name, so a renamed test copy
+/// never takes over; a registration that runs a program that's still there is left alone.
+#[cfg(windows)]
+fn repair_under(root: &str, exe: &str, exe_name: &str, exists: impl Fn(&str) -> bool) -> Result<bool, String> {
+    if !exe_name.eq_ignore_ascii_case("limoniter.exe") {
+        return Ok(false);
+    }
+    let commands = [format!(r"{root}{CLASSES}\{PROG_ID}\shell\open\command"), format!(r"{root}{CLASSES}\Applications\{exe_name}\shell\open\command")];
+    let gone = commands.iter().filter_map(|key| registry::value(key, None)).any(|command| command_program(&command).is_some_and(|program| !program.eq_ignore_ascii_case(exe) && !exists(program)));
+    if !gone {
+        return Ok(false);
+    }
+    let types = registered_under(root)?;
+    register_under(root, exe, exe_name, &types)?;
+    Ok(true)
+}
+
+/// Run as the program starts: mends a registration left pointing at a program that's gone.
+#[cfg(windows)]
+pub fn repair_if_moved() -> Result<bool, String> {
+    let (exe, exe_name) = this_program()?;
+    let repaired = repair_under("", &exe, &exe_name, |program| Path::new(program).is_file())?;
+    if repaired {
+        tell_explorer();
+    }
+    Ok(repaired)
+}
+
+#[cfg(not(windows))]
+pub fn repair_if_moved() -> Result<bool, String> {
+    Ok(false)
+}
+
 /// This copy of the program, and the name Windows knows it by.
 #[cfg(windows)]
 fn this_program() -> Result<(String, String), String> {
@@ -594,6 +636,14 @@ mod tests {
     }
 
     #[test]
+    fn the_program_a_registered_command_runs_is_read_from_its_quotes() {
+        assert_eq!(command_program(r#""H:\Limonite\app\limoniter.exe" "%1""#), Some(r"H:\Limonite\app\limoniter.exe"));
+        assert_eq!(command_program(r#"  "C:\A B\limoniter.exe""#), Some(r"C:\A B\limoniter.exe"));
+        assert_eq!(command_program(r"C:\bare.exe %1"), None);
+        assert_eq!(command_program(r#""""#), None);
+    }
+
+    #[test]
     fn only_this_exact_program_counts_as_this_one() {
         let exe = r"C:\Users\Someone\AppData\Local\Programs\Limoniter\limoniter.exe";
         assert!(command_runs(&format!("\"{exe}\" \"%1\""), exe));
@@ -642,6 +692,23 @@ mod tests {
             for item in plan(EXE, "limoniter.exe", &types(&["txt", "log"])) {
                 assert_eq!(registry::value(&format!("{root}{}", item.key), item.name.as_deref()).as_deref(), Some(item.data.as_str()), "{item:?}");
             }
+        }
+
+        #[test]
+        #[ignore = "writes to this computer's registry"]
+        fn a_registration_left_pointing_at_a_program_that_has_gone_is_mended() {
+            let root = TestRoot::new("moved");
+            let root = root.0.as_str();
+            let old = r"H:\Gone\limoniter.exe";
+            register_under(root, old, "limoniter.exe", &types(&["txt"])).unwrap();
+            // Still there: left alone. A test copy under another name never takes over.
+            assert!(!repair_under(root, EXE, "limoniter.exe", |_| true).unwrap());
+            assert!(!repair_under(root, EXE, "limoniter-preview.exe", |_| false).unwrap());
+            assert!(repair_under(root, EXE, "limoniter.exe", |program| program != old).unwrap());
+            assert_eq!(registered_under(root).unwrap(), ["txt"]);
+            let command = registry::value(&format!(r"{root}Software\Classes\Applications\limoniter.exe\shell\open\command"), None).unwrap();
+            assert!(command_runs(&command, EXE), "{command}");
+            assert_eq!(registry::value(&format!(r"{root}Software\Classes\Applications\limoniter.exe\DefaultIcon"), None), Some(format!("\"{EXE}\",0")));
         }
 
         #[test]

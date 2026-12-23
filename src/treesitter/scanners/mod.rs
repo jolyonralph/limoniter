@@ -6,6 +6,8 @@ use super::lexer::Lexer;
 
 pub mod bash;
 pub mod cpp;
+pub mod css;
+pub mod html;
 pub mod javascript;
 pub mod php;
 pub mod python;

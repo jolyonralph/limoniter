@@ -505,7 +505,9 @@ pub struct ViewState {
     /// Under word wrap, how many rows of the top line are scrolled off the screen.
     top_sub: usize,
     /// How wide a row is under word wrap, as last drawn, for keys pressed by a macro.
-    wrap_width: Option<usize>,
+    pub(crate) wrap_width: Option<usize>,
+    /// Whether inlay hints were drawn in the last frame's rows, for the keys that go by rows.
+    wrap_hints: bool,
     /// Under word wrap, the place along a row that going up and down tries to keep to.
     wrap_goal: Option<usize>,
     /// The words offered to finish the one being typed, while the list is open.
@@ -989,13 +991,15 @@ struct TextLayout {
     diff_space: f32,
     /// Whether the language server's inlay hints are drawn inside the lines.
     hints_on: bool,
+    /// Whether rows are pieces of lines (word wrap), so each has hints of its own.
+    wrapped: bool,
 }
 
-/// Whether inlay hints are drawn: on in the settings, or off but Ctrl+Alt held; never in wrapped text, where a hint
-/// would change where the rows break, or for a file kept on disk.
-fn inlay_hints_shown(ui: &Ui, options: &ViewOptions, buffer: &TextBuffer, wrapping: bool) -> bool {
+/// Whether inlay hints are drawn: on in the settings, or off but Ctrl+Alt held; never for a file kept on disk. In
+/// wrapped text the hints' cells count towards where the rows break (`wrap::row_starts`).
+fn inlay_hints_shown(ui: &Ui, options: &ViewOptions, buffer: &TextBuffer) -> bool {
     let held = ui.input(|i| i.modifiers.ctrl && i.modifiers.alt);
-    (options.ide.inlay_hints || held) && !wrapping && !buffer.is_disk_backed() && buffer.intel.as_deref().is_some_and(|i| !i.lsp_hints.is_empty())
+    (options.ide.inlay_hints || held) && !buffer.is_disk_backed() && buffer.intel.as_deref().is_some_and(|i| !i.lsp_hints.is_empty())
 }
 
 /// What the hints on a line do to it, if hints are drawn.
@@ -1054,8 +1058,11 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     // The map and word wrap both think in whole lines of the file, so they step aside while filtering.
     let map_width = if options.document_map && has_text && (pane.filter.is_none() || pane.folded) { (options.ide.minimap_width as f32).min((outer.width() / 4.0).max(0.0)) } else { 0.0 };
     let wrapping = options.word_wrap && pane.filter.is_none();
+    let hints_on = inlay_hints_shown(ui, &options, buffer);
     let total_lines = pane.filter.map_or(buffer.line_count(), |shown| shown.len());
-    let total_cols = if wrapping { 0 } else { buffer.max_visual().max(buffer.caret_col).max(buffer.anchor_col) + 3 };
+    // The cursor's line may be longer than it looks, by the room its hints take.
+    let caret_hints: usize = if hints_on && !wrapping { hint_shifts_of(buffer, true, buffer.caret_line, &buffer.line(buffer.caret_line)).iter().map(|s| s.cells).sum() } else { 0 };
+    let total_cols = if wrapping { 0 } else { buffer.max_visual().max(buffer.caret_col + caret_hints).max(buffer.anchor_col) + 3 };
     let rows_with = |h_bar: bool| (((outer.height() - if h_bar { BAR } else { 0.0 } - ruler_h) / cell.y).floor() as usize).max(1);
     let cols_with = |v_bar: bool| (((outer.width() - map_width - if v_bar { BAR } else { 0.0 } - gutter) / cell.x).floor() as usize).max(1);
     // Under word wrap the bar is always kept, so that the row width doesn't depend on what fits.
@@ -1073,6 +1080,7 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     state.rows = rows;
     let wrap_width = wrapping.then_some(cols);
     state.wrap_width = wrap_width;
+    state.wrap_hints = hints_on;
 
     let focused = input_on && pane.active && hold_focus(ui, id);
     if focused {
@@ -1087,6 +1095,10 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
         }
     }
 
+    // What the hints do to a line, for working out where rows break. It borrows only the hints, so the cursor can still
+    // be moved while it's in use.
+    let intel = &buffer.intel;
+    let shifts_at = |line: usize, text: &str| if hints_on { intel.as_deref().map_or_else(Vec::new, |i| crate::inlay::shifts(&i.lsp_hints, line, text)) } else { Vec::new() };
     // AI completion: takes in an answer that has come, and asks when typing has paused (ghost_view).
     crate::ghost_view::tick(ui, buffer, &mut state.ghost, focused && state.completion.is_none());
 
@@ -1095,17 +1107,17 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
             match typewriter {
                 Some(fraction) => {
                     let at = |i: usize| buffer.line(i).to_string();
-                    let sub = wrap::sub_of(&at(buffer.caret_line), width, buffer.caret_col);
-                    (state.top, state.top_sub) = wrap::step(&at, total_lines, width, buffer.caret_line, sub, -(typewriter_row(rows, fraction) as isize));
+                    let sub = wrap::sub_of(&at(buffer.caret_line), width, &shifts_at(buffer.caret_line, &at(buffer.caret_line)), buffer.caret_col);
+                    (state.top, state.top_sub) = wrap::step(&at, &shifts_at, total_lines, width, buffer.caret_line, sub, -(typewriter_row(rows, fraction) as isize));
                 }
-                None => reveal_wrapped(buffer, state, rows, width),
+                None => reveal_wrapped(buffer, state, rows, width, &shifts_at),
             }
             buffer.reveal = false;
             ui.ctx().request_repaint();
         }
         state.left = 0;
         let at = |i: usize| buffer.line(i).to_string();
-        apply_wrapped_wheel(ui, Rect::from_min_max(outer.min, outer.max - vec2(v_space, 0.0)), state, cell, &at, total_lines, width);
+        apply_wrapped_wheel(ui, Rect::from_min_max(outer.min, outer.max - vec2(v_space, 0.0)), state, cell, &at, &shifts_at, total_lines, width);
     } else if buffer.reveal && pane.active {
         let caret_row = pane.filter.map_or(buffer.caret_line, |lines| lines.row_of(buffer.caret_line));
         if let Some(fraction) = typewriter {
@@ -1115,10 +1127,14 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
         } else if caret_row >= state.top + rows {
             state.top = caret_row + 1 - rows;
         }
+        // The cursor's place counts in cells: the hints before it push it along, so it can be hidden by them at the
+        // right edge while its column is in view.
+        let along = if hints_on { crate::inlay::caret_cells(&hint_shifts_of(buffer, true, buffer.caret_line, &buffer.line(buffer.caret_line)), buffer.caret_col) } else { 0 };
+        let cells = buffer.caret_col + along;
         if buffer.caret_col < state.left {
             state.left = buffer.caret_col.saturating_sub(4);
-        } else if buffer.caret_col + 2 > state.left + cols {
-            state.left = buffer.caret_col + 6 - cols.min(buffer.caret_col + 6);
+        } else if cells + 2 > state.left + cols {
+            state.left = (cells + 6 - cols.min(cells + 6)).min(buffer.caret_col);
         }
         buffer.reveal = false;
         ui.ctx().request_repaint();
@@ -1161,13 +1177,13 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     let slots = match wrap_width {
         Some(width) => {
             let at = |i: usize| buffer.line(i).to_string();
-            let mut found = wrap::slots(&at, total_lines, state.top, state.top_sub, rows, width);
+            let mut found = wrap::slots(&at, &shifts_at, total_lines, state.top, state.top_sub, rows, width);
             if found.len() < rows && (state.top > 0 || state.top_sub > 0) && typewriter.is_none() {
                 let short = (rows - found.len()) as isize;
-                let (line, sub) = wrap::step(&at, total_lines, width, state.top, state.top_sub, -short);
+                let (line, sub) = wrap::step(&at, &shifts_at, total_lines, width, state.top, state.top_sub, -short);
                 state.top = line;
                 state.top_sub = sub;
-                found = wrap::slots(&at, total_lines, line, sub, rows, width);
+                found = wrap::slots(&at, &shifts_at, total_lines, line, sub, rows, width);
             }
             found
         }
@@ -1176,19 +1192,25 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
             None => plain_slots(state.top, total_lines, rows, state.left, cols + 2),
         },
     };
-    // AI completion's later lines get rows of their own under the cursor's line, pushing the real lines down.
+    // AI completion's later lines get rows of their own under the cursor's row, pushing the real lines down. Where
+    // lines wrap, the grey text wraps too, as real text does, and the room hints take in the cursor's row counts.
     let mut slots = slots;
-    let ghost_rows = if wrapping || pane.filter.is_some() { 0 } else { state.ghost.extra_rows(buffer) };
-    let ghost_rows = match slots.iter().position(|slot| slot.line == buffer.caret_line) {
-        Some(at) if ghost_rows > 0 => {
+    let mut ghost_layout = None;
+    let mut ghost_rows = 0;
+    if let Some(at) = slots.iter().position(|slot| slot.line == buffer.caret_line && slot.holds(buffer.caret_col)) {
+        let slot = slots[at];
+        let shifts = if hints_on { hint_shifts_of(buffer, true, slot.line, &buffer.line(slot.line)) } else { Vec::new() };
+        let shifts = if wrapping { slot.row_shifts(&shifts) } else { shifts };
+        let used = buffer.caret_col.saturating_sub(slot.start) + crate::inlay::caret_cells(&shifts, buffer.caret_col);
+        if let Some(layout) = state.ghost.layout(buffer, used, wrap_width, options.tab_size, slot.last) {
+            ghost_rows = layout.extra_rows();
             for number in 1..=ghost_rows {
                 slots.insert(at + number, Slot::filler(buffer.caret_line, number, cols + 2));
             }
             slots.truncate(rows + 1);
-            ghost_rows
+            ghost_layout = Some(layout);
         }
-        _ => 0,
-    };
+    }
     let (top, left) = (state.top, state.left);
     let sense = if input_on { Sense::click_and_drag() } else { Sense::hover() };
     let response = ui.interact(view, id, sense).on_hover_cursor(CursorIcon::Text);
@@ -1197,7 +1219,6 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
         crate::access::editor(&response, "Text", &buffer.line(buffer.caret_line.min(buffer.line_count().saturating_sub(1))), &buffer.position_text(), buffer.read_only);
     }
     let filtering = pane.filter.is_some();
-    let hints_on = inlay_hints_shown(ui, &options, buffer, wrapping);
     // What the hints do to each line on screen, for turning points into columns.
     let mut line_shifts: std::collections::HashMap<usize, Vec<crate::inlay::Shift>> = std::collections::HashMap::new();
     if hints_on {
@@ -1215,33 +1236,39 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
     let to_position = |p: Pos2| {
         let row = ((p.y - view.min.y - ruler_h) / cell.y).floor() as isize;
         let col = ((p.x - view.min.x - gutter) / cell.x).round() as isize;
-        // Inlay hints take room in a line, so a point across it is further along the cells than along the text.
-        if hints_on && !wrapping {
-            let line = if filtering || ghost_rows > 0 {
-                usize::try_from(row).ok().and_then(|row| slots.get(row).or(slots.last())).or(slots.first()).map_or(0, |slot| slot.line)
-            } else {
-                top.saturating_add_signed(row)
-            };
-            if let Some(shifts) = line_shifts.get(&line) {
-                let cells = (p.x - view.min.x - gutter) / cell.x + left as f32;
-                return (line, crate::inlay::column_at(shifts, cells).0);
-            }
+        // Rows are one per line only when nothing wraps, filters or pushes lines down.
+        let by_slots = wrapping || filtering || ghost_rows > 0;
+        let slot = if by_slots { usize::try_from(row).ok().and_then(|row| slots.get(row).or(slots.last())).or(slots.first()) } else { None };
+        // A click on the grey text's own rows is at the end of its line.
+        if let Some(slot) = slot.filter(|slot| slot.is_filler()) {
+            return (slot.line, ghost_end);
         }
-        if ghost_rows > 0 {
-            // Rows are no longer one per line; a click on the grey text's rows is at the end of its line.
-            let slot = usize::try_from(row).ok().and_then(|row| slots.get(row).or(slots.last())).or(slots.first());
-            return slot.map_or((top, 0), |slot| if slot.is_filler() { (slot.line, ghost_end) } else { (slot.line, left.saturating_add_signed(col)) });
+        // Inlay hints take room in a line, so a point across it is further along the cells than along the text.
+        if hints_on {
+            let line = if by_slots { slot.map_or(0, |slot| slot.line) } else { top.saturating_add_signed(row) };
+            if let Some(shifts) = line_shifts.get(&line) {
+                // On a wrapped row the cells start from the line's first column, so the row's own start and the
+                // hints on the rows before it come first.
+                let base = match slot.filter(|_| wrapping) {
+                    Some(slot) => slot.start + shifts.iter().filter(|s| s.col < slot.start).map(|s| s.cells).sum::<usize>(),
+                    None => left,
+                };
+                let cells = (p.x - view.min.x - gutter) / cell.x + base as f32;
+                let found = crate::inlay::column_at(shifts, cells).0;
+                return match slot.filter(|_| wrapping) {
+                    Some(slot) => (line, if slot.last { found.max(slot.start) } else { found.clamp(slot.start, slot.end.saturating_sub(1)) }),
+                    None => (line, found),
+                };
+            }
         }
         if wrapping {
             // Below the text belongs to the last row; past a row's end belongs to that row.
-            let slot = usize::try_from(row).ok().and_then(|row| slots.get(row).or(slots.last())).or(slots.first());
             return slot.map_or((top, 0), |slot| {
                 let wanted = slot.start.saturating_add_signed(col);
                 (slot.line, if slot.last { wanted } else { wanted.min(slot.end.saturating_sub(1)) })
             });
         }
-        if filtering {
-            let slot = usize::try_from(row).ok().and_then(|row| slots.get(row).or(slots.last())).or(slots.first());
+        if by_slots {
             return (slot.map_or(0, |slot| slot.line), left.saturating_add_signed(col));
         }
         (top.saturating_add_signed(row), left.saturating_add_signed(col))
@@ -1256,7 +1283,8 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
                 return None;
             }
             let shifts = line_shifts.get(&slot.line)?;
-            crate::inlay::spots(shifts, view.min.x + gutter - slot.start as f32 * cell.x, y, cell).into_iter().find(|(rect, _)| rect.contains(p)).map(|(_, index)| index)
+            let shifts = if wrapping { slot.row_shifts(shifts) } else { shifts.clone() };
+            crate::inlay::spots(&shifts, view.min.x + gutter - slot.start as f32 * cell.x, y, cell).into_iter().find(|(rect, _)| rect.contains(p)).map(|(_, index)| index)
         })
     });
     let hint_target = hover_hint.and_then(|index| buffer.intel.as_deref().and_then(|i| i.lsp_hints.get(index))).and_then(|hint| hint.target.clone());
@@ -1408,8 +1436,11 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
         found
     };
     // Where the cursor is drawn, for the list of words offered to finish the one being typed.
-    let caret_spot = slots.iter().enumerate().find(|(_, slot)| slot.line == buffer.caret_line && slot.holds(buffer.caret_col)).map(|(row, slot)| pos2(view.min.x + gutter + (buffer.caret_col as f32 - slot.start as f32) * cell.x, view.min.y + ruler_h + (row + 1) as f32 * cell.y));
-    let ghost_slot_start = slots.iter().find(|slot| slot.line == buffer.caret_line && slot.holds(buffer.caret_col)).map_or(0, |slot| slot.start);
+    let caret_spot = slots.iter().enumerate().find(|(_, slot)| slot.line == buffer.caret_line && slot.holds(buffer.caret_col)).map(|(row, slot)| {
+        // The hints before the cursor push it along; on a wrapped row only that row's hints do.
+        let along = line_shifts.get(&slot.line).map_or(0, |shifts| crate::inlay::caret_cells(&if wrapping { slot.row_shifts(shifts) } else { shifts.clone() }, buffer.caret_col));
+        pos2(view.min.x + gutter + ((buffer.caret_col as f32 - slot.start as f32) + along as f32) * cell.x, view.min.y + ruler_h + (row + 1) as f32 * cell.y)
+    });
     let ghost_next_row = state.ghost.next_line().and_then(|line| slots.iter().position(|slot| slot.line == line && slot.start == 0));
     // Words from a language server, come since the last frame, open the list.
     if focused && buffer.intel.as_ref().is_some_and(|i| i.lsp_fresh) {
@@ -1504,7 +1535,7 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
             });
         }
     }
-    let layout = TextLayout { font: font.clone(), cell, gutter, git_space, ruler_h, pad, options, marker, caret_on, left, cols, rainbow, columns, slots, mark_width, fold_width, diff: state.diff.clone(), diff_space, hints_on };
+    let layout = TextLayout { font: font.clone(), cell, gutter, git_space, ruler_h, pad, options, marker, caret_on, left, cols, rainbow, columns, slots, mark_width, fold_width, diff: state.diff.clone(), diff_space, hints_on, wrapped: wrapping };
     paint_text(ui, buffer, view, &layout, &state.colours, start_state, &word_marks);
     if options.focus != Focus::Off && pane.filter.is_none() {
         dim_all_but_focus(ui, buffer, view, &layout, state.markdown);
@@ -1673,12 +1704,9 @@ pub fn text_pane(ui: &mut Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
         }
     }
     // AI completion's grey text, after the cursor.
-    if let Some(at) = caret_spot
-        && state.ghost.offered().is_some()
-    {
+    if let (Some(at), Some(layout)) = (caret_spot, ghost_layout.as_ref()) {
         let text_left = view.min.x + gutter;
-        let column_zero = at.x - (buffer.caret_col as f32 - ghost_slot_start as f32) * cell.x;
-        crate::ghost_view::paint(ui, buffer, &state.ghost, view, text_left, column_zero, at, at.y - cell.y, cell, pad, &font, options.tab_size, ghost_rows > 0);
+        crate::ghost_view::paint(ui, layout, view, text_left, text_left - state.left as f32 * cell.x, at, at.y - cell.y, cell, pad, &font, options.active_line, caret_on);
     }
     if let Some(row) = ghost_next_row {
         let text_left = view.min.x + gutter;
@@ -1828,23 +1856,24 @@ fn typewriter_row(rows: usize, fraction: f32) -> usize {
     ((rows as f32 * fraction.clamp(0.0, 1.0)).floor() as usize).min(rows.saturating_sub(1))
 }
 
-fn reveal_wrapped(buffer: &TextBuffer, state: &mut ViewState, rows: usize, width: usize) {
+fn reveal_wrapped(buffer: &TextBuffer, state: &mut ViewState, rows: usize, width: usize, shifts_at: wrap::ShiftsAt) {
     let at = |i: usize| buffer.line(i).to_string();
     let total = buffer.line_count();
-    let caret_sub = wrap::sub_of(&at(buffer.caret_line), width, buffer.caret_col);
+    let caret_sub = wrap::sub_of(&at(buffer.caret_line), width, &shifts_at(buffer.caret_line, &at(buffer.caret_line)), buffer.caret_col);
     let target = (buffer.caret_line, caret_sub);
     if target < (state.top, state.top_sub) {
         (state.top, state.top_sub) = target;
         return;
     }
-    let shown = if buffer.caret_line <= state.top + rows { wrap::slots(&at, total, state.top, state.top_sub, rows, width) } else { Vec::new() };
+    let shown = if buffer.caret_line <= state.top + rows { wrap::slots(&at, shifts_at, total, state.top, state.top_sub, rows, width) } else { Vec::new() };
     if !shown.iter().any(|slot| (slot.line, slot.sub) == target) {
-        (state.top, state.top_sub) = wrap::step(&at, total, width, target.0, target.1, -(rows.saturating_sub(1) as isize));
+        (state.top, state.top_sub) = wrap::step(&at, shifts_at, total, width, target.0, target.1, -(rows.saturating_sub(1) as isize));
     }
 }
 
 /// The mouse wheel, counting rows of the screen rather than lines.
-fn apply_wrapped_wheel(ui: &Ui, area: Rect, state: &mut ViewState, cell: Vec2, at: &dyn Fn(usize) -> String, total: usize, width: usize) {
+#[allow(clippy::too_many_arguments)]
+fn apply_wrapped_wheel(ui: &Ui, area: Rect, state: &mut ViewState, cell: Vec2, at: &dyn Fn(usize) -> String, shifts_at: wrap::ShiftsAt, total: usize, width: usize) {
     if !ui.rect_contains_pointer(area) {
         return;
     }
@@ -1853,12 +1882,12 @@ fn apply_wrapped_wheel(ui: &Ui, area: Rect, state: &mut ViewState, cell: Vec2, a
     state.wheel.y -= rows * cell.y;
     state.wheel.x = 0.0;
     if rows != 0.0 {
-        (state.top, state.top_sub) = wrap::step(at, total, width, state.top, state.top_sub, -(rows as isize));
+        (state.top, state.top_sub) = wrap::step(at, shifts_at, total, width, state.top, state.top_sub, -(rows as isize));
     }
 }
 
 /// Under word wrap, the keys that go by rows of the screen. Returns whether it dealt with the key.
-fn wrapped_key(b: &mut TextBuffer, goal: &mut Option<usize>, key: Key, m: Modifiers, rows: isize, width: usize) -> bool {
+fn wrapped_key(b: &mut TextBuffer, goal: &mut Option<usize>, key: Key, m: Modifiers, rows: isize, width: usize, hints: bool) -> bool {
     let (key, m) = mac_keys(key, m);
     let delta = match key {
         Key::ArrowUp => -1,
@@ -1869,10 +1898,11 @@ fn wrapped_key(b: &mut TextBuffer, goal: &mut Option<usize>, key: Key, m: Modifi
         _ => return false,
     };
     let at = |i: usize| b.line(i).to_string();
+    let shifts_at = |line: usize, text: &str| hint_shifts_of(b, hints, line, text);
     let total = b.line_count();
     let text = at(b.caret_line);
-    let starts = wrap::row_starts(&text, width);
-    let sub = wrap::sub_of(&text, width, b.caret_col);
+    let starts = wrap::row_starts(&text, width, &shifts_at(b.caret_line, &text));
+    let sub = wrap::sub_of(&text, width, &shifts_at(b.caret_line, &text), b.caret_col);
     let row_start = starts[sub];
     if delta == 0 {
         let is_last = sub + 1 == starts.len();
@@ -1900,9 +1930,9 @@ fn wrapped_key(b: &mut TextBuffer, goal: &mut Option<usize>, key: Key, m: Modifi
         return true;
     }
     let along = *goal.get_or_insert(b.caret_col - row_start);
-    let (line, new_sub) = wrap::step(&at, total, width, b.caret_line, sub, delta);
+    let (line, new_sub) = wrap::step(&at, &shifts_at, total, width, b.caret_line, sub, delta);
     let target = at(line);
-    let target_starts = wrap::row_starts(&target, width);
+    let target_starts = wrap::row_starts(&target, width, &shifts_at(line, &target));
     let start = target_starts[new_sub.min(target_starts.len() - 1)];
     let mut col = start + along;
     if let Some(next) = target_starts.get(new_sub + 1) {
@@ -2064,7 +2094,7 @@ fn handle_text_input(ui: &Ui, buffer: &mut TextBuffer, state: &mut ViewState, cl
 pub fn press_key(buffer: &mut TextBuffer, state: &mut ViewState, key: Key, modifiers: Modifiers) {
     let rows = (state.rows as isize - 1).max(1);
     let wrap_width = state.wrap_width;
-    let by_rows = !buffer.has_multi() && wrap_width.is_some_and(|width| wrapped_key(buffer, &mut state.wrap_goal, key, modifiers, rows, width));
+    let by_rows = !buffer.has_multi() && wrap_width.is_some_and(|width| wrapped_key(buffer, &mut state.wrap_goal, key, modifiers, rows, width, state.wrap_hints));
     if !by_rows {
         state.wrap_goal = None;
         handle_text_key(buffer, key, modifiers, rows, wrap_width.is_some());
@@ -2745,7 +2775,10 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
     let mut open_brackets = l.rainbow.clone();
     // What inlay hints do to each line drawn, for the things drawn after the lines.
     let mut shifts_by_line: std::collections::HashMap<usize, Vec<crate::inlay::Shift>> = std::collections::HashMap::new();
-    let hint_cells_x = |shifts: &std::collections::HashMap<usize, Vec<crate::inlay::Shift>>, line: usize, col: usize| shifts.get(&line).map_or(0.0, |s| crate::inlay::glyph_cells(s, col) as f32) * cell.x;
+    // The hints that count on a row: all of a line's when rows are whole lines (hints left of the scrolled-to column
+    // still push the text along), only the row's own where lines wrap.
+    let on_row = |slot: &Slot, shifts: &[crate::inlay::Shift]| if l.wrapped { slot.row_shifts(shifts) } else { shifts.to_vec() };
+    let hint_cells_x = |shifts: &std::collections::HashMap<usize, Vec<crate::inlay::Shift>>, slot: &Slot, col: usize| shifts.get(&slot.line).map_or(0.0, |s| crate::inlay::glyph_cells(&on_row(slot, s), col) as f32) * cell.x;
     // The indentation of the last line with any, for a blank line's guides.
     let mut last_indent: Option<usize> = None;
     // The guides' step: the file's own indent, as the smallest indent of the lines in view, else a tab's width.
@@ -2814,9 +2847,9 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
             runs = crate::view_extras::overlay(&runs, &comment_columns.iter().map(|(a, z)| (*a, *z, Color32::TRANSPARENT)).collect::<Vec<_>>());
         }
         // Inlay hints on this line, and the colours a language server gives its names, laid over the grammar's.
-        let hint_shifts = if l.hints_on { hint_shifts_of(b, true, r, &raw) } else { Vec::new() };
-        if !hint_shifts.is_empty() {
-            shifts_by_line.insert(r, hint_shifts.clone());
+        let hint_shifts_all = if l.hints_on { hint_shifts_of(b, true, r, &raw) } else { Vec::new() };
+        if !hint_shifts_all.is_empty() {
+            shifts_by_line.insert(r, hint_shifts_all.clone());
         }
         let semantic = if l.options.ide.semantic_colours { b.intel.as_deref().and_then(|i| i.lsp_tokens.as_ref()).map(|t| crate::semantic::spans_on_line(t, r, &raw)).unwrap_or_default() } else { Vec::new() };
         if !semantic.is_empty() {
@@ -2849,6 +2882,7 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
             }
             let y = row_y(first + offset);
             let start = slot.start;
+            let hint_shifts = on_row(slot, &hint_shifts_all);
             let count = if slot.last { col_count } else { slot.end - slot.start };
             let col_x = |c: usize| col_at(start, c) + crate::inlay::glyph_cells(&hint_shifts, c) as f32 * cell.x;
             let text_pos = |c: usize| pos2(col_x(c), y + 1.0 + l.pad);
@@ -2934,10 +2968,11 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
                 // A piece is split where a hint comes in, so the hint's room falls between its two halves, and where
                 // an italic name starts or stops.
                 let mut cuts: Vec<usize> = hint_shifts.iter().map(|s| s.col).collect();
-                for span in semantic.iter().filter(|s| s.italic) {
+                for span in semantic.iter().filter(|s| s.italic || s.bold) {
                     cuts.extend([span.from, span.to]);
                 }
                 let italic_at = |column: usize| semantic.iter().any(|s| s.italic && s.from <= column && column < s.to);
+                let bold_at = |column: usize| semantic.iter().any(|s| s.bold && s.from <= column && column < s.to);
                 let draw = |from: usize, to: usize, colour: Color32| {
                     let mut at = from;
                     let mut stops: Vec<usize> = cuts.iter().copied().filter(|c| *c > from && *c < to).collect();
@@ -2945,12 +2980,17 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
                     stops.push(to);
                     for stop in stops {
                         let piece = &shown[at..stop];
-                        if stop > at && italic_at(at) && !piece.trim().is_empty() {
-                            let mut job = egui::text::LayoutJob::default();
-                            job.append(piece, 0.0, egui::TextFormat { font_id: f.clone(), color: colour, italics: true, ..Default::default() });
-                            painter.galley(text_pos(at), painter.layout_job(job), colour);
-                        } else if stop > at && !piece.trim().is_empty() {
-                            painter.text(text_pos(at), Align2::LEFT_TOP, piece, f.clone(), colour);
+                        // There is no bold monospace face, so bold is the same letters struck twice, a little apart.
+                        let strikes: &[f32] = if bold_at(at) { &[0.0, 0.7] } else { &[0.0] };
+                        for shift in strikes {
+                            let pos = text_pos(at) + vec2(*shift, 0.0);
+                            if stop > at && italic_at(at) && !piece.trim().is_empty() {
+                                let mut job = egui::text::LayoutJob::default();
+                                job.append(piece, 0.0, egui::TextFormat { font_id: f.clone(), color: colour, italics: true, ..Default::default() });
+                                painter.galley(pos, painter.layout_job(job), colour);
+                            } else if stop > at && !piece.trim().is_empty() {
+                                painter.text(pos, Align2::LEFT_TOP, piece, f.clone(), colour);
+                            }
                         }
                         at = at.max(stop);
                     }
@@ -2984,6 +3024,13 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
                 if on_row && !selected.is_some_and(|(from, to)| from < *z && to > *a) {
                     let rect = Rect::from_min_max(pos2(col_x(*a), y + l.pad), pos2(col_x(*z), y + cell.y - l.pad));
                     paint_udg(&painter, rect, rows, *letter, l.options.active_line && r == b.caret_line && !b.has_selection());
+                }
+            }
+            // An underlined name has a line under it.
+            for span in semantic.iter().filter(|s| s.underline) {
+                let (a, z) = (span.from.max(start), span.to.min(start + count));
+                if a < z {
+                    painter.hline(col_x(a)..=col_x(z), y + cell.y - 2.0, Stroke::new(1.0, span.colour.unwrap_or_else(theme::editor_text)));
                 }
             }
             // A deprecated name is struck through.
@@ -3075,7 +3122,7 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
         };
         for (index, slot) in l.slots.iter().enumerate() {
             if slot.line >= from && slot.line <= to && slot.holds(b.caret_col) {
-                let x = col_at(slot.start, b.caret_col) + shifts_by_line.get(&slot.line).map_or(0, |s| crate::inlay::caret_cells(s, b.caret_col)) as f32 * cell.x;
+                let x = col_at(slot.start, b.caret_col) + shifts_by_line.get(&slot.line).map_or(0, |s| crate::inlay::caret_cells(&on_row(slot, s), b.caret_col)) as f32 * cell.x;
                 let width = if b.overwrite { cell.x } else { 1.5 };
                 let color = if b.overwrite { theme::overwrite_caret() } else { theme::caret() };
                 painter.rect_filled(Rect::from_min_size(pos2(x, row_y(index)), vec2(width, cell.y)), 0.0, color);
@@ -3094,7 +3141,7 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
             let from_intel = b.intel.as_ref().and_then(|i| i.diagnostics.iter().chain(&i.build_problems).find(|(line, _)| *line == slot.line).map(|(_, words)| words.clone()));
             let Some(words) = from_code.or(from_intel) else { continue };
             let count = display_text(&b.line(slot.line)).trim_end().chars().count();
-            let end = col_at(slot.start, count) + hint_cells_x(&shifts_by_line, slot.line, count);
+            let end = col_at(slot.start, count) + hint_cells_x(&shifts_by_line, slot, count);
             let words: String = words.lines().next().unwrap_or("").chars().take(160).collect();
             painter.text(pos2(end + cell.x * 3.0, row_y(index) + 1.0 + l.pad), Align2::LEFT_TOP, format!("\u{25CF} {words}"), small.clone(), theme::problem_mark().gamma_multiply(0.85));
         }
@@ -3109,7 +3156,7 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
             }
             let Some(note) = marks.get(&slot.line).and_then(|n| n.first()) else { continue };
             let count = display_text(&b.line(slot.line)).trim_end().chars().count();
-            let end = col_at(slot.start, count) + hint_cells_x(&shifts_by_line, slot.line, count);
+            let end = col_at(slot.start, count) + hint_cells_x(&shifts_by_line, slot, count);
             let words: String = note.words.lines().next().unwrap_or("").chars().take(120).collect();
             painter.text(pos2(end + cell.x * 3.0, row_y(index) + 1.0 + l.pad), Align2::LEFT_TOP, format!("\u{25C6} {words}"), small.clone(), note.kind.colour().gamma_multiply(if note.settled { 0.5 } else { 0.9 }));
         }
@@ -3123,7 +3170,7 @@ fn paint_text(ui: &Ui, b: &TextBuffer, view: Rect, l: &TextLayout, colours: &Lin
             if let Some(text) = notes.get(&slot.line) {
                 let right = view.max.x - cell.x;
                 let count = display_text(&b.line(slot.line)).trim_end().chars().count();
-            let end = col_at(slot.start, count) + hint_cells_x(&shifts_by_line, slot.line, count);
+            let end = col_at(slot.start, count) + hint_cells_x(&shifts_by_line, slot, count);
                 if end + cell.x * (text.len() as f32 + 1.0) < right {
                     painter.text(pos2(right, row_y(index) + 1.0 + l.pad), Align2::RIGHT_TOP, text, small.clone(), theme::gutter_text());
                 }
@@ -3745,24 +3792,112 @@ mod tests {
         assert_eq!((b.buffer.caret_line, b.buffer.caret_col), (1, baseline.min(10)), "a line with no hint is as ever");
     }
 
+    /// Lines of text with a hint (": u32", a type) before each of the given columns of the first line.
+    fn hinted_lines(lines: Vec<String>, hint_columns: &[usize]) -> Bench {
+        let mut b = Bench::new(3);
+        b.buffer.set_content(lines);
+        let mut hints: Vec<crate::inlay::Hint> = hint_columns.iter().map(|&col| crate::inlay::Hint { line: 0, units: col, col: 0, label: ": u32".into(), kind: crate::inlay::Kind::Type, pad_left: false, pad_right: false, tooltip: None, target: None, hash: 0 }).collect();
+        let text: Vec<String> = b.buffer.all_lines().iter().map(|l| l.to_string()).collect();
+        crate::inlay::place(&mut hints, &|line| text.get(line).cloned());
+        b.buffer.intel = Some(Box::new(crate::code_intel::CodeIntel { lsp_hints: hints, ..Default::default() }));
+        b
+    }
+
+    fn long_line() -> String {
+        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega ".repeat(4)
+    }
+
+    #[test]
+    fn hints_in_wrapped_text_count_towards_where_the_rows_break() {
+        let line = long_line();
+        let mut plain = hinted_lines(vec![line.clone(), "z".into()], &[]);
+        plain.options.word_wrap = true;
+        plain.settle();
+        let width = plain.state.wrap_width.expect("wrapped");
+        let mut b = hinted_lines(vec![line.clone(), "z".into()], &[5, 30, 60, 90]);
+        b.options.word_wrap = true;
+        b.settle();
+        assert_eq!(b.state.wrap_width, Some(width));
+        let shifts = hint_shifts_of(&b.buffer, true, 0, &line);
+        assert_eq!(shifts.len(), 4, "the hints are drawn in wrapped text now");
+        let (plain_starts, starts) = (wrap::row_starts(&line, width, &[]), wrap::row_starts(&line, width, &shifts));
+        assert!(starts.len() >= plain_starts.len() && starts != plain_starts, "{plain_starts:?} against {starts:?}");
+        // A click on the second row, well clear of any hint, lands on the same distance along that row as in plain text.
+        let (cell, ruler) = cell_of(&plain);
+        plain.press_and_release(pos2(150.0, ruler + cell.y * 0.5), 0);
+        let along = plain.buffer.caret_col;
+        let hint_free = starts[1];
+        assert!(shifts.iter().all(|s| s.col < hint_free), "the hints are all in the first row here");
+        b.press_and_release(pos2(150.0, ruler + cell.y * 1.5), 0);
+        assert_eq!((b.buffer.caret_line, b.buffer.caret_col), (0, hint_free + along), "{starts:?}");
+        // The cursor keeps to its own row: End on the first row stays on it.
+        b.buffer.move_caret(0, 0, false);
+        b.frame(vec![Event::Key { key: Key::End, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+        assert_eq!(b.buffer.caret_col, wrap::row_end_col(&line, starts[1]));
+    }
+
+    #[test]
+    fn a_hint_on_a_later_wrapped_row_can_be_clicked() {
+        let line = long_line();
+        let mut b = hinted_lines(vec![line.clone(), "z".into()], &[250]);
+        b.options.word_wrap = true;
+        b.settle();
+        let width = b.state.wrap_width.expect("wrapped");
+        let shifts = hint_shifts_of(&b.buffer, true, 0, &line);
+        let starts = wrap::row_starts(&line, width, &shifts);
+        let row = wrap::sub_of(&line, width, &shifts, 250);
+        assert!(row >= 1, "the hint is on a later row: {starts:?}");
+        let (cell, ruler) = cell_of(&b);
+        // Where the gutter ends, from a click in plain text on the first row.
+        let mut plain = hinted_lines(vec![line.clone(), "z".into()], &[]);
+        plain.options.word_wrap = true;
+        plain.settle();
+        plain.press_and_release(pos2(150.0, ruler + cell.y * 0.5), 0);
+        let gutter = 150.0 - plain.buffer.caret_col as f32 * cell.x;
+        let middle = gutter + ((250 - starts[row]) as f32 + shifts[0].cells as f32 / 2.0) * cell.x;
+        b.press_and_release(pos2(middle, ruler + cell.y * (row as f32 + 0.5)), 0);
+        assert_eq!((b.buffer.caret_line, b.buffer.caret_col), (0, 250), "over the hint the cursor goes to its column");
+    }
+
+    #[test]
+    fn the_view_scrolls_by_cells_so_hints_cannot_hide_the_cursor_at_the_right_edge() {
+        let line = "x".repeat(300);
+        let mut plain = hinted_lines(vec![line.clone()], &[]);
+        plain.settle();
+        plain.buffer.move_caret(0, 130, false);
+        plain.buffer.reveal = true;
+        plain.settle();
+        let columns_only = plain.state.left;
+        assert!(columns_only > 0, "the cursor is past the right edge, so the view scrolled");
+        let hint_columns: Vec<usize> = (1..=10).map(|n| n * 10).collect();
+        let mut b = hinted_lines(vec![line.clone()], &hint_columns);
+        b.settle();
+        b.buffer.move_caret(0, 130, false);
+        b.buffer.reveal = true;
+        b.settle();
+        let shifts = hint_shifts_of(&b.buffer, true, 0, &line);
+        let room = crate::inlay::caret_cells(&shifts, 130);
+        assert!(room > 0);
+        assert_eq!(b.state.left, columns_only + room, "the view goes further by the cells the hints take");
+    }
+
     #[test]
     fn hints_turned_off_show_while_ctrl_and_alt_are_held() {
         let b = hinted_bench();
-        let shown = |options: ViewOptions, held: bool, wrapping: bool| {
+        let shown = |options: ViewOptions, held: bool| {
             let ctx = egui::Context::default();
             let modifiers = if held { Modifiers { ctrl: true, alt: true, ..Modifiers::NONE } } else { Modifiers::NONE };
             let mut answer = false;
             let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, WINDOW_SIZE)), events: vec![Event::ModifiersChanged(modifiers)], ..Default::default() };
-            let _ = ctx.run_ui(raw, |ui| answer = inlay_hints_shown(ui, &options, &b.buffer, wrapping));
+            let _ = ctx.run_ui(raw, |ui| answer = inlay_hints_shown(ui, &options, &b.buffer));
             answer
         };
         let on = ViewOptions::default();
         let mut off = on;
         off.ide.inlay_hints = false;
-        assert!(shown(on, false, false));
-        assert!(!shown(off, false, false));
-        assert!(shown(off, true, false), "Ctrl+Alt shows them while they're off");
-        assert!(!shown(on, false, true), "not in wrapped text");
+        assert!(shown(on, false));
+        assert!(!shown(off, false));
+        assert!(shown(off, true), "Ctrl+Alt shows them while they're off");
     }
 
     #[test]

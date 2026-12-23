@@ -110,6 +110,9 @@ pub struct Config {
     pub off_projects: Vec<String>,
     /// Whether the likely next edit is looked for after an edit.
     pub next_edit: bool,
+    /// Whether text is offered with the cursor in the middle of a line whatever follows it. Off, as in VS Code, it
+    /// is offered there only when what follows is closing brackets and quotes.
+    pub mid_line_always: bool,
 }
 
 pub const DEFAULT_DELAY_MS: u64 = 250;
@@ -130,6 +133,7 @@ impl Default for Config {
             off_languages: Vec::new(),
             off_projects: Vec::new(),
             next_edit: true,
+            mid_line_always: false,
         }
     }
 }
@@ -137,7 +141,7 @@ impl Default for Config {
 impl Config {
     pub fn to_text(&self) -> String {
         let mut out = format!(
-            "enabled={}\nsource={}\ndelay_ms={}\nlocal_kind={}\nlocal_url={}\nlocal_model={}\nanthropic_url={}\nanthropic_model={}\nopenai_url={}\nopenai_model={}\nnext_edit={}\n",
+            "enabled={}\nsource={}\ndelay_ms={}\nlocal_kind={}\nlocal_url={}\nlocal_model={}\nanthropic_url={}\nanthropic_model={}\nopenai_url={}\nopenai_model={}\nnext_edit={}\nmid_line_always={}\n",
             self.enabled,
             self.source.word(),
             self.delay_ms,
@@ -148,7 +152,8 @@ impl Config {
             self.anthropic_model,
             self.openai_url,
             self.openai_model,
-            self.next_edit
+            self.next_edit,
+            self.mid_line_always
         );
         for language in &self.off_languages {
             out.push_str(&format!("off_language={language}\n"));
@@ -176,6 +181,7 @@ impl Config {
                 "openai_url" => config.openai_url = value.to_string(),
                 "openai_model" => config.openai_model = value.to_string(),
                 "next_edit" => config.next_edit = value != "false",
+                "mid_line_always" => config.mid_line_always = value == "true",
                 "off_language" if !value.is_empty() => config.off_languages.push(value.to_string()),
                 "off_project" if !value.is_empty() => config.off_projects.push(value.to_string()),
                 _ => {}

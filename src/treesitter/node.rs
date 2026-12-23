@@ -33,7 +33,12 @@ impl Tree {
     pub fn memory_size(&self) -> usize {
         let mut total = 0;
         let mut stack = vec![&self.root];
+        // A shared subtree (a leaf used in several places) is stored once, so it's counted once.
+        let mut seen = std::collections::HashSet::new();
         while let Some(st) = stack.pop() {
+            if !seen.insert(std::sync::Arc::as_ptr(&st.0)) {
+                continue;
+            }
             total += std::mem::size_of::<super::subtree::SubtreeData>()
                 + 16
                 + std::mem::size_of_val(st.children())

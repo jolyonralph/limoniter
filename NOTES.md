@@ -1,3 +1,40 @@
+# tsinject26: Tree-sitter injections, HTML and CSS (0.26)
+
+Grammars: tree-sitter-html v0.23.2 (5a5ca85) and tree-sitter-css v0.25.0 (dda5cfc), both MIT (notices added to
+data/treesitter/LICENSES.txt); tables converted with tools/treesitter_convert.py, scanners ported by hand
+(`src/treesitter/scanners/html.rs`, `css.rs`). Corpus: html 20/20, css 40/40 (all other grammars unchanged and still
+passing: json 6, rust 151, c 85, cpp 105, python 117, javascript 116, typescript 112, go 67, java 108, bash 100, php 161).
+`.html`/`.htm` (syntect "HTML") and `.css` ("CSS") now use Tree-sitter.
+
+Injections: `src/treesitter/injection.rs`. Instead of porting the C "included ranges", each injected stretch's text is
+joined and parsed whole, and node positions are mapped back through the list of ranges (the same tokens come out, as
+the C lexer also reads straight across range gaps). `injection.combined` joins a pattern's matches into one layer (PHP's
+`text` to one HTML page); `injection.include-children` honoured (otherwise children are cut out, as the C highlighter
+does); `injection.language` from `#set!` or a captured node (PHP heredoc `<<<HTML`); nesting to depth 4, at most 1000
+layers. Each layer keeps its tree and is reparsed incrementally (old joined text diffed against the new). Queries
+shipped: php (injections.scm + injections-text.scm), html, javascript (tagged `html`/`css` templates; regex/jsdoc have no
+grammar here so are skipped). Rust's and C++'s macro self-injections are not shipped. In ts_editor.rs, layers are parsed
+with the document (on the thread too) and painted over the host's colours, deepest last; folds and Expand selection
+still use the host tree only. `Query::has_property` added for value-less `#set!`.
+
+Speed (test a_ten_thousand_line_file_parses_and_reparses_quickly, this PC with other builds running): before, a
+one-character edit (which makes a syntax error) 5.0 to 8.2 ms and the tree 27,053 KB; after, 3.3 ms and 17,059 KB; an
+edit that keeps the code correct 3.8 ms. Win: identical plain leaves are shared within a parse (a HashMap in Parser,
+up to 65,536 entries), as C keeps small leaves inline; `memory_size` now counts a shared subtree once. Profiling showed the
+rest spread evenly (reuse, reduce, shift, balance about 1 ms each); no big single cost left.
+
+Semantic theme (asked mid-task): `capture_colours` takes `vsix::semantic_rules(scheme)` and, through
+`semantic_theme::capture_as_token`, gives a capture the theme's semantic colour when a rule names it; else the scope as before.
+Removed the `#[allow(dead_code)]` on capture_as_token.
+
+Tests: corpora; `a_php_file_colours_its_html_and_the_script_and_style_inside` (PHP page coloured as HTML, its script as
+JavaScript and style as CSS, the PHP still PHP); `an_edit_inside_a_script_is_reparsed_and_coloured_as_a_fresh_parse`;
+`php_text_is_one_html_layer_across_the_php_blocks`; `a_themes_semantic_colours_go_to_the_captures_they_name`.
+Screenshot of a PHP page looked right. Clippy clean on Linux and Windows; Windows tests (treesitter ts_editor semantic) 48 passed. Not tested: typing by hand in the window; macOS; the full suite (left to the merge).
+
+FEATURES (Tree-sitter entry updated in place), WHATS-NEW and release-notes bullet added, IDEAS Done row added.
+Shared files: none beyond ts_editor.rs, src/treesitter/, data/treesitter, semantic_theme.rs (one attribute line).
+
 # editor26: inlay hints, semantic colouring, sticky headers, the map
 # ts26: Tree-sitter in safe Rust
 
@@ -65,10 +102,9 @@ and marks), `src/lsp_view_host.rs` (child of `lsp_host.rs`: asking for what's on
   Inlay hints, Semantic colours.
 - `text_buffer.rs`: nothing but `next_visual` was already public.
 
-Decisions: the existing "Document map" is the minimap (same switch, same menu label); hints are off in wrapped text
-(they'd change where rows break) and for large-file mode; a hint is left out while its line differs from when it was placed,
+Decisions: the existing "Document map" is the minimap (same switch, same menu label); hints are off for large-file mode (wrapped text: see wrapghost26); a hint is left out while its line differs from when it was placed,
 and tokens are likewise kept by line with a fingerprint; a cursor at a type hint's column sits before it, at a parameter
-name's column after it. A theme can't name its own semantic colours (they come from the syntax scheme's scopes).
+name's column after it. Themes' own semantic colours: see semtheme26 below.
 
 Built `src/legacy_docs/word_win.rs` (Kind::WordWin, "Word for Windows 1 and 2"), listed with the other old-document
 readers (probe, ALL_KINDS, convert). High confidence for nFib 44/45, Medium for 33/35 (no real Word 1.x file seen).
@@ -155,9 +191,7 @@ Anthropic request (checked with the claude-api skill): POST /v1/messages, x-api-
 `claude-haiku-5-5`, thinking disabled, effort low, system prompt with <CURSOR> marker; no temperature or prefill (400 on 5.5).
 A multi-line answer pushes the real lines below it down (ghostdown26): `views.rs` puts blank "filler" slots (`wrap::Slot::filler`,
 a `sub` above 0 so no line number, fold mark or other gutter item) under the cursor's line, so everything below shifts;
-a click on those rows lands at the end of the cursor's line. Word wrap and filtered views still draw it over (hiding) the rows
-below. Ghost text is still offered only when the cursor is at the end of a line (mid-line would need the rest of the line
-drawn after the last grey line; left out). Tests: `ghost_view_tests` (rows move down and back after Tab/Esc, line numbers,
+a click on those rows lands at the end of the cursor's line. (Word wrap, filtered views and mid-line: see wrapghost26 below.) Tests: `ghost_view_tests` (rows move down and back after Tab/Esc, line numbers,
 click). Not tested: a screenshot, sticky headers with a ghost showing.
 Next edit goes by chat on every source (a small FIM-only local model may answer badly; its answer is strictly checked).
 Not tested: real Ollama/LM Studio/llama.cpp, the real Anthropic API, the keychain, the look on screen.
@@ -165,8 +199,7 @@ Tested: unit tests in each module; egui tests (views::tests) for clicks skipping
 redrawn only on change, dragging in the map; lsp_host test with the fake server for hints, tokens (delta), symbols and
 re-asking after an edit. Not tested: a real language server (none installed here: rust-analyzer's proxy has no
 component); Mac; high-DPI textures.
-Left: horizontal scrolling counts columns, not cells, so a caret hidden by wide hints at the right edge isn't revealed;
-`/range` tokens aren't merged with a delta.
+Left: `/range` tokens aren't merged with a delta.
 
 # textblock26: Edit as text (a stretch of a binary as a text tab)
 
@@ -187,3 +220,103 @@ Colour tags: own layer `minimap::paint_tags` drawn after the picture in every mo
 Shared files touched: line_store.rs (times), text_buffer.rs (change_times, saved_at, blame_target), views.rs (menu, Ide.map_mode, ContextCommand::MapMode), app.rs (handler, `map-mode:` screenshot step), settings.rs (row), git_host.rs (sets blame_target).
 Tested: unit tests in minimap.rs, views.rs, text_buffer.rs; blame run against a real temp repository (not a fake git script: PATH changes would race other tests). Screenshots of Syntax and Newest looked at (Newest's warm colour changed afterwards, not re-photographed). Plain not photographed.
 Not tested: macOS/BSD; very large files' blame time.
+
+# wrapghost26: ghost text and inlay hints in every view
+
+New in `wrap.rs`: `row_starts(line, width, shifts)`, `slots`, `step` and `sub_of` take the line's hints (`inlay::Shift`s, through a `ShiftsAt` closure); a hint is never split and its cells count towards the row's width. `Slot::row_shifts` gives the hints that belong to one row. `views.rs`: hints are drawn in wrapped text (per-row shifts in `paint_text`, `to_position`, hover spots, caret, `wrapped_key`), `inlay_hints_shown` lost its `wrapping` argument, `caret_spot` now includes hint cells (so completion and signature popups sit right), the horizontal reveal counts the caret's cells (hints before it) and the scroll range allows for the caret line's hints.
+`ghost_view.rs`: `Ghost::layout` replaces `extra_rows`; the grey text is laid out as rows (`Layout`, `Row` with how many characters are grey), wrapped at the view's width with the same rule as real text (after spaces where it can), the first row continuing the cursor's row. In filtered views and with word wrap the rows are filler slots as before (no more covering the rows below). Mid-line: `Shown.tail` is what follows the cursor; the real rest of the line is covered on the cursor's row and drawn again (plain text colour, no syntax colours while the ghost shows) after the last grey line; with wrap this is only offered when the cursor is on its line's last row. `wanted_here` follows VS Code: closing brackets and quotes (`) ] } > " ' backtick ; ,`) and spaces only, or anything if `Config.mid_line_always` (saved as `mid_line_always`, Settings, AI completion). Typing what the suggestion says keeps it only if the tail is unchanged.
+Tests: `wrap::tests` (hints and rows), `ghost_view_tests` (layout, mid-line rules, wrapped/filtered/mid-line windows), `views::tests` (wrapped rows with hints, clicking a hint on a later row, scrolling by cells). Not tested: a real model answering mid-line (the request already carried the text after the cursor); the look beyond the screenshots; a hint wider than a whole row; Mac.
+
+# semtheme26: themes name their semantic colours; ranges merged with deltas
+
+New `src/semantic_theme.rs` (Selector, Rule, SemanticRules, VS Code's fallback scope map, `capture_as_token` for
+Tree-sitter). Hooks: `vsix_theme.rs` (ThemeFile.semantic and semantic_highlighting, read through `include`; Converted.semantic),
+`vsix.rs` (LoadedTheme.semantic, `semantic_rules(scheme)`), `semantic.rs` (`look_of`/`look` replace `colour_of_kind`;
+`Tokens` gains `complete`, `ranged_at`, `after_range`, `after_full`), `lsp_view_host.rs` (asks a range while the whole/delta
+is pending, one set), `main.rs` (a mod). Bold and underline from a theme are read but not drawn (Span has no field; wrapghost26 owns drawing).
+Tree-sitter: ts26 can call `semantic_theme::capture_as_token(name)` then `semantic::look(kind, mods)` to take a theme's colours; not wired.
+Rules at the same score: the later one in the file wins. Languages after `:` in a selector are ignored. Only .vsix themes can carry rules
+(Limoniter loads no other theme files; .tmTheme/Sublime colours reach names through the fallback scopes). No IDEAS row existed for this.
+
+# pccpu26: the 8088 and 8086
+
+- `src/pc/bus.rs` (committed first): the `Bus` trait the processor drives, a call per bus cycle (memory read and
+  write, I/O read and write, the two interrupt-acknowledge cycles), each with its T1 clock, kind, width, S3/S4
+  segment and LOCK, answered with data and wait states; `intr`, `nmi` (rising edge), `advance(clock)` to step the
+  board's chips, `halt`, `next_event` (skip ahead while halted), `pause` (breakpoints). `FlatBus` for tests.
+  The board is asked at T2 (data latched at T3/last Tw): a device sees a cycle up to two clocks before the chip's
+  strobe. DMA refresh is the board's to count as wait states (MartyPC's own DMA model in the CPU is left out).
+- `src/pc/cpu.rs` + `src/pc/cpu/`: a port of MartyPC's `cpu_808x` (commit 05c0d088, MIT, Daniel Balsom; notice
+  kept in each file) to safe Rust and the `Bus` trait: generic `Cpu<B: Bus>`, `Model::I8088 | I8086`; `step()` runs
+  an instruction then any interrupt (MartyPC's step + step_finish), `run(until_clock)`, `registers()`,
+  `set_registers()`, `Registers::text()`/`flags_text()`, `queue_bytes()`, `recording`/`pins` (each clock's pins).
+  Left out: MartyPC's debugger, validator, logging, call stack, V20/NEC and Harris parts. Decode table holds an `Mc`
+  enum (generated) instead of method pointers. Three timing fixes over MartyPC from the tests: the interrupt
+  routine's flags push and FARCALL's CS push start on their microcode line (1a5, 06d) rather than after it; TEST
+  r/m,imm with a register operand spends its clock before the immediate.
+- `src/pc/cpu_view.rs`: disassembly lines from CS:IP through iced-x86, with the 8088's own readings (POP CS,
+  60-6F jumps, C0/C1/C8/C9 returns, SALC, F1 LOCK, SETMO/SETMOC).
+- Tests: `pc::cpu::tests` (programs on FlatBus: loop, flags, divide error's pushed IP, INTR wakes HLT with two
+  acknowledges, NMI edge, byte vs word fetches, REP MOVSB, the lost prefix, wait states), `pc::cpu_view::tests`.
+  Ignored: `singlesteptests_8088` (LIMONITER_8088_TESTS=/root/lwt/pc-testdata/8088/v2), `singlesteptests_8086`
+  (LIMONITER_8086_TESTS=/root/lwt/pc-testdata/8086/v1), LIMONITER_X86_ONLY=CD,F6.0 for some files,
+  LIMONITER_X86_FULL=1 for whole clock listings; `speed`.
+- Results: 8088 v2: 3,007,000/3,007,000 registers, flags (undefined ones too) and memory; 3,006,693 every clock
+  (all failures C6 MOV r/m8,imm8: 307, where the real chip starts and aborts a delayed prefetch). 8086 v1:
+  646,000/646,000 exact, 603,531 every clock (INT/INTO, divides' exceptions, and ALU writes after a delayed
+  prefetch are a clock off; MartyPC's 8086 is newer than its 8088). The 8086 v2 set is MOO binary, not read.
+  Speed: 5.3 MIPS in release, 15 times a real 4.77 MHz 8088 (one core, machine busy).
+- Not tested: WAIT with a TEST pin (no 8087), LOCK against another bus master, the trap flag and INTR timing
+  against hardware (the v2 8088 set doesn't exercise them; the 8086 v2 "tin" sets do but are MOO).
+- Test sets: SingleStepTests 8088 and 8086, MIT; in /root/lwt/pc-testdata, not in the tree.
+- FEATURES (Running programs), WHATS-NEW 0.26.0, release-notes, IDEAS Done row added.
+# savedmach26: saved machines, hard disks, Drive A
+
+**Built.** Retro, Machines (New machine…, Open, copy, rename or delete…). `src/machine_store.rs` (folder format, `Store`,
+`Saved`, `Lock`), `src/hard_disk.rs` (PC raw/formatted images, Amiga .hdf, `BlockDisk`/`FileDisk`), `src/machine_choice.rs`
+(F9's choice), `src/machine_launch.rs` (what a core is given), `src/machine_host.rs` (the boxes, Drive A's list).
+
+**For the PC agents (src/pc/).** Read a machine with `machine_store::Store::standard()` (or `Store::at(path)` in tests),
+`.get(name)` gives a `Saved`: `setting("model")` etc. (free `key: value` settings, written `setting.KEY` in `machine.txt`),
+`disk_paths()` (C: first, at most two), `floppy_paths()`. Open a disk with `hard_disk::FileDisk::open(path, writable)`, which
+implements `hard_disk::BlockDisk` (`sectors`, `read_sector`, `write_sector`, `geometry`; every PC image is 16 heads, 63
+sectors). Take the machine's lock with `Lock::acquire(&saved)` and call `keep()` at least every few seconds (stale after 20 s).
+Settings starting `option.` are passed to a libretro core as they are. Add disks with the helper in `machine_host::add_disk`
+(private) or `hard_disk::make_pc` / `make_hdf`.
+
+**Files.** `machines/NAME/machine.txt` (first line `limoniter-machine 1`; `kind`, `description`, `last-used`, `copied-to`,
+`setting.*`, `floppy`, `disk`), the images beside it; `machines/always.txt` (project folder, kind, machine; empty = fresh).
+Copy makes a second machine and sets `copied-to` on the original; Put back restores from that machine.
+
+**Tested** (all pass on Linux): description round trip and a description can't name files outside its folder; new, copy, put
+back, rename, delete; order last-used first; Always use this; the lock (second window refused, stale taken over, owner's drop
+leaves the new lock, busy machine can't be copied/renamed/deleted); F9's choice; every PC size and DOS kind formatted, then
+read back and written by Limoniter's FAT code (HELLO.COM and a folder), partition table checked, `fsck.fat -n` and `mdir`
+agree when installed; blank image all zeros; the boot code assembles with Limoniter's x86 assembler; .hdf with an RDB
+(checksums, geometry, DOS\1 partition, recognised by the disk reader) and plain; the playlist for a floppy plus disks; the
+program is on the floppy and the hard disk file is byte-for-byte unchanged; Amiga model to `puae_model`; Drive A's list.
+
+**Not tested (needs the real things).** No DOSBox Pure or PUAE core is installed here, so these are untested against the
+cores: that DOSBox Pure mounts the playlist's floppy as A: and the image as C:, and boots/uses a hard disk from the list;
+that PUAE takes an ADF plus an .hdf from one `.m3u`; that the RDB hdf is accepted and mountable by PUAE and formatted by the
+Amiga; that the PC boot code boots (MBR + partition boot code) in DOSBox/QEMU and that DOS FDISK/FORMAT/SYS accept the
+formatted images. Drive A while running needs a new helper command, `{"cmd":"swap_disk","index":0,"path":…}` (libretro's
+disk control interface), which limoniter-retro doesn't have yet: its error ("isn't a command") makes Limoniter put the
+floppy in as the program and start the machine again, hard disk kept. The helper is in `/mnt/h/Limoniter/limoniter-retro`.
+Windows: see the report.
+
+**Shared files touched (small hooks).** `src/main.rs` (4 `mod` lines), `src/app.rs` (`NewMachine`, `Machines`; `mod
+machine_host`; `machine_dialogs` call), `src/menus.rs` (Retro > Machines, `can()`), `src/run_host.rs` (`Running.machines`),
+`src/retro_host.rs` (`RetroRun::start_with`, `saved` fields, Drive A button, restart keeps the machine),
+`src/media/write/mod.rs` (`fat_now`), `src/amiga_run.rs` (`amiga_name` is `pub(crate)`).
+
+**Left.** Machine settings beyond the Amiga model (the PC's processor, memory, graphics, sound) wait for the PC's own
+core; editing a machine's settings and floppies list in the box; more than the PC and Amiga kinds (ST, Mac, Archimedes);
+FAT32 and disks over 504 MB formatted; a formatted Amiga FFS hdf.
+
+**Disk sets (added 23 Dec).** `machine_launch::disk_set` finds a set from `Name (Disk 1 of 3).adf`, `Name-1`/`_2`/` 3`, letters
+(`Name-A`, `Name (Disk B)`) or an `.m3u`, in order. The panel shows `Disk N ▸` and `Disks…` for a set picked through Drive A.
+`prepare_set` copies up to four disks as a playlist with `puae_floppy_multidrive` and at least the chip memory asked (1 MB:
+`puae_chipmem_size=2`); the PUAE option names and values are guesses from its menus, untried. NOT done: a helper change for
+libretro's disk control interface (no hot swap; Limoniter restarts the machine with the disk instead); F9 itself doesn't start
+a set (only `prepare_set` exists, not yet called from the UI); no ZIP-of-disks; no fake-core test of the disk-control calls.

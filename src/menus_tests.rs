@@ -44,8 +44,8 @@ fn every_command_of_0_21_is_still_in_the_menus() {
     let arrived: Vec<Command> = old.iter().filter_map(|(place, _)| all.iter().find(|found| found.path == place_now(place))).map(|found| found.command).collect();
     // Commands put in the menus since 0.22: each release's work adds its own here.
     let added_since: [&str; 9] = ["Code \u{203A} Run \u{203A} Open web pages in Limoniter's own browser window", "View \u{203A} Panels \u{203A} Software catalogue", "File \u{203A} Open retro \u{203A} From the software catalogue\u{2026}", "File \u{203A} Open retro \u{203A} From ZXDB\u{2026}", "Code \u{203A} Assistant \u{203A} Finish my code as I type (AI completion)", "Code \u{203A} Assistant \u{203A} In this language", "Code \u{203A} Assistant \u{203A} In this project", "Edit \u{203A} Select \u{203A} Expand selection", "Edit \u{203A} Select \u{203A} Shrink selection"];
-    // 0.26's editor: inlay hints and semantic colours.
-    let added_since: Vec<&str> = added_since.iter().copied().chain(["View \u{203A} Show \u{203A} Inlay hints", "View \u{203A} Show \u{203A} Semantic colours"]).collect();
+    // 0.26's editor: inlay hints and semantic colours; and its saved machines.
+    let added_since: Vec<&str> = added_since.iter().copied().chain(["View \u{203A} Show \u{203A} Inlay hints", "View \u{203A} Show \u{203A} Semantic colours", "Retro \u{203A} Machines \u{203A} New machine\u{2026}", "Retro \u{203A} Machines \u{203A} Open, copy, rename or delete\u{2026}"]).collect();
     let new: Vec<&str> = all.iter().filter(|found| !arrived.contains(&found.command)).map(|found| found.path.as_str()).filter(|place| !added_since.contains(place)).collect();
     assert!(new.is_empty(), "commands that weren't in 0.21's menus: {new:?}");
     let more: Vec<&str> = all.iter().map(|found| found.path.as_str()).filter(|place| !old.iter().any(|(was, _)| place_now(was) == *place)).filter(|place| !added_since.contains(place)).collect();

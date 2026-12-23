@@ -456,7 +456,7 @@ pub fn best_for(model: Model, found: &[(PathBuf, Kickstart)]) -> Option<(PathBuf
 }
 
 /// The name a program goes by on the Amiga's drive: what's safe in AmigaDOS and in a startup-sequence.
-fn amiga_name(name: &str) -> String {
+pub(crate) fn amiga_name(name: &str) -> String {
     let stem = name.strip_suffix(".exe").unwrap_or(name);
     let safe: String = stem.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')).take(30).collect();
     if safe.is_empty() { "program".to_string() } else { safe }

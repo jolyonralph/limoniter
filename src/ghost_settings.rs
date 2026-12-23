@@ -64,6 +64,7 @@ pub fn draw(ui: &mut Ui) {
         ui.add(egui::DragValue::new(&mut config.delay_ms).range(50..=5000).suffix(" ms"));
     });
     ui.checkbox(&mut config.next_edit, crate::i18n::tr("Suggest the next edit too")).on_hover_text(crate::i18n::tr("After an edit, a mark in the margin shows where the same change probably belongs next. Tab jumps there, and Tab again makes it"));
+    ui.checkbox(&mut config.mid_line_always, crate::i18n::tr("Suggest in the middle of a line, whatever follows")).on_hover_text(crate::i18n::tr("Off, text is offered in the middle of a line only when what follows the cursor is closing brackets and quotes. The rest of the line is moved along to make room"));
     if config.source != Source::Local {
         ui.label(dim(ghost::usage_words(&config)));
     }

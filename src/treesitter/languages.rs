@@ -29,7 +29,7 @@ macro_rules! grammar {
 pub fn all() -> &'static [GrammarInfo] {
     static ALL: OnceLock<Vec<GrammarInfo>> = OnceLock::new();
     ALL.get_or_init(|| {
-        use super::scanners::{bash, cpp, javascript, php, python, rust, typescript};
+        use super::scanners::{bash, cpp, css, html, javascript, php, python, rust, typescript};
         vec![
             grammar!("json", None),
             grammar!("rust", Some(rust::new)),
@@ -43,6 +43,8 @@ pub fn all() -> &'static [GrammarInfo] {
             grammar!("java", None),
             grammar!("bash", Some(bash::new)),
             grammar!("php", Some(php::new)),
+            grammar!("html", Some(html::new)),
+            grammar!("css", Some(css::new)),
         ]
     })
 }

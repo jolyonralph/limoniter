@@ -2,6 +2,8 @@
 //! ambiguous, recovers from errors, and reuses unchanged parts of the previous tree after an edit. Follows the C
 //! runtime's `parser.c` function by function.
 
+use std::collections::HashMap;
+
 use super::language::{Language, ParseAction, TableEntry};
 use super::lexer::Lexer;
 use super::node::Tree;
@@ -151,7 +153,26 @@ pub struct Parser {
     accept_count: u32,
     old_tree: Option<Subtree>,
     has_error: bool,
+    /// The plain leaves made so far in this parse, so that an identical one (the same token with the same
+    /// space before it, in the same parse state) is shared rather than stored again. The C library gets the
+    /// same saving by keeping small leaves inside their parent's list of children.
+    leaves: HashMap<LeafKey, Subtree>,
 }
+
+/// Everything that makes one plain leaf differ from another.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct LeafKey {
+    symbol: Symbol,
+    padding: Length,
+    size: Length,
+    lookahead_bytes: u32,
+    parse_state: StateId,
+    depends_on_column: bool,
+    is_keyword: bool,
+}
+
+/// No more leaves than this are remembered for sharing, so a huge file's parse doesn't grow the table forever.
+const MOST_SHARED_LEAVES: usize = 1 << 16;
 
 impl Default for Parser {
     fn default() -> Self {
@@ -173,6 +194,7 @@ impl Parser {
             accept_count: 0,
             old_tree: None,
             has_error: false,
+            leaves: HashMap::new(),
         }
     }
 
@@ -199,6 +221,7 @@ impl Parser {
         self.finished_tree = None;
         self.accept_count = 0;
         self.has_error = false;
+        self.leaves = HashMap::new();
     }
 
     fn is_empty_node(&self, tree: &Subtree) -> bool {
@@ -461,6 +484,26 @@ impl Parser {
                 {
                     symbol = self.lexer.result_symbol;
                 }
+            }
+            if !found_external_token {
+                let key = LeafKey {
+                    symbol,
+                    padding,
+                    size,
+                    lookahead_bytes,
+                    parse_state,
+                    depends_on_column: called_get_column,
+                    is_keyword,
+                };
+                if let Some(shared) = self.leaves.get(&key) {
+                    return Some(shared.clone());
+                }
+                let leaf =
+                    Subtree::new_leaf(symbol, padding, size, lookahead_bytes, parse_state, false, called_get_column, is_keyword, false, lang);
+                if self.leaves.len() < MOST_SHARED_LEAVES {
+                    self.leaves.insert(key, leaf.clone());
+                }
+                return Some(leaf);
             }
             let mut leaf = Subtree::new_leaf(
                 symbol,

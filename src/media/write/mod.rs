@@ -348,6 +348,11 @@ impl Blank {
     }
 }
 
+/// Today's date and the time now as FAT keeps them, for images made elsewhere in Limoniter.
+pub(crate) fn fat_now() -> (u16, u16) {
+    fat::now()
+}
+
 /// A name's stem and ending, split at its last dot.
 pub(crate) fn stem_and_ending(name: &str) -> (&str, &str) {
     match name.rfind('.') {

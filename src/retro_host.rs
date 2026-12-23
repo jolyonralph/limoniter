@@ -54,6 +54,13 @@ pub(super) struct RetroRun {
     state_file: PathBuf,
     /// The trainer's reads and writes of the machine's memory, which go through the helper like the memory view's.
     trainer: Trainer,
+    /// The saved machine this is running, with its lock, if it isn't a fresh system (see `machine_host`).
+    pub(super) saved: Option<super::machine_host::Active>,
+    /// The saved machine's description, for what a floppy swap or a restart needs.
+    saved_machine: Option<crate::machine_store::Saved>,
+    /// A floppy the helper couldn't change while running (it's older than this Limoniter): the machine starts again
+    /// with it in drive A.
+    swap_failed: Option<PathBuf>,
 }
 
 /// What's kept of lining the machine's pointer up with the PC's.
@@ -164,7 +171,10 @@ impl Drop for RetroRun {
 }
 
 impl RetroRun {
-    pub(super) fn start(machine: Machine, run: &crate::running::Runnable) -> Result<RetroRun, String> {
+    /// Starts a machine on a program: a fresh system, or a saved machine, whose lock it takes (a second window can't
+    /// run the same one) and whose hard disks the core is given, with the program on a floppy.
+    pub(super) fn start_with(machine: Machine, run: &crate::running::Runnable, saved: Option<crate::machine_store::Saved>) -> Result<RetroRun, String> {
+        let lock = saved.as_ref().map(crate::machine_store::Lock::acquire).transpose()?;
         let core = retro::takes(machine, run)?;
         let helper = retro::find_helper().ok_or(crate::i18n::tr("The helper, limoniter-retro, isn't here: Get an emulator gets it, or choose it by hand."))?;
         let core_file = retro::installed_core(core.core).ok_or_else(|| crate::i18n::tf!("The {} core isn't downloaded: Get an emulator gets it.", core.name))?;
@@ -174,7 +184,13 @@ impl RetroRun {
         static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let folder = saves.join(format!("run-{}-{}", std::process::id(), RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let _ = std::fs::create_dir_all(&system);
-        let (program, run_options) = retro::write_game(run, &folder)?;
+        let (program, run_options) = match &saved {
+            Some(saved) => {
+                let launch = crate::machine_launch::prepare(saved, run, &folder)?;
+                (launch.game, launch.options)
+            }
+            None => retro::write_game(run, &folder)?,
+        };
         let frames = folder.join("frames");
         let options = retro::with_options(retro::Prefs::load().options_for(core.core), run_options);
         let start = retro::Start { helper: &helper, core: &core_file, frames: &frames, system: &system, saves: &saves, game: Some(&program), options: &options, silent: false };
@@ -207,7 +223,32 @@ impl RetroRun {
             folder,
             state_file,
             trainer: Trainer::default(),
+            saved: lock.zip(saved.as_ref()).map(|(lock, s)| super::machine_host::Active { name: s.name.clone(), lock, swaps: 0, pending: None, set: Vec::new(), at: 0 }),
+            saved_machine: saved,
+            swap_failed: None,
         })
+    }
+
+    /// Puts a floppy in drive A: a copy of it goes in the run's folder, and the helper is asked to change disks.
+    pub(super) fn change_floppy(&mut self, image: &Path) -> Result<(), String> {
+        let (Some(saved), Some(active)) = (self.saved_machine.as_ref(), self.saved.as_mut()) else {
+            return Err(crate::i18n::tr("Only a saved machine has a drive to change.").into());
+        };
+        active.swaps += 1;
+        (active.set, active.at) = crate::machine_launch::disk_set(image);
+        let launch = crate::machine_launch::with_floppy(saved, &self.folder, image, active.swaps)?;
+        let floppy = launch.floppy.ok_or_else(String::new)?;
+        let path = floppy.display().to_string();
+        let id = self.helper.as_mut().map(|h| h.send(serde_json::json!({"cmd": "swap_disk", "index": 0, "path": path})));
+        active.pending = id.map(|id| (id, image.to_path_buf()));
+        Ok(())
+    }
+
+    /// Says the saved machine's window is still there, so its lock isn't taken for a crashed window's.
+    pub(super) fn keep_lock(&mut self) {
+        if let Some(active) = self.saved.as_mut() {
+            active.lock.keep();
+        }
     }
 
     fn send(&mut self, command: serde_json::Value) -> Option<u64> {
@@ -391,6 +432,17 @@ impl RetroRun {
                 Err(problem) => self.note = Some(problem),
             }
         }
+        if let Some(active) = self.saved.as_mut()
+            && let Some((id, image)) = active.pending.clone()
+            && let Some(reply) = helper.take_reply(id)
+        {
+            active.pending = None;
+            match reply {
+                Ok(_) => self.note = Some(crate::i18n::tf!("Drive A: {}", image.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()))),
+                // A helper from before disks could be changed: the machine starts again with the floppy in.
+                Err(_) => self.swap_failed = Some(image),
+            }
+        }
         let mut done = Vec::new();
         for (id, said) in &self.waiting {
             if let Some(reply) = helper.take_reply(*id) {
@@ -488,8 +540,26 @@ pub(super) fn screen_size(picture: [usize; 2], aspect: f32, room: egui::Vec2) ->
 impl Limoniter {
     /// Starts a machine in Limoniter's window on a program, in place of anything it was running for the same file.
     pub(super) fn run_in_window(&mut self, machine: Machine, run: crate::running::Runnable) -> Result<(), String> {
-        let started = RetroRun::start(machine, &run)?;
+        // A PC or an Amiga with machines saved: a fresh system, one of them, or a question first (see `machine_host`).
+        match self.machine_decision(machine, &run) {
+            super::machine_host::Decision::Fresh => self.run_in_window_with(machine, run, None),
+            super::machine_host::Decision::Saved(saved) => self.run_in_window_with(machine, run, Some(*saved)),
+            super::machine_host::Decision::Asking => Ok(()),
+        }
+    }
+
+    /// Starts a machine in Limoniter's window: fresh, or as a saved machine.
+    pub(super) fn run_in_window_with(&mut self, machine: Machine, run: crate::running::Runnable, saved: Option<crate::machine_store::Saved>) -> Result<(), String> {
+        let name = saved.as_ref().map(|s| s.name.clone());
         let doc_id = self.docs[self.active].id;
+        // A saved machine's old run goes first, so its lock is let go before it's taken again.
+        if saved.is_some() {
+            self.running.sessions.retain(|s| !matches!(s.kind, SessionKind::Retro { doc_id: d, .. } if d == doc_id));
+        }
+        let started = RetroRun::start_with(machine, &run, saved)?;
+        if let (Some(name), Some(store)) = (name, crate::machine_store::Store::standard()) {
+            store.touch(&name);
+        }
         self.running.sessions.retain(|s| !matches!(s.kind, SessionKind::Retro { doc_id: d, .. } if d == doc_id));
         self.running.sessions.push(Session { target: retro::target_name(machine), machine: run.machine, file: run.name.clone(), kind: SessionKind::Retro { machine: Box::new(started), doc_id, run: Box::new(run), texture: None }, started: Instant::now() });
         Ok(())
@@ -514,6 +584,9 @@ impl Limoniter {
         let focus_id = screen_id();
         let ctx = ui.ctx().clone();
         let (mut stop, mut restart) = (false, false);
+        let mut drive_a: Option<PathBuf> = None;
+        let open_files = self.open_file_paths();
+        let beside = self.folder_in_front();
         let mut set_option: Option<(String, String)> = None;
         let mut get_bios: Option<&'static str> = None;
         let mut keys_changed = false;
@@ -531,6 +604,7 @@ impl Limoniter {
             return;
         };
         run.replies();
+        let failed_swap = run.swap_failed.take();
         let (ready, gone, log) = match run.helper.as_mut() {
             Some(helper) => {
                 let running = helper.running();
@@ -605,6 +679,42 @@ impl Limoniter {
                     }
                     if ui.small_button(crate::i18n::tr("Reset")).on_hover_text(crate::i18n::tr("The machine's reset, as its own button would")).clicked() {
                         run.send(serde_json::json!({"cmd": "reset"}));
+                    }
+                    if let Some(saved) = run.saved_machine.as_ref().filter(|_| run.saved.is_some()) {
+                        let button = ui.small_button(crate::i18n::tr("Drive A")).on_hover_text(crate::i18n::tr("Puts another floppy in the first drive: any image that's open or in a folder"));
+                        crate::fit::popup_menu(&button, |ui| {
+                            let list = super::machine_host::drive_a_list(saved, &open_files, beside.as_deref());
+                            if list.is_empty() {
+                                ui.label(RichText::new(crate::i18n::tr("No floppy images are open or beside it.")).color(theme::text_faint()));
+                            }
+                            for (label, path) in list {
+                                if ui.button(label).clicked() {
+                                    drive_a = Some(path);
+                                }
+                            }
+                            ui.separator();
+                            if ui.button(crate::i18n::tr("Choose a file\u{2026}")).clicked()
+                                && let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Choose a floppy image")).pick_file()
+                            {
+                                drive_a = Some(path);
+                            }
+                        });
+                    }
+                    // A program on several disks: which is in, and the next one a click away.
+                    let next = run.saved.as_ref().filter(|a| a.set.len() > 1).map(|a| (a.at, a.set.len(), a.set[(a.at + 1) % a.set.len()].clone(), a.set.clone()));
+                    if let Some((at, count, following, set)) = next {
+                        if ui.small_button(crate::i18n::tf!("Disk {} \u{25B8}", (at + 1) % count + 1)).on_hover_text(crate::i18n::tf!("Disk {} of {count} is in: this puts the next one in", at + 1)).clicked() {
+                            drive_a = Some(following);
+                        }
+                        let listed = ui.small_button(crate::i18n::tr("Disks\u{2026}"));
+                        crate::fit::popup_menu(&listed, |ui| {
+                            for (i, path) in set.iter().enumerate() {
+                                let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                                if ui.selectable_label(i == at, name).clicked() {
+                                    drive_a = Some(path.clone());
+                                }
+                            }
+                        });
                     }
                     let sound = if run.muted { crate::i18n::tr("Sound on") } else { crate::i18n::tr("Mute") };
                     if ui.small_button(sound).clicked() {
@@ -852,16 +962,28 @@ impl Limoniter {
         if gone.is_none() {
             ctx.request_repaint_after(Duration::from_millis(if run.paused { 100 } else { 15 }));
         }
+        if let Some(image) = drive_a {
+            self.drive_a_change(index, &image);
+        }
+        if let Some(image) = failed_swap
+            && self.drive_a_as_program(index, &image)
+        {
+            restart = true;
+        }
         if restart {
             let SessionKind::Retro { run: program, machine, .. } = &self.running.sessions[index].kind else {
                 return;
             };
             let (program, which) = ((**program).clone(), machine.machine);
-            // The old helper goes first, so two don't play at once.
+            // The old helper goes first, so two don't play at once; and a saved machine's lock, so it can be taken again.
+            let mut saved = None;
             if let SessionKind::Retro { machine, .. } = &mut self.running.sessions[index].kind {
                 machine.helper = None;
+                if machine.saved.take().is_some() {
+                    saved = machine.saved_machine.take();
+                }
             }
-            match RetroRun::start(which, &program) {
+            match RetroRun::start_with(which, &program, saved) {
                 Ok(fresh) => {
                     if let SessionKind::Retro { machine, texture, .. } = &mut self.running.sessions[index].kind {
                         **machine = fresh;
@@ -1131,6 +1253,9 @@ mod tests {
             folder: PathBuf::new(),
             state_file: PathBuf::new(),
             trainer: Trainer::default(),
+            saved: None,
+            saved_machine: None,
+            swap_failed: None,
         };
         assert_eq!(run.pad(), Some(crate::control_hints::Pad::Amiga));
         let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::default() };
@@ -1253,6 +1378,9 @@ mod tests {
             folder: dir.clone(),
             state_file: dir.join("state"),
             trainer: Trainer::default(),
+            saved: None,
+            saved_machine: None,
+            swap_failed: None,
         };
         let (mut app, ctx) = super::super::tests::app_with("");
         let doc_id = app.docs[app.active].id;
@@ -1357,6 +1485,9 @@ mod tests {
             folder: dir.clone(),
             state_file: dir.join("state"),
             trainer: Trainer::default(),
+            saved: None,
+            saved_machine: None,
+            swap_failed: None,
         };
         let core_name = run.core.core;
         let (mut app, ctx) = super::super::tests::app_with("");

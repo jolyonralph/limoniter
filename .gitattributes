@@ -23,3 +23,6 @@ data/*.sh text eol=lf
 
 # The languages' files are published with the SHA-256 of their bytes, so they are the same on every system.
 lang/** text eol=lf
+
+# Disk images that Limoniter's Tests download from the website or GitHub: kept byte for byte.
+web/machine-tests/** -text

@@ -12,8 +12,8 @@
 //! grammars with hand-written external scanners (`scanner.c`) have them ported by hand under `scanners/`.
 //! Each grammar's copyright notice is kept in `data/treesitter/LICENSES.txt`.
 //!
-//! What is left out of the C library: WebAssembly grammars, included ranges (parsing only parts of a file, used
-//! for languages inside other languages), cancelling a parse part-way, logging and dot graphs, and changed-range
+//! What is left out of the C library: WebAssembly grammars, included ranges (parsing only parts of a file; languages
+//! inside other languages are parsed another way, see `injection.rs`), cancelling a parse part-way, logging and dot graphs, and changed-range
 //! reports. Queries are a fresh implementation of the same `.scm` pattern language (see `query.rs`), written for
 //! highlighting, folding and outlines rather than as a copy of `query.c`.
 
@@ -21,6 +21,7 @@
 // doesn't use all of it yet.
 #![allow(dead_code)]
 
+pub mod injection;
 pub mod language;
 pub mod languages;
 pub mod lexer;
@@ -92,7 +93,7 @@ impl Point {
 }
 
 /// A length in bytes, with the rows and columns it spans.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Hash)]
 pub struct Length {
     pub bytes: u32,
     pub extent: Point,

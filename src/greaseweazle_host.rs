@@ -469,7 +469,12 @@ impl Limoniter {
                     return self.gw_read(window, found);
                 }
                 let action = match action {
-                    Action::Read(_) if !self.gw_prefs.work_out => return self.gw_read(window, self.gw_prefs.clone()),
+                    Action::Read(_) if !self.gw_prefs.work_out => {
+                        // A read that doesn't look first may be of another disk: what an earlier Identify said goes.
+                        window.guess = None;
+                        window.boot = None;
+                        return self.gw_read(window, self.gw_prefs.clone());
+                    }
                     Action::Read(_) | Action::Identify(_) => {
                         window.then_read = matches!(action, Action::Read(_));
                         window.guess = None;
@@ -1220,7 +1225,10 @@ mod tests {
         app.gw_prefs = gw::Prefs { program: Some(gw), folder: root.display().to_string(), curate: true, work_out: false, format: "amiga.amigados".into(), ..gw::Prefs::default() };
         app.open_greaseweazle(Tab::Read, None);
         settle(&mut app, &ctx);
+        // What an earlier Identify said of another disk is gone once a plain read begins.
+        app.gw.as_mut().unwrap().guess = Some("Atari ST, named \u{201C}Old disk\u{201D}".into());
         ask(&mut app, Asked::Do(Action::Read(PathBuf::new())));
+        assert!(app.gw.as_ref().unwrap().guess.is_none() && app.gw.as_ref().unwrap().boot.is_none());
         settle(&mut app, &ctx);
         let made = app.gw.as_ref().unwrap().naming.as_ref().unwrap().image.clone();
         assert_eq!(made.parent().unwrap(), root.join("amiga").join("adf"));

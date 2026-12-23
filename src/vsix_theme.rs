@@ -16,6 +16,10 @@ pub struct ThemeFile {
     pub colours: Map<String, Value>,
     pub tokens: Vec<Value>,
     pub kind: Option<String>,
+    /// The theme's `semanticTokenColors`, as it wrote them (a later file's keys replace an included file's).
+    pub semantic: Map<String, Value>,
+    /// The theme's `semanticHighlighting`.
+    pub semantic_highlighting: Option<bool>,
 }
 
 /// Reads a theme file: VS Code's JSON, which may include another file and may take its token colours from a
@@ -69,6 +73,14 @@ fn read_inner(path: &Path, depth: usize) -> Result<ThemeFile, String> {
         }
         _ => {}
     }
+    if let Some(colours) = value.get("semanticTokenColors").and_then(Value::as_object) {
+        for (key, rule) in colours {
+            file.semantic.insert(key.clone(), rule.clone());
+        }
+    }
+    if let Some(on) = value.get("semanticHighlighting").and_then(Value::as_bool) {
+        file.semantic_highlighting = Some(on);
+    }
     if let Some(kind) = value.get("type").and_then(Value::as_str) {
         file.kind = Some(kind.to_string());
     }
@@ -108,6 +120,8 @@ pub struct Converted {
     pub document: DocumentTheme,
     pub window: WindowTheme,
     pub scheme: Theme,
+    /// What the theme says about semantic colours (nothing, for most).
+    pub semantic: crate::semantic_theme::SemanticRules,
 }
 
 /// Makes a VS Code theme into Limoniter's themes, by the name it's to have and VS Code's uiTheme (vs, vs-dark,
@@ -189,7 +203,8 @@ pub fn convert(file: &ThemeFile, name: &str, scheme_name: &str, ui_theme: &str) 
     }
 
     let scheme = scheme(file, scheme_name, back, text, &document);
-    Converted { document, window, scheme }
+    let semantic = crate::semantic_theme::SemanticRules::parse(&file.semantic, file.semantic_highlighting, back);
+    Converted { document, window, scheme, semantic }
 }
 
 fn luminance(c: Color32) -> f32 {
@@ -312,6 +327,23 @@ mod tests {
         assert_eq!(style_of("comment.line").foreground, Color { r: 0x62, g: 0x72, b: 0xa4, a: 255 });
         assert!(style_of("comment.line").font_style.contains(FontStyle::ITALIC));
         assert_eq!(style_of("variable").foreground, Color { r: 0xee, g: 0xee, b: 0xee, a: 255 }, "otherwise the text colour");
+    }
+
+    #[test]
+    fn semantic_token_colours_are_read_with_includes() {
+        let folder = std::env::temp_dir().join(format!("limoniter-vsix-semantic-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        write(&folder, "base.json", r##"{ "semanticTokenColors": { "variable": "#111111", "function": "#222222" } }"##);
+        let path = write(&folder, "theme.json", r##"{ "include": "./base.json", "colors": { "editor.background": "#000000" }, "semanticHighlighting": true, "semanticTokenColors": { "function": "#333333", "variable.readonly": { "foreground": "#ff8800", "fontStyle": "italic" }, "*.deprecated": { "strikethrough": true } } }"##);
+        let file = read(&path).unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+        let semantic = convert(&file, "Sem", "Sem", "vs-dark").semantic;
+        assert_eq!(semantic.highlighting, Some(true));
+        assert_eq!(semantic.resolve("variable", &[]).colour, Some(Color32::from_rgb(0x11, 0x11, 0x11)), "from the included file");
+        assert_eq!(semantic.resolve("function", &["deprecated"]).colour, Some(Color32::from_rgb(0x33, 0x33, 0x33)), "the including file wins");
+        assert_eq!(semantic.resolve("function", &["deprecated"]).strike, Some(true));
+        let constant = semantic.resolve("variable", &["readonly"]);
+        assert_eq!((constant.colour, constant.italic), (Some(Color32::from_rgb(0xff, 0x88, 0)), Some(true)));
     }
 
     #[test]

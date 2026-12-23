@@ -430,6 +430,10 @@ enum Command {
     AutoDocs,
     AmigaTools,
     AmigaSetup,
+    /// Retro, Machines, New machine: a saved machine made (see `machine_host`).
+    NewMachine,
+    /// Retro, Machines: the saved machines, to open, copy, put back, rename and delete.
+    Machines,
     /// Retro, Set up, Get BIOS files: BIOS and ROM files downloaded from RetroBIOS (see `bios_get_host`).
     GetBios,
     /// Retro, Set up, Scan for boot-block viruses: the boot blocks of the disk images in a folder, looked at (see `amiga_bootblock_host`).
@@ -729,6 +733,8 @@ impl Command {
                 | Command::ColourPicker
                 | Command::AmigaTools
                 | Command::AmigaSetup
+                | Command::NewMachine
+                | Command::Machines
                 | Command::GetBios
                 | Command::ScanBootBlocks
                 | Command::GetBrainfile
@@ -6091,6 +6097,8 @@ impl Limoniter {
             Command::ColourPicker => self.open_colour_picker(),
             Command::AmigaTools => self.open_amiga_tools(),
             Command::AmigaSetup => self.open_amiga_setup(),
+            Command::NewMachine => self.open_new_machine(),
+            Command::Machines => self.open_machines(),
             Command::GetBios => self.open_bios_get(None),
             Command::ScanBootBlocks => self.open_boot_scan(),
             Command::GetBrainfile => self.open_brainfile_get(),
@@ -9929,6 +9937,7 @@ impl Limoniter {
         self.addon_panels_ui(ctx);
         self.manuscript_frame(ctx);
         self.amiga_setup_dialog(ctx);
+        self.machine_dialogs(ctx);
         self.bios_get_dialog(ctx);
         self.boot_block_dialogs(ctx);
         self.next_install_dialog(ctx);
@@ -10638,6 +10647,11 @@ impl Limoniter {
                 // What a language server would give the file in front (hints, names' colours), guessed from its words,
                 // so the pictures of them can be taken with no server.
                 "ide-demo" => self.ide_demo(),
+                // A suggestion of AI completion at the cursor, as if a model had given it (| is a line break).
+                "ghost-demo" => {
+                    let doc = self.doc();
+                    doc.text_state.ghost.show_demo(&doc.text, &value.replace('|', "\n"));
+                }
                 "line" => {
                     // To a line (and a column, as line;column), shown a few rows down so what's above it has scrolled past.
                     let (line, column) = value.split_once(';').unwrap_or((value, "0"));
@@ -10725,6 +10739,7 @@ impl Limoniter {
                 "new-image" => self.open_new_image_box(),
                 // Set up the Amiga, as it opens or when it has said it's ready.
                 "amiga-setup" => self.amiga_setup_screenshot_step(value),
+                "machines" => self.machines_screenshot_step(value),
                 // Get BIOS files: "understand" as it first opens, or its list ("list", "amiga", "acorn").
                 "bios-get" => self.bios_get_screenshot_step(value),
                 "next-install" => self.next_install_screenshot_step(value),
@@ -13310,6 +13325,8 @@ mod st_host;
 mod amiga_tools_host;
 #[path = "amiga_setup_host.rs"]
 mod amiga_setup_host;
+#[path = "machine_host.rs"]
+mod machine_host;
 #[path = "amiga_bootblock_host.rs"]
 mod amiga_bootblock_host;
 #[path = "bios_get_host.rs"]

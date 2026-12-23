@@ -54,8 +54,11 @@ impl Limoniter {
                 self.lsp.pending.push((server, id, Pending::Hints(doc_id, version, first, last)));
             }
         }
-        // Semantic tokens: all of them (or what changed since the last), or for a long file those of the view.
-        if self.view.ide.semantic_colours && !self.lsp.pending.iter().any(|(_, _, p)| matches!(p, Pending::Tokens(d, ..) if *d == doc_id)) {
+        // Semantic tokens: all of them (or what changed since the last), and, while that is pending or not yet asked for,
+        // those of the view, so that the screen is coloured at once. For a long file the view's are all that's asked for.
+        let whole_pending = self.lsp.pending.iter().any(|(_, _, p)| matches!(p, Pending::Tokens(d, _, TokenAsk::Whole | TokenAsk::Changes) if *d == doc_id));
+        let range_pending = self.lsp.pending.iter().any(|(_, _, p)| matches!(p, Pending::Tokens(d, _, TokenAsk::Lines(..)) if *d == doc_id));
+        if self.view.ide.semantic_colours && !(whole_pending && range_pending) {
             let provider = self.lsp.servers[server].1.capability("/semanticTokensProvider").cloned();
             if let Some(provider) = provider {
                 let doc = &self.docs[index];
@@ -64,13 +67,22 @@ impl Limoniter {
                 let has_range = provider.get("range").is_some_and(|r| !r.is_null() && *r != Value::Bool(false));
                 let has_delta = provider.pointer("/full/delta").and_then(Value::as_bool).unwrap_or(false);
                 let long = doc.text.line_count() > WHOLE_TOKENS_UP_TO && has_range;
-                let ask = if long {
-                    let (top, bottom) = (doc.text_state.top, (doc.text_state.top + doc.text_state.rows.max(1)).min(doc.text.line_count().saturating_sub(1)));
-                    (tokens.is_none_or(|t| t.version != version) || cover.is_none_or(|(a, z)| top < a || bottom > z)).then_some(TokenAsk::Lines(first, last))
-                } else if tokens.is_none() {
+                let (top, bottom) = (doc.text_state.top, (doc.text_state.top + doc.text_state.rows.max(1)).min(doc.text.line_count().saturating_sub(1)));
+                let view_missing = tokens.is_none_or(|t| t.ranged_at != version) || cover.is_none_or(|(a, z)| top < a || bottom > z);
+                // The whole set, or what changed in it since the last answer.
+                let whole = if long {
+                    None
+                } else if tokens.is_none_or(|t| !t.complete) {
                     Some(TokenAsk::Whole)
                 } else if tokens.is_some_and(|t| t.version != version) {
                     Some(if has_delta && tokens.is_some_and(|t| t.result_id.is_some() && !t.data.is_empty()) { TokenAsk::Changes } else { TokenAsk::Whole })
+                } else {
+                    None
+                };
+                let ask = if whole.is_some() && !whole_pending {
+                    whole
+                } else if has_range && !range_pending && view_missing && (long || whole.is_some()) {
+                    Some(TokenAsk::Lines(first, last))
                 } else {
                     None
                 };
@@ -154,18 +166,15 @@ impl Limoniter {
         let intel = doc.text.intel.get_or_insert_with(Box::default);
         match ask {
             TokenAsk::Lines(first, last) => {
-                // What was there for other lines stays; the lines asked about are replaced.
-                let mut kept = intel.lsp_tokens.take().filter(|t| t.version == version).map(|t| t.lines).unwrap_or_default();
-                let covered = intel.lsp_tokens_cover.filter(|_| !kept.is_empty());
-                kept.retain(|l| l.line < first || l.line > last);
-                kept.extend(lines);
-                kept.sort_by_key(|l| l.line);
-                intel.lsp_tokens = Some(semantic::Tokens { legend, result_id: None, data: Vec::new(), version, lines: kept });
+                // One set: the lines asked about are replaced, the rest (and a full answer's numbers) stay.
+                let previous = intel.lsp_tokens.take();
+                let covered = intel.lsp_tokens_cover.filter(|_| previous.as_ref().is_some_and(|t| t.ranged_at == version));
+                intel.lsp_tokens = Some(semantic::Tokens::after_range(previous, legend, version, first, last, lines));
                 intel.lsp_tokens_cover = Some(covered.map_or((first, last), |(a, z)| if first <= z + 1 && a <= last + 1 { (a.min(first), z.max(last)) } else { (first, last) }));
             }
             _ => {
-                intel.lsp_tokens = Some(semantic::Tokens { legend, result_id, data, version, lines });
-                intel.lsp_tokens_cover = None;
+                let ranged_at = intel.lsp_tokens.as_ref().map_or(version, |t| t.ranged_at);
+                intel.lsp_tokens = Some(semantic::Tokens::after_full(legend, result_id, data, version, lines, ranged_at));
             }
         }
     }
@@ -218,7 +227,7 @@ impl Limoniter {
         inlay::place(&mut hints, &|line| lines.get(line).cloned());
         let version = text.version();
         let legend = semantic::Legend { kinds: vec!["type".into(), "function".into()], modifiers: vec![] };
-        let tokens = semantic::Tokens { legend, result_id: None, data: Vec::new(), version, lines: found.into_iter().map(|(line, tokens)| semantic::LineTokens { line, hash: inlay::line_hash(&lines[line]), tokens }).collect() };
+        let tokens = semantic::Tokens { legend, result_id: None, data: Vec::new(), version, complete: true, ranged_at: version, lines: found.into_iter().map(|(line, tokens)| semantic::LineTokens { line, hash: inlay::line_hash(&lines[line]), tokens }).collect() };
         let intel = doc.text.intel.get_or_insert_with(Box::default);
         // Marked as a server's, so what's known about the code isn't cleared.
         intel.lsp = true;

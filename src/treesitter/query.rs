@@ -752,6 +752,11 @@ impl Query {
         self.patterns.get(pattern_index)?.properties.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.as_deref())
     }
 
+    /// Whether a pattern has a `#set!` property at all, with a value or without (`#set! injection.combined`).
+    pub fn has_property(&self, pattern_index: usize, key: &str) -> bool {
+        self.patterns.get(pattern_index).is_some_and(|p| p.properties.iter().any(|(k, _)| k == key))
+    }
+
     /// Every match of every pattern at the nodes under `node` that overlap `range` (bytes), in the order the
     /// nodes come in the text, then by pattern.
     pub fn matches<'a>(&self, node: Node<'a>, source: &[u8], range: std::ops::Range<usize>) -> Vec<QueryMatch<'a>> {
