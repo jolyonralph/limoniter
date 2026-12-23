@@ -49,7 +49,7 @@ fn make_set(dir: &Path) -> (Vec<String>, std::path::PathBuf) {
     let choice = Choice { mode: Mode::Dj, level: false, whole: true, smooth: None, tempo: 10.0 };
     app.limamp.autodj.set(&list, choice);
     app.limamp.autodj.set_ends(&list, Ends { start: Some(files[1].clone()), end: None });
-    app.limamp.autodj.set_wishes(&list, Wishes { pins: vec![(files[2].clone(), 2)], groups: Vec::new(), shape: Shape::BuildUp });
+    app.limamp.autodj.set_wishes(&list, Wishes { pins: vec![(files[2].clone(), 2)], groups: Vec::new(), shape: Shape::BuildUp, ..Default::default() });
     let shelf = shelf_of(&app);
     assert!(shelf.lay_by_hand(&files[0], &["tempo 124.000".to_string(), "key 8A".to_string()]));
     assert!(shelf.lay_by_hand(&files[2], &["gain -3.0 dB".to_string()]));

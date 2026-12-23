@@ -516,6 +516,8 @@ fn order_body(ui: &mut Ui, state: &mut OrderBox) -> BoxOut {
                             Want::SwapOff => stop = true,
                             Want::SwapWith(a, b) => edit = s.new.iter().position(|f| *f == a).zip(s.new.iter().position(|f| *f == b)).map(|(x, y)| (x, y, Mode::Swap)),
                             Want::MoveTo(a, b) => edit = s.new.iter().position(|f| *f == a).zip(s.new.iter().position(|f| *f == b)).map(|(x, y)| (x, y, Mode::Move)),
+                            // Here the rule is set; the playlist is only changed on Accept.
+                            Want::Third(f, t) => out.wants.push(Want::ThirdRule(f, t)),
                             other => out.wants.push(other),
                         }
                     }

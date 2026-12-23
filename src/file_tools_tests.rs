@@ -775,3 +775,17 @@ fn an_sftp_address_opens_by_fetching_the_file() {
     assert!(app.open_path(Path::new("sftp://ann@127.0.0.1:1/home/ann/")));
     assert!(matches!(app.dialog, Dialog::Remote(_)));
 }
+
+#[test]
+fn a_tab_that_isnt_in_front_is_renamed_from_its_own_menu() {
+    let dir = folder("rename-tab");
+    let (mut app, _ctx, _path) = opened(&dir, "first.txt", b"one\r\n");
+    let first = app.active;
+    app.new_document();
+    assert_ne!(app.active, first);
+    app.tab_pick(first, super::file_colours_host::TabPick::Rename);
+    assert_eq!(app.active, first, "the tab renamed comes to the front");
+    assert!(matches!(&app.dialog, Dialog::Rename { name, .. } if name == "first.txt"));
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -1437,3 +1437,24 @@ fn installing_downloads_what_is_missing_in_one_go_and_says_how_it_went() {
     assert!(!install.busy());
     assert_eq!(install.note, "The buildbot said no.");
 }
+
+#[test]
+fn where_f9_runs_these_asks_again_though_a_place_is_remembered() {
+    let (mut app, _ctx) = app_with("");
+    listing(&mut app, &["10 PRINT \"HI\""], basic::Machine::Spectrum);
+    app.running.set_default(crate::running::Machine::Spectrum48, run_host::BUILT_IN_NAME);
+    app.ask_where_f9_runs();
+    let Dialog::Run(boxed) = &app.dialog else { panic!("it asks where") };
+    let run_host::RunBox::Where { remember, .. } = boxed.as_ref() else { panic!("it asks where") };
+    assert!(*remember, "the answer is kept for F9");
+}
+
+#[test]
+fn dos_system_files_start_their_disk_rather_than_run_alone() {
+    for name in ["IBMBIO.COM", "ibmdos.com", "IO.SYS", "MSDOS.SYS", "A/KERNEL.SYS"] {
+        assert!(run_host::is_dos_system_file(name), "{name}");
+    }
+    for name in ["COMMAND.COM", "BASIC.COM", "GAME.EXE"] {
+        assert!(!run_host::is_dos_system_file(name), "{name}");
+    }
+}

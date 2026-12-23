@@ -572,6 +572,10 @@ pub struct Ready {
     pub options: Vec<CoreOption>,
     /// Why the program couldn't be loaded, if it couldn't.
     pub error: Option<String>,
+    /// Whether the helper changes disks while the machine runs (0.1.4 and later say so).
+    pub can_swap: bool,
+    /// Whether the core gave libretro's disk control interface, so it can be asked to change disks.
+    pub disk_control: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -615,8 +619,14 @@ impl Ready {
         let regions = value["regions"].as_array().map(|all| all.iter().filter_map(|r| Some((r["name"].as_str()?.to_string(), r["size"].as_u64()? as usize))).collect()).unwrap_or_default();
         let mut ready = Ready { core: value["core"].as_str().unwrap_or("").into(), version: value["version"].as_str().unwrap_or("").into(), helper: value["helper"].as_str().unwrap_or("").into(), regions, error: value["error"].as_str().map(str::to_string), ..Ready::default() };
         ready.loaded = value["loaded"].as_bool().unwrap_or(false);
+        ready.can_swap = value["can_swap"].as_bool().unwrap_or(false);
         ready.update(value);
         ready
+    }
+
+    /// Whether a disk can be changed while the machine runs: the helper can, and the core lets it.
+    pub fn swaps_disks(&self) -> bool {
+        self.can_swap && self.disk_control
     }
 
     /// Takes in a geometry event, or the reply to load, which describe the machine as ready does.
@@ -632,6 +642,9 @@ impl Ready {
         }
         if let Some(fps) = value["fps"].as_f64() {
             self.fps = fps;
+        }
+        if let Some(disk_control) = value["disk_control"].as_bool() {
+            self.disk_control = disk_control;
         }
         if let Some(options) = value["options"].as_array() {
             self.options = options
@@ -792,7 +805,7 @@ impl Helper {
                 if let (Some(ready), Ok(value)) = (self.ready.as_mut(), &result)
                     && value.get("loaded").is_some()
                 {
-                    *ready = Ready { core: ready.core.clone(), version: ready.version.clone(), ..Ready::from_json(value) };
+                    *ready = Ready { core: ready.core.clone(), version: ready.version.clone(), helper: ready.helper.clone(), can_swap: ready.can_swap, ..Ready::from_json(value) };
                 }
                 self.replies.push((id, result));
                 // Replies nobody took are let go once there are many.
@@ -946,19 +959,20 @@ pub fn retro_key(key: egui::Key) -> Option<u32> {
         K::Enter => 13,
         K::Escape => 27,
         K::Space => 32,
-        K::Exclamationmark => 33,
+        // Keys typed with Shift are sent as the key they're on, Shift being held already: the cores take keys
+        // as places on a keyboard, and a code like Colon's names none, so it was dropped (no : in DOSBox Pure).
+        K::Exclamationmark => 49,
         K::Quote => 39,
-        K::Plus => 43,
+        K::Plus => 61,
         K::Comma => 44,
         K::Minus => 45,
         K::Period => 46,
         K::Slash => 47,
-        K::Colon => 58,
-        K::Semicolon => 59,
+        K::Colon | K::Semicolon => 59,
         K::Equals => 61,
-        K::Questionmark => 63,
+        K::Questionmark => 47,
         K::OpenBracket => 91,
-        K::Backslash => 92,
+        K::Backslash | K::Pipe => 92,
         K::CloseBracket => 93,
         K::Backtick => 96,
         K::Delete => 127,
@@ -1051,6 +1065,14 @@ pub fn unhex(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn symbols_typed_with_shift_go_as_the_key_theyre_on() {
+        use egui::Key as K;
+        for (typed, key) in [(K::Colon, K::Semicolon), (K::Questionmark, K::Slash), (K::Plus, K::Equals), (K::Pipe, K::Backslash), (K::Exclamationmark, K::Num1)] {
+            assert_eq!(retro_key(typed), retro_key(key), "{typed:?}");
+        }
+    }
 
     /// Mini vMac is given a disk under an ending it knows.
     #[test]

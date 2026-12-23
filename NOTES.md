@@ -34,6 +34,79 @@ Screenshot of a PHP page looked right. Clippy clean on Linux and Windows; Window
 
 FEATURES (Tree-sitter entry updated in place), WHATS-NEW and release-notes bullet added, IDEAS Done row added.
 Shared files: none beyond ts_editor.rs, src/treesitter/, data/treesitter, semantic_theme.rs (one attribute line).
+# pcboard26: the PC's board and first cards (0.26)
+
+All in `src/pc/` (declared in `src/pc.rs` after pccpu26's `bus`): `pit.rs`, `pic.rs`, `dma.rs`, `ppi.rs`,
+`keyboard.rs`, `speaker.rs`, `fdc.rs`, `hdc.rs`, `crtc.rs` (the MC6845, shared by CGA and MDA), `cga.rs`,
+`mda.rs` (MDA and Hercules), `font.rs` (CP437 fonts). Nothing is in a menu yet: the machine (`machine.rs`, BIOS,
+F9, panel) is the next agent's. No shared editor files touched; `src/pc.rs` gains a block of `pub mod` lines.
+
+## How the machine wires them (for the machine agent)
+- Clocks: crystal 14.31818 MHz = "dots". CPU clock = dot/3, PIT clock = dot/12 (one `Pit::tick` per 4 CPU clocks).
+  `Cga::run_to(dot)` takes dots; MDA/Hercules have their own 16.257 MHz dots (`mda::dot_for_cpu_clock`).
+  FDC and HDC move on in microseconds (`advance(us)`); the keyboard too (`Keyboard::update(&mut ppi, us)`).
+- Speaker: after each PIT tick, `speaker.tick(pit.out(2), ppi.speaker_data())`; `pit.set_gate(2, ppi.timer2_gate())`
+  when port 61h is written. `speaker.take()` gives mono f32 at the host rate (band-limited, AC-coupled).
+- Refresh: `Refresh::update(&mut dma, pit.out(1))` each PIT tick; when `dma.pending()`, `dma.transfer(ch)` and hold
+  the CPU for the cycle (`dma.stolen` counts them). Channel 2 = `fdc.dreq()/dma_read()/dma_write()/terminal_count()`,
+  channel 3 = `hdc.dreq()/dma_read()/dma_write()`.
+- IRQs into `pic.set_irq`: 0 = `pit.out(0)`, 1 = `ppi.irq1()`, 5 = `hdc.irq()`, 6 = `fdc.irq()`. INTR = `pic.intr()`,
+  the second acknowledge cycle answers `pic.acknowledge()`.
+- CGA memory: `cpu_read/cpu_write(offset, dot)` return the wait states (CPU clocks) to put in the bus Answer.
+  Pass the dot of the cycle's T3 (`(clock + 2) * 3`); snow and waits both come from that.
+- Ports: PIT 40-43h, PIC 20-21h, DMA 00-0Fh and pages 80-83h, PPI 60-63h, FDC 3F2/3F4/3F5 (+3F7 if
+  `has_rate_register`), HDC 320-323h, CGA 3D0-3DFh, MDA/Hercules 3B0-3BFh.
+- Hard disk protocol for our own BIOS: see the module comment in `hdc.rs` (select, 6-byte DCB, data by DMA or PIO,
+  status byte, Request Sense). Sectors in the DCB count from 0.
+- Fonts: `font::cga_from_rom` / `mda_from_rom` take IBM's 8K character ROM (or a 2K/4K dump); otherwise
+  `own_cga(true)` / `own_mda()`.
+
+## Entries
+- FEATURES.md (when the machine can be used; nothing to see yet): "The PC's board in Limoniter's own code: the
+  8253 timer, 8259 interrupts, 8237 DMA with memory refresh, the 8255 and the XT keyboard, the speaker (band-limited),
+  the µPD765 floppy controller with 160K to 1.44M images and real seek and rotation timing, the XT's hard disk adapter
+  with raw images of any shape, CGA cycle by cycle (snow, wait states, composite colour from old and new cards),
+  MDA and Hercules. The person's character ROM if they have one, else Limoniter's own CP437 fonts."
+- IDEAS Done row: `| The PC's board and first cards: PIT, PIC, DMA, PPI, keyboard, speaker, floppy and hard disk
+  controllers, CGA (cycle-exact, composite), MDA and Hercules | 0.26 |`
+- I left FEATURES.md, WHATS-NEW.md and release-notes alone: none of it can be seen until the machine exists.
+
+## Tested (unit tests, `cargo test -- pc::`)
+- PIT: each mode's output clock by clock against the data sheet (mode 0 N+1, first-byte stop, mode 2 low clock,
+  mode 3 even and odd, mode 4 strobe, mode 1 one-shot, gate), latches, BCD, 8254 read-back and the 8253 ignoring
+  it, new count waiting for period end, 18.2 Hz tick.
+- PIC: BIOS init, priorities and nesting, non-specific/specific EOI, edge vs level, mask, spurious IR7, OCW3
+  reads, auto-EOI, rotation, poll, set priority, special mask.
+- DMA: a BIOS-style floppy read set-up, TC and status, masks/priority, auto-init, master clear, refresh from PIT
+  counter 1 (100 refreshes in 1800 PIT clocks).
+- PPI and keyboard: PC and XT switch reading, port B bits, the 20 ms clock-low reset giving AAh, byte timing, the
+  shift register holding the next byte, overflow FFh, the set-1 table.
+- Speaker: a 1 kHz tone's frequency and level; ultrasonic tone stays quiet (band limit).
+- FDC: reset polling, specify, seek time (5 steps at 4 ms), read by DMA with TC result, multi-track, end of
+  cylinder, rotation (same sector again waits a turn; the next one doesn't), missing sector after two index holes,
+  wrong cylinder, overrun, write, format, write protect, recalibrate's 77-step limit, Read ID, invalid commands,
+  motor off waits for ever, non-DMA read, data rate vs 1.44M media, disk change line, all seven image sizes.
+- HDC: initialise, multi-sector read wrapping heads and cylinders, write, errors and sense bytes, interleave timing
+  (3:1 about three turns a track, 1:1 a turn a sector), format, sector buffer, geometry guesses (MBR and size).
+- CRTC: frame timing (114x262, 80x200 shown), addresses per row, start address, a total written below the count
+  running round to 255, 16-line vsync, cursor blink.
+- CGA: reenigne's wait-state distribution (one 3, three each of 4 to 8, average 5.8125), an 80x25 frame's dots and
+  a character's pixels against the font from a synthetic memory image, 320x200 palette 1 bright with background
+  and border, 640x200 colour, status bits, snow in 80 columns only, composite artifact colours steady and
+  distinct, grey without colour burst.
+- MDA/Hercules: 50 Hz frame, reverse, underline line, bright, invisible, ninth column joining box lines; Hercules
+  configuration switch gating graphics and page 1, page 1 second bank, frame size, status bit 7 in vsync.
+
+## Not tested / approximate
+- Nothing has run real software yet: there's no machine. No real disks, no BIOS, no hardware comparison.
+- Composite colour is a model (chroma phases in eighths, levels guessed), not reenigne's measured values; the
+  web pages with those weren't reachable. It needs checking against 8088 MPH screenshots once the machine runs.
+- Snow puts the CPU's byte in the one character fetched at that moment; real snow's exact cell/phase isn't modelled.
+- The HDC's timings (seek 3 ms + 0.3 ms a cylinder, 100 µs overhead) are rough; Format Drive fills with zeros.
+- FDC: scan commands answered as invalid; deleted data marks can't exist in raw images; no double-stepping.
+- MDA font: our own 9x14 is the 8x8 letters drawn taller (box drawing and shades are drawn at full size); the
+  person's ROM looks right. CGA thick font is the thin one doubled sideways.
+- The 5150's PB2 switch-half choice follows the Technical Reference as I read it; checked only against itself.
 
 # editor26: inlay hints, semantic colouring, sticky headers, the map
 # ts26: Tree-sitter in safe Rust
@@ -320,3 +393,222 @@ FAT32 and disks over 504 MB formatted; a formatted Amiga FFS hdf.
 `puae_chipmem_size=2`); the PUAE option names and values are guesses from its menus, untried. NOT done: a helper change for
 libretro's disk control interface (no hot swap; Limoniter restarts the machine with the disk instead); F9 itself doesn't start
 a set (only `prepare_set` exists, not yet called from the UI); no ZIP-of-disks; no fake-core test of the disk-control calls.
+
+# diskswap26: disk sets that really run, swapped through the helper
+
+**Built.** `src/disk_sets.rs` (new): which machines take sets (Amiga, C64, ST, Spectrum, PC), finding a set from any disk,
+an `.m3u` or a ZIP of disks (`find`, `zip_disks`, `first_disk`), and the running set's state (`Disks`, `Change`).
+`machine_launch::prepare_set(kind, saved, model, set, first, folder)` now lays out every disk (copies, `set.m3u`, labels
+`FILE|LABEL` for PUAE/VICE only), disk `first` at the top, saved hard disks after; gives `SetLaunch { launch, copies, order }`.
+F9/Run on a disk of a set, an .m3u or a ZIP (run_host: `first_disk` hook) starts the whole set (`RetroRun::start_with`'s
+new `set` argument, from `set_start_for`: only when the run is itself a disk image, so a program picked off a disk runs
+alone as before). Panel: `Disk N ▸` and `Disks…` for any set run, through `pick_disk` (helper `insert_disk`), or a restart
+with that disk first when the helper/core can't (`restart_first`). Drive A (saved machines) now adds the floppy and its
+set via `add_disk`, `insert` on the chosen one; old helpers still restart with the floppy as program. `Ready.can_swap`,
+`Ready.disk_control`, `Ready::swaps_disks`. `machine_host::Active` lost `pending`, `set`, `at`.
+
+**Helper (limoniter-retro 0.1.4, /root/lwt/retro-helper26, committed there).** Env 13, 57 (answers 1), 58; commands
+`disks`, `eject`, `disk_index`, `insert_disk`, `add_disk` (path only, data NULL, as RetroArch); `--disk-index N`
+(set_initial_image before load_game; cores without it, such as PUAE, get the disk put in after the first frame);
+ready says `"can_swap":true`, ready/load say `disk_control`. Test core: a disk list from the game or its .m3u, option
+`testcore_disks` = ext|basic|none, state in RAM 32-36. Four new protocol tests.
+
+**PUAE, read from libretro-uae (fetched to /root/lwt/puae-src, read only).** `puae_floppy_multidrive` (enabled|disabled,
+default enabled): disks 2-4 of the .m3u go in DF1-DF3 (`floppyNtype=0`), skipping "Save Disk" labels; there is no drive
+count option, the list's length is it (MAX_FLOPPY_DRIVES 4). `puae_chipmem_size` auto|1|2|3|4 (×512K),
+`puae_bogomem_size` auto|0|2|4|6|7 (×256K, slow/trapdoor; the old code wrongly said `puae_slowmem_size`),
+`puae_fastmem_size` auto|0|1|2|4|8 (MB). Presets: A500 = 0.5 chip + 0.5 slow (and "auto" for floppies = A500),
+A500OG = 0.5 chip only. A set gets `puae_bogomem_size=2` only when the model has under 1 MB (not chip memory: 1 MB chip
+needs ECS). .m3u lines `FILE|LABEL`, `#SAVEDISK:NAME`, `#COMMAND:`, `#` comments; disk control ext with labels and
+paths but `set_initial_image` NULL; swaps act on DF0 only. VICE: same dc code, labels, `vice_floppy_multidrive` (default
+disabled, left so: C64 sets swap in drive 8). Hatari and Fuse take .m3u and give disk control; Fuse uses the initial
+image; neither reads `|LABEL`, so their lists have none.
+
+**Tested (Linux).** Helper: `cargo test --release` (all 16) and clippy -D warnings. Limoniter: disk_sets (ZIP order,
+picked disk, lone/other-machine ZIPs, named and .m3u sets, swap/restart choice, replies), machine_launch (3 disks →
+DF0-DF2 with labels, A500OG → bogomem 2, auto/A500/A1200 nothing, first disk moved, saved options win, 5 disks listed,
+Spectrum list unlabelled), retro_host with a shell stand-in helper: ZIP of three disks → args carry multidrive and
+1 MB, two swaps without restart; 0.1.3 stand-in → restart with disk 3 first, Drive A falls back; Drive A adds the set.
+
+**Windows** (cargo.exe in wt/diskswap26-win): clippy -D warnings clean; disk_sets, machine_launch, retro_host and
+retro tests pass (34; the stand-in helper tests are Unix-only). The helper's own tests weren't run on Windows.
+
+**Not tested.** No real PUAE/VICE/Hatari/Fuse/DOSBox Pure core or real disks here: that PUAE boots Amazing Tunes II in
+three drives, that the extra drives and 1 MB are seen, that swaps reach the emulated drive, that `add_disk` with a path
+only works in PUAE (it reads `info->path`, so it should). The panel buttons were not clicked in a test or screenshot
+(they call the tested `pick_disk`).
+
+**To try it.** Build the helper (already built here: `/root/lwt/retro-helper26/target/release/limoniter-retro`, 0.1.4;
+on Windows `cargo.exe build --release` in a copy of that folder on H: gives `limoniter-retro.exe`). Don't replace the
+installed one: start Limoniter with `LIMONITER_RETRO_HELPER` set to the new helper's path (Windows: `set
+LIMONITER_RETRO_HELPER=H:\...\limoniter-retro.exe` then start limoniter.exe from that prompt). That's used unless a
+helper was picked with Settings, **Choose helper…**; if one was, pick the new one there instead and the old one again
+afterwards. Then open one of the three ADFs (or a ZIP of them) and press F9 for the Amiga: the panel shows Disk 2 ▸.
+# pcmachine26: the PC put together (0.26)
+
+## The card slot interface (for pcvideo26 and pcsound26)
+`src/pc/card.rs`: `trait Card` (a card in a slot) and `Slot` (given to `plug`: `cpu_hz`, `sample_rate`,
+`sixteen_bit`; `slot.dot(clock)` for 14.318 MHz dots, `slot.us(clock)`). A card gives `ports()` and `memory()`
+(inclusive ranges; asked again after each port write it answers, so windows can move), `option_rom()` (its address;
+the bytes come through `memory_read`), `io_read/io_write`, `memory_read/memory_write` (bytes, with wait states,
+all at the processor clock), `run_to(clock)` (called before each cycle it answers and at least once a frame),
+`irq()` (bitmask of IRQ 0-7 held up), `dreq()` (bitmask of DMA channels 1-3) with `dma_read/dma_write/terminal_count`,
+`picture()` -> `Option<Picture>` (RGBA, width, height, aspect; the first card with a picture is shown, else the
+board's CGA/MDA), `frames()`, `take_sound()` (stereo `[f32; 2]` at the slot's rate), `reset`, `save/load` (bytes),
+`describe()` (debugger lines), `as_any/as_any_mut`. Put a card in with `Pc::plug(Box<dyn Card>)` (machine.rs).
+
+## The machine, BIOS, ROMs and panel
+- `src/pc/machine.rs`: `Pc` (Cpu<Board>), `Board` implements the CPU's `Bus`: RAM, ROM at F0000, our disk ROM at C8000,
+  PIT/PIC/DMA/refresh/PPI/keyboard/speaker/765 FDC/XT HDC/CGA/MDA, the PC1512's extras (`src/pc/amstrad.rs`: plane
+  mode 3DD-3DF, mouse 78h/7Ah, RTC 70h/71h) and the cards. Models 5150, 5160, Compaq Portable (CGA drawn as 8x16
+  green text, `amstrad::compaq_text`), PC1512 (8 MHz 8086). Save/Load state is an in-memory `Snapshot` (the CPU isn't
+  Clone, and no other built-in machine writes state files). Debugger: registers, disassembly (cpu_view), Step, Step
+  over, breakpoints by linear address, memory, I/O log.
+- `src/pc/bios/bios.asm` (own BIOS, assembled by `src/asm/x86` on first use, `pc::bios`) and `bios/disk.asm` (8K
+  hard disk ROM at C8000 for the XT controller, tables patched for the disks attached, so it works with IBM's BIOS
+  too). Written from the IBM Technical Reference's interfaces; no IBM code. `src/pc/loader.rs`: a boot sector that
+  runs one .COM (INT 20h/21h 00,01,02,06,07,08,09,0B,25,30,35,4C) when no DOS disk is chosen.
+- `src/pc_roms.rs`: the person's ROMs known by contents and sum (IBM 8K sum zero + model byte FF/FE + "IBM"; COMPAQ;
+  Amstrad 16K or two interleaved 8K chips; BASIC 32K or four 8K chips with its banner). No hash lists fetched. Kept via
+  rom_store, chosen in `pc.txt` (also the DOS disk and a fresh machine's model).
+- `src/pc_host.rs`: panel, F9 (`Target::Pc`, offered first for Machine::Pc), the saved-machine question routes to it
+  (`machine_question_for_built_in_pc`), saved machines' hard disks on the XT controller (written back every 3 s and when
+  switched off). ROMs and DOS disk are chosen on the panel, not in Settings (as the Mac does).
+- Shared files changed: `src/pc/keyboard.rs` (`code_for_char`), `src/pc.rs`, `run_host.rs`, `machine_host.rs`,
+  `app.rs` (panel call, module), `popout_host.rs`, `one_sound_host.rs`, `trainer_host.rs`, `live_host.rs`, `main.rs`.
+
+# pcsound26: AdLib, Sound Blaster, MPU-401, Tandy/PCjr sound (0.26)
+
+New modules in `src/pc/` (all implement `card::Card`; time inside them is in 14.318 MHz crystal ticks, `slot.dot(clock)`):
+- `opl.rs` (+ `opl/tests.rs`): YM3812 (OPL2) and YMF262 (OPL3), a port of ymfm's OPL code (BSD-3, notice kept in the file).
+  `Opl::new(Revision)`, `write(offset, data)`, `read(offset)`, `read_status()`, `run(ticks, |tick, l, r|)` (a sample every
+  288 ticks, timers counted in input clocks), `generate()` (one sample as ymfm's).
+- `sound_out.rs`: `SoundOut` (levels set at crystal ticks -> band-limited steps -> host-rate stereo frames, AC-coupled).
+- `adlib.rs`: `AdLib` (388h-389h, no IRQ).
+- `blaster.rs` (+ `blaster/tests.rs`): `Blaster::new(Settings { model: Sb1|Sb2|Pro|Pro2, base, irq, dma }, rate)`;
+  `settings.blaster()` gives the BLASTER string ("A220 I7 D1 T3") for the machine to put in AUTOEXEC/the environment.
+  `midi_out` collects bytes from DSP command 38h (not routed anywhere yet: the machine could feed them to an `Mpu401`).
+- `mpu401.rs`: `Parser` (MIDI bytes -> `Message`), `Synth` (engine with 16 `midi_play::sounds::as_asked` parts, channel 10
+  drums; the SoundFont from `midi_song::chosen()` read on a thread and swapped in when ready), `Mpu401` (330h/331h,
+  IRQ 2). `plug` makes the synth at the slot's rate (no SoundFont in tests).
+- `tandy_sound.rs`: `TandySound::new(Model::Pcjr|Tandy1000, rate)`, ports C0h-C7h. **For the machine**: on each write
+  to 61h call `port_b(value, tick)` (downcast via `as_any_mut`), and mix the speaker only when `speaker_heard()`.
+
+Choices: DSP answers reset with AAh 20 us after the bit goes to 0; busy 2 us after each write; DMA bytes asked one per
+sample (one per 2/3/4 samples for ADPCM), IRQ when the block's last byte arrives; Pro mixer levels heard relative to
+its reset value (99h), 4 dB steps; OPL3 outputs A+C left, B+D right; DAC full scale 0.6, FM 1.0, speaker 0.5.
+SN76496 noise uses the TI 15-bit register (`Variant::Bbc`). MPU-401 reset in UART mode leaves it without an ACK;
+intelligent-mode commands are ACKed and ignored.
+
+Tested: OPL2/OPL3 against ymfm itself (its C++ built in /root/lwt/pcsound26-wt from github.com/aaronsgiles/ymfm, never in
+the tree): four register scripts (a piano, waveforms/feedback/vibrato/tremolo/KSL, rhythm mode, OPL3 4-op both banks
+with all waveforms and outputs), first samples and an FNV hash of every sample identical; AdLib timer detection
+(79 vs 81 us); SB reset/versions/E0/E4/E8/D8/F2, reset timing, single-cycle and auto-init DMA through pcboard26's 8237
+(IRQ timing within 2%), pause/continue, 2-, 2.6- and 4-bit ADPCM values, silence, speaker switch, high-speed lockout,
+Pro mixer and stereo, FM detection at +8 and 388h for each model, BLASTER string, the card through the `Card` trait;
+MPU parser (running status, real-time, sysex, system common), UART handshake, a note heard through the engine and
+released; Tandy pitch and the PCjr multiplexer.
+Linux clippy (-D warnings, all targets) clean; Windows cargo.exe clippy clean and the 31 tests pass there too.
+Not tested: any real program or game on the machine (the machine wasn't running yet), real hardware, real SoundFonts
+in the MPU path (made instruments only), DSP command E2h (DMA identification: not done), the SB's MIDI in/UART modes,
+the SB16 (left for the 286 release), Pro's input filter bits, save/load state of the cards (not done: `save` empty).
+
+## pcmachine26: tested, not tested, to decide
+- Tests (`pc::machine::tests`, `pc_roms`, `app::pc_host`): our BIOS boots a test boot sector that prints through
+  INT 10h, reads sector 2 by INT 13h and reads a key by INT 16h (XT, and a 5150 with MDA); a .COM runs from the
+  loader's floppy and reads a key; the PC1512's plane mode draws its 16 colours and reads a plane back; the BIOS and
+  disk ROM assemble (sums zero); ROMs are known by content (made-up images: IBM sums, two PC1512 chips, four BASIC
+  chips) and the choice is kept as text.
+- Ignored `compaq_dos_211_boots_and_runs_interest_bas` (LIMONITER_COMPAQ_DISK, the person's own disk, run here only by
+  the env var): Compaq DOS 2.11 boots on our BIOS to the date/time questions and A>, BASIC 2.10 starts, LOAD
+  "INTEREST" and LIST work, PRINT 2+2 gives 4, but RUN and GOTO 10 both give "Syntax error" with no line number,
+  exactly as DOSBox did. Two emulations agreeing suggests the file or this BASIC needing the Compaq's own BIOS; worth
+  trying with the person's Compaq ROM (ROMs... on the panel). The test still asserts no Syntax error, so it fails.
+- Found while booting it: floppy overruns when the disks advanced in long steps (now 8 us steps with the DMA
+  between), and the BIOS changed data rate on any error (now only when no address mark was found).
+- Ignored `trace_a_boot` (LIMONITER_TRACE_DISK, _MODEL, _FRAMES): every failing INT 13h with the FDC and DMA ports.
+- Sound cards from pcsound26: AdLib, Sound Blaster (BLASTER set in AUTOEXEC.BAT with a DOS disk) and MPU-401 are
+  checkboxes on the panel for a fresh machine (a saved machine's `cards` setting); port 61h writes go to a Tandy
+  sound card's `port_b`, and the speaker is muted when its multiplexer says so. None of our four models is a PCjr or
+  Tandy, so the Tandy sound isn't offered yet.
+- Not tested: real hardware; the person's IBM/Compaq/Amstrad ROMs (none here: recognition tested on made-up images);
+  BASICA with IBM's ROMs; DOS Plus/GEM on the PC1512 (its own BIOS calls not added: unknown which it needs); the
+  PC1512 joystick key codes (from MAME's documentation, unverified); hard disks from saved machines booting (the disk
+  ROM's INT 13h is untested beyond assembling); the Windows panel by hand.
+- To decide: whether ROMs and the DOS disk belong in Settings as well as the panel; which models get Tandy sound.
+
+# pcvideo26: EGA, VGA, the PC1640's Paradise EGA, PCjr and Tandy 1000 video (0.26)
+
+New files, all in `src/pc/` (declared in `src/pc.rs` in a block marked pcvideo26): `ega.rs` (+ `ega/tests.rs`,
+`ega/tests/bios.rs`) the EGA and VGA; `video_modes.rs` the standard modes' register tables and the DAC tables;
+`video_bios.asm` + `video_rom.rs` our own video BIOS (option ROM); `video_card.rs` the EGA/VGA as a `card::Card`;
+`pega.rs` the PC1640's Paradise EGA; `jr.rs` the PCjr's and Tandy 1000's video. Shared files changed: `src/pc.rs`
+(module lines), `src/pc/font.rs` (`own_vga()`, an 8x16 font, added after `own_mda`). No editor files touched.
+
+## For the machine agent (how to wire them)
+- EGA/VGA: `Pc::plug(Box::new(video_card::EgaCard::new(ega::Model::Vga, ega::Monitor::Enhanced)))` (or
+  `Model::Ega { kilobytes: 64|128|256 }` with `Monitor::Enhanced|Colour|Mono`). Ports and memory follow the card's
+  registers (ask `ports()`/`memory()` again after port writes, as `card.rs` says). The ROM is at C0000h (`option_rom`),
+  24K, signature and checksum good: the board's BIOS must far-call C000:0003 in its option-ROM scan. Its init moves the
+  old INT 10h to INT 42h, sets INT 10h, 1Fh and 43h, the BIOS data area's 40:87-40:89, the equipment word's video
+  bits, and sets mode 3 (7 on a mono EGA). IRQ 2 is the vertical retrace interrupt (`irq()` bit 2) when the CRTC
+  enables it. Picture: `Picture { width, height, aspect 4:3 }`, sized by the mode (640x400 for 13h, 720x400 VGA text,
+  640x350 EGA, 640x200 EGA 200-line; the 320-wide modes come doubled across).
+- Ega's own time: `run_to(dot)` in 14.318 MHz dots (CPU clock x3 on the 5150); the card converts to its own dot clock.
+- PC1640: `pega::Pega::new(Monitor::Enhanced, font::own_cga(true), font::own_mda())` (or the person's ROM fonts). Not a
+  `Card` yet: the PC1640 machine should wrap it (`claims_port` 3B0-3DF, `claims`/`read`/`write`, `io_read/io_write`
+  with dots, `run_to`, `ega.picture()`); our ROM (`video_rom::build(Model::Ega{256}, monitor)`) gives it a BIOS.
+  `locked` fixes the emulation (the PC1640's switches).
+- PCjr/Tandy: `jr::JrVideo::new(jr::Kind::Pcjr|Tandy1000, font)` isn't a card either: its picture is in system RAM,
+  so the machine gives `run_to(dot, &ram)`, `io_read/io_write(port, value, dot, &ram)`, sends B8000-BFFFF accesses
+  through `cpu_address()` to RAM, and sets `bank_base` (0 on the PCjr; the Tandy's video 128K). Picture like CGA's
+  (`WIDTH`x`HEIGHT` RGBI dots, `picture()` RGBA). Our ROM doesn't cover these: their own BIOS modes 8-0Ah need the
+  PCjr/Tandy BIOS (person's ROM) or the machine agent's INT 10h.
+
+## How it's built
+- Drawn a line at a time when the beam finishes each line, from the registers then: palette/DAC changes between
+  lines show (raster bars), changes within a line show from the next. Start address taken at the vertical retrace
+  start; panning read per line; line compare resets the address from the next line (and the panning with AC 10h bit 5).
+- Not modelled: the EGA's light pen, the CRTC's horizontal blank/sync placement within a line (status bit 0 is
+  "outside the displayed area"), the count-by-two and HRS line doubling except count-by-2/4 on addresses, the VGA's
+  8-bit mode putting pixels through the palette (bypassed: mode 13h's palette is the identity anyway), the EGA's
+  64K odd/even page bit, the CRTC's cursor skew, 360-dot VGA text at 350 lines (INT 10h 1200h BL=30h is accepted but
+  text stays 400 lines). Memory wait states are a flat 1 (approximate).
+- The PEGA's Paradise registers beyond AutoSwitch aren't known to me: it switches by the registers written, as
+  Paradise's AutoSwitch cards do; the PC1640's own extension registers, if any program needs them, are missing.
+- Video BIOS: INT 10h 00-0F, 10h (00-03, 07-09, 10, 12, 15, 17-1A), 11h (00-04, 10-14, 20-24, 30), 12h (10h; VGA
+  30-34, 36h), 13h, 1Ah. Not done: 1Bh/1Ch (state), 10h/13h colour paging, 10h/1Bh grey summing, reading characters
+  in graphics modes (08h returns 0), the EGA's and VGA's save pointer table (40:A8 left 0).
+
+## Tested (`cargo test --release -- pc::ega pc::pega pc::jr`)
+- Registers: write modes 0-3, latches, set/reset, rotate + XOR, bit mask, map mask, read modes 0 and 1, the EGA
+  having no write mode 3, 64K planes wrapping, the VGA's protect bit, the DAC's ports and pel mask, the AC flip-flop,
+  the retrace interrupt, save/load.
+- Pictures from memory images: mode 13h, Mode X (and write mode 1 copying four pixels), mode 12h with the palette and
+  colour plane enable, CGA mode 4 on the VGA, VGA text from a font in plane 2 (9th column, box drawing), the cursor
+  blinking, the split screen (and its 10-bit line compare), panning 1-7 dots, the start address waiting for the
+  retrace, the split screen resetting the panning; frame and line rates (70/60 Hz, 31.5/21.8/15.7 kHz), the status
+  register's retrace (2 lines) and display (400 lines) as demos poll them; EGA monitor colours (brown in both).
+- Our BIOS on our 8088 (option ROM start-up then INT 10h): teletype text and the font in the picture, the cursor,
+  mode 13h and 12h pixels written and read (with XOR), characters in modes 0Dh and 4, scroll and write string,
+  43/50 lines with the 8x8 font, EGA 350-line text and its 12h/10h answer, the VGA's 1Ah, the DAC through 10h, a
+  200-line EGA and a mono EGA starting in mode 7.
+- PEGA: CGA text, 320x200 with palettes and the status retrace, MDA text with underline and the 9th column, Hercules
+  graphics (four banks, page 2, bit 7 of 3BAh), back to the EGA, locked.
+- PCjr/Tandy: 320x200x16 from four banks of the CRT page, the palette and mask, 160x200x16, 640x200x4, text through
+  the palette, the status register, the Tandy's CGA palettes and its 16-colour mode by 3DA/3DE.
+- Looked at: `LIMONITER_PC_SHOTS=folder cargo test --release -- --ignored pc::ega::tests::bios::pictures` writes
+  PNGs of our BIOS's VGA and EGA text (colours, box line, cursor), mode 13h's default 256 colours with a title, and
+  mode 12h pixels with text over them; seen right on 23 Dec.
+- Linux: clippy (CI's flags) clean, 35 tests pass. Windows (cargo.exe from wt/pcvideo26-win): clippy clean, the
+  same 35 pass.
+- Not tested: anything on real programs (Keen, demos) since no machine runs them yet; real hardware comparisons of
+  the colours and the retrace's exact dot; the PCjr/Tandy against their BIOSes.
+- Video from pcvideo26: Display "EGA/VGA" plugs `EgaCard` (VGA, enhanced monitor) in `Pc::new`; our BIOS's option-ROM
+  scan now starts at C0000h (IBM's own PC BIOS starts later, so with the person's IBM ROMs a VGA may not be found).
+  Test `a_vga_card_is_found_by_the_rom_scan`. Left for later: the PC1640 (Paradise EGA wrapping), Tandy 1000 and PCjr
+  models (JrVideo wrapping, their INT 10h modes 8-0Ah, Tandy sound offered). `pc::ega::tests::bios::characters_are_
+  drawn_in_planar_and_cga_graphics_modes` overflows at ega.rs:317 in a debug build (passes in release, its owner's).
+
+# djthirds26
+Keep in first/middle/last third: src/autodj_thirds_host.rs, rules in autodj_rules.rs (Wishes.thirds, THIRD_WEIGHT penalty in the search), saved on "third" lines (autodj.rs). Windows clippy/tests not run.

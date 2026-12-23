@@ -109,7 +109,7 @@ impl Limoniter {
             .sessions
             .iter()
             .filter_map(|s| match &s.kind {
-                SessionKind::BuiltIn { doc_id, .. } | SessionKind::Atari2600 { doc_id, .. } | SessionKind::Vectrex { doc_id, .. } | SessionKind::Micro { doc_id, .. } | SessionKind::Teaching { doc_id, .. } | SessionKind::Retro { doc_id, .. } | SessionKind::Acorn { doc_id, .. } | SessionKind::Archimedes { doc_id, .. } | SessionKind::Mac { doc_id, .. } => Some(*doc_id),
+                SessionKind::BuiltIn { doc_id, .. } | SessionKind::Atari2600 { doc_id, .. } | SessionKind::Vectrex { doc_id, .. } | SessionKind::Micro { doc_id, .. } | SessionKind::Teaching { doc_id, .. } | SessionKind::Retro { doc_id, .. } | SessionKind::Acorn { doc_id, .. } | SessionKind::Archimedes { doc_id, .. } | SessionKind::Mac { doc_id, .. } | SessionKind::Pc { doc_id, .. } => Some(*doc_id),
                 SessionKind::App { .. } => None,
             })
             .collect()
@@ -235,6 +235,7 @@ impl Limoniter {
                 self.acorn_panel(ui);
                 self.archimedes_panel(ui);
                 self.mac_panel(ui, true);
+                self.pc_panel(ui);
                 self.teaching_panel(ui);
             }
         }

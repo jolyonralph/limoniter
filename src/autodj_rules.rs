@@ -70,6 +70,9 @@ impl Shape {
 /// What the shape counts for beside how the tracks go into each other (per track, at the worst).
 const SHAPE_WEIGHT: f64 = 3.0;
 
+/// What each place a track is outside the third it is kept in costs: more than any order of transitions can gain.
+const THIRD_WEIGHT: f64 = 100.0;
+
 /// The tracks kept in their places and the tracks kept together, and the shape: what the person has asked for besides
 /// the start and end. Kept per playlist.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -79,11 +82,69 @@ pub struct Wishes {
     /// Runs of tracks kept back to back, in this order.
     pub groups: Vec<Vec<String>>,
     pub shape: Shape,
+    /// A track and the third of the set (0 the first, 1 the middle, 2 the last) it is kept in.
+    pub thirds: Vec<(String, u8)>,
+}
+
+/// The places (as a range, counting from 0) of a third of a set of `n` tracks: by count, so the three together cover
+/// every place. None for a set too short to have thirds, or a third that isn't one.
+pub fn third_places(third: u8, n: usize) -> Option<std::ops::Range<usize>> {
+    if n < 3 || third > 2 {
+        return None;
+    }
+    let t = usize::from(third);
+    Some(t * n / 3..(t + 1) * n / 3)
+}
+
+/// The third (0 to 2) a place is in, in a set of `n` tracks.
+#[cfg(test)]
+pub fn third_of_place(place: usize, n: usize) -> Option<u8> {
+    (0..3u8).find(|t| third_places(*t, n).is_some_and(|r| r.contains(&place)))
+}
+
+/// How the third is said to the person.
+pub fn third_word(third: u8) -> String {
+    match third {
+        0 => crate::i18n::tr("first third").to_string(),
+        1 => crate::i18n::tr("middle third").to_string(),
+        _ => crate::i18n::tr("last third").to_string(),
+    }
 }
 
 impl Wishes {
     pub fn is_empty(&self) -> bool {
-        self.pins.is_empty() && self.groups.is_empty() && self.shape == Shape::Steady
+        self.pins.is_empty() && self.groups.is_empty() && self.shape == Shape::Steady && self.thirds.is_empty()
+    }
+
+    /// The third a track is kept in (0 to 2), if it is kept in one.
+    pub fn third_of(&self, file: &str) -> Option<u8> {
+        self.thirds.iter().find(|(f, _)| f == file).map(|(_, t)| *t)
+    }
+
+    /// With a track kept in a third of the set of `n` tracks. Refused (in words) when the set is too short, the track
+    /// starts or ends the mix or is kept at a place, or the third has no room left for it.
+    pub fn with_third(&self, file: &str, third: u8, ends: &Ends, n: usize) -> Result<Wishes, String> {
+        let Some(places) = third_places(third, n) else {
+            return Err(crate::i18n::tr("A playlist needs at least three tracks to be split into thirds.").to_string());
+        };
+        if ends.start.as_deref() == Some(file) || ends.end.as_deref() == Some(file) {
+            return Err(crate::i18n::tr("This track starts or ends the mix, so it is already kept in its place.").to_string());
+        }
+        if self.pin_of(file).is_some() {
+            return Err(crate::i18n::tr("This track is kept at a place. Let it move first.").to_string());
+        }
+        let others = self.thirds.iter().filter(|(f, t)| *t == third && f != file).count();
+        if others >= places.len() {
+            let word = third_word(third);
+            return Err(crate::i18n::tf!("The {word} is already full of tracks kept in it."));
+        }
+        let mut out = self.without_third(file);
+        out.thirds.push((file.to_string(), third));
+        Ok(out)
+    }
+
+    pub fn without_third(&self, file: &str) -> Wishes {
+        Wishes { thirds: self.thirds.iter().filter(|(f, _)| f != file).cloned().collect(), ..self.clone() }
     }
 
     pub fn pin_of(&self, file: &str) -> Option<usize> {
@@ -111,6 +172,8 @@ impl Wishes {
         }
         let mut out = self.clone();
         out.pins.retain(|(f, _)| f != file);
+        // A kept place says more than a third does.
+        out.thirds.retain(|(f, _)| f != file);
         out.pins.push((file.to_string(), place));
         Ok(out)
     }
@@ -141,7 +204,9 @@ impl Wishes {
         let n = files.len();
         let pins = self.pins.iter().filter(|(f, p)| files.contains(f) && *p < n).cloned().collect();
         let groups = self.groups.iter().map(|g| g.iter().filter(|f| files.contains(f)).cloned().collect::<Vec<_>>()).filter(|g| g.len() >= 2).collect();
-        Wishes { pins, groups, shape: self.shape }
+        // A set too short for thirds has none.
+        let thirds = if n >= 3 { self.thirds.iter().filter(|(f, _)| files.contains(f)).cloned().collect() } else { Vec::new() };
+        Wishes { pins, groups, shape: self.shape, thirds }
     }
 
     /// Two tracks swapped in the playlist: a pin stays with its place (it goes to the track that takes it), and a
@@ -157,7 +222,7 @@ impl Wishes {
                 groups.push(g.clone());
             }
         }
-        (Wishes { pins, groups, shape: self.shape }, notes)
+        (Wishes { pins, groups, shape: self.shape, thirds: self.thirds.clone() }, notes)
     }
 
     /// A track moved to another place in the playlist: pins and groups it is in are let go (the others stay).
@@ -344,11 +409,25 @@ impl Rules {
         gaps
     }
 
+    /// The places each track kept in a third may be at. A track that has to be at one place anyway (the start, the end,
+    /// a kept place, one already played) has none: the rule is the lesser.
+    fn third_windows(&self, files: &[String], pieces: &Pieces) -> Vec<Option<std::ops::Range<usize>>> {
+        let n = files.len();
+        let mut out = vec![None; n];
+        for (file, third) in &self.wishes.kept_in(files).thirds {
+            if let Some(t) = files.iter().position(|f| f == file).filter(|t| pieces.anchor[*t].is_none()) {
+                out[t] = third_places(*third, n);
+            }
+        }
+        out
+    }
+
     /// The order of tracks (as places in `files`) the search comes to, and what gave way.
     pub fn search(&self, files: &[String], scores: &Scores, limit: Duration) -> (Vec<usize>, Vec<String>) {
         let pieces = self.resolve(files);
         let notes = pieces.notes.clone();
-        let search = Search::new(files.len(), pieces, scores, self.wishes.shape);
+        let thirds = self.third_windows(files, &pieces);
+        let search = Search::new(files.len(), pieces, scores, self.wishes.shape, thirds);
         let mut seq = search.greedy();
         search.improve(&mut seq, limit);
         (search.tracks(&seq), notes)
@@ -367,10 +446,12 @@ pub struct Search<'a> {
     shape: Shape,
     /// The order of pieces the search starts from.
     start_order: Vec<usize>,
+    /// Where each track kept in a third may be.
+    windows: Vec<Option<std::ops::Range<usize>>>,
 }
 
 impl<'a> Search<'a> {
-    fn new(n: usize, pieces: Pieces, scores: &'a Scores, shape: Shape) -> Search<'a> {
+    fn new(n: usize, pieces: Pieces, scores: &'a Scores, shape: Shape, windows: Vec<Option<std::ops::Range<usize>>>) -> Search<'a> {
         let mut items: Vec<Vec<usize>> = Vec::new();
         let mut fixed = Vec::new();
         // The anchored pieces, in the order of their places: each track is a piece of its own, as none of them move.
@@ -396,7 +477,7 @@ impl<'a> Search<'a> {
         for (k, (t, _)) in known.iter().enumerate() {
             rank[*t] = Some(if known.len() > 1 { k as f64 / (known.len() - 1) as f64 } else { 0.5 });
         }
-        let mut search = Search { n, items, fixed, scores, rank, shape, start_order: Vec::new() };
+        let mut search = Search { n, items, fixed, scores, rank, shape, start_order: Vec::new(), windows };
         search.start_order = search.layout(&pieces);
         search
     }
@@ -499,6 +580,10 @@ impl<'a> Search<'a> {
                 }
                 if let Some((r, want)) = self.rank[t].zip(self.shape.target(place as f64 / span)) {
                     total += SHAPE_WEIGHT * (r - want) * (r - want);
+                }
+                // A track kept in a third costs far more than any transition for each place it is outside it.
+                if let Some(w) = &self.windows[t] {
+                    total += THIRD_WEIGHT * (w.start.saturating_sub(place) + (place + 1).saturating_sub(w.end)) as f64;
                 }
                 prev = Some(t);
                 place += 1;

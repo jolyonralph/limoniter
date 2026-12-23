@@ -1987,6 +1987,10 @@ pub(super) enum Pick {
     AddOn(usize),
     Device(usize),
     RunOn(Option<usize>),
+    /// A place to run the file in front, from Run on's list of every one that suits it.
+    RunOnTarget(super::run_host::Target),
+    /// Asks again where F9 runs the file in front's machine's programs, and remembers the answer.
+    WhereF9Runs,
     WindowTheme(String),
     DocumentTheme(String),
     ThisDocumentTheme(Option<String>),
@@ -3191,6 +3195,11 @@ impl Limoniter {
                     targets.push((super::run_host::Target::Retro(machine), crate::retro::target_name(machine), Pick::Command(Command::RunInWindow(machine))));
                 }
                 targets.extend((0..self.sends.devices.len()).map(|n| (super::run_host::Target::Device(n), self.sends.devices[n].name.clone(), Pick::RunOn(Some(n)))));
+                // With a file in front, every place that could take it is offered, the built-in machines made for
+                // it (the PC, the Mac, the Acorns...) first, as F9's box offers them.
+                if let Some(run) = runnable.as_ref() {
+                    targets = self.targets_for(run).into_iter().map(|(target, name, _)| (target, name, Pick::RunOnTarget(target))).collect();
+                }
                 for (target, name, pick) in targets {
                     let suits = runnable.as_ref().map(|run| self.suits(target, run));
                     let button = ui.add_enabled(!matches!(suits, Some(Err(_))), Button::new(name));
@@ -3202,6 +3211,19 @@ impl Limoniter {
                     };
                     if button.clicked() {
                         picks.push(pick);
+                        ui.close();
+                    }
+                }
+                // F9 runs where it was first told; this changes that for the file in front's machine.
+                if let Some(run) = runnable.as_ref() {
+                    ui.separator();
+                    let now = self.running.default_for(run.machine).map(str::to_string);
+                    let hover = match now {
+                        Some(place) => crate::i18n::tf!("F9 runs {} programs on {place}. Choose another place, kept for next time.", run.machine.name()),
+                        None => crate::i18n::tf!("Choose where F9 runs {} programs, kept for next time.", run.machine.name()),
+                    };
+                    if ui.button(crate::i18n::tr("Where F9 runs these\u{2026}")).on_hover_text(hover).clicked() {
+                        picks.push(Pick::WhereF9Runs);
                         ui.close();
                     }
                 }
@@ -3388,6 +3410,8 @@ impl Limoniter {
                 Pick::Command(command) => self.pending_command = Some(command),
                 Pick::RunOn(None) => self.pending_command = Some(Command::RunOnBuiltIn),
                 Pick::RunOn(Some(number)) => self.pending_command = Some(Command::RunOn(number)),
+                Pick::RunOnTarget(target) => self.run_on_target(target),
+                Pick::WhereF9Runs => self.ask_where_f9_runs(),
                 Pick::WindowTheme(name) => {
                     self.themes.window = name;
                     self.save_settings_if_changed();

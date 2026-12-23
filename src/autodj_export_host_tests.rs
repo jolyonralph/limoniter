@@ -274,3 +274,89 @@ fn a_move_is_suggested_made_and_undone_and_lets_go_of_what_the_track_was_kept_wi
     app.autodj_want(Want::SwapWith(files[1].clone(), files[3].clone()));
     assert!(app.autodj_wishes().groups.is_empty() && app.limamp.note.contains("let go"), "{}", app.limamp.note);
 }
+
+fn nine_tracks(prefix: &str) -> Vec<String> {
+    (0..9).map(|i| tone(&format!("{prefix}{i}.wav"), 0.1 + 0.05 * i as f32)).collect()
+}
+
+#[test]
+fn a_track_is_moved_into_its_third_now_and_refused_when_it_cant_be() {
+    let files = nine_tracks("t");
+    let (mut app, _ctx) = app_with_list(&files);
+    // The first track goes to the middle of the last third (places 7 to 9), the others shifting along.
+    app.autodj_want(Want::Third(files[0].clone(), Some(2)));
+    let now = app.limamp_files();
+    assert_eq!(now.iter().position(|f| *f == files[0]), Some(7), "{now:?}");
+    assert_eq!(app.autodj_wishes().third_of(&files[0]), Some(2));
+    assert_eq!(now[..7], files[1..8]);
+    assert!(app.limamp.order_undo.is_some(), "it can be undone like any new order");
+    // Already inside its third: kept without moving anything.
+    let before = app.limamp_files();
+    app.autodj_want(Want::Third(files[0].clone(), Some(2)));
+    assert_eq!(app.limamp_files(), before);
+    // Let go: the rule goes, the track stays where it is.
+    app.autodj_want(Want::Third(files[0].clone(), None));
+    assert!(app.autodj_wishes().third_of(&files[0]).is_none() && app.limamp_files() == before);
+    // Refused: a track kept elsewhere, the start of the mix, and a move that would shift a track kept in place.
+    app.limamp_run(Act::AutoDjUndoOrder);
+    let order = app.limamp_files();
+    app.autodj_want(Want::Pin(order[4].clone()));
+    app.autodj_want(Want::Third(order[4].clone(), Some(0)));
+    assert!(app.limamp.note.contains("kept at a place"), "{}", app.limamp.note);
+    app.autodj_want(Want::Third(order[0].clone(), Some(2)));
+    assert!(app.limamp.note.contains("tied down"), "{}", app.limamp.note);
+    assert_eq!(app.limamp_files(), order);
+    app.autodj_want(Want::Start(order[1].clone()));
+    app.autodj_want(Want::Third(order[1].clone(), Some(2)));
+    assert!(app.limamp.note.contains("starts or ends"), "{}", app.limamp.note);
+    assert!(app.autodj_wishes().third_of(&order[1]).is_none());
+}
+
+#[test]
+fn a_third_is_saved_with_the_wishes_and_a_short_list_takes_none() {
+    let files = nine_tracks("s");
+    let (mut app, _ctx) = app_with_list(&files);
+    app.autodj_want(Want::ThirdRule(files[2].clone(), Some(0)));
+    app.autodj_want(Want::ThirdRule(files[5].clone(), Some(2)));
+    let text = app.limamp.autodj.to_text();
+    let back = crate::autodj::Choices::from_text(&text).wishes_of(&app.limamp.prefs.list);
+    assert_eq!(back.thirds, vec![(files[2].clone(), 0), (files[5].clone(), 2)]);
+    assert_eq!(app.limamp_files(), files, "the rule alone moves nothing");
+    // Two tracks have no thirds.
+    let (mut short, _ctx) = app_with_list(&files[..2]);
+    short.autodj_want(Want::Third(files[0].clone(), Some(1)));
+    assert!(short.autodj_wishes().thirds.is_empty() && short.limamp.note.contains("three tracks"), "{}", short.limamp.note);
+}
+
+#[test]
+fn a_third_belongs_to_its_playlist_and_another_with_the_track_doesnt_have_it() {
+    let files = nine_tracks("r");
+    let (mut app, ctx) = app_with_list(&files);
+    app.autodj_want(Want::Third(files[3].clone(), Some(1)));
+    assert_eq!(app.autodj_wishes().third_of(&files[3]), Some(1));
+    let first = app.limamp.prefs.list.clone();
+    // A second playlist with that track in it: the same track may open one set and close another.
+    let mut other: Vec<String> = files.iter().rev().cloned().collect();
+    other.truncate(6);
+    other.push(files[3].clone());
+    other.dedup();
+    let name = app.limamp.own.add("Other", &[]);
+    *app.limamp.own.get_mut(&name).unwrap() = other;
+    app.limamp.prefs.list = crate::limamp::ListRef::Own(name);
+    for _ in 0..10 {
+        draw(&mut app, &ctx, Vec::new());
+    }
+    assert!(app.autodj_wishes().third_of(&files[3]).is_none());
+    app.limamp.prefs.list = first;
+    assert_eq!(app.autodj_wishes().third_of(&files[3]), Some(1), "the first playlist keeps it");
+}
+
+#[test]
+fn suggesting_an_order_in_the_box_keeps_a_track_in_its_third() {
+    let files = nine_tracks("q");
+    let (mut app, ctx) = app_with_list(&files);
+    app.autodj_want(Want::ThirdRule(files[8].clone(), Some(0)));
+    app.limamp_run(Act::AutoDjSuggest);
+    let s = wait_for_suggestion(&mut app, &ctx);
+    assert!(s.new.iter().position(|f| *f == files[8]).unwrap() < 3, "{:?}", s.new);
+}

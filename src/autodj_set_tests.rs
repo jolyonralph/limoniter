@@ -25,7 +25,7 @@ fn full(dir: &Path) -> Set {
         entries: ["a.mp3", "b.mp3", "c.mp3", "sub/d.mp3"].iter().map(|n| entry(&f(n))).collect(),
         choice: Choice { mode: Mode::Club, level: false, whole: true, smooth: Some(5.0), tempo: 10.0 },
         ends: Ends { start: Some(f("a.mp3")), end: Some(f("sub/d.mp3")) },
-        wishes: Wishes { pins: vec![(f("c.mp3"), 2)], groups: vec![vec![f("b.mp3"), f("c.mp3")]], shape: Shape::BuildAndWind },
+        wishes: Wishes { pins: vec![(f("c.mp3"), 2)], groups: vec![vec![f("b.mp3"), f("c.mp3")]], shape: Shape::BuildAndWind, ..Default::default() },
         hands,
     }
 }

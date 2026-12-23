@@ -172,6 +172,9 @@ pub fn place_mark(ends: &crate::autodj_pairs::Ends, wishes: &crate::autodj_rules
         let n = p + 1;
         marks.push(crate::i18n::tf!("kept at {n}"));
     }
+    if let Some(t) = wishes.third_of(file) {
+        marks.push(crate::autodj_rules::third_word(t));
+    }
     if let Some(g) = wishes.group_of(file) {
         let n = g + 1;
         let (k, len) = wishes.groups.get(g).map_or((0, 0), |gr| (gr.iter().position(|f| f == file).unwrap_or(0) + 1, gr.len()));

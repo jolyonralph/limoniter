@@ -3,8 +3,6 @@
 //! playlist (`.m3u`) of the floppy and then the disks, as DOSBox Pure and PUAE both take one; with none, the floppy
 //! alone, as a fresh system gets it.
 
-#![allow(dead_code, reason = "starting a whole disk set from the window isn't wired up yet")]
-
 use crate::machine_store::Saved;
 use crate::media::write::{Addition, Blank, writer};
 use crate::running::{Format, Machine, Runnable};
@@ -60,56 +58,104 @@ pub fn core_options(saved: &Saved) -> Vec<(String, String)> {
     options
 }
 
-/// PUAE's memory options for sizes in kilobytes: chip memory in 512K steps, slow (trapdoor) in 256K steps and fast in
-/// megabytes, as its option lists count them. The values are those of PUAE's menus and not yet tried against a core.
+/// The memory an Amiga model of PUAE's has in all (chip and slow), in kilobytes, as its presets give it. "auto" is
+/// PUAE's own choice for floppies, an A500 with 0.5 MB chip and 0.5 MB slow memory.
+pub fn amiga_model_memory_kb(model: &str) -> u32 {
+    match model {
+        "A500OG" => 512,
+        "A500" | "A500ECS" | "A500PLUS" | "A2000OG" | "A2000" | "CDTV" | "auto" | "" => 1024,
+        _ => 2048,
+    }
+}
+
+/// PUAE's own values for its memory options (libretro-uae's `puae_chipmem_size`, `puae_bogomem_size` and
+/// `puae_fastmem_size`): chip memory in 512K steps (1 to 4), slow ("bogo", the A500's trapdoor) memory in 256K steps
+/// (0, 2, 4, 6 or 7) and Zorro II fast memory in megabytes (0, 1, 2, 4 or 8). Each size is rounded up to the next
+/// the core offers.
 pub fn amiga_memory_options(chip_kb: u32, slow_kb: u32, fast_mb: u32) -> Vec<(String, String)> {
+    let up = |want: u32, steps: &[u32]| steps.iter().copied().find(|s| *s >= want).unwrap_or(*steps.last().unwrap_or(&0));
     vec![
-        ("puae_chipmem_size".to_string(), (chip_kb / 512).max(1).to_string()),
-        ("puae_slowmem_size".to_string(), (slow_kb / 256).to_string()),
-        ("puae_fastmem_size".to_string(), fast_mb.to_string()),
+        ("puae_chipmem_size".to_string(), up(chip_kb.div_ceil(512).max(1), &[1, 2, 3, 4]).to_string()),
+        ("puae_bogomem_size".to_string(), up(slow_kb.div_ceil(256), &[0, 2, 4, 6, 7]).to_string()),
+        ("puae_fastmem_size".to_string(), up(fast_mb, &[0, 1, 2, 4, 8]).to_string()),
     ]
 }
 
-/// The options a disk set needs on an Amiga: a drive for each disk (DF0 to DF3, all in at once), and at least the
-/// memory the set asks for (`min_chip_kb`, 1024 for a set that uses 1 MB), which a saved machine's own larger settings
-/// override because they're put over these.
-pub fn amiga_set_options(disks: usize, min_chip_kb: u32) -> Vec<(String, String)> {
+/// The memory a set's run on an Amiga needs: at least `min_kb` in all. A model with less is given slow memory to
+/// make it up, as a trapdoor expansion would (an A500 with 0.5 MB gets another 0.5 MB); one with enough is left as
+/// it is.
+pub fn amiga_set_memory(model: &str, min_kb: u32) -> Vec<(String, String)> {
+    let has = amiga_model_memory_kb(model);
+    if has >= min_kb {
+        return Vec::new();
+    }
+    amiga_memory_options(512, min_kb - has, 0).into_iter().filter(|(k, _)| k == "puae_bogomem_size").collect()
+}
+
+/// How much memory a set gets on an Amiga at least: 1 MB, which many programs on several disks use when it's there.
+pub const SET_MEMORY_KB: u32 = 1024;
+
+/// The options a disk set needs on an Amiga: PUAE's multi-drive switch, which puts the list's second, third and
+/// fourth disks in DF1 to DF3 (PUAE has no drive count of its own: the list's length is it, at most four), and at
+/// least `min_kb` of memory for the model.
+pub fn amiga_set_options(disks: usize, model: &str, min_kb: u32) -> Vec<(String, String)> {
     let mut options = vec![("puae_floppy_multidrive".to_string(), if disks > 1 { "enabled" } else { "disabled" }.to_string())];
-    options.extend(amiga_memory_options(min_chip_kb, 0, 0).into_iter().take(1));
+    options.extend(amiga_set_memory(model, min_kb));
     options
 }
 
-/// Makes a run of a disk set in `folder`: copies of every disk (up to four on an Amiga, so none is written over) as a
-/// playlist the core takes into DF0 to DF3, with the machine's disks after them. A saved machine's own options win
-/// over the set's.
-pub fn prepare_set(saved: &Saved, set: &[PathBuf], min_chip_kb: u32, folder: &Path) -> Result<Launch, String> {
+/// A disk set laid out for a run: what the core's started with, the copies of the disks in the core's order, and
+/// which of the set's disks is in each place (`order[k]` is the set's disk in place k).
+#[derive(Clone, Debug)]
+pub struct SetLaunch {
+    pub launch: Launch,
+    pub copies: Vec<PathBuf>,
+    pub order: Vec<usize>,
+}
+
+/// Makes a run of a disk set in `folder`: a copy of every disk (so none of the originals is written to), in a
+/// playlist with disk `first` at the top and the rest after it in order, then a saved machine's hard disks. On an
+/// Amiga the first four go in DF0 to DF3 together; every disk can be changed into DF0 (or the first drive on the other
+/// machines) while it runs. The Amiga's model is the saved machine's, or `model` (the core's own setting) for a fresh
+/// one; a saved machine's own options win over the set's.
+pub fn prepare_set(kind: &str, saved: Option<&Saved>, model: Option<&str>, set: &[PathBuf], first: usize, folder: &Path) -> Result<SetLaunch, String> {
     if set.is_empty() {
         return Err(crate::i18n::tr("There are no disks in the set.").into());
     }
     std::fs::create_dir_all(folder).map_err(|e| crate::i18n::tf!("{} couldn't be made: {e}", folder.display()))?;
-    let most = if saved.kind == "amiga" { 4 } else { 2 };
+    let first = first.min(set.len() - 1);
+    let order: Vec<usize> = std::iter::once(first).chain((0..set.len()).filter(|n| *n != first)).collect();
     let mut copies = Vec::new();
-    for (i, disk) in set.iter().take(most).enumerate() {
+    for (place, &n) in order.iter().enumerate() {
+        let disk = &set[n];
         let ending = disk.extension().map_or_else(|| "img".to_string(), |e| e.to_string_lossy().to_lowercase());
-        let copy = folder.join(format!("set-{}.{ending}", i + 1));
+        let copy = folder.join(format!("set-{}.{ending}", place + 1));
         std::fs::copy(disk, &copy).map_err(|e| crate::i18n::tf!("{} couldn't be copied: {e}", disk.display()))?;
         copies.push(copy);
     }
-    let disks: Vec<PathBuf> = saved.disk_paths().into_iter().filter(|p| p.is_file()).collect();
-    let mut options = if saved.kind == "amiga" { amiga_set_options(copies.len(), min_chip_kb) } else { Vec::new() };
-    for (key, value) in core_options(saved) {
+    let disks: Vec<PathBuf> = saved.map(|s| s.disk_paths().into_iter().filter(|p| p.is_file()).collect()).unwrap_or_default();
+    let mut options = Vec::new();
+    if kind == "amiga" {
+        let model = saved.and_then(|s| s.setting("option.puae_model").or_else(|| s.setting("model"))).or(model).unwrap_or("auto");
+        options = amiga_set_options(copies.len(), model, SET_MEMORY_KB);
+    }
+    for (key, value) in saved.map(core_options).unwrap_or_default() {
         options.retain(|(k, _)| *k != key);
         options.push((key, value));
     }
-    let game = if copies.len() == 1 && disks.is_empty() { copies[0].clone() } else { playlist_all(folder, &copies, &disks)? };
-    Ok(Launch { game, options, floppy: copies.first().cloned() })
-}
-
-fn playlist_all(folder: &Path, floppies: &[PathBuf], disks: &[PathBuf]) -> Result<PathBuf, String> {
-    let text: String = floppies.iter().chain(disks).map(|p| format!("{}\n", p.display())).collect();
-    let path = folder.join("machine.m3u");
-    std::fs::write(&path, text).map_err(|e| crate::i18n::tf!("{} couldn't be written: {e}", path.display()))?;
-    Ok(path)
+    let labels: Vec<String> = order.iter().map(|&n| crate::disk_sets::name_of(&set[n])).collect();
+    let labelled = crate::disk_sets::labels_in_list(kind);
+    let mut text = String::new();
+    for (copy, label) in copies.iter().zip(&labels) {
+        // PUAE and VICE show a disk's label after a bar; the label can't hold one itself.
+        if labelled { text.push_str(&format!("{}|{}\n", copy.display(), label.replace('|', "/"))) } else { text.push_str(&format!("{}\n", copy.display())) }
+    }
+    for disk in &disks {
+        text.push_str(&format!("{}\n", disk.display()));
+    }
+    let game = folder.join("set.m3u");
+    std::fs::write(&game, text).map_err(|e| crate::i18n::tf!("{} couldn't be written: {e}", game.display()))?;
+    Ok(SetLaunch { launch: Launch { game, options, floppy: copies.first().cloned() }, copies, order })
 }
 
 /// The playlist the core is given for a floppy and the machine's disks.
@@ -346,23 +392,50 @@ mod tests {
             std::fs::write(&p, vec![n as u8; 901_120]).unwrap();
             p
         }).collect();
-        let mut saved = Saved { name: "A500".into(), kind: "amiga".into(), folder: dir.join("m"), ..Saved::default() };
-        let launch = prepare_set(&saved, &disks, 1024, &dir.join("run")).unwrap();
-        let list = std::fs::read_to_string(&launch.game).unwrap();
-        assert_eq!(list.lines().count(), 3);
-        assert!(list.lines().enumerate().all(|(i, l)| l.ends_with(&format!("set-{}.adf", i + 1))));
-        let get = |key: &str| launch.options.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
-        assert_eq!(get("puae_floppy_multidrive").as_deref(), Some("enabled"));
-        assert_eq!(get("puae_chipmem_size").as_deref(), Some("2"), "1 MB of chip memory");
+        // A fresh A500 with 0.5 MB (PUAE's A500OG) gets 0.5 MB of slow memory: 1 MB in all.
+        let set = prepare_set("amiga", None, Some("A500OG"), &disks, 0, &dir.join("run")).unwrap();
+        let list = std::fs::read_to_string(&set.launch.game).unwrap();
+        let lines: Vec<&str> = list.lines().collect();
+        assert_eq!(lines.len(), 3, "three disks, so DF0, DF1 and DF2");
+        for (i, line) in lines.iter().enumerate() {
+            assert!(line.ends_with(&format!("set-{}.adf|Tunes (Disk {} of 3)", i + 1, i + 1)), "{line}");
+        }
+        let get = |options: &[(String, String)], key: &str| options.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        assert_eq!(get(&set.launch.options, "puae_floppy_multidrive").as_deref(), Some("enabled"));
+        assert_eq!(get(&set.launch.options, "puae_bogomem_size").as_deref(), Some("2"), "0.5 MB of slow memory");
+        assert_eq!(get(&set.launch.options, "puae_chipmem_size"), None, "the chip memory is the model's");
+        assert_eq!(set.order, [0, 1, 2]);
         // The copies are the disks, and the originals are left alone.
         assert_eq!(std::fs::read(dir.join("run/set-2.adf")).unwrap()[0], 2);
-        // A machine that sets its own memory wins; a fifth disk has no drive.
-        saved.set_setting("option.puae_chipmem_size", "4");
+        // PUAE's own choice for floppies (an A500 with 1 MB) and bigger models need nothing more.
+        for model in ["auto", "A500", "A1200"] {
+            let set = prepare_set("amiga", None, Some(model), &disks, 0, &dir.join("run-model")).unwrap();
+            assert_eq!(get(&set.launch.options, "puae_bogomem_size"), None, "{model}");
+        }
+        // Started again with disk 3 first, it's at the top of the list and in DF0.
+        let again = prepare_set("amiga", None, None, &disks, 2, &dir.join("run-again")).unwrap();
+        assert_eq!(again.order, [2, 0, 1]);
+        assert_eq!(std::fs::read(&again.copies[0]).unwrap()[0], 3);
+        // A machine that sets its own memory wins; a fifth disk is in the list, to be changed to.
+        let mut saved = Saved { name: "A500".into(), kind: "amiga".into(), folder: dir.join("m"), ..Saved::default() };
+        saved.set_setting("model", "A500OG");
+        saved.set_setting("option.puae_bogomem_size", "4");
         let more: Vec<PathBuf> = disks.iter().cloned().cycle().take(5).collect();
-        let launch = prepare_set(&saved, &more, 1024, &dir.join("run2")).unwrap();
-        assert_eq!(launch.options.iter().find(|(k, _)| k == "puae_chipmem_size").map(|(_, v)| v.as_str()), Some("4"));
-        assert_eq!(std::fs::read_to_string(&launch.game).unwrap().lines().count(), 4);
-        assert_eq!(amiga_memory_options(1024, 512, 2), [("puae_chipmem_size".to_string(), "2".to_string()), ("puae_slowmem_size".to_string(), "2".to_string()), ("puae_fastmem_size".to_string(), "2".to_string())]);
+        let set = prepare_set("amiga", Some(&saved), None, &more, 0, &dir.join("run2")).unwrap();
+        assert_eq!(get(&set.launch.options, "puae_bogomem_size").as_deref(), Some("4"));
+        assert_eq!(get(&set.launch.options, "puae_model").as_deref(), Some("A500OG"));
+        assert_eq!(std::fs::read_to_string(&set.launch.game).unwrap().lines().count(), 5);
+        // Fuse would take a label for part of the name, so a Spectrum's list has none.
+        let tapes: Vec<PathBuf> = (1..=2).map(|n| {
+            let p = dir.join(format!("Game-{n}.tzx"));
+            std::fs::write(&p, b"ZXTape!").unwrap();
+            p
+        }).collect();
+        let spectrum = prepare_set("spectrum", None, None, &tapes, 0, &dir.join("run3")).unwrap();
+        assert!(std::fs::read_to_string(&spectrum.launch.game).unwrap().lines().all(|l| !l.contains('|')));
+        assert!(spectrum.launch.options.is_empty());
+        assert_eq!(amiga_memory_options(1024, 512, 3), [("puae_chipmem_size".to_string(), "2".to_string()), ("puae_bogomem_size".to_string(), "2".to_string()), ("puae_fastmem_size".to_string(), "4".to_string())]);
+        assert_eq!(amiga_memory_options(512, 1700, 0)[1].1, "7", "1.8 MB is the most slow memory");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

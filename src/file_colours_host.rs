@@ -15,6 +15,8 @@ pub(super) enum TabPick {
     Theme(Option<String>),
     /// Look for what uses the file.
     Usages,
+    /// The file renamed on disk, as File, Rename does, with its tab following.
+    Rename,
     /// A video converted, with the usual choices.
     ConvertVideo(crate::video_convert::To),
     /// Flagged for the team, unflagged, or sent to someone in it.
@@ -164,6 +166,10 @@ impl Limoniter {
             });
         });
         ui.separator();
+        if ui.add_enabled(has_file, egui::Button::new(crate::i18n::tr("Rename\u{2026}"))).on_hover_text(crate::i18n::tr("Give the file a new name on disk; this tab follows it")).on_disabled_hover_text(crate::i18n::tr("Save the file first")).clicked() {
+            pick = Some(TabPick::Rename);
+            ui.close();
+        }
         if ui.add_enabled(has_file, egui::Button::new(crate::i18n::tr("Find usages"))).on_hover_text(crate::i18n::tr("What in the project refers to this file")).on_disabled_hover_text(crate::i18n::tr("Save the file first")).clicked() {
             pick = Some(TabPick::Usages);
             ui.close();
@@ -225,6 +231,12 @@ impl Limoniter {
             TabPick::Usages => {
                 if let Some(path) = self.docs.get(index).and_then(|doc| doc.path.clone()) {
                     self.find_usages(&path);
+                }
+            }
+            TabPick::Rename => {
+                if index < self.docs.len() {
+                    self.active = index;
+                    self.begin_rename();
                 }
             }
             TabPick::ConvertVideo(to) => {

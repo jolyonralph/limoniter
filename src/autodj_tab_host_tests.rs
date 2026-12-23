@@ -62,6 +62,9 @@ fn the_tab_opens_once_from_the_menu_and_the_command_and_is_not_a_file() {
     app.limamp_run(Act::AutoDjTab);
     assert_eq!(count(&app), 1, "asked again, the one open is shown");
     assert!(!app.save(app.active), "there's no file to save it as");
+    assert_eq!(app.docs[app.active].icon_name(), crate::file_icons::PAGE, "its tab has the icon of Limoniter's own pages");
+    app.new_document();
+    assert_ne!(app.docs[app.active].icon_name(), crate::file_icons::PAGE, "a new document, to be saved, keeps a file's");
     // It's in the menus (LimAmp's own, and so the command box finds it).
     assert!(crate::app::menus::every_command().iter().any(|f| matches!(f.command, super::super::Command::LimAmp(Act::AutoDjTab)) && f.path.contains("Auto DJ")), "the command box can find it");
     draw(&mut app, &ctx, Vec::new());

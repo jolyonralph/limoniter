@@ -1740,7 +1740,7 @@ impl Document {
 
     /// What its tab's icon is chosen by: its name, or the tracker's own icon for a module or chip song open in the
     /// tracker, so it can be told from the same file open as itself.
-    fn icon_name(&self) -> String {
+    pub(super) fn icon_name(&self) -> String {
         if self.tracker.is_some() || self.chip.is_some() {
             return crate::file_icons::TRACKER.to_string();
         }
@@ -1762,7 +1762,16 @@ impl Document {
         if self.roll.is_some() {
             return "song.limsong".to_string();
         }
+        if self.is_page() {
+            return crate::file_icons::PAGE.to_string();
+        }
         self.name()
+    }
+
+    /// A tab that's one of Limoniter's own pages, not a file and not a document to be saved as one: they share
+    /// one icon. A new document, which is to be saved, keeps the plain page of a file.
+    fn is_page(&self) -> bool {
+        self.path.is_none() && (self.autodj.is_some() || self.catalogue.is_some() || self.game.is_some() || self.paper.is_some() || self.merge.is_some() || self.compare.is_some() || self.data.is_some() || self.live.is_some() || self.legacy_page.is_some())
     }
 
     /// A sound open as a file (its preview, with the hex or text behind it) rather than in the sound editor.
@@ -6962,7 +6971,7 @@ impl Limoniter {
         }
         let ctx = ui.ctx().clone();
         // Command with a letter is the Mac's own while it has the keyboard, as Ctrl+S there saves and Ctrl+W closes.
-        if mac_host::has_keys(&ctx) {
+        if mac_host::has_keys(&ctx) || pc_host::has_keys(&ctx) {
             return;
         }
         // So is every key, the function keys too, while a machine in a core has them (its screen was clicked): in a
@@ -11358,6 +11367,21 @@ impl Limoniter {
                     }
                     self.run_frames_for_screenshot(value.parse().unwrap_or(2500));
                 }
+                // The same for a PC floppy or .COM and the built-in PC; "pc-type" types on it (\n for Enter).
+                "run-pc" => {
+                    if let Ok(Some(run)) = self.runnable() {
+                        self.run_on(run_host::Target::Pc, run);
+                    }
+                    self.run_frames_for_screenshot(value.parse().unwrap_or(300));
+                }
+                "pc-type" => {
+                    for session in &mut self.running.sessions {
+                        if let run_host::SessionKind::Pc { machine, .. } = &mut session.kind {
+                            machine.pc.type_text(&value.replace("\\n", "\n"));
+                        }
+                    }
+                    self.run_frames_for_screenshot(value.len() * 12 + 60);
+                }
                 // The Mac's own tab, run for a number of frames.
                 "macintosh" => {
                     self.open_mac_tab();
@@ -12325,6 +12349,7 @@ impl Limoniter {
                 self.acorn_panel(ui);
                 self.archimedes_panel(ui);
                 self.mac_panel(ui, false);
+                self.pc_panel(ui);
                 self.teaching_panel(ui);
             }
             self.remote_debug_panel(ui);
@@ -13363,6 +13388,8 @@ mod autodj_tab_host;
 mod autodj_export_host;
 #[path = "autodj_swap_host.rs"]
 mod autodj_swap_host;
+#[path = "autodj_thirds_host.rs"]
+mod autodj_thirds_host;
 #[path = "autodj_request_host.rs"]
 mod autodj_request_host;
 #[path = "autodj_set_host.rs"]
@@ -13403,6 +13430,8 @@ mod acorn_host;
 mod arc_host;
 #[path = "mac_host.rs"]
 mod mac_host;
+#[path = "pc_host.rs"]
+mod pc_host;
 
 /// Whether a built-in Acorn machine takes this kind of file for this machine (for the test that keeps every target
 /// machine runnable).

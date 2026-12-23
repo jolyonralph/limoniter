@@ -137,7 +137,7 @@ pub struct Choices {
     /// The track each playlist's mix is to start and end with, when the person has chosen. They're kept on lines of
     /// their own that start with `ends`, which an older Limoniter reading the file skips.
     pub ends: Vec<(ListRef, crate::autodj_pairs::Ends)>,
-    /// The tracks kept in their places or together, and the shape of the set, on `pin`, `group` and `shape` lines.
+    /// The tracks kept in their places or together, and the shape of the set, on `pin`, `group`, `third` and `shape` lines.
     pub wishes: Vec<(ListRef, crate::autodj_rules::Wishes)>,
 }
 
@@ -233,6 +233,9 @@ impl Choices {
                 let files: Vec<String> = g.iter().map(|f| clean(f)).collect();
                 out.push_str(&format!("group\t{kind}\t{}\t{}\n", clean(name), files.join("\t")));
             }
+            for (file, third) in &w.thirds {
+                out.push_str(&format!("third\t{kind}\t{}\t{third}\t{}\n", clean(name), clean(file)));
+            }
             if w.shape != crate::autodj_rules::Shape::Steady {
                 out.push_str(&format!("shape\t{kind}\t{}\t{}\n", clean(name), w.shape.word()));
             }
@@ -249,7 +252,7 @@ impl Choices {
             if parts.len() < 3 {
                 continue;
             }
-            if matches!(parts[0], "pin" | "group" | "shape") && parts.len() >= 4 {
+            if matches!(parts[0], "pin" | "group" | "shape" | "third") && parts.len() >= 4 {
                 let list = match parts[1] {
                     "own" => ListRef::Own(parts[2].to_string()),
                     "audioscape" => ListRef::Audioscape(parts[2].to_string()),
@@ -267,6 +270,13 @@ impl Choices {
                     "pin" => {
                         if let (Ok(place), Some(file)) = (parts[3].parse::<usize>(), parts.get(4).filter(|f| !f.is_empty())) {
                             w.pins.push(((*file).to_string(), place));
+                        }
+                    }
+                    "third" => {
+                        if let (Ok(third), Some(file)) = (parts[3].parse::<u8>(), parts.get(4).filter(|f| !f.is_empty()))
+                            && third < 3
+                        {
+                            w.thirds.push(((*file).to_string(), third));
                         }
                     }
                     "group" => {

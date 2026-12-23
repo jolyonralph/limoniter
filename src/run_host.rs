@@ -37,6 +37,8 @@ pub(super) enum Target {
     Archimedes,
     /// The Macintosh built into Limoniter (see `mac_host`).
     Mac,
+    /// The IBM PC built into Limoniter (see `pc_host`).
+    Pc,
 }
 
 pub(super) const BUILT_IN_NAME: &str = "Built-in Spectrum";
@@ -76,6 +78,8 @@ pub(super) enum SessionKind {
     Archimedes { machine: Box<super::arc_host::ArcRun>, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
     /// The built-in Macintosh, in the same way.
     Mac { machine: Box<super::mac_host::MacRun>, doc_id: u64, run: Option<Box<Runnable>>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
+    /// The built-in PC, in the same way.
+    Pc { machine: Box<super::pc_host::PcRun>, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
 }
 
 /// Watchpoints in an emulator that reports only where it stopped: what was last sent, the watchpoints it was made
@@ -255,6 +259,16 @@ impl Limoniter {
                 self.apply_tape_model(self.active, &mut runnable);
                 return Ok(Some(runnable));
             }
+            // A DOS system file chosen on a PC disk (IBMBIO.COM is the first file shown) isn't a program: the disk
+            // is started instead, as it would be with nothing chosen.
+            let system_file = matches!(browser.selected_file(), Some(Ok((ref name, _))) if is_dos_system_file(name));
+            if system_file {
+                let name = doc.name();
+                let bytes = doc.path.as_deref().map(std::fs::read).transpose().map_err(|e| e.to_string())?.unwrap_or_default();
+                if let Some(whole) = Runnable::from_file(&name, bytes).filter(|whole| whole.machine == Machine::Pc) {
+                    return Ok(Some(whole));
+                }
+            }
             return match browser.selected_file() {
                 // A file on a Mac's disk only runs on the Mac, which is started from the disk whatever's chosen on it.
                 Some(Ok((name, bytes))) => Runnable::from_file(&name, bytes)
@@ -279,6 +293,8 @@ impl Limoniter {
                             let stem = path.file_stem()?.to_string_lossy().into_owned();
                             Runnable::from_file(&format!("{stem}.{ending}"), bytes)
                         })
+                        // A ZIP of several disks runs as the set, from its first disk.
+                        .or_else(|| crate::disk_sets::first_disk(doc.path.as_deref()?))
                         .map(Some)
                         .ok_or_else(|| crate::i18n::tr("Select the program to run in the list first.").to_string())
                 }
@@ -307,6 +323,10 @@ impl Limoniter {
         if !doc.hex_mode && doc.browser.is_none() && doc.language_name() == "Forth" {
             let stem = doc.path.as_deref().and_then(Path::file_stem).map_or_else(|| doc.name(), |s| s.to_string_lossy().into_owned());
             return Runnable::from_listing(&doc.text.all_lines(), basic::Machine::JupiterAce, &stem).map(Some);
+        }
+        // A list of disks (.m3u) runs as the set, from its first disk.
+        if let Some(first) = doc.path.as_deref().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("m3u"))).and_then(crate::disk_sets::first_disk) {
+            return Ok(Some(first));
         }
         let name = doc.name();
         let bytes = self.document_bytes();
@@ -361,6 +381,7 @@ impl Limoniter {
             Target::Acorn(model) => model.target_name().to_string(),
             Target::Archimedes => super::arc_host::TARGET_NAME.to_string(),
             Target::Mac => super::mac_host::TARGET_NAME.to_string(),
+            Target::Pc => super::pc_host::TARGET_NAME.to_string(),
             Target::Device(n) => self.sends.devices.get(n).map_or_else(String::new, |device| device.name.clone()),
         }
     }
@@ -405,6 +426,9 @@ impl Limoniter {
         if name == super::mac_host::TARGET_NAME {
             return Some(Target::Mac);
         }
+        if name == super::pc_host::TARGET_NAME {
+            return Some(Target::Pc);
+        }
         self.sends.devices.iter().position(|device| device.name == name).map(Target::Device)
     }
 
@@ -424,6 +448,7 @@ impl Limoniter {
             Target::Acorn(model) => super::acorn_host::takes(model, run),
             Target::Archimedes => super::arc_host::takes(run),
             Target::Mac => super::mac_host::takes(run),
+            Target::Pc => super::pc_host::takes(run),
             Target::Device(n) => {
                 let Some(device) = self.sends.devices.get(n) else {
                     return Err(crate::i18n::tr("It's no longer set up.").into());
@@ -451,7 +476,7 @@ impl Limoniter {
     pub(super) fn targets_for(&self, run: &Runnable) -> Vec<(Target, String, Result<(), String>)> {
         let mut all = vec![(Target::BuiltIn, BUILT_IN_NAME.to_string(), self.suits(Target::BuiltIn, run)), (Target::BuiltIn2600, BUILT_IN_2600_NAME.to_string(), self.suits(Target::BuiltIn2600, run))];
         // The built-in ZX80, ZX81, Ace and Vectrex are offered for their own programs only, first.
-        for (target, machine) in [(Target::Zx80, Machine::Zx80), (Target::Zx81, Machine::Zx81), (Target::Ace, Machine::JupiterAce), (Target::BuiltInVectrex, Machine::Vectrex), (Target::Vz, Machine::Vz200), (Target::Aquarius, Machine::Aquarius), (Target::Archimedes, Machine::Archimedes), (Target::Mac, Machine::Mac)] {
+        for (target, machine) in [(Target::Zx80, Machine::Zx80), (Target::Zx81, Machine::Zx81), (Target::Ace, Machine::JupiterAce), (Target::BuiltInVectrex, Machine::Vectrex), (Target::Vz, Machine::Vz200), (Target::Aquarius, Machine::Aquarius), (Target::Archimedes, Machine::Archimedes), (Target::Mac, Machine::Mac), (Target::Pc, Machine::Pc)] {
             if run.machine == machine {
                 all.insert(0, (target, self.target_name(target), self.suits(target, run)));
             }
@@ -490,6 +515,7 @@ impl Limoniter {
             (Target::Aquarius, machine == Machine::Aquarius),
             (Target::Archimedes, machine == Machine::Archimedes),
             (Target::Mac, machine == Machine::Mac),
+            (Target::Pc, machine == Machine::Pc),
         ];
         all.extend(super::teaching_host::MACHINES.iter().map(|(m, _)| (Target::Teaching(*m), *m == machine)));
         all.extend(super::acorn_host::Model::ALL.iter().map(|m| (Target::Acorn(*m), m.runs(machine))));
@@ -648,6 +674,17 @@ impl Limoniter {
         }
     }
 
+    /// Run on's Where F9 runs these: the box F9 shows the first time, so the place chosen is remembered for the
+    /// file in front's machine (and the file runs there now).
+    pub(super) fn ask_where_f9_runs(&mut self) {
+        match self.runnable() {
+            Ok(Some(runnable)) => self.dialog = Dialog::Run(Box::new(RunBox::Where { runnable: Box::new(runnable), remember: true, ready: false })),
+            Ok(None) => self.dialog = Dialog::Run(Box::new(RunBox::Which { doc_id: self.docs[self.active].id })),
+            Err(problem) if problem.is_empty() => {}
+            Err(problem) => self.message("Run on", problem),
+        }
+    }
+
     /// Asks whether the 6502 source in front is for a Commodore 64 or a BBC Micro.
     fn ask_6502(&mut self, target: Option<Target>) {
         self.dialog = Dialog::Run(Box::new(RunBox::Which6502 { doc_id: self.docs[self.active].id, target }));
@@ -667,6 +704,7 @@ impl Limoniter {
             Target::Acorn(model) => self.run_acorn(model, run.clone()),
             Target::Archimedes => self.run_archimedes(run.clone()),
             Target::Mac => self.run_mac(run.clone()),
+            Target::Pc => self.run_pc(run.clone()),
             Target::Device(n) => {
                 let device = self.sends.devices[n].clone();
                 match &device.place {
@@ -1391,6 +1429,11 @@ impl Limoniter {
         self.run_archimedes_frames_for_screenshot(frames);
         self.run_mac_frames_for_screenshot(frames);
         for session in &mut self.running.sessions {
+            if let SessionKind::Pc { machine, .. } = &mut session.kind {
+                for _ in 0..frames {
+                    machine.pc.frame();
+                }
+            }
             if let SessionKind::BuiltIn { machine, .. } = &mut session.kind {
                 for _ in 0..frames {
                     if machine.frame().is_err() {
@@ -1900,3 +1943,9 @@ fn free_port() -> Option<u16> {
 
 #[path = "amiga_debug_host.rs"]
 mod amiga_debug_host;
+
+/// DOS's own hidden files, which only start as part of their disk.
+pub(super) fn is_dos_system_file(name: &str) -> bool {
+    let name = name.rsplit(['/', '\\']).next().unwrap_or(name).to_ascii_uppercase();
+    matches!(name.as_str(), "IBMBIO.COM" | "IBMDOS.COM" | "IO.SYS" | "MSDOS.SYS" | "DRDOS.SYS" | "KERNEL.SYS")
+}

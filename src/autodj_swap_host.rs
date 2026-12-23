@@ -40,6 +40,10 @@ pub(super) enum Want {
     Ungroup(String),
     /// The shape of the set.
     Shape(Shape),
+    /// Keep this track in a third of the set (0 the first, 1 the middle, 2 the last), moving it there now, or (None)
+    /// let it go anywhere. `ThirdRule` is the same without the move, for the box that suggests an order.
+    Third(String, Option<u8>),
+    ThirdRule(String, Option<u8>),
 }
 
 /// The scores being worked out for a swap: the tracks not yet analysed are analysed first.
@@ -106,9 +110,10 @@ pub(super) struct MenuInfo<'a> {
 /// The items a right click on a track offers for the start and end of the mix, tracks kept in place or together, and
 /// a swap or move.
 pub(super) fn menu_items(ui: &mut Ui, file: &str, info: &MenuInfo, wants: &mut Vec<Want>) {
+    let mut asked = Vec::new();
     let mut item = |ui: &mut Ui, text: String, hover: String, want: Want| {
         if ui.button(text).on_hover_text(hover).clicked() {
-            wants.push(want);
+            asked.push(want);
             ui.close();
         }
     };
@@ -133,6 +138,7 @@ pub(super) fn menu_items(ui: &mut Ui, file: &str, info: &MenuInfo, wants: &mut V
     } else if let Some(files) = &info.together {
         item(ui, crate::i18n::tr("Keep these together").to_string(), crate::i18n::tr("Suggest an order keeps the selected tracks back to back, in their order").to_string(), Want::Group(files.clone()));
     }
+    super::autodj_thirds_host::menu_items(ui, file, wishes, &mut item);
     ui.separator();
     if let Some((chosen, name, mode)) = info.swapping {
         if chosen == file {
@@ -146,6 +152,7 @@ pub(super) fn menu_items(ui: &mut Ui, file: &str, info: &MenuInfo, wants: &mut V
     }
     item(ui, crate::i18n::tr("Suggest a swap").to_string(), crate::i18n::tr("Tint every other track from green (easy to swap with this one) to red (hard)").to_string(), Want::Swap(file.to_string()));
     item(ui, crate::i18n::tr("Suggest a move").to_string(), crate::i18n::tr("Tint every place from green (easy to move this track to) to red (hard), the others shifting along").to_string(), Want::Move(file.to_string()));
+    wants.extend(asked);
 }
 
 impl Limoniter {
@@ -196,6 +203,8 @@ impl Limoniter {
             Want::Group(tracks) => self.autodj_set_wishes(&list, wishes.with_group(&tracks)),
             Want::Ungroup(file) => self.autodj_set_wishes(&list, Ok(wishes.without_group(&file))),
             Want::Shape(shape) => self.autodj_set_wishes(&list, Ok(Wishes { shape, ..wishes })),
+            Want::Third(file, third) => self.autodj_third(&file, third, true),
+            Want::ThirdRule(file, third) => self.autodj_third(&file, third, false),
             Want::Move(file) => self.autodj_swap_begin(file, Mode::Move),
             Want::MoveTo(a, b) => self.autodj_move_do(&a, &b),
             Want::Start(file) => self.autodj_set_ends(&list, ends.with_start(&file)),
@@ -361,7 +370,7 @@ impl Limoniter {
         }
         let list = self.limamp.prefs.list.clone();
         self.limamp.autodj.set_ends(&list, Ends { start: Some(files[0].clone()), end: Some(files[n - 1].clone()) });
-        self.limamp.autodj.set_wishes(&list, Wishes { pins: vec![(files[2].clone(), 2)], groups: vec![vec![files[n - 3].clone(), files[n - 2].clone()]], shape: Shape::Steady });
+        self.limamp.autodj.set_wishes(&list, Wishes { pins: vec![(files[2].clone(), 2)], groups: vec![vec![files[n - 3].clone(), files[n - 2].clone()]], shape: Shape::Steady, ..Default::default() });
         let scores = Arc::new(Scores::from_traits(&files, &demo_traits(n)));
         let chosen = files[1].clone();
         let rules = self.autodj_rules();

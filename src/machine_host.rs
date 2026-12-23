@@ -18,11 +18,6 @@ pub(super) struct Active {
     pub lock: Lock,
     /// How many floppies have been put in drive A since it started, for naming their copies.
     pub swaps: u32,
-    /// A floppy asked of the helper to change, with the command's id, until it answers.
-    pub pending: Option<(u64, PathBuf)>,
-    /// The disks of the set the floppy in drive A belongs to (just it, if it's alone) and which is in.
-    pub set: Vec<PathBuf>,
-    pub at: usize,
 }
 
 /// What the person is making: a hard disk for a machine.
@@ -141,6 +136,8 @@ pub(super) struct Asking {
     rows: Vec<Choice>,
     picked: usize,
     always: bool,
+    /// For the PC built into Limoniter, not the one in a core.
+    built_in_pc: bool,
 }
 
 #[derive(Default)]
@@ -179,9 +176,16 @@ impl Limoniter {
             Choice::Saved(name) => store.get(&name).map_or(Decision::Fresh, |m| Decision::Saved(Box::new(m))),
             Choice::Ask => {
                 let (rows, picked) = machine_choice::rows(&saved);
-                self.running.machines.asking = Some(Box::new(Asking { machine, run: run.clone(), kind, project, rows, picked, always: false }));
+                self.running.machines.asking = Some(Box::new(Asking { machine, run: run.clone(), kind, project, rows, picked, always: false, built_in_pc: false }));
                 Decision::Asking
             }
+        }
+    }
+
+    /// The question being asked is for the PC built into Limoniter.
+    pub(super) fn machine_question_for_built_in_pc(&mut self) {
+        if let Some(ask) = self.running.machines.asking.as_mut() {
+            ask.built_in_pc = true;
         }
     }
 
@@ -266,7 +270,8 @@ impl Limoniter {
                 _ => None,
             };
             let name = ask.run.name.clone();
-            match self.run_in_window_with(ask.machine, ask.run, saved.map(|b| *b)) {
+            let started = if ask.built_in_pc { self.run_pc_with(ask.run, saved.map(|b| *b)) } else { self.run_in_window_with(ask.machine, ask.run, saved.map(|b| *b)) };
+            match started {
                 Ok(()) => self.running.note = Some((crate::i18n::tf!("Running {name} on {}", ask.machine.name()), std::time::Instant::now())),
                 Err(problem) => self.message("Run on machine", problem),
             }

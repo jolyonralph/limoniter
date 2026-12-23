@@ -15,6 +15,20 @@ pub const COVER: &str = "\u{0}cover:";
 /// Before a file name, the icon of a module or chip song open as itself, not in the tracker.
 pub const MODULE_FILE: &str = "\u{0}module:";
 
+/// Given in place of a file name, the icon of a tab that's Limoniter's own page rather than a file (Auto DJ, a
+/// catalogue entry, a comparison, a game): the same for all of them.
+pub const PAGE: &str = "\u{0}page";
+
+/// A page of Limoniter's own: a slate square with a small window on it, its title bar filled.
+fn paint_page(painter: &Painter, square: Rect) {
+    painter.rect_filled(square, 3.0, Color32::from_rgb(0x45, 0x5a, 0x64));
+    let window = square.shrink(square.width() * 0.2);
+    let ink = Color32::from_rgb(0xec, 0xef, 0xf1);
+    let bar = Rect::from_min_max(window.min, egui::pos2(window.max.x, window.min.y + (window.height() * 0.3).max(2.0)));
+    painter.rect_filled(bar, 1.0, ink);
+    painter.rect_stroke(window, 1.0, egui::Stroke::new(1.0, ink), egui::StrokeKind::Inside);
+}
+
 /// The sound editor's icon: a dark square with a waveform across it, loud in the middle.
 fn paint_sound_edit(painter: &Painter, square: Rect) {
     painter.rect_filled(square, 3.0, Color32::from_rgb(0x1f, 0x3a, 0x44));
@@ -208,6 +222,10 @@ pub fn paint(painter: &Painter, rect: Rect, name: &str, size: f32) {
     }
     if name == SOUND_EDIT {
         paint_sound_edit(painter, square);
+        return;
+    }
+    if name == PAGE {
+        paint_page(painter, square);
         return;
     }
     if name.starts_with(COVER) {
