@@ -282,11 +282,11 @@ pub fn generate(settings: &Settings) -> Table {
             Kind::Multiply => Some((s.first + i as i64) as f64 * s.factor),
             Kind::Divide => {
                 let divisor = (s.first + i as i64) as f64;
-                (divisor != 0.0).then(|| s.dividend / divisor)
+                (divisor != 0.0).then_some(s.dividend / divisor)
             }
             Kind::Perspective => {
                 let z = s.near + n * s.step;
-                (z != 0.0).then(|| s.scale / z)
+                (z != 0.0).then_some(s.scale / z)
             }
             Kind::Random => {
                 let (from, to) = (s.low.min(s.high), s.low.max(s.high));

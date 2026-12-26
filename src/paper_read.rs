@@ -1191,7 +1191,7 @@ fn band_spacing(down: &[f32]) -> Option<f32> {
             count += times;
         }
     }
-    (count > 0.0).then(|| length / count)
+    (count > 0.0).then_some(length / count)
 }
 
 /// The ink down the text as a logarithm, so a gap between rows shows as plainly beside a row of one character as

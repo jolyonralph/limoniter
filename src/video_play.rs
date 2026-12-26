@@ -249,7 +249,7 @@ fn decode(video: &Video, (w, h): (usize, usize), at: f64, guard: &Guard, send: &
                 break;
             }
             started = true;
-            if !(before.take().is_none_or(&pass) && pass(raw)) {
+            if !(before.take().is_none_or(pass) && pass(raw)) {
                 return Ok(false);
             }
             wake.request_repaint();

@@ -305,7 +305,7 @@ impl ChipTab {
     // ---------- The mouse ----------
 
     fn band_step(&self, x: i32) -> Option<usize> {
-        (x >= BARS_X).then(|| ((x - BARS_X) / STEP_W) as usize).filter(|&s| s < crate::chiptrack::TABLE_LEN)
+        (x >= BARS_X).then_some(((x - BARS_X) / STEP_W) as usize).filter(|&s| s < crate::chiptrack::TABLE_LEN)
     }
 
     /// The table band a screen y is in.

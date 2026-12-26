@@ -59,7 +59,7 @@ pub fn shortest_peak(gaps: &[f32]) -> Option<f64> {
     // The peak's centre, weighted over the gaps around it.
     let (from, to) = span(peak);
     let (sum, weight) = (from..to).fold((0.0, 0.0), |(s, w), i| (s + (i as f64 + 0.5) * BIN * f64::from(counts[i]), w + f64::from(counts[i])));
-    (weight > 0.0).then(|| sum / weight)
+    (weight > 0.0).then_some(sum / weight)
 }
 
 /// The gaps with very short ones merged away: some drives add a spurious pair of changes in the middle of a long

@@ -147,7 +147,7 @@ impl Editor {
                 self.swap_cells(at);
             }
             // A multicolour cell's colour to paint: 1, 2 or 3, the bit pairs 01, 10 and 11.
-            '1' | '2' | '3' if self.page.format.cells.is_some_and(|r| r.background) => {
+            '1'..='3' if self.page.format.cells.is_some_and(|r| r.background) => {
                 self.cell_slot = c.to_digit(10).unwrap_or(1) as usize;
             }
             _ => return false,

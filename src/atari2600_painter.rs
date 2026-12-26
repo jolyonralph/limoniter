@@ -780,7 +780,7 @@ impl Editor {
         // Which column of swatches the mouse is over, if any.
         let swatch_column = pointer.and_then(|p| {
             let x = p.x - rect.max.x - 6.0;
-            (x >= 0.0).then(|| (x / (swatch_w + 2.0)) as usize).filter(|&c| c < swatches)
+            (x >= 0.0).then_some((x / (swatch_w + 2.0)) as usize).filter(|&c| c < swatches)
         });
 
         if self.swatching.is_some() || (down && swatch_column.is_some() && self.drag.is_none() && self.stroke.is_none()) {

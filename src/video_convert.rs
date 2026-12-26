@@ -561,7 +561,7 @@ fn work(jobs: &Mutex<Vec<Arc<Job>>>, tools: &Tools, wake: &eframe::egui::Context
         let tell = |share: f64| {
             let gone = began.elapsed().as_secs_f64();
             // Too early to tell, it isn't said.
-            let left = (share > 0.02 && gone > 1.0).then(|| gone * (1.0 - share) / share);
+            let left = (share > 0.02 && gone > 1.0).then_some(gone * (1.0 - share) / share);
             *lock(&job.state) = State::Working(share, left);
             wake.request_repaint();
         };
