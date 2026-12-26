@@ -373,7 +373,7 @@ impl Limoniter {
             ui.vertical(|ui| {
                 let title = ui.label(RichText::new(crate::i18n::tr("Limoniter")).size(30.0).color(theme::strong_text()));
                 crate::access::named(&title, egui::Role::Heading, crate::i18n::tr("Limoniter"));
-                ui.label(RichText::new(crate::i18n::tf!("Text and hex editing, from today's code to yesterday's computers. Version {}.", env!("CARGO_PKG_VERSION"))).color(theme::text_dim()));
+                ui.label(RichText::new(crate::i18n::tf!("Text and hex editing, from today's code to yesterday's computers. Version {}.", crate::platform::VERSION_SHOWN)).color(theme::text_dim()));
             });
         });
     }

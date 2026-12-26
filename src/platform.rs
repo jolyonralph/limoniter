@@ -4,6 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The version as people are shown it: a preview says which it is, from LIMONITER_PREVIEW when it was built.
+pub const VERSION_SHOWN: &str = match option_env!("LIMONITER_PREVIEW") {
+    Some(name) => name,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// For tests that run an emulator as a reference: a command whose program can't reach a display, so it opens no
 /// window. SDL programs such as MAME open one even with `-video none`, and on a desktop (or under WSLg) each
 /// one takes the keyboard focus. Their snapshots and recordings are made all the same.

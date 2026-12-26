@@ -314,7 +314,7 @@ impl Ega {
                 self.line_dot += dots;
                 return;
             }
-            dots -= len - self.line_dot;
+            dots -= len.saturating_sub(self.line_dot);
             self.line_dot = 0;
             self.end_line();
         }
@@ -580,7 +580,7 @@ impl Ega {
             2 => (0xB0000, 0x8000),
             _ => (0xB8000, 0x8000),
         };
-        (a >= base && a < base + size).then_some(a - base)
+        (a >= base && a < base + size).then(|| a - base)
     }
 
     /// Whether the card answers a memory address now.

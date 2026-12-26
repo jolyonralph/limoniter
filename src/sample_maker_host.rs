@@ -226,7 +226,7 @@ impl SampleMaker {
         ui.checkbox(&mut how.loops, tr("Loop the sounds that hold"));
         ui.end_row();
         ui.label("");
-        ui.checkbox(&mut how.no_effects, tr("Leave out the chorus, the echo and the reverb")).on_hover_text(tr("They rarely come round to where they were, so a sound loops better without them"));
+        ui.checkbox(&mut how.no_effects, tr("Leave out the phaser, the chorus, the echo and the reverb")).on_hover_text(tr("They rarely come round to where they were, so a sound loops better without them"));
         ui.end_row();
         ui.label("");
         ui.checkbox(&mut how.no_copies, tr("Leave out the doubling")).on_hover_text(tr("Detuned copies beat together slowly, and a loop has to wait for them to come round"));

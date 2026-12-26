@@ -336,3 +336,498 @@ fn a_vga_card_is_found_by_the_rom_scan() {
     let p = pc.picture();
     assert_eq!((p.width, p.height), (720, 400));
 }
+
+/// A boot sector that sets mode `mode`, writes "Hi" in colour 0Ah at the cursor, and a dot of colour 3 at 50,100, reads
+/// both back to 0:600h (the character, then the dot), scrolls the screen up a line, and stops.
+fn draws_in(mode: u8) -> String {
+    format!(
+        "
+        bits 16
+        cpu 8086
+        org 7C00h
+        xor ax,ax
+        mov ds,ax
+        mov ax,{mode}
+        int 10h
+        mov ax,0E48h
+        mov bx,000Ah
+        int 10h
+        mov ax,0E69h
+        int 10h
+        mov ax,0C03h
+        mov cx,50
+        mov dx,100
+        xor bx,bx
+        int 10h
+        mov ah,0Dh
+        int 10h
+        mov [601h],al
+        mov ah,2
+        xor dx,dx
+        int 10h
+        mov ah,8
+        int 10h
+        mov [600h],al
+        mov ax,0C04h
+        mov cx,51
+        mov dx,100
+        int 10h
+        mov byte [602h],1
+        xor ah,ah
+        int 16h
+        mov ax,0601h
+        xor bx,bx
+        xor cx,cx
+        mov dx,184Fh
+        int 10h
+        mov byte [602h],2
+stop:   hlt
+        jmp stop
+"
+    )
+}
+
+/// Runs until the program has put `stage` at 0:602h, and a few frames more for the picture.
+fn until_stage(pc: &mut Pc, stage: u8) {
+    for _ in 0..900 {
+        pc.frame();
+        if pc.board().ram[0x602] == stage {
+            for _ in 0..4 {
+                pc.frame();
+            }
+            return;
+        }
+    }
+    let r = pc.cpu.registers();
+    panic!("never got to {stage}, at {:04X}:{:04X}\n{}", r.cs, r.ip, pc.screen_text());
+}
+
+/// The dots of the picture that aren't black: how many of each colour.
+fn colours(pc: &mut Pc) -> std::collections::BTreeMap<[u8; 3], usize> {
+    let mut out = std::collections::BTreeMap::new();
+    for p in pc.picture().rgba.as_chunks::<4>().0 {
+        if p[..3] != [0, 0, 0] {
+            *out.entry([p[0], p[1], p[2]]).or_default() += 1;
+        }
+    }
+    out
+}
+
+/// The PCjr and the Tandy 1000 boot, say what memory they have and keep the picture's 16K from DOS, and their BIOS
+/// draws and reads characters and dots in the three modes the PC hasn't got, and scrolls them.
+#[test]
+fn a_pcjr_and_a_tandy_draw_in_their_16_colour_modes() {
+    for (model, whole, left) in [(Model::Pcjr, "128K", 112), (Model::Tandy1000, "640K", 624)] {
+        let mut pc = machine(model);
+        pc.insert_floppy(0, boot_floppy(PRINTS_AND_READS, b"SECTOR TWO\0"), true);
+        run_until(&mut pc, "BOOTED SECTOR TWO", 900).unwrap();
+        assert!(pc.screen_text().contains(whole), "{}", pc.screen_text());
+        assert_eq!(u16::from_le_bytes([pc.board().ram[0x413], pc.board().ram[0x414]]), left);
+        // How programs tell them: the PCjr's model byte, the Tandy's 21h.
+        assert_eq!((pc.board().peek(0xFFFFE) == 0xFD, pc.board().peek(0xFC000) == 0x21), (model == Model::Pcjr, model == Model::Tandy1000));
+        for mode in [4u8, 6, 8, 9, 10] {
+            let mut pc = machine(model);
+            pc.insert_floppy(0, boot_floppy(&draws_in(mode), &[]), true);
+            until_stage(&mut pc, 1);
+            let two = mode == 6;
+            assert_eq!(pc.board().ram[0x600], b'H', "{model:?} mode {mode}");
+            assert_eq!(pc.board().ram[0x601], if two { 1 } else { 3 }, "{model:?} mode {mode}");
+            let seen = colours(&mut pc);
+            if mode == 8 || mode == 9 {
+                // Light green letters, and the cyan and red dots.
+                let dot = if mode == 8 { 4 } else { 2 };
+                assert_eq!((seen.len(), seen[&[0, 0xAA, 0xAA]], seen[&[0xAA, 0, 0]]), (3, dot, dot), "{model:?} mode {mode}: {seen:?}");
+                assert!(seen.contains_key(&[0x55, 0xFF, 0x55]));
+            } else {
+                assert!(!seen.is_empty(), "{model:?} mode {mode}");
+            }
+            // The letters go off the top; the dots stay on the screen, eight lines up.
+            pc.type_text(" ");
+            until_stage(&mut pc, 2);
+            let after = colours(&mut pc);
+            if mode == 8 || mode == 9 {
+                assert_eq!((after.len(), after[&[0, 0xAA, 0xAA]]), (2, seen[&[0, 0xAA, 0xAA]]), "{model:?} mode {mode}");
+            }
+        }
+    }
+}
+
+/// Their sound chip is heard: a tone on its first voice.
+#[test]
+fn a_pcjr_and_a_tandy_play_their_sound_chip() {
+    for model in [Model::Pcjr, Model::Tandy1000] {
+        let mut pc = machine(model);
+        for _ in 0..30 {
+            pc.frame();
+        }
+        pc.take_sound();
+        let clock = pc.clock();
+        let board = pc.board_mut();
+        let b = board.port_read(0x61, clock);
+        board.port_write(0x61, b | 0x60, clock);
+        for v in [0x8E, 0x0F, 0x90] {
+            board.port_write(0xC0, v, clock);
+        }
+        for _ in 0..10 {
+            pc.frame();
+        }
+        let loudest = pc.take_sound().iter().map(|s| s[0].abs()).fold(0.0, f32::max);
+        assert!(loudest > 0.05, "{model:?}: {loudest}");
+    }
+}
+
+/// The PC1640 starts with its Paradise EGA in the EGA's 350-line text; a program writing the CGA's mode register finds a
+/// CGA, with the text still there; and a snapshot puts it all back.
+#[test]
+fn a_pc1640_boots_on_its_paradise_ega_and_becomes_a_cga() {
+    use crate::pc::pega::Emulation;
+    let mut pc = machine(Model::Pc1640);
+    pc.insert_floppy(0, boot_floppy(PRINTS_AND_READS, b"SECTOR TWO\0"), true);
+    // It waits for a key: the text is in the display's memory by then.
+    let shown = |pc: &mut Pc| {
+        let card = pc.card_mut::<super::super::video_card::PegaCard>().unwrap();
+        (0..2000).map(|i| card.pega.read(0xB8000 + i * 2).unwrap_or(0) as char).collect::<String>()
+    };
+    let mut frames = 0;
+    while !shown(&mut pc).contains("BOOTED SECTOR TWO") {
+        pc.frame();
+        frames += 1;
+        assert!(frames < 900, "{:?}", shown(&mut pc));
+    }
+    assert!(shown(&mut pc).contains("640K"));
+    for _ in 0..3 {
+        pc.frame();
+    }
+    let p = pc.picture();
+    assert_eq!((p.width, p.height), (640, 350));
+    let before = pc.snapshot();
+    // Blinking off, as a program for a CGA does it, with nothing else set.
+    let clock = pc.clock();
+    pc.board_mut().port_write(0x3D8, 0x09, clock);
+    for _ in 0..4 {
+        pc.frame();
+    }
+    assert!(shown(&mut pc).contains("BOOTED SECTOR TWO"));
+    let p = pc.picture();
+    assert_eq!((p.width, p.height), (640, 200));
+    let emulation = |pc: &mut Pc| pc.card_mut::<super::super::video_card::PegaCard>().unwrap().pega.emulation;
+    assert_eq!(emulation(&mut pc), Emulation::Cga);
+    pc.restore(&before);
+    for _ in 0..3 {
+        pc.frame();
+    }
+    assert_eq!((emulation(&mut pc), pc.picture().height), (Emulation::Ega, 350));
+}
+
+/// Pictures of the three machines' screens, to look at.
+#[test]
+#[ignore = "writes pictures to the folder in LIMONITER_PC_SHOTS"]
+fn pictures_of_the_machines() {
+    let Some(folder) = std::env::var_os("LIMONITER_PC_SHOTS") else { return };
+    for model in [Model::Pcjr, Model::Tandy1000, Model::Pc1640] {
+        for mode in [3u8, 4, 9, 10, 14] {
+            if (mode == 14) != (model == Model::Pc1640) && mode > 4 {
+                continue;
+            }
+            let mut pc = machine(model);
+            pc.insert_floppy(0, boot_floppy(&draws_in(mode), &[]), true);
+            until_stage(&mut pc, 1);
+            let p = pc.picture().clone();
+            let png = crate::agent_prompt::encode_png(p.width, p.height, &p.rgba).unwrap();
+            std::fs::write(Path::new(&folder).join(format!("{}-{mode}.png", model.id())), png).unwrap();
+        }
+    }
+}
+
+/// Runs real software and takes pictures as it goes, for looking at: LIMONITER_RUN_FLOPPY (or _DOS, a folder of files for a
+/// bootable floppy, the kernel named KERNEL.SYS), _HD, _MODEL, _DISPLAY, _MEMORY, _SECONDS, _EVERY (seconds a picture), _KEYS ("12:enter 14:text")
+/// and _SHOTS, the folder the pictures go to.
+#[test]
+#[ignore = "needs a disk in LIMONITER_RUN_FLOPPY or files in LIMONITER_RUN_DOS"]
+fn run_real_software() {
+    let var = |name: &str| std::env::var(format!("LIMONITER_RUN_{name}")).ok();
+    let mut config = Config::new(var("MODEL").and_then(|m| Model::from_id(&m)).unwrap_or(Model::Ibm5160));
+    config.sample_rate = 8000;
+    config.memory_kb = var("MEMORY").and_then(|m| m.parse().ok()).unwrap_or(config.memory_kb);
+    config.display = var("DISPLAY").and_then(|d| Display::from_id(&d)).unwrap_or(config.display);
+    config.composite = var("COMPOSITE").map(|c| if c == "new" { crate::pc::cga::Output::CompositeNew } else { crate::pc::cga::Output::CompositeOld });
+    let mut pc = Pc::new(config);
+    let floppy = match var("DOS") {
+        Some(folder) => {
+            let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(folder).unwrap().flatten().map(|e| (e.file_name().to_string_lossy().to_uppercase(), std::fs::read(e.path()).unwrap())).collect();
+            files.push(("MOUSE.COM".into(), super::super::mouse_driver::driver().unwrap()));
+            if let Some(program) = var("PROGRAM") {
+                let (name, arguments) = program.split_once(',').unwrap_or((&program, ""));
+                files.push(("RUN.COM".into(), super::super::dos_floppy::starter(name, arguments).unwrap()));
+            }
+            files.sort_by_key(|(name, _)| (name != "KERNEL.SYS", name.clone()));
+            super::super::dos_floppy::make("TEST", &files.iter().map(|(n, b)| (n.as_str(), &b[..])).collect::<Vec<_>>()).unwrap()
+        }
+        None => std::fs::read(var("FLOPPY").expect("LIMONITER_RUN_FLOPPY")).unwrap(),
+    };
+    assert!(pc.insert_floppy(0, floppy, false));
+    if let Some(hd) = var("HD") {
+        pc.attach_hard_disk(0, super::super::hdc::HardDisk::from_image(std::fs::read(hd).unwrap(), None).unwrap());
+    }
+    let shots = var("SHOTS").expect("LIMONITER_RUN_SHOTS");
+    let number = |name: &str, or: f64| var(name).and_then(|n| n.parse().ok()).unwrap_or(or);
+    let (seconds, every) = (number("SECONDS", 20.0), number("EVERY", 5.0));
+    let keys: Vec<(f64, String)> = var("KEYS").unwrap_or_default().split_whitespace().filter_map(|k| k.split_once(':').map(|(t, k)| (t.parse().unwrap(), k.replace("enter", "\r").replace("space", " ").replace("esc", "\x1B")))).collect();
+    let (mut next, mut typed) = (every, 0);
+    let clock = |pc: &Pc| pc.clock() as f64 / 4_772_727.0;
+    while clock(&pc) < seconds {
+        pc.frame();
+        pc.take_sound();
+        let now = clock(&pc);
+        if let Some((at, text)) = keys.get(typed)
+            && now >= *at
+        {
+            if !text.starts_with("mouse") {
+                pc.type_text(text);
+            }
+            // `mouse-30/20/1` is the mouse moved that far, its left button as given.
+            if let Some(to) = text.strip_prefix("mouse") {
+                let n: Vec<i32> = to.split('/').map(|n| n.parse().unwrap()).collect();
+                pc.mouse(n[0], n[1], [n[2] != 0, false]);
+            }
+            typed += 1;
+        }
+        if now >= next {
+            let p = pc.picture().clone();
+            let png = crate::agent_prompt::encode_png(p.width, p.height, &p.rgba).unwrap();
+            std::fs::write(Path::new(&shots).join(format!("{next:06.1}.png")), png).unwrap();
+            next += every;
+        }
+    }
+    let r = pc.cpu.registers();
+    println!("at {:04X}:{:04X} after {:.1}s\n{}", r.cs, r.ip, clock(&pc), pc.screen_text());
+}
+
+/// Eight sectors read from the hard disk in one go, by a program whose code is far from anything else: the adapter gives
+/// its bytes one at a time, so the processor isn't kept off the bus (0.26; it was, for a whole sector, and gave up).
+#[test]
+fn the_hard_disk_is_read_with_the_processor_still_running() {
+    let mut image: Vec<u8> = (0..306 * 4 * 17 * 512usize).map(|i| (i / 512 * 7 + i % 251) as u8).collect();
+    image[510] = 0x55;
+    let mut pc = machine(Model::Ibm5160);
+    pc.attach_hard_disk(0, super::super::hdc::HardDisk::from_image(image.clone(), None).unwrap());
+    let code = "
+        bits 16
+        cpu 8086
+        org 7C00h
+        xor ax,ax
+        mov ds,ax
+        mov ax,1000h
+        mov es,ax
+        xor bx,bx
+        mov ax,0208h
+        mov cx,0002h
+        mov dx,0180h
+        int 13h
+        mov al,'Y'
+        jnc say
+        mov al,'N'
+say:    mov ah,0Eh
+        mov bx,7
+        int 10h
+stop:   jmp stop
+";
+    assert!(pc.insert_floppy(0, boot_floppy(code, &[]), true));
+    run_until(&mut pc, "Y", 1500).unwrap();
+    let from = (17 + 1) * 512;
+    let read: Vec<u8> = (0x10000..0x11000).map(|a| pc.board().peek(a)).collect();
+    assert!(read == image[from..from + 0x1000]);
+}
+
+/// The DOS floppy's boot sector loads a kernel that's bigger than the gap below it, whole, and starts it as FreeDOS's does.
+#[test]
+fn the_dos_floppy_loads_a_kernel_over_its_own_boot_sector() {
+    let mut kernel = assemble(
+        "
+        bits 16
+        cpu 8086
+        org 0
+        mov ax,cs
+        mov ds,ax
+        mov al,[0AFFFh]
+        or bl,bl
+        jnz stop
+        mov ah,0Eh
+        mov bx,7
+        int 10h
+stop:   jmp stop
+",
+        0,
+    );
+    kernel.resize(0xB000, b'.');
+    kernel[0xAFFF] = b'K';
+    let floppy = super::super::dos_floppy::make("test", &[("KERNEL.SYS", &kernel), ("A.TXT", b"hello"), ("EMPTY", b"")]).unwrap();
+    assert_eq!(floppy.len(), 368_640);
+    let mut pc = machine(Model::Ibm5160);
+    assert!(pc.insert_floppy(0, floppy, false));
+    run_until(&mut pc, "\nK", 2500).or_else(|_| if pc.screen_text().contains('K') { Ok(0) } else { Err(pc.screen_text()) }).unwrap();
+    assert!(super::super::dos_floppy::make("test", &[("KERNEL.SYS", &vec![0; 800_000])]).is_err(), "too big for a floppy");
+    assert!(super::super::dos_floppy::make("test", &[("NAME TOO LONG.TXT", b"x")]).is_err());
+}
+
+/// The Amstrad's mouse driver answers INT 33h with where the mouse has gone and its buttons.
+#[test]
+fn the_amstrad_mouse_driver_follows_the_mouse() {
+    // The driver's own program is put at 2000:0100 and started with DOS's few calls answered here.
+    let driver = super::super::mouse_driver::driver().unwrap();
+    let code = "
+        bits 16
+        cpu 8086
+        org 7C00h
+        xor ax,ax
+        mov ds,ax
+        mov word [84h],dos
+        mov word [86h],0
+        mov ax,0201h
+        mov cx,0002h
+        xor dx,dx
+        mov bx,2000h
+        mov es,bx
+        mov bx,100h
+        int 13h
+        mov ax,0201h
+        mov cx,0003h
+        mov bx,300h
+        int 13h
+        mov ax,2000h
+        mov ds,ax
+        jmp 2000h:0100h
+dos:    push bp
+        mov bp,sp
+        cmp ah,35h
+        je get
+        cmp ah,25h
+        je set
+        cmp ah,31h
+        je done
+        pop bp
+        iret
+get:    xor bh,bh
+        mov bl,al
+        shl bx,1
+        shl bx,1
+        push ds
+        xor ax,ax
+        mov ds,ax
+        les bx,[bx]
+        pop ds
+        pop bp
+        iret
+set:    push es
+        push bx
+        xor bx,bx
+        mov es,bx
+        mov bl,al
+        shl bx,1
+        shl bx,1
+        mov [es:bx],dx
+        mov [es:bx+2],ds
+        pop bx
+        pop es
+        pop bp
+        iret
+done:   xor ax,ax
+        mov ds,ax
+        sti
+        int 33h
+again:  mov ax,3
+        int 33h
+        mov [600h],bx
+        mov [602h],cx
+        mov [604h],dx
+        mov byte [606h],1
+        jmp again
+";
+    let mut disk = boot_floppy(code, &[]);
+    disk[512..512 + driver.len()].copy_from_slice(&driver);
+    let mut pc = machine(Model::Pc1512);
+    assert!(pc.insert_floppy(0, disk, true));
+    for _ in 0..1500 {
+        pc.frame();
+        if pc.board().peek(0x606) == 1 {
+            break;
+        }
+    }
+    let word = |pc: &Pc, a: u32| i32::from(pc.board().peek(a)) | i32::from(pc.board().peek(a + 1)) << 8;
+    let state = |pc: &Pc| (word(pc, 0x600), word(pc, 0x602), word(pc, 0x604));
+    assert_eq!(state(&pc), (0, 320, 100));
+    let mut go = |by: (i32, i32), buttons| {
+        pc.mouse(by.0, by.1, buttons);
+        (0..10).for_each(|_| pc.frame());
+        state(&pc)
+    };
+    assert_eq!(go((30, -20), [false, false]), (0, 350, 80));
+    assert_eq!(go((0, 0), [true, false]), (1, 350, 80));
+    assert_eq!(go((0, 0), [true, true]), (3, 350, 80));
+    assert_eq!(go((0, -110), [false, false]), (0, 350, 0), "it stops at the edge");
+}
+
+/// The PC1512 BIOS's own calls: the mouse's counts, the memory its batteries keep, the planes, and an ordinary PC without
+/// them.
+#[test]
+fn the_amstrads_own_bios_calls_answer() {
+    let code = "
+        bits 16
+        cpu 8086
+        org 7C00h
+        xor ax,ax
+        mov ds,ax
+        mov byte [606h],1
+wait:   cmp byte [607h],0
+        je wait
+        xor ax,ax
+        int 15h
+        mov [600h],ax
+        mov [602h],cx
+        mov [604h],dx
+        mov ax,0130h
+        mov bl,5Ah
+        int 15h
+        mov ax,0230h
+        int 15h
+        mov [608h],ax
+        mov ax,0305h
+        int 15h
+        mov dx,3DDh
+        in al,dx
+        mov [60Ah],al
+        mov ax,0170h
+        int 15h
+        mov [60Bh],ah
+        mov ah,6
+        xor bx,bx
+        int 15h
+        mov [60Ch],bx
+        mov byte [606h],2
+stop:   jmp stop
+";
+    for (model, own) in [(Model::Pc1512, true), (Model::Ibm5160, false)] {
+        let mut pc = machine(model);
+        assert!(pc.insert_floppy(0, boot_floppy(code, &[]), true));
+        let until = |pc: &mut Pc, stage: u8| {
+            for _ in 0..1500 {
+                if pc.board().peek(0x606) == stage {
+                    return;
+                }
+                pc.frame();
+            }
+            panic!("never got to {stage}: {}", pc.screen_text());
+        };
+        until(&mut pc, 1);
+        pc.mouse(12, -7, [false; 2]);
+        pc.board_mut().poke(0x607, 1);
+        until(&mut pc, 2);
+        let word = |a: u32| u16::from(pc.board().peek(a)) | u16::from(pc.board().peek(a + 1)) << 8;
+        if own {
+            assert_eq!((word(0x600) >> 8, word(0x602) as i16, word(0x604) as i16), (0, 12, -7));
+            assert_eq!((word(0x608), pc.board().peek(0x60A), pc.board().peek(0x60B), word(0x60C)), (0x5A, 5, 1, 3));
+        } else {
+            assert_eq!((word(0x600) >> 8, word(0x60C)), (0x86, 0));
+        }
+    }
+}

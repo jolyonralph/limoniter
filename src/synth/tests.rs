@@ -253,15 +253,18 @@ fn every_page_fits_at_every_size() {
     for (width, height) in [(700.0, 420.0), (1270.0, 520.0), (1270.0, 620.0), (1900.0, 950.0), (2500.0, 1300.0)] {
         let mut screen = Screen::new(width, height);
         let mut tab = quiet_tab();
-        let all = [Section::Operator, Section::Filter, Section::Pitch, Section::Waves, Section::Routes, Section::Whole];
-        for (page, section) in all.into_iter().map(|s| (Page::Full, s)).chain([(Page::Simple, Section::Operator)]) {
-            (tab.page, tab.section) = (page, section);
-            (0..3).for_each(|_| drop(screen.draw(&mut tab, vec![])));
-            let out = screen.draw(&mut tab, vec![]);
-            let found = texts(&out);
-            assert!(found.len() > 30);
-            for (text, rect) in found {
-                assert!(rect.width() <= 0.0 || rect.left() >= -1.0 && rect.right() <= width + 1.0, "{text} at {rect:?} in {width} ({page:?}, {section:?})");
+        let all = [Section::Operator, Section::Filter, Section::Loudness, Section::Pitch, Section::Waves, Section::Routes, Section::Whole];
+        for synth in Synth::ALL {
+            tab.change_synth(synth);
+            for (page, section) in all.into_iter().map(|s| (Page::Full, s)).chain([(Page::Simple, Section::Operator)]) {
+                (tab.page, tab.section) = (page, section);
+                (0..3).for_each(|_| drop(screen.draw(&mut tab, vec![])));
+                let out = screen.draw(&mut tab, vec![]);
+                let found = texts(&out);
+                assert!(found.len() > 30);
+                for (text, rect) in found {
+                    assert!(rect.width() <= 0.0 || rect.left() >= -1.0 && rect.right() <= width + 1.0, "{text} at {rect:?} in {width} ({synth:?}, {page:?}, {section:?})");
+                }
             }
         }
     }
@@ -329,4 +332,42 @@ fn the_mouse_plays_the_piano_and_slides() {
     screen.draw(&mut tab, vec![button(false)]);
     screen.draw(&mut tab, vec![]);
     assert!(tab.held_by(Held::Mouse).is_empty());
+}
+
+#[test]
+fn each_synthesizer_keeps_its_sound_when_another_is_chosen() {
+    let mut tab = quiet_tab();
+    assert_eq!(tab.synth(), Synth::Fm);
+    tab.choose_ours(2);
+    tab.change_synth(Synth::Analogue);
+    let first = crate::fm::sounds::first_of(Synth::Analogue);
+    assert_eq!((tab.synth(), tab.origin().from), (Synth::Analogue, From::Ours(first)), "its first sound, to begin with");
+    tab.choose_ours(first + 3);
+    tab.set(CUTOFF, 1234.0);
+    tab.settle();
+    let mine = tab.patch().clone();
+    tab.change_synth(Synth::Fm);
+    assert_eq!(tab.patch(), &ours(2).0.patch);
+    tab.change_synth(Synth::Analogue);
+    assert_eq!(tab.patch(), &mine, "as it was left");
+    tab.undo();
+    assert_eq!(tab.synth(), Synth::Fm, "undo goes back");
+    tab.change_synth(Synth::Analogue);
+    tab.surprise(3);
+    assert_eq!(tab.synth(), Synth::Analogue, "a surprise is the same synthesizer's");
+}
+
+#[test]
+fn a_click_chooses_the_synthesizer_and_its_sounds_are_listed() {
+    let mut tab = quiet_tab();
+    let mut screen = Screen::new(1270.0, 620.0);
+    (0..3).for_each(|_| drop(screen.draw(&mut tab, vec![])));
+    let at = screen.find(&mut tab, settings::synth_name(Synth::Analogue));
+    let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    screen.draw(&mut tab, vec![Event::PointerMoved(at)]);
+    screen.draw(&mut tab, vec![button(true)]);
+    screen.draw(&mut tab, vec![button(false)]);
+    assert_eq!(tab.synth(), Synth::Analogue);
+    let words: Vec<String> = texts(&screen.draw(&mut tab, vec![])).into_iter().map(|t| t.0).collect();
+    assert!(words.iter().any(|w| w == "Rubber bass") && !words.iter().any(|w| w == "Marimba" || w == "DX7 file\u{2026}"), "{words:?}");
 }

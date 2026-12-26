@@ -72,6 +72,10 @@ pub(super) struct GwWindow {
     finding_names: Option<(PathBuf, Receiver<Vec<String>>)>,
     naming: Option<Naming>,
     write_from: String,
+    /// The serial number and notes for the disk being read, kept beside its image (see `disk_notes`). They stay for
+    /// the next disk until cleared, as disks often come in a batch.
+    serial: String,
+    notes: String,
     /// What's been asked that wants a yes first.
     confirm: Option<Action>,
 }
@@ -89,12 +93,20 @@ struct Naming {
 impl GwWindow {
     fn new(prefs: &gw::Prefs, tab: Tab) -> GwWindow {
         let program = gw::found_cached(prefs);
-        let mut window = GwWindow { tab, program, info: None, job: None, queue: VecDeque::new(), install: None, latest: None, latest_version: None, note: String::new(), output: String::new(), summary: None, repair: None, more: false, filter: String::new(), looking: None, guess: None, boot: None, then_read: false, identified: None, reading: None, extended: false, to_extend: None, finding_names: None, naming: None, write_from: String::new(), confirm: None };
+        let mut window = GwWindow { tab, program, info: None, job: None, queue: VecDeque::new(), install: None, latest: None, latest_version: None, note: String::new(), output: String::new(), summary: None, repair: None, more: false, filter: String::new(), looking: None, guess: None, boot: None, then_read: false, identified: None, reading: None, extended: false, to_extend: None, finding_names: None, naming: None, write_from: String::new(), serial: String::new(), notes: String::new(), confirm: None };
         // What's plugged in, and the tools' version, whenever there are tools to ask.
         if window.program.is_some() {
             window.queue.push_back(Action::Info);
         }
         window
+    }
+
+    /// Keeps the serial number and notes beside an image just read, if there are any.
+    fn keep_notes(&self, image: &Path) {
+        let text = crate::disk_notes::join(&self.serial, &self.notes);
+        if !text.trim().is_empty() {
+            let _ = crate::disk_notes::write(image, &text);
+        }
     }
 
     /// Starts the next action waiting, if nothing's running.
@@ -323,6 +335,7 @@ impl Limoniter {
                     None => (path, None),
                 };
                 let damaged = if made.is_some() { None } else { gw::after_read(&path, &text, &format) };
+                window.keep_notes(&path);
                 let (send, receive) = std::sync::mpsc::channel();
                 let (repaint, image) = (ctx.clone(), path.clone());
                 std::thread::spawn(move || {
@@ -444,6 +457,8 @@ impl Limoniter {
         let Some(naming) = window.naming.take() else { return };
         match identify::rename(&naming.image, &naming.text) {
             Ok(image) => {
+                // Notes typed after the read are kept too; a cleared box never takes notes from the last disk away.
+                window.keep_notes(&image);
                 window.summary = Some(crate::i18n::tf!("Saved as {}.", image.display()));
                 window.repair = crate::media::write::amiga_repair::plan(&image).map(|r| (image.clone(), r.preview(), false, r.boot_offer));
                 self.open_path(&image);
@@ -741,7 +756,7 @@ fn draw(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, front: Option
     }
     if !text.is_empty() {
         egui::ScrollArea::vertical().id_salt("gw-output").max_height(170.0).stick_to_bottom(true).show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(text).monospace()).wrap());
+            ui.add(egui::Label::new(RichText::new(gw::shown(&text)).monospace()).wrap());
         });
     }
     asked
@@ -928,6 +943,7 @@ fn draw_read(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, running:
         }
     });
     ui.add_space(4.0);
+    draw_notes(ui, window);
     ui.horizontal(|ui| {
         if ui.add_enabled(!running, egui::Button::new(crate::i18n::tr("Read the disk"))).clicked() {
             asked = Some(Asked::Do(Action::Read(PathBuf::new())));
@@ -978,6 +994,21 @@ fn draw_read(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, running:
         });
     }
     asked
+}
+
+/// The serial number and notes for the disk, kept beside the image it's saved as and left in the boxes for the next
+/// disk until cleared.
+fn draw_notes(ui: &mut Ui, window: &mut GwWindow) {
+    ui.horizontal(|ui| {
+        ui.label(crate::i18n::tr("Serial number"));
+        ui.add(egui::TextEdit::singleline(&mut window.serial).desired_width(160.0));
+        if (!window.serial.is_empty() || !window.notes.is_empty()) && ui.link(crate::i18n::tr("Clear")).on_hover_text(crate::i18n::tr("Empties both boxes, for a disk that isn't like the last")).clicked() {
+            window.serial.clear();
+            window.notes.clear();
+        }
+    });
+    ui.add(egui::TextEdit::multiline(&mut window.notes).id_salt("gw-notes").desired_rows(2).desired_width(f32::INFINITY).hint_text(crate::i18n::tr("Notes kept beside the image; they stay here for the next disk until cleared")));
+    ui.add_space(2.0);
 }
 
 fn draw_write(ui: &mut Ui, window: &mut GwWindow, prefs: &mut gw::Prefs, front: Option<&Path>, running: bool) -> Option<Asked> {
@@ -1204,6 +1235,51 @@ mod tests {
         ask(&mut app, Asked::Repair);
         assert!(dir.join("read/My game (repaired).adf").is_file() && dir.join("read/My game (repaired).txt").is_file());
         assert!(app.gw.as_ref().unwrap().summary.as_deref().unwrap().contains("Repaired copy saved"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_serial_number_and_notes_are_kept_beside_each_image_read_until_cleared() {
+        let dir = temp("notes");
+        let image = dir.join("blank.adf");
+        std::fs::write(&image, Blank::AmigaDd.make("LETTERS")).unwrap();
+        let gw = fake_gw(&dir.join("bin"), "good", Some(&image));
+        let (mut app, ctx) = app_with("");
+        app.gw_prefs.program = Some(gw);
+        app.gw_prefs.format = "amiga.amigados".into();
+        app.gw_prefs.work_out = false;
+        app.gw_prefs.folder = dir.join("read").display().to_string();
+        app.open_greaseweazle(Tab::Read, None);
+        settle(&mut app, &ctx);
+        let window = app.gw.as_mut().unwrap();
+        window.serial = "AB-1234".into();
+        window.notes = "From the attic box.".into();
+        ask(&mut app, Asked::Do(Action::Read(PathBuf::new())));
+        settle(&mut app, &ctx);
+        // The notes are beside the image as soon as it's saved, serial first, and follow it when it's named.
+        let first = app.gw.as_ref().unwrap().naming.as_ref().unwrap().image.clone();
+        assert_eq!(std::fs::read_to_string(crate::disk_notes::side_file(&first)).unwrap(), "Serial: AB-1234\nFrom the attic box.\n");
+        app.gw.as_mut().unwrap().naming.as_mut().unwrap().text = "Attic one".into();
+        ask(&mut app, Asked::Name);
+        let named = dir.join("read/Attic one.adf");
+        assert!(named.is_file() && !crate::disk_notes::side_file(&first).exists());
+        assert_eq!(crate::disk_notes::read(&named).unwrap(), "Serial: AB-1234\nFrom the attic box.");
+        // They stay in the boxes for the next disk of the batch, which gets them too.
+        assert_eq!(app.gw.as_ref().unwrap().serial, "AB-1234");
+        app.gw.as_mut().unwrap().serial = "AB-1235".into();
+        ask(&mut app, Asked::Do(Action::Read(PathBuf::new())));
+        settle(&mut app, &ctx);
+        let second = app.gw.as_ref().unwrap().naming.as_ref().unwrap().image.clone();
+        assert_eq!(crate::disk_notes::read(&second).unwrap(), "Serial: AB-1235\nFrom the attic box.");
+        // With the boxes cleared, a disk has no notes file, and naming it doesn't take the last disk's notes away.
+        let window = app.gw.as_mut().unwrap();
+        window.serial.clear();
+        window.notes.clear();
+        ask(&mut app, Asked::Do(Action::Read(PathBuf::new())));
+        settle(&mut app, &ctx);
+        let third = app.gw.as_ref().unwrap().naming.as_ref().unwrap().image.clone();
+        assert!(!crate::disk_notes::side_file(&third).exists());
+        assert!(crate::disk_notes::read(&named).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -30,6 +30,7 @@ mod macwrite;
 mod ms_works;
 mod psion_word;
 mod word_dos;
+pub(crate) mod word_ole;
 pub(crate) mod word_win;
 
 /// How a stretch of text looks.
@@ -155,6 +156,8 @@ pub enum Kind {
     WordDos,
     /// Word 1.x and 2.x for Windows (.DOC files starting DB A5).
     WordWin,
+    /// Word 6, 95 and 97 to 2003 (.DOC compound files).
+    WordOle,
     /// MacWrite 4.5 to 5.01.
     MacWrite,
     /// AtariWriter and AtariWriter Plus, on the Atari 8-bit computers.
@@ -190,6 +193,7 @@ impl Kind {
             Kind::MsWorks => "Microsoft Works (DOS)",
             Kind::WordDos => "Word for DOS",
             Kind::WordWin => "Word for Windows 1 and 2",
+            Kind::WordOle => "Word 6 to 2003",
             Kind::MacWrite => "MacWrite",
             Kind::AtariWriter => "AtariWriter",
             Kind::AppleWorks => "AppleWorks",
@@ -298,6 +302,7 @@ pub fn probe(name: &str, bytes: &[u8]) -> Option<Probe> {
         (Kind::MsWorks, ms_works::probe(bytes)),
         (Kind::WordDos, word_dos::probe(bytes)),
         (Kind::WordWin, word_win::probe(bytes)),
+        (Kind::WordOle, word_ole::probe(bytes)),
     ] {
         if let Some((confidence, why)) = found_by {
             offer(found(kind, confidence, why));
@@ -335,12 +340,14 @@ pub fn detect(name: &str, bytes: &[u8]) -> Option<Kind> {
 
 /// The most of a file read as an old word processor's document when it's opened by itself.
 pub const MOST_OPENED_BYTES: usize = 4 * 1024 * 1024;
+/// The most of a compound file (Word 6 to 2003), whose pictures can make it far bigger than its words.
+const MOST_COMPOUND_BYTES: usize = 64 * 1024 * 1024;
 
 /// What a file opened by itself is taken for. WordStar and Protext are told apart from other text only by their
 /// bytes' habits, so a file that's valid UTF-8 is taken for text rather than either; and so is any file whose reader
 /// is no more than guessing and whose bytes are text in a character set Limoniter knows.
 pub fn probe_opened(name: &str, bytes: &[u8]) -> Option<Probe> {
-    if bytes.len() > MOST_OPENED_BYTES {
+    if bytes.len() > if crate::compound::is_compound(bytes) { MOST_COMPOUND_BYTES } else { MOST_OPENED_BYTES } {
         return None;
     }
     probe(name, bytes).filter(|p| p.confidence == Confidence::High || !matches!(p.kind, Kind::WordStar | Kind::Protext) || std::str::from_utf8(bytes).is_err())
@@ -369,6 +376,12 @@ pub fn spectrum_pcw_ql_samples() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     (tasword::tests::sample(), locoscript::tests::sample(), quill::tests::sample())
 }
 
+/// A fast-saved Word 97 document, for the other modules' tests.
+#[cfg(test)]
+pub fn word_ole_sample() -> Vec<u8> {
+    word_ole::tests::sample(true, true)
+}
+
 /// A geoWrite file in its CVT form, for the disk readers' tests.
 #[cfg(test)]
 pub fn geowrite_sample() -> Vec<u8> {
@@ -392,7 +405,7 @@ pub fn awgs_sample() -> Vec<u8> {
 }
 
 /// Every reader, for choosing one by hand.
-pub const ALL_KINDS: [Kind; 26] = [Kind::WordStar, Kind::Ftxt, Kind::ProWrite, Kind::AmigaGuide, Kind::Protext, Kind::FirstWord, Kind::WordPerfect, Kind::Signum, Kind::FinalWriter, Kind::Wordworth, Kind::PipeDream, Kind::AcornView, Kind::SpeedScript, Kind::WindowsWrite, Kind::Quill, Kind::LocoScript, Kind::Tasword, Kind::GeoWrite, Kind::PsionWord, Kind::MsWorks, Kind::WordDos, Kind::WordWin, Kind::MacWrite, Kind::AtariWriter, Kind::AppleWorks, Kind::AppleWorksGs];
+pub const ALL_KINDS: [Kind; 27] = [Kind::WordStar, Kind::Ftxt, Kind::ProWrite, Kind::AmigaGuide, Kind::Protext, Kind::FirstWord, Kind::WordPerfect, Kind::Signum, Kind::FinalWriter, Kind::Wordworth, Kind::PipeDream, Kind::AcornView, Kind::SpeedScript, Kind::WindowsWrite, Kind::Quill, Kind::LocoScript, Kind::Tasword, Kind::GeoWrite, Kind::PsionWord, Kind::MsWorks, Kind::WordDos, Kind::WordWin, Kind::WordOle, Kind::MacWrite, Kind::AtariWriter, Kind::AppleWorks, Kind::AppleWorksGs];
 
 pub fn convert(kind: Kind, bytes: &[u8]) -> Result<Doc, String> {
     match kind {
@@ -418,6 +431,7 @@ pub fn convert(kind: Kind, bytes: &[u8]) -> Result<Doc, String> {
         Kind::MsWorks => ms_works::read(bytes),
         Kind::WordDos => word_dos::read(bytes),
         Kind::WordWin => word_win::read(bytes),
+        Kind::WordOle => word_ole::read(bytes),
         Kind::MacWrite => macwrite::read(bytes),
         Kind::AtariWriter => atariwriter::read(bytes),
         Kind::AppleWorks => appleworks::read(bytes),

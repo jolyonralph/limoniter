@@ -30,6 +30,7 @@ pub enum Kind {
     Tandy1000,
 }
 
+#[derive(Clone)]
 pub struct JrVideo {
     pub kind: Kind,
     pub crtc: Crtc,
@@ -100,6 +101,30 @@ impl JrVideo {
             frames: 0,
             last: Out::default(),
         }
+    }
+
+    /// The machine's reset: the registers as at power on, the time and the picture going on.
+    pub fn reset(&mut self) {
+        let fresh = JrVideo::new(self.kind, self.font.clone());
+        let old = std::mem::replace(self, fresh);
+        self.bank_base = old.bank_base;
+        self.dot = old.dot;
+        self.frames = old.frames;
+    }
+
+    /// Whether the beam is in its vertical retrace (the PCjr's IRQ 5).
+    pub fn in_retrace(&self) -> bool {
+        self.last.vsync
+    }
+
+    /// The 16K the picture's text is read from, and its columns, for the debugger and tests.
+    pub fn text_page<'a>(&self, ram: &'a [u8]) -> &'a [u8] {
+        let from = self.crt_base() as usize;
+        ram.get(from..from + 0x4000).unwrap_or(&ram[..0x4000])
+    }
+
+    pub fn text_columns(&self) -> usize {
+        if self.high_bandwidth() { 80 } else { 40 }
     }
 
     // ---- The modes, from the registers ----

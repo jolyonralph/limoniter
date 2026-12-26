@@ -21,6 +21,7 @@ pub(crate) mod damage;
 pub(crate) mod crt;
 mod dmg;
 mod fat;
+pub mod hp150;
 pub(crate) mod flux;
 mod iso;
 pub(crate) mod lha;
@@ -276,6 +277,7 @@ enum Format {
     Iso,
     RawCd,
     Fat,
+    Hp150Damaged,
     Msa,
     D64,
     D71,
@@ -472,6 +474,10 @@ fn detect(head: &[u8], len: u64, ending: &str) -> Option<Format> {
     if fat::looks_like_fat(head) || fat::partition_of(head).is_some() {
         return Some(Format::Fat);
     }
+    // An HP 150 disk that has lost its first sector, and nothing else.
+    if matches!(ending, "img" | "ima" | "dsk") && hp150::damaged(head, len).is_some() {
+        return Some(Format::Hp150Damaged);
+    }
     // A BBC disk kept as `.img`: only a catalogue of a whole 40 or 80-track disk with files on it is believed.
     if ending == "img" && acorn::looks_like_dfs(head, true) {
         return Some(Format::Dfs);
@@ -529,6 +535,10 @@ pub fn open(source: Arc<dyn Source>, name: &str) -> Result<Box<dyn Volume>, Stri
         Some(Format::D71) => Ok(Box::new(cbm::Disk::open(source, cbm::Kind::D71)?)),
         Some(Format::D81) => Ok(Box::new(cbm::Disk::open(source, cbm::Kind::D81)?)),
         Some(Format::Fat) => Ok(Box::new(fat::Fat::open(source, if ending == "st" { "Atari ST disk" } else { "FAT" })?)),
+        Some(Format::Hp150Damaged) => {
+            let whole = hp150::mended(source.read_vec(0, source.len() as usize)?);
+            Ok(Box::new(fat::Fat::open(Arc::new(whole), "HP 150 disk, its first sector damaged")?))
+        }
         // UAE's extended ADF, as an emulator runs a game whose tracks AmigaDOS didn't all write.
         Some(Format::Adf) if head.starts_with(b"UAE-1ADF") => {
             let plain = flux::extended_to_adf(&source.read_vec(0, source.len().min(8 * 1024 * 1024) as usize)?)?;

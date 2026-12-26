@@ -16,6 +16,8 @@ const FONT_LO: usize = 0xFA6E;
 const FONT_HI: usize = 0xD800;
 const FEATURES: usize = 0xFFE0;
 const MODEL: usize = 0xFFFE;
+/// Where programs look for a Tandy 1000's 21h.
+const TANDY: usize = 0xC000;
 const DISK_TABLES: usize = 0x20;
 
 /// Assembles a source at `org 0` into `size` bytes.
@@ -49,7 +51,10 @@ pub fn image(model: Model) -> Vec<u8> {
     rom[FONT_LO..FONT_LO + 1024].copy_from_slice(&font.rows[..1024]);
     rom[FONT_HI..FONT_HI + 1024].copy_from_slice(&font.rows[1024..2048]);
     rom[MODEL] = model.model_byte();
-    rom[FEATURES] = u8::from(model == Model::Pc1512);
+    rom[FEATURES] = u8::from(model.is_amstrad()) | u8::from(model == Model::Pcjr) << 1 | u8::from(model == Model::Tandy1000) << 2;
+    if model == Model::Tandy1000 {
+        rom[TANDY] = 0x21;
+    }
     // The last byte makes the whole sum to zero, as IBM's ROM test expects.
     let sum = rom[..0xFFFF].iter().fold(0u8, |a, b| a.wrapping_add(*b));
     rom[0xFFFF] = 0u8.wrapping_sub(sum);

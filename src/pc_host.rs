@@ -58,6 +58,9 @@ pub(super) struct PcRun {
     ctrl: bool,
     alt: bool,
     held: Vec<u8>,
+    /// The mouse is the PC's alone, until F12 lets it go, and its buttons.
+    mouse_held: bool,
+    buttons: [bool; 2],
     break_at: String,
     memory_at: String,
     log_shown: bool,
@@ -65,6 +68,12 @@ pub(super) struct PcRun {
 }
 
 impl PcRun {
+    /// The PC alone, for tests.
+    #[cfg(test)]
+    pub(super) fn take_pc(&mut self) -> Box<Pc> {
+        std::mem::replace(&mut self.pc, Box::new(Pc::new(Config::new(Model::Ibm5150))))
+    }
+
     /// A PC for a program: which model and memory from the saved machine or the person's choice, the floppy made,
     /// and the saved machine's hard disks on it.
     pub(super) fn start(run: &Runnable, saved: Option<crate::machine_store::Saved>, speaker: Option<crate::speaker::Speaker>) -> Result<PcRun, String> {
@@ -74,7 +83,12 @@ impl PcRun {
         let setting = |key: &str| saved.as_ref().and_then(|s| s.setting(key).map(str::to_string));
         let model = setting("model").and_then(|m| Model::from_id(&m)).or(chosen.model).unwrap_or(Model::Ibm5160);
         let mut config = Config::new(model);
-        config.roms = chosen.roms_for(model);
+        config.roms = if setting("roms").as_deref() == Some("own") { crate::pc::machine::Roms::Own } else { chosen.roms_for(model) };
+        config.composite = match setting("composite").as_deref() {
+            Some("old") => Some(crate::pc::cga::Output::CompositeOld),
+            Some("new") => Some(crate::pc::cga::Output::CompositeNew),
+            _ => None,
+        };
         if let Some(memory) = setting("memory").and_then(|m| m.parse().ok()) {
             config.memory_kb = memory;
         }
@@ -135,11 +149,32 @@ impl PcRun {
             ctrl: false,
             alt: false,
             held: Vec::new(),
+            mouse_held: false,
+            buttons: [false; 2],
             break_at: String::new(),
             memory_at: String::new(),
             log_shown: false,
             debugger: false,
         })
+    }
+
+    /// The floppies in its two drives, by name, for the Machines panel.
+    pub(super) fn floppy_labels(&self) -> [Option<String>; 2] {
+        self.labels.clone()
+    }
+
+    /// Whether it's a saved machine, whose hard disks it has open.
+    pub(super) fn is_saved(&self) -> bool {
+        self.saved.is_some()
+    }
+
+    /// Puts a floppy dropped on it in the Machines panel in a drive. False if the drives don't take its size.
+    pub(super) fn insert_dropped(&mut self, drive: usize, name: &str, bytes: Vec<u8>) -> bool {
+        if drive > 1 || !self.pc.insert_floppy(drive, bytes, false) {
+            return false;
+        }
+        self.labels[drive] = Some(name.to_string());
+        true
     }
 
     pub(super) fn heard(&self) -> bool {
@@ -186,7 +221,12 @@ impl PcRun {
     }
 
     /// Every key held let go.
-    fn let_go(&mut self) {
+    fn let_go(&mut self, ctx: &Context) {
+        if std::mem::take(&mut self.mouse_held) {
+            super::arc_host::hold_mouse(ctx, false);
+            self.buttons = [false; 2];
+            self.pc.mouse(0, 0, self.buttons);
+        }
         for code in std::mem::take(&mut self.held) {
             self.pc.key(code, false);
         }
@@ -203,8 +243,8 @@ impl PcRun {
     fn input(&mut self, ctx: &Context, focused: bool) {
         let (events, modifiers, window_focused) = ctx.input(|i| (i.events.clone(), i.modifiers, i.focused));
         if !(focused && window_focused) {
-            if !self.held.is_empty() || self.shift || self.ctrl || self.alt {
-                self.let_go();
+            if !self.held.is_empty() || self.shift || self.ctrl || self.alt || self.mouse_held {
+                self.let_go(ctx);
             }
             return;
         }
@@ -216,6 +256,27 @@ impl PcRun {
             }
         }
         for event in events {
+            match event {
+                egui::Event::MouseMoved(by) if self.mouse_held => {
+                    self.pc.mouse(by.x.round() as i32, by.y.round() as i32, self.buttons);
+                    continue;
+                }
+                egui::Event::PointerButton { button, pressed, .. } if self.mouse_held => {
+                    match button {
+                        egui::PointerButton::Primary => self.buttons[0] = pressed,
+                        egui::PointerButton::Secondary => self.buttons[1] = pressed,
+                        _ => {}
+                    }
+                    self.pc.mouse(0, 0, self.buttons);
+                    continue;
+                }
+                // The PC's keyboard has no F12, so it's free to let the mouse go.
+                egui::Event::Key { key: egui::Key::F12, pressed: true, .. } if self.mouse_held => {
+                    self.let_go(ctx);
+                    return;
+                }
+                _ => {}
+            }
             if let egui::Event::Key { key, physical_key, pressed, repeat, .. } = event
                 && let Some(code) = set1_code(physical_key.unwrap_or(key))
             {
@@ -331,6 +392,7 @@ impl Limoniter {
         let mut stop = false;
         let mut restart = false;
         let mut insert: Option<usize> = None;
+        let mut hold = false;
         let (mut pick_roms, mut pick_dos, mut restart_as) = (false, false, false);
         let focused = ctx.memory(|m| m.has_focus(focus_id));
         let frame = egui::Frame::new().fill(theme::field()).inner_margin(egui::Margin::symmetric(8, 4));
@@ -379,6 +441,20 @@ impl Limoniter {
                 {
                     on.pc.restore(s);
                 }
+                if on.pc.model().is_amstrad() && ui.small_button(tr("Hold the mouse")).on_hover_text(tr("Gives it the mouse until F12 is pressed: the Amstrad's own, which its MOUSE.COM or GEM needs")).clicked() {
+                    on.mouse_held = true;
+                    hold = true;
+                }
+                if on.pc.board().cga.is_some() && !on.pc.model().is_amstrad() {
+                    use crate::pc::cga::Output;
+                    let shown = [(None, tr("Colour monitor")), (Some(Output::CompositeOld), tr("Composite, early CGA")), (Some(Output::CompositeNew), tr("Composite, later CGA"))];
+                    let now = &mut on.pc.board_mut().composite;
+                    egui::ComboBox::from_id_salt("pc-output").selected_text(shown.iter().find(|(o, _)| o == now).map_or("", |(_, w)| *w)).show_ui(ui, |ui| {
+                        for (output, words) in shown {
+                            ui.selectable_value(now, output, words);
+                        }
+                    }).response.on_hover_text(tr("What the CGA is plugged into: some programs draw for the colours a composite television makes"));
+                }
                 ui.checkbox(&mut on.debugger, tr("Debugger"));
             });
             ui.horizontal_wrapped(|ui| {
@@ -389,7 +465,7 @@ impl Limoniter {
                             ui.selectable_value(&mut model, m, m.name());
                         }
                     });
-                    if !matches!(model, Model::Pc1512 | Model::CompaqPortable) {
+                    if !model.has_own_display() {
                         let mut display = on.pc.config.display;
                         egui::ComboBox::from_id_salt("pc-display").selected_text(display.name()).show_ui(ui, |ui| {
                             for d in Display::ALL {
@@ -419,7 +495,7 @@ impl Limoniter {
                 }
                 if on.saved.is_none() {
                     let now = crate::pc_roms::chosen().cards;
-                    for (id, name) in [("adlib", "AdLib"), ("blaster", "Sound Blaster"), ("mpu401", "MPU-401")] {
+                    for (id, name) in crate::machine_settings::SOUND_CARDS {
                         let mut on_card = now.iter().any(|c| c == id);
                         if ui.checkbox(&mut on_card, name).on_hover_text(tr("A card in one of its slots; it starts again with it")).changed() {
                             crate::pc_roms::change(|c| {
@@ -437,7 +513,10 @@ impl Limoniter {
                     ui.label(RichText::new(tf!("Your ROMs: {}", found.join(", "))).size(11.5).color(theme::text_faint()));
                 }
             });
-            if matches!(on.pc.config.roms, crate::pc::machine::Roms::Own) {
+            let own_only = crate::pc_roms::Kind::bios_for(on.pc.model()).is_none();
+            if matches!(on.pc.config.roms, crate::pc::machine::Roms::Own) && own_only {
+                ui.add(egui::Label::new(RichText::new(tr("Limoniter's own BIOS, the only one this model runs with.")).size(11.5).color(theme::text_faint())).wrap());
+            } else if matches!(on.pc.config.roms, crate::pc::machine::Roms::Own) {
                 ui.add(egui::Label::new(RichText::new(tr("Limoniter's own BIOS. BASICA needs IBM's ROMs: ROMs... above chooses yours.")).size(11.5).color(theme::text_faint())).wrap());
             }
             if let Some(saved) = &on.saved {
@@ -464,21 +543,32 @@ impl Limoniter {
                 if let Some(texture) = texture {
                     ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
                 }
-                if response.clicked() {
+                let hold_now = std::mem::take(&mut hold);
+                if response.clicked() || hold_now {
                     response.request_focus();
+                }
+                if on.mouse_held {
+                    // Held, the pointer can be anywhere as it clicks, and a click elsewhere takes the keyboard away.
+                    if hold_now {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::CursorPosition(rect.center()));
+                        super::arc_host::hold_mouse(ui.ctx(), true);
+                    }
+                    response.request_focus();
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::None);
                 }
                 if focused {
                     ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
                     ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
                 }
-                let words = if focused { tr("Every key is the PC's while its screen has the keyboard; click elsewhere to give it back.") } else { tr("Click the screen to type on the PC.") };
+                let words = if on.mouse_held { tr("The PC has the mouse and every key: press F12 to let the mouse go.") } else if focused { tr("Every key is the PC's while its screen has the keyboard; click elsewhere to give it back.") } else { tr("Click the screen to type on the PC.") };
                 ui.add(egui::Label::new(RichText::new(words).color(theme::text_faint()).size(12.0)).wrap());
                 if on.debugger {
                     debugger(ui, on);
                 }
             });
         });
-        on.input(&ctx, focused);
+        // The frame the mouse is given to it, its screen hasn't the keyboard yet.
+        on.input(&ctx, focused || on.mouse_held);
         if !on.pc.paused {
             ctx.request_repaint_after(Duration::from_millis(15));
         }

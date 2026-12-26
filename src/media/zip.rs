@@ -25,6 +25,72 @@ pub struct Zip {
     zip64: bool,
 }
 
+/// Unpacks a shrunk file (method 1), PKZIP's first way and still used for small files in 1991, from PKWARE's APPNOTE: LZW
+/// with codes of 9 to 13 bits, where code 256 then 1 makes them a bit longer, and 256 then 2 takes out the strings nothing
+/// else is made from, whose codes are used again. None if it isn't right.
+fn unshrink(data: &[u8], size: usize) -> Option<Vec<u8>> {
+    const FREE: u16 = u16::MAX;
+    let mut bits = Bits { data, at: 0 };
+    let mut width = 9;
+    let mut before = [FREE; 8192];
+    let mut last = [0u8; 8192];
+    let mut out = Vec::with_capacity(size.min(1 << 24));
+    let mut previous: Option<(u16, u8)> = None;
+    let mut next = 257usize;
+    let mut string = Vec::new();
+    while out.len() < size {
+        let code = bits.take(width)? as u16;
+        if code == 256 {
+            match bits.take(width)? {
+                1 if width < 13 => width += 1,
+                2 => {
+                    let mut needed = [false; 8192];
+                    for b in before[257..].iter().filter(|b| **b != FREE) {
+                        needed[usize::from(*b)] = true;
+                    }
+                    for (code, needed) in needed.iter().enumerate().skip(257) {
+                        if !needed {
+                            before[code] = FREE;
+                        }
+                    }
+                    next = 257;
+                }
+                _ => return None,
+            }
+            continue;
+        }
+        // A code not made yet is the one about to be: the last string with its own first letter after it.
+        string.clear();
+        let mut at = code;
+        if code > 256 && before[usize::from(code)] == FREE {
+            let (last_code, first) = previous?;
+            string.push(first);
+            at = last_code;
+        }
+        while at > 256 {
+            if string.len() > 8192 || before[usize::from(at)] == FREE {
+                return None;
+            }
+            string.push(last[usize::from(at)]);
+            at = before[usize::from(at)];
+        }
+        let first = at as u8;
+        string.push(first);
+        out.extend(string.iter().rev());
+        if let Some((last_code, _)) = previous {
+            while next < 8192 && before[next] != FREE {
+                next += 1;
+            }
+            if next < 8192 {
+                before[next] = last_code;
+                last[next] = first;
+            }
+        }
+        previous = Some((code, first));
+    }
+    (out.len() == size).then_some(out)
+}
+
 /// Unpacks an imploded file (method 6), the usual one until Deflate came in 1993, from PKWARE's APPNOTE. The flags say
 /// how far back copies reach and whether letters have a code of their own. None if it isn't right.
 fn explode(data: &[u8], flags: u16, size: usize) -> Option<Vec<u8>> {
@@ -237,6 +303,7 @@ impl Volume for Zip {
                         (true, _) => "Encrypted".into(),
                         (_, 0) => "Stored".into(),
                         (_, 8) => "Deflated".into(),
+                        (_, 1) => "Shrunk".into(),
                         (_, other) => format!("Method {other}"),
                     };
                     entry.detail = member.detail.clone();
@@ -292,7 +359,8 @@ impl Volume for Zip {
                 Ok(out)
             }
             6 => explode(&data, u16::from_le_bytes([local[6], local[7]]), member.size as usize).ok_or_else(|| crate::i18n::tr("The file couldn't be unpacked: what's in the archive is damaged.").to_string()),
-            other => Err(crate::i18n::tf!("This file is packed with method {other}; Limoniter reads stored, deflated and imploded files.")),
+            1 => unshrink(&data, member.size as usize).ok_or_else(|| crate::i18n::tr("The file couldn't be unpacked: what's in the archive is damaged.").to_string()),
+            other => Err(crate::i18n::tf!("This file is packed with method {other}; Limoniter reads stored, deflated, imploded and shrunk files.")),
         }
     }
 }
@@ -332,6 +400,65 @@ mod tests {
         // And what's in it opens in turn.
         let d64: Box<dyn Volume> = open(Arc::new(disk), "test.d64").unwrap();
         assert_eq!(names(&d64.list(None).unwrap()), ["HELLO", "NOTES"]);
+    }
+
+    #[test]
+    fn shrunk_files_unpack() {
+        // AAAAAA as A, AA and AAA: each code is the one about to be made.
+        let pack = |codes: &[(usize, usize)]| {
+            let mut out = vec![0u8; codes.iter().map(|c| c.1).sum::<usize>().div_ceil(8)];
+            let mut at = 0;
+            for (code, width) in codes {
+                for i in 0..*width {
+                    out[at / 8] |= ((code >> i & 1) as u8) << (at % 8);
+                    at += 1;
+                }
+            }
+            out
+        };
+        assert_eq!(super::unshrink(&pack(&[(65, 9), (257, 9), (258, 9)]), 6).unwrap(), b"AAAAAA");
+        assert_eq!(super::unshrink(&pack(&[(65, 9), (300, 9), (300, 9)]), 40), None, "it ends too soon");
+        // A long one, shrunk with the table as the unpacker has it, which is cleared when it's full.
+        let text: Vec<u8> = (0..60_000u32).map(|i| (((i * i) >> 7) ^ (i / 11)) as u8 & 0x1F).collect();
+        let mut table: std::collections::BTreeMap<usize, (usize, u8)> = std::collections::BTreeMap::new();
+        // Strings by what they're made of; one made from a code just cleared is left out, as what it stands for may change.
+        let mut made: std::collections::HashMap<(usize, u8), usize> = std::collections::HashMap::new();
+        let mut next_free = 257;
+        let (mut codes, mut width, mut at, mut previous, mut cleared) = (Vec::new(), 9, 0, None::<usize>, 0);
+        while at < text.len() {
+            let mut code = usize::from(text[at]);
+            let first = text[at];
+            at += 1;
+            // What the unpacker adds for the code before, once this one has said its first letter, comes after this one.
+            while let Some(longer) = text.get(at).and_then(|next| made.get(&(code, *next))) {
+                code = *longer;
+                at += 1;
+            }
+            while code >> width != 0 {
+                codes.extend([(256, width), (1, width)]);
+                width += 1;
+            }
+            codes.push((code, width));
+            let free = (next_free..8192).find(|c| !table.contains_key(c));
+            next_free = free.unwrap_or(8192);
+            if let (Some(before), Some(free)) = (previous, free) {
+                if before < 256 || table.contains_key(&before) {
+                    made.insert((before, first), free);
+                }
+                table.insert(free, (before, first));
+            }
+            previous = Some(code);
+            if free.is_none() {
+                codes.extend([(256, width), (2, width)]);
+                let needed: std::collections::HashSet<usize> = table.values().map(|v| v.0).collect();
+                table.retain(|c, _| needed.contains(c));
+                made.retain(|_, c| table.contains_key(c));
+                next_free = 257;
+                cleared += 1;
+            }
+        }
+        assert!(cleared > 1 && width > 9);
+        assert!(super::unshrink(&pack(&codes), text.len()).unwrap() == text);
     }
 
     #[test]

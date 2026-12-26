@@ -9,6 +9,8 @@ pub mod cpu_view;
 pub mod cga;
 pub mod crtc;
 pub mod dma;
+pub mod dos_floppy;
+pub mod mouse_driver;
 pub mod fdc;
 pub mod font;
 pub mod hdc;

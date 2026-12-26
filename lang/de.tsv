@@ -22456,3 +22456,880 @@ wasn't the standard one	war nicht der Standard-Bootblock
 {} is the boot block brainfile now.	{} ist jetzt das Bootblock-Brainfile.
 {}: a known virus	{}: ein bekanntes Virus
 No boot block brainfile is used now: only the boot blocks Limoniter knows itself are named.	Es wird jetzt keine Bootblock-Brainfile verwendet: Nur die Bootblöcke, die Limoniter selbst kennt, werden benannt.
+\n\nThe files kept with it go too: {}.	\n\nDie dazu gespeicherten Dateien werden ebenfalls gelöscht: {}.
+ (and {} other disks)	 (und {} weitere Disketten)
+ in {}	 in {}
+ min	 min
+(1 character left)	(1 Zeichen übrig)
+(No characters left)	(Keine Zeichen übrig)
+({n} characters left)	({n} Zeichen übrig)
+, a buffer of {frames} frames	, ein Puffer von {frames} Frames
+, and {} more	, und {} weitere
+, its clock followed ({ppm} ppm)	, sein Takt wurde nachgeführt ({ppm} ppm)
+, over what's between	, über das, was dazwischen liegt
+.NET	.NET
+2-bit ADPCM	2-Bit-ADPCM
+2.6-bit ADPCM	2,6-Bit-ADPCM
+32-bit machine	32-Bit-Rechner
+4-bit ADPCM	4-Bit-ADPCM
+A DOS .EXE program with the wrong ending (.COM): DOS goes by the MZ header, so it runs as an .EXE	Ein DOS-.EXE-Programm mit falscher Endung (.COM): DOS richtet sich nach dem MZ-Header, also läuft es als .EXE
+A DOS floppy	Eine DOS-Diskette
+A block of the file's own list is damaged, so it can't be replaced block by block.	Ein Block der dateieigenen Liste ist beschädigt, daher kann sie nicht Block für Block ersetzt werden.
+A block of {file} at ${start:X}, {len} bytes	Ein Block von {file} bei ${start:X}, {len} Bytes
+A build, a test run or another command run from Limoniter. The message has the program's name, the project folder's name, how long it took and whether it went well, and nothing it printed	Ein Build, ein Testlauf oder ein anderer von Limoniter aus gestarteter Befehl. Die Nachricht enthält den Namen des Programms, den Namen des Projektordners, die Dauer und ob es gut ging, aber nichts von dessen Ausgabe
+A card in one of its slots; it starts again with it	Eine Karte in einem seiner Steckplätze; er startet damit neu
+A command	Ein Befehl
+A disk's file name is taken already.	Ein Dateiname auf der Diskette ist bereits vergeben.
+A floppy for the PC	Eine Diskette für den PC
+A fresh system, with no hard disk, that keeps nothing	Ein frisches System ohne Festplatte, das nichts behält
+A hunk of an unknown kind ({}) at offset {}.	Ein Hunk unbekannter Art ({}) bei Offset {}.
+A key is saved	Ein Schlüssel ist gespeichert
+A language server's colours for names (types, functions, parameters, constants) over the grammar's, which can only go by how a word looks. Not for files of 64 MB and more	Die Farben eines Sprachservers für Namen (Typen, Funktionen, Parameter, Konstanten) über denen der Grammatik, die nur danach gehen kann, wie ein Wort aussieht. Nicht für Dateien ab 64 MB
+A language server's hints (a variable's type, a parameter's name) drawn inside the lines, in small faint patches; with this off, holding Ctrl+Alt shows them. Not in wrapped text or files of 64 MB and more	Die Hinweise eines Sprachservers (der Typ einer Variablen, der Name eines Parameters), klein und blass in die Zeilen gezeichnet; ist dies aus, zeigt Ctrl+Alt sie, solange gedrückt. Nicht bei umbrochenem Text oder Dateien ab 64 MB
+A machine has at most {} hard disks.	Eine Maschine hat höchstens {} Festplatten.
+A machine needs a name.	Eine Maschine braucht einen Namen.
+A machine's name can have at most 60 letters.	Der Name einer Maschine kann höchstens 60 Buchstaben haben.
+A machine's name can't have any of / \\ : * ? " < > | in it, or start or end with a dot.	Der Name einer Maschine darf keines der Zeichen / \\ : * ? " < > | enthalten und nicht mit einem Punkt beginnen oder enden.
+A model on this computer	Ein Modell auf diesem Computer
+A new hard disk	Eine neue Festplatte
+A new machine	Eine neue Maschine
+A playlist needs at least three tracks to be split into thirds.	Eine Playlist braucht mindestens drei Titel, um in Drittel geteilt zu werden.
+A saved machine keeps its settings and its disks in a folder of its own. F9 offers a fresh system or one of these.	Eine gespeicherte Maschine behält ihre Einstellungen und Datenträger in einem eigenen Ordner. F9 bietet ein frisches System oder eine davon an.
+A serial number, where it came from, what's wrong with it…	Eine Seriennummer, woher es stammt, was daran nicht stimmt…
+A sound device	Ein Soundgerät
+A test tone (A, 440 Hz) on this output alone; click again to stop it. Plays while the DJ routing does	Ein Testton (A, 440 Hz) nur auf diesem Ausgang; zum Beenden erneut klicken. Spielt, während das DJ-Routing spielt
+AI completion	KI-Vervollständigung
+AI completion is off for {language} files.	Die KI-Vervollständigung ist für {language}-Dateien aus.
+AI completion is ready. {}	Die KI-Vervollständigung ist bereit. {}
+AX kept between DX and BX.	AX zwischen DX und BX gehalten.
+AdLib at 388h: OPL2 status {status:02X}h	AdLib bei 388h: OPL2-Status {status:02X}h
+Add a hard disk…	Festplatte hinzufügen…
+Address (segment:offset or linear, hex):	Adresse (Segment:Offset oder linear, hex):
+After a short pause in typing, text that could come next is shown in grey after the cursor. Tab takes it, Ctrl+Right takes a word, Esc drops it. Also under Code, Assistant	Nach einer kurzen Tipppause wird möglicher Folgetext grau hinter dem Cursor angezeigt. Tab übernimmt ihn, Ctrl+Right übernimmt ein Wort, Esc verwirft ihn. Auch unter Code, Assistent
+After an edit, a mark in the margin shows where the same change probably belongs next. Tab jumps there, and Tab again makes it	Nach einer Änderung zeigt eine Marke am Rand, wo dieselbe Änderung vermutlich als Nächstes hingehört. Tab springt dorthin, ein weiteres Tab führt sie aus
+After the sections	Nach den Sektionen
+Allocated	Belegt
+Already formatted	Bereits formatiert
+Always use this for programs in this folder	Immer für Programme in diesem Ordner verwenden
+Amiga device	Amiga-Gerätetreiber
+Amiga executable	Amiga-Programm
+Amiga executable (its header doesn't add up: damaged or cut short)	Amiga-Programm (sein Header passt nicht: beschädigt oder abgeschnitten)
+Amiga executable with overlays	Amiga-Programm mit Overlays
+Amiga library	Amiga-Bibliothek
+Amiga object file	Amiga-Objektdatei
+Amiga object library	Amiga-Objektbibliothek
+Amiga resource	Amiga-Resource
+AmigaDOS hunk file	AmigaDOS-Hunk-Datei
+Amstrad PC1512	Amstrad PC1512
+Amstrad PC1512 BIOS	Amstrad-PC1512-BIOS
+Amstrad PC1640	Amstrad PC1640
+An Amiga disk made ready formatted can't be bigger than {MOST_FORMATTED_AMIGA} MB.	Eine fertig formatierte Amiga-Festplatte kann nicht größer als {MOST_FORMATTED_AMIGA} MB sein.
+An OpenAI-compatible server	Ein OpenAI-kompatibler Server
+Analogue	Analog
+Analogue synthesizer	Analogsynthesizer
+Analogue: {}	Analog: {}
+Anthropic and OpenAI-style keys are each kept separately.	Schlüssel von Anthropic und im OpenAI-Stil werden getrennt gespeichert.
+Any DOS from 2.0 on can use all of it.	Jedes DOS ab 2.0 kann sie ganz nutzen.
+Anywhere in the mix	Irgendwo im Mix
+As a synthesizer with one voice plays: a new key takes the note over, and letting it go goes back to the one that's still down	Wie ein einstimmiger Synthesizer: Eine neue Taste übernimmt die Note, beim Loslassen geht er zu der zurück, die noch gedrückt ist
+Asked as a completion with the text after the cursor where the server has that, and as a chat otherwise.	Als Vervollständigung mit dem Text nach dem Cursor angefragt, wo der Server das kann, sonst als Chat.
+At the most, how many scopes are pinned at the top; none turns the pinning off	Wie viele Gültigkeitsbereiche höchstens oben angeheftet werden; keine schaltet das Anheften aus
+Base address	Basisadresse
+Begins again with oscillator 1	Beginnt mit Oszillator 1 von vorn
+Blank, for FDISK and FORMAT	Leer, für FDISK und FORMAT
+Booth	Booth
+Borland Operating System Services	Borland Operating System Services
+Buffer	Puffer
+Built into Limoniter	In Limoniter eingebaut
+Built-in PC	Eingebauter PC
+Bytes in the last page	Bytes auf der letzten Seite
+CGA	CGA
+CLR header version	CLR-Header-Version
+CUE	CUE
+Character sets	Zeichensätze
+Characteristics	Eigenschaften
+Checksum	Prüfsumme
+Choose a file…	Datei wählen…
+Choose a floppy image	Disketten-Image wählen
+Choose a machine first.	Wählen Sie zuerst eine Maschine.
+Choose a machine, or make a new one.	Wählen Sie eine Maschine oder legen Sie eine neue an.
+Choose the server's address first: the text around your cursor would be sent there.	Wählen Sie zuerst die Adresse des Servers: Der Text um Ihren Cursor würde dorthin gesendet.
+Choose where F9 runs {} programs, kept for next time.	Wählen Sie, wo F9 {}-Programme ausführt; wird für das nächste Mal gemerkt.
+Click the screen to type on the PC.	Klicken Sie auf den Bildschirm, um auf dem PC zu tippen.
+Code start CS:IP	Codestart CS:IP
+Code starts at	Code beginnt bei
+Colour monitor	Farbmonitor
+Comes	Kommt
+Company	Firma
+Compaq Portable	Compaq Portable
+Compaq Portable BIOS	Compaq-Portable-BIOS
+Compiled	Kompiliert
+Composite, early CGA	Composite, frühe CGA
+Composite, later CGA	Composite, spätere CGA
+Copied {} onto {name}'s hard disk as {at}.	{} auf die Festplatte von {name} als {at} kopiert.
+Copies go into	Kopien landen in
+Copy it first: that's what it's put back to	Zuerst kopieren: Darauf wird sie zurückgesetzt
+Copy {file} onto its hard disk	{file} auf ihre Festplatte kopieren
+Copy {file} onto its hard disk, into {}	{file} auf ihre Festplatte kopieren, nach {}
+Ctrl+Alt+Del	Ctrl+Alt+Del
+Cue a deck with its CUE button on the Auto DJ tab, or LimAmp's player from LimAmp's menu (DJ routing). Several can be cued at once; each is heard before its fader.	Ein Deck mit seiner CUE-Taste auf dem Tab Auto DJ vorhören, oder den Player von LimAmp aus dem Menü von LimAmp (DJ-Routing). Mehrere können zugleich vorgehört werden; jedes wird vor seinem Fader abgehört.
+Cue the player in the headphones	Den Player im Kopfhörer vorhören
+Cueing needs a DJ routing with headphones: choose one under Settings, Sound, DJ routing, or from LimAmp's menu	Zum Vorhören braucht es ein DJ-Routing mit Kopfhörern: Wählen Sie eines unter Einstellungen, Sound, DJ-Routing oder im Menü von LimAmp
+DJ audio: {count} underruns (a device ran short of sound and played a moment of silence). A bigger buffer under Settings, Sound, DJ routing helps.	DJ-Audio: {count} Unterläufe (einem Gerät ging der Ton aus, es spielte kurz Stille). Ein größerer Puffer unter Einstellungen, Sound, DJ-Routing hilft.
+DJ routing	DJ-Routing
+DOS .COM program (no header: it is loaded as it is at offset 0x100 and started there)	DOS-.COM-Programm (kein Header: Es wird unverändert bei Offset 0x100 geladen und dort gestartet)
+DOS .EXE program (MZ)	DOS-.EXE-Programm (MZ)
+DOS 3.0 and later can use all of it; DOS 2.x can only use the first 16 MB.	DOS 3.0 und später kann alles nutzen; DOS 2.x nur die ersten 16 MB.
+DOS 3.31 and later can use all of it; DOS 3.0 to 3.3 only the first 32 MB, and DOS 2.x only the first 16 MB.	DOS 3.31 und später kann alles nutzen; DOS 3.0 bis 3.3 nur die ersten 32 MB, DOS 2.x nur die ersten 16 MB.
+DOS 4.x	DOS 4.x
+DOS disk: {}	DOS-Diskette: {}
+DOS disk…	DOS-Diskette…
+DOS extender	DOS-Extender
+DOS header	DOS-Header
+DOS stub says	DOS-Stub meldet
+DOS/4G bound program (a DOS extender with its program joined on)	DOS/4G-gebundenes Programm (ein DOS-Extender mit angehängtem Programm)
+DSP {major}.{minor:02}: {doing}, {rate} Hz, speaker {speaker}	DSP {major}.{minor:02}: {doing}, {rate} Hz, Lautsprecher {speaker}
+Damaged files that another disk may have whole:	Beschädigte Dateien, die eine andere Diskette vielleicht ganz hat:
+Data after the last section	Daten nach der letzten Sektion
+Data directories	Datenverzeichnisse
+Debug information	Debug-Informationen
+Deck A	Deck A
+Deck A feed	Zuspielung Deck A
+Deck B	Deck B
+Deck B feed	Zuspielung Deck B
+Deck C	Deck C
+Deck C feed	Zuspielung Deck C
+Deck D	Deck D
+Deck D feed	Zuspielung Deck D
+Delay-loaded imports	Verzögert geladene Importe
+Delete {name} and all its disks? This can't be undone.	{name} und alle seine Datenträger löschen? Das lässt sich nicht rückgängig machen.
+Device or source	Gerät oder Quelle
+Digital signature	Digitale Signatur
+Disks to look in:	Disketten durchsuchen in:
+Display	Anzeige
+Document map colours	Farben der Dokumentübersicht
+Document map width	Breite der Dokumentübersicht
+Download and start	Herunterladen und starten
+Downloading and making its machine…	Wird heruntergeladen und die Maschine angelegt…
+Drag a file onto a machine to run it, put it in a drive, or copy it onto its hard disk.	Ziehen Sie eine Datei auf eine Maschine, um sie auszuführen, in ein Laufwerk zu legen oder auf ihre Festplatte zu kopieren.
+Drift	Drift
+Drive A	Laufwerk A
+Drive A: {}	Laufwerk A: {}
+Drive name	Laufwerksname
+Drive {}	Laufwerk {}
+Drop to choose: {}	Ablegen zum Wählen: {}
+EFI ROM image	EFI-ROM-Image
+EFI application	EFI-Anwendung
+EFI boot service driver	EFI-Bootdiensttreiber
+EFI program	EFI-Programm
+EFI runtime driver	EFI-Laufzeittreiber
+EGA/VGA	EGA/VGA
+Each is downloaded, put on a machine of its own with FreeDOS, and started. The machine is kept, so the next time it starts at once.	Jedes wird heruntergeladen, auf eine eigene Maschine mit FreeDOS gelegt und gestartet. Die Maschine bleibt erhalten, sodass es beim nächsten Mal sofort startet.
+Edit as text	Als Text bearbeiten
+Edit as text isn't offered for files of 64 MB and more.	Als Text bearbeiten wird für Dateien ab 64 MB nicht angeboten.
+Edit as text…	Als Text bearbeiten…
+Edit the selected bytes, or the text under the cursor, as a text tab of its own, with the bytes around it kept safe	Die ausgewählten Bytes oder den Text unter dem Cursor in einem eigenen Text-Tab bearbeiten; die Bytes ringsum bleiben geschützt
+Empties both boxes, for a disk that isn't like the last	Leert beide Felder, für eine Diskette, die nicht wie die letzte ist
+Endnotes are shown after the footnotes; where a document has both, their numbers may not match their marks.	Endnoten werden nach den Fußnoten angezeigt; hat ein Dokument beides, passen ihre Nummern vielleicht nicht zu den Zeichen.
+Entry point	Einstiegspunkt
+European MS-DOS 4.x	Europäisches MS-DOS 4.x
+Every key is the PC's while its screen has the keyboard; click elsewhere to give it back.	Jede Taste gehört dem PC, solange sein Bildschirm die Tastatur hat; klicken Sie woanders hin, um sie zurückzugeben.
+Expand selection	Auswahl erweitern
+Expected Windows version	Erwartete Windows-Version
+Exported functions	Exportierte Funktionen
+Exported names	Exportierte Namen
+Exports	Exporte
+External mixer	Externer Mixer
+External symbols	Externe Symbole
+F9 runs {} programs on {place}. Choose another place, kept for next time.	F9 führt {}-Programme auf {place} aus. Wählen Sie einen anderen Ort; er wird für das nächste Mal gemerkt.
+F9 won't ask again here. Retro, Machines lets you change your mind by choosing another machine.	F9 fragt hier nicht erneut. Unter Retro, Maschinen können Sie es sich anders überlegen, indem Sie eine andere Maschine wählen.
+FM	FM
+File offset	Datei-Offset
+File version	Dateiversion
+Files called {name}, the best fit first:	Dateien namens {name}, die am besten passende zuerst:
+Files made whole again from other disks:\n	Aus anderen Disketten wiederhergestellte Dateien:\n
+Files of 64 MB and more are left to the large-file mode, so they can't be dropped on a machine.	Dateien ab 64 MB bleiben dem Modus für große Dateien vorbehalten und können daher nicht auf eine Maschine gezogen werden.
+Fill with	Füllen mit
+Find a replacement…	Ersatz suchen…
+Finish my code as I type (AI completion)	Meinen Code beim Tippen vervollständigen (KI-Vervollständigung)
+Finish my code as I type, in grey	Meinen Code beim Tippen grau vervollständigen
+Fits in a segment	Passt in ein Segment
+Fix the checksum	Prüfsumme korrigieren
+Fixed file version	Feste Dateiversion
+Fixed product version	Feste Produktversion
+Folders can't be dropped on a machine: drop the files in them.	Ordner können nicht auf eine Maschine gezogen werden: Ziehen Sie die Dateien darin darauf.
+Follow Headphones	Kopfhörern folgen
+Fonts, sizes, colours, indents, tab stops, line spacing, automatic numbers and bullets, what a style itself sets, and the pictures' images aren't carried over.	Schriften, Größen, Farben, Einzüge, Tabstopps, Zeilenabstand, automatische Nummern und Aufzählungszeichen, was ein Stil selbst festlegt, und die Bilder selbst werden nicht übernommen.
+Formatted for DOS 2.0 and later (FAT12, up to 16 MB)	Für DOS 2.0 und später formatiert (FAT12, bis 16 MB)
+Formatted for DOS 3.0 and later (FAT16, up to 32 MB)	Für DOS 3.0 und später formatiert (FAT16, bis 32 MB)
+Formatted for DOS 3.31 and later (FAT16, up to 504 MB)	Für DOS 3.31 und später formatiert (FAT16, bis 504 MB)
+Found {} at {} with {} model(s). The first code model is chosen.	{} unter {} mit {} Modell(en) gefunden. Das erste Code-Modell ist gewählt.
+From a hiss to something like wind	Von einem Zischen bis zu etwas wie Wind
+Git ignores this file, so none of it is sent anywhere.	Git ignoriert diese Datei, daher wird nichts davon irgendwohin gesendet.
+Give the channel a name.	Geben Sie dem Kanal einen Namen.
+Give the file a new name on disk; this tab follows it	Der Datei auf dem Datenträger einen neuen Namen geben; dieser Tab folgt ihr
+Give the start and the length as numbers, in decimal or as 0x and hex.	Geben Sie Anfang und Länge als Zahlen an, dezimal oder als 0x und hex.
+Gives it the mouse until F12 is pressed: the Amstrad's own, which its MOUSE.COM or GEM needs	Gibt ihm die Maus, bis F12 gedrückt wird: die eigene des Amstrad, die seine MOUSE.COM oder GEM brauchen
+Hard disks	Festplatten
+Hard sync: it keeps oscillator 1's pitch, and its own is heard as a tearing tone within it. Move its semitones with a route to sweep it	Hard Sync: Er behält die Tonhöhe von Oszillator 1, und seine eigene ist als reißender Klang darin zu hören. Bewegen Sie seine Halbtöne mit einer Route, um ihn durchzustimmen
+Header size	Header-Größe
+Headphones (cue)	Kopfhörer (Cue)
+Heap and stack	Heap und Stack
+Hercules	Hercules
+How far from the key played. 12 is an octave	Wie weit von der gespielten Taste entfernt. 12 ist eine Oktave
+How far the oscillators wander from their pitch, as warm circuits do	Wie weit die Oszillatoren von ihrer Tonhöhe abweichen, so wie warme Schaltungen
+How many times a second it sweeps. 0.2 takes five seconds	Wie oft pro Sekunde er durchläuft. 0,2 dauert fünf Sekunden
+How much noise goes into the filter with the oscillators	Wie viel Rauschen zusammen mit den Oszillatoren ins Filter geht
+How much of each turn a pulse is up for: 50% is hollow, and near either end is thin. A slow wave on it makes it move	Wie lange ein Puls in jeder Periode oben ist: 50 % klingt hohl, nahe einem der Enden dünn. Eine langsame Welle darauf bringt Bewegung hinein
+How much of it goes into the filter. A full mixer is rounded off, and warmer	Wie viel davon ins Filter geht. Ein voller Mischer wird abgerundet und wärmer
+How much of it goes round again, which makes the sweep sharper	Wie viel davon noch einmal herumgeht, was den Durchlauf schärfer macht
+How much sound is kept ready for each device: more rides out a busy moment, less is heard sooner	Wie viel Ton für jedes Gerät bereitgehalten wird: Mehr übersteht eine ausgelastete Phase, weniger ist früher zu hören
+Hunk	Hunk
+Hunks	Hunks
+IBM Cassette BASIC	IBM Cassette BASIC
+IBM PC 5150	IBM PC 5150
+IBM PC 5150 BIOS	IBM-PC-5150-BIOS
+IBM PC XT 5160	IBM PC XT 5160
+IBM PC XT 5160 BIOS	IBM-PC-XT-5160-BIOS
+IBM PCjr	IBM PCjr
+If a device is lost, its outputs go silent and nothing is moved, unless you choose somewhere for them here. A choice that would mix private and public sound is never taken.	Geht ein Gerät verloren, verstummen seine Ausgänge und nichts wird verschoben, außer Sie wählen hier ein Ziel für sie. Eine Wahl, die privaten und öffentlichen Ton mischen würde, wird nie angenommen.
+Image base	Image-Basis
+Imported libraries	Importierte Bibliotheken
+Imported modules	Importierte Module
+Imports	Importe
+In Rust, C, C++, Python, JavaScript, TypeScript, Go, Java, Bash, PHP and JSON, colours, folds and Expand selection come from the syntax tree Tree-sitter builds, which knows the code exactly; off, the language's grammar colours them and folds go by indent. Not used in files of 64 MB or more	In Rust, C, C++, Python, JavaScript, TypeScript, Go, Java, Bash, PHP und JSON stammen Farben, Faltungen und Auswahl erweitern aus dem Syntaxbaum, den Tree-sitter aufbaut und der den Code genau kennt; ist dies aus, färbt die Grammatik der Sprache, und Faltungen richten sich nach dem Einzug. Nicht bei Dateien ab 64 MB
+In hundredths of a semitone. A few between two oscillators make them beat, and sound larger	In Hundertstel Halbtönen. Ein paar zwischen zwei Oszillatoren lassen sie schweben und größer klingen
+In this language	In dieser Sprache
+In this project	In diesem Projekt
+Inherited	Geerbt
+Inlay hints	Inlay-Hinweise
+Insert…	Einfügen…
+Internal (Master, before monitoring)	Intern (Master, vor dem Monitoring)
+It begins by	Es beginnt mit
+It has no line breaks, so Enter is for reading only: the text is written as one run.	Es hat keine Zeilenumbrüche, daher dient Enter nur dem Lesen: Der Text wird als eine Zeile geschrieben.
+It is never used on files Git ignores, files that look like they hold secrets (.env, keys, certificates), files of 64 MB and more, or read-only files.	Sie wird nie bei Dateien verwendet, die Git ignoriert, die nach Geheimnissen aussehen (.env, Schlüssel, Zertifikate), bei Dateien ab 64 MB oder schreibgeschützten Dateien.
+It isn't a program Limoniter knows how to run.	Es ist kein Programm, das Limoniter ausführen kann.
+It whistles by itself. With Follow keys at 100% it can be played.	Es pfeift von selbst. Mit Tasten folgen auf 100 % lässt es sich spielen.
+It's running in a window: switch it off to change it.	Sie läuft in einem Fenster: Schalten Sie sie aus, um das zu ändern.
+It's started by Limoniter's own loader, which answers only a few of DOS's calls. Choose a DOS disk for more.	Gestartet von Limoniters eigenem Lader, der nur wenige DOS-Aufrufe beantwortet. Wählen Sie für mehr eine DOS-Diskette.
+Its drives can't be changed from here.	Ihre Laufwerke lassen sich von hier aus nicht ändern.
+Its line breaks are real and take room.	Seine Zeilenumbrüche sind echt und brauchen Platz.
+Its model, and a PC's memory, display and sound cards	Ihr Modell sowie Speicher, Anzeige und Soundkarten eines PCs
+Its partition is formatted with the Fast File System, for Kickstart 2.0 and later. Without it the Amiga's own Format does it, which a Kickstart 1.3 machine needs.	Ihre Partition ist mit dem Fast File System formatiert, für Kickstart 2.0 und später. Ohne dies erledigt das Format des Amiga selbst die Formatierung, was eine Maschine mit Kickstart 1.3 braucht.
+Its settings	Ihre Einstellungen
+Its settings and disks, in the Machines box	Ihre Einstellungen und Datenträger, im Maschinen-Kasten
+Just select it	Nur auswählen
+Keep in the first third	Im ersten Drittel halten
+Keep in the last third	Im letzten Drittel halten
+Keep in the middle third	Im mittleren Drittel halten
+Keeps the machine as it is now, to go back to	Hält die Maschine so fest, wie sie jetzt ist, um dorthin zurückzukehren
+Kept in the system's keychain, never in a file, and never written to a log	Im Schlüsselbund des Systems gespeichert, nie in einer Datei und nie in ein Protokoll geschrieben
+Kept in {}	Gespeichert in {}
+Kept in {} beside the file; empty notes take that file away	Gespeichert in {} neben der Datei; leere Notizen entfernen diese Datei
+Kickstart 2.0 or later: it uses 16-bit relocations (HUNK_DREL32)	Kickstart 2.0 oder später: Es verwendet 16-Bit-Relokationen (HUNK_DREL32)
+Kickstart 3.0 or later: it uses 16-bit relocations (HUNK_RELOC32SHORT)	Kickstart 3.0 oder später: Es verwendet 16-Bit-Relokationen (HUNK_RELOC32SHORT)
+LM Studio	LM Studio
+LX	LX
+Ladder filter	Kaskadenfilter
+Laptop DJ (two devices)	Laptop-DJ (zwei Geräte)
+Leave out the phaser, the chorus, the echo and the reverb	Phaser, Chorus, Echo und Hall weglassen
+Length in bytes	Länge in Bytes
+Letters stored as	Buchstaben gespeichert als
+Libraries and devices	Bibliotheken und Devices
+Library name	Bibliotheksname
+LimAmp's player	Der Player von LimAmp
+LimAmp's sound in your headphones before its volume, as a deck's CUE button does. Needs a DJ routing with headphones (Settings, Sound, DJ routing)	Der Ton von LimAmp in Ihren Kopfhörern vor seiner Lautstärke, wie es die CUE-Taste eines Decks tut. Braucht ein DJ-Routing mit Kopfhörern (Einstellungen, Sound, DJ-Routing)
+Limoniter can't run a {other} machine.	Limoniter kann keine {other}-Maschine ausführen.
+Limoniter can't save a {kind} machine.	Limoniter kann keine {kind}-Maschine speichern.
+Limoniter's own BIOS, the only one this model runs with.	Limoniters eigenes BIOS, das einzige, mit dem dieses Modell läuft.
+Limoniter's own BIOS. BASICA needs IBM's ROMs: ROMs... above chooses yours.	Limoniters eigenes BIOS. BASICA braucht die ROMs von IBM: ROMs... oben wählt Ihre.
+Line {number}: changed on {date} ({hash})	Zeile {number}: geändert am {date} ({hash})
+Line {number}: changed on {date} ({hash}, {author})	Zeile {number}: geändert am {date} ({hash}, {author})
+Line {number}: changed {when}	Zeile {number}: geändert {when}
+Linker version	Linker-Version
+Lists the devices again, and tries any the DJ routing lost (a device plugged back in plays again, on the channels it had)	Listet die Geräte neu auf und versucht es mit denen, die das DJ-Routing verloren hat (ein wieder eingestecktes Gerät spielt wieder auf den Kanälen, die es hatte)
+Load image	Ladeabbild
+Log the I/O ports	I/O-Ports protokollieren
+Look for a server on this computer	Server auf diesem Computer suchen
+Looking through the disks…	Disketten werden durchsucht…
+Looks through the folder of disk images below (and ZIPs of them) for files of the same name and ranks them by how well they fit this disk	Durchsucht den Ordner mit Disketten-Images unten (und ZIPs davon) nach Dateien gleichen Namens und ordnet sie danach, wie gut sie zu dieser Diskette passen
+Lost	Verloren
+Loudness	Lautheit
+Loudness envelope	Lautstärke-Hüllkurve
+Loudness envelope: {}	Lautstärke-Hüllkurve: {}
+MDA	MDA
+MPU-401 at {base:X}h, IRQ {irq}, {mode}	MPU-401 bei {base:X}h, IRQ {irq}, {mode}
+Machines panel	Maschinen-Bereich
+Made, and kept inside for recording or streaming	Erzeugt und intern für Aufnahme oder Streaming gehalten
+Make a copy of this disk with its first sector made again, so an HP 150 and other programs can read it. This image isn't changed.	Eine Kopie dieser Diskette erstellen, deren erster Sektor neu erzeugt ist, damit ein HP 150 und andere Programme sie lesen können. Dieses Image wird nicht geändert.
+Makes another machine with the same disks, which also keeps this one as it is now	Legt eine weitere Maschine mit denselben Datenträgern an, die auch diese so festhält, wie sie jetzt ist
+Master	Master
+Master is live: the audience would hear the tone. Send it?	Master ist live: Das Publikum würde den Ton hören. Trotzdem senden?
+Master plays on.	Master spielt weiter.
+Memory above the program	Speicher über dem Programm
+Memory at:	Speicher bei:
+Memory needed	Benötigter Speicher
+Message	Nachricht
+Module ID string	Modul-ID-String
+Module name	Modulname
+Module version	Modulversion
+Moves the track there if it isn't, and Suggest an order keeps it there. Any playlist it is in later starts out the same	Verschiebt den Titel dorthin, falls er dort nicht ist, und Reihenfolge vorschlagen lässt ihn dort. Jede Playlist, in der er später vorkommt, beginnt genauso
+My Anthropic API key (Claude Haiku)	Mein Anthropic-API-Schlüssel (Claude Haiku)
+Native (a driver or system program)	Native (Treiber oder Systemprogramm)
+Needs	Benötigt
+Needs Windows	Benötigt Windows
+New header at	Neuer Header bei
+New machine…	Neue Maschine…
+No DOS disk	Keine DOS-Diskette
+No Slack channel has been added yet. Settings, Slack says how to make an address for one and keeps it.	Es wurde noch kein Slack-Kanal hinzugefügt. Unter Einstellungen, Slack steht, wie man eine Adresse dafür erstellt; dort wird sie gespeichert.
+No disk in that folder has a file called {name}.	Keine Diskette in diesem Ordner hat eine Datei namens {name}.
+No floppy images are open or beside it.	Keine Disketten-Images sind geöffnet oder liegen daneben.
+No model is chosen.	Es ist kein Modell gewählt.
+No server address is set.	Es ist keine Serveradresse festgelegt.
+No server is answering: {}	Kein Server antwortet: {}
+No sound devices were found.	Es wurden keine Soundgeräte gefunden.
+No text found at the cursor.	Kein Text am Cursor gefunden.
+No: DOS loads at most {} bytes of a .COM program, so this one can't run as it is	Nein: DOS lädt höchstens {} Bytes eines .COM-Programms, daher kann dieses so nicht laufen
+Noise and drift	Rauschen und Drift
+None of the DJ routing's devices would open ({why}).	Keines der Geräte des DJ-Routings ließ sich öffnen ({why}).
+None of this workbook's {} sheets has any cells in it.	Keines der {} Blätter dieser Arbeitsmappe hat Zellen.
+None saved yet.	Noch keine gespeichert.
+None yet: Retro, Machines, New machine makes one with its own hard disk.	Noch keine: Retro, Maschinen, Neue Maschine legt eine mit eigener Festplatte an.
+None: it runs from floppies only.	Keine: Sie läuft nur von Disketten.
+Not written, because this block can't hold it: {which}	Nicht geschrieben, weil dieser Block es nicht fassen kann: {which}
+Notes kept beside the image; they stay here for the next disk until cleared	Notizen neben dem Image; sie bleiben für die nächste Diskette hier, bis sie geleert werden
+Nothing answered. To get a small model made for code (about 1 GB), install Ollama from ollama.com and run this in a terminal. Limoniter won't run it for you:	Nichts hat geantwortet. Um ein kleines, für Code gemachtes Modell zu bekommen (etwa 1 GB), installieren Sie Ollama von ollama.com und führen Sie dies in einem Terminal aus. Limoniter führt es nicht für Sie aus:
+Nothing is selected, so only this is sent. Select text in a file first to send that too.	Nichts ist ausgewählt, daher wird nur dies gesendet. Wählen Sie zuerst Text in einer Datei aus, um auch diesen zu senden.
+Nothing past the room given can be typed.	Über den gegebenen Platz hinaus kann nichts getippt werden.
+OS/2	OS/2
+OS/2 1.x	OS/2 1.x
+OS/2 console	OS/2-Konsole
+Object	Objekt
+Objects	Objekte
+Of them by name	Davon nach Namen
+Of which the signature	Davon die Signatur
+Off for the project in {project}	Aus für das Projekt in {project}
+Off for {language} files	Aus für {language}-Dateien
+Off, text is offered in the middle of a line only when what follows the cursor is closing brackets and quotes. The rest of the line is moved along to make room	Ist dies aus, wird Text mitten in einer Zeile nur angeboten, wenn hinter dem Cursor schließende Klammern und Anführungszeichen folgen. Der Rest der Zeile wird verschoben, um Platz zu machen
+Ollama	Ollama
+One note at a time	Eine Note zur Zeit
+Only DOS 7 (Windows 95) and later can reach all of it: older ones only see the first 504 MB, and need a BIOS that reaches past it.	Nur DOS 7 (Windows 95) und später erreicht alles: Ältere sehen nur die ersten 504 MB und brauchen ein BIOS, das darüber hinausreicht.
+Only a saved machine has a drive to change.	Nur bei einer gespeicherten Maschine lässt sich ein Laufwerk ändern.
+Only a saved machine has a hard disk to copy onto.	Nur eine gespeicherte Maschine hat eine Festplatte, auf die man kopieren kann.
+Only a set that was started from its disks can take another file in a drive.	Nur ein Satz, der von seinen Disketten gestartet wurde, kann eine weitere Datei in einem Laufwerk aufnehmen.
+Only the first 16 MB was read.	Nur die ersten 16 MB wurden gelesen.
+Open Slack's page	Slacks Seite öffnen
+Open, copy, rename or delete…	Öffnen, kopieren, umbenennen oder löschen…
+Opens the disk as any image, to copy files in and out while the machine is off	Öffnet die Festplatte wie ein beliebiges Image, um Dateien hinein- und herauszukopieren, während die Maschine aus ist
+Original file name	Ursprünglicher Dateiname
+Oscillator {}	Oszillator {}
+Oscillator {}: off, until it has a level	Oszillator {}: aus, bis er einen Pegel hat
+Oscillator {}: {}	Oszillator {}: {}
+Overlay data after the load image	Overlay-Daten nach dem Ladeabbild
+Overlay number	Overlay-Nummer
+Own font order, A = {k}	Eigene Zeichenreihenfolge, A = {k}
+Own font order, ASCII {delta:+}	Eigene Zeichenreihenfolge, ASCII {delta:+}
+Own font order, space = 0 (ASCII minus 32)	Eigene Zeichenreihenfolge, Leerzeichen = 0 (ASCII minus 32)
+Own font orders	Eigene Zeichenreihenfolgen
+PC (DOS)	PC (DOS)
+PC floppy	PC-Diskette
+PE header	PE-Header
+POSIX console	POSIX-Konsole
+Packed with	Gepackt mit
+Pages of 512 bytes	Seiten zu 512 Bytes
+Past the end of the file.	Hinter dem Ende der Datei.
+Paste the key	Schlüssel einfügen
+Phaser	Phaser
+Phaser again	Phaser erneut
+Phaser rate	Phaser-Rate
+Plain ASCII	Reines ASCII
+Playing on {device}, heard {ms} ms after it's mixed	Spielt auf {device}, {ms} ms nach dem Mischen zu hören
+Preset	Preset
+Product	Produkt
+Professional DJ (one interface)	Profi-DJ (ein Interface)
+Pulse width	Pulsbreite
+Put back as last copied	Auf die letzte Kopie zurücksetzen
+Put {file} in a drive	{file} in ein Laufwerk legen
+Put {file} in {label}	{file} in {label} legen
+Put {file} in {label}, in place of {old}	{file} in {label} legen, anstelle von {old}
+Puts another floppy in the first drive: any image that's open or in a folder	Legt eine andere Diskette ins erste Laufwerk: ein beliebiges Image, das geöffnet ist oder in einem Ordner liegt
+ROMs…	ROMs…
+Refused: {device} has {count} channels, too few for where {output} was put.	Abgelehnt: {device} hat {count} Kanäle, zu wenige für den Platz, an den {output} gelegt wurde.
+Refused: {output} can follow an output that has a place of its own, not one that follows another.	Abgelehnt: {output} kann einem Ausgang mit eigenem Platz folgen, nicht einem, der selbst einem anderen folgt.
+Refused: {private} would be heard on {device}'s channels that carry {public}. Private sound never reaches the audience or the recording.	Abgelehnt: {private} wäre auf den Kanälen von {device} zu hören, die {public} führen. Privater Ton erreicht nie das Publikum oder die Aufnahme.
+Repair with this file	Mit dieser Datei reparieren
+Replaces this machine's settings and disks with those of {copy}, which it was last copied to	Ersetzt Einstellungen und Datenträger dieser Maschine durch die von {copy}, wohin sie zuletzt kopiert wurde
+Run its screen and controls in this panel	Bildschirm und Steuerung in diesem Bereich ausführen
+Run on {name}	Auf {name} ausführen
+Run on {}	Auf {} ausführen
+Run {file} on {}	{file} auf {} ausführen
+Run {file} on {}, in place of what it's running	{file} auf {} ausführen, anstelle dessen, was dort läuft
+Running {name} on {}	{name} läuft auf {}
+Runs one instruction, or the whole of a CALL, an INT, a LOOP or a REP	Führt einen Befehl aus, oder das Ganze eines CALL, INT, LOOP oder REP
+Runtime version	Laufzeitversion
+SN76496 at C0h, heard: {heard}	SN76496 bei C0h, gehört: {heard}
+Sampler	Sampler
+Save notes	Notizen speichern
+Saved beside this image as NAME (repaired).img	Neben diesem Image als NAME (repaired).img gespeichert
+Saved machine: {}	Gespeicherte Maschine: {}
+Saved machines	Gespeicherte Maschinen
+Saved the repaired copy as {} and its report as {}.\n\n{}	Reparierte Kopie als {} und ihren Bericht als {} gespeichert.\n\n{}
+Saved the repaired copy as {}.	Reparierte Kopie als {} gespeichert.
+Say when a command finishes	Melden, wenn ein Befehl fertig ist
+Say when an AI agent finishes	Melden, wenn ein KI-Agent fertig ist
+Sections	Sektionen
+Sector {lba} couldn't be read: {e}	Sektor {lba} konnte nicht gelesen werden: {e}
+Sector {lba} couldn't be written: {e}	Sektor {lba} konnte nicht geschrieben werden: {e}
+Sector {lba} is past the end of the disk.	Sektor {lba} liegt hinter dem Ende der Festplatte.
+Segment	Segment
+Segments	Segmente
+Select text block	Textblock auswählen
+Semantic colours	Semantische Farben
+Semitones	Halbtöne
+Send the tone	Ton senden
+Send to Slack	An Slack senden
+Send to Slack…	An Slack senden…
+Sent to {}.	An {} gesendet.
+Serial number	Seriennummer
+Shark fin	Haiflosse
+Shift+Alt+Left	Shift+Alt+Left
+Shift+Alt+Right	Shift+Alt+Right
+Show here	Hier anzeigen
+Shrink selection	Auswahl verkleinern
+Signature	Signatur
+Silent	Stumm
+Six operators that push each other's waves: bells, electric pianos, and most of what's bright	Sechs Operatoren, die die Wellen der anderen anstoßen: Glocken, E-Pianos und das meiste, was hell klingt
+Size in file	Größe in der Datei
+Size in memory	Größe im Speicher
+Size of the headers	Größe der Header
+Size of the image in memory	Größe des Abbilds im Speicher
+Slack	Slack
+Slack channels	Slack-Kanäle
+Slack couldn't be reached: {}	Slack war nicht erreichbar: {}
+Slack didn't take it: {status} {}	Slack hat es nicht angenommen: {status} {}
+Slack doesn't allow posting there: ask whoever runs the workspace.	Slack erlaubt dort kein Posten: Fragen Sie, wer den Workspace betreut.
+Slack says that address no longer works. Make a new one in Slack and add the channel again.	Slack sagt, diese Adresse funktioniert nicht mehr. Erstellen Sie in Slack eine neue und fügen Sie den Kanal erneut hinzu.
+Slack says there have been too many messages. Try again in a minute.	Slack sagt, es gab zu viele Nachrichten. Versuchen Sie es in einer Minute erneut.
+Slack: {problem}	Slack: {problem}
+Softer noise	Weicheres Rauschen
+Sound Blaster 1.5	Sound Blaster 1.5
+Sound Blaster 2.0	Sound Blaster 2.0
+Sound Blaster Pro	Sound Blaster Pro
+Sound Blaster Pro 2	Sound Blaster Pro 2
+Sound cards	Soundkarten
+Sound devices	Soundgeräte
+Split cue: the cue in the left ear, Master in the right	Geteiltes Cue: Cue im linken Ohr, Master im rechten
+Split mono (splitter cable)	Geteiltes Mono (Splitterkabel)
+Stack SS:SP	Stack SS:SP
+Standard playback	Standardwiedergabe
+Standard playback: LimAmp plays through the system's default device, as it always has.	Standardwiedergabe: LimAmp spielt wie immer über das Standardgerät des Systems.
+Start (CS:IP)	Start (CS:IP)
+Start (byte number)	Start (Bytenummer)
+Start a fresh one, which keeps nothing	Ein frisches starten, das nichts behält
+Start it, with its first floppy if it has one	Starten, mit ihrer ersten Diskette, falls sie eine hat
+Start {} again with {file} in its drive	{} neu starten mit {file} im Laufwerk
+Start {} with {file} in its drive	{} mit {file} im Laufwerk starten
+Starts at offset {at}: {} of overlaid code the program loads as it runs	Beginnt bei Offset {at}: {} an Overlay-Code, den das Programm während der Ausführung lädt
+Status	Status
+Stay silent	Stumm bleiben
+Sticky lines	Angeheftete Zeilen
+Subsystem	Subsystem
+Suggest an order may put it anywhere again, and the track forgets its third	Reihenfolge vorschlagen darf ihn wieder überall einsetzen, und der Titel vergisst sein Drittel
+Suggest in the middle of a line, whatever follows	Mitten in einer Zeile vorschlagen, egal was folgt
+Suggest the next edit too	Auch die nächste Änderung vorschlagen
+Swaps it with the disk in this drive	Tauscht sie gegen die Diskette in diesem Laufwerk
+Switches it off and on with the floppy it was started with	Schaltet sie aus und wieder ein, mit der Diskette, mit der sie gestartet wurde
+Switches this off and runs the program on {name}. F9 runs these programs there from now on; Retro, Run on, Where F9 runs these changes it back	Schaltet diese aus und führt das Programm auf {name} aus. F9 führt diese Programme ab jetzt dort aus; Retro, Ausführen auf, Wo F9 diese ausführt ändert es zurück
+Symbols	Symbole
+Symbols file (PDB)	Symboldatei (PDB)
+Syntax colours	Syntaxfarben
+Tab goes there	Tab springt dorthin
+Tab makes the change	Tab führt die Änderung aus
+Tandy 1000	Tandy 1000
+Tell	Melden
+Tests for the built-in PCs	Tests für die eingebauten PCs
+Tests for the built-in PCs…	Tests für die eingebauten PCs…
+Text at ${start:X} in {file_name}	Text bei ${start:X} in {file_name}
+Text block of {len} bytes at ${start:X}, {how}.	Textblock von {len} Bytes bei ${start:X}, {how}.
+Text blocks aren't found in files of 64 MB and more.	Textblöcke werden in Dateien ab 64 MB nicht gefunden.
+Text near the start	Text nahe am Anfang
+Text shorter than the room is filled out with spaces when it's written	Ist der Text kürzer als der Platz, wird beim Schreiben mit Leerzeichen aufgefüllt
+Text shorter than the room is filled out with zero bytes, up to the end marker	Ist der Text kürzer als der Platz, wird mit Nullbytes aufgefüllt, bis zur Endmarke
+That channel is archived in Slack.	Dieser Kanal ist in Slack archiviert.
+That isn't a Slack webhook's address: they start with https://hooks.slack.com/services/ and have three parts after it.	Das ist keine Webhook-Adresse von Slack: Sie beginnt mit https://hooks.slack.com/services/ und hat danach drei Teile.
+That size doesn't fit the file system.	Diese Größe passt nicht zum Dateisystem.
+That stretch can't be read as text.	Dieser Abschnitt kann nicht als Text gelesen werden.
+That's {length} characters, and Slack takes {MOST} at most. Select less of it.	Das sind {length} Zeichen, und Slack nimmt höchstens {MOST}. Wählen Sie weniger davon aus.
+The Amiga boot block's checksum is {has:08X} and should now be {right:08X}, or the disk may not boot.	Die Prüfsumme des Amiga-Bootblocks ist {has:08X} und sollte jetzt {right:08X} sein, sonst startet die Diskette vielleicht nicht.
+The Amiga's own partition table, with one partition for it to format. Without it the file is plain and empty, for HDToolBox or the emulator to set up.	Die Amiga-eigene Partitionstabelle mit einer Partition, die er formatieren kann. Ohne sie ist die Datei schlicht und leer, zum Einrichten durch HDToolBox oder den Emulator.
+The DJ audio thread stopped.	Der DJ-Audio-Thread wurde beendet.
+The DJ routing couldn't start, so LimAmp is silent: {why} Choose Standard playback or other devices under Settings, Sound, DJ routing.	Das DJ-Routing konnte nicht starten, daher ist LimAmp stumm: {why} Wählen Sie Standardwiedergabe oder andere Geräte unter Einstellungen, Sound, DJ-Routing.
+The DJ routing plays once LimAmp does.	Das DJ-Routing spielt, sobald LimAmp spielt.
+The DOS disk couldn't be read: {e}	Die DOS-Diskette konnte nicht gelesen werden: {e}
+The DOS disk {} couldn't be read: {e}	Die DOS-Diskette {} konnte nicht gelesen werden: {e}
+The DOS floppy F9 copies to put a .COM program on, with an AUTOEXEC.BAT that runs it	Die DOS-Diskette, die F9 kopiert, um ein .COM-Programm darauf zu legen, mit einer AUTOEXEC.BAT, die es startet
+The Macintosh is in its tab in front.	Der Macintosh ist in seinem Tab im Vordergrund.
+The PC has the mouse and every key: press F12 to let the mouse go.	Der PC hat die Maus und alle Tasten: Drücken Sie F12, um die Maus freizugeben.
+The PC's screen: typing goes to it while it has the keyboard	Der Bildschirm des PCs: Getipptes geht dorthin, solange er die Tastatur hat
+The ROM's checksum is {has} and should now be {right}.	Die Prüfsumme des ROMs ist {has} und sollte jetzt {right} sein.
+The address couldn't be saved: {e}	Die Adresse konnte nicht gespeichert werden: {e}
+The address for {name} isn't in this computer's secret store. Add the channel again in Settings, Slack.	Die Adresse für {name} ist nicht im Geheimnisspeicher dieses Computers. Fügen Sie den Kanal unter Einstellungen, Slack erneut hinzu.
+The answer had no text in it.	Die Antwort enthielt keinen Text.
+The answer wasn't in the form expected.	Die Antwort hatte nicht die erwartete Form.
+The block has to be inside the file, and from 1 to {MOST_BLOCK} bytes long.	Der Block muss innerhalb der Datei liegen und von 1 bis {MOST_BLOCK} Bytes lang sein.
+The boot code didn't assemble: {:?}	Der Bootcode ließ sich nicht assemblieren: {:?}
+The boot code is too long for its place.	Der Bootcode ist zu lang für seinen Platz.
+The built-in PC doesn't run {} programs.	Der eingebaute PC führt keine {}-Programme aus.
+The built-in PC runs floppy images and .COM programs.	Der eingebaute PC führt Disketten-Images und .COM-Programme aus.
+The built-in PC's drives don't take a floppy of that size.	Die Laufwerke des eingebauten PCs nehmen keine Diskette dieser Größe.
+The bytes of {} to edit as a text tab of their own. Nothing else of the file can change.	Die Bytes von {}, die als eigener Text-Tab zu bearbeiten sind. Sonst kann sich nichts an der Datei ändern.
+The checksum is put right in the file.	Die Prüfsumme wird in der Datei korrigiert.
+The copy's name	Der Name der Kopie
+The disk is read-only.	Der Datenträger ist schreibgeschützt.
+The driver opens it at {rate} Hz, {channels} channels, {bits}-bit {kind} (WASAPI shared on Windows)	Der Treiber öffnet es mit {rate} Hz, {channels} Kanälen, {bits}-Bit-{kind} (unter Windows WASAPI im gemeinsamen Modus)
+The file couldn't be read.	Die Datei konnte nicht gelesen werden.
+The file from {source} is {} bytes, so it doesn't fill the {} blocks of the damaged one and can't be put in its place.	Die Datei aus {source} hat {} Bytes, füllt also nicht die {} Blöcke der beschädigten und kann nicht an ihre Stelle gesetzt werden.
+The file's header block is damaged too, so it can't be told from a replacement.	Auch der Header-Block der Datei ist beschädigt, daher lässt sie sich nicht von einem Ersatz unterscheiden.
+The file's list of blocks doesn't fit its size.	Die Blockliste der Datei passt nicht zu ihrer Größe.
+The file's list of blocks is cut short.	Die Blockliste der Datei ist abgeschnitten.
+The file's list of blocks is damaged.	Die Blockliste der Datei ist beschädigt.
+The file's list points outside the disk.	Die Liste der Datei zeigt aus dem Datenträger hinaus.
+The files don't fit on a floppy.	Die Dateien passen nicht auf eine Diskette.
+The first {SHOWN} of {all} characters are shown. All of them are sent.	Die ersten {SHOWN} von {all} Zeichen werden angezeigt. Gesendet werden alle.
+The folder of disk images to look in	Der zu durchsuchende Ordner mit Disketten-Images
+The folder on its hard disk that files dropped on it are copied into	Der Ordner auf ihrer Festplatte, in den darauf gezogene Dateien kopiert werden
+The folder {step} couldn't be made on the disk.	Der Ordner {step} konnte auf dem Datenträger nicht angelegt werden.
+The header says the program is {} bytes, but the file is {}: it is cut short.	Laut Header hat das Programm {} Bytes, die Datei aber {}: Es ist abgeschnitten.
+The key couldn't be saved: {e}	Der Schlüssel konnte nicht gespeichert werden: {e}
+The key is removed.	Der Schlüssel wurde entfernt.
+The key is saved.	Der Schlüssel ist gespeichert.
+The key was refused. Check it in Settings, AI completion. {}	Der Schlüssel wurde abgelehnt. Prüfen Sie ihn unter Einstellungen, KI-Vervollständigung. {}
+The keyboard: the two codes that are the mouse's buttons are ours.	Die Tastatur: Die beiden Codes, die die Maustasten sind, gehören uns.
+The message has the agent's name, the project folder's name and how long it took, and nothing of the conversation	Die Nachricht enthält den Namen des Agenten, den Namen des Projektordners und die Dauer, aber nichts vom Gespräch
+The model is {}.	Das Modell ist {}.
+The new name	Der neue Name
+The notes couldn't be saved: {e}	Die Notizen konnten nicht gespeichert werden: {e}
+The partition has no root block where AmigaDOS keeps one.	Die Partition hat keinen Root-Block dort, wo AmigaDOS ihn ablegt.
+The partition is too large to format here.	Die Partition ist zu groß, um hier formatiert zu werden.
+The partition's bitmap is marked out of date (it wasn't put away properly); let the Amiga validate it first.	Die Bitmap der Partition ist als veraltet markiert (sie wurde nicht ordentlich beendet); lassen Sie den Amiga sie zuerst überprüfen.
+The program couldn't be found on its floppy.	Das Programm wurde auf seiner Diskette nicht gefunden.
+The program's own routine, if it asked for one of the things that happened. DS is ours.	Die eigene Routine des Programms, falls es eines der eingetretenen Ereignisse verlangt hat. DS gehört uns.
+The request stopped without an answer.	Die Anfrage endete ohne Antwort.
+The scopes scrolled past (the function, the class, a short loop) stay pinned at the top of the text	Die Bereiche, an denen vorbeigescrollt wurde (die Funktion, die Klasse, eine kurze Schleife), bleiben oben im Text angeheftet
+The selected text as code	Der ausgewählte Text als Code
+The sending stopped.	Das Senden wurde beendet.
+The server couldn't complete it: {}	Der Server konnte es nicht abschließen: {}
+The server says too many requests were made. Completion will try again as you type. {}	Der Server meldet zu viele Anfragen. Die Vervollständigung versucht es beim Tippen erneut. {}
+The shell finds its AUTOEXEC.BAT on the drive it's started from.	Die Shell findet ihre AUTOEXEC.BAT auf dem Laufwerk, von dem sie gestartet wird.
+The system's default device	Das Standardgerät des Systems
+The table of the text's pieces is missing or damaged, so the text is shown as it lies in the file and may be out of order.	Die Tabelle der Textstücke fehlt oder ist beschädigt, daher wird der Text so gezeigt, wie er in der Datei liegt, und ist womöglich in falscher Reihenfolge.
+The text around your cursor is sent over the internet to Anthropic ({}), who run Claude Haiku. It is billed to your API key.	Der Text um Ihren Cursor wird über das Internet an Anthropic ({}) gesendet, den Betreiber von Claude Haiku. Die Kosten gehen auf Ihren API-Schlüssel.
+The text around your cursor is sent over the network to {}. Its owner decides what happens to it.	Der Text um Ihren Cursor wird über das Netzwerk an {} gesendet. Dessen Eigentümer entscheidet, was damit geschieht.
+The text around your cursor is sent to {} on this computer ({}), and goes no further.	Der Text um Ihren Cursor wird an {} auf diesem Computer ({}) gesendet und geht nicht weiter.
+The text is {over} bytes too long for the room in the file, so nothing was written.	Der Text ist um {over} Bytes zu lang für den Platz in der Datei, daher wurde nichts geschrieben.
+The timer, at four times its rate: the mouse each time, and the old timer's work every fourth.	Der Timer mit vierfacher Rate: jedes Mal die Maus, jedes vierte Mal die Arbeit des alten Timers.
+The tracks already played stay where they are, so this one can't be moved there.	Die schon gespielten Titel bleiben, wo sie sind, daher kann dieser nicht dorthin verschoben werden.
+The {word} is already full of tracks kept in it.	Das {word} ist bereits voll mit darin gehaltenen Titeln.
+There are no disks in the set.	Im Satz sind keine Disketten.
+There is no API key yet.	Es gibt noch keinen API-Schlüssel.
+There isn't a ROM there that Limoniter knows as an IBM PC's or XT's BIOS, IBM's cassette BASIC, a Compaq Portable's or an Amstrad PC1512's. Each has to be whole: its own checksum is checked.	Dort liegt kein ROM, das Limoniter als BIOS eines IBM PC oder XT, als IBMs Cassette BASIC, als BIOS eines Compaq Portable oder eines Amstrad PC1512 kennt. Jedes muss vollständig sein: Seine eigene Prüfsumme wird geprüft.
+There's a machine called {name} already.	Es gibt schon eine Maschine namens {name}.
+There's a machine called {new_name} already.	Es gibt schon eine Maschine namens {new_name}.
+There's no machine called {name}.	Es gibt keine Maschine namens {name}.
+There's no room for that: it's {} too many for the space given.	Dafür ist kein Platz: Es sind {} zu viel für den gegebenen Raum.
+There's no sound device under test.	Es wird kein Soundgerät getestet.
+There's no text under the cursor. Select the bytes to edit, then choose Edit as text again.	Unter dem Cursor ist kein Text. Wählen Sie die zu bearbeitenden Bytes aus und wählen Sie dann erneut Als Text bearbeiten.
+There's nothing to send.	Es gibt nichts zu senden.
+There's nowhere machines are kept.	Es gibt keinen Ort, an dem Maschinen gespeichert werden.
+There's nowhere to keep machines: Limoniter's settings folder couldn't be found.	Es gibt keinen Ort, um Maschinen zu speichern: Limoniters Einstellungsordner wurde nicht gefunden.
+This Amiga hard disk has a partition table but no partition in its first blocks.	Diese Amiga-Festplatte hat eine Partitionstabelle, aber keine Partition in ihren ersten Blöcken.
+This HP 150 disk's first sector, which says how the disk is laid out, is damaged. Everything else is whole ({files} files), so it's shown here as if the sector were good. The copy gets the sector every HP 150 disk has.	Der erste Sektor dieser HP-150-Diskette, der sagt, wie die Diskette aufgebaut ist, ist beschädigt. Alles andere ist heil ({files} Dateien), daher wird sie so gezeigt, als wäre der Sektor gut. Die Kopie bekommt den Sektor, den jede HP-150-Diskette hat.
+This and FreeDOS are other people's software, not Limoniter's, and are downloaded from where they or an archive keep them. You are responsible for your own checks that you are authorised to use them.	Dies und FreeDOS sind Software anderer, nicht die von Limoniter, und werden von dort heruntergeladen, wo sie oder ein Archiv sie bereithalten. Sie selbst sind dafür verantwortlich zu prüfen, ob Sie sie nutzen dürfen.
+This document has a password, and can't be read without it.	Dieses Dokument hat ein Kennwort und kann ohne es nicht gelesen werden.
+This file doesn't match what's intact of the damaged one: the whole file is replaced by it	Diese Datei passt nicht zu dem, was von der beschädigten intakt ist: Die ganze Datei wird durch sie ersetzt
+This file is packed with method {other}; Limoniter reads stored, deflated, imploded and shrunk files.	Diese Datei ist mit Methode {other} gepackt; Limoniter liest gespeicherte, deflate-, implode- und shrink-gepackte Dateien.
+This hard disk image has no partition table Limoniter knows.	Dieses Festplatten-Image hat keine Partitionstabelle, die Limoniter kennt.
+This isn't a Word 6 to 2003 document.	Dies ist kein Word-Dokument von 6 bis 2003.
+This isn't an Amiga hard disk.	Dies ist keine Amiga-Festplatte.
+This isn't an Excel 5 to 2003 workbook.	Dies ist keine Excel-Arbeitsmappe von 5 bis 2003.
+This isn't an Excel workbook that can be read: its records don't start as they should.	Dies ist keine lesbare Excel-Arbeitsmappe: Ihre Datensätze beginnen nicht, wie sie sollten.
+This isn't an Excel workbook: it has no Workbook or Book inside it.	Dies ist keine Excel-Arbeitsmappe: Sie enthält weder Workbook noch Book.
+This isn't an HP 150 disk with only its first sector damaged.	Dies ist keine HP-150-Diskette, bei der nur der erste Sektor beschädigt ist.
+This isn't one of Limoniter's synthesizer sounds: its first line doesn't say so.	Dies ist keiner der Synthesizer-Klänge von Limoniter: Die erste Zeile sagt das nicht.
+This partition is DOS\\{dos}, {}; Limoniter only reads it, so the cache or names aren't left wrong.	Diese Partition ist DOS\\{dos}, {}; Limoniter liest sie nur, damit Cache oder Namen nicht falsch zurückbleiben.
+This partition isn't formatted: let the Amiga format it first.	Diese Partition ist nicht formatiert: Lassen Sie sie zuerst vom Amiga formatieren.
+This track is kept at a place. Let it move first.	Dieser Titel wird an einem Platz gehalten. Lassen Sie ihn zuerst wandern.
+This track is kept together with others, so it can't be moved out on its own. Let that group go first.	Dieser Titel wird mit anderen zusammengehalten, daher kann er nicht allein herausbewegt werden. Lösen Sie zuerst diese Gruppe auf.
+This workbook has a password, and can't be read without it.	Diese Arbeitsmappe hat ein Kennwort und kann ohne es nicht gelesen werden.
+Three oscillators, noise and a ladder filter: basses, leads and warm pads	Drei Oszillatoren, Rauschen und ein Kaskadenfilter: Bässe, Leads und warme Flächen
+To add one: at api.slack.com/apps make an app for your workspace, turn on Incoming Webhooks, add a webhook for the channel, and paste its address here. The address is kept in the system's keychain, as anyone who has it can post there.	Zum Hinzufügen: Erstellen Sie auf api.slack.com/apps eine App für Ihren Workspace, aktivieren Sie Incoming Webhooks, fügen Sie einen Webhook für den Kanal hinzu und fügen Sie dessen Adresse hier ein. Die Adresse wird im Schlüsselbund des Systems gespeichert, denn wer sie hat, kann dort posten.
+Today: {} tokens in, {} out	Heute: {} Tokens rein, {} raus
+Today: {} tokens in, {} out, about {}	Heute: {} Tokens rein, {} raus, etwa {}
+Tools, Send to Slack posts to these channels. Limoniter can only post: it never reads anything from Slack.	Werkzeuge, An Slack senden postet in diese Kanäle. Limoniter kann nur posten: Es liest nie etwas aus Slack.
+Tree-sitter colouring, folding and selection	Färben, Falten und Auswählen mit Tree-sitter
+Turn on	Einschalten
+Turn the picture a quarter anticlockwise. The file isn't changed	Das Bild um eine Vierteldrehung gegen den Uhrzeigersinn drehen. Die Datei wird nicht geändert
+Turn the picture a quarter clockwise. The file isn't changed	Das Bild um eine Vierteldrehung im Uhrzeigersinn drehen. Die Datei wird nicht geändert
+Two notches that go slowly up and down through the sound, for swirling strings	Zwei Kerben, die langsam durch den Klang auf und ab wandern, für wirbelnde Streicher
+UART mode	UART-Modus
+Unavailable	Nicht verfügbar
+Unit names	Unit-Namen
+Units	Units
+Unpacks to	Entpackt auf
+Up to {channels} channels; rates {rates} Hz; samples as {formats}; buffers {buffers}	Bis zu {channels} Kanäle; Raten {rates} Hz; Samples als {formats}; Puffer {buffers}
+Version information	Versionsinformationen
+Volume name	Datenträgername
+WASAPI exclusive and ASIO are still to come.	WASAPI exklusiv und ASIO kommen noch.
+Wait after typing stops	Warten nach Ende des Tippens
+Waiting for AI completion	Warten auf KI-Vervollständigung
+Warning: the file from {source} doesn't match every intact block of {path} (or is another size), so the whole file was replaced by it. Check it's the right version.	Warnung: Die Datei aus {source} passt nicht zu jedem intakten Block von {path} (oder hat eine andere Größe), daher wurde die ganze Datei durch sie ersetzt. Prüfen Sie, ob es die richtige Version ist.
+What it's for (optional)	Wofür es ist (optional)
+What should be done with it?	Was soll damit geschehen?
+What the CGA is plugged into: some programs draw for the colours a composite television makes	Woran die CGA angeschlossen ist: Manche Programme zeichnen für die Farben, die ein Composite-Fernseher erzeugt
+What's on its disks stays as it is.	Was auf ihren Datenträgern ist, bleibt, wie es ist.
+Where F9 runs these…	Wo F9 diese ausführt…
+Where LimAmp's sound goes: Master for the audience, your headphones for cueing, and the rest. Private sound (Headphones, Preview) is never put on a channel that carries Master, Booth, Record or a deck feed.	Wohin der Ton von LimAmp geht: Master für das Publikum, Ihre Kopfhörer zum Vorhören und der Rest. Privater Ton (Kopfhörer, Vorschau) wird nie auf einen Kanal gelegt, der Master, Booth, Record oder eine Deck-Zuspielung führt.
+Where answers come from	Woher die Antworten kommen
+Where its programs run, and its emulators and devices	Wo ihre Programme laufen, sowie ihre Emulatoren und Geräte
+Where this output goes if its device is lost. It's never moved anywhere you haven't chosen, and never onto a channel that would mix private and public sound	Wohin dieser Ausgang geht, wenn sein Gerät verloren geht. Er wird nie an eine Stelle verschoben, die Sie nicht gewählt haben, und nie auf einen Kanal, der privaten und öffentlichen Ton mischen würde
+Which {} is {} to run on?	Auf welcher {} soll {} laufen?
+Windowing	Fensterfunktionen
+Windows	Windows
+Windows 386	Windows 386
+Windows 9x native	Windows 9x nativ
+Windows CE graphical	Windows CE, grafisch
+Windows boot application	Windows-Startanwendung
+Windows console	Windows-Konsole
+Windows executable (PE) with an optional header Limoniter doesn't know	Windows-Programm (PE) mit einem optionalen Header, den Limoniter nicht kennt
+Windows graphical	Windows, grafisch
+Windows keeps that name for itself: choose another.	Diesen Namen behält Windows für sich: Wählen Sie einen anderen.
+Windows {} {} (PE, {})	Windows {} {} (PE, {})
+With a hard disk	Mit Festplatte
+With a partition table (RDB)	Mit Partitionstabelle (RDB)
+With the file's name, {file}	Mit dem Dateinamen, {file}
+Word 6 to 2003	Word 6 bis 2003
+Workbench is installed on it from your own disks.	Workbench wird von Ihren eigenen Disketten darauf installiert.
+Write into the file	In die Datei schreiben
+Writes only the damaged blocks into the repaired copy; the rest of this file is kept	Schreibt nur die beschädigten Blöcke in die reparierte Kopie; der Rest dieser Datei bleibt erhalten
+Written into {name}. The file isn't saved to disk until you save it.	In {name} geschrieben. Die Datei wird erst auf dem Datenträger gespeichert, wenn Sie sie speichern.
+Xbox	Xbox
+Yes: a .COM program is at most {} bytes	Ja: Ein .COM-Programm hat höchstens {} Bytes
+Your PC's ROMs	Die ROMs Ihres PCs
+Your ROMs: {}	Ihre ROMs: {}
+Your own ROMs from an IBM PC or XT, IBM's cassette BASIC, a Compaq Portable or an Amstrad PC1512, from files, folders or ZIP archives	Ihre eigenen ROMs von einem IBM PC oder XT, IBMs Cassette BASIC, einem Compaq Portable oder einem Amstrad PC1512, aus Dateien, Ordnern oder ZIP-Archiven
+a DOS/4G bound program	ein DOS/4G-gebundenes Programm
+a compound file with a WordDocument inside, version {} ({}){}	eine Verbunddatei mit einem WordDocument darin, Version {} ({}){}
+a drive	ein Laufwerk
+a program for a DOS extender	ein Programm für einen DOS-Extender
+after DOS starts	nach dem Start von DOS
+all {} intact blocks match	alle {} intakten Blöcke passen
+amiga	amiga
+an empty drive	ein leeres Laufwerk
+any	beliebig
+at cold start	beim Kaltstart
+at least {} paragraphs ({} bytes), at most {} paragraphs	mindestens {} Paragraphen ({} Bytes), höchstens {} Paragraphen
+auto-initialise	Auto-Init
+auto-initialise, high-speed	Auto-Init, High-Speed
+beside the file in front	neben der vorderen Datei
+built-in-pc	eingebauter-pc
+bytes each	Bytes je
+can be moved in memory (ASLR)	kann im Speicher verschoben werden (ASLR)
+can run in a window: compatible with the windowing API	kann in einem Fenster laufen: mit der Fenster-API kompatibel
+chip	Chip
+control flow guard	Control Flow Guard
+copies go into {folder}	Kopien landen in {folder}
+copies go to the top of its hard disk	Kopien landen ganz oben auf ihrer Festplatte
+copy onto the hard disk	auf die Festplatte kopieren
+data execution prevention (NX)	Datenausführungsverhinderung (NX)
+date stamp {} against {}	Datumsstempel {} gegen {}
+discardable	verwerfbar
+drive A	Laufwerk A
+driver or system program	Treiber oder Systemprogramm
+drop a cartridge on it to start it	ziehen Sie ein Modul darauf, um sie zu starten
+empty	leer
+ended by a last character with its top bit set	beendet durch ein letztes Zeichen mit gesetztem obersten Bit
+ended by a zero byte	beendet durch ein Nullbyte
+ended by the byte ${b:02X}	beendet durch das Byte ${b:02X}
+executable	ausführbar
+extra compression	zusätzliche Kompression
+fast	schnell
+first third	erstes Drittel
+float	Float
+full screen: doesn't know the windowing API	Vollbild: kennt die Fenster-API nicht
+handles addresses above 2 GB	verarbeitet Adressen über 2 GB
+has relocations	hat Relokationen
+idle	untätig
+in the helper's core, with an empty drive	im Core des Helfers, mit leerem Laufwerk
+initialised data	initialisierte Daten
+initialised from a table (auto-init)	aus einer Tabelle initialisiert (Auto-Init)
+intelligent mode (not played)	intelligenter Modus (nicht gespielt)
+it gave no stream	es lieferte keinen Stream
+it hasn't {count} channels	es hat keine {count} Kanäle
+it isn't connected	es ist nicht verbunden
+it wants samples as {other}	es verlangt Samples als {other}
+just started	gerade gestartet
+large model	großes Modell
+last third	letztes Drittel
+library	Bibliothek
+library (DLL)	Bibliothek (DLL)
+llama.cpp's server	Server von llama.cpp
+middle third	mittleres Drittel
+minimap	Minimap
+module	Modul
+movable	verschiebbar
+needs 32-bit	braucht 32-Bit
+no base relocations	keine Basisrelokationen
+no end marker, so the length is as chosen	keine Endmarke, daher ist die Länge wie gewählt
+no intact block to compare	kein intakter Block zum Vergleichen
+not in the file	nicht in der Datei
+not said	nicht angegeben
+offset {} in the file	Offset {} in der Datei
+only managed code (IL)	nur verwalteter Code (IL)
+only {} of {} intact blocks match	nur {} von {} intakten Blöcken passen
+open	geöffnet
+other	andere
+part of a page	Teil einer Seite
+pc	pc
+physical device driver	physischer Gerätetreiber
+prefers 32-bit	bevorzugt 32-Bit
+preloaded	vorgeladen
+present ({})	vorhanden ({})
+present, {} bytes (not checked)	vorhanden, {} Bytes (nicht geprüft)
+printing a message through DOS (function 9)	gibt eine Meldung über DOS aus (Funktion 9)
+program	Programm
+protected-mode library	Protected-Mode-Bibliothek
+protected-mode program	Protected-Mode-Programm
+readable	lesbar
+recording	Aufnahme
+run it	ausführen
+running	läuft
+running {} h {} min	läuft seit {} h {} min
+running {} min	läuft seit {} min
+same date stamp ({})	gleicher Datumsstempel ({})
+same size ({} bytes)	gleiche Größe ({} Bytes)
+silence, {left} samples left	Stille, noch {left} Samples
+single-cycle	Single-Cycle
+single-cycle, high-speed	Single-Cycle, High-Speed
+single-task	Single-Task
+size {} bytes, the header says {}	Größe {} Bytes, der Header sagt {}
+start with it	damit starten
+starts at its BASIC	startet im BASIC
+starts in a tab of its own	startet in einem eigenen Tab
+starts like a 7-Zip archive	beginnt wie ein 7-Zip-Archiv
+starts like a RAR archive	beginnt wie ein RAR-Archiv
+starts like a ZIP archive	beginnt wie ein ZIP-Archiv
+starts like a ZIP archive (a self-extracting program)	beginnt wie ein ZIP-Archiv (ein selbstentpackendes Programm)
+starts like a cabinet archive	beginnt wie ein Cabinet-Archiv
+starts with the DOS disk chosen on its panel	startet mit der in ihrem Bereich gewählten DOS-Diskette
+strong-name signed	Strong-Name-signiert
+system version {}.{}	Systemversion {}.{}
+terminal server aware	Terminalserver-fähig
+the I/O channel	der I/O-Kanal
+the cassette	die Kassette
+the chip	der Chip
+the main program	das Hauptprogramm
+the system's default device	das Standardgerät des Systems
+the timer	der Timer
+the top	der Anfang
+the whole page	die ganze Seite
+this machine's floppies	die Disketten dieser Maschine
+this machine's folder	der Ordner dieser Maschine
+uninitialised data	nicht initialisierte Daten
+unknown ({})	unbekannt ({})
+uses the windowing API	verwendet die Fenster-API
+virtual device driver (VxD)	virtueller Gerätetreiber (VxD)
+when it took at least	wenn es mindestens so lange gedauert hat
+writable	schreibbar
+zeros	Nullen
+{channels} (not on this device)	{channels} (nicht auf diesem Gerät)
+{channel} (mono)	{channel} (mono)
+{deck} in your headphones, before its fader (so it's heard there even with its fader closed). Several decks can be cued at once	{deck} in Ihren Kopfhörern, vor seinem Fader (also dort auch bei geschlossenem Fader zu hören). Mehrere Decks können zugleich vorgehört werden
+{device} can't be used: {why}	{device} kann nicht verwendet werden: {why}
+{device} has gone: this output is silent until it's back (Look for devices again) or you move it	{device} ist weg: Dieser Ausgang ist stumm, bis es zurück ist (Nach Geräten erneut suchen) oder Sie ihn verschieben
+{device} has gone: {outputs} moved to the fallback you set.	{device} ist weg: {outputs} auf den von Ihnen festgelegten Ersatz verschoben.
+{device} has gone: {outputs} silent.	{device} ist weg: {outputs} stumm.
+{device}: {rate} Hz, {channels} channels{period}; latency {ms} ms; {underruns} underruns{drift}	{device}: {rate} Hz, {channels} Kanäle{period}; Latenz {ms} ms; {underruns} Unterläufe{drift}
+{kind} ({how}), {left} bytes left	{kind} ({how}), noch {left} Bytes
+{label} can only be changed by starting the machine again	{label} kann nur durch einen Neustart der Maschine geändert werden
+{label} changes while the machine runs	{label} wechselt, während die Maschine läuft
+{label} holds {}	{label} enthält {}
+{label} is empty	{label} ist leer
+{machine} can't run programs from here.	{machine} kann keine Programme von hier ausführen.
+{mb} MB	{mb} MB
+{min} to {max} frames	{min} bis {max} Frames
+{ms} ms	{ms} ms
+{name} (not connected)	{name} (nicht verbunden)
+{name} (the default)	{name} (Standard)
+{name} and maybe other labels never settled on an address: what uses them may be wrong	{name} und vielleicht weitere Labels haben sich nie auf eine Adresse festgelegt: Was sie verwendet, ist womöglich falsch
+{name} at {base:X}h, IRQ {irq}, DMA {dma}	{name} bei {base:X}h, IRQ {irq}, DMA {dma}
+{name} couldn't be deleted: {e}	{name} konnte nicht gelöscht werden: {e}
+{name} couldn't be put back: {e}	{name} konnte nicht zurückgesetzt werden: {e}
+{name} couldn't be renamed: {e}	{name} konnte nicht umbenannt werden: {e}
+{name} failed{place}, after {time}.	{name} ist fehlgeschlagen{place}, nach {time}.
+{name} finished its work{place}, after {time}.	{name} hat seine Arbeit beendet{place}, nach {time}.
+{name} finished{place}, after {time}.	{name} ist fertig{place}, nach {time}.
+{name} has changed where this text is since it was opened, so nothing was written. Close this tab and choose Edit as text again to start from what's there now.	{name} hat seit dem Öffnen geändert, wo dieser Text liegt, daher wurde nichts geschrieben. Schließen Sie diesen Tab und wählen Sie erneut Als Text bearbeiten, um vom jetzigen Stand auszugehen.
+{name} has no hard disk.	{name} hat keine Festplatte.
+{name} hasn't been copied, so there's nothing to put it back to.	{name} wurde nicht kopiert, daher gibt es nichts, worauf sie zurückgesetzt werden könnte.
+{name} is removed from Limoniter. Its address still works until it's deleted in Slack.	{name} wurde aus Limoniter entfernt. Seine Adresse funktioniert weiter, bis sie in Slack gelöscht wird.
+{name} is running already: drop it on it under Running now.	{name} läuft bereits: Ziehen Sie es unter Läuft gerade darauf.
+{name} is running in a window: switch it off before copying it.	{name} läuft in einem Fenster: Schalten Sie sie vor dem Kopieren aus.
+{name} is running in a window: switch it off before deleting it.	{name} läuft in einem Fenster: Schalten Sie sie vor dem Löschen aus.
+{name} is running in a window: switch it off before putting it back.	{name} läuft in einem Fenster: Schalten Sie sie vor dem Zurücksetzen aus.
+{name} is running in a window: switch it off before renaming it.	{name} läuft in einem Fenster: Schalten Sie sie vor dem Umbenennen aus.
+{name} is running with its hard disk open: stop it first, then drop the file to copy it on.	{name} läuft mit geöffneter Festplatte: Stoppen Sie sie zuerst und ziehen Sie dann die Datei darauf, um sie zu kopieren.
+{name} isn't a machine Limoniter saved: its description doesn't start with "{MAGIC}".	{name} ist keine von Limoniter gespeicherte Maschine: Ihre Beschreibung beginnt nicht mit "{MAGIC}".
+{name} isn't a name DOS can have.	{name} ist kein Name, den DOS haben kann.
+{name} isn't open any more, so there's nowhere to put the text. Open it again and choose Edit as text.	{name} ist nicht mehr geöffnet, daher gibt es keinen Ort für den Text. Öffnen Sie es erneut und wählen Sie Als Text bearbeiten.
+{name} needs a cartridge: drop one on it.	{name} braucht ein Modul: Ziehen Sie eines darauf.
+{name} stopped{place}, after {time}.	{name} wurde beendet{place}, nach {time}.
+{name}'s description doesn't say what kind of machine it is.	Die Beschreibung von {name} sagt nicht, welche Art Maschine es ist.
+{name}'s last copy, {copy_name}, has been deleted, so there's nothing to put it back to.	Die letzte Kopie von {name}, {copy_name}, wurde gelöscht, daher gibt es nichts, worauf sie zurückgesetzt werden könnte.
+{n} days ago	vor {n} Tagen
+{n} h ago	vor {n} h
+{n} min ago	vor {n} min
+{order}, space = {byte}	{order}, Leerzeichen = {byte}
+{path} ({size} bytes)	{path} ({size} Bytes)
+{path} isn't listed on the disk.	{path} ist nicht auf der Diskette verzeichnet.
+{path} still doesn't read whole after its blocks were replaced.	{path} lässt sich auch nach dem Ersetzen seiner Blöcke nicht vollständig lesen.
+{path}: all {} blocks written from {source}	{path}: alle {} Blöcke aus {source} geschrieben
+{path}: {written} damaged blocks written again from {source}; its {} intact blocks all matched and were kept	{path}: {written} beschädigte Blöcke erneut aus {source} geschrieben; seine {} intakten Blöcke passten alle und wurden behalten
+{room} bytes of room	{room} Bytes Platz
+{step} is a file on the disk, so it can't be the folder copies go into.	{step} ist eine Datei auf dem Datenträger, kann also nicht der Ordner sein, in den Kopien kommen.
+{target} can't be found.	{target} wurde nicht gefunden.
+{target} has stopped.	{target} wurde angehalten.
+{text}: version {v} is one the disk's other files carry (Workbench {})	{text}: Version {v} ist eine, die andere Dateien der Diskette tragen (Workbench {})
+{text}: version {v} isn't one the disk's other files carry	{text}: Version {v} ist keine, die andere Dateien der Diskette tragen
+{} (a jump to 0x{:04X}, offset {} in the file{})	{} (ein Sprung nach 0x{:04X}, Offset {} in der Datei{})
+{} (a short jump to 0x{:04X}, offset {} in the file{})	{} (ein kurzer Sprung nach 0x{:04X}, Offset {} in der Datei{})
+{} (by its section names)	{} (nach den Sektionsnamen)
+{} (priority {})	{} (Priorität {})
+{} (running)	{} (läuft)
+{} ({} standard and {} of its own)	{} ({} Standard und {} eigene)
+{} bytes at ${:X}, {}.	{} Bytes bei ${:X}, {}.
+{} can't be as big as {megabytes} MB.	{} kann nicht so groß wie {megabytes} MB sein.
+{} can't be saved as a machine yet.	{} kann noch nicht als Maschine gespeichert werden.
+{} characters of comments and text boxes aren't shown.	{} Zeichen aus Kommentaren und Textfeldern werden nicht angezeigt.
+{} couldn't be copied: {problem}	{} konnte nicht kopiert werden: {problem}
+{} couldn't be locked: {e}	{} konnte nicht gesperrt werden: {e}
+{} couldn't be opened.	{} konnte nicht geöffnet werden.
+{} couldn't be opened: {e}	{} konnte nicht geöffnet werden: {e}
+{} defined, {} referred to	{} definiert, {} referenziert
+{} doesn't take this kind of file.	{} nimmt diese Art von Datei nicht an.
+{} for {}, {} ({})	{} für {}, {} ({})
+{} h {} min	{} h {} min
+{} has no disks yet: add a hard disk to it in Retro, Machines, or run a program from a floppy.	{} hat noch keine Datenträger: Fügen Sie unter Retro, Maschinen eine Festplatte hinzu oder starten Sie ein Programm von einer Diskette.
+{} is added.	{} wurde hinzugefügt.
+{} is back as it was when it was copied to {}.	{} ist wieder so wie beim Kopieren nach {}.
+{} is running in a window: switch it off first.	{} läuft in einem Fenster: Schalten Sie sie zuerst aus.
+{} is running in another window already: switch it off there first.	{} läuft bereits in einem anderen Fenster: Schalten Sie sie zuerst dort aus.
+{} is running with its hard disk open: stop it first, then drop the file to copy it on.	{} läuft mit geöffneter Festplatte: Stoppen Sie sie zuerst und ziehen Sie dann die Datei darauf, um sie zu kopieren.
+{} isn't a floppy Limoniter knows.	{} ist keine Diskette, die Limoniter kennt.
+{} isn't a hard disk the PC can use.	{} ist keine Festplatte, die der PC verwenden kann.
+{} isn't a program or disk Limoniter knows how to run.	{} ist weder ein Programm noch ein Datenträger, den Limoniter ausführen kann.
+{} min {} s	{} min {} s
+{} paragraphs ({} bytes)	{} Paragraphen ({} Bytes)
+{} {} (NE, a 16-bit New Executable)	{} {} (NE, ein 16-Bit New Executable)
+{} · oscillators: {} · notes: {}	{} · Oszillatoren: {} · Noten: {}
+{}. {} (in {})	{}. {} (in {})
+📝 Notes	📝 Notizen

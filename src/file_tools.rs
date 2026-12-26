@@ -645,6 +645,13 @@ impl Limoniter {
                 {
                     picture.rgba = rgba.to_vec();
                 }
+                // The way up it's shown: as the file says it should be, and then as it was turned.
+                if self.preview_of.is_some_and(|(id, ..)| id == doc.id)
+                    && let Some(o) = self.preview_details.as_ref().and_then(|d| d.report.orientation).filter(|o| *o > 1)
+                {
+                    picture = crate::image_strip::orient(&picture, o);
+                }
+                let picture = self.preview_turns.get(&doc.id).copied().unwrap_or_default().of(picture);
                 crate::pictures::to_png(&picture)
             });
         let png = match png {
@@ -908,6 +915,7 @@ impl Limoniter {
             return Err(crate::i18n::tf!("There's already a file called {name} there."));
         }
         std::fs::rename(&old, &new).map_err(|e| crate::i18n::tf!("Couldn't rename it.\n\n{e}"))?;
+        crate::disk_notes::follow(&old, &new);
         self.note_recent_file(&new);
         self.panels.recent.retain(|path| !same_path(path, &old) || same_path(path, &new));
         let doc = self.doc();
@@ -940,11 +948,15 @@ impl Limoniter {
         }
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         let unsaved = if doc.is_modified() { "\n\nIts changes that haven't been saved will be lost." } else { "" };
+        let unsaved = format!("{unsaved}{}", crate::disk_notes::bin_question(&path));
         if !super::ask_yes_no(&title, &crate::i18n::tf!("Move {name} to {}, and close it?{unsaved}", crate::trash::BIN)) {
             return;
         }
         match crate::trash::move_to_bin(&path) {
-            Ok(()) => self.remove_tab(index),
+            Ok(()) => {
+                crate::disk_notes::bin_companions(&path);
+                self.remove_tab(index);
+            }
             Err(problem) => self.message(&title, problem),
         }
     }
@@ -1251,6 +1263,7 @@ impl Limoniter {
         self.run_history.retain(|each| *each != line);
         self.run_history.insert(0, line);
         self.run_history.truncate(MOST_RECENT_RUNS);
+        self.slack_run_began(&expanded);
         self.script_print(crate::i18n::tf!("> {expanded}"), true);
         self.run_job = Some(job);
         Ok(())
@@ -1269,6 +1282,7 @@ impl Limoniter {
         };
         let finished = job.finished.lock().unwrap().take();
         let ok = job.succeeded.load(Ordering::Relaxed);
+        let stopped = job.stopped.load(Ordering::Relaxed);
         for line in fresh {
             self.script_print(line, false);
         }
@@ -1277,6 +1291,7 @@ impl Limoniter {
                 self.script_print(summary, false);
                 self.run_succeeded = ok;
                 self.run_job = None;
+                self.slack_run_finished(ok, stopped);
                 false
             }
             None => true,

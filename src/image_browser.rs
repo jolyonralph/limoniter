@@ -34,6 +34,8 @@ pub(super) struct ImageBrowser {
     document: Option<(String, Option<legacy_docs::Kind>, Option<crate::pictures::Format>)>,
     /// Whether the selected file is crunched on the Amiga, and with what, kept for the place and entry it was found for.
     crunched: Option<(String, Option<crate::amiga_crunch::Found>)>,
+    /// What a program chosen in the image says of itself (`file_kinds_exe`), kept for the place and entry it was read for.
+    program: Option<(String, Vec<InfoSection>)>,
     /// The image's file, to change it.
     path: Option<PathBuf>,
     /// What can be changed, worked out when first drawn, or why nothing can (empty if it isn't a kind written).
@@ -55,6 +57,10 @@ pub(super) struct ImageBrowser {
     /// For a damaged Amiga floppy: what a repaired copy would do, in a sentence or two, whether it's being asked about, and
     /// whether installing a standard bootable boot block is offered, and ticked.
     repair: Option<(String, bool, Option<bool>)>,
+    /// The repair is of an HP 150 disk's first sector (see `media::hp150`), not of an Amiga's files.
+    hp150: bool,
+    /// Looking for a damaged file's replacement on other disks (0.26), under the repair.
+    replace: Option<Box<crate::image_replace::ReplaceUi>>,
 }
 
 /// What a file holds: unpacked if it's packed with an Atari ST packer, decrunched if it's crunched data from the
@@ -93,11 +99,13 @@ enum BrowserAction {
     RepairBoot,
     /// Saves the repaired copy and opens it.
     Repair,
+    /// Saves the repaired copy with the damaged file made whole from the replacement chosen.
+    RepairWithFile,
 }
 
 impl ImageBrowser {
     pub(super) fn new(name: String, volume: Box<dyn Volume>) -> Self {
-        let mut browser = Self { levels: Vec::new(), selected: None, problem: None, document: None, crunched: None, path: None, abilities: None, pending: Vec::new(), editing: None, undo: Vec::new(), free: None, changed: false, icons: None, tape_spot: None, combined: Vec::new(), repair: None };
+        let mut browser = Self { levels: Vec::new(), selected: None, problem: None, document: None, crunched: None, program: None, path: None, abilities: None, pending: Vec::new(), editing: None, undo: Vec::new(), free: None, changed: false, icons: None, tape_spot: None, combined: Vec::new(), repair: None, hp150: false, replace: None };
         browser.push(name, volume);
         browser
     }
@@ -135,7 +143,12 @@ impl ImageBrowser {
     /// What File properties shows of this tab.
     pub(super) fn view(&self) -> panels::ImageView<'_> {
         let level = self.level();
-        panels::ImageView { place: self.place(), sections: &level.info, picture: level.picture.as_deref(), selected: self.selected.and_then(|i| level.entries.get(i)) }
+        let key = self.selected.map(|i| format!("{}#{i}", self.place()));
+        let program: &[InfoSection] = match (&self.program, &key) {
+            (Some((known, sections)), Some(key)) if known == key => sections,
+            _ => &[],
+        };
+        panels::ImageView { place: self.place(), sections: &level.info, picture: level.picture.as_deref(), selected: self.selected.and_then(|i| level.entries.get(i)), program }
     }
 
     fn level(&self) -> &Level {
@@ -238,6 +251,21 @@ impl ImageBrowser {
         found
     }
 
+    /// What the program chosen says of itself (an Amiga, DOS or Windows executable), read once when selected. Files
+    /// of 16 MB or more aren't read just to look.
+    fn program_kind(&mut self, index: usize) {
+        let key = format!("{}#{index}", self.place());
+        if self.program.as_ref().is_some_and(|(known, _)| *known == key) {
+            return;
+        }
+        let entry = self.level().entries.get(index);
+        let sections = match entry {
+            Some(entry) if !entry.is_dir && (2..16 << 20).contains(&entry.size) => self.take(index).ok().map(|(name, bytes)| crate::file_kinds_exe::sections_of(&bytes, &name)).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        self.program = Some((key, sections));
+    }
+
     /// A file's bytes and the name to open it under.
     fn take(&self, index: usize) -> Result<(String, Vec<u8>), String> {
         let level = self.level();
@@ -304,12 +332,18 @@ impl ImageBrowser {
         let mut action = None;
         let (document, picture) = self.selected.map_or((None, None), |i| self.document_kind(i));
         let crunched = self.selected.and_then(|i| self.crunch_kind(i));
+        if let Some(i) = self.selected {
+            self.program_kind(i);
+        }
         let level = self.levels.last().expect("a browser always has its image");
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(self.place()).strong().size(14.0));
         });
         ui.label(RichText::new(level.volume.describe()).color(theme::text_dim()));
+        if let Some(notes) = self.path.as_deref().and_then(crate::disk_notes::read) {
+            ui.label(RichText::new(crate::i18n::tr("\u{1F4DD} Notes")).color(theme::text_faint()).size(11.5)).on_hover_text(notes);
+        }
         for note in level.volume.notes() {
             ui.label(RichText::new(note).color(theme::text_faint()).size(11.5));
         }
@@ -320,7 +354,7 @@ impl ImageBrowser {
         }
         if let Some((preview, asking, boot)) = self.repair.as_ref().filter(|_| self.levels.len() == 1) {
             ui.horizontal_wrapped(|ui| {
-                if ui.selectable_label(*asking, crate::i18n::tr("Repair a copy\u{2026}")).on_hover_text(crate::i18n::tr("Make a copy of this disk with the damaged files taken off and the bad blocks replaced by clean formatted ones, so the missing files can be put back from another source. This image isn't changed.")).clicked() {
+                if ui.selectable_label(*asking, crate::i18n::tr("Repair a copy\u{2026}")).on_hover_text(if self.hp150 { crate::i18n::tr("Make a copy of this disk with its first sector made again, so an HP 150 and other programs can read it. This image isn't changed.") } else { crate::i18n::tr("Make a copy of this disk with the damaged files taken off and the bad blocks replaced by clean formatted ones, so the missing files can be put back from another source. This image isn't changed.") }).clicked() {
                     action = Some(BrowserAction::RepairAsk);
                 }
             });
@@ -332,8 +366,14 @@ impl ImageBrowser {
                         action = Some(BrowserAction::RepairBoot);
                     }
                 }
+                if let Some(replace) = self.replace.as_mut()
+                    && let Some(image) = self.path.as_deref()
+                    && replace.draw(ui, image)
+                {
+                    action = Some(BrowserAction::RepairWithFile);
+                }
                 ui.horizontal(|ui| {
-                    if ui.button(crate::i18n::tr("Save the repaired copy")).on_hover_text(crate::i18n::tr("Saved beside this image as NAME (repaired).adf, with NAME (repaired).txt listing the files to replace")).clicked() {
+                    if ui.button(crate::i18n::tr("Save the repaired copy")).on_hover_text(if self.hp150 { crate::i18n::tr("Saved beside this image as NAME (repaired).img") } else { crate::i18n::tr("Saved beside this image as NAME (repaired).adf, with NAME (repaired).txt listing the files to replace") }).clicked() {
                         action = Some(BrowserAction::Repair);
                     }
                     if ui.button(crate::i18n::tr("Cancel")).clicked() {
@@ -475,6 +515,10 @@ impl ImageBrowser {
                     let size = if entry.is_dir { String::new() } else { short_size(entry.size) };
                     let what = [entry.kind.as_str(), size.as_str(), entry.detail.as_str(), damaged.as_deref().unwrap_or("")].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(", ");
                     crate::access::chosen(&row, egui::Role::ListBoxOption, self.selected == Some(index), &entry.name);
+                    // Machines panel (machpanel26): while it's open, a file can be dragged out onto a machine.
+                    if !entry.is_dir {
+                        crate::machines_panel::drag_source(ui, &row, || volume.read(entry).ok().map(|bytes| crate::machines_panel::Carried::from_image(&entry.name, bytes)));
+                    }
                     crate::access::describe(&row, &what);
                     if row.gained_focus() {
                         self.selected = Some(index);
@@ -581,7 +625,13 @@ pub(super) fn image_document(path: &Path) -> Result<Document, String> {
     doc.disk_stamp = file_stamp(path);
     let mut browser = ImageBrowser::new(name, volume);
     browser.path = Some(path.to_path_buf());
-    browser.repair = media::write::amiga_repair::plan(path).map(|r| (r.preview(), false, r.boot_offer));
+    let planned = media::write::amiga_repair::plan(path);
+    browser.replace = planned.as_ref().and_then(|r| crate::image_replace::ReplaceUi::new(r.removed.iter().filter_map(|f| f.size.map(|s| (f.path.clone(), s))).collect(), path)).map(Box::new);
+    browser.repair = planned.map(|r| (r.preview(), false, r.boot_offer));
+    if let Some(files) = media::hp150::plan(path) {
+        browser.hp150 = true;
+        browser.repair = Some((crate::i18n::tf!("This HP 150 disk's first sector, which says how the disk is laid out, is damaged. Everything else is whole ({files} files), so it's shown here as if the sector were good. The copy gets the sector every HP 150 disk has."), false, None));
+    }
     doc.browser = Some(Box::new(browser));
     Ok(doc)
 }
@@ -653,6 +703,11 @@ impl Limoniter {
             None => {}
             Some(Ok((name, bytes))) => {
                 let place = browser.place();
+                // A spreadsheet opens in the data viewer, as one on disk does. One that can't be read opens as its bytes.
+                if let Some(sheets) = data_view_host::sheets_inside(&name, &bytes) {
+                    self.open_data_sheets(&format!("{place} \u{203A} {name}"), sheets, None);
+                    return;
+                }
                 let mut doc = Document::from_image_file(format!("{place} \u{203A} {name}"), bytes, browser.text_preset(i));
                 doc.preview_view = self.opening_view(Some(Path::new(&name)), doc.picture.is_some() || matches!(Self::preview_kind(&doc), Some(preview::Kind::Module | preview::Kind::Sound)) || Self::amos_or_stos(&doc));
                 doc.load_address = load_address;
@@ -689,6 +744,16 @@ impl Limoniter {
         let Some(path) = self.docs[index].path.clone() else {
             return;
         };
+        if self.docs[index].browser.as_ref().is_some_and(|b| b.hp150) {
+            match media::hp150::save(&path) {
+                Ok(copy) => {
+                    self.open_path(&copy);
+                    self.message("Repair a copy", crate::i18n::tf!("Saved the repaired copy as {}.", copy.display()));
+                }
+                Err(problem) => self.message("Repair a copy", problem),
+            }
+            return;
+        }
         let boot = self.docs[index].browser.as_ref().and_then(|b| b.repair.as_ref()).and_then(|r| r.2);
         match media::write::amiga_repair::save(&path, boot) {
             Ok((copy, report, repaired)) => {
@@ -697,6 +762,24 @@ impl Limoniter {
                 }
                 self.open_path(&copy);
                 self.message("Repair a copy", crate::i18n::tf!("Saved the repaired copy as {} and its report as {}.\n\n{}\n\nFiles can be added to the copy here to put back what was removed.", copy.display(), report.display(), repaired.preview()));
+            }
+            Err(problem) => self.message("Repair a copy", problem),
+        }
+    }
+
+    /// As `repair_open_image`, with the damaged file made whole from the replacement chosen.
+    pub(super) fn repair_open_image_with_file(&mut self, index: usize) {
+        let Some(path) = self.docs[index].path.clone() else {
+            return;
+        };
+        let Some((file, bytes, from)) = self.docs[index].browser.as_mut().and_then(|b| b.replace.as_mut()).and_then(|r| r.chosen.take()) else {
+            return;
+        };
+        let boot = self.docs[index].browser.as_ref().and_then(|b| b.repair.as_ref()).and_then(|r| r.2);
+        match media::write::amiga_replace::save_with_file(&path, &file, &bytes, &from, boot) {
+            Ok((copy, report, repaired)) => {
+                self.open_path(&copy);
+                self.message("Repair a copy", crate::i18n::tf!("Saved the repaired copy as {} and its report as {}.\n\n{}", copy.display(), report.display(), repaired.preview()));
             }
             Err(problem) => self.message("Repair a copy", problem),
         }
@@ -870,6 +953,7 @@ impl Limoniter {
                 }
             }
             Some(BrowserAction::Repair) => self.repair_open_image(index),
+            Some(BrowserAction::RepairWithFile) => self.repair_open_image_with_file(index),
             Some(BrowserAction::ToggleInfo) => {
                 self.panels.file_properties = !info_open;
             }
@@ -975,6 +1059,26 @@ mod tests {
         let names: Vec<_> = (0..2).map(|i| browser.take_to_save(i).unwrap()).map(|(name, _, when)| (name, when.is_some())).collect();
         assert_eq!(names, [("!Run,feb".to_string(), true), ("!RunImage,ffb".to_string(), true)]);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn an_hp150_disk_with_a_damaged_first_sector_opens_and_offers_a_repaired_copy() {
+        let dir = std::env::temp_dir().join(format!("limoniter-hp150-ui-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = media::hp150::tests::disk();
+        let mut bad = good.clone();
+        bad[..256].fill(0xE5);
+        std::fs::write(dir.join("bad.img"), &bad).unwrap();
+        let (mut app, _ctx) = crate::app::tests::app_with("");
+        assert!(app.open_path(&dir.join("bad.img")));
+        let index = app.active;
+        let browser = app.docs[index].browser.as_ref().expect("it opens as a disk");
+        assert!(browser.hp150 && browser.repair.as_ref().is_some_and(|r| r.0.contains("2 files")));
+        app.repair_open_image(index);
+        assert_eq!(std::fs::read(dir.join("bad (repaired).img")).unwrap(), good);
+        assert_eq!(std::fs::read(dir.join("bad.img")).unwrap(), bad, "the image itself isn't changed");
+        assert!(app.docs[app.active].browser.as_ref().unwrap().repair.is_none(), "the copy has nothing to repair");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

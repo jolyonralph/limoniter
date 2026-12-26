@@ -561,6 +561,8 @@ fn deck(ui: &mut Ui, tab: &AutoDjTab, model: &Model, which: usize, size: egui::V
     let badge = Rect::from_min_size(rect.min + vec2(pad, pad), vec2(30.0, 30.0));
     painter.rect_filled(badge, 4.0, if d.audible { look.current } else { look.faint });
     painter.text(badge.center(), egui::Align2::CENTER_CENTER, if which == 0 { "A" } else { "B" }, egui::FontId::proportional(20.0), look.bg);
+    // The deck's CUE button (DJ routing, see audio_bus): lit while the deck is heard in the headphones.
+    crate::audio_bus::panel::cue_button(ui, Rect::from_min_size(rect.min + vec2(pad, pad + 34.0), vec2(30.0, 18.0)), crate::audio_bus::Strip::deck(which), [look.lit, look.faint, look.bg, look.dim]);
     // The cover, or a note where it has none.
     let cover = Rect::from_min_size(rect.min + vec2(pad + 38.0, pad), vec2(54.0, 54.0));
     match row.and_then(|r| tab.covers.get(&r.file)).and_then(Option::as_ref) {

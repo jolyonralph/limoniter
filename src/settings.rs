@@ -674,6 +674,8 @@ enum Special {
     LanguageServers,
     /// AI completion's own page (see `ghost_settings`).
     AiCompletion,
+    /// The Slack channels (see `slack_settings`).
+    Slack,
     OwnGrammars,
     FileTypes,
     CompareRules,
@@ -682,6 +684,8 @@ enum Special {
     Ffmpeg,
     SoundDelay,
     MidiKeyboards,
+    /// LimAmp's DJ routing (see `audio_bus::panel`).
+    DjRouting,
     KeyboardShortcuts,
     Profile,
     ThemeMusicVolume,
@@ -809,6 +813,8 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Special("Language servers", Special::LanguageServers),
             Row::Heading("AI completion"),
             Row::Special("AI completion", Special::AiCompletion),
+            Row::Heading("Slack"),
+            Row::Special("Slack channels", Special::Slack),
             Row::Special("Your own highlighting grammars", Special::OwnGrammars),
             Row::Flag("Keep undo history after a file is closed", "Kept in a folder beside the settings, and that includes text you've since deleted. Turn this off if that matters for what you edit", |t| &mut t.prefs.keep_undo_history),
         ],
@@ -898,6 +904,8 @@ const SECTIONS: [(&str, &[Row]); 7] = [
             Row::Heading("Sample library"),
             Row::Special("Sample library folder", Special::InstrumentFolder),
             Row::Special("FFmpeg, for videos", Special::Ffmpeg),
+            Row::Heading("DJ routing"),
+            Row::Special("DJ routing", Special::DjRouting),
             Row::Heading("Sound delay"),
             Row::Special("Measure the delay", Special::SoundDelay),
             Row::Heading("MIDI keyboards"),
@@ -1113,7 +1121,7 @@ fn draw_special(ui: &mut Ui, label: &str, kind: Special, target: &mut Target<'_>
                 }
             }
             // Drawn as a block of its own (see `draw_row`).
-            Special::Spotify | Special::SoundDelay | Special::MidiKeyboards | Special::AiCompletion => {}
+            Special::Spotify | Special::SoundDelay | Special::MidiKeyboards | Special::AiCompletion | Special::Slack | Special::DjRouting => {}
             Special::ThemeMusicFade => {
                 let mut seconds = f32::from(target.prefs.theme_music.fade_tenths) / 10.0;
                 if ui.add(egui::Slider::new(&mut seconds, 0.1..=10.0).suffix(" s")).changed() {
@@ -1364,8 +1372,10 @@ fn draw_row(ui: &mut Ui, row: Row, target: &mut Target<'_>, types: &mut FileType
         Row::Special(label, Special::FileTypes) => draw_file_types(ui, label, types, outcome),
         Row::Special(_, Special::Spotify) => crate::spotify_settings::draw(ui, &mut target.spotify, outcome),
         Row::Special(_, Special::AiCompletion) => crate::ghost_settings::draw(ui),
+        Row::Special(_, Special::Slack) => crate::slack_settings::draw(ui),
         Row::Special(_, Special::SoundDelay) => delay.draw(ui),
         Row::Special(_, Special::MidiKeyboards) => midi.draw(ui),
+        Row::Special(_, Special::DjRouting) => crate::audio_bus::panel::draw(ui),
         Row::Heading(text) => {
             ui.add_space(8.0);
             ui.label(RichText::new(crate::i18n::tr(text)).color(theme::text_dim()));

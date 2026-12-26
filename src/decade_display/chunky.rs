@@ -1,20 +1,21 @@
-//! 1990s, a media player's visualiser of the time, enlarged to big chunky pixels: a charcoal metal panel with light
-//! and dark bevels and ridged gold title-bar stripes along its top, and for each channel an inset black display with
-//! its grid of dark dots on every other pixel. The analyser is LimAmp's own (19 bars of three pixels, 16 high, bars
-//! that jump up and fall back, peaks that hang and drop), drawn as LimAmp draws it, in the classic colours: green at
-//! the foot through yellow and orange to red at the top, row by row, with light grey peaks. A click swaps the
-//! analysers for oscilloscopes, in the scope's colours (the preview remembers which). When the panel between the two
-//! displays has room, it holds LimAmp's own time display and transport buttons, drawn by LimAmp's own code in this
-//! look's colours, and they work the preview: previous (back to the start), play, pause, stop (stopped at the start)
-//! and next (to the end); a click on the time swaps elapsed and remaining.
+//! 1990s, a media player's visualiser of the time, enlarged to big chunky pixels: a black display with its grid of dark
+//! dots that fills all the space there is, the left channel in its left half and the right in its right. The analyser is
+//! LimAmp's (bars of three pixels that jump up and fall back, peaks that hang and drop) with as many bars as fit rather
+//! than 19, and as many rows, in the classic colours: green at the foot through yellow and orange to red at the top, row
+//! by row, with light grey peaks. A click swaps the analysers for oscilloscopes, in the scope's colours (the preview
+//! remembers which). When there's room, LimAmp's own time display and transport buttons are in the middle, drawn by
+//! LimAmp's own code in this look's colours, and they work the preview: previous (back to the start), play, pause, stop
+//! (stopped at the start) and next (to the end); a click on the time swaps elapsed and remaining.
 
 use super::{Action, Controls, Inputs, Shown};
 use crate::limamp_skin::{self as skin, Palette, Sheet, Sprite};
-use crate::limamp_vis::{self, Analyser, BARS, CLASSIC_COLOURS, HEIGHT, SCOPE_POINTS};
+use crate::limamp_vis::{self, BARS, CLASSIC_COLOURS, HEIGHT};
 use eframe::egui::{self, Color32, CursorIcon, Id, Painter, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
-/// The display's width in its own pixels: the bars, three wide with a gap.
-const COLUMNS: usize = BARS * 4;
+/// The fewest bars a channel is given before the pixels are made smaller.
+const FEWEST: usize = 12;
+/// The most, however wide the space: more than any screen gives them.
+const MOST: usize = 1024;
 
 /// One of the classic visualiser colours (see [`CLASSIC_COLOURS`]).
 pub fn colour(i: usize) -> Color32 {
@@ -27,21 +28,86 @@ pub fn row_colour(row: usize) -> Color32 {
     colour(17 - row.min(15))
 }
 
-/// The two channels' analysers, LimAmp's own.
+/// One channel's bars, moving as LimAmp's do, however many there are. Levels are 0 to 16 whatever the rows.
+#[derive(Clone, Debug)]
+pub struct Analyser {
+    pub bars: Vec<f32>,
+    pub peaks: Vec<f32>,
+    hang: Vec<u8>,
+}
+
+impl Default for Analyser {
+    fn default() -> Self {
+        Analyser { bars: vec![0.0; BARS], peaks: vec![0.0; BARS], hang: vec![0; BARS] }
+    }
+}
+
+/// The strength of each frequency up to half the rate in the last `size` samples: 0 to about 1 for a full tone.
+fn strengths(samples: &[f32], size: usize) -> Vec<f32> {
+    let latest = &samples[samples.len().saturating_sub(size)..];
+    let mut re = vec![0.0f32; size];
+    let mut im = vec![0.0f32; size];
+    for (i, (r, v)) in re.iter_mut().zip(latest).enumerate() {
+        *r = v * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / (size - 1) as f32).cos());
+    }
+    limamp_vis::fft(&mut re, &mut im);
+    (0..size / 2).map(|k| re[k].hypot(im[k]) / (size as f32 / 4.0)).collect()
+}
+
+impl Analyser {
+    /// Another number of bars, those there keeping their heights.
+    fn fit(&mut self, bars: usize) {
+        self.bars.resize(bars, 0.0);
+        self.peaks.resize(bars, 0.0);
+        self.hang.resize(bars, 0);
+    }
+
+    /// Takes up the latest sound: bars on a log scale from 50 Hz to 16 kHz. Below 600 Hz a longer stretch of it is looked
+    /// at, as many bars there are nearer together than a short one can tell apart.
+    fn update(&mut self, samples: &[f32], rate: u32) {
+        let rate = rate.max(8000) as f32;
+        let (short, long) = if samples.is_empty() { (Vec::new(), Vec::new()) } else { (strengths(samples, 1024), strengths(samples, limamp_vis::TAP_FRAMES)) };
+        let (lo, hi) = (50.0f32, (16000.0f32).min(rate * 0.45));
+        let n = self.bars.len();
+        for b in 0..n {
+            let edge = |b: usize| lo * (hi / lo).powf(b as f32 / n as f32);
+            let (from, to) = (edge(b), edge(b + 1));
+            let spec = if from < 600.0 { &long } else { &short };
+            let bin = rate / 2.0 / spec.len().max(1) as f32;
+            let first = ((from / bin) as usize).min(spec.len());
+            let last = ((to / bin).ceil() as usize).max(first + 1).min(spec.len());
+            let top = spec[first..last].iter().copied().fold(0.0f32, f32::max);
+            // Decibels from -54 up to 0 across the height, the highs tilted up a little, as LimAmp's.
+            let db = 20.0 * top.max(1e-6).log10() + 9.0 * b as f32 / n as f32;
+            let height = ((db + 54.0) / 54.0 * HEIGHT as f32).clamp(0.0, HEIGHT as f32);
+            self.bars[b] = if height > self.bars[b] { height } else { (self.bars[b] - 0.8).max(height) };
+            if self.bars[b] >= self.peaks[b] {
+                self.peaks[b] = self.bars[b];
+                self.hang[b] = 12;
+            } else if self.hang[b] > 0 {
+                self.hang[b] -= 1;
+            } else {
+                self.peaks[b] = (self.peaks[b] - 0.4).max(self.bars[b]);
+            }
+        }
+    }
+
+    fn is_still(&self) -> bool {
+        self.bars.iter().chain(&self.peaks).all(|b| *b <= 0.0)
+    }
+}
+
+/// The two channels' analysers.
 #[derive(Clone, Debug, Default)]
 pub struct Analysers {
     pub channels: [Analyser; 2],
 }
 
 impl Analysers {
-    /// Each takes up its channel's latest sound (the last of it, as LimAmp's does), or falls with nothing playing.
+    /// Each takes up its channel's latest sound, or falls with nothing playing.
     pub fn advance(&mut self, inputs: &Inputs) {
         for (analyser, samples) in self.channels.iter_mut().zip(inputs.samples) {
-            if inputs.playing {
-                analyser.update(&samples[samples.len().saturating_sub(1024)..], inputs.rate);
-            } else {
-                analyser.fall();
-            }
+            analyser.update(if inputs.playing { samples } else { &[] }, inputs.rate);
         }
     }
 
@@ -50,104 +116,110 @@ impl Analysers {
     }
 }
 
-// The panel's metal and its bevels, and the title bar's gold ridges.
-const METAL: Color32 = Color32::from_rgb(56, 56, 70);
+/// Where everything goes in a space: the display covers all of it.
+#[derive(Clone, Copy, Debug)]
+pub struct Layout {
+    /// A pixel's width and height.
+    pub pixel: f32,
+    /// Each channel's bars.
+    pub bars: usize,
+    /// Rows of pixels, the top one cut by the edge when they don't go in evenly.
+    pub rows: usize,
+    /// Where the time and buttons go, empty when there's no room.
+    pub middle: Rect,
+    /// Each channel's part of the display.
+    pub halves: [Rect; 2],
+}
+
+/// Lays the display out: pixels as big as let 16 rows fit the height and `FEWEST` bars fit each half, a whole number of
+/// the screen's own pixels (a fractional size leaves some gaps wider than others), then bars and rows to fill it.
+pub fn layout(rect: Rect, ppp: f32) -> Layout {
+    let ppp = ppp.max(0.5);
+    let wide = controls_scale(vec2(rect.width() * 0.4, rect.height())).map_or(0.0, |scale| (BLOCK_W + 2.0 * MARGIN) * scale + 1.0);
+    let middle = Rect::from_center_size(rect.center(), vec2(wide, if wide > 0.0 { rect.height() } else { 0.0 }));
+    let halves = [Rect::from_min_max(rect.min, pos2(middle.left(), rect.bottom())), Rect::from_min_max(pos2(middle.right(), rect.top()), rect.max)];
+    let half = halves[0].width();
+    let fits = (rect.height() / HEIGHT as f32).min(half / (FEWEST * 4) as f32);
+    let pixel = (fits * ppp).floor().max(1.0) / ppp;
+    let bars = (((half + pixel) / (4.0 * pixel)) as usize).clamp(1, MOST);
+    Layout { pixel, bars, rows: ((rect.height() / pixel).ceil() as usize).max(1), middle, halves }
+}
+
+// The metal round the time display.
 const METAL_LIGHT: Color32 = Color32::from_rgb(120, 120, 140);
 const METAL_DARK: Color32 = Color32::from_rgb(20, 20, 28);
-const RIDGE: Color32 = Color32::from_rgb(206, 174, 82);
-const RIDGE_SHADE: Color32 = Color32::from_rgb(74, 66, 44);
 
-/// Draws the panel and the two displays; gives back the panel between the displays.
-pub fn paint(painter: &Painter, rect: Rect, analysers: &Analysers, inputs: &Inputs, scope: bool) -> Rect {
-    painter.rect_filled(rect, 0.0, METAL);
-    // Faint texture: fine lines a shade lighter or darker, the same every frame.
-    let mut y = rect.top() + 2.0;
-    let mut k = 0;
-    while y < rect.bottom() - 2.0 {
-        let h = super::hash(k + 501);
-        let alpha = 5 + (h % 9) as u8;
-        let shade = if h & 0x40 == 0 { Color32::from_rgba_unmultiplied(255, 255, 255, alpha) } else { Color32::from_rgba_unmultiplied(0, 0, 0, alpha) };
-        painter.line_segment([pos2(rect.left() + 2.0, y), pos2(rect.right() - 2.0, y)], Stroke::new(1.0, shade));
-        y += 2.0;
-        k += 1;
-    }
-    bevel(painter, rect, METAL_LIGHT, METAL_DARK);
-    bevel(painter, rect.shrink(1.0), Color32::from_rgb(88, 88, 106), Color32::from_rgb(34, 34, 44));
-    // The title bar's ridges along the top: gold lines on their shadows.
-    let ridges = Rect::from_min_max(pos2(rect.left() + 5.0, rect.top() + 3.0), pos2(rect.right() - 5.0, rect.top() + 9.0));
-    for n in 0..3 {
-        let y = ridges.top() + n as f32 * 2.0 + 0.5;
-        painter.line_segment([pos2(ridges.left(), y), pos2(ridges.right(), y)], Stroke::new(1.0, RIDGE));
-        painter.line_segment([pos2(ridges.left(), y + 1.0), pos2(ridges.right(), y + 1.0)], Stroke::new(1.0, RIDGE_SHADE));
-    }
-    let body = Rect::from_min_max(pos2(rect.left(), ridges.bottom() + 1.0), rect.max);
-    let half = body.width() / 2.0;
-    // As big a pixel as lets each display fit its half, at least one screen pixel, and a whole number of the screen's
-    // own pixels, so that at 125% or 150% scaling every pixel and every gap between them is the same width (a
-    // fractional size left some gaps one screen pixel wide and others two, or blurred).
+/// Draws the display over all of `rect`; gives back the middle, where the time and buttons go.
+pub fn paint(painter: &Painter, rect: Rect, analysers: &mut Analysers, inputs: &Inputs, scope: bool) -> Rect {
+    painter.rect_filled(rect, 0.0, colour(0));
     let ppp = painter.ctx().pixels_per_point().max(0.5);
-    let fits = ((body.height() - 8.0) / HEIGHT as f32).min((half - 16.0) / COLUMNS as f32).max(1.0);
-    let screen_pixels = (fits * ppp).floor().max(1.0);
-    let pixel = screen_pixels / ppp;
+    let Layout { pixel, bars, rows, middle, halves } = layout(rect, ppp);
     // The gap between pixels: one screen pixel once they're big enough to spare it.
-    let gap = if screen_pixels >= 3.0 { 1.0 / ppp } else { 0.0 };
+    let gap = if pixel * ppp >= 3.0 { 1.0 / ppp } else { 0.0 };
     let snap = |v: f32| (v * ppp).round() / ppp;
     let mut mesh = egui::Mesh::default();
-    let mut between = body;
-    for c in 0..2 {
-        let area = Rect::from_min_size(pos2(body.left() + half * c as f32, body.top()), vec2(half, body.height()));
-        let well = Rect::from_center_size(area.center(), vec2(pixel * COLUMNS as f32, pixel * HEIGHT as f32));
-        // Started on a screen pixel, so the whole grid falls on them.
-        let well = Rect::from_min_size(pos2(snap(well.left()), snap(well.top())), well.size());
-        // The panel between them, inside their bevels.
-        if c == 0 {
-            between.min.x = well.right() + 3.0;
-        } else {
-            between.max.x = well.left() - 3.0;
-        }
-        // Inset: dark above and to the left, light below and to the right.
-        bevel(painter, well.expand(2.0), METAL_DARK, METAL_LIGHT);
-        painter.rect_filled(well.expand(1.0), 0.0, colour(0));
-        // A pixel at (x, row), row counted from the top as LimAmp counts it; a hair of gap shows them as pixels.
-        let cell = |x: usize, row: usize| Rect::from_min_size(pos2(well.left() + x as f32 * pixel, well.top() + row as f32 * pixel), vec2(pixel - gap, pixel - gap));
-        // The grid of dark dots, every other pixel of every other row.
-        for row in (1..HEIGHT).step_by(2) {
-            for x in (0..COLUMNS).step_by(2) {
-                mesh.add_colored_rect(cell(x, row), colour(1));
+    // Rows are counted from the foot, which is on the bottom edge.
+    let foot = snap(rect.bottom());
+    for (c, half) in halves.into_iter().enumerate() {
+        let across = (half.width() / pixel).ceil().max(1.0) as usize;
+        // The left channel starts at the left edge and the right one ends at the right edge, so both edges are filled.
+        let width = bars * 4 - 1;
+        let start = if c == 0 { snap(half.left()) } else { snap(half.right() - width as f32 * pixel) };
+        let clip = |r: Rect| r.intersect(half);
+        let cell = |x: i32, row: usize| {
+            let (left, top) = (start + x as f32 * pixel, foot - (row + 1) as f32 * pixel);
+            clip(Rect::from_min_size(pos2(left, top), vec2(pixel - gap, pixel - gap)))
+        };
+        let mut put = |x: i32, row: usize, shade: Color32| {
+            let r = cell(x, row);
+            if r.is_positive() {
+                mesh.add_colored_rect(r, shade);
+            }
+        };
+        // The grid of dark dots, every other pixel of every other row, over the whole half.
+        let from = if c == 0 { 0 } else { -(across as i32) };
+        for row in (0..rows).step_by(2) {
+            for x in (from..across as i32).filter(|x| x % 2 == 0) {
+                put(x, row, colour(1));
             }
         }
         if scope {
-            // The scope, each point joined to the last, coloured by how far it is from the middle.
-            let rows = limamp_vis::scope(inputs.samples[c]);
-            let mut last = rows[0] as usize;
-            for (x, &row) in rows.iter().enumerate().take(SCOPE_POINTS) {
-                let row = row as usize;
-                for y in last.min(row)..=last.max(row) {
-                    let away = ((y as i32 - 8).abs() * 4 / 8).clamp(0, 4) as usize;
-                    mesh.add_colored_rect(cell(x, y), colour(18 + away));
+            // The scope across the whole half, each point joined to the last, coloured by how far it is from the middle.
+            let samples = inputs.samples[c];
+            // From where the wave rises through zero, so it holds still.
+            let begin = samples.windows(2).take(samples.len().saturating_sub(across * 2)).position(|w| w[0] <= 0.0 && w[1] > 0.0).unwrap_or(0);
+            let first = if c == 0 { 0 } else { ((half.left() - start) / pixel).floor() as i32 };
+            let mut last = None;
+            for i in 0..=across {
+                let v = samples.get(begin + i * 2).copied().unwrap_or(0.0).clamp(-1.0, 1.0);
+                let row = ((v + 1.0) * 0.5 * (rows - 1) as f32).round() as usize;
+                let before = last.unwrap_or(row);
+                for y in row.min(before)..=row.max(before) {
+                    let away = (y as f32 - (rows - 1) as f32 / 2.0).abs() * 8.0 / rows as f32;
+                    put(first + i as i32, y, colour(18 + (away as usize).min(4)));
                 }
-                last = row;
+                last = Some(row);
             }
         } else {
-            let analyser = &analysers.channels[c];
-            for b in 0..BARS {
-                let tall = analyser.bars[b].round() as usize;
-                for d in 0..tall.min(HEIGHT) {
-                    for x in 0..3 {
-                        mesh.add_colored_rect(cell(b * 4 + x, HEIGHT - 1 - d), row_colour(d));
+            let analyser = &mut analysers.channels[c];
+            analyser.fit(bars);
+            let high = |level: f32| (level * rows as f32 / HEIGHT as f32).round() as usize;
+            for b in 0..bars {
+                for x in 0..3 {
+                    let x = (b * 4 + x) as i32;
+                    for row in 0..high(analyser.bars[b]).min(rows) {
+                        put(x, row, row_colour(row * HEIGHT / rows));
                     }
-                }
-                let peak = analyser.peaks[b].round() as usize;
-                if peak > 0 {
-                    for x in 0..3 {
-                        mesh.add_colored_rect(cell(b * 4 + x, HEIGHT - peak.min(HEIGHT)), colour(23));
+                    let peak = high(analyser.peaks[b]).min(rows);
+                    if peak > 0 {
+                        put(x, peak - 1, colour(23));
                     }
                 }
             }
         }
     }
     painter.add(mesh);
-    between
+    middle
 }
 
 /// The transport buttons in LimAmp's order, what each does, and its tooltip.

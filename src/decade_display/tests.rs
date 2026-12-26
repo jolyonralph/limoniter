@@ -331,6 +331,38 @@ fn the_1990s_analyser_climbs_through_the_classic_colours_as_limamp_draws_it() {
 }
 
 #[test]
+fn the_1990s_display_fills_whatever_space_it_has() {
+    for (w, h) in [(640.0, 60.0), (300.0, 56.0), (1900.0, 70.0), (1000.0, 600.0), (200.0, 400.0), (90.0, 40.0)] {
+        for ppp in [1.0, 1.25, 1.5, 2.0] {
+            let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(w, h));
+            let l = chunky::layout(rect, ppp);
+            assert!(((l.pixel * ppp).round() - l.pixel * ppp).abs() < 1e-3, "whole screen pixels: {l:?}");
+            assert!(l.rows as f32 * l.pixel >= h - 0.01, "to the top: {w}x{h} {l:?}");
+            for half in l.halves {
+                let bars = (l.bars * 4 - 1) as f32 * l.pixel;
+                assert!(bars <= half.width() + 0.01 && half.width() - bars < 5.0 * l.pixel, "from edge to middle, with less than a bar to spare: {w}x{h} {l:?}");
+            }
+            assert_eq!((l.halves[0].left(), l.halves[1].right()), (rect.left(), rect.right()));
+            assert!(l.rows >= 16 || h < 16.0, "{l:?}");
+        }
+    }
+    // More bars are more of the sound, not the same ones wider: two low notes a third apart are told apart.
+    let (low, high) = (sine(110.0, 0.8, 4096), sine(140.0, 0.8, 4096));
+    let quiet = levels(&[], &[]);
+    let mut analysers = chunky::Analysers::default();
+    let ctx = egui::Context::default();
+    let inputs = Inputs { bands: [&quiet, &quiet], samples: [&low, &high], rate: RATE, playing: true };
+    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 60.0));
+        chunky::paint(ui.painter(), rect, &mut analysers, &inputs, false);
+    });
+    analysers.advance(&inputs);
+    let loudest = |a: &chunky::Analyser| a.bars.iter().enumerate().max_by(|x, y| x.1.total_cmp(y.1)).unwrap().0;
+    assert!(analysers.channels[0].bars.len() > 40, "{}", analysers.channels[0].bars.len());
+    assert!(loudest(&analysers.channels[0]) < loudest(&analysers.channels[1]));
+}
+
+#[test]
 fn bands_are_gathered_by_their_loudest() {
     assert_eq!(regroup(&[0.1, 0.5, 0.2, 0.9], 2), vec![0.5, 0.9]);
     assert_eq!(regroup(&[0.3, 0.6], 4), vec![0.3, 0.3, 0.6, 0.6]);
@@ -361,7 +393,16 @@ fn every_look_draws_at_silence_and_playing_at_any_width() {
                     assert!(shown.actions.is_empty());
                 });
                 let shapes = output.shapes.len();
-                let expected = if decade == Decade::Eighties { 0 } else { 3 };
+                // The 1990s look is its black display and one mesh, of all its pixels: at least its dots, 8 rows of them.
+                let expected = match decade {
+                    Decade::Eighties => 0,
+                    Decade::Nineties => 2,
+                    _ => 3,
+                };
+                if decade == Decade::Nineties {
+                    let pixels: usize = output.shapes.iter().map(|s| if let egui::Shape::Mesh(mesh) = &s.shape { mesh.vertices.len() / 4 } else { 0 }).sum();
+                    assert!(pixels >= 8 * 12, "{width} {playing}: {pixels} pixels");
+                }
                 assert!(shapes >= expected, "{decade:?} {width} {playing}: {shapes} shapes");
             }
         }
@@ -1007,7 +1048,7 @@ fn display_only_draws_no_controls_in_any_of_the_six_looks_and_the_previews_own_a
         // A strip as wide and as tall as the preview gives each look (the 1970s one tall enough for its whole deck).
         let tall = match decade {
             Decade::Seventies => 150.0,
-            // (As tall as the preview's usual strip: LimAmp's time and buttons need room between the two displays.)
+            // (As tall as the preview's usual strip: LimAmp's time and buttons need room in the middle.)
             Decade::Nineties => 60.0,
             _ => 70.0,
         };

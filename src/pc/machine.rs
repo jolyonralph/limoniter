@@ -3,8 +3,13 @@
 //! before each one, and holds the processor up for the wait states each part adds. `Pc` is the machine as the
 //! window sees it: frames to run, keys, the picture, the sound, the debugger's stops and snapshots.
 //!
-//! The models: the IBM PC 5150 and XT 5160 and the Compaq Portable with a 4.77 MHz 8088, and the Amstrad PC1512
-//! with an 8 MHz 8086. Each runs Limoniter's own BIOS (`bios.rs`), or the person's own ROMs where they have them.
+//! The models: the IBM PC 5150 and XT 5160, the Compaq Portable, the PCjr and the Tandy 1000 with a 4.77 MHz 8088,
+//! and the Amstrad PC1512 and PC1640 with an 8 MHz 8086. Each runs Limoniter's own BIOS (`bios.rs`), or the person's
+//! own ROMs where they have them (the PCjr, Tandy and PC1640 only ours).
+//!
+//! The PCjr here is what its programs see, not all of its board: its video, sound, memory's speed and model byte are
+//! its own, but the keyboard and the floppy disk are wired as the PC's are (the real one takes keys by NMI and has no
+//! DMA), which its own BIOS hides from programs that ask it.
 
 use super::amstrad::Amstrad;
 use super::bus::{Answer, Bus, Cycle, Width};
@@ -15,12 +20,14 @@ use super::dma::{Dma, Kind as DmaKind, Refresh};
 use super::fdc::{Disk, DriveKind, Fdc};
 use super::font::PcFont;
 use super::hdc::{HardDisk, Hdc};
+use super::jr::{self, JrVideo};
 use super::keyboard::Keyboard;
 use super::mda::{self, Mda};
 use super::pic::Pic;
 use super::pit::{PIT_HZ, Pit};
 use super::ppi::{self, Ppi, Switches};
 use super::speaker::Speaker;
+use super::tandy_sound::{self, TandySound};
 use std::collections::{BTreeSet, VecDeque};
 
 /// The crystal every PC clock comes from: 14.31818 MHz, four times the NTSC colour carrier.
@@ -31,6 +38,8 @@ pub const PC_HZ: f64 = CRYSTAL_HZ / 3.0;
 pub const PC1512_HZ: f64 = 8_000_000.0;
 /// The processor clocks a DMA cycle holds the processor off the bus for (the 8237's four states and the hand-over).
 const DMA_CLOCKS: u32 = 5;
+/// The wait states of memory the PCjr's (and the Tandy's) video shares: an average, as IBM's manual gives it.
+const JR_RAM_WAIT: u32 = 2;
 
 /// Which PC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,10 +53,17 @@ pub enum Model {
     CompaqPortable,
     /// The Amstrad PC1512: 8086 at 8 MHz, its 640x200 16-colour mode, its mouse, joystick and battery-backed clock.
     Pc1512,
+    /// The Amstrad PC1640: the PC1512's board with 640K and the Paradise EGA on it.
+    Pc1640,
+    /// The IBM PCjr: 128K, its 16-colour modes with the picture in main memory, and its three-voice sound chip.
+    Pcjr,
+    /// The Tandy 1000: a PC with the PCjr's graphics and sound, and room for 640K.
+    Tandy1000,
 }
 
 impl Model {
-    pub const ALL: [Model; 4] = [Model::Ibm5150, Model::Ibm5160, Model::CompaqPortable, Model::Pc1512];
+    pub const ALL: [Model; 7] =
+        [Model::Ibm5150, Model::Ibm5160, Model::CompaqPortable, Model::Pcjr, Model::Tandy1000, Model::Pc1512, Model::Pc1640];
 
     /// What it's kept as in a saved machine's settings.
     pub fn id(self) -> &'static str {
@@ -56,6 +72,9 @@ impl Model {
             Model::Ibm5160 => "5160",
             Model::CompaqPortable => "compaq",
             Model::Pc1512 => "pc1512",
+            Model::Pc1640 => "pc1640",
+            Model::Pcjr => "pcjr",
+            Model::Tandy1000 => "tandy1000",
         }
     }
 
@@ -70,20 +89,47 @@ impl Model {
             Model::Ibm5160 => "IBM PC XT 5160",
             Model::CompaqPortable => "Compaq Portable",
             Model::Pc1512 => "Amstrad PC1512",
+            Model::Pc1640 => "Amstrad PC1640",
+            Model::Pcjr => "IBM PCjr",
+            Model::Tandy1000 => "Tandy 1000",
         }
     }
 
     pub fn cpu_hz(self) -> f64 {
-        if self == Model::Pc1512 { PC1512_HZ } else { PC_HZ }
+        if self.is_amstrad() { PC1512_HZ } else { PC_HZ }
+    }
+
+    /// Amstrad's two, with the 8086, the mouse port, the joystick and the clock chip.
+    pub fn is_amstrad(self) -> bool {
+        matches!(self, Model::Pc1512 | Model::Pc1640)
+    }
+
+    /// Whether its display is part of it, so there's no choosing one.
+    pub fn has_own_display(self) -> bool {
+        !matches!(self, Model::Ibm5150 | Model::Ibm5160)
+    }
+
+    /// The PCjr's and Tandy's video, whose picture is in the machine's own memory.
+    fn jr(self) -> Option<jr::Kind> {
+        match self {
+            Model::Pcjr => Some(jr::Kind::Pcjr),
+            Model::Tandy1000 => Some(jr::Kind::Tandy1000),
+            _ => None,
+        }
     }
 
     fn cpu(self) -> CpuModel {
-        if self == Model::Pc1512 { CpuModel::I8086 } else { CpuModel::I8088 }
+        if self.is_amstrad() { CpuModel::I8086 } else { CpuModel::I8088 }
     }
 
-    /// The byte at F000:FFFE that programs look at: FF for the PC, FE for the XT and those like it.
+    /// The byte at F000:FFFE that programs look at: FF for the PC, FE for the XT and those like it, FD for the PCjr.
+    /// The Tandy 1000 has the PC's, and a 21h at F000:C000 that tells it apart.
     pub fn model_byte(self) -> u8 {
-        if self == Model::Ibm5150 { 0xFF } else { 0xFE }
+        match self {
+            Model::Ibm5150 | Model::Tandy1000 => 0xFF,
+            Model::Pcjr => 0xFD,
+            _ => 0xFE,
+        }
     }
 
     /// The memory it can have, K.
@@ -92,6 +138,9 @@ impl Model {
             Model::Ibm5150 => (64, 640),
             Model::Ibm5160 | Model::CompaqPortable => (128, 640),
             Model::Pc1512 => (512, 640),
+            Model::Pc1640 => (640, 640),
+            Model::Pcjr => (128, 128),
+            Model::Tandy1000 => (128, 640),
         }
     }
 
@@ -218,6 +267,8 @@ pub struct Board {
     pub cga: Option<Cga>,
     pub mda: Option<Mda>,
     pub amstrad: Option<Amstrad>,
+    /// The PCjr's or Tandy 1000's video, which draws from `ram`.
+    pub jr: Option<JrVideo>,
     cards: Vec<Plugged>,
     /// The processor clock the board has been brought up to.
     pub clock: u64,
@@ -238,7 +289,7 @@ pub struct Board {
     /// The instruction now running, for the log.
     at: u32,
     pub composite: Option<cga::Output>,
-    /// The PC1512's 8086 at 8 MHz.
+    /// The PC1512's and PC1640's 8086 at 8 MHz.
     sixteen: bool,
     /// Bytes written to the hard disks since they were last saved.
     pub disk_writes: u64,
@@ -247,7 +298,7 @@ pub struct Board {
 impl Board {
     fn new(config: &Config) -> Board {
         let model = config.model;
-        let slot = Slot { cpu_hz: model.cpu_hz(), sample_rate: config.sample_rate, sixteen_bit: model == Model::Pc1512 };
+        let slot = Slot { cpu_hz: model.cpu_hz(), sample_rate: config.sample_rate, sixteen_bit: model.is_amstrad() };
         let (low, high) = model.memory_range();
         let memory = config.memory_kb.clamp(low, high);
         let font = |mda: bool| -> PcFont {
@@ -256,7 +307,11 @@ impl Board {
             });
             from_rom.unwrap_or_else(|| if mda { super::font::own_mda() } else { super::font::own_cga(false) })
         };
-        let display = if model == Model::Pc1512 || model == Model::CompaqPortable { Display::Cga } else { config.display };
+        let display = match model {
+            Model::Pc1640 => Display::Card,
+            _ if model.has_own_display() => Display::Cga,
+            _ => config.display,
+        };
         let switch_display = match display {
             Display::Cga => ppi::Display::Cga80,
             Display::Mda | Display::Hercules => ppi::Display::Mda,
@@ -298,9 +353,15 @@ impl Board {
             speaker: Speaker::new(config.sample_rate),
             fdc: Fdc::new(true),
             hdc: model.has_hard_disk_adapter().then(Hdc::default),
-            cga: matches!(display, Display::Cga).then(|| Cga::new(font(false))),
+            cga: (display == Display::Cga && model.jr().is_none()).then(|| Cga::new(font(false))),
             mda: matches!(display, Display::Mda | Display::Hercules).then(|| Mda::new(font(true), display == Display::Hercules)),
-            amstrad: (model == Model::Pc1512).then(Amstrad::new),
+            amstrad: model.is_amstrad().then(Amstrad::new),
+            jr: model.jr().map(|kind| {
+                let mut video = JrVideo::new(kind, font(false));
+                // The video's 128K is the first on the PCjr and the last on the Tandy.
+                video.bank_base = if kind == jr::Kind::Pcjr { 0 } else { (memory - 128) * 1024 };
+                video
+            }),
             cards: Vec::new(),
             clock: 0,
             pit_period: model.cpu_hz() / PIT_HZ,
@@ -313,7 +374,7 @@ impl Board {
             io_log: None,
             at: 0,
             composite: config.composite,
-            sixteen: model == Model::Pc1512,
+            sixteen: model.is_amstrad(),
             disk_writes: 0,
         };
         if let Some(cga) = pc.cga.as_mut() {
@@ -374,6 +435,9 @@ impl Board {
         if let Some(cga) = self.cga.as_mut() {
             cga.run_to(dot);
         }
+        if let Some(video) = self.jr.as_mut() {
+            video.run_to(dot, &self.ram);
+        }
         let mdot = self.mda_dot(clock);
         if let Some(mda) = self.mda.as_mut() {
             mda.run_to(mdot);
@@ -390,15 +454,19 @@ impl Board {
             cards |= p.card.irq();
         }
         self.pic.set_irq(1, self.ppi.irq1());
-        self.pic.set_irq(5, self.hdc.as_ref().is_some_and(|h| h.irq()) || cards & 0x20 != 0);
+        // On the PCjr IRQ 5 is the picture's vertical retrace.
+        let retrace = self.model == Model::Pcjr && self.jr.as_ref().is_some_and(|v| v.in_retrace());
+        self.pic.set_irq(5, self.hdc.as_ref().is_some_and(|h| h.irq()) || cards & 0x20 != 0 || retrace);
         self.pic.set_irq(6, self.fdc.irq() || cards & 0x40 != 0);
         for line in [2u8, 3, 4, 7] {
             self.pic.set_irq(line, cards >> line & 1 != 0);
         }
     }
 
-    /// The DMA controller's cycles: memory refresh, the floppy, the hard disk and cards.
+    /// The DMA controller's cycles: memory refresh, the floppy, the hard disk and cards. The hard disk's adapter has a
+    /// whole sector ready at once, but gives a byte at a time and lets the processor have the bus between them.
     fn dma_cycles(&mut self) {
+        let mut disk_served = false;
         for _ in 0..2048 {
             let mut card_dreq = 0u8;
             for p in &self.cards {
@@ -406,7 +474,7 @@ impl Board {
             }
             self.dma.set_dreq(1, card_dreq & 2 != 0);
             self.dma.set_dreq(2, self.fdc.dreq() || card_dreq & 4 != 0);
-            self.dma.set_dreq(3, self.hdc.as_ref().is_some_and(|h| h.dreq()) || card_dreq & 8 != 0);
+            self.dma.set_dreq(3, !disk_served && self.hdc.as_ref().is_some_and(|h| h.dreq()) || card_dreq & 8 != 0);
             let Some(channel) = self.dma.pending() else { return };
             let t = self.dma.transfer(channel);
             self.dma_owed += DMA_CLOCKS;
@@ -430,20 +498,23 @@ impl Board {
                         self.fdc.terminal_count();
                     }
                 }
-                3 if self.hdc.as_ref().is_some_and(|h| h.dreq()) => match t.kind {
-                    DmaKind::Write => {
-                        let v = self.hdc.as_mut().unwrap().dma_read();
-                        self.poke(t.address, v);
+                3 if !disk_served && self.hdc.as_ref().is_some_and(|h| h.dreq()) => {
+                    disk_served = true;
+                    match t.kind {
+                        DmaKind::Write => {
+                            let v = self.hdc.as_mut().unwrap().dma_read();
+                            self.poke(t.address, v);
+                        }
+                        DmaKind::Read => {
+                            let v = self.peek(t.address);
+                            self.hdc.as_mut().unwrap().dma_write(v);
+                            self.disk_writes += 1;
+                        }
+                        DmaKind::Verify => {
+                            self.hdc.as_mut().unwrap().dma_read();
+                        }
                     }
-                    DmaKind::Read => {
-                        let v = self.peek(t.address);
-                        self.hdc.as_mut().unwrap().dma_write(v);
-                        self.disk_writes += 1;
-                    }
-                    DmaKind::Verify => {
-                        self.hdc.as_mut().unwrap().dma_read();
-                    }
-                },
+                }
                 _ => {
                     let Some(i) = self.cards.iter().position(|p| p.card.dreq() >> channel & 1 != 0) else { continue };
                     match t.kind {
@@ -474,6 +545,7 @@ impl Board {
         }
         match a {
             _ if (a as usize) < self.ram.len() => self.ram[a as usize],
+            0xB8000..=0xBFFFF if self.jr.is_some() => self.jr_address(a).map_or(0xFF, |at| self.ram[at]),
             0xB0000..=0xBFFFF if self.mda.is_some() => {
                 let m = self.mda.as_ref().unwrap();
                 m.decode(a - 0xB0000).map_or(0xFF, |o| m.vram[o])
@@ -493,6 +565,11 @@ impl Board {
         let a = address & 0xF_FFFF;
         match a {
             _ if (a as usize) < self.ram.len() => self.ram[a as usize] = value,
+            0xB8000..=0xBFFFF if self.jr.is_some() => {
+                if let Some(at) = self.jr_address(a) {
+                    self.ram[at] = value;
+                }
+            }
             0xB0000..=0xBFFFF if self.mda.is_some() => {
                 let m = self.mda.as_mut().unwrap();
                 if let Some(o) = m.decode(a - 0xB0000) {
@@ -507,6 +584,16 @@ impl Board {
         }
     }
 
+    /// Where in memory the PCjr's or Tandy's video window at B8000h leads now.
+    fn jr_address(&self, address: u32) -> Option<usize> {
+        self.jr.as_ref()?.cpu_address(address).map(|a| a as usize).filter(|a| *a < self.ram.len())
+    }
+
+    /// The wait states of main memory: the PCjr's video takes its turns with it.
+    fn ram_wait(&self) -> u32 {
+        if self.model == Model::Pcjr { JR_RAM_WAIT } else { 0 }
+    }
+
     /// A byte read by the processor: the byte and its wait states.
     fn read_byte(&mut self, address: u32, clock: u64) -> (u8, u32) {
         let a = address & 0xF_FFFF;
@@ -515,9 +602,10 @@ impl Board {
             return p.card.memory_read(a, clock);
         }
         if (a as usize) < self.ram.len() {
-            return (self.ram[a as usize], 0);
+            return (self.ram[a as usize], self.ram_wait());
         }
         match a {
+            0xB8000..=0xBFFFF if self.jr.is_some() => (self.peek(a), JR_RAM_WAIT),
             0xB0000..=0xBFFFF if self.mda.is_some() => {
                 let dot = self.mda_dot(clock + 2);
                 (self.mda.as_mut().unwrap().cpu_read(a - 0xB0000, dot).unwrap_or(0xFF), 1)
@@ -544,9 +632,13 @@ impl Board {
         }
         if (a as usize) < self.ram.len() {
             self.ram[a as usize] = value;
-            return 0;
+            return self.ram_wait();
         }
         match a {
+            0xB8000..=0xBFFFF if self.jr.is_some() => {
+                self.poke(a, value);
+                JR_RAM_WAIT
+            }
             0xB0000..=0xBFFFF if self.mda.is_some() => {
                 let dot = self.mda_dot(clock + 2);
                 self.mda.as_mut().unwrap().cpu_write(a - 0xB0000, value, dot);
@@ -610,6 +702,10 @@ impl Board {
                 let dot = self.dot(clock + 2);
                 self.cga.as_mut().unwrap().io_read(p, dot)
             }
+            0x3D0..=0x3DF if self.jr.is_some() => {
+                let dot = self.dot(clock + 2);
+                self.jr.as_mut().unwrap().io_read(p, dot, &self.ram).unwrap_or(0xFF)
+            }
             0x3B0..=0x3BF if self.mda.is_some() => {
                 let dot = self.mda_dot(clock + 2);
                 self.mda.as_mut().unwrap().io_read(p, dot)
@@ -644,7 +740,7 @@ impl Board {
                 if p == 0x61 {
                     let tick = self.dot(clock);
                     for c in &mut self.cards {
-                        if let Some(t) = c.card.as_any_mut().downcast_mut::<super::tandy_sound::TandySound>() {
+                        if let Some(t) = c.card.as_any_mut().downcast_mut::<TandySound>() {
                             t.port_b(value, tick);
                         }
                     }
@@ -657,6 +753,10 @@ impl Board {
             0x3D0..=0x3DF if self.cga.is_some() => {
                 let dot = self.dot(clock + 2);
                 self.cga.as_mut().unwrap().io_write(p, value, dot)
+            }
+            0x3D0..=0x3DF if self.jr.is_some() => {
+                let dot = self.dot(clock + 2);
+                self.jr.as_mut().unwrap().io_write(p, value, dot, &self.ram)
             }
             0x3B0..=0x3BF if self.mda.is_some() => {
                 let dot = self.mda_dot(clock + 2);
@@ -766,6 +866,7 @@ pub struct Snapshot {
     cga: Option<(Vec<u8>, u8, u8, [u8; 18])>,
     mda: Option<(Vec<u8>, u8, u8, [u8; 18])>,
     amstrad: Option<Amstrad>,
+    jr: Option<JrVideo>,
     pit: Pit,
     pic: Pic,
     dma: Dma,
@@ -798,7 +899,8 @@ impl Pc {
         let board = Board::new(&config);
         let mut cpu = Cpu::new(config.model.cpu(), board);
         cpu.reset();
-        let card = config.display == Display::Card && !matches!(config.model, Model::Pc1512 | Model::CompaqPortable);
+        let (model, rate) = (config.model, config.sample_rate);
+        let card = config.display == Display::Card && !model.has_own_display();
         let mut pc = Pc {
             cpu,
             config,
@@ -815,6 +917,15 @@ impl Pc {
         if card {
             pc.plug(Box::new(super::video_card::EgaCard::new(super::ega::Model::Vga, super::ega::Monitor::Enhanced)));
             pc.reset();
+        }
+        if model == Model::Pc1640 {
+            pc.plug(Box::new(super::video_card::PegaCard::new()));
+            pc.reset();
+        }
+        match model {
+            Model::Pcjr => pc.plug(Box::new(TandySound::new(tandy_sound::Model::Pcjr, rate))),
+            Model::Tandy1000 => pc.plug(Box::new(TandySound::new(tandy_sound::Model::Tandy1000, rate))),
+            _ => {}
         }
         pc
     }
@@ -900,6 +1011,9 @@ impl Pc {
         }
         if let Some(a) = b.amstrad.as_mut() {
             a.reset();
+        }
+        if let Some(video) = b.jr.as_mut() {
+            video.reset();
         }
         for p in &mut b.cards {
             p.card.reset();
@@ -1052,7 +1166,7 @@ impl Pc {
     /// The picture now: a card's if one is showing, else the board's adapter's.
     pub fn picture(&mut self) -> &Picture {
         let b = &self.cpu.bus;
-        let frame = b.cga.as_ref().map(|c| c.frames).or(b.mda.as_ref().map(|m| m.frames)).unwrap_or(0)
+        let frame = b.cga.as_ref().map(|c| c.frames).or(b.mda.as_ref().map(|m| m.frames)).or(b.jr.as_ref().map(|v| v.frames)).unwrap_or(0)
             + b.cards.iter().map(|p| p.card.frames()).sum::<u64>();
         if frame != self.picture_frame {
             self.picture_frame = frame;
@@ -1084,6 +1198,9 @@ impl Pc {
                 aspect: cga::ASPECT,
             };
         }
+        if let Some(video) = &b.jr {
+            return Picture { width: jr::WIDTH, height: jr::HEIGHT, rgba: video.picture(), aspect: cga::ASPECT };
+        }
         if let Some(mda) = &b.mda {
             return Picture { width: mda::WIDTH, height: mda::HEIGHT, rgba: mda.picture(), aspect: 4.0 / 3.0 };
         }
@@ -1095,7 +1212,7 @@ impl Pc {
         let b = &mut self.cpu.bus;
         let speaker = b.speaker.take();
         // With a Tandy or PCjr sound chip the speaker is heard only when its multiplexer lets it through.
-        let heard = b.cards.iter().all(|c| c.card.as_any().downcast_ref::<super::tandy_sound::TandySound>().is_none_or(|t| t.speaker_heard()));
+        let heard = b.cards.iter().all(|c| c.card.as_any().downcast_ref::<TandySound>().is_none_or(|t| t.speaker_heard()));
         let mut out: Vec<[f32; 2]> = speaker.into_iter().map(|s| if heard { [s, s] } else { [0.0; 2] }).collect();
         for p in &mut b.cards {
             let more = p.card.take_sound();
@@ -1118,6 +1235,8 @@ impl Pc {
             (&cga.vram, usize::from(cga.crtc.start_address()) * 2, columns)
         } else if let Some(mda) = &b.mda {
             (&mda.vram[..4096], usize::from(mda.crtc.start_address()) * 2, 80)
+        } else if let Some(video) = &b.jr {
+            (video.text_page(&b.ram), usize::from(video.crtc.start_address()) * 2, video.text_columns())
         } else {
             return String::new();
         };
@@ -1144,6 +1263,7 @@ impl Pc {
             cga: b.cga.as_ref().map(|c| (c.vram.clone(), c.mode, c.colour, c.crtc.regs)),
             mda: b.mda.as_ref().map(|m| (m.vram.clone(), m.mode, m.config, m.crtc.regs)),
             amstrad: b.amstrad.clone(),
+            jr: b.jr.clone(),
             pit: b.pit.clone(),
             pic: b.pic.clone(),
             dma: b.dma.clone(),
@@ -1173,6 +1293,12 @@ impl Pc {
         }
         if s.amstrad.is_some() {
             b.amstrad.clone_from(&s.amstrad);
+        }
+        if let (Some(video), Some(kept)) = (b.jr.as_mut(), &s.jr) {
+            // Its registers and picture, at the time it is now.
+            let (dot, frames) = (video.dot, video.frames);
+            *video = kept.clone();
+            (video.dot, video.frames) = (dot, frames.max(kept.frames));
         }
         b.pit = s.pit.clone();
         b.pic = s.pic.clone();

@@ -65,8 +65,15 @@ pub(super) struct RetroRun {
     pub(super) disks: Option<crate::disk_sets::Disks>,
     /// How the set was started, to start it the same way again.
     set_start: Option<crate::disk_sets::SetStart>,
-    /// A disk of the set to start again with, first, when the helper can't change it while running.
-    restart_first: Option<usize>,
+    /// The disks to put in the drives when the machine starts again, because the helper can't change them while it runs.
+    restart_drives: Option<Vec<Option<usize>>>,
+    /// A disk dropped on it in the Machines panel, for a drive, put in when its panel is next drawn (see `machines_panel_host`).
+    pub(super) dropped: Option<(usize, PathBuf)>,
+}
+
+/// A name cut to `most` characters, with an ellipsis, for a button.
+fn shorten(name: &str, most: usize) -> String {
+    if name.chars().count() <= most { name.to_string() } else { format!("{}\u{2026}", name.chars().take(most - 1).collect::<String>()) }
 }
 
 /// What's kept of lining the machine's pointer up with the PC's.
@@ -192,14 +199,18 @@ impl RetroRun {
         let _ = std::fs::create_dir_all(&system);
         // A program on several disks: the whole set, with a drive for each disk (up to four on an Amiga) and the memory
         // it may use.
-        let found = set.as_ref().zip(crate::disk_sets::kind(machine)).and_then(|(start, kind)| crate::disk_sets::find(kind, &start.source, start.inside.as_deref(), &folder.join("unpacked")).map(|(disks, _)| (kind, disks, start.first)));
+        let found = set.as_ref().zip(crate::disk_sets::kind(machine)).and_then(|(start, kind)| crate::disk_sets::find(kind, &start.source, start.inside.as_deref(), &folder.join("unpacked")).map(|(mut disks, _)| {
+            // Files chosen while it ran come after the set's own disks, as they did in the panel's list.
+            disks.extend(start.extra.iter().cloned());
+            (kind, disks, start.order.clone())
+        }));
         let mut disks = None;
         let (program, run_options) = match &saved {
             _ if found.is_some() => {
-                let (kind, set_disks, first) = found.unwrap_or_default();
+                let (kind, set_disks, drives) = found.unwrap_or_default();
                 let model = retro::Prefs::load().options_for(core.core).into_iter().find(|(k, _)| k == "puae_model").map(|(_, v)| v);
-                let laid = crate::machine_launch::prepare_set(kind, saved.as_ref(), model.as_deref(), &set_disks, first, &folder)?;
-                disks = Some(crate::disk_sets::Disks::from_launch(&set_disks, &laid.copies, &laid.order));
+                let laid = crate::machine_launch::prepare_set(kind, saved.as_ref(), model.as_deref(), &set_disks, &drives, &folder)?;
+                disks = Some(crate::disk_sets::Disks::from_launch(kind, &set_disks, &laid.copies, &laid.order, &laid.drives));
                 (laid.launch.game, laid.launch.options)
             }
             Some(saved) => {
@@ -245,7 +256,8 @@ impl RetroRun {
             swap_failed: None,
             disks,
             set_start: set,
-            restart_first: None,
+            restart_drives: None,
+            dropped: None,
         })
     }
 
@@ -263,7 +275,7 @@ impl RetroRun {
         }
         // The floppy and the rest of its set are added to the core's list, as copies, and the floppy put in.
         let (set, at) = crate::machine_launch::disk_set(image);
-        let mut disks = crate::disk_sets::Disks { at, ..crate::disk_sets::Disks::default() };
+        let mut disks = crate::disk_sets::Disks { kind: crate::disk_sets::kind(self.machine).unwrap_or_default().to_string(), drives: vec![Some(at)], ..crate::disk_sets::Disks::default() };
         for (n, original) in set.iter().enumerate() {
             let copy = if n == at {
                 crate::machine_launch::with_floppy(&saved, &self.folder, original, swaps)?.floppy.ok_or_else(String::new)?
@@ -289,20 +301,65 @@ impl RetroRun {
         self.helper.as_ref().and_then(|h| h.ready.as_ref()).is_some_and(retro::Ready::swaps_disks)
     }
 
-    /// Puts disk `n` of the set in: the helper's asked to, or, when it can't, the disk to start again with is given.
-    pub(super) fn pick_disk(&mut self, n: usize) -> Option<usize> {
+    /// Puts `target` in drive `drive`: the helper's asked to when it's the first drive and the helper can. Otherwise
+    /// the disks that go in each drive after starting again are given, for the caller to restart with.
+    pub(super) fn pick_drive(&mut self, drive: usize, target: crate::disk_sets::Target) -> Option<Vec<Option<usize>>> {
         let can = self.swaps_disks();
-        let change = self.disks.as_ref()?.change(n, can);
-        match change {
-            crate::disk_sets::Change::Swap(index) => {
-                let id = self.send(serde_json::json!({"cmd": "insert_disk", "index": index}))?;
-                if let Some(disks) = self.disks.as_mut() {
-                    disks.pending = Some((id, n));
+        let change = self.disks.as_ref()?.change(drive, target, can);
+        let (command, disk) = match change {
+            crate::disk_sets::Change::Swap(index) => (serde_json::json!({"cmd": "insert_disk", "index": index}), match target {
+                crate::disk_sets::Target::Disk(n) => Some(n),
+                crate::disk_sets::Target::Empty => None,
+            }),
+            crate::disk_sets::Change::Eject => (serde_json::json!({"cmd": "eject", "on": true}), None),
+            crate::disk_sets::Change::Restart(layout) => return Some(layout),
+            crate::disk_sets::Change::Nothing => return None,
+        };
+        let id = self.send(command)?;
+        if let Some(disks) = self.disks.as_mut() {
+            disks.pending = Some((id, disk));
+        }
+        None
+    }
+
+    /// Puts a file the person chose in drive `drive`, as a new disk of the set. In the first drive the helper takes it
+    /// into the core's list and puts it in; otherwise the restart's layout is given, as `pick_drive` does.
+    pub(super) fn pick_file(&mut self, drive: usize, file: &Path) -> Option<Vec<Option<usize>>> {
+        let can = self.swaps_disks();
+        let n = self.disks.as_ref()?.disks.len();
+        let Some(start) = self.set_start.as_mut() else {
+            self.note = Some(crate::i18n::tr("Only a set that was started from its disks can take another file in a drive.").into());
+            return None;
+        };
+        start.extra.push(file.to_path_buf());
+        let mut path = file.to_path_buf();
+        if drive == 0 && can {
+            // The core reads a copy, so the machine never writes to the original.
+            let ending = file.extension().map_or_else(|| "img".to_string(), |e| e.to_string_lossy().to_lowercase());
+            let copy = self.folder.join(format!("extra-{}.{ending}", n + 1));
+            if let Err(problem) = std::fs::copy(file, &copy) {
+                self.note = Some(crate::i18n::tf!("{} couldn't be copied: {problem}", file.display()));
+                if let Some(start) = self.set_start.as_mut() {
+                    start.extra.pop();
                 }
-                None
+                return None;
             }
-            crate::disk_sets::Change::Restart(n) => Some(n),
-            crate::disk_sets::Change::Nothing => None,
+            path = copy;
+        }
+        let disks = self.disks.as_mut()?;
+        disks.disks.push(crate::disk_sets::Disk { name: crate::disk_sets::name_of(file), path: path.clone(), index: None });
+        if drive == 0 && can {
+            let command = serde_json::json!({"cmd": "add_disk", "path": path.display().to_string(), "insert": true});
+            if let Some(id) = self.send(command)
+                && let Some(disks) = self.disks.as_mut()
+            {
+                disks.adding.push((id, n));
+            }
+            return None;
+        }
+        match disks.change(drive, crate::disk_sets::Target::Disk(n), can) {
+            crate::disk_sets::Change::Restart(layout) => Some(layout),
+            _ => None,
         }
     }
 
@@ -644,7 +701,7 @@ impl Limoniter {
             return None;
         }
         let inside = doc.browser.as_ref().filter(|_| ending(&source.to_string_lossy()) == "zip").and_then(|b| b.selected_file()).and_then(Result::ok).map(|(name, _)| name);
-        Some(crate::disk_sets::SetStart { source, inside, first: 0 })
+        Some(crate::disk_sets::SetStart { source, inside, order: Vec::new(), extra: Vec::new() })
     }
 
     /// Whether a machine with a keyboard (the Amiga, the C64, the Spectrum and the others in a core) has the keys:
@@ -667,7 +724,8 @@ impl Limoniter {
         let ctx = ui.ctx().clone();
         let (mut stop, mut restart) = (false, false);
         let mut drive_a: Option<PathBuf> = None;
-        let mut disk_pick: Option<usize> = None;
+        let mut drive_pick: Option<(usize, crate::disk_sets::Target)> = None;
+        let mut drive_file: Option<(usize, PathBuf)> = None;
         let open_files = self.open_file_paths();
         let beside = self.folder_in_front();
         let mut set_option: Option<(String, String)> = None;
@@ -793,21 +851,42 @@ impl Limoniter {
                             }
                         });
                     }
-                    // A program on several disks: which is in, and the next one a click away.
+                    // A program on several disks: a control for each drive, saying which disk is in it.
+                    let swaps = run.swaps_disks();
                     if let Some(disks) = run.disks.as_ref().filter(|d| d.disks.len() > 1) {
-                        let (at, count, next) = (disks.at, disks.disks.len(), disks.next());
                         let waiting = disks.pending.is_some();
-                        if ui.add_enabled(!waiting, Button::new(crate::i18n::tf!("Disk {} \u{25B8}", next + 1)).small()).on_hover_text(crate::i18n::tf!("Disk {} of {count} is in: this puts the next one in", at + 1)).clicked() {
-                            disk_pick = Some(next);
-                        }
-                        let listed = ui.small_button(crate::i18n::tr("Disks\u{2026}"));
-                        crate::fit::popup_menu(&listed, |ui| {
-                            for (i, disk) in disks.disks.iter().enumerate() {
-                                if ui.selectable_label(i == at, format!("{}. {}", i + 1, disk.name)).clicked() {
-                                    disk_pick = Some(i);
+                        for drive in 0..disks.drives.len() {
+                            let label = disks.label(drive);
+                            let held = disks.drives[drive];
+                            let name = held.map_or_else(|| crate::i18n::tr("empty").to_string(), |n| shorten(&disks.disks[n].name, 22));
+                            let hover = if disks.live(drive, swaps) {
+                                crate::i18n::tf!("{label} changes while the machine runs")
+                            } else {
+                                crate::i18n::tf!("{label} can only be changed by starting the machine again")
+                            };
+                            let button = ui.add_enabled(!waiting, Button::new(format!("{label} {name}")).small()).on_hover_text(hover);
+                            crate::fit::popup_menu(&button, |ui| {
+                                for (i, disk) in disks.disks.iter().enumerate() {
+                                    let elsewhere = disks.drive_of(i).filter(|d| *d != drive);
+                                    let text = match elsewhere {
+                                        Some(other) => crate::i18n::tf!("{}. {} (in {})", i + 1, disk.name, disks.label(other).trim_end_matches(':')),
+                                        None => format!("{}. {}", i + 1, disk.name),
+                                    };
+                                    if ui.selectable_label(held == Some(i), text).on_hover_text(if elsewhere.is_some() { crate::i18n::tr("Swaps it with the disk in this drive") } else { "" }).clicked() {
+                                        drive_pick = Some((drive, crate::disk_sets::Target::Disk(i)));
+                                    }
                                 }
-                            }
-                        });
+                                ui.separator();
+                                if ui.selectable_label(held.is_none(), crate::i18n::tr("Empty")).clicked() {
+                                    drive_pick = Some((drive, crate::disk_sets::Target::Empty));
+                                }
+                                if ui.button(crate::i18n::tr("Choose a file\u{2026}")).clicked()
+                                    && let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Choose a disk image")).pick_file()
+                                {
+                                    drive_file = Some((drive, path));
+                                }
+                            });
+                        }
                     }
                     let sound = if run.muted { crate::i18n::tr("Sound on") } else { crate::i18n::tr("Mute") };
                     if ui.small_button(sound).clicked() {
@@ -1058,12 +1137,18 @@ impl Limoniter {
         if let Some(image) = drive_a {
             self.drive_a_change(index, &image);
         }
-        if let Some(n) = disk_pick
-            && let SessionKind::Retro { machine, .. } = &mut self.running.sessions[index].kind
-            && let Some(first) = machine.pick_disk(n)
-        {
-            machine.restart_first = Some(first);
-            restart = true;
+        if let SessionKind::Retro { machine, .. } = &mut self.running.sessions[index].kind {
+            // A disk dropped on it in the Machines panel goes in as one chosen with its drive's button would.
+            let drive_file = drive_file.or_else(|| machine.dropped.take());
+            let layout = match (drive_pick, drive_file) {
+                (Some((drive, target)), _) => machine.pick_drive(drive, target),
+                (None, Some((drive, file))) => machine.pick_file(drive, &file),
+                (None, None) => None,
+            };
+            if let Some(layout) = layout {
+                machine.restart_drives = Some(layout);
+                restart = true;
+            }
         }
         if let Some(image) = failed_swap
             && self.drive_a_as_program(index, &image)
@@ -1082,8 +1167,8 @@ impl Limoniter {
                 if machine.saved.take().is_some() {
                     saved = machine.saved_machine.take();
                 }
-                // A set starts again from its first disk, or the one asked for when it couldn't be changed.
-                set = machine.set_start.take().map(|start| crate::disk_sets::SetStart { first: machine.restart_first.take().unwrap_or(0), ..start });
+                // A set starts again with its own order of disks, or the drives' layout asked for when one couldn't be changed.
+                set = machine.set_start.take().map(|start| crate::disk_sets::SetStart { order: machine.restart_drives.take().unwrap_or_default(), ..start });
             }
             match RetroRun::start_with(which, &program, saved, set) {
                 Ok(fresh) => {
@@ -1372,7 +1457,8 @@ mod tests {
             swap_failed: None,
             disks: None,
             set_start: None,
-            restart_first: None,
+            restart_drives: None,
+            dropped: None,
         };
         assert_eq!(run.pad(), Some(crate::control_hints::Pad::Amiga));
         let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::default() };
@@ -1500,7 +1586,8 @@ mod tests {
             swap_failed: None,
             disks: None,
             set_start: None,
-            restart_first: None,
+            restart_drives: None,
+            dropped: None,
         };
         let (mut app, ctx) = super::super::tests::app_with("");
         let doc_id = app.docs[app.active].id;
@@ -1610,7 +1697,8 @@ mod tests {
             swap_failed: None,
             disks: None,
             set_start: None,
-            restart_first: None,
+            restart_drives: None,
+            dropped: None,
         };
         let core_name = run.core.core;
         let (mut app, ctx) = super::super::tests::app_with("");
@@ -1722,7 +1810,8 @@ mod tests {
             swap_failed: None,
             disks: None,
             set_start: None,
-            restart_first: None,
+            restart_drives: None,
+            dropped: None,
         }
     }
 
@@ -1757,13 +1846,13 @@ mod tests {
         std::fs::write(&source, zip).unwrap();
         let run_dir = dir.join("run");
         // F9 on disk 2 in the ZIP's list still starts the set from disk 1.
-        let start = crate::disk_sets::SetStart { source, inside: Some("Amazing Tunes II (Disk 2 of 3).adf".into()), first: 0 };
+        let start = crate::disk_sets::SetStart { source, inside: Some("Amazing Tunes II (Disk 2 of 3).adf".into()), order: Vec::new(), extra: Vec::new() };
         let (set, at) = crate::disk_sets::find("amiga", &start.source, start.inside.as_deref(), &run_dir.join("unpacked")).unwrap();
         assert_eq!((set.len(), at), (3, 1));
-        let laid = crate::machine_launch::prepare_set("amiga", None, Some("A500OG"), &set, start.first, &run_dir).unwrap();
+        let laid = crate::machine_launch::prepare_set("amiga", None, Some("A500OG"), &set, &start.order, &run_dir).unwrap();
         let options = retro::with_options(Vec::new(), laid.launch.options.clone());
         let mut run = stand_in_run(&dir, true, &laid.launch.game, &options);
-        run.disks = Some(crate::disk_sets::Disks::from_launch(&set, &laid.copies, &laid.order));
+        run.disks = Some(crate::disk_sets::Disks::from_launch("amiga", &set, &laid.copies, &laid.order, &laid.drives));
         run.set_start = Some(start);
         let args = std::fs::read_to_string(dir.join("args")).unwrap();
         assert!(args.contains("puae_floppy_multidrive=enabled") && args.contains("puae_bogomem_size=2"), "three drives and 1 MB: {args}");
@@ -1773,18 +1862,70 @@ mod tests {
         assert!(lines[0].ends_with("|Amazing Tunes II (Disk 1 of 3)") && lines[2].ends_with("|Amazing Tunes II (Disk 3 of 3)"), "{lines:?}");
         assert_eq!(std::fs::read(&laid.copies[1]).unwrap()[4], 2, "the copy in DF1 is disk 2");
 
-        // Disk 3 into DF0, by the helper: no restart.
-        assert_eq!(run.disks.as_ref().unwrap().at, 0);
-        assert_eq!(run.pick_disk(2), None, "swapped, not restarted");
+        // The table says what's in every drive.
+        assert_eq!(run.disks.as_ref().unwrap().drives, [Some(0), Some(1), Some(2)]);
+        // DF0 emptied by the helper: no restart.
+        assert_eq!(run.pick_drive(0, crate::disk_sets::Target::Empty), None, "ejected, not restarted");
         settle(&mut run, |r| r.disks.as_ref().is_some_and(|d| d.pending.is_none()));
-        assert_eq!(run.disks.as_ref().unwrap().at, 2);
-        assert!(run.note.as_deref().is_some_and(|n| n.contains("Disk 3 of 3")), "{:?}", run.note);
-        // Then the middle one, as the panel's list would.
-        assert_eq!(run.pick_disk(1), None);
-        settle(&mut run, |r| r.disks.as_ref().is_some_and(|d| d.pending.is_none()));
-        assert_eq!(run.disks.as_ref().unwrap().at, 1);
+        assert_eq!(run.disks.as_ref().unwrap().drives, [None, Some(1), Some(2)]);
+        assert!(run.note.as_deref().is_some_and(|n| n.contains("DF0: is empty")), "{:?}", run.note);
         let sent = std::fs::read_to_string(dir.join("sent")).unwrap();
-        assert!(sent.contains(r#""cmd":"insert_disk""#) && sent.contains(r#""index":2"#) && sent.contains(r#""index":1"#), "{sent}");
+        assert!(sent.contains(r#""cmd":"eject""#), "{sent}");
+        // Disk 3 is in DF2, so putting it in DF0 swaps the two drives' disks, which takes a restart.
+        assert_eq!(run.pick_drive(0, crate::disk_sets::Target::Disk(2)), Some(vec![Some(2), Some(1), None]));
+        // DF1 can't be changed live either: a restart, with the disk that was ejected from DF0 in DF1.
+        let layout = run.pick_drive(1, crate::disk_sets::Target::Disk(0)).unwrap();
+        assert_eq!(layout, [None, Some(0), Some(2)]);
+        // That layout starts with DF1 and DF2 filled and nothing left to put in DF3; disk 2 has no drive.
+        let again = crate::machine_launch::prepare_set("amiga", None, Some("A500OG"), &set, &layout, &dir.join("run2")).unwrap();
+        assert_eq!(again.order, [0, 2]);
+        assert_eq!(again.drives, [Some(0), Some(2), None]);
+        assert_eq!(std::fs::read(&again.copies[1]).unwrap()[4], 3, "disk 3 in DF1");
+        drop(run);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Five disks: the fifth is in the core's list and goes into DF0 live; DF1 changes and swapped drives restart.
+    #[cfg(unix)]
+    #[test]
+    fn drives_are_changed_live_for_df0_and_by_restart_for_the_rest() {
+        let dir = std::env::temp_dir().join(format!("limoniter-retro-drives-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let set: Vec<PathBuf> = (1..=5).map(|n| {
+            let p = dir.join(format!("Tunes-{n}.adf"));
+            std::fs::write(&p, vec![n as u8; 901_120]).unwrap();
+            p
+        }).collect();
+        let laid = crate::machine_launch::prepare_set("amiga", None, None, &set, &[], &dir.join("run")).unwrap();
+        let mut run = stand_in_run(&dir, true, &laid.launch.game, &[]);
+        run.disks = Some(crate::disk_sets::Disks::from_launch("amiga", &set, &laid.copies, &laid.order, &laid.drives));
+        assert_eq!(run.disks.as_ref().unwrap().drives, [Some(0), Some(1), Some(2), Some(3)], "four drives, a fifth disk waiting");
+        assert_eq!(run.pick_drive(0, crate::disk_sets::Target::Disk(4)), None, "DF0: swapped, not restarted");
+        settle(&mut run, |r| r.disks.as_ref().is_some_and(|d| d.pending.is_none()));
+        assert_eq!(run.disks.as_ref().unwrap().drives, [Some(4), Some(1), Some(2), Some(3)]);
+        assert!(std::fs::read_to_string(dir.join("sent")).unwrap().contains(r#""index":4"#));
+        // DF1 can't be changed while it runs: a restart, with the new layout.
+        assert_eq!(run.pick_drive(1, crate::disk_sets::Target::Disk(0)), Some(vec![Some(4), Some(0), Some(2), Some(3)]));
+        // Swapping the disks of DF1 and DF2 is a restart too, and starts with them the other way round.
+        let layout = run.pick_drive(1, crate::disk_sets::Target::Disk(2)).unwrap();
+        assert_eq!(layout, [Some(4), Some(2), Some(1), Some(3)]);
+        let again = crate::machine_launch::prepare_set("amiga", None, None, &set, &layout, &dir.join("run2")).unwrap();
+        assert_eq!(again.order, [4, 2, 1, 3, 0]);
+        assert_eq!(std::fs::read(&again.copies[1]).unwrap()[4], 3);
+        let table = crate::disk_sets::Disks::from_launch("amiga", &set, &again.copies, &again.order, &again.drives);
+        assert_eq!((table.drives.clone(), table.disks[0].index), (layout, Some(4)), "the table keeps the layout, and disk 1 waits in the list");
+        // A machine with one drive (a C64) shows one, and a set of three changes in it by the helper.
+        let c64: Vec<PathBuf> = (1..=3).map(|n| {
+            let p = dir.join(format!("Game-{n}.d64"));
+            std::fs::write(&p, vec![n as u8; 174_848]).unwrap();
+            p
+        }).collect();
+        let laid = crate::machine_launch::prepare_set("c64", None, None, &c64, &[], &dir.join("run3")).unwrap();
+        let table = crate::disk_sets::Disks::from_launch("c64", &c64, &laid.copies, &laid.order, &laid.drives);
+        assert_eq!((table.drives.clone(), table.label(0).as_str()), (vec![Some(0)], "Drive 8"));
+        assert_eq!(table.change(0, crate::disk_sets::Target::Disk(2), true), crate::disk_sets::Change::Swap(2));
+        assert_eq!(table.change(0, crate::disk_sets::Target::Empty, true), crate::disk_sets::Change::Eject);
         drop(run);
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -1793,7 +1934,7 @@ mod tests {
     /// Drive A's floppy becomes the program, as before.
     #[cfg(unix)]
     #[test]
-    fn an_older_helper_starts_the_set_again_with_the_disk_asked_for_first() {
+    fn an_older_helper_starts_the_set_again_with_the_drives_laid_out_anew() {
         let dir = std::env::temp_dir().join(format!("limoniter-retro-oldset-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("m")).unwrap();
@@ -1802,14 +1943,15 @@ mod tests {
             std::fs::write(&p, vec![n as u8; 901_120]).unwrap();
             p
         }).collect();
-        let laid = crate::machine_launch::prepare_set("amiga", None, None, &set, 0, &dir.join("run")).unwrap();
+        let laid = crate::machine_launch::prepare_set("amiga", None, None, &set, &[], &dir.join("run")).unwrap();
         let mut run = stand_in_run(&dir, false, &laid.launch.game, &[]);
-        run.disks = Some(crate::disk_sets::Disks::from_launch(&set, &laid.copies, &laid.order));
-        assert_eq!(run.pick_disk(2), Some(2), "a restart with disk 3 first");
+        run.disks = Some(crate::disk_sets::Disks::from_launch("amiga", &set, &laid.copies, &laid.order, &laid.drives));
+        let layout = run.pick_drive(0, crate::disk_sets::Target::Disk(2)).expect("a restart, as the helper can't");
+        assert_eq!(layout, [Some(2), Some(1), Some(0)], "disks 1 and 3 change places");
         assert!(!std::fs::read_to_string(dir.join("sent")).unwrap_or_default().contains("insert_disk"), "nothing was asked of the old helper");
-        let again = crate::machine_launch::prepare_set("amiga", None, None, &set, 2, &dir.join("run2")).unwrap();
-        let disks = crate::disk_sets::Disks::from_launch(&set, &again.copies, &again.order);
-        assert_eq!((disks.at, std::fs::read(&again.copies[0]).unwrap()[0]), (2, 3), "disk 3 in DF0");
+        let again = crate::machine_launch::prepare_set("amiga", None, None, &set, &layout, &dir.join("run2")).unwrap();
+        let disks = crate::disk_sets::Disks::from_launch("amiga", &set, &again.copies, &again.order, &again.drives);
+        assert_eq!((disks.at(), std::fs::read(&again.copies[0]).unwrap()[0]), (Some(2), 3), "disk 3 in DF0");
         // Drive A on an old helper: the floppy's kept to start again with.
         run.saved_machine = Some(crate::machine_store::Saved { name: "A500".into(), kind: "amiga".into(), folder: dir.join("m"), ..Default::default() });
         run.saved = Some(super::super::machine_host::Active { name: "A500".into(), lock: crate::machine_store::Lock::acquire(run.saved_machine.as_ref().unwrap()).unwrap(), swaps: 0 });
@@ -1839,7 +1981,7 @@ mod tests {
         assert!(run.swap_failed.is_none());
         settle(&mut run, |r| r.disks.as_ref().is_some_and(|d| d.adding.is_empty()));
         let disks = run.disks.as_ref().unwrap();
-        assert_eq!((disks.disks.len(), disks.at), (2, 1));
+        assert_eq!((disks.disks.len(), disks.at()), (2, Some(1)));
         assert_eq!(disks.disks[1].index, Some(7), "where the helper said it went");
         let sent = std::fs::read_to_string(dir.join("sent")).unwrap();
         assert_eq!(sent.matches(r#""cmd":"add_disk""#).count(), 2, "{sent}");

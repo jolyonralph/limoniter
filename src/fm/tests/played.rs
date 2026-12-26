@@ -224,7 +224,9 @@ fn the_simple_controls_do_what_they_say_to_every_sound() {
         let bite = three(BITE, &|s| centre(&s[start..start + 4096]));
         assert!(bite[0] < bite[1] && bite[2] > bite[1] * 1.03, "{id} bite {bite:?}");
         // Alone, as copies don't meet in the same way twice.
-        let slow = three(SIMPLE_ATTACK, &|s| half(s, 0.5) as f64);
+        // One that takes its time gets longer to show it.
+        let long = if half(&at(SIMPLE_ATTACK, 0.5), 0.5) > 20 { 192_000 } else { 48_000 };
+        let slow = [0.0, 0.5, 1.0].map(|v| half(&left(&with(patch.clone(), &[(SIMPLE_ATTACK, v)]), 52, long), 0.5) as f64);
         assert!(slow[0] <= slow[1] && slow[2] > slow[1] + 5.0, "{id} attack {slow:?}");
         let tail = [0.0, 0.5, 1.0].map(|v| {
             let (l, _) = note(&mut fm(&with(patch.clone(), &[(SIMPLE_RELEASE, v)])), (52, 100), 12_000, 48_000 * 25);

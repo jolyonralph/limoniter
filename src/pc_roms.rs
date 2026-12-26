@@ -45,14 +45,16 @@ impl Kind {
         }
     }
 
-    /// The BIOS a model runs with.
-    pub fn bios_for(model: Model) -> Kind {
-        match model {
+    /// The BIOS a model runs with, for those whose own can be used. The PCjr's and the Tandy's work their keyboards and
+    /// disks in ways the built-in ones don't, and the PC1640's isn't told from the PC1512's yet: they run Limoniter's.
+    pub fn bios_for(model: Model) -> Option<Kind> {
+        Some(match model {
             Model::Ibm5150 => Kind::Ibm5150,
             Model::Ibm5160 => Kind::Ibm5160,
             Model::CompaqPortable => Kind::Compaq,
             Model::Pc1512 => Kind::Pc1512,
-        }
+            Model::Pc1640 | Model::Pcjr | Model::Tandy1000 => return None,
+        })
     }
 }
 
@@ -272,7 +274,7 @@ impl Chosen {
         if self.own_bios {
             return Roms::Own;
         }
-        let Some(bios) = self.bytes(Kind::bios_for(model)) else { return Roms::Own };
+        let Some(bios) = Kind::bios_for(model).and_then(|k| self.bytes(k)) else { return Roms::Own };
         let basic = matches!(model, Model::Ibm5150 | Model::Ibm5160).then(|| self.bytes(Kind::Basic)).flatten();
         Roms::Theirs { bios: bios.to_vec(), basic: basic.map(|b| b.to_vec()) }
     }

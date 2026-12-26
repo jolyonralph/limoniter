@@ -139,6 +139,8 @@ pub(super) struct Running {
     pub bios_get: Option<Box<super::bios_get_host::BiosBox>>,
     /// The boot block scan and brainfile boxes, when they're open (see `amiga_bootblock_host`).
     pub boot_blocks: super::amiga_bootblock_host::BootBoxes,
+    /// Retro, Machines, Tests, while it's open.
+    pub pc_tests: Option<Box<super::pc_tests_host::TestsBox>>,
     /// The Install NextSync box, when it's open (see `next_install_host`).
     pub next_install: Option<Box<super::next_install_host::InstallBox>>,
     /// Whether the built-in Spectrum loads tapes at the real speed, rather than taking the ROM's loads at once.
@@ -366,7 +368,7 @@ impl Limoniter {
     }
 
     /// The name a target goes by.
-    fn target_name(&self, target: Target) -> String {
+    pub(super) fn target_name(&self, target: Target) -> String {
         match target {
             Target::BuiltIn => BUILT_IN_NAME.to_string(),
             Target::BuiltIn2600 => BUILT_IN_2600_NAME.to_string(),
@@ -386,7 +388,7 @@ impl Limoniter {
         }
     }
 
-    fn target_named(&self, name: &str) -> Option<Target> {
+    pub(super) fn target_named(&self, name: &str) -> Option<Target> {
         if name == BUILT_IN_NAME {
             return Some(Target::BuiltIn);
         }

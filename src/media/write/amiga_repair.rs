@@ -118,6 +118,8 @@ pub struct Repair {
     pub free_blocks: usize,
     pub free_bytes: u64,
     pub notes: Vec<String>,
+    /// Files made whole again from copies on other disks (see `amiga_replace`).
+    pub replaced: Vec<String>,
 }
 
 fn list(names: &[String], most: usize) -> String {
@@ -128,6 +130,9 @@ impl Repair {
     /// A short account of what's about to be done, for the button's preview.
     pub fn preview(&self) -> String {
         let mut said = Vec::new();
+        for r in &self.replaced {
+            said.push(format!("{r}."));
+        }
         if self.removed.is_empty() {
             said.push(crate::i18n::tr("No file has to be removed.").to_string());
         } else {
@@ -153,6 +158,13 @@ impl Repair {
     /// The report that's kept beside the repaired image: what to replace from another copy of the disk.
     pub fn report(&self, image: &str) -> String {
         let mut text = crate::i18n::tf!("Repair of {image}, made by Limoniter. The original image wasn't changed.\n\n");
+        if !self.replaced.is_empty() {
+            text += crate::i18n::tr("Files made whole again from other disks:\n");
+            for r in &self.replaced {
+                text += &format!("  {r}\n");
+            }
+            text += "\n";
+        }
         if self.removed.is_empty() {
             text += crate::i18n::tr("No file had to be removed.\n");
         } else {
@@ -973,11 +985,16 @@ fn verify(bytes: &[u8]) -> Result<(), String> {
 /// Where a repaired copy of an image goes: beside it as `NAME (repaired).adf` and `NAME (repaired).txt`, with
 /// ` (2)` and so on added when the names are taken.
 pub fn repaired_names(image: &Path) -> (PathBuf, PathBuf) {
+    repaired_names_as(image, "adf")
+}
+
+/// As `repaired_names`, with the copy's own ending.
+pub fn repaired_names_as(image: &Path, ending: &str) -> (PathBuf, PathBuf) {
     let folder = image.parent().map(Path::to_path_buf).unwrap_or_default();
     let stem = image.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "disk".into());
     for n in 1.. {
         let more = if n == 1 { String::new() } else { format!(" ({n})") };
-        let adf = folder.join(format!("{stem} (repaired){more}.adf"));
+        let adf = folder.join(format!("{stem} (repaired){more}.{ending}"));
         let txt = folder.join(format!("{stem} (repaired){more}.txt"));
         if !adf.exists() && !txt.exists() {
             return (adf, txt);

@@ -15,6 +15,7 @@ pub enum Whose {
     Operator(usize),
     Filter,
     Pitch,
+    Loudness,
 }
 
 impl Whose {
@@ -23,6 +24,7 @@ impl Whose {
             Whose::Operator(i) => op_envelope(i, setting),
             Whose::Filter => filter_envelope(setting),
             Whose::Pitch => pitch_envelope(setting),
+            Whose::Loudness => amp_envelope(setting),
         }
     }
 }

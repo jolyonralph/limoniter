@@ -136,6 +136,18 @@ fn unticking_is_kept() {
     assert!(words(&mut panel, &ctx, Vec::new()).contains("Not used"));
 }
 
+/// Has the SoundFont read, and draws the page until it has been: on a busy computer that goes on in the background.
+fn read_font(panel: &mut Panel, ctx: &Context) {
+    let begun = Instant::now();
+    panel.parts();
+    while panel.keys.is_reading().is_some() {
+        assert!(begun.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(1));
+        panel.look_at_reading();
+    }
+    words(panel, ctx, Vec::new());
+}
+
 /// A SoundFont of two sounds, written where only this test looks.
 fn font_at() -> Option<PathBuf> {
     Some(std::env::temp_dir().join(format!("limoniter-keys-{}.sf2", std::process::id())))
@@ -154,6 +166,7 @@ fn the_keys_play_the_soundfont_chosen_or_the_plain_tone() {
     panel.keys.font_at = font_at;
     let shown = words(&mut panel, &ctx, Vec::new());
     assert!(shown.contains("The SoundFont's first sound") && panel.keys.font.is_none(), "not read until it's wanted");
+    read_font(&mut panel, &ctx);
     // How loud a note is half a second on, when only a looped sound would still be there.
     let mut heard = |choice: Option<Keys>| {
         if choice.is_some() {
@@ -177,7 +190,7 @@ fn the_keys_play_the_soundfont_chosen_or_the_plain_tone() {
     // One that can't be read: the plain tone, and why.
     std::fs::write(&path, b"not one").unwrap();
     panel.keys.font = None;
-    panel.parts();
+    read_font(&mut panel, &ctx);
     let shown = words(&mut panel, &ctx, Vec::new());
     std::fs::remove_file(path).unwrap();
     assert!(panel.keys.now() == Keys::Plain && shown.contains("This isn't a SoundFont 2 file"), "{shown}");

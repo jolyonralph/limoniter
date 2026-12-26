@@ -35,16 +35,39 @@ pub(super) fn now() -> [u32; 3] {
 /// A blank floppy as the Workbench's Format leaves it (not made bootable): the boot block's DOS type, the root in
 /// the middle, and the bitmap after it.
 pub fn blank(label: &str, ffs: bool, high_density: bool) -> Vec<u8> {
-    let blocks: u32 = if high_density { 3520 } else { 1760 };
-    let root = blocks / 2;
+    format(if high_density { 3520 } else { 1760 }, label, ffs)
+}
+
+/// The blocks a bitmap block maps: all of its longs but the checksum.
+const PER_BITMAP: u32 = 127 * 32;
+
+/// A volume of `blocks` blocks formatted as AmigaDOS's Format leaves it: a floppy, or a hard disk's partition. The root
+/// is in the middle, the bitmap blocks after it; a volume needing more than the root's 25 bitmap blocks lists the rest in
+/// bitmap extension blocks (127 each, chained by their last long), as the Fast File System does on large partitions.
+pub fn format(blocks: u32, label: &str, ffs: bool) -> Vec<u8> {
+    let root = blocks.div_ceil(2);
     let mut adf = Adf { bytes: vec![0; blocks as usize * BLOCK], blocks, root, ffs, international: false };
     adf.bytes[..4].copy_from_slice(&[b'D', b'O', b'S', u8::from(ffs)]);
     adf.bytes[8..12].copy_from_slice(&root.to_be_bytes());
-    let bitmap = root + 1;
+    let pages = (blocks - 2).div_ceil(PER_BITMAP) as usize;
+    let extensions = pages.saturating_sub(25).div_ceil(127);
+    let bitmaps: Vec<u32> = (0..pages as u32).map(|n| root + 1 + n).collect();
+    let extension_blocks: Vec<u32> = (0..extensions as u32).map(|n| root + 1 + pages as u32 + n).collect();
     adf.set_long(root, 0, T_HEADER);
     adf.set_long(root, 3, TABLE as u32);
     adf.set_long(root, 78, 0xFFFF_FFFF);
-    adf.set_long(root, 79, bitmap);
+    for (page, bitmap) in bitmaps.iter().enumerate().take(25) {
+        adf.set_long(root, 79 + page, *bitmap);
+    }
+    for (n, extension) in extension_blocks.iter().enumerate() {
+        if n == 0 {
+            adf.set_long(root, 104, *extension);
+        }
+        for (i, bitmap) in bitmaps.iter().skip(25 + n * 127).take(127).enumerate() {
+            adf.set_long(*extension, i, *bitmap);
+        }
+        adf.set_long(*extension, 127, extension_blocks.get(n + 1).copied().unwrap_or(0));
+    }
     let date = now();
     // The root's own date, the disk's last change and its creation.
     for (at, value) in [105, 106, 107, 118, 119, 120, 121, 122, 123].iter().zip(date.iter().cycle()) {
@@ -52,8 +75,10 @@ pub fn blank(label: &str, ffs: bool, high_density: bool) -> Vec<u8> {
     }
     adf.set_name(root, if label.trim().is_empty() { "Empty" } else { label });
     adf.set_long(root, 127, ST_ROOT);
+    // The root, the bitmap and its extensions lie in one run.
+    let used = |block: u32| (root..=root + (bitmaps.len() + extension_blocks.len()) as u32).contains(&block);
     for block in 2..blocks {
-        adf.set_free(block, block != root && block != bitmap);
+        adf.set_free(block, !used(block));
     }
     adf.seal(root);
     adf.bytes
@@ -88,6 +113,30 @@ impl Adf {
         Ok(adf)
     }
 
+    /// A hard disk's partition, of any size, as a volume to change: as `open`, but the root is looked for where
+    /// AmigaDOS puts it on a partition (half way, counting the two boot blocks) or where the boot block says.
+    pub fn open_partition(bytes: Vec<u8>) -> Result<Self, String> {
+        if !bytes.starts_with(b"DOS") || bytes.len() < 2 * BLOCK {
+            return Err(crate::i18n::tr("This partition isn't formatted: let the Amiga format it first.").into());
+        }
+        let dos = bytes[3];
+        if dos > 3 {
+            return Err(crate::i18n::tf!("This partition is DOS\\{dos}, {}; Limoniter only reads it, so the cache or names aren't left wrong.", if dos <= 5 { "with a directory cache" } else { "with long names" }));
+        }
+        let blocks = (bytes.len() / BLOCK) as u32;
+        let said = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+        let mut adf = Self { root: 0, blocks, ffs: dos & 1 == 1, international: dos & 2 == 2, bytes };
+        let root = [blocks.div_ceil(2), blocks / 2, said].into_iter().find(|r| *r >= 2 && *r < blocks && adf.long(*r, 0) == T_HEADER && adf.long(*r, 127) == ST_ROOT);
+        let Some(root) = root else {
+            return Err(crate::i18n::tr("The partition has no root block where AmigaDOS keeps one.").into());
+        };
+        adf.root = root;
+        if adf.long(root, 78) != 0xFFFF_FFFF {
+            return Err(crate::i18n::tr("The partition's bitmap is marked out of date (it wasn't put away properly); let the Amiga validate it first.").into());
+        }
+        Ok(adf)
+    }
+
     fn at(block: u32, index: usize) -> usize {
         block as usize * BLOCK + index * 4
     }
@@ -117,11 +166,8 @@ impl Adf {
     fn seal(&mut self, block: u32) {
         self.checksum_at(block, 5);
         if block == self.root {
-            for page in 0..25 {
-                let bitmap = self.long(self.root, 79 + page);
-                if bitmap != 0 {
-                    self.checksum_at(bitmap, 0);
-                }
+            for bitmap in self.bitmap_blocks() {
+                self.checksum_at(bitmap, 0);
             }
         }
     }
@@ -144,8 +190,32 @@ impl Adf {
     fn bit(&self, block: u32) -> (u32, usize, u32) {
         let index = (block - 2) as usize;
         let page = index / (127 * 32);
-        let bitmap = self.long(self.root, 79 + page);
+        let bitmap = self.bitmap_page(page);
         (bitmap, 1 + (index % (127 * 32)) / 32, 1 << (index % 32))
+    }
+
+    /// The bitmap block for a page of the bitmap: the root lists the first 25, and extension blocks (the root's long
+    /// 104, then each one's last long) list 127 more each.
+    fn bitmap_page(&self, page: usize) -> u32 {
+        if page < 25 {
+            return self.long(self.root, 79 + page);
+        }
+        let (mut extension, mut page, mut seen) = (self.long(self.root, 104), page - 25, 0);
+        while extension >= 2 && extension < self.blocks && seen < 1024 {
+            if page < 127 {
+                return self.long(extension, page);
+            }
+            page -= 127;
+            seen += 1;
+            extension = self.long(extension, 127);
+        }
+        0
+    }
+
+    /// Every bitmap block the volume has.
+    fn bitmap_blocks(&self) -> Vec<u32> {
+        let pages = ((self.blocks.saturating_sub(2)).div_ceil(PER_BITMAP)) as usize;
+        (0..pages).map(|page| self.bitmap_page(page)).filter(|b| *b >= 2 && *b < self.blocks).collect()
     }
 
     fn is_free(&self, block: u32) -> bool {

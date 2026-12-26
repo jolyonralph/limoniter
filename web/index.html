@@ -50,7 +50,7 @@
     <section class="hero">
       <div class="wrap hero-inner">
         <div class="hero-text">
-          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.25: a synthesizer and piano roll, the compact Mac and the Archimedes built in, GIFs and videos edited, and old floppies identified</a> · Free and open source · Windows, macOS and Linux</p>
+          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.26: AI completion, Tree-sitter, the IBM PC built in and an analogue synthesizer</a> · Free and open source · Windows, macOS and Linux</p>
           <h1>A full IDE for today's code, and one that speaks <span class="speaks-line"><span class="speaks">PETSCII</span><span class="cursor" aria-hidden="true"></span></span></h1>
           <p class="lead">Limoniter is a full-strength text and hex editor, and now <a href="#ide">a full IDE</a>. Open a folder and you get an Explorer with Git's status, Go to file and symbol, a Search panel that shows every replacement before it's made, language servers it installs for you, and debugging for Python, C, C++ and Rust. It has column editing, an undo tree, Find in Files, <a href="#compare">folder and file compare with three-way merge</a>, code layout, macros, scripts and add-ons, and files of 10 GB open in milliseconds.</p>
           <p class="lead">It's also the only editor that knows the files of older computers, and a workshop for making new software for them. It edits their text byte for byte in the machine's own character set, opens their disks and tapes, lists their BASIC, and reads the type-in listings of old magazines from their scans. It <a href="#develop">assembles and disassembles</a> Z80, 6502, the Game Boy's SM83, 6809, 6309, 68000, x86 and ARM code, compiles BASIC and C for them, runs it on a built-in machine or in an emulator with <kbd>F9</kbd>, debugs it there at your source line, and sends your work back to the machine. <a href="#paint">Limonite Paint</a> draws their pictures within each machine's own limits, <a href="#new">a tracker</a> writes music for their sound chips, and a game kit makes platform games for the ZX Spectrum and the Spectrum Next.</p>
@@ -117,7 +117,7 @@
     <section class="numbers" aria-label="Limoniter in numbers">
       <div class="wrap numbers-grid">
         <div><strong>10 GB</strong><span>files opened in milliseconds, edited and searched</span></div>
-        <div><strong>8,900+</strong><span>automated tests, on Windows, macOS and Linux</span></div>
+        <div><strong>9,300+</strong><span>automated tests, on Windows, macOS and Linux</span></div>
         <div><strong>201</strong><span>single-byte character sets, from CP437 to Mode 7</span></div>
         <div><strong>50+</strong><span>disk, tape and archive formats</span></div>
       </div>
@@ -125,7 +125,41 @@
 
     <section id="new" class="section">
       <div class="wrap">
-        <p class="eyebrow">New in 0.25</p>
+        <p class="eyebrow">New in 0.26</p>
+        <h2>Code with suggestions, and a PC inside</h2>
+        <p class="section-lead">Grey text that finishes your line, from a model of your choosing. Tree-sitter, inlay hints and semantic colours in the text. The IBM PC and its relatives built in, needing no ROMs, and saved machines with hard disks of their own. <a href="whats-new.html">Everything new in 0.26</a></p>
+        <div class="cards">
+          <article class="card">
+            <h3>Suggestions as you type</h3>
+            <p><strong>AI completion</strong> shows grey text after the cursor, from a model on your own computer (Ollama, LM Studio or llama.cpp), your own Anthropic key or any OpenAI-compatible server. <kbd>Tab</kbd> takes it. It's off until you switch it on, says where your code goes, and is never used on <code>.env</code> and key files or files Git ignores.</p>
+          </article>
+          <article class="card">
+            <h3>Tree-sitter, in safe Rust</h3>
+            <p>Rust, C, C++, Python, JavaScript, TypeScript, Go, Java, Bash, PHP, JSON, HTML and CSS are read by <strong>Tree-sitter</strong> as you type, for exact colours, folds and <strong>Expand selection</strong>. Language servers' <strong>inlay hints</strong> are drawn inside the line, their <strong>semantic colours</strong> over it, and the scopes you're in stay pinned at the top.</p>
+          </article>
+          <article class="card">
+            <h3>The PC, built in</h3>
+            <p>The <strong>IBM PC, PC XT, Compaq Portable, PCjr, Tandy 1000 and Amstrad PC1512 and PC1640</strong>, with CGA, Hercules, EGA or VGA and AdLib or Sound Blaster, on a BIOS of Limoniter's own, so <strong>DOS starts with no ROMs at all</strong>. One menu fetches real programs to try on it, <strong>8088 MPH</strong> and <strong>Area 5150</strong> among them.</p>
+          </article>
+          <article class="card">
+            <h3>Machines that keep their disks</h3>
+            <p>Save a PC or an Amiga with its <strong>own settings and hard disks</strong>, in a folder you can copy or back up whole. A <strong>Machines panel</strong> lists what's running and what's saved, and a program on several floppies runs as one set.</p>
+          </article>
+          <article class="card">
+            <h3>Old disks and documents</h3>
+            <p><strong>Excel and Word files up to 2003</strong> open, as tables and as pages. A damaged Amiga file can be <strong>replaced from another copy</strong> of its disk, notes are kept beside a disk image, and an old program's details say what it is and what it needs.</p>
+          </article>
+          <article class="card">
+            <h3>An analogue synthesizer, and DJ routing</h3>
+            <p>The Synthesizer gains <strong>three oscillators, a ladder filter, a phaser and hard sync</strong> beside its FM side, one click apart. LimAmp sends the <strong>audience and your headphones</strong> different sound, on one interface or two, with a cue button on each deck.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="since-025" class="section alt">
+      <div class="wrap">
+        <p class="eyebrow">Since 0.25</p>
         <h2>Make music, and run more machines</h2>
         <p class="section-lead">A synthesizer, and a piano roll that edits and records MIDI songs. The compact Macintosh and the Acorn Archimedes built in, with the VZ200, VZ300 and Mattel Aquarius. GIFs and videos that play and can be cropped, trimmed and converted. And a Greaseweazle window that tells what an old floppy is and names it for you. <a href="whats-new.html">Everything new in 0.25</a></p>
         <div class="cards">
@@ -166,54 +200,6 @@
           <figure>
             <button class="shot" data-full="images/amiga-disk.webp" aria-label="Enlarge: an Amiga floppy"><img src="images/amiga-disk-close.webp" alt="Fred Fish disk 801 open in the disk browser" loading="lazy" width="1280" height="720"></button>
             <figcaption>A floppy's files in the disk browser, where damaged ones are now marked.</figcaption>
-          </figure>
-        </div>
-      </div>
-    </section>
-
-    <section id="since-024" class="section alt">
-      <div class="wrap">
-        <p class="eyebrow">Since 0.24</p>
-        <h2>Edit what you see, and mix what you hear</h2>
-        <p class="section-lead">Markdown and RTF are edited as the pages they make, the old word processors' files open as pages, tabs and terminals go to a second monitor, AI agents work by rules and within limits, and LimAmp's Auto DJ beatmatches and blends from phrase to phrase. <a href="whats-new.html">Everything new in 0.24</a></p>
-        <div class="cards">
-          <article class="card">
-            <h3>Markdown and RTF as pages</h3>
-            <p>A Markdown file edited as it reads, its marks showing only where the caret is: tables as grids, pictures dropped in, <strong>Mermaid diagrams</strong> and <strong>TeX maths</strong> drawn in place. RTF files edited as WordPad did, with fonts, lists, tables and pictures. Neither view ever rewrites the file: every edit is an edit of its text.</p>
-          </article>
-          <article class="card">
-            <h3>Old documents, opened</h3>
-            <p>The files of <strong>the old word processors</strong> open as pages: WordStar, Windows Write, Word for DOS, VIEW, SpeedScript, Quill, LocoScript, Tasword, AtariWriter, AppleWorks, geoWrite, Psion Word, MacWrite and more, straight out of their disk images. Each says how sure it is and why, shows its bytes beside the page, and converts to RTF, one at a time or a whole disk at once.</p>
-          </article>
-          <article class="card">
-            <h3>A second monitor, and a browser of its own</h3>
-            <p>Tabs, terminals, a running machine's screen and the debugger move to <strong>windows of their own</strong> on any monitor, and come back where they were with the project. <kbd>F9</kbd> on a web project opens it in a <strong>Chrome or Edge window of Limoniter's own</strong>, reloaded in place, with its console in the Output panel and links to the line.</p>
-          </article>
-          <article class="card">
-            <h3>Agents on a longer lead</h3>
-            <p>Let an agent edit inside its own folder and run the commands you list <strong>without asking</strong>, within limits of rounds, minutes and spending. It can ask you questions with choices, keep investigation notes on a disassembly, run <strong>as another user</strong>, and <strong>rebuild a Spectrum program</strong> from its tape, checked by Limoniter byte for byte and screen for screen.</p>
-          </article>
-          <article class="card">
-            <h3>An Auto DJ that beatmatches</h3>
-            <p>LimAmp's Auto DJ hears each song's beats, bars, key and phrases. <strong>DJ mode</strong> beatmatches on a bar with the basses swapped, <strong>Club mode</strong> blends from phrase to phrase, and Crazy throws in spinbacks and scratches. It all happens on the <strong>Auto DJ tab</strong>, which says what each transition will do and why.</p>
-          </article>
-          <article class="card">
-            <h3>Your set, your way</h3>
-            <p><strong>Suggest an order</strong> finds the order that mixes best, with your say over where it starts and ends and what stays together. Play once or loop, ask for a song again with a <strong>replay request</strong>, save <strong>DJ sets</strong> any player can play, and <strong>export the mix</strong>. Themes gain <strong>gradient backdrops</strong> and a LimAmp skin to match.</p>
-          </article>
-        </div>
-        <div class="gallery">
-          <figure>
-            <button class="shot" data-full="images/visual-md.webp" aria-label="Enlarge: Markdown edited as it reads"><img src="images/visual-md-close.webp" alt="A Markdown checklist edited as it reads: headings, task boxes, a table, maths and a Mermaid diagram drawn in place, the bold marks showing only where the caret is" loading="lazy" width="1280" height="720"></button>
-            <figcaption>Markdown edited as it reads, maths and a diagram drawn in place.</figcaption>
-          </figure>
-          <figure>
-            <button class="shot" data-full="images/old-doc.webp" aria-label="Enlarge: an old document as a page"><img src="images/old-doc-close.webp" alt="A made-up club newsletter written in Acorn VIEW, shown as a page beside its bytes, the words selected in the page marked in the bytes" loading="lazy" width="1280" height="720"></button>
-            <figcaption>A BBC Micro VIEW document as a page, its bytes beside it.</figcaption>
-          </figure>
-          <figure>
-            <button class="shot" data-full="images/autodj.webp" aria-label="Enlarge: the Auto DJ tab"><img src="images/autodj-close.webp" alt="The Auto DJ tab halfway through a blend: two decks with tempo, key and waveforms, the crossfader and the mode dial, and the mix as a list with each transition explained" loading="lazy" width="1280" height="720"></button>
-            <figcaption>The Auto DJ tab in Club mode, halfway through a blend.</figcaption>
           </figure>
         </div>
       </div>

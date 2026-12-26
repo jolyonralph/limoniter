@@ -65,6 +65,8 @@ pub struct Player {
     pub clip: Option<(usize, usize)>,
     /// Whoever shows it draws a line of its own in place of the slider.
     pub own_line: bool,
+    /// Which way up it's shown.
+    pub turn: crate::picture_turn::Turn,
 }
 
 pub fn options(smooth: bool) -> egui::TextureOptions {
@@ -93,7 +95,7 @@ impl Player {
         });
         let texture = ctx.load_texture("moving-picture", egui::ColorImage::new([1, 1], vec![Color32::TRANSPARENT]), options(false));
         let playing = times.len() > 1;
-        let mut player = Player { size, times, rounds, frame: 0, round: 0, playing, speed: 1.0, zoom: 0.0, due: None, ask, made, asked: Vec::new(), ahead: None, shown: None, texture, texture_options: options(false), trouble: None, clip: None, own_line: false };
+        let mut player = Player { size, times, rounds, frame: 0, round: 0, playing, speed: 1.0, zoom: 0.0, due: None, ask, made, asked: Vec::new(), ahead: None, shown: None, texture, texture_options: options(false), trouble: None, clip: None, own_line: false, turn: Default::default() };
         player.want(0);
         player
     }
@@ -243,7 +245,7 @@ impl Player {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wait));
         }
         if self.shown.is_some() {
-            ui.painter().image(self.texture.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            self.turn.paint(ui.painter(), self.texture.id(), rect);
         }
     }
 
@@ -311,19 +313,24 @@ impl Player {
         tf!("Frame {frame} of {count}, {time} ms \u{B7} {} of {} s", seconds(before), seconds(whole))
     }
 
+    fn turned_size(&self) -> egui::Vec2 {
+        self.turn.size(vec2(self.size.0 as f32, self.size.1 as f32))
+    }
+
     /// How big to draw it in this much room.
     fn scale(&self, room: egui::Vec2) -> f32 {
         if self.zoom > 0.0 {
             return self.zoom;
         }
-        let fit = (room.x / self.size.0 as f32).min(room.y / self.size.1 as f32);
+        let size = self.turned_size();
+        let fit = (room.x / size.x).min(room.y / size.y);
         if fit >= 1.0 { fit.floor() } else { fit }
     }
 
     /// The picture as a preview shows it: on a chequered back, as large as fits in `room` or at the size chosen, with
     /// bars to move about when that's larger.
     pub fn view(&mut self, ui: &mut Ui, room: egui::Vec2) {
-        let size = vec2(self.size.0 as f32, self.size.1 as f32) * self.scale(room);
+        let size = self.turned_size() * self.scale(room);
         let mut draw = |ui: &mut Ui| {
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
             chequers(ui.painter(), rect);

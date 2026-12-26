@@ -5,6 +5,7 @@
 use super::{Limoniter, theme};
 use crate::hard_disk::{self, PcDisk};
 use crate::machine_choice::{self, Choice};
+use crate::machine_settings::MachineSettings;
 use crate::machine_store::{self, Lock, Saved, Store};
 use crate::running::{Machine, Runnable};
 use eframe::egui::{self, Button, Context, Key, RichText};
@@ -27,12 +28,15 @@ struct DiskForm {
     size: usize,
     pc: PcDisk,
     rdb: bool,
+    /// An Amiga disk's partition comes formatted, with this name.
+    formatted: bool,
+    volume: String,
     label: String,
 }
 
 impl DiskForm {
     fn new(kind: &'static str) -> DiskForm {
-        DiskForm { kind, size: 3, pc: PcDisk::Dos331, rdb: true, label: String::new() }
+        DiskForm { kind, size: 3, pc: PcDisk::Dos331, rdb: true, formatted: true, volume: String::new(), label: String::new() }
     }
 
     fn sizes(&self) -> &'static [u32] {
@@ -51,7 +55,13 @@ impl DiskForm {
     }
 
     fn make(&self, path: &Path) -> Result<(), String> {
-        if self.kind == "pc" { hard_disk::make_pc(path, self.megabytes(), self.pc, &self.label) } else { hard_disk::make_hdf(path, self.megabytes(), self.rdb, &self.label) }
+        if self.kind == "pc" {
+            hard_disk::make_pc(path, self.megabytes(), self.pc, &self.label)
+        } else if self.rdb && self.formatted && self.megabytes() <= hard_disk::MOST_FORMATTED_AMIGA {
+            hard_disk::make_formatted_hdf(path, self.megabytes(), &self.label, if self.volume.trim().is_empty() { "Work" } else { &self.volume })
+        } else {
+            hard_disk::make_hdf(path, self.megabytes(), self.rdb, &self.label)
+        }
     }
 
     /// The box's controls for it.
@@ -92,6 +102,15 @@ impl DiskForm {
                     ui.label(crate::i18n::tr("Drive name"));
                     ui.add(egui::TextEdit::singleline(&mut self.label).desired_width(120.0).hint_text("DH0").char_limit(30));
                 });
+                if self.megabytes() <= hard_disk::MOST_FORMATTED_AMIGA {
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut self.formatted, crate::i18n::tr("Already formatted")).on_hover_text(crate::i18n::tr("Its partition is formatted with the Fast File System, for Kickstart 2.0 and later. Without it the Amiga's own Format does it, which a Kickstart 1.3 machine needs."));
+                        if self.formatted {
+                            ui.label(crate::i18n::tr("Volume name"));
+                            ui.add(egui::TextEdit::singleline(&mut self.volume).desired_width(120.0).hint_text("Work").char_limit(30));
+                        }
+                    });
+                }
             }
             ui.add(egui::Label::new(RichText::new(crate::i18n::tr("Workbench is installed on it from your own disks.")).color(theme::text_faint()).size(12.0)).wrap());
         }
@@ -101,8 +120,9 @@ impl DiskForm {
 /// What the box is doing besides listing.
 enum Form {
     None,
-    New { name: String, kind: usize, description: String, model: usize, disk: bool, disk_form: DiskForm },
+    New { name: String, kind: usize, description: String, settings: MachineSettings, disk: bool, disk_form: DiskForm },
     Disk(DiskForm),
+    Settings(MachineSettings),
     Rename(String),
     Copy(String),
     Delete,
@@ -114,9 +134,6 @@ pub(super) struct Manager {
     form: Form,
     note: String,
 }
-
-/// The Amiga models offered, as PUAE names them.
-const AMIGA_MODELS: [&str; 4] = ["A500", "A500+", "A600", "A1200"];
 
 impl Manager {
     fn reload(&mut self, store: &Store) {
@@ -193,12 +210,15 @@ impl Limoniter {
     pub(super) fn open_new_machine(&mut self) {
         self.open_machines();
         if let Some(m) = self.running.machines.manager.as_mut() {
-            m.form = Form::New { name: String::new(), kind: 0, description: String::new(), model: 3, disk: true, disk_form: DiskForm::new("pc") };
+            m.form = Form::New { name: String::new(), kind: 0, description: String::new(), settings: MachineSettings::fresh("pc"), disk: true, disk_form: DiskForm::new("pc") };
         }
     }
 
     /// For a screenshot: the box, with `new` for the form that makes a machine, or the name of a machine to show.
     pub(super) fn machines_screenshot_step(&mut self, value: &str) {
+        if value == "tests" {
+            return self.open_pc_tests();
+        }
         self.open_machines();
         if value == "new" {
             self.open_new_machine();
@@ -309,7 +329,7 @@ impl Limoniter {
                             }
                         });
                         if ui.button(crate::i18n::tr("New machine\u{2026}")).clicked() {
-                            m.form = Form::New { name: String::new(), kind: 0, description: String::new(), model: 3, disk: true, disk_form: DiskForm::new("pc") };
+                            m.form = Form::New { name: String::new(), kind: 0, description: String::new(), settings: MachineSettings::fresh("pc"), disk: true, disk_form: DiskForm::new("pc") };
                         }
                     });
                     ui.separator();
@@ -317,7 +337,7 @@ impl Limoniter {
                         let selected = m.selected.clone().and_then(|s| m.machines.iter().find(|x| x.name == s).cloned());
                         let copying = matches!(m.form, Form::Copy(_));
                         match &mut m.form {
-                            Form::New { name, kind, description, model, disk, disk_form } => {
+                            Form::New { name, kind, description, settings, disk, disk_form } => {
                                 ui.label(RichText::new(crate::i18n::tr("A new machine")).strong());
                                 ui.horizontal(|ui| {
                                     ui.label(crate::i18n::tr("Name"));
@@ -329,20 +349,12 @@ impl Limoniter {
                                         for (i, (k, _)) in machine_store::KINDS.iter().enumerate() {
                                             if ui.selectable_value(kind, i, machine_store::kind_name(k)).clicked() {
                                                 *disk_form = DiskForm::new(if *k == "pc" { "pc" } else { "amiga" });
+                                                *settings = MachineSettings::fresh(k);
                                             }
                                         }
                                     });
                                 });
-                                if machine_store::KINDS[*kind].0 == "amiga" {
-                                    ui.horizontal(|ui| {
-                                        ui.label(crate::i18n::tr("Model"));
-                                        egui::ComboBox::from_id_salt("machine-model").selected_text(AMIGA_MODELS[*model]).show_ui(ui, |ui| {
-                                            for (i, name) in AMIGA_MODELS.iter().enumerate() {
-                                                ui.selectable_value(model, i, *name);
-                                            }
-                                        });
-                                    });
-                                }
+                                settings.show(ui);
                                 ui.horizontal(|ui| {
                                     ui.label(crate::i18n::tr("Note"));
                                     ui.add(egui::TextEdit::singleline(description).desired_width(300.0).hint_text(crate::i18n::tr("What it's for (optional)")));
@@ -366,6 +378,19 @@ impl Limoniter {
                                 ui.horizontal(|ui| {
                                     if ui.button(crate::i18n::tr("Make it")).clicked() {
                                         action = Some(Act::MakeDisk);
+                                    }
+                                    if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                                        action = Some(Act::Cancel);
+                                    }
+                                });
+                            }
+                            Form::Settings(settings) => {
+                                ui.label(RichText::new(crate::i18n::tr("Its settings")).strong());
+                                settings.show(ui);
+                                ui.add(egui::Label::new(RichText::new(crate::i18n::tr("What's on its disks stays as it is.")).color(theme::text_faint()).size(12.0)).wrap());
+                                ui.horizontal(|ui| {
+                                    if ui.button(crate::i18n::tr("Save")).clicked() {
+                                        action = Some(Act::Settings);
                                     }
                                     if ui.button(crate::i18n::tr("Cancel")).clicked() {
                                         action = Some(Act::Cancel);
@@ -430,6 +455,9 @@ impl Limoniter {
                                     }
                                     ui.add_space(4.0);
                                     ui.horizontal_wrapped(|ui| {
+                                        if ui.add_enabled(!running, Button::new(crate::i18n::tr("Settings\u{2026}"))).on_hover_text(crate::i18n::tr("Its model, and a PC's memory, display and sound cards")).clicked() {
+                                            action = Some(Act::AskSettings);
+                                        }
                                         if ui.add_enabled(!running && saved.disks.len() < machine_store::MOST_DISKS, Button::new(crate::i18n::tr("Add a hard disk\u{2026}"))).clicked() {
                                             action = Some(Act::AddDisk);
                                         }
@@ -544,6 +572,8 @@ enum Act {
     Make,
     MakeDisk,
     AddDisk,
+    AskSettings,
+    Settings,
     AskCopy,
     Copy,
     PutBack,
@@ -561,20 +591,20 @@ fn apply(store: &Store, m: &mut Manager, act: Act) -> Result<(), String> {
     match act {
         Act::Cancel => m.form = Form::None,
         Act::Make => {
-            let Form::New { name, kind, description, model, disk, disk_form } = std::mem::replace(&mut m.form, Form::None) else { return Ok(()) };
+            let Form::New { name, kind, description, settings, disk, disk_form } = std::mem::replace(&mut m.form, Form::None) else { return Ok(()) };
             let kind_key = machine_store::KINDS[kind].0;
-            let settings = if kind_key == "amiga" { vec![("model".to_string(), AMIGA_MODELS[model].to_string())] } else { Vec::new() };
-            let mut saved = match store.create(&name, kind_key, settings) {
+            let mut saved = match store.create(&name, kind_key, Vec::new()) {
                 Ok(saved) => saved,
                 Err(problem) => {
-                    m.form = Form::New { name, kind, description, model, disk, disk_form };
+                    m.form = Form::New { name, kind, description, settings, disk, disk_form };
                     return Err(problem);
                 }
             };
             saved.description = description;
+            settings.write(&mut saved);
             if disk && let Err(problem) = add_disk(&mut saved, &disk_form) {
                 let _ = store.delete(&saved.name);
-                m.form = Form::New { name, kind, description: saved.description.clone(), model, disk, disk_form };
+                m.form = Form::New { name, kind, description: saved.description.clone(), settings, disk, disk_form };
                 return Err(problem);
             }
             saved.save()?;
@@ -595,6 +625,17 @@ fn apply(store: &Store, m: &mut Manager, act: Act) -> Result<(), String> {
                 return Err(problem);
             }
             saved.save()?;
+        }
+        Act::AskSettings => m.form = Form::Settings(MachineSettings::of(&store.get(&need()?)?)),
+        Act::Settings => {
+            let Form::Settings(settings) = &m.form else { return Ok(()) };
+            let mut saved = store.get(&need()?)?;
+            if machine_store::lock_is_held(&saved.folder) {
+                return Err(crate::i18n::tf!("{} is running in a window: switch it off first.", saved.name));
+            }
+            settings.write(&mut saved);
+            saved.save()?;
+            m.form = Form::None;
         }
         Act::AskCopy => m.form = Form::Copy(crate::i18n::tf!("{} copy", need()?)),
         Act::Copy => {
@@ -652,7 +693,7 @@ mod tests {
         let mut disk = DiskForm::new("pc");
         disk.size = 1;
         disk.settle();
-        m.form = Form::New { name: "Dos box".into(), kind: 0, description: "for DOS 3".into(), model: 0, disk: true, disk_form: disk };
+        m.form = Form::New { name: "Dos box".into(), kind: 0, description: "for DOS 3".into(), settings: MachineSettings::fresh("pc"), disk: true, disk_form: disk };
         apply(&store, &mut m, Act::Make).unwrap();
         m.reload(&store);
         let made = store.get("Dos box").unwrap();
@@ -660,12 +701,19 @@ mod tests {
         assert!(made.folder.join("hd0.img").is_file());
         assert_eq!(made.description, "for DOS 3");
         assert_eq!(m.selected.as_deref(), Some("Dos box"));
+        // Its settings changed, its disk kept.
+        apply(&store, &mut m, Act::AskSettings).unwrap();
+        let Form::Settings(MachineSettings::Pc { model, .. }) = &mut m.form else { panic!("the settings are asked for") };
+        *model = crate::pc::machine::Model::Pc1640;
+        apply(&store, &mut m, Act::Settings).unwrap();
+        let changed = store.get("Dos box").unwrap();
+        assert_eq!((changed.setting("model"), changed.disks.len()), (Some("pc1640"), 1));
         // A second disk, then no more.
         apply(&store, &mut m, Act::AddDisk).unwrap();
         apply(&store, &mut m, Act::MakeDisk).unwrap();
         assert_eq!(store.get("Dos box").unwrap().disks, ["hd0.img", "hd1.img"]);
         // A name that's taken is refused and the form stays for another try.
-        m.form = Form::New { name: "dos box".into(), kind: 0, description: String::new(), model: 0, disk: false, disk_form: DiskForm::new("pc") };
+        m.form = Form::New { name: "dos box".into(), kind: 0, description: String::new(), settings: MachineSettings::fresh("pc"), disk: false, disk_form: DiskForm::new("pc") };
         assert!(apply(&store, &mut m, Act::Make).is_err());
         assert!(matches!(m.form, Form::New { .. }));
         m.form = Form::None;
@@ -711,7 +759,7 @@ mod tests {
         let mut m = Manager { machines: Vec::new(), selected: None, form: Form::None, note: String::new() };
         let mut disk = DiskForm::new("amiga");
         disk.size = 0;
-        m.form = Form::New { name: "A1200".into(), kind: 1, description: String::new(), model: 3, disk: true, disk_form: disk };
+        m.form = Form::New { name: "A1200".into(), kind: 1, description: String::new(), settings: MachineSettings::fresh("amiga"), disk: true, disk_form: disk };
         apply(&store, &mut m, Act::Make).unwrap();
         let made = store.get("A1200").unwrap();
         assert_eq!(made.setting("model"), Some("A1200"));

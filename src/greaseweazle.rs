@@ -36,7 +36,7 @@ pub fn all_formats() -> Vec<&'static str> {
 }
 
 /// The formats `gw` hasn't got, which it's told of in a file of descriptions written for it.
-pub const OWN_FORMATS: [&str; 4] = ["hp.150", "hp.150ds", "amstrad.cpc.data", "amstrad.cpc.system"];
+pub const OWN_FORMATS: [&str; 5] = ["hp.150", "hp.150ds", "amstrad.cpc.data", "amstrad.cpc.system", "mac.1440"];
 const OWN_DESCRIPTIONS: &str = include_str!("../data/gw_own_formats.cfg");
 
 fn own_descriptions() -> PathBuf {
@@ -64,8 +64,9 @@ pub struct Disk {
     pub machine: &'static str,
 }
 
-pub const COMMON: [Disk; 16] = [
+pub const COMMON: [Disk; 18] = [
     Disk { name: "Amiga DD", format: "amiga.amigados", ending: "adf", machine: "amiga" },
+    Disk { name: "Amiga HD (1.76 MB)", format: "amiga.amigados_hd", ending: "adf", machine: "amiga" },
     Disk { name: "PC 1.44 MB", format: "ibm.1440", ending: "img", machine: "pc" },
     Disk { name: "PC 720 KB", format: "ibm.720", ending: "img", machine: "pc" },
     Disk { name: "Atari ST", format: "atarist.720", ending: "st", machine: "atari-st" },
@@ -74,6 +75,8 @@ pub const COMMON: [Disk; 16] = [
     // Read on a PC drive, whose speed is steady: gw follows the Mac drive's speed changing across the disk.
     Disk { name: "Macintosh 400K", format: "mac.400", ending: "img", machine: "mac" },
     Disk { name: "Macintosh 800K", format: "mac.800", ending: "img", machine: "mac" },
+    // The same tracks as a PC's 1.44 MB disk (described for gw as mac.1440), kept apart as a Mac's.
+    Disk { name: "Macintosh HD (1.4 MB)", format: "mac.1440", ending: "img", machine: "mac" },
     Disk { name: "BBC DFS", format: "acorn.dfs.ss", ending: "ssd", machine: "bbc" },
     // One side of a 3½" disk, the other never having been formatted: Limoniter's own description for gw.
     Disk { name: "HP 150", format: "hp.150", ending: "img", machine: "hp150" },
@@ -488,6 +491,19 @@ fn track_of(line: &str) -> Option<(u32, u32, &str)> {
     let (place, said) = rest.split_once(": ")?;
     let (c, h) = place.split_once('.')?;
     Some((c.parse().ok()?, h.parse().ok()?, said))
+}
+
+/// What `gw` printed, as it's shown. With the HP 150's format chosen, its line about each track's seventeenth sector
+/// (128 bytes, where the drive counts its wear) is left out: every such disk has it. Any other unexpected sector stays.
+pub fn shown(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.split(|c: char| c.is_whitespace() || c == '=').any(|word| word == "hp.150") {
+        return text.into();
+    }
+    let usual = |line: &str| {
+        let line: String = line.to_lowercase().split_whitespace().collect();
+        line.contains("ignoringunexpectedsector") && line.trim_end_matches('.').ends_with("h:0r:17n:0")
+    };
+    text.split_inclusive('\n').filter(|line| !usual(line)).collect::<String>().into()
 }
 
 /// Follows what `gw` printed so far.
@@ -1112,6 +1128,11 @@ pub(crate) mod tests {
 
     #[test]
     fn endings_follow_the_disk() {
+        assert_eq!(machine_for("amiga.amigados_hd"), "amiga");
+        // A Mac's 1.4 MB disk is read with Limoniter's own description, and kept as a Mac's disk.
+        assert_eq!((machine_for("mac.1440"), ending_for("mac.1440")), ("mac", "img"));
+        assert!(format_option("mac.1440").contains(&"--diskdefs".to_string()));
+        assert!(OWN_DESCRIPTIONS.contains("disk mac.1440"));
         assert_eq!(ending_for("amiga.amigados_hd"), "adf");
         assert_eq!(ending_for("commodore.1581"), "d81");
         assert_eq!(ending_for("apple2.prodos.140"), "po");
@@ -1129,6 +1150,17 @@ pub(crate) mod tests {
             read.read_setting(name, value);
         }
         assert_eq!(read, prefs);
+    }
+
+    #[test]
+    fn the_hp_150s_usual_extra_sector_isnt_shown() {
+        let said = "T0.0: Ignoring unexpected sector C:0 H:0 R:17 N:0\nT0.0: IBM MFM (16/16 sectors) from Raw Flux\nT1.0: Ignoring unexpected sector C:1 H:0 R:18 N:1\nT1.0: Ignoring unexpected sector C: 1 H:0 R:17 N:0";
+        let hp = format!("$ gw read --format hp.150 a.img\n{said}");
+        assert_eq!(shown(&hp), "$ gw read --format hp.150 a.img\nT0.0: IBM MFM (16/16 sectors) from Raw Flux\nT1.0: Ignoring unexpected sector C:1 H:0 R:18 N:1\n");
+        for other in ["ibm.720", "hp.150ds"] {
+            let text = format!("$ gw read --format={other} a.img\n{said}");
+            assert_eq!(shown(&text), text);
+        }
     }
 
     #[test]

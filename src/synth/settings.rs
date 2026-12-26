@@ -56,7 +56,13 @@ pub fn unit(place: usize) -> Unit {
             KEY_BELOW | KEY_ABOVE => Unit::Decibels,
             _ => Unit::Percent,
         },
-        Belongs::Envelope(_, s) | Belongs::FilterEnvelope(s) | Belongs::PitchEnvelope(s) => envelope(s),
+        Belongs::Envelope(_, s) | Belongs::FilterEnvelope(s) | Belongs::PitchEnvelope(s) | Belongs::AmpEnvelope(s) => envelope(s),
+        Belongs::Oscillator(_, s) => match s {
+            O_WAVE => Unit::Choice,
+            O_SEMITONES => Unit::Semitones,
+            O_FINE => Unit::Cents,
+            _ => Unit::Percent,
+        },
         Belongs::Join(..) => Unit::Push,
         Belongs::Lfo(_, s) => match s {
             LFO_WAVE => Unit::Choice,
@@ -70,11 +76,11 @@ pub fn unit(place: usize) -> Unit {
             PANNING => Unit::Pan,
             TUNE | PITCH_DEPTH | BEND_RANGE => Unit::Semitones,
             GLIDE | ECHO_TIME => Unit::Seconds,
-            LEGATO | STEEP => Unit::Switch,
+            LEGATO | STEEP | MONO | SYNC => Unit::Switch,
             UNISON => Unit::Count,
             DETUNE => Unit::Cents,
-            FILTER => Unit::Choice,
-            CUTOFF | ECHO_TONE => Unit::Hertz,
+            FILTER | SYNTH => Unit::Choice,
+            CUTOFF | ECHO_TONE | PHASER_RATE => Unit::Hertz,
             FILTER_DEPTH => Unit::Octaves,
             _ => Unit::Percent,
         },
@@ -121,7 +127,14 @@ pub fn label(place: usize) -> &'static str {
             KEY_ABOVE => tr("Above"),
             _ => tr("Key speed"),
         },
-        Belongs::Envelope(_, s) | Belongs::FilterEnvelope(s) | Belongs::PitchEnvelope(s) => envelope(s),
+        Belongs::Envelope(_, s) | Belongs::FilterEnvelope(s) | Belongs::PitchEnvelope(s) | Belongs::AmpEnvelope(s) => envelope(s),
+        Belongs::Oscillator(_, s) => match s {
+            O_WAVE => tr("Wave"),
+            O_SEMITONES => tr("Semitones"),
+            O_FINE => tr("Fine"),
+            O_LEVEL => tr("Level"),
+            _ => tr("Pulse width"),
+        },
         Belongs::Join(from, to) if from == to => tr("Itself"),
         Belongs::Join(_, to) => [tr("Into 1"), tr("Into 2"), tr("Into 3"), tr("Into 4"), tr("Into 5"), tr("Into 6")][to],
         Belongs::Lfo(_, s) => match s {
@@ -168,6 +181,16 @@ pub fn label(place: usize) -> &'static str {
             SIMPLE_ATTACK => tr("Attack"),
             SIMPLE_RELEASE => tr("Release"),
             WIDTH => tr("Width"),
+            SYNTH => tr("Synthesizer"),
+            MONO => tr("One note at a time"),
+            NOISE => tr("Noise"),
+            NOISE_SOFT => tr("Softer noise"),
+            DRIFT => tr("Drift"),
+            TOUCHED => tr("Touch"),
+            SYNC => tr("Begins again with oscillator 1"),
+            PHASER => tr("Phaser"),
+            PHASER_RATE => tr("Phaser rate"),
+            PHASER_AGAIN => tr("Phaser again"),
             _ => tr("Space"),
         },
     }
@@ -183,6 +206,8 @@ pub fn whole_label(place: usize) -> String {
         Belongs::Join(from, to) => tf!("Operator {} into {}", from + 1, to + 1),
         Belongs::FilterEnvelope(_) => tf!("Filter's envelope: {}", own),
         Belongs::PitchEnvelope(_) => tf!("Pitch envelope: {}", own),
+        Belongs::AmpEnvelope(_) => tf!("Loudness envelope: {}", own),
+        Belongs::Oscillator(i, _) => tf!("Oscillator {}: {}", i + 1, own),
         Belongs::Lfo(i, _) => tf!("Slow wave {}: {}", i + 1, own),
         Belongs::Route(i, _) => tf!("Route {}: {}", i + 1, own),
         Belongs::Whole(place) => match place {
@@ -228,7 +253,14 @@ pub fn about(place: usize) -> &'static str {
             KEY_SPEED => tr("How much faster its envelope is for higher keys"),
             _ => "",
         },
-        Belongs::Envelope(_, s) | Belongs::FilterEnvelope(s) | Belongs::PitchEnvelope(s) => envelope(s),
+        Belongs::Envelope(_, s) | Belongs::FilterEnvelope(s) | Belongs::PitchEnvelope(s) | Belongs::AmpEnvelope(s) => envelope(s),
+        Belongs::Oscillator(_, s) => match s {
+            O_SEMITONES => tr("How far from the key played. 12 is an octave"),
+            O_FINE => tr("In hundredths of a semitone. A few between two oscillators make them beat, and sound larger"),
+            O_LEVEL => tr("How much of it goes into the filter. A full mixer is rounded off, and warmer"),
+            O_PULSE => tr("How much of each turn a pulse is up for: 50% is hollow, and near either end is thin. A slow wave on it makes it move"),
+            _ => "",
+        },
         Belongs::Join(from, to) if from == to => tr("How far it pushes its own wave: from a sine to a saw, and then to noise"),
         Belongs::Join(..) => tr("How far it pushes the other's wave along. 1 is mellow, 3 rich and 6 harsh"),
         Belongs::Lfo(_, s) => match s {
@@ -265,6 +297,15 @@ pub fn about(place: usize) -> &'static str {
             SIMPLE_RELEASE => tr("How long a note goes on after the key is let go"),
             WIDTH => tr("From all in the middle to spread from side to side"),
             SPACE => tr("From close by to a big hall"),
+            MONO => tr("As a synthesizer with one voice plays: a new key takes the note over, and letting it go goes back to the one that's still down"),
+            NOISE => tr("How much noise goes into the filter with the oscillators"),
+            NOISE_SOFT => tr("From a hiss to something like wind"),
+            DRIFT => tr("How far the oscillators wander from their pitch, as warm circuits do"),
+            TOUCHED => tr("How much quieter a softer note is"),
+            SYNC => tr("Hard sync: it keeps oscillator 1's pitch, and its own is heard as a tearing tone within it. Move its semitones with a route to sweep it"),
+            PHASER => tr("Two notches that go slowly up and down through the sound, for swirling strings"),
+            PHASER_RATE => tr("How many times a second it sweeps. 0.2 takes five seconds"),
+            PHASER_AGAIN => tr("How much of it goes round again, which makes the sweep sharper"),
             _ => "",
         },
     }
@@ -287,6 +328,24 @@ pub fn wave_name(wave: Wave) -> &'static str {
     }
 }
 
+/// Short enough for a button.
+pub fn synth_name(synth: Synth) -> &'static str {
+    match synth {
+        Synth::Fm => tr("FM"),
+        Synth::Analogue => tr("Analogue"),
+    }
+}
+
+pub fn shape_name(shape: Shape) -> &'static str {
+    match shape {
+        Shape::Triangle => tr("Triangle"),
+        Shape::Shark => tr("Shark fin"),
+        Shape::Saw => tr("Saw"),
+        Shape::Pulse => tr("Pulse"),
+        Shape::Sine => tr("Sine"),
+    }
+}
+
 /// The names of what a setting of steps can be, if it has any: what's shown, and what a file says.
 pub fn choices(place: usize) -> Option<Vec<(&'static str, &'static str)>> {
     const KINDS: [&str; 2] = ["stages", "dx7"];
@@ -295,9 +354,11 @@ pub fn choices(place: usize) -> Option<Vec<(&'static str, &'static str)>> {
     match belongs(place) {
         Belongs::Operator(_, WAVE) => named(&Wave::ALL.map(wave_name), &["sine", "half", "humps", "quarters", "double", "double-humps", "square", "spike", "triangle", "saw", "pulse", "noise"]),
         Belongs::Operator(_, FIXED) => named(&[tr("By ratio"), tr("Fixed")], &["no", "yes"]),
-        Belongs::Envelope(_, FOUR_RATES) | Belongs::FilterEnvelope(FOUR_RATES) | Belongs::PitchEnvelope(FOUR_RATES) => named(&[tr("Stages"), tr("DX7's rates")], &KINDS),
+        Belongs::Envelope(_, FOUR_RATES) | Belongs::FilterEnvelope(FOUR_RATES) | Belongs::PitchEnvelope(FOUR_RATES) | Belongs::AmpEnvelope(FOUR_RATES) => named(&[tr("Stages"), tr("DX7's rates")], &KINDS),
         Belongs::Lfo(_, LFO_WAVE) => named(&[tr("Sine"), tr("Triangle"), tr("Rising"), tr("Falling"), tr("Square"), tr("Random steps"), tr("Random, smooth")], &["sine", "triangle", "rising", "falling", "square", "steps", "smooth"]),
-        Belongs::Lfo(_, LFO_SYNC) | Belongs::Whole(LEGATO | STEEP) => switch(),
+        Belongs::Lfo(_, LFO_SYNC) | Belongs::Whole(LEGATO | STEEP | MONO | SYNC) => switch(),
+        Belongs::Whole(SYNTH) => named(&Synth::ALL.map(synth_name), &["fm", "analogue"]),
+        Belongs::Oscillator(_, O_WAVE) => named(&Shape::ALL.map(shape_name), &["triangle", "shark", "saw", "pulse", "sine"]),
         Belongs::Whole(FILTER) => named(&[tr("No filter"), tr("Low pass"), tr("Band pass"), tr("High pass"), tr("Notch")], &["off", "low", "band", "high", "notch"]),
         Belongs::Route(_, FROM | BY) => named(
             &[tr("Nothing"), tr("Slow wave 1"), tr("Slow wave 2"), tr("Pitch envelope"), tr("Filter's envelope"), tr("How hard it's struck"), tr("Which key"), tr("Wheel"), tr("Pressing harder"), tr("Bend wheel"), tr("Chance")],
@@ -367,6 +428,8 @@ pub fn tidy(place: usize, value: f32) -> f32 {
         Unit::Percent | Unit::Pan => to(if value.abs() < 0.0995 { 0.005 } else { 0.01 }),
         Unit::Times if value < 1.0 => to(0.01),
         Unit::Times => to(if value < 8.0 { 0.01 } else { 0.05 }),
+        // An oscillator is tuned to a key; what's between is the fine setting's.
+        Unit::Semitones if matches!(belongs(place), Belongs::Oscillator(..)) => value.round(),
         Unit::Cents | Unit::Semitones => to(0.1),
         Unit::Octaves | Unit::Decibels => to(0.05),
         // As it's shown.
@@ -456,7 +519,8 @@ pub const MIX: [Control; 5] = [
     Control::fader("drum-pan", "Drums' pan", -1.0, 1.0),
 ];
 
-/// The control that a knob is learned for, for every setting that can have one: what a route is from and to can't.
+/// The control that a knob is learned for, for every setting that can have one: what a route is from and to can't, nor
+/// which synthesizer it is.
 pub fn control(place: usize) -> Option<&'static Control> {
     static ALL: OnceLock<Vec<Option<Control>>> = OnceLock::new();
     ALL.get_or_init(|| (0..COUNT).map(make_control).collect()).get(place)?.as_ref()
@@ -475,7 +539,7 @@ fn make_control(place: usize) -> Option<Control> {
         PANNING => "sound pan",
         _ => "",
     };
-    if matches!(belongs(place), Belongs::Route(_, FROM | BY | TO)) {
+    if matches!(belongs(place), Belongs::Route(_, FROM | BY | TO) | Belongs::Whole(SYNTH)) {
         return None;
     }
     // They're wanted for as long as the program runs, and made once.
@@ -539,10 +603,10 @@ mod tests {
     #[test]
     fn every_control_has_a_name_of_its_own() {
         let mut ids: Vec<&str> = controls().iter().map(|c| c.id).collect();
-        assert_eq!(ids.len(), 5 + COUNT - ROUTES * 3);
+        assert_eq!(ids.len(), 5 + COUNT - ROUTES * 3 - 1);
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 5 + COUNT - ROUTES * 3);
+        assert_eq!(ids.len(), 5 + COUNT - ROUTES * 3 - 1);
         assert_eq!((place_of("brightness"), place_of("operator 2 ratio"), place_of("level")), (Some(BRIGHTNESS), Some(op(1, RATIO)), None));
     }
 }

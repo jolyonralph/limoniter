@@ -150,8 +150,83 @@ impl Pega {
 
     fn may_switch(&mut self, to: Emulation) {
         if !self.locked {
+            if to != self.emulation && to != Emulation::Ega {
+                self.sensible_6845(to);
+            }
             self.switch(to);
         }
+    }
+
+    /// A program can set a mode through the EGA's BIOS and then write the CGA's (or MDA's) mode register alone, to stop
+    /// the blinking, say. The 6845's registers are then the EGA's own, whose timing isn't that card's: they become what
+    /// the card's BIOS would have set, keeping where the picture starts and the cursor.
+    fn sensible_6845(&mut self, to: Emulation) {
+        let r = self.r6845;
+        let lines = (u32::from(r[4]) + 1) * (u32::from(r[9] & 0x1F) + 1) + u32::from(r[5] & 0x1F);
+        let colour = to == Emulation::Cga;
+        if r[4] < 0x80 && r[1] > 0 && if colour { (240..=290).contains(&lines) } else { (340..=400).contains(&lines) } {
+            return;
+        }
+        let timing: [u8; 10] = if !colour {
+            [0x61, 0x50, 0x52, 0x0F, 0x19, 0x06, 0x19, 0x19, 0x02, 0x0D]
+        } else if self.cga_mode & 2 != 0 {
+            [0x38, 0x28, 0x2D, 0x0A, 0x7F, 0x06, 0x64, 0x70, 0x02, 0x01]
+        } else if self.cga_mode & 1 != 0 {
+            [0x71, 0x50, 0x5A, 0x0A, 0x1F, 0x06, 0x19, 0x1C, 0x02, 0x07]
+        } else {
+            [0x38, 0x28, 0x2D, 0x0A, 0x1F, 0x06, 0x19, 0x1C, 0x02, 0x07]
+        };
+        self.r6845[..10].copy_from_slice(&timing);
+        (self.r6845[10], self.r6845[11]) = if colour { (6, 7) } else { (0x0B, 0x0C) };
+    }
+
+    /// The whole card for a snapshot: the emulation's registers, then the EGA's own state.
+    pub fn save(&self) -> Vec<u8> {
+        let which = [Emulation::Ega, Emulation::Cga, Emulation::Mda, Emulation::Hercules].iter().position(|e| *e == self.emulation).unwrap_or(0);
+        let mut out = vec![which as u8, u8::from(self.locked), self.index6845, self.cga_mode, self.cga_colour, self.mda_mode, self.hercules_config];
+        out.extend(self.r6845);
+        out.push(u8::from(self.saved.is_some()));
+        if let Some(r) = &self.saved {
+            out.push(r.misc);
+            out.extend(r.seq);
+            out.extend(r.gc);
+            out.extend(r.ac);
+            out.push(r.ac_index);
+            out.extend(r.crtc);
+        }
+        out.extend(self.ega.save());
+        out
+    }
+
+    /// Puts back what `save` made; false, and the card as it was, if it isn't that.
+    pub fn load(&mut self, state: &[u8]) -> bool {
+        fn take<const N: usize>(from: &mut &[u8]) -> Option<[u8; N]> {
+            let (head, rest) = from.split_first_chunk::<N>()?;
+            *from = rest;
+            Some(*head)
+        }
+        let mut read = || -> Option<()> {
+            let from = &mut &state[..];
+            let [which, locked, index, cga_mode, cga_colour, mda_mode, hercules] = take::<7>(from)?;
+            let emulation = *[Emulation::Ega, Emulation::Cga, Emulation::Mda, Emulation::Hercules].get(usize::from(which))?;
+            let r6845 = take(from)?;
+            let saved = if take::<1>(from)? == [0] {
+                None
+            } else {
+                let [misc] = take(from)?;
+                let (seq, gc, ac) = (take(from)?, take(from)?, take(from)?);
+                let [ac_index] = take(from)?;
+                Some(Registers { misc, seq, gc, ac, ac_index, crtc: take(from)? })
+            };
+            if !self.ega.load(from) {
+                return None;
+            }
+            (self.emulation, self.locked, self.index6845) = (emulation, locked != 0, index);
+            (self.cga_mode, self.cga_colour, self.mda_mode, self.hercules_config) = (cga_mode, cga_colour, mda_mode, hercules);
+            (self.r6845, self.saved) = (r6845, saved);
+            Some(())
+        };
+        read().is_some()
     }
 
     pub fn io_read(&mut self, port: u16, dot: u64) -> Option<u8> {

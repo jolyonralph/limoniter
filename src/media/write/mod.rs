@@ -10,6 +10,7 @@ mod acorn;
 mod adfs;
 mod amiga;
 pub(crate) mod amiga_repair;
+pub(crate) mod amiga_replace;
 mod amosbanks;
 mod apple2;
 mod atari;
@@ -150,6 +151,16 @@ pub fn writer(name: &str, bytes: Vec<u8>) -> Result<Box<dyn ImageWriter>, String
         Some(_) => Err(crate::i18n::tr("Limoniter can read this kind of image, but can't change it yet.").into()),
         None => Err(crate::i18n::tr("This isn't an image Limoniter can change.").into()),
     }
+}
+
+/// A writer for one partition of an Amiga hard disk (its bytes alone), whatever its size (see `hd_copy`).
+pub fn amiga_partition(bytes: Vec<u8>) -> Result<Box<dyn ImageWriter>, String> {
+    Ok(Box::new(amiga::Adf::open_partition(bytes)?))
+}
+
+/// An AmigaDOS volume of `blocks` blocks, formatted and empty: a partition as the Amiga's Format leaves it.
+pub fn amiga_format(blocks: u32, label: &str, ffs: bool) -> Vec<u8> {
+    amiga::format(blocks, label, ffs)
 }
 
 /// Whether an image of this name and these first bytes is one a writer may be able to change, without trying.

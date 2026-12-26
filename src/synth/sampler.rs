@@ -4,7 +4,7 @@
 use super::looper;
 use crate::engine::instrument::Part;
 use crate::engine::remote::engine;
-use crate::fm::patch::{CHORUS, ECHO, Patch, REVERB, SPACE, UNISON, WIDTH};
+use crate::fm::patch::{CHORUS, DRIFT, ECHO, PHASER, Patch, REVERB, SPACE, UNISON, WIDTH};
 use crate::fm::{Fm, Quality};
 use crate::i18n::{tf, tr};
 use crate::tracker::convert::dither_to_8bit;
@@ -103,8 +103,10 @@ impl How {
     /// The sound as it's to be sampled.
     fn sound(&self, patch: &Patch) -> Patch {
         let mut patch = patch.clone();
+        // A loop is one moment of a wandering pitch over and over, which is only out of tune.
+        patch.set(DRIFT, 0.0);
         if self.no_effects {
-            [CHORUS, REVERB, ECHO, SPACE].into_iter().for_each(|place| patch.set(place, 0.0));
+            [CHORUS, REVERB, ECHO, PHASER, SPACE].into_iter().for_each(|place| patch.set(place, 0.0));
         }
         if self.no_copies {
             patch.set(UNISON, 1.0);

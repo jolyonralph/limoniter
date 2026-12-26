@@ -349,14 +349,21 @@ pub fn small(painter: &egui::Painter, rect: Rect, of: &super::super::arrange::Ar
 
 /// Once round of a wave.
 pub fn draw_wave(painter: &egui::Painter, rect: Rect, wave: Wave, stroke: Stroke) {
+    draw_line(painter, rect, stroke, |x| {
+        if wave == Wave::Noise {
+            // Always the same, so that it doesn't flicker.
+            ((x * 32.0) as usize * 7919 + 13) as f32 % 17.0 / 8.5 - 1.0
+        } else {
+            crate::fm::waves::drawn(wave, f64::from(x)) as f32
+        }
+    });
+}
+
+/// A line whose height, from -1 to 1, is worked out for each place from 0 to 1.
+pub fn draw_line(painter: &egui::Painter, rect: Rect, stroke: Stroke, height: impl Fn(f32) -> f32) {
     let points = (0..=32).map(|i| {
         let x = i as f32 / 32.0;
-        let y = if wave == Wave::Noise {
-            // Always the same, so that it doesn't flicker.
-            ((i * 7919 + 13) % 17) as f32 / 8.5 - 1.0
-        } else {
-            crate::fm::waves::drawn(wave, f64::from(x).min(0.9999)) as f32
-        };
+        let y = height(x.min(0.9999));
         pos2(egui::lerp(rect.left()..=rect.right(), x), rect.center().y - y * rect.height() / 2.0)
     });
     painter.add(Shape::line(points.collect(), stroke));

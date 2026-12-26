@@ -131,7 +131,7 @@ fn ibm(good: &Good, sides: usize, double_step: bool, middle: Option<u8>) -> (&'s
                 return fat;
             }
             if at(3).starts_with(b"BD") || at(3).starts_with(&[0xD2, 0xD7]) {
-                return ("ibm.1440", "Macintosh 1.4 MB".into());
+                return ("mac.1440", "Macintosh 1.4 MB".into());
             }
             // The 1581's directory header, on its 40th track.
             if good.iter().any(|((c, _), f)| *c == 39 && f.data.as_deref().is_some_and(|d| d.starts_with(&[40, 3, b'D']))) {
@@ -337,10 +337,7 @@ pub fn rename(image: &Path, name: &str) -> Result<PathBuf, String> {
     let to = free_path(image.parent().unwrap_or(Path::new("")), &name, &ending);
     std::fs::rename(image, &to).map_err(|e| tf!("{} couldn't be renamed: {e}", image.display()))?;
     // The list of sectors that couldn't be read goes with it, and the flux an extended ADF was made from, if kept.
-    let side = crate::media::damage::side_file(image);
-    if side.is_file() {
-        let _ = std::fs::rename(&side, crate::media::damage::side_file(&to));
-    }
+    crate::disk_notes::follow(image, &to);
     let flux = image.with_extension("scp");
     if ending.eq_ignore_ascii_case("adf") && flux.is_file() {
         let _ = std::fs::rename(&flux, to.with_extension("scp"));

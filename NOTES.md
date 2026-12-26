@@ -199,15 +199,59 @@ paragraph and a character run straddling them, a table, centring, heading, footn
 at every length and 1200 random corruptions never panic. The real file (ignored test, LIMONITER_WINWORD_SAMPLE) is read
 whole. Not tested: any Word 1.x file, files with sections/footnote tables of real size, pictures.
 
-## What Word 6 / 95 / 97 to 2003 would need
-They start D0 CF 11 E0: OLE2 compound files. Needs (1) a compound-file reader (header, FAT/miniFAT chains, directory)
-to pull out the "WordDocument" stream and "0Table"/"1Table" (97+); (2) a FIB with the 0x20-offset layout of Word 6
-(nFib 101 to 104) or the variable FibRgW/FibRgLw/FibRgFcLcb of Word 97 (nFib 193+), with fWhichTblStm, fEncrypted
-(RC4/XOR) and fComplex; (3) the CLX with 4-byte lcb, PCD entries whose fc has the fCompressed bit (compressed pieces are
-1252 bytes at fc/2) and Prc modifiers; (4) FKP pages with 13-byte BX entries for paragraphs (Word 6/95: 1 byte offset plus
-PHE) and 97's PAPX with cb in words; (5) the sprm tables, which are 1 byte in Word 6/95 and 2 bytes (with size classes
-in the top 3 bits) in 97+; (6) the STSH with style names and the sprm-based style definitions for headings; (7) fields,
-bookmarks, tables with sprmTDefTable, lists (PlfLst) and Unicode pieces; the fast-saved piece logic here carries over.
+# PC1640, PCjr and Tandy 1000 as machines; settings; the HP 150 repair (0.26, 25 Dec 2026)
+
+`pc::machine::Model` has seven. The PC1640 plugs `video_card::PegaCard` (our EGA ROM); a CGA or MDA mode register written
+while the 6845's registers are the EGA's gets that card's standard timing (`Pega::sensible_6845`). The PCjr and Tandy have
+`Board::jr` (JrVideo over `ram`, B8000h through its page register) and a TandySound card; our BIOS knows them by the features
+byte (bits 1 and 2) and has modes 8, 9 and 0Ah, INT 10h AH 10h and the page calls (`jr_*` in bios.asm). The top 16K is kept
+from DOS (40:13; 40:15 has all of it). Model byte FDh on the PCjr, 21h at FC000h on the Tandy. PCjr memory has two wait states
+always, an average. The PCjr's keyboard and floppy are the PC's. Commander Keen 4 runs on the PC1640 and
+TOPBENCH on the Tandy; FreeDOS's kernel starts on the PCjr, whose 128K is too little for its shell. No ROM of the three tried.
+
+`machine_settings.rs`: a saved machine's settings form, for New and Settings. `media/hp150.rs`: the first sector is one all 15
+of the person's good disks share, byte for byte; it's data, no code.
+
+/root/lwt/pclab builds the PC alone and runs its 150 tests in seconds (com_floppy is a stub there, so one test fails).
+
+# Send to Slack (0.26, 25 Dec 2026)
+
+`slack.rs` (channels, words, posting), `slack_host.rs` (the box, the notices), `slack_settings.rs`. Incoming webhooks only: they
+can post and nothing else. The address is a secret, so it's in the keychain, never in `slack.json`, and is taken out of errors.
+A notice names a command by its program and first word only, as the rest can hold passwords. Tests never post. Not tried with a
+real workspace yet.
+
+A preview is built with LIMONITER_PREVIEW="0.26.0 preview 22" (and WSLENV=LIMONITER_PREVIEW when cargo.exe is started from WSL);
+About and the start page show that. Everything that compares versions still uses CARGO_PKG_VERSION.
+
+# Tests for the built-in PCs (0.26, 25 Dec 2026)
+
+`pc_tests.rs` (what, where from, making the machine) and `pc_tests_host.rs` (the box). Files are pinned by size and SHA-256 and
+kept in the data folder's `pc-tests`. The machine boots `start.img`, made by `pc/dos_floppy.rs`: our boot sector (KERNEL.SYS is
+bigger than the 30K below 7C00h, so it moves itself to 1000:7C00 first), FreeDOS's kernel (the 8086 FAT16 build) and shell, and
+RUN.COM, our starter, as SHELL=. With FreeCOM resident Area 5150 and Keen 4 run out of memory; with the starter they don't.
+`pc/mouse_driver.rs` is an INT 33h driver for the Amstrad's mouse: it runs the timer at four times its rate to look at it.
+
+Found by it: `hdc` gave a whole sector to the DMA at once, 2560 clocks of waits, and `biu.rs` panicked; one byte a call now. x86
+jumps could go between their short and long forms for ever, and the last pass used the labels of the one before: a jump long
+after six passes stays long, a Jcc before the 386 is always short, and labels that differ on the last pass give a warning.
+
+Real runs: `LIMONITER_PC_TESTS=folder cargo test the_real_tests_start -- --ignored` (all six, 75 PC seconds each), and
+`run_real_software` in `pc/machine_tests.rs` for anything else. GEM with GEM.CFG draws the same odd blacks in DOSBox: MONO.CFG is
+the one for a CGA.
+
+# Older Excel and Word files (0.26, 24 Dec 2026)
+
+`src/compound.rs` (Microsoft's compound files: streams by name), `src/xls.rs` (BIFF5 and BIFF8 into tables, sharing
+xlsx.rs's dates and number formats), `src/legacy_docs/word_ole.rs` (Kind::WordOle; Word 6/95 and 97 to 2003). The pages are
+made by `word_win::assemble`, which Word 1 and 2 share. A paragraph's properties are looked up at its end mark, not letter
+by letter: in a fast-saved file its words can lie among another's. `.xls` files are looked into before they go to the data
+viewer (`data_view_host::is_data_file`), as many are really HTML or text.
+
+Checked against: the person's enps_tests.img (Excel 95, Excel 97, a fast-saved Word 95; never in the tree), and 17 Word and
+24 Excel files from Apache POI's test data (not kept), word for word with antiword and xls2csv, which skip rich-text cells
+and couldn't read seven of the documents. Not read: see IDEAS. A small crate that builds the readers alone in seconds is
+/root/lwt/xlslab.
 
 # bootblk25: Amiga boot block recognition
 
@@ -385,7 +429,7 @@ machine_host`; `machine_dialogs` call), `src/menus.rs` (Retro > Machines, `can()
 
 **Left.** Machine settings beyond the Amiga model (the PC's processor, memory, graphics, sound) wait for the PC's own
 core; editing a machine's settings and floppies list in the box; more than the PC and Amiga kinds (ST, Mac, Archimedes);
-FAT32 and disks over 504 MB formatted; a formatted Amiga FFS hdf.
+FAT32 and disks over 504 MB formatted.
 
 **Disk sets (added 23 Dec).** `machine_launch::disk_set` finds a set from `Name (Disk 1 of 3).adf`, `Name-1`/`_2`/` 3`, letters
 (`Name-A`, `Name (Disk B)`) or an `.m3u`, in order. The panel shows `Disk N ▸` and `Disks…` for a set picked through Drive A.
@@ -532,7 +576,7 @@ the SB16 (left for the 286 release), Pro's input filter bits, save/load state of
   sound card's `port_b`, and the speaker is muted when its multiplexer says so. None of our four models is a PCjr or
   Tandy, so the Tandy sound isn't offered yet.
 - Not tested: real hardware; the person's IBM/Compaq/Amstrad ROMs (none here: recognition tested on made-up images);
-  BASICA with IBM's ROMs; DOS Plus/GEM on the PC1512 (its own BIOS calls not added: unknown which it needs); the
+  BASICA with IBM's ROMs; DOS Plus on the PC1512 (its BIOS calls, INT 15h 0 to 6, added 25 Dec 2026; FreeGEM runs); the
   PC1512 joystick key codes (from MAME's documentation, unverified); hard disks from saved machines booting (the disk
   ROM's INT 13h is untested beyond assembling); the Windows panel by hand.
 - To decide: whether ROMs and the DOS disk belong in Settings as well as the panel; which models get Tandy sound.
@@ -612,3 +656,203 @@ New files, all in `src/pc/` (declared in `src/pc.rs` in a block marked pcvideo26
 
 # djthirds26
 Keep in first/middle/last third: src/autodj_thirds_host.rs, rules in autodj_rules.rs (Wishes.thirds, THIRD_WEIGHT penalty in the search), saved on "third" lines (autodj.rs). Windows clippy/tests not run.
+# djbus26: LimAmp DJ audio, step 1 (buses, routing, cue)
+Built from wt/BRIEF-26-djbus.md and the person's spec wt/SPEC-limamp-dj-audio.md.
+## Where it is
+- Settings, Sound, **DJ routing** (a block of its own, `Special::DjRouting` in settings.rs): preset, the matrix
+  (output, device, channels, fallback "If lost", meter, status, Tone), headphones volume, Cue/Master blend, master and
+  booth levels, split cue, buffer (10-200 ms), "Look for devices again" (also retries lost devices), per-device rate,
+  channels, buffer, latency, underruns and drift (ppm), the status line, and a Sound devices list (channels, rates,
+  formats with bits, buffer range, what the driver opens).
+- LimAmp's main menu, **DJ routing**: the presets, and "Cue the player in the headphones".
+- Auto DJ tab: a lit **CUE** button under each deck's letter (A, B).
+## Code (all new modules but small hooks)
+- `src/audio_bus/`: mod.rs (Output, Strip, Block, Program), ring.rs (lock-free SPSC f32 ring of atomics + Feed with
+  underrun/played/period counters), routing.rs (Target, Channels stereo/mono, presets, the check and leak rule, file
+  lines), mix.rs (BusMixer with 10 ms ramps, test tones), drift.rs (Hermite resampler steered by a PI loop on queue
+  fill), backend.rs (trait Backend/Stream for cpal now, an ASIO helper later), cpal_backend.rs (always opens a device by
+  name), engine.rs (Core: open/route/lose/tick/publish; Running: the "dj-audio" thread), awake.rs (Windows
+  SetThreadExecutionState on the mixing thread), setup.rs (Setup in `dj-routing.txt` beside the settings, Controls as
+  atomics), panel.rs (Settings page, LimAmp menu items, CUE button), fake.rs + tests.rs (tests).
+- Hooks: theme_audio.rs (Ring.decks: each deck's pre-fader sound kept in step with the mix through the limiter's delay;
+  `Mixer::render_block`, `want_taps`; `Engine::open` starts the buses when a DJ routing is chosen, `follow_setup`),
+  theme_music_host.rs (one call to `follow_setup`), settings.rs (one row, one Special, one draw arm), limamp_host.rs
+  (one menu line), autodj_tab_host.rs (one line for the CUE button), main.rs (`mod audio_bus`).
+- Standard playback (the default) never starts the buses: LimAmp's old cpal path is unchanged.
+## FEATURES entry (added, under LimAmp)
+See FEATURES.md "**DJ routing**".
+## IDEAS
+Done row "LimAmp DJ audio, step 1 ... | 0.26 |" and a B row "For 0.27: LimAmp DJ audio, the rest".
+## Tested (Linux, fake devices: tests in src/audio_bus/tests.rs and theme_audio's)
+- Ring order, wrap, room; underruns counted only once primed.
+- Every preset passes the check; Laptop DJ names both devices (never "default").
+- Leak rule: Headphones on Master's pair or half of it, on Booth's or a deck feed's channel, Preview following Master,
+  the default device resolved to the same device by name, the system's default becoming the headphones' device; follow
+  chains; missing channels; missing devices kept but still checked by name.
+- Spec point 1: Deck B cued with its fader closed is in Headphones only; Master, Record, Booth exact at every frame.
+- Blend, two decks cued, split cue, headphone volume local, Record before the master level; ramps (no step bigger
+  than 1/480 of full scale, cue in over ~10 ms); test tone on its output alone.
+- Engine: Professional DJ channels 1-2 vs 3-4 exact; split mono; latency = queue + device buffer.
+- Device loss: cue device unplugged, Master plays on without a break, status Lost + line; a fallback onto Master's
+  channels is refused at loss time; a fallback to a spare device is taken; Master's device lost leaves the headphones.
+- Preset switching (five routings in turn, with leaking variants refused and the old kept) with a silent Master: no
+  sample on any public channel.
+- Venue hardware missing: output Unavailable, others play; plugged in and retried, it plays.
+- Drift: second clock +300, -300, +50 ppm for 10 simulated minutes, and 44.1 kHz headphones against 48 kHz at +100
+  ppm: no underruns, queue within half to one and a half of its mark, correction converges to the clock error.
+- theme_audio: decks' own sound in step with the mix (limiter delay), before Auto DJ's fader, mix unchanged by taps.
+Also: Linux clippy (-D warnings) clean; full Linux suite 9225 passed; Windows cargo.exe clippy clean and the 18 tests
+pass (H:\Limoniter\wt\djbus26-win). Screenshot of the Settings page checked (fits the page after narrowing).
+## Not tested
+- Any real sound device (WSL has none): cpal enumeration, opening by name, WASAPI shared, a real unplug's error
+  callback (DeviceNotAvailable), real buffer sizes and underruns, two real USB devices drifting.
+- SetThreadExecutionState (Windows only): compiled by cargo.exe clippy, never run against a sleeping PC.
+- The CUE button on the Auto DJ tab and LimAmp's DJ routing menu were not screenshot.
+## Left for 0.27 (IDEAS row)
+WASAPI exclusive, ASIO helper, the per-deck mixer, limiter/LUFS, Preview and the beat click, Auto DJ manual hand-over
+and private rehearsal, venue presets, MIDI learn, external mixer return feed, confirm on close mid-set.
+## For the person to decide
+- Split cue puts the cue in the left ear and Master in the right (as Serato does); say if it should be the other way.
+- If a DJ routing can't start at all, LimAmp stays silent and says why (Master is never moved to another device by
+  itself); the alternative would be falling back to Standard playback.
+
+# drives26: a control for each drive, disks put in specific drives
+
+**Built.** The panel's `Disk N ▸` and `Disks…` are replaced by one button per drive (`DF0:`..`DF3:`, `Drive 8`, `A:`,
+else `Drive 1`; `disk_sets::drive_label`), showing the disk in it or "empty". Its list holds the set's disks (one in
+another drive: "(in DF1)", and picking it swaps the two), Empty, and Choose a file…. `disk_sets::Disks` now has
+`drives: Vec<Option<usize>>` (the table, from `SetLaunch.drives` at launch and from each answer), `kind`, and
+`change(drive, Target, can_swap) -> Change {Swap, Eject, Restart(layout), Nothing}`; `at` is gone. DF0 with a 0.1.4 helper
+swaps (`insert_disk`) or empties (`eject`) live; any other drive, a disk swapped with another drive's, or an old helper,
+restarts: `SetStart.first` became `order` (the whole drive layout) plus `extra` (files chosen), `prepare_set` takes the
+layout (`&[Option<usize>]`, empty = the set's own order), and `RetroRun::pick_drive` / `pick_file` give the layout to
+restart with (`restart_drives`). The button's hover says "DF1 can only be changed by starting the machine again".
+
+**Choices.** Only PUAE makes several drives from a set (`most_drives`: 4 for Amiga); VICE (multidrive off), Hatari, Fuse
+and DOSBox Pure show one drive. For an ST this means only A: (B: is not fed from the list; unchecked in Hatari's core).
+A playlist has no gaps: a restart with an empty drive leaves the other disks out of the list (or, with DF0 empty and DF1
+filled, closes up), and disks left out can then only go in by a restart. Choose a file… in DF0 adds it live (`add_disk`,
+`insert`); elsewhere it restarts with it appended to the set.
+
+**Drive light: not done.** PUAE reports its LEDs through `RETRO_ENVIRONMENT_GET_LED_INTERFACE` (libretro-core.c ~3288,
+`RETRO_LED_DRIVE0..3`); retro-helper26 doesn't implement that environment call (nor does any ready/frame message carry
+drive activity), so it needs a helper change first. Left out.
+
+**Tested (Linux).** disk_sets (table, live/restart choice, swaps, eject, answers, labels, single drive), machine_launch
+(layouts, ejected drive leaves disks out), retro_host with the stand-in helper (table after launch, DF0 eject and swap,
+DF1 and swapped drives restarting with the new order, old helper, Drive A, single-drive C64). **Not tested:** real PUAE
+(that a list of fewer disks makes fewer drives, that `eject`/`insert_disk` work in DF0), the buttons by click.
+# exeinfo26: programs described in File properties (0.26)
+
+New modules: `src/file_kinds_exe.rs` (entry, `READERS` list, shared helpers, `report`, `report_bytes`, `sections_of`),
+`file_kinds_exe_amiga.rs` (hunk files), `file_kinds_exe_dos.rs` (.COM and MZ), `file_kinds_exe_new.rs` (NE, PE, LE/LX),
+`file_kinds_exe_tests.rs`. To add a format (Atari ST .PRG, C64, Mac, ELF, Mach-O): a module with
+`read(&Ctx) -> Option<Report>`, one line in `READERS`. IDEAS has the row.
+
+Shared files touched (small): `file_kinds.rs` (one `.or_else`), `main.rs` (four `mod` lines), `image_browser.rs`
+(field `program`, `program_kind()` called in `draw`, `view()` passes it), `panels.rs` (`ImageView::program`, shown after
+"Chosen in it"). A file chosen in an image is read (under 16 MB) and run through `report_bytes`; tables become rows.
+
+Own hunk walker rather than `asm::hunk::read_executable`: that one drops debug/overlay/object hunks and counts nothing.
+Cruncher info comes from `amiga_crunch::recognise`/`sections`. Not done: LE/LX imports listing, NE resources, PE
+rich header, a PE's certificate check, ELF etc. Packer/compiler marks are only the strings I was sure of (DIET's "dlz"
+and EXEPACK's message are the least certain); COMPACK and ICE weren't added (no signature I could vouch for).
+
+Tested: unit tests build an Amiga program/object/library, COM (jump, UPX, PKLITE, text, too big), MZ (header, overlay,
+renamed .COM, LZEXE, PKLITE version, DOS/4GW, Borland), PE32 with imports and a version resource, NE, LE, and cut-off
+files. Not tested: real files (an ignored test reads `LIMONITER_EXE_FILES="a.exe;b.com"` and prints the reports), PE32+
+and .NET (code only), the panel on screen (no screenshot taken).
+
+# repairfile26: Replace a damaged Amiga file from other disks
+
+New: `src/media/write/amiga_replace.rs` (all the logic and tests), `src/image_replace.rs` (the browser's list, folder
+box, background search and candidate rows). Shared files touched: `media/write/mod.rs` (module line),
+`amiga_repair.rs` (`Repair.replaced`, printed in `preview` and `report`), `image_browser.rs` (field `replace`,
+`BrowserAction::RepairWithFile`, `repair_open_image_with_file`, one call in the repair panel), `main.rs` (mod line).
+
+How it works: `Damage::of` finds the file by path, reads its data-block list and notes which blocks are bad (gaps, or
+for OFS wrong header/checksum). `find` walks a folder (ADF, ADZ, ZIP of them; 8 deep) and, per disk, looks up the same
+path; identical copies on several disks are one candidate (`from` lists them). Score: same size +100, every intact block
+equal +1000 (else minus), `$VER:` major version among those the disk's other libs/devs/c/l/top files carry +50 (else
+-30), same header date +20. `repair_with_file` writes only bad blocks when decisive, else every block (warning note);
+a candidate needing a different block count is refused. Written blocks leave the gap list, then `amiga_repair` runs as
+usual (bitmap, other damaged files removed). The folder is remembered in `<data folder>/repair-set-folder.txt`.
+
+Tested: made-up OFS and FFS disks (two candidates, identical copies merged, right one chosen, patched bytes equal the
+original, wrong one allowed with warning, wrong size refused). Ignored test with LIMONITER_REPAIR_DISK/SET on the
+person's Kampfgruppe.adf and Workbench set: passed; Workbench 1.2 (8 disks, one entry) ranked first, 32 of 32 intact
+blocks equal, only the bad block written, the repaired copy reads back whole. Not tested: the window itself (no
+screenshot), ZIP sets, DMS, HD disks in a set. Candidate $VER often absent on 1.x files, so version is weak evidence.
+
+# machpanel26: the Machines panel (0.26)
+
+**Built.** Window, Machines (also View's panels and Retro, Machines, Machines panel). `src/machines_panel.rs` (new: what a
+drop does, `decide`/`words`/`hover_words`, the `Carried` payload, `drag_source`), `src/machines_panel_host.rs` (new: the
+panel, rows, drops, the choice box, Start/Stop/Settings/Folder, a machine run inside), `src/hd_copy.rs` (new: copying a
+file onto a PC FAT image or an Amiga .hdf, with or without RDB, into a folder made if missing; `format_amiga` for tests).
+The panel docks like Greaseweazle's (`docking::show`), open and dock kept in `machines-panel.txt` beside the settings.
+Rows: running sessions (Stop, Show here), saved machines (Start with their first floppy, Settings… = the Machines box,
+Folder… = `setting.drop-folder`, default `DOWNLOADS`, "" = top), built-ins (Start fresh: empty BASIC listing, Mac tab,
+PC with the chosen DOS disk or a small .COM that says to drop something, Amiga with a blank ADF; 2600/Vectrex need a cart).
+Drops: egui payload `Carried` (tabs and a disk image's files, only while the panel is open, through a drag-only handle laid
+over them) or `PathBuf` (Explorer), and desktop files (hovered for the words, dropped via `drop_on_machines_panel` by the
+rows' rects from the last frame). Program → Run (a running row is stopped first, then `run_on`; built-in PC/Amiga rows
+run fresh without F9's saved-machine question); disk on a running PC → `PcRun::insert_dropped`, Retro with a set →
+`RetroRun.dropped` (taken by `retro_panel` as a drive button's file), Retro saved without a set → `drive_a_change`, Mac →
+`mac_take_files`; disk on stopped → start with it; any file on a saved machine with a disk → `hd_copy::copy_onto`.
+
+**Shared files touched (marked).** `app.rs` (field, mod, side panel and window calls, the drop chain, main window skips a
+machine shown in the panel, tab drag handle, screenshot step `machines-panel:right|left|float|start=NAME`), `menus.rs`
+(`Flag::MachinesPanel`, three menu rows), `image_browser.rs` (row drag handle), `pc_host.rs` (`floppy_labels`,
+`is_saved`, `insert_dropped`), `retro_host.rs` (`dropped` field), `mac_host.rs` (`mac_take_files` split out of
+`drop_on_mac`), `run_host.rs` (`target_name`, `target_named` now `pub(super)`), `media/write/amiga.rs` (`format` for any
+size with bitmap extension blocks, `open_partition`, bitmap pages past 25 followed), `media/write/mod.rs`
+(`amiga_partition`, `amiga_format`), `main.rs`.
+
+**Tested (Linux).** `machines_panel::` (every decision: program, disk stopped/running with one, several and no empty
+drives, copy free/busy, program on a saved machine = run or copy, refusals, folders, 64 MB), `hd_copy::` (FAT 10 MB
+into DOWNLOADS, replace, top, mtools' mdir agrees when installed; Amiga FFS 16 MB and 64 MB with RDB and 16 MB plain,
+unformatted refused, nested folders, 200 KB file read back; a 64 MB partition's bitmap extension block and free count),
+`app::machines_panel_host::` (the panel lists a running Spectrum started from it and shows it inside, Stop; a .COM run on
+the PC by a drop, refused on the Spectrum; a floppy dropped on a running PC goes in B:, then with both full the choice
+asked and A: replaced from a disk image's bytes; a text file copied onto a saved PC's disk, the folder changed, refused
+while locked). Existing Amiga writer tests (and xdftool's check) still pass.
+
+**Not tested.** Dragging by hand (tabs, Explorer, a disk image's list, the desktop on Windows/WSLg): egui's payload and
+the drag handle over click-only widgets were not exercised in a test, only the drop decisions and actions; the hover
+words drawn while dragging; the Amiga and C64 rows (no core here) and dropping onto a running PUAE (needs the helper);
+the Mac row with a ROM; an .hdf formatted by a real Amiga (only ours); docking a machine's own resizable panel inside a
+narrow dock (it is clamped to the dock's width).
+
+**To decide.** Whether Start on a built-in machine should open a tab for it (it does now: sessions belong to a document);
+whether the panel should open docked at the right the first time (it does).
+
+# disknotes26: notes kept with a disk image (0.26)
+
+New module `src/disk_notes.rs` (+ `disk_notes_tests.rs`): `Name.adf.notes` beside any file (UTF-8, first line may be
+`Serial: ...`), `read/write/join/split`, `follow` (rename carries .notes and .missing), `copied`, `bin_question`/
+`bin_companions`, `found_in_notes` (search), `Editor` + `draw` (File properties' Notes section).
+Hooks (small): greaseweazle_host.rs (serial/notes fields, `draw_notes`, written when a read finishes and on Name this
+disk when the boxes aren't empty; the boxes live in the window, so closing it forgets them), greaseweazle_identify.rs
+(rename uses `follow`), panels.rs (Notes section after Information; `Properties::notes`), image_browser.rs (note mark with
+the notes as hover), workspace_host.rs (Explorer rename/delete, Go to file search), file_tools.rs (Rename, Recycle Bin),
+explorer.rs (filter search). Curate's `transfer` already moved every `name.*` side file, so .notes goes with it.
+Not done: Limoniter has no Explorer copy or Save as that copies a whole image, so `copied` is unused outside tests; the
+Greaseweazle boxes aren't saved between sessions; the search reads notes files of the listed files on each keystroke.
+IDEAS: no row to move (none existed). Tested: disk_notes unit tests, a fake-gw read test; not tested with a real disk.
+
+The analogue synthesizer (0.26) is a kind of the same `fm::patch::Patch`, not another instrument, so files, history, the
+roll, samples and keyboards needed nothing of their own. `whole SYNTH` says which (0 FM, so old files read as before).
+- `fm/analogue.rs`: oscillators (from `waves`' tables, a pulse is two saws), noise, `mix` -> `Voice::drive` -> `finish`
+  (the ladder, no delay in its loop, tanh at its input; then the amplifier envelope). The filter runs at the fast rate,
+  and FM's `Voice::filter` (FILTER, STEEP) isn't used. The amplifier envelope is run by `envelopes[0]`.
+- One note at a time (`MONO`) is in `fm.rs`: `take_over` moves the sounding `Voice` to the new key's place (`go_to`), and a
+  held key left without one has `waiting` set, so the engine keeps its place; `let_go` goes back to the latest.
+- Another synthesizer goes in `Synth::ALL`, a branch in `Voice::tick`, its settings before the LFOs, `synth/ui/full.rs`
+  (`sections`, `beside`, `alone`, the route menu), a `draw_*` in `surprise.rs`, and sounds at the end of `sounds::ALL`.
+- Trying the sound without building Limoniter: a small crate whose `src` links to `engine`, `fm`, `limamp_vis.rs`,
+  `midi_made.rs`, `sound_pitch.rs` and `synth/{surprise,arrange}.rs`, with `tr`/`tf!` stubs, builds in 12 seconds.
+- `fm/phaser.rs` is run by each note, all at one place in the sweep (a new note takes `turn` from one that sounds): being
+  linear, that's one phaser over the whole, and the sends hear it.
+- Hard sync (`begin_again`) works its wave out as it goes and rounds each jump over two samples (polyBLEP).
+Not done: ring modulation, and an oscillator as a filter's modulator. The sounds were set by measuring.

@@ -1,4 +1,4 @@
-//! A whole sound of the FM synthesizer as plain numbers, each with a name, a range and the value it has when nobody has
+//! A whole sound of the synthesizer, FM or analogue, as plain numbers, each with a name, a range and the value it has when nobody has
 //! said otherwise. A number can't be out of its range or not a number, whatever's put in, so nothing that plays a
 //! `Patch` has to check.
 //!
@@ -11,6 +11,8 @@ use crate::engine::instrument::Control;
 pub const OPS: usize = 6;
 pub const LFOS: usize = 2;
 pub const ROUTES: usize = 8;
+/// The analogue synthesizer's oscillators.
+pub const OSCS: usize = 3;
 /// The most copies of a note there can be.
 pub const COPIES: usize = 8;
 /// The furthest one operator's whole output can push another's wave, in radians: two turns.
@@ -99,6 +101,17 @@ settings! { ENVELOPE EnvelopePlaces ENVELOPE_SIZE;
     LEVEL_4 "level 4" 0.0 99.0 0.0 Even;
 }
 
+settings! { OSCILLATOR OscillatorPlaces OSCILLATOR_SIZE;
+    /// A `Shape`.
+    O_WAVE "wave" 0.0 4.0 2.0 Step;
+    O_SEMITONES "semitones" -48.0 48.0 0.0 Even;
+    /// In cents.
+    O_FINE "fine" -100.0 100.0 0.0 Even;
+    O_LEVEL "level" 0.0 1.0 0.0 Even;
+    /// How much of each turn a pulse is up for.
+    O_PULSE "pulse" 0.05 0.95 0.5 Even;
+}
+
 settings! { LFO LfoPlaces LFO_SIZE;
     LFO_WAVE "wave" 0.0 6.0 0.0 Step;
     LFO_RATE "rate" 0.01 50.0 5.0 Ratio;
@@ -159,6 +172,22 @@ settings! { WHOLE WholePlaces WHOLE_SIZE;
     W_SIMPLE_RELEASE "simple release" 0.0 1.0 0.5 Even;
     W_WIDTH "width" 0.0 1.0 0.5 Even;
     W_SPACE "space" 0.0 1.0 0.5 Even;
+    /// Which synthesizer makes it: a `Synth`.
+    W_SYNTH "synth" 0.0 1.0 0.0 Step;
+    /// One note at a time, the last key pressed, and back to one that's still down when that's let go.
+    W_MONO "one note" 0.0 1.0 0.0 Step;
+    /// The analogue synthesizer's noise, from a hiss to a rumble; how far its oscillators wander from their pitch; and
+    /// how much quieter a softer note is, as an operator's.
+    W_NOISE "noise" 0.0 1.0 0.0 Even;
+    W_NOISE_SOFT "soft noise" 0.0 1.0 0.0 Even;
+    W_DRIFT "drift" 0.0 1.0 0.15 Even;
+    W_TOUCHED "touch" 0.0 1.0 0.3 Even;
+    /// The analogue synthesizer's second oscillator begins again whenever the first does.
+    W_SYNC "sync" 0.0 1.0 0.0 Step;
+    /// How much of it, how many times a second it sweeps, and how much goes round again.
+    W_PHASER "phaser" 0.0 1.0 0.0 Even;
+    W_PHASER_RATE "phaser rate" 0.02 10.0 0.2 Ratio;
+    W_PHASER_AGAIN "phaser again" 0.0 0.9 0.3 Even;
 }
 
 // Where each part of the row begins.
@@ -167,7 +196,9 @@ const OPERATOR_WHOLE: usize = OPERATOR_SIZE + ENVELOPE_SIZE;
 pub const WHOLE_FROM: usize = OPS * OPERATOR_WHOLE + OPS * OPS;
 const FILTER_ENVELOPE_FROM: usize = WHOLE_FROM + WHOLE_SIZE;
 const PITCH_ENVELOPE_FROM: usize = FILTER_ENVELOPE_FROM + ENVELOPE_SIZE;
-const LFO_FROM: usize = PITCH_ENVELOPE_FROM + ENVELOPE_SIZE;
+const OSCILLATOR_FROM: usize = PITCH_ENVELOPE_FROM + ENVELOPE_SIZE;
+const AMP_ENVELOPE_FROM: usize = OSCILLATOR_FROM + OSCS * OSCILLATOR_SIZE;
+const LFO_FROM: usize = AMP_ENVELOPE_FROM + ENVELOPE_SIZE;
 const ROUTE_FROM: usize = LFO_FROM + LFOS * LFO_SIZE;
 pub const COUNT: usize = ROUTE_FROM + ROUTES * ROUTE_SIZE;
 
@@ -197,6 +228,16 @@ pub const fn filter_envelope(setting: usize) -> usize {
 
 pub const fn pitch_envelope(setting: usize) -> usize {
     PITCH_ENVELOPE_FROM + setting
+}
+
+/// An analogue oscillator's setting, such as `O_WAVE`. They count from 0.
+pub const fn osc(which: usize, setting: usize) -> usize {
+    OSCILLATOR_FROM + which * OSCILLATOR_SIZE + setting
+}
+
+/// The analogue synthesizer's envelope of loudness.
+pub const fn amp_envelope(setting: usize) -> usize {
+    AMP_ENVELOPE_FROM + setting
 }
 
 pub const fn lfo(which: usize, setting: usize) -> usize {
@@ -237,6 +278,16 @@ pub const SIMPLE_ATTACK: usize = whole(W_SIMPLE_ATTACK);
 pub const SIMPLE_RELEASE: usize = whole(W_SIMPLE_RELEASE);
 pub const WIDTH: usize = whole(W_WIDTH);
 pub const SPACE: usize = whole(W_SPACE);
+pub const SYNTH: usize = whole(W_SYNTH);
+pub const MONO: usize = whole(W_MONO);
+pub const NOISE: usize = whole(W_NOISE);
+pub const NOISE_SOFT: usize = whole(W_NOISE_SOFT);
+pub const DRIFT: usize = whole(W_DRIFT);
+pub const TOUCHED: usize = whole(W_TOUCHED);
+pub const SYNC: usize = whole(W_SYNC);
+pub const PHASER: usize = whole(W_PHASER);
+pub const PHASER_RATE: usize = whole(W_PHASER_RATE);
+pub const PHASER_AGAIN: usize = whole(W_PHASER_AGAIN);
 
 const fn table() -> [Setting; COUNT] {
     const JOIN: Setting = Setting { name: "to", low: -DEEPEST, high: DEEPEST, usual: 0.0, kind: Kind::Even };
@@ -250,6 +301,10 @@ const fn table() -> [Setting; COUNT] {
             all[i] = ROUTE[(i - ROUTE_FROM) % ROUTE_SIZE];
         } else if i >= LFO_FROM {
             all[i] = LFO[(i - LFO_FROM) % LFO_SIZE];
+        } else if i >= AMP_ENVELOPE_FROM {
+            all[i] = ENVELOPE[i - AMP_ENVELOPE_FROM];
+        } else if i >= OSCILLATOR_FROM {
+            all[i] = OSCILLATOR[(i - OSCILLATOR_FROM) % OSCILLATOR_SIZE];
         } else if i >= FILTER_ENVELOPE_FROM {
             all[i] = ENVELOPE[(i - FILTER_ENVELOPE_FROM) % ENVELOPE_SIZE];
         } else if i >= WHOLE_FROM {
@@ -276,8 +331,12 @@ pub fn name(place: usize) -> String {
         own.to_string()
     } else if place < PITCH_ENVELOPE_FROM {
         format!("filter {own}")
-    } else if place < LFO_FROM {
+    } else if place < OSCILLATOR_FROM {
         format!("pitch {own}")
+    } else if place < AMP_ENVELOPE_FROM {
+        format!("oscillator {} {own}", (place - OSCILLATOR_FROM) / OSCILLATOR_SIZE + 1)
+    } else if place < LFO_FROM {
+        format!("amplifier {own}")
     } else if place < ROUTE_FROM {
         format!("lfo {} {own}", (place - LFO_FROM) / LFO_SIZE + 1)
     } else {
@@ -295,6 +354,8 @@ pub enum Belongs {
     Whole(usize),
     FilterEnvelope(usize),
     PitchEnvelope(usize),
+    Oscillator(usize, usize),
+    AmpEnvelope(usize),
     Lfo(usize, usize),
     Route(usize, usize),
 }
@@ -310,8 +371,12 @@ pub fn belongs(place: usize) -> Belongs {
         Belongs::Whole(place)
     } else if place < PITCH_ENVELOPE_FROM {
         Belongs::FilterEnvelope(place - FILTER_ENVELOPE_FROM)
-    } else if place < LFO_FROM {
+    } else if place < OSCILLATOR_FROM {
         Belongs::PitchEnvelope(place - PITCH_ENVELOPE_FROM)
+    } else if place < AMP_ENVELOPE_FROM {
+        Belongs::Oscillator((place - OSCILLATOR_FROM) / OSCILLATOR_SIZE, (place - OSCILLATOR_FROM) % OSCILLATOR_SIZE)
+    } else if place < LFO_FROM {
+        Belongs::AmpEnvelope(place - AMP_ENVELOPE_FROM)
     } else if place < ROUTE_FROM {
         Belongs::Lfo((place - LFO_FROM) / LFO_SIZE, (place - LFO_FROM) % LFO_SIZE)
     } else {
@@ -374,6 +439,41 @@ impl Wave {
     }
 }
 
+/// What makes a sound: which synthesizer it's one of. All else in a `Patch` is shared, or left alone by the others.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Synth {
+    #[default]
+    Fm,
+    Analogue,
+}
+
+impl Synth {
+    pub const ALL: [Synth; 2] = [Synth::Fm, Synth::Analogue];
+
+    pub fn of(value: f32) -> Synth {
+        Synth::ALL.get(value as usize).copied().unwrap_or_default()
+    }
+}
+
+/// The waves of an analogue oscillator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    Triangle,
+    /// Half a triangle and half a saw.
+    Shark,
+    Saw,
+    Pulse,
+    Sine,
+}
+
+impl Shape {
+    pub const ALL: [Shape; 5] = [Shape::Triangle, Shape::Shark, Shape::Saw, Shape::Pulse, Shape::Sine];
+
+    pub fn of(value: f32) -> Shape {
+        Shape::ALL.get(value as usize).copied().unwrap_or(Shape::Saw)
+    }
+}
+
 /// What a route can take from. All but the keys, the bend and the slow waves go from 0 to 1, and those from -1 to 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(dead_code)] // Some wait for a sound that uses them.
@@ -422,6 +522,10 @@ impl Patch {
         let mut patch = Patch::default();
         patch.values[op(0, HEARD)] = 0.0;
         patch
+    }
+
+    pub fn synth(&self) -> Synth {
+        Synth::of(self.values[SYNTH])
     }
 
     /// Puts a setting as near to a value as it goes. A place there isn't is left out.

@@ -38,8 +38,8 @@ pub fn apply(v: &mut [f32], age: f32) {
     let release = way(v[SIMPLE_RELEASE]);
     if attack != 0.0 || release != 0.0 {
         let (slower, longer) = ((attack * 6.0).exp2(), (release * 4.0).exp2());
-        for which in 0..=OPS {
-            let at = |setting| if which < OPS { op_envelope(which, setting) } else { filter_envelope(setting) };
+        for which in 0..OPS + 2 {
+            let at = |setting| if which < OPS { op_envelope(which, setting) } else if which == OPS { filter_envelope(setting) } else { amp_envelope(setting) };
             // A little is added too, as many times nothing is still nothing.
             v[at(ATTACK)] = v[at(ATTACK)] * slower + (slower - 1.0).max(0.0) * 0.008;
             v[at(RELEASE)] = v[at(RELEASE)] * longer + (longer - 1.0).max(0.0) * 0.1;

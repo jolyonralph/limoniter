@@ -1,4 +1,5 @@
-//! Limoniter's FM synthesizer: six operators, each a wave that can push any other's along, and itself. `patch` is a
+//! Limoniter's synthesizer. A sound of it is FM's, six operators, each a wave that can push any other's along, and
+//! itself; or the analogue synthesizer's, whose own part of a note is `analogue`. All the rest is shared. `patch` is a
 //! whole sound as numbers; `sounds` has the ready-made ones; this is the instrument of the sound engine that plays them.
 //!
 //! The operators run at twice the speakers' rate while it's played live and four times for an export, since what they
@@ -7,10 +8,12 @@
 //! It runs in the sound thread, so everything is made beforehand. A setting is changed with the order `patch::change`
 //! makes, and every note that's sounding moves to it smoothly.
 
+pub mod analogue;
 mod down;
 mod echo;
 pub mod envelope;
 pub mod order;
+mod phaser;
 pub mod patch;
 mod simple;
 pub mod sounds;
@@ -24,7 +27,7 @@ use crate::engine::SLOTS;
 use crate::engine::effects::Sends;
 use crate::engine::instrument::{Control, Instrument};
 use echo::Echo;
-use patch::{COUNT, GLIDE, Kind, LEGATO, Order, Patch, SETTINGS};
+use patch::{COUNT, GLIDE, Kind, LEGATO, MONO, Order, Patch, SETTINGS};
 use std::sync::Arc;
 use voice::{Desk, Shared, Voice};
 
@@ -69,8 +72,11 @@ enum Key {
 #[derive(Clone, Copy, Debug, Default)]
 struct Note {
     key: Key,
+    key_number: u8,
     /// The middle pedal has it.
     caught: bool,
+    /// Playing one note at a time, the key's still down but another has the note: when it was pressed, or 0.
+    waiting: u32,
 }
 
 pub struct Fm {
@@ -136,7 +142,43 @@ impl Fm {
 
     fn let_go(&mut self, place: usize) {
         self.notes[place].key = Key::Up;
+        // Back to the last key that's still down, if it was playing one at a time.
+        if let Some(back) = (0..self.notes.len()).filter(|i| self.notes[*i].waiting != 0).max_by_key(|i| self.notes[*i].waiting)
+            && self.last == Some(place)
+        {
+            self.pass_on(place, back, self.notes[back].key_number, 0);
+            self.notes[back].waiting = 0;
+            return;
+        }
         self.voices[place].release();
+    }
+
+    /// Has a note go on in another place, for another key.
+    fn pass_on(&mut self, from: usize, to: usize, key: u8, velocity: u8) {
+        self.voices[to].stop(&mut self.desk);
+        self.voices[to] = std::mem::replace(&mut self.voices[from], Voice::silent());
+        self.voices[to].go_to(key, velocity, self.key_pressure[usize::from(key & 127)]);
+        self.last = Some(to);
+    }
+
+    /// Playing one note at a time: the note there is goes on as this one. False if there's none.
+    fn take_over(&mut self, place: usize, key: u8, velocity: u8) -> bool {
+        let Some(from) = self.last.filter(|i| *i != place && self.voices[*i].on && !self.voices[*i].left_behind) else { return false };
+        if self.notes[from].key == Key::Down {
+            self.notes[from].waiting = self.started;
+        }
+        let joined = self.notes[from].key != Key::Up;
+        self.notes[from].caught = false;
+        self.pass_on(from, place, key, velocity);
+        if !joined && self.shared.wanted[LEGATO] >= 0.5 {
+            self.voices[place].slide = 0.0;
+        }
+        true
+    }
+
+    /// No key's waiting for another to be let go.
+    fn stop_waiting(&mut self) {
+        self.notes.iter_mut().for_each(|n| n.waiting = 0);
     }
 
     fn let_go_of(&mut self, which: impl Fn(Note, u8) -> bool) {
@@ -188,7 +230,10 @@ impl Fm {
             }
             // Every controller back, but the volume, the pan and the effects, which stay (MIDI's RP-015).
             121 => self.controllers_back(),
-            123..=127 => self.let_go_of(|_, _| true),
+            123..=127 => {
+                self.stop_waiting();
+                self.let_go_of(|_, _| true);
+            }
             _ => {}
         }
     }
@@ -226,14 +271,22 @@ impl Instrument for Fm {
             }
             _ => 0.0,
         };
-        self.started = self.started.wrapping_add(1);
-        self.voices[place].start(&self.shared, &mut self.desk, (key, velocity), self.started, slide);
-        self.voices[place].pressed = self.key_pressure[usize::from(key & 127)];
-        self.notes[place] = Note { key: Key::Down, caught: false };
+        self.started = self.started.wrapping_add(1).max(1);
+        if self.shared.wanted[MONO] < 0.5 || !self.take_over(place, key, velocity) {
+            // A phaser's sweep goes on through all the notes.
+            let turn = self.voices.iter().find(|v| v.on).or(self.last.map(|i| &self.voices[i])).map_or(0.0, |v| v.phaser.turn);
+            self.voices[place].start(&self.shared, &mut self.desk, (key, velocity), self.started, slide);
+            self.voices[place].pressed = self.key_pressure[usize::from(key & 127)];
+            self.voices[place].phaser.turn = turn;
+        }
+        self.notes[place] = Note { key: Key::Down, key_number: key, ..Note::default() };
         self.last = Some(place);
     }
 
     fn release(&mut self, place: usize) {
+        if std::mem::take(&mut self.notes[place].waiting) != 0 {
+            return;
+        }
         if self.notes[place].key != Key::Down {
             return;
         }
@@ -250,11 +303,11 @@ impl Instrument for Fm {
     }
 
     fn render(&mut self, place: usize, left: &mut [f32], right: &mut [f32]) -> bool {
-        self.voices[place].render(&self.shared, &mut self.desk, left, right, None)
+        self.voices[place].render(&self.shared, &mut self.desk, left, right, None) || self.notes[place].waiting != 0
     }
 
     fn render_with_sends(&mut self, place: usize, left: &mut [f32], right: &mut [f32], sends: &mut Sends) -> bool {
-        self.voices[place].render(&self.shared, &mut self.desk, left, right, Some(sends))
+        self.voices[place].render(&self.shared, &mut self.desk, left, right, Some(sends)) || self.notes[place].waiting != 0
     }
 
     fn echo(&mut self, from: (&[f32], &[f32]), left: &mut [f32], right: &mut [f32]) -> bool {

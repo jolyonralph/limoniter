@@ -38,6 +38,8 @@ pub fn write(patch: &Patch, name: &str, rest: &[String]) -> String {
             Belongs::Whole(_) => (2, 0),
             Belongs::FilterEnvelope(_) => (3, 0),
             Belongs::PitchEnvelope(_) => (4, 0),
+            Belongs::Oscillator(i, _) => (7, i),
+            Belongs::AmpEnvelope(_) => (8, 0),
             Belongs::Lfo(i, _) => (5, i),
             Belongs::Route(i, _) => (6, i),
         };
@@ -92,7 +94,7 @@ fn value(place: usize, said: &str) -> Option<f32> {
 pub fn read(text: &str) -> Result<Read, String> {
     let mut lines = text.trim_start_matches('\u{feff}').lines().map(str::trim).filter(|l| !l.is_empty());
     if !lines.next().is_some_and(|first| first.starts_with(FIRST)) {
-        return Err(tr("This isn't one of Limoniter's FM sounds: its first line doesn't say so.").to_string());
+        return Err(tr("This isn't one of Limoniter's synthesizer sounds: its first line doesn't say so.").to_string());
     }
     let mut read = Read { patch: Patch::usual(), name: String::new(), rest: Vec::new() };
     for line in lines {

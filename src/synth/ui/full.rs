@@ -16,14 +16,20 @@ const TWO: f32 = 900.0;
 impl SynthTab {
     pub(super) fn full(&mut self, ui: &mut Ui) {
         let room = ui.available_size();
+        let analogue = self.synth() == Synth::Analogue;
         let left = (room.x * 0.43).clamp(300.0, 760.0);
         ui.allocate_ui_with_layout(room, Layout::left_to_right(Align::Min), |ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             ui.allocate_ui_with_layout(vec2(left, room.y), Layout::top_down(Align::Min), |ui| {
                 let pictures = (room.y * 0.22).clamp(56.0, 180.0);
-                self.arrangements(ui);
-                let height = ui.available_height() - pictures - 6.0;
-                self.operators(ui, vec2(left, height.max(150.0)));
+                if analogue {
+                    let height = ui.available_height() - pictures - 6.0;
+                    self.oscillators(ui, vec2(left, height.max(150.0)));
+                } else {
+                    self.arrangements(ui);
+                    let height = ui.available_height() - pictures - 6.0;
+                    self.operators(ui, vec2(left, height.max(150.0)));
+                }
                 self.pictures(ui, pictures);
             });
             let right = vec2(ui.available_width(), room.y);
@@ -35,12 +41,12 @@ impl SynthTab {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 18.0;
                         let half = (ui.available_width() - 18.0) / 2.0;
-                        self.scrolled(ui, half, height, Section::Operator);
-                        let other = if self.section == Section::Operator { self.beside() } else { self.section };
+                        self.scrolled(ui, half, height, if analogue { Section::Filter } else { Section::Operator });
+                        let other = self.beside();
                         self.scrolled(ui, half, height, other);
                     });
                 } else {
-                    let section = self.section;
+                    let section = self.alone();
                     self.scrolled(ui, right.x, height, section);
                 }
             });
@@ -49,7 +55,21 @@ impl SynthTab {
 
     /// What's beside the operator when there's room for two and only it's been chosen.
     fn beside(&self) -> Section {
-        Section::Filter
+        match (self.synth(), self.section) {
+            // The filter's always there.
+            (Synth::Analogue, Section::Operator | Section::Filter) => Section::Loudness,
+            (Synth::Fm, Section::Operator | Section::Loudness) => Section::Filter,
+            (_, section) => section,
+        }
+    }
+
+    /// What's shown when there's only room for one.
+    fn alone(&self) -> Section {
+        match (self.synth(), self.section) {
+            (Synth::Analogue, Section::Operator) => Section::Filter,
+            (Synth::Fm, Section::Loudness) => Section::Operator,
+            (_, section) => section,
+        }
     }
 
     fn scrolled(&mut self, ui: &mut Ui, width: f32, height: f32, section: Section) {
@@ -61,6 +81,7 @@ impl SynthTab {
                 match section {
                     Section::Operator => self.operator(ui),
                     Section::Filter => self.filter(ui),
+                    Section::Loudness => self.loudness(ui),
                     Section::Pitch => self.pitch(ui),
                     Section::Waves => self.slow_waves(ui),
                     Section::Routes => self.routes(ui),
@@ -106,23 +127,28 @@ impl SynthTab {
             if std::mem::take(&mut self.ui.show_arrangements) {
                 egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&button.response));
             }
-            // The simple controls are over whatever's here, so it isn't a puzzle why it sounds as it does.
-            let used = [BRIGHTNESS, BITE, SIMPLE_ATTACK, SIMPLE_RELEASE, WIDTH, SPACE].into_iter().filter(|p| self.now.patch.get(*p) != 0.5).count();
-            if used > 0 {
-                let words = tf!("Simple's controls: {} moved", used);
-                if ui.add(Button::new(RichText::new(words).color(theme::accent())).small()).on_hover_text(tr("They're working on top of what's here. Click to put them back to the middle")).clicked() {
-                    for place in [BRIGHTNESS, BITE, SIMPLE_ATTACK, SIMPLE_RELEASE, WIDTH, SPACE] {
-                        self.set(place, 0.5);
-                    }
+            self.simple_moved(ui);
+        });
+    }
+
+    /// The simple controls are over whatever's here, so it isn't a puzzle why it sounds as it does.
+    pub(super) fn simple_moved(&mut self, ui: &mut Ui) {
+        let used = [BRIGHTNESS, BITE, SIMPLE_ATTACK, SIMPLE_RELEASE, WIDTH, SPACE].into_iter().filter(|p| self.now.patch.get(*p) != 0.5).count();
+        if used > 0 {
+            let words = tf!("Simple's controls: {} moved", used);
+            if ui.add(Button::new(RichText::new(words).color(theme::accent())).small()).on_hover_text(tr("They're working on top of what's here. Click to put them back to the middle")).clicked() {
+                for place in [BRIGHTNESS, BITE, SIMPLE_ATTACK, SIMPLE_RELEASE, WIDTH, SPACE] {
+                    self.set(place, 0.5);
                 }
             }
-        });
+        }
     }
 
     fn sections(&mut self, ui: &mut Ui, two: bool) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
-            for i in 0..OPS {
+            let analogue = self.synth() == Synth::Analogue;
+            for i in 0..if analogue { 0 } else { OPS } {
                 let on = self.chosen == i && (two || self.section == Section::Operator);
                 let words = RichText::new((i + 1).to_string()).strong().color(if on { theme::strong_text() } else { theme::text() });
                 let response = ui.add(Button::selectable(on, words).frame_when_inactive(true).min_size(vec2(26.0, 24.0))).on_hover_text(tf!("Operator {}", i + 1));
@@ -134,9 +160,15 @@ impl SynthTab {
                     }
                 }
             }
-            ui.add_space(6.0);
-            let shown = if two && self.section == Section::Operator { self.beside() } else { self.section };
-            for (section, words) in [(Section::Filter, tr("Filter")), (Section::Pitch, tr("Pitch")), (Section::Waves, tr("Slow waves")), (Section::Routes, tr("Routes")), (Section::Whole, tr("Whole sound"))] {
+            if !analogue {
+                ui.add_space(6.0);
+            }
+            let shown = if two { self.beside() } else { self.alone() };
+            for (section, words) in [(Section::Filter, tr("Filter")), (Section::Loudness, tr("Loudness")), (Section::Pitch, tr("Pitch")), (Section::Waves, tr("Slow waves")), (Section::Routes, tr("Routes")), (Section::Whole, tr("Whole sound"))] {
+                // The analogue synthesizer's filter needs no button when it's always there, and FM has no loudness of its own.
+                if section == Section::Loudness && !analogue || section == Section::Filter && analogue && two {
+                    continue;
+                }
                 if ui.add(Button::selectable(shown == section, words).frame_when_inactive(true).min_size(vec2(0.0, 24.0))).clicked() {
                     self.section = section;
                 }
@@ -144,7 +176,7 @@ impl SynthTab {
         });
     }
 
-    fn heading(ui: &mut Ui, words: &str) {
+    pub(super) fn heading(ui: &mut Ui, words: &str) {
         ui.add_space(3.0);
         ui.label(RichText::new(words).size(12.0).color(theme::text_dim()));
     }
@@ -194,7 +226,21 @@ impl SynthTab {
         self.envelope_fields(ui, whose);
     }
 
+    fn loudness(&mut self, ui: &mut Ui) {
+        self.envelope_part(ui, Whose::Loudness, tr("Loudness envelope"));
+        self.fields(ui, &[TOUCHED, VOLUME, PANNING]);
+    }
+
     fn filter(&mut self, ui: &mut Ui) {
+        if self.synth() == Synth::Analogue {
+            Self::heading(ui, tr("Ladder filter"));
+            self.fields(ui, &[CUTOFF, RESONANCE, FOLLOW, FILTER_DEPTH, DRIVE]);
+            if self.now.patch.get(RESONANCE) > 0.9 {
+                ui.label(RichText::new(tr("It whistles by itself. With Follow keys at 100% it can be played.")).color(theme::text_faint()));
+            }
+            self.envelope_part(ui, Whose::Filter, tr("Filter's envelope"));
+            return;
+        }
         self.fields(ui, &[FILTER, STEEP, CUTOFF, RESONANCE, FOLLOW, FILTER_DEPTH]);
         if self.now.patch.get(FILTER) == 0.0 {
             ui.label(RichText::new(tr("There's no filter until a kind is chosen. Its envelope can still be a route's.")).color(theme::text_faint()));
@@ -205,6 +251,7 @@ impl SynthTab {
     fn pitch(&mut self, ui: &mut Ui) {
         self.fields(ui, &[TUNE, BEND_RANGE, GLIDE]);
         self.setting(ui, LEGATO, 260.0);
+        self.setting(ui, MONO, 260.0);
         self.fields(ui, &[PITCH_DEPTH, PITCH_CENTRE]);
         if self.now.patch.get(PITCH_DEPTH) == 0.0 {
             ui.label(RichText::new(tr("The envelope moves nothing while its depth is 0.")).color(theme::text_faint()));
@@ -252,6 +299,7 @@ impl SynthTab {
         let place = route(r, TO);
         let now = self.now.patch.get(place) as usize;
         let moves = |p: usize| SETTINGS[p].kind != Kind::Step;
+        let analogue = self.synth() == Synth::Analogue;
         let used = self.now.patch.get(route(r, FROM)) != 0.0;
         let words = if moves(now) { settings::whole_label(now) } else { tr("Choose what it moves").to_string() };
         let mut chosen = None;
@@ -273,10 +321,16 @@ impl SynthTab {
                 };
                 group(ui, tr("Pitch"), &mut [TUNE, GLIDE, BEND_RANGE, PITCH_DEPTH].into_iter());
                 group(ui, tr("Filter"), &mut [CUTOFF, RESONANCE, FOLLOW, FILTER_DEPTH].into_iter());
-                group(ui, tr("Whole sound"), &mut [VOLUME, PANNING, DETUNE, SPREAD, DRIVE, CHORUS, REVERB, ECHO, ECHO_TIME, ECHO_AGAIN, ECHO_TONE].into_iter());
+                group(ui, tr("Whole sound"), &mut [VOLUME, PANNING, DETUNE, SPREAD, DRIVE, PHASER, PHASER_RATE, PHASER_AGAIN, CHORUS, REVERB, ECHO, ECHO_TIME, ECHO_AGAIN, ECHO_TONE].into_iter());
+                if analogue {
+                    group(ui, tr("Noise and drift"), &mut [NOISE, NOISE_SOFT, DRIFT].into_iter());
+                }
                 group(ui, tr("Simple controls"), &mut [BRIGHTNESS, BITE, SIMPLE_ATTACK, SIMPLE_RELEASE, WIDTH, SPACE].into_iter());
                 ui.separator();
-                for i in 0..OPS {
+                for i in 0..if analogue { OSCS } else { 0 } {
+                    group(ui, &tf!("Oscillator {}", i + 1), &mut (O_WAVE..=O_PULSE).map(|s| osc(i, s)));
+                }
+                for i in 0..if analogue { 0 } else { OPS } {
                     group(ui, &tf!("Operator {}", i + 1), &mut (WAVE..=KEY_SPEED).map(|s| op(i, s)).chain((0..OPS).map(|to| joins(i, to))));
                 }
                 ui.separator();
@@ -296,6 +350,7 @@ impl SynthTab {
         self.fields(ui, &[UNISON, DETUNE, SPREAD]);
         Self::heading(ui, tr("Effects"));
         self.fields(ui, &[DRIVE, CHORUS, REVERB]);
+        self.fields(ui, &[PHASER, PHASER_RATE, PHASER_AGAIN]);
         self.fields(ui, &[ECHO, ECHO_TIME, ECHO_AGAIN, ECHO_TONE]);
         Self::heading(ui, tr("Simple controls"));
         self.fields(ui, &[BRIGHTNESS, BITE, SIMPLE_ATTACK, SIMPLE_RELEASE, WIDTH, SPACE]);

@@ -1168,7 +1168,11 @@ pub fn relative(root: &Path, path: &Path) -> String {
 /// The files a few letters find, shown in place of the tree while the Explorer's filter is typed in.
 pub fn filtered(ui: &mut Ui, root: &Path, files: &[PathBuf], filter: &str, active: Option<&Path>, colours: &Colours) -> Vec<Act> {
     let mut acts = Vec::new();
-    let found = workspace::find(filter, files.iter().map(|p| (p.as_path(), relative(root, p))), 300);
+    let shown: Vec<(&Path, String)> = files.iter().map(|p| (p.as_path(), relative(root, p))).collect();
+    let mut found = workspace::find(filter, shown.iter().cloned(), 300);
+    // Files whose notes have the letters in them come after (hook: disk_notes).
+    let names: Vec<&Path> = found.iter().map(|f| f.0).collect();
+    found.extend(crate::disk_notes::found_in_notes(filter, &shown, &names));
     if found.is_empty() {
         ui.label(RichText::new(crate::i18n::tr("No file's name has those letters in that order.")).color(crate::theme::text_faint()).size(12.5));
         return acts;

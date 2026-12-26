@@ -978,7 +978,10 @@ fn encode(mnemonic: &str, operand_text: &str, line: &mut Line, bits: u8) -> Resu
             return Err(crate::i18n::tf!("{name} jumps to a label"));
         };
         let target = line.eval(text)?;
+        let level = Level::from(line.setting("cpu").unwrap_or(Level::Any as i64));
         let fits_short = line.known(text).is_some_and(|t| fits_i8(t - (line.here() + 2)));
+        // Before the 386 there's only the short form, so it takes that room whether or not its label is known yet.
+        let fits_short = if level < Level::I386 && !line.checking() { true } else { line.takes_short(fits_short) };
         if distance != Distance::Near && (fits_short || distance == Distance::Short) {
             if line.checking() && !fits_i8(target - (line.here() + 2)) {
                 return Err(crate::i18n::tf!("{text} is {} bytes away, out of a short jump's reach", target - (line.here() + 2)));
@@ -989,7 +992,6 @@ fn encode(mnemonic: &str, operand_text: &str, line: &mut Line, bits: u8) -> Resu
         }
         // A near conditional jump is the 386's: before it, a short jump over a near one is the way.
         let size = if bits == 32 { 4 } else { 2 };
-        let level = Level::from(line.setting("cpu").unwrap_or(Level::Any as i64));
         if level < Level::I386 && line.checking() {
             return Err(crate::i18n::tf!("{text} is {} bytes away, out of a short jump's reach, and near conditional jumps need a 386: jump over a JMP with the opposite condition", target - (line.here() + 2)));
         }
@@ -1311,6 +1313,7 @@ fn encode(mnemonic: &str, operand_text: &str, line: &mut Line, bits: u8) -> Resu
                     let target = line.eval(text)?;
                     if !call && distance != Distance::Near {
                         let fits_short = line.known(text).is_some_and(|t| fits_i8(t - (line.here() + 2)));
+                        let fits_short = line.takes_short(fits_short);
                         if fits_short || distance == Distance::Short {
                             if line.checking() && !fits_i8(target - (line.here() + 2)) {
                                 return Err(crate::i18n::tf!("{text} is {} bytes away, out of a short jump's reach", target - (line.here() + 2)));

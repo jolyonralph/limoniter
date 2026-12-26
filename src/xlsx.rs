@@ -109,7 +109,7 @@ fn shared_strings(xml: &[u8]) -> Result<Vec<String>, String> {
 
 /// How a cell's number is shown, as far as it matters here.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Shown {
+pub(crate) enum Shown {
     Plain,
     Date,
     DateTime,
@@ -118,7 +118,7 @@ enum Shown {
 
 /// Which of a number format's pieces say it's a date or a time. Quoted text, escaped letters, colours and
 /// conditions in brackets are skipped, and `m` is a minute only when beside hours or seconds.
-fn shown_by_format(code: &str) -> Shown {
+pub(crate) fn shown_by_format(code: &str) -> Shown {
     let (mut date, mut time, mut month) = (false, false, false);
     let mut chars = code.chars().peekable();
     while let Some(c) = chars.next() {
@@ -158,7 +158,7 @@ fn shown_by_format(code: &str) -> Shown {
 }
 
 /// The built-in format ids that are dates or times.
-fn shown_by_id(id: u32) -> Shown {
+pub(crate) fn shown_by_id(id: u32) -> Shown {
     match id {
         14..=17 | 27..=31 | 34..=36 | 50..=58 => Shown::Date,
         18..=21 | 45..=47 => Shown::Time,
@@ -204,11 +204,12 @@ pub(crate) fn date_text(days: i64, system_1904: bool) -> String {
 }
 
 /// What a number cell shows: the number as it is, or the date or time its format says it is.
-fn shown_number(text: &str, shown: Shown, system_1904: bool) -> Cell {
+pub(crate) fn shown_number(text: &str, shown: Shown, system_1904: bool) -> Cell {
     let Ok(value) = text.trim().parse::<f64>() else {
         return Cell::Text(text.to_string());
     };
-    if shown == Shown::Plain || !value.is_finite() || value < 0.0 && shown == Shown::Time {
+    // Excel's last day is 31 December 9999, day 2,958,465: a number past it is no date, whatever its format.
+    if shown == Shown::Plain || !value.is_finite() || value.abs() >= 2_958_466.0 || value < 0.0 && shown == Shown::Time {
         return plain_number(text, value);
     }
     let whole = value.floor();

@@ -1384,7 +1384,7 @@ pub fn icon_for(name: &str, light: bool) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A zip with nothing compressed, as a .vsix is (compressed or not).

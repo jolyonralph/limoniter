@@ -128,7 +128,8 @@ pub struct Song {
 }
 
 /// The songs, in the order they play.
-pub const SONGS: [Song; 2] = [
+// A static, not a const: a const put the music in the program once for each place that uses it.
+pub static SONGS: [Song; 2] = [
     Song { bytes: include_bytes!("../data/about-sae.mp3"), file: "about-sae.mp3", title: "Share and Enjoy", seconds: TRACK_SECONDS, bar_starts: &BAR_STARTS, shapes: &SHAPES },
     Song { bytes: include_bytes!("../data/about-sae-2.mp3"), file: "about-sae-2.mp3", title: "High as the Aces", seconds: TRACK_SECONDS_2, bar_starts: &BAR_STARTS_2, shapes: &SHAPES_2 },
 ];

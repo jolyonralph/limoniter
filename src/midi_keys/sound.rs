@@ -77,7 +77,7 @@ impl Choice {
     }
 
     /// The SoundFont that's still being read, if one is.
-    fn is_reading(&self) -> Option<&PathBuf> {
+    pub(super) fn is_reading(&self) -> Option<&PathBuf> {
         self.coming.as_ref().map(|(path, _)| path).or_else(|| self.font.as_ref().filter(|f| f.reading.is_some()).map(|f| &f.path))
     }
 
@@ -240,9 +240,11 @@ impl Panel {
                     ui.add_space(4.0);
                     ui.label(RichText::new(words).color(theme::text_dim()));
                 };
-                heading(ui, tr("FM synthesizer"));
-                for (i, sound) in fm::sounds::ALL.iter().enumerate() {
-                    ui.selectable_value(&mut keys, Keys::Fm(i), sound.name());
+                for (synth, words) in [(fm::patch::Synth::Fm, tr("FM synthesizer")), (fm::patch::Synth::Analogue, tr("Analogue synthesizer"))] {
+                    heading(ui, words);
+                    for i in fm::sounds::of(synth) {
+                        ui.selectable_value(&mut keys, Keys::Fm(i), fm::sounds::ALL[i].name());
+                    }
                 }
                 if self.keys.font.as_ref().is_some_and(|f| !f.sounds.is_empty()) {
                     heading(ui, tr("SoundFont"));

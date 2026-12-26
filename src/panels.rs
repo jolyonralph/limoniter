@@ -46,6 +46,8 @@ pub struct ImageView<'a> {
     /// A PNG.
     pub picture: Option<&'a [u8]>,
     pub selected: Option<&'a crate::media::Entry>,
+    /// What the chosen file says of itself if it's a program (`file_kinds_exe`).
+    pub program: &'a [crate::media::InfoSection],
 }
 
 impl DocView<'_> {
@@ -1111,6 +1113,8 @@ struct Properties {
     owners: Option<(PathBuf, Owners)>,
     /// A picture file's details and thumbnail, for the path and the size and time it had when they were read.
     details: Option<PictureDetails>,
+    /// The notes kept beside the file in front (see `disk_notes`).
+    notes: crate::disk_notes::Editor,
 }
 
 struct PictureDetails {
@@ -1347,6 +1351,10 @@ fn properties_panel(ui: &mut Ui, p: &mut Properties, doc: &DocView<'_>, actions:
                 }
             }
         });
+        // Notes kept beside any saved file (hook: disk_notes).
+        if let Some(path) = doc.path.filter(|path| !crate::disk_notes::is_notes_file(path)) {
+            section(ui, "Notes", "properties-notes", |ui| crate::disk_notes::draw(ui, &mut p.notes, path));
+        }
         if let Some(image) = &doc.image {
             image_sections(ui, &mut p.picture, image, &mut rows_for_copy);
         } else {
@@ -1478,6 +1486,17 @@ fn image_sections(ui: &mut Ui, picture: &mut Option<(String, Option<egui::Textur
             }
             property_row(ui, "In:", &image.place, rows);
         });
+        for (index, info) in image.program.iter().enumerate() {
+            section(ui, &info.title, &format!("properties-image-program-{index}-{}", info.title), |ui| {
+                for (label, value) in &info.rows {
+                    if label.is_empty() {
+                        ui.add(egui::Label::new(RichText::new(value).size(12.5)).wrap());
+                    } else {
+                        property_row(ui, &format!("{label}:"), value, rows);
+                    }
+                }
+            });
+        }
     }
 }
 

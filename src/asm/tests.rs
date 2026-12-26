@@ -650,3 +650,23 @@ fn the_68000_warns_of_what_vasm_refuses_but_still_makes_the_program() {
     assert!(assembly.ok());
     assert_eq!(assembly.warnings.iter().map(|w| w.line).collect::<Vec<_>>(), [0, 1]);
 }
+
+/// Jumps just at the edge of a short jump's reach, whose own size moves their labels: whatever they become, every label
+/// is where the program ends up. A mouse driver came out two bytes wrong when one went back and forth (0.26).
+#[test]
+fn x86_jumps_at_the_edge_of_their_reach_settle() {
+    for cpu in ["8086", "386"] {
+        for gap in 100..140 {
+            for between in 0..8 {
+                let source = format!("bits 16\ncpu {cpu}\norg 100h\nfirst: jmp third\n{}{}jmp second\ntimes {} db 90h\nsecond: jmp first\nthird: dw second,third\n", if cpu == "386" { "je third\n" } else { "" }, "nop\n".repeat(between), gap);
+                let made = assemble(&x86::X86, Path::new("t.asm"), &source, &|_| Err(String::new()));
+                assert!(made.ok() && made.warnings.is_empty(), "{cpu} {gap} {between}: {:?} {:?}", made.problems, made.warnings);
+                let bytes = made.image(0x100, made.highest().unwrap());
+                let words = &bytes[bytes.len() - 4..];
+                let third = 0x100 + bytes.len() as u16 - 4;
+                assert_eq!(u16::from_le_bytes([words[2], words[3]]), third, "{cpu} {gap} {between}");
+                assert!((2..=3).contains(&(third - u16::from_le_bytes([words[0], words[1]]))));
+            }
+        }
+    }
+}

@@ -246,8 +246,8 @@ impl Limoniter {
         done
     }
 
-    /// What a picture of the synthesizer can be told, with semicolons between: "simple", "full", a part of the Full
-    /// page ("filter", "pitch", "waves", "routes", "whole"), "op=3", "sound=4", "dx7=5" for an arrangement, "playing"
+    /// What a picture of the synthesizer can be told, with semicolons between: "simple", "full", "synth=1" for
+    /// the analogue one, a part of the Full page ("filter", "loudness", "pitch", "waves", "routes", "whole"), "op=3", "sound=4", "dx7=5" for an arrangement, "playing"
     /// for a chord held on a keyboard that isn't there, "learning", "surprise", "trouble" and "asks".
     pub(super) fn synth_screenshot_step(&mut self, value: &str) {
         if !self.synth_front() {
@@ -260,6 +260,8 @@ impl Limoniter {
                 "simple" => tab.page = Page::Simple,
                 "full" => tab.page = Page::Full,
                 "op" => (tab.chosen, tab.section) = (number.clamp(1, 6) - 1, Section::Operator),
+                "synth" => tab.change_synth(crate::fm::patch::Synth::of(number as f32)),
+                "loudness" => tab.section = Section::Loudness,
                 "filter" => tab.section = Section::Filter,
                 "pitch" => tab.section = Section::Pitch,
                 "waves" => tab.section = Section::Waves,

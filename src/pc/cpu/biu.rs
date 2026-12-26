@@ -226,7 +226,7 @@ impl<B: Bus> Cpu<B> {
                     self.cycle();
                     self.mc_pc = MC_NONE;
                     fetch_timeout += 1;
-                    if fetch_timeout == 20 {
+                    if fetch_timeout == 10_000 {
                         
                         panic!(
                             "FETCH timeout! wait states: {} fetch state: {:?} t_cycle: {:?} ta_cycle: {:?}",

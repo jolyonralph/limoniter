@@ -1985,6 +1985,8 @@ fn main_menu(rt: &mut Runtime, view: &View, ui: &mut Ui) {
         Some(super::limamp_skin_menu::Ask::Act(act)) => rt.todo.push(Do::Act(act)),
         None => {}
     }
+    // The DJ routing's presets, and cueing the player (the rest is under Settings, Sound, DJ routing).
+    crate::fit::menu_button(ui, crate::i18n::tr("DJ routing"), crate::audio_bus::panel::menu_items);
     ui.separator();
     if ui.button(crate::i18n::tr("Close LimAmp")).clicked() {
         rt.todo.push(Do::Close);

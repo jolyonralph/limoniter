@@ -9,6 +9,7 @@ use crate::engine::song::{ControlData, NoteData, SongData};
 use crate::engine::tests::memory_asked;
 use std::f64::consts::TAU;
 
+mod ladder;
 mod measure;
 mod played;
 
@@ -365,7 +366,7 @@ fn song(controls: bool) -> SongData {
             1 => Control::Bend(dice.roll(16_000) as i16 - 8000),
             2 => Control::Controller([1, 7, 10, 11, 64, 66, 91, 93][dice.roll(8) as usize], dice.roll(128) as u8),
             3 => Control::Pressure(dice.roll(128) as u8),
-            4 => choose(dice.roll(14) as usize),
+            4 => choose(dice.roll(sounds::ALL.len() as u64) as usize),
             _ => change(UNISON, 1.0 + dice.roll(5) as f32),
         };
         all.push(ControlData { part: 0, tick: i * 10, control });
@@ -408,7 +409,7 @@ fn the_sound_thread_never_allocates() {
             remote.note_off(0, dice.roll(128) as u8);
         }
         match round % 9 {
-            0 => remote.control(0, choose(dice.roll(16) as usize)),
+            0 => remote.control(0, choose(dice.roll(sounds::ALL.len() as u64 + 2) as usize)),
             1 => remote.control(0, Control::Controller(dice.roll(128) as u8, dice.roll(128) as u8)),
             2 => remote.control(0, Control::Bend(4000)),
             3 if round % 4 == 0 => remote.panic(),
@@ -505,7 +506,13 @@ fn everything(four_rates: bool) -> Patch {
         }
         p.set(joins((i + 1) % OPS, i), 0.4);
     }
-    for at in (0..OPS).map(|i| op_envelope(i, 0)).chain([filter_envelope(0), pitch_envelope(0)]) {
+    for i in 0..OSCS {
+        for (s, v) in [(O_WAVE, Shape::Pulse as usize as f32), (O_LEVEL, 0.5), (O_SEMITONES, i as f32 * 7.0), (O_PULSE, 0.3)] {
+            p.set(osc(i, s), v);
+        }
+    }
+    [(NOISE, 0.1), (PHASER, 0.5), (PHASER_RATE, 3.0)].into_iter().for_each(|(s, v)| p.set(s, v));
+    for at in (0..OPS).map(|i| op_envelope(i, 0)).chain([filter_envelope(0), pitch_envelope(0), amp_envelope(0)]) {
         for (s, v) in [
             (FOUR_RATES, rates),
             (DELAY, 0.004),
@@ -571,8 +578,16 @@ fn played(patch: &Patch, changes: &[(usize, f32)]) -> Vec<f32> {
 #[test]
 fn every_setting_does_something() {
     let mut idle = Vec::new();
-    for four_rates in [false, true] {
-        let patch = everything(four_rates);
+    for (four_rates, synth) in [(false, Synth::Fm), (true, Synth::Fm), (false, Synth::Analogue), (true, Synth::Analogue)] {
+        let patch = with(everything(four_rates), &[(SYNTH, synth as usize as f32)]);
+        // It has no joins to route to.
+        let patch = if synth == Synth::Analogue { with(patch, &[(route(6, TO), osc(0, O_PULSE) as f32), (route(7, TO), osc(0, O_PULSE) as f32)]) } else { patch };
+        // The other synthesizer's own settings do nothing.
+        let others = |i: usize| match belongs(i) {
+            Belongs::Operator(..) | Belongs::Envelope(..) | Belongs::Join(..) | Belongs::Whole(FILTER | STEEP) => synth == Synth::Analogue,
+            Belongs::Oscillator(..) | Belongs::AmpEnvelope(_) | Belongs::Whole(NOISE | NOISE_SOFT | DRIFT | TOUCHED | SYNC) => synth == Synth::Fm,
+            _ => false,
+        };
         let as_it_is = played(&patch, &[]);
         for (i, s) in SETTINGS.iter().enumerate() {
             let now = patch.get(i);
@@ -581,7 +596,9 @@ fn every_setting_does_something() {
             let also = if i < WHOLE_FROM && patch_is(i, HERTZ) { vec![(i - HERTZ + FIXED, 1.0)] } else { Vec::new() };
             let base = if also.is_empty() { as_it_is.clone() } else { played(&patch, &also) };
             let changed = played(&patch, &[also, vec![(i, to)]].concat());
-            if changed == base {
+            if others(i) {
+                assert!(changed == base, "{} is heard in {synth:?}", name(i));
+            } else if changed == base {
                 idle.push((four_rates, name(i)));
             }
         }

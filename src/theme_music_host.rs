@@ -153,6 +153,10 @@ impl Limoniter {
             (None, Some(m)) => Some((crate::theme_audio::LIMAMP_LANE, m)),
             (None, None) => wanted,
         };
+        // DJ routing (audio_bus): a change of routing is followed, and underruns are said.
+        if let Some(line) = self.theme_music.engine.follow_setup() {
+            self.script_output.push(line);
+        }
         if wanted.is_some()
             && !self.theme_music.engine.is_open()
             && !self.theme_music.engine.failed

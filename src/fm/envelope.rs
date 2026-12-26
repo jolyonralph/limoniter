@@ -40,6 +40,13 @@ pub fn curve(through: f32, bend: f32) -> f32 {
     if k.abs() < 0.01 { through } else { (-k * through).exp_m1() / (-k).exp_m1() }
 }
 
+/// How far through a curve gets to a height.
+fn along(height: f32, bend: f32) -> f32 {
+    let k = bend * 8.0;
+    let through = if k.abs() < 0.01 { height } else { -(height * (-k).exp_m1()).ln_1p() / k };
+    if through.is_finite() { through.clamp(0.0, 1.0) } else { 1.0 }
+}
+
 /// A DX7's level, 0 to 99, as octaves below the top. Its first twenty steps are bigger than the rest.
 pub fn octaves(level: f32) -> f32 {
     const LOW: [f32; 20] = [0.0, 5.0, 9.0, 13.0, 17.0, 20.0, 23.0, 25.0, 27.0, 29.0, 31.0, 33.0, 35.0, 37.0, 39.0, 41.0, 42.0, 43.0, 45.0, 46.0];
@@ -57,6 +64,12 @@ impl Envelope {
     pub fn new(s: &[f32], loudness: bool) -> Envelope {
         let height = if loudness { octaves(s[LEVEL_4]) } else { s[LEVEL_4] / 99.0 };
         Envelope { height, ..Envelope::default() }
+    }
+
+    /// Struck again before it's died away: up from where it is, and not from nothing.
+    pub fn again(&mut self, s: &[f32]) {
+        (self.rate, self.stage, self.from) = (0, Stage::Attack, 0.0);
+        self.through = if s[FOUR_RATES] >= 0.5 { 0.0 } else { along(self.value.clamp(0.0, 1.0), s[ATTACK_CURVE]) };
     }
 
     /// On by so many seconds (of the envelope's own, which may be faster than the clock's).

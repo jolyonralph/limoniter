@@ -336,6 +336,17 @@ struct Ring {
     coming: Option<(crate::autodj::Kind, f64)>,
     /// What Auto DJ is doing, for its tab; None with Auto DJ off.
     dj: Option<DjNow>,
+    /// Each deck's sound before its fader, frame for frame with `frames`, while a DJ routing wants it for cueing
+    /// (empty otherwise, or when it's fallen out of step, until the next delivery puts it back).
+    decks: VecDeque<[[f32; 2]; 2]>,
+}
+
+impl Ring {
+    /// Lets go of the waiting sound (and the decks' with it).
+    fn clear(&mut self) {
+        self.frames.clear();
+        self.decks.clear();
+    }
 }
 
 pub fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -590,6 +601,8 @@ impl Feeder {
 pub struct DjLink {
     pub choice: Arc<Mutex<Choice>>,
     pub shelf: Arc<Shelf>,
+    /// Each deck's own sound is wanted as well as the mix (a DJ routing is playing: see `audio_bus`).
+    pub taps: Arc<AtomicBool>,
 }
 
 /// How long a deck's level takes to move to a new one: quickly when the person changes something, slowly when a
@@ -673,11 +686,38 @@ struct Desk {
     gains_in: Vec<f32>,
     mixed: Vec<[f32; 2]>,
     out: Vec<[f32; 2]>,
+    /// The decks' own sound for the block in `mixed`, while it's wanted, and what of it the limiter's delay holds.
+    deck_taps: Vec<[[f32; 2]; 2]>,
+    deck_held: VecDeque<[[f32; 2]; 2]>,
 }
 
 impl Desk {
     fn new(link: DjLink, rate: u32, lane_stop: Option<Arc<AtomicBool>>) -> Desk {
-        Desk { link, rate, lane_stop, analyst: None, known: HashMap::new(), outgoing: None, limiter: Limiter::new(rate, crate::autodj::CEILING_LEVELLED), gain: 1.0, gain_want: 1.0, slew: 1.0, levelled_for: None, asked: None, failed_next: None, trim_next: false, length: None, on: false, swaps: 0, edits_seen: 0, morph: None, eq: [crate::autodj_fx::Eq3::new(rate), crate::autodj_fx::Eq3::new(rate)], recent: std::collections::VecDeque::new(), left: Vec::new(), right: Vec::new(), gains: Vec::new(), gains_out: Vec::new(), gains_in: Vec::new(), mixed: Vec::new(), out: Vec::new() }
+        Desk { link, rate, lane_stop, analyst: None, known: HashMap::new(), outgoing: None, limiter: Limiter::new(rate, crate::autodj::CEILING_LEVELLED), gain: 1.0, gain_want: 1.0, slew: 1.0, levelled_for: None, asked: None, failed_next: None, trim_next: false, length: None, on: false, swaps: 0, edits_seen: 0, morph: None, eq: [crate::autodj_fx::Eq3::new(rate), crate::autodj_fx::Eq3::new(rate)], recent: std::collections::VecDeque::new(), left: Vec::new(), right: Vec::new(), gains: Vec::new(), gains_out: Vec::new(), gains_in: Vec::new(), mixed: Vec::new(), out: Vec::new(), deck_taps: Vec::new(), deck_held: VecDeque::new() }
+    }
+
+    fn taps_wanted(&self) -> bool {
+        self.link.taps.load(Ordering::Relaxed)
+    }
+
+    /// Notes the decks' own sound for the block about to be delivered: `left` on deck `a` and `right` on deck `b`
+    /// (either may be absent), taken before Auto DJ's levels and fades.
+    fn tap_decks(&mut self, frames: usize, a: Option<usize>, b: Option<usize>) {
+        self.deck_taps.clear();
+        if !self.taps_wanted() {
+            return;
+        }
+        for i in 0..frames {
+            let mut f = [[0.0; 2]; 2];
+            if let Some(d) = a {
+                f[d.min(1)] = [self.left.get(i * 2).copied().unwrap_or(0.0), self.left.get(i * 2 + 1).copied().unwrap_or(0.0)];
+            }
+            if let Some(d) = b {
+                let r = [self.right.get(i * 2).copied().unwrap_or(0.0), self.right.get(i * 2 + 1).copied().unwrap_or(0.0)];
+                f[d.min(1)] = [f[d.min(1)][0] + r[0], f[d.min(1)][1] + r[1]];
+            }
+            self.deck_taps.push(f);
+        }
     }
 
     fn choice(&self) -> Choice {
@@ -734,9 +774,32 @@ impl Desk {
     /// Puts mixed frames through the limiter and into the queue, saying where the track shown is.
     fn deliver(&mut self, ring: &Mutex<Ring>, at: Place) {
         self.out.clear();
+        let holding_before = self.limiter.holding();
         self.limiter.process(&self.mixed, &mut self.out);
         let held = self.limiter.holding() as f64 / f64::from(self.rate.max(1));
         let mut ring = lock(ring);
+        if self.taps_wanted() {
+            // The decks' sound is held back as long as the limiter holds the mix's, so the two stay in step.
+            if self.deck_held.len() != holding_before {
+                self.deck_held.clear();
+                self.deck_held.resize(holding_before, [[0.0; 2]; 2]);
+            }
+            self.deck_taps.resize(self.mixed.len(), [[0.0; 2]; 2]);
+            self.deck_held.extend(self.deck_taps.drain(..));
+            // Out of step (just switched on, or the plain way delivered some), the decks start again in step, silent
+            // until the sound waiting is played.
+            if ring.decks.len() != ring.frames.len() {
+                let len = ring.frames.len();
+                ring.decks.clear();
+                ring.decks.resize(len, [[0.0; 2]; 2]);
+            }
+            for _ in 0..self.out.len() {
+                let f = self.deck_held.pop_front().unwrap_or([[0.0; 2]; 2]);
+                ring.decks.push_back(f);
+            }
+        } else {
+            self.deck_held.clear();
+        }
         ring.frames.extend(self.out.iter().copied());
         ring.at = Place { seconds: (at.seconds - held).max(0.0), ..at };
         // The analysis waits while the player is short of sound (under half of what it keeps ready).
@@ -748,7 +811,15 @@ impl Desk {
     fn flush(&mut self, ring: &Mutex<Ring>) {
         self.out.clear();
         self.limiter.flush(&mut self.out);
-        lock(ring).frames.extend(self.out.iter().copied());
+        let mut ring = lock(ring);
+        if self.taps_wanted() && ring.decks.len() == ring.frames.len() {
+            for _ in 0..self.out.len() {
+                let f = self.deck_held.pop_front().unwrap_or([[0.0; 2]; 2]);
+                ring.decks.push_back(f);
+            }
+        }
+        self.deck_held.clear();
+        ring.frames.extend(self.out.iter().copied());
     }
 }
 
@@ -872,6 +943,7 @@ impl Feeder {
             m.advance(todo as f64 / f64::from(self.rate));
         }
         desk.step_gains(todo);
+        desk.tap_decks(todo, Some(d), None);
         desk.mixed.clear();
         desk.mixed.extend(desk.left.as_chunks::<2>().0.iter().zip(&desk.gains).map(|(f, g)| [f[0] * g, f[1] * g]));
         desk.deliver(ring, Place { file: self.current.clone(), seconds, order, row });
@@ -1106,6 +1178,7 @@ impl Feeder {
             }
         }
         desk.step_gains(n);
+        desk.tap_decks(n, (!out.over).then_some(out.decks[0]), Some(out.decks[1]));
         desk.mixed.clear();
         if let Some(rig) = out.rig.as_mut() {
             desk.gains_out.clear();
@@ -1191,7 +1264,7 @@ pub struct Mixed {
 pub fn render_mix(files: &[String], choice: Choice, open: &Opener, shelf: &Arc<Shelf>, rate: u32, most: f64, stop: &dyn Fn() -> bool, progress: &mut dyn FnMut(f64), sink: &mut dyn FnMut(&[[f32; 2]])) -> Option<Mixed> {
     let music = Music { files: files.to_vec(), shuffle: false, looping: false, repeat_one: false, volume: 100, requests: Vec::new() };
     let mut feeder = Feeder::new(music.clone(), Arc::new(Mutex::new(Live::of(&music))), rate, None, open.clone(), 1);
-    feeder.dj = Some(Desk::new(DjLink { choice: Arc::new(Mutex::new(choice)), shelf: shelf.clone() }, rate, None));
+    feeder.dj = Some(Desk::new(DjLink { choice: Arc::new(Mutex::new(choice)), shelf: shelf.clone(), taps: Arc::new(AtomicBool::new(false)) }, rate, None));
     let ring = Mutex::new(Ring::default());
     let mut mixed = Mixed::default();
     let mut total = 0usize;
@@ -1285,11 +1358,11 @@ impl Lane {
             while !stop.load(Ordering::Relaxed) {
                 if skip.swap(false, Ordering::Relaxed) {
                     feeder.skip_track();
-                    lock(&ring).frames.clear();
+                    lock(&ring).clear();
                 }
                 if back.swap(false, Ordering::Relaxed) {
                     feeder.back_track();
-                    lock(&ring).frames.clear();
+                    lock(&ring).clear();
                 }
                 let to = seek.swap(0, Ordering::Relaxed);
                 if to > 0 {
@@ -1351,7 +1424,7 @@ impl Feeder {
             source.seek(seconds);
             let (now, order, row) = source.place();
             let mut ring = lock(ring);
-            ring.frames.clear();
+            ring.clear();
             ring.at.seconds = now;
             ring.at.order = order;
             ring.at.row = row;
@@ -1440,11 +1513,13 @@ pub struct Mixer {
     /// LimAmp's Auto DJ: what's chosen for the list playing, and what's known of its tracks.
     dj_choice: Arc<Mutex<Choice>>,
     shelf: Arc<Shelf>,
+    /// Each deck's own sound is wanted (a DJ routing plays, and cues it).
+    taps: Arc<AtomicBool>,
 }
 
 impl Mixer {
     pub fn new(rate: u32, open: Opener) -> Mixer {
-        Mixer { rate: rate.max(8000), lanes: Vec::new(), settings: Settings::default(), pause_gain: 1.0, front: None, places: HashMap::new(), open, threaded: true, feeders: Vec::new(), eq: crate::limamp_eq::Equaliser::new(rate), balance: 0.0, tap: Arc::new(Mutex::new(crate::limamp_vis::Tap::default())), dj_choice: Arc::new(Mutex::new(Choice::default())), shelf: Shelf::new(crate::autodj_store::folder()) }
+        Mixer { rate: rate.max(8000), lanes: Vec::new(), settings: Settings::default(), pause_gain: 1.0, front: None, places: HashMap::new(), open, threaded: true, feeders: Vec::new(), eq: crate::limamp_eq::Equaliser::new(rate), balance: 0.0, tap: Arc::new(Mutex::new(crate::limamp_vis::Tap::default())), dj_choice: Arc::new(Mutex::new(Choice::default())), shelf: Shelf::new(crate::autodj_store::folder()), taps: Arc::new(AtomicBool::new(false)) }
     }
 
     /// LimAmp's Auto DJ, as chosen for the list it plays. Its lane follows a change at once, mid-track; no other
@@ -1637,7 +1712,7 @@ impl Mixer {
                 && let Some((_, feeder)) = self.feeders.iter_mut().find(|(n, _)| n == front)
             {
                 feeder.back_track();
-                lock(&lane.ring).frames.clear();
+                lock(&lane.ring).clear();
             }
         }
     }
@@ -1684,7 +1759,7 @@ impl Mixer {
             self.make_room();
             let resume = self.places.get(n).cloned();
             let level = if n == LIMAMP_LANE { f32::from(music.volume) / 100.0 } else { self.wanted_level(music) };
-            let dj = (n == LIMAMP_LANE).then(|| DjLink { choice: self.dj_choice.clone(), shelf: self.shelf.clone() });
+            let dj = (n == LIMAMP_LANE).then(|| DjLink { choice: self.dj_choice.clone(), shelf: self.shelf.clone(), taps: self.taps.clone() });
             let (lane, feeder) = Lane::start(n, music, self.rate, resume, &self.open, level, self.threaded, dj);
             if let Some(feeder) = feeder {
                 self.feeders.push((n.to_string(), feeder));
@@ -1738,6 +1813,25 @@ impl Mixer {
 
     /// Mixes the next `out.len() / 2` frames, left and right one after the other.
     pub fn render(&mut self, out: &mut [f32]) {
+        self.render_into(out, None);
+    }
+
+    /// Asks for each deck's own sound alongside the mix (or stops asking), for a DJ routing's cueing and deck feeds.
+    pub fn want_taps(&mut self, on: bool) {
+        self.taps.store(on, Ordering::Relaxed);
+    }
+
+    /// Mixes a block for the DJ buses: the mix into `block.mix`, and into its strips the sound of LimAmp's player
+    /// and of Auto DJ's two decks, each before its fader (the player's before its volume and pause; a deck's before
+    /// Auto DJ's level and crossfade).
+    pub fn render_block(&mut self, block: &mut crate::audio_bus::Block) {
+        let n = block.frames;
+        let [player, a, b, ..] = &mut block.strips;
+        let mut taps = Taps { player: &mut player[..n], decks: [&mut a[..n], &mut b[..n]] };
+        self.render_into(block.mix[..n].as_flattened_mut(), Some(&mut taps));
+    }
+
+    fn render_into(&mut self, out: &mut [f32], mut taps: Option<&mut Taps<'_>>) {
         out.fill(0.0);
         let frames = out.len() / 2;
         let rate = self.rate as f32;
@@ -1763,7 +1857,12 @@ impl Mixer {
             let step = if lane.quick { quick_step } else if is_limamp { limamp_step } else { fade_step };
             let mut ring = lock(&lane.ring);
             let mut pause = pause_start;
-            for frame in out.as_chunks_mut::<2>().0 {
+            // The decks' own sound is taken only while it's in step with the mix.
+            let decks_in_step = is_limamp && taps.is_some() && ring.decks.len() == ring.frames.len() && !ring.decks.is_empty();
+            if !decks_in_step {
+                ring.decks.clear();
+            }
+            for (k, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                 pause = if pause < pause_target { (pause + pause_step).min(pause_target) } else { (pause - pause_step).max(pause_target) };
                 lane.presence = if lane.presence < lane.target { (lane.presence + step).min(lane.target) } else { (lane.presence - step).max(lane.target) };
                 lane.level += (want - lane.level) * slew.min(1.0);
@@ -1777,6 +1876,13 @@ impl Mixer {
                     }
                     got = [got[0] * left_gain, got[1] * right_gain];
                     heard.push(got);
+                    if let Some(t) = taps.as_deref_mut() {
+                        t.player[k] = got;
+                        if decks_in_step && let Some(d) = ring.decks.pop_front() {
+                            t.decks[0][k] = d[0];
+                            t.decks[1][k] = d[1];
+                        }
+                    }
                 }
                 frame[0] += got[0] * gain;
                 frame[1] += got[1] * gain;
@@ -1812,6 +1918,12 @@ impl Mixer {
     }
 }
 
+/// Where the strips' own sound goes while a block is mixed for the DJ buses.
+struct Taps<'a> {
+    player: &'a mut [[f32; 2]],
+    decks: [&'a mut [[f32; 2]]; 2],
+}
+
 /// The speakers theme music plays through, and the stream into them.
 pub struct Engine {
     pub mixer: Arc<Mutex<Mixer>>,
@@ -1820,17 +1932,70 @@ pub struct Engine {
     pub failed: bool,
     /// A stream made for the tests, which plays nowhere.
     open_for_tests: bool,
+    /// With a DJ routing chosen, the buses' own thread plays instead of `stream` (see `audio_bus`), and the setup it
+    /// was started with.
+    buses: Option<crate::audio_bus::engine::Running>,
+    setup_seen: u64,
+    underruns_said: u64,
+    underruns_when: Option<std::time::Instant>,
 }
 
 impl Default for Engine {
     fn default() -> Self {
-        Engine { mixer: Arc::new(Mutex::new(Mixer::new(44_100, real_opener()))), stream: None, failed: false, open_for_tests: false }
+        Engine { mixer: Arc::new(Mutex::new(Mixer::new(44_100, real_opener()))), stream: None, failed: false, open_for_tests: false, buses: None, setup_seen: 0, underruns_said: 0, underruns_when: None }
+    }
+}
+
+/// LimAmp's mixer as the DJ buses' program.
+struct MixerProgram(Arc<Mutex<Mixer>>);
+
+impl crate::audio_bus::Program for MixerProgram {
+    fn render(&mut self, block: &mut crate::audio_bus::Block) {
+        lock(&self.0).render_block(block);
+    }
+
+    fn set_rate(&mut self, rate: u32) {
+        lock(&self.0).set_rate(rate);
     }
 }
 
 impl Engine {
     pub fn is_open(&self) -> bool {
-        self.stream.is_some() || self.open_for_tests
+        self.stream.is_some() || self.open_for_tests || self.buses.is_some()
+    }
+
+    /// Follows a change of DJ routing made since the last look: from one DJ routing to another the buses are told
+    /// (and check it themselves); to or from ordinary playback the speakers are let go of, to be opened again the new
+    /// way. Also says new underruns, once a second at most, in the Output panel's words. Called each frame.
+    pub fn follow_setup(&mut self) -> Option<String> {
+        let (setup, generation) = crate::audio_bus::setup::current();
+        if generation != self.setup_seen && !self.is_open() {
+            // Another routing may open where the last wouldn't.
+            self.setup_seen = generation;
+            self.failed = false;
+        }
+        if generation != self.setup_seen && self.is_open() {
+            self.setup_seen = generation;
+            match (&self.buses, setup.live()) {
+                (Some(b), true) => b.send(crate::audio_bus::engine::Command::Route(Box::new(setup.routing.clone()), setup.buffer_ms)),
+                (None, false) => {}
+                _ => {
+                    self.close();
+                    self.failed = false;
+                }
+            }
+        }
+        let b = self.buses.as_ref()?;
+        let total = b.shared.underruns.load(Ordering::Relaxed);
+        if self.underruns_when.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(10)) {
+            return None;
+        }
+        (total > self.underruns_said).then(|| {
+            self.underruns_when = Some(std::time::Instant::now());
+            let new = total - self.underruns_said;
+            self.underruns_said = total;
+            crate::i18n::tf!("DJ audio: {count} underruns (a device ran short of sound and played a moment of silence). A bigger buffer under Settings, Sound, DJ routing helps.", count = new)
+        })
     }
 
     /// Opens the speakers, if they aren't; the reason if they can't be. Under test, nothing is opened.
@@ -1841,6 +2006,24 @@ impl Engine {
         if cfg!(test) {
             self.open_for_tests = true;
             return Ok(());
+        }
+        let (setup, generation) = crate::audio_bus::setup::current();
+        self.setup_seen = generation;
+        if setup.live() {
+            // A DJ routing: the buses' thread mixes and plays, the decks' own sound fed to it for cueing.
+            lock(&self.mixer).want_taps(true);
+            let program = Box::new(MixerProgram(self.mixer.clone()));
+            return match crate::audio_bus::engine::Running::start(Box::new(crate::audio_bus::cpal_backend::CpalBackend), program, crate::audio_bus::controls(), setup.routing, setup.buffer_ms) {
+                Ok(running) => {
+                    self.underruns_said = 0;
+                    self.buses = Some(running);
+                    Ok(())
+                }
+                Err(why) => {
+                    lock(&self.mixer).want_taps(false);
+                    Err(crate::i18n::tf!("The DJ routing couldn't start, so LimAmp is silent: {why} Choose Standard playback or other devices under Settings, Sound, DJ routing.", why = why))
+                }
+            };
         }
         use cpal::traits::{DeviceTrait, StreamTrait};
         use cpal::{SampleFormat, SizedSample};
@@ -1884,6 +2067,9 @@ impl Engine {
     pub fn close(&mut self) {
         self.stream = None;
         self.open_for_tests = false;
+        if self.buses.take().is_some() {
+            lock(&self.mixer).want_taps(false);
+        }
     }
 }
 
@@ -2623,7 +2809,7 @@ pub(crate) mod tests {
     fn dj_feeder(music: &Music, open: Opener, choice: Choice, shelf: Arc<Shelf>) -> (Feeder, Arc<Mutex<Choice>>) {
         let mut feeder = Feeder::new(music.clone(), Arc::new(Mutex::new(Live::of(music))), RATE, None, open, 99);
         let chosen = Arc::new(Mutex::new(choice));
-        feeder.dj = Some(Desk::new(DjLink { choice: chosen.clone(), shelf }, RATE, None));
+        feeder.dj = Some(Desk::new(DjLink { choice: chosen.clone(), shelf, taps: Arc::new(AtomicBool::new(false)) }, RATE, None));
         (feeder, chosen)
     }
 
@@ -3110,6 +3296,50 @@ pub(crate) mod tests {
         mixer.set_autodj(Choice::default());
         run(&mut mixer, 1.0);
         assert!(mixer.dj_view().is_none());
+    }
+
+    /// Renders blocks for the DJ buses: each frame's mix, and the player's, deck A's and deck B's own sound.
+    fn heard_with_taps(mixer: &mut Mixer, seconds: f32) -> Vec<[[f32; 2]; 4]> {
+        let mut all = Vec::new();
+        let mut left = (seconds * RATE as f32).round() as usize;
+        let mut block = crate::audio_bus::Block::with_room(256);
+        while left > 0 {
+            let now = left.min(256);
+            mixer.pump();
+            block.clear(now);
+            mixer.render_block(&mut block);
+            for i in 0..now {
+                all.push([block.mix[i], block.strips[0][i], block.strips[1][i], block.strips[2][i]]);
+            }
+            left -= now;
+        }
+        all
+    }
+
+    #[test]
+    fn the_dj_buses_get_each_decks_own_sound_before_its_fader_in_step_with_the_mix() {
+        let (mut plain, _) = dj_pair();
+        let (mut mixer, _) = dj_pair();
+        mixer.want_taps(true);
+        let taps = heard_with_taps(&mut mixer, 32.0);
+        let mix_only = heard(&mut plain, 32.0);
+        assert!(taps.iter().zip(&mix_only).all(|(t, m)| t[0] == *m), "asking for the decks' sound changes nothing in the mix");
+        // Before the transition: a (on the left) is on deck A, deck B is silent, and the player is the mix.
+        let at = |s: f64| &taps[frame_at(s)];
+        let f = at(10.0);
+        assert!((f[2][0] - 0.3).abs() < 1e-3 && f[2][1] == 0.0 && f[3] == [0.0, 0.0], "{f:?}");
+        assert!((f[1][0] - f[0][0]).abs() < 1e-6, "the player's own sound is the mix before its volume: {f:?}");
+        // b (on the right) comes in on deck B from 22 s: its own sound is there at full level while its fader still
+        // lets little of it into the mix, which is what cueing hears.
+        let first_b = taps.iter().position(|f| f[3][1] > 1e-4).expect("deck B plays in the transition");
+        let first_mix = taps.iter().position(|f| f[0][1] > 1e-6).expect("b is mixed in");
+        assert!(first_b.abs_diff(first_mix) <= 1, "deck B's sound is in step with the mix: {first_b} and {first_mix}");
+        assert!((seconds_of(first_b) - 22.0).abs() < 0.1, "{}", seconds_of(first_b));
+        let early = &taps[first_b + frame_at(0.3)];
+        assert!(early[3][1] > 0.25 && early[0][1] < early[3][1] * 0.5, "before its fader: {early:?}");
+        // After it, b is alone on deck B and deck A is silent.
+        let f = at(31.0);
+        assert!(f[2] == [0.0, 0.0] && (f[3][1] - 0.3).abs() < 1e-3, "{f:?}");
     }
 
     #[test]

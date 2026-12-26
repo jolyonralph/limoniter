@@ -392,6 +392,9 @@ impl Limoniter {
                 }
                 match std::fs::rename(&from, &to) {
                     Ok(()) => {
+                        if to.is_file() {
+                            crate::disk_notes::follow(&from, &to);
+                        }
                         self.colours_renamed(&from, &to);
                         // Open files go with it: the file itself, or everything in a folder renamed.
                         for doc in &mut self.docs {
@@ -408,12 +411,13 @@ impl Limoniter {
             }
             Act::Delete(path) => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let question = self.remote_project_delete_question(&path).unwrap_or_else(|| if path.is_dir() { crate::i18n::tf!("Move the folder {name}, and everything in it, to the Recycle Bin?") } else { crate::i18n::tf!("Move {name} to the Recycle Bin?") });
+                let question = self.remote_project_delete_question(&path).unwrap_or_else(|| if path.is_dir() { crate::i18n::tf!("Move the folder {name}, and everything in it, to the Recycle Bin?") } else { crate::i18n::tf!("Move {name} to the Recycle Bin?") + crate::disk_notes::bin_question(&path).as_str() });
                 if !ask_yes_no(crate::i18n::tr("Move to the Recycle Bin"), &question) {
                     return;
                 }
-                if let Err(problem) = crate::trash::move_to_bin(&path) {
-                    self.message("Move to the Recycle Bin", problem);
+                match crate::trash::move_to_bin(&path) {
+                    Ok(()) => crate::disk_notes::bin_companions(&path),
+                    Err(problem) => self.message("Move to the Recycle Bin", problem),
                 }
                 true
             }
@@ -581,7 +585,12 @@ impl Limoniter {
                 (path, Some(line), format!("{name}{place}"), m)
             }).collect()
         } else {
-            crate::workspace::find(&state.query, files.iter().map(|p| (p.as_path(), shown(p))), MOST_SHOWN).into_iter().map(|(p, s, m)| (p.to_path_buf(), None, s, m)).collect()
+            let named: Vec<(&Path, String)> = files.iter().map(|p| (p.as_path(), shown(p))).collect();
+            let mut found = crate::workspace::find(&state.query, named.iter().cloned(), MOST_SHOWN);
+            // Files whose notes have the letters in them come after (hook: disk_notes).
+            let names: Vec<&Path> = found.iter().map(|f| f.0).collect();
+            found.extend(crate::disk_notes::found_in_notes(&state.query, &named, &names).into_iter().take(MOST_SHOWN.saturating_sub(found.len())));
+            found.into_iter().map(|(p, s, m)| (p.to_path_buf(), None, s, m)).collect()
         };
         // Each file's colour, shown as a small square at the end of its row.
         let tints: Vec<Option<crate::file_colours::Tint>> = found.iter().map(|(path, line, ..)| if line.is_none() { self.file_look(path).tint } else { None }).collect();

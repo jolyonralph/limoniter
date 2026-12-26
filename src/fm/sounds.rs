@@ -16,13 +16,23 @@ pub struct Sound {
     make: fn() -> Patch,
 }
 
+/// The first sound of a synthesizer's, by its place in `ALL`.
+pub fn first_of(synth: Synth) -> usize {
+    of(synth).next().unwrap_or(0)
+}
+
+/// The places in `ALL` of a synthesizer's sounds.
+pub fn of(synth: Synth) -> impl Iterator<Item = usize> {
+    patches().iter().map(Patch::synth).collect::<Vec<_>>().into_iter().enumerate().filter(move |(_, s)| *s == synth).map(|(i, _)| i)
+}
+
 impl Sound {
     pub fn name(&self) -> &'static str {
         tr(self.name)
     }
 }
 
-pub static ALL: [Sound; 14] = [
+pub static ALL: [Sound; 27] = [
     Sound { id: "electric-piano", name: "Electric piano", make: electric_piano },
     Sound { id: "soft-piano", name: "Soft electric piano", make: soft_piano },
     Sound { id: "bell", name: "Bell", make: bell },
@@ -37,6 +47,20 @@ pub static ALL: [Sound; 14] = [
     Sound { id: "squelch", name: "Squelchy bass", make: squelch },
     Sound { id: "pad", name: "Glass pad", make: pad },
     Sound { id: "lead", name: "Lead", make: lead },
+    // The analogue synthesizer's.
+    Sound { id: "fat-bass", name: "Fat bass", make: fat_bass },
+    Sound { id: "rubber-bass", name: "Rubber bass", make: rubber_bass },
+    Sound { id: "round-bass", name: "Round bass", make: round_bass },
+    Sound { id: "solo-lead", name: "Solo lead", make: solo_lead },
+    Sound { id: "hollow-lead", name: "Hollow lead", make: hollow_lead },
+    Sound { id: "whistle", name: "Whistle", make: whistle },
+    Sound { id: "warm-pad", name: "Warm pad", make: warm_pad },
+    Sound { id: "string-machine", name: "String machine", make: string_machine },
+    Sound { id: "synth-brass", name: "Synth brass", make: synth_brass },
+    Sound { id: "filter-pluck", name: "Filter pluck", make: filter_pluck },
+    Sound { id: "slow-sweep", name: "Slow sweep", make: slow_sweep },
+    Sound { id: "phased-strings", name: "Phased strings", make: phased_strings },
+    Sound { id: "laser-harp", name: "Laser harp", make: laser_harp },
 ];
 
 /// Every sound, ready for the instrument, in the order of `ALL`.
@@ -76,6 +100,27 @@ impl Make {
     fn envelope(mut self, which: usize, [attack, decay, sustain, release]: [f32; 4]) -> Make {
         for (setting, value) in [(ATTACK, attack), (DECAY, decay), (SUSTAIN, sustain), (RELEASE, release)] {
             self.0.set(op_envelope(which - 1, setting), value);
+        }
+        self
+    }
+
+    /// The analogue synthesizer instead.
+    fn analogue(level: f32) -> Make {
+        Make::new(level).with(&[(SYNTH, Synth::Analogue as usize as f32)])
+    }
+
+    /// An oscillator: its wave, semitones and cents from the key, and level. A pulse's width is by a setting.
+    fn osc(mut self, which: usize, wave: Shape, semitones: f32, cents: f32, level: f32) -> Make {
+        for (setting, value) in [(O_WAVE, wave as usize as f32), (O_SEMITONES, semitones), (O_FINE, cents), (O_LEVEL, level)] {
+            self.0.set(osc(which - 1, setting), value);
+        }
+        self
+    }
+
+    /// The analogue synthesizer's loudness.
+    fn amp(mut self, [attack, decay, sustain, release]: [f32; 4]) -> Make {
+        for (setting, value) in [(ATTACK, attack), (DECAY, decay), (SUSTAIN, sustain), (RELEASE, release)] {
+            self.0.set(amp_envelope(setting), value);
         }
         self
     }
@@ -349,5 +394,187 @@ fn lead() -> Patch {
         .wheel(5.6)
         // Pressing the key harder does as the wheel does.
         .route(6, Source::Lfo1, Source::Pressure, TUNE, 0.4)
+        .0
+}
+
+/// Two saws a little apart over a pulse an octave down.
+fn fat_bass() -> Patch {
+    Make::analogue(0.5)
+        .osc(1, Shape::Saw, 0.0, 0.0, 0.8)
+        .osc(2, Shape::Saw, 0.0, 7.0, 0.7)
+        .osc(3, Shape::Pulse, -12.0, -3.0, 0.6)
+        .amp([0.002, 1.2, 0.75, 0.09])
+        .filter_envelope([0.0, 0.4, 0.15, 0.12])
+        .with(&[(CUTOFF, 210.0), (RESONANCE, 0.22), (FOLLOW, 0.45), (FILTER_DEPTH, 2.8), (DRIVE, 0.12)])
+        .with(&[(MONO, 1.0), (GLIDE, 0.04), (LEGATO, 1.0)])
+        .route(0, Source::Velocity, Source::Nothing, FILTER_DEPTH, 1.0)
+        .wheel(5.5)
+        .0
+}
+
+/// One saw, and a filter that nearly whistles as it shuts.
+fn rubber_bass() -> Patch {
+    Make::analogue(0.5)
+        .osc(1, Shape::Saw, 0.0, 0.0, 1.0)
+        .amp([0.001, 1.5, 0.6, 0.05])
+        .filter_envelope([0.0, 0.26, 0.2, 0.08])
+        .with(&[(CUTOFF, 230.0), (RESONANCE, 0.68), (FOLLOW, 0.6), (FILTER_DEPTH, 3.1), (DRIVE, 0.2)])
+        .with(&[(MONO, 1.0), (GLIDE, 0.06), (LEGATO, 1.0), (DRIFT, 0.05)])
+        .route(0, Source::Velocity, Source::Nothing, FILTER_DEPTH, 1.4)
+        .wheel(5.5)
+        .0
+}
+
+fn round_bass() -> Patch {
+    Make::analogue(0.5)
+        .osc(1, Shape::Triangle, 0.0, 0.0, 1.0)
+        .osc(2, Shape::Pulse, 0.0, 4.0, 0.25)
+        .osc(3, Shape::Sine, -12.0, 0.0, 0.5)
+        .amp([0.003, 1.8, 0.6, 0.1])
+        .filter_envelope([0.0, 0.3, 0.2, 0.1])
+        .with(&[(CUTOFF, 420.0), (RESONANCE, 0.05), (FOLLOW, 0.5), (FILTER_DEPTH, 1.6)])
+        .with(&[(MONO, 1.0), (GLIDE, 0.05), (LEGATO, 1.0)])
+        .wheel(5.0)
+        .0
+}
+
+/// Three saws, one note at a time, always sliding to the next.
+fn solo_lead() -> Patch {
+    Make::analogue(0.55)
+        .osc(1, Shape::Saw, 0.0, 0.0, 0.8)
+        .osc(2, Shape::Saw, 0.0, 9.0, 0.7)
+        .osc(3, Shape::Saw, -12.0, -5.0, 0.4)
+        .amp([0.004, 0.8, 0.85, 0.16])
+        .filter_envelope([0.01, 0.9, 0.5, 0.2])
+        .with(&[(CUTOFF, 900.0), (RESONANCE, 0.3), (FOLLOW, 0.6), (FILTER_DEPTH, 2.0), (DRIVE, 0.15)])
+        .with(&[(MONO, 1.0), (GLIDE, 0.07), (DRIFT, 0.25)])
+        .with(&[(ECHO, 0.24), (ECHO_TIME, 0.36), (ECHO_AGAIN, 0.35), (ECHO_TONE, 3000.0), (REVERB, 0.18)])
+        .wheel(5.8)
+        .route(6, Source::Lfo1, Source::Pressure, TUNE, 0.4)
+        .0
+}
+
+/// Two pulses whose widths go in and out against each other.
+fn hollow_lead() -> Patch {
+    Make::analogue(0.4)
+        .osc(1, Shape::Pulse, 0.0, 0.0, 0.8)
+        .osc(2, Shape::Pulse, 0.0, 6.0, 0.6)
+        .amp([0.01, 0.6, 0.85, 0.2])
+        .filter_envelope([0.02, 0.8, 0.6, 0.2])
+        .with(&[(CUTOFF, 1300.0), (RESONANCE, 0.15), (FOLLOW, 0.7), (FILTER_DEPTH, 1.4)])
+        .with(&[(lfo(1, LFO_RATE), 0.45), (lfo(1, LFO_SYNC), 0.0), (lfo(1, LFO_WAVE), 1.0)])
+        .route(0, Source::Lfo2, Source::Nothing, osc(0, O_PULSE), 0.28)
+        .route(1, Source::Lfo2, Source::Nothing, osc(1, O_PULSE), -0.22)
+        .with(&[(MONO, 1.0), (GLIDE, 0.05), (LEGATO, 1.0), (CHORUS, 0.2), (REVERB, 0.25)])
+        .wheel(5.4)
+        .0
+}
+
+/// The filter by itself, round and round at the key's own pitch, with breath under it.
+fn whistle() -> Patch {
+    Make::analogue(0.33)
+        .osc(1, Shape::Sine, 0.0, 0.0, 0.05)
+        .amp([0.05, 0.3, 0.9, 0.15])
+        .with(&[(CUTOFF, 261.626), (RESONANCE, 1.0), (FOLLOW, 1.0), (NOISE, 0.03), (NOISE_SOFT, 0.5), (DRIFT, 0.0)])
+        .with(&[(lfo(1, LFO_RATE), 5.2), (lfo(1, LFO_DELAY), 0.35), (lfo(1, LFO_FADE), 0.5), (REVERB, 0.35), (ECHO, 0.15)])
+        .route(0, Source::Lfo2, Source::Nothing, TUNE, 0.12)
+        .with(&[(MONO, 1.0), (GLIDE, 0.09)])
+        .wheel(5.2)
+        .0
+}
+
+fn warm_pad() -> Patch {
+    Make::analogue(0.35)
+        .osc(1, Shape::Saw, 0.0, -4.0, 0.7)
+        .osc(2, Shape::Saw, 0.0, 5.0, 0.7)
+        .osc(3, Shape::Triangle, -12.0, 0.0, 0.4)
+        .amp([0.6, 2.0, 0.85, 1.4])
+        .filter_envelope([1.2, 3.0, 0.6, 1.5])
+        .with(&[(CUTOFF, 480.0), (RESONANCE, 0.1), (FOLLOW, 0.4), (FILTER_DEPTH, 1.5), (DRIFT, 0.4)])
+        .with(&[(UNISON, 2.0), (DETUNE, 7.0), (SPREAD, 0.8), (CHORUS, 0.4), (REVERB, 0.5), (TOUCHED, 0.15)])
+        .wheel(4.6)
+        .0
+}
+
+fn string_machine() -> Patch {
+    Make::analogue(0.35)
+        .osc(1, Shape::Saw, 0.0, 0.0, 0.7)
+        .osc(2, Shape::Pulse, 0.0, 5.0, 0.35)
+        .osc(3, Shape::Saw, 12.0, -4.0, 0.35)
+        .amp([0.16, 1.0, 0.95, 0.5])
+        .with(&[(CUTOFF, 3200.0), (RESONANCE, 0.0), (FOLLOW, 0.3), (DRIFT, 0.3), (TOUCHED, 0.05)])
+        .with(&[(lfo(1, LFO_RATE), 0.7), (lfo(1, LFO_SYNC), 0.0)])
+        .route(0, Source::Lfo2, Source::Nothing, osc(1, O_PULSE), 0.3)
+        .with(&[(UNISON, 3.0), (DETUNE, 9.0), (SPREAD, 0.9), (CHORUS, 0.7), (REVERB, 0.35)])
+        .wheel(5.4)
+        .0
+}
+
+/// The filter opens as the note comes in, a little late.
+fn synth_brass() -> Patch {
+    Make::analogue(0.4)
+        .osc(1, Shape::Saw, 0.0, 0.0, 0.8)
+        .osc(2, Shape::Saw, 0.0, 8.0, 0.8)
+        .amp([0.02, 0.5, 0.9, 0.14])
+        .filter_envelope([0.07, 0.5, 0.55, 0.16])
+        .with(&[(CUTOFF, 380.0), (RESONANCE, 0.12), (FOLLOW, 0.5), (FILTER_DEPTH, 2.8), (DRIFT, 0.25)])
+        .with(&[(CHORUS, 0.25), (REVERB, 0.25)])
+        .route(0, Source::Velocity, Source::Nothing, FILTER_DEPTH, 1.0)
+        .wheel(5.2)
+        .0
+}
+
+fn filter_pluck() -> Patch {
+    Make::analogue(0.5)
+        .osc(1, Shape::Saw, 0.0, 0.0, 0.8)
+        .osc(2, Shape::Pulse, 0.0, 5.0, 0.5)
+        .amp([0.0, 1.4, 0.0, 0.25])
+        .filter_envelope([0.0, 0.32, 0.0, 0.25])
+        .with(&[(osc(1, O_PULSE), 0.3), (CUTOFF, 320.0), (RESONANCE, 0.35), (FOLLOW, 0.7), (FILTER_DEPTH, 3.6)])
+        .with(&[(ECHO, 0.2), (ECHO_TIME, 0.28), (ECHO_AGAIN, 0.3), (REVERB, 0.25), (CHORUS, 0.15)])
+        .route(0, Source::Velocity, Source::Nothing, FILTER_DEPTH, 1.2)
+        .wheel(5.2)
+        .0
+}
+
+/// A resonant filter that takes three seconds to open and longer to shut.
+fn slow_sweep() -> Patch {
+    Make::analogue(0.3)
+        .osc(1, Shape::Saw, 0.0, -5.0, 0.7)
+        .osc(2, Shape::Pulse, 0.0, 5.0, 0.6)
+        .osc(3, Shape::Saw, -12.0, 0.0, 0.4)
+        .amp([0.5, 2.0, 0.9, 2.0])
+        .filter_envelope([3.0, 5.0, 0.3, 2.5])
+        .with(&[(CUTOFF, 230.0), (RESONANCE, 0.55), (FOLLOW, 0.4), (FILTER_DEPTH, 3.4), (DRIFT, 0.35), (TOUCHED, 0.15)])
+        .with(&[(UNISON, 2.0), (DETUNE, 8.0), (SPREAD, 0.9), (CHORUS, 0.35), (REVERB, 0.5)])
+        .wheel(4.6)
+        .0
+}
+
+/// A string organ through a slow phaser and a long room.
+fn phased_strings() -> Patch {
+    Make::analogue(0.6)
+        .osc(1, Shape::Saw, 0.0, 0.0, 0.7)
+        .osc(2, Shape::Saw, 12.0, 3.0, 0.35)
+        .osc(3, Shape::Pulse, 0.0, -4.0, 0.3)
+        .amp([0.35, 1.0, 0.95, 1.1])
+        .with(&[(CUTOFF, 3600.0), (RESONANCE, 0.0), (FOLLOW, 0.3), (DRIFT, 0.2), (TOUCHED, 0.05)])
+        .with(&[(PHASER, 1.0), (PHASER_RATE, 0.16), (PHASER_AGAIN, 0.45)])
+        .with(&[(UNISON, 2.0), (DETUNE, 6.0), (SPREAD, 0.8), (CHORUS, 0.3), (REVERB, 0.55), (ECHO, 0.12), (ECHO_TIME, 0.5)])
+        .wheel(5.0)
+        .0
+}
+
+/// The second oscillator torn by the first, and swept down as the note goes on.
+fn laser_harp() -> Patch {
+    Make::analogue(0.4)
+        .osc(1, Shape::Saw, 0.0, 0.0, 0.25)
+        .osc(2, Shape::Saw, 7.0, 0.0, 0.9)
+        .amp([0.004, 1.0, 0.85, 0.35])
+        .filter_envelope([0.01, 1.6, 0.25, 0.4])
+        .with(&[(SYNC, 1.0), (CUTOFF, 5000.0), (RESONANCE, 0.1), (FOLLOW, 0.4), (FILTER_DEPTH, 0.8), (DRIFT, 0.05)])
+        .route(0, Source::FilterEnvelope, Source::Nothing, osc(1, O_SEMITONES), 22.0)
+        .with(&[(CHORUS, 0.3), (REVERB, 0.45), (ECHO, 0.25), (ECHO_TIME, 0.4), (ECHO_AGAIN, 0.4)])
+        .wheel(5.5)
         .0
 }

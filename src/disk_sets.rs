@@ -152,13 +152,36 @@ pub fn first_disk(source: &Path) -> Option<Runnable> {
     None
 }
 
-/// How a set is started: from which file (a disk of it, a list or a ZIP), which disk in it was chosen, and which
-/// disk goes first (in DF0 on an Amiga), which is the first disk unless a restart puts another there.
+/// How many drives a core makes from a set's list at the most: PUAE's multidrive fills DF0 to DF3 from the first four
+/// disks. The other cores take the list in one drive (VICE keeps its multidrive off, and Hatari, Fuse and DOSBox Pure
+/// change the disk in their first drive), so a set there has one drive in the panel.
+pub fn most_drives(kind: &str) -> usize {
+    if kind == "amiga" { 4 } else { 1 }
+}
+
+/// The drives the panel shows for a set of `disks` disks: a drive for each disk, up to the most the core makes.
+pub fn drive_count(kind: &str, disks: usize) -> usize {
+    most_drives(kind).min(disks).max(1)
+}
+
+/// What the machine calls its drive number `k` (from 0).
+pub fn drive_label(kind: &str, k: usize) -> String {
+    match kind {
+        "amiga" => format!("DF{k}:"),
+        "c64" => crate::i18n::tf!("Drive {}", k + 8),
+        "st" => format!("{}:", char::from(b'A' + k.min(25) as u8)),
+        _ => crate::i18n::tf!("Drive {}", k + 1),
+    }
+}
+
+/// How a set is started: from which file (a disk of it, a list or a ZIP), which disk of the set goes in each drive
+/// (`order`, empty for the set's own order), and the files added to the set while it ran, after its own disks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetStart {
     pub source: PathBuf,
     pub inside: Option<String>,
-    pub first: usize,
+    pub order: Vec<Option<usize>>,
+    pub extra: Vec<PathBuf>,
 }
 
 /// One disk of the set a machine is running.
@@ -172,31 +195,44 @@ pub struct Disk {
     pub index: Option<u32>,
 }
 
-/// What a click on a disk does.
+/// What goes into a drive.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    Empty,
+    Disk(usize),
+}
+
+/// What putting something in a drive takes.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
-    /// The helper is asked to put the core's disk `index` in.
+    /// The helper is asked to put the core's disk `index` in the first drive.
     Swap(u32),
-    /// The helper can't change disks: the machine starts again with this disk of the set first.
-    Restart(usize),
-    /// It's in already, or there's nothing to do.
+    /// The helper is asked to take the disk out of the first drive.
+    Eject,
+    /// The machine starts again with the disks in these drives: the helper can't do it, or it's not the first drive.
+    Restart(Vec<Option<usize>>),
+    /// It's so already, or there's nothing to do.
     Nothing,
 }
 
-/// The disks of the set a machine is running, which is in, and a change asked for until the helper answers it.
+/// The disks of the set a machine is running, which is in each drive, and a change asked for until the helper answers it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Disks {
+    /// The kind of machine (as `kind` gives it), which names the drives.
+    pub kind: String,
     pub disks: Vec<Disk>,
-    pub at: usize,
-    /// The command sent and the disk it puts in.
-    pub pending: Option<(u64, usize)>,
-    /// Disks being added to the core's list (from Drive A): the command and the disk it's for.
+    /// The disk in each drive, or none. The first is the drive the helper's disk control changes.
+    pub drives: Vec<Option<usize>>,
+    /// The command sent and the disk it puts in the first drive (none: it takes the disk out).
+    pub pending: Option<(u64, Option<usize>)>,
+    /// Disks being added to the core's list (from Drive A, or a file chosen): the command and the disk it's for.
     pub adding: Vec<(u64, usize)>,
 }
 
 impl Disks {
-    /// A set as `prepare_set` laid it out: `order[k]` is the set's disk in the core's place k.
-    pub fn from_launch(names: &[PathBuf], copies: &[PathBuf], order: &[usize]) -> Disks {
+    /// A set as `prepare_set` laid it out: `order[k]` is the set's disk in the core's place k, and `drives` which are
+    /// in the drives. A disk left out of the core's list has no place.
+    pub fn from_launch(kind: &str, names: &[PathBuf], copies: &[PathBuf], order: &[usize], drives: &[Option<usize>]) -> Disks {
         let mut disks: Vec<Disk> = names.iter().map(|n| Disk { name: name_of(n), path: PathBuf::new(), index: None }).collect();
         for (place, &disk) in order.iter().enumerate() {
             if let (Some(d), Some(copy)) = (disks.get_mut(disk), copies.get(place)) {
@@ -204,27 +240,65 @@ impl Disks {
                 d.index = Some(place as u32);
             }
         }
-        Disks { disks, at: order.first().copied().unwrap_or(0), pending: None, adding: Vec::new() }
+        Disks { kind: kind.to_string(), disks, drives: drives.to_vec(), pending: None, adding: Vec::new() }
     }
 
-    /// What putting disk `n` in takes: a swap if the helper can (`can_swap`, the helper's and the core's say), or a
-    /// restart with it first.
-    pub fn change(&self, n: usize, can_swap: bool) -> Change {
-        if n >= self.disks.len() || (n == self.at && self.pending.is_none()) {
+    /// The disk in the first drive, if any.
+    #[cfg(test)]
+    pub fn at(&self) -> Option<usize> {
+        self.drives.first().copied().flatten()
+    }
+
+    /// The drive disk `n` is in, if it's in one.
+    pub fn drive_of(&self, n: usize) -> Option<usize> {
+        self.drives.iter().position(|d| *d == Some(n))
+    }
+
+    /// What a drive is called, as its machine calls it.
+    pub fn label(&self, drive: usize) -> String {
+        drive_label(&self.kind, drive)
+    }
+
+    /// What puts `target` in `drive`: a swap or an eject if the helper can (`can_swap`, the helper's and the core's say)
+    /// and it's the first drive, else a restart with the new layout. A disk that's in another drive changes places
+    /// with the one in this drive, which is always a restart.
+    pub fn change(&self, drive: usize, target: Target, can_swap: bool) -> Change {
+        if drive >= self.drives.len() {
             return Change::Nothing;
         }
-        match self.disks[n].index {
-            Some(index) if can_swap => Change::Swap(index),
-            _ => Change::Restart(n),
+        let mut layout = self.drives.clone();
+        match target {
+            Target::Empty => {
+                if layout[drive].is_none() {
+                    return Change::Nothing;
+                }
+                if drive == 0 && can_swap {
+                    return Change::Eject;
+                }
+                layout[drive] = None;
+            }
+            Target::Disk(n) => {
+                if n >= self.disks.len() || layout[drive] == Some(n) {
+                    return Change::Nothing;
+                }
+                match self.drive_of(n) {
+                    Some(other) => layout.swap(drive, other),
+                    None => match self.disks[n].index {
+                        Some(index) if drive == 0 && can_swap => return Change::Swap(index),
+                        _ => layout[drive] = Some(n),
+                    },
+                }
+            }
         }
+        Change::Restart(layout)
     }
 
-    /// The disk after the one in, round to the first.
-    pub fn next(&self) -> usize {
-        if self.disks.is_empty() { 0 } else { (self.at + 1) % self.disks.len() }
+    /// Whether changing `drive` while the machine runs is possible: only the first drive, and only with a helper that can.
+    pub fn live(&self, drive: usize, can_swap: bool) -> bool {
+        drive == 0 && can_swap
     }
 
-    /// Takes in the helper's answer to a swap: the disk is in, or the words of why not.
+    /// Takes in the helper's answer to a swap or an eject: the change is made, or the words of why not.
     pub fn answered(&mut self, id: u64, reply: Result<serde_json::Value, String>) -> Option<Result<String, String>> {
         let (sent, disk) = self.pending?;
         if sent != id {
@@ -233,13 +307,16 @@ impl Disks {
         self.pending = None;
         Some(match reply {
             Ok(value) => {
+                let label = self.label(0);
                 // The core says which is in now, which is believed over what was asked.
-                if let Some(index) = value["index"].as_u64() {
-                    self.at = self.disks.iter().position(|d| d.index == Some(index as u32)).unwrap_or(disk);
-                } else {
-                    self.at = disk;
+                let now = disk.map(|asked| value["index"].as_u64().and_then(|index| self.disks.iter().position(|d| d.index == Some(index as u32))).unwrap_or(asked));
+                if let Some(slot) = self.drives.first_mut() {
+                    *slot = now;
                 }
-                Ok(crate::i18n::tf!("Disk {} of {} is in: {}", self.at + 1, self.disks.len(), self.disks[self.at].name))
+                match now {
+                    Some(n) => Ok(crate::i18n::tf!("{label} holds {}", self.disks[n].name)),
+                    None => Ok(crate::i18n::tf!("{label} is empty")),
+                }
             }
             Err(problem) => Err(problem),
         })
@@ -251,8 +328,10 @@ impl Disks {
         let (_, disk) = self.adding.remove(place);
         if let (Ok(value), Some(d)) = (reply, self.disks.get_mut(disk)) {
             d.index = value["added"].as_u64().map(|i| i as u32);
-            if value["index"].as_u64().is_some_and(|i| Some(i as u32) == d.index) {
-                self.at = disk;
+            if value["index"].as_u64().is_some_and(|i| Some(i as u32) == d.index)
+                && let Some(slot) = self.drives.first_mut()
+            {
+                *slot = Some(disk);
             }
         }
         true
@@ -324,29 +403,56 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn tunes() -> Disks {
+        let names: Vec<PathBuf> = (1..=4).map(|n| PathBuf::from(format!("Tunes (Disk {n} of 4).adf"))).collect();
+        let copies: Vec<PathBuf> = (1..=4).map(|n| PathBuf::from(format!("set-{n}.adf"))).collect();
+        // Four disks, but only three drives given a disk: the fourth is in the core's list for DF0 to change to.
+        Disks::from_launch("amiga", &names, &copies, &[0, 1, 2, 3], &[Some(0), Some(1), Some(2), Some(3)])
+    }
+
     #[test]
-    fn a_disk_is_swapped_when_the_helper_can_and_restarted_first_when_it_cant() {
-        let names: Vec<PathBuf> = (1..=3).map(|n| PathBuf::from(format!("Tunes (Disk {n} of 3).adf"))).collect();
-        let copies: Vec<PathBuf> = (1..=3).map(|n| PathBuf::from(format!("set-{n}.adf"))).collect();
-        let mut disks = Disks::from_launch(&names, &copies, &[0, 1, 2]);
-        assert_eq!((disks.at, disks.next()), (0, 1));
-        assert_eq!(disks.change(2, true), Change::Swap(2));
-        assert_eq!(disks.change(2, false), Change::Restart(2));
-        assert_eq!(disks.change(0, true), Change::Nothing, "it's in already");
-        disks.pending = Some((7, 2));
+    fn the_first_drive_is_swapped_live_and_the_others_restart_with_a_new_layout() {
+        let mut disks = tunes();
+        disks.drives = vec![Some(0), Some(1), Some(2)];
+        assert_eq!((disks.label(0).as_str(), disks.label(2).as_str()), ("DF0:", "DF2:"));
+        assert_eq!(disks.change(0, Target::Disk(3), true), Change::Swap(3), "not in a drive: the helper puts it in DF0");
+        assert_eq!(disks.change(0, Target::Disk(3), false), Change::Restart(vec![Some(3), Some(1), Some(2)]), "an old helper");
+        assert_eq!(disks.change(1, Target::Disk(3), true), Change::Restart(vec![Some(0), Some(3), Some(2)]), "DF1 only by starting again");
+        assert_eq!(disks.change(1, Target::Disk(1), true), Change::Nothing, "it's in already");
+        // A disk that's in another drive changes places with this drive's, always by a restart.
+        assert_eq!(disks.change(0, Target::Disk(2), true), Change::Restart(vec![Some(2), Some(1), Some(0)]));
+        assert_eq!(disks.change(2, Target::Disk(1), true), Change::Restart(vec![Some(0), Some(2), Some(1)]));
+        // Taking a disk out.
+        assert_eq!(disks.change(0, Target::Empty, true), Change::Eject);
+        assert_eq!(disks.change(1, Target::Empty, true), Change::Restart(vec![Some(0), None, Some(2)]));
+        assert_eq!(disks.change(0, Target::Empty, false), Change::Restart(vec![None, Some(1), Some(2)]));
+        disks.drives[1] = None;
+        assert_eq!(disks.change(1, Target::Empty, true), Change::Nothing);
+        assert_eq!(disks.change(9, Target::Empty, true), Change::Nothing, "no such drive");
+    }
+
+    #[test]
+    fn the_answers_to_a_swap_an_eject_and_an_added_disk_are_taken_into_the_table() {
+        let mut disks = tunes();
+        disks.pending = Some((7, Some(3)));
         assert_eq!(disks.answered(6, Ok(serde_json::json!({}))), None, "another command's reply");
-        let said = disks.answered(7, Ok(serde_json::json!({"index": 2}))).unwrap().unwrap();
-        assert_eq!(disks.at, 2);
-        assert!(said.contains("Disk 3 of 3"), "{said}");
-        assert_eq!(disks.next(), 0, "round to the first");
-        // Started again with disk 3 first, the core's places are in that order.
-        let restarted = Disks::from_launch(&names, &copies, &[2, 0, 1]);
-        assert_eq!((restarted.at, restarted.disks[0].index, restarted.disks[2].index), (2, Some(1), Some(0)));
-        // A disk added from Drive A learns its place, and is in if the core says so.
-        let mut more = disks.clone();
-        more.disks.push(Disk { name: "Extra".into(), path: "extra.adf".into(), index: None });
-        more.adding.push((9, 3));
-        assert!(more.added(9, &Ok(serde_json::json!({"added": 3, "index": 3}))));
-        assert_eq!((more.disks[3].index, more.at), (Some(3), 3));
+        let said = disks.answered(7, Ok(serde_json::json!({"index": 3}))).unwrap().unwrap();
+        assert_eq!(disks.at(), Some(3));
+        assert!(said.contains("DF0:") && said.contains("Disk 4 of 4"), "{said}");
+        assert_eq!(disks.drive_of(1), Some(1));
+        disks.pending = Some((8, None));
+        assert!(disks.answered(8, Ok(serde_json::json!({"ejected": true}))).unwrap().unwrap().contains("empty"));
+        assert_eq!((disks.at(), disks.drives.len()), (None, 4));
+        disks.pending = Some((9, Some(1)));
+        assert!(disks.answered(9, Err("no".into())).unwrap().is_err());
+        assert_eq!(disks.at(), None, "a refusal changes nothing");
+        // A disk added from Drive A or a chosen file learns its place, and is in DF0 if the core says so.
+        disks.disks.push(Disk { name: "Extra".into(), path: "extra.adf".into(), index: None });
+        disks.adding.push((9, 4));
+        assert!(disks.added(9, &Ok(serde_json::json!({"added": 4, "index": 4}))));
+        assert_eq!((disks.disks[4].index, disks.at()), (Some(4), Some(4)));
+        // Other kinds name their drives their own way.
+        assert_eq!((drive_label("c64", 0).as_str(), drive_label("st", 1).as_str(), drive_label("spectrum", 0).as_str()), ("Drive 8", "B:", "Drive 1"));
+        assert_eq!((drive_count("amiga", 6), drive_count("amiga", 2), drive_count("c64", 3)), (4, 2, 1));
     }
 }

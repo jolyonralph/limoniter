@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.26.0" date="2026-12-26">
+      <description>
+        <p>AI completion as grey text, from a model on your own computer or a service you choose; Tree-sitter, inlay hints, semantic colours and sticky headers; the IBM PC, PC XT, Compaq Portable, PCjr, Tandy 1000 and Amstrad PC1512 and PC1640 built in, with no ROMs needed; PCs and Amigas saved with hard disks of their own, and a Machines panel; Excel and Word files up to 2003 opened; damaged Amiga files replaced from other disks; an analogue synthesizer beside the FM one; DJ routing for LimAmp; messages sent to Slack; pictures turned in the preview.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.26.0</url>
+    </release>
     <release version="0.25.1" date="2026-12-22">
       <description>
         <p>A copy of a damaged Amiga disk repaired, with a standard boot block installed if needed; known boot-block viruses named from a brainfile, and a folder scanned for them; the mouse calibrated for F9's machines; Word for Windows 1 and 2 documents read; the Amiga's buttons and function keys in Limoniter's window and the docking of tool windows fixed; Mega Drive cartridges named .md opened; disks read by Greaseweazle sorted into a curated archive.</p>

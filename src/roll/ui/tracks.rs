@@ -371,12 +371,17 @@ impl RollTab {
         }
         ui.separator();
         heading(ui, tr("Kept in a Limoniter song (.limsong)"));
-        fit::menu_button(ui, tr("FM synthesizer"), |ui| {
+        fit::menu_button(ui, tr("Synthesizer"), |ui| {
             let patches = fm::sounds::patches();
             let named = |name: &str| matches!(&now, Instrument::Fm(sound) if sound.name == name);
-            for (sound, patch) in fm::sounds::ALL.iter().zip(patches.iter()) {
-                let new = FmSound { name: sound.name().to_string(), patch: patch.clone(), rest: Vec::new() };
-                choose(ui, named(sound.name()), sound.name(), Ask::Instrument(t, Instrument::Fm(Arc::new(new))));
+            for synth in fm::patch::Synth::ALL {
+                fit::menu_button(ui, crate::synth::settings::synth_name(synth), |ui| {
+                    for i in fm::sounds::of(synth) {
+                        let name = fm::sounds::ALL[i].name();
+                        let new = FmSound { name: name.to_string(), patch: patches[i].clone(), rest: Vec::new() };
+                        choose(ui, named(name), name, Ask::Instrument(t, Instrument::Fm(Arc::new(new))));
+                    }
+                });
             }
             self.library.look();
             for group in &self.library.groups {

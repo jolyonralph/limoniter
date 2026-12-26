@@ -111,20 +111,35 @@ pub struct SetLaunch {
     pub launch: Launch,
     pub copies: Vec<PathBuf>,
     pub order: Vec<usize>,
+    /// The set's disk in each drive the machine has (`None` for an empty one), as the core will put them.
+    pub drives: Vec<Option<usize>>,
 }
 
 /// Makes a run of a disk set in `folder`: a copy of every disk (so none of the originals is written to), in a
-/// playlist with disk `first` at the top and the rest after it in order, then a saved machine's hard disks. On an
+/// playlist with the disks of `drives` (a disk, or none, for each drive) at the top and the rest after them in order, then a saved machine's hard disks. On an
 /// Amiga the first four go in DF0 to DF3 together; every disk can be changed into DF0 (or the first drive on the other
 /// machines) while it runs. The Amiga's model is the saved machine's, or `model` (the core's own setting) for a fresh
 /// one; a saved machine's own options win over the set's.
-pub fn prepare_set(kind: &str, saved: Option<&Saved>, model: Option<&str>, set: &[PathBuf], first: usize, folder: &Path) -> Result<SetLaunch, String> {
+pub fn prepare_set(kind: &str, saved: Option<&Saved>, model: Option<&str>, set: &[PathBuf], drives: &[Option<usize>], folder: &Path) -> Result<SetLaunch, String> {
     if set.is_empty() {
         return Err(crate::i18n::tr("There are no disks in the set.").into());
     }
     std::fs::create_dir_all(folder).map_err(|e| crate::i18n::tf!("{} couldn't be made: {e}", folder.display()))?;
-    let first = first.min(set.len() - 1);
-    let order: Vec<usize> = std::iter::once(first).chain((0..set.len()).filter(|n| *n != first)).collect();
+    // The disks asked for, in drive order, come first, each once. No layout is the set in its own order. A layout with
+    // an empty drive in it leaves the other disks out of the list (so the core makes no drive for them) unless every
+    // drive is taken anyway: those disks can then only be put in by starting again.
+    let mut order: Vec<usize> = Vec::new();
+    for n in drives.iter().flatten() {
+        if *n < set.len() && !order.contains(n) {
+            order.push(*n);
+        }
+    }
+    let emptied = drives.iter().any(Option::is_none);
+    if order.is_empty() || !emptied || order.len() >= crate::disk_sets::most_drives(kind) {
+        let rest: Vec<usize> = (0..set.len()).filter(|n| !order.contains(n)).collect();
+        order.extend(rest);
+    }
+    let drive_table: Vec<Option<usize>> = (0..crate::disk_sets::drive_count(kind, set.len())).map(|k| order.get(k).copied()).collect();
     let mut copies = Vec::new();
     for (place, &n) in order.iter().enumerate() {
         let disk = &set[n];
@@ -155,7 +170,7 @@ pub fn prepare_set(kind: &str, saved: Option<&Saved>, model: Option<&str>, set: 
     }
     let game = folder.join("set.m3u");
     std::fs::write(&game, text).map_err(|e| crate::i18n::tf!("{} couldn't be written: {e}", game.display()))?;
-    Ok(SetLaunch { launch: Launch { game, options, floppy: copies.first().cloned() }, copies, order })
+    Ok(SetLaunch { launch: Launch { game, options, floppy: copies.first().cloned() }, copies, order, drives: drive_table })
 }
 
 /// The playlist the core is given for a floppy and the machine's disks.
@@ -393,7 +408,7 @@ mod tests {
             p
         }).collect();
         // A fresh A500 with 0.5 MB (PUAE's A500OG) gets 0.5 MB of slow memory: 1 MB in all.
-        let set = prepare_set("amiga", None, Some("A500OG"), &disks, 0, &dir.join("run")).unwrap();
+        let set = prepare_set("amiga", None, Some("A500OG"), &disks, &[], &dir.join("run")).unwrap();
         let list = std::fs::read_to_string(&set.launch.game).unwrap();
         let lines: Vec<&str> = list.lines().collect();
         assert_eq!(lines.len(), 3, "three disks, so DF0, DF1 and DF2");
@@ -409,11 +424,11 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("run/set-2.adf")).unwrap()[0], 2);
         // PUAE's own choice for floppies (an A500 with 1 MB) and bigger models need nothing more.
         for model in ["auto", "A500", "A1200"] {
-            let set = prepare_set("amiga", None, Some(model), &disks, 0, &dir.join("run-model")).unwrap();
+            let set = prepare_set("amiga", None, Some(model), &disks, &[], &dir.join("run-model")).unwrap();
             assert_eq!(get(&set.launch.options, "puae_bogomem_size"), None, "{model}");
         }
         // Started again with disk 3 first, it's at the top of the list and in DF0.
-        let again = prepare_set("amiga", None, None, &disks, 2, &dir.join("run-again")).unwrap();
+        let again = prepare_set("amiga", None, None, &disks, &[Some(2)], &dir.join("run-again")).unwrap();
         assert_eq!(again.order, [2, 0, 1]);
         assert_eq!(std::fs::read(&again.copies[0]).unwrap()[0], 3);
         // A machine that sets its own memory wins; a fifth disk is in the list, to be changed to.
@@ -421,7 +436,7 @@ mod tests {
         saved.set_setting("model", "A500OG");
         saved.set_setting("option.puae_bogomem_size", "4");
         let more: Vec<PathBuf> = disks.iter().cloned().cycle().take(5).collect();
-        let set = prepare_set("amiga", Some(&saved), None, &more, 0, &dir.join("run2")).unwrap();
+        let set = prepare_set("amiga", Some(&saved), None, &more, &[], &dir.join("run2")).unwrap();
         assert_eq!(get(&set.launch.options, "puae_bogomem_size").as_deref(), Some("4"));
         assert_eq!(get(&set.launch.options, "puae_model").as_deref(), Some("A500OG"));
         assert_eq!(std::fs::read_to_string(&set.launch.game).unwrap().lines().count(), 5);
@@ -431,7 +446,7 @@ mod tests {
             std::fs::write(&p, b"ZXTape!").unwrap();
             p
         }).collect();
-        let spectrum = prepare_set("spectrum", None, None, &tapes, 0, &dir.join("run3")).unwrap();
+        let spectrum = prepare_set("spectrum", None, None, &tapes, &[], &dir.join("run3")).unwrap();
         assert!(std::fs::read_to_string(&spectrum.launch.game).unwrap().lines().all(|l| !l.contains('|')));
         assert!(spectrum.launch.options.is_empty());
         assert_eq!(amiga_memory_options(1024, 512, 3), [("puae_chipmem_size".to_string(), "2".to_string()), ("puae_bogomem_size".to_string(), "2".to_string()), ("puae_fastmem_size".to_string(), "4".to_string())]);

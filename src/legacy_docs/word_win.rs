@@ -31,8 +31,8 @@
 //! none), so it isn't carried over, and the notes say so. Headings are the paragraphs in the styles numbered 1 to 9,
 //! as Word numbers its built-in "heading 1" to "heading 9"; the style sheet's names aren't read.
 //!
-//! Word 6 and 95 files and Word 97 to 2003 files are not this: they are OLE compound files (they start D0 CF 11 E0), see
-//! NOTES.md for what reading them would need.
+//! Word 6 and 95 files and Word 97 to 2003 files are compound files (they start D0 CF 11 E0): `word_ole` reads those,
+//! and `assemble` here, which makes the pages, serves both.
 
 use super::{Align, Block, Builder, Confidence, Doc, Style};
 use crate::i18n::{tf, tr};
@@ -155,12 +155,14 @@ fn operand(code: u8, rest: &[u8]) -> Option<usize> {
     }
 }
 
+/// What a paragraph's properties say, as far as it's used.
 #[derive(Default, Clone, Copy)]
-struct Pap {
-    istd: u8,
-    jc: u8,
-    in_table: bool,
-    row_end: bool,
+pub(super) struct Pap {
+    pub istd: u8,
+    /// 0 left, 1 centre, 2 right, 3 justified.
+    pub jc: u8,
+    pub in_table: bool,
+    pub row_end: bool,
 }
 
 fn pap(data: &[u8]) -> Pap {
@@ -242,54 +244,48 @@ fn lines(text: &[(u8, usize)]) -> Vec<String> {
     out
 }
 
-pub fn read(bytes: &[u8]) -> Result<Doc, String> {
-    let f = fib(bytes).ok_or_else(|| tr("This isn't a Word for Windows 1 or 2 file.").to_string())?;
-    let mut doc = Doc { format: if f.version >= 44 { "Word 2 for Windows".into() } else { "Word 1 for Windows".into() }, ..Doc::default() };
-    // The characters with the file offset each came from.
-    let mut chars: Vec<(u8, usize)> = Vec::new();
-    let (parts, plain_only) = match pieces(bytes, &f) {
-        Ok(p) => (p, false),
-        Err(why) => {
-            // Better the text with no formats than nothing: the main text is still there from fcMin on.
-            doc.problem(0x11E, 0, why, false);
-            (vec![(f.fc_min, f.fc_mac.min(bytes.len()) - f.fc_min)], true)
-        }
-    };
-    for (fc, n) in parts {
-        for i in 0..n {
-            if chars.len() >= MAX_CHARS {
-                break;
-            }
-            if let Some(c) = bytes.get(fc + i) {
-                chars.push((*c, fc + i));
-            }
-        }
-    }
-    let ccp = |at: usize| word(bytes, at) | (word(bytes, at + 2) << 16);
-    let main_len = if ccp(0x34) > 0 && ccp(0x34) <= chars.len() { ccp(0x34) } else { chars.len() };
-    let footnote_len = ccp(0x38).min(chars.len() - main_len);
-    let header_len = ccp(0x3C).min(chars.len() - main_len - footnote_len);
-    let (main, rest) = chars.split_at(main_len);
-    let (footnotes, rest) = rest.split_at(footnote_len);
-    let headers = &rest[..header_len];
-    let extra = rest.len() - header_len;
+/// One character of the main text, with what it looks like.
+pub(super) struct Letter {
+    /// Its code: those under 0x20 are Word's marks, the same in every version.
+    pub code: u32,
+    pub shown: char,
+    /// Its place in the file (or in the document's own stream, in a compound file).
+    pub at: usize,
+    pub style: Style,
+    pub hidden: bool,
+    pub pap: Pap,
+}
 
-    let (mut chp, mut pp) = if plain_only {
-        (Walker { list: Vec::new(), at: 0 }, Walker { list: Vec::new(), at: 0 })
-    } else {
-        (Walker { list: spans(bytes, 0xA0, false), at: 0 }, Walker { list: spans(bytes, 0xA6, true), at: 0 })
-    };
-    let set = crate::charset::known("windows-1252");
-    let mut b = Builder { width: 1, ..Builder::default() };
+/// What goes round the main text.
+#[derive(Default)]
+pub(super) struct Story {
+    pub footnotes: Vec<String>,
+    pub headers: Vec<String>,
+    /// How many bytes a character takes in the file.
+    pub width: usize,
+}
+
+impl Story {
+    fn label(&self, i: usize) -> String {
+        (i + 1).to_string()
+    }
+}
+
+/// Footnotes or headers as lines with something in them.
+pub(super) fn said(lines: Vec<String>) -> Vec<String> {
+    lines.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect()
+}
+
+/// Makes the document's blocks from its main text: paragraphs, headings, tables, fields' results, notes' marks.
+pub(super) fn assemble(doc: &mut Doc, main: impl Iterator<Item = Letter>, story: &Story) {
+    let mut b = Builder { width: story.width, ..Builder::default() };
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut row: Vec<String> = Vec::new();
     let mut cell = String::new();
     let mut fields: Vec<bool> = Vec::new();
     let (mut pictures, mut field_seen, mut hidden, mut aligned, mut notes_seen) = (None, None, None, None, 0usize);
     let (mut table_seen, mut strikes, mut headings) = (None, None, None);
-    for (c, fc) in main {
-        let (c, fc) = (*c, *fc);
-        let (cp, ap) = (chp.data(fc), pap(pp.data(fc)));
+    for Letter { code: c, shown, at: fc, style: look, hidden: is_hidden, pap: ap } in main {
         let cur = b.blocks_so_far();
         // Fields: the instruction between 0x13 and 0x14 isn't shown, the result after it is.
         match c {
@@ -313,13 +309,12 @@ pub fn read(bytes: &[u8]) -> Result<Doc, String> {
         if fields.iter().any(|shown| !shown) {
             continue;
         }
-        let flags = cp.first().copied().unwrap_or(0);
         b.at = Some(fc);
-        b.style = Style { bold: flags & 1 != 0, italic: flags & 2 != 0, strike: flags & 4 != 0, ..Style::default() };
-        if flags & 4 != 0 {
+        b.style = look;
+        if look.strike {
             strikes.get_or_insert((fc, cur));
         }
-        if flags & 0x80 != 0 {
+        if is_hidden {
             hidden.get_or_insert((fc, cur));
         }
         let in_table = ap.in_table || c == 0x07;
@@ -362,7 +357,7 @@ pub fn read(bytes: &[u8]) -> Result<Doc, String> {
                     pictures.get_or_insert((fc, cur));
                     cell.push_str("[picture]");
                 }
-                0x20.. => cell.push(crate::ansi_art::glyph(set, c)),
+                0x20.. => cell.push(shown),
                 _ => {}
             }
             continue;
@@ -399,13 +394,13 @@ pub fn read(bytes: &[u8]) -> Result<Doc, String> {
             0x02 => {
                 notes_seen += 1;
                 let saved = b.style;
-                b.style = Style { note: true, ..saved };
-                for ch in notes_seen.to_string().chars() {
+                b.style = Style { note: true, superscript: false, ..saved };
+                for ch in story.label(notes_seen - 1).chars() {
                     b.push(ch);
                 }
                 b.style = saved;
             }
-            0x20.. => b.push(crate::ansi_art::glyph(set, c)),
+            0x20.. => b.push(shown),
             _ => {}
         }
     }
@@ -424,12 +419,10 @@ pub fn read(bytes: &[u8]) -> Result<Doc, String> {
     }
     let mut blocks = b.finish();
     // Footnotes go at the end, one to each paragraph of their text.
-    let mut label = 0;
-    for text in lines(footnotes).into_iter().filter(|t| !t.trim().is_empty()) {
-        label += 1;
-        blocks.push(Block::Footnote { label: label.to_string(), text: text.trim().to_string() });
+    for (i, text) in story.footnotes.iter().enumerate() {
+        blocks.push(Block::Footnote { label: story.label(i), text: text.clone() });
     }
-    let mut front: Vec<Block> = lines(headers).into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).map(Block::Header).collect();
+    let mut front: Vec<Block> = story.headers.iter().cloned().map(Block::Header).collect();
     let header_count = front.len();
     front.append(&mut blocks);
     doc.blocks = front;
@@ -450,6 +443,53 @@ pub fn read(bytes: &[u8]) -> Result<Doc, String> {
     if header_count > 0 {
         doc.notes.push(tr("The header and footer text is shown as headers; the file's tables of which is which aren't read.").into());
     }
+}
+
+pub fn read(bytes: &[u8]) -> Result<Doc, String> {
+    let f = fib(bytes).ok_or_else(|| tr("This isn't a Word for Windows 1 or 2 file.").to_string())?;
+    let mut doc = Doc { format: if f.version >= 44 { "Word 2 for Windows".into() } else { "Word 1 for Windows".into() }, ..Doc::default() };
+    // The characters with the file offset each came from.
+    let mut chars: Vec<(u8, usize)> = Vec::new();
+    let (parts, plain_only) = match pieces(bytes, &f) {
+        Ok(p) => (p, false),
+        Err(why) => {
+            // Better the text with no formats than nothing: the main text is still there from fcMin on.
+            doc.problem(0x11E, 0, why, false);
+            (vec![(f.fc_min, f.fc_mac.min(bytes.len()) - f.fc_min)], true)
+        }
+    };
+    for (fc, n) in parts {
+        for i in 0..n {
+            if chars.len() >= MAX_CHARS {
+                break;
+            }
+            if let Some(c) = bytes.get(fc + i) {
+                chars.push((*c, fc + i));
+            }
+        }
+    }
+    let ccp = |at: usize| word(bytes, at) | (word(bytes, at + 2) << 16);
+    let main_len = if ccp(0x34) > 0 && ccp(0x34) <= chars.len() { ccp(0x34) } else { chars.len() };
+    let footnote_len = ccp(0x38).min(chars.len() - main_len);
+    let header_len = ccp(0x3C).min(chars.len() - main_len - footnote_len);
+    let (main, rest) = chars.split_at(main_len);
+    let (footnotes, rest) = rest.split_at(footnote_len);
+    let headers = &rest[..header_len];
+    let extra = rest.len() - header_len;
+
+    let (mut chp, mut pp) = if plain_only {
+        (Walker { list: Vec::new(), at: 0 }, Walker { list: Vec::new(), at: 0 })
+    } else {
+        (Walker { list: spans(bytes, 0xA0, false), at: 0 }, Walker { list: spans(bytes, 0xA6, true), at: 0 })
+    };
+    let set = crate::charset::known("windows-1252");
+    let story = Story { footnotes: said(lines(footnotes)), headers: said(lines(headers)), width: 1 };
+    let letters = main.iter().map(|&(c, at)| {
+        let flags = chp.data(at).first().copied().unwrap_or(0);
+        let style = Style { bold: flags & 1 != 0, italic: flags & 2 != 0, strike: flags & 4 != 0, ..Style::default() };
+        Letter { code: u32::from(c), shown: crate::ansi_art::glyph(set, c), at, style, hidden: flags & 0x80 != 0, pap: pap(pp.data(at)) }
+    });
+    assemble(&mut doc, letters, &story);
     if extra > 0 {
         doc.notes.push(tf!("{} characters of annotations or macros after the headers aren't shown.", extra));
     }

@@ -129,6 +129,79 @@ fn draw(c: &mut Chance) -> Patch {
     p
 }
 
+/// The same for the analogue synthesizer.
+fn draw_analogue(c: &mut Chance) -> Patch {
+    let sort = c.one_of(&[Sort::Plucked, Sort::Plucked, Sort::Held, Sort::Held, Sort::Blown, Sort::Slow]);
+    let mut p = Patch::usual();
+    p.set(SYNTH, Synth::Analogue as usize as f32);
+    for i in 0..OSCS {
+        if i > 0 && !c.likely(0.7) {
+            continue;
+        }
+        let shape = c.one_of(&[Shape::Saw, Shape::Saw, Shape::Pulse, Shape::Pulse, Shape::Shark, Shape::Triangle]);
+        // The first says what the note is.
+        let semitones = if i == 0 { 0.0 } else { c.one_of(&[0.0, 0.0, 0.0, -12.0, -12.0, 12.0]) };
+        let level = if i == 0 { 0.9 } else { c.between(0.3, 0.8) };
+        for (s, v) in [(O_WAVE, shape as usize as f32), (O_SEMITONES, semitones), (O_FINE, if i == 0 { 0.0 } else { c.between(-9.0, 9.0).round() }), (O_LEVEL, level), (O_PULSE, c.between(0.2, 0.5))] {
+            p.set(osc(i, s), v);
+        }
+    }
+    if c.likely(0.15) {
+        p.set(NOISE, c.between(0.02, 0.1));
+        p.set(NOISE_SOFT, c.part());
+    }
+    p.set(DRIFT, c.between(0.05, 0.4));
+    let [attack, decay, sustain, release] = match sort {
+        Sort::Slow => [c.ratio(0.2, 0.9), c.ratio(1.0, 4.0), c.between(0.6, 0.95), c.ratio(0.6, 2.5)],
+        Sort::Blown => [c.ratio(0.02, 0.1), c.ratio(0.2, 1.0), c.between(0.7, 0.95), c.ratio(0.08, 0.35)],
+        Sort::Held => [c.ratio(0.002, 0.02), c.ratio(0.3, 1.5), c.between(0.6, 0.95), c.ratio(0.05, 0.3)],
+        _ => [0.0, c.ratio(0.4, 2.0), c.between(0.0, 0.2), c.ratio(0.1, 0.5)],
+    };
+    for (s, v) in [(ATTACK, attack), (DECAY, decay), (SUSTAIN, sustain), (RELEASE, release)] {
+        p.set(amp_envelope(s), v);
+    }
+    // The filter is most of what makes it what it is.
+    let depth = c.between(0.8, 4.0);
+    for (s, v) in [
+        (CUTOFF, c.ratio(200.0, 1600.0)),
+        (RESONANCE, if c.likely(0.3) { c.between(0.4, 0.75) } else { c.between(0.0, 0.35) }),
+        (FOLLOW, c.between(0.3, 0.8)),
+        (FILTER_DEPTH, depth),
+        (filter_envelope(ATTACK), attack * c.between(0.8, 2.5)),
+        (filter_envelope(DECAY), c.ratio(0.15, 1.5)),
+        (filter_envelope(SUSTAIN), if sort == Sort::Plucked { 0.0 } else { c.between(0.1, 0.7) }),
+        (filter_envelope(RELEASE), release),
+    ] {
+        p.set(s, v);
+    }
+    if matches!(sort, Sort::Slow) || c.likely(0.2) {
+        p.set(UNISON, c.one_of(&[2.0, 2.0, 3.0]));
+        p.set(DETUNE, c.between(4.0, 10.0));
+    } else if c.likely(0.35) {
+        p.set(MONO, 1.0);
+        p.set(GLIDE, c.ratio(0.03, 0.12));
+    }
+    for (effect, chance, most) in [(CHORUS, 0.4, 0.5), (REVERB, 0.8, 0.4), (ECHO, 0.3, 0.3), (DRIVE, 0.3, 0.3)] {
+        if c.likely(chance) {
+            p.set(effect, c.between(0.05, most));
+        }
+    }
+    for (s, v) in [(FROM, Source::Lfo1), (BY, Source::Wheel)] {
+        p.set(route(7, s), v as usize as f32);
+    }
+    p.set(route(7, TO), TUNE as f32);
+    p.set(route(7, AMOUNT), 0.5 / 96.0);
+    if c.likely(0.4) {
+        // A pulse that moves, or the filter.
+        p.set(lfo(1, LFO_RATE), c.ratio(0.15, 3.0));
+        let (to, amount) = if p.get(osc(0, O_WAVE)) as usize == Shape::Pulse as usize { (osc(0, O_PULSE), c.between(0.05, 0.2)) } else { (CUTOFF, c.between(0.02, 0.1)) };
+        for (s, v) in [(FROM, Source::Lfo2 as usize as f32), (TO, to as f32), (AMOUNT, amount)] {
+            p.set(route(0, s), v);
+        }
+    }
+    p
+}
+
 /// What's heard of one note, held for most of a second.
 #[derive(Debug)]
 pub struct Heard {
@@ -196,18 +269,18 @@ fn level(patch: &mut Patch) {
     patch.set(VOLUME, (patch.get(VOLUME) * to * 100.0).round() / 100.0);
 }
 
-pub fn make(seed: u64) -> Patch {
+pub fn make(synth: Synth, seed: u64) -> Patch {
     let mut c = Chance(seed);
     for _ in 0..TRIES {
-        let mut patch = draw(&mut c);
+        let mut patch = if synth == Synth::Analogue { draw_analogue(&mut c) } else { draw(&mut c) };
         level(&mut patch);
         if playable(&patch) {
             return patch;
         }
     }
     // Never yet, but a button that did nothing would be worse.
-    let sounds = crate::fm::sounds::patches();
-    let mut patch = sounds[(c.part() * sounds.len() as f32) as usize % sounds.len()].clone();
+    let ours: Vec<usize> = crate::fm::sounds::of(synth).collect();
+    let mut patch = crate::fm::sounds::patches()[c.one_of(&ours)].clone();
     for place in [BRIGHTNESS, BITE, WIDTH, SPACE] {
         patch.set(place, c.between(0.35, 0.65));
     }
@@ -220,19 +293,27 @@ mod tests {
 
     #[test]
     fn every_surprise_can_be_played() {
+        std::thread::scope(|scope| {
+            for synth in Synth::ALL {
+                scope.spawn(move || every_one_can(synth));
+            }
+        });
+    }
+
+    fn every_one_can(synth: Synth) {
         let mut first_go = 0;
         for seed in 0..60 {
-            let patch = make(seed);
-            assert!(playable(&patch), "{seed}");
+            let patch = make(synth, seed);
+            assert!(patch.synth() == synth && playable(&patch), "{synth:?} {seed}");
             let heard = listen(&patch, 60);
             assert!((0.012..0.2).contains(&heard.loud), "{seed}: {heard:?}");
-            assert_eq!(patch, make(seed), "the same for the same seed");
-            let mut once = draw(&mut Chance(seed));
+            assert_eq!(patch, make(synth, seed), "the same for the same seed");
+            let mut once = if synth == Synth::Analogue { draw_analogue(&mut Chance(seed)) } else { draw(&mut Chance(seed)) };
             level(&mut once);
             first_go += usize::from(playable(&once));
         }
-        assert!(first_go > 12, "few are thrown away: {first_go} of 60 were right at once");
-        assert!((0..20).any(|s| make(s) != make(s + 20)));
+        assert!(first_go > 12, "{synth:?}: few are thrown away: {first_go} of 60 were right at once");
+        assert!((0..20).any(|s| make(synth, s) != make(synth, s + 20)));
     }
 
     #[test]

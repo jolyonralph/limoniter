@@ -430,6 +430,31 @@ pub fn make_hdf(path: &Path, megabytes: u32, rdb: bool, drive_name: &str) -> Res
     file.flush().map_err(write_error)
 }
 
+/// The biggest Amiga disk made ready formatted, in megabytes.
+pub const MOST_FORMATTED_AMIGA: u32 = 512;
+
+/// As `make_hdf` with an RDB, its partition formatted too, with the Fast File System that Kickstart 2.0 and later have
+/// in ROM, and called `label`.
+pub fn make_formatted_hdf(path: &Path, megabytes: u32, drive_name: &str, label: &str) -> Result<(), String> {
+    if megabytes > MOST_FORMATTED_AMIGA {
+        return Err(crate::i18n::tf!("An Amiga disk made ready formatted can't be bigger than {MOST_FORMATTED_AMIGA} MB."));
+    }
+    make_hdf(path, megabytes, true, drive_name)?;
+    let write_error = |e: std::io::Error| crate::i18n::tf!("{} couldn't be written: {e}", path.display());
+    let mut file = std::fs::OpenOptions::new().write(true).open(path).map_err(write_error)?;
+    // The partition is every cylinder after the first, which has the RDB.
+    let start = CYLINDER;
+    let length = file.metadata().map_err(write_error)?.len() - start;
+    let volume = crate::media::write::amiga_format((length / SECTOR) as u32, label, true);
+    // Only what isn't zeros, so the file stays sparse where it can.
+    for (n, piece) in volume.chunks(CYLINDER as usize).enumerate() {
+        if piece.iter().any(|b| *b != 0) {
+            file.seek(SeekFrom::Start(start + n as u64 * CYLINDER)).and_then(|_| file.write_all(piece)).map_err(write_error)?;
+        }
+    }
+    file.flush().map_err(write_error)
+}
+
 // ---- Opening a disk for a machine ----
 
 /// A disk in sectors of 512 bytes, as a machine's controller sees it.
@@ -661,6 +686,26 @@ mod tests {
         let bytes = std::fs::read(&plain).unwrap();
         assert!(bytes.iter().all(|b| *b == 0));
         assert_eq!(bytes.len(), std::fs::metadata(&path).unwrap().len() as usize);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_formatted_hdf_opens_empty_and_takes_files() {
+        let dir = scratch("formatted-hdf");
+        for megabytes in [16, 256] {
+            let path = dir.join("dh0.hdf");
+            make_formatted_hdf(&path, megabytes, "DH0", "Work").unwrap();
+            let volume = crate::media::open(Arc::new(std::fs::read(&path).unwrap()), "dh0.hdf").unwrap();
+            let top = volume.list(None).unwrap();
+            // The disk's partition is a folder of its own, or the disk itself where there's only one.
+            let inside = match top.first() {
+                Some(partition) if partition.is_dir => volume.list(Some(partition)).unwrap(),
+                _ => top,
+            };
+            assert!(inside.is_empty(), "{inside:?}");
+            assert!(std::fs::read(&path).unwrap()[CYLINDER as usize..].starts_with(b"DOS\x01"));
+        }
+        assert!(make_formatted_hdf(&dir.join("big.hdf"), 1024, "DH0", "Work").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

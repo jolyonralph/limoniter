@@ -13,10 +13,37 @@ const MAX_AUTO_WIDTH: f32 = 360.0;
 /// How wide the strip with a column's summary is.
 const STRIP_WIDTH: f32 = 250.0;
 
-/// Whether a file's name says it opens in the data viewer rather than as text.
-pub(super) fn is_data_name(name: &str) -> bool {
-    let lower = name.to_lowercase();
+/// Whether a file opens in the data viewer rather than as text, by its name. Files named .xls are often web pages or
+/// tab-separated text that a program wrote for Excel, so those are looked into as well.
+pub(super) fn is_data_file(path: &Path) -> bool {
+    let lower = path.to_string_lossy().to_lowercase();
+    if crate::xls::is_xls_name(&lower) {
+        return std::fs::read(path).is_ok_and(|bytes| is_excel(&bytes));
+    }
     lower.ends_with(".xlsx") || crate::lotus::is_lotus_name(&lower) || crate::jsonl::is_jsonl_name(&lower)
+}
+
+/// Whether the bytes are an Excel workbook, an older one or a newer one named as the older are.
+fn is_excel(bytes: &[u8]) -> bool {
+    crate::xls::is_workbook(bytes) || bytes.starts_with(b"PK\x03\x04")
+}
+
+/// An Excel workbook's sheets, whichever of the two kinds of file it is.
+fn read_excel(bytes: Vec<u8>) -> Result<Vec<(String, DataTable)>, String> {
+    if crate::compound::is_compound(&bytes) { crate::xls::read(&bytes) } else { crate::xlsx::read(bytes) }
+}
+
+/// The sheets of a spreadsheet taken from inside a disk image or an archive, if that's what it is and it can be read.
+/// JSON lines are left out: those open as text from there, where there's no file to go back to.
+pub(super) fn sheets_inside(name: &str, bytes: &[u8]) -> Option<Vec<(String, DataTable)>> {
+    let lower = name.to_lowercase();
+    if crate::lotus::is_lotus_name(&lower) {
+        crate::lotus::read(bytes).ok()
+    } else if lower.ends_with(".xlsx") || crate::xls::is_xls_name(&lower) {
+        read_excel(bytes.to_vec()).ok()
+    } else {
+        None
+    }
 }
 
 use crate::data_view::grouped;
@@ -75,7 +102,7 @@ impl Limoniter {
             } else if crate::lotus::is_lotus_name(&name) {
                 crate::lotus::read(&bytes)
             } else {
-                crate::xlsx::read(bytes)
+                read_excel(bytes)
             }
         });
         match read {
@@ -112,7 +139,9 @@ impl Limoniter {
     /// Writes the rows shown as CSV, to a file chosen. True if it was written.
     pub(super) fn save_data_csv(&mut self, index: usize) -> bool {
         let Some(sheet) = self.docs[index].data.as_deref().and_then(|d| d.sheets.get(d.active)) else { return false };
-        let stem = Path::new(&self.docs[index].name()).file_stem().map_or_else(|| "data".to_string(), |s| s.to_string_lossy().into_owned());
+        // A sheet from inside a disk image is named for its place there: only its own name goes to the file.
+        let shown = self.docs[index].name();
+        let stem = Path::new(shown.rsplit(" \u{203A} ").next().unwrap_or(&shown)).file_stem().map_or_else(|| "data".to_string(), |s| s.to_string_lossy().into_owned());
         let name = if self.docs[index].data.as_deref().is_some_and(|d| d.sheets.len() > 1) { format!("{stem} {}", sheet.name) } else { stem };
         let Some(path) = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("Save as CSV")).add_filter("CSV", &["csv"]).add_filter(crate::i18n::tr("Lotus 1-2-3 worksheet"), &["wk1"]).set_file_name(format!("{name}.csv")).save_file() else { return false };
         // The Lotus file keeps values and words only: formulas have already given way to what they worked out.

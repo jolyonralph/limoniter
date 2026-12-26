@@ -11,7 +11,6 @@ const SEP: &str = " \u{203A} ";
 const MOVED_MENUS: &[(&str, &str)] = &[
     ("File \u{203A} Run on", "Retro \u{203A} Run on"),
     ("File \u{203A} Send to device", "Retro \u{203A} Send to device"),
-    ("View \u{203A} Preview", "View \u{203A} Show as \u{203A} Preview"),
     ("View \u{203A} Hex", "View \u{203A} Show as \u{203A} Hex"),
     ("Format \u{203A} Save the document as", "File \u{203A} Export \u{203A} Document as"),
     ("Code \u{203A} Python and R", "Code \u{203A} Languages \u{203A} Python and R"),

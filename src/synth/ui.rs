@@ -1,5 +1,6 @@
 //! What the Synthesizer tab looks like: what's the same on both pages here, and the rest in the files beside it.
 
+mod analogue;
 mod envelope;
 mod field;
 mod full;
@@ -8,6 +9,7 @@ pub(crate) mod piano;
 mod picture;
 mod simple;
 
+use crate::fm::patch::Synth;
 use super::{Act, From, Page, SynthTab};
 use super::recorder::{Recorder, State as Recording};
 use crate::i18n::{tf, tr};
@@ -99,6 +101,8 @@ impl SynthTab {
 
     fn header(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
+            self.synths(ui);
+            ui.add_space(6.0);
             for (page, words, tip) in [(Page::Simple, tr("Simple"), tr("Six controls over any sound")), (Page::Full, tr("Full"), tr("Every part of the sound"))] {
                 let on = self.page == page;
                 if ui.add(Button::selectable(on, RichText::new(words).size(14.0)).frame_when_inactive(true)).on_hover_text(tip).clicked() {
@@ -134,6 +138,38 @@ impl SynthTab {
                 }
             });
         });
+    }
+
+    /// Which synthesizer: buttons side by side, or a menu where there's no room.
+    fn synths(&mut self, ui: &mut Ui) {
+        let now = self.synth();
+        let about = |synth| match synth {
+            Synth::Fm => tr("Six operators that push each other's waves: bells, electric pianos, and most of what's bright"),
+            Synth::Analogue => tr("Three oscillators, noise and a ladder filter: basses, leads and warm pads"),
+        };
+        let mut chosen = now;
+        if self.ui.narrow {
+            crate::fit::menu_button(ui, super::settings::synth_name(now), |ui| {
+                for synth in Synth::ALL {
+                    if ui.selectable_label(synth == now, super::settings::synth_name(synth)).on_hover_text(about(synth)).clicked() {
+                        chosen = synth;
+                        ui.close();
+                    }
+                }
+            });
+        } else {
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for synth in Synth::ALL {
+                    let button = Button::selectable(synth == now, RichText::new(super::settings::synth_name(synth)).size(14.0).strong()).frame_when_inactive(true);
+                    if ui.add(button).on_hover_text(about(synth)).clicked() {
+                        chosen = synth;
+                    }
+                }
+            });
+            ui.separator();
+        }
+        self.change_synth(chosen);
     }
 
     /// The name as it's being typed, with a space at its end left alone until something follows it.
@@ -291,7 +327,8 @@ impl SynthTab {
             };
             let row = |ui: &mut Ui, on: bool, words: &str| ui.add(Button::selectable(on, words).truncate().min_size(vec2(ui.available_width(), 20.0)));
             let mut voice = None;
-            if let Some(bank) = &self.bank {
+            let fm = self.synth() == Synth::Fm;
+            if let Some(bank) = self.bank.as_ref().filter(|_| fm) {
                 heading(ui, &bank.name);
                 for (i, v) in bank.voices.iter().enumerate() {
                     if row(ui, from == From::Voice(self.banks, i), &format!("{}  {}", i + 1, v.name())).clicked() {
@@ -308,8 +345,8 @@ impl SynthTab {
             }
             heading(ui, tr("Limoniter's"));
             let mut ours = None;
-            for (i, sound) in crate::fm::sounds::ALL.iter().enumerate() {
-                if row(ui, from == From::Ours(i), sound.name()).clicked() {
+            for i in crate::fm::sounds::of(self.synth()) {
+                if row(ui, from == From::Ours(i), crate::fm::sounds::ALL[i].name()).clicked() {
                     ours = Some(i);
                 }
             }
@@ -336,7 +373,7 @@ impl SynthTab {
             }
         });
         ui.horizontal(|ui| {
-            if ui.button(tr("DX7 file\u{2026}")).on_hover_text(tr("Opens a .syx file of sounds for Yamaha's DX7, to hear and pick from")).clicked() {
+            if self.synth() == Synth::Fm && ui.button(tr("DX7 file\u{2026}")).on_hover_text(tr("Opens a .syx file of sounds for Yamaha's DX7, to hear and pick from")).clicked() {
                 self.acts.push(Act::OpenSyx);
             }
             crate::fit::menu_button(ui, tr("Folder"), |ui| {

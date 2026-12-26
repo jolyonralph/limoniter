@@ -2,8 +2,10 @@
 //! as it's asked for, so the sound is the same whatever the blocks. In each tick the settings, envelopes and slow
 //! waves are worked out once, and everything moves evenly from where it was to there.
 
+use super::analogue::{self, Analogue};
 use super::down::{Down, Weights};
 use super::envelope::{Envelope, SILENT};
+use super::phaser::Phaser;
 use super::order::{Order, heard, joined};
 use super::patch::*;
 use super::waves::{Table, Waves, sine};
@@ -120,6 +122,7 @@ pub struct Voice {
     pitch_envelope: Envelope,
     wanders: [Wander; LFOS],
     order: Order,
+    analogue: Analogue,
     pub copies: usize,
     each: [One; COPIES],
     /// How far from its own pitch it began, in semitones, and how much of that way it's gone.
@@ -140,6 +143,7 @@ pub struct Voice {
     down: [Down; 2],
     steady: [[f32; 2]; 2],
     rings: Rings,
+    pub phaser: Phaser,
     /// The numbers of each half, as they were.
     filter: Option<[[f32; 5]; 2]>,
 
@@ -154,7 +158,7 @@ pub struct Voice {
 }
 
 /// A number that looks like chance but is the same for the same note every time.
-fn chance(seed: u32) -> u32 {
+pub fn chance(seed: u32) -> u32 {
     let mut x = seed.wrapping_add(0x9E37_79B9);
     x = (x ^ x >> 16).wrapping_mul(0x21F0_AAAD);
     x = (x ^ x >> 15).wrapping_mul(0x735A_2D97);
@@ -162,7 +166,7 @@ fn chance(seed: u32) -> u32 {
 }
 
 /// From 0 to 1.
-fn share(seed: u32) -> f32 {
+pub fn share(seed: u32) -> f32 {
     chance(seed) as f32 * TURN
 }
 
@@ -199,6 +203,7 @@ impl Voice {
             pitch_envelope: Envelope::default(),
             wanders: [Wander { phase: 0.0, round: 0, value: 0.0 }; LFOS],
             order: Order::default(),
+            analogue: Analogue::silent(),
             copies: 1,
             each: [One { phase: [0; OPS], held: [0.0; OPS], noise: [(1, 0.0, 0.0); OPS] }; COPIES],
             slide: 0.0,
@@ -215,6 +220,7 @@ impl Voice {
             down: [Down::default(); 2],
             steady: [[0.0; 2]; 2],
             rings: [[[0.0; 2]; 2]; 2],
+            phaser: Phaser::default(),
             filter: None,
             made: [[0.0; TICK]; 2],
             sent: [[0.0; 2]; 2],
@@ -233,6 +239,11 @@ impl Voice {
         for i in 0..OPS {
             self.envelopes[i] = Envelope::new(&v[op_envelope(i, 0)..], true);
         }
+        if Synth::of(v[SYNTH]) == Synth::Analogue {
+            // The first operator's envelope is the loudness's, as there are no operators.
+            self.envelopes[0] = Envelope::new(&v[amp_envelope(0)..], true);
+        }
+        self.analogue.start(seed, v[DRIFT]);
         self.filter_envelope = Envelope::new(&v[filter_envelope(0)..], false);
         self.pitch_envelope = Envelope::new(&v[pitch_envelope(0)..], false);
         for (i, wander) in self.wanders.iter_mut().enumerate() {
@@ -249,6 +260,26 @@ impl Voice {
 
     pub fn release(&mut self) {
         self.let_go = true;
+    }
+
+    /// Goes on as another key's note, sliding there from where it is if there's a glide. One that was dying away is
+    /// struck again.
+    pub fn go_to(&mut self, key: u8, velocity: u8, pressed: f32) {
+        self.slide = f32::from(self.key) + self.sliding() - f32::from(key);
+        (self.slid, self.key, self.pressed) = (0.0, key, pressed);
+        // What goes by the key and the touch is worked out again.
+        self.settled = false;
+        if std::mem::take(&mut self.let_go) {
+            self.velocity = f32::from(velocity) / 127.0;
+            for (i, envelope) in self.envelopes.iter_mut().enumerate() {
+                let analogue = i == 0 && Synth::of(self.values[SYNTH]) == Synth::Analogue;
+                envelope.again(&self.values[if analogue { amp_envelope(0) } else { op_envelope(i, 0) }..]);
+            }
+            self.filter_envelope.again(&self.values[filter_envelope(0)..]);
+            self.pitch_envelope.again(&self.values[pitch_envelope(0)..]);
+            // Not from nothing, which is what a new note is known by.
+            (self.age, self.ending, self.quiet) = (1, 0, 0);
+        }
     }
 
     /// Goes from however many copies it has to so many, or as many as there's still room for.
@@ -448,7 +479,92 @@ impl Voice {
         self.wander(&v, seconds);
         self.age += 1;
 
-        // The envelopes.
+        let filter_at = self.filter_envelope.tick(&v[filter_envelope(0)..], seconds, self.let_go, false);
+        let pitch_at = self.pitch_envelope.tick(&v[pitch_envelope(0)..], seconds, self.let_go, false);
+
+        // The pitches.
+        self.slid = if v[GLIDE] > seconds { (self.slid + seconds / v[GLIDE]).min(1.0) } else { 1.0 };
+        let semitones = f32::from(self.key) + self.sliding() + v[TUNE] + v[BENT] * v[BEND_RANGE] + v[PITCH_DEPTH] * (pitch_at - v[PITCH_CENTRE]);
+        let played = 440.0 * ((f64::from(semitones) - 69.0) / 12.0).exp2();
+        let mut detuned = [1f64; COPIES];
+        if self.copies > 1 {
+            detuned = std::array::from_fn(|c| (f64::from(self.apart(c) * v[DETUNE]) / 1200.0).exp2());
+        }
+
+        // The sound, at the fast rate, and whether the note's over but for what still rings.
+        let m = TICK * shared.over;
+        let analogue = Synth::of(v[SYNTH]) == Synth::Analogue;
+        let over = if analogue { self.ladder(shared, desk, &v, (played, &detuned), (filter_at, semitones), m) } else { self.fm(shared, desk, &v, (played, &detuned), first, m) };
+        let sides = 1 + usize::from(self.stereo);
+        let mut out = [[0f32; TICK]; 2];
+        self.down[0].run(shared.weights, &desk.left[..m], &mut out[0]);
+        if self.stereo {
+            self.down[1].run(shared.weights, &desk.right[..m], &mut out[1]);
+        }
+        // Without any part that's steady, which would thump as the note came and went.
+        let keep = 1.0 - std::f32::consts::TAU * 4.0 / shared.rate;
+        for (out, held) in out.iter_mut().zip(&mut self.steady).take(sides) {
+            for s in out {
+                let now = *s - held[0] + keep * held[1];
+                *held = [*s, now];
+                *s = now;
+            }
+        }
+        if !analogue {
+            self.filter(&mut out[..sides], &v, filter_at, semitones, shared.rate);
+        }
+        self.phaser.run(&mut out[..sides], (v[PHASER], v[PHASER_RATE], v[PHASER_AGAIN]), shared.rate);
+        if !self.stereo {
+            self.phaser.as_one();
+            out[1] = out[0];
+            (self.down[1], self.steady[1], self.rings[1]) = (self.down[0], self.steady[0], self.rings[0]);
+        }
+        self.finish(&out, &v, first);
+
+        if over {
+            self.ending += 1;
+            self.quiet = if self.loud < SILENT { self.quiet + 1 } else { 0 };
+        } else {
+            (self.ending, self.quiet) = (0, 0);
+        }
+        // Two ticks is longer than the filter down to the speakers' rate takes.
+        self.quiet < 2 && self.ending as f32 * seconds < LONGEST_RING
+    }
+
+    /// The analogue synthesizer's sound for a tick; true once its envelope is over.
+    fn ladder(&mut self, shared: &Shared, desk: &mut Desk, v: &[f32; TOTAL], (played, detuned): (f64, &[f64; COPIES]), (envelope, semitones): (f32, f32), m: usize) -> bool {
+        let s = &v[amp_envelope(0)..amp_envelope(0) + LEVEL_4 + 1];
+        let value = self.envelopes[0].tick(s, TICK as f32 / shared.rate, self.let_go, true);
+        let over = self.envelopes[0].over(s);
+        let share = 1.0 / (self.copies as f32).sqrt();
+        let was_stereo = self.stereo;
+        self.stereo = self.copies > 1 && v[SPREAD] != 0.0;
+        if self.stereo && !was_stereo {
+            (self.down[1], self.steady[1]) = (self.down[0], self.steady[0]);
+        }
+        let octaves = v[FOLLOW] * (semitones - 60.0) / 12.0 + v[FILTER_DEPTH] * envelope;
+        let now = analogue::Now {
+            v,
+            waves: shared.waves,
+            rate: shared.rate,
+            over: shared.over,
+            seconds: self.age as f32 * TICK as f32 / shared.rate,
+            played,
+            detuned: &detuned[..self.copies],
+            gains: std::array::from_fn(|c| if c < self.copies { panned((v[SPREAD] * self.apart(c)).clamp(-1.0, 1.0)).map(|g| g * share) } else { [0.0; 2] }),
+            loud: value * self.velocity.max(1e-3).powf(2.0 * v[TOUCHED]),
+            cutoff: v[CUTOFF] * octaves.exp2(),
+            stereo: self.stereo,
+        };
+        self.analogue.mix(&now, &mut desk.left[..m], &mut desk.right[..m]);
+        self.drive(desk, v[DRIVE], m);
+        self.analogue.finish(&mut desk.left[..m], &mut desk.right[..m], self.stereo);
+        over
+    }
+
+    /// The operators' sound for a tick; true once every envelope that's heard is over.
+    fn fm(&mut self, shared: &Shared, desk: &mut Desk, v: &[f32; TOTAL], (played, detuned): (f64, &[f64; COPIES]), first: bool, m: usize) -> bool {
+        let seconds = TICK as f32 / shared.rate;
         let mut to_levels = [0f32; OPS];
         let mut over = true;
         for i in 0..OPS {
@@ -457,20 +573,9 @@ impl Voice {
             to_levels[i] = value * self.slow[i].level;
             over &= v[op(i, HEARD)] == 0.0 || self.envelopes[i].over(s);
         }
-        let filter_at = self.filter_envelope.tick(&v[filter_envelope(0)..], seconds, self.let_go, false);
-        let pitch_at = self.pitch_envelope.tick(&v[pitch_envelope(0)..], seconds, self.let_go, false);
-
-        // The pitches.
-        self.slid = if v[GLIDE] > seconds { (self.slid + seconds / v[GLIDE]).min(1.0) } else { 1.0 };
-        let semitones = f32::from(self.key) + self.sliding() + v[TUNE] + v[BENT] * v[BEND_RANGE] + v[PITCH_DEPTH] * (pitch_at - v[PITCH_CENTRE]);
-        let played = 440.0 * ((f64::from(semitones) - 69.0) / 12.0).exp2();
         let fast = f64::from(shared.rate) * shared.over as f64;
         let mut hertz = [0f32; OPS];
         let mut to_steps = [[0f64; COPIES]; OPS];
-        let mut detuned = [1f64; COPIES];
-        if self.copies > 1 {
-            detuned = std::array::from_fn(|c| (f64::from(self.apart(c) * v[DETUNE]) / 1200.0).exp2());
-        }
         for i in 0..OPS {
             let pitch = self.slow[i].pitch * if v[op(i, FIXED)] >= 0.5 { 1.0 } else { played };
             hertz[i] = pitch as f32;
@@ -500,41 +605,11 @@ impl Voice {
         }
 
         // The sound.
-        let m = TICK * shared.over;
         let moves = Moves { levels: to_levels, joins: to_joins, steps: to_steps, hertz };
-        self.operators(shared, desk, &v, &moves, m);
+        self.operators(shared, desk, v, &moves, m);
         self.drive(desk, v[DRIVE], m);
         (self.levels, self.joins, self.steps, self.gains) = (to_levels, to_joins, to_steps, self.to_gains);
-        let sides = 1 + usize::from(self.stereo);
-        let mut out = [[0f32; TICK]; 2];
-        self.down[0].run(shared.weights, &desk.left[..m], &mut out[0]);
-        if self.stereo {
-            self.down[1].run(shared.weights, &desk.right[..m], &mut out[1]);
-        }
-        // Without any part that's steady, which would thump as the note came and went.
-        let keep = 1.0 - std::f32::consts::TAU * 4.0 / shared.rate;
-        for (out, held) in out.iter_mut().zip(&mut self.steady).take(sides) {
-            for s in out {
-                let now = *s - held[0] + keep * held[1];
-                *held = [*s, now];
-                *s = now;
-            }
-        }
-        self.filter(&mut out[..sides], &v, filter_at, semitones, shared.rate);
-        if !self.stereo {
-            out[1] = out[0];
-            (self.down[1], self.steady[1], self.rings[1]) = (self.down[0], self.steady[0], self.rings[0]);
-        }
-        self.finish(&out, &v, first);
-
-        if over {
-            self.ending += 1;
-            self.quiet = if self.loud < SILENT { self.quiet + 1 } else { 0 };
-        } else {
-            (self.ending, self.quiet) = (0, 0);
-        }
-        // Two ticks is longer than the filter down to the speakers' rate takes.
-        self.quiet < 2 && self.ending as f32 * seconds < LONGEST_RING
+        over
     }
 
     /// How far it still is from its own pitch, in semitones.
@@ -820,7 +895,7 @@ struct Moves {
 }
 
 /// The middle of two speeds, as the phase counts.
-fn step_of(was: f64, now: f64) -> u32 {
+pub fn step_of(was: f64, now: f64) -> u32 {
     ((was + now) * 0.5 * 4_294_967_296.0).round() as u32
 }
 
@@ -862,7 +937,7 @@ fn panned(pan: f32) -> [f32; 2] {
 
 /// Rounds off what's loud, never past 1.
 #[inline(always)]
-fn soft(x: f32) -> f32 {
+pub fn soft(x: f32) -> f32 {
     let x = x.clamp(-3.0, 3.0);
     x * (27.0 + x * x) / (27.0 + 9.0 * x * x)
 }

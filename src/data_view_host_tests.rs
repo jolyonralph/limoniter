@@ -277,3 +277,84 @@ fn a_lotus_worksheet_opens_in_the_data_viewer() {
     assert_eq!(state.sheets[0].table.rows, table.rows);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A Lotus worksheet inside an archive (as inside a disk image) opens as a table; one that isn't really a worksheet
+/// opens as its bytes.
+#[test]
+fn a_worksheet_inside_an_image_opens_in_the_viewer() {
+    let dir = std::env::temp_dir().join(format!("limoniter-wks-inside-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("DISK.zip");
+    let sheet = crate::lotus::write_wk1(&table(3), &[0, 1, 2]);
+    std::fs::write(&path, crate::vsix::tests::stored_zip(&[("EQUIPMNT.WKS", sheet), ("NOTONE.WKS", vec![0xFF, 0, 1, 2, 3])])).unwrap();
+    let (mut app, ctx) = app();
+    assert!(app.open_path(&path));
+    let index = app.active;
+    app.open_from_browser(index, 0);
+    let doc = app.doc();
+    assert!(doc.name().ends_with("DISK.zip \u{203A} EQUIPMNT.WKS"), "{}", doc.name());
+    assert_eq!(doc.data.as_deref().expect("it opens as a table").sheets[0].table.rows.len(), 3);
+    frames(&mut app, &ctx, 2);
+    app.open_from_browser(index, 1);
+    assert!(app.doc().data.is_none() && app.doc().name().ends_with("NOTONE.WKS"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Excel 95 and 97 workbooks open as tables, from disk and from inside an archive; a web page named .xls opens as text,
+/// and a Word document from inside an archive as a page.
+#[test]
+fn older_excel_and_word_files_open_from_disk_and_from_inside_an_image() {
+    let dir = std::env::temp_dir().join(format!("limoniter-xls-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (old, new) = (crate::xls::tests::sample(false), crate::xls::tests::sample(true));
+    let letter = crate::legacy_docs::word_ole_sample();
+    let page = b"<html><table><tr><td>1</td></tr></table></html>".to_vec();
+    for (name, bytes) in [("old.xls", &old), ("NEW.XLS", &new), ("page.xls", &page), ("letter.doc", &letter)] {
+        std::fs::write(dir.join(name), bytes).unwrap();
+    }
+    let zip = dir.join("DISK.zip");
+    std::fs::write(&zip, crate::vsix::tests::stored_zip(&[("OLD.XLS", old), ("NEW.XLS", new), ("PAGE.XLS", page), ("LETTER.DOC", letter)])).unwrap();
+    let (mut app, ctx) = app();
+    for name in ["old.xls", "NEW.XLS"] {
+        assert!(app.open_path(&dir.join(name)));
+        let data = app.doc().data.as_deref().unwrap_or_else(|| panic!("{name} opens as a table"));
+        assert_eq!(data.sheets.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Costs", "Times"]);
+        frames(&mut app, &ctx, 1);
+    }
+    assert!(app.open_path(&dir.join("page.xls")));
+    assert!(app.doc().data.is_none() && !app.doc().hex_mode, "a web page is text, whatever it's called");
+    assert!(app.open_path(&dir.join("letter.doc")));
+    assert_eq!(app.doc().legacy, Some(crate::legacy_docs::Kind::WordOle));
+    assert!(app.open_path(&zip));
+    let index = app.active;
+    for (i, table) in [true, true, false, false].into_iter().enumerate() {
+        app.open_from_browser(index, i);
+        assert_eq!(app.doc().data.is_some(), table, "{}", app.doc().name());
+    }
+    assert_eq!(app.doc().legacy, Some(crate::legacy_docs::Kind::WordOle));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The person's own HP 150 disks, in the folder named by LIMONITER_LOTUS_DISKS: every worksheet or workbook on them opens as a table.
+#[test]
+#[ignore = "needs the person's own HP 150 disks"]
+fn worksheets_on_the_real_hp150_disks_open_in_the_viewer() {
+    let Some(folder) = std::env::var_os("LIMONITER_LOTUS_DISKS") else { return };
+    let mut seen = 0;
+    for path in std::fs::read_dir(folder).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "img")) {
+        let Ok(bytes) = std::fs::read(&path) else { continue };
+        let Ok(volume) = crate::media::open(std::sync::Arc::new(bytes), &path.to_string_lossy()) else { continue };
+        for (i, _) in volume.list(None).unwrap().iter().enumerate().filter(|(_, e)| crate::lotus::is_lotus_name(&e.name) || crate::xls::is_xls_name(&e.name)) {
+            let (mut app, _ctx) = app();
+            assert!(app.open_path(&path));
+            let index = app.active;
+            app.open_from_browser(index, i);
+            let name = app.doc().name();
+            let data = app.doc().data.as_deref().unwrap_or_else(|| panic!("{name} didn't open as a table"));
+            let table = &data.sheets[0].table;
+            println!("{name}: {} rows, {} columns, {} sheets", table.rows.len(), table.columns.len(), data.sheets.len());
+            seen += 1;
+        }
+    }
+    assert!(seen > 0, "no worksheets found");
+}

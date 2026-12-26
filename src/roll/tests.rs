@@ -381,8 +381,10 @@ fn an_instrument_is_chosen_from_the_menu_and_undone() {
     let mut s = Screen::new(&mut tab);
     let spot = s.find(&mut tab, "Acoustic grand piano \u{25BE}");
     s.click(&mut tab, spot);
-    let spot = s.find(&mut tab, "FM synthesizer");
-    s.click(&mut tab, spot);
+    for words in ["Synthesizer", "FM"] {
+        let spot = s.find(&mut tab, words);
+        s.click(&mut tab, spot);
+    }
     let spot = s.find(&mut tab, "Marimba");
     s.click(&mut tab, spot);
     assert!(matches!(tab.instrument(tab.track), Instrument::Fm(sound) if sound.name == "Marimba"));

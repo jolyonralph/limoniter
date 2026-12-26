@@ -293,8 +293,12 @@ fn assemble_relocating<'a>(isa: &'a dyn Isa, path: &Path, text: &str, read: &'a 
     let mut pages: HashMap<String, i64> = HashMap::new();
     let mut used = std::collections::HashSet::new();
     let mut ever: HashMap<String, i64> = HashMap::new();
-    for _ in 0..12 {
+    // Jumps that have needed their long form once the first passes are over: they keep it, or a jump at the edge of its
+    // reach could go from one form to the other for ever, moving its own label each time.
+    let mut long_jumps = std::collections::HashSet::new();
+    for round in 0..40 {
         let mut state = Pass::new(isa, read, previous.clone(), false);
+        state.long_jumps = (round >= 6).then(|| std::mem::take(&mut long_jumps));
         state.options = Some(options);
         state.settings.extend(options.settings.iter().copied());
         state.base = base;
@@ -308,6 +312,7 @@ fn assemble_relocating<'a>(isa: &'a dyn Isa, path: &Path, text: &str, read: &'a 
         state.relocate_moved = moved;
         state.start_hunks(hunks);
         state.run_file(path, text);
+        long_jumps = state.long_jumps.take().unwrap_or_default();
         ever.extend(state.symbols.iter().map(|(k, v)| (k.clone(), *v)));
         let now_used = state.all_used.into_inner();
         let settled = state.symbols == previous && state.anonymous == anonymous && state.pages == pages && now_used == used && !state.unknown;
@@ -320,7 +325,8 @@ fn assemble_relocating<'a>(isa: &'a dyn Isa, path: &Path, text: &str, read: &'a 
         }
     }
     // The last pass, saying what's wrong.
-    let mut state = Pass::new(isa, read, previous, true);
+    let mut state = Pass::new(isa, read, previous.clone(), true);
+    state.long_jumps = Some(long_jumps);
     state.options = Some(options);
     state.settings.extend(options.settings.iter().copied());
     state.out.settings.extend(options.settings.iter().map(|(key, value)| (0, *key, *value)));
@@ -335,6 +341,10 @@ fn assemble_relocating<'a>(isa: &'a dyn Isa, path: &Path, text: &str, read: &'a 
     state.relocate_moved = moved;
     state.start_hunks(hunks);
     state.run_file(path, text);
+    let moved = state.symbols.iter().filter(|(name, value)| previous.get(*name).is_some_and(|v| v != *value)).map(|(name, _)| name.clone()).min();
+    if let Some(name) = moved {
+        state.warn(crate::i18n::tf!("{name} and maybe other labels never settled on an address: what uses them may be wrong"));
+    }
     state.finish()
 }
 
@@ -445,6 +455,10 @@ struct Pass<'a> {
     defining: Option<(String, Struct)>,
     /// The label defined on the line being assembled, for a STRUCT's fields to be named after.
     line_label: Option<String>,
+    /// Which jumps, by their order in the program, keep their long form; None while the first passes settle.
+    long_jumps: Option<std::collections::HashSet<usize>>,
+    /// How many jumps with two forms this pass has had.
+    jumps: usize,
     /// Every label defined on any pass so far, as sjasmplus never forgets one between passes.
     ever: HashMap<String, i64>,
     /// Where labels defined inside DISP were put, for $$$label.
@@ -540,6 +554,8 @@ impl<'a> Pass<'a> {
             double_comma: false,
             relocation_table: Vec::new(),
             relocate_moved: false,
+            long_jumps: None,
+            jumps: 0,
             relocating: None,
             options: None,
             leaving: false,
@@ -2694,6 +2710,18 @@ impl Line<'_, '_> {
     /// The 6809's direct page, as SETDP set it.
     pub fn direct_page(&self) -> Option<i64> {
         self.pass.direct_page
+    }
+
+    /// Whether a jump that has a short form and a long one takes the short, `fits` being whether it would reach: one that
+    /// has needed the long form late on keeps it, so the labels settle.
+    pub fn takes_short(&mut self, fits: bool) -> bool {
+        let this = self.pass.jumps;
+        self.pass.jumps += 1;
+        let Some(long) = self.pass.long_jumps.as_mut() else { return fits };
+        if !fits {
+            long.insert(this);
+        }
+        !long.contains(&this)
     }
 
     /// Whether this is the pass that reports problems (and so values must be in range).

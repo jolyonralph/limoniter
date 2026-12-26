@@ -368,7 +368,7 @@ impl State {
             Decade::Seventies => tape::paint(&ui.painter_at(rect), rect, &self.meters),
             Decade::Eighties => {}
             Decade::Nineties => {
-                let panel = chunky::paint(&ui.painter_at(rect), rect, &self.analysers, inputs, controls.scope);
+                let panel = chunky::paint(&ui.painter_at(rect), rect, &mut self.analysers, inputs, controls.scope);
                 if !display_only {
                     let response = ui.interact(rect, id.with("scope"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                     if response.clicked() {

@@ -1,4 +1,4 @@
-//! The synthesizer's own tab: one sound of the FM synthesizer (`fm`), shown as six simple controls or in full, played
+//! The synthesizer's own tab: one sound of the synthesizer (`fm`), FM or analogue, shown as six simple controls or in full, played
 //! from a MIDI keyboard, the computer's keys or the mouse for as long as the tab is the one in front.
 //!
 //! The sound itself is kept here as a `Sheet`, and every way of changing it changes only that: the screen, a knob, a
@@ -19,7 +19,7 @@ pub(crate) mod ui;
 #[cfg(test)]
 mod tests;
 
-use crate::fm::patch::{self, Patch};
+use crate::fm::patch::{self, Patch, Synth};
 use crate::i18n::{tf, tr};
 use crate::midi_learn::Learner;
 use playing::Playing;
@@ -71,12 +71,14 @@ pub enum Page {
     Full,
 }
 
-/// What the Full page shows beside the operators.
+/// What the Full page shows beside the operators or the oscillators.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
     #[default]
     Operator,
     Filter,
+    /// The analogue synthesizer's envelope.
+    Loudness,
     Pitch,
     Waves,
     Routes,
@@ -143,6 +145,8 @@ pub struct SynthTab {
     /// What couldn't be matched in the DX7 voice last chosen.
     pub unmatched: Vec<String>,
     pub waiting: Option<Waiting>,
+    /// The sound each synthesizer had when another was chosen, to come back to.
+    kept: [Option<(Sheet, Origin)>; Synth::ALL.len()],
     pub acts: Vec<Act>,
     /// The last thing to tell the person, and whether it's bad news.
     pub said: Option<(String, bool)>,
@@ -195,6 +199,7 @@ impl SynthTab {
             banks: 0,
             unmatched: Vec::new(),
             waiting: None,
+            kept: Default::default(),
             acts: Vec::new(),
             said: None,
             learner: playing::no_learner(),
@@ -266,6 +271,10 @@ impl SynthTab {
     }
 
     pub fn status_words(&self) -> String {
+        if self.synth() == Synth::Analogue {
+            let on = (0..patch::OSCS).filter(|i| self.now.patch.get(patch::osc(*i, patch::O_LEVEL)) > 0.0).count();
+            return tf!("{} \u{b7} oscillators: {} \u{b7} notes: {}", self.now.name, on, self.playing.voices());
+        }
         let heard = (0..patch::OPS).filter(|i| self.now.patch.get(patch::op(*i, patch::HEARD)) > 0.0).count();
         tf!("{} \u{b7} operators heard: {} \u{b7} notes: {}", self.now.name, heard, self.playing.voices())
     }
@@ -383,6 +392,21 @@ impl SynthTab {
         }
     }
 
+    /// Which synthesizer the sound here is one of.
+    pub fn synth(&self) -> Synth {
+        self.now.patch.synth()
+    }
+
+    /// Another synthesizer, with the sound it had when it was last here. Undo goes back.
+    pub fn change_synth(&mut self, to: Synth) {
+        if to == self.synth() {
+            return;
+        }
+        self.kept[self.synth() as usize] = Some((self.now.clone(), self.origin().clone()));
+        let (sheet, origin) = self.kept[to as usize].clone().unwrap_or_else(|| ours(crate::fm::sounds::first_of(to)));
+        self.take(sheet, origin);
+    }
+
     pub fn choose_ours(&mut self, which: usize) {
         let (sheet, origin) = ours(which);
         self.take(sheet, origin);
@@ -421,7 +445,7 @@ impl SynthTab {
     }
 
     pub fn surprise(&mut self, seed: u64) {
-        let patch = surprise::make(seed);
+        let patch = surprise::make(self.synth(), seed);
         let times = self.origins.iter().filter(|o| o.saved.is_none()).count() + 1;
         self.take(Sheet { patch, name: tf!("Surprise {}", times), origin: 0 }, Origin::default());
     }

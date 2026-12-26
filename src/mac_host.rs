@@ -555,6 +555,13 @@ impl Limoniter {
         if !dropped.iter().all(its) {
             return false;
         }
+        self.mac_take_files(index, dropped);
+        true
+    }
+
+    /// Floppies go in empty drives, and a hard disk's image is offered as the hard disk: for files dropped on its screen,
+    /// or on it in the Machines panel.
+    pub(super) fn mac_take_files(&mut self, index: usize, dropped: &[PathBuf]) {
         for path in dropped {
             if !is_floppy(path) {
                 self.mac_choose_hard_disk(index, path);
@@ -570,7 +577,6 @@ impl Limoniter {
             };
             self.mac_insert_file(index, drive, path);
         }
-        true
     }
 
     /// The file a disk was run from whole, if it's the one open beside it: where Save disk can write it back.

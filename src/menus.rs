@@ -54,6 +54,8 @@ pub(super) enum Flag {
     LimAmpPanel,
     /// The Spotify panel docked (and showing).
     SpotifyPanel,
+    /// The Machines panel showing (see `machines_panel_host`).
+    MachinesPanel,
     BookmarkGutter,
     FoldLines,
     LineChange,
@@ -502,6 +504,7 @@ pub(super) const PANELS: &[Entry] = &[
             Check("Shared memory", Flag::Panel(PanelFlag::Memory)),
             Check("LimAmp", Flag::LimAmpPanel),
             Check("Spotify", Flag::SpotifyPanel),
+            Check("Machines", Flag::MachinesPanel),
             Check("Tags", Flag::Panel(PanelFlag::Tags)),
             Check("Tag lists", Flag::Panel(PanelFlag::TagLists)),
             Check("Edit history", Flag::Panel(PanelFlag::History)),
@@ -975,7 +978,7 @@ pub(super) const SET_UP: &[Entry] = &[
         ];
 
 /// Retro, Machines: saved machines with their own disks, which F9 can run a program on (see `machine_host`).
-pub(super) const MACHINES: &[Entry] = &[Item("New machine\u{2026}", Command::NewMachine), Item("Open, copy, rename or delete\u{2026}", Command::Machines)];
+pub(super) const MACHINES: &[Entry] = &[Item("New machine\u{2026}", Command::NewMachine), Item("Tests for the built-in PCs\u{2026}", Command::PcTests), Item("Open, copy, rename or delete\u{2026}", Command::Machines), Check("Machines panel", Flag::MachinesPanel)];
 
 /// Retro, Set up, Boot block brainfile: as its row in Settings.
 pub(super) const BRAINFILE: &[Entry] = &[Item("Get it\u{2026}", Command::GetBrainfile), Item("Choose file\u{2026}", Command::ChooseBrainfile), Item("Use none", Command::NoBrainfile)];
@@ -1482,6 +1485,8 @@ pub(super) const VIEW: &[Entry] = &[
     Item("Window font and size\u{2026}", Command::WindowFont),
     Sub("Theme", THEME),
     Line,
+    // Also in Show as, with the other ways to see a file.
+    Sub("Preview", PREVIEW),
     Check("Word wrap", Flag::WordWrap),
     Sub("Show", SHOW),
     Sub("Folding", FOLDING),
@@ -1673,6 +1678,7 @@ pub(super) const TOOLS: &[Entry] = &[
     Sub("Writing", WRITING_TOOLS),
     Sub("Automate", AUTOMATE),
     Sub("References", REFERENCES),
+    Item("Send to Slack\u{2026}", Command::SendToSlack),
     Line,
     Sub("Settings", SETTINGS),
 ];
@@ -1918,6 +1924,7 @@ pub(super) const WINDOW: &[Entry] = &[
     Item("Previous tab", Command::PreviousTab),
     Item("Next tab", Command::NextTab),
     Check("List of open files", Flag::Panel(PanelFlag::OpenFiles)),
+    Check("Machines", Flag::MachinesPanel),
     Item("Recently opened files", Command::ShowFileLists),
     Line,
     Sub("Layouts", LAYOUTS),
@@ -2254,6 +2261,7 @@ impl Limoniter {
             Flag::OwnBrowser => self.prefs.own_browser,
             Flag::LimAmpPanel => self.limamp.prefs.open && self.limamp.prefs.dock != crate::limamp::Dock::Floating,
             Flag::SpotifyPanel => self.spotify_panel_on(),
+            Flag::MachinesPanel => self.machines_panel_on(),
             Flag::StickyScroll => v.sticky_scroll,
             Flag::InlayHints => v.ide.inlay_hints,
             Flag::SemanticColours => v.ide.semantic_colours,
@@ -2350,6 +2358,10 @@ impl Limoniter {
             Flag::LimAmpPanel => {
                 let on = self.limamp.prefs.open && self.limamp.prefs.dock != crate::limamp::Dock::Floating;
                 self.limamp_run(if on { LimAmpAct::Toggle } else { LimAmpAct::DockPanel });
+                return;
+            }
+            Flag::MachinesPanel => {
+                self.toggle_machines_panel();
                 return;
             }
             Flag::SpotifyPanel => {
@@ -2612,6 +2624,8 @@ impl Limoniter {
             | Command::ManageDevices
             | Command::AmigaSetup
             | Command::NewMachine
+            | Command::PcTests
+            | Command::SendToSlack
             | Command::Machines
             | Command::GetBios
             | Command::ScanBootBlocks

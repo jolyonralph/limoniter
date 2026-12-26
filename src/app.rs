@@ -301,6 +301,8 @@ enum Command {
     GenerateGuid,
     ConvertNumber,
     CopyPath,
+    /// Tools, Send to Slack (see `slack_host`).
+    SendToSlack,
     ToggleBookmark,
     NextBookmark,
     PreviousBookmark,
@@ -432,6 +434,8 @@ enum Command {
     AmigaSetup,
     /// Retro, Machines, New machine: a saved machine made (see `machine_host`).
     NewMachine,
+    /// Retro, Machines, Tests: programs downloaded and started on the built-in PCs (see `pc_tests`).
+    PcTests,
     /// Retro, Machines: the saved machines, to open, copy, put back, rename and delete.
     Machines,
     /// Retro, Set up, Get BIOS files: BIOS and ROM files downloaded from RetroBIOS (see `bios_get_host`).
@@ -734,6 +738,8 @@ impl Command {
                 | Command::AmigaTools
                 | Command::AmigaSetup
                 | Command::NewMachine
+                | Command::PcTests
+                | Command::SendToSlack
                 | Command::Machines
                 | Command::GetBios
                 | Command::ScanBootBlocks
@@ -1977,7 +1983,7 @@ fn about_page(ui: &mut Ui, notices: Option<&Path>, sae: Option<(f64, crate::abou
         crate::about_demo::show_dimmed(ui, crate::i18n::tr("A full IDE for today's code and yesterday's computers. Write, build and debug in Python, C, Rust and the rest, with language servers and Git. Assemble for the Amiga, the ZX Spectrum, the Commodore 64, the Atari ST and more, and run it on a built-in machine or an emulator Limoniter installs for you. Edit text and bytes of any size, and explore the disks, tapes and archives of classic computers."), dim);
     }
     ui.add_space(6.0);
-    ui.vertical_centered(|ui| ui.label(RichText::new(crate::i18n::tf!("Version {}", env!("CARGO_PKG_VERSION"))).size(12.5).color(theme::text_dim())));
+    ui.vertical_centered(|ui| ui.label(RichText::new(crate::i18n::tf!("Version {}", crate::platform::VERSION_SHOWN)).size(12.5).color(theme::text_dim())));
     // A portable copy says where it keeps everything, since that's beside it rather than in the usual place.
     if let Some(folder) = settings::portable_folder() {
         ui.vertical_centered(|ui| ui.label(RichText::new(crate::i18n::tf!("Portable: everything is kept in {}", folder.display())).size(12.0).color(theme::text_dim())));
@@ -2489,6 +2495,8 @@ pub struct Limoniter {
     preview_details: Option<crate::image_view::ImageDetails>,
     /// What plays the picture, when it's a GIF (one that stands still too, for its chequers and zoom).
     preview_player: Option<crate::moving::Player>,
+    /// How far each file's picture is turned in the preview, by the document's number, while it's open.
+    preview_turns: std::collections::HashMap<u64, crate::picture_turn::Turn>,
     /// The videos being shown (see `video_host`).
     videos: video_host::Videos,
     /// Videos being converted between MP4 and WebM (see `video_convert_host`).
@@ -2652,6 +2660,8 @@ pub struct Limoniter {
     /// The Greaseweazle's choices, and its window while it's open.
     gw_prefs: crate::greaseweazle::Prefs,
     gw: Option<Box<greaseweazle_host::GwWindow>>,
+    /// The Machines panel (machpanel26: see `machines_panel_host`).
+    machines_panel: machines_panel_host::State,
     /// The formatter chosen for each language, and whether that box is open.
     formatter_choices: std::collections::HashMap<String, String>,
     formatters_open: bool,
@@ -2711,6 +2721,7 @@ pub struct Limoniter {
     /// Being Claude Code's IDE: its server, and the diffs it has asked to be shown.
     claude_ide: claude_ide_host::State,
     agents: agent_host::State,
+    slack: slack_host::State,
     /// The software catalogue's panel, and what it has found out about the files open.
     catalogue: catalogue_host::State,
     usage: usage_host::State,
@@ -2960,6 +2971,7 @@ impl Limoniter {
                 prefs
             },
             gw: None,
+            machines_panel: Default::default(),
             formatter_choices: {
                 let mut choices = std::collections::HashMap::new();
                 for value in list_setting(&settings, "formatter") {
@@ -3017,6 +3029,7 @@ impl Limoniter {
             last_watch: None,
             claude_ide: claude_ide_host::State::default(),
             agents: agent_host::State::default(),
+            slack: slack_host::State::default(),
             catalogue: catalogue_host::State::default(),
             usage: usage_host::State::default(),
             team: None,
@@ -3193,6 +3206,7 @@ impl Limoniter {
             preview_details: None,
             preview_cycling: None,
             preview_player: None,
+            preview_turns: std::collections::HashMap::new(),
             videos: Default::default(),
             converting: Default::default(),
             preview_note: None,
@@ -3677,7 +3691,7 @@ impl Limoniter {
             return true;
         }
         // Spreadsheets and JSON-lines files open in the data viewer.
-        if data_view_host::is_data_name(&full.to_string_lossy()) && self.encoding_prefs.get(&full).is_none() {
+        if data_view_host::is_data_file(&full) && self.encoding_prefs.get(&full).is_none() {
             return self.open_data_file(&full);
         }
         // Disk, tape and CD images and archives open in a browser, unless it turns out they can't be read as one.
@@ -4625,6 +4639,7 @@ impl Limoniter {
         self.watch_remote_files(ctx);
         self.claude_ide_tick(ctx);
         self.agents_tick(ctx);
+        self.slack_agents_tick();
         self.worktree_tick();
         self.usage_tick(ctx);
         let mut busy = self.check_big_job() | self.check_remote_jobs() | self.check_sends() | self.check_sessions();
@@ -6107,6 +6122,8 @@ impl Limoniter {
             Command::AmigaTools => self.open_amiga_tools(),
             Command::AmigaSetup => self.open_amiga_setup(),
             Command::NewMachine => self.open_new_machine(),
+            Command::PcTests => self.open_pc_tests(),
+            Command::SendToSlack => self.open_slack_box(),
             Command::Machines => self.open_machines(),
             Command::GetBios => self.open_bios_get(None),
             Command::ScanBootBlocks => self.open_boot_scan(),
@@ -7565,6 +7582,7 @@ impl Limoniter {
         self.memory_panel(ui);
         self.catalogue_panel(ui);
         self.greaseweazle_panel(ui);
+        self.machines_side_panel(ui);
         self.serial_panel(ui);
         self.eprom_panel(ui);
         self.tape_reader_panel(ui);
@@ -7816,8 +7834,9 @@ impl Limoniter {
                 });
             }
             let mut acts = Vec::new();
+            let turn = self.preview_turns.entry(self.docs[self.active].id).or_default();
             if let Some((picture, texture)) = &mut self.preview_picture
-                && draw_picture(ui, picture, texture, &mut self.preview_cycling, self.preview_player.as_mut(), self.preview_details.as_mut(), &mut acts)
+                && draw_picture(ui, picture, texture, turn, &mut self.preview_cycling, self.preview_player.as_mut(), self.preview_details.as_mut(), &mut acts)
             {
                 self.pending_command = Some(Command::SavePictureAsPng);
             }
@@ -9277,6 +9296,8 @@ impl Limoniter {
                 let stripe = self.doc_look(i).tint.map(crate::file_colours::Tint::mark);
                 let flag = doc.path.as_deref().and_then(crate::team_view::badge_for);
                 let (chosen, closing, response) = tabs::file_tab(ui, &name, &file_name, modified, selected, stripe, flag.as_ref());
+                // Machines panel (machpanel26): while it's open, a tab can be dragged onto a machine.
+                crate::machines_panel::drag_source(ui, &response, || Some(crate::machines_panel::Carried::tab(doc.id, &doc.name(), doc.path.clone())));
                 // With every project's tabs showing, each has a stripe of its project's colour.
                 if let Some(colour) = self.tab_project_stripe(i) {
                     Self::paint_project_stripe(ui, response.rect, colour);
@@ -9947,6 +9968,8 @@ impl Limoniter {
         self.manuscript_frame(ctx);
         self.amiga_setup_dialog(ctx);
         self.machine_dialogs(ctx);
+        self.pc_tests_dialog(ctx);
+        self.slack_dialog(ctx);
         self.bios_get_dialog(ctx);
         self.boot_block_dialogs(ctx);
         self.next_install_dialog(ctx);
@@ -10310,6 +10333,7 @@ impl Limoniter {
                 "open-entry" => self.open_from_browser(self.active, value.parse().unwrap_or(0)),
                 // The "Please wait…" box on its own, saying what's given, with "|n/total" for a bar.
                 "busy-box" => self.busy_screenshot_step(value),
+                "slack" => self.slack_screenshot_step(value),
                 // Two made-up folder projects open, with the project bar: "two", "all", "menu" or "switch".
                 "projects" => self.project_bar_screenshot_step(value),
                 // The newer-version window at a stage: offered, downloading, ready or failed.
@@ -10338,6 +10362,10 @@ impl Limoniter {
                 // The display over music in a decade's look (1970s to 2020s, "+scope", "+dolphin"), over a made-up
                 // sound playing with no speakers.
                 "decade" => self.decade_screenshot_step(value),
+                // The picture in front, turned so many quarters clockwise.
+                "picture-turn" => {
+                    self.preview_turns.insert(self.docs[self.active].id, crate::picture_turn::Turn::quarters(value.parse().unwrap_or(1)));
+                }
                 "play-music" => self.play_music_at(value.parse().unwrap_or(0.0)),
                 // The Save as audio box (or Convert to audio, with "convert") for the music in front.
                 "audio-out" => self.open_audio_out(value == "convert", Vec::new(), None),
@@ -10590,6 +10618,8 @@ impl Limoniter {
                     self.dialog = Dialog::Settings(state);
                 }
                 "settings-section" => self.dialog = Dialog::Settings(settings::WindowState { section: value.parse().unwrap_or(0), ..settings::WindowState::default() }),
+                // Settings, Sound, DJ routing (audio_bus::panel) found by its name.
+                "dj-routing" => self.dialog = Dialog::Settings(settings::WindowState { find: "dj routing".into(), ..settings::WindowState::default() }),
                 "project-settings" => {
                     // The project's settings box on a tab (its number, 0 to 6), for the picture.
                     self.open_project_settings();
@@ -10749,6 +10779,8 @@ impl Limoniter {
                 // Set up the Amiga, as it opens or when it has said it's ready.
                 "amiga-setup" => self.amiga_setup_screenshot_step(value),
                 "machines" => self.machines_screenshot_step(value),
+                // The Machines panel docked ("left", "right") or floating ("float"); "start=NAME" starts a built-in one in it.
+                "machines-panel" => self.machines_panel_screenshot_step(value),
                 // Get BIOS files: "understand" as it first opens, or its list ("list", "amiga", "acorn").
                 "bios-get" => self.bios_get_screenshot_step(value),
                 "next-install" => self.next_install_screenshot_step(value),
@@ -11986,7 +12018,7 @@ impl Limoniter {
             }
             let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
             // Files dropped on an image that can be changed are put on it; anywhere else they open.
-            if !self.drop_on_visual_md(ctx, &dropped) && !self.drop_on_visual_rtf(ctx, &dropped) && !self.drop_on_agent_panel(ctx, &dropped) && !self.drop_on_mac(ctx, &dropped) && !self.drop_on_autodj_tab(ctx, &dropped) && !self.drop_on_limamp(ctx, &dropped) && !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) && !self.drop_on_paint(ctx, &dropped) {
+            if !self.drop_on_machines_panel(ctx, &dropped) && !self.drop_on_visual_md(ctx, &dropped) && !self.drop_on_visual_rtf(ctx, &dropped) && !self.drop_on_agent_panel(ctx, &dropped) && !self.drop_on_mac(ctx, &dropped) && !self.drop_on_autodj_tab(ctx, &dropped) && !self.drop_on_limamp(ctx, &dropped) && !self.drop_on_theme_music(ctx, &dropped) && !self.drop_on_picture_theme(&dropped) && !self.drop_on_backdrop(&dropped) && !self.drop_on_image(&dropped) && !self.drop_on_paint(ctx, &dropped) {
                 for path in dropped {
                     // A folder dropped on the window is opened as a project, as File, Open folder opens one.
                     if path.is_dir() {
@@ -12339,8 +12371,8 @@ impl Limoniter {
             self.side_panels(ui);
             self.git_panel(ui);
             self.assistant_panel(ui);
-            // A machine in a window of its own isn't drawn here as well.
-            if !self.front_machine_popped() {
+            // A machine in a window of its own, or in the Machines panel, isn't drawn here as well.
+            if !self.front_machine_popped() && !self.machines_panel_has_front() {
                 self.machine_panel(ui);
                 self.atari2600_panel(ui);
                 self.retro_panel(ui);
@@ -12507,6 +12539,7 @@ impl Limoniter {
         self.serial_window(&ctx);
         self.eprom_window(&ctx);
         self.greaseweazle_window(&ctx);
+        self.machines_window(&ctx);
         self.formatters_window(&ctx);
         self.time_spent_window(&ctx);
         self.php_window(&ctx);
@@ -13069,7 +13102,7 @@ fn replace_summary(report: &ReplaceReport) -> String {
 /// A picture in the preview: as large as fits, in whole pixels where it can be, its pixels the shape they were on
 /// the machine's screen, with what the file says about it below. True when Save as PNG is clicked.
 /// A picture whose palette cycles can be played: `cycling` is when it started, while it plays.
-fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut egui::TextureHandle, cycling: &mut Option<f64>, mut player: Option<&mut crate::moving::Player>, details: Option<&mut crate::image_view::ImageDetails>, acts: &mut Vec<crate::image_view::Act>) -> bool {
+fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut egui::TextureHandle, turn: &mut crate::picture_turn::Turn, cycling: &mut Option<f64>, mut player: Option<&mut crate::moving::Player>, details: Option<&mut crate::image_view::ImageDetails>, acts: &mut Vec<crate::image_view::Act>) -> bool {
     let mut save = false;
     let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..egui::TextureOptions::default() };
     let now = ui.input(|i| i.time);
@@ -13077,6 +13110,7 @@ fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut e
         let summary: Vec<&str> = picture.info.iter().filter(|(label, _)| label == "Size" || label == "Colours").map(|(_, value)| value.as_str()).collect();
         ui.label(RichText::new(summary.join(" \u{B7} ")).color(theme::text_dim()).size(12.5));
         save = ui.button(crate::i18n::tr("Save as PNG\u{2026}")).on_hover_text(crate::i18n::tr("Save the picture as a PNG, pixel for pixel, with its colours as saved")).clicked();
+        turn.buttons(ui);
         if picture.cycling.is_some() {
             let (label, hint) = if cycling.is_some() { ("\u{23F8} Stop cycling", "Stop the colours, and show the picture as it was saved") } else { ("\u{25B6} Cycle colours", "Play the picture's colour cycling, as Deluxe Paint did") };
             if ui.button(crate::i18n::tr(label)).on_hover_text(crate::i18n::tr(hint)).clicked() {
@@ -13097,7 +13131,7 @@ fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut e
     }
     ui.add_space(4.0);
     egui::ScrollArea::vertical().id_salt("preview-picture").auto_shrink([false, false]).show(ui, |ui| {
-        let shown = egui::vec2(picture.width as f32 * picture.aspect, picture.height as f32);
+        let shown = turn.size(egui::vec2(picture.width as f32 * picture.aspect, picture.height as f32));
         // With details below it, the picture leaves room for the first of them.
         let share = if details.is_some() { 0.45 } else { 1.0 };
         let room = egui::vec2(ui.available_width(), ((ui.available_height() - 20.0) * share).max(120.0));
@@ -13105,6 +13139,7 @@ fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut e
         let scale = if fit >= 1.0 { fit.floor() } else { fit };
         match &mut player {
             Some(player) => {
+                player.turn = *turn;
                 player.view(ui, room);
                 ui.add_space(4.0);
                 player.controls(ui, true);
@@ -13114,7 +13149,8 @@ fn draw_picture(ui: &mut Ui, picture: &crate::pictures::Picture, texture: &mut e
             }
             None => {
                 ui.vertical_centered(|ui| {
-                    ui.add(egui::Image::new(&*texture).fit_to_exact_size(shown * scale));
+                    let (rect, _) = ui.allocate_exact_size(shown * scale, egui::Sense::hover());
+                    turn.paint(ui.painter(), texture.id(), rect);
                 });
             }
         }
@@ -13352,6 +13388,14 @@ mod amiga_tools_host;
 mod amiga_setup_host;
 #[path = "machine_host.rs"]
 mod machine_host;
+#[path = "slack_host.rs"]
+mod slack_host;
+#[path = "pc_tests_host.rs"]
+mod pc_tests_host;
+#[cfg(test)]
+pub(crate) use pc_tests_host::pc_for_test;
+#[path = "machines_panel_host.rs"]
+mod machines_panel_host;
 #[path = "amiga_bootblock_host.rs"]
 mod amiga_bootblock_host;
 #[path = "bios_get_host.rs"]

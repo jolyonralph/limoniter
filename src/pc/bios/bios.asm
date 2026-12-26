@@ -1,4 +1,4 @@
-; Limoniter's own PC BIOS, for its built-in IBM PC, XT, Compaq Portable and Amstrad PC1512.
+; Limoniter's own PC BIOS, for its built-in IBM PC, XT, Compaq Portable, PCjr, Tandy 1000 and Amstrad PC1512 and PC1640.
 ;
 ; Written for Limoniter from the IBM PC and XT Technical References' descriptions of what the BIOS does (the
 ; interrupts, their registers, the data area at 40:0, the fixed addresses programs jump to), the 8259's, 8253's,
@@ -51,6 +51,8 @@ BUFSTART equ 80h
 BUFEND   equ 82h
 VROWS    equ 84h
 VCHARH   equ 85h
+JRPAGE   equ 8Ah            ; the PCjr's and Tandy's page register, as last written
+TRUEMEM  equ 15h            ; the PCjr's and Tandy's memory with the picture's share
 FDRATE   equ 90h            ; a byte a drive: the data rate that last worked (0 500K, 1 300K, 2 250K)
 
 ; ---------------------------------------------------------------------------------------------------------------
@@ -135,6 +137,13 @@ post:   cli
         mov cl,6
         shr ax,cl
         mov [MEMSIZE],ax
+        test byte [cs:features],6
+        jz .allmine
+        ; The PCjr's and Tandy's picture is in the last 16K, which DOS isn't told of.
+        mov [TRUEMEM],ax
+        sub ax,16
+        mov [MEMSIZE],ax
+.allmine:
         call read_switches
         xor ah,ah
         mov [EQUIP],ax
@@ -241,7 +250,10 @@ post:   cli
         mov si,banner
         call print
         mov ax,[MEMSIZE]
-        call print_number
+        test byte [cs:features],6
+        jz .mem1
+        mov ax,[TRUEMEM]
+.mem1:  call print_number
         mov si,kbytes
         call print
         int 19h
@@ -249,6 +261,8 @@ post:   cli
 ; The equipment switches into AL: the 5150 has SW1 on port A while port B's bit 7 is set; the XT has it on port C,
 ; four switches at a time.
 read_switches:
+        test byte [cs:features],4      ; the Tandy has the PC's model byte and the XT's switches
+        jnz .xt
         cmp byte [cs:0FFFEh],0FFh
         jne .xt
         in al,61h
@@ -372,7 +386,12 @@ int17:  mov ah,01h
         iret
 
 ; INT 15h: the cassette and the AT's services aren't there.
-int15:  cmp ah,4Fh
+int15:  cmp ah,6
+        ja .not_amstrad
+        test byte [cs:features],1
+        jnz amstrad15
+.not_amstrad:
+        cmp ah,4Fh
         je .intercept
         cmp ah,90h
         je .ok
@@ -386,6 +405,70 @@ int15:  cmp ah,4Fh
         retf 2
 .ok:    xor ah,ah
         clc
+        retf 2
+
+; The Amstrad's own: its mouse, the memory its batteries keep, its 16 colours' planes and its ROM's version.
+amstrad15:
+        push bx
+        mov bl,ah
+        xor bh,bh
+        shl bx,1
+        jmp [cs:bx+.calls]
+.calls: dw .mouse,.keep,.kept,.write_planes,.read_plane,.edge,.version
+; 0: how far the mouse has gone since the last time, in CX and DX.
+.mouse: pop bx
+        cli
+        in al,78h
+        cbw
+        mov cx,ax
+        in al,7Ah
+        cbw
+        mov dx,ax
+        xor al,al
+        out 78h,al
+        out 7Ah,al
+        sti
+        jmp .fine
+; 1: byte BL kept at AL.
+.keep:  pop bx
+        cmp al,40h
+        jae .outside
+        out 70h,al
+        mov al,bl
+        out 71h,al
+        jmp .fine
+; 2: the byte kept at AL, in AL.
+.kept:  pop bx
+        cmp al,40h
+        jae .outside
+        out 70h,al
+        jmp $+2
+        in al,71h
+        jmp .fine
+; 3: the planes writing goes to, 4: the one reading comes from, 5: the border.
+.write_planes:
+        mov bx,3DDh
+        jmp .port
+.read_plane:
+        mov bx,3DEh
+        jmp .port
+.edge:  mov bx,3DFh
+.port:  push dx
+        mov dx,bx
+        out dx,al
+        pop dx
+        pop bx
+        jmp .fine
+; 6: the version, as its last ROM says.
+.version:
+        pop bx
+        mov bx,3
+.fine:  xor ah,ah
+        clc
+        retf 2
+.outside:
+        mov ah,1
+        stc
         retf 2
 
 ; INT 18h: where ROM BASIC would start. Limoniter's BIOS has none, so it says so and tries the disks again.
@@ -1599,7 +1682,8 @@ int0e:  push ax
         iret
 
 ; ---------------------------------------------------------------------------------------------------------------
-; INT 10h: the display: CGA's modes 0 to 6 and MDA's 7 (Hercules' text is MDA's).
+; INT 10h: the display: CGA's modes 0 to 6 and MDA's 7 (Hercules' text is MDA's), and on the PCjr and Tandy 8 (160x200
+; in 16 colours), 9 (320x200 in 16) and 0Ah (640x200 in 4), with the PCjr's palette and page calls.
 
 int10:  sti
         cld
@@ -1627,7 +1711,7 @@ int10:  sti
 v_table:
         dw v_setmode, v_curtype, v_setcur, v_getcur, v_pen, v_page, v_scroll, v_scroll
         dw v_readchar, v_writeca, v_writec, v_palette, v_wpixel, v_rpixel, v_tty, v_getmode
-        dw v_ret, v_ret, v_ret, v_string
+        dw v_jrpal, v_ret, v_ret, v_string
 
 v_ret:  pop ax
         pop bx
@@ -1650,12 +1734,12 @@ vseg:   push ax
         pop ax
         ret
 
-; CF set in a graphics mode (4, 5, 6).
+; CF set in a graphics mode (4, 5, 6, and 8 to 0Ah).
 is_graphics:
         cmp byte [VMODE],4
         jb .no
         cmp byte [VMODE],7
-        jae .no
+        je .no
         stc
         ret
 .no:    clc
@@ -1721,6 +1805,10 @@ page_start:
 ; AH 0: a mode, AL (bit 7: the memory isn't cleared).
 v_setmode:
         and al,7Fh
+        test byte [cs:features],6
+        jz .pc
+        jmp jr_setmode
+.pc:
         mov ah,[EQUIP]
         and ah,30h
         mov dx,3D4h
@@ -1878,7 +1966,13 @@ v_pen:  mov byte [bp+1],0
         jmp v_ret
 
 ; AH 5: the page shown, AL.
-v_page: mov [VPAGE],al
+v_page: test al,80h
+        jz .show
+        test byte [cs:features],6
+        jz .none
+        jmp jr_pages
+.none:  jmp v_ret
+.show:  mov [VPAGE],al
         mov bh,al
         call page_start
         mov [VSTART],ax
@@ -1993,6 +2087,10 @@ scroll: push ax
 
 ; In the scroll's frame: copies the window's part of row AH to row AL.
 row_copy:
+        cmp byte [VMODE],8
+        jb .pc
+        jmp jr_row_copy
+.pc:
         push ax
         push bx
         push cx
@@ -2047,6 +2145,10 @@ row_copy:
 
 ; In the scroll's frame: fills the window's part of row AL.
 row_fill:
+        cmp byte [VMODE],8
+        jb .pc
+        jmp jr_row_fill
+.pc:
         push ax
         push bx
         push cx
@@ -2130,7 +2232,12 @@ v_readchar:
         mov ax,[es:si]
         mov [bp+0],ax
         jmp v_ret
-.g:     call graphics_read_char
+.g:     cmp byte [VMODE],8
+        jb .cga
+        call jr_read_char
+        jmp .got
+.cga:   call graphics_read_char
+.got:
         xor ah,ah
         mov [bp+0],ax
         jmp v_ret
@@ -2187,6 +2294,10 @@ write_chars:
 
 ; Draws character AL in colour BL (bit 7: exclusive-or) at row DH, column DL of a graphics mode. ES the display.
 graphics_char:
+        cmp byte [VMODE],8
+        jb .pc
+        jmp jr_char
+.pc:
         push ax
         push bx
         push cx
@@ -2373,6 +2484,10 @@ graphics_read_char:
 
 ; AH 0Bh: BH 0 the background (or border) colour BL; BH 1 the palette BL.
 v_palette:
+        test byte [cs:features],6
+        jz .pc
+        jmp jr_palette
+.pc:
         mov al,[CRTPAL]
         test bh,bh
         jnz .pal
@@ -2431,7 +2546,10 @@ pixel_addr:
 v_wpixel:
         call is_graphics
         jnc .x
-        mov bl,al
+        cmp byte [VMODE],8
+        jb .pc
+        jmp jr_wpixel
+.pc:    mov bl,al
         call pixel_addr
         mov al,bl
         and al,ah
@@ -2450,6 +2568,10 @@ v_wpixel:
 v_rpixel:
         call is_graphics
         jnc .x
+        cmp byte [VMODE],8
+        jb .pc
+        jmp jr_rpixel
+.pc:
         call pixel_addr
         mov al,[es:di]
         shr al,cl
@@ -2632,6 +2754,699 @@ v_string:
 crt_index:
         db 0,0,1,1,2,2,2,3
 
+; ---------------------------------------------------------------------------------------------------------------
+; The PCjr's and the Tandy 1000's screen. In the routines below CH is the mode, and a cell of characters is four bytes
+; wide in modes 8 and 9 (two dots a byte) and two in mode 0Ah (eight dots' low bits, then their high bits).
+
+; The gate array's register AH set to AL: through 3DAh alone on the PCjr, with the data at 3DEh on the Tandy.
+jr_gate:
+        push ax
+        push dx
+        mov dx,3DAh
+        test byte [cs:features],2
+        jz .tandy
+        push ax
+        in al,dx                ; the next write is an address
+        pop ax
+        xchg al,ah
+        out dx,al
+        xchg al,ah
+        out dx,al
+        in al,dx
+        jmp .x
+.tandy: xchg al,ah
+        out dx,al
+        mov dx,3DEh
+        xchg al,ah
+        out dx,al
+.x:     pop dx
+        pop ax
+        ret
+
+; AH 0 here: mode AL.
+jr_setmode:
+        cmp al,0Ah
+        ja .no
+        cmp al,7
+        jne .do
+.no:    jmp v_ret
+.do:    mov [VMODE],al
+        mov word [CRTPORT],3D4h
+        mov bl,al
+        xor bh,bh
+        mov al,[cs:jr_cols+bx]
+        xor ah,ah
+        mov [VCOLS],ax
+        mov byte [VROWS],24
+        mov byte [VCHARH],8
+        shl bx,1
+        mov ax,[cs:jr_lens+bx]
+        mov [VPAGESZ],ax
+        shr bx,1
+        mov al,[cs:jr_modes+bx]
+        mov [CRTMODE],al
+        ; The picture off while it changes.
+        and al,0F7h
+        mov dx,3D8h
+        out dx,al
+        test byte [cs:features],2
+        jz .t1
+        mov al,[cs:jr_reg0+bx]
+        and al,0F7h
+        xor ah,ah
+        call jr_gate
+        mov al,[cs:jr_masks+bx]
+        mov ah,1
+        call jr_gate
+        mov al,[cs:jr_reg3+bx]
+        jmp .t2
+.t1:    mov ax,010Fh
+        call jr_gate
+        mov al,[cs:tandy_reg3+bx]
+.t2:    mov ah,3
+        call jr_gate
+        mov ax,0200h            ; a black border
+        call jr_gate
+        ; The palette: each colour itself, or in the modes of two and four colours, the CGA's.
+        mov cx,16
+        mov ax,1000h
+.pal:   call jr_gate
+        inc ah
+        inc al
+        loop .pal
+        call jr_four
+        mov al,[cs:jr_pagereg+bx]
+        mov [JRPAGE],al
+        mov dx,3DFh
+        out dx,al
+        ; The 6845.
+        push bx
+        mov bl,[cs:jr_crt+bx]
+        mov cl,4
+        shl bx,cl
+        add bx,jr_params
+        mov dx,3D4h
+        mov cx,16
+        xor ah,ah
+.crt:   mov al,ah
+        out dx,al
+        inc dx
+        mov al,[cs:bx]
+        out dx,al
+        dec dx
+        inc bx
+        inc ah
+        loop .crt
+        pop bx
+        test byte [bp+0],80h
+        jnz .noclear
+        push es
+        call vseg
+        xor di,di
+        mov cx,2000h
+        cmp bl,9
+        jb .c1
+        mov cx,4000h
+.c1:    mov ax,0720h
+        call is_graphics
+        jnc .c2
+        xor ax,ax
+.c2:    rep stosw
+        pop es
+.noclear:
+        xor ax,ax
+        mov [VSTART],ax
+        mov [VPAGE],al
+        mov di,CURPOS
+        push ds
+        pop es
+        mov cx,8
+        rep stosw
+        mov word [CURTYPE],0607h
+        mov al,30h
+        cmp bl,6
+        jne .p
+        mov al,3Fh
+.p:     mov [CRTPAL],al
+        mov dx,3D9h
+        out dx,al
+        mov al,[CRTMODE]
+        dec dx
+        out dx,al
+        test byte [cs:features],2
+        jz .done
+        mov al,[cs:jr_reg0+bx]
+        xor ah,ah
+        call jr_gate
+.done:  jmp v_ret
+
+; The first palette registers for the modes of two and four colours: on the Tandy modes 4 to 6 go by the CGA's own
+; colour register, so only 0Ah needs them.
+jr_four:
+        push ax
+        mov ah,[VMODE]
+        cmp ah,0Ah
+        je .four
+        test byte [cs:features],2
+        jz .x
+        cmp ah,4
+        je .four
+        cmp ah,5
+        je .four
+        cmp ah,6
+        jne .x
+        mov ax,110Fh
+        call jr_gate
+        jmp .x
+.four:  mov ax,110Bh
+        call jr_gate
+        mov ax,120Dh
+        call jr_gate
+        mov ax,130Fh
+        call jr_gate
+.x:     pop ax
+        ret
+
+; AH 5 with AL 80h to 83h: the pages the processor sees (81h: BL) and the picture's from (82h: BH), or both (83h).
+; They come back in BL and BH.
+jr_pages:
+        cmp al,83h
+        ja .x
+        mov ah,[JRPAGE]
+        test al,1
+        jz .nocpu
+        and ah,0C7h
+        push cx
+        mov cl,3
+        mov ch,bl
+        and ch,7
+        shl ch,cl
+        or ah,ch
+        pop cx
+.nocpu: test al,2
+        jz .nocrt
+        and ah,0F8h
+        and bh,7
+        or ah,bh
+.nocrt: mov [JRPAGE],ah
+        mov al,ah
+        mov dx,3DFh
+        out dx,al
+        mov bh,al
+        and bh,7
+        mov bl,al
+        shr bl,1
+        shr bl,1
+        shr bl,1
+        and bl,7
+        mov [bp+2],bx
+.x:     jmp v_ret
+
+; AH 0Bh: the background or the palette, as on a CGA.
+jr_palette:
+        cmp byte [VMODE],8
+        jae .gate
+        test byte [cs:features],2
+        jnz .gate
+        jmp v_palette.pc        ; the Tandy's CGA colour register
+.gate:  test bh,bh
+        jnz .pal
+        mov al,bl
+        and al,0Fh
+        mov ah,2
+        call jr_gate
+        call is_graphics
+        jnc .x
+        mov ah,10h
+        call jr_gate
+        jmp .x
+.pal:   mov al,0Ah
+        test bl,1
+        jz .set
+        inc al
+.set:   cmp byte [VMODE],4
+        je .four
+        cmp byte [VMODE],5
+        jne .x
+.four:  mov ah,11h
+.f:     call jr_gate
+        add al,2
+        inc ah
+        cmp ah,14h
+        jb .f
+.x:     jmp v_ret
+
+; AH 10h: AL 0 palette register BL to BH, 1 the border to BH, 2 all of them and the border from ES:DX.
+v_jrpal:
+        test byte [cs:features],6
+        jz .x
+        cmp al,1
+        je .border
+        ja .all
+        mov ah,bl
+        and ah,0Fh
+        or ah,10h
+        mov al,bh
+        call jr_gate
+        jmp .x
+.border:
+        mov ah,2
+        mov al,bh
+        call jr_gate
+        jmp .x
+.all:   cmp al,2
+        jne .x
+        mov si,dx
+        mov ah,10h
+        mov cx,16
+.a:     mov al,[es:si]
+        inc si
+        call jr_gate
+        inc ah
+        loop .a
+        mov al,[es:si]
+        mov ah,2
+        call jr_gate
+.x:     jmp v_ret
+
+; Where scan line AX of mode CH starts in the display's memory: DI.
+jr_line:
+        push ax
+        push dx
+        cmp ch,8
+        jne .four
+        xor di,di
+        shr ax,1
+        jnc .even
+        mov di,2000h
+.even:  mov dx,80
+        mul dx
+        jmp .x
+.four:  mov di,ax
+        and di,3
+        ror di,1
+        ror di,1
+        ror di,1
+        shr ax,1
+        shr ax,1
+        mov dx,160
+        mul dx
+.x:     add di,ax
+        pop dx
+        pop ax
+        ret
+
+; Cells in DX to bytes, in mode CH.
+jr_cells:
+        shl dx,1
+        cmp ch,0Ah
+        je .x
+        shl dx,1
+.x:     ret
+
+; Character AL in colour BL (bit 7: exclusive-or) at row DH, column DL. ES the display.
+jr_char:
+        push ax
+        push bx
+        push cx
+        push dx
+        push si
+        push di
+        push bp
+        push ds
+        mov ch,[VMODE]
+        push dx
+        xor ah,ah
+        mov si,ax
+        shl si,1
+        shl si,1
+        shl si,1
+        cmp al,80h
+        jae .hi
+        add si,font_lo
+        push cs
+        pop ds
+        jmp .addr
+.hi:    sub si,400h
+        xor ax,ax
+        mov ds,ax
+        add si,[7Ch]
+        mov ds,[7Eh]
+.addr:  pop dx
+        mov al,dh
+        xor ah,ah
+        shl ax,1
+        shl ax,1
+        shl ax,1
+        mov bp,ax               ; the scan line
+        xor dh,dh
+        call jr_cells
+        mov cl,8
+.l:     mov ax,bp
+        call jr_line
+        add di,dx
+        mov ah,[si]
+        inc si
+        cmp ch,0Ah
+        je .two
+        push cx
+        mov cx,4
+.b:     xor al,al
+        mov bh,bl
+        and bh,0Fh
+        shl ah,1
+        jnc .z1
+        mov al,bh
+        shl al,1
+        shl al,1
+        shl al,1
+        shl al,1
+.z1:    shl ah,1
+        jnc .z2
+        or al,bh
+.z2:    call jr_put
+        inc di
+        loop .b
+        pop cx
+        jmp .n
+.two:   xor al,al
+        test bl,1
+        jz .p1
+        mov al,ah
+.p1:    call jr_put
+        inc di
+        xor al,al
+        test bl,2
+        jz .p2
+        mov al,ah
+.p2:    call jr_put
+.n:     inc bp
+        dec cl
+        jnz .l
+        pop ds
+        pop bp
+        pop di
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
+
+; AL to ES:DI, or exclusive-or'd with it if BL's bit 7 is set.
+jr_put: test bl,80h
+        jnz .xor
+        mov [es:di],al
+        ret
+.xor:   xor [es:di],al
+        ret
+
+; The character at row DH, column DL, matched against the font as shapes: AL (0 if none matches).
+jr_read_char:
+        push bx
+        push cx
+        push dx
+        push si
+        push di
+        push bp
+        push ds
+        push es
+        sub sp,8
+        mov si,sp
+        mov ch,[VMODE]
+        mov al,dh
+        xor ah,ah
+        shl ax,1
+        shl ax,1
+        shl ax,1
+        mov bp,ax
+        xor dh,dh
+        call jr_cells
+        mov cl,8
+.l:     mov ax,bp
+        call jr_line
+        add di,dx
+        cmp ch,0Ah
+        je .two
+        push cx
+        mov cx,4
+        xor bl,bl
+.b:     mov al,[es:di]
+        inc di
+        shl bl,1
+        test al,0F0h
+        jz .b1
+        inc bl
+.b1:    shl bl,1
+        test al,0Fh
+        jz .b2
+        inc bl
+.b2:    loop .b
+        pop cx
+        jmp .s
+.two:   mov bl,[es:di]
+        or bl,[es:di+1]
+.s:     mov [ss:si],bl
+        inc si
+        inc bp
+        dec cl
+        jnz .l
+        ; compare with each character
+        push ss
+        pop ds
+        push cs
+        pop es
+        mov di,font_lo
+        xor dx,dx
+.f:     mov si,sp
+        mov cx,8
+        push di
+        repe cmpsb
+        pop di
+        je .found
+        add di,8
+        inc dl
+        cmp dl,128
+        jne .f2
+        xor ax,ax
+        mov es,ax
+        mov di,[es:7Ch]
+        mov es,[es:7Eh]
+.f2:    test dl,dl
+        jnz .f
+.found: mov al,dl
+        add sp,8
+        pop es
+        pop ds
+        pop bp
+        pop di
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        ret
+
+; In the scroll's frame (BP): copies the window's part of row AH to row AL.
+jr_row_copy:
+        push ax
+        push bx
+        push cx
+        push dx
+        push si
+        push di
+        mov bx,ax
+        mov ch,[VMODE]
+        xor cl,cl
+.l:     mov al,bh
+        call jr_window
+        mov si,di
+        mov al,bl
+        call jr_window
+        push cx
+        push ds
+        mov cx,dx
+        push es
+        pop ds
+        rep movsb
+        pop ds
+        pop cx
+        inc cl
+        cmp cl,8
+        jb .l
+        pop di
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
+
+; In the scroll's frame: fills the window's part of row AL.
+jr_row_fill:
+        push ax
+        push bx
+        push cx
+        push dx
+        push di
+        mov bl,al
+        mov ch,[VMODE]
+        xor cl,cl
+.l:     mov al,bl
+        call jr_window
+        push cx
+        mov cx,dx
+        mov al,[bp-6]
+        rep stosb
+        pop cx
+        inc cl
+        cmp cl,8
+        jb .l
+        pop di
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
+
+; In the scroll's frame: line CL of row AL at the window's left: DI, and the window's width in bytes: DX.
+jr_window:
+        push ax
+        xor ah,ah
+        shl ax,1
+        shl ax,1
+        shl ax,1
+        add al,cl
+        call jr_line
+        mov dl,[bp-2]
+        xor dh,dh
+        call jr_cells
+        add di,dx
+        mov dx,[bp-8]
+        call jr_cells
+        pop ax
+        ret
+
+; The dot at column CX, row DX: its byte ES:DI, CH the mode, and the dot's bit (0Ah) or 0Fh or 0F0h in AH.
+jr_dot: call vseg
+        mov si,cx
+        mov ch,[VMODE]
+        mov ax,dx
+        call jr_line
+        mov ax,si
+        cmp ch,0Ah
+        je .two
+        shr ax,1
+        add di,ax
+        mov ah,0F0h
+        test si,1
+        jz .x
+        mov ah,0Fh
+.x:     ret
+.two:   mov cl,al
+        and cl,7
+        shr ax,1
+        shr ax,1
+        shr ax,1
+        shl ax,1
+        add di,ax
+        mov ah,80h
+        shr ah,cl
+        ret
+
+jr_wpixel:
+        mov bl,al
+        call jr_dot
+        cmp ch,0Ah
+        je .two
+        mov al,bl
+        and al,0Fh
+        test ah,0F0h
+        jz .low
+        shl al,1
+        shl al,1
+        shl al,1
+        shl al,1
+.low:   test bl,80h
+        jnz .xor
+        not ah
+        and [es:di],ah
+.xor:   xor [es:di],al
+        jmp v_ret
+.two:   mov bh,2
+.p:     xor al,al
+        test bl,1
+        jz .p1
+        mov al,ah
+.p1:    test bl,80h
+        jnz .p2
+        not ah
+        and [es:di],ah
+        not ah
+.p2:    xor [es:di],al
+        inc di
+        mov al,bl
+        shr bl,1
+        and al,80h
+        or bl,al
+        dec bh
+        jnz .p
+        jmp v_ret
+
+jr_rpixel:
+        call jr_dot
+        cmp ch,0Ah
+        je .two
+        mov al,[es:di]
+        and al,ah
+        test ah,0F0h
+        jz .x
+        shr al,1
+        shr al,1
+        shr al,1
+        shr al,1
+        jmp .x
+.two:   xor al,al
+        test [es:di],ah
+        jz .t1
+        inc al
+.t1:    test [es:di+1],ah
+        jz .x
+        or al,2
+.x:     mov [bp+0],al
+        jmp v_ret
+
+; For each mode from 0 to 0Ah: the columns, the page's length, the CGA's (and Tandy's) mode register, the PCjr's mode
+; register, its palette mask and its second mode register, the Tandy's, the page register (which 16K the processor
+; and the picture use, and how the lines lie), and which of the 6845's settings.
+jr_cols:
+        db 40,40,80,80,40,40,80,0,20,40,80
+jr_lens:
+        dw 0800h,0800h,1000h,1000h,4000h,4000h,4000h,0,4000h,8000h,8000h
+jr_modes:
+        db 2Ch,28h,2Dh,29h,2Ah,2Eh,1Eh,0,0Ah,0Bh,0Bh
+jr_reg0:
+        db 0Ch,08h,0Dh,09h,0Ah,0Eh,0Eh,0,1Ah,1Bh,0Bh
+jr_masks:
+        db 0Fh,0Fh,0Fh,0Fh,03h,03h,01h,0,0Fh,0Fh,03h
+jr_reg3:
+        db 02h,02h,02h,02h,00h,00h,08h,0,00h,00h,00h
+tandy_reg3:
+        db 00h,00h,00h,00h,00h,00h,00h,0,10h,10h,00h
+jr_pagereg:
+        db 3Fh,3Fh,3Fh,3Fh,7Fh,7Fh,7Fh,0,7Fh,0F6h,0F6h
+jr_crt:
+        db 0,0,1,1,2,2,2,0,2,3,3
+jr_params:
+        db 38h,28h,2Ch,06h,1Fh,06h,19h,1Ch,02h,07h,06h,07h,00h,00h,00h,00h
+        db 71h,50h,5Ah,0Ch,1Fh,06h,19h,1Ch,02h,07h,06h,07h,00h,00h,00h,00h
+        db 38h,28h,2Ch,06h,7Fh,06h,64h,70h,02h,01h,26h,07h,00h,00h,00h,00h
+        db 71h,50h,5Ah,0Eh,3Fh,06h,32h,38h,02h,03h,26h,07h,00h,00h,00h,00h
+
+; The byte programs know a Tandy 1000 by: 21h there, filled in by Limoniter.
+        times 0C000h-($-$$) db 0FFh
+tandy_id:
+        db 0FFh
+
 ; The second half of the 8x8 font, for INT 1Fh: filled in by Limoniter.
         times 0D800h-($-$$) db 0FFh
 font_hi:
@@ -2720,7 +3535,7 @@ font_lo:
         jmp int05
 
         times 0FFE0h-($-$$) db 0FFh
-; Bit 0: there's a clock chip at 70h (the PC1512). Set by Limoniter.
+; Bit 0: there's a clock chip at 70h (the PC1512 and PC1640); bit 1: a PCjr; bit 2: a Tandy 1000. Set by Limoniter.
 features:
         db 0
 
