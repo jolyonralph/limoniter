@@ -152,25 +152,32 @@ fn a_codex_that_is_at_work_or_has_no_thread_is_not_started_again() {
 fn a_session_on_an_account_is_started_with_its_folder() {
     let dir = folder("account");
     let Some((mut app, ctx)) = claude_app(&dir, &[]) else { return };
+    // One after the other, each waited for until its start is written down: two stand-ins writing to the log at the same
+    // moment can lose a line on Windows (GitHub's slow machine did once).
+    let starts = |file: &str, n: usize| { let log = dir.join(file); move |_: &Limoniter| lines_of(&log).iter().filter(|l| l.get("argv").is_some()).count() >= n };
+    until(&mut app, &ctx, "the first up", |app| !app.agents.tabs[0].session.models.is_empty());
+    until(&mut app, &ctx, "the first written down", starts("log.txt", 1));
     app.agents.profiles.add(Tool::Claude, "Work").unwrap();
     app.agent_start(&ctx, &dir, &Choice { profile: "Work".into(), ..Choice::default() }, None).unwrap();
     assert_eq!(app.agents.tabs[0].session.profile, "");
     assert_eq!(app.agents.tabs[1].session.profile, "Work");
     until(&mut app, &ctx, "both up", |app| app.agents.tabs.iter().all(|t| !t.session.models.is_empty()));
+    until(&mut app, &ctx, "the second written down", starts("log.txt", 2));
     let started: Vec<Value> = lines_of(&dir.join("log.txt")).into_iter().filter(|l| l.get("argv").is_some()).collect();
     assert_eq!(started.len(), 2);
     let account = dir.join("data").join("agent-accounts").join("claude").join("Work");
-    // (The two start together, so their lines may come either way round.)
     assert!(started.iter().any(|l| l["config_dir"] == Value::Null), "the usual account is the program's own, nothing is set");
     assert!(started.iter().any(|l| l["config_dir"] == account.display().to_string()));
     assert!(account.is_dir(), "an empty folder is made for it");
     assert_eq!(std::fs::read_dir(&account).unwrap().count(), 0);
     // The same for Codex, and a command of the session (an add) is run on its account too.
     let Some((mut app, ctx)) = codex_app(&dir, &[]) else { return };
+    until(&mut app, &ctx, "the first Codex up", |app| !app.agents.tabs[0].session.models.is_empty());
+    until(&mut app, &ctx, "the first Codex written down", starts("log.txt.argv", 1));
     app.agent_start(&ctx, &dir, &Choice { tool: Tool::Codex, profile: "Team".into(), ..Choice::default() }, None).unwrap();
     until(&mut app, &ctx, "both up", |app| app.agents.tabs.iter().all(|t| !t.session.models.is_empty()));
+    until(&mut app, &ctx, "the second Codex written down", starts("log.txt.argv", 2));
     let started = lines_of(&dir.join("log.txt.argv"));
-    // Two sessions write to the log at once, so the Codex start may not be the last line.
     let team_home = dir.join("data").join("agent-accounts").join("codex").join("Team").display().to_string();
     assert!(started.iter().any(|l| l["codex_home"] == team_home.as_str()), "{started:?}");
     let number = app.agents.tabs[1].number;
